@@ -1,8 +1,8 @@
 //! Immutable, validated car content. File I/O belongs to the application.
 pub use crate::car_stats::BUILTIN_SPECS;
 use crate::{
+    legacy_physics::{CarSpec, Geometry, TORNADO},
     model::{Model, ModelError},
-    physics::{CarSpec, Geometry, TORNADO},
 };
 use std::sync::Arc;
 
@@ -74,6 +74,10 @@ impl CarDefinition {
     #[must_use]
     pub fn spec(&self) -> CarSpec {
         self.spec
+    }
+    #[must_use]
+    pub fn maximum_damage(&self) -> i32 {
+        self.spec.maxmag
     }
     #[must_use]
     pub fn model(&self) -> &Model {

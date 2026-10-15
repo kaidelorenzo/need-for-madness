@@ -2,9 +2,12 @@
 // Bevy systems receive their SystemParam values by value.
 #![allow(clippy::needless_pass_by_value)]
 use crate::car::CarDefinition;
+use crate::components::{
+    FixedStep, IntegrationState, SimulationRandom, VehicleBody, VehiclePhysics,
+};
 use crate::input::Input;
-use crate::physics::{Body, Mad, Tracker};
-use crate::random::PhysicsRandom;
+use crate::legacy_physics::PhysicsRandom;
+use crate::legacy_physics::{Body, Tracker, VehicleDynamics};
 pub use crate::rules::{Outcome, RaceState, RepairState, Victory};
 use bevy_ecs::prelude::*;
 use std::sync::Arc;
@@ -122,10 +125,10 @@ pub(crate) struct CarRoster(pub(crate) Vec<Arc<CarDefinition>>);
 pub struct CarSnapshot {
     pub id: PlayerId,
     pub body: Body,
-    pub physics: Mad,
+    pub physics: VehicleDynamics,
     pub progress: Progress,
     pub wheels: Arc<[crate::model::Wheel]>,
-    pub integration: crate::timestep::Integration,
+    pub integration: crate::legacy_physics::Integration,
 }
 
 #[derive(Clone, Debug, PartialEq)]
@@ -160,7 +163,8 @@ impl Simulation {
         let mut simulation =
             Self::with_cars(definition.track().clone(), definition.cars().to_vec())
                 .expect("validated race definition");
-        *simulation.world.resource_mut::<PhysicsRandom>() = PhysicsRandom::new(definition.seed());
+        *simulation.world.resource_mut::<SimulationRandom>() =
+            SimulationRandom(PhysicsRandom::new(definition.seed()));
         simulation.world.resource_mut::<TickRate>().0 = definition.tick_hz();
         simulation
     }
@@ -193,10 +197,10 @@ impl Simulation {
         assert!(track.laps > 0, "a race needs laps");
         let mut world = World::new();
         world.insert_resource(track);
-        world.insert_resource(PhysicsRandom::default());
+        world.insert_resource(SimulationRandom(PhysicsRandom::default()));
         world.insert_resource(Frame::default());
         world.insert_resource(TickRate(TICK_HZ));
-        world.insert_resource(crate::timestep::Step::LEGACY);
+        world.insert_resource(FixedStep(crate::legacy_physics::Step::LEGACY));
         world.insert_resource(Controls(vec![Input::NEUTRAL; players.get()]));
         let entities = (0..players.get())
             .map(|id| {
@@ -205,7 +209,7 @@ impl Simulation {
                 world
                     .spawn((
                         PlayerId(u8::try_from(id).expect("validated roster")),
-                        Body {
+                        VehicleBody(Body {
                             x: grid_position(world.resource::<Track>(), id).x,
                             y: 250 - geometry.grat,
                             z: grid_position(world.resource::<Track>(), id).z,
@@ -216,13 +220,14 @@ impl Simulation {
                             geometry,
                             polygons: definition.model().polygons().clone(),
                             max_radius: definition.model().max_radius(),
-                        },
-                        {
-                            let mut mad = Mad::for_geometry(geometry, definition.spec());
-                            mad.dominate.resize(players.get(), false);
-                            mad.caught.resize(players.get(), false);
-                            mad
-                        },
+                        }),
+                        VehiclePhysics({
+                            let mut dynamics =
+                                VehicleDynamics::for_geometry(geometry, definition.spec());
+                            dynamics.dominate.resize(players.get(), false);
+                            dynamics.caught.resize(players.get(), false);
+                            dynamics
+                        }),
                         Progress {
                             repair: RepairState {
                                 remaining: world.resource::<Track>().repair_limit,
@@ -230,10 +235,10 @@ impl Simulation {
                             },
                             ..Progress::default()
                         },
-                        crate::timestep::Integration {
+                        IntegrationState(crate::legacy_physics::Integration {
                             contacts: vec![false; players.get()],
                             ..Default::default()
-                        },
+                        }),
                     ))
                     .id()
             })
@@ -268,8 +273,8 @@ impl Simulation {
             .resource_mut::<Controls>()
             .0
             .clone_from_slice(inputs);
-        *self.world.resource_mut::<crate::timestep::Step>() =
-            crate::timestep::Step::at(self.frame(), self.world.resource::<TickRate>().0);
+        self.world.resource_mut::<FixedStep>().0 =
+            crate::legacy_physics::Step::at(self.frame(), self.world.resource::<TickRate>().0);
         self.schedule.run(&mut self.world);
     }
     #[must_use]
@@ -291,7 +296,7 @@ impl Simulation {
         Snapshot {
             frame: self.frame(),
             race: self.world.resource::<RaceState>().clone(),
-            random: self.world.resource::<PhysicsRandom>().clone(),
+            random: self.world.resource::<SimulationRandom>().0.clone(),
             cars: self
                 .entities
                 .iter()
@@ -304,11 +309,22 @@ impl Simulation {
                     .clone(),
                     integration: self
                         .world
-                        .get::<crate::timestep::Integration>(e)
+                        .get::<IntegrationState>(e)
                         .expect("fixed roster")
+                        .0
                         .clone(),
-                    body: self.world.get::<Body>(e).expect("fixed roster").clone(),
-                    physics: self.world.get::<Mad>(e).expect("fixed roster").clone(),
+                    body: self
+                        .world
+                        .get::<VehicleBody>(e)
+                        .expect("fixed roster")
+                        .0
+                        .clone(),
+                    physics: self
+                        .world
+                        .get::<VehiclePhysics>(e)
+                        .expect("fixed roster")
+                        .0
+                        .clone(),
                     progress: self.world.get::<Progress>(e).expect("fixed roster").clone(),
                 })
                 .collect(),
@@ -320,15 +336,15 @@ impl Simulation {
             self.world
                 .entity_mut(self.entities[usize::from(car.id.0)])
                 .insert((
-                    car.body.clone(),
-                    car.physics.clone(),
+                    VehicleBody(car.body.clone()),
+                    VehiclePhysics(car.physics.clone()),
                     car.progress.clone(),
-                    car.integration.clone(),
+                    IntegrationState(car.integration.clone()),
                 ));
         }
         *self.world.resource_mut::<RaceState>() = state.race.clone();
         self.world.resource_mut::<Frame>().0 = state.frame;
-        *self.world.resource_mut::<PhysicsRandom>() = state.random.clone();
+        *self.world.resource_mut::<SimulationRandom>() = SimulationRandom(state.random.clone());
     }
 }
 
@@ -336,44 +352,44 @@ fn drive(
     controls: Res<Controls>,
     roster: Res<CarRoster>,
     track: Res<Track>,
-    mut random: ResMut<PhysicsRandom>,
-    step: Res<crate::timestep::Step>,
+    mut random: ResMut<SimulationRandom>,
+    step: Res<FixedStep>,
     mut cars: Query<(
         &PlayerId,
-        &mut Body,
-        &mut Mad,
-        &mut crate::timestep::Integration,
+        &mut VehicleBody,
+        &mut VehiclePhysics,
+        &mut IntegrationState,
     )>,
 ) {
     let mut ordered = cars.iter_mut().collect::<Vec<_>>();
     ordered.sort_unstable_by_key(|(id, _, _, _)| **id);
-    for (id, mut body, mut mad, mut integration) in ordered {
-        let wall_contact = mad.drive_step(
-            controls.0[usize::from(id.0)],
+    for (id, mut body, mut dynamics, mut integration) in ordered {
+        let mut motion_step = crate::legacy_physics::MotionStep::new(step.0, &mut integration);
+        crate::legacy_physics::advance_motion(
+            &mut dynamics,
             &mut body,
+            controls.0[usize::from(id.0)],
             roster.0[usize::from(id.0)].spec(),
             &track.trackers,
             &mut random,
-            *step,
-            &mut integration,
+            &mut motion_step,
         );
-        integration.wall_contact |= wall_contact;
     }
 }
 fn advance_race(
     frame: Res<Frame>,
     track: Res<Track>,
-    mut cars: Query<(&Body, &Mad, &mut Progress)>,
+    mut cars: Query<(&VehicleBody, &VehiclePhysics, &mut Progress)>,
 ) {
-    for (body, mad, mut progress) in &mut cars {
-        if progress.finished_at.is_some() || mad.dest {
+    for (body, dynamics, mut progress) in &mut cars {
+        if progress.finished_at.is_some() || dynamics.is_destroyed() {
             continue;
         }
         // The original scans checkpoint indices once, allowing consecutive gates
         // in the same tick but never a second scan after wrapping a lap.
         let start = progress.next_checkpoint;
         for index in start..track.checkpoints.len() {
-            if !crate::rules::crossed_checkpoint(body, mad, &track.checkpoints[index]) {
+            if !crate::rules::crossed_checkpoint(body, dynamics, &track.checkpoints[index]) {
                 break;
             }
             progress.next_checkpoint += 1;
@@ -395,13 +411,13 @@ fn advance_frame(mut frame: ResMut<Frame>) {
 
 fn collide(
     roster: Res<CarRoster>,
-    step: Res<crate::timestep::Step>,
-    mut random: ResMut<PhysicsRandom>,
+    step: Res<FixedStep>,
+    mut random: ResMut<SimulationRandom>,
     mut cars: Query<(
         &PlayerId,
-        &mut Body,
-        &mut Mad,
-        &mut crate::timestep::Integration,
+        &mut VehicleBody,
+        &mut VehiclePhysics,
+        &mut IntegrationState,
     )>,
 ) {
     let mut ordered = cars.iter_mut().collect::<Vec<_>>();
@@ -423,13 +439,13 @@ fn collide(
                 let (left, right) = ordered.split_at_mut(i);
                 (&mut right[0], &mut left[j])
             };
-            let (id, body, mad, integration) = a;
+            let (id, body, dynamics, integration) = a;
             let (other_id, other_body, other_mad, _) = b;
             if integration.contacts[usize::from(other_id.0)] {
                 continue;
             }
-            integration.contacts[usize::from(other_id.0)] = crate::collision::collide(
-                mad,
+            integration.contacts[usize::from(other_id.0)] = crate::legacy_physics::collide(
+                dynamics,
                 body,
                 other_mad,
                 other_body,

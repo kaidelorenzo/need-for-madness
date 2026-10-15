@@ -739,7 +739,7 @@ pub fn cos(degrees: i32) -> f32 {
 mod tests {
     #[test]
     fn tables_match_java_float_bits() {
-        for (degrees, line) in include_str!("../tests/fixtures/trig.csv")
+        for (degrees, line) in include_str!("../../tests/fixtures/trig.csv")
             .lines()
             .enumerate()
         {

@@ -12,7 +12,7 @@ fn all_original_stages_and_car_definitions_load_into_a_simulation() {
             .unwrap_or_else(|error| panic!("stage {stage}: {error}"));
         assert!(track.checkpoints.len() >= 2);
         assert!(!track.objects.is_empty());
-        assert_ne!(track.trackers, [] as [nfm_sim::physics::Tracker; 0]);
+        assert_ne!(track.trackers, [] as [nfm_sim::legacy_physics::Tracker; 0]);
         let mut simulation = Simulation::new(track);
         for _ in 0..240 {
             simulation.step([
@@ -129,7 +129,7 @@ fn agreement_hash_detects_modified_car_physics_and_geometry() {
     let different_physics = Arc::new(
         CarDefinition::from_rad(
             source,
-            nfm_sim::physics::CarSpec {
+            nfm_sim::legacy_physics::CarSpec {
                 moment: original.spec().moment + 0.01,
                 ..original.spec()
             },

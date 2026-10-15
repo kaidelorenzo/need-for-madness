@@ -1,8 +1,8 @@
 use nfm_sim::{
     car::{BUILTIN_SPECS, CarDefinition},
     input::Input,
+    legacy_physics::{CarSpec, Geometry, TORNADO},
     model::Model,
-    physics::{CarSpec, Geometry, TORNADO},
     race::{Simulation, Track},
     rollback::Session,
 };

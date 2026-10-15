@@ -7,8 +7,9 @@
     clippy::cast_precision_loss,
     clippy::float_cmp
 )]
-use crate::{
-    physics::{Body, CarSpec, Mad, rot},
+
+use super::{
+    movement::{Body, CarSpec, Mad, rot},
     random::PhysicsRandom,
 };
 
@@ -115,7 +116,7 @@ fn distance(a: f32, b: f32, c: f32, d: f32, e: f32, f: f32) -> i32 {
 #[cfg(test)]
 mod tests {
     use super::*;
-    use crate::physics::{Geometry, TORNADO};
+    use crate::legacy_physics::{Geometry, TORNADO};
     #[test]
     #[allow(clippy::many_single_char_names)]
     fn multiplayer_impulses_match_java_reference() {
@@ -157,7 +158,7 @@ mod tests {
             b.scz[k] = -30.0 - k as f32 * 3.0;
         }
         let mut rng = PhysicsRandom::default();
-        for (step, line) in include_str!("../tests/fixtures/collision.csv")
+        for (step, line) in include_str!("../../tests/fixtures/collision.csv")
             .lines()
             .enumerate()
         {
@@ -184,7 +185,7 @@ mod tests {
     #[allow(clippy::many_single_char_names, clippy::too_many_lines)]
     fn mixed_car_impulses_and_deformation_match_java() {
         use crate::{car::BUILTIN_SPECS, model::Polygon};
-        let lines = include_str!("../tests/fixtures/mixed_collision.csv")
+        let lines = include_str!("../../tests/fixtures/mixed_collision.csv")
             .lines()
             .collect::<Vec<_>>();
         for scenario in 0..3 {

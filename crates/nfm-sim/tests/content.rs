@@ -23,7 +23,7 @@ fn every_original_car_and_stage_object_decodes() {
 
 #[test]
 fn object_tracker_placement_matches_the_original_java_transform() {
-    use nfm_sim::{physics::Tracker, stage::transformed_tracker};
+    use nfm_sim::{legacy_physics::Tracker, stage::transformed_tracker};
     let sources = [
         Tracker {
             x: -123,

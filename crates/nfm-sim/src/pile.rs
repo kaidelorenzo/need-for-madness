@@ -11,8 +11,8 @@
     clippy::many_single_char_names
 )]
 use crate::{
+    legacy_physics::Tracker,
     model::{Model, Polygon},
-    physics::Tracker,
 };
 use std::sync::Arc;
 struct Random(u64);

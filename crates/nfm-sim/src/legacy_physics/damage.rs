@@ -9,10 +9,11 @@
     clippy::cast_precision_loss,
     clippy::float_cmp
 )]
-use crate::{
-    physics::{Body, CarSpec, Mad},
+
+use super::trig::{cos, sin};
+use super::{
+    movement::{Body, CarSpec, Mad},
     random::PhysicsRandom,
-    trig::{cos, sin},
 };
 
 impl Mad {
@@ -139,8 +140,8 @@ fn within(x: i32, z: i32, vx: i32, vz: i32, radius: i32) -> bool {
 mod tests {
     use super::*;
     use crate::{
+        legacy_physics::{Geometry, TORNADO},
         model::Polygon,
-        physics::{Geometry, TORNADO},
     };
     #[test]
     fn deformation_and_squash_match_java_reference() {
@@ -184,7 +185,7 @@ mod tests {
             ]
             .into(),
         };
-        for (step, line) in include_str!("../tests/fixtures/damage.csv")
+        for (step, line) in include_str!("../../tests/fixtures/damage.csv")
             .lines()
             .enumerate()
         {

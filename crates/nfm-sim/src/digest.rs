@@ -155,7 +155,7 @@ fn digest_race(d: &mut Digest, race: &crate::race::RaceState) {
     }
 }
 
-fn digest_integration(d: &mut Digest, integration: &crate::timestep::Integration) {
+fn digest_integration(d: &mut Digest, integration: &crate::legacy_physics::Integration) {
     for &value in integration.position.iter().chain(&integration.angles) {
         d.float(value);
     }

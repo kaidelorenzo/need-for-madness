@@ -2,14 +2,15 @@ use super::*;
 fn car(
     simulation: &mut Simulation,
     id: usize,
-    change: impl FnOnce(&mut Body, &mut Mad, &mut Progress),
+    change: impl FnOnce(&mut Body, &mut VehicleDynamics, &mut Progress),
 ) {
     let entity = simulation.entities[id];
     let mut query = simulation
         .world
-        .query::<(&mut Body, &mut Mad, &mut Progress)>();
-    let (mut body, mut mad, mut progress) = query.get_mut(&mut simulation.world, entity).unwrap();
-    change(&mut body, &mut mad, &mut progress);
+        .query::<(&mut VehicleBody, &mut VehiclePhysics, &mut Progress)>();
+    let (mut body, mut dynamics, mut progress) =
+        query.get_mut(&mut simulation.world, entity).unwrap();
+    change(&mut body, &mut dynamics, &mut progress);
 }
 fn empty_track() -> Track {
     Track {
@@ -76,13 +77,13 @@ fn repair_restores_geometry_and_damage_preserving_power_and_respecting_limits() 
     };
     let mut simulation = Simulation::new(track);
     let original = CarDefinition::tornado();
-    car(&mut simulation, 0, |body, mad, _| {
+    car(&mut simulation, 0, |body, dynamics, _| {
         Arc::make_mut(&mut body.polygons)[0].vertices[0][0] += 50;
-        mad.hitmag = 1000;
-        mad.squash = 3;
-        mad.nbsq = 1;
-        mad.power = 40.0;
-        mad.speed = 50.0;
+        dynamics.hitmag = 1000;
+        dynamics.squash = 3;
+        dynamics.nbsq = 1;
+        dynamics.power = 40.0;
+        dynamics.speed = 50.0;
     });
     neutral(&mut simulation);
     let snapshot = simulation.snapshot();
@@ -96,9 +97,9 @@ fn repair_restores_geometry_and_damage_preserving_power_and_respecting_limits() 
     assert_eq!(driver.progress.repair.remaining, Some(0));
     car(&mut simulation, 0, |body, _, _| body.z = 2000);
     neutral(&mut simulation);
-    car(&mut simulation, 0, |body, mad, _| {
+    car(&mut simulation, 0, |body, dynamics, _| {
         body.z = 0;
-        mad.hitmag = 2000;
+        dynamics.hitmag = 2000;
     });
     neutral(&mut simulation);
     assert_eq!(simulation.snapshot().cars[0].physics.hitmag, 2000);
@@ -106,7 +107,7 @@ fn repair_restores_geometry_and_damage_preserving_power_and_respecting_limits() 
 #[test]
 fn elimination_and_draw_results_use_stable_player_ids() {
     let mut simulation = Simulation::new(empty_track());
-    car(&mut simulation, 1, |_, mad, _| mad.dest = true);
+    car(&mut simulation, 1, |_, dynamics, _| dynamics.dest = true);
     neutral(&mut simulation);
     assert_eq!(
         simulation.snapshot().race.outcome,
@@ -121,7 +122,7 @@ fn elimination_and_draw_results_use_stable_player_ids() {
     );
     let mut draw = Simulation::new(empty_track());
     for id in 0..2 {
-        car(&mut draw, id, |_, mad, _| mad.dest = true);
+        car(&mut draw, id, |_, dynamics, _| dynamics.dest = true);
     }
     neutral(&mut draw);
     assert_eq!(draw.snapshot().race.outcome, Outcome::Draw);
@@ -139,9 +140,9 @@ fn repair_and_match_state_survive_cooperative_rollback() {
             repair_limit: Some(2),
             ..empty_track()
         });
-        car(&mut simulation, 0, |body, mad, _| {
+        car(&mut simulation, 0, |body, dynamics, _| {
             Arc::make_mut(&mut body.polygons)[0].vertices[0][0] += 30;
-            mad.hitmag = 1000;
+            dynamics.hitmag = 1000;
         });
         simulation
     };

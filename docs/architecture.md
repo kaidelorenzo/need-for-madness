@@ -20,10 +20,33 @@
 | `nfm-game` | Keyboard sampling, Bevy rendering, chase camera, HUD |
 | `nfm-tools` | Java reference fixture generation and comparison |
 
-Simulation entities contain `PlayerId`, `Body`, `Mad`, and `Progress` components.
-The original `Mad` state remains recognizable; it is not replaced by a generic
-rigid body or a different collision solver. Race progress and input orchestration
-are separate systems. Track data is immutable after race creation.
+Simulation entities contain `PlayerId`, `VehicleBody`, `VehiclePhysics`,
+`IntegrationState`, and `Progress` components. The first three physics components
+are thin ownership wrappers around ordinary Rust values; the random stream and
+fixed-step parameters have equivalent resource wrappers in `components.rs`.
+
+`legacy_physics` is the library boundary inside `nfm-sim`. Its implementation
+modules are private and contain no Bevy components/resources, ECS queries, clocks,
+sockets or game loop. The public state type is `VehicleDynamics`; its private
+implementation retains the Java name `Mad` for source comparison. Body, handling,
+track collision volumes and seeded randomness are ordinary Rust values as well.
+This keeps the Java arithmetic recognizable without making the application
+inherit its architecture. A separate crate is not required for this boundary.
+
+ECS systems call the facade at explicit points: `collide`, `advance_motion`,
+`finish_stunts`, and `repair_vehicle`. Physics queries run in stable player order.
+The runtime owns input collection, checkpoint progression, repair limits,
+standings, rollback, and when each solver operation runs. Track data is immutable
+after race creation.
+
+`legacy_physics/adaptation.rs` owns fixed-step cadence, fractional integration,
+support caching and retained wheel displacements. Its short-lived `MotionStep`
+borrows the rollback integration state; it owns no clock and computes no game
+inputs. Named angular/coordinate channels replace storage indices in movement
+code. The movement port still scales rates at their original expressions: moving
+all scaling outside the numerical solver would change operation order. The
+adapter separates that policy and bookkeeping without pretending the normalized
+solver is an unmodified copy of Java.
 
 The simulation has its own ECS world and schedule so the same implementation can
 run without a window, GPU, wall clock, or sockets. Presentation uses separate
@@ -59,7 +82,8 @@ directed collision pairs. An attacker's stats determine its impulse; the
 receiver's stats determine its damage response, as in Java. Immutable models
 remain in the same simulation world across restoration.
 
-`Body`, `Mad`, `Progress`, the RNG, and `RaceState` contain rollback state.
+The plain `Body`, `VehicleDynamics`, `Integration`, `Progress`, RNG, and
+`RaceState` values contain rollback state. ECS ownership wrappers add no state.
 Snapshots include repair-entry latches, remaining repairs, elimination/finish
 times, standings, and the declared outcome. Deformed polygon data uses
 copy-on-write and cannot alter a car definition or an earlier snapshot.

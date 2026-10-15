@@ -5,10 +5,10 @@
 //! - [ContO placement constructor](https://github.com/catb0t/need-for-madness-source/blob/f0874f99c6630085da1d57a51874f68a712a8908/ContO.java#L872).
 #![allow(clippy::cast_possible_truncation, clippy::cast_precision_loss)]
 use crate::{
+    legacy_physics::Tracker,
+    legacy_physics::{cos, sin},
     model::{Model, ModelError, values},
-    physics::Tracker,
     race::{Axis, Checkpoint, Track},
-    trig::{cos, sin},
 };
 use std::sync::Arc;
 #[derive(Clone, Debug)]

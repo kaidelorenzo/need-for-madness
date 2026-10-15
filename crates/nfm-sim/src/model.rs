@@ -5,7 +5,7 @@
 //! - [Wheels.make](https://github.com/catb0t/need-for-madness-source/blob/f0874f99c6630085da1d57a51874f68a712a8908/Wheels.java#L38).
 // Binary32 scale operations and truncation follow ContO.java/Wheels.java.
 #![allow(clippy::cast_possible_truncation, clippy::cast_precision_loss)]
-use crate::physics::{Geometry, Tracker};
+use crate::legacy_physics::{Geometry, Tracker};
 use std::{fmt, sync::Arc};
 
 #[derive(Clone, Debug, PartialEq, Eq)]

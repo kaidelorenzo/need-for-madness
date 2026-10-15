@@ -17,10 +17,10 @@
     clippy::needless_range_loop
 )]
 
+use super::adaptation::{AngularRate, Coordinate, MotionStep};
+use super::random::PhysicsRandom;
+use super::trig::{cos, sin};
 use crate::input::Input;
-use crate::random::PhysicsRandom;
-use crate::trig::{cos, sin};
-use bevy_ecs::prelude::Component;
 
 #[derive(Clone, Copy, Debug, PartialEq)]
 pub struct CarSpec {
@@ -56,7 +56,7 @@ pub struct Geometry {
     pub grat: i32,
 }
 
-#[derive(Component, Clone, Debug, PartialEq)]
+#[derive(Clone, Debug, PartialEq)]
 pub struct Body {
     pub x: i32,
     pub y: i32,
@@ -71,7 +71,7 @@ pub struct Body {
 }
 
 /// The state is deliberately not split into a replacement rigid-body model.
-#[derive(Component, Clone, Debug, PartialEq)]
+#[derive(Clone, Debug, PartialEq)]
 pub struct Mad {
     pub speed: f32,
     pub power: f32,
@@ -294,35 +294,31 @@ impl Mad {
         trackers: &[Tracker],
         rng: &mut PhysicsRandom,
     ) -> bool {
-        self.drive_step(
+        self.advance_motion(
             control,
             body,
             cd,
             trackers,
             rng,
-            crate::timestep::Step::LEGACY,
-            &mut crate::timestep::Integration::default(),
+            &mut MotionStep::new(
+                crate::legacy_physics::Step::LEGACY,
+                &mut crate::legacy_physics::Integration::default(),
+            ),
         )
     }
 
-    // Same Java branch ordering; dt scales rates, not contact impulses or projections.
-    #[allow(clippy::too_many_arguments)]
-    pub(crate) fn drive_step(
+    // Original branch ordering and formulas; adaptation supplies units/cadence.
+    pub(crate) fn advance_motion(
         &mut self,
         control: Input,
         body: &mut Body,
         cd: CarSpec,
         trackers: &[Tracker],
         rng: &mut PhysicsRandom,
-        step: crate::timestep::Step,
-        integration: &mut crate::timestep::Integration,
+        step: &mut MotionStep<'_>,
     ) -> bool {
-        let dt = step.scale;
-        if step.legacy_start {
-            integration.support = [self.mtouch, self.wtouch, self.gtouch];
-        } else {
-            [self.mtouch, self.wtouch, self.gtouch] = integration.support;
-        }
+        let dt = step.scale();
+        step.begin_support(self);
         let up = control.pressed(Input::UP);
         let down = control.pressed(Input::DOWN);
         let left = control.pressed(Input::LEFT);
@@ -457,14 +453,20 @@ impl Mad {
                 } else if self.rcomp > 0.0 {
                     self.rcomp -= (2.0 * cd.airs) * dt;
                 }
-                self.pzy += integration.angle(0, (self.dcomp - self.ucomp) * cos(self.pxy), dt);
-                let yaw = integration.angle(1, (self.dcomp - self.ucomp) * sin(self.pxy), dt);
+                self.pzy += step.angle(
+                    AngularRate::AirPitch,
+                    (self.dcomp - self.ucomp) * cos(self.pxy),
+                );
+                let yaw = step.angle(
+                    AngularRate::AirYaw,
+                    (self.dcomp - self.ucomp) * sin(self.pxy),
+                );
                 if zyinv {
                     body.xz += yaw;
                 } else {
                     body.xz -= yaw;
                 }
-                self.pxy += integration.angle(2, self.rcomp - self.lcomp, dt);
+                self.pxy += step.angle(AngularRate::AirRoll, self.rcomp - self.lcomp);
             } else {
                 self.accelerate_scaled(control, cd, dt);
                 if self.loop_state == -1 && body.y < 100 {
@@ -491,19 +493,25 @@ impl Mad {
                             *latch = false;
                         }
                     }
-                    self.pzy += integration.angle(0, (self.dcomp - self.ucomp) * cos(self.pxy), dt);
-                    let yaw = integration.angle(1, (self.dcomp - self.ucomp) * sin(self.pxy), dt);
+                    self.pzy += step.angle(
+                        AngularRate::AirPitch,
+                        (self.dcomp - self.ucomp) * cos(self.pxy),
+                    );
+                    let yaw = step.angle(
+                        AngularRate::AirYaw,
+                        (self.dcomp - self.ucomp) * sin(self.pxy),
+                    );
                     if zyinv {
                         body.xz += yaw;
                     } else {
                         body.xz -= yaw;
                     }
-                    self.pxy += integration.angle(2, self.rcomp - self.lcomp, dt);
+                    self.pxy += step.angle(AngularRate::AirRoll, self.rcomp - self.lcomp);
                 }
             }
         }
         // Wheel visual rotation does not feed back into Mad.drive.
-        if step.legacy_start {
+        if step.reference_start() {
             if right {
                 body.wxz = (body.wxz - cd.turn).max(-36);
             }
@@ -547,14 +555,14 @@ impl Mad {
                 } else {
                     (i64::from(body.wxz) / (i64::from(n12) * 3)) as i32
                 };
-                body.xz += integration.angle(3, (body.wxz / n12) as f32, dt);
+                body.xz += step.angle(AngularRate::Heading, (body.wxz / n12) as f32);
             }
             self.wtouch = false;
             self.gtouch = false;
         } else {
-            body.xz += integration.angle(3, self.fxz as f32, dt);
+            body.xz += step.angle(AngularRate::Heading, self.fxz as f32);
         }
-        if step.legacy_tick && (self.speed > 30.0 || self.speed < -100.0) {
+        if step.reference_end() && (self.speed > 30.0 || self.speed < -100.0) {
             while (self.mxz - self.cxz).abs() > 180 {
                 if self.cxz > self.mxz {
                     self.cxz -= 360;
@@ -599,11 +607,7 @@ impl Mad {
                 self.scz[k] = (n16 - 200) as f32;
             }
         }
-        for k in 0..4 {
-            x[k] += integration.wheels[0][k];
-            y[k] += integration.wheels[1][k];
-            z[k] += integration.wheels[2][k];
-        }
+        step.apply_wheel_offsets(&mut x, &mut y, &mut z);
         for k in 0..4 {
             y[k] += self.scy[k] * dt;
             x[k] += mean(self.scx) * dt;
@@ -669,7 +673,7 @@ impl Mad {
                 approach(&mut self.scx[k], n26 as f32, n25 * dt);
                 approach(&mut self.scz[k], n27 as f32, n25 * dt);
                 approach(&mut self.scy[k], n28 as f32, n25 * dt);
-                if step.legacy_tick && n25 < cd.grip {
+                if step.reference_end() && n25 < cd.grip {
                     if self.txz != body.xz {
                         self.dcnt += 1;
                     } else if self.dcnt != 0 {
@@ -708,10 +712,10 @@ impl Mad {
                             );
                         }
                     }
-                } else if step.legacy_tick && self.dcnt != 0 {
+                } else if step.reference_end() && self.dcnt != 0 {
                     self.dcnt = (self.dcnt - 2).max(0);
                 }
-                if step.legacy_tick && (n22 == 3 || n22 == 4) {
+                if step.reference_end() && (n22 == 3 || n22 == 4) {
                     let wheel = (rng.random() * 4.0) as usize;
                     let scale = if n22 == 3 { -100.0 } else { -150.0 };
                     self.scy[wheel] =
@@ -749,7 +753,7 @@ impl Mad {
                 ground_count += 1;
                 self.wtouch = true;
                 self.gtouch = true;
-                if step.legacy_tick && !b3 && self.scy[k] != 7.0 * dt {
+                if step.reference_end() && !b3 && self.scy[k] != 7.0 * dt {
                     consume_dust(
                         rng,
                         k,
@@ -828,7 +832,7 @@ impl Mad {
                             }
                             self.wtouch = true;
                             self.gtouch = false;
-                            if step.legacy_tick && !b3 && n22 != 0 {
+                            if step.reference_end() && !b3 && n22 != 0 {
                                 consume_dust(
                                     rng,
                                     k,
@@ -864,7 +868,7 @@ impl Mad {
                             }
                             self.wtouch = true;
                             self.gtouch = false;
-                            if step.legacy_tick && !b3 && n22 != 0 {
+                            if step.reference_end() && !b3 && n22 != 0 {
                                 consume_dust(
                                     rng,
                                     k,
@@ -954,8 +958,8 @@ impl Mad {
             }
             self.nmlt = if a.abs() > 90 { 1 } else { -1 };
         }
-        body.xz += integration.angle(
-            4,
+        body.xz += step.angle(
+            AngularRate::WheelTorque,
             self.forca
                 * (self.scz[0] * self.nmlt as f32 - self.scz[1] * self.pmlt as f32
                     + self.scz[2] * self.pmlt as f32
@@ -964,11 +968,10 @@ impl Mad {
                     + self.scx[1] * self.nmlt as f32
                     - self.scx[2] * self.nmlt as f32
                     - self.scx[3] * self.pmlt as f32),
-            dt,
         );
         // Wheel alignment is a discrete legacy constraint correction, not an angular rate.
-        let pitch = if step.legacy_tick { pitch } else { 0 };
-        let roll = if step.legacy_tick { roll } else { 0 };
+        let pitch = if step.reference_end() { pitch } else { 0 };
+        let roll = if step.reference_end() { roll } else { 0 };
         if zyinv {
             self.pzy -= pitch;
         } else {
@@ -1009,16 +1012,15 @@ impl Mad {
         if !self.mtouch && self.wtouch {
             if self.cntouch == 10 {
                 self.mtouch = true;
-            } else if step.legacy_tick {
+            } else if step.reference_end() {
                 self.cntouch += 1;
             }
         } else {
             self.cntouch = 0;
         }
-        body.y = integration.coordinate(
-            1,
+        body.y = step.coordinate(
+            Coordinate::Y,
             mean(y) - grat as f32 * cos(self.pzy) * cos(self.pxy) + n6 * dt,
-            dt,
         );
         let n115 = if zyinv { -1 } else { 1 };
         let mut xs = [0.0; 4];
@@ -1030,12 +1032,11 @@ impl Mad {
         }
         let bx = x[0] - xs[0] + zs[0] + x[1] - xs[1] + zs[1] + x[2] - xs[2] + zs[2] + x[3] - xs[3]
             + zs[3];
-        body.x = integration.coordinate(
-            0,
+        body.x = step.coordinate(
+            Coordinate::X,
             bx / 4.0 + grat as f32 * sin(self.pxy) * cos(body.xz)
                 - grat as f32 * sin(self.pzy) * sin(body.xz)
                 + n4 * dt,
-            dt,
         );
         for k in 0..4 {
             xs[k] = (n115 * body.geometry.keyz[k]) as f32 * cos(body.xz);
@@ -1044,14 +1045,13 @@ impl Mad {
         let bz = z[0] - xs[0] - zs[0] + z[1] - xs[1] - zs[1] + z[2] - xs[2] - zs[2] + z[3]
             - xs[3]
             - zs[3];
-        body.z = integration.coordinate(
-            2,
+        body.z = step.coordinate(
+            Coordinate::Z,
             bz / 4.0 + grat as f32 * sin(self.pxy) * sin(body.xz)
                 - grat as f32 * sin(self.pzy) * cos(body.xz)
                 + n5 * dt,
-            dt,
         );
-        if step.legacy_tick && (self.speed.abs() > 10.0 || !self.mtouch) {
+        if step.reference_end() && (self.speed.abs() > 10.0 || !self.mtouch) {
             for (physical, visual) in [(self.pxy, &mut body.xy), (self.pzy, &mut body.zy)] {
                 if (physical - *visual).abs() >= 4 {
                     if physical > *visual {
@@ -1083,7 +1083,7 @@ impl Mad {
             }
             // Java's body-rock pose is a discrete visual/chassis correction,
             // not another angular velocity to add at each short step.
-            if step.legacy_tick {
+            if step.reference_end() {
                 body.xy += self.tilt as i32;
                 if self.gtouch {
                     body.y -= (f64::from(self.tilt) / 1.5) as i32;
@@ -1092,7 +1092,7 @@ impl Mad {
         } else if self.tilt != 0.0 {
             self.tilt = 0.0;
         }
-        if step.legacy_tick && self.wtouch && (n22 == 1 || n22 == 2) {
+        if step.reference_end() && self.wtouch && (n22 == 1 || n22 == 2) {
             let (scale, offset) = if n22 == 2 { (6.0, 3.0) } else { (4.0, 2.0) };
             body.zy += (f64::from(
                 rng.random() * scale * self.speed / cd.swits[2] as f32
@@ -1103,31 +1103,14 @@ impl Mad {
                     - offset * self.speed / cd.swits[2] as f32,
             ) * (f64::from(cd.bounce) - 0.3)) as i32;
         }
-        if step.legacy_tick && self.hitmag >= cd.maxmag && !self.dest {
+        if step.reference_end() && self.hitmag >= cd.maxmag && !self.dest {
             if self.cntdest == 7 {
                 self.dest = true;
             } else {
                 self.cntdest += 1;
             }
         }
-        if !step.legacy_tick {
-            // Retain wheel constraint displacement until the original chassis
-            // alignment update. Rebuilding a rigid wheel set each short step
-            // would erase partial ramp contact and change its angular response.
-            let mut rigid_x = std::array::from_fn(|k| (body.geometry.keyx[k] + body.x) as f32);
-            let mut rigid_y = [(grat + body.y) as f32; 4];
-            let mut rigid_z = std::array::from_fn(|k| (body.geometry.keyz[k] + body.z) as f32);
-            rot(&mut rigid_x, &mut rigid_y, body.x, body.y, self.pxy);
-            rot(&mut rigid_y, &mut rigid_z, body.y, body.z, self.pzy);
-            rot(&mut rigid_x, &mut rigid_z, body.x, body.z, body.xz);
-            integration.wheels = [
-                std::array::from_fn(|k| x[k] - rigid_x[k]),
-                std::array::from_fn(|k| y[k] - rigid_y[k]),
-                std::array::from_fn(|k| z[k] - rigid_z[k]),
-            ];
-        } else {
-            integration.wheels = [[0.0; 4]; 3];
-        }
+        step.retain_wheel_offsets(body, self, grat, [x, y, z]);
         wall_contact
     }
 

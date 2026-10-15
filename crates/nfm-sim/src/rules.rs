@@ -33,8 +33,9 @@ pub struct RaceState {
     pub outcome: Outcome,
 }
 
+use crate::components::{FixedStep, IntegrationState, VehicleBody, VehiclePhysics};
 use crate::{
-    physics::{Body, Mad},
+    legacy_physics::{Body, VehicleDynamics},
     race::{Axis, CarRoster, Checkpoint, Frame, Progress, Track},
 };
 use bevy_ecs::prelude::*;
@@ -42,16 +43,19 @@ use bevy_ecs::prelude::*;
 /// Original checkpoint envelope from Mad.drive, including gate height.
 #[must_use]
 #[allow(clippy::cast_precision_loss)]
-pub fn crossed_checkpoint(body: &Body, mad: &Mad, checkpoint: &Checkpoint) -> bool {
+pub fn crossed_checkpoint(
+    body: &Body,
+    dynamics: &VehicleDynamics,
+    checkpoint: &Checkpoint,
+) -> bool {
+    let [velocity_x, _, velocity_z] = dynamics.wheel_velocity_sum();
     let width = match checkpoint.axis {
         Axis::Z => {
-            ((body.z - checkpoint.z).abs() as f32)
-                < 60.0 + (mad.scz[0] + mad.scz[1] + mad.scz[2] + mad.scz[3]).abs() / 4.0
+            ((body.z - checkpoint.z).abs() as f32) < 60.0 + velocity_z.abs() / 4.0
                 && (body.x - checkpoint.x).abs() < 700
         }
         Axis::X => {
-            ((body.x - checkpoint.x).abs() as f32)
-                < 60.0 + (mad.scx[0] + mad.scx[1] + mad.scx[2] + mad.scx[3]).abs() / 4.0
+            ((body.x - checkpoint.x).abs() as f32) < 60.0 + velocity_x.abs() / 4.0
                 && (body.z - checkpoint.z).abs() < 700
         }
     };
@@ -71,9 +75,14 @@ pub fn inside_repair(body: &Body, station: &crate::stage::RepairStation) -> bool
 pub(crate) fn repair_cars(
     track: Res<Track>,
     roster: Res<CarRoster>,
-    mut cars: Query<(&crate::race::PlayerId, &mut Body, &mut Mad, &mut Progress)>,
+    mut cars: Query<(
+        &crate::race::PlayerId,
+        &mut VehicleBody,
+        &mut VehiclePhysics,
+        &mut Progress,
+    )>,
 ) {
-    for (id, mut body, mut mad, mut progress) in &mut cars {
+    for (id, mut body, mut dynamics, mut progress) in &mut cars {
         let station = track
             .repairs
             .iter()
@@ -85,12 +94,11 @@ pub(crate) fn repair_cars(
         }
         // Mad's damage reset and GameSparker's newcar reconstruction. Power and
         // velocities are deliberately preserved; repairing is not a respawn.
-        mad.squash = 0;
-        mad.nbsq = 0;
-        mad.hitmag = 0;
-        mad.cntdest = 0;
-        mad.dest = false;
-        body.polygons = roster.0[usize::from(id.0)].model().polygons().clone();
+        crate::legacy_physics::repair_vehicle(
+            &mut dynamics,
+            &mut body,
+            roster.0[usize::from(id.0)].model().polygons(),
+        );
         progress.eliminated_at = None;
         progress.repair.repairs += 1;
         if let Some(remaining) = &mut progress.repair.remaining {
@@ -99,36 +107,39 @@ pub(crate) fn repair_cars(
     }
 }
 pub(crate) fn finish_stunts(
-    step: Res<crate::timestep::Step>,
+    step: Res<FixedStep>,
     roster: Res<CarRoster>,
     mut cars: Query<(
         &crate::race::PlayerId,
-        &mut Body,
-        &mut Mad,
-        &mut crate::timestep::Integration,
+        &mut VehicleBody,
+        &mut VehiclePhysics,
+        &mut IntegrationState,
     )>,
 ) {
-    if !step.legacy_tick {
-        return;
-    }
-    for (id, mut body, mut mad, mut integration) in &mut cars {
-        mad.stunts(
+    for (id, mut body, mut dynamics, mut integration) in &mut cars {
+        crate::legacy_physics::finish_stunts(
+            &mut dynamics,
             &mut body,
             roster.0[usize::from(id.0)].spec(),
-            integration.wall_contact,
+            step.0,
+            &mut integration,
         );
-        integration.wall_contact = false;
     }
 }
 pub(crate) fn update_results(
     frame: Res<Frame>,
     track: Res<Track>,
     mut state: ResMut<RaceState>,
-    mut cars: Query<(&crate::race::PlayerId, &Body, &Mad, &mut Progress)>,
+    mut cars: Query<(
+        &crate::race::PlayerId,
+        &VehicleBody,
+        &VehiclePhysics,
+        &mut Progress,
+    )>,
 ) {
     let mut entries = Vec::new();
-    for (id, body, mad, mut progress) in &mut cars {
-        if mad.dest && progress.eliminated_at.is_none() {
+    for (id, body, dynamics, mut progress) in &mut cars {
+        if dynamics.is_destroyed() && progress.eliminated_at.is_none() {
             progress.eliminated_at = Some(frame.0);
         }
         let checkpoint = &track.checkpoints[progress.next_checkpoint];
@@ -194,10 +205,10 @@ mod tests {
             body.y = fields[1].parse().unwrap();
             body.z = fields[2].parse().unwrap();
             let velocity = f32::from_bits(u32::from_str_radix(fields[3], 16).unwrap());
-            let mad = Mad {
+            let dynamics = VehicleDynamics {
                 scx: [velocity; 4],
                 scz: [velocity; 4],
-                ..Mad::default()
+                ..VehicleDynamics::default()
             };
             let z = Checkpoint {
                 x: 100,
@@ -219,8 +230,8 @@ mod tests {
                 ..station.clone()
             };
             let actual = [
-                crossed_checkpoint(&body, &mad, &z),
-                crossed_checkpoint(&body, &mad, &x),
+                crossed_checkpoint(&body, &dynamics, &z),
+                crossed_checkpoint(&body, &dynamics, &x),
                 inside_repair(&body, &station),
                 inside_repair(&body, &rotated),
             ];

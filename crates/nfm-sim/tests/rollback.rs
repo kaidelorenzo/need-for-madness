@@ -150,7 +150,7 @@ fn canonical_replay_fingerprint() {
 #[test]
 fn rollback_restores_wall_damage_and_geometry() {
     let track = Track {
-        trackers: vec![nfm_sim::physics::Tracker {
+        trackers: vec![nfm_sim::legacy_physics::Tracker {
             x: 0,
             y: 0,
             z: 8000,

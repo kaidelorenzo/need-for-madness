@@ -195,7 +195,7 @@ impl ContentHash {
             self.int(i64::from(value));
         }
     }
-    fn tracker(&mut self, tracker: &crate::physics::Tracker) {
+    fn tracker(&mut self, tracker: &crate::legacy_physics::Tracker) {
         self.ints([
             tracker.x,
             tracker.y,

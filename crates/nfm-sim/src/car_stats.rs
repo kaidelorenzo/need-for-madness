@@ -3,7 +3,7 @@
 //!
 //! Pinned Java reference:
 //! - [CarDefine](https://github.com/catb0t/need-for-madness-source/blob/f0874f99c6630085da1d57a51874f68a712a8908/CarDefine.java#L1).
-use crate::physics::CarSpec;
+use crate::legacy_physics::CarSpec;
 pub const BUILTIN_SPECS: [CarSpec; 16] = [
     CarSpec {
         swits: [50, 185, 282],

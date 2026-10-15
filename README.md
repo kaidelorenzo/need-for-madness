@@ -4,6 +4,10 @@ A Rust/Bevy single race with original car and stage loading, legacy movement,
 stunts, power, collision damage, repairs, and cooperative input-only UDP rollback.
 There are no menus. The game starts on the first original stage.
 
+The runtime is entirely Rust. Bevy owns the loop; a contained `legacy_physics`
+module supplies the ported solver through ordinary Rust state and functions.
+Java is used only by the development reference checks.
+
 ```sh
 cargo run --locked -p nfm-game
 cargo run --locked -p nfm-game -- --stage 8 --cars formula7,king --laps 2

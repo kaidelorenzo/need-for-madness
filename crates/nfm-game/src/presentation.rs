@@ -205,14 +205,14 @@ fn spawn_car(
         });
 }
 
-fn position(body: &nfm_sim::physics::Body) -> Vec3 {
+fn position(body: &nfm_sim::legacy_physics::Body) -> Vec3 {
     Vec3::new(
         body.x as f32 / 100.0,
         (250 - body.y) as f32 / 100.0,
         body.z as f32 / 100.0,
     )
 }
-fn rotation(body: &nfm_sim::physics::Body) -> Quat {
+fn rotation(body: &nfm_sim::legacy_physics::Body) -> Quat {
     Quat::from_rotation_y(-(body.xz as f32).to_radians())
         * Quat::from_rotation_x(-(body.zy as f32).to_radians())
         * Quat::from_rotation_z(-(body.xy as f32).to_radians())
@@ -277,7 +277,7 @@ pub(super) fn hud(race: Res<Race>, track: Res<Track>, mut text: Query<&mut Text,
     } else {
         "Local race".into()
     };
-    let line = if car.physics.dest {
+    let line = if car.physics.is_destroyed() {
         "WASTED".into()
     } else if car.progress.finished_at.is_some() {
         "RACE FINISHED".into()
@@ -295,9 +295,9 @@ pub(super) fn hud(race: Res<Race>, track: Res<Track>, mut text: Query<&mut Text,
         .cars()
         .get(player)
         .unwrap_or(&race.definition.cars()[0])
-        .spec()
-        .maxmag;
-    let damage = (car.physics.hitmag as f32 / max_damage as f32 * 100.0).clamp(0.0, 100.0);
+        .maximum_damage();
+    let damage =
+        (car.physics.damage_magnitude() as f32 / max_damage as f32 * 100.0).clamp(0.0, 100.0);
     let rank = race
         .current
         .race

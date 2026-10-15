@@ -67,7 +67,7 @@ fn equal_time_driving_and_turning_remain_close_across_rates() {
 fn gravity_uses_elapsed_simulation_time() {
     for hz in [30, 60, 120, 240] {
         let mut sim = simulation(hz, 1);
-        sim.world.get_mut::<Body>(sim.entities[0]).unwrap().y = -20000;
+        sim.world.get_mut::<VehicleBody>(sim.entities[0]).unwrap().y = -20000;
         for _ in 0..hz * 2 {
             sim.step([Input::NEUTRAL]);
         }
@@ -86,7 +86,10 @@ fn gravity_uses_elapsed_simulation_time() {
 fn destruction_delay_is_the_same_duration_at_every_rate() {
     for hz in [30, 59, 60, 120, 240] {
         let mut sim = simulation(hz, 1);
-        sim.world.get_mut::<Mad>(sim.entities[0]).unwrap().hitmag = i32::MAX / 2;
+        sim.world
+            .get_mut::<VehiclePhysics>(sim.entities[0])
+            .unwrap()
+            .hitmag = i32::MAX / 2;
         let ticks = (8 * hz).div_ceil(30);
         for _ in 0..ticks - 1 {
             sim.step([Input::NEUTRAL]);
@@ -101,8 +104,11 @@ fn higher_rate_resolves_ground_contact_between_legacy_ticks() {
     let mut first_contact = Vec::new();
     for hz in [30, 240] {
         let mut sim = simulation(hz, 1);
-        sim.world.get_mut::<Body>(sim.entities[0]).unwrap().y = 30;
-        sim.world.get_mut::<Mad>(sim.entities[0]).unwrap().scy = [100.0; 4];
+        sim.world.get_mut::<VehicleBody>(sim.entities[0]).unwrap().y = 30;
+        sim.world
+            .get_mut::<VehiclePhysics>(sim.entities[0])
+            .unwrap()
+            .scy = [100.0; 4];
         for tick in 1..=hz {
             sim.step([Input::NEUTRAL]);
             if sim.snapshot().cars[0].physics.wtouch {

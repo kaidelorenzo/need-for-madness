@@ -10,8 +10,8 @@
 )]
 use crate::{
     car::BUILTIN_SPECS,
+    legacy_physics::CarSpec,
     model::{Model, ModelError, values},
-    physics::CarSpec,
 };
 
 pub(crate) fn decode(source: &str, model: &Model) -> Result<CarSpec, ModelError> {
