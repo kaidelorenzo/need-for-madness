@@ -17,6 +17,9 @@ cargo run --locked -p nfm-game -- --stage 1 --players 1 --cars assets/cars/simpl
 WASD or arrows drive; Space is handbrake/air stunt control; Escape quits.
 A graphical session and Vulkan-capable driver are required for the game.
 The HUD shows power, damage, progress, standings, and the race result.
+Lighting uses an HDR intermediate render target, AgX tone mapping, fixed outdoor
+exposure, and sky-tinted ambient fill. Output is tone mapped for standard displays;
+the pinned Bevy version does not support native HDR monitor output.
 Offline extra slots use the existing basic practice driver, not original AI.
 
 ## Content and selection

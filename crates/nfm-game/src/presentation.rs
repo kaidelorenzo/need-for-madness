@@ -5,6 +5,10 @@
 use super::{Mode, Race};
 use bevy::prelude::*;
 use bevy::{asset::RenderAssetUsages, mesh::PrimitiveTopology};
+use bevy::{
+    camera::{Exposure, Hdr},
+    core_pipeline::tonemapping::{DebandDither, Tonemapping},
+};
 use nfm_sim::race::{PlayerId, Track};
 #[derive(Component)]
 pub(super) struct CarVisual(PlayerId);
@@ -32,6 +36,17 @@ pub(super) fn setup(
     ));
     commands.spawn((
         Camera3d::default(),
+        // Keep scene lighting in a floating-point target until the display transform.
+        Hdr,
+        Tonemapping::AgX,
+        Exposure::OVERCAST,
+        DebandDither::Enabled,
+        // Sky-tinted fill keeps shadow detail visible at the outdoor exposure.
+        AmbientLight {
+            color: Color::srgb_u8(track.sky[0], track.sky[1], track.sky[2]),
+            brightness: 1500.0,
+            ..default()
+        },
         ChaseCamera,
         Transform::from_xyz(-3.0, 6.0, -12.0).looking_at(Vec3::ZERO, Vec3::Y),
     ));
