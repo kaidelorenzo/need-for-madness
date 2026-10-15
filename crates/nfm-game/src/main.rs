@@ -7,7 +7,7 @@ mod presentation;
 use nfm_net::client::Client;
 use nfm_sim::{
     input::Input,
-    race::{Simulation, Snapshot, TICK_HZ, Track},
+    race::{Simulation, Snapshot, Track},
     rollback::Session,
 };
 use presentation::{camera, hud, present, setup, sync_cars};
@@ -101,7 +101,7 @@ fn main() -> Result<(), Box<dyn Error>> {
             definition.track().sky[2],
         )))
         .insert_resource(definition.track().clone())
-        .insert_resource(Time::<Fixed>::from_hz(f64::from(TICK_HZ)))
+        .insert_resource(Time::<Fixed>::from_hz(f64::from(definition.tick_hz())))
         .insert_resource(Race {
             mode,
             definition: definition.clone(),

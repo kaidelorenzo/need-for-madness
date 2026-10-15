@@ -109,7 +109,7 @@ Fingerprint format v2 includes the newly explicit repair and match state. The
 2,000-tick practice regression fingerprint is `17632899657374495022`. The earlier
 model metadata correction preserves inherited polygon color/glass state, as the
 Java loader does. Existing movement, RNG, damage, and same-car collision fixtures
-remain unchanged. Wire protocol version 5 requires content agreement before
+remain unchanged. Wire protocol version 6 includes tick pacing in content agreement before
 starting and rejects earlier builds.
 
 The movement harness holds power at 98 each tick and isolates movement from

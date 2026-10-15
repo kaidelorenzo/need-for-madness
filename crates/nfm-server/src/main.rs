@@ -58,9 +58,10 @@ fn main() -> Result<(), Box<dyn Error>> {
         write!(&mut fingerprint, "{byte:02x}")?;
     }
     println!(
-        "Race: {} | {} laps | content {fingerprint}",
+        "Race: {} | {} laps | {} Hz | content {fingerprint}",
         definition.track().name,
-        definition.track().laps
+        definition.track().laps,
+        definition.tick_hz()
     );
 
     loop {

@@ -18,6 +18,10 @@ fn mismatched_stage_roster_seed_or_rules_never_start_the_race() {
             ..base.clone()
         },
         RaceOptions {
+            tick_hz: 60,
+            ..base.clone()
+        },
+        RaceOptions {
             seed: 77,
             ..base.clone()
         },

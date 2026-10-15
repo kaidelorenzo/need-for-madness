@@ -4,7 +4,7 @@ use crate::{
     protocol::{MAX_PACKET, Packet, authority_batch_size},
 };
 use nfm_sim::definition::RaceDefinition;
-use nfm_sim::{input::Input, race::TICK_HZ, rollback::HISTORY_FRAMES};
+use nfm_sim::{input::Input, rollback::HISTORY_FRAMES};
 use std::{
     collections::BTreeMap,
     io,
@@ -24,6 +24,7 @@ pub struct Server {
     session: u64,
     config: MatchConfig,
     content: [u8; 32],
+    broadcast_interval: Duration,
     peers: Vec<Peer>,
     finalized: BTreeMap<u32, Vec<Input>>,
     frame: u32,
@@ -63,6 +64,7 @@ impl Server {
             session,
             config,
             content: definition.fingerprint(),
+            broadcast_interval: Duration::from_secs_f64(1.0 / f64::from(definition.tick_hz())),
             peers: Vec::new(),
             finalized: BTreeMap::new(),
             frame: 0,
@@ -117,10 +119,9 @@ impl Server {
         }
         let advanced = self.frame > before;
         if !advanced
-            && self.last_broadcast.is_some_and(|last| {
-                now.saturating_duration_since(last)
-                    < Duration::from_secs_f64(1.0 / f64::from(TICK_HZ))
-            })
+            && self
+                .last_broadcast
+                .is_some_and(|last| now.saturating_duration_since(last) < self.broadcast_interval)
         {
             return Ok(());
         }

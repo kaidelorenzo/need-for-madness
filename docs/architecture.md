@@ -46,8 +46,8 @@ and checkpoint heights, and generates seeded procedural piles and boundaries.
 It performs no I/O. `nfm-content` supplies embedded or filesystem-backed models.
 The shipped text assets preserve their data with normalized whitespace.
 
-`RaceDefinition` freezes the track, per-player car definitions, rules, and RNG
-seed. Its BLAKE3 content fingerprint uses explicit lengths, integer endianness,
+`RaceDefinition` freezes the track, per-player car definitions, rules, RNG
+seed, and wall-clock tick rate. Its BLAKE3 content fingerprint uses explicit lengths, integer endianness,
 and float bits; it never hashes pointers, Debug output, or hash-map iteration.
 A single car selection can expand to the negotiated roster; a multi-car
 selection must specify every slot. `Simulation::from_definition` is the normal
@@ -83,8 +83,12 @@ produce ordinary input frames. No AI implementation is required by this layer.
 
 ## One tick
 
-The tick rate is 30 Hz. The legacy constants advance once per tick, without delta
-time multiplication. The chained schedule runs:
+The default tick rate is 30 Hz, configurable with `--tick-hz` from 1 to 240.
+This changes wall-clock pacing only; legacy constants and counters still advance
+once per tick, without delta-time multiplication. Running at 60 Hz doubles game
+speed. The rate is part of content agreement and survives roster expansion.
+The coordinator paces idle rebroadcasts at the selected rate; network retry and
+poll timers remain independent wall-clock timers. The chained schedule runs:
 
 1. All directed car-collision pairs, ordered by `PlayerId`.
 2. Each car's original movement logic, ordered by `PlayerId`.
@@ -130,7 +134,7 @@ when their vertices change; replay does not spawn duplicate particles or audio.
 
 ## UDP protocol
 
-`NFMR`, protocol version 5, precedes every packet. Integers use little endian.
+`NFMR`, protocol version 6, precedes every packet. Integers use little endian.
 Packets are limited to 1,200 bytes and frame batches to 32 entries. Unknown control
 bits, versions, malformed lengths, invalid slots, and trailing bytes are rejected.
 The packet types are:

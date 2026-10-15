@@ -11,6 +11,7 @@ pub struct RaceDefinition {
     track: Track,
     cars: Vec<Arc<CarDefinition>>,
     seed: u64,
+    tick_hz: u32,
     fingerprint: [u8; 32],
 }
 impl RaceDefinition {
@@ -25,6 +26,7 @@ impl RaceDefinition {
             track,
             cars,
             seed,
+            tick_hz: crate::race::TICK_HZ,
             fingerprint: [0; 32],
         };
         definition.fingerprint = definition.hash();
@@ -58,7 +60,23 @@ impl RaceDefinition {
             self.track.clone(),
             vec![self.cars[0].clone(); players.get()],
             self.seed,
-        )
+        )?
+        .with_tick_hz(self.tick_hz)
+    }
+    /// Set wall-clock pacing without changing legacy per-tick physics arithmetic.
+    /// # Errors
+    /// Rejects rates outside 1..=240 Hz.
+    pub fn with_tick_hz(mut self, tick_hz: u32) -> Result<Self, ModelError> {
+        if !(1..=240).contains(&tick_hz) {
+            return Err(ModelError::new(0, "tick rate must be 1..240 Hz"));
+        }
+        self.tick_hz = tick_hz;
+        self.fingerprint = self.hash();
+        Ok(self)
+    }
+    #[must_use]
+    pub fn tick_hz(&self) -> u32 {
+        self.tick_hz
     }
     #[must_use]
     pub fn track(&self) -> &Track {
@@ -84,8 +102,9 @@ impl RaceDefinition {
     }
     fn hash(&self) -> [u8; 32] {
         let mut hash = ContentHash(blake3::Hasher::new());
-        hash.bytes(b"NFM race content v1");
+        hash.bytes(b"NFM race content v2");
         hash.bytes(&self.seed.to_le_bytes());
+        hash.bytes(&self.tick_hz.to_le_bytes());
         let track = &self.track;
         hash.bytes(track.name.as_bytes());
         hash.int(i64::from(track.laps));

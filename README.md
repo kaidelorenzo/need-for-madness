@@ -29,6 +29,7 @@ directory. Use `--assets DIRECTORY` for a replacement tree with `models/` and
 | `--cars NAME[,NAME...]` | One built-in name/custom RAD path repeated, or one car per player |
 | `--players COUNT` | Offline roster or coordinator roster, 1–256 |
 | `--seed U64` | Shared simulation RNG seed |
+| `--tick-hz HZ` | Simulation pacing, 1–240 Hz; defaults to 30 |
 | `--laps COUNT` | Override the stage's lap count, 1–15 |
 | `--repairs COUNT\|unlimited` | Per-car repair limit; unlimited by default |
 
@@ -41,6 +42,13 @@ separate data from `CarDefine.java`; custom cars use the original `stat()` and
 `physics()` conversion. Stages resolve placed object models and their collision
 volumes, route markers, checkpoint heights, repair rings, seeded piles, boundaries,
 and starting grids. Invalid content fails before simulation starts.
+
+Simulation pacing is independent of display refresh. `--tick-hz 60` executes
+twice as many original physics steps per second, so it doubles game speed; it
+does not retune physics to preserve handling at a higher frequency. Damage/stunt
+counters and the 240-tick rollback window also run faster in wall-clock time.
+All peers and the coordinator must specify the same rate. Rendering interpolates
+between simulation states; camera smoothing uses elapsed time.
 
 ## Multiplayer
 

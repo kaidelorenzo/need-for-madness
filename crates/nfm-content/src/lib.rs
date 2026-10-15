@@ -8,7 +8,7 @@ use nfm_sim::{
     roster::PlayerCount,
 };
 use std::{collections::BTreeMap, error::Error, path::PathBuf, sync::Arc};
-pub const SELECTION_HELP: &str = "--stage NUMBER|PATH  --cars NAME[,NAME...]  --seed U64  --laps 1..15  --repairs COUNT|unlimited  --assets DIRECTORY";
+pub const SELECTION_HELP: &str = "--stage NUMBER|PATH  --cars NAME[,NAME...]  --seed U64  --tick-hz 1..240 (pacing only; default 30)  --laps 1..15  --repairs COUNT|unlimited  --assets DIRECTORY";
 type Result<T> = std::result::Result<T, Box<dyn Error>>;
 mod embedded;
 pub struct Catalog {
@@ -97,6 +97,7 @@ pub struct RaceOptions {
     pub stage: String,
     pub cars: Vec<String>,
     pub seed: u64,
+    pub tick_hz: u32,
     pub laps: Option<u8>,
     pub repair_limit: Option<u8>,
     pub directory: Option<PathBuf>,
@@ -107,6 +108,7 @@ impl Default for RaceOptions {
             stage: "1".into(),
             cars: vec!["2000tornados".into()],
             seed: 0,
+            tick_hz: nfm_sim::race::TICK_HZ,
             laps: None,
             repair_limit: None,
             directory: None,
@@ -126,6 +128,7 @@ impl RaceOptions {
             "--stage",
             "--cars",
             "--seed",
+            "--tick-hz",
             "--laps",
             "--repairs",
             "--assets",
@@ -144,6 +147,7 @@ impl RaceOptions {
                 }
             }
             "--seed" => self.seed = value.parse()?,
+            "--tick-hz" => self.tick_hz = value.parse()?,
             "--laps" => self.laps = Some(value.parse()?),
             "--repairs" => {
                 self.repair_limit = if value == "unlimited" {
@@ -191,6 +195,8 @@ impl RaceOptions {
         } else {
             cars
         };
-        Ok(Arc::new(RaceDefinition::new(track, cars, self.seed)?))
+        Ok(Arc::new(
+            RaceDefinition::new(track, cars, self.seed)?.with_tick_hz(self.tick_hz)?,
+        ))
     }
 }

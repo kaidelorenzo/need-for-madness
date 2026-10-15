@@ -141,3 +141,40 @@ fn agreement_hash_detects_modified_car_physics_and_geometry() {
         assert_ne!(baseline.fingerprint(), changed.fingerprint());
     }
 }
+
+#[test]
+fn tick_rate_changes_pacing_and_agreement_but_not_per_tick_physics() {
+    let normal = RaceOptions::default().selection().unwrap();
+    let mut options = RaceOptions::default();
+    assert!(
+        options
+            .argument("--tick-hz", &mut ["60".into()].into_iter())
+            .unwrap()
+    );
+    let fast = options.selection().unwrap();
+    assert_eq!(normal.tick_hz(), 30);
+    assert_eq!(fast.tick_hz(), 60);
+    assert_ne!(normal.fingerprint(), fast.fingerprint());
+    let players = PlayerCount::new(3).unwrap();
+    let fast = fast.for_players(players).unwrap();
+    assert_eq!(fast.tick_hz(), 60);
+    let mut a = Simulation::from_definition(&normal.for_players(players).unwrap());
+    let mut b = Simulation::from_definition(&fast);
+    for line in include_str!("fixtures/stage1.csv").lines() {
+        let (_, bits) = line.split_once(',').unwrap();
+        let input = nfm_sim::input::Input::from_bits(bits.parse().unwrap()).unwrap();
+        a.step([input; 3]);
+        b.step([input; 3]);
+        assert_eq!(a.snapshot(), b.snapshot());
+    }
+    for tick_hz in [0, 241] {
+        assert!(
+            RaceOptions {
+                tick_hz,
+                ..RaceOptions::default()
+            }
+            .selection()
+            .is_err()
+        );
+    }
+}
