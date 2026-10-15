@@ -72,6 +72,21 @@ fn a_recorded_original_race_finishes_and_replays_with_external_assets() {
     assert_eq!(embedded.fingerprint(), external.fingerprint());
     let mut original = Simulation::from_definition(&embedded);
     let mut replay = Simulation::from_definition(&external);
+    // Reviewed Rust regression baseline, not an original-Java parity fixture.
+    let expected = include_str!("fixtures/stage1-state.csv")
+        .lines()
+        .map(|line| {
+            let (tick, digest) = line.split_once(',').unwrap();
+            (
+                tick.parse::<usize>().unwrap(),
+                digest.parse::<u64>().unwrap(),
+            )
+        })
+        .collect::<Vec<_>>();
+    assert_eq!(
+        expected.len(),
+        include_str!("fixtures/stage1.csv").lines().count()
+    );
     // Fixed input recording on the original route; no bot runs during this test.
     for (index, line) in include_str!("fixtures/stage1.csv").lines().enumerate() {
         let (frame, bits) = line.split_once(',').unwrap();
@@ -80,8 +95,15 @@ fn a_recorded_original_race_finishes_and_replays_with_external_assets() {
         original.step([input]);
         replay.step([input]);
         assert_eq!(original.snapshot(), replay.snapshot(), "tick {index}");
+        assert_eq!(
+            (index, original.snapshot().digest()),
+            expected[index],
+            "simulation diverged after input tick {index}"
+        );
     }
     let snapshot = original.snapshot();
+    assert_eq!(snapshot.frame, 549);
+    assert_eq!(snapshot.digest(), 5_484_906_826_853_186_157);
     assert_eq!(snapshot.cars[0].progress.completed_laps, 1);
     assert!(snapshot.cars[0].progress.finished_at.is_some());
     assert_eq!(

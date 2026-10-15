@@ -89,6 +89,9 @@ Tests cover original content loading, independent Java physics/format fixtures,
 race rules, complete-state replay, repairs and outcomes across rollback, missing
 inputs, and bounded histories. Real UDP tests exercise direct/relay routes and
 loss/reordering separately. Compare snapshots at equal confirmed ticks.
+The recorded stage-1 race checks an expected state fingerprint after every tick
+and asserts its final result. CI runs the same suite on Linux, Windows, and macOS
+in debug and release builds.
 
 ## Development
 

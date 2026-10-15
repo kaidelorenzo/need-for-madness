@@ -209,7 +209,12 @@ check maximum packet batches for every supported roster size.
 
 Content tests load all original cars and drive every original stage for 240
 ticks. A fixed input recording completes stage 1 and reproduces identical state
-with embedded and filesystem assets. UDP tests also verify original-track,
+with embedded and filesystem assets. Every tick must match a checked-in state
+fingerprint, and the final state must declare a one-lap win after 549 ticks.
+These expectations are Rust regression baselines, not Java parity fixtures.
+Update them only after reviewing an intentional behavior change; tests never
+regenerate them. The same simulation/content/network suite runs in debug and
+release on Linux, Windows, and macOS. UDP tests also verify original-track,
 mixed-car convergence and rejection of mismatched content before startup.
 
 The graphical smoke test validates startup, renders the loaded car/track geometry,
