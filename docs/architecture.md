@@ -3,6 +3,7 @@
 ## Contents
 
 - [Ownership](#ownership)
+- [Car definitions and mutable state](#car-definitions-and-mutable-state)
 - [One tick](#one-tick)
 - [Prediction and rollback](#prediction-and-rollback)
 - [UDP protocol](#udp-protocol)
@@ -27,6 +28,43 @@ run without a window, GPU, wall clock, or sockets. Presentation uses separate
 entities identified by stable `PlayerId`, never by simulation `Entity` handles.
 The relay collects actual inputs; it does not distribute transforms or replacement
 physics states.
+
+## Car definitions and mutable state
+
+`CarDefinition` combines validated handling stats and a decoded `CarModel`.
+These definitions are immutable, reference-counted content, loaded before race
+creation. The application owns file I/O; parsing takes source text and returns
+line-numbered errors. Keep format decoding out of physics ticks and avoid a
+second model parser in the renderer.
+
+`Simulation::with_cars` takes definitions in player-slot order. Its private
+`CarRoster` resource supplies each car's own stats to driving and each directed
+collision pair. In a collision the attacker's stats determine its impulse,
+while the receiving car's stats determine its damage response, as in Java.
+The default constructors remain conveniences for identical Tornados.
+
+`Body`, `Mad`, and `Progress` contain rollback state. A body's polygon data
+initially shares the definition's immutable model; deformation uses copy-on-write
+and cannot modify the definition or an earlier snapshot. Definitions remain in
+the same simulation world across restoration. The renderer consumes the body's
+polygons and wheel anchors from snapshots; it does not construct a separate
+Tornado model.
+
+Do not add an inheritance hierarchy or a generic vehicle/physics framework.
+Add fields and small systems when actual track or race behavior needs them.
+Loaded track definitions should follow the same content/state boundary when
+stage loading is implemented.
+
+Current loading limits: only one model is bundled; all 16 built-in handling
+specs are available separately. The RAD decoder supports body geometry, color
+and glass state, scale directives, four wheel anchors, ground offset, and radius.
+Wheel meshes remain presentation approximations. Custom `stat`/`physics`
+blocks and object collision-tracker blocks are rejected pending dedicated
+decoders. This is not complete arbitrary-car or stage format support.
+
+Online clients still construct the default content. Before exposing custom
+online selections, add a shared race manifest and content fingerprints; a
+snapshot digest alone does not prove identical immutable car/track definitions.
 
 ## One tick
 
@@ -74,7 +112,7 @@ when their vertices change; replay does not spawn duplicate particles or audio.
 
 ## UDP protocol
 
-`NFMR`, protocol version 3, precedes every packet. Integers use little endian.
+`NFMR`, protocol version 4, precedes every packet. Integers use little endian.
 Packets are limited to 1,200 bytes and frame batches to 32 entries. Unknown control
 bits, versions, malformed lengths, invalid slots, and trailing bytes are rejected.
 The packet types are:

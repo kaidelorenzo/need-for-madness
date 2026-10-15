@@ -109,7 +109,15 @@ the reference directory argument.
 - [Physics provenance, fidelity, and determinism](docs/physics.md)
 - [Original material attribution](NOTICE.md)
 
-Current scope is the 2000 Tornados car on a procedural test course, rather than an
+The simulation now accepts immutable per-player car definitions with
+`Simulation::with_cars`. `CarDefinition::from_rad` decodes the supported RAD
+geometry subset and takes handling stats separately; `BUILTIN_SPECS` contains
+all 16 original built-in handling records. This API is covered by mixed-car
+rollback and Java collision fixtures. The game/network UI still uses the default
+Tornado; custom selection, custom handling blocks, stages, and content negotiation
+remain to be implemented.
+
+Current playable scope is the 2000 Tornados car on a procedural test course, rather than an
 import of every original car and stage. Rendering, audio effects, repair stations,
 and original AI are not parity targets for this slice. Linux x86_64 rendering and
 replay are tested here. CI includes the canonical headless replay on Linux,

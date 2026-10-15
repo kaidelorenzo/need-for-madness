@@ -19,7 +19,7 @@ use crate::random::PhysicsRandom;
 use crate::trig::{cos, sin};
 use bevy_ecs::prelude::Component;
 
-#[derive(Clone, Copy, Debug)]
+#[derive(Clone, Copy, Debug, PartialEq)]
 pub struct CarSpec {
     pub swits: [i32; 3],
     pub acelf: [f32; 3],
@@ -44,28 +44,7 @@ pub struct CarSpec {
 }
 
 /// CarDefine.java, car 0: 2000tornados. These are frame-based values, not SI units.
-pub const TORNADO: CarSpec = CarSpec {
-    swits: [50, 185, 282],
-    acelf: [11.0, 5.0, 3.0],
-    handb: 7,
-    airs: 1.0,
-    airc: 70,
-    turn: 6,
-    grip: 20.0,
-    bounce: 1.2,
-    flipy: -50,
-    powerloss: 2_500_000,
-    dammult: 0.75,
-    clrad: 3300,
-    msquash: 7,
-    maxmag: 7600,
-    moment: 1.3,
-    comprad: 0.5,
-    push: 2,
-    revpush: 2,
-    lift: 0,
-    revlift: 0,
-};
+pub const TORNADO: CarSpec = crate::car_stats::BUILTIN_SPECS[0];
 
 #[derive(Clone, Copy, Debug, PartialEq, Eq)]
 pub struct Geometry {

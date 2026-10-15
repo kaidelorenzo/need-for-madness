@@ -1,10 +1,12 @@
 //! Race rules are ECS state, independent from the legacy movement implementation.
 // Bevy systems receive their SystemParam values by value.
 #![allow(clippy::needless_pass_by_value)]
+use crate::car::CarDefinition;
 use crate::input::Input;
-use crate::physics::{Body, Geometry, Mad, TORNADO, Tracker};
+use crate::physics::{Body, Mad, Tracker};
 use crate::random::PhysicsRandom;
 use bevy_ecs::prelude::*;
+use std::sync::Arc;
 
 use crate::roster::PlayerCount;
 /// Original simulation values advance once per frame. Never multiply them by delta time.
@@ -86,6 +88,8 @@ impl Default for Track {
 pub struct Frame(pub u32);
 #[derive(Resource, Clone, Debug)]
 struct Controls(Vec<Input>);
+#[derive(Resource)]
+struct CarRoster(Vec<Arc<CarDefinition>>);
 
 #[derive(Clone, Debug, PartialEq)]
 pub struct CarSnapshot {
@@ -128,6 +132,20 @@ impl Simulation {
     /// Panics if the track has no checkpoints or no laps.
     #[must_use]
     pub fn with_players(track: Track, players: PlayerCount) -> Self {
+        let definition = CarDefinition::tornado();
+        Self::with_cars(track, vec![definition; players.get()]).expect("validated roster")
+    }
+
+    /// Create a race from immutable car definitions in stable player-slot order.
+    /// # Errors
+    /// Rejects an empty roster or one exceeding the player-ID capacity.
+    /// # Panics
+    /// Panics if the track has no checkpoints or no laps.
+    pub fn with_cars(
+        track: Track,
+        cars: Vec<Arc<CarDefinition>>,
+    ) -> Result<Self, crate::roster::InvalidPlayerCount> {
+        let players = PlayerCount::new(cars.len())?;
         assert!(!track.checkpoints.is_empty(), "a race needs checkpoints");
         assert!(track.laps > 0, "a race needs laps");
         let mut world = World::new();
@@ -135,33 +153,27 @@ impl Simulation {
         world.insert_resource(PhysicsRandom::default());
         world.insert_resource(Frame::default());
         world.insert_resource(Controls(vec![Input::NEUTRAL; players.get()]));
-        // ContO/Wheels decoding of 2000tornados.rad (idiv=205).
-        let geometry = Geometry {
-            keyx: [-65, 65, -65, 65],
-            keyz: [55, 55, -147, -147],
-            grat: 44,
-        };
-        let polygons: std::sync::Arc<[_]> = crate::model::tornado().into();
-        let max_radius = crate::model::max_radius(&polygons);
         let entities = (0..players.get())
             .map(|id| {
+                let definition = &cars[id];
+                let geometry = definition.geometry();
                 world
                     .spawn((
                         PlayerId(u8::try_from(id).expect("validated roster")),
                         Body {
                             x: if id % 2 == 0 { -300 } else { 300 },
-                            y: 206,
+                            y: 250 - geometry.grat,
                             z: -i32::try_from(id / 2).expect("bounded grid") * 600,
                             xz: 0,
                             xy: 0,
                             zy: 0,
                             wxz: 0,
                             geometry,
-                            polygons: polygons.clone(),
-                            max_radius,
+                            polygons: definition.model().polygons().clone(),
+                            max_radius: definition.model().max_radius(),
                         },
                         {
-                            let mut mad = Mad::for_geometry(geometry, TORNADO);
+                            let mut mad = Mad::for_geometry(geometry, definition.spec());
                             mad.dominate.resize(players.get(), false);
                             mad.caught.resize(players.get(), false);
                             mad
@@ -171,13 +183,14 @@ impl Simulation {
                     .id()
             })
             .collect();
+        world.insert_resource(CarRoster(cars));
         let mut schedule = Schedule::default();
         schedule.add_systems((collide, drive, advance_race, advance_frame).chain());
-        Self {
+        Ok(Self {
             world,
             schedule,
             entities,
-        }
+        })
     }
     /// # Panics
     /// Panics before advancing if inputs do not match the frozen roster.
@@ -231,6 +244,7 @@ impl Simulation {
 
 fn drive(
     controls: Res<Controls>,
+    roster: Res<CarRoster>,
     track: Res<Track>,
     mut random: ResMut<PhysicsRandom>,
     mut cars: Query<(&PlayerId, &mut Body, &mut Mad)>,
@@ -241,7 +255,7 @@ fn drive(
         mad.drive(
             controls.0[usize::from(id.0)],
             &mut body,
-            TORNADO,
+            roster.0[usize::from(id.0)].spec(),
             &track.trackers,
             &mut random,
         );
@@ -285,7 +299,11 @@ fn advance_frame(mut frame: ResMut<Frame>) {
     frame.0 += 1;
 }
 
-fn collide(mut random: ResMut<PhysicsRandom>, mut cars: Query<(&PlayerId, &mut Body, &mut Mad)>) {
+fn collide(
+    roster: Res<CarRoster>,
+    mut random: ResMut<PhysicsRandom>,
+    mut cars: Query<(&PlayerId, &mut Body, &mut Mad)>,
+) {
     let mut ordered = cars.iter_mut().collect::<Vec<_>>();
     ordered.sort_unstable_by_key(|(id, _, _)| **id);
     for i in 0..ordered.len() {
@@ -300,7 +318,7 @@ fn collide(mut random: ResMut<PhysicsRandom>, mut cars: Query<(&PlayerId, &mut B
                 let (left, right) = ordered.split_at_mut(i);
                 (&mut right[0], &mut left[j])
             };
-            let (_, body, mad) = a;
+            let (id, body, mad) = a;
             let (other_id, other_body, other_mad) = b;
             crate::collision::collide(
                 mad,
@@ -308,7 +326,10 @@ fn collide(mut random: ResMut<PhysicsRandom>, mut cars: Query<(&PlayerId, &mut B
                 other_mad,
                 other_body,
                 usize::from(other_id.0),
-                TORNADO,
+                [
+                    roster.0[usize::from(id.0)].spec(),
+                    roster.0[usize::from(other_id.0)].spec(),
+                ],
                 &mut random,
             );
         }

@@ -147,7 +147,7 @@ pub(super) fn sync_cars(
     }
     for car in &race.current.cars {
         if !present[usize::from(car.id.0)] {
-            spawn_car(&mut commands, &mut meshes, &mut materials, car.id.0);
+            spawn_car(&mut commands, &mut meshes, &mut materials, car);
         }
     }
 }
@@ -155,8 +155,9 @@ fn spawn_car(
     commands: &mut Commands,
     meshes: &mut Assets<Mesh>,
     materials: &mut Assets<StandardMaterial>,
-    id: u8,
+    snapshot: &nfm_sim::race::CarSnapshot,
 ) {
+    let id = snapshot.id.0;
     let color = if id == 0 {
         Color::srgb(0.25, 0.61, 0.95)
     } else {
@@ -169,7 +170,7 @@ fn spawn_car(
     });
     let tire = materials.add(Color::srgb(0.035, 0.035, 0.035));
     let wheel = meshes.add(Cylinder::new(0.26, 0.22));
-    let polygons: std::sync::Arc<[_]> = nfm_sim::model::tornado().into();
+    let polygons = snapshot.body.polygons.clone();
     let model = meshes.add(car_mesh(&polygons));
     commands
         .spawn((
@@ -181,15 +182,19 @@ fn spawn_car(
             Visibility::default(),
         ))
         .with_children(|car| {
-            for x in [-0.8, 0.8] {
-                for z in [-1.47, 0.55] {
-                    car.spawn((
-                        Mesh3d(wheel.clone()),
-                        MeshMaterial3d(tire.clone()),
-                        Transform::from_xyz(x, -0.18, z)
-                            .with_rotation(Quat::from_rotation_z(std::f32::consts::FRAC_PI_2)),
-                    ));
-                }
+            for (x, z) in snapshot
+                .body
+                .geometry
+                .keyx
+                .into_iter()
+                .zip(snapshot.body.geometry.keyz)
+            {
+                car.spawn((
+                    Mesh3d(wheel.clone()),
+                    MeshMaterial3d(tire.clone()),
+                    Transform::from_xyz(x as f32 / 100.0, -0.18, z as f32 / 100.0)
+                        .with_rotation(Quat::from_rotation_z(std::f32::consts::FRAC_PI_2)),
+                ));
             }
         });
 }

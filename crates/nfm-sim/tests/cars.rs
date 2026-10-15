@@ -1,0 +1,198 @@
+use nfm_sim::{
+    car::{BUILTIN_SPECS, CarDefinition},
+    input::Input,
+    model::CarModel,
+    physics::{CarSpec, Geometry, TORNADO},
+    race::{Simulation, Track},
+    rollback::Session,
+};
+use std::sync::Arc;
+
+const MODEL: &str = include_str!("../../../assets/cars/2000tornados.rad");
+
+#[test]
+fn decoded_tornado_matches_the_previous_geometry() {
+    let model = CarModel::parse(MODEL).unwrap();
+    assert_eq!(
+        model.geometry(),
+        Geometry {
+            keyx: [-65, 65, -65, 65],
+            keyz: [55, 55, -147, -147],
+            grat: 44,
+        }
+    );
+    assert!(!model.polygons().is_empty());
+    assert!(model.max_radius() > 0);
+}
+#[test]
+fn rad_scaling_preserves_the_original_wheel_and_body_conversion_order() {
+    let source = "idiv(125)\niwid(150)\nScaleX(80)\nScaleY(120)\nScaleZ(50)\n<p>\nc(1,2,3)\np(-10,2,4)\np(10,2,4)\np(10,4,-4)\n</p>\nw(-10,8,4,11,10,10)\nw(10,8,4,11,-10,10)\nw(-10,8,-4,0,10,10)\nw(10,8,-4,0,-10,10)";
+    let model = CarModel::parse(source).unwrap();
+    assert_eq!(model.polygons()[0].vertices[0], [-15, 3, 2]);
+    assert_eq!(model.polygons()[0].color, [1, 2, 3]);
+    assert_eq!(
+        model.geometry(),
+        Geometry {
+            keyx: [-10, 10, -10, 10],
+            keyz: [2, 2, -2, -2],
+            grat: 27,
+        }
+    );
+}
+#[test]
+fn malformed_external_content_is_rejected_before_race_creation() {
+    for bad in [
+        MODEL.replacen("c(133,186,255)", "c(999,186,255)", 1),
+        MODEL.replacen("idiv(205)", "idiv(0)", 1),
+        MODEL.replacen("p(-32,-10,55)", "p(999999,-10,55)", 1),
+        MODEL.replace("w(32,9,-72,0,-13,10)", ""),
+        format!("<p>\n{MODEL}"),
+        format!("{MODEL}\nphysics(1,2,3)"),
+        format!("{MODEL}\ntracks(1)"),
+        format!("{MODEL}\n<p>"),
+    ] {
+        assert!(CarModel::parse(&bad).is_err(), "accepted malformed model");
+    }
+    let error = CarModel::parse("<p>\np(1,2)\n").unwrap_err();
+    assert_eq!(error.line, 2);
+    assert!(
+        CarDefinition::from_rad(
+            MODEL,
+            CarSpec {
+                moment: f32::NAN,
+                ..TORNADO
+            }
+        )
+        .is_err()
+    );
+    assert!(
+        CarDefinition::from_rad(
+            MODEL,
+            CarSpec {
+                powerloss: 0,
+                ..TORNADO
+            }
+        )
+        .is_err()
+    );
+}
+#[test]
+fn mixed_car_race_preserves_definitions_through_rollback_without_mutating_assets() {
+    let original = CarDefinition::tornado();
+    let formula = Arc::new(CarDefinition::from_rad(MODEL, BUILTIN_SPECS[1]).unwrap());
+    let cars = vec![original.clone(), formula];
+    let mut reference = Simulation::with_cars(Track::default(), cars.clone()).unwrap();
+    let mut peer = Session::cooperative(Simulation::with_cars(Track::default(), cars).unwrap(), 0);
+    let initial_model = original.model().polygons().clone();
+    let up = Input::from_bits(Input::UP).unwrap();
+    for frame in 0..100 {
+        reference.step([up, up]);
+        peer.advance(up).unwrap();
+        if frame >= 7 {
+            peer.observe_remote(1, frame - 7, up).unwrap();
+        }
+    }
+    for frame in 93..100 {
+        peer.observe_remote(1, frame, up).unwrap();
+    }
+    assert_eq!(peer.confirmed_through(), Some(99));
+    assert_eq!(peer.snapshot(), reference.snapshot());
+    assert!(peer.rollbacks > 0);
+    assert_eq!(original.model().polygons(), &initial_model);
+    assert_ne!(
+        reference.snapshot().cars[0].physics.speed,
+        reference.snapshot().cars[1].physics.speed
+    );
+    assert!(Simulation::with_cars(Track::default(), vec![]).is_err());
+}
+
+fn integer(value: &str) -> i32 {
+    value.parse().unwrap()
+}
+fn float(value: &str) -> f32 {
+    f32::from_bits(u32::from_str_radix(value, 16).unwrap())
+}
+#[test]
+fn all_builtin_handling_stats_match_independently_executed_java() {
+    for (spec, line) in BUILTIN_SPECS
+        .iter()
+        .zip(include_str!("fixtures/car_stats.csv").lines())
+    {
+        let mut values = line.split(',').skip(1);
+        let mut next = || values.next().unwrap();
+        let expected = CarSpec {
+            swits: std::array::from_fn(|_| integer(next())),
+            acelf: std::array::from_fn(|_| float(next())),
+            handb: integer(next()),
+            airs: float(next()),
+            airc: integer(next()),
+            turn: integer(next()),
+            grip: float(next()),
+            bounce: float(next()),
+            flipy: integer(next()),
+            powerloss: integer(next()),
+            dammult: float(next()),
+            clrad: integer(next()),
+            msquash: integer(next()),
+            maxmag: integer(next()),
+            moment: float(next()),
+            comprad: float(next()),
+            push: integer(next()),
+            revpush: integer(next()),
+            lift: integer(next()),
+            revlift: integer(next()),
+        };
+        assert_eq!(*spec, expected);
+        assert!(values.next().is_none());
+    }
+    assert_eq!(
+        include_str!("fixtures/car_stats.csv").lines().count(),
+        BUILTIN_SPECS.len()
+    );
+}
+
+#[test]
+fn decoded_model_matches_extracted_java_geometry_and_metadata() {
+    let model = CarModel::parse(MODEL).unwrap();
+    let mut lines = include_str!("fixtures/model.csv").lines();
+    for polygon in model.polygons().iter() {
+        let fields = lines.next().unwrap().split(',').collect::<Vec<_>>();
+        assert_eq!(fields[0], "p");
+        assert_eq!(
+            polygon.color,
+            std::array::from_fn(|k| fields[k + 1].parse::<u8>().unwrap())
+        );
+        assert_eq!(polygon.glass, fields[4] == "1");
+        let expected = fields[5..]
+            .iter()
+            .map(|n| n.parse::<i32>().unwrap())
+            .collect::<Vec<_>>();
+        assert_eq!(
+            polygon
+                .vertices
+                .iter()
+                .flatten()
+                .copied()
+                .collect::<Vec<_>>(),
+            expected
+        );
+    }
+    let geometry = lines
+        .next()
+        .unwrap()
+        .split(',')
+        .skip(1)
+        .map(|n| n.parse::<i32>().unwrap())
+        .collect::<Vec<_>>();
+    assert_eq!(
+        geometry,
+        model
+            .geometry()
+            .keyx
+            .into_iter()
+            .chain(model.geometry().keyz)
+            .chain([model.geometry().grat, model.max_radius()])
+            .collect::<Vec<_>>()
+    );
+    assert!(lines.next().is_none());
+}

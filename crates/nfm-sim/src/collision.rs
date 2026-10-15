@@ -15,12 +15,13 @@ pub fn collide(
     b: &mut Mad,
     other: &mut Body,
     other_id: usize,
-    cd: CarSpec,
+    specs: [CarSpec; 2],
     rng: &mut PhysicsRandom,
 ) {
+    let [cd, target_spec] = specs;
     let (ax, ay, az) = points(body, a, cd, a.capsized);
     // The source tests the attacking car's capsized flag for both cars.
-    let (bx, by, bz) = points(other, b, cd, a.capsized);
+    let (bx, by, bz) = points(other, b, target_spec, a.capsized);
     let broadphase =
         f64::from(body.max_radius * body.max_radius + other.max_radius * other.max_radius) * 1.5;
     if f64::from(distance(
@@ -34,8 +35,12 @@ pub fn collide(
     {
         if !a.caught[other_id] && (a.speed != 0.0 || b.speed != 0.0) {
             let ours = (a.power * a.speed * cd.moment).abs();
-            let theirs = (b.power * b.speed * cd.moment).abs();
-            a.dominate[other_id] = ours > theirs;
+            let theirs = (b.power * b.speed * target_spec.moment).abs();
+            a.dominate[other_id] = if ours == theirs {
+                cd.moment > target_spec.moment
+            } else {
+                ours > theirs
+            };
             a.caught[other_id] = true;
         }
     } else if a.caught[other_id] {
@@ -48,30 +53,30 @@ pub fn collide(
     let dx = relative(a.scx, b.scx);
     let n3 = ((dz * dz + dx * dx) / 16.0) as i32;
     // Multiplayer collision envelope and multiplier from the original engine.
-    let radius = n3.wrapping_add(28000) as f32 * (cd.comprad + cd.comprad);
+    let radius = n3.wrapping_add(28000) as f32 * (target_spec.comprad + cd.comprad);
     for j in 0..4 {
         for k in 0..4 {
             if (distance(ax[j], bx[k], ay[j], by[k], az[j], bz[k]) as f32) < radius {
-                if (a.scx[j] * cd.moment).abs() > (b.scx[k] * cd.moment).abs() {
+                if (a.scx[j] * cd.moment).abs() > (b.scx[k] * target_spec.moment).abs() {
                     let n6 = (b.scx[k] * cd.revpush as f32).clamp(-300.0, 300.0);
                     let n7 = (a.scx[j] * cd.push as f32).clamp(-300.0, 300.0);
                     b.scx[k] += n7;
-                    b.reg_horizontal(k, n7 * cd.moment * 1.27, other, cd, rng, false);
+                    b.reg_horizontal(k, n7 * cd.moment * 1.27, other, target_spec, rng, false);
                     a.scx[j] -= n6;
                     a.reg_horizontal(j, -n6 * cd.moment * 1.27, body, cd, rng, false);
                     a.scy[j] -= cd.revlift as f32;
-                    b.regy(k, (cd.revlift * 7) as f32, other, cd, rng);
+                    b.regy(k, (cd.revlift * 7) as f32, other, target_spec, rng);
                     let _spark = rng.random() > rng.random();
                 }
-                if (a.scz[j] * cd.moment).abs() > (b.scz[k] * cd.moment).abs() {
+                if (a.scz[j] * cd.moment).abs() > (b.scz[k] * target_spec.moment).abs() {
                     let n12 = (b.scz[k] * cd.revpush as f32).clamp(-300.0, 300.0);
                     let n13 = (a.scz[j] * cd.push as f32).clamp(-300.0, 300.0);
                     b.scz[k] += n13;
-                    b.reg_horizontal(k, n13 * cd.moment * 1.27, other, cd, rng, true);
+                    b.reg_horizontal(k, n13 * cd.moment * 1.27, other, target_spec, rng, true);
                     a.scz[j] -= n12;
                     a.reg_horizontal(j, -n12 * cd.moment * 1.27, body, cd, rng, true);
                     a.scy[j] -= cd.revlift as f32;
-                    b.regy(k, (cd.revlift * 7) as f32, other, cd, rng);
+                    b.regy(k, (cd.revlift * 7) as f32, other, target_spec, rng);
                     let _spark = rng.random() > rng.random();
                 }
                 b.scy[k] -= cd.lift as f32;
@@ -150,8 +155,8 @@ mod tests {
             .lines()
             .enumerate()
         {
-            collide(&mut a, &mut c, &mut b, &mut d, 1, TORNADO, &mut rng);
-            collide(&mut b, &mut d, &mut a, &mut c, 0, TORNADO, &mut rng);
+            collide(&mut a, &mut c, &mut b, &mut d, 1, [TORNADO; 2], &mut rng);
+            collide(&mut b, &mut d, &mut a, &mut c, 0, [TORNADO; 2], &mut rng);
             let f: Vec<_> = line.split(',').collect();
             assert_eq!(
                 [a.dominate[1], a.caught[1], b.dominate[0], b.caught[0]],
@@ -167,6 +172,120 @@ mod tests {
                 .map(|s| u32::from_str_radix(s, 16).unwrap())
                 .collect::<Vec<_>>();
             assert_eq!(actual, expected, "step {step}");
+        }
+    }
+    #[test]
+    #[allow(clippy::many_single_char_names, clippy::too_many_lines)]
+    fn mixed_car_impulses_and_deformation_match_java() {
+        use crate::{car::BUILTIN_SPECS, model::Polygon};
+        let lines = include_str!("../tests/fixtures/mixed_collision.csv")
+            .lines()
+            .collect::<Vec<_>>();
+        for scenario in 0..3 {
+            let geometry = Geometry {
+                keyx: [-65, 65, -65, 65],
+                keyz: [55, 55, -147, -147],
+                grat: 44,
+            };
+            let mut c = Body {
+                x: -300,
+                y: 206,
+                z: 0,
+                xz: 0,
+                xy: 0,
+                zy: 0,
+                wxz: 0,
+                geometry,
+                polygons: vec![Polygon {
+                    vertices: vec![[-65, -50, 55], [-40, -44, 55], [-65, -50, 80]],
+                    color: [133, 186, 255],
+                    glass: false,
+                }]
+                .into(),
+                max_radius: 220,
+            };
+            let mut d = c.clone();
+            d.x = -180;
+            d.z = 80;
+            d.xz = 45;
+            d.geometry = Geometry {
+                keyx: [-80, 80, -80, 80],
+                keyz: [70, 70, -170, -170],
+                grat: 60,
+            };
+            d.polygons = vec![Polygon {
+                vertices: vec![[-80, -50, 70], [-55, -44, 70], [-80, -50, 95]],
+                color: [133, 186, 255],
+                glass: false,
+            }]
+            .into();
+            let mut a = Mad {
+                power: if scenario == 2 { 0.0 } else { 98.0 },
+                speed: if scenario == 2 { 1.0 } else { 120.0 },
+                capsized: scenario == 1,
+                ..Mad::default()
+            };
+            let mut b = Mad {
+                power: if scenario == 2 { 0.0 } else { 75.0 },
+                speed: if scenario == 2 { 1.0 } else { -45.0 },
+                ..Mad::default()
+            };
+            for k in 0..4 {
+                a.scx[k] = 40.0 + k as f32 * 3.0;
+                a.scz[k] = 120.0 - k as f32 * 4.0;
+                b.scx[k] = -20.0 + k as f32 * 2.0;
+                b.scz[k] = -30.0 - k as f32 * 3.0;
+            }
+            let mut rng = PhysicsRandom::default();
+            for step in 0..12 {
+                collide(
+                    &mut a,
+                    &mut c,
+                    &mut b,
+                    &mut d,
+                    1,
+                    [BUILTIN_SPECS[0], BUILTIN_SPECS[1]],
+                    &mut rng,
+                );
+                collide(
+                    &mut b,
+                    &mut d,
+                    &mut a,
+                    &mut c,
+                    0,
+                    [BUILTIN_SPECS[1], BUILTIN_SPECS[0]],
+                    &mut rng,
+                );
+                let fields = lines[scenario * 12 + step].split(',').collect::<Vec<_>>();
+                assert_eq!(
+                    [a.dominate[1], a.caught[1], b.dominate[0], b.caught[0]],
+                    std::array::from_fn(|k| fields[k + 1] == "1")
+                );
+                let actual = [a.scx, a.scy, a.scz, b.scx, b.scy, b.scz]
+                    .into_iter()
+                    .flatten()
+                    .map(f32::to_bits)
+                    .collect::<Vec<_>>();
+                let expected = fields[5..29]
+                    .iter()
+                    .map(|s| u32::from_str_radix(s, 16).unwrap())
+                    .collect::<Vec<_>>();
+                assert_eq!(actual, expected, "scenario={scenario}, step={step}");
+                let actual = [a.hitmag, a.squash, a.nbsq, b.hitmag, b.squash, b.nbsq]
+                    .into_iter()
+                    .chain(
+                        c.polygons
+                            .iter()
+                            .chain(d.polygons.iter())
+                            .flat_map(|p| p.vertices.iter().flatten().copied()),
+                    )
+                    .collect::<Vec<_>>();
+                let expected = fields[29..]
+                    .iter()
+                    .map(|s| s.parse::<i32>().unwrap())
+                    .collect::<Vec<_>>();
+                assert_eq!(actual, expected, "damage scenario={scenario}, step={step}");
+            }
         }
     }
 }

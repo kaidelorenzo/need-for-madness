@@ -38,6 +38,8 @@ fn main() -> Result<()> {
         "Medium.java",
         "CarDefine.java",
         "Trackers.java",
+        "ContO.java",
+        "Wheels.java",
     ]))?;
     let temporary = std::env::temp_dir().join(format!("nfm-oracle-{}", std::process::id()));
     fs::create_dir(&temporary)?;
@@ -79,6 +81,7 @@ fn generate(source: &Path, temp: &Path, root: &Path, write: bool) -> Result<()> 
     fs::copy(source.join("Trackers.java"), temp.join("Trackers.java"))?;
     car_spec(source, temp)?;
     medium(source, temp)?;
+    model_source(source, temp)?;
     let acceleration = between(
         &mad,
         "                float power = this.power;",
@@ -89,29 +92,7 @@ fn generate(source: &Path, temp: &Path, root: &Path, write: bool) -> Result<()> 
         include_str!("../../../tools/oracle/AccelerationOracle.java")
             .replace("@@ACCELERATION@@", acceleration),
     )?;
-    let templates = [
-        ("Stubs", include_str!("../../../tools/oracle/Stubs.java")),
-        ("Runner", include_str!("../../../tools/oracle/Runner.java")),
-        (
-            "DamageRunner",
-            include_str!("../../../tools/oracle/DamageRunner.java"),
-        ),
-        (
-            "CollisionRunner",
-            include_str!("../../../tools/oracle/CollisionRunner.java"),
-        ),
-        (
-            "RandomRunner",
-            include_str!("../../../tools/oracle/RandomRunner.java"),
-        ),
-        (
-            "TrigRunner",
-            include_str!("../../../tools/oracle/TrigRunner.java"),
-        ),
-    ];
-    for (name, text) in templates {
-        fs::write(temp.join(format!("{name}.java")), text)?;
-    }
+    write_runners(temp)?;
     let mut javac = Command::new(std::env::var_os("NFM_JAVAC").unwrap_or_else(|| "javac".into()));
     for entry in fs::read_dir(temp)? {
         let path = entry?.path();
@@ -120,6 +101,8 @@ fn generate(source: &Path, temp: &Path, root: &Path, write: bool) -> Result<()> 
         }
     }
     command(&mut javac)?;
+    let model_path = root.join("assets/cars/2000tornados.rad");
+    let model_path = model_path.to_str().ok_or("invalid model path")?;
     let cases = [
         ("AccelerationOracle", None, "acceleration"),
         ("Runner", None, "drive"),
@@ -130,6 +113,9 @@ fn generate(source: &Path, temp: &Path, root: &Path, write: bool) -> Result<()> 
         ("DamageRunner", None, "damage"),
         ("CollisionRunner", None, "collision"),
         ("TrigRunner", None, "trig"),
+        ("CarStatsRunner", None, "car_stats"),
+        ("ModelRunner", Some(model_path), "model"),
+        ("MixedCollisionRunner", None, "mixed_collision"),
     ];
     for (class, arg, name) in cases {
         let mut java = Command::new("java");
@@ -154,12 +140,65 @@ fn generate(source: &Path, temp: &Path, root: &Path, write: bool) -> Result<()> 
     }
     Ok(())
 }
+fn write_runners(temp: &Path) -> Result<()> {
+    let templates = [
+        ("Stubs", include_str!("../../../tools/oracle/Stubs.java")),
+        ("Runner", include_str!("../../../tools/oracle/Runner.java")),
+        (
+            "DamageRunner",
+            include_str!("../../../tools/oracle/DamageRunner.java"),
+        ),
+        (
+            "CollisionRunner",
+            include_str!("../../../tools/oracle/CollisionRunner.java"),
+        ),
+        (
+            "RandomRunner",
+            include_str!("../../../tools/oracle/RandomRunner.java"),
+        ),
+        (
+            "CarStatsRunner",
+            include_str!("../../../tools/oracle/CarStatsRunner.java"),
+        ),
+        (
+            "MixedCollisionRunner",
+            include_str!("../../../tools/oracle/MixedCollisionRunner.java"),
+        ),
+        (
+            "TrigRunner",
+            include_str!("../../../tools/oracle/TrigRunner.java"),
+        ),
+    ];
+    for (name, text) in templates {
+        fs::write(temp.join(format!("{name}.java")), text)?;
+    }
+    Ok(())
+}
 fn car_spec(source: &Path, temp: &Path) -> Result<()> {
     let source = fs::read_to_string(source.join("CarDefine.java"))?;
     let mut java = String::from("class CarDefine {\n");
     for name in [
-        "swits", "acelf", "handb", "airs", "airc", "turn", "grip", "bounce", "simag", "flipy",
-        "dammult", "clrad", "msquash", "moment", "comprad", "push", "revpush", "revlift", "lift",
+        "swits",
+        "acelf",
+        "handb",
+        "airs",
+        "airc",
+        "turn",
+        "grip",
+        "bounce",
+        "simag",
+        "flipy",
+        "powerloss",
+        "maxmag",
+        "dammult",
+        "clrad",
+        "msquash",
+        "moment",
+        "comprad",
+        "push",
+        "revpush",
+        "revlift",
+        "lift",
     ] {
         let marker = format!("this.{name} = new ");
         let start = source
@@ -175,6 +214,49 @@ fn car_spec(source: &Path, temp: &Path) -> Result<()> {
     }
     java.push('}');
     fs::write(temp.join("CarDefine.java"), java)?;
+    Ok(())
+}
+fn model_source(source: &Path, temp: &Path) -> Result<()> {
+    let cont = fs::read_to_string(source.join("ContO.java"))?;
+    let color = between(
+        &cont,
+        "                        if (string.startsWith(\"c(\"))",
+        "                        if (string.startsWith(\"gshadow\"))",
+    )?;
+    let vertex = between(
+        &cont,
+        "                        if (string.startsWith(\"p(\"))",
+        "                    }\n                    if (string.startsWith(\"</p>\"))",
+    )?;
+    let scale = between(
+        &cont,
+        "                if (string.startsWith(\"div(\"))",
+        "                if (string.startsWith(\"gwgr(\"))",
+    )?;
+    let wheel = between(
+        &cont,
+        "                if (string.startsWith(\"w(\") && n6 < 4)",
+        "                    wheels.make(",
+    )?;
+    let wheels = fs::read_to_string(source.join("Wheels.java"))?;
+    let ground = between(
+        &wheels,
+        "        this.ground = (int)(n3 + 13.0f * n11);",
+        "        int n12",
+    )?
+    .replace("this.ground", "ground");
+    let wheel = format!(
+        "{wheel}\nint n3wheel=(int)(this.getvalue(\"w\",string,1)*n4*array3[1]);\nint n7=(int)(this.getvalue(\"w\",string,5)*n4);\nfloat n11=n7/10.0f;\n{}\nn6++;}}",
+        ground.replace("n3 +", "n3wheel +")
+    );
+    let getvalue = between(&cont, "    public int getvalue(", "    public int getpy(")?;
+    let runner = include_str!("../../../tools/oracle/ModelRunner.java")
+        .replace("@@GETVALUE@@", getvalue)
+        .replace("@@COLOR@@", color)
+        .replace("@@VERTEX@@", vertex)
+        .replace("@@WHEEL@@", &wheel)
+        .replace("@@SCALE@@", scale);
+    fs::write(temp.join("ModelRunner.java"), runner)?;
     Ok(())
 }
 fn medium(source: &Path, temp: &Path) -> Result<()> {
