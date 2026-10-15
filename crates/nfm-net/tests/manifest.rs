@@ -62,9 +62,15 @@ fn mismatched_stage_roster_seed_or_rules_never_start_the_race() {
 }
 #[test]
 fn original_track_mixed_cars_and_seed_converge_on_both_routes() {
+    for tick_hz in [30, 120] {
+        assert_routes_converge(tick_hz);
+    }
+}
+fn assert_routes_converge(tick_hz: u32) {
     let options = RaceOptions {
         cars: vec!["formula7".into(), "king".into()],
         seed: 123,
+        tick_hz,
         ..RaceOptions::default()
     };
     let definition = definition(&options, 2);
@@ -86,10 +92,10 @@ fn original_track_mixed_cars_and_seed_converge_on_both_routes() {
         }
         assert!(clients.iter().all(Client::started));
         let mut reference = Simulation::from_definition(&definition);
-        for frame in 0..180 {
+        for frame in 0..tick_hz * 6 {
             let inputs = [
                 Input::from_bits(1).unwrap(),
-                Input::from_bits(if frame < 100 { 1 } else { 9 }).unwrap(),
+                Input::from_bits(if frame * 30 < 100 * tick_hz { 1 } else { 9 }).unwrap(),
             ];
             reference.step(inputs);
             for (client, input) in clients.iter_mut().zip(inputs) {
@@ -104,7 +110,10 @@ fn original_track_mixed_cars_and_seed_converge_on_both_routes() {
         }
         for client in &mut clients {
             client.poll().unwrap();
-            assert_eq!(client.session().unwrap().confirmed_through(), Some(179));
+            assert_eq!(
+                client.session().unwrap().confirmed_through(),
+                Some(tick_hz * 6 - 1)
+            );
             assert_eq!(client.session().unwrap().snapshot(), reference.snapshot());
         }
         digests.push(reference.snapshot().digest());

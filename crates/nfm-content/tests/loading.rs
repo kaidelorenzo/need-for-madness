@@ -103,7 +103,7 @@ fn a_recorded_original_race_finishes_and_replays_with_external_assets() {
     }
     let snapshot = original.snapshot();
     assert_eq!(snapshot.frame, 549);
-    assert_eq!(snapshot.digest(), 5_484_906_826_853_186_157);
+    assert_eq!(snapshot.digest(), 3_541_563_338_060_558_750);
     assert_eq!(snapshot.cars[0].progress.completed_laps, 1);
     assert!(snapshot.cars[0].progress.finished_at.is_some());
     assert_eq!(
@@ -143,7 +143,7 @@ fn agreement_hash_detects_modified_car_physics_and_geometry() {
 }
 
 #[test]
-fn tick_rate_changes_pacing_and_agreement_but_not_per_tick_physics() {
+fn tick_rate_is_validated_and_preserved_by_roster_expansion() {
     let normal = RaceOptions::default().selection().unwrap();
     let mut options = RaceOptions::default();
     assert!(
@@ -158,16 +158,7 @@ fn tick_rate_changes_pacing_and_agreement_but_not_per_tick_physics() {
     let players = PlayerCount::new(3).unwrap();
     let fast = fast.for_players(players).unwrap();
     assert_eq!(fast.tick_hz(), 60);
-    let mut a = Simulation::from_definition(&normal.for_players(players).unwrap());
-    let mut b = Simulation::from_definition(&fast);
-    for line in include_str!("fixtures/stage1.csv").lines() {
-        let (_, bits) = line.split_once(',').unwrap();
-        let input = nfm_sim::input::Input::from_bits(bits.parse().unwrap()).unwrap();
-        a.step([input; 3]);
-        b.step([input; 3]);
-        assert_eq!(a.snapshot(), b.snapshot());
-    }
-    for tick_hz in [0, 241] {
+    for tick_hz in [0, 29, 241] {
         assert!(
             RaceOptions {
                 tick_hz,

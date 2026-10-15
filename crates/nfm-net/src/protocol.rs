@@ -3,7 +3,7 @@ use crate::config::{MatchConfig, Routing};
 use nfm_sim::{input::Input, roster::PlayerCount};
 use std::net::{Ipv4Addr, Ipv6Addr, SocketAddr, SocketAddrV6};
 
-pub const VERSION: u8 = 6;
+pub const VERSION: u8 = 7;
 pub const MAX_FRAMES: usize = 32;
 pub const MAX_PACKET: usize = 1200;
 const MAGIC: &[u8; 4] = b"NFMR";

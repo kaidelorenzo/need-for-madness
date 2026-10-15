@@ -50,31 +50,44 @@ physics model or tidy their arithmetic without a reference comparison.
 
 ## Timestep and units
 
-Presentation uses elapsed time; rollback physics advances in fixed steps.
-The current physics values retain Java's per-update units, not SI units per
-second. Position changes, acceleration, grip, integer truncation, collision
-response, random draws, stunt counters and destruction delays all belong to one
-legacy step. One call to `Simulation::step` runs that full step.
+Presentation uses elapsed time; rollback physics advances in numbered fixed
+steps. The original 30 Hz update is the reference interval. `Step.scale` is
+`30 / tick_hz`; velocity values retain their Java units. Motion, acceleration,
+gravity, grip, air-control growth and angular rates use that scale. Fractional
+position and angle remainders prevent integer truncation from slowing short
+steps. The default step bypasses fractional accumulation to preserve Java
+rounding exactly.
 
-`--tick-hz` currently changes wall-clock pacing, not these units. At 60 Hz the
-same input recording reaches the same state after the same number of ticks,
-but in half the elapsed time. This option does not implement 60 Hz physics at
-normal game speed. Rendering more frequently already works without changing
-physics steps.
+The source's discrete steering, chassis alignment, stunt/power bookkeeping,
+destruction counters and rough-surface random impulses retain a 30 Hz cadence.
+An integer clock derived from the input frame and configured rate determines
+those boundaries, including rates such as 59 Hz. They are simulation time,
+not render frames. Contact projections and impulses are not multiplied as if
+all of them were continuous forces. Directed car pairs latch one impulse per
+reference interval, avoiding repeated overlap damage proportional to tick rate.
 
-A future conversion to normal-speed physics at different fixed rates requires
-separate treatment of continuous motion and discrete events. Continuous rates
-need explicit units and integration rules; timers need simulation-time semantics;
-integer quantization and random/event consumption need deliberate handling.
-Applying `dt` to every increment, or interpolating the result of a legacy step,
-does not preserve the solver's behavior.
+Wheel displacements and support state persist between short steps; reconstructing
+rigid wheels each time would erase partial ramp contact before chassis alignment.
+Pending wall contacts also persist until stunt bookkeeping consumes them.
+All fractional values, constraint offsets and latches are rollback state.
+The protocol requires identical rates, and rollback history retains eight seconds
+at every supported rate. The supported range is 30–240 Hz; coarser-than-original
+integration is rejected.
 
-Keep Java source links pinned to the reference commit beside ported routines.
-For any timestep conversion, retain the 30 Hz state-by-state regression baseline,
-then check meaningful behavior at each new rate. Matching 30 Hz does not imply
-that two 60 Hz steps equal one 30 Hz step: collisions, thresholds and rounding
-make that a separate behavior change to review. Fixed timestep and stable input
-indexing remain required for the supported rollback model.
+This is an adaptation of the original discrete solver, not a proof of equivalent
+continuous dynamics. Equal-time tests bound normal driving displacement error to
+4%, heading error to three degrees, and final speed error to two legacy units in
+the Tornado steering scenario. Handling-record braking tests allow one original
+braking increment around a reversal. Gravity, timer duration, high-rate contact
+resolution and rollback have separate checks. Per-rate state hashes detect
+regressions across the platform matrix.
+
+Higher-rate handling remains experimental: the stage-1 input recording still
+passes unchanged at 30 Hz, but its resampled higher-rate versions can miss a
+tight checkpoint after jumps. That discrepancy is not hidden by new golden
+fixtures. Further surface/airborne behavior work is needed before claiming
+near-identical complete-race handling across rates. Java source links remain
+pinned beside the adapted routines.
 
 ## Determinism
 
@@ -134,11 +147,14 @@ the checkpoint/repair predicates extracted from `Mad.drive`. These cover the
 legacy integer divisions and float/double conversion points, including custom
 car boundary values and capsized mixed-car collisions.
 
-Fingerprint format v2 includes the newly explicit repair and match state. The
-2,000-tick practice regression fingerprint is `17632899657374495022`. The earlier
+Fingerprint format v3 includes fractional integration and contact state. The
+2,000-tick practice regression fingerprint is `1221890063198756850`.
+The stage-1 state hashes changed to encode those fields; its original v2 hashes
+were separately checked before updating the encoding, with no 30 Hz physical
+state differences. The earlier
 model metadata correction preserves inherited polygon color/glass state, as the
 Java loader does. Existing movement, RNG, damage, and same-car collision fixtures
-remain unchanged. Wire protocol version 6 includes tick pacing in content agreement before
+remain unchanged. Wire protocol version 7 includes normalized tick rate in content agreement before
 starting and rejects earlier builds.
 
 The movement harness holds power at 98 each tick and isolates movement from

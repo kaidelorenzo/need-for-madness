@@ -38,9 +38,6 @@ use crate::{
     race::{Axis, CarRoster, Checkpoint, Frame, Progress, Track},
 };
 use bevy_ecs::prelude::*;
-// Frame-local scratch is overwritten by movement before any read after restore.
-#[derive(Component, Default)]
-pub(crate) struct Contact(pub bool);
 
 /// Original checkpoint envelope from Mad.drive, including gate height.
 #[must_use]
@@ -102,11 +99,25 @@ pub(crate) fn repair_cars(
     }
 }
 pub(crate) fn finish_stunts(
+    step: Res<crate::timestep::Step>,
     roster: Res<CarRoster>,
-    mut cars: Query<(&crate::race::PlayerId, &mut Body, &mut Mad, &Contact)>,
+    mut cars: Query<(
+        &crate::race::PlayerId,
+        &mut Body,
+        &mut Mad,
+        &mut crate::timestep::Integration,
+    )>,
 ) {
-    for (id, mut body, mut mad, contact) in &mut cars {
-        mad.stunts(&mut body, roster.0[usize::from(id.0)].spec(), contact.0);
+    if !step.legacy_tick {
+        return;
+    }
+    for (id, mut body, mut mad, mut integration) in &mut cars {
+        mad.stunts(
+            &mut body,
+            roster.0[usize::from(id.0)].spec(),
+            integration.wall_contact,
+        );
+        integration.wall_contact = false;
     }
 }
 pub(crate) fn update_results(

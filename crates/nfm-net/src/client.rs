@@ -3,12 +3,7 @@ use crate::{
     config::{MatchConfig, Routing},
     protocol::{MAX_FRAMES, MAX_PACKET, Packet},
 };
-use nfm_sim::{
-    definition::RaceDefinition,
-    input::Input,
-    race::Simulation,
-    rollback::{HISTORY_FRAMES, Session},
-};
+use nfm_sim::{definition::RaceDefinition, input::Input, race::Simulation, rollback::Session};
 use std::{
     collections::VecDeque,
     io,
@@ -187,7 +182,7 @@ impl Client {
                 if definition.players() != config.players || definition.fingerprint() != content {
                     return Err(io::Error::new(
                         io::ErrorKind::InvalidData,
-                        "race content mismatch: use identical track, car roster, seed, rules, and build",
+                        "race content mismatch: use identical track, car roster, seed, tick rate, rules, and build",
                     ));
                 }
                 if self.config.is_none() {
@@ -289,7 +284,7 @@ impl Client {
             let frame = session.frame();
             session.advance(input).map_err(io::Error::other)?;
             self.sent.push_back((frame, input));
-            while self.sent.len() > HISTORY_FRAMES {
+            while self.sent.len() > session.history_limit() {
                 self.sent.pop_front();
             }
             self.send_inputs()?;

@@ -8,7 +8,7 @@ use nfm_sim::{
     roster::PlayerCount,
 };
 use std::{collections::BTreeMap, error::Error, path::PathBuf, sync::Arc};
-pub const SELECTION_HELP: &str = "--stage NUMBER|PATH  --cars NAME[,NAME...]  --seed U64  --tick-hz 1..240 (pacing only; default 30)  --laps 1..15  --repairs COUNT|unlimited  --assets DIRECTORY";
+pub const SELECTION_HELP: &str = "--stage NUMBER|PATH  --cars NAME[,NAME...]  --seed U64  --tick-hz 30..240 (default 30)  --laps 1..15  --repairs COUNT|unlimited  --assets DIRECTORY";
 type Result<T> = std::result::Result<T, Box<dyn Error>>;
 mod embedded;
 pub struct Catalog {

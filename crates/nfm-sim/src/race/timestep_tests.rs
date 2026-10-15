@@ -1,0 +1,207 @@
+use super::*;
+use crate::{definition::RaceDefinition, rollback::Session};
+fn simulation(hz: u32, players: usize) -> Simulation {
+    Simulation::from_definition(
+        &RaceDefinition::new(
+            Track {
+                trackers: vec![],
+                ..Track::default()
+            },
+            vec![CarDefinition::tornado(); players],
+            0,
+        )
+        .unwrap()
+        .with_tick_hz(hz)
+        .unwrap(),
+    )
+}
+fn input(bits: u8) -> Input {
+    Input::from_bits(bits).unwrap()
+}
+#[test]
+fn equal_time_driving_and_turning_remain_close_across_rates() {
+    let mut baseline: Option<(i32, i32, i32, f32, f32)> = None;
+    for hz in [30, 60, 120, 240] {
+        let mut sim = simulation(hz, 1);
+        for frame in 0..hz * 10 {
+            sim.step([input(if (5 * hz..7 * hz).contains(&frame) {
+                9
+            } else {
+                1
+            })]);
+        }
+        let state = sim.snapshot();
+        let expected = match hz {
+            30 => 7_505_907_040_458_877_728,
+            60 => 16_153_420_644_129_411_421,
+            120 => 16_472_497_397_757_910_034,
+            240 => 13_989_901_861_833_335_942,
+            _ => unreachable!(),
+        };
+        assert_eq!(state.digest(), expected, "{hz} Hz regression state");
+        let car = &state.cars[0];
+        if let Some((x, z, yaw, speed, power)) = baseline {
+            let error = f64::from(car.body.x - x).hypot(f64::from(car.body.z - z));
+            let distance = f64::from(x + 300).hypot(f64::from(z));
+            assert!(
+                error < distance * 0.04,
+                "{hz} Hz travel: {error} / {distance}"
+            );
+            assert!((car.body.xz - yaw).abs() <= 3, "{hz} Hz steering");
+            assert!((car.physics.speed - speed).abs() < 2.0, "{hz} Hz speed");
+            assert_eq!(car.physics.power, power, "{hz} Hz power timing");
+        } else {
+            baseline = Some((
+                car.body.x,
+                car.body.z,
+                car.body.xz,
+                car.physics.speed,
+                car.physics.power,
+            ));
+        }
+        assert_eq!(car.physics.hitmag, 0);
+        assert_eq!(car.body.y, 206);
+    }
+}
+#[test]
+fn gravity_uses_elapsed_simulation_time() {
+    for hz in [30, 60, 120, 240] {
+        let mut sim = simulation(hz, 1);
+        sim.world.get_mut::<Body>(sim.entities[0]).unwrap().y = -20000;
+        for _ in 0..hz * 2 {
+            sim.step([Input::NEUTRAL]);
+        }
+        let state = sim.snapshot();
+        let car = &state.cars[0];
+        assert_eq!(car.physics.scy, [420.0; 4]);
+        assert!(
+            (-7390..=-7180).contains(&car.body.y),
+            "{hz} Hz fall: {}",
+            car.body.y
+        );
+        assert!(!car.physics.wtouch);
+    }
+}
+#[test]
+fn destruction_delay_is_the_same_duration_at_every_rate() {
+    for hz in [30, 59, 60, 120, 240] {
+        let mut sim = simulation(hz, 1);
+        sim.world.get_mut::<Mad>(sim.entities[0]).unwrap().hitmag = i32::MAX / 2;
+        let ticks = (8 * hz).div_ceil(30);
+        for _ in 0..ticks - 1 {
+            sim.step([Input::NEUTRAL]);
+            assert!(!sim.snapshot().cars[0].physics.dest);
+        }
+        sim.step([Input::NEUTRAL]);
+        assert!(sim.snapshot().cars[0].physics.dest, "{hz} Hz");
+    }
+}
+#[test]
+fn higher_rate_resolves_ground_contact_between_legacy_ticks() {
+    let mut first_contact = Vec::new();
+    for hz in [30, 240] {
+        let mut sim = simulation(hz, 1);
+        sim.world.get_mut::<Body>(sim.entities[0]).unwrap().y = 30;
+        sim.world.get_mut::<Mad>(sim.entities[0]).unwrap().scy = [100.0; 4];
+        for tick in 1..=hz {
+            sim.step([Input::NEUTRAL]);
+            if sim.snapshot().cars[0].physics.wtouch {
+                first_contact.push((tick, hz));
+                break;
+            }
+        }
+    }
+    assert_eq!(first_contact.len(), 2);
+    let (low, _) = first_contact[0];
+    let (high, _) = first_contact[1];
+    assert!(high < low * 8, "contacts: {first_contact:?}");
+    assert_ne!(high % 8, 0, "contact must resolve inside an original tick");
+}
+#[test]
+fn rollback_restores_fractional_motion_and_contact_cadence() {
+    for hz in [60, 120, 240] {
+        let mut baseline = simulation(hz, 2);
+        let mut session = Session::new(simulation(hz, 2), 0);
+        let controls = |frame: u32| {
+            [
+                input(1 | if frame / hz % 2 == 1 { 4 } else { 0 }),
+                input(if (frame / hz).is_multiple_of(2) { 1 } else { 2 }),
+            ]
+        };
+        for frame in 0..hz * 3 {
+            baseline.step(controls(frame));
+            session.advance(controls(frame)[0]).unwrap();
+            if frame >= 12 {
+                session.confirm(frame - 12, controls(frame - 12)).unwrap();
+            }
+        }
+        for frame in hz * 3 - 12..hz * 3 {
+            session.confirm(frame, controls(frame)).unwrap();
+        }
+        assert!(session.rollbacks > 0);
+        assert_eq!(session.snapshot(), baseline.snapshot(), "{hz} Hz");
+    }
+}
+
+#[test]
+fn rollback_history_retains_eight_seconds_at_higher_rates() {
+    for hz in [60, 240] {
+        let mut session = Session::new(simulation(hz, 1), 0);
+        assert_eq!(session.history_limit(), (hz * 8) as usize);
+        for _ in 0..hz * 8 {
+            session.advance(Input::NEUTRAL).unwrap();
+        }
+        assert_eq!(
+            session.advance(Input::NEUTRAL),
+            Err(crate::rollback::RollbackError::HistoryExhausted)
+        );
+    }
+}
+
+#[test]
+fn every_builtin_handling_record_has_similar_equal_time_acceleration_and_braking() {
+    for (index, car) in crate::catalog::CAR_NAMES.into_iter().enumerate() {
+        let definition = Arc::new(
+            CarDefinition::from_rad(
+                // Car geometry cannot affect this straight-line, level-ground scenario.
+                include_str!("../../../../assets/models/2000tornados.rad"),
+                crate::car::BUILTIN_SPECS[index],
+            )
+            .unwrap(),
+        );
+        let mut reference: Option<(i32, f32)> = None;
+        for hz in [30, 60, 120, 240] {
+            let race = RaceDefinition::new(
+                Track {
+                    trackers: vec![],
+                    ..Track::default()
+                },
+                vec![definition.clone()],
+                0,
+            )
+            .unwrap()
+            .with_tick_hz(hz)
+            .unwrap();
+            let mut sim = Simulation::from_definition(&race);
+            for tick in 0..hz * 5 {
+                sim.step([input(if tick < hz * 3 { 1 } else { 2 })]);
+            }
+            let state = sim.snapshot();
+            let c = &state.cars[0];
+            if let Some((z, speed)) = reference {
+                assert!(
+                    f64::from((c.body.z - z).abs()) < f64::from(z.abs()) * 0.04,
+                    "{car} at {hz} Hz: travel {} vs {z}",
+                    c.body.z
+                );
+                assert!(
+                    f64::from((c.physics.speed - speed).abs()) < f64::from(definition.spec().handb),
+                    "{car} at {hz} Hz: speed {} vs {speed}",
+                    c.physics.speed
+                );
+            } else {
+                reference = Some((c.body.z, c.physics.speed));
+            }
+        }
+    }
+}

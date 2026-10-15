@@ -20,7 +20,8 @@ pub fn collide(
     other_id: usize,
     specs: [CarSpec; 2],
     rng: &mut PhysicsRandom,
-) {
+) -> bool {
+    let mut contact = false;
     let [cd, target_spec] = specs;
     let (ax, ay, az) = points(body, a, cd, a.capsized);
     // The source tests the attacking car's capsized flag for both cars.
@@ -50,7 +51,7 @@ pub fn collide(
         a.caught[other_id] = false;
     }
     if !a.dominate[other_id] {
-        return;
+        return false;
     }
     let dz = relative(a.scz, b.scz);
     let dx = relative(a.scx, b.scx);
@@ -60,6 +61,7 @@ pub fn collide(
     for j in 0..4 {
         for k in 0..4 {
             if (distance(ax[j], bx[k], ay[j], by[k], az[j], bz[k]) as f32) < radius {
+                contact = true;
                 if (a.scx[j] * cd.moment).abs() > (b.scx[k] * target_spec.moment).abs() {
                     let n6 = (b.scx[k] * cd.revpush as f32).clamp(-300.0, 300.0);
                     let n7 = (a.scx[j] * cd.push as f32).clamp(-300.0, 300.0);
@@ -86,6 +88,7 @@ pub fn collide(
             }
         }
     }
+    contact
 }
 fn points(body: &Body, mad: &Mad, cd: CarSpec, capsized: bool) -> ([f32; 4], [f32; 4], [f32; 4]) {
     let mut x = std::array::from_fn(|k| (body.x + body.geometry.keyx[k]) as f32);

@@ -153,7 +153,7 @@ fn tick(keys: Res<ButtonInput<KeyCode>>, track: Res<Track>, mut race: ResMut<Rac
     if race.error.is_some() {
         return;
     }
-    if race.smoke && race.current.frame >= 180 {
+    if race.smoke && race.current.frame >= race.definition.tick_hz() * 6 {
         if let Mode::Online(client) = &race.mode
             && let Some(session) = client.session()
         {
@@ -233,7 +233,7 @@ fn exit(
     if race.smoke
         && matches!(race.mode, Mode::Offline(_))
         && !race.captured
-        && race.current.frame >= 90
+        && race.current.frame >= race.definition.tick_hz() * 3
     {
         use bevy::render::view::screenshot::{Screenshot, save_to_disk};
         commands
@@ -246,9 +246,10 @@ fn exit(
         Mode::Online(client) => client
             .session()
             .and_then(Session::confirmed_through)
-            .is_some_and(|frame| frame >= 179),
+            .is_some_and(|frame| frame >= race.definition.tick_hz() * 6 - 1),
     };
-    if keys.just_pressed(KeyCode::Escape) || (race.smoke && race.current.frame >= 180 && confirmed)
+    if keys.just_pressed(KeyCode::Escape)
+        || (race.smoke && race.current.frame >= race.definition.tick_hz() * 6 && confirmed)
     {
         if race.smoke {
             println!(

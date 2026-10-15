@@ -13,6 +13,9 @@ use crate::roster::PlayerCount;
 /// Original simulation values advance once per frame. Never multiply them by delta time.
 pub const TICK_HZ: u32 = 30;
 
+#[derive(Resource)]
+struct TickRate(u32);
+
 #[derive(Component, Clone, Copy, Debug, PartialEq, Eq, PartialOrd, Ord)]
 pub struct PlayerId(pub u8);
 
@@ -122,6 +125,7 @@ pub struct CarSnapshot {
     pub physics: Mad,
     pub progress: Progress,
     pub wheels: Arc<[crate::model::Wheel]>,
+    pub integration: crate::timestep::Integration,
 }
 
 #[derive(Clone, Debug, PartialEq)]
@@ -157,6 +161,7 @@ impl Simulation {
             Self::with_cars(definition.track().clone(), definition.cars().to_vec())
                 .expect("validated race definition");
         *simulation.world.resource_mut::<PhysicsRandom>() = PhysicsRandom::new(definition.seed());
+        simulation.world.resource_mut::<TickRate>().0 = definition.tick_hz();
         simulation
     }
 
@@ -190,6 +195,8 @@ impl Simulation {
         world.insert_resource(track);
         world.insert_resource(PhysicsRandom::default());
         world.insert_resource(Frame::default());
+        world.insert_resource(TickRate(TICK_HZ));
+        world.insert_resource(crate::timestep::Step::LEGACY);
         world.insert_resource(Controls(vec![Input::NEUTRAL; players.get()]));
         let entities = (0..players.get())
             .map(|id| {
@@ -223,7 +230,10 @@ impl Simulation {
                             },
                             ..Progress::default()
                         },
-                        crate::rules::Contact::default(),
+                        crate::timestep::Integration {
+                            contacts: vec![false; players.get()],
+                            ..Default::default()
+                        },
                     ))
                     .id()
             })
@@ -258,7 +268,13 @@ impl Simulation {
             .resource_mut::<Controls>()
             .0
             .clone_from_slice(inputs);
+        *self.world.resource_mut::<crate::timestep::Step>() =
+            crate::timestep::Step::at(self.frame(), self.world.resource::<TickRate>().0);
         self.schedule.run(&mut self.world);
+    }
+    #[must_use]
+    pub fn tick_hz(&self) -> u32 {
+        self.world.resource::<TickRate>().0
     }
     #[must_use]
     pub fn player_count(&self) -> usize {
@@ -286,6 +302,11 @@ impl Simulation {
                     .model()
                     .wheels()
                     .clone(),
+                    integration: self
+                        .world
+                        .get::<crate::timestep::Integration>(e)
+                        .expect("fixed roster")
+                        .clone(),
                     body: self.world.get::<Body>(e).expect("fixed roster").clone(),
                     physics: self.world.get::<Mad>(e).expect("fixed roster").clone(),
                     progress: self.world.get::<Progress>(e).expect("fixed roster").clone(),
@@ -298,7 +319,12 @@ impl Simulation {
         for car in &state.cars {
             self.world
                 .entity_mut(self.entities[usize::from(car.id.0)])
-                .insert((car.body.clone(), car.physics.clone(), car.progress.clone()));
+                .insert((
+                    car.body.clone(),
+                    car.physics.clone(),
+                    car.progress.clone(),
+                    car.integration.clone(),
+                ));
         }
         *self.world.resource_mut::<RaceState>() = state.race.clone();
         self.world.resource_mut::<Frame>().0 = state.frame;
@@ -311,18 +337,27 @@ fn drive(
     roster: Res<CarRoster>,
     track: Res<Track>,
     mut random: ResMut<PhysicsRandom>,
-    mut cars: Query<(&PlayerId, &mut Body, &mut Mad, &mut crate::rules::Contact)>,
+    step: Res<crate::timestep::Step>,
+    mut cars: Query<(
+        &PlayerId,
+        &mut Body,
+        &mut Mad,
+        &mut crate::timestep::Integration,
+    )>,
 ) {
     let mut ordered = cars.iter_mut().collect::<Vec<_>>();
     ordered.sort_unstable_by_key(|(id, _, _, _)| **id);
-    for (id, mut body, mut mad, mut contact) in ordered {
-        contact.0 = mad.drive_movement(
+    for (id, mut body, mut mad, mut integration) in ordered {
+        let wall_contact = mad.drive_step(
             controls.0[usize::from(id.0)],
             &mut body,
             roster.0[usize::from(id.0)].spec(),
             &track.trackers,
             &mut random,
+            *step,
+            &mut integration,
         );
+        integration.wall_contact |= wall_contact;
     }
 }
 fn advance_race(
@@ -360,11 +395,22 @@ fn advance_frame(mut frame: ResMut<Frame>) {
 
 fn collide(
     roster: Res<CarRoster>,
+    step: Res<crate::timestep::Step>,
     mut random: ResMut<PhysicsRandom>,
-    mut cars: Query<(&PlayerId, &mut Body, &mut Mad)>,
+    mut cars: Query<(
+        &PlayerId,
+        &mut Body,
+        &mut Mad,
+        &mut crate::timestep::Integration,
+    )>,
 ) {
     let mut ordered = cars.iter_mut().collect::<Vec<_>>();
-    ordered.sort_unstable_by_key(|(id, _, _)| **id);
+    ordered.sort_unstable_by_key(|(id, _, _, _)| **id);
+    if step.legacy_start {
+        for (_, _, _, integration) in &mut ordered {
+            integration.contacts.fill(false);
+        }
+    }
     for i in 0..ordered.len() {
         for j in 0..ordered.len() {
             if i == j {
@@ -377,9 +423,12 @@ fn collide(
                 let (left, right) = ordered.split_at_mut(i);
                 (&mut right[0], &mut left[j])
             };
-            let (id, body, mad) = a;
-            let (other_id, other_body, other_mad) = b;
-            crate::collision::collide(
+            let (id, body, mad, integration) = a;
+            let (other_id, other_body, other_mad, _) = b;
+            if integration.contacts[usize::from(other_id.0)] {
+                continue;
+            }
+            integration.contacts[usize::from(other_id.0)] = crate::collision::collide(
                 mad,
                 body,
                 other_mad,
@@ -444,3 +493,5 @@ fn grid_position(track: &Track, id: usize) -> crate::stage::GridPosition {
 
 #[cfg(test)]
 mod tests;
+#[cfg(test)]
+mod timestep_tests;

@@ -5,6 +5,8 @@ use crate::{
 };
 use std::collections::{BTreeMap, VecDeque};
 
+pub const HISTORY_SECONDS: u32 = 8;
+/// Default-rate capacity; sessions scale their capacity to retain eight seconds.
 pub const HISTORY_FRAMES: usize = 240;
 
 #[derive(Clone, Copy, Debug, PartialEq, Eq)]
@@ -31,6 +33,7 @@ struct History {
 
 pub struct Session {
     cooperative: bool,
+    history_limit: usize,
     simulation: Simulation,
     history: VecDeque<History>,
     authority: BTreeMap<u32, Vec<Input>>,
@@ -51,6 +54,8 @@ impl Session {
         assert!(local_player < count);
         Self {
             cooperative: false,
+            history_limit: usize::try_from(simulation.tick_hz() * HISTORY_SECONDS)
+                .expect("bounded tick rate"),
             simulation,
             history: VecDeque::new(),
             authority: BTreeMap::new(),
@@ -98,6 +103,10 @@ impl Session {
         Ok(())
     }
     #[must_use]
+    pub fn history_limit(&self) -> usize {
+        self.history_limit
+    }
+    #[must_use]
     pub fn frame(&self) -> u32 {
         self.simulation.frame()
     }
@@ -114,7 +123,7 @@ impl Session {
     /// # Errors
     /// Returns `HistoryExhausted` if unconfirmed inputs fill the replay window.
     pub fn advance(&mut self, input: Input) -> Result<(), RollbackError> {
-        if self.history.len() >= HISTORY_FRAMES {
+        if self.history.len() >= self.history_limit {
             return Err(RollbackError::HistoryExhausted);
         }
         self.local.insert(self.frame(), input);
@@ -173,7 +182,7 @@ impl Session {
             // Pruned finalized frames cannot change the simulation.
             return Ok(());
         }
-        if u64::from(frame) > u64::from(self.frame()) + HISTORY_FRAMES as u64 {
+        if u64::from(frame) > u64::from(self.frame()) + self.history_limit as u64 {
             return Err(RollbackError::AuthorityTooFarAhead);
         }
         if frame < self.frame() && !self.history.iter().any(|h| h.before.frame == frame) {
@@ -201,7 +210,7 @@ impl Session {
         {
             return Ok(());
         }
-        if u64::from(frame) > u64::from(self.frame()) + HISTORY_FRAMES as u64 {
+        if u64::from(frame) > u64::from(self.frame()) + self.history_limit as u64 {
             return Err(RollbackError::AuthorityTooFarAhead);
         }
         if self.observed[player].contains_key(&frame) {

@@ -65,10 +65,10 @@ impl RaceDefinition {
     }
     /// Set wall-clock pacing without changing legacy per-tick physics arithmetic.
     /// # Errors
-    /// Rejects rates outside 1..=240 Hz.
+    /// Rejects rates outside 30..=240 Hz.
     pub fn with_tick_hz(mut self, tick_hz: u32) -> Result<Self, ModelError> {
-        if !(1..=240).contains(&tick_hz) {
-            return Err(ModelError::new(0, "tick rate must be 1..240 Hz"));
+        if !(30..=240).contains(&tick_hz) {
+            return Err(ModelError::new(0, "tick rate must be 30..240 Hz"));
         }
         self.tick_hz = tick_hz;
         self.fingerprint = self.hash();
@@ -102,7 +102,7 @@ impl RaceDefinition {
     }
     fn hash(&self) -> [u8; 32] {
         let mut hash = ContentHash(blake3::Hasher::new());
-        hash.bytes(b"NFM race content v2");
+        hash.bytes(b"NFM race content v3");
         hash.bytes(&self.seed.to_le_bytes());
         hash.bytes(&self.tick_hz.to_le_bytes());
         let track = &self.track;

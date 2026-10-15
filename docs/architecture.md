@@ -63,8 +63,11 @@ remain in the same simulation world across restoration.
 Snapshots include repair-entry latches, remaining repairs, elimination/finish
 times, standings, and the declared outcome. Deformed polygon data uses
 copy-on-write and cannot alter a car definition or an earlier snapshot.
-`Contact` is frame-local scratch: movement overwrites it before any subsequent
-read, including after restoration.
+`Integration` holds fractional position/rotation, retained wheel-constraint
+displacements, support state, pair-contact latches and pending wall contacts.
+Those values affect future physics and are included in snapshots and digests.
+The legacy phase is derived from integer tick count and the immutable rate; it
+never depends on a wall clock.
 
 The renderer consumes loaded object models and snapshot car geometry/wheels.
 It owns disposable mesh/material caches and never creates physics definitions.
@@ -83,12 +86,18 @@ produce ordinary input frames. No AI implementation is required by this layer.
 
 ## One tick
 
-The default tick rate is 30 Hz, configurable with `--tick-hz` from 1 to 240.
-This changes wall-clock pacing only; legacy constants and counters still advance
-once per tick, without delta-time multiplication. Running at 60 Hz doubles game
-speed. The rate is part of content agreement and survives roster expansion.
+The default tick rate is 30 Hz, configurable with `--tick-hz` from 30 to 240.
+The fixed delta is represented as `30 / tick_hz` in legacy-frame units. Movement,
+forces and continuous controls use this scale. Integer clock boundaries retain
+the original cadence for discrete steering/chassis recurrences, stunt counters,
+power bookkeeping, destruction delay and rough-surface random impulses. Wheel
+constraint displacement persists between short steps until chassis alignment.
+Each directed pair can produce one impulse per original-frame interval; contact
+can first resolve inside that interval, rather than waiting for its end. This
+prevents sustained overlap from multiplying impulses with rate.
 The coordinator paces idle rebroadcasts at the selected rate; network retry and
-poll timers remain independent wall-clock timers. The chained schedule runs:
+poll timers remain independent wall-clock timers.
+The chained schedule runs:
 
 1. All directed car-collision pairs, ordered by `PlayerId`.
 2. Each car's original movement logic, ordered by `PlayerId`.
@@ -122,8 +131,7 @@ Server arbitration is unnecessary. The explicit server-authority Session API
 remains available for offline/reference tests, but networking uses cooperative
 sessions.
 
-Only a contiguous confirmed prefix can be discarded. History is bounded at 240
-frames. An unresponsive peer eventually exhausts that window and stops prediction
+Only a contiguous confirmed prefix can be discarded. History is bounded at eight seconds (240 frames at 30 Hz, 1,920 at 240 Hz). An unresponsive peer eventually exhausts that window and stops prediction
 with an explicit error; guesses never become permanent due to a clock deadline.
 Clients advance one simulation tick per fixed update. There is no server-clock
 catch-up that invents additional local input frames.
@@ -134,7 +142,7 @@ when their vertices change; replay does not spawn duplicate particles or audio.
 
 ## UDP protocol
 
-`NFMR`, protocol version 6, precedes every packet. Integers use little endian.
+`NFMR`, protocol version 7, precedes every packet. Integers use little endian.
 Packets are limited to 1,200 bytes and frame batches to 32 entries. Unknown control
 bits, versions, malformed lengths, invalid slots, and trailing bytes are rejected.
 The packet types are:
@@ -225,3 +233,12 @@ The graphical smoke test validates startup, renders the loaded car/track geometr
 captures a screenshot, advances the simulation, and exits successfully. The
 cross-platform CI matrix is configured; mixed-platform determinism remains a
 qualification target until those jobs have actually passed.
+
+Fixed-timestep tests compare equal-duration driving, steering, gravity and
+braking at 30/60/120/240 Hz, check destruction timing also at 59 Hz, verify that
+contacts resolve between legacy boundaries, and restore fractional state through
+rollback. Driving regression hashes are fixed independently for each rate and
+run in the same platform matrix. These tests do not establish cross-rate
+trajectory equivalence on jump-heavy tracks; higher-rate handling remains
+experimental. A rate change can alter physical event order, rather than merely
+changing rendered frames.

@@ -4,7 +4,7 @@ use crate::{
     protocol::{MAX_PACKET, Packet, authority_batch_size},
 };
 use nfm_sim::definition::RaceDefinition;
-use nfm_sim::{input::Input, rollback::HISTORY_FRAMES};
+use nfm_sim::{input::Input, rollback::HISTORY_SECONDS};
 use std::{
     collections::BTreeMap,
     io,
@@ -25,6 +25,7 @@ pub struct Server {
     config: MatchConfig,
     content: [u8; 32],
     broadcast_interval: Duration,
+    history_limit: u32,
     peers: Vec<Peer>,
     finalized: BTreeMap<u32, Vec<Input>>,
     frame: u32,
@@ -64,6 +65,7 @@ impl Server {
             session,
             config,
             content: definition.fingerprint(),
+            history_limit: definition.tick_hz() * HISTORY_SECONDS,
             broadcast_interval: Duration::from_secs_f64(1.0 / f64::from(definition.tick_hz())),
             peers: Vec::new(),
             finalized: BTreeMap::new(),
@@ -231,7 +233,7 @@ impl Server {
         let mut accepted = Vec::with_capacity(frames.len());
         for (frame, input) in frames {
             if frame >= self.frame
-                && u64::from(frame) < u64::from(self.frame) + HISTORY_FRAMES as u64
+                && u64::from(frame) < u64::from(self.frame) + u64::from(self.history_limit)
             {
                 let first = *peer.pending.entry(frame).or_insert(input);
                 accepted.push((frame, first));
@@ -256,7 +258,7 @@ impl Server {
         for (id, peer) in self.peers.iter().enumerate() {
             self.send_welcome(id)?;
             let from = peer.ack.map_or(0, |n| n + 1);
-            if self.frame.saturating_sub(from) > u32::try_from(HISTORY_FRAMES).unwrap_or(u32::MAX) {
+            if self.frame.saturating_sub(from) > self.history_limit {
                 return Err(io::Error::new(
                     io::ErrorKind::TimedOut,
                     "client exceeded rollback history; restart match",

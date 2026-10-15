@@ -31,7 +31,7 @@ impl Digest {
     }
 }
 impl Snapshot {
-    /// Fingerprint protocol v2: every mutable simulation field, in canonical order.
+    /// Fingerprint protocol v3: every mutable simulation field, in canonical order.
     #[must_use]
     pub fn digest(&self) -> u64 {
         let mut d = Digest(0xcbf2_9ce4_8422_2325);
@@ -115,6 +115,7 @@ impl Snapshot {
             for &flag in m.dominate.iter().chain(&m.caught) {
                 d.flag(flag);
             }
+            digest_integration(&mut d, &car.integration);
             digest_progress(&mut d, &car.progress);
         }
         digest_race(&mut d, &self.race);
@@ -151,5 +152,21 @@ fn digest_race(d: &mut Digest, race: &crate::race::RaceState) {
                 crate::race::Victory::Elimination => 1,
             });
         }
+    }
+}
+
+fn digest_integration(d: &mut Digest, integration: &crate::timestep::Integration) {
+    for &value in integration.position.iter().chain(&integration.angles) {
+        d.float(value);
+    }
+    for &value in integration.wheels.iter().flatten() {
+        d.float(value);
+    }
+    for &value in &integration.support {
+        d.flag(value);
+    }
+    d.flag(integration.wall_contact);
+    for &contact in &integration.contacts {
+        d.flag(contact);
     }
 }

@@ -216,13 +216,17 @@ impl Mad {
 
     /// Mad.drive, longitudinal branch (Java lines 440–492). Integer division is intentional.
     pub fn accelerate(&mut self, input: Input, cd: CarSpec) {
+        self.accelerate_scaled(input, cd, 1.0);
+    }
+
+    fn accelerate_scaled(&mut self, input: Input, cd: CarSpec, dt: f32) {
         if self.dest {
             return;
         }
         let power = self.power.max(40.0);
         if input.pressed(Input::DOWN) {
             if self.speed > 0.0 {
-                self.speed -= (cd.handb / 2) as f32;
+                self.speed -= (cd.handb / 2) as f32 * dt;
             } else {
                 let mut n8 = 0;
                 for l in 0..2 {
@@ -233,7 +237,7 @@ impl Mad {
                     }
                 }
                 if n8 != 2 {
-                    self.speed -= cd.acelf[n8] / 2.0 + power * cd.acelf[n8] / 196.0;
+                    self.speed -= (cd.acelf[n8] / 2.0 + power * cd.acelf[n8] / 196.0) * dt;
                 } else {
                     self.speed = -((cd.swits[1] / 2) as f32 + power * cd.swits[1] as f32 / 196.0);
                 }
@@ -241,7 +245,7 @@ impl Mad {
         }
         if input.pressed(Input::UP) {
             if self.speed < 0.0 {
-                self.speed += cd.handb as f32;
+                self.speed += cd.handb as f32 * dt;
             } else {
                 let mut n9 = 0;
                 for n10 in 0..3 {
@@ -252,7 +256,7 @@ impl Mad {
                     }
                 }
                 if n9 != 3 {
-                    self.speed += cd.acelf[n9] / 2.0 + power * cd.acelf[n9] / 196.0;
+                    self.speed += (cd.acelf[n9] / 2.0 + power * cd.acelf[n9] / 196.0) * dt;
                 } else {
                     self.speed = (cd.swits[2] / 2) as f32 + power * cd.swits[2] as f32 / 196.0;
                 }
@@ -260,9 +264,9 @@ impl Mad {
         }
         if input.pressed(Input::HANDBRAKE) && self.speed.abs() > cd.handb as f32 {
             if self.speed < 0.0 {
-                self.speed += cd.handb as f32;
+                self.speed += cd.handb as f32 * dt;
             } else {
-                self.speed -= cd.handb as f32;
+                self.speed -= cd.handb as f32 * dt;
             }
         }
     }
@@ -290,6 +294,35 @@ impl Mad {
         trackers: &[Tracker],
         rng: &mut PhysicsRandom,
     ) -> bool {
+        self.drive_step(
+            control,
+            body,
+            cd,
+            trackers,
+            rng,
+            crate::timestep::Step::LEGACY,
+            &mut crate::timestep::Integration::default(),
+        )
+    }
+
+    // Same Java branch ordering; dt scales rates, not contact impulses or projections.
+    #[allow(clippy::too_many_arguments)]
+    pub(crate) fn drive_step(
+        &mut self,
+        control: Input,
+        body: &mut Body,
+        cd: CarSpec,
+        trackers: &[Tracker],
+        rng: &mut PhysicsRandom,
+        step: crate::timestep::Step,
+        integration: &mut crate::timestep::Integration,
+    ) -> bool {
+        let dt = step.scale;
+        if step.legacy_start {
+            integration.support = [self.mtouch, self.wtouch, self.gtouch];
+        } else {
+            [self.mtouch, self.wtouch, self.gtouch] = integration.support;
+        }
         let up = control.pressed(Input::UP);
         let down = control.pressed(Input::DOWN);
         let left = control.pressed(Input::LEFT);
@@ -380,12 +413,12 @@ impl Mad {
                         self.ucomp *= cd.airs;
                     }
                     if self.ucomp < 20.0 {
-                        self.ucomp += (0.5 * f64::from(cd.airs)) as f32;
+                        self.ucomp += ((0.5 * f64::from(cd.airs)) as f32) * dt;
                     }
                     n4 = -(cd.airc as f32) * sin(body.xz) * n2 as f32;
                     n5 = cd.airc as f32 * cos(body.xz) * n2 as f32;
                 } else if self.ucomp != 0.0 && self.ucomp > -2.0 {
-                    self.ucomp -= (0.5 * f64::from(cd.airs)) as f32;
+                    self.ucomp -= ((0.5 * f64::from(cd.airs)) as f32) * dt;
                 }
                 if down {
                     if self.dcomp == 0.0 {
@@ -393,47 +426,47 @@ impl Mad {
                         self.dcomp *= cd.airs;
                     }
                     if self.dcomp < 20.0 {
-                        self.dcomp += (0.5 * f64::from(cd.airs)) as f32;
+                        self.dcomp += ((0.5 * f64::from(cd.airs)) as f32) * dt;
                     }
                     n6 = -(cd.airc as f32);
                 } else if self.dcomp != 0.0 && self.ucomp > -2.0 {
                     // The source checks ucomp here, even though it updates dcomp.
-                    self.dcomp -= (0.5 * f64::from(cd.airs)) as f32;
+                    self.dcomp -= ((0.5 * f64::from(cd.airs)) as f32) * dt;
                 }
                 if left {
                     if self.lcomp == 0.0 {
                         self.lcomp = 5.0;
                     }
                     if self.lcomp < 20.0 {
-                        self.lcomp += 2.0 * cd.airs;
+                        self.lcomp += (2.0 * cd.airs) * dt;
                     }
                     n4 = -(cd.airc as f32) * cos(body.xz) * n as f32;
                     n5 = -(cd.airc as f32) * sin(body.xz) * n as f32;
                 } else if self.lcomp > 0.0 {
-                    self.lcomp -= 2.0 * cd.airs;
+                    self.lcomp -= (2.0 * cd.airs) * dt;
                 }
                 if right {
                     if self.rcomp == 0.0 {
                         self.rcomp = 5.0;
                     }
                     if self.rcomp < 20.0 {
-                        self.rcomp += 2.0 * cd.airs;
+                        self.rcomp += (2.0 * cd.airs) * dt;
                     }
                     n4 = cd.airc as f32 * cos(body.xz) * n as f32;
                     n5 = cd.airc as f32 * sin(body.xz) * n as f32;
                 } else if self.rcomp > 0.0 {
-                    self.rcomp -= 2.0 * cd.airs;
+                    self.rcomp -= (2.0 * cd.airs) * dt;
                 }
-                self.pzy += ((self.dcomp - self.ucomp) * cos(self.pxy)) as i32;
-                let yaw = ((self.dcomp - self.ucomp) * sin(self.pxy)) as i32;
+                self.pzy += integration.angle(0, (self.dcomp - self.ucomp) * cos(self.pxy), dt);
+                let yaw = integration.angle(1, (self.dcomp - self.ucomp) * sin(self.pxy), dt);
                 if zyinv {
                     body.xz += yaw;
                 } else {
                     body.xz -= yaw;
                 }
-                self.pxy += (self.rcomp - self.lcomp) as i32;
+                self.pxy += integration.angle(2, self.rcomp - self.lcomp, dt);
             } else {
-                self.accelerate(control, cd);
+                self.accelerate_scaled(control, cd, dt);
                 if self.loop_state == -1 && body.y < 100 {
                     // Preserve the per-control release latch from Mad.drive.
                     for (pressed, latch, comp) in [
@@ -448,54 +481,56 @@ impl Mad {
                                     *comp = 5.0 * cd.airs;
                                 }
                                 if *comp < 20.0 {
-                                    *comp += 2.0 * cd.airs;
+                                    *comp += (2.0 * cd.airs) * dt;
                                 }
                             }
                         } else {
                             if *comp > 0.0 {
-                                *comp -= 2.0 * cd.airs;
+                                *comp -= (2.0 * cd.airs) * dt;
                             }
                             *latch = false;
                         }
                     }
-                    self.pzy += ((self.dcomp - self.ucomp) * cos(self.pxy)) as i32;
-                    let yaw = ((self.dcomp - self.ucomp) * sin(self.pxy)) as i32;
+                    self.pzy += integration.angle(0, (self.dcomp - self.ucomp) * cos(self.pxy), dt);
+                    let yaw = integration.angle(1, (self.dcomp - self.ucomp) * sin(self.pxy), dt);
                     if zyinv {
                         body.xz += yaw;
                     } else {
                         body.xz -= yaw;
                     }
-                    self.pxy += (self.rcomp - self.lcomp) as i32;
+                    self.pxy += integration.angle(2, self.rcomp - self.lcomp, dt);
                 }
             }
         }
         // Wheel visual rotation does not feed back into Mad.drive.
-        if right {
-            body.wxz = (body.wxz - cd.turn).max(-36);
-        }
-        if left {
-            body.wxz = (body.wxz + cd.turn).min(36);
-        }
-        if body.wxz != 0 && !left && !right {
-            if self.speed.abs() < 10.0 {
-                if body.wxz.abs() == 1 {
-                    body.wxz = 0;
-                }
-                if body.wxz > 0 {
-                    body.wxz -= 1;
-                }
-                if body.wxz < 0 {
-                    body.wxz += 1;
-                }
-            } else {
-                if body.wxz.abs() < cd.turn * 2 {
-                    body.wxz = 0;
-                }
-                if body.wxz > 0 {
-                    body.wxz -= cd.turn * 2;
-                }
-                if body.wxz < 0 {
-                    body.wxz += cd.turn * 2;
+        if step.legacy_start {
+            if right {
+                body.wxz = (body.wxz - cd.turn).max(-36);
+            }
+            if left {
+                body.wxz = (body.wxz + cd.turn).min(36);
+            }
+            if body.wxz != 0 && !left && !right {
+                if self.speed.abs() < 10.0 {
+                    if body.wxz.abs() == 1 {
+                        body.wxz = 0;
+                    }
+                    if body.wxz > 0 {
+                        body.wxz -= 1;
+                    }
+                    if body.wxz < 0 {
+                        body.wxz += 1;
+                    }
+                } else {
+                    if body.wxz.abs() < cd.turn * 2 {
+                        body.wxz = 0;
+                    }
+                    if body.wxz > 0 {
+                        body.wxz -= cd.turn * 2;
+                    }
+                    if body.wxz < 0 {
+                        body.wxz += cd.turn * 2;
+                    }
                 }
             }
         }
@@ -512,14 +547,14 @@ impl Mad {
                 } else {
                     (i64::from(body.wxz) / (i64::from(n12) * 3)) as i32
                 };
-                body.xz += body.wxz / n12;
+                body.xz += integration.angle(3, (body.wxz / n12) as f32, dt);
             }
             self.wtouch = false;
             self.gtouch = false;
         } else {
-            body.xz += self.fxz;
+            body.xz += integration.angle(3, self.fxz as f32, dt);
         }
-        if self.speed > 30.0 || self.speed < -100.0 {
+        if step.legacy_tick && (self.speed > 30.0 || self.speed < -100.0) {
             while (self.mxz - self.cxz).abs() > 180 {
                 if self.cxz > self.mxz {
                     self.cxz -= 360;
@@ -543,7 +578,7 @@ impl Mad {
             x[k] = (body.geometry.keyx[k] + body.x) as f32;
             y[k] = (grat + body.y) as f32;
             z[k] = (body.z + body.geometry.keyz[k]) as f32;
-            self.scy[k] += 7.0;
+            self.scy[k] += 7.0 * dt;
         }
         rot(&mut x, &mut y, body.x, body.y, self.pxy);
         rot(&mut y, &mut z, body.y, body.z, self.pzy);
@@ -565,9 +600,14 @@ impl Mad {
             }
         }
         for k in 0..4 {
-            y[k] += self.scy[k];
-            x[k] += mean(self.scx);
-            z[k] += mean(self.scz);
+            x[k] += integration.wheels[0][k];
+            y[k] += integration.wheels[1][k];
+            z[k] += integration.wheels[2][k];
+        }
+        for k in 0..4 {
+            y[k] += self.scy[k] * dt;
+            x[k] += mean(self.scx) * dt;
+            z[k] += mean(self.scz) * dt;
         }
         let mut n22 = 1;
         for t in trackers {
@@ -589,7 +629,7 @@ impl Mad {
                 if self.skid != 2 {
                     self.skid = 1;
                 }
-                self.speed -= self.speed / 100.0;
+                self.speed -= self.speed / 100.0 * dt;
             } else if self.skid == 1 {
                 self.skid = 2;
             }
@@ -608,16 +648,16 @@ impl Mad {
                 n28 = 0;
                 n25 = cd.grip / 5.0;
                 if self.speed > 0.0 {
-                    self.speed -= 2.0;
+                    self.speed -= 2.0 * dt;
                 } else {
-                    self.speed += 2.0;
+                    self.speed += 2.0 * dt;
                 }
             }
-            if self.speed.abs() > 0.5 {
+            if self.speed.abs() > 0.5 * dt {
                 if self.speed > 0.0 {
-                    self.speed -= 0.5;
+                    self.speed -= 0.5 * dt;
                 } else {
-                    self.speed += 0.5;
+                    self.speed += 0.5 * dt;
                 }
             } else {
                 self.speed = 0.0;
@@ -626,10 +666,10 @@ impl Mad {
                 n25 = 1.0;
             }
             for k in 0..4 {
-                approach(&mut self.scx[k], n26 as f32, n25);
-                approach(&mut self.scz[k], n27 as f32, n25);
-                approach(&mut self.scy[k], n28 as f32, n25);
-                if n25 < cd.grip {
+                approach(&mut self.scx[k], n26 as f32, n25 * dt);
+                approach(&mut self.scz[k], n27 as f32, n25 * dt);
+                approach(&mut self.scy[k], n28 as f32, n25 * dt);
+                if step.legacy_tick && n25 < cd.grip {
                     if self.txz != body.xz {
                         self.dcnt += 1;
                     } else if self.dcnt != 0 {
@@ -668,10 +708,10 @@ impl Mad {
                             );
                         }
                     }
-                } else if self.dcnt != 0 {
+                } else if step.legacy_tick && self.dcnt != 0 {
                     self.dcnt = (self.dcnt - 2).max(0);
                 }
-                if n22 == 3 || n22 == 4 {
+                if step.legacy_tick && (n22 == 3 || n22 == 4) {
                     let wheel = (rng.random() * 4.0) as usize;
                     let scale = if n22 == 3 { -100.0 } else { -150.0 };
                     self.scy[wheel] =
@@ -709,7 +749,7 @@ impl Mad {
                 ground_count += 1;
                 self.wtouch = true;
                 self.gtouch = true;
-                if !b3 && self.scy[k] != 7.0 {
+                if step.legacy_tick && !b3 && self.scy[k] != 7.0 * dt {
                     consume_dust(
                         rng,
                         k,
@@ -777,7 +817,7 @@ impl Mad {
                         let mut n93 = t.z as f32
                             + ((y[k] - t.y as f32) * sin(angle) + (z[k] - t.z as f32) * cos(angle));
                         if n93 > t.z as f32 && n93 < (t.z + 200) as f32 {
-                            self.scy[k] -= (n93 - t.z as f32) / divisor;
+                            self.scy[k] -= (n93 - t.z as f32) / (divisor * dt);
                             n93 = t.z as f32;
                         }
                         if n93 > (t.z - 30) as f32 {
@@ -788,7 +828,7 @@ impl Mad {
                             }
                             self.wtouch = true;
                             self.gtouch = false;
-                            if !b3 && n22 != 0 {
+                            if step.legacy_tick && !b3 && n22 != 0 {
                                 consume_dust(
                                     rng,
                                     k,
@@ -813,7 +853,7 @@ impl Mad {
                         let mut n98 = t.x as f32
                             + ((y[k] - t.y as f32) * sin(angle) + (x[k] - t.x as f32) * cos(angle));
                         if n98 > t.x as f32 && n98 < (t.x + 200) as f32 {
-                            self.scy[k] -= (n98 - t.x as f32) / divisor;
+                            self.scy[k] -= (n98 - t.x as f32) / (divisor * dt);
                             n98 = t.x as f32;
                         }
                         if n98 > (t.x - 30) as f32 {
@@ -824,7 +864,7 @@ impl Mad {
                             }
                             self.wtouch = true;
                             self.gtouch = false;
-                            if !b3 && n22 != 0 {
+                            if step.legacy_tick && !b3 && n22 != 0 {
                                 consume_dust(
                                     rng,
                                     k,
@@ -914,14 +954,21 @@ impl Mad {
             }
             self.nmlt = if a.abs() > 90 { 1 } else { -1 };
         }
-        body.xz += (self.forca
-            * (self.scz[0] * self.nmlt as f32 - self.scz[1] * self.pmlt as f32
-                + self.scz[2] * self.pmlt as f32
-                - self.scz[3] * self.nmlt as f32
-                + self.scx[0] * self.pmlt as f32
-                + self.scx[1] * self.nmlt as f32
-                - self.scx[2] * self.nmlt as f32
-                - self.scx[3] * self.pmlt as f32)) as i32;
+        body.xz += integration.angle(
+            4,
+            self.forca
+                * (self.scz[0] * self.nmlt as f32 - self.scz[1] * self.pmlt as f32
+                    + self.scz[2] * self.pmlt as f32
+                    - self.scz[3] * self.nmlt as f32
+                    + self.scx[0] * self.pmlt as f32
+                    + self.scx[1] * self.nmlt as f32
+                    - self.scx[2] * self.nmlt as f32
+                    - self.scx[3] * self.pmlt as f32),
+            dt,
+        );
+        // Wheel alignment is a discrete legacy constraint correction, not an angular rate.
+        let pitch = if step.legacy_tick { pitch } else { 0 };
+        let roll = if step.legacy_tick { roll } else { 0 };
         if zyinv {
             self.pzy -= pitch;
         } else {
@@ -962,13 +1009,17 @@ impl Mad {
         if !self.mtouch && self.wtouch {
             if self.cntouch == 10 {
                 self.mtouch = true;
-            } else {
+            } else if step.legacy_tick {
                 self.cntouch += 1;
             }
         } else {
             self.cntouch = 0;
         }
-        body.y = (mean(y) - grat as f32 * cos(self.pzy) * cos(self.pxy) + n6) as i32;
+        body.y = integration.coordinate(
+            1,
+            mean(y) - grat as f32 * cos(self.pzy) * cos(self.pxy) + n6 * dt,
+            dt,
+        );
         let n115 = if zyinv { -1 } else { 1 };
         let mut xs = [0.0; 4];
         let mut zs = [0.0; 4];
@@ -979,9 +1030,13 @@ impl Mad {
         }
         let bx = x[0] - xs[0] + zs[0] + x[1] - xs[1] + zs[1] + x[2] - xs[2] + zs[2] + x[3] - xs[3]
             + zs[3];
-        body.x = (bx / 4.0 + grat as f32 * sin(self.pxy) * cos(body.xz)
-            - grat as f32 * sin(self.pzy) * sin(body.xz)
-            + n4) as i32;
+        body.x = integration.coordinate(
+            0,
+            bx / 4.0 + grat as f32 * sin(self.pxy) * cos(body.xz)
+                - grat as f32 * sin(self.pzy) * sin(body.xz)
+                + n4 * dt,
+            dt,
+        );
         for k in 0..4 {
             xs[k] = (n115 * body.geometry.keyz[k]) as f32 * cos(body.xz);
             zs[k] = body.geometry.keyx[k] as f32 * sin(body.xz);
@@ -989,10 +1044,14 @@ impl Mad {
         let bz = z[0] - xs[0] - zs[0] + z[1] - xs[1] - zs[1] + z[2] - xs[2] - zs[2] + z[3]
             - xs[3]
             - zs[3];
-        body.z = (bz / 4.0 + grat as f32 * sin(self.pxy) * sin(body.xz)
-            - grat as f32 * sin(self.pzy) * cos(body.xz)
-            + n5) as i32;
-        if self.speed.abs() > 10.0 || !self.mtouch {
+        body.z = integration.coordinate(
+            2,
+            bz / 4.0 + grat as f32 * sin(self.pxy) * sin(body.xz)
+                - grat as f32 * sin(self.pzy) * cos(body.xz)
+                + n5 * dt,
+            dt,
+        );
+        if step.legacy_tick && (self.speed.abs() > 10.0 || !self.mtouch) {
             for (physical, visual) in [(self.pxy, &mut body.xy), (self.pzy, &mut body.zy)] {
                 if (physical - *visual).abs() >= 4 {
                     if physical > *visual {
@@ -1009,27 +1068,31 @@ impl Mad {
             let n116 = (f64::from(self.speed / cd.swits[2] as f32 * 14.0)
                 * (f64::from(cd.bounce) - 0.4)) as f32;
             if left && self.tilt < n116 && self.tilt >= 0.0 {
-                self.tilt = (f64::from(self.tilt) + 0.4) as f32;
+                self.tilt = (f64::from(self.tilt) + 0.4 * f64::from(dt)) as f32;
             } else if right && self.tilt > -n116 && self.tilt <= 0.0 {
-                self.tilt = (f64::from(self.tilt) - 0.4) as f32;
+                self.tilt = (f64::from(self.tilt) - 0.4 * f64::from(dt)) as f32;
             } else if f64::from(self.tilt.abs()) > 3.0 * (f64::from(cd.bounce) - 0.4) {
                 let delta = (3.0 * (f64::from(cd.bounce) - 0.3)) as f32;
                 if self.tilt > 0.0 {
-                    self.tilt -= delta;
+                    self.tilt -= delta * dt;
                 } else {
-                    self.tilt += delta;
+                    self.tilt += delta * dt;
                 }
             } else {
                 self.tilt = 0.0;
             }
-            body.xy += self.tilt as i32;
-            if self.gtouch {
-                body.y -= (f64::from(self.tilt) / 1.5) as i32;
+            // Java's body-rock pose is a discrete visual/chassis correction,
+            // not another angular velocity to add at each short step.
+            if step.legacy_tick {
+                body.xy += self.tilt as i32;
+                if self.gtouch {
+                    body.y -= (f64::from(self.tilt) / 1.5) as i32;
+                }
             }
         } else if self.tilt != 0.0 {
             self.tilt = 0.0;
         }
-        if self.wtouch && (n22 == 1 || n22 == 2) {
+        if step.legacy_tick && self.wtouch && (n22 == 1 || n22 == 2) {
             let (scale, offset) = if n22 == 2 { (6.0, 3.0) } else { (4.0, 2.0) };
             body.zy += (f64::from(
                 rng.random() * scale * self.speed / cd.swits[2] as f32
@@ -1040,12 +1103,30 @@ impl Mad {
                     - offset * self.speed / cd.swits[2] as f32,
             ) * (f64::from(cd.bounce) - 0.3)) as i32;
         }
-        if self.hitmag >= cd.maxmag && !self.dest {
+        if step.legacy_tick && self.hitmag >= cd.maxmag && !self.dest {
             if self.cntdest == 7 {
                 self.dest = true;
             } else {
                 self.cntdest += 1;
             }
+        }
+        if !step.legacy_tick {
+            // Retain wheel constraint displacement until the original chassis
+            // alignment update. Rebuilding a rigid wheel set each short step
+            // would erase partial ramp contact and change its angular response.
+            let mut rigid_x = std::array::from_fn(|k| (body.geometry.keyx[k] + body.x) as f32);
+            let mut rigid_y = [(grat + body.y) as f32; 4];
+            let mut rigid_z = std::array::from_fn(|k| (body.geometry.keyz[k] + body.z) as f32);
+            rot(&mut rigid_x, &mut rigid_y, body.x, body.y, self.pxy);
+            rot(&mut rigid_y, &mut rigid_z, body.y, body.z, self.pzy);
+            rot(&mut rigid_x, &mut rigid_z, body.x, body.z, body.xz);
+            integration.wheels = [
+                std::array::from_fn(|k| x[k] - rigid_x[k]),
+                std::array::from_fn(|k| y[k] - rigid_y[k]),
+                std::array::from_fn(|k| z[k] - rigid_z[k]),
+            ];
+        } else {
+            integration.wheels = [[0.0; 4]; 3];
         }
         wall_contact
     }
