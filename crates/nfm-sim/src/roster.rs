@@ -30,3 +30,15 @@ impl PlayerCount {
         usize::from(self.0)
     }
 }
+
+impl std::str::FromStr for PlayerCount {
+    type Err = InvalidPlayerCount;
+    fn from_str(value: &str) -> Result<Self, Self::Err> {
+        Self::new(value.parse().map_err(|_| InvalidPlayerCount)?)
+    }
+}
+impl std::fmt::Display for PlayerCount {
+    fn fmt(&self, f: &mut std::fmt::Formatter<'_>) -> std::fmt::Result {
+        self.get().fmt(f)
+    }
+}

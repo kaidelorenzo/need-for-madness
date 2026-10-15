@@ -9,18 +9,27 @@ use std::{
 const REFERENCE: &str = "f0874f99c6630085da1d57a51874f68a712a8908";
 type Result<T> = std::result::Result<T, Box<dyn Error>>;
 
+#[derive(clap::Parser)]
+#[command(version, about = "Validate fixtures against the pinned Java reference")]
+struct Arguments {
+    #[command(subcommand)]
+    action: Action,
+}
+#[derive(clap::Subcommand)]
+enum Action {
+    /// Compare Java results with checked-in fixtures.
+    Oracle {
+        reference: Option<PathBuf>,
+        /// Replace fixtures (requires an explicit reference directory).
+        #[arg(long, requires = "reference")]
+        write: bool,
+    },
+}
 fn main() -> Result<()> {
-    let mut args = std::env::args().skip(1);
-    if args.next().as_deref() != Some("oracle") {
-        return Err(
-            "usage: cargo run -p nfm-tools -- oracle [reference-directory] [--write]".into(),
-        );
-    }
+    use clap::Parser;
+    let Action::Oracle { reference, write } = Arguments::parse().action;
     let root = PathBuf::from(env!("CARGO_MANIFEST_DIR")).join("../..");
-    let source = args
-        .next()
-        .map_or_else(|| root.join("reference/multiplayer-java"), PathBuf::from);
-    let write = args.next().as_deref() == Some("--write");
+    let source = reference.unwrap_or_else(|| root.join("reference/multiplayer-java"));
     let head = command(
         Command::new("git")
             .arg("-C")
@@ -355,4 +364,21 @@ fn command(command: &mut Command) -> Result<String> {
         .into());
     }
     Ok(String::from_utf8(output.stdout)?)
+}
+
+#[cfg(test)]
+mod cli_tests {
+    use super::{Action, Arguments};
+    use clap::Parser;
+    #[test]
+    fn writing_requires_explicit_reference() {
+        assert!(Arguments::try_parse_from(["tools", "oracle", "--write"]).is_err());
+        assert!(
+            Arguments::try_parse_from(["tools", "oracle", "reference", "--unexpected"]).is_err()
+        );
+        let Action::Oracle { reference, write } =
+            Arguments::parse_from(["tools", "oracle", "--write", "reference"]).action;
+        assert!(write);
+        assert_eq!(reference.unwrap(), std::path::PathBuf::from("reference"));
+    }
 }

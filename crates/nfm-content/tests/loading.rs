@@ -145,12 +145,10 @@ fn agreement_hash_detects_modified_car_physics_and_geometry() {
 #[test]
 fn tick_rate_is_validated_and_preserved_by_roster_expansion() {
     let normal = RaceOptions::default().selection().unwrap();
-    let mut options = RaceOptions::default();
-    assert!(
-        options
-            .argument("--tick-hz", &mut ["60".into()].into_iter())
-            .unwrap()
-    );
+    let options = RaceOptions {
+        tick_hz: 60,
+        ..RaceOptions::default()
+    };
     let fast = options.selection().unwrap();
     assert_eq!(normal.tick_hz(), 30);
     assert_eq!(fast.tick_hz(), 60);

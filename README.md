@@ -14,6 +14,10 @@ cargo run --locked -p nfm-game -- --stage 8 --cars formula7,king --laps 2
 cargo run --locked -p nfm-game -- --stage 1 --players 1 --cars assets/cars/simple.rad
 ```
 
+All binaries use `clap` for typed arguments, validation, `--help`, and `--version`.
+Run `cargo run --locked -p nfm-game -- --help` (or `nfm-server`, `nfm-tools`)
+for the available options.
+
 WASD or arrows drive; Space is handbrake/air stunt control; Escape quits.
 A graphical session and Vulkan-capable driver are required for the game.
 The HUD shows power, damage, progress, standings, and the race result.

@@ -8,7 +8,6 @@ use nfm_sim::{
     roster::PlayerCount,
 };
 use std::{collections::BTreeMap, error::Error, path::PathBuf, sync::Arc};
-pub const SELECTION_HELP: &str = "--stage NUMBER|PATH  --cars NAME[,NAME...]  --seed U64  --tick-hz 30..240 (default 30)  --laps 1..15  --repairs COUNT|unlimited  --assets DIRECTORY";
 type Result<T> = std::result::Result<T, Box<dyn Error>>;
 mod embedded;
 pub struct Catalog {
@@ -92,14 +91,32 @@ impl Catalog {
     }
 }
 /// Selection before joining. One car name repeats across the roster; a list specifies every slot.
-#[derive(Clone, Debug)]
+#[derive(Clone, Debug, PartialEq, Eq, clap::Args)]
 pub struct RaceOptions {
+    /// Original stage number, custom stage path, or practice.
+    #[arg(long, default_value = "1", value_name = "NUMBER|PATH")]
     pub stage: String,
+    /// One car for the entire roster, or one per player.
+    #[arg(long, default_value = "2000tornados", value_delimiter = ',', value_parser = parse_car, value_name = "NAME[,NAME...]")]
     pub cars: Vec<String>,
+    /// Deterministic race seed.
+    #[arg(long, default_value_t = 0)]
     pub seed: u64,
+    /// Simulation frequency in Hz (30–240).
+    #[arg(long, default_value_t = nfm_sim::race::TICK_HZ, value_parser = clap::value_parser!(u32).range(30..=240))]
     pub tick_hz: u32,
+    /// Override the stage lap count (1–15).
+    #[arg(long, value_parser = clap::value_parser!(u8).range(1..=15))]
     pub laps: Option<u8>,
-    pub repair_limit: Option<u8>,
+    /// Per-car repair allowance.
+    #[arg(
+        long = "repairs",
+        default_value = "unlimited",
+        value_name = "COUNT|unlimited"
+    )]
+    pub repair_limit: RepairLimit,
+    /// Load original content from this directory instead of embedded assets.
+    #[arg(long = "assets", value_name = "DIRECTORY")]
     pub directory: Option<PathBuf>,
 }
 impl Default for RaceOptions {
@@ -110,56 +127,12 @@ impl Default for RaceOptions {
             seed: 0,
             tick_hz: nfm_sim::race::TICK_HZ,
             laps: None,
-            repair_limit: None,
+            repair_limit: RepairLimit::Unlimited,
             directory: None,
         }
     }
 }
 impl RaceOptions {
-    /// Consume a shared content selection flag from an application argument iterator.
-    /// # Errors
-    /// Reports absent values and malformed typed options.
-    pub fn argument(
-        &mut self,
-        flag: &str,
-        args: &mut impl Iterator<Item = String>,
-    ) -> Result<bool> {
-        if ![
-            "--stage",
-            "--cars",
-            "--seed",
-            "--tick-hz",
-            "--laps",
-            "--repairs",
-            "--assets",
-        ]
-        .contains(&flag)
-        {
-            return Ok(false);
-        }
-        let value = args.next().ok_or_else(|| format!("{flag} needs a value"))?;
-        match flag {
-            "--stage" => self.stage = value,
-            "--cars" => {
-                self.cars = value.split(',').map(|s| s.trim().to_owned()).collect();
-                if self.cars.iter().any(String::is_empty) {
-                    return Err("car names must not be empty".into());
-                }
-            }
-            "--seed" => self.seed = value.parse()?,
-            "--tick-hz" => self.tick_hz = value.parse()?,
-            "--laps" => self.laps = Some(value.parse()?),
-            "--repairs" => {
-                self.repair_limit = if value == "unlimited" {
-                    None
-                } else {
-                    Some(value.parse()?)
-                }
-            }
-            _ => self.directory = Some(value.into()),
-        }
-        Ok(true)
-    }
     /// Load once before joining; a single selected car expands to the negotiated roster.
     /// # Errors
     /// Reports invalid content, car selections, and race settings.
@@ -181,7 +154,7 @@ impl RaceOptions {
             }
             track.laps = laps;
         }
-        track.repair_limit = self.repair_limit;
+        track.repair_limit = self.repair_limit.count();
         if self.cars.len() != 1 && self.cars.len() != players.get() {
             return Err("supply one car or one car per player".into());
         }
@@ -198,5 +171,40 @@ impl RaceOptions {
         Ok(Arc::new(
             RaceDefinition::new(track, cars, self.seed)?.with_tick_hz(self.tick_hz)?,
         ))
+    }
+}
+
+/// The repair allowance, with unlimited repairs represented explicitly.
+#[derive(Clone, Copy, Debug, Default, PartialEq, Eq)]
+pub enum RepairLimit {
+    #[default]
+    Unlimited,
+    Limited(u8),
+}
+impl RepairLimit {
+    #[must_use]
+    pub fn count(self) -> Option<u8> {
+        match self {
+            Self::Unlimited => None,
+            Self::Limited(count) => Some(count),
+        }
+    }
+}
+impl std::str::FromStr for RepairLimit {
+    type Err = std::num::ParseIntError;
+    fn from_str(value: &str) -> std::result::Result<Self, Self::Err> {
+        if value == "unlimited" {
+            Ok(Self::Unlimited)
+        } else {
+            value.parse().map(Self::Limited)
+        }
+    }
+}
+fn parse_car(value: &str) -> std::result::Result<String, String> {
+    let value = value.trim();
+    if value.is_empty() {
+        Err("car names must not be empty".into())
+    } else {
+        Ok(value.to_owned())
     }
 }

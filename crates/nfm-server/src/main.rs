@@ -9,42 +9,27 @@ use std::{
     net::SocketAddr,
     time::{Instant, SystemTime, UNIX_EPOCH},
 };
+#[derive(clap::Parser)]
+#[command(version, about = "Coordinate a cooperative Need for Madness race")]
+struct Arguments {
+    #[arg(default_value = "127.0.0.1:3456", value_name = "IP:PORT")]
+    address: SocketAddr,
+    #[arg(long, default_value_t = PlayerCount::default())]
+    players: PlayerCount,
+    /// Input routing: direct or relay.
+    #[arg(long = "route", default_value = "relay")]
+    routing: Routing,
+    #[command(flatten)]
+    race: nfm_content::RaceOptions,
+}
 fn main() -> Result<(), Box<dyn Error>> {
-    let mut address = "127.0.0.1:3456".parse::<SocketAddr>()?;
-    let mut players = PlayerCount::default();
-    let mut routing = Routing::Relay;
-    let mut options = nfm_content::RaceOptions::default();
-    let mut args = std::env::args().skip(1);
-    while let Some(arg) = args.next() {
-        if options.argument(&arg, &mut args)? {
-            continue;
-        }
-        match arg.as_str() {
-            "--help" => {
-                println!(
-                    "Usage: nfm-server [IP:PORT] [--players COUNT] [--route direct|relay]\n{}",
-                    nfm_content::SELECTION_HELP
-                );
-                return Ok(());
-            }
-
-            "--players" => {
-                players = PlayerCount::new(args.next().ok_or("--players needs a count")?.parse()?)?;
-            }
-            "--route" => {
-                routing = args
-                    .next()
-                    .ok_or("--route needs direct or relay")?
-                    .parse()?;
-            }
-            value if !value.starts_with('-') => address = value.parse()?,
-            _ => {
-                return Err(
-                    "usage: server [bind-address] [--players COUNT] [--route direct|relay]".into(),
-                );
-            }
-        }
-    }
+    use clap::Parser;
+    let Arguments {
+        address,
+        players,
+        routing,
+        race: options,
+    } = Arguments::parse();
     let definition = options.load(players)?;
     let session_id = u64::try_from(SystemTime::now().duration_since(UNIX_EPOCH)?.as_micros())?;
     let mut server = Server::with_definition(address, session_id, routing, &definition)?;
@@ -67,5 +52,28 @@ fn main() -> Result<(), Box<dyn Error>> {
     loop {
         server.poll(Instant::now())?;
         std::thread::sleep(SERVER_POLL_INTERVAL);
+    }
+}
+
+#[cfg(test)]
+mod cli_tests {
+    use super::Arguments;
+    use clap::Parser;
+    use nfm_net::config::Routing;
+    #[test]
+    fn parses_routing_and_bind_address() {
+        let args = Arguments::parse_from([
+            "server",
+            "0.0.0.0:1234",
+            "--route",
+            "direct",
+            "--players",
+            "3",
+        ]);
+        assert_eq!(args.address, "0.0.0.0:1234".parse().unwrap());
+        assert_eq!(args.routing, Routing::Direct);
+        assert_eq!(args.players.get(), 3);
+        assert!(Arguments::try_parse_from(["server", "--route", "unknown"]).is_err());
+        assert!(Arguments::try_parse_from(["server", "127.0.0.1:1", "127.0.0.1:2"]).is_err());
     }
 }

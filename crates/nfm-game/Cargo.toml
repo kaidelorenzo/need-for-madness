@@ -6,6 +6,7 @@ rust-version.workspace = true
 license.workspace = true
 
 [dependencies]
+clap.workspace = true
 nfm-content.workspace = true
 nfm-sim.workspace = true
 nfm-net.workspace = true

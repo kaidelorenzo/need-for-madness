@@ -2,6 +2,7 @@
 #![allow(clippy::needless_pass_by_value)]
 // Presentation and hardware input only. Authoritative physics lives in nfm-sim.
 use bevy::prelude::*;
+use clap::Parser;
 
 mod presentation;
 use nfm_net::client::Client;
@@ -32,52 +33,33 @@ enum Mode {
     Offline(Session),
     Online(Client),
 }
+#[derive(Parser)]
+#[command(version, about = "Run a Need for Madness race")]
+struct Arguments {
+    #[command(flatten)]
+    race: nfm_content::RaceOptions,
+    /// Join a coordinator; the roster is negotiated online.
+    #[arg(long = "connect", value_name = "IP:PORT", conflicts_with = "players")]
+    server: Option<SocketAddr>,
+    /// Offline roster size (defaults to at least two).
+    #[arg(long)]
+    players: Option<nfm_sim::roster::PlayerCount>,
+    /// Capture a screenshot and exit after a short race.
+    #[arg(long)]
+    smoke: bool,
+}
 fn main() -> Result<(), Box<dyn Error>> {
-    let mut options = nfm_content::RaceOptions::default();
-    let mut args = std::env::args().skip(1);
-    let mut server = None;
-    let mut smoke = false;
-    let mut players = None;
-    while let Some(arg) = args.next() {
-        if options.argument(&arg, &mut args)? {
-            continue;
-        }
-        match arg.as_str() {
-            "--help" => {
-                println!(
-                    "Usage: nfm-game [--players COUNT | --connect IP:PORT] [--smoke]\n{}",
-                    nfm_content::SELECTION_HELP
-                );
-                return Ok(());
-            }
-
-            "--connect" => {
-                server = Some(
-                    args.next()
-                        .ok_or("--connect requires host:port")?
-                        .parse::<SocketAddr>()?,
-                );
-            }
-            "--smoke" => smoke = true,
-            "--players" => {
-                players = Some(nfm_sim::roster::PlayerCount::new(
-                    args.next().ok_or("--players needs a count")?.parse()?,
-                )?);
-            }
-            _ => {
-                return Err(format!("unknown argument {arg}; use --help").into());
-            }
-        }
-    }
-    if server.is_some() && players.is_some() {
-        return Err(
-            "--players is configured on the coordinator; clients negotiate the roster".into(),
-        );
-    }
+    let Arguments {
+        race: options,
+        server,
+        players,
+        smoke,
+    } = Arguments::parse();
     let selection = options.selection()?;
-    let players = players.unwrap_or(nfm_sim::roster::PlayerCount::new(
-        options.cars.len().max(2),
-    )?);
+    let players = players.map_or_else(
+        || nfm_sim::roster::PlayerCount::new(options.cars.len().max(2)),
+        Ok,
+    )?;
     let definition = Arc::new(selection.for_players(players)?);
     let initial = Simulation::from_definition(&definition).snapshot();
     let mode = if let Some(server) = server {
@@ -258,5 +240,32 @@ fn exit(
             );
         }
         app_exit.write(AppExit::Success);
+    }
+}
+
+#[cfg(test)]
+mod cli_tests {
+    use super::Arguments;
+    use clap::{Parser, error::ErrorKind};
+    #[test]
+    fn online_roster_is_negotiated() {
+        let error =
+            Arguments::try_parse_from(["game", "--connect", "127.0.0.1:3456", "--players", "2"])
+                .err()
+                .unwrap();
+        assert_eq!(error.kind(), ErrorKind::ArgumentConflict);
+    }
+    #[test]
+    fn roster_uses_protocol_bounds() {
+        for count in ["0", "257", "abc"] {
+            assert!(Arguments::try_parse_from(["game", "--players", count]).is_err());
+        }
+        assert_eq!(
+            Arguments::parse_from(["game", "--players", "256"])
+                .players
+                .unwrap()
+                .get(),
+            256
+        );
     }
 }
