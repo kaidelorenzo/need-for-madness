@@ -1,5 +1,8 @@
 //! Legacy physics boundary. Keep Java arithmetic order and integer truncation here.
 //! Source mapping and fidelity boundaries are documented in docs/physics.md.
+//!
+//! Pinned Java reference:
+//! - [Mad.drive](https://github.com/catb0t/need-for-madness-source/blob/f0874f99c6630085da1d57a51874f68a712a8908/Mad.java#L255).
 // Casts, booleans, indexed loops, and branch order deliberately mirror the Java engine.
 #![allow(
     clippy::cast_possible_truncation,
@@ -264,6 +267,9 @@ impl Mad {
         }
     }
 
+    /// One legacy update, corresponding to [Java `Mad.drive`](https://github.com/catb0t/need-for-madness-source/blob/f0874f99c6630085da1d57a51874f68a712a8908/Mad.java#L255).
+    /// Quantization, counters and random consumption are part of this step;
+    /// this routine does not accept a variable frame delta.
     pub fn drive(
         &mut self,
         control: Input,
@@ -1044,6 +1050,7 @@ impl Mad {
         wall_contact
     }
 
+    // Java Mad.drive stunt bookkeeping: https://github.com/catb0t/need-for-madness-source/blob/f0874f99c6630085da1d57a51874f68a712a8908/Mad.java#L1703
     pub(crate) fn stunts(&mut self, body: &mut Body, cd: CarSpec, wall_contact: bool) {
         if !self.mtouch {
             if self.trcnt != 1 {

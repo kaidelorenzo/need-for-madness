@@ -1,4 +1,8 @@
 //! Original stage text and immutable object placement. No file I/O during simulation.
+//!
+//! Pinned Java reference:
+//! - [GameSparker.loadstage](https://github.com/catb0t/need-for-madness-source/blob/f0874f99c6630085da1d57a51874f68a712a8908/GameSparker.java#L2344).
+//! - [ContO placement constructor](https://github.com/catb0t/need-for-madness-source/blob/f0874f99c6630085da1d57a51874f68a712a8908/ContO.java#L872).
 #![allow(clippy::cast_possible_truncation, clippy::cast_precision_loss)]
 use crate::{
     model::{Model, ModelError, values},

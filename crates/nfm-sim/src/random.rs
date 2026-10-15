@@ -1,5 +1,8 @@
 //! Medium.random's digit cycling, backed by a seeded Java-compatible LCG.
 //! Rendering must never consume this stream. Its complete state is rollback state.
+//!
+//! Pinned Java reference:
+//! - [Medium.random](https://github.com/catb0t/need-for-madness-source/blob/f0874f99c6630085da1d57a51874f68a712a8908/Medium.java#L229).
 #![allow(clippy::cast_precision_loss, clippy::cast_possible_truncation)]
 use bevy_ecs::prelude::Resource;
 #[derive(Resource, Clone, Debug, PartialEq, Eq)]

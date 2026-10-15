@@ -1,4 +1,7 @@
 //! `ContO`'s seeded procedural pile geometry and collision volumes.
+//!
+//! Pinned Java reference:
+//! - [ContO pile constructor](https://github.com/catb0t/need-for-madness-source/blob/f0874f99c6630085da1d57a51874f68a712a8908/ContO.java#L1022).
 // These constants, integer midpoint truncations, and array names are from ContO.
 #![allow(
     clippy::cast_possible_truncation,

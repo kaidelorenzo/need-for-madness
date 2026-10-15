@@ -1,4 +1,8 @@
 //! Decode original RAD car and stage-object geometry before race creation, without I/O.
+//!
+//! Pinned Java reference:
+//! - [ContO RAD constructor](https://github.com/catb0t/need-for-madness-source/blob/f0874f99c6630085da1d57a51874f68a712a8908/ContO.java#L92).
+//! - [Wheels.make](https://github.com/catb0t/need-for-madness-source/blob/f0874f99c6630085da1d57a51874f68a712a8908/Wheels.java#L38).
 // Binary32 scale operations and truncation follow ContO.java/Wheels.java.
 #![allow(clippy::cast_possible_truncation, clippy::cast_precision_loss)]
 use crate::physics::{Geometry, Tracker};

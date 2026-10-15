@@ -1,4 +1,7 @@
 //! Race state and rules, separate from the direct legacy movement port.
+//!
+//! Pinned Java reference:
+//! - [Mad.drive checkpoint, repair and stunt ordering](https://github.com/catb0t/need-for-madness-source/blob/f0874f99c6630085da1d57a51874f68a712a8908/Mad.java#L255).
 #![allow(clippy::needless_pass_by_value)]
 use crate::race::PlayerId;
 // Bevy supplies its system parameters by value.

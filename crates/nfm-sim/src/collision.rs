@@ -1,4 +1,7 @@
 //! Mad.colide, with both directed pairs evaluated in stable player order.
+//!
+//! Pinned Java reference:
+//! - [Mad.colide](https://github.com/catb0t/need-for-madness-source/blob/f0874f99c6630085da1d57a51874f68a712a8908/Mad.java#L2217).
 #![allow(
     clippy::cast_possible_truncation,
     clippy::cast_precision_loss,

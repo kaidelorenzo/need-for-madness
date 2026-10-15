@@ -1,4 +1,7 @@
 //! `CarDefine.loadstat` conversion, retaining its float/double conversions and integer divisions.
+//!
+//! Pinned Java reference:
+//! - [CarDefine.loadstat](https://github.com/catb0t/need-for-madness-source/blob/f0874f99c6630085da1d57a51874f68a712a8908/CarDefine.java#L146).
 // Preserve Java sum-before-division and its truncation, rather than replacing midpoints.
 #![allow(
     clippy::cast_possible_truncation,

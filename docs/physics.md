@@ -4,6 +4,7 @@
 
 - [Source](#source)
 - [Port boundaries](#port-boundaries)
+- [Timestep and units](#timestep-and-units)
 - [Determinism](#determinism)
 - [Reference tests](#reference-tests)
 - [Remaining scope](#remaining-scope)
@@ -46,6 +47,34 @@ The original `Mad` state and update ordering are intentionally retained inside
 this boundary. Lint exceptions here preserve legacy casts, branch order, indexed
 loops, and independent boolean latches. Do not replace them with a different
 physics model or tidy their arithmetic without a reference comparison.
+
+## Timestep and units
+
+Presentation uses elapsed time; rollback physics advances in fixed steps.
+The current physics values retain Java's per-update units, not SI units per
+second. Position changes, acceleration, grip, integer truncation, collision
+response, random draws, stunt counters and destruction delays all belong to one
+legacy step. One call to `Simulation::step` runs that full step.
+
+`--tick-hz` currently changes wall-clock pacing, not these units. At 60 Hz the
+same input recording reaches the same state after the same number of ticks,
+but in half the elapsed time. This option does not implement 60 Hz physics at
+normal game speed. Rendering more frequently already works without changing
+physics steps.
+
+A future conversion to normal-speed physics at different fixed rates requires
+separate treatment of continuous motion and discrete events. Continuous rates
+need explicit units and integration rules; timers need simulation-time semantics;
+integer quantization and random/event consumption need deliberate handling.
+Applying `dt` to every increment, or interpolating the result of a legacy step,
+does not preserve the solver's behavior.
+
+Keep Java source links pinned to the reference commit beside ported routines.
+For any timestep conversion, retain the 30 Hz state-by-state regression baseline,
+then check meaningful behavior at each new rate. Matching 30 Hz does not imply
+that two 60 Hz steps equal one 30 Hz step: collisions, thresholds and rounding
+make that a separate behavior change to review. Fixed timestep and stable input
+indexing remain required for the supported rollback model.
 
 ## Determinism
 

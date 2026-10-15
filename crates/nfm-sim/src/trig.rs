@@ -1,4 +1,7 @@
 //! Frozen integer-degree table: Medium.java constructor, binary32 values.
+//!
+//! Pinned Java reference:
+//! - [Medium constructor](https://github.com/catb0t/need-for-madness-source/blob/f0874f99c6630085da1d57a51874f68a712a8908/Medium.java#L114).
 const SIN: [u32; 360] = [
     0x0000_0000,
     0x3c8e_f859,

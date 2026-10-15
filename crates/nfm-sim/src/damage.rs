@@ -1,4 +1,9 @@
 //! Mad.regx/regy/regz: deformation geometry and damage totals are simulation state.
+//!
+//! Pinned Java reference:
+//! - [Mad.regx](https://github.com/catb0t/need-for-madness-source/blob/f0874f99c6630085da1d57a51874f68a712a8908/Mad.java#L2043).
+//! - [Mad.regy](https://github.com/catb0t/need-for-madness-source/blob/f0874f99c6630085da1d57a51874f68a712a8908/Mad.java#L1887).
+//! - [Mad.regz](https://github.com/catb0t/need-for-madness-source/blob/f0874f99c6630085da1d57a51874f68a712a8908/Mad.java#L2130).
 #![allow(
     clippy::cast_possible_truncation,
     clippy::cast_precision_loss,
