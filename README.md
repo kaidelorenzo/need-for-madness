@@ -92,6 +92,7 @@ loss/reordering separately. Compare snapshots at equal confirmed ticks.
 
 ## Development
 
+Code style follows [kaidelorenzo/guidance](https://gitlab.com/kaidelorenzo/guidance).
 Rust and dependency versions are pinned. Run `just check` for formatting, strict
 workspace Clippy, and all Rust tests. The independent Java reference checks need
 Java 21 and the pinned, ignored checkout at `reference/multiplayer-java`:

@@ -16,8 +16,7 @@ decompilation. Original game and assets are by Omar Waly / Radicalplay.
 
 The upstream checkout is retained in `reference/multiplayer-java` and ignored by
 Git. The install script fetches the exact commit when it is missing. Do not edit
-that reference to make a comparison pass. The user-selected style reference is
-[kaidelorenzo/guidance](https://gitlab.com/kaidelorenzo/guidance).
+that reference to make a comparison pass.
 
 ## Port boundaries
 
