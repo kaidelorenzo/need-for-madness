@@ -1,0 +1,434 @@
+//! Bevy I/O adapter. Parsed simulation definitions remain independent of Bevy assets.
+use bevy::{
+    asset::{
+        AssetLoader, AssetPath, LoadContext,
+        io::{
+            AssetSourceBuilder, Reader,
+            file::FileAssetReader,
+            memory::{Dir, MemoryAssetReader},
+        },
+    },
+    prelude::*,
+};
+use nfm_content::RaceOptions;
+use nfm_sim::{
+    car::{BUILTIN_SPECS, CarDefinition},
+    catalog::{CAR_NAMES, OBJECT_NAMES},
+    model::{Model, ModelError},
+    race::Track,
+};
+use std::{
+    collections::BTreeMap,
+    path::{Path, PathBuf},
+    sync::Arc,
+};
+
+#[derive(Asset, TypePath)]
+pub(super) struct CarAsset(pub Arc<CarDefinition>);
+#[derive(Asset, TypePath)]
+pub(super) struct ObjectAsset {
+    // Own the immutable model for the lifetime of the labeled subasset.
+    pub model: Arc<Model>,
+}
+#[derive(Asset, TypePath)]
+pub(super) struct StageAsset {
+    pub track: Track,
+    #[dependency]
+    pub objects: Vec<Handle<ObjectAsset>>,
+}
+#[derive(Debug, thiserror::Error)]
+pub(super) enum LoadError {
+    #[error(transparent)]
+    Io(#[from] std::io::Error),
+    #[error("content is not UTF-8: {0}")]
+    Utf8(#[from] std::string::FromUtf8Error),
+    #[error(transparent)]
+    Model(#[from] ModelError),
+    #[error(transparent)]
+    Dependency(#[from] bevy::asset::ReadAssetBytesError),
+}
+#[derive(Default, TypePath)]
+struct CarLoader;
+impl AssetLoader for CarLoader {
+    type Asset = CarAsset;
+    type Settings = ();
+    type Error = LoadError;
+    async fn load(
+        &self,
+        reader: &mut dyn Reader,
+        (): &(),
+        context: &mut LoadContext<'_>,
+    ) -> Result<CarAsset, LoadError> {
+        let mut bytes = Vec::new();
+        reader.read_to_end(&mut bytes).await?;
+        let source = String::from_utf8(bytes)?;
+        let path = context.path();
+        let builtin = (path.source() == &bevy::asset::io::AssetSourceId::from("nfm"))
+            .then(|| path.path().file_stem().and_then(|name| name.to_str()))
+            .flatten()
+            .and_then(|name| CAR_NAMES.iter().position(|&car| car == name));
+        let car = if let Some(index) = builtin {
+            CarDefinition::from_rad(&source, BUILTIN_SPECS[index])?
+        } else {
+            CarDefinition::custom(&source)?
+        };
+        Ok(CarAsset(Arc::new(car)))
+    }
+    fn extensions(&self) -> &[&str] {
+        &["rad"]
+    }
+}
+#[derive(Default, TypePath)]
+struct StageLoader;
+impl AssetLoader for StageLoader {
+    type Asset = StageAsset;
+    type Settings = ();
+    type Error = LoadError;
+    async fn load(
+        &self,
+        reader: &mut dyn Reader,
+        (): &(),
+        context: &mut LoadContext<'_>,
+    ) -> Result<StageAsset, LoadError> {
+        let mut bytes = Vec::new();
+        reader.read_to_end(&mut bytes).await?;
+        let source = String::from_utf8(bytes)?;
+        let mut models = BTreeMap::new();
+        let mut objects = Vec::new();
+        for id in nfm_sim::stage::object_ids(&source)? {
+            let name = id
+                .checked_sub(10)
+                .and_then(|id| OBJECT_NAMES.get(id))
+                .ok_or(ModelError {
+                    line: 0,
+                    message: "stage object ID outside 10..77",
+                })?;
+            let bytes = context
+                .read_asset_bytes(format!("nfm://models/{name}.rad"))
+                .await?;
+            let model = Arc::new(Model::parse_object(&String::from_utf8(bytes)?)?);
+            let object = ObjectAsset { model };
+            models.insert(id, object.model.clone());
+            objects.push(context.add_labeled_asset(format!("object-{id}"), object));
+        }
+        let track = Track::parse_stage(&source, |id| {
+            models.get(&id).cloned().ok_or(ModelError {
+                line: 0,
+                message: "stage dependency was not loaded",
+            })
+        })?;
+        Ok(StageAsset { track, objects })
+    }
+    fn extensions(&self) -> &[&str] {
+        &["txt"]
+    }
+}
+
+/// Register sources before `AssetPlugin` is built, including files outside its default root.
+/// Each explicitly selected file gets a reader rooted at its parent directory.
+pub(super) struct ContentSourcesPlugin {
+    directory: Option<PathBuf>,
+    files: Vec<(String, PathBuf)>,
+    paths: SelectionPaths,
+}
+#[derive(Clone, Resource)]
+pub(super) struct SelectionPaths {
+    pub stage: Option<AssetPath<'static>>,
+    pub cars: Vec<AssetPath<'static>>,
+}
+impl ContentSourcesPlugin {
+    pub fn new(options: &RaceOptions) -> std::io::Result<Self> {
+        let mut files = Vec::new();
+        let stage = if options.stage == "practice" {
+            None
+        } else if options.stage.parse::<u8>().is_ok() {
+            Some(format!("nfm://stages/{}.txt", options.stage).into())
+        } else {
+            Some(file_path(&options.stage, "selected-stage", &mut files)?)
+        };
+        let cars = options
+            .cars
+            .iter()
+            .enumerate()
+            .map(|(index, name)| {
+                if CAR_NAMES.contains(&name.as_str()) {
+                    Ok(format!("nfm://models/{name}.rad").into())
+                } else {
+                    file_path(name, &format!("selected-car-{index}"), &mut files)
+                }
+            })
+            .collect::<std::io::Result<_>>()?;
+        Ok(Self {
+            directory: options
+                .directory
+                .as_ref()
+                .map(std::path::absolute)
+                .transpose()?,
+            files,
+            paths: SelectionPaths { stage, cars },
+        })
+    }
+}
+fn file_path(
+    name: &str,
+    source: &str,
+    files: &mut Vec<(String, PathBuf)>,
+) -> std::io::Result<AssetPath<'static>> {
+    let absolute = std::path::absolute(name)?;
+    let parent = absolute
+        .parent()
+        .ok_or_else(|| std::io::Error::other("content path needs a parent directory"))?;
+    let filename = absolute
+        .file_name()
+        .ok_or_else(|| std::io::Error::other("content path needs a filename"))?;
+    let source =
+        if let Some((existing, _)) = files.iter().find(|(_, directory)| directory == parent) {
+            existing.clone()
+        } else {
+            files.push((source.to_owned(), parent.to_owned()));
+            source.to_owned()
+        };
+    Ok(AssetPath::from_path_buf(PathBuf::from(filename)).with_source(source))
+}
+impl Plugin for ContentSourcesPlugin {
+    fn build(&self, app: &mut App) {
+        if let Some(directory) = &self.directory {
+            let directory = directory.clone();
+            app.register_asset_source(
+                "nfm",
+                AssetSourceBuilder::new(move || Box::new(FileAssetReader::new(directory.clone()))),
+            );
+        } else {
+            let root = Dir::default();
+            for (path, source) in nfm_content::bundled_sources() {
+                root.insert_asset_text(Path::new(path), source);
+            }
+            app.register_asset_source(
+                "nfm",
+                AssetSourceBuilder::new(move || Box::new(MemoryAssetReader { root: root.clone() })),
+            );
+        }
+        for (name, directory) in &self.files {
+            let directory = directory.clone();
+            app.register_asset_source(
+                name.clone(),
+                AssetSourceBuilder::new(move || Box::new(FileAssetReader::new(directory.clone()))),
+            );
+        }
+        app.insert_resource(self.paths.clone());
+    }
+}
+pub(super) struct ContentPlugin;
+impl Plugin for ContentPlugin {
+    fn build(&self, app: &mut App) {
+        app.init_asset::<CarAsset>()
+            .init_asset::<StageAsset>()
+            .init_asset::<ObjectAsset>()
+            .init_asset_loader::<CarLoader>()
+            .init_asset_loader::<StageLoader>();
+    }
+}
+
+#[cfg(test)]
+mod tests {
+    use super::*;
+    use crate::race::{Race, RacePlugin};
+    use nfm_sim::{input::Input, race::Simulation, roster::PlayerCount};
+    use std::time::{Duration, Instant};
+
+    fn app(options: RaceOptions) -> App {
+        let players = PlayerCount::new(options.cars.len()).unwrap();
+        let mut app = App::new();
+        app.add_plugins(ContentSourcesPlugin::new(&options).unwrap())
+            .add_plugins((
+                MinimalPlugins,
+                bevy::asset::AssetPlugin::default(),
+                bevy::input::InputPlugin,
+            ))
+            .insert_resource(bevy::time::TimeUpdateStrategy::ManualDuration(
+                Duration::ZERO,
+            ))
+            .add_plugins((
+                ContentPlugin,
+                RacePlugin {
+                    options,
+                    players: Some(players),
+                    server: None,
+                    smoke: false,
+                },
+            ));
+        app.finish();
+        app.cleanup();
+        app
+    }
+    fn wait_for(app: &mut App, done: impl Fn(&World) -> bool) {
+        let deadline = Instant::now() + Duration::from_secs(15);
+        loop {
+            app.update();
+            if done(app.world()) {
+                return;
+            }
+            assert!(Instant::now() < deadline, "asset loading timed out");
+            std::thread::sleep(Duration::from_millis(1));
+        }
+    }
+    #[test]
+    fn async_content_matches_catalog_and_drives_the_same_race() {
+        let root = Path::new(env!("CARGO_MANIFEST_DIR")).join("../..");
+        for options in [
+            RaceOptions {
+                stage: "8".into(),
+                cars: vec!["formula7".into()],
+                tick_hz: 60,
+                ..default()
+            },
+            RaceOptions {
+                stage: root
+                    .join("assets/stages/1.txt")
+                    .to_string_lossy()
+                    .into_owned(),
+                cars: vec![
+                    root.join("assets/cars/simple.rad")
+                        .to_string_lossy()
+                        .into_owned(),
+                ],
+                directory: Some(root.join("assets")),
+                seed: 42,
+                ..default()
+            },
+            RaceOptions {
+                stage: "practice".into(),
+                ..default()
+            },
+        ] {
+            let definition = options.load(PlayerCount::new(1).unwrap()).unwrap();
+            let mut app = app(options);
+            assert!(!app.world().contains_resource::<Race>());
+            wait_for(&mut app, World::contains_resource::<Race>);
+            assert_eq!(
+                app.world().resource::<Race>().definition.fingerprint(),
+                definition.fingerprint()
+            );
+            app.world_mut()
+                .resource_mut::<ButtonInput<KeyCode>>()
+                .press(KeyCode::ArrowUp);
+            let mut expected = Simulation::from_definition(&definition);
+            for _ in 0..60 {
+                expected.step([Input::from_bits(Input::UP).unwrap()]);
+                app.world_mut().run_schedule(FixedUpdate);
+                assert_eq!(app.world().resource::<Race>().current, expected.snapshot());
+            }
+        }
+    }
+    #[test]
+    fn handles_cache_cars_and_retain_stage_dependencies() {
+        let mut app = app(RaceOptions {
+            stage: "1".into(),
+            cars: vec!["formula7".into(), "formula7".into()],
+            ..default()
+        });
+        let paths = app.world().resource::<SelectionPaths>().clone();
+        let server = app.world().resource::<AssetServer>().clone();
+        let first = server.load::<CarAsset>(paths.cars[0].clone());
+        let second = server.load::<CarAsset>(paths.cars[1].clone());
+        assert_eq!(first.id(), second.id());
+        let stage = server.load::<StageAsset>(paths.stage.unwrap());
+        wait_for(&mut app, |_| {
+            server.is_loaded_with_dependencies(stage.id())
+                && server.is_loaded_with_dependencies(first.id())
+        });
+        let stage = app
+            .world()
+            .resource::<Assets<StageAsset>>()
+            .get(&stage)
+            .unwrap();
+        assert_ne!(stage.objects, [] as [Handle<ObjectAsset>; 0]);
+        let objects = app.world().resource::<Assets<ObjectAsset>>();
+        for handle in &stage.objects {
+            assert!(!objects.get(handle).unwrap().model.polygons().is_empty());
+        }
+    }
+    #[test]
+    fn all_original_assets_match_synchronous_definitions() {
+        let mut app = App::new();
+        app.add_plugins(ContentSourcesPlugin::new(&RaceOptions::default()).unwrap())
+            .add_plugins((
+                MinimalPlugins,
+                bevy::asset::AssetPlugin::default(),
+                ContentPlugin,
+            ));
+        app.finish();
+        app.cleanup();
+        let server = app.world().resource::<AssetServer>().clone();
+        let stages = (1..=32)
+            .map(|stage| server.load::<StageAsset>(format!("nfm://stages/{stage}.txt")))
+            .collect::<Vec<_>>();
+        let cars = CAR_NAMES
+            .iter()
+            .map(|name| server.load::<CarAsset>(format!("nfm://models/{name}.rad")))
+            .collect::<Vec<_>>();
+        wait_for(&mut app, |_| {
+            stages
+                .iter()
+                .all(|handle| server.is_loaded_with_dependencies(handle.id()))
+                && cars
+                    .iter()
+                    .all(|handle| server.is_loaded_with_dependencies(handle.id()))
+        });
+        let stage_assets = app.world().resource::<Assets<StageAsset>>();
+        let car_assets = app.world().resource::<Assets<CarAsset>>();
+        for (index, handle) in stages.iter().enumerate() {
+            let options = RaceOptions {
+                stage: (index + 1).to_string(),
+                ..default()
+            };
+            let baseline = options.selection().unwrap();
+            let loaded = options
+                .assemble(
+                    stage_assets.get(handle).unwrap().track.clone(),
+                    vec![car_assets.get(&cars[0]).unwrap().0.clone()],
+                    PlayerCount::new(1).unwrap(),
+                )
+                .unwrap();
+            assert_eq!(
+                baseline.fingerprint(),
+                loaded.fingerprint(),
+                "stage {}",
+                index + 1
+            );
+        }
+        let catalog = nfm_content::Catalog::embedded();
+        for (name, handle) in CAR_NAMES.iter().zip(&cars) {
+            let expected = nfm_sim::definition::RaceDefinition::new(
+                Track::default(),
+                vec![catalog.car(name).unwrap()],
+                0,
+            )
+            .unwrap();
+            let loaded = nfm_sim::definition::RaceDefinition::new(
+                Track::default(),
+                vec![car_assets.get(handle).unwrap().0.clone()],
+                0,
+            )
+            .unwrap();
+            assert_eq!(expected.fingerprint(), loaded.fingerprint(), "car {name}");
+        }
+    }
+    #[test]
+    fn failed_assets_exit_without_starting_a_simulation() {
+        let mut app = app(RaceOptions {
+            stage: "255".into(),
+            ..default()
+        });
+        let mut cursor = bevy::ecs::message::MessageCursor::<AppExit>::default();
+        wait_for(&mut app, |world| {
+            !world.resource::<Messages<AppExit>>().is_empty()
+        });
+        assert!(!app.world().contains_resource::<Race>());
+        assert!(
+            cursor
+                .read(app.world().resource::<Messages<AppExit>>())
+                .any(|exit| matches!(exit, AppExit::Error(_)))
+        );
+    }
+}

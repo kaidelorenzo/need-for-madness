@@ -158,8 +158,9 @@ were separately checked before updating the encoding, with no 30 Hz physical
 state differences. The earlier
 model metadata correction preserves inherited polygon color/glass state, as the
 Java loader does. Existing movement, RNG, damage, and same-car collision fixtures
-remain unchanged. Wire protocol version 7 includes normalized tick rate in content agreement before
-starting and rejects earlier builds.
+remain unchanged. Wire protocol version 8 retains normalized tick rate in content agreement before
+starting and rejects earlier builds. Its Postcard codec migration does not change
+physics state or the content fingerprint.
 
 The movement harness holds power at 98 each tick and isolates movement from
 recording/UI, stunt reward bookkeeping, and damage meshes. It covers four

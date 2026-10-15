@@ -14,7 +14,7 @@ join address="127.0.0.1:3456":
     cargo run --locked -p nfm-game -- --connect {{address}}
 
 test:
-    cargo test --locked -p nfm-sim -p nfm-net -p nfm-content
+    cargo test --locked --workspace
 
 check:
     cargo fmt --all -- --check

@@ -6,7 +6,7 @@
 // Binary32 scale operations and truncation follow ContO.java/Wheels.java.
 #![allow(clippy::cast_possible_truncation, clippy::cast_precision_loss)]
 use crate::legacy_physics::{Geometry, Tracker};
-use std::{fmt, sync::Arc};
+use std::sync::Arc;
 
 #[derive(Clone, Debug, PartialEq, Eq)]
 pub struct Polygon {
@@ -29,7 +29,8 @@ pub struct Model {
     wheels: Arc<[Wheel]>,
     trackers: Arc<[Tracker]>,
 }
-#[derive(Clone, Debug, PartialEq, Eq)]
+#[derive(Clone, Debug, PartialEq, Eq, thiserror::Error)]
+#[error("content line {line}: {message}")]
 pub struct ModelError {
     pub line: usize,
     pub message: &'static str,
@@ -39,12 +40,6 @@ impl ModelError {
         Self { line, message }
     }
 }
-impl fmt::Display for ModelError {
-    fn fmt(&self, f: &mut fmt::Formatter<'_>) -> fmt::Result {
-        write!(f, "RAD line {}: {}", self.line, self.message)
-    }
-}
-impl std::error::Error for ModelError {}
 struct Decoder {
     polygons: Vec<Polygon>,
     current: Option<Polygon>,

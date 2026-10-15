@@ -34,6 +34,36 @@ pub struct GridPosition {
     pub z: i32,
     pub yaw: i32,
 }
+/// Discover external model dependencies without loading geometry or constructing a track.
+/// Full command validation still belongs to `Track::parse_stage`.
+/// # Errors
+/// Rejects excessive source data or invalid IDs in model-bearing commands.
+pub fn object_ids(source: &str) -> Result<std::collections::BTreeSet<usize>, ModelError> {
+    if source.len() > 2_097_152 {
+        return Err(ModelError::new(0, "stage exceeds 2 MiB"));
+    }
+    let mut ids = std::collections::BTreeSet::new();
+    for (line, text) in source.lines().enumerate() {
+        let text = text.trim();
+        match text.split('(').next().unwrap_or(text) {
+            "set" | "chk" | "fix" => {
+                let values = arguments(text, line + 1)?;
+                let id = values
+                    .first()
+                    .ok_or_else(|| ModelError::new(line + 1, "placement needs an object ID"))?;
+                ids.insert(
+                    usize::try_from(*id)
+                        .map_err(|_| ModelError::new(line + 1, "invalid object ID"))?,
+                );
+            }
+            "maxr" | "maxl" | "maxt" | "maxb" => {
+                ids.insert(39);
+            }
+            _ => {}
+        }
+    }
+    Ok(ids)
+}
 impl Track {
     /// Load original stage commands, resolving stage object IDs (10–77) externally.
     /// # Errors

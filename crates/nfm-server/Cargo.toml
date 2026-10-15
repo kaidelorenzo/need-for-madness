@@ -6,6 +6,8 @@ rust-version.workspace = true
 license.workspace = true
 
 [dependencies]
+tracing.workspace = true
+tracing-subscriber = { version = "=0.3.23", features = ["env-filter"] }
 clap.workspace = true
 nfm-sim.workspace = true
 nfm-net.workspace = true

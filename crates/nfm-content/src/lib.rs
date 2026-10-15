@@ -7,8 +7,41 @@ use nfm_sim::{
     race::Track,
     roster::PlayerCount,
 };
-use std::{collections::BTreeMap, error::Error, path::PathBuf, sync::Arc};
-type Result<T> = std::result::Result<T, Box<dyn Error>>;
+use std::{
+    collections::BTreeMap,
+    path::{Path, PathBuf},
+    sync::Arc,
+};
+pub type Result<T> = std::result::Result<T, ContentError>;
+#[derive(Debug, thiserror::Error)]
+pub enum ContentError {
+    #[error("could not read {path}: {source}")]
+    Read {
+        path: PathBuf,
+        #[source]
+        source: std::io::Error,
+    },
+    #[error("unknown built-in content {0}")]
+    UnknownEmbedded(String),
+    #[error(transparent)]
+    Model(#[from] ModelError),
+    #[error(transparent)]
+    Players(#[from] nfm_sim::roster::InvalidPlayerCount),
+    #[error("laps must be 1..15, got {0}")]
+    InvalidLaps(u8),
+    #[error("supply one car or one per player (got {actual} cars for {expected} players)")]
+    CarCount { expected: usize, actual: usize },
+}
+fn read_source(path: &Path) -> Result<String> {
+    std::fs::read_to_string(path).map_err(|source| ContentError::Read {
+        path: path.to_owned(),
+        source,
+    })
+}
+/// Original content for application asset-source adapters; parsers remain renderer-independent.
+pub fn bundled_sources() -> impl Iterator<Item = (&'static str, &'static str)> {
+    embedded::CONTENT.iter().copied()
+}
 mod embedded;
 pub struct Catalog {
     directory: Option<PathBuf>,
@@ -31,11 +64,11 @@ impl Catalog {
     }
     fn source(&self, path: &str) -> Result<String> {
         if let Some(directory) = &self.directory {
-            Ok(std::fs::read_to_string(directory.join(path))?)
+            read_source(&directory.join(path))
         } else {
             embedded::source(path)
                 .map(str::to_owned)
-                .ok_or_else(|| format!("unknown built-in content {path}").into())
+                .ok_or_else(|| ContentError::UnknownEmbedded(path.into()))
         }
     }
     /// Load a built-in car name, or a custom RAD path.
@@ -49,9 +82,9 @@ impl Catalog {
                 BUILTIN_SPECS[index],
             )?))
         } else {
-            Ok(Arc::new(CarDefinition::custom(&std::fs::read_to_string(
+            Ok(Arc::new(CarDefinition::custom(&read_source(Path::new(
                 name,
-            )?)?))
+            ))?)?))
         }
     }
     /// Load an original stage number or a stage text path.
@@ -64,7 +97,7 @@ impl Catalog {
         let source = if name.parse::<u8>().is_ok() {
             self.source(&format!("stages/{name}.txt"))?
         } else {
-            std::fs::read_to_string(name)?
+            read_source(Path::new(name))?
         };
         Track::parse_stage(&source, |id| self.object(id)).map_err(Into::into)
     }
@@ -147,22 +180,36 @@ impl RaceOptions {
             .directory
             .as_ref()
             .map_or_else(Catalog::embedded, Catalog::directory);
-        let mut track = catalog.stage(&self.stage)?;
-        if let Some(laps) = self.laps {
-            if !(1..=15).contains(&laps) {
-                return Err("laps must be 1..15".into());
-            }
-            track.laps = laps;
-        }
-        track.repair_limit = self.repair_limit.count();
-        if self.cars.len() != 1 && self.cars.len() != players.get() {
-            return Err("supply one car or one car per player".into());
-        }
+        let track = catalog.stage(&self.stage)?;
         let cars = self
             .cars
             .iter()
             .map(|name| catalog.car(name))
             .collect::<Result<Vec<_>>>()?;
+        self.assemble(track, cars, players)
+    }
+    /// Assemble loaded content with the same rule validation for synchronous and asset-based callers.
+    /// # Errors
+    /// Rejects invalid laps, roster size, track data, or simulation frequency.
+    pub fn assemble(
+        &self,
+        mut track: Track,
+        cars: Vec<Arc<CarDefinition>>,
+        players: PlayerCount,
+    ) -> Result<Arc<RaceDefinition>> {
+        if let Some(laps) = self.laps {
+            if !(1..=15).contains(&laps) {
+                return Err(ContentError::InvalidLaps(laps));
+            }
+            track.laps = laps;
+        }
+        track.repair_limit = self.repair_limit.count();
+        if cars.len() != 1 && cars.len() != players.get() {
+            return Err(ContentError::CarCount {
+                expected: players.get(),
+                actual: cars.len(),
+            });
+        }
         let cars = if cars.len() == 1 {
             vec![cars[0].clone(); players.get()]
         } else {

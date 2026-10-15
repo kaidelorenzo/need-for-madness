@@ -2,7 +2,7 @@
 // Bevy system parameters must be passed by value. Model coordinates intentionally
 // convert to f32 here; all simulation arithmetic stays in nfm-sim.
 #![allow(clippy::needless_pass_by_value, clippy::cast_precision_loss)]
-use super::{Mode, Race};
+use crate::race::{Mode, Race, RaceSystems, exit};
 use bevy::prelude::*;
 use bevy::{asset::RenderAssetUsages, mesh::PrimitiveTopology};
 use bevy::{
@@ -10,6 +10,25 @@ use bevy::{
     core_pipeline::tonemapping::{DebandDither, Tonemapping},
 };
 use nfm_sim::race::{PlayerId, Track};
+pub(super) struct PresentationPlugin;
+impl Plugin for PresentationPlugin {
+    fn build(&self, app: &mut App) {
+        app.add_systems(
+            Update,
+            (
+                setup.run_if(resource_added::<Race>),
+                sync_cars,
+                present,
+                camera,
+                hud,
+                exit,
+            )
+                .chain()
+                .after(RaceSystems::Load)
+                .run_if(resource_exists::<Race>),
+        );
+    }
+}
 #[derive(Component)]
 pub(super) struct CarVisual(PlayerId);
 #[derive(Component)]
@@ -25,6 +44,11 @@ pub(super) fn setup(
     mut materials: ResMut<Assets<StandardMaterial>>,
     track: Res<Track>,
 ) {
+    commands.insert_resource(ClearColor(Color::srgb_u8(
+        track.sky[0],
+        track.sky[1],
+        track.sky[2],
+    )));
     spawn_track(&mut commands, &mut meshes, &mut materials, &track);
     commands.spawn((
         DirectionalLight {

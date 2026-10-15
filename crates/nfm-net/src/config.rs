@@ -1,10 +1,10 @@
-//! Match-wide routing policy; authority remains independent of the input path.
+//! Match-wide routing policy for cooperative input exchange.
 use nfm_sim::roster::PlayerCount;
-#[derive(Clone, Copy, Debug, Default, PartialEq, Eq)]
+#[derive(Clone, Copy, Debug, Default, PartialEq, Eq, serde::Serialize, serde::Deserialize)]
 pub enum Routing {
     /// Send proposed inputs straight to the other players.
     Direct,
-    /// Forward proposed inputs through the authority's socket.
+    /// Forward proposed inputs through the coordinator's socket.
     #[default]
     Relay,
 }
@@ -18,7 +18,7 @@ impl std::str::FromStr for Routing {
         }
     }
 }
-#[derive(Clone, Copy, Debug, Default, PartialEq, Eq)]
+#[derive(Clone, Copy, Debug, Default, PartialEq, Eq, serde::Serialize, serde::Deserialize)]
 pub struct MatchConfig {
     pub players: PlayerCount,
     pub routing: Routing,

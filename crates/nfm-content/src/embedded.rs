@@ -1,5 +1,5 @@
 //! Bundled original content inventory.
-const CONTENT: &[(&str, &str)] = &[
+pub(super) const CONTENT: &[(&str, &str)] = &[
     (
         "models/2000tornados.rad",
         include_str!("../../../assets/models/2000tornados.rad"),

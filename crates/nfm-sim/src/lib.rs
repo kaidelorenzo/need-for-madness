@@ -14,3 +14,6 @@ pub mod rollback;
 pub mod roster;
 mod rules;
 pub mod stage;
+
+#[cfg(test)]
+mod ggrs_evaluation;

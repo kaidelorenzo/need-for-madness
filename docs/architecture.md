@@ -3,7 +3,8 @@
 ## Contents
 
 - [Ownership](#ownership)
-- [Car definitions and mutable state](#car-definitions-and-mutable-state)
+- [Content and mutable state](#content-and-mutable-state)
+- [Application plugins](#application-plugins)
 - [One tick](#one-tick)
 - [Prediction and rollback](#prediction-and-rollback)
 - [UDP protocol](#udp-protocol)
@@ -17,7 +18,7 @@
 | `nfm-content` | Embedded catalog, asset-directory/custom-file I/O, shared selection options |
 | `nfm-server` | Coordinator executable and its startup configuration |
 | `nfm-net` | Versioned UDP parsing, cooperative input relay, client I/O |
-| `nfm-game` | Keyboard sampling, Bevy rendering, chase camera, HUD |
+| `nfm-game` | Asynchronous Bevy asset loading, race lifecycle, keyboard sampling, rendering, camera, HUD |
 | `nfm-tools` | Java reference fixture generation and comparison |
 
 Simulation entities contain `PlayerId`, `VehicleBody`, `VehiclePhysics`,
@@ -53,6 +54,31 @@ run without a window, GPU, wall clock, or sockets. Presentation uses separate
 entities identified by stable `PlayerId`, never by simulation `Entity` handles.
 The relay collects actual inputs; it does not distribute transforms or replacement
 physics states.
+
+## Application plugins
+
+`main` parses `clap` arguments and composes plugins. `ContentSourcesPlugin` registers
+embedded and explicitly selected filesystem sources before Bevy's `AssetPlugin`.
+`ContentPlugin` registers car/stage loaders and labeled stage-object assets.
+Cars and stages load asynchronously through `AssetServer`; handles retain their
+assets for the race and repeated car paths share a cached asset. Stage loaders
+read only the referenced object models, record those source dependencies, and
+resolve them through the same pure stage parser used by the synchronous catalog.
+Custom files have readers rooted at their selected parent directories, preserving
+relative and absolute CLI paths without changing the default asset root.
+
+`RacePlugin` waits for loaded dependencies, applies shared `RaceOptions::assemble`
+validation, constructs the immutable definition, then begins the fixed schedule.
+Load failures log their cause and exit with an error status. It also owns UDP
+polling and conversion of hardware controls into simulation inputs.
+`PresentationPlugin` creates the scene once the race is ready and orders mesh
+synchronization, interpolation, camera, HUD, and exit handling after loading.
+A loaded asset changing later never changes an active physics definition.
+
+Domain errors use `thiserror` with concrete variants; applications decide how to
+display or terminate on them. Network diagnostics use `tracing`, sharing Bevy's
+subscriber in the game and a standalone subscriber in the coordinator.
+`RUST_LOG=nfm_net=debug,info` includes reconciliation and replay counters.
 
 ## Content and mutable state
 
@@ -164,12 +190,20 @@ Rendering interpolates the two most recent displayed snapshots. It does not
 write into simulation components. Corrected deformation meshes are rebuilt only
 when their vertices change; replay does not spawn duplicate particles or audio.
 
+The [GGRS evaluation](networking.md) records why its current fixed input queues
+prevent adopting it while preserving this recovery window. The executable spike
+checks actual simulation restoration and replay using GGRS requests.
+
 ## UDP protocol
 
-`NFMR`, protocol version 7, precedes every packet. Integers use little endian.
-Packets are limited to 1,200 bytes and frame batches to 32 entries. Unknown control
-bits, versions, malformed lengths, invalid slots, and trailing bytes are rejected.
-The packet types are:
+`NFMR`, protocol version 8, precedes a Serde/Postcard payload. Integer fields use
+Postcard's encoding, including variable-width `u32`/`u64` values. Packets are
+limited to 1,200 bytes and frame batches to 32 entries. Serialization writes into
+a fixed-size buffer; collection deserializers bound both declared lengths and
+growth. Input bits and player counts validate during deserialization, and packet
+validation rejects invalid slots, inconsistent rosters, empty complete-frame
+batches, and trailing bytes. IPv6 flow information and scope IDs are retained
+explicitly. Version 7 peers are incompatible. The packet types are:
 
 - `Hello`: client nonce.
 - `Welcome`: match identity, echoed nonce, player slot, roster size, routing mode, content fingerprint, and started flag.
@@ -178,7 +212,7 @@ The packet types are:
   tick-indexed local controls.
 - `Authority`: match identity and finalized complete input frames.
 - `PeerQuery` / `PeerInfo`: bounded discovery of server-observed peer endpoints.
-- `PeerInputs`: peer-owned controls sent directly or forwarded by the authority.
+- `PeerInputs`: peer-owned controls sent directly or forwarded by the coordinator.
 
 The coordinator starts only when all configured slots acknowledge the same
 content fingerprint. A client verifies its locally loaded definition before
@@ -249,8 +283,8 @@ with embedded and filesystem assets. Every tick must match a checked-in state
 fingerprint, and the final state must declare a one-lap win after 549 ticks.
 These expectations are Rust regression baselines, not Java parity fixtures.
 Update them only after reviewing an intentional behavior change; tests never
-regenerate them. The same simulation/content/network suite runs in debug and
-release on Linux, Windows, and macOS. UDP tests also verify original-track,
+regenerate them. The workspace suite runs in debug and release on Linux, Windows, and macOS,
+including renderer-free asset loading and the GGRS compatibility spike. UDP tests also verify original-track,
 mixed-car convergence and rejection of mismatched content before startup.
 
 The graphical smoke test validates startup, renders the loaded car/track geometry,

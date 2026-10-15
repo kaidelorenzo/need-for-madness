@@ -1,5 +1,6 @@
 //! Cooperative input collection and relay; missing inputs never become final.
 use crate::{
+    Error, Result,
     config::{MatchConfig, Routing},
     protocol::{MAX_PACKET, Packet, authority_batch_size},
 };
@@ -35,12 +36,12 @@ pub struct Server {
 impl Server {
     /// # Errors
     /// Returns socket bind or nonblocking configuration failures.
-    pub fn bind(address: SocketAddr, session: u64) -> io::Result<Self> {
+    pub fn bind(address: SocketAddr, session: u64) -> Result<Self> {
         Self::with_config(address, session, MatchConfig::default())
     }
     /// # Errors
     /// Returns socket bind or nonblocking configuration failures.
-    pub fn with_config(address: SocketAddr, session: u64, config: MatchConfig) -> io::Result<Self> {
+    pub fn with_config(address: SocketAddr, session: u64, config: MatchConfig) -> Result<Self> {
         let definition = RaceDefinition::practice(config.players);
         Self::with_definition(address, session, config.routing, &definition)
     }
@@ -53,7 +54,7 @@ impl Server {
         session: u64,
         routing: Routing,
         definition: &RaceDefinition,
-    ) -> io::Result<Self> {
+    ) -> Result<Self> {
         let config = MatchConfig {
             players: definition.players(),
             routing,
@@ -76,8 +77,8 @@ impl Server {
     }
     /// # Errors
     /// Returns a socket address lookup failure.
-    pub fn local_addr(&self) -> io::Result<SocketAddr> {
-        self.socket.local_addr()
+    pub fn local_addr(&self) -> Result<SocketAddr> {
+        Ok(self.socket.local_addr()?)
     }
     #[must_use]
     pub fn frame(&self) -> u32 {
@@ -93,7 +94,7 @@ impl Server {
     }
     /// # Errors
     /// Returns I/O errors or a timeout when a peer exceeds the replay window.
-    pub fn poll(&mut self, now: Instant) -> io::Result<()> {
+    pub fn poll(&mut self, now: Instant) -> Result<()> {
         self.receive(now)?;
         if self.started.is_none() {
             return Ok(());
@@ -113,9 +114,9 @@ impl Server {
                 .map(|peer| {
                     peer.pending
                         .remove(&self.frame)
-                        .ok_or_else(|| io::Error::other("incomplete input frame"))
+                        .ok_or(Error::IncompleteFrame)
                 })
-                .collect::<io::Result<Vec<_>>>()?;
+                .collect::<Result<Vec<_>>>()?;
             self.finalized.insert(self.frame, inputs);
             self.frame += 1;
         }
@@ -130,14 +131,14 @@ impl Server {
         self.last_broadcast = Some(now);
         self.broadcast()
     }
-    fn receive(&mut self, now: Instant) -> io::Result<()> {
+    fn receive(&mut self, now: Instant) -> Result<()> {
         let mut buffer = [0; MAX_PACKET + 1];
         let mut roster_budget = 128;
         for _ in 0..MAX_DATAGRAMS_PER_POLL {
             let (len, address) = match self.socket.recv_from(&mut buffer) {
                 Ok(v) => v,
                 Err(e) if e.kind() == io::ErrorKind::WouldBlock => break,
-                Err(e) => return Err(e),
+                Err(e) => return Err(e.into()),
             };
             let Ok(packet) = Packet::decode(&buffer[..len]) else {
                 continue;
@@ -155,6 +156,11 @@ impl Server {
                             && self.peers.len() == self.config.players.get()
                             && self.peers.iter().all(|peer| peer.ready)
                         {
+                            tracing::info!(
+                                session = self.session,
+                                players = self.peers.len(),
+                                "all peers acknowledged race content"
+                            );
                             self.started = Some(now);
                             self.last_broadcast = None;
                         }
@@ -206,12 +212,13 @@ impl Server {
             .iter()
             .position(|p| p.address == address && p.nonce == nonce)
     }
-    fn join(&mut self, address: SocketAddr, nonce: u64, _now: Instant) -> io::Result<()> {
+    fn join(&mut self, address: SocketAddr, nonce: u64, _now: Instant) -> Result<()> {
         let id = if let Some(id) = self.peer_id(address, nonce) {
             id
         } else if self.peers.len() < self.config.players.get()
             && !self.peers.iter().any(|p| p.address == address)
         {
+            tracing::info!(peer = self.peers.len(), %address, "peer joined coordinator");
             self.peers.push(Peer {
                 address,
                 nonce,
@@ -225,7 +232,7 @@ impl Server {
         };
         self.send_welcome(id)
     }
-    fn inputs(&mut self, id: usize, ack: Option<u32>, frames: Vec<(u32, Input)>) -> io::Result<()> {
+    fn inputs(&mut self, id: usize, ack: Option<u32>, frames: Vec<(u32, Input)>) -> Result<()> {
         let peer = &mut self.peers[id];
         if let Some(ack) = ack.filter(|&n| n < self.frame) {
             peer.ack = Some(peer.ack.map_or(ack, |old| old.max(ack)));
@@ -254,15 +261,12 @@ impl Server {
         }
         Ok(())
     }
-    fn broadcast(&mut self) -> io::Result<()> {
+    fn broadcast(&mut self) -> Result<()> {
         for (id, peer) in self.peers.iter().enumerate() {
             self.send_welcome(id)?;
             let from = peer.ack.map_or(0, |n| n + 1);
             if self.frame.saturating_sub(from) > self.history_limit {
-                return Err(io::Error::new(
-                    io::ErrorKind::TimedOut,
-                    "client exceeded rollback history; restart match",
-                ));
+                return Err(Error::HistoryExpired);
             }
             let frames = self
                 .finalized
@@ -289,7 +293,7 @@ impl Server {
         self.finalized.retain(|&n, _| n >= oldest);
         Ok(())
     }
-    fn send_welcome(&self, id: usize) -> io::Result<()> {
+    fn send_welcome(&self, id: usize) -> Result<()> {
         let peer = &self.peers[id];
         self.send(
             &Packet::Welcome {
@@ -303,16 +307,16 @@ impl Server {
             peer.address,
         )
     }
-    fn send(&self, packet: &Packet, address: SocketAddr) -> io::Result<()> {
-        let bytes = packet.encode().map_err(io::Error::other)?;
+    fn send(&self, packet: &Packet, address: SocketAddr) -> Result<()> {
+        let bytes = packet.encode()?;
         match self.socket.send_to(&bytes, address) {
             Ok(_) => Ok(()),
             Err(e) if e.kind() == io::ErrorKind::WouldBlock => Ok(()),
-            Err(e) => Err(e),
+            Err(e) => Err(e.into()),
         }
     }
 }
-fn peer_slot(id: usize) -> io::Result<u8> {
-    u8::try_from(id).map_err(io::Error::other)
+fn peer_slot(id: usize) -> Result<u8> {
+    u8::try_from(id).map_err(|_| Error::InvalidPeerSlot)
 }
 pub const SERVER_POLL_INTERVAL: Duration = Duration::from_millis(5);

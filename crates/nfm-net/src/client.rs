@@ -1,5 +1,6 @@
 //! One UDP socket supports both direct peer inputs and server-relayed inputs.
 use crate::{
+    Error, Result,
     config::{MatchConfig, Routing},
     protocol::{MAX_FRAMES, MAX_PACKET, Packet},
 };
@@ -42,7 +43,7 @@ pub struct Client {
 impl Client {
     /// # Errors
     /// Returns socket creation or nonblocking configuration failures.
-    pub fn connect(server: SocketAddr, nonce: u64) -> io::Result<Self> {
+    pub fn connect(server: SocketAddr, nonce: u64) -> Result<Self> {
         let socket = UdpSocket::bind(if server.is_ipv4() {
             "0.0.0.0:0"
         } else {
@@ -74,7 +75,7 @@ impl Client {
         server: SocketAddr,
         nonce: u64,
         definition: Arc<RaceDefinition>,
-    ) -> io::Result<Self> {
+    ) -> Result<Self> {
         let mut client = Self::connect(server, nonce)?;
         client.definition = Some(definition);
         Ok(client)
@@ -101,18 +102,19 @@ impl Client {
     }
     /// # Errors
     /// Returns I/O errors or invalid/inconsistent authority from the server.
-    pub fn poll(&mut self) -> io::Result<()> {
+    pub fn poll(&mut self) -> Result<()> {
         if !self.started && elapsed(self.last_hello) {
             self.send(&Packet::Hello { nonce: self.nonce }, self.server)?;
             self.last_hello = Some(Instant::now());
         }
         let before = self.session.as_ref().and_then(Session::confirmed_through);
+        let rollbacks_before = self.session.as_ref().map_or(0, |session| session.rollbacks);
         let mut buffer = [0; MAX_PACKET + 1];
         for _ in 0..128 {
             let (len, address) = match self.socket.recv_from(&mut buffer) {
                 Ok(v) => v,
                 Err(e) if e.kind() == io::ErrorKind::WouldBlock => break,
-                Err(e) => return Err(e),
+                Err(e) => return Err(e.into()),
             };
             let Ok(packet) = Packet::decode(&buffer[..len]) else {
                 continue;
@@ -137,6 +139,11 @@ impl Client {
                 self.stats.direct_batches += 1;
             }
         }
+        if let Some(session) = &self.session
+            && session.rollbacks != rollbacks_before
+        {
+            tracing::debug!(player = ?self.player, frame = session.frame(), rollbacks = session.rollbacks, replayed_frames = session.replayed_frames, "reconciled remote inputs");
+        }
         self.query_peers()?;
         if self.session.as_ref().and_then(Session::confirmed_through) != before
             || elapsed(self.last_send)
@@ -145,7 +152,7 @@ impl Client {
         }
         Ok(())
     }
-    fn receive_server(&mut self, packet: Packet) -> io::Result<()> {
+    fn receive_server(&mut self, packet: Packet) -> Result<()> {
         match packet {
             Packet::Welcome {
                 session,
@@ -159,9 +166,7 @@ impl Client {
                     || self.player.is_some_and(|id| id != player)
                     || self.config.is_some_and(|c| c != config)
                 {
-                    return Err(io::Error::other(
-                        "server changed match identity, roster, or routing; reconnect",
-                    ));
+                    return Err(Error::MatchChanged);
                 }
                 if self
                     .definition
@@ -172,26 +177,26 @@ impl Client {
                         .definition
                         .as_ref()
                         .expect("selection exists")
-                        .for_players(config.players)
-                        .map_err(io::Error::other)?;
+                        .for_players(config.players)?;
                     self.definition = Some(Arc::new(definition));
                 }
                 let definition = self
                     .definition
                     .get_or_insert_with(|| Arc::new(RaceDefinition::practice(config.players)));
                 if definition.players() != config.players || definition.fingerprint() != content {
-                    return Err(io::Error::new(
-                        io::ErrorKind::InvalidData,
-                        "race content mismatch: use identical track, car roster, seed, tick rate, rules, and build",
-                    ));
+                    return Err(Error::ContentMismatch);
                 }
                 if self.config.is_none() {
                     self.peers = vec![None; config.players.get()];
+                }
+                if self.session_id.is_none() {
+                    tracing::info!(session, player, players = config.players.get(), routing = ?config.routing, "joined race");
                 }
                 self.session_id = Some(session);
                 self.player = Some(player);
                 self.config = Some(config);
                 if started && !self.started {
+                    tracing::info!(session, player, "all peers ready; starting race");
                     self.started = true;
                     self.session = Some(Session::cooperative(
                         Simulation::from_definition(
@@ -212,7 +217,7 @@ impl Client {
             Packet::Authority { session, frames } if self.session_id == Some(session) => {
                 if let Some(state) = &mut self.session {
                     for (frame, inputs) in frames {
-                        state.confirm(frame, inputs).map_err(io::Error::other)?;
+                        state.confirm(frame, inputs)?;
                     }
                 }
             }
@@ -246,11 +251,13 @@ impl Client {
             for (frame, input) in frames {
                 // Remote inputs reconcile prediction and confirm complete frames.
                 // Ignore packets outside the bounded retention window.
-                let _ = session.observe_remote(usize::from(player), frame, input);
+                if let Err(error) = session.observe_remote(usize::from(player), frame, input) {
+                    tracing::debug!(player, frame, %error, "ignored remote input");
+                }
             }
         }
     }
-    fn query_peers(&mut self) -> io::Result<()> {
+    fn query_peers(&mut self) -> Result<()> {
         if self.config.is_none_or(|c| c.routing != Routing::Direct) || !elapsed(self.last_query) {
             return Ok(());
         }
@@ -279,10 +286,10 @@ impl Client {
     }
     /// # Errors
     /// Returns history exhaustion or I/O errors while sending inputs to authority.
-    pub fn advance(&mut self, input: Input) -> io::Result<()> {
+    pub fn advance(&mut self, input: Input) -> Result<()> {
         if let Some(session) = &mut self.session {
             let frame = session.frame();
-            session.advance(input).map_err(io::Error::other)?;
+            session.advance(input)?;
             self.sent.push_back((frame, input));
             while self.sent.len() > session.history_limit() {
                 self.sent.pop_front();
@@ -291,7 +298,7 @@ impl Client {
         }
         Ok(())
     }
-    fn send_inputs(&mut self) -> io::Result<()> {
+    fn send_inputs(&mut self) -> Result<()> {
         if let (Some(session), Some(state), Some(player)) =
             (self.session_id, &self.session, self.player)
         {
@@ -324,12 +331,12 @@ impl Client {
         self.last_send = Some(Instant::now());
         Ok(())
     }
-    fn send(&self, packet: &Packet, address: SocketAddr) -> io::Result<()> {
-        let bytes = packet.encode().map_err(io::Error::other)?;
+    fn send(&self, packet: &Packet, address: SocketAddr) -> Result<()> {
+        let bytes = packet.encode()?;
         match self.socket.send_to(&bytes, address) {
             Ok(_) => Ok(()),
             Err(e) if e.kind() == io::ErrorKind::WouldBlock => Ok(()),
-            Err(e) => Err(e),
+            Err(e) => Err(e.into()),
         }
     }
 }

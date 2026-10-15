@@ -9,22 +9,21 @@ pub const HISTORY_SECONDS: u32 = 8;
 /// Default-rate capacity; sessions scale their capacity to retain eight seconds.
 pub const HISTORY_FRAMES: usize = 240;
 
-#[derive(Clone, Copy, Debug, PartialEq, Eq)]
+#[derive(Clone, Copy, Debug, PartialEq, Eq, thiserror::Error)]
 pub enum RollbackError {
+    #[error("prediction history is full; wait for missing inputs")]
     HistoryExhausted,
+    #[error("confirmed input predates retained history")]
     AuthorityTooOld,
+    #[error("confirmed input exceeds the allowed future window")]
     AuthorityTooFarAhead,
+    #[error("received conflicting immutable inputs")]
     ConflictingAuthority,
+    #[error("input frame does not match the race roster")]
     InvalidRoster,
+    #[error("peer slot is outside the race roster")]
     InvalidPeer,
 }
-impl std::fmt::Display for RollbackError {
-    fn fmt(&self, f: &mut std::fmt::Formatter<'_>) -> std::fmt::Result {
-        write!(f, "{self:?}")
-    }
-}
-impl std::error::Error for RollbackError {}
-
 #[derive(Clone)]
 struct History {
     before: Snapshot,

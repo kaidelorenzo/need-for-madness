@@ -30,24 +30,20 @@ fn main() -> Result<(), Box<dyn Error>> {
         routing,
         race: options,
     } = Arguments::parse();
+    tracing_subscriber::fmt()
+        .with_env_filter(
+            tracing_subscriber::EnvFilter::try_from_default_env().unwrap_or_else(|_| "info".into()),
+        )
+        .init();
     let definition = options.load(players)?;
     let session_id = u64::try_from(SystemTime::now().duration_since(UNIX_EPOCH)?.as_micros())?;
     let mut server = Server::with_definition(address, session_id, routing, &definition)?;
-    println!(
-        "Input server listening on {}; waiting for {} players ({routing:?})",
-        server.local_addr()?,
-        players.get()
-    );
+    tracing::info!(address = %server.local_addr()?, players = players.get(), ?routing, "input coordinator listening");
     let mut fingerprint = String::with_capacity(64);
     for byte in definition.fingerprint() {
         write!(&mut fingerprint, "{byte:02x}")?;
     }
-    println!(
-        "Race: {} | {} laps | {} Hz | content {fingerprint}",
-        definition.track().name,
-        definition.track().laps,
-        definition.tick_hz()
-    );
+    tracing::info!(stage = %definition.track().name, laps = definition.track().laps, tick_hz = definition.tick_hz(), content = %fingerprint, "race configured");
 
     loop {
         server.poll(Instant::now())?;

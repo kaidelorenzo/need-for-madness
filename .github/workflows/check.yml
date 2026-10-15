@@ -14,8 +14,8 @@ jobs:
       - uses: actions/checkout@11d5960a326750d5838078e36cf38b85af677262 # v4
       - name: Install pinned Rust
         run: rustup show
-      - name: Test simulation, recorded races and UDP
-        run: cargo test --locked --profile ${{ matrix.profile }} -p nfm-sim -p nfm-content -p nfm-net
+      - name: Test simulations, assets, application arguments and UDP
+        run: cargo test --locked --profile ${{ matrix.profile }} --workspace
   application:
     runs-on: ubuntu-24.04
     steps:

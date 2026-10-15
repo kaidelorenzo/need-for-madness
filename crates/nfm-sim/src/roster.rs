@@ -1,16 +1,12 @@
 //! A validated match roster shared by simulation, transport, and presentation.
 use bevy_ecs::prelude::Resource;
 pub const MAX_PLAYERS: usize = 256;
-#[derive(Resource, Clone, Copy, Debug, PartialEq, Eq)]
+#[derive(Resource, Clone, Copy, Debug, PartialEq, Eq, serde::Serialize, serde::Deserialize)]
+#[serde(try_from = "u16", into = "u16")]
 pub struct PlayerCount(u16);
-#[derive(Clone, Copy, Debug, PartialEq, Eq)]
+#[derive(Clone, Copy, Debug, PartialEq, Eq, thiserror::Error)]
+#[error("player count must be between 1 and {MAX_PLAYERS}")]
 pub struct InvalidPlayerCount;
-impl std::fmt::Display for InvalidPlayerCount {
-    fn fmt(&self, f: &mut std::fmt::Formatter<'_>) -> std::fmt::Result {
-        write!(f, "player count must be between 1 and {MAX_PLAYERS}")
-    }
-}
-impl std::error::Error for InvalidPlayerCount {}
 impl Default for PlayerCount {
     fn default() -> Self {
         Self(2)
@@ -40,5 +36,17 @@ impl std::str::FromStr for PlayerCount {
 impl std::fmt::Display for PlayerCount {
     fn fmt(&self, f: &mut std::fmt::Formatter<'_>) -> std::fmt::Result {
         self.get().fmt(f)
+    }
+}
+
+impl TryFrom<u16> for PlayerCount {
+    type Error = InvalidPlayerCount;
+    fn try_from(value: u16) -> Result<Self, Self::Error> {
+        Self::new(usize::from(value))
+    }
+}
+impl From<PlayerCount> for u16 {
+    fn from(value: PlayerCount) -> Self {
+        value.0
     }
 }

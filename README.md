@@ -80,13 +80,22 @@ Run the client command once per player. One car selection automatically expands
 to the roster negotiated by the coordinator. A list must match the full roster.
 Peers acknowledge a BLAKE3 fingerprint of the decoded track, models, car roster,
 rules, grid, and seed before starting; mismatches stop startup with an error.
-Assets are loaded locally, not transferred over UDP.
+Assets are loaded locally, not transferred over UDP. The graphical client loads
+RAD cars and stage files asynchronously through Bevy asset loaders and retains
+their handles for the race. Simulation starts only after loading and validation
+complete. The server and simulation tests use the same parsers synchronously.
 
 Use `--route direct` for peer-to-peer prediction inputs or `--route relay` to
 proxy them through the coordinator. Each cooperative peer owns its immutable
 tick-indexed inputs. Late inputs automatically roll back incorrect predictions;
 complete frames confirm locally. Missing inputs never become permanent guesses.
 The coordinator collects and forwards actual inputs without arbitrating them.
+Packets use the versioned Serde/Postcard codec; protocol 8 requires matching
+client and coordinator builds. See [networking decisions](docs/networking.md)
+for the GGRS evaluation and the current rollback implementation.
+
+Use `RUST_LOG=nfm_net=debug,info` to see rollback and connection diagnostics;
+both the graphical client and coordinator use tracing.
 
 For multiple machines, bind the coordinator to a reachable interface. Direct
 mode also needs peer-reachable UDP endpoints. There is no ICE/STUN/TURN
@@ -107,12 +116,15 @@ sleeps, or a separate headless executable:
 just test-sim
 cargo test --locked -p nfm-content
 cargo test --locked -p nfm-net
+cargo test --locked -p nfm-game # asset pipeline and CLI tests; no window
 ```
 
 Tests cover original content loading, independent Java physics/format fixtures,
 race rules, complete-state replay, repairs and outcomes across rollback, missing
 inputs, and bounded histories. Real UDP tests exercise direct/relay routes and
 loss/reordering separately. Compare snapshots at equal confirmed ticks.
+The asset tests compare all 16 cars and 32 stages against synchronous content
+loading, check caching and failed loads, and drive the fixed-update simulation.
 The recorded stage-1 race checks an expected state fingerprint after every tick
 and asserts its final result. CI runs the same suite on Linux, Windows, and macOS
 in debug and release builds.
