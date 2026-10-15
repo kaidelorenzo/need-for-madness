@@ -1,0 +1,172 @@
+//! Mad.colide, with both directed pairs evaluated in stable player order.
+#![allow(
+    clippy::cast_possible_truncation,
+    clippy::cast_precision_loss,
+    clippy::float_cmp
+)]
+use crate::{
+    physics::{Body, CarSpec, Mad, rot},
+    random::PhysicsRandom,
+};
+
+pub fn collide(
+    a: &mut Mad,
+    body: &mut Body,
+    b: &mut Mad,
+    other: &mut Body,
+    other_id: usize,
+    cd: CarSpec,
+    rng: &mut PhysicsRandom,
+) {
+    let (ax, ay, az) = points(body, a, cd, a.capsized);
+    // The source tests the attacking car's capsized flag for both cars.
+    let (bx, by, bz) = points(other, b, cd, a.capsized);
+    let broadphase =
+        f64::from(body.max_radius * body.max_radius + other.max_radius * other.max_radius) * 1.5;
+    if f64::from(distance(
+        body.x as f32,
+        other.x as f32,
+        body.y as f32,
+        other.y as f32,
+        body.z as f32,
+        other.z as f32,
+    )) < broadphase
+    {
+        if !a.caught[other_id] && (a.speed != 0.0 || b.speed != 0.0) {
+            let ours = (a.power * a.speed * cd.moment).abs();
+            let theirs = (b.power * b.speed * cd.moment).abs();
+            a.dominate[other_id] = ours > theirs;
+            a.caught[other_id] = true;
+        }
+    } else if a.caught[other_id] {
+        a.caught[other_id] = false;
+    }
+    if !a.dominate[other_id] {
+        return;
+    }
+    let dz = relative(a.scz, b.scz);
+    let dx = relative(a.scx, b.scx);
+    let n3 = ((dz * dz + dx * dx) / 16.0) as i32;
+    // Multiplayer collision envelope and multiplier from the original engine.
+    let radius = n3.wrapping_add(28000) as f32 * (cd.comprad + cd.comprad);
+    for j in 0..4 {
+        for k in 0..4 {
+            if (distance(ax[j], bx[k], ay[j], by[k], az[j], bz[k]) as f32) < radius {
+                if (a.scx[j] * cd.moment).abs() > (b.scx[k] * cd.moment).abs() {
+                    let n6 = (b.scx[k] * cd.revpush as f32).clamp(-300.0, 300.0);
+                    let n7 = (a.scx[j] * cd.push as f32).clamp(-300.0, 300.0);
+                    b.scx[k] += n7;
+                    b.reg_horizontal(k, n7 * cd.moment * 1.27, other, cd, rng, false);
+                    a.scx[j] -= n6;
+                    a.reg_horizontal(j, -n6 * cd.moment * 1.27, body, cd, rng, false);
+                    a.scy[j] -= cd.revlift as f32;
+                    b.regy(k, (cd.revlift * 7) as f32, other, cd, rng);
+                    let _spark = rng.random() > rng.random();
+                }
+                if (a.scz[j] * cd.moment).abs() > (b.scz[k] * cd.moment).abs() {
+                    let n12 = (b.scz[k] * cd.revpush as f32).clamp(-300.0, 300.0);
+                    let n13 = (a.scz[j] * cd.push as f32).clamp(-300.0, 300.0);
+                    b.scz[k] += n13;
+                    b.reg_horizontal(k, n13 * cd.moment * 1.27, other, cd, rng, true);
+                    a.scz[j] -= n12;
+                    a.reg_horizontal(j, -n12 * cd.moment * 1.27, body, cd, rng, true);
+                    a.scy[j] -= cd.revlift as f32;
+                    b.regy(k, (cd.revlift * 7) as f32, other, cd, rng);
+                    let _spark = rng.random() > rng.random();
+                }
+                b.scy[k] -= cd.lift as f32;
+            }
+        }
+    }
+}
+fn points(body: &Body, mad: &Mad, cd: CarSpec, capsized: bool) -> ([f32; 4], [f32; 4], [f32; 4]) {
+    let mut x = std::array::from_fn(|k| (body.x + body.geometry.keyx[k]) as f32);
+    let mut y = [(body.y
+        + if capsized {
+            cd.flipy + mad.squash
+        } else {
+            body.geometry.grat
+        }) as f32; 4];
+    let mut z = std::array::from_fn(|k| (body.z + body.geometry.keyz[k]) as f32);
+    rot(&mut x, &mut y, body.x, body.y, body.xy);
+    rot(&mut y, &mut z, body.y, body.z, body.zy);
+    rot(&mut x, &mut z, body.x, body.z, body.xz);
+    (x, y, z)
+}
+fn relative(a: [f32; 4], b: [f32; 4]) -> f32 {
+    a[0] - b[0] + a[1] - b[1] + a[2] - b[2] + a[3] - b[3]
+}
+#[allow(clippy::many_single_char_names)]
+fn distance(a: f32, b: f32, c: f32, d: f32, e: f32, f: f32) -> i32 {
+    ((a - b) * (a - b) + (c - d) * (c - d) + (e - f) * (e - f)) as i32
+}
+
+#[cfg(test)]
+mod tests {
+    use super::*;
+    use crate::physics::{Geometry, TORNADO};
+    #[test]
+    #[allow(clippy::many_single_char_names)]
+    fn multiplayer_impulses_match_java_reference() {
+        let geometry = Geometry {
+            keyx: [-65, 65, -65, 65],
+            keyz: [55, 55, -147, -147],
+            grat: 44,
+        };
+        let mut c = Body {
+            x: -300,
+            y: 206,
+            z: 0,
+            xz: 0,
+            xy: 0,
+            zy: 0,
+            wxz: 0,
+            geometry,
+            polygons: vec![].into(),
+            max_radius: 220,
+        };
+        let mut d = c.clone();
+        d.x = -180;
+        d.z = 80;
+        d.xz = 45;
+        let mut a = Mad {
+            power: 98.0,
+            speed: 120.0,
+            ..Mad::default()
+        };
+        let mut b = Mad {
+            power: 75.0,
+            speed: -45.0,
+            ..Mad::default()
+        };
+        for k in 0..4 {
+            a.scx[k] = 40.0 + k as f32 * 3.0;
+            a.scz[k] = 120.0 - k as f32 * 4.0;
+            b.scx[k] = -20.0 + k as f32 * 2.0;
+            b.scz[k] = -30.0 - k as f32 * 3.0;
+        }
+        let mut rng = PhysicsRandom::default();
+        for (step, line) in include_str!("../tests/fixtures/collision.csv")
+            .lines()
+            .enumerate()
+        {
+            collide(&mut a, &mut c, &mut b, &mut d, 1, TORNADO, &mut rng);
+            collide(&mut b, &mut d, &mut a, &mut c, 0, TORNADO, &mut rng);
+            let f: Vec<_> = line.split(',').collect();
+            assert_eq!(
+                [a.dominate[1], a.caught[1], b.dominate[0], b.caught[0]],
+                std::array::from_fn(|k| f[k] == "1")
+            );
+            let actual = [a.scx, a.scy, a.scz, b.scx, b.scy, b.scz]
+                .into_iter()
+                .flatten()
+                .map(f32::to_bits)
+                .collect::<Vec<_>>();
+            let expected = f[4..]
+                .iter()
+                .map(|s| u32::from_str_radix(s, 16).unwrap())
+                .collect::<Vec<_>>();
+            assert_eq!(actual, expected, "step {step}");
+        }
+    }
+}

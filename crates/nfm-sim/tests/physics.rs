@@ -1,0 +1,140 @@
+use nfm_sim::{
+    input::Input,
+    physics::{Mad, TORNADO},
+};
+#[test]
+fn longitudinal_physics_matches_java_bits_for_all_controls_and_gear_boundaries() {
+    let csv = include_str!("fixtures/acceleration.csv");
+    let mut count = 0;
+    for line in csv.lines() {
+        let fields: Vec<_> = line.split(',').collect();
+        let speed = f32::from_bits(u32::from_str_radix(fields[0], 16).unwrap());
+        let power = f32::from_bits(u32::from_str_radix(fields[1], 16).unwrap());
+        let input = Input::from_bits(fields[2].parse().unwrap()).unwrap();
+        let expected = u32::from_str_radix(fields[3], 16).unwrap();
+        let mut physics = Mad {
+            speed,
+            power,
+            ..Mad::default()
+        };
+        physics.accelerate(input, TORNADO);
+        assert_eq!(
+            physics.speed.to_bits(),
+            expected,
+            "speed={speed} power={power} input={input:?}"
+        );
+        count += 1;
+    }
+    assert_eq!(count, 1760);
+}
+#[test]
+fn four_wheel_movement_matches_java_reference() {
+    use nfm_sim::{
+        physics::{Body, Geometry},
+        random::PhysicsRandom,
+    };
+    for (scenario, csv) in [
+        ("flat", include_str!("fixtures/drive.csv")),
+        ("ramp", include_str!("fixtures/ramp.csv")),
+        ("wall", include_str!("fixtures/wall.csv")),
+        ("air", include_str!("fixtures/air.csv")),
+    ] {
+        let trackers = match scenario {
+            "ramp" => vec![nfm_sim::physics::Tracker {
+                x: 0,
+                y: -200,
+                z: 8000,
+                radx: 1000,
+                rady: 600,
+                radz: 1500,
+                xy: 0,
+                zy: -15,
+                skid: 0,
+                damage: 1,
+                notwall: false,
+            }],
+            "wall" => vec![nfm_sim::physics::Tracker {
+                x: 0,
+                y: 0,
+                z: 4000,
+                radx: 2000,
+                rady: 1000,
+                radz: 100,
+                xy: 0,
+                zy: 90,
+                skid: 0,
+                damage: 1,
+                notwall: false,
+            }],
+            _ => vec![],
+        };
+        let mut mad = Mad::default();
+        let mut rng = PhysicsRandom::default();
+        let mut body = Body {
+            x: -300,
+            y: 206,
+            z: 0,
+            xz: 0,
+            xy: 0,
+            zy: 0,
+            wxz: 0,
+            polygons: vec![].into(),
+            max_radius: 220,
+            geometry: Geometry {
+                keyx: [-65, 65, -65, 65],
+                keyz: [55, 55, -147, -147],
+                grat: 44,
+            },
+        };
+        mad.forca = Mad::for_geometry(body.geometry, TORNADO).forca;
+        if scenario == "air" {
+            body.y = -1000;
+        }
+        for (frame, line) in csv.lines().enumerate() {
+            let f: Vec<_> = line.split(',').collect();
+            let num = |i: usize| f[i].parse::<i32>().unwrap();
+            mad.power = 98.0;
+            mad.drive(
+                Input::from_bits(f[0].parse().unwrap()).unwrap(),
+                &mut body,
+                TORNADO,
+                &trackers,
+                &mut rng,
+            );
+            assert_eq!(
+                [body.x, body.y, body.z, body.xz, body.xy, body.zy],
+                [num(1), num(2), num(3), num(4), num(5), num(6)],
+                "{scenario} frame {frame}"
+            );
+            assert_eq!(
+                mad.speed.to_bits(),
+                u32::from_str_radix(f[7], 16).unwrap(),
+                "speed at frame {frame}"
+            );
+            assert_eq!(
+                [
+                    mad.pxy,
+                    mad.pzy,
+                    i32::from(mad.mtouch),
+                    i32::from(mad.wtouch),
+                    body.wxz
+                ],
+                [num(8), num(9), num(10), num(11), num(12)],
+                "physics at frame {frame}"
+            );
+        }
+    }
+}
+#[test]
+fn random_stream_matches_seeded_java_across_reseeds() {
+    let mut random = nfm_sim::random::PhysicsRandom::default();
+    let csv = include_str!("fixtures/random.csv");
+    for (draw, line) in csv.lines().enumerate() {
+        assert_eq!(
+            random.random().to_bits(),
+            u32::from_str_radix(line, 16).unwrap(),
+            "draw {draw}"
+        );
+    }
+    assert_eq!(csv.lines().count(), 256);
+}

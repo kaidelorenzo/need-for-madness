@@ -1,0 +1,1 @@
+class TrigRunner {public static void main(String[] args){for(int i=0;i<360;i++)System.out.printf("%08x,%08x%n",Float.floatToRawIntBits((float)Math.sin(i*0.017453292519943295)),Float.floatToRawIntBits((float)Math.cos(i*0.017453292519943295)));}}

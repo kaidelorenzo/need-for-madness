@@ -1,0 +1,204 @@
+//! Regenerate independent Java fixtures from the pinned upstream source.
+use std::fmt::Write as _;
+use std::{
+    error::Error,
+    fs,
+    path::{Path, PathBuf},
+    process::Command,
+};
+const REFERENCE: &str = "f0874f99c6630085da1d57a51874f68a712a8908";
+type Result<T> = std::result::Result<T, Box<dyn Error>>;
+
+fn main() -> Result<()> {
+    let mut args = std::env::args().skip(1);
+    if args.next().as_deref() != Some("oracle") {
+        return Err(
+            "usage: cargo run -p nfm-tools -- oracle [reference-directory] [--write]".into(),
+        );
+    }
+    let root = PathBuf::from(env!("CARGO_MANIFEST_DIR")).join("../..");
+    let source = args
+        .next()
+        .map_or_else(|| root.join("reference/multiplayer-java"), PathBuf::from);
+    let write = args.next().as_deref() == Some("--write");
+    let head = command(
+        Command::new("git")
+            .arg("-C")
+            .arg(&source)
+            .args(["rev-parse", "HEAD"]),
+    )?;
+    if head.trim() != REFERENCE {
+        return Err(format!("reference must be pinned at {REFERENCE}").into());
+    }
+    command(Command::new("git").arg("-C").arg(&source).args([
+        "diff",
+        "--quiet",
+        "--",
+        "Mad.java",
+        "Medium.java",
+        "CarDefine.java",
+        "Trackers.java",
+    ]))?;
+    let temporary = std::env::temp_dir().join(format!("nfm-oracle-{}", std::process::id()));
+    fs::create_dir(&temporary)?;
+    let result = generate(&source, &temporary, &root, write);
+    if result.is_ok() {
+        fs::remove_dir_all(&temporary)?;
+    } else {
+        eprintln!("Oracle work files retained at {}", temporary.display());
+    }
+    result
+}
+fn between<'a>(source: &'a str, start: &str, end: &str) -> Result<&'a str> {
+    let from = source
+        .find(start)
+        .ok_or_else(|| format!("missing source marker {start}"))?;
+    let to = source[from..]
+        .find(end)
+        .ok_or_else(|| format!("missing source marker {end}"))?;
+    Ok(&source[from..from + to])
+}
+fn generate(source: &Path, temp: &Path, root: &Path, write: bool) -> Result<()> {
+    let mad = fs::read_to_string(source.join("Mad.java"))?;
+    let header = between(&mad, "import java.awt.Color;", "    public Mad(")?;
+    let constructor = between(&mad, "    public Mad(", "    public void reseto(")?;
+    // The driving oracle isolates movement: damage is independently covered below.
+    // Power is held constant each tick, so stunt rewards and menu/record/UI state
+    // do not contaminate the motion comparison.
+    let drive = between(&mad, "    public void drive(", "        if (this.hitmag >=")?;
+    let damage = between(&mad, "    public int regy(", "    public void colide(")?;
+    let collision = between(&mad, "    public void colide(", "    public void rot(")?;
+    let tail = &mad[mad
+        .find("    public void rot(")
+        .ok_or("missing rotation methods")?..];
+    // Movement uses no mesh; the damage runner supplies a controlled mesh fixture.
+    fs::write(
+        temp.join("Mad.java"),
+        format!("{header}{constructor}{drive}    }}\n{damage}{collision}{tail}"),
+    )?;
+    fs::copy(source.join("Trackers.java"), temp.join("Trackers.java"))?;
+    car_spec(source, temp)?;
+    medium(source, temp)?;
+    let acceleration = between(
+        &mad,
+        "                float power = this.power;",
+        "                if (this.loop == -1",
+    )?;
+    fs::write(
+        temp.join("AccelerationOracle.java"),
+        include_str!("../../../tools/oracle/AccelerationOracle.java")
+            .replace("@@ACCELERATION@@", acceleration),
+    )?;
+    let templates = [
+        ("Stubs", include_str!("../../../tools/oracle/Stubs.java")),
+        ("Runner", include_str!("../../../tools/oracle/Runner.java")),
+        (
+            "DamageRunner",
+            include_str!("../../../tools/oracle/DamageRunner.java"),
+        ),
+        (
+            "CollisionRunner",
+            include_str!("../../../tools/oracle/CollisionRunner.java"),
+        ),
+        (
+            "RandomRunner",
+            include_str!("../../../tools/oracle/RandomRunner.java"),
+        ),
+        (
+            "TrigRunner",
+            include_str!("../../../tools/oracle/TrigRunner.java"),
+        ),
+    ];
+    for (name, text) in templates {
+        fs::write(temp.join(format!("{name}.java")), text)?;
+    }
+    let mut javac = Command::new(std::env::var_os("NFM_JAVAC").unwrap_or_else(|| "javac".into()));
+    for entry in fs::read_dir(temp)? {
+        let path = entry?.path();
+        if path.extension().is_some_and(|ext| ext == "java") {
+            javac.arg(path);
+        }
+    }
+    command(&mut javac)?;
+    let cases = [
+        ("AccelerationOracle", None, "acceleration"),
+        ("Runner", None, "drive"),
+        ("Runner", Some("ramp"), "ramp"),
+        ("Runner", Some("wall"), "wall"),
+        ("Runner", Some("air"), "air"),
+        ("RandomRunner", None, "random"),
+        ("DamageRunner", None, "damage"),
+        ("CollisionRunner", None, "collision"),
+        ("TrigRunner", None, "trig"),
+    ];
+    for (class, arg, name) in cases {
+        let mut java = Command::new("java");
+        java.arg("-cp").arg(temp).arg(class);
+        if let Some(arg) = arg {
+            java.arg(arg);
+        }
+        let output = command(&mut java)?.replace("\r\n", "\n");
+        let path = root.join(format!("crates/nfm-sim/tests/fixtures/{name}.csv"));
+        if write {
+            fs::write(path, &output)?;
+        } else if fs::read_to_string(path)? != output {
+            return Err(format!(
+                "{name} fixture differs; inspect reference and regenerate deliberately with --write"
+            )
+            .into());
+        }
+        println!(
+            "{name}: {} Java reference cases verified",
+            output.lines().count()
+        );
+    }
+    Ok(())
+}
+fn car_spec(source: &Path, temp: &Path) -> Result<()> {
+    let source = fs::read_to_string(source.join("CarDefine.java"))?;
+    let mut java = String::from("class CarDefine {\n");
+    for name in [
+        "swits", "acelf", "handb", "airs", "airc", "turn", "grip", "bounce", "simag", "flipy",
+        "dammult", "clrad", "msquash", "moment", "comprad", "push", "revpush", "revlift", "lift",
+    ] {
+        let marker = format!("this.{name} = new ");
+        let start = source
+            .find(&marker)
+            .ok_or_else(|| format!("missing car field {name}"))?
+            + marker.len();
+        let value = source[start..]
+            .split(';')
+            .next()
+            .ok_or("missing car value")?;
+        let (ty, _) = value.split_once(" {").ok_or("missing array type")?;
+        writeln!(java, "{ty} {name}=new {value};")?;
+    }
+    java.push('}');
+    fs::write(temp.join("CarDefine.java"), java)?;
+    Ok(())
+}
+fn medium(source: &Path, temp: &Path) -> Result<()> {
+    let source = fs::read_to_string(source.join("Medium.java"))?;
+    let method = between(
+        &source,
+        "    public float random()",
+        "    public void watch(",
+    )?
+    .replace("Math.random()", "source.nextDouble()");
+    let java = format!(
+        "class Medium {{\nint resdown=0,cntrn=0,trn=0;int[] rand=new int[3];boolean[] diup=new boolean[3];\njava.util.Random source=new java.util.Random(0);\nfloat sin(int n){{return (float)Math.sin(Math.floorMod(n,360)*0.017453292519943295);}}\nfloat cos(int n){{return (float)Math.cos(Math.floorMod(n,360)*0.017453292519943295);}}\n{method}}}"
+    );
+    fs::write(temp.join("Medium.java"), java)?;
+    Ok(())
+}
+fn command(command: &mut Command) -> Result<String> {
+    let output = command.output()?;
+    if !output.status.success() {
+        return Err(format!(
+            "command {command:?} failed: {}",
+            String::from_utf8_lossy(&output.stderr)
+        )
+        .into());
+    }
+    Ok(String::from_utf8(output.stdout)?)
+}

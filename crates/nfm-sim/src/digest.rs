@@ -1,0 +1,125 @@
+//! Canonical little-endian state fingerprint for replay regression tests.
+//! This is a desync detector, not a cryptographic authentication mechanism.
+use crate::race::Snapshot;
+
+pub(crate) struct Digest(u64);
+impl Digest {
+    pub(crate) fn byte(&mut self, b: u8) {
+        self.0 ^= u64::from(b);
+        self.0 = self.0.wrapping_mul(0x0000_0100_0000_01b3);
+    }
+    pub(crate) fn u32(&mut self, n: u32) {
+        for b in n.to_le_bytes() {
+            self.byte(b);
+        }
+    }
+    pub(crate) fn u64(&mut self, n: u64) {
+        for b in n.to_le_bytes() {
+            self.byte(b);
+        }
+    }
+    pub(crate) fn i32(&mut self, n: i32) {
+        for b in n.to_le_bytes() {
+            self.byte(b);
+        }
+    }
+    pub(crate) fn float(&mut self, n: f32) {
+        self.u32(n.to_bits());
+    }
+    pub(crate) fn flag(&mut self, b: bool) {
+        self.byte(u8::from(b));
+    }
+}
+impl Snapshot {
+    /// Fingerprint protocol v1: every mutable simulation field, in canonical order.
+    #[must_use]
+    pub fn digest(&self) -> u64 {
+        let mut d = Digest(0xcbf2_9ce4_8422_2325);
+        d.u32(self.frame);
+        self.random.digest(&mut d);
+        for car in &self.cars {
+            d.byte(car.id.0);
+            let b = &car.body;
+            for n in [
+                b.x,
+                b.y,
+                b.z,
+                b.xz,
+                b.xy,
+                b.zy,
+                b.wxz,
+                b.max_radius,
+                b.geometry.grat,
+            ] {
+                d.i32(n);
+            }
+            for n in b.geometry.keyx.into_iter().chain(b.geometry.keyz) {
+                d.i32(n);
+            }
+            d.u64(u64::try_from(b.polygons.len()).unwrap_or(u64::MAX));
+            for p in b.polygons.iter() {
+                d.u64(u64::try_from(p.vertices.len()).unwrap_or(u64::MAX));
+                for v in &p.vertices {
+                    for &n in v {
+                        d.i32(n);
+                    }
+                }
+                for color in p.color {
+                    d.byte(color);
+                }
+                d.flag(p.glass);
+            }
+            let m = &car.physics;
+            for n in [
+                m.speed, m.power, m.ucomp, m.dcomp, m.lcomp, m.rcomp, m.tilt, m.forca,
+            ] {
+                d.float(n);
+            }
+            for n in m.scx.into_iter().chain(m.scy).chain(m.scz) {
+                d.float(n);
+            }
+            for n in [
+                m.pxy,
+                m.pzy,
+                m.cntouch,
+                m.fxz,
+                m.txz,
+                m.mxz,
+                m.cxz,
+                m.skid,
+                m.dcnt,
+                m.loop_state,
+                m.travxy,
+                m.travzy,
+                m.travxz,
+                m.lxz,
+                m.trcnt,
+                m.capcnt,
+                m.xtpower,
+                m.srfcnt,
+                m.hitmag,
+                m.squash,
+                m.nbsq,
+                m.cntdest,
+                m.pmlt,
+                m.nmlt,
+            ] {
+                d.i32(n);
+            }
+            for flag in [
+                m.mtouch, m.wtouch, m.gtouch, m.capsized, m.pushed, m.pl, m.pr, m.pu, m.pd, m.rtab,
+                m.ftab, m.btab, m.surfer, m.dest,
+            ] {
+                d.flag(flag);
+            }
+            for &flag in m.dominate.iter().chain(&m.caught) {
+                d.flag(flag);
+            }
+            d.u64(u64::try_from(car.progress.next_checkpoint).unwrap_or(u64::MAX));
+            d.byte(car.progress.completed_laps);
+            d.flag(car.progress.finished_at.is_some());
+            d.u32(car.progress.finished_at.unwrap_or(0));
+        }
+        d.0
+    }
+}
