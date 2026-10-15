@@ -1,0 +1,220 @@
+//! Race state and rules, separate from the direct legacy movement port.
+#![allow(clippy::needless_pass_by_value)]
+use crate::race::PlayerId;
+// Bevy supplies its system parameters by value.
+use bevy_ecs::prelude::Resource;
+#[derive(Clone, Debug, Default, PartialEq, Eq)]
+pub struct RepairState {
+    pub remaining: Option<u8>,
+    pub last_station: Option<usize>,
+    pub repairs: u32,
+}
+#[derive(Clone, Copy, Debug, PartialEq, Eq)]
+pub enum Victory {
+    Race,
+    Elimination,
+}
+#[derive(Clone, Copy, Debug, Default, PartialEq, Eq)]
+pub enum Outcome {
+    #[default]
+    Racing,
+    Won {
+        player: PlayerId,
+        by: Victory,
+    },
+    Draw,
+}
+#[derive(Resource, Clone, Debug, Default, PartialEq, Eq)]
+pub struct RaceState {
+    pub standings: Vec<PlayerId>,
+    pub outcome: Outcome,
+}
+
+use crate::{
+    physics::{Body, Mad},
+    race::{Axis, CarRoster, Checkpoint, Frame, Progress, Track},
+};
+use bevy_ecs::prelude::*;
+// Frame-local scratch is overwritten by movement before any read after restore.
+#[derive(Component, Default)]
+pub(crate) struct Contact(pub bool);
+
+/// Original checkpoint envelope from Mad.drive, including gate height.
+#[must_use]
+#[allow(clippy::cast_precision_loss)]
+pub fn crossed_checkpoint(body: &Body, mad: &Mad, checkpoint: &Checkpoint) -> bool {
+    let width = match checkpoint.axis {
+        Axis::Z => {
+            ((body.z - checkpoint.z).abs() as f32)
+                < 60.0 + (mad.scz[0] + mad.scz[1] + mad.scz[2] + mad.scz[3]).abs() / 4.0
+                && (body.x - checkpoint.x).abs() < 700
+        }
+        Axis::X => {
+            ((body.x - checkpoint.x).abs() as f32)
+                < 60.0 + (mad.scx[0] + mad.scx[1] + mad.scx[2] + mad.scx[3]).abs() / 4.0
+                && (body.z - checkpoint.z).abs() < 700
+        }
+    };
+    width && (body.y - checkpoint.y + 350).abs() < 450
+}
+/// Original repair-ring envelope. Integer divisions intentionally precede squaring.
+#[must_use]
+pub fn inside_repair(body: &Body, station: &crate::stage::RepairStation) -> bool {
+    let [x, y, z] = station.position;
+    let dy = body.y / 100 - y / 100;
+    if station.rotated {
+        (body.x - x).abs() < 200 && (body.z / 100 - z / 100).pow(2) + dy.pow(2) < 30
+    } else {
+        (body.z - z).abs() < 200 && (body.x / 100 - x / 100).pow(2) + dy.pow(2) < 30
+    }
+}
+pub(crate) fn repair_cars(
+    track: Res<Track>,
+    roster: Res<CarRoster>,
+    mut cars: Query<(&crate::race::PlayerId, &mut Body, &mut Mad, &mut Progress)>,
+) {
+    for (id, mut body, mut mad, mut progress) in &mut cars {
+        let station = track
+            .repairs
+            .iter()
+            .position(|station| inside_repair(&body, station));
+        let entering = station.is_some() && progress.repair.last_station != station;
+        progress.repair.last_station = station;
+        if !entering || progress.repair.remaining == Some(0) {
+            continue;
+        }
+        // Mad's damage reset and GameSparker's newcar reconstruction. Power and
+        // velocities are deliberately preserved; repairing is not a respawn.
+        mad.squash = 0;
+        mad.nbsq = 0;
+        mad.hitmag = 0;
+        mad.cntdest = 0;
+        mad.dest = false;
+        body.polygons = roster.0[usize::from(id.0)].model().polygons().clone();
+        progress.eliminated_at = None;
+        progress.repair.repairs += 1;
+        if let Some(remaining) = &mut progress.repair.remaining {
+            *remaining -= 1;
+        }
+    }
+}
+pub(crate) fn finish_stunts(
+    roster: Res<CarRoster>,
+    mut cars: Query<(&crate::race::PlayerId, &mut Body, &mut Mad, &Contact)>,
+) {
+    for (id, mut body, mut mad, contact) in &mut cars {
+        mad.stunts(&mut body, roster.0[usize::from(id.0)].spec(), contact.0);
+    }
+}
+pub(crate) fn update_results(
+    frame: Res<Frame>,
+    track: Res<Track>,
+    mut state: ResMut<RaceState>,
+    mut cars: Query<(&crate::race::PlayerId, &Body, &Mad, &mut Progress)>,
+) {
+    let mut entries = Vec::new();
+    for (id, body, mad, mut progress) in &mut cars {
+        if mad.dest && progress.eliminated_at.is_none() {
+            progress.eliminated_at = Some(frame.0);
+        }
+        let checkpoint = &track.checkpoints[progress.next_checkpoint];
+        let dx = i64::from(body.x / 100 - checkpoint.x / 100);
+        let dz = i64::from(body.z / 100 - checkpoint.z / 100);
+        let clear = usize::from(progress.completed_laps) * track.checkpoints.len()
+            + progress.next_checkpoint;
+        entries.push((
+            *id,
+            progress.finished_at,
+            progress.eliminated_at,
+            clear,
+            dx * dx + dz * dz,
+        ));
+    }
+    entries.sort_by_key(|(id, finish, eliminated, clear, distance)| {
+        (
+            eliminated.is_some(),
+            finish.is_none(),
+            finish.unwrap_or(u32::MAX),
+            std::cmp::Reverse(*clear),
+            *distance,
+            *id,
+        )
+    });
+    state.standings = entries.iter().map(|entry| entry.0).collect();
+    if state.outcome != Outcome::Racing {
+        return;
+    }
+    if let Some(entry) = entries.iter().find(|entry| entry.1.is_some()) {
+        state.outcome = Outcome::Won {
+            player: entry.0,
+            by: Victory::Race,
+        };
+    } else {
+        let alive = entries
+            .iter()
+            .filter(|entry| entry.2.is_none())
+            .collect::<Vec<_>>();
+        if alive.is_empty() {
+            state.outcome = Outcome::Draw;
+        } else if alive.len() == 1 && entries.len() > 1 {
+            state.outcome = Outcome::Won {
+                player: alive[0].0,
+                by: Victory::Elimination,
+            };
+        }
+    }
+}
+
+#[cfg(test)]
+mod tests {
+    use super::*;
+    #[test]
+    fn checkpoint_and_repair_envelopes_match_extracted_java_predicates() {
+        let base = crate::race::Simulation::default().snapshot().cars[0]
+            .body
+            .clone();
+        for line in include_str!("../tests/fixtures/rules.csv").lines() {
+            let fields = line.split(',').collect::<Vec<_>>();
+            let mut body = base.clone();
+            body.x = fields[0].parse().unwrap();
+            body.y = fields[1].parse().unwrap();
+            body.z = fields[2].parse().unwrap();
+            let velocity = f32::from_bits(u32::from_str_radix(fields[3], 16).unwrap());
+            let mad = Mad {
+                scx: [velocity; 4],
+                scz: [velocity; 4],
+                ..Mad::default()
+            };
+            let z = Checkpoint {
+                x: 100,
+                y: 250,
+                z: 200,
+                axis: Axis::Z,
+            };
+            let x = Checkpoint {
+                axis: Axis::X,
+                ..z.clone()
+            };
+            let station = crate::stage::RepairStation {
+                position: [100, 0, 200],
+                rotated: false,
+                special: false,
+            };
+            let rotated = crate::stage::RepairStation {
+                rotated: true,
+                ..station.clone()
+            };
+            let actual = [
+                crossed_checkpoint(&body, &mad, &z),
+                crossed_checkpoint(&body, &mad, &x),
+                inside_repair(&body, &station),
+                inside_repair(&body, &rotated),
+            ];
+            assert_eq!(
+                actual,
+                std::array::from_fn(|k| fields[k + 4] == "1"),
+                "fixture {line}"
+            );
+        }
+    }
+}

@@ -2974,10 +2974,18 @@ dependencies = [
 ]
 
 [[package]]
+name = "nfm-content"
+version = "0.1.0"
+dependencies = [
+ "nfm-sim",
+]
+
+[[package]]
 name = "nfm-game"
 version = "0.1.0"
 dependencies = [
  "bevy",
+ "nfm-content",
  "nfm-net",
  "nfm-sim",
 ]
@@ -2986,6 +2994,16 @@ dependencies = [
 name = "nfm-net"
 version = "0.1.0"
 dependencies = [
+ "nfm-content",
+ "nfm-sim",
+]
+
+[[package]]
+name = "nfm-server"
+version = "0.1.0"
+dependencies = [
+ "nfm-content",
+ "nfm-net",
  "nfm-sim",
 ]
 
@@ -2994,6 +3012,7 @@ name = "nfm-sim"
 version = "0.1.0"
 dependencies = [
  "bevy_ecs",
+ "blake3",
  "libm",
 ]
 

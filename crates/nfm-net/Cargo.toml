@@ -8,5 +8,8 @@ license.workspace = true
 [dependencies]
 nfm-sim.workspace = true
 
+[dev-dependencies]
+nfm-content.workspace = true
+
 [lints]
 workspace = true

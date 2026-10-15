@@ -1,0 +1,121 @@
+use nfm_content::{Catalog, RaceOptions};
+use nfm_sim::{catalog::CAR_NAMES, race::Simulation, roster::PlayerCount};
+#[test]
+fn all_original_stages_and_car_definitions_load_into_a_simulation() {
+    let mut catalog = Catalog::embedded();
+    for name in CAR_NAMES {
+        catalog.car(name).unwrap();
+    }
+    for stage in 1..=32 {
+        let track = catalog
+            .stage(&stage.to_string())
+            .unwrap_or_else(|error| panic!("stage {stage}: {error}"));
+        assert!(track.checkpoints.len() >= 2);
+        assert!(!track.objects.is_empty());
+        assert_ne!(track.trackers, [] as [nfm_sim::physics::Tracker; 0]);
+        let mut simulation = Simulation::new(track);
+        for _ in 0..240 {
+            simulation.step([
+                nfm_sim::input::Input::from_bits(1).unwrap(),
+                nfm_sim::input::Input::NEUTRAL,
+            ]);
+            for car in &simulation.snapshot().cars {
+                assert!(
+                    car.physics.speed.is_finite() && car.physics.power.is_finite(),
+                    "stage {stage}"
+                );
+                assert!(
+                    car.physics
+                        .scx
+                        .into_iter()
+                        .chain(car.physics.scy)
+                        .chain(car.physics.scz)
+                        .all(f32::is_finite),
+                    "stage {stage}"
+                );
+            }
+        }
+    }
+}
+#[test]
+fn custom_rad_handling_and_mixed_roster_are_usable() {
+    let custom =
+        std::path::Path::new(env!("CARGO_MANIFEST_DIR")).join("../../assets/cars/simple.rad");
+    Catalog::embedded().car(custom.to_str().unwrap()).unwrap();
+    let definition = RaceOptions {
+        cars: vec!["formula7".into(), "king".into()],
+        seed: 123,
+        ..RaceOptions::default()
+    }
+    .load(PlayerCount::default())
+    .unwrap();
+    assert_ne!(definition.cars()[0].spec(), definition.cars()[1].spec());
+    let a = Simulation::from_definition(&definition).snapshot();
+    let b = Simulation::from_definition(&definition).snapshot();
+    assert_eq!(a, b);
+}
+
+#[test]
+fn a_recorded_original_race_finishes_and_replays_with_external_assets() {
+    let options = RaceOptions {
+        laps: Some(1),
+        ..RaceOptions::default()
+    };
+    let players = PlayerCount::new(1).unwrap();
+    let embedded = options.load(players).unwrap();
+    let external = RaceOptions {
+        directory: Some(std::path::Path::new(env!("CARGO_MANIFEST_DIR")).join("../../assets")),
+        ..options
+    }
+    .load(players)
+    .unwrap();
+    assert_eq!(embedded.fingerprint(), external.fingerprint());
+    let mut original = Simulation::from_definition(&embedded);
+    let mut replay = Simulation::from_definition(&external);
+    // Fixed input recording on the original route; no bot runs during this test.
+    for (index, line) in include_str!("fixtures/stage1.csv").lines().enumerate() {
+        let (frame, bits) = line.split_once(',').unwrap();
+        assert_eq!(frame.parse::<usize>().unwrap(), index);
+        let input = nfm_sim::input::Input::from_bits(bits.parse().unwrap()).unwrap();
+        original.step([input]);
+        replay.step([input]);
+        assert_eq!(original.snapshot(), replay.snapshot(), "tick {index}");
+    }
+    let snapshot = original.snapshot();
+    assert_eq!(snapshot.cars[0].progress.completed_laps, 1);
+    assert!(snapshot.cars[0].progress.finished_at.is_some());
+    assert_eq!(
+        snapshot.race.outcome,
+        nfm_sim::race::Outcome::Won {
+            player: nfm_sim::race::PlayerId(0),
+            by: nfm_sim::race::Victory::Race
+        }
+    );
+}
+
+#[test]
+fn agreement_hash_detects_modified_car_physics_and_geometry() {
+    use nfm_sim::{car::CarDefinition, definition::RaceDefinition, race::Track};
+    use std::sync::Arc;
+    let original = CarDefinition::tornado();
+    let baseline = RaceDefinition::new(Track::default(), vec![original.clone()], 0).unwrap();
+    let source = include_str!("../../../assets/models/2000tornados.rad");
+    let changed_model = source.replacen("p(-32,-10,55)", "p(-31,-10,55)", 1);
+    assert_ne!(source, changed_model);
+    let different_geometry =
+        Arc::new(CarDefinition::from_rad(&changed_model, original.spec()).unwrap());
+    let different_physics = Arc::new(
+        CarDefinition::from_rad(
+            source,
+            nfm_sim::physics::CarSpec {
+                moment: original.spec().moment + 0.01,
+                ..original.spec()
+            },
+        )
+        .unwrap(),
+    );
+    for car in [different_geometry, different_physics] {
+        let changed = RaceDefinition::new(Track::default(), vec![car], 0).unwrap();
+        assert_ne!(baseline.fingerprint(), changed.fingerprint());
+    }
+}

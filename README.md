@@ -1,124 +1,123 @@
 # Need for Madness — Bevy port
 
-A playable single-race prototype: a configurable roster, one original car, a three-lap test
-course, ramps, air stunts, collisions, damage, and input-only UDP rollback.
-There are no menus. Solo mode includes a practice opponent.
+A Rust/Bevy single race with original car and stage loading, legacy movement,
+stunts, power, collision damage, repairs, and cooperative input-only UDP rollback.
+There are no menus. The game starts on the first original stage.
 
 ```sh
 cargo run --locked -p nfm-game
+cargo run --locked -p nfm-game -- --stage 8 --cars formula7,king --laps 2
+cargo run --locked -p nfm-game -- --stage 1 --players 1 --cars assets/cars/simple.rad
 ```
 
-WASD or arrow keys drive; Space applies the handbrake and enables airborne
-stunt controls. Escape quits. A graphical session and Vulkan-capable driver
-are required. The cloud environment can run the rendered smoke test instead.
+WASD or arrows drive; Space is handbrake/air stunt control; Escape quits.
+A graphical session and Vulkan-capable driver are required for the game.
+The HUD shows power, damage, progress, standings, and the race result.
+Offline extra slots use the existing basic practice driver, not original AI.
 
-For multiplayer, choose the roster size and route on the coordinator, then start
-that many clients (four in this example):
+## Content and selection
+
+The repository bundles all 16 original car models, 68 reusable stage-object
+models, 32 original stages, and an example custom car, attributed in [NOTICE.md](NOTICE.md).
+Content is embedded in the binaries; installed games do not depend on the working
+directory. Use `--assets DIRECTORY` for a replacement tree with `models/` and
+`stages/`, or pass a custom stage/car path directly.
+
+| Flag | Meaning |
+| --- | --- |
+| `--stage NUMBER\|PATH` | Original stage 1–32 or stage text path; `practice` selects the procedural course |
+| `--cars NAME[,NAME...]` | One built-in name/custom RAD path repeated, or one car per player |
+| `--players COUNT` | Offline roster or coordinator roster, 1–256 |
+| `--seed U64` | Shared simulation RNG seed |
+| `--laps COUNT` | Override the stage's lap count, 1–15 |
+| `--repairs COUNT\|unlimited` | Per-car repair limit; unlimited by default |
+
+Built-in names: `2000tornados`, `formula7`, `canyenaro`, `lescrab`, `nimi`,
+`maxrevenge`, `leadoxide`, `koolkat`, `drifter`, `policecops`, `mustang`, `king`,
+`audir8`, `masheen`, `radicalone`, `drmonster`.
+
+Car geometry and wheel placement come from RAD. Original built-in handling is
+separate data from `CarDefine.java`; custom cars use the original `stat()` and
+`physics()` conversion. Stages resolve placed object models and their collision
+volumes, route markers, checkpoint heights, repair rings, seeded piles, boundaries,
+and starting grids. Invalid content fails before simulation starts.
+
+## Multiplayer
+
+Run the coordinator, then each client in another terminal with the same content
+options. For example:
 
 ```sh
-cargo run --locked -p nfm-net --bin server -- 127.0.0.1:3456 --players 4 --route relay
-cargo run --locked -p nfm-game -- --connect 127.0.0.1:3456
-cargo run --locked -p nfm-game -- --connect 127.0.0.1:3456
+cargo run --locked -p nfm-server -- 127.0.0.1:3456 --players 2 --stage 1 --cars formula7,king --seed 42 --route relay
+cargo run --locked -p nfm-game -- --connect 127.0.0.1:3456 --stage 1 --cars formula7,king --seed 42
 ```
 
-Use `--route direct` to exchange prediction inputs directly between peers, or
-`--route relay` to proxy them through the server. Each cooperative peer owns its tick-indexed inputs. Clients automatically
-roll back incorrect predictions when actual inputs arrive, and confirm frames
-once all players' inputs are known. The server collects and forwards the same
-inputs; it never finalizes guesses or arbitrates inputs. Direct gameplay can
-continue without server polling after discovery; initial discovery still needs
-the coordinator.
-Clients negotiate the configuration automatically. The race starts when the
-configured roster is full and keeps that roster for the match.
+Run the client command once per player. One car selection automatically expands
+to the roster negotiated by the coordinator. A list must match the full roster.
+Peers acknowledge a BLAKE3 fingerprint of the decoded track, models, car roster,
+rules, grid, and seed before starting; mismatches stop startup with an error.
+Assets are loaded locally, not transferred over UDP.
 
-The supported count is 1–256, bounded by the player ID format. This is a capacity
-limit, not a performance guarantee: collisions and direct peer traffic scale
-quadratically. Local UDP races are tested with 1, 3, 4, and 8 clients in both modes.
-For offline practice, use `--players COUNT`; other slots use practice AI.
+Use `--route direct` for peer-to-peer prediction inputs or `--route relay` to
+proxy them through the coordinator. Each cooperative peer owns its immutable
+tick-indexed inputs. Late inputs automatically roll back incorrect predictions;
+complete frames confirm locally. Missing inputs never become permanent guesses.
+The coordinator collects and forwards actual inputs without arbitrating them.
 
-For multiple machines, bind the coordinator to a reachable interface and give all
-clients its address. Direct mode also needs peer-reachable UDP endpoints.
-There is no ICE/STUN/TURN negotiation or automatic switch to relaying peer inputs.
-If direct traffic fails, complete input frames forwarded by the server still correct predictions.
-Use the same build everywhere. Authentication, matchmaking, disconnect recovery,
-state resynchronization, and in-progress joining remain unimplemented.
+For multiple machines, bind the coordinator to a reachable interface. Direct
+mode also needs peer-reachable UDP endpoints. There is no ICE/STUN/TURN
+negotiation or automatic change of routing mode. Complete frames forwarded by
+the coordinator can still reconcile a blocked direct path.
 
-## Headless simulation testing
+The roster stays fixed for a match. The 256-player limit is a format capacity,
+not a performance guarantee; collisions and direct peer traffic scale
+quadratically. Authentication, matchmaking, disconnect recovery, state
+resynchronization, and in-progress joining are not implemented.
 
-The public Rust `Simulation` and `Session` APIs run the same ECS schedule used
-by the game, without a window, GPU, sockets, sleeps, or a separate executable.
-Rust integration tests own the input timeline and advance exact ticks:
+## Testing without graphics
 
-```rust
-use nfm_sim::{input::Input, race::Simulation};
+The same `Simulation` and `Session` APIs run in Rust tests without a GPU, sockets,
+sleeps, or a separate headless executable:
 
-let mut simulation = Simulation::default();
-let up = Input::from_bits(Input::UP).unwrap();
-for _ in 0..120 {
-    simulation.step([up, Input::NEUTRAL]);
-}
-assert_eq!(simulation.frame(), 120);
-assert!(simulation.snapshot().cars[0].body.z > 0);
+```sh
+just test-sim
+cargo test --locked -p nfm-content
+cargo test --locked -p nfm-net
 ```
 
-Run `just test-sim` (or `cargo test --locked -p nfm-sim`). The tests cover
-reference physics fixtures, full-state replay, damage restoration, race completion,
-and cooperative rollback under reproducible packet schedules. Tests compare full
-snapshots at confirmed ticks; digests provide compact regression fingerprints.
-Real UDP routing/loss tests remain in `nfm-net`, separate from simulation tests.
-There is no stdin control protocol or headless application to maintain.
+Tests cover original content loading, independent Java physics/format fixtures,
+race rules, complete-state replay, repairs and outcomes across rollback, missing
+inputs, and bounded histories. Real UDP tests exercise direct/relay routes and
+loss/reordering separately. Compare snapshots at equal confirmed ticks.
 
 ## Development
 
-Rust is pinned by `rust-toolchain.toml`; dependency resolutions are in `Cargo.lock`.
-A C compiler/linker is required. Linux desktop runtime needs X11, xkbcommon,
-Vulkan, and a GPU driver (Mesa lavapipe also works). Sound is not enabled.
-
-`just check` runs formatting, strict Clippy, and workspace tests. Equivalently:
+Rust and dependency versions are pinned. Run `just check` for formatting, strict
+workspace Clippy, and all Rust tests. The independent Java reference checks need
+Java 21 and the pinned, ignored checkout at `reference/multiplayer-java`:
 
 ```sh
-cargo fmt --all -- --check
-cargo clippy --locked --workspace --all-targets -- -D warnings
-cargo test --locked --workspace
+cargo run --locked -p nfm-tools -- oracle
 ```
+
+This reads original source and compiles focused adapters. Fixtures are changed
+only with an explicit reference path and `--write`; inspect those changes.
 
 For the managed cloud environment:
 
 ```sh
 sh tools/cloud/install.sh
 . tools/cloud/env.sh
-sh tools/cloud/smoke.sh
+sh tools/cloud/smoke.sh --players 4 --stage 1 --cars formula7,king,radicalone,drmonster
 ```
 
-The smoke test creates `target/race-smoke.png`, advances at least 180 simulation
-frames, and exits. Installation uses user-local directories under `/workspace`.
-Java 21 is needed only to regenerate the independent reference fixtures:
+The wrapper creates its own X display and Mesa renderer, writes
+`target/race-smoke.png`, advances at least 180 simulation frames, and cleans up.
+No desktop session needs to remain running.
 
-```sh
-cargo run --locked -p nfm-tools -- oracle
-```
-
-That command reads the pinned, ignored upstream checkout in
-`reference/multiplayer-java`, compiles the Java oracle, and verifies the checked-in
-fixtures. It does not overwrite fixtures unless explicitly given `--write` after
-the reference directory argument.
-
-## Documentation
-
-- [Architecture and network protocol](docs/architecture.md)
-- [Physics provenance, fidelity, and determinism](docs/physics.md)
-- [Original material attribution](NOTICE.md)
-
-The simulation now accepts immutable per-player car definitions with
-`Simulation::with_cars`. `CarDefinition::from_rad` decodes the supported RAD
-geometry subset and takes handling stats separately; `BUILTIN_SPECS` contains
-all 16 original built-in handling records. This API is covered by mixed-car
-rollback and Java collision fixtures. The game/network UI still uses the default
-Tornado; custom selection, custom handling blocks, stages, and content negotiation
-remain to be implemented.
-
-Current playable scope is the 2000 Tornados car on a procedural test course, rather than an
-import of every original car and stage. Rendering, audio effects, repair stations,
-and original AI are not parity targets for this slice. Linux x86_64 rendering and
-replay are tested here. CI includes the canonical headless replay on Linux,
-Windows, and macOS; those hosted jobs have not been run from this workspace.
+[Architecture](docs/architecture.md) describes ownership and rollback.
+[Physics provenance](docs/physics.md) records source mappings and adaptations.
+Original AI, sound, painter/rendering effects, and exhaustive original-game replay
+parity are outside the completed single-race foundation. Linux validation does
+not establish mixed-platform determinism; the configured hosted CI matrix must
+actually pass before that claim can be made.

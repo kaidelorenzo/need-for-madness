@@ -5,6 +5,7 @@ use crate::car::CarDefinition;
 use crate::input::Input;
 use crate::physics::{Body, Mad, Tracker};
 use crate::random::PhysicsRandom;
+pub use crate::rules::{Outcome, RaceState, RepairState, Victory};
 use bevy_ecs::prelude::*;
 use std::sync::Arc;
 
@@ -20,6 +21,8 @@ pub struct Progress {
     pub next_checkpoint: usize,
     pub completed_laps: u8,
     pub finished_at: Option<u32>,
+    pub eliminated_at: Option<u32>,
+    pub repair: RepairState,
 }
 
 #[derive(Clone, Debug)]
@@ -27,6 +30,7 @@ pub struct Checkpoint {
     pub x: i32,
     pub z: i32,
     pub axis: Axis,
+    pub y: i32,
 }
 #[derive(Clone, Copy, Debug)]
 pub enum Axis {
@@ -39,6 +43,14 @@ pub struct Track {
     pub trackers: Vec<Tracker>,
     pub checkpoints: Vec<Checkpoint>,
     pub laps: u8,
+    pub name: String,
+    pub objects: Vec<crate::stage::PlacedObject>,
+    pub route: Vec<crate::stage::RoutePoint>,
+    pub repairs: Vec<crate::stage::RepairStation>,
+    pub grid: Vec<crate::stage::GridPosition>,
+    pub repair_limit: Option<u8>,
+    pub sky: [u8; 3],
+    pub ground: [u8; 3],
 }
 
 impl Default for Track {
@@ -62,24 +74,36 @@ impl Default for Track {
                     x: 0,
                     z: 14000,
                     axis: Axis::Z,
+                    y: 250,
                 },
                 Checkpoint {
                     x: -6000,
                     z: 16000,
                     axis: Axis::X,
+                    y: 250,
                 },
                 Checkpoint {
                     x: -8000,
                     z: 2000,
                     axis: Axis::Z,
+                    y: 250,
                 },
                 Checkpoint {
                     x: -2000,
                     z: 0,
                     axis: Axis::X,
+                    y: 250,
                 },
             ],
             laps: 3,
+            name: "Practice".into(),
+            objects: Vec::new(),
+            route: Vec::new(),
+            repairs: Vec::new(),
+            grid: Vec::new(),
+            repair_limit: None,
+            sky: [143, 186, 212],
+            ground: [94, 110, 82],
         }
     }
 }
@@ -89,7 +113,7 @@ pub struct Frame(pub u32);
 #[derive(Resource, Clone, Debug)]
 struct Controls(Vec<Input>);
 #[derive(Resource)]
-struct CarRoster(Vec<Arc<CarDefinition>>);
+pub(crate) struct CarRoster(pub(crate) Vec<Arc<CarDefinition>>);
 
 #[derive(Clone, Debug, PartialEq)]
 pub struct CarSnapshot {
@@ -97,6 +121,7 @@ pub struct CarSnapshot {
     pub body: Body,
     pub physics: Mad,
     pub progress: Progress,
+    pub wheels: Arc<[crate::model::Wheel]>,
 }
 
 #[derive(Clone, Debug, PartialEq)]
@@ -105,6 +130,7 @@ pub struct Snapshot {
     pub frame: u32,
     pub cars: Vec<CarSnapshot>,
     pub random: PhysicsRandom,
+    pub race: RaceState,
 }
 
 /// An isolated ECS world makes the very same tick schedule usable by tests,
@@ -122,6 +148,18 @@ impl Default for Simulation {
 }
 
 impl Simulation {
+    /// Build the exact seeded race that peers agreed to before accepting inputs.
+    /// # Panics
+    /// Panics only if the private validated-definition invariant is violated.
+    #[must_use]
+    pub fn from_definition(definition: &crate::definition::RaceDefinition) -> Self {
+        let mut simulation =
+            Self::with_cars(definition.track().clone(), definition.cars().to_vec())
+                .expect("validated race definition");
+        *simulation.world.resource_mut::<PhysicsRandom>() = PhysicsRandom::new(definition.seed());
+        simulation
+    }
+
     /// # Panics
     /// Panics if the track has no checkpoints or no laps.
     #[must_use]
@@ -161,10 +199,10 @@ impl Simulation {
                     .spawn((
                         PlayerId(u8::try_from(id).expect("validated roster")),
                         Body {
-                            x: if id % 2 == 0 { -300 } else { 300 },
+                            x: grid_position(world.resource::<Track>(), id).x,
                             y: 250 - geometry.grat,
-                            z: -i32::try_from(id / 2).expect("bounded grid") * 600,
-                            xz: 0,
+                            z: grid_position(world.resource::<Track>(), id).z,
+                            xz: grid_position(world.resource::<Track>(), id).yaw,
                             xy: 0,
                             zy: 0,
                             wxz: 0,
@@ -178,14 +216,33 @@ impl Simulation {
                             mad.caught.resize(players.get(), false);
                             mad
                         },
-                        Progress::default(),
+                        Progress {
+                            repair: RepairState {
+                                remaining: world.resource::<Track>().repair_limit,
+                                ..RepairState::default()
+                            },
+                            ..Progress::default()
+                        },
+                        crate::rules::Contact::default(),
                     ))
                     .id()
             })
             .collect();
         world.insert_resource(CarRoster(cars));
+        world.insert_resource(RaceState::default());
         let mut schedule = Schedule::default();
-        schedule.add_systems((collide, drive, advance_race, advance_frame).chain());
+        schedule.add_systems(
+            (
+                collide,
+                drive,
+                advance_race,
+                crate::rules::repair_cars,
+                crate::rules::finish_stunts,
+                crate::rules::update_results,
+                advance_frame,
+            )
+                .chain(),
+        );
         Ok(Self {
             world,
             schedule,
@@ -217,12 +274,18 @@ impl Simulation {
     pub fn snapshot(&self) -> Snapshot {
         Snapshot {
             frame: self.frame(),
+            race: self.world.resource::<RaceState>().clone(),
             random: self.world.resource::<PhysicsRandom>().clone(),
             cars: self
                 .entities
                 .iter()
                 .map(|&e| CarSnapshot {
                     id: *self.world.get::<PlayerId>(e).expect("fixed roster"),
+                    wheels: self.world.resource::<CarRoster>().0
+                        [usize::from(self.world.get::<PlayerId>(e).expect("fixed roster").0)]
+                    .model()
+                    .wheels()
+                    .clone(),
                     body: self.world.get::<Body>(e).expect("fixed roster").clone(),
                     physics: self.world.get::<Mad>(e).expect("fixed roster").clone(),
                     progress: self.world.get::<Progress>(e).expect("fixed roster").clone(),
@@ -237,6 +300,7 @@ impl Simulation {
                 .entity_mut(self.entities[usize::from(car.id.0)])
                 .insert((car.body.clone(), car.physics.clone(), car.progress.clone()));
         }
+        *self.world.resource_mut::<RaceState>() = state.race.clone();
         self.world.resource_mut::<Frame>().0 = state.frame;
         *self.world.resource_mut::<PhysicsRandom>() = state.random.clone();
     }
@@ -247,12 +311,12 @@ fn drive(
     roster: Res<CarRoster>,
     track: Res<Track>,
     mut random: ResMut<PhysicsRandom>,
-    mut cars: Query<(&PlayerId, &mut Body, &mut Mad)>,
+    mut cars: Query<(&PlayerId, &mut Body, &mut Mad, &mut crate::rules::Contact)>,
 ) {
     let mut ordered = cars.iter_mut().collect::<Vec<_>>();
-    ordered.sort_unstable_by_key(|(id, _, _)| **id);
-    for (id, mut body, mut mad) in ordered {
-        mad.drive(
+    ordered.sort_unstable_by_key(|(id, _, _, _)| **id);
+    for (id, mut body, mut mad, mut contact) in ordered {
+        contact.0 = mad.drive_movement(
             controls.0[usize::from(id.0)],
             &mut body,
             roster.0[usize::from(id.0)].spec(),
@@ -267,23 +331,16 @@ fn advance_race(
     mut cars: Query<(&Body, &Mad, &mut Progress)>,
 ) {
     for (body, mad, mut progress) in &mut cars {
-        if progress.finished_at.is_some() {
+        if progress.finished_at.is_some() || mad.dest {
             continue;
         }
-        let cp = &track.checkpoints[progress.next_checkpoint];
-        let crossed = match cp.axis {
-            Axis::Z => {
-                (f64::from((body.z - cp.z).abs()))
-                    < 60.0 + f64::from(crate::physics::mean(mad.scz).abs())
-                    && (body.x - cp.x).abs() < 700
+        // The original scans checkpoint indices once, allowing consecutive gates
+        // in the same tick but never a second scan after wrapping a lap.
+        let start = progress.next_checkpoint;
+        for index in start..track.checkpoints.len() {
+            if !crate::rules::crossed_checkpoint(body, mad, &track.checkpoints[index]) {
+                break;
             }
-            Axis::X => {
-                (f64::from((body.x - cp.x).abs()))
-                    < 60.0 + f64::from(crate::physics::mean(mad.scx).abs())
-                    && (body.z - cp.z).abs() < 700
-            }
-        };
-        if crossed && (body.y + 100).abs() < 450 {
             progress.next_checkpoint += 1;
             if progress.next_checkpoint == track.checkpoints.len() {
                 progress.next_checkpoint = 0;
@@ -291,10 +348,12 @@ fn advance_race(
                 if progress.completed_laps == track.laps {
                     progress.finished_at = Some(frame.0);
                 }
+                break;
             }
         }
     }
 }
+
 fn advance_frame(mut frame: ResMut<Frame>) {
     frame.0 += 1;
 }
@@ -371,3 +430,17 @@ pub fn practice_input(snapshot: &Snapshot, track: &Track, player: usize) -> Inpu
     }
     Input::from_bits(bits).expect("known controls")
 }
+
+fn grid_position(track: &Track, id: usize) -> crate::stage::GridPosition {
+    if let Some(&position) = track.grid.get(id) {
+        return position;
+    }
+    crate::stage::GridPosition {
+        x: if id.is_multiple_of(2) { -300 } else { 300 },
+        z: -i32::try_from(id / 2).expect("bounded roster") * 600,
+        yaw: 0,
+    }
+}
+
+#[cfg(test)]
+mod tests;

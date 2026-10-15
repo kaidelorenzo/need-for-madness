@@ -1,7 +1,7 @@
-//! Decode original RAD car geometry before race creation, without I/O or Bevy assets.
+//! Decode original RAD car and stage-object geometry before race creation, without I/O.
 // Binary32 scale operations and truncation follow ContO.java/Wheels.java.
 #![allow(clippy::cast_possible_truncation, clippy::cast_precision_loss)]
-use crate::physics::Geometry;
+use crate::physics::{Geometry, Tracker};
 use std::{fmt, sync::Arc};
 
 #[derive(Clone, Debug, PartialEq, Eq)]
@@ -10,11 +10,20 @@ pub struct Polygon {
     pub color: [u8; 3],
     pub glass: bool,
 }
+#[derive(Clone, Copy, Debug, PartialEq, Eq)]
+pub struct Wheel {
+    pub center: [i32; 3],
+    pub width: i32,
+    pub height: i32,
+    pub steering: bool,
+}
 #[derive(Clone, Debug)]
-pub struct CarModel {
+pub struct Model {
     polygons: Arc<[Polygon]>,
     geometry: Geometry,
     max_radius: i32,
+    wheels: Arc<[Wheel]>,
+    trackers: Arc<[Tracker]>,
 }
 #[derive(Clone, Debug, PartialEq, Eq)]
 pub struct ModelError {
@@ -42,15 +51,45 @@ struct Decoder {
     axes: [f32; 3],
     color: [u8; 3],
     glass: bool,
+    wheel_models: Vec<Wheel>,
+    trackers: Vec<Tracker>,
+    tracker: Option<Tracker>,
+    track_count: Option<usize>,
+    skipping_track: bool,
 }
-impl CarModel {
-    /// Supported simulation subset: polygons, colors, glass, four wheel anchors,
-    /// div/idiv/iwid and ScaleX/Y/Z. Rendering-only directives are ignored.
-    /// Collision trackers and custom handling blocks are rejected, not silently lost.
+impl Model {
+    pub(crate) fn generated(polygons: Vec<Polygon>) -> Self {
+        let max_radius = max_radius(&polygons);
+        Self {
+            polygons: polygons.into(),
+            geometry: Geometry {
+                keyx: [0; 4],
+                keyz: [0; 4],
+                grat: 0,
+            },
+            max_radius,
+            wheels: Arc::from([]),
+            trackers: Arc::from([]),
+        }
+    }
+
+    /// Decode body polygons, inherited color/glass, scale directives, collision
+    /// trackers, and four wheel placements. Custom handling is decoded separately
+    /// by `CarDefinition`; original painter/rim styling stays outside simulation.
     /// # Errors
     /// Rejects malformed recognized commands, incomplete geometry, unsupported
     /// simulation blocks, excessive coordinates, and oversized model content.
-    pub fn parse(source: &str) -> Result<Self, ModelError> {
+    pub fn parse_car(source: &str) -> Result<Self, ModelError> {
+        let model = Self::parse_object(source)?;
+        if model.wheels.len() != 4 {
+            return Err(ModelError::new(0, "car needs exactly four wheels"));
+        }
+        Ok(model)
+    }
+    /// Decode a reusable stage object, which may have no wheels.
+    /// # Errors
+    /// Returns malformed geometry or tracker errors with source line numbers.
+    pub fn parse_object(source: &str) -> Result<Self, ModelError> {
         if source.len() > 1_048_576 {
             return Err(ModelError::new(0, "model exceeds 1 MiB"));
         }
@@ -68,11 +107,16 @@ impl CarModel {
             axes: [1.0; 3],
             color: [0; 3],
             glass: false,
+            wheel_models: Vec::new(),
+            trackers: Vec::new(),
+            tracker: None,
+            track_count: None,
+            skipping_track: false,
         };
         for (index, line) in source.lines().enumerate() {
             decoder.line(line.trim(), index + 1)?;
         }
-        if decoder.current.is_some() || decoder.polygons.is_empty() || decoder.wheels != 4 {
+        if decoder.current.is_some() || decoder.polygons.is_empty() || decoder.tracker.is_some() {
             return Err(ModelError::new(
                 source.lines().count(),
                 "expected closed polygons and exactly four wheels",
@@ -83,6 +127,8 @@ impl CarModel {
             polygons: decoder.polygons.into(),
             geometry: decoder.geometry,
             max_radius,
+            wheels: decoder.wheel_models.into(),
+            trackers: decoder.trackers.into(),
         })
     }
     #[must_use]
@@ -97,6 +143,14 @@ impl CarModel {
     pub fn max_radius(&self) -> i32 {
         self.max_radius
     }
+    #[must_use]
+    pub fn wheels(&self) -> &Arc<[Wheel]> {
+        &self.wheels
+    }
+    #[must_use]
+    pub fn trackers(&self) -> &[Tracker] {
+        &self.trackers
+    }
 }
 impl Decoder {
     fn line(&mut self, line: &str, number: usize) -> Result<(), ModelError> {
@@ -104,7 +158,10 @@ impl Decoder {
         if line.is_empty() || line.starts_with("//") {
             return Ok(());
         }
-        if line == "<p>" {
+        if self.track_line(line, number)? {
+            return Ok(());
+        }
+        if line.starts_with("<p>") {
             if self.current.is_some() || self.polygons.len() >= 210 {
                 return Err(error("nested or excessive polygons"));
             }
@@ -113,25 +170,32 @@ impl Decoder {
                 color: self.color,
                 glass: self.glass,
             });
-        } else if line == "</p>" {
+        } else if line.starts_with("</p>") {
+            // ContO emits the retained polygon again for an unmatched closing tag.
+            // The shipped DR Monstaa contains a commented-out opening tag.
             let polygon = self
                 .current
                 .take()
+                .or_else(|| self.polygons.last().cloned())
                 .ok_or_else(|| error("unmatched polygon end"))?;
             if polygon.vertices.len() < 3 {
                 return Err(error("polygon needs at least three vertices"));
             }
             self.polygons.push(polygon);
+        } else if line == "gshadow" || line == "gshadow()" {
+            self.glass = false;
+            if let Some(polygon) = &mut self.current {
+                polygon.glass = false;
+            }
         } else if line == "glass" || line == "glass()" {
+            if self.current.is_none() {
+                return Ok(());
+            }
             self.glass = true;
             self.current
                 .as_mut()
                 .ok_or_else(|| error("glass outside polygon"))?
                 .glass = true;
-        } else if line == "<track>" || line.starts_with("tracks(") || line == "<physics>" {
-            return Err(error(
-                "simulation block is not supported by the car model decoder",
-            ));
         } else if let Some((key, _)) = line.split_once('(') {
             match key {
                 "idiv" | "div" | "iwid" | "ScaleX" | "ScaleY" | "ScaleZ" => {
@@ -149,6 +213,9 @@ impl Decoder {
                     }
                 }
                 "p" => {
+                    if self.current.is_none() {
+                        return Ok(());
+                    }
                     let vertex: [i32; 3] = values(line, number)?;
                     let vertex = [
                         coordinate(
@@ -168,30 +235,116 @@ impl Decoder {
                     polygon.vertices.push(vertex);
                 }
                 "c" => {
-                    let color: [i32; 3] = values(line, number)?;
-                    let color = color.map(u8::try_from);
-                    let [Ok(r), Ok(g), Ok(b)] = color else {
-                        return Err(error("color must be 0..255"));
-                    };
-                    let polygon = self
-                        .current
-                        .as_mut()
-                        .ok_or_else(|| error("color outside polygon"))?;
-                    polygon.color = [r, g, b];
-                    polygon.glass = false;
-                    self.color = [r, g, b];
-                    self.glass = false;
+                    if self.current.is_none() {
+                        return Ok(());
+                    }
+                    self.set_color(line, number)?;
                 }
                 "stat" | "physics" => {
                     return Err(error("custom handling blocks need a separate decoder"));
                 }
                 "w" => self.wheel(values(line, number)?, number)?,
                 "fs" | "gr" | "rims" | "gwgr" | "shadow" | "1stColor" | "2ndColor" | "disp"
-                | "disline" | "grounded" => {} // Presentation-only metadata in this subset.
+                | "disline" | "grounded" | "newstone" | "stonecold" | "decorative" | "road"
+                | "notroad" | "light" | "lightF" | "lightB" | "noOutline" => {} // Presentation-only metadata in this subset.
                 _ => return Err(error("unsupported RAD command")),
             }
         }
         Ok(())
+    }
+    fn set_color(&mut self, line: &str, number: usize) -> Result<(), ModelError> {
+        let error = |message| ModelError::new(number, message);
+        let color: [i32; 3] = values(line, number)?;
+        let color = color.map(u8::try_from);
+        let [Ok(r), Ok(g), Ok(b)] = color else {
+            return Err(error("color must be 0..255"));
+        };
+        let polygon = self
+            .current
+            .as_mut()
+            .ok_or_else(|| error("color outside polygon"))?;
+        polygon.color = [r, g, b];
+        polygon.glass = false;
+        self.color = [r, g, b];
+        self.glass = false;
+        Ok(())
+    }
+    fn track_line(&mut self, line: &str, number: usize) -> Result<bool, ModelError> {
+        if line.starts_with("tracks(") {
+            let [count]: [i32; 1] = values(line, number)?;
+            self.track_count = Some(
+                usize::try_from(count)
+                    .map_err(|_| ModelError::new(number, "invalid tracker count"))?,
+            );
+            return Ok(true);
+        }
+        if line == "<track>" {
+            self.skipping_track = self.track_count.is_none();
+            if !self.skipping_track {
+                if self.tracker.is_some() || self.trackers.len() >= 1024 {
+                    return Err(ModelError::new(number, "nested or excessive trackers"));
+                }
+                self.tracker = Some(Tracker {
+                    x: 0,
+                    y: 0,
+                    z: 0,
+                    radx: 0,
+                    rady: 0,
+                    radz: 0,
+                    xy: 0,
+                    zy: 0,
+                    skid: 0,
+                    damage: 1,
+                    notwall: false,
+                });
+            }
+            return Ok(true);
+        }
+        if line == "</track>" {
+            if let Some(tracker) = self.tracker.take() {
+                self.trackers.push(tracker);
+            }
+            self.skipping_track = false;
+            return Ok(true);
+        }
+        if self.skipping_track {
+            return Ok(true);
+        }
+        let Some(tracker) = &mut self.tracker else {
+            return Ok(false);
+        };
+        let key = line.split('(').next().unwrap_or(line);
+        match key {
+            "c" => {
+                let _: [i32; 3] = values(line, number)?;
+            }
+            "dam" => tracker.damage = 3,
+            "notwall" => tracker.notwall = true,
+            "xy" | "zy" | "skid" | "tx" | "ty" | "tz" | "radx" | "rady" | "radz" => {
+                let [value] = values(line, number)?;
+                match key {
+                    "xy" => tracker.xy = value,
+                    "zy" => tracker.zy = value,
+                    "skid" => {
+                        tracker.skid = u8::try_from(value)
+                            .map_err(|_| ModelError::new(number, "invalid skid"))?;
+                    }
+                    _ => {
+                        let value = coordinate(value as f32 * self.scale, number)?;
+                        match key {
+                            "tx" => tracker.x = value,
+                            "ty" => tracker.y = value,
+                            "tz" => tracker.z = value,
+                            "radx" => tracker.radx = value,
+                            "rady" => tracker.rady = value,
+                            _ => tracker.radz = value,
+                        }
+                    }
+                }
+            }
+            _ => return Err(ModelError::new(number, "unknown tracker field")),
+        }
+        Ok(true)
     }
     fn wheel(&mut self, values: [i32; 6], line: usize) -> Result<(), ModelError> {
         if self.wheels == 4 || self.current.is_some() || values[5] <= 0 {
@@ -205,21 +358,37 @@ impl Decoder {
         let height = coordinate(values[5] as f32 * self.scale, line)?;
         // Wheels.make uses the last wheel's ground value, not max(y + radius).
         self.geometry.grat = coordinate(y as f32 + 13.0 * (height as f32 / 10.0), line)?;
+        self.wheel_models.push(Wheel {
+            center: [
+                coordinate(
+                    values[0] as f32 * self.scale * self.width * self.axes[0],
+                    line,
+                )?,
+                y,
+                self.geometry.keyz[self.wheels],
+            ],
+            width: coordinate(values[4] as f32 * self.scale * self.width, line)?,
+            height,
+            steering: values[3] == 11,
+        });
         self.wheels += 1;
         Ok(())
     }
 }
 fn coordinate(value: f32, line: usize) -> Result<i32, ModelError> {
     // Keep integer radius-square sums inside i32, including malformed external models.
-    if !value.is_finite() || value.abs() > 10_000.0 {
+    if !value.is_finite() || value.abs() > 20_000.0 {
         return Err(ModelError::new(line, "coordinate exceeds supported range"));
     }
     Ok(value as i32)
 }
-fn values<const N: usize>(line: &str, number: usize) -> Result<[i32; N], ModelError> {
+pub(crate) fn values<const N: usize>(line: &str, number: usize) -> Result<[i32; N], ModelError> {
     let error = || ModelError::new(number, "invalid numeric command or argument count");
     let (_, tail) = line.split_once('(').ok_or_else(error)?;
-    let (arguments, _) = tail.split_once(')').ok_or_else(error)?;
+    // ContO.getvalue accepts a missing final ')' (several shipped models use it).
+    let arguments = tail
+        .split_once(')')
+        .map_or(tail, |(arguments, _)| arguments);
     let mut result = [0; N];
     let mut fields = arguments.split(',');
     for value in &mut result {

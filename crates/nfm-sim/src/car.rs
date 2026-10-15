@@ -1,7 +1,7 @@
 //! Immutable, validated car content. File I/O belongs to the application.
 pub use crate::car_stats::BUILTIN_SPECS;
 use crate::{
-    model::{CarModel, ModelError},
+    model::{Model, ModelError},
     physics::{CarSpec, Geometry, TORNADO},
 };
 use std::sync::Arc;
@@ -9,14 +9,34 @@ use std::sync::Arc;
 #[derive(Clone, Debug)]
 pub struct CarDefinition {
     spec: CarSpec,
-    model: CarModel,
+    model: Model,
 }
 impl CarDefinition {
     /// Decode model content and validate the separately supplied handling stats.
-    /// Built-in handling comes from CarDefine.java, not the RAD model.
+    /// Built-in handling comes from `CarDefine.java`, not the RAD model.
     /// # Errors
     /// Returns a line-numbered model error or invalid handling definition.
     pub fn from_rad(source: &str, spec: CarSpec) -> Result<Self, ModelError> {
+        Self::validated(Model::parse_car(source)?, spec)
+    }
+    /// Decode a custom RAD with original `stat()/physics()` handling conversion.
+    /// # Errors
+    /// Rejects invalid geometry or absent/malformed custom handling.
+    pub fn custom(source: &str) -> Result<Self, ModelError> {
+        let geometry = source
+            .lines()
+            .filter(|line| {
+                !["stat(", "physics(", "handling(", "carmaker(", "publish("]
+                    .iter()
+                    .any(|prefix| line.trim().starts_with(prefix))
+            })
+            .collect::<Vec<_>>()
+            .join("\n");
+        let model = Model::parse_car(&geometry)?;
+        let spec = crate::custom_car::decode(source, &model)?;
+        Self::validated(model, spec)
+    }
+    fn validated(model: Model, spec: CarSpec) -> Result<Self, ModelError> {
         let floats = spec.acelf.into_iter().chain([
             spec.airs,
             spec.grip,
@@ -37,10 +57,7 @@ impl CarDefinition {
         {
             return Err(ModelError::new(0, "invalid car handling stats"));
         }
-        Ok(Self {
-            spec,
-            model: CarModel::parse(source)?,
-        })
+        Ok(Self { spec, model })
     }
     /// # Panics
     /// Panics if the checked-in original model is malformed.
@@ -48,7 +65,7 @@ impl CarDefinition {
     pub fn tornado() -> Arc<Self> {
         Arc::new(
             Self::from_rad(
-                include_str!("../../../assets/cars/2000tornados.rad"),
+                include_str!("../../../assets/models/2000tornados.rad"),
                 TORNADO,
             )
             .expect("checked-in Tornado model"),
@@ -59,7 +76,7 @@ impl CarDefinition {
         self.spec
     }
     #[must_use]
-    pub fn model(&self) -> &CarModel {
+    pub fn model(&self) -> &Model {
         &self.model
     }
     #[must_use]

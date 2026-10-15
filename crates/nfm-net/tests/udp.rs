@@ -48,7 +48,6 @@ struct LossyLink {
     client: Option<std::net::SocketAddr>,
     queued: Vec<(bool, Vec<u8>)>,
     sequence: u32,
-    authority: std::collections::BTreeMap<u32, Vec<Input>>,
 }
 impl LossyLink {
     fn new(server: std::net::SocketAddr) -> Self {
@@ -63,7 +62,6 @@ impl LossyLink {
             client: None,
             queued: vec![],
             sequence: 0,
-            authority: std::collections::BTreeMap::new(),
         }
     }
     fn pump(&mut self) {
@@ -97,11 +95,6 @@ impl LossyLink {
                     }
                 };
                 let packet = Packet::decode(&buffer[..len]).unwrap();
-                if let Packet::Authority { frames, .. } = &packet {
-                    for (frame, input) in frames {
-                        self.authority.insert(*frame, input.clone());
-                    }
-                }
                 let gameplay = matches!(packet, Packet::Authority { .. } | Packet::Inputs { .. });
                 self.sequence += 1;
                 if gameplay && self.sequence.is_multiple_of(4) {
@@ -127,7 +120,7 @@ fn udp_loss_reordering_and_duplicates_converge_without_sending_state() {
         Client::connect(links[1].front.local_addr().unwrap(), 20).unwrap(),
     ];
     let start = Instant::now();
-    for _ in 0..8 {
+    for _ in 0..16 {
         for link in &mut links {
             link.pump();
         }
@@ -156,24 +149,35 @@ fn udp_loss_reordering_and_duplicates_converge_without_sending_state() {
             }
         }
     }
-    for round in 0..30 {
+    // Real UDP uses the client's real retry timer. Drain a finite run until
+    // its tail is confirmed, including a lost last input with no future ticks.
+    let deadline = Instant::now() + Duration::from_secs(3);
+    loop {
         for link in &mut links {
             link.pump();
         }
-        server
-            .poll(start + Duration::from_millis(4200 + round * 34))
-            .unwrap();
+        server.poll(Instant::now()).unwrap();
         for client in &mut clients {
             client.poll().unwrap();
         }
+        if clients
+            .iter()
+            .all(|client| client.session().unwrap().confirmed_through() == Some(119))
+        {
+            break;
+        }
+        assert!(
+            Instant::now() < deadline,
+            "finite UDP run did not confirm its tail"
+        );
+        std::thread::sleep(Duration::from_millis(1));
     }
     let mut reference = Simulation::default();
     for frame in 0..120 {
-        let inputs = links
-            .iter()
-            .find_map(|link| link.authority.get(&frame))
-            .unwrap();
-        reference.step(inputs);
+        reference.step([
+            Input::from_bits(if frame % 30 < 15 { 1 } else { 5 }).unwrap(),
+            Input::from_bits(if frame % 40 < 20 { 1 } else { 9 }).unwrap(),
+        ]);
     }
     for client in &clients {
         assert_eq!(client.session().unwrap().snapshot(), reference.snapshot());

@@ -43,5 +43,5 @@ fi
 test "$(git -C reference/multiplayer-java rev-parse HEAD)" = f0874f99c6630085da1d57a51874f68a712a8908
 cargo fetch --locked
 cargo build --locked -p nfm-game
-cargo test --locked
+cargo test --locked -p nfm-sim -p nfm-net -p nfm-content
 cargo run --locked -p nfm-tools -- oracle

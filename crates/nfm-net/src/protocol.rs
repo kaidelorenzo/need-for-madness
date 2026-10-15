@@ -3,7 +3,7 @@ use crate::config::{MatchConfig, Routing};
 use nfm_sim::{input::Input, roster::PlayerCount};
 use std::net::{Ipv4Addr, Ipv6Addr, SocketAddr, SocketAddrV6};
 
-pub const VERSION: u8 = 4;
+pub const VERSION: u8 = 5;
 pub const MAX_FRAMES: usize = 32;
 pub const MAX_PACKET: usize = 1200;
 const MAGIC: &[u8; 4] = b"NFMR";
@@ -19,6 +19,12 @@ pub enum Packet {
         player: u8,
         config: MatchConfig,
         started: bool,
+        content: [u8; 32],
+    },
+    Ready {
+        session: u64,
+        nonce: u64,
+        content: [u8; 32],
     },
     Inputs {
         session: u64,
@@ -85,6 +91,7 @@ impl Packet {
                 player,
                 config,
                 started,
+                content,
             } => {
                 if usize::from(*player) >= config.players.get() {
                     return Err(ProtocolError::Malformed);
@@ -102,6 +109,14 @@ impl Packet {
                     Routing::Relay => 1,
                 });
                 out.push(u8::from(*started));
+                out.extend_from_slice(content);
+            }
+            Self::Ready {
+                session,
+                nonce,
+                content,
+            } => {
+                put_ready(&mut out, *session, *nonce, content);
             }
             Self::Inputs {
                 session,
@@ -176,29 +191,7 @@ impl Packet {
         }
         let packet = match r.byte()? {
             0 => Self::Hello { nonce: r.u64()? },
-            1 => {
-                let session = r.u64()?;
-                let nonce = r.u64()?;
-                let player = r.byte()?;
-                let players = PlayerCount::new(usize::from(r.u16()?))
-                    .map_err(|_| ProtocolError::Malformed)?;
-                let routing = match r.byte()? {
-                    0 => Routing::Direct,
-                    1 => Routing::Relay,
-                    _ => return Err(ProtocolError::Malformed),
-                };
-                let started = r.byte()?;
-                if usize::from(player) >= players.get() || started > 1 {
-                    return Err(ProtocolError::Malformed);
-                }
-                Self::Welcome {
-                    session,
-                    nonce,
-                    player,
-                    config: MatchConfig { players, routing },
-                    started: started == 1,
-                }
-            }
+            1 => read_welcome(&mut r)?,
             2 => {
                 let session = r.u64()?;
                 let nonce = r.u64()?;
@@ -249,6 +242,14 @@ impl Packet {
                     frames: r.inputs()?,
                 }
             }
+            7 => Self::Ready {
+                session: r.u64()?,
+                nonce: r.u64()?,
+                content: r
+                    .take(32)?
+                    .try_into()
+                    .map_err(|_| ProtocolError::Malformed)?,
+            },
             _ => return Err(ProtocolError::Malformed),
         };
         if !r.0.is_empty() {
@@ -256,6 +257,38 @@ impl Packet {
         }
         Ok(packet)
     }
+}
+fn read_welcome(r: &mut Reader<'_>) -> Result<Packet, ProtocolError> {
+    let session = r.u64()?;
+    let nonce = r.u64()?;
+    let player = r.byte()?;
+    let players = PlayerCount::new(usize::from(r.u16()?)).map_err(|_| ProtocolError::Malformed)?;
+    let routing = match r.byte()? {
+        0 => Routing::Direct,
+        1 => Routing::Relay,
+        _ => return Err(ProtocolError::Malformed),
+    };
+    let started = r.byte()?;
+    if usize::from(player) >= players.get() || started > 1 {
+        return Err(ProtocolError::Malformed);
+    }
+    Ok(Packet::Welcome {
+        session,
+        nonce,
+        player,
+        config: MatchConfig { players, routing },
+        started: started == 1,
+        content: r
+            .take(32)?
+            .try_into()
+            .map_err(|_| ProtocolError::Malformed)?,
+    })
+}
+fn put_ready(out: &mut Vec<u8>, session: u64, nonce: u64, content: &[u8; 32]) {
+    out.push(7);
+    put64(out, session);
+    put64(out, nonce);
+    out.extend_from_slice(content);
 }
 fn put_authority(out: &mut Vec<u8>, frames: &[(u32, Vec<Input>)]) -> Result<(), ProtocolError> {
     let count = frames.first().ok_or(ProtocolError::Malformed)?.1.len();
@@ -417,6 +450,11 @@ mod tests {
     #[test]
     fn roundtrip_and_reject_every_truncation() {
         let packets = [
+            Packet::Ready {
+                session: 1,
+                nonce: 2,
+                content: [3; 32],
+            },
             Packet::Hello { nonce: 9 },
             Packet::Welcome {
                 session: 3,
@@ -424,6 +462,7 @@ mod tests {
                 player: 1,
                 config: MatchConfig::default(),
                 started: true,
+                content: [4; 32],
             },
             Packet::Inputs {
                 session: 3,

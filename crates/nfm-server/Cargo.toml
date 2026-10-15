@@ -1,0 +1,14 @@
+[package]
+name = "nfm-server"
+version.workspace = true
+edition.workspace = true
+rust-version.workspace = true
+license.workspace = true
+
+[dependencies]
+nfm-sim.workspace = true
+nfm-net.workspace = true
+nfm-content.workspace = true
+
+[lints]
+workspace = true

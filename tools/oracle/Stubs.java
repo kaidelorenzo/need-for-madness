@@ -1,5 +1,6 @@
 class Control { boolean left,right,up,down,handb,zyinv;int wall=-1; }
-class CheckPoints {boolean haltall=false;}
+class CheckPoints {boolean haltall=false;int nsp=1;
+ int[] x=new int[140],y=new int[140],z=new int[140],fx=new int[5],fy=new int[5],fz=new int[5];}
 class Record {void recy(int a,float b,boolean c,int d){}void recx(int a,float b,int c){}void recz(int a,float b,int c){}}
 class xtGraphics {int[] dcrashes=new int[8];boolean lan=false;boolean[] isbot=new boolean[8];void crash(float a,int b){}int multion=0,im=0;void skid(int s,float v){} void gscrape(int a,int b,int c){} void scrape(int a,int b,int c){} }
 class ContO {
@@ -15,6 +16,13 @@ class ContO {
  void sprk(float a,float b,float c,float d,float e,float f,int g){}
 }
 
-class Plane {int n,wz=0,bfase=0,glass=0,chip=0,gr=0;float ctmag=0;boolean nocol=false;int[] ox,oy,oz,c={133,186,255};float[] hsb={0.59f,0.48f,1.0f};
+class Plane {
+ int[] oc={133,186,255};
+ Plane(Medium m,Trackers t,int[] x,int[] z,int[] y,int count,int[] color,int glass,int gr,int fs,
+    int wx,int wy,int wz,int disline,int bfase,boolean road,int light,boolean solo) {
+    this(java.util.Arrays.copyOf(x,count),java.util.Arrays.copyOf(y,count),java.util.Arrays.copyOf(z,count));
+    this.oc=color.clone();this.c=color.clone();this.glass=glass;this.gr=gr;this.wz=wz;
+ }
+ int n,wz=0,bfase=0,glass=0,chip=0,gr=0;float ctmag=0;boolean nocol=false;int[] ox,oy,oz,c={133,186,255};float[] hsb={0.59f,0.48f,1.0f};
  Plane(int[] x,int[] y,int[] z){ox=x;oy=y;oz=z;n=x.length;}
 }

@@ -57,6 +57,10 @@ fn spawn_track(
     materials: &mut Assets<StandardMaterial>,
     track: &Track,
 ) {
+    if !track.objects.is_empty() {
+        spawn_original_track(commands, meshes, materials, track);
+        return;
+    }
     let ground = materials.add(Color::srgb(0.37, 0.43, 0.32));
     let road = materials.add(Color::srgb(0.18, 0.20, 0.22));
     let paint = materials.add(Color::srgb(0.87, 0.82, 0.61));
@@ -166,10 +170,10 @@ fn spawn_car(
     let material = materials.add(StandardMaterial {
         base_color: if id == 0 { Color::WHITE } else { color },
         cull_mode: None,
+        double_sided: true,
         ..default()
     });
     let tire = materials.add(Color::srgb(0.035, 0.035, 0.035));
-    let wheel = meshes.add(Cylinder::new(0.26, 0.22));
     let polygons = snapshot.body.polygons.clone();
     let model = meshes.add(car_mesh(&polygons));
     commands
@@ -182,18 +186,20 @@ fn spawn_car(
             Visibility::default(),
         ))
         .with_children(|car| {
-            for (x, z) in snapshot
-                .body
-                .geometry
-                .keyx
-                .into_iter()
-                .zip(snapshot.body.geometry.keyz)
-            {
+            for wheel in snapshot.wheels.iter() {
+                let mesh = meshes.add(Cylinder::new(
+                    wheel.height as f32 * 1.3 / 100.0,
+                    wheel.width.abs() as f32 * 0.8 / 100.0,
+                ));
                 car.spawn((
-                    Mesh3d(wheel.clone()),
+                    Mesh3d(mesh),
                     MeshMaterial3d(tire.clone()),
-                    Transform::from_xyz(x as f32 / 100.0, -0.18, z as f32 / 100.0)
-                        .with_rotation(Quat::from_rotation_z(std::f32::consts::FRAC_PI_2)),
+                    Transform::from_xyz(
+                        wheel.center[0] as f32 / 100.0,
+                        -wheel.center[1] as f32 / 100.0,
+                        wheel.center[2] as f32 / 100.0,
+                    )
+                    .with_rotation(Quat::from_rotation_z(std::f32::consts::FRAC_PI_2)),
                 ));
             }
         });
@@ -254,7 +260,7 @@ pub(super) fn camera(
         camera.look_at(target + Vec3::Y, Vec3::Y);
     }
 }
-pub(super) fn hud(race: Res<Race>, mut text: Query<&mut Text, With<RaceHud>>) {
+pub(super) fn hud(race: Res<Race>, track: Res<Track>, mut text: Query<&mut Text, With<RaceHud>>) {
     let player = match &race.mode {
         Mode::Offline(_) => 0,
         Mode::Online(c) => usize::from(c.player().unwrap_or(0)),
@@ -269,20 +275,52 @@ pub(super) fn hud(race: Res<Race>, mut text: Query<&mut Text, With<RaceHud>>) {
             "Waiting for all drivers...".into()
         }
     } else {
-        "Solo practice".into()
+        "Local race".into()
     };
-    let line = if car.progress.finished_at.is_some() {
+    let line = if car.physics.dest {
+        "WASTED".into()
+    } else if car.progress.finished_at.is_some() {
         "RACE FINISHED".into()
     } else {
         format!(
-            "LAP {} / 3    CHECKPOINT {} / 4",
-            car.progress.completed_laps + 1,
-            car.progress.next_checkpoint + 1
+            "LAP {} / {}    CHECKPOINT {} / {}",
+            (car.progress.completed_laps + 1).min(track.laps),
+            track.laps,
+            car.progress.next_checkpoint + 1,
+            track.checkpoints.len()
         )
+    };
+    let max_damage = race
+        .definition
+        .cars()
+        .get(player)
+        .unwrap_or(&race.definition.cars()[0])
+        .spec()
+        .maxmag;
+    let damage = (car.physics.hitmag as f32 / max_damage as f32 * 100.0).clamp(0.0, 100.0);
+    let rank = race
+        .current
+        .race
+        .standings
+        .iter()
+        .position(|id| *id == car.id)
+        .map_or(1, |n| n + 1);
+    let outcome = match race.current.race.outcome {
+        nfm_sim::race::Outcome::Racing => String::new(),
+        nfm_sim::race::Outcome::Draw => " | No survivors".into(),
+        nfm_sim::race::Outcome::Won { player, by } => {
+            let reason = match by {
+                nfm_sim::race::Victory::Race => "finishes first",
+                nfm_sim::race::Victory::Elimination => "is the last car running",
+            };
+            format!(" | Player {} {reason}", player.0 + 1)
+        }
     };
     for mut text in &mut text {
         text.0 = format!(
-            "{line}\nSpeed {:03.0}    Power {:02.0}\n{status}\n\nWASD / arrows | Drive\nSpace | Handbrake / air stunts    Esc | Quit",
+            "{} | Position {rank}/{} | Damage {damage:02.0}%{outcome}\n{line}\nSpeed {:03.0}    Power {:02.0}\n{status}\n\nWASD / arrows | Drive\nSpace | Handbrake / air stunts    Esc | Quit",
+            track.name,
+            race.current.cars.len(),
             car.physics.speed.abs(),
             car.physics.power
         );
@@ -318,4 +356,55 @@ fn car_mesh(polygons: &[nfm_sim::model::Polygon]) -> Mesh {
     .with_inserted_attribute(Mesh::ATTRIBUTE_POSITION, positions)
     .with_inserted_attribute(Mesh::ATTRIBUTE_COLOR, colors)
     .with_computed_normals()
+}
+
+fn spawn_original_track(
+    commands: &mut Commands,
+    meshes: &mut Assets<Mesh>,
+    materials: &mut Assets<StandardMaterial>,
+    track: &Track,
+) {
+    let mut cache = std::collections::HashMap::new();
+    let material = materials.add(StandardMaterial {
+        base_color: Color::WHITE,
+        cull_mode: None,
+        double_sided: true,
+        perceptual_roughness: 0.9,
+        ..default()
+    });
+    let mut min = Vec2::splat(0.0);
+    let mut max = min;
+    for object in &track.objects {
+        // Pointer identity is only a disposable render-cache key, never a simulation input.
+        let key = std::sync::Arc::as_ptr(&object.model) as usize;
+        let mesh = cache
+            .entry(key)
+            .or_insert_with(|| meshes.add(car_mesh(object.model.polygons())))
+            .clone();
+        let position = Vec3::new(
+            object.position[0] as f32 / 100.0,
+            (250 - object.position[1]) as f32 / 100.0,
+            object.position[2] as f32 / 100.0,
+        );
+        min = min.min(Vec2::new(position.x, position.z));
+        max = max.max(Vec2::new(position.x, position.z));
+        commands.spawn((
+            Mesh3d(mesh),
+            MeshMaterial3d(material.clone()),
+            Transform::from_translation(position)
+                .with_rotation(Quat::from_rotation_y(-(object.yaw as f32).to_radians())),
+        ));
+    }
+    let center = (min + max) / 2.0;
+    let size = max - min + Vec2::splat(200.0);
+    let ground = materials.add(Color::srgb_u8(
+        track.ground[0],
+        track.ground[1],
+        track.ground[2],
+    ));
+    commands.spawn((
+        Mesh3d(meshes.add(Cuboid::new(size.x, 0.2, size.y))),
+        MeshMaterial3d(ground),
+        Transform::from_xyz(center.x, -0.11, center.y),
+    ));
 }

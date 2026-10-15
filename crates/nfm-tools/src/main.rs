@@ -74,9 +74,10 @@ fn generate(source: &Path, temp: &Path, root: &Path, write: bool) -> Result<()> 
         .find("    public void rot(")
         .ok_or("missing rotation methods")?..];
     // Movement uses no mesh; the damage runner supplies a controlled mesh fixture.
+    let predicates = race_predicates(&mad)?;
     fs::write(
         temp.join("Mad.java"),
-        format!("{header}{constructor}{drive}    }}\n{damage}{collision}{tail}"),
+        format!("{header}{constructor}{drive}    }}\n{predicates}{damage}{collision}{tail}"),
     )?;
     fs::copy(source.join("Trackers.java"), temp.join("Trackers.java"))?;
     car_spec(source, temp)?;
@@ -101,7 +102,7 @@ fn generate(source: &Path, temp: &Path, root: &Path, write: bool) -> Result<()> 
         }
     }
     command(&mut javac)?;
-    let model_path = root.join("assets/cars/2000tornados.rad");
+    let model_path = root.join("assets/models/2000tornados.rad");
     let model_path = model_path.to_str().ok_or("invalid model path")?;
     let cases = [
         ("AccelerationOracle", None, "acceleration"),
@@ -114,6 +115,10 @@ fn generate(source: &Path, temp: &Path, root: &Path, write: bool) -> Result<()> 
         ("CollisionRunner", None, "collision"),
         ("TrigRunner", None, "trig"),
         ("CarStatsRunner", None, "car_stats"),
+        ("CustomCarRunner", None, "custom_car"),
+        ("PileRunner", None, "pile"),
+        ("TransformRunner", None, "transform"),
+        ("RulesRunner", None, "rules"),
         ("ModelRunner", Some(model_path), "model"),
         ("MixedCollisionRunner", None, "mixed_collision"),
     ];
@@ -140,8 +145,46 @@ fn generate(source: &Path, temp: &Path, root: &Path, write: bool) -> Result<()> 
     }
     Ok(())
 }
+fn race_predicates(mad: &str) -> Result<String> {
+    let mut predicates = String::new();
+    for (name, marker, index) in [
+        (
+            "testCheckpointZ",
+            "if (Math.abs(contO.z - checkPoints.z[n121])",
+            "n121",
+        ),
+        (
+            "testCheckpointX",
+            "if (Math.abs(contO.x - checkPoints.x[n121])",
+            "n121",
+        ),
+        (
+            "testRepairZ",
+            "if (Math.abs(contO.z - checkPoints.fz[n123])",
+            "n123",
+        ),
+        (
+            "testRepairX",
+            "if (Math.abs(contO.x - checkPoints.fx[n123])",
+            "n123",
+        ),
+    ] {
+        let from = mad.find(marker).ok_or("missing race predicate")? + 4;
+        let end = mad[from..].find(") {").ok_or("missing predicate end")? + from;
+        writeln!(
+            predicates,
+            "boolean {name}(ContO contO,CheckPoints checkPoints) {{int {index}=0;int n119=1;return {};}}",
+            &mad[from..end]
+        )?;
+    }
+    Ok(predicates)
+}
 fn write_runners(temp: &Path) -> Result<()> {
     let templates = [
+        (
+            "RulesRunner",
+            include_str!("../../../tools/oracle/RulesRunner.java"),
+        ),
         ("Stubs", include_str!("../../../tools/oracle/Stubs.java")),
         ("Runner", include_str!("../../../tools/oracle/Runner.java")),
         (
@@ -155,6 +198,10 @@ fn write_runners(temp: &Path) -> Result<()> {
         (
             "RandomRunner",
             include_str!("../../../tools/oracle/RandomRunner.java"),
+        ),
+        (
+            "CustomCarRunner",
+            include_str!("../../../tools/oracle/CustomCarRunner.java"),
         ),
         (
             "CarStatsRunner",
@@ -176,7 +223,7 @@ fn write_runners(temp: &Path) -> Result<()> {
 }
 fn car_spec(source: &Path, temp: &Path) -> Result<()> {
     let source = fs::read_to_string(source.join("CarDefine.java"))?;
-    let mut java = String::from("class CarDefine {\n");
+    let mut java = String::from("import java.io.*;\nclass CarDefine {\n");
     for name in [
         "swits",
         "acelf",
@@ -212,6 +259,12 @@ fn car_spec(source: &Path, temp: &Path) -> Result<()> {
         let (ty, _) = value.split_once(" {").ok_or("missing array type")?;
         writeln!(java, "{ty} {name}=new {value};")?;
     }
+    java.push_str("int[] enginsignature=new int[56],publish=new int[40],cclass=new int[56];\nString[] names=new String[56],createdby=new String[40];\nfloat[] dishandle=new float[56],outdam=new float[56];\n");
+    java.push_str(between(
+        &source,
+        "    public void loadstat(",
+        "    public int servervalue(",
+    )?);
     java.push('}');
     fs::write(temp.join("CarDefine.java"), java)?;
     Ok(())
@@ -256,6 +309,25 @@ fn model_source(source: &Path, temp: &Path) -> Result<()> {
         .replace("@@VERTEX@@", vertex)
         .replace("@@WHEEL@@", &wheel)
         .replace("@@SCALE@@", scale);
+    let transform = between(
+        &cont,
+        "        if (contO.tnt != 0) {",
+        "        for (int n2 = 0; n2 < 4; ++n2)",
+    )?;
+    fs::write(
+        temp.join("TransformRunner.java"),
+        include_str!("../../../tools/oracle/TransformRunner.java")
+            .replace("@@TRANSFORM@@", transform),
+    )?;
+    let pile = between(
+        &cont,
+        "        final Random random = new Random(n);",
+        "    public void d(",
+    )?;
+    fs::write(
+        temp.join("PileRunner.java"),
+        include_str!("../../../tools/oracle/PileRunner.java").replace("@@PILE@@", pile),
+    )?;
     fs::write(temp.join("ModelRunner.java"), runner)?;
     Ok(())
 }
@@ -268,7 +340,7 @@ fn medium(source: &Path, temp: &Path) -> Result<()> {
     )?
     .replace("Math.random()", "source.nextDouble()");
     let java = format!(
-        "class Medium {{\nint resdown=0,cntrn=0,trn=0;int[] rand=new int[3];boolean[] diup=new boolean[3];\njava.util.Random source=new java.util.Random(0);\nfloat sin(int n){{return (float)Math.sin(Math.floorMod(n,360)*0.017453292519943295);}}\nfloat cos(int n){{return (float)Math.cos(Math.floorMod(n,360)*0.017453292519943295);}}\n{method}}}"
+        "class Medium {{\nint trk=0;int[] snap=new int[3];int[] cpol={{120,120,120}},cgrnd={{120,120,120}};\nint resdown=0,cntrn=0,trn=0;int[] rand=new int[3];boolean[] diup=new boolean[3];\njava.util.Random source=new java.util.Random(0);\nfloat sin(int n){{return (float)Math.sin(Math.floorMod(n,360)*0.017453292519943295);}}\nfloat cos(int n){{return (float)Math.cos(Math.floorMod(n,360)*0.017453292519943295);}}\n{method}}}"
     );
     fs::write(temp.join("Medium.java"), java)?;
     Ok(())

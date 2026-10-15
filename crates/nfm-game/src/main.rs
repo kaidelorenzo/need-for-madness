@@ -14,6 +14,7 @@ use presentation::{camera, hud, present, setup, sync_cars};
 use std::{
     error::Error,
     net::SocketAddr,
+    sync::Arc,
     time::{SystemTime, UNIX_EPOCH},
 };
 
@@ -23,6 +24,7 @@ struct Race {
     previous: Snapshot,
     current: Snapshot,
     error: Option<String>,
+    definition: Arc<nfm_sim::definition::RaceDefinition>,
     smoke: bool,
     captured: bool,
 }
@@ -31,12 +33,24 @@ enum Mode {
     Online(Client),
 }
 fn main() -> Result<(), Box<dyn Error>> {
+    let mut options = nfm_content::RaceOptions::default();
     let mut args = std::env::args().skip(1);
     let mut server = None;
     let mut smoke = false;
     let mut players = None;
     while let Some(arg) = args.next() {
+        if options.argument(&arg, &mut args)? {
+            continue;
+        }
         match arg.as_str() {
+            "--help" => {
+                println!(
+                    "Usage: nfm-game [--players COUNT | --connect IP:PORT] [--smoke]\n{}",
+                    nfm_content::SELECTION_HELP
+                );
+                return Ok(());
+            }
+
             "--connect" => {
                 server = Some(
                     args.next()
@@ -51,25 +65,26 @@ fn main() -> Result<(), Box<dyn Error>> {
                 )?);
             }
             _ => {
-                return Err(
-                    format!("unknown argument {arg}; use --connect host:port or --smoke").into(),
-                );
+                return Err(format!("unknown argument {arg}; use --help").into());
             }
         }
     }
     if server.is_some() && players.is_some() {
-        return Err("--players is configured on the authority for online races".into());
+        return Err(
+            "--players is configured on the coordinator; clients negotiate the roster".into(),
+        );
     }
-    let players = players.unwrap_or_default();
-    let initial = Simulation::with_players(Track::default(), players).snapshot();
+    let selection = options.selection()?;
+    let players = players.unwrap_or(nfm_sim::roster::PlayerCount::new(
+        options.cars.len().max(2),
+    )?);
+    let definition = Arc::new(selection.for_players(players)?);
+    let initial = Simulation::from_definition(&definition).snapshot();
     let mode = if let Some(server) = server {
         let nonce = u64::try_from(SystemTime::now().duration_since(UNIX_EPOCH)?.as_micros())?;
-        Mode::Online(Client::connect(server, nonce)?)
+        Mode::Online(Client::with_definition(server, nonce, selection)?)
     } else {
-        Mode::Offline(Session::new(
-            Simulation::with_players(Track::default(), players),
-            0,
-        ))
+        Mode::Offline(Session::new(Simulation::from_definition(&definition), 0))
     };
     App::new()
         .add_plugins(DefaultPlugins.set(WindowPlugin {
@@ -80,11 +95,16 @@ fn main() -> Result<(), Box<dyn Error>> {
             }),
             ..default()
         }))
-        .insert_resource(ClearColor(Color::srgb(0.56, 0.73, 0.83)))
-        .insert_resource(Track::default())
+        .insert_resource(ClearColor(Color::srgb_u8(
+            definition.track().sky[0],
+            definition.track().sky[1],
+            definition.track().sky[2],
+        )))
+        .insert_resource(definition.track().clone())
         .insert_resource(Time::<Fixed>::from_hz(f64::from(TICK_HZ)))
         .insert_resource(Race {
             mode,
+            definition: definition.clone(),
             previous: initial.clone(),
             current: initial,
             error: None,
@@ -104,6 +124,7 @@ fn poll_network(mut race: ResMut<Race>) {
         return;
     }
     let current_players = race.current.cars.len();
+    let definition = race.definition.clone();
     if let Mode::Online(client) = &mut race.mode {
         if let Err(error) = client.poll() {
             race.error = Some(error.to_string());
@@ -113,7 +134,14 @@ fn poll_network(mut race: ResMut<Race>) {
             && config.players.get() != current_players
         {
             let next = client.session().map_or_else(
-                || Simulation::with_players(Track::default(), config.players).snapshot(),
+                || {
+                    Simulation::from_definition(
+                        &definition
+                            .for_players(config.players)
+                            .expect("client validated roster"),
+                    )
+                    .snapshot()
+                },
                 Session::snapshot,
             );
             race.previous = next.clone();
@@ -123,6 +151,14 @@ fn poll_network(mut race: ResMut<Race>) {
 }
 fn tick(keys: Res<ButtonInput<KeyCode>>, track: Res<Track>, mut race: ResMut<Race>) {
     if race.error.is_some() {
+        return;
+    }
+    if race.smoke && race.current.frame >= 180 {
+        if let Mode::Online(client) = &race.mode
+            && let Some(session) = client.session()
+        {
+            race.current = session.snapshot();
+        }
         return;
     }
     let mut bits = 0;
@@ -188,6 +224,13 @@ fn exit(
     mut app_exit: MessageWriter<AppExit>,
 ) {
     if race.smoke
+        && let Some(error) = &race.error
+    {
+        eprintln!("Smoke race failed: {error}");
+        app_exit.write(AppExit::error());
+        return;
+    }
+    if race.smoke
         && matches!(race.mode, Mode::Offline(_))
         && !race.captured
         && race.current.frame >= 90
@@ -198,7 +241,15 @@ fn exit(
             .observe(save_to_disk("target/race-smoke.png"));
         race.captured = true;
     }
-    if keys.just_pressed(KeyCode::Escape) || (race.smoke && race.current.frame >= 180) {
+    let confirmed = match &race.mode {
+        Mode::Offline(_) => true,
+        Mode::Online(client) => client
+            .session()
+            .and_then(Session::confirmed_through)
+            .is_some_and(|frame| frame >= 179),
+    };
+    if keys.just_pressed(KeyCode::Escape) || (race.smoke && race.current.frame >= 180 && confirmed)
+    {
         if race.smoke {
             println!(
                 "Rendered smoke test: {} simulation frames; car z={}",

@@ -4,14 +4,16 @@ use crate::{
     protocol::{MAX_FRAMES, MAX_PACKET, Packet},
 };
 use nfm_sim::{
+    definition::RaceDefinition,
     input::Input,
-    race::{Simulation, Track},
+    race::Simulation,
     rollback::{HISTORY_FRAMES, Session},
 };
 use std::{
     collections::VecDeque,
     io,
     net::{SocketAddr, UdpSocket},
+    sync::Arc,
     time::{Duration, Instant},
 };
 
@@ -40,6 +42,7 @@ pub struct Client {
     last_query: Option<Instant>,
     last_send: Option<Instant>,
     stats: RoutingStats,
+    definition: Option<Arc<RaceDefinition>>,
 }
 impl Client {
     /// # Errors
@@ -66,7 +69,20 @@ impl Client {
             last_query: None,
             last_send: None,
             stats: RoutingStats::default(),
+            definition: None,
         })
+    }
+    /// Connect using locally loaded immutable content, checked against the coordinator.
+    /// # Errors
+    /// Returns UDP socket configuration errors.
+    pub fn with_definition(
+        server: SocketAddr,
+        nonce: u64,
+        definition: Arc<RaceDefinition>,
+    ) -> io::Result<Self> {
+        let mut client = Self::connect(server, nonce)?;
+        client.definition = Some(definition);
+        Ok(client)
     }
     #[must_use]
     pub fn session(&self) -> Option<&Session> {
@@ -142,6 +158,7 @@ impl Client {
                 player,
                 config,
                 started,
+                content,
             } if nonce == self.nonce => {
                 if self.session_id.is_some_and(|id| id != session)
                     || self.player.is_some_and(|id| id != player)
@@ -149,6 +166,28 @@ impl Client {
                 {
                     return Err(io::Error::other(
                         "server changed match identity, roster, or routing; reconnect",
+                    ));
+                }
+                if self
+                    .definition
+                    .as_ref()
+                    .is_some_and(|definition| definition.players() != config.players)
+                {
+                    let definition = self
+                        .definition
+                        .as_ref()
+                        .expect("selection exists")
+                        .for_players(config.players)
+                        .map_err(io::Error::other)?;
+                    self.definition = Some(Arc::new(definition));
+                }
+                let definition = self
+                    .definition
+                    .get_or_insert_with(|| Arc::new(RaceDefinition::practice(config.players)));
+                if definition.players() != config.players || definition.fingerprint() != content {
+                    return Err(io::Error::new(
+                        io::ErrorKind::InvalidData,
+                        "race content mismatch: use identical track, car roster, seed, rules, and build",
                     ));
                 }
                 if self.config.is_none() {
@@ -160,10 +199,20 @@ impl Client {
                 if started && !self.started {
                     self.started = true;
                     self.session = Some(Session::cooperative(
-                        Simulation::with_players(Track::default(), config.players),
+                        Simulation::from_definition(
+                            self.definition.as_ref().expect("content checked"),
+                        ),
                         usize::from(player),
                     ));
                 }
+                self.send(
+                    &Packet::Ready {
+                        session,
+                        nonce: self.nonce,
+                        content,
+                    },
+                    self.server,
+                )?;
             }
             Packet::Authority { session, frames } if self.session_id == Some(session) => {
                 if let Some(state) = &mut self.session {

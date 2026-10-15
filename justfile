@@ -8,13 +8,13 @@ test-sim:
 
 # Start the configured number of clients in separate terminals.
 server address="127.0.0.1:3456" players="2" route="relay":
-    cargo run --locked -p nfm-net --bin server -- {{address}} --players {{players}} --route {{route}}
+    cargo run --locked -p nfm-server -- {{address}} --players {{players}} --route {{route}}
 
 join address="127.0.0.1:3456":
     cargo run --locked -p nfm-game -- --connect {{address}}
 
 test:
-    cargo test --locked
+    cargo test --locked -p nfm-sim -p nfm-net -p nfm-content
 
 check:
     cargo fmt --all -- --check

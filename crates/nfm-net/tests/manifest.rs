@@ -1,0 +1,139 @@
+use nfm_content::RaceOptions;
+use nfm_net::{client::Client, config::Routing, server::Server};
+use nfm_sim::{definition::RaceDefinition, input::Input, race::Simulation, roster::PlayerCount};
+use std::{sync::Arc, time::Instant};
+fn definition(options: &RaceOptions, count: usize) -> Arc<RaceDefinition> {
+    options.load(PlayerCount::new(count).unwrap()).unwrap()
+}
+#[test]
+fn mismatched_stage_roster_seed_or_rules_never_start_the_race() {
+    let base = RaceOptions {
+        cars: vec!["formula7".into(), "king".into()],
+        ..RaceOptions::default()
+    };
+    let expected = definition(&base, 2);
+    for bad in [
+        RaceOptions {
+            stage: "2".into(),
+            ..base.clone()
+        },
+        RaceOptions {
+            seed: 77,
+            ..base.clone()
+        },
+        RaceOptions {
+            cars: vec!["king".into(), "formula7".into()],
+            ..base.clone()
+        },
+        RaceOptions {
+            repair_limit: Some(1),
+            ..base.clone()
+        },
+    ] {
+        let mut server = Server::with_definition(
+            "127.0.0.1:0".parse().unwrap(),
+            555,
+            Routing::Relay,
+            &expected,
+        )
+        .unwrap();
+        let address = server.local_addr().unwrap();
+        let mut good = Client::with_definition(address, 10, expected.clone()).unwrap();
+        let mut bad = Client::with_definition(address, 20, definition(&bad, 2)).unwrap();
+        let mut mismatch = false;
+        for _ in 0..12 {
+            server.poll(Instant::now()).unwrap();
+            good.poll().unwrap();
+            if let Err(error) = bad.poll() {
+                assert!(error.to_string().contains("content mismatch"));
+                mismatch = true;
+                break;
+            }
+        }
+        assert!(mismatch);
+        assert!(!server.started());
+        assert!(!good.started());
+        assert_eq!(server.frame(), 0);
+    }
+}
+#[test]
+fn original_track_mixed_cars_and_seed_converge_on_both_routes() {
+    let options = RaceOptions {
+        cars: vec!["formula7".into(), "king".into()],
+        seed: 123,
+        ..RaceOptions::default()
+    };
+    let definition = definition(&options, 2);
+    let mut digests = Vec::new();
+    for route in [Routing::Direct, Routing::Relay] {
+        let mut server =
+            Server::with_definition("127.0.0.1:0".parse().unwrap(), 556, route, &definition)
+                .unwrap();
+        let address = server.local_addr().unwrap();
+        let mut clients = [
+            Client::with_definition(address, 10, definition.clone()).unwrap(),
+            Client::with_definition(address, 20, definition.clone()).unwrap(),
+        ];
+        for _ in 0..12 {
+            server.poll(Instant::now()).unwrap();
+            for client in &mut clients {
+                client.poll().unwrap();
+            }
+        }
+        assert!(clients.iter().all(Client::started));
+        let mut reference = Simulation::from_definition(&definition);
+        for frame in 0..180 {
+            let inputs = [
+                Input::from_bits(1).unwrap(),
+                Input::from_bits(if frame < 100 { 1 } else { 9 }).unwrap(),
+            ];
+            reference.step(inputs);
+            for (client, input) in clients.iter_mut().zip(inputs) {
+                client.advance(input).unwrap();
+            }
+            for _ in 0..3 {
+                server.poll(Instant::now()).unwrap();
+                for client in &mut clients {
+                    client.poll().unwrap();
+                }
+            }
+        }
+        for client in &mut clients {
+            client.poll().unwrap();
+            assert_eq!(client.session().unwrap().confirmed_through(), Some(179));
+            assert_eq!(client.session().unwrap().snapshot(), reference.snapshot());
+        }
+        digests.push(reference.snapshot().digest());
+    }
+    assert_eq!(digests[0], digests[1]);
+}
+#[test]
+fn a_single_car_selection_expands_after_roster_negotiation() {
+    let selection = RaceOptions::default().selection().unwrap();
+    let definition = Arc::new(selection.for_players(PlayerCount::new(3).unwrap()).unwrap());
+    let mut server = Server::with_definition(
+        "127.0.0.1:0".parse().unwrap(),
+        557,
+        Routing::Relay,
+        &definition,
+    )
+    .unwrap();
+    let mut clients = (0..3)
+        .map(|id| {
+            Client::with_definition(server.local_addr().unwrap(), id + 1, selection.clone())
+                .unwrap()
+        })
+        .collect::<Vec<_>>();
+    for _ in 0..12 {
+        server.poll(Instant::now()).unwrap();
+        for client in &mut clients {
+            client.poll().unwrap();
+        }
+    }
+    assert!(clients.iter().all(Client::started));
+    assert!(
+        clients
+            .iter()
+            .all(|client| client.session().unwrap().snapshot().cars.len() == 3)
+    );
+}

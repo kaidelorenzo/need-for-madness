@@ -1,0 +1,295 @@
+//! Original stage text and immutable object placement. No file I/O during simulation.
+#![allow(clippy::cast_possible_truncation, clippy::cast_precision_loss)]
+use crate::{
+    model::{Model, ModelError, values},
+    physics::Tracker,
+    race::{Axis, Checkpoint, Track},
+    trig::{cos, sin},
+};
+use std::sync::Arc;
+#[derive(Clone, Debug)]
+pub struct PlacedObject {
+    pub model: Arc<Model>,
+    pub position: [i32; 3],
+    pub yaw: i32,
+}
+#[derive(Clone, Debug, PartialEq, Eq)]
+pub struct RoutePoint {
+    pub position: [i32; 3],
+    pub kind: i8,
+}
+#[derive(Clone, Debug, PartialEq, Eq)]
+pub struct RepairStation {
+    pub position: [i32; 3],
+    pub rotated: bool,
+    pub special: bool,
+}
+#[derive(Clone, Copy, Debug, PartialEq, Eq)]
+pub struct GridPosition {
+    pub x: i32,
+    pub z: i32,
+    pub yaw: i32,
+}
+impl Track {
+    /// Load original stage commands, resolving stage object IDs (10–77) externally.
+    /// # Errors
+    /// Rejects malformed commands, missing models, missing checkpoints, or excessive content.
+    pub fn parse_stage(
+        source: &str,
+        mut resolve: impl FnMut(usize) -> Result<Arc<Model>, ModelError>,
+    ) -> Result<Self, ModelError> {
+        let mut track = Self {
+            name: "Untitled".into(),
+            trackers: Vec::new(),
+            checkpoints: Vec::new(),
+            objects: Vec::new(),
+            route: Vec::new(),
+            repairs: Vec::new(),
+            laps: 3,
+            grid: original_grid(),
+            ..Self::default()
+        };
+        if source.len() > 2_097_152 {
+            return Err(ModelError::new(0, "stage exceeds 2 MiB"));
+        }
+        for (line, text) in source.lines().enumerate() {
+            let number = line + 1;
+            let text = text.trim();
+            if text.is_empty() || text.starts_with("//") {
+                continue;
+            }
+            let key = text.split('(').next().unwrap_or(text);
+            match key {
+                "set" | "chk" => {
+                    track.placement(key, text, number, &mut resolve)?;
+                }
+                "fix" => {
+                    let [id, x, z, y, yaw]: [i32; 5] = values(text, number)?;
+                    let model = resolve(
+                        usize::try_from(id)
+                            .map_err(|_| ModelError::new(number, "invalid repair object"))?,
+                    )?;
+                    track.place(model, [x, y, z], yaw);
+                    track.repairs.push(RepairStation {
+                        position: [x, y, z],
+                        rotated: yaw != 0,
+                        special: text.contains(")s"),
+                    });
+                }
+                "pile" => {
+                    let [seed, width, height, x, z] = values(text, number)?;
+                    let (model, trackers) =
+                        crate::pile::generate(seed, width, height, [x, 250, z], track.ground);
+                    track.objects.push(PlacedObject {
+                        model,
+                        position: [x, 250, z],
+                        yaw: 0,
+                    });
+                    track.trackers.extend(trackers);
+                }
+                "maxr" | "maxl" | "maxt" | "maxb" => {
+                    let [count, edge, start] = values(text, number)?;
+                    if !(1..=1024).contains(&count) {
+                        return Err(ModelError::new(number, "invalid boundary length"));
+                    }
+                    let model = resolve(39)?;
+                    track.boundary(key, count, edge, start, &model);
+                }
+                "nlaps" => {
+                    let [laps] = values(text, number)?;
+                    track.laps = u8::try_from(laps.clamp(1, 15)).unwrap_or(1);
+                }
+                "sky" | "ground" => {
+                    let color: [i32; 3] = values(text, number)?;
+                    let color = color.map(|n| u8::try_from(n.clamp(0, 255)).unwrap_or(0));
+                    if key == "sky" {
+                        track.sky = color;
+                    } else {
+                        track.ground = color;
+                    }
+                }
+                "name" => {
+                    track.name = text
+                        .split_once('(')
+                        .and_then(|(_, s)| s.split_once(')'))
+                        .map_or("Untitled", |(s, _)| s)
+                        .replace('|', ",");
+                }
+                "snap" | "fog" | "clouds" | "texture" | "density" | "fadefrom" | "mountains"
+                | "lightson" | "polys" | "soundtrack" | "stagemaker" | "publish" => {}
+                _ if !text.contains('(') => {}
+                _ => return Err(ModelError::new(number, "unknown stage command")),
+            }
+            if track.objects.len() > 20000
+                || track.trackers.len() > 30000
+                || track.route.len() > 4096
+            {
+                return Err(ModelError::new(
+                    number,
+                    "stage exceeds supported object/route capacity",
+                ));
+            }
+        }
+        if track.checkpoints.is_empty() {
+            return Err(ModelError::new(0, "stage needs checkpoints"));
+        }
+        Ok(track)
+    }
+    fn placement(
+        &mut self,
+        key: &str,
+        text: &str,
+        number: usize,
+        resolve: &mut impl FnMut(usize) -> Result<Arc<Model>, ModelError>,
+    ) -> Result<(), ModelError> {
+        let nums = arguments(text, number)?;
+        if nums.len() < 4 {
+            return Err(ModelError::new(number, "placement needs four arguments"));
+        }
+        let id =
+            usize::try_from(nums[0]).map_err(|_| ModelError::new(number, "invalid object ID"))?;
+        let model = resolve(id)?;
+        let y = if key == "chk" && id == 64 {
+            *nums
+                .get(4)
+                .ok_or_else(|| ModelError::new(number, "air checkpoint needs height"))?
+        } else {
+            250 - model.geometry().grat
+        };
+        let position = [nums[1], y, nums[2]];
+        let yaw = nums[3];
+        self.place(model, position, yaw);
+        if key == "chk" {
+            let axis = if yaw == 0 { Axis::Z } else { Axis::X };
+            self.checkpoints.push(Checkpoint {
+                x: position[0],
+                z: position[2],
+                axis,
+                y,
+            });
+            self.route.push(RoutePoint {
+                position,
+                kind: if yaw == 0 { 1 } else { 2 },
+            });
+        } else if text.contains(")p") {
+            let kind = if text.contains(")pt") {
+                -1
+            } else if text.contains(")pr") {
+                -2
+            } else if text.contains(")po") {
+                -3
+            } else if text.contains(")ph") {
+                -4
+            } else {
+                0
+            };
+            self.route.push(RoutePoint {
+                position: [position[0], 0, position[2]],
+                kind,
+            });
+        }
+        Ok(())
+    }
+    fn place(&mut self, model: Arc<Model>, position: [i32; 3], yaw: i32) {
+        self.trackers.extend(
+            model
+                .trackers()
+                .iter()
+                .map(|tracker| transformed_tracker(tracker, position, yaw)),
+        );
+        self.objects.push(PlacedObject {
+            model,
+            position,
+            yaw,
+        });
+    }
+    fn boundary(&mut self, key: &str, count: i32, edge: i32, start: i32, model: &Arc<Model>) {
+        let vertical = key == "maxr" || key == "maxl";
+        let positive = key == "maxr" || key == "maxt";
+        let yaw = match key {
+            "maxr" => 0,
+            "maxl" => 180,
+            "maxt" => 90,
+            _ => -90,
+        };
+        for index in 0..count {
+            let position = if vertical {
+                [edge, 250 - model.geometry().grat, index * 4800 + start]
+            } else {
+                [index * 4800 + start, 250 - model.geometry().grat, edge]
+            };
+            self.place(model.clone(), position, yaw);
+        }
+        let center = count * 4800 / 2 + start - 2400;
+        self.trackers.push(Tracker {
+            x: if vertical {
+                edge + if positive { 500 } else { -500 }
+            } else {
+                center
+            },
+            z: if vertical {
+                center
+            } else {
+                edge + if positive { 500 } else { -500 }
+            },
+            y: -5000,
+            radx: if vertical { 600 } else { count * 4800 / 2 },
+            radz: if vertical { count * 4800 / 2 } else { 600 },
+            rady: 7100,
+            xy: if vertical {
+                if positive { 90 } else { -90 }
+            } else {
+                0
+            },
+            zy: if vertical {
+                0
+            } else if positive {
+                90
+            } else {
+                -90
+            },
+            skid: 0,
+            damage: 167,
+            notwall: false,
+        });
+    }
+}
+/// `ContO`'s placement transform, including the legacy radius-envelope calculation.
+#[must_use]
+pub fn transformed_tracker(source: &Tracker, position: [i32; 3], yaw: i32) -> Tracker {
+    let mut extent = yaw.abs();
+    if extent == 180 {
+        extent = 0;
+    }
+    Tracker {
+        x: (position[0] as f32 + source.x as f32 * cos(yaw) - source.z as f32 * sin(yaw)) as i32,
+        z: (position[2] as f32 + source.z as f32 * cos(yaw) + source.x as f32 * sin(yaw)) as i32,
+        y: position[1] + source.y,
+        xy: (source.xy as f32 * cos(yaw) - source.zy as f32 * sin(yaw)) as i32,
+        zy: (source.zy as f32 * cos(yaw) + source.xy as f32 * sin(yaw)) as i32,
+        radx: (source.radx as f32 * cos(extent) + source.radz as f32 * sin(extent)).abs() as i32,
+        radz: (source.radx as f32 * sin(extent) + source.radz as f32 * cos(extent)).abs() as i32,
+        ..source.clone()
+    }
+}
+fn arguments(text: &str, line: usize) -> Result<Vec<i32>, ModelError> {
+    let body = text
+        .split_once('(')
+        .and_then(|(_, s)| s.split_once(')'))
+        .ok_or_else(|| ModelError::new(line, "malformed stage arguments"))?
+        .0;
+    body.split(',')
+        .map(|n| {
+            n.trim()
+                .parse()
+                .map_err(|_| ModelError::new(line, "invalid stage integer"))
+        })
+        .collect()
+}
+fn original_grid() -> Vec<GridPosition> {
+    [0, -350, 350, 0, -350, 350, 0]
+        .into_iter()
+        .zip([-760, -380, -380, 0, 380, 380, 760])
+        .map(|(x, z)| GridPosition { x, z, yaw: 0 })
+        .collect()
+}

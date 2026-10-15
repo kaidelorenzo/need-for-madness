@@ -182,7 +182,7 @@ impl Default for Mad {
 }
 
 /// A tracker is the original axis-aligned collision volume plus its surface angles.
-#[derive(Clone, Debug)]
+#[derive(Clone, Debug, PartialEq, Eq)]
 pub struct Tracker {
     pub x: i32,
     pub y: i32,
@@ -272,6 +272,18 @@ impl Mad {
         trackers: &[Tracker],
         rng: &mut PhysicsRandom,
     ) {
+        let wall_contact = self.drive_movement(control, body, cd, trackers, rng);
+        self.stunts(body, cd, wall_contact);
+    }
+
+    pub(crate) fn drive_movement(
+        &mut self,
+        control: Input,
+        body: &mut Body,
+        cd: CarSpec,
+        trackers: &[Tracker],
+        rng: &mut PhysicsRandom,
+    ) -> bool {
         let up = control.pressed(Input::UP);
         let down = control.pressed(Input::DOWN);
         let left = control.pressed(Input::LEFT);
@@ -1029,10 +1041,10 @@ impl Mad {
                 self.cntdest += 1;
             }
         }
-        self.stunts(body, cd, wall_contact);
+        wall_contact
     }
 
-    fn stunts(&mut self, body: &mut Body, cd: CarSpec, wall_contact: bool) {
+    pub(crate) fn stunts(&mut self, body: &mut Body, cd: CarSpec, wall_contact: bool) {
         if !self.mtouch {
             if self.trcnt != 1 {
                 self.trcnt = 1;

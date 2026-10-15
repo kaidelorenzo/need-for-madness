@@ -1,0 +1,176 @@
+use super::*;
+fn car(
+    simulation: &mut Simulation,
+    id: usize,
+    change: impl FnOnce(&mut Body, &mut Mad, &mut Progress),
+) {
+    let entity = simulation.entities[id];
+    let mut query = simulation
+        .world
+        .query::<(&mut Body, &mut Mad, &mut Progress)>();
+    let (mut body, mut mad, mut progress) = query.get_mut(&mut simulation.world, entity).unwrap();
+    change(&mut body, &mut mad, &mut progress);
+}
+fn empty_track() -> Track {
+    Track {
+        trackers: Vec::new(),
+        ..Track::default()
+    }
+}
+fn neutral(simulation: &mut Simulation) {
+    simulation.step(vec![Input::NEUTRAL; simulation.player_count()]);
+}
+#[test]
+fn ordered_checkpoints_require_every_gate_and_complete_all_laps() {
+    let mut simulation = Simulation::new(Track {
+        checkpoints: vec![
+            Checkpoint {
+                x: -300,
+                y: 250,
+                z: 1000,
+                axis: Axis::Z,
+            },
+            Checkpoint {
+                x: -300,
+                y: 250,
+                z: 2000,
+                axis: Axis::Z,
+            },
+        ],
+        laps: 2,
+        ..empty_track()
+    });
+    car(&mut simulation, 0, |body, _, _| body.z = 2000);
+    neutral(&mut simulation);
+    assert_eq!(simulation.snapshot().cars[0].progress.next_checkpoint, 0);
+    for lap in 0..2 {
+        car(&mut simulation, 0, |body, _, _| body.z = 1000);
+        neutral(&mut simulation);
+        assert_eq!(simulation.snapshot().cars[0].progress.next_checkpoint, 1);
+        car(&mut simulation, 0, |body, _, _| body.z = 2000);
+        neutral(&mut simulation);
+        assert_eq!(
+            simulation.snapshot().cars[0].progress.completed_laps,
+            lap + 1
+        );
+    }
+    assert!(simulation.snapshot().cars[0].progress.finished_at.is_some());
+    assert_eq!(
+        simulation.snapshot().race.outcome,
+        Outcome::Won {
+            player: PlayerId(0),
+            by: Victory::Race
+        }
+    );
+}
+#[test]
+fn repair_restores_geometry_and_damage_preserving_power_and_respecting_limits() {
+    let track = Track {
+        repairs: vec![crate::stage::RepairStation {
+            position: [-300, 206, 0],
+            rotated: false,
+            special: false,
+        }],
+        repair_limit: Some(1),
+        ..empty_track()
+    };
+    let mut simulation = Simulation::new(track);
+    let original = CarDefinition::tornado();
+    car(&mut simulation, 0, |body, mad, _| {
+        Arc::make_mut(&mut body.polygons)[0].vertices[0][0] += 50;
+        mad.hitmag = 1000;
+        mad.squash = 3;
+        mad.nbsq = 1;
+        mad.power = 40.0;
+        mad.speed = 50.0;
+    });
+    neutral(&mut simulation);
+    let snapshot = simulation.snapshot();
+    let driver = &snapshot.cars[0];
+    assert_eq!(driver.physics.hitmag, 0);
+    assert_eq!(driver.physics.squash, 0);
+    assert_eq!(&driver.body.polygons, original.model().polygons());
+    assert!(driver.physics.power <= 40.0 && driver.physics.power > 39.0);
+    assert!(driver.physics.speed > 0.0);
+    assert_eq!(driver.progress.repair.repairs, 1);
+    assert_eq!(driver.progress.repair.remaining, Some(0));
+    car(&mut simulation, 0, |body, _, _| body.z = 2000);
+    neutral(&mut simulation);
+    car(&mut simulation, 0, |body, mad, _| {
+        body.z = 0;
+        mad.hitmag = 2000;
+    });
+    neutral(&mut simulation);
+    assert_eq!(simulation.snapshot().cars[0].physics.hitmag, 2000);
+}
+#[test]
+fn elimination_and_draw_results_use_stable_player_ids() {
+    let mut simulation = Simulation::new(empty_track());
+    car(&mut simulation, 1, |_, mad, _| mad.dest = true);
+    neutral(&mut simulation);
+    assert_eq!(
+        simulation.snapshot().race.outcome,
+        Outcome::Won {
+            player: PlayerId(0),
+            by: Victory::Elimination
+        }
+    );
+    assert_eq!(
+        simulation.snapshot().race.standings,
+        vec![PlayerId(0), PlayerId(1)]
+    );
+    let mut draw = Simulation::new(empty_track());
+    for id in 0..2 {
+        car(&mut draw, id, |_, mad, _| mad.dest = true);
+    }
+    neutral(&mut draw);
+    assert_eq!(draw.snapshot().race.outcome, Outcome::Draw);
+}
+#[test]
+fn repair_and_match_state_survive_cooperative_rollback() {
+    use crate::rollback::Session;
+    let create = || {
+        let mut simulation = Simulation::new(Track {
+            repairs: vec![crate::stage::RepairStation {
+                position: [-300, 206, 2000],
+                rotated: false,
+                special: false,
+            }],
+            repair_limit: Some(2),
+            ..empty_track()
+        });
+        car(&mut simulation, 0, |body, mad, _| {
+            Arc::make_mut(&mut body.polygons)[0].vertices[0][0] += 30;
+            mad.hitmag = 1000;
+        });
+        simulation
+    };
+    let mut reference = create();
+    let mut peer = Session::cooperative(create(), 0);
+    let up = Input::from_bits(Input::UP).unwrap();
+    let remote = |frame| {
+        Input::from_bits(if frame < 40 {
+            Input::UP
+        } else {
+            Input::UP | Input::RIGHT
+        })
+        .unwrap()
+    };
+    let mut repaired = false;
+    for frame in 0..140 {
+        reference.step([up, remote(frame)]);
+        peer.advance(up).unwrap();
+        repaired |= reference.snapshot().cars[0].progress.repair.repairs > 0;
+        if frame >= 12 {
+            peer.observe_remote(1, frame - 12, remote(frame - 12))
+                .unwrap();
+        }
+    }
+    for frame in 128..140 {
+        peer.observe_remote(1, frame, remote(frame)).unwrap();
+    }
+    assert!(repaired, "test did not cross a repair ring");
+    assert!(peer.rollbacks > 0);
+    assert_eq!(peer.snapshot(), reference.snapshot());
+    assert_eq!(peer.confirmed_through(), Some(139));
+}

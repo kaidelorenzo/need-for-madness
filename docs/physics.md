@@ -61,7 +61,7 @@ sine and cosine use frozen bit patterns. There is no fast math, fused
 multiply-add substitution, frame delta, OS randomness, or network/clock access
 inside a tick. Integer overflow-sensitive distance calculations wrap explicitly.
 
-Two adaptations are necessary for the new networking model:
+The deterministic single-race runtime makes these explicit adaptations:
 
 1. Rendering cannot consume the simulation random stream. Physics-side draws
    associated with dust and collision effects are retained where they affect
@@ -71,6 +71,15 @@ Two adaptations are necessary for the new networking model:
 2. Every car executes the original local damage calculation. The old code's
    local-player/remote-player damage gate served its state-replication scheme;
    retaining that gate would make input-only clients disagree about damage.
+
+3. Repairs trigger once per ring entry in the simulation, independent of camera
+   visibility, painter animation counters, or the shared visual electricity
+   timer. The original reset fields and trigger envelopes are preserved; power
+   and velocities are not replenished. Remaining uses and the entry latch roll
+   back with the car.
+4. The original seven unique starts are retained, then extended for additional
+   peers. Race outcomes use stable player IDs to settle same-tick ties and can
+   report racing, first finisher, last survivor, or no survivors.
 
 These are documented adaptations, not a claim that the original implementation
 was deterministic. All mutable simulation random state and geometry are restored
@@ -91,11 +100,18 @@ anchors, ground offset, and radius. Handling fixtures cover all 16 built-in
 records; mixed-car collision fixtures cover impulses and deformation using slots
 0 and 1, unequal geometry, capsizing, and equal-strength dominance ties.
 
-The model-loader correction intentionally changes the 2,000-tick canonical
-fingerprint from `16900610506230878477` to `14367254030792022685`: the original
-prototype incorrectly reset inherited polygon color/glass metadata, which is
-included in the digest. Existing motion, RNG, damage, and same-car collision
-fixtures are unchanged. Wire protocol version 4 rejects older builds.
+Additional fixtures execute the original `CarDefine.loadstat` custom conversion,
+the seeded `ContO` pile constructor, object-placement collision transforms, and
+the checkpoint/repair predicates extracted from `Mad.drive`. These cover the
+legacy integer divisions and float/double conversion points, including custom
+car boundary values and capsized mixed-car collisions.
+
+Fingerprint format v2 includes the newly explicit repair and match state. The
+2,000-tick practice regression fingerprint is `17632899657374495022`. The earlier
+model metadata correction preserves inherited polygon color/glass state, as the
+Java loader does. Existing movement, RNG, damage, and same-car collision fixtures
+remain unchanged. Wire protocol version 5 requires content agreement before
+starting and rejects earlier builds.
 
 The movement harness holds power at 98 each tick and isolates movement from
 recording/UI, stunt reward bookkeeping, and damage meshes. It covers four
@@ -118,10 +134,17 @@ recorded results are part of this project.
 
 ## Remaining scope
 
-This slice includes one car and a procedural three-lap race, not every original
-stage, car definition, repair station, original AI, sound, or visual effect.
-Importing original stages and expanding car choices can use this physics
-boundary without replacing its solver. Full original-game replay equivalence,
-exhaustive stunt combinations, and mixed-architecture multiplayer qualification
-are not established by the current fixture set. Preserve those distinctions
-when extending or reporting the port.
+The foundation loads all bundled original cars and stages, custom RAD handling,
+object collisions, checkpoints, repairs, and deterministic race outcomes.
+The application can select these for local or input-only network races.
+
+Rendering uses Bevy meshes with original body/object geometry and wheel sizes;
+it does not reproduce the original painter, generated wheel/rim polygons,
+particles, sky/fog effects, or sounds. Procedural piles retain original seeded
+geometry/collisions with simplified presentation colors. Original AI remains a
+separate next task; the existing checkpoint practice driver is not that AI.
+
+Loading the complete asset corpus and passing focused Java fixtures does not
+establish exhaustive original-game replay equivalence. Broad stunt combinations,
+all original race scenarios, mixed-architecture multiplayer qualification, and
+Internet NAT traversal remain outside that claim.

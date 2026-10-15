@@ -1,18 +1,18 @@
 use nfm_sim::{
     car::{BUILTIN_SPECS, CarDefinition},
     input::Input,
-    model::CarModel,
+    model::Model,
     physics::{CarSpec, Geometry, TORNADO},
     race::{Simulation, Track},
     rollback::Session,
 };
 use std::sync::Arc;
 
-const MODEL: &str = include_str!("../../../assets/cars/2000tornados.rad");
+const MODEL: &str = include_str!("../../../assets/models/2000tornados.rad");
 
 #[test]
 fn decoded_tornado_matches_the_previous_geometry() {
-    let model = CarModel::parse(MODEL).unwrap();
+    let model = Model::parse_car(MODEL).unwrap();
     assert_eq!(
         model.geometry(),
         Geometry {
@@ -27,7 +27,7 @@ fn decoded_tornado_matches_the_previous_geometry() {
 #[test]
 fn rad_scaling_preserves_the_original_wheel_and_body_conversion_order() {
     let source = "idiv(125)\niwid(150)\nScaleX(80)\nScaleY(120)\nScaleZ(50)\n<p>\nc(1,2,3)\np(-10,2,4)\np(10,2,4)\np(10,4,-4)\n</p>\nw(-10,8,4,11,10,10)\nw(10,8,4,11,-10,10)\nw(-10,8,-4,0,10,10)\nw(10,8,-4,0,-10,10)";
-    let model = CarModel::parse(source).unwrap();
+    let model = Model::parse_car(source).unwrap();
     assert_eq!(model.polygons()[0].vertices[0], [-15, 3, 2]);
     assert_eq!(model.polygons()[0].color, [1, 2, 3]);
     assert_eq!(
@@ -48,12 +48,12 @@ fn malformed_external_content_is_rejected_before_race_creation() {
         MODEL.replace("w(32,9,-72,0,-13,10)", ""),
         format!("<p>\n{MODEL}"),
         format!("{MODEL}\nphysics(1,2,3)"),
-        format!("{MODEL}\ntracks(1)"),
+        format!("{MODEL}\ntracks(-1)"),
         format!("{MODEL}\n<p>"),
     ] {
-        assert!(CarModel::parse(&bad).is_err(), "accepted malformed model");
+        assert!(Model::parse_car(&bad).is_err(), "accepted malformed model");
     }
-    let error = CarModel::parse("<p>\np(1,2)\n").unwrap_err();
+    let error = Model::parse_car("<p>\np(1,2)\n").unwrap_err();
     assert_eq!(error.line, 2);
     assert!(
         CarDefinition::from_rad(
@@ -118,32 +118,8 @@ fn all_builtin_handling_stats_match_independently_executed_java() {
         .iter()
         .zip(include_str!("fixtures/car_stats.csv").lines())
     {
-        let mut values = line.split(',').skip(1);
-        let mut next = || values.next().unwrap();
-        let expected = CarSpec {
-            swits: std::array::from_fn(|_| integer(next())),
-            acelf: std::array::from_fn(|_| float(next())),
-            handb: integer(next()),
-            airs: float(next()),
-            airc: integer(next()),
-            turn: integer(next()),
-            grip: float(next()),
-            bounce: float(next()),
-            flipy: integer(next()),
-            powerloss: integer(next()),
-            dammult: float(next()),
-            clrad: integer(next()),
-            msquash: integer(next()),
-            maxmag: integer(next()),
-            moment: float(next()),
-            comprad: float(next()),
-            push: integer(next()),
-            revpush: integer(next()),
-            lift: integer(next()),
-            revlift: integer(next()),
-        };
+        let expected = spec_from_columns(line.split_once(',').unwrap().1);
         assert_eq!(*spec, expected);
-        assert!(values.next().is_none());
     }
     assert_eq!(
         include_str!("fixtures/car_stats.csv").lines().count(),
@@ -153,7 +129,7 @@ fn all_builtin_handling_stats_match_independently_executed_java() {
 
 #[test]
 fn decoded_model_matches_extracted_java_geometry_and_metadata() {
-    let model = CarModel::parse(MODEL).unwrap();
+    let model = Model::parse_car(MODEL).unwrap();
     let mut lines = include_str!("fixtures/model.csv").lines();
     for polygon in model.polygons().iter() {
         let fields = lines.next().unwrap().split(',').collect::<Vec<_>>();
@@ -195,4 +171,48 @@ fn decoded_model_matches_extracted_java_geometry_and_metadata() {
             .collect::<Vec<_>>()
     );
     assert!(lines.next().is_none());
+}
+
+fn spec_from_columns(line: &str) -> CarSpec {
+    let mut values = line.split(',');
+    let mut next = || values.next().unwrap();
+    let expected = CarSpec {
+        swits: std::array::from_fn(|_| integer(next())),
+        acelf: std::array::from_fn(|_| float(next())),
+        handb: integer(next()),
+        airs: float(next()),
+        airc: integer(next()),
+        turn: integer(next()),
+        grip: float(next()),
+        bounce: float(next()),
+        flipy: integer(next()),
+        powerloss: integer(next()),
+        dammult: float(next()),
+        clrad: integer(next()),
+        msquash: integer(next()),
+        maxmag: integer(next()),
+        moment: float(next()),
+        comprad: float(next()),
+        push: integer(next()),
+        revpush: integer(next()),
+        lift: integer(next()),
+        revlift: integer(next()),
+    };
+    assert!(values.next().is_none());
+    expected
+}
+
+#[test]
+fn custom_handling_matches_the_original_java_conversion() {
+    for line in include_str!("fixtures/custom_car.csv").lines() {
+        let columns = line.split(',').collect::<Vec<_>>();
+        let source = format!(
+            "{MODEL}\nstat({})\nphysics({})",
+            columns[..5].join(","),
+            columns[5..21].join(",")
+        );
+        let definition = CarDefinition::custom(&source).unwrap();
+        let expected = spec_from_columns(&columns[25..].join(","));
+        assert_eq!(definition.spec(), expected, "stats={:?}", &columns[..5]);
+    }
 }

@@ -31,7 +31,7 @@ impl Digest {
     }
 }
 impl Snapshot {
-    /// Fingerprint protocol v1: every mutable simulation field, in canonical order.
+    /// Fingerprint protocol v2: every mutable simulation field, in canonical order.
     #[must_use]
     pub fn digest(&self) -> u64 {
         let mut d = Digest(0xcbf2_9ce4_8422_2325);
@@ -115,11 +115,41 @@ impl Snapshot {
             for &flag in m.dominate.iter().chain(&m.caught) {
                 d.flag(flag);
             }
-            d.u64(u64::try_from(car.progress.next_checkpoint).unwrap_or(u64::MAX));
-            d.byte(car.progress.completed_laps);
-            d.flag(car.progress.finished_at.is_some());
-            d.u32(car.progress.finished_at.unwrap_or(0));
+            digest_progress(&mut d, &car.progress);
         }
+        digest_race(&mut d, &self.race);
         d.0
+    }
+}
+
+fn digest_progress(d: &mut Digest, progress: &crate::race::Progress) {
+    d.u64(u64::try_from(progress.next_checkpoint).unwrap_or(u64::MAX));
+    d.byte(progress.completed_laps);
+    d.flag(progress.finished_at.is_some());
+    d.u32(progress.finished_at.unwrap_or(0));
+    d.flag(progress.eliminated_at.is_some());
+    d.u32(progress.eliminated_at.unwrap_or(0));
+    d.flag(progress.repair.remaining.is_some());
+    d.byte(progress.repair.remaining.unwrap_or(0));
+    d.u64(progress.repair.last_station.map_or(u64::MAX, |n| n as u64));
+    d.u32(progress.repair.repairs);
+}
+
+fn digest_race(d: &mut Digest, race: &crate::race::RaceState) {
+    d.u64(race.standings.len() as u64);
+    for id in &race.standings {
+        d.byte(id.0);
+    }
+    match race.outcome {
+        crate::race::Outcome::Racing => d.byte(0),
+        crate::race::Outcome::Draw => d.byte(1),
+        crate::race::Outcome::Won { player, by } => {
+            d.byte(2);
+            d.byte(player.0);
+            d.byte(match by {
+                crate::race::Victory::Race => 0,
+                crate::race::Victory::Elimination => 1,
+            });
+        }
     }
 }

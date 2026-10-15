@@ -92,7 +92,9 @@ fn complete_a_race_without_a_renderer() {
             x: -300,
             z: 1000,
             axis: Axis::Z,
+            y: 250,
         }],
+        ..Track::default()
     };
     let mut sim = Simulation::new(track);
     for _ in 0..150 {
@@ -140,7 +142,7 @@ fn canonical_replay_fingerprint() {
     }
     assert_eq!(
         simulation.snapshot().digest(),
-        14_367_254_030_792_022_685,
+        17_632_899_657_374_495_022,
         "canonical replay changed"
     );
 }

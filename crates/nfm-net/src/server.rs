@@ -3,6 +3,7 @@ use crate::{
     config::{MatchConfig, Routing},
     protocol::{MAX_PACKET, Packet, authority_batch_size},
 };
+use nfm_sim::definition::RaceDefinition;
 use nfm_sim::{input::Input, race::TICK_HZ, rollback::HISTORY_FRAMES};
 use std::{
     collections::BTreeMap,
@@ -16,11 +17,13 @@ struct Peer {
     nonce: u64,
     ack: Option<u32>,
     pending: BTreeMap<u32, Input>,
+    ready: bool,
 }
 pub struct Server {
     socket: UdpSocket,
     session: u64,
     config: MatchConfig,
+    content: [u8; 32],
     peers: Vec<Peer>,
     finalized: BTreeMap<u32, Vec<Input>>,
     frame: u32,
@@ -36,12 +39,30 @@ impl Server {
     /// # Errors
     /// Returns socket bind or nonblocking configuration failures.
     pub fn with_config(address: SocketAddr, session: u64, config: MatchConfig) -> io::Result<Self> {
+        let definition = RaceDefinition::practice(config.players);
+        Self::with_definition(address, session, config.routing, &definition)
+    }
+    /// Bind a coordinator to a specific immutable race. Each peer must acknowledge
+    /// this content fingerprint before any simulation starts.
+    /// # Errors
+    /// Returns socket bind/nonblocking configuration failures.
+    pub fn with_definition(
+        address: SocketAddr,
+        session: u64,
+        routing: Routing,
+        definition: &RaceDefinition,
+    ) -> io::Result<Self> {
+        let config = MatchConfig {
+            players: definition.players(),
+            routing,
+        };
         let socket = UdpSocket::bind(address)?;
         socket.set_nonblocking(true)?;
         Ok(Self {
             socket,
             session,
             config,
+            content: definition.fingerprint(),
             peers: Vec::new(),
             finalized: BTreeMap::new(),
             frame: 0,
@@ -120,6 +141,22 @@ impl Server {
             };
             match packet {
                 Packet::Hello { nonce } => self.join(address, nonce, now)?,
+                Packet::Ready {
+                    session,
+                    nonce,
+                    content,
+                } if session == self.session && content == self.content => {
+                    if let Some(id) = self.peer_id(address, nonce) {
+                        self.peers[id].ready = true;
+                        if self.started.is_none()
+                            && self.peers.len() == self.config.players.get()
+                            && self.peers.iter().all(|peer| peer.ready)
+                        {
+                            self.started = Some(now);
+                            self.last_broadcast = None;
+                        }
+                    }
+                }
                 Packet::Inputs {
                     session,
                     nonce,
@@ -166,7 +203,7 @@ impl Server {
             .iter()
             .position(|p| p.address == address && p.nonce == nonce)
     }
-    fn join(&mut self, address: SocketAddr, nonce: u64, now: Instant) -> io::Result<()> {
+    fn join(&mut self, address: SocketAddr, nonce: u64, _now: Instant) -> io::Result<()> {
         let id = if let Some(id) = self.peer_id(address, nonce) {
             id
         } else if self.peers.len() < self.config.players.get()
@@ -177,14 +214,12 @@ impl Server {
                 nonce,
                 ack: None,
                 pending: BTreeMap::new(),
+                ready: false,
             });
             self.peers.len() - 1
         } else {
             return Ok(());
         };
-        if self.peers.len() == self.config.players.get() && self.started.is_none() {
-            self.started = Some(now);
-        }
         self.send_welcome(id)
     }
     fn inputs(&mut self, id: usize, ack: Option<u32>, frames: Vec<(u32, Input)>) -> io::Result<()> {
@@ -260,6 +295,7 @@ impl Server {
                 player: peer_slot(id)?,
                 config: self.config,
                 started: self.started.is_some(),
+                content: self.content,
             },
             peer.address,
         )
