@@ -414,11 +414,12 @@ rejection of mismatched content before startup.
 Automated CI workflows are currently disabled. Mixed-platform determinism remains
 a qualification target until the same tests pass on every target.
 
-## Remaining presentation work
+## Manual presentation validation
 
-- Perform an interactive rendered-frame review across representative cars,
-  stages, damage states, repair stations, and checkpoint types. There is no
-  automated graphical smoke-test harness at present.
+Perform an interactive rendered-frame review across representative cars,
+stages, damage states, repair stations, checkpoint types, and terminal race
+outcomes. There is intentionally no automated graphical smoke-test harness at
+present.
 
 Fixed-timestep tests compare equal-duration driving, steering, gravity and
 braking at 30/60/120/240 Hz, check destruction timing also at 59 Hz, verify that
