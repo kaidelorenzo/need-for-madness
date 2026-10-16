@@ -31,6 +31,24 @@ pub struct Client {
     /// Drive automatically, capture a screenshot, and exit after six simulated seconds.
     pub smoke: bool,
     pub music: Music,
+    pub effects: Effects,
+}
+
+/// Local sound effects gain, independent of soundtrack and simulation settings.
+#[derive(Clone, Debug, Deserialize)]
+#[serde(default, deny_unknown_fields)]
+pub struct Effects {
+    pub enabled: bool,
+    /// Linear gain, 0..1.
+    pub volume: f32,
+}
+impl Default for Effects {
+    fn default() -> Self {
+        Self {
+            enabled: true,
+            volume: 0.7,
+        }
+    }
 }
 
 /// Local presentation options; never included in multiplayer content agreement.
@@ -132,6 +150,11 @@ impl Config {
             return Err(Error::Invalid(
                 "client.music requires volume 0..1 and stage 1..32",
             ));
+        }
+        if !config.client.effects.volume.is_finite()
+            || !(0.0..=1.0).contains(&config.client.effects.volume)
+        {
+            return Err(Error::Invalid("client.effects requires volume 0..1"));
         }
         let bots = usize::from(config.race.bots);
         if (!config.race.ai.is_empty()

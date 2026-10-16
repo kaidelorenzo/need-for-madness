@@ -357,7 +357,7 @@ pub(super) fn hud(race: Res<Race>, track: Res<Track>, mut text: Query<&mut Text,
     };
     for mut text in &mut text {
         text.0 = format!(
-            "{} | Position {rank}/{} | Damage {damage:02.0}%{outcome}\n{line}\nSpeed {:03.0}    Power {:02.0}\n{status}\n\nWASD / arrows | Drive\nSpace | Handbrake / air stunts    Esc | Quit",
+            "{} | Position {rank}/{} | Damage {damage:02.0}%{outcome}\n{line}\nSpeed {:03.0}    Power {:02.0}\n{status}\n\nWASD / arrows | Drive\nSpace | Handbrake / air stunts    Esc | Quit\nM | Mute music    N | Mute effects",
             track.name,
             race.current.cars.len(),
             car.physics.speed.abs(),

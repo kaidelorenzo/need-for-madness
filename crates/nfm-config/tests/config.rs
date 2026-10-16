@@ -67,6 +67,10 @@ route = "direct"
 fn rejects_typos_ranges_and_conflicting_rosters() {
     for source in [
         "typo = true",
+        "[client.effects]\nvolume = -0.1",
+        "[client.effects]\nvolume = 1.1",
+        "[client.effects]\nvolume = nan",
+        "[client.effects]\nvolum = 0.5",
         "[race]\ntick_hz = 29",
         "[race]\ntick_hz = 241",
         "[race]\nlaps = 0",
@@ -197,4 +201,14 @@ fn music_is_local_configuration_with_validated_gain_and_stage_override() {
         assert!(Config::parse(&format!("[client.music]\n{source}")).is_err());
     }
     assert_eq!(config.race, RaceOptions::default());
+}
+
+#[test]
+fn sound_effects_are_local_configurable_presentation() {
+    let defaults = Config::parse("").unwrap();
+    let custom = Config::parse("[client.effects]\nenabled = false\nvolume = 0.25").unwrap();
+    assert!(defaults.client.effects.enabled);
+    assert!(!custom.client.effects.enabled);
+    assert_eq!(custom.client.effects.volume, 0.25);
+    assert_eq!(defaults.race, custom.race);
 }

@@ -20,7 +20,7 @@
 | `nfm-config` | Shared TOML configuration, validation, and file-relative content paths |
 | `nfm-server` | Coordinator executable |
 | `nfm-net` | GGRS P2P sessions, discovery, direct/relay transport |
-| `nfm-game` | Asynchronous Bevy asset loading, race lifecycle, keyboard sampling, rendering, soundtrack playback, camera, HUD |
+| `nfm-game` | Asynchronous Bevy asset loading, race lifecycle, keyboard sampling, rendering, audio playback, camera, HUD |
 | `nfm-tools` | Java reference fixture generation and comparison |
 
 Simulation entities contain `PlayerId`, `VehicleBody`, `VehiclePhysics`,
@@ -93,6 +93,17 @@ is decoded. Music selection, gain, and mute are local presentation settings;
 rollback never creates, restarts, or advances audio. Music decoding tests use the
 actual 32 modules without needing a device. See README.md for playback settings
 and differences from Java's mixer.
+
+Sound effects use a separate embedded WAV source and Bevy's standard decoder.
+Continuous engine/air/skid layers read the local predicted car once per display
+frame. A fixed-step observer compares local car state at monotonically increasing
+confirmed saved boundaries online (each completed step offline), then spawns
+bounded, automatically despawning one-shot voices. Rollback schedules never
+contain audio systems. The observer does not change simulation state or consume
+its RNG. It derives impact sounds from damage changes rather than copying Java's
+render/audio callbacks. Available GGRS history is bounded; skipped intermediate
+boundaries can lose transient presentation events. Music and effects have
+independent local gain/mute settings and do not affect content fingerprints.
 
 ## Content and mutable state
 

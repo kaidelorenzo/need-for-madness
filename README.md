@@ -22,7 +22,7 @@ the coordinator. Omitted settings use defaults; unknown fields and invalid value
 are errors. Online clients omit `client.players` because the roster is negotiated.
 
 WASD or arrows drive; Space is handbrake/air stunt control; M mutes/unmutes
-the soundtrack; Escape quits.
+the soundtrack; N mutes/unmutes effects; Escape quits.
 A graphical session and Vulkan-capable driver are required for the game.
 The HUD shows power, damage, progress, standings, and the race result.
 Lighting uses an HDR intermediate render target, AgX tone mapping, fixed outdoor
@@ -83,7 +83,21 @@ follow different trajectories and miss checkpoints that the 30 Hz recording
 passes. Rendering interpolates between simulation states; camera smoothing uses
 elapsed time.
 
-## Soundtrack
+## Display sizes
+
+The window opens at **1280×720 logical pixels** and is resizable. There is no
+fixed aspect ratio, resolution whitelist, or letterboxing: Bevy's perspective
+camera adapts to the window, including 4:3, 16:10, 16:9, and ultrawide ratios.
+Larger sizes (including 1440p/4K) depend on the display/GPU and rendering cost;
+there is currently no in-game resolution/fullscreen selector or display config.
+The HUD uses fixed-size text and offsets, so very small/narrow windows may clip
+it. Bevy handles display scale factors; a logical size can occupy more physical
+pixels on a high-DPI display. Rendering targets the display refresh rate through
+VSync; simulation frequency remains the independent `race.tick_hz` setting.
+The Linux graphical smoke was also exercised with live resizing to 1024×768,
+1280×800, and 1680×720; this is not a complete platform/display test matrix.
+
+## Audio
 
 The matching original stage soundtrack plays automatically and loops independently
 of simulation and rollback. All 32 original MOD files are embedded unchanged;
@@ -101,7 +115,24 @@ Music is decoded by `xmrs`/`xmrsplayer` and played through Bevy audio. It uses
 native tracker timing and stereo mixing rather than reproducing Java's custom
 mono mixer and per-stage pitch/tempo/gain tuning. Decoding runs in the background;
 a music load failure or unavailable audio device does not prevent racing.
-Engine, collision, and other sound effects are not implemented yet.
+Original WAV effects play through Bevy audio: the local car has engine/rev banks,
+air and skid loops, plus impact, checkpoint, repair, power-up, and destruction
+sounds. Engine banks follow the original built-in car mapping; custom cars use
+bank 0. This is a new presentation controller, not a port of Java's audio logic.
+Effects are local to your car; nearby opponents do not yet have spatial audio.
+
+```toml
+[client.effects]
+enabled = true
+volume = 0.7 # Linear gain, 0..1; independent of music.
+```
+
+`N` mutes effects; `M` mutes music. Continuous sounds follow predicted state.
+Network event sounds wait for confirmed saved simulation boundaries and are never
+replayed by rollback. GGRS retains bounded history, so a long stall can skip brief
+intermediate events; checkpoints and repairs are detected from accumulated state.
+One-shot voices are capped at eight. Countdown samples are bundled but unused:
+the current race starts immediately, without a countdown phase.
 
 Linux builds need ALSA development files (`libasound2-dev` on Debian/Ubuntu).
 The cloud setup script and Linux CI install these automatically.
@@ -201,7 +232,7 @@ No desktop session needs to remain running.
 
 [Architecture](docs/architecture.md) describes ownership and rollback.
 [Physics provenance](docs/physics.md) records source mappings and adaptations.
-More advanced AI tactics, sound effects, painter/rendering effects, and exhaustive original-game replay
+More advanced AI tactics, spatial opponent audio, painter/rendering effects, and exhaustive original-game replay
 parity are outside the completed single-race foundation. Linux validation does
 not establish mixed-platform determinism; the configured hosted CI matrix must
 actually pass before that claim can be made.

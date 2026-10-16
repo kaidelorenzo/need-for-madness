@@ -41,6 +41,7 @@ pub(super) struct RacePlugin {
 #[derive(SystemSet, Debug, Clone, PartialEq, Eq, Hash)]
 pub(super) enum RaceSystems {
     Load,
+    Step,
 }
 #[derive(Resource)]
 struct RaceAssets {
@@ -60,7 +61,11 @@ impl Plugin for RacePlugin {
             )
             .add_systems(PreUpdate, poll_network.run_if(resource_exists::<Race>))
             .add_plugins(crate::input::InputPlugin)
-            .add_systems(FixedUpdate, tick.run_if(resource_exists::<Race>));
+            .add_systems(
+                FixedUpdate,
+                tick.in_set(RaceSystems::Step)
+                    .run_if(resource_exists::<Race>),
+            );
     }
 }
 fn request_content(mut commands: Commands, server: Res<AssetServer>, paths: Res<SelectionPaths>) {

@@ -1,6 +1,9 @@
 //! Local soundtrack playback. No simulation resources, tick counters, or networking.
 #![allow(clippy::needless_pass_by_value)]
 mod bundled;
+mod effects;
+mod effects_bundled;
+pub(super) use effects::{EffectsPlugin, EffectsSourcesPlugin};
 mod tracker;
 use crate::race::Race;
 use bevy::{

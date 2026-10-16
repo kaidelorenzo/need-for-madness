@@ -25,3 +25,7 @@ route = "relay" # "direct" exchanges inputs peer to peer.
 enabled = true
 volume = 0.6
 # stage = 8 # Override the soundtrack for practice/custom stages.
+
+[client.effects]
+enabled = true
+volume = 0.7
