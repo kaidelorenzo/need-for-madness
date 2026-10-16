@@ -2,7 +2,7 @@ use nfm_sim::{
     car::{BUILTIN_SPECS, CarDefinition},
     input::Input,
     legacy_physics::{CarSpec, Geometry, TORNADO},
-    model::{Model, PaintChannel},
+    model::{Model, PaintChannel, RimStyle},
     race::{Simulation, Track},
     rollback::SyncTest,
 };
@@ -52,6 +52,20 @@ fn original_paint_directives_label_only_non_glass_channel_polygons() {
             .all(|polygon| polygon.paint == PaintChannel::Fixed)
     );
 }
+
+#[test]
+fn original_rim_directive_is_retained_as_presentation_metadata() {
+    let model = Model::parse_car(MODEL).unwrap();
+    assert_eq!(
+        model.rim_style(),
+        RimStyle {
+            color: [140, 140, 140],
+            radius: 20,
+            depth: 20,
+        }
+    );
+}
+
 #[test]
 fn rad_scaling_preserves_the_original_wheel_and_body_conversion_order() {
     let source = "idiv(125)\niwid(150)\nScaleX(80)\nScaleY(120)\nScaleZ(50)\n<p>\nc(1,2,3)\np(-10,2,4)\np(10,2,4)\np(10,4,-4)\n</p>\nw(-10,8,4,11,10,10)\nw(10,8,4,11,-10,10)\nw(-10,8,-4,0,10,10)\nw(10,8,-4,0,-10,10)";
@@ -71,6 +85,8 @@ fn rad_scaling_preserves_the_original_wheel_and_body_conversion_order() {
 fn malformed_external_content_is_rejected_before_race_creation() {
     for bad in [
         MODEL.replacen("c(133,186,255)", "c(999,186,255)", 1),
+        MODEL.replacen("rims(140,140,140,20,20)", "rims(999,140,140,20,20)", 1),
+        MODEL.replacen("rims(140,140,140,20,20)", "rims(140,140,140,1001,20)", 1),
         MODEL.replacen("idiv(205)", "idiv(0)", 1),
         MODEL.replacen("p(-32,-10,55)", "p(999999,-10,55)", 1),
         MODEL.replace("w(32,9,-72,0,-13,10)", ""),

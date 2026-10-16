@@ -322,6 +322,9 @@ impl ContentHash {
                 self.bytes(&color);
             }
         }
+        let rims = model.rim_style();
+        self.bytes(&rims.color);
+        self.ints([rims.radius, rims.depth]);
         self.count(model.polygons().len());
         for polygon in model.polygons().iter() {
             self.bytes(&polygon.color);

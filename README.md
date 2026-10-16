@@ -66,11 +66,12 @@ Built-in names: `2000tornados`, `formula7`, `canyenaro`, `lescrab`, `nimi`,
 `maxrevenge`, `leadoxide`, `koolkat`, `drifter`, `policecops`, `mustang`, `king`,
 `audir8`, `masheen`, `radicalone`, `drmonster`.
 
-Car geometry, wheel placement, and semantic `1stColor`/`2ndColor` paint channels
-come from RAD. Player palettes replace only those channels, preserving glass and
-fixed detail colors. Original built-in handling is separate data from
-`CarDefine.java`; custom cars use the original `stat()` and `physics()`
-conversion. Stages resolve placed object models and their collision volumes,
+Car geometry, wheel placement, semantic `1stColor`/`2ndColor` paint channels,
+and rim styling come from RAD. Player palettes replace only those channels,
+preserving glass and fixed detail colors. The renderer uses the rim declaration
+to build modern tire, spoke, hub, and cap assemblies. Original built-in handling
+is separate data from `CarDefine.java`; custom cars use the original `stat()` and
+`physics()` conversion. Stages resolve placed object models and their collision volumes,
 route markers, checkpoint heights, repair rings, seeded piles, boundaries, and
 starting grids. Invalid content fails before simulation starts.
 

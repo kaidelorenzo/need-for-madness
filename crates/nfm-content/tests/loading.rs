@@ -116,7 +116,7 @@ fn a_recorded_original_race_finishes_and_replays_with_external_assets() {
 }
 
 #[test]
-fn agreement_hash_detects_modified_car_physics_and_geometry() {
+fn agreement_hash_detects_modified_car_definition() {
     use nfm_sim::{car::CarDefinition, definition::RaceDefinition, race::Track};
     use std::sync::Arc;
     let original = CarDefinition::tornado();
@@ -129,6 +129,8 @@ fn agreement_hash_detects_modified_car_physics_and_geometry() {
     let changed_paint = source.replacen("1stColor(133,186,255)", "1stColor(134,186,255)", 1);
     let different_paint =
         Arc::new(CarDefinition::from_rad(&changed_paint, original.spec()).unwrap());
+    let changed_rims = source.replacen("rims(140,140,140,20,20)", "rims(141,140,140,20,20)", 1);
+    let different_rims = Arc::new(CarDefinition::from_rad(&changed_rims, original.spec()).unwrap());
     let different_physics = Arc::new(
         CarDefinition::from_rad(
             source,
@@ -139,7 +141,12 @@ fn agreement_hash_detects_modified_car_physics_and_geometry() {
         )
         .unwrap(),
     );
-    for car in [different_geometry, different_paint, different_physics] {
+    for car in [
+        different_geometry,
+        different_paint,
+        different_rims,
+        different_physics,
+    ] {
         let changed = RaceDefinition::new(Track::default(), vec![car], 0).unwrap();
         assert_ne!(baseline.fingerprint(), changed.fingerprint());
     }

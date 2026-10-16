@@ -31,6 +31,21 @@ pub struct Wheel {
     pub height: i32,
     pub steering: bool,
 }
+#[derive(Clone, Copy, Debug, PartialEq, Eq)]
+pub struct RimStyle {
+    pub color: [u8; 3],
+    pub radius: i32,
+    pub depth: i32,
+}
+impl Default for RimStyle {
+    fn default() -> Self {
+        Self {
+            color: [120; 3],
+            radius: 20,
+            depth: 30,
+        }
+    }
+}
 #[derive(Clone, Debug)]
 pub struct Model {
     polygons: Arc<[Polygon]>,
@@ -39,6 +54,7 @@ pub struct Model {
     wheels: Arc<[Wheel]>,
     trackers: Arc<[Tracker]>,
     paint_colors: [Option<[u8; 3]>; 2],
+    rim_style: RimStyle,
 }
 #[derive(Clone, Debug, PartialEq, Eq, thiserror::Error)]
 #[error("content line {line}: {message}")]
@@ -67,6 +83,7 @@ struct Decoder {
     track_count: Option<usize>,
     skipping_track: bool,
     paint_colors: [Option<[u8; 3]>; 2],
+    rim_style: RimStyle,
 }
 impl Model {
     pub(crate) fn generated(polygons: Vec<Polygon>) -> Self {
@@ -82,6 +99,7 @@ impl Model {
             wheels: Arc::from([]),
             trackers: Arc::from([]),
             paint_colors: [None; 2],
+            rim_style: RimStyle::default(),
         }
     }
 
@@ -126,6 +144,7 @@ impl Model {
             track_count: None,
             skipping_track: false,
             paint_colors: [None; 2],
+            rim_style: RimStyle::default(),
         };
         for (index, line) in source.lines().enumerate() {
             decoder.line(line.trim(), index + 1)?;
@@ -144,6 +163,7 @@ impl Model {
             wheels: decoder.wheel_models.into(),
             trackers: decoder.trackers.into(),
             paint_colors: decoder.paint_colors,
+            rim_style: decoder.rim_style,
         })
     }
     #[must_use]
@@ -169,6 +189,10 @@ impl Model {
     #[must_use]
     pub fn paint_colors(&self) -> [Option<[u8; 3]>; 2] {
         self.paint_colors
+    }
+    #[must_use]
+    pub fn rim_style(&self) -> RimStyle {
+        self.rim_style
     }
 }
 impl Decoder {
@@ -254,13 +278,14 @@ impl Decoder {
                     let index = usize::from(key == "2ndColor");
                     self.paint_colors[index] = Some(parse_color(line, number)?);
                 }
+                "rims" => self.set_rims(line, number)?,
                 "stat" | "physics" => {
                     return Err(error("custom handling blocks need a separate decoder"));
                 }
                 "w" => self.wheel(values(line, number)?, number)?,
-                "fs" | "gr" | "rims" | "gwgr" | "shadow" | "disp" | "disline" | "grounded"
-                | "newstone" | "stonecold" | "decorative" | "road" | "notroad" | "light"
-                | "lightF" | "lightB" | "noOutline" => {} // Presentation-only metadata in this subset.
+                "fs" | "gr" | "gwgr" | "shadow" | "disp" | "disline" | "grounded" | "newstone"
+                | "stonecold" | "decorative" | "road" | "notroad" | "light" | "lightF"
+                | "lightB" | "noOutline" => {} // Presentation-only metadata in this subset.
                 _ => return Err(error("unsupported RAD command")),
             }
         }
@@ -301,6 +326,24 @@ impl Decoder {
         polygon.glass = false;
         self.color = color;
         self.glass = false;
+        Ok(())
+    }
+    fn set_rims(&mut self, line: &str, number: usize) -> Result<(), ModelError> {
+        let [r, g, b, radius, depth]: [i32; 5] = values(line, number)?;
+        let [Ok(r), Ok(g), Ok(b)] = [r, g, b].map(u8::try_from) else {
+            return Err(ModelError::new(number, "rim color must be 0..255"));
+        };
+        if !(0..=1000).contains(&radius) || !(-1000..=1000).contains(&depth) {
+            return Err(ModelError::new(
+                number,
+                "rim dimensions exceed supported range",
+            ));
+        }
+        self.rim_style = RimStyle {
+            color: [r, g, b],
+            radius,
+            depth,
+        };
         Ok(())
     }
     fn track_line(&mut self, line: &str, number: usize) -> Result<bool, ModelError> {

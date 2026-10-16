@@ -197,12 +197,14 @@ The foundation loads all bundled original cars and stages, custom RAD handling,
 object collisions, checkpoints, repairs, and deterministic race outcomes.
 The application can select these for local or input-only network races.
 
-Rendering uses Bevy meshes with original body/object geometry and wheel sizes;
-it does not reproduce the original painter, generated wheel/rim polygons,
-particles or sky/fog effects. Original soundtrack and sound effect samples are
-played separately through Bevy audio with a new presentation controller. Procedural piles retain original seeded
-geometry/collisions with simplified presentation colors. The new deterministic
-AI takes behavioral inspiration from Java without porting its controller.
+Rendering uses Bevy meshes with original body/object geometry and wheel sizes.
+Modern generated wheel assemblies retain the RAD rim color, size, and depth;
+they intentionally do not reproduce the original painter's wheel polygons.
+Particles and sky/fog effects remain to be implemented. Original soundtrack and
+sound effect samples are played separately through Bevy audio with a new
+presentation controller. Procedural piles retain original seeded geometry and
+collisions with simplified presentation colors. The new deterministic AI takes
+behavioral inspiration from Java without porting its controller.
 Modular policies now cover repair seeking, combat pursuit, and planned stunts;
 [AI design](ai.md) describes their current heuristics and limits.
 

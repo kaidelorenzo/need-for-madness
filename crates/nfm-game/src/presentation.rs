@@ -289,7 +289,10 @@ pub(super) fn sync_cars(
     }
     for car in &race.current.cars {
         if !present[usize::from(car.id.0)] {
-            spawn_car(&mut commands, &mut meshes, &mut materials, car);
+            let rims = race.definition.cars()[usize::from(car.id.0)]
+                .model()
+                .rim_style();
+            spawn_car(&mut commands, &mut meshes, &mut materials, car, rims);
         }
     }
 }
@@ -298,10 +301,12 @@ fn spawn_car(
     meshes: &mut Assets<Mesh>,
     materials: &mut Assets<StandardMaterial>,
     snapshot: &nfm_sim::race::CarSnapshot,
+    rims: nfm_sim::model::RimStyle,
 ) {
     let id = snapshot.id.0;
     let material = materials.add(car_material());
     let tire = materials.add(Color::srgb(0.035, 0.035, 0.035));
+    let rim = materials.add(rim_material(rims.color));
     let polygons = snapshot.body.polygons.clone();
     let model = meshes.add(car_mesh(&polygons, player_paint(PlayerId(id))));
     commands
@@ -316,9 +321,19 @@ fn spawn_car(
         .with_children(|car| {
             for wheel in snapshot.wheels.iter() {
                 let radius = (wheel.height as f32 * 1.3 / 100.0).max(0.01);
-                let mesh = meshes.add(Cylinder::new(
-                    radius,
-                    wheel.width.abs() as f32 * 0.8 / 100.0,
+                let width = (wheel.width.abs() as f32 * 0.8 / 100.0).max(0.01);
+                let rim_radius =
+                    (rims.radius as f32 * LEGACY_SCALE).clamp(radius * 0.35, radius * 0.86);
+                let dish = (rims.depth as f32 / 160.0).clamp(-1.0, 1.0);
+                let face_width = (width * (0.3 + dish.abs() * 0.7)).max(0.005);
+                let cap_radius = rim_radius * (0.22 - dish * 0.05);
+                let mesh = meshes.add(Cylinder::new(radius, width));
+                let hub = meshes.add(Cylinder::new(rim_radius, face_width));
+                let cap = meshes.add(Cylinder::new(cap_radius, width * 1.09));
+                let spoke = meshes.add(Cuboid::new(
+                    rim_radius * 1.55,
+                    width * 1.06,
+                    rim_radius * 0.14,
                 ));
                 car.spawn((
                     WheelVisual {
@@ -331,7 +346,22 @@ fn spawn_car(
                     MeshMaterial3d(tire.clone()),
                     Transform::from_translation(model_position(wheel.center))
                         .with_rotation(wheel_rotation(0.0, 0.0, wheel.steering)),
-                ));
+                ))
+                .with_children(|assembly| {
+                    assembly.spawn((Mesh3d(hub), MeshMaterial3d(tire.clone())));
+                    for angle in [
+                        0.0,
+                        std::f32::consts::FRAC_PI_3,
+                        2.0 * std::f32::consts::FRAC_PI_3,
+                    ] {
+                        assembly.spawn((
+                            Mesh3d(spoke.clone()),
+                            MeshMaterial3d(rim.clone()),
+                            Transform::from_rotation(Quat::from_rotation_y(angle)),
+                        ));
+                    }
+                    assembly.spawn((Mesh3d(cap), MeshMaterial3d(rim.clone())));
+                });
             }
         });
 }
@@ -343,6 +373,15 @@ fn car_material() -> StandardMaterial {
         base_color: Color::WHITE,
         cull_mode: None,
         double_sided: true,
+        ..default()
+    }
+}
+
+fn rim_material(color: [u8; 3]) -> StandardMaterial {
+    StandardMaterial {
+        base_color: Color::srgb_u8(color[0], color[1], color[2]),
+        metallic: 0.75,
+        perceptual_roughness: 0.28,
         ..default()
     }
 }
@@ -686,7 +725,7 @@ mod camera_tests {
     use super::{
         COPLANAR_LAYER_HEIGHT, CameraSettings, CarPaint, FOLLOW_DISTANCE, FOLLOW_HEIGHT,
         FOLLOW_PITCH_DEGREES, camera, car_material, car_mesh, coplanar_layers, coplanar_overlaps,
-        follow_transform, ground_material, painted_color, pose_rotation, track_mesh,
+        follow_transform, ground_material, painted_color, pose_rotation, rim_material, track_mesh,
         wheel_rotation,
     };
 
@@ -765,6 +804,15 @@ mod camera_tests {
     #[test]
     fn authored_car_colors_are_not_multiplied_by_player_tints() {
         assert_eq!(car_material().base_color, bevy::prelude::Color::WHITE);
+    }
+
+    #[test]
+    fn authored_rim_color_uses_a_metallic_presentation_material() {
+        use bevy::prelude::Color;
+        let material = rim_material([140, 120, 100]);
+        assert_eq!(material.base_color, Color::srgb_u8(140, 120, 100));
+        assert!(material.metallic > 0.5);
+        assert!(material.perceptual_roughness < 0.5);
     }
 
     #[test]
