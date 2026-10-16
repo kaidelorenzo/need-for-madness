@@ -126,6 +126,9 @@ fn agreement_hash_detects_modified_car_physics_and_geometry() {
     assert_ne!(source, changed_model);
     let different_geometry =
         Arc::new(CarDefinition::from_rad(&changed_model, original.spec()).unwrap());
+    let changed_paint = source.replacen("1stColor(133,186,255)", "1stColor(134,186,255)", 1);
+    let different_paint =
+        Arc::new(CarDefinition::from_rad(&changed_paint, original.spec()).unwrap());
     let different_physics = Arc::new(
         CarDefinition::from_rad(
             source,
@@ -136,7 +139,7 @@ fn agreement_hash_detects_modified_car_physics_and_geometry() {
         )
         .unwrap(),
     );
-    for car in [different_geometry, different_physics] {
+    for car in [different_geometry, different_paint, different_physics] {
         let changed = RaceDefinition::new(Track::default(), vec![car], 0).unwrap();
         assert_ne!(baseline.fingerprint(), changed.fingerprint());
     }

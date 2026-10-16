@@ -2,7 +2,7 @@ use nfm_sim::{
     car::{BUILTIN_SPECS, CarDefinition},
     input::Input,
     legacy_physics::{CarSpec, Geometry, TORNADO},
-    model::Model,
+    model::{Model, PaintChannel},
     race::{Simulation, Track},
     rollback::SyncTest,
 };
@@ -23,6 +23,34 @@ fn decoded_tornado_matches_the_previous_geometry() {
     );
     assert!(!model.polygons().is_empty());
     assert!(model.max_radius() > 0);
+}
+
+#[test]
+fn original_paint_directives_label_only_non_glass_channel_polygons() {
+    let model = Model::parse_car(MODEL).unwrap();
+    assert_eq!(
+        model.paint_colors(),
+        [Some([133, 186, 255]), Some([255, 150, 89])]
+    );
+    assert!(
+        model
+            .polygons()
+            .iter()
+            .any(|polygon| polygon.paint == PaintChannel::Primary)
+    );
+    assert!(
+        model
+            .polygons()
+            .iter()
+            .any(|polygon| polygon.paint == PaintChannel::Secondary)
+    );
+    assert!(
+        model
+            .polygons()
+            .iter()
+            .filter(|polygon| polygon.glass)
+            .all(|polygon| polygon.paint == PaintChannel::Fixed)
+    );
 }
 #[test]
 fn rad_scaling_preserves_the_original_wheel_and_body_conversion_order() {

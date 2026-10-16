@@ -66,11 +66,13 @@ Built-in names: `2000tornados`, `formula7`, `canyenaro`, `lescrab`, `nimi`,
 `maxrevenge`, `leadoxide`, `koolkat`, `drifter`, `policecops`, `mustang`, `king`,
 `audir8`, `masheen`, `radicalone`, `drmonster`.
 
-Car geometry and wheel placement come from RAD. Original built-in handling is
-separate data from `CarDefine.java`; custom cars use the original `stat()` and
-`physics()` conversion. Stages resolve placed object models and their collision
-volumes, route markers, checkpoint heights, repair rings, seeded piles, boundaries,
-and starting grids. Invalid content fails before simulation starts.
+Car geometry, wheel placement, and semantic `1stColor`/`2ndColor` paint channels
+come from RAD. Player palettes replace only those channels, preserving glass and
+fixed detail colors. Original built-in handling is separate data from
+`CarDefine.java`; custom cars use the original `stat()` and `physics()`
+conversion. Stages resolve placed object models and their collision volumes,
+route markers, checkpoint heights, repair rings, seeded piles, boundaries, and
+starting grids. Invalid content fails before simulation starts.
 
 Simulation rate is independent of display refresh. `race.tick_hz = 60` runs smaller
 fixed steps at normal game speed. Motion, acceleration, gravity, grip and air

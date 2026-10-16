@@ -21,6 +21,50 @@ const FOLLOW_DISTANCE: f32 = 8.0;
 const FOLLOW_HEIGHT: f32 = 2.5;
 const FOLLOW_PITCH_DEGREES: f32 = 10.0;
 
+#[derive(Clone, Copy, Debug, PartialEq, Eq)]
+struct CarPaint {
+    primary: [u8; 3],
+    secondary: [u8; 3],
+}
+
+const PLAYER_PAINTS: [CarPaint; 7] = [
+    CarPaint {
+        primary: [237, 86, 75],
+        secondary: [255, 205, 86],
+    },
+    CarPaint {
+        primary: [76, 190, 119],
+        secondary: [50, 98, 168],
+    },
+    CarPaint {
+        primary: [174, 101, 224],
+        secondary: [89, 216, 221],
+    },
+    CarPaint {
+        primary: [245, 128, 48],
+        secondary: [76, 88, 107],
+    },
+    CarPaint {
+        primary: [238, 94, 159],
+        secondary: [105, 214, 197],
+    },
+    CarPaint {
+        primary: [230, 223, 211],
+        secondary: [61, 69, 83],
+    },
+    CarPaint {
+        primary: [247, 214, 62],
+        secondary: [51, 126, 196],
+    },
+];
+
+fn player_paint(player: PlayerId) -> Option<CarPaint> {
+    let index = usize::from(player.0);
+    index
+        .checked_sub(1)
+        .map(|index| PLAYER_PAINTS[index % PLAYER_PAINTS.len()])
+}
+
 fn scaled([x, y, z]: [i32; 3]) -> Vec3 {
     Vec3::new(x as f32, y as f32, z as f32) * LEGACY_SCALE
 }
@@ -250,7 +294,7 @@ fn spawn_car(
     let material = materials.add(car_material());
     let tire = materials.add(Color::srgb(0.035, 0.035, 0.035));
     let polygons = snapshot.body.polygons.clone();
-    let model = meshes.add(car_mesh(&polygons));
+    let model = meshes.add(car_mesh(&polygons, player_paint(PlayerId(id))));
     commands
         .spawn((
             CarVisual(PlayerId(id)),
@@ -310,7 +354,7 @@ pub(super) fn present(
         transform.rotation = rotation(old).slerp(rotation(new), alpha);
         if model.0 != new.body.polygons {
             if let Some(mut asset) = meshes.get_mut(&mesh.0) {
-                *asset = car_mesh(&new.body.polygons);
+                *asset = car_mesh(&new.body.polygons, player_paint(visual.0));
             }
             model.0.clone_from(&new.body.polygons);
         }
@@ -427,14 +471,26 @@ pub(super) fn hud(race: Res<Race>, track: Res<Track>, mut text: Query<&mut Text,
         );
     }
 }
-fn car_mesh(polygons: &[nfm_sim::model::Polygon]) -> Mesh {
+fn painted_color(polygon: &nfm_sim::model::Polygon, paint: Option<CarPaint>) -> [u8; 3] {
+    let Some(paint) = paint else {
+        return polygon.color;
+    };
+    match polygon.paint {
+        nfm_sim::model::PaintChannel::Fixed => polygon.color,
+        nfm_sim::model::PaintChannel::Primary => paint.primary,
+        nfm_sim::model::PaintChannel::Secondary => paint.secondary,
+    }
+}
+
+fn car_mesh(polygons: &[nfm_sim::model::Polygon], paint: Option<CarPaint>) -> Mesh {
     let mut positions = Vec::new();
     let mut colors = Vec::new();
     for polygon in polygons {
         let color = if polygon.glass {
             Color::srgb(0.12, 0.22, 0.28)
         } else {
-            Color::srgb_u8(polygon.color[0], polygon.color[1], polygon.color[2])
+            let color = painted_color(polygon, paint);
+            Color::srgb_u8(color[0], color[1], color[2])
         }
         .to_linear()
         .to_f32_array();
@@ -476,7 +532,7 @@ fn spawn_original_track(
         let key = std::sync::Arc::as_ptr(&object.model) as usize;
         let mesh = cache
             .entry(key)
-            .or_insert_with(|| meshes.add(car_mesh(object.model.polygons())))
+            .or_insert_with(|| meshes.add(car_mesh(object.model.polygons(), None)))
             .clone();
         let position = world_position(object.position);
         min = min.min(Vec2::new(position.x, position.z));
@@ -511,8 +567,8 @@ fn ground_material(color: [u8; 3]) -> StandardMaterial {
 #[cfg(test)]
 mod camera_tests {
     use super::{
-        CameraSettings, FOLLOW_DISTANCE, FOLLOW_HEIGHT, FOLLOW_PITCH_DEGREES, camera, car_material,
-        car_mesh, follow_transform, ground_material, pose_rotation,
+        CameraSettings, CarPaint, FOLLOW_DISTANCE, FOLLOW_HEIGHT, FOLLOW_PITCH_DEGREES, camera,
+        car_material, car_mesh, follow_transform, ground_material, painted_color, pose_rotation,
     };
 
     #[test]
@@ -565,11 +621,12 @@ mod camera_tests {
             vertices: vec![[-100, -50, 200], [100, -50, 200], [0, -100, -200]],
             color: [255, 0, 0],
             glass: false,
+            paint: nfm_sim::model::PaintChannel::Fixed,
         };
 
-        let before = car_mesh(std::slice::from_ref(&polygon));
+        let before = car_mesh(std::slice::from_ref(&polygon), None);
         polygon.vertices[0][0] = -40;
-        let after = car_mesh(&[polygon]);
+        let after = car_mesh(&[polygon], None);
         let positions = |mesh: &Mesh| match mesh.attribute(Mesh::ATTRIBUTE_POSITION) {
             Some(VertexAttributeValues::Float32x3(values)) => values.clone(),
             other => panic!("unexpected position attribute: {other:?}"),
@@ -589,6 +646,33 @@ mod camera_tests {
     #[test]
     fn authored_car_colors_are_not_multiplied_by_player_tints() {
         assert_eq!(car_material().base_color, bevy::prelude::Color::WHITE);
+    }
+
+    #[test]
+    fn player_paint_changes_only_semantic_paint_channels() {
+        use nfm_sim::model::{PaintChannel, Polygon};
+        let paint = Some(CarPaint {
+            primary: [1, 2, 3],
+            secondary: [4, 5, 6],
+        });
+        let polygon = |channel| Polygon {
+            vertices: vec![[0; 3]; 3],
+            color: [10, 20, 30],
+            glass: false,
+            paint: channel,
+        };
+        assert_eq!(
+            painted_color(&polygon(PaintChannel::Primary), paint),
+            [1, 2, 3]
+        );
+        assert_eq!(
+            painted_color(&polygon(PaintChannel::Secondary), paint),
+            [4, 5, 6]
+        );
+        assert_eq!(
+            painted_color(&polygon(PaintChannel::Fixed), paint),
+            [10, 20, 30]
+        );
     }
 
     #[test]

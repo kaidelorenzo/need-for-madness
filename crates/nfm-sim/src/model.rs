@@ -8,11 +8,21 @@
 use crate::legacy_physics::{Geometry, Tracker};
 use std::sync::Arc;
 
+#[derive(Clone, Copy, Debug, Default, PartialEq, Eq)]
+#[repr(u8)]
+pub enum PaintChannel {
+    #[default]
+    Fixed,
+    Primary,
+    Secondary,
+}
+
 #[derive(Clone, Debug, PartialEq, Eq)]
 pub struct Polygon {
     pub vertices: Vec<[i32; 3]>,
     pub color: [u8; 3],
     pub glass: bool,
+    pub paint: PaintChannel,
 }
 #[derive(Clone, Copy, Debug, PartialEq, Eq)]
 pub struct Wheel {
@@ -28,6 +38,7 @@ pub struct Model {
     max_radius: i32,
     wheels: Arc<[Wheel]>,
     trackers: Arc<[Tracker]>,
+    paint_colors: [Option<[u8; 3]>; 2],
 }
 #[derive(Clone, Debug, PartialEq, Eq, thiserror::Error)]
 #[error("content line {line}: {message}")]
@@ -55,6 +66,7 @@ struct Decoder {
     tracker: Option<Tracker>,
     track_count: Option<usize>,
     skipping_track: bool,
+    paint_colors: [Option<[u8; 3]>; 2],
 }
 impl Model {
     pub(crate) fn generated(polygons: Vec<Polygon>) -> Self {
@@ -69,12 +81,14 @@ impl Model {
             max_radius,
             wheels: Arc::from([]),
             trackers: Arc::from([]),
+            paint_colors: [None; 2],
         }
     }
 
-    /// Decode body polygons, inherited color/glass, scale directives, collision
-    /// trackers, and four wheel placements. Custom handling is decoded separately
-    /// by `CarDefinition`; original painter/rim styling stays outside simulation.
+    /// Decode body polygons, semantic paint channels, inherited color/glass,
+    /// scale directives, collision trackers, and four wheel placements. Custom
+    /// handling is decoded separately by `CarDefinition`; dynamic rendering and
+    /// rim styling stay outside simulation.
     /// # Errors
     /// Rejects malformed recognized commands, incomplete geometry, unsupported
     /// simulation blocks, excessive coordinates, and oversized model content.
@@ -111,6 +125,7 @@ impl Model {
             tracker: None,
             track_count: None,
             skipping_track: false,
+            paint_colors: [None; 2],
         };
         for (index, line) in source.lines().enumerate() {
             decoder.line(line.trim(), index + 1)?;
@@ -128,6 +143,7 @@ impl Model {
             max_radius,
             wheels: decoder.wheel_models.into(),
             trackers: decoder.trackers.into(),
+            paint_colors: decoder.paint_colors,
         })
     }
     #[must_use]
@@ -150,6 +166,10 @@ impl Model {
     pub fn trackers(&self) -> &[Tracker] {
         &self.trackers
     }
+    #[must_use]
+    pub fn paint_colors(&self) -> [Option<[u8; 3]>; 2] {
+        self.paint_colors
+    }
 }
 impl Decoder {
     fn line(&mut self, line: &str, number: usize) -> Result<(), ModelError> {
@@ -168,19 +188,10 @@ impl Decoder {
                 vertices: Vec::new(),
                 color: self.color,
                 glass: self.glass,
+                paint: PaintChannel::Fixed,
             });
         } else if line.starts_with("</p>") {
-            // ContO emits the retained polygon again for an unmatched closing tag.
-            // The shipped DR Monstaa contains a commented-out opening tag.
-            let polygon = self
-                .current
-                .take()
-                .or_else(|| self.polygons.last().cloned())
-                .ok_or_else(|| error("unmatched polygon end"))?;
-            if polygon.vertices.len() < 3 {
-                return Err(error("polygon needs at least three vertices"));
-            }
-            self.polygons.push(polygon);
+            self.finish_polygon(number)?;
         } else if line == "gshadow" || line == "gshadow()" {
             self.glass = false;
             if let Some(polygon) = &mut self.current {
@@ -239,32 +250,56 @@ impl Decoder {
                     }
                     self.set_color(line, number)?;
                 }
+                "1stColor" | "2ndColor" => {
+                    let index = usize::from(key == "2ndColor");
+                    self.paint_colors[index] = Some(parse_color(line, number)?);
+                }
                 "stat" | "physics" => {
                     return Err(error("custom handling blocks need a separate decoder"));
                 }
                 "w" => self.wheel(values(line, number)?, number)?,
-                "fs" | "gr" | "rims" | "gwgr" | "shadow" | "1stColor" | "2ndColor" | "disp"
-                | "disline" | "grounded" | "newstone" | "stonecold" | "decorative" | "road"
-                | "notroad" | "light" | "lightF" | "lightB" | "noOutline" => {} // Presentation-only metadata in this subset.
+                "fs" | "gr" | "rims" | "gwgr" | "shadow" | "disp" | "disline" | "grounded"
+                | "newstone" | "stonecold" | "decorative" | "road" | "notroad" | "light"
+                | "lightF" | "lightB" | "noOutline" => {} // Presentation-only metadata in this subset.
                 _ => return Err(error("unsupported RAD command")),
             }
         }
         Ok(())
     }
+    fn finish_polygon(&mut self, number: usize) -> Result<(), ModelError> {
+        // ContO emits the retained polygon again for an unmatched closing tag.
+        // The shipped DR Monstaa contains a commented-out opening tag.
+        let mut polygon = self
+            .current
+            .take()
+            .or_else(|| self.polygons.last().cloned())
+            .ok_or_else(|| ModelError::new(number, "unmatched polygon end"))?;
+        if polygon.vertices.len() < 3 {
+            return Err(ModelError::new(
+                number,
+                "polygon needs at least three vertices",
+            ));
+        }
+        if !polygon.glass {
+            if self.paint_colors[0] == Some(polygon.color) {
+                polygon.paint = PaintChannel::Primary;
+            }
+            if self.paint_colors[1] == Some(polygon.color) {
+                polygon.paint = PaintChannel::Secondary;
+            }
+        }
+        self.polygons.push(polygon);
+        Ok(())
+    }
     fn set_color(&mut self, line: &str, number: usize) -> Result<(), ModelError> {
-        let error = |message| ModelError::new(number, message);
-        let color: [i32; 3] = values(line, number)?;
-        let color = color.map(u8::try_from);
-        let [Ok(r), Ok(g), Ok(b)] = color else {
-            return Err(error("color must be 0..255"));
-        };
+        let color = parse_color(line, number)?;
         let polygon = self
             .current
             .as_mut()
-            .ok_or_else(|| error("color outside polygon"))?;
-        polygon.color = [r, g, b];
+            .ok_or_else(|| ModelError::new(number, "color outside polygon"))?;
+        polygon.color = color;
         polygon.glass = false;
-        self.color = [r, g, b];
+        self.color = color;
         self.glass = false;
         Ok(())
     }
@@ -373,6 +408,14 @@ impl Decoder {
         self.wheels += 1;
         Ok(())
     }
+}
+
+fn parse_color(line: &str, number: usize) -> Result<[u8; 3], ModelError> {
+    let color: [i32; 3] = values(line, number)?;
+    let [Ok(r), Ok(g), Ok(b)] = color.map(u8::try_from) else {
+        return Err(ModelError::new(number, "color must be 0..255"));
+    };
+    Ok([r, g, b])
 }
 fn coordinate(value: f32, line: usize) -> Result<i32, ModelError> {
     // Keep integer radius-square sums inside i32, including malformed external models.

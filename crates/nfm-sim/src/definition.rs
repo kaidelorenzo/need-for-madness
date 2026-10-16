@@ -316,10 +316,17 @@ impl ContentHash {
         self.ints(model.geometry().keyx);
         self.ints(model.geometry().keyz);
         self.ints([model.geometry().grat, model.max_radius()]);
+        for color in model.paint_colors() {
+            self.int(i64::from(color.is_some()));
+            if let Some(color) = color {
+                self.bytes(&color);
+            }
+        }
         self.count(model.polygons().len());
         for polygon in model.polygons().iter() {
             self.bytes(&polygon.color);
             self.int(i64::from(polygon.glass));
+            self.int(i64::from(polygon.paint as u8));
             self.count(polygon.vertices.len());
             for vertex in &polygon.vertices {
                 self.ints(*vertex);

@@ -141,7 +141,7 @@ mod tests {
     use super::*;
     use crate::{
         legacy_physics::{Geometry, TORNADO},
-        model::Polygon,
+        model::{PaintChannel, Polygon},
     };
     #[test]
     fn deformation_and_squash_match_java_reference() {
@@ -171,6 +171,7 @@ mod tests {
                     ],
                     color: [133, 186, 255],
                     glass: false,
+                    paint: PaintChannel::Fixed,
                 },
                 Polygon {
                     vertices: vec![
@@ -181,6 +182,7 @@ mod tests {
                     ],
                     color: [133, 186, 255],
                     glass: false,
+                    paint: PaintChannel::Fixed,
                 },
             ]
             .into(),

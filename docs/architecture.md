@@ -131,8 +131,11 @@ projected-size multiplier independently of pixel density and aspect ratio.
 
 ## Content and mutable state
 
-`Model` decodes common RAD geometry, wheel dimensions, and object-local collision
-trackers. Car decoding requires four wheels; stage objects may have none.
+`Model` decodes common RAD geometry, wheel dimensions, object-local collision
+trackers, and the original primary/secondary paint declarations. Each non-glass
+polygon retains a fixed, primary, or secondary semantic channel; rendering can
+replace the two paint channels without tinting glass or authored detail colors.
+Car decoding requires four wheels; stage objects may have none.
 `CarDefinition` combines that model with immutable handling stats. Built-in stats
 come from `CarDefine.java`; custom `stat()`/`physics()` conversion is isolated in
 `custom_car.rs` and compared with the original Java routine.
@@ -169,6 +172,8 @@ The legacy phase is derived from integer tick count and the immutable rate; it
 never depends on a wall clock.
 
 The renderer consumes loaded object models and snapshot car geometry/wheels.
+Player slots select deterministic paint palettes, applied only to semantic paint
+channels while damaged vertex geometry continues to update normally.
 It owns disposable mesh/material caches and never creates physics definitions.
 Pointer identity is allowed only as a render-cache key, never a content hash or
 simulation decision.

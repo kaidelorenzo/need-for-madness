@@ -12,7 +12,7 @@
 )]
 use crate::{
     legacy_physics::Tracker,
-    model::{Model, Polygon},
+    model::{Model, PaintChannel, Polygon},
 };
 use std::sync::Arc;
 struct Random(u64);
@@ -63,6 +63,7 @@ pub(crate) fn generate(
             vertices,
             color,
             glass: false,
+            paint: PaintChannel::Fixed,
         });
         let mut tracker = Tracker {
             x: 0,
@@ -111,6 +112,7 @@ pub(crate) fn generate(
         vertices: (0..8).map(|k| [inner_x[k], y[k], inner_z[k]]).collect(),
         color,
         glass: false,
+        paint: PaintChannel::Fixed,
     });
     trackers.push(Tracker {
         x: (bounds_x[0] + bounds_x[1]) / 2 + position[0],

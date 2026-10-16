@@ -206,7 +206,10 @@ mod tests {
     #[test]
     #[allow(clippy::many_single_char_names, clippy::too_many_lines)]
     fn mixed_car_impulses_and_deformation_match_java() {
-        use crate::{car::BUILTIN_SPECS, model::Polygon};
+        use crate::{
+            car::BUILTIN_SPECS,
+            model::{PaintChannel, Polygon},
+        };
         let lines = include_str!("../../tests/fixtures/mixed_collision.csv")
             .lines()
             .collect::<Vec<_>>();
@@ -229,6 +232,7 @@ mod tests {
                     vertices: vec![[-65, -50, 55], [-40, -44, 55], [-65, -50, 80]],
                     color: [133, 186, 255],
                     glass: false,
+                    paint: PaintChannel::Fixed,
                 }]
                 .into(),
                 max_radius: 220,
@@ -246,6 +250,7 @@ mod tests {
                 vertices: vec![[-80, -50, 70], [-55, -44, 70], [-80, -50, 95]],
                 color: [133, 186, 255],
                 glass: false,
+                paint: PaintChannel::Fixed,
             }]
             .into();
             let mut a = Mad {
