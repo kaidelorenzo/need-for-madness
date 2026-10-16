@@ -4,6 +4,7 @@ use clap::Parser;
 mod audio;
 mod cli;
 mod content;
+mod display;
 mod input;
 mod presentation;
 mod race;
@@ -21,6 +22,7 @@ fn main() -> Result<AppExit, Box<dyn std::error::Error>> {
         smoke,
         music,
         effects,
+        display,
     } = client;
     let soundtrack = audio::MusicPlugin::new(&options.stage, music);
     let sources = content::ContentSourcesPlugin::new(&options)?;
@@ -33,7 +35,11 @@ fn main() -> Result<AppExit, Box<dyn std::error::Error>> {
         .add_plugins(DefaultPlugins.set(WindowPlugin {
             primary_window: Some(Window {
                 title: "Need for Madness · Race prototype".into(),
-                resolution: (1280, 720).into(),
+                resolution: (display.width, display.height).into(),
+                mode: display::window_mode(
+                    display.fullscreen,
+                    bevy::window::MonitorSelection::Primary,
+                ),
                 ..default()
             }),
             ..default()
@@ -47,6 +53,7 @@ fn main() -> Result<AppExit, Box<dyn std::error::Error>> {
                 smoke,
             },
             presentation::PresentationPlugin,
+            display::DisplayPlugin,
             soundtrack,
             audio::EffectsPlugin(effects),
         ))

@@ -1,0 +1,191 @@
+//! Window policy is local presentation. Bevy/winit tracks the OS scale factor;
+//! UI dimensions and minimum size are logical pixels, never physical pixels.
+#![allow(clippy::needless_pass_by_value)]
+use crate::presentation::{ChaseCamera, RaceHud};
+use bevy::{
+    camera::ClearColorConfig,
+    prelude::*,
+    window::{MonitorSelection, PrimaryWindow, WindowMode},
+};
+const MIN_WIDTH: f32 = 960.0;
+const MIN_HEIGHT: f32 = 540.0;
+pub(super) fn window_mode(fullscreen: bool, monitor: MonitorSelection) -> WindowMode {
+    if fullscreen {
+        WindowMode::BorderlessFullscreen(monitor)
+    } else {
+        WindowMode::Windowed
+    }
+}
+pub(super) struct DisplayPlugin;
+impl Plugin for DisplayPlugin {
+    fn build(&self, app: &mut App) {
+        app.add_systems(Startup, setup)
+            .add_systems(Update, toggle_fullscreen)
+            .add_systems(PostUpdate, adapt.before(bevy::ui::UiSystems::Layout));
+    }
+}
+#[derive(Component)]
+struct TooSmall;
+fn setup(mut commands: Commands) {
+    commands.spawn((
+        Camera2d,
+        Camera {
+            order: 1,
+            clear_color: ClearColorConfig::None,
+            ..default()
+        },
+        IsDefaultUiCamera,
+    ));
+    commands
+        .spawn((
+            TooSmall,
+            Node {
+                width: percent(100),
+                height: percent(100),
+                display: Display::None,
+                align_items: AlignItems::Center,
+                justify_content: JustifyContent::Center,
+                padding: UiRect::all(px(12)),
+                ..default()
+            },
+            BackgroundColor(Color::BLACK),
+            GlobalZIndex(100),
+        ))
+        .with_children(|parent| {
+            parent.spawn((
+                Text::new("Window too small\nMinimum: 960 x 540\nResize the window or press F11."),
+                TextFont {
+                    font_size: bevy::text::FontSize::Px(24.0),
+                    ..default()
+                },
+                TextColor(Color::WHITE),
+                TextLayout::justify(Justify::Center),
+            ));
+        });
+}
+fn too_small(window: &Window) -> bool {
+    window.width() < MIN_WIDTH || window.height() < MIN_HEIGHT
+}
+type SizeDependentUi = Or<(With<TooSmall>, With<RaceHud>)>;
+fn adapt(
+    windows: Query<&Window, With<PrimaryWindow>>,
+    mut cameras: Query<&mut Camera, With<ChaseCamera>>,
+    mut nodes: Query<(&mut Node, Has<TooSmall>), SizeDependentUi>,
+) {
+    let Ok(window) = windows.single() else {
+        return;
+    };
+    let small = too_small(window);
+    let active = !small;
+    for mut camera in &mut cameras {
+        if camera.is_active != active {
+            camera.is_active = active;
+        }
+    }
+    for (mut node, message) in &mut nodes {
+        let desired = if message == small {
+            Display::Flex
+        } else {
+            Display::None
+        };
+        if node.display != desired {
+            node.display = desired;
+        }
+    }
+}
+fn toggle_fullscreen(
+    keys: Res<ButtonInput<KeyCode>>,
+    mut windows: Query<&mut Window, With<PrimaryWindow>>,
+) {
+    if keys.just_pressed(KeyCode::F11)
+        && let Ok(mut window) = windows.single_mut()
+    {
+        window.mode = window_mode(
+            matches!(window.mode, WindowMode::Windowed),
+            MonitorSelection::Current,
+        );
+    }
+}
+#[cfg(test)]
+mod tests {
+    use super::*;
+    #[test]
+    fn minimum_is_in_logical_pixels_and_updates_with_system_scaling() {
+        let mut window = Window {
+            resolution: (1920, 1080).into(),
+            ..default()
+        };
+        window.resolution.set_scale_factor(2.0);
+        assert!(!too_small(&window));
+        window.resolution.set_physical_resolution(1918, 1080);
+        assert!(too_small(&window));
+        window.resolution.set_scale_factor(1.0);
+        assert!(!too_small(&window));
+    }
+    #[test]
+    fn fullscreen_shortcut_toggles_current_monitor_mode() {
+        let mut app = App::new();
+        app.init_resource::<ButtonInput<KeyCode>>()
+            .add_systems(Update, toggle_fullscreen);
+        let window = app
+            .world_mut()
+            .spawn((Window::default(), PrimaryWindow))
+            .id();
+        app.world_mut()
+            .resource_mut::<ButtonInput<KeyCode>>()
+            .press(KeyCode::F11);
+        app.update();
+        assert_eq!(
+            app.world().get::<Window>(window).unwrap().mode,
+            WindowMode::BorderlessFullscreen(MonitorSelection::Current)
+        );
+        app.world_mut()
+            .resource_mut::<ButtonInput<KeyCode>>()
+            .reset_all();
+        app.world_mut()
+            .resource_mut::<ButtonInput<KeyCode>>()
+            .press(KeyCode::F11);
+        app.update();
+        assert_eq!(
+            app.world().get::<Window>(window).unwrap().mode,
+            WindowMode::Windowed
+        );
+    }
+    #[test]
+    fn undersized_window_hides_race_and_restores_it_on_resize() {
+        let mut app = App::new();
+        app.add_systems(Update, adapt);
+        let window = app
+            .world_mut()
+            .spawn((
+                Window {
+                    resolution: (800, 600).into(),
+                    ..default()
+                },
+                PrimaryWindow,
+            ))
+            .id();
+        let camera = app.world_mut().spawn((Camera::default(), ChaseCamera)).id();
+        let hud = app.world_mut().spawn((Node::default(), RaceHud)).id();
+        let message = app.world_mut().spawn((Node::default(), TooSmall)).id();
+        app.update();
+        assert!(!app.world().get::<Camera>(camera).unwrap().is_active);
+        assert_eq!(app.world().get::<Node>(hud).unwrap().display, Display::None);
+        assert_eq!(
+            app.world().get::<Node>(message).unwrap().display,
+            Display::Flex
+        );
+        app.world_mut()
+            .get_mut::<Window>(window)
+            .unwrap()
+            .resolution
+            .set_physical_resolution(1280, 720);
+        app.update();
+        assert!(app.world().get::<Camera>(camera).unwrap().is_active);
+        assert_eq!(app.world().get::<Node>(hud).unwrap().display, Display::Flex);
+        assert_eq!(
+            app.world().get::<Node>(message).unwrap().display,
+            Display::None
+        );
+    }
+}

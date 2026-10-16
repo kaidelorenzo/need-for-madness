@@ -32,6 +32,25 @@ pub struct Client {
     pub smoke: bool,
     pub music: Music,
     pub effects: Effects,
+    pub display: Display,
+}
+
+/// Initial window size in logical pixels; scaling follows the operating system.
+#[derive(Clone, Debug, Deserialize)]
+#[serde(default, deny_unknown_fields)]
+pub struct Display {
+    pub width: u32,
+    pub height: u32,
+    pub fullscreen: bool,
+}
+impl Default for Display {
+    fn default() -> Self {
+        Self {
+            width: 1280,
+            height: 720,
+            fullscreen: false,
+        }
+    }
 }
 
 /// Local sound effects gain, independent of soundtrack and simulation settings.
@@ -155,6 +174,9 @@ impl Config {
             || !(0.0..=1.0).contains(&config.client.effects.volume)
         {
             return Err(Error::Invalid("client.effects requires volume 0..1"));
+        }
+        if config.client.display.width == 0 || config.client.display.height == 0 {
+            return Err(Error::Invalid("client.display dimensions must be positive"));
         }
         let bots = usize::from(config.race.bots);
         if (!config.race.ai.is_empty()

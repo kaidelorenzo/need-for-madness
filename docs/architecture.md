@@ -105,6 +105,14 @@ render/audio callbacks. Available GGRS history is bounded; skipped intermediate
 boundaries can lose transient presentation events. Music and effects have
 independent local gain/mute settings and do not affect content fingerprints.
 
+Display policy lives outside the simulation. A separate UI camera renders the
+HUD and size warning; below the logical 960×540 minimum the race camera is
+inactive and the HUD is removed from layout. The warning is an opaque full-window
+UI root. OS scaling comes from winit's window resolution without an override;
+UI sizes and the threshold share logical units. F11 uses Bevy's borderless
+fullscreen mode and current-monitor selection. Display changes never pause or
+modify the rollback simulation.
+
 ## Content and mutable state
 
 `Model` decodes common RAD geometry, wheel dimensions, and object-local collision

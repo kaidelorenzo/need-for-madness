@@ -29,3 +29,8 @@ volume = 0.6
 [client.effects]
 enabled = true
 volume = 0.7
+
+[client.display]
+width = 1280
+height = 720
+fullscreen = false # F11 toggles borderless fullscreen on the current monitor.

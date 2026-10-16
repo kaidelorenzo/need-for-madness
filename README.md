@@ -85,17 +85,31 @@ elapsed time.
 
 ## Display sizes
 
-The window opens at **1280×720 logical pixels** and is resizable. There is no
-fixed aspect ratio, resolution whitelist, or letterboxing: Bevy's perspective
-camera adapts to the window, including 4:3, 16:10, 16:9, and ultrawide ratios.
-Larger sizes (including 1440p/4K) depend on the display/GPU and rendering cost;
-there is currently no in-game resolution/fullscreen selector or display config.
-The HUD uses fixed-size text and offsets, so very small/narrow windows may clip
-it. Bevy handles display scale factors; a logical size can occupy more physical
-pixels on a high-DPI display. Rendering targets the display refresh rate through
-VSync; simulation frequency remains the independent `race.tick_hz` setting.
-The Linux graphical smoke was also exercised with live resizing to 1024×768,
-1280×800, and 1680×720; this is not a complete platform/display test matrix.
+The resizable window defaults to **1280×720 logical pixels**, with no aspect-ratio
+lock or letterboxing. The perspective camera adapts to the current window size.
+`F11` toggles borderless fullscreen on the current monitor at its desktop
+resolution. Initial fullscreen uses the primary monitor. Settings are local to
+each client:
+
+```toml
+[client.display]
+width = 1280
+height = 720
+fullscreen = false
+```
+
+Below **960×540 logical pixels**, only a “Window too small” message appears;
+the race camera and HUD are hidden. Resize or use F11 to restore the game view.
+The simulation and networking continue while this message is visible. The HUD
+wraps within the available width. Window dimensions are not clamped, so even a
+small initial window can display the message.
+
+Bevy/winit reads the operating system's display scale factor, including changes
+when moving between monitors. UI pixels are logical pixels: at 200% scaling,
+960×540 logical pixels require 1920×1080 physical pixels. There is no forced
+scale override or second application zoom multiplier. Larger resolutions and
+arbitrary aspect ratios depend on the display/GPU and rendering cost. VSync
+targets the display refresh rate; `race.tick_hz` remains independent.
 
 ## Audio
 
@@ -127,7 +141,7 @@ enabled = true
 volume = 0.7 # Linear gain, 0..1; independent of music.
 ```
 
-`N` mutes effects; `M` mutes music. Continuous sounds follow predicted state.
+`N` mutes effects; `M` mutes music. Continuous sounds play in real time and follow predicted state each display frame.
 Network event sounds wait for confirmed saved simulation boundaries and are never
 replayed by rollback. GGRS retains bounded history, so a long stall can skip brief
 intermediate events; checkpoints and repairs are detected from accumulated state.
