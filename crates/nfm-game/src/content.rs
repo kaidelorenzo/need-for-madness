@@ -323,7 +323,7 @@ mod tests {
     }
     #[test]
     fn solo_and_ai_configs_run_the_local_simulation_without_a_coordinator() {
-        for file in ["configs/solo.toml", "configs/offline.toml"] {
+        for file in ["examples/races/solo.toml", "examples/races/offline.toml"] {
             let root = Path::new(env!("CARGO_MANIFEST_DIR")).join("../..");
             let config = nfm_config::Config::load(&root.join(file)).unwrap();
             assert!(config.client.connect.is_none());

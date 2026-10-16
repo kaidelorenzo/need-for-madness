@@ -7,10 +7,10 @@ test-sim:
     cargo test --locked -p nfm-sim
 
 # Start the configured number of clients in separate terminals.
-server config="configs/multiplayer.toml":
+server config="examples/races/multiplayer.toml":
     cargo run --locked -p nfm-server -- {{quote(config)}}
 
-join config="configs/multiplayer.toml":
+join config="examples/races/multiplayer.toml":
     cargo run --locked -p nfm-game -- {{quote(config)}}
 
 test:
@@ -24,13 +24,9 @@ check:
 oracle:
     cargo run --locked -p nfm-tools -- oracle
 
-# The managed cloud image uses user-local graphics/runtime libraries.
-cloud-smoke:
-    sh tools/cloud/smoke.sh
-
-# Render via native Wayland in the managed cloud environment.
-cloud-smoke-wayland:
-    sh tools/cloud/smoke-wayland.sh
+# Render through a temporary native Wayland compositor on Linux.
+smoke:
+    sh scripts/smoke-wayland.sh
 
 # Refresh compatible resolutions. Pinned manifest/toolchain upgrades need review.
 update:

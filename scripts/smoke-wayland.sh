@@ -24,5 +24,5 @@ while [ ! -S "$nfm_runtime/$WAYLAND_DISPLAY" ]; do
     fi
     sleep 0.1
 done
-if [ "$#" -eq 0 ]; then set -- configs/smoke.toml; fi
+if [ "$#" -eq 0 ]; then set -- examples/races/smoke.toml; fi
 timeout 90s target/debug/nfm-game "$@"

@@ -9,8 +9,8 @@ personality state are not ported.
 ## Playing offline
 
 ```sh
-cargo run --locked -p nfm-game -- configs/solo.toml
-cargo run --locked -p nfm-game -- configs/offline.toml
+cargo run --locked -p nfm-game -- examples/races/solo.toml
+cargo run --locked -p nfm-game -- examples/races/offline.toml
 ```
 
 The first launches one keyboard player alone; the second adds three different

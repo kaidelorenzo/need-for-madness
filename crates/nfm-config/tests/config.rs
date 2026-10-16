@@ -8,10 +8,10 @@ fn defaults_and_repository_examples_load() {
     assert_eq!(Config::parse("").unwrap().race, RaceOptions::default());
     for file in [
         "race.toml",
-        "configs/multiplayer.toml",
-        "configs/smoke.toml",
-        "configs/solo.toml",
-        "configs/offline.toml",
+        "examples/races/multiplayer.toml",
+        "examples/races/smoke.toml",
+        "examples/races/solo.toml",
+        "examples/races/offline.toml",
     ] {
         let config = Config::load(
             &Path::new(env!("CARGO_MANIFEST_DIR"))

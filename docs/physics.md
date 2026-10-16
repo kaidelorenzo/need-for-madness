@@ -85,7 +85,7 @@ continuous dynamics. Equal-time tests bound normal driving displacement error to
 the Tornado steering scenario. Handling-record braking tests allow one original
 braking increment around a reversal. Gravity, timer duration, high-rate contact
 resolution and rollback have separate checks. Per-rate state hashes detect
-regressions across the platform matrix.
+regressions across the target platforms.
 
 Higher-rate handling remains experimental: the stage-1 input recording still
 passes unchanged at 30 Hz, but its resampled higher-rate versions can miss a
@@ -177,7 +177,7 @@ cargo run -p nfm-tools -- oracle reference/multiplayer-java --write
 ```
 
 Review fixture differences alongside the physics change. The reference's
-rendering and replay-record interfaces are headless adapters in `tools/oracle`.
+rendering and replay-record interfaces are headless adapters in `crates/nfm-tools/oracle`.
 The complete original source remains external; only focused harnesses and
 recorded results are part of this project.
 

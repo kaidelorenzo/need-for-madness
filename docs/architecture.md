@@ -311,20 +311,21 @@ with embedded and filesystem assets. Every tick must match a checked-in state
 fingerprint, and the final state must declare a one-lap win after 549 ticks.
 These expectations are Rust regression baselines, not Java parity fixtures.
 Update them only after reviewing an intentional behavior change; tests never
-regenerate them. The workspace suite runs in debug and release on Linux, Windows, and macOS,
-including renderer-free asset loading and the production GGRS adapter. UDP tests also verify original-track,
-mixed-car convergence and rejection of mismatched content before startup.
+regenerate them. The workspace suite can run in debug and release on Linux,
+Windows, and macOS, including renderer-free asset loading and the production
+GGRS adapter. UDP tests also verify original-track, mixed-car convergence and
+rejection of mismatched content before startup.
 
 The graphical smoke test validates startup, renders the loaded car/track geometry,
-captures a screenshot, advances the simulation, and exits successfully. The
-cross-platform CI matrix is configured; mixed-platform determinism remains a
-qualification target until those jobs have actually passed.
+captures a screenshot, advances the simulation, and exits successfully. Automated
+CI workflows are currently disabled. Mixed-platform determinism remains a
+qualification target until the same tests pass on every target.
 
 Fixed-timestep tests compare equal-duration driving, steering, gravity and
 braking at 30/60/120/240 Hz, check destruction timing also at 59 Hz, verify that
 contacts resolve between legacy boundaries, and restore fractional state through
 rollback. Driving regression hashes are fixed independently for each rate and
-run in the same platform matrix. These tests do not establish cross-rate
+should be run on each target platform. These tests do not establish cross-rate
 trajectory equivalence on jump-heavy tracks; higher-rate handling remains
 experimental. A rate change can alter physical event order, rather than merely
 changing rendered frames.

@@ -99,8 +99,7 @@ fn generate(source: &Path, temp: &Path, root: &Path, write: bool) -> Result<()> 
     )?;
     fs::write(
         temp.join("AccelerationOracle.java"),
-        include_str!("../../../tools/oracle/AccelerationOracle.java")
-            .replace("@@ACCELERATION@@", acceleration),
+        include_str!("../oracle/AccelerationOracle.java").replace("@@ACCELERATION@@", acceleration),
     )?;
     write_runners(temp)?;
     let mut javac = Command::new(std::env::var_os("NFM_JAVAC").unwrap_or_else(|| "javac".into()));
@@ -190,40 +189,28 @@ fn race_predicates(mad: &str) -> Result<String> {
 }
 fn write_runners(temp: &Path) -> Result<()> {
     let templates = [
-        (
-            "RulesRunner",
-            include_str!("../../../tools/oracle/RulesRunner.java"),
-        ),
-        ("Stubs", include_str!("../../../tools/oracle/Stubs.java")),
-        ("Runner", include_str!("../../../tools/oracle/Runner.java")),
-        (
-            "DamageRunner",
-            include_str!("../../../tools/oracle/DamageRunner.java"),
-        ),
+        ("RulesRunner", include_str!("../oracle/RulesRunner.java")),
+        ("Stubs", include_str!("../oracle/Stubs.java")),
+        ("Runner", include_str!("../oracle/Runner.java")),
+        ("DamageRunner", include_str!("../oracle/DamageRunner.java")),
         (
             "CollisionRunner",
-            include_str!("../../../tools/oracle/CollisionRunner.java"),
+            include_str!("../oracle/CollisionRunner.java"),
         ),
-        (
-            "RandomRunner",
-            include_str!("../../../tools/oracle/RandomRunner.java"),
-        ),
+        ("RandomRunner", include_str!("../oracle/RandomRunner.java")),
         (
             "CustomCarRunner",
-            include_str!("../../../tools/oracle/CustomCarRunner.java"),
+            include_str!("../oracle/CustomCarRunner.java"),
         ),
         (
             "CarStatsRunner",
-            include_str!("../../../tools/oracle/CarStatsRunner.java"),
+            include_str!("../oracle/CarStatsRunner.java"),
         ),
         (
             "MixedCollisionRunner",
-            include_str!("../../../tools/oracle/MixedCollisionRunner.java"),
+            include_str!("../oracle/MixedCollisionRunner.java"),
         ),
-        (
-            "TrigRunner",
-            include_str!("../../../tools/oracle/TrigRunner.java"),
-        ),
+        ("TrigRunner", include_str!("../oracle/TrigRunner.java")),
     ];
     for (name, text) in templates {
         fs::write(temp.join(format!("{name}.java")), text)?;
@@ -312,7 +299,7 @@ fn model_source(source: &Path, temp: &Path) -> Result<()> {
         ground.replace("n3 +", "n3wheel +")
     );
     let getvalue = between(&cont, "    public int getvalue(", "    public int getpy(")?;
-    let runner = include_str!("../../../tools/oracle/ModelRunner.java")
+    let runner = include_str!("../oracle/ModelRunner.java")
         .replace("@@GETVALUE@@", getvalue)
         .replace("@@COLOR@@", color)
         .replace("@@VERTEX@@", vertex)
@@ -325,8 +312,7 @@ fn model_source(source: &Path, temp: &Path) -> Result<()> {
     )?;
     fs::write(
         temp.join("TransformRunner.java"),
-        include_str!("../../../tools/oracle/TransformRunner.java")
-            .replace("@@TRANSFORM@@", transform),
+        include_str!("../oracle/TransformRunner.java").replace("@@TRANSFORM@@", transform),
     )?;
     let pile = between(
         &cont,
@@ -335,7 +321,7 @@ fn model_source(source: &Path, temp: &Path) -> Result<()> {
     )?;
     fs::write(
         temp.join("PileRunner.java"),
-        include_str!("../../../tools/oracle/PileRunner.java").replace("@@PILE@@", pile),
+        include_str!("../oracle/PileRunner.java").replace("@@PILE@@", pile),
     )?;
     fs::write(temp.join("ModelRunner.java"), runner)?;
     Ok(())

@@ -10,8 +10,8 @@ Java is used only by the development reference checks.
 
 ```sh
 cargo run --locked -p nfm-game # reads race.toml
-cargo run --locked -p nfm-game -- configs/solo.toml # Offline, by yourself
-cargo run --locked -p nfm-game -- configs/offline.toml # Offline, three different bots
+cargo run --locked -p nfm-game -- examples/races/solo.toml # Offline, by yourself
+cargo run --locked -p nfm-game -- examples/races/offline.toml # Offline, three different bots
 ```
 
 The game and coordinator accept only an optional TOML config path, plus clap's
@@ -29,7 +29,7 @@ Lighting uses an HDR intermediate render target, AgX tone mapping, fixed outdoor
 exposure, and sky-tinted ambient fill. Output is tone mapped for standard displays;
 the pinned Bevy version does not support native HDR monitor output.
 The default config starts one human and one AI car without networking. Dedicated
-[solo](configs/solo.toml) and [AI race](configs/offline.toml) configs also run locally;
+[solo](examples/races/solo.toml) and [AI race](examples/races/offline.toml) configs also run locally;
 no coordinator is needed. Offline play supports one keyboard player.
 
 AI profiles compose route following, repair seeking, combat pursuit, recovery,
@@ -87,25 +87,15 @@ elapsed time.
 
 Initial targets are **Windows**, **Linux Wayland**, and **macOS**. Bevy/winit
 provides native windowing, input, fullscreen, and display scaling; rendering uses
-wgpu's native backends (Direct3D 12, Vulkan, and Metal). Linux builds enable both
-Wayland and X11, with backend selection left to winit and the desktop session.
-No XWayland session is required. Web/mobile targets are not currently configured.
+wgpu's native backends (Direct3D 12, Vulkan, and Metal). Linux windowing uses
+native Wayland; an X11-only session is not supported. Web/mobile targets are not
+currently configured.
 
 On Debian/Ubuntu, building needs `libasound2-dev libwayland-dev libxkbcommon-dev`
 and a suitable graphics driver. Windows/macOS use their native platform libraries.
-CI tests debug/release simulations on all three OSes and builds application
-binaries on each. Linux also renders a six-second race smoke test through Weston with
-`DISPLAY` unset, so native Wayland is exercised without an X11 fallback:
-
-```sh
-# Install weston and mesa-vulkan-drivers for a headless Linux smoke run.
-sh tools/smoke-wayland.sh
-# Managed cloud checkout, using its user-local dependencies:
-sh tools/cloud/smoke-wayland.sh
-```
-
-A configured CI matrix is not a claim that interactive Windows/macOS display,
-audio, and monitor switching have been verified; those still need native runs.
+The test suite and application can be built locally on each target. Automated CI
+workflows are currently disabled. Interactive Windows/macOS display, audio, and
+monitor switching still need native verification.
 
 ## Display sizes
 
@@ -181,7 +171,7 @@ One-shot voices are capped at eight. Countdown samples are bundled but unused:
 the current race starts immediately, without a countdown phase.
 
 Linux builds need ALSA development files (`libasound2-dev` on Debian/Ubuntu).
-The cloud setup script and Linux CI install these automatically.
+Install these with your distribution’s package manager before building.
 
 ## Multiplayer
 
@@ -189,8 +179,8 @@ Run the coordinator, then each client in another terminal with the same content
 configuration. For example:
 
 ```sh
-cargo run --locked -p nfm-server -- configs/multiplayer.toml
-cargo run --locked -p nfm-game -- configs/multiplayer.toml
+cargo run --locked -p nfm-server -- examples/races/multiplayer.toml
+cargo run --locked -p nfm-game -- examples/races/multiplayer.toml
 ```
 
 Run the client command once per human player. `server.players` counts human
@@ -247,14 +237,15 @@ stall/recovery separately. Compare applied snapshots at equal confirmed ticks.
 The asset tests compare all 16 cars and 32 stages against synchronous content
 loading, check caching and failed loads, and drive the fixed-update simulation.
 The recorded stage-1 race checks an expected state fingerprint after every tick
-and asserts its final result. CI runs the same suite on Linux, Windows, and macOS
-in debug and release builds.
+and asserts its final result. Run the same suite on each target platform in debug
+and release builds when checking cross-platform behavior.
 
 ## Development
 
 Rust and dependency versions are pinned. Run `just check` for formatting, strict
-workspace Clippy, and all Rust tests. The independent Java reference checks need
-Java 21 and the pinned, ignored checkout at `reference/multiplayer-java`:
+workspace Clippy, and all Rust tests. For optimized tests, run
+`cargo test --locked --workspace --release`. The independent Java reference checks
+need Java 21 and the pinned, ignored checkout at `reference/multiplayer-java`:
 
 ```sh
 cargo run --locked -p nfm-tools -- oracle
@@ -263,22 +254,32 @@ cargo run --locked -p nfm-tools -- oracle
 This reads original source and compiles focused adapters. Fixtures are changed
 only with an explicit reference path and `--write`; inspect those changes.
 
-For the managed cloud environment:
+For a graphical smoke test in a Linux Wayland session, run:
 
 ```sh
-sh tools/cloud/install.sh
-. tools/cloud/env.sh
-sh tools/cloud/smoke.sh # configs/smoke.toml, or pass another config path
+cargo run --locked -p nfm-game -- examples/races/smoke.toml
 ```
 
-The wrapper creates its own X display and Mesa renderer and cleans up afterward.
-With `client.smoke = true`, the game writes `target/race-smoke.png` and exits
-after six simulated seconds (180 frames at the default rate).
-No desktop session needs to remain running.
+For a headless graphical run, install Weston and a Vulkan software driver (for
+example `weston mesa-vulkan-drivers` on Debian/Ubuntu), then run
+`sh scripts/smoke-wayland.sh`. This project script starts a temporary Wayland
+compositor, runs the same smoke configuration, and cleans up afterward. The game
+writes `target/race-smoke.png` and exits after six simulated seconds (180 frames
+at the default rate). No desktop session needs to remain running.
+
+Repository layout:
+
+- `race.toml`: the default launch configuration; edit this for normal play.
+- `examples/races/`: optional launch examples for solo, bots, multiplayer, and smoke runs.
+- `scripts/`: project development scripts, currently the Linux Wayland smoke runner.
+- `crates/nfm-tools/oracle/`: Java adapters used by the Rust reference-checking tool.
+
+Machine-specific installation and startup instructions belong to the development
+environment configuration, outside this repository.
 
 [Architecture](docs/architecture.md) describes ownership and rollback.
 [Physics provenance](docs/physics.md) records source mappings and adaptations.
 More advanced AI tactics, spatial opponent audio, painter/rendering effects, and exhaustive original-game replay
 parity are outside the completed single-race foundation. Linux validation does
-not establish mixed-platform determinism; the configured hosted CI matrix must
-actually pass before that claim can be made.
+not establish mixed-platform determinism; the same replay tests must pass on
+each target platform before that claim can be made.
