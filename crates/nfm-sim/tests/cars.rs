@@ -2,7 +2,7 @@ use nfm_sim::{
     car::{BUILTIN_SPECS, CarDefinition},
     input::Input,
     legacy_physics::{CarSpec, Geometry, TORNADO},
-    model::{LightChannel, Model, PaintChannel, RimStyle},
+    model::{LightChannel, Model, ModelSemantics, PaintChannel, RimStyle, SurfaceSemantics},
     race::{Simulation, Track},
     rollback::SyncTest,
 };
@@ -63,6 +63,42 @@ fn original_rim_directive_is_retained_as_presentation_metadata() {
             radius: 20,
             depth: 20,
         }
+    );
+}
+
+#[test]
+fn rad_surface_directives_are_retained_as_presentation_metadata() {
+    let source = "shadow()\ndecorative()\nroad()\ngwgr(-16)\n<p>\nc(1,2,3)\ngr(-14)\nfs(-1)\nnoOutline\np(0,0,0)\np(10,0,0)\np(0,0,10)\nnotroad()\n</p>\n<p>\nc(4,5,6)\np(0,0,0)\np(0,10,0)\np(0,0,10)\n</p>\nw(-10,8,4,11,10,10)\nw(10,8,4,11,-10,10)\nw(-10,8,-4,0,10,10)\nw(10,8,-4,0,-10,10)";
+    let model = Model::parse_car(source).unwrap();
+
+    assert_eq!(
+        model.semantics(),
+        ModelSemantics {
+            casts_shadow: true,
+            decorative: true,
+        }
+    );
+    assert_eq!(
+        model.polygons()[0].surface,
+        SurfaceSemantics {
+            road: false,
+            outline: false,
+            legacy_shading: -14,
+            legacy_facing: -1,
+        }
+    );
+    assert_eq!(
+        model.polygons()[1].surface,
+        SurfaceSemantics {
+            outline: true,
+            ..SurfaceSemantics::default()
+        }
+    );
+    assert!(
+        model
+            .wheels()
+            .iter()
+            .all(|wheel| wheel.legacy_shading == -16)
     );
 }
 

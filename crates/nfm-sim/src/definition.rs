@@ -334,12 +334,23 @@ impl ContentHash {
         let rims = model.rim_style();
         self.bytes(&rims.color);
         self.ints([rims.radius, rims.depth]);
+        let semantics = model.semantics();
+        self.ints([
+            i32::from(semantics.casts_shadow),
+            i32::from(semantics.decorative),
+        ]);
         self.count(model.polygons().len());
         for polygon in model.polygons().iter() {
             self.bytes(&polygon.color);
             self.int(i64::from(polygon.glass));
             self.int(i64::from(polygon.paint as u8));
             self.int(i64::from(polygon.light as u8));
+            self.ints([
+                i32::from(polygon.surface.road),
+                i32::from(polygon.surface.outline),
+                polygon.surface.legacy_shading,
+                polygon.surface.legacy_facing,
+            ]);
             self.count(polygon.vertices.len());
             for vertex in &polygon.vertices {
                 self.ints(*vertex);
@@ -348,7 +359,12 @@ impl ContentHash {
         self.count(model.wheels().len());
         for wheel in model.wheels().iter() {
             self.ints(wheel.center);
-            self.ints([wheel.width, wheel.height, i32::from(wheel.steering)]);
+            self.ints([
+                wheel.width,
+                wheel.height,
+                i32::from(wheel.steering),
+                wheel.legacy_shading,
+            ]);
         }
         self.count(model.trackers().len());
         for tracker in model.trackers() {

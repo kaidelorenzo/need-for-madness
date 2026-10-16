@@ -173,6 +173,7 @@ mod tests {
                     glass: false,
                     paint: PaintChannel::Fixed,
                     light: crate::model::LightChannel::None,
+                    surface: crate::model::SurfaceSemantics::default(),
                 },
                 Polygon {
                     vertices: vec![
@@ -185,6 +186,7 @@ mod tests {
                     glass: false,
                     paint: PaintChannel::Fixed,
                     light: crate::model::LightChannel::None,
+                    surface: crate::model::SurfaceSemantics::default(),
                 },
             ]
             .into(),

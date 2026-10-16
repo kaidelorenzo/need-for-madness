@@ -234,6 +234,7 @@ mod tests {
                     glass: false,
                     paint: PaintChannel::Fixed,
                     light: crate::model::LightChannel::None,
+                    surface: crate::model::SurfaceSemantics::default(),
                 }]
                 .into(),
                 max_radius: 220,
@@ -253,6 +254,7 @@ mod tests {
                 glass: false,
                 paint: PaintChannel::Fixed,
                 light: crate::model::LightChannel::None,
+                surface: crate::model::SurfaceSemantics::default(),
             }]
             .into();
             let mut a = Mad {

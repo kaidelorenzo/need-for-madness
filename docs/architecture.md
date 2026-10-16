@@ -133,9 +133,13 @@ projected-size multiplier independently of pixel density and aspect ratio.
 
 `Model` decodes common RAD geometry, wheel dimensions and rim styling,
 object-local collision trackers, and the original primary/secondary paint,
-glass, front-light, and rear-light declarations. Each non-glass polygon retains
-a fixed, primary, or secondary semantic channel; rendering can replace the two
-paint channels without tinting glass or authored detail colors.
+glass, front-light, rear-light, road, outline, shadow, and decorative
+declarations. Each non-glass polygon retains a fixed, primary, or secondary
+semantic channel; rendering can replace the two paint channels without tinting
+glass or authored detail colors. Original `gr`, `fs`, and `gwgr` values remain
+immutable presentation metadata. They documented painter shading, face-order,
+and generated-wheel shading hints; modern normals, depth testing, and PBR replace
+those camera-dependent algorithms rather than putting them into simulation.
 Car decoding requires four wheels; stage objects may have none.
 `CarDefinition` combines that model with immutable handling stats. Built-in stats
 come from `CarDefine.java`; custom `stat()`/`physics()` conversion is isolated in
@@ -182,7 +186,11 @@ presentation-only roll state derived from vehicle speed. Their modern tire, hub,
 spoke, and cap meshes use the model's authored rim color, size, and depth. Car
 and stage models split opaque, transparent glass, front-light, and rear-light
 polygons into separate meshes. Glass uses a blended reflective material; lights
-use distinct HDR emissive materials. Damage rebuilds every car surface from the
+use distinct HDR emissive materials. The model-wide `shadow` declaration controls
+Bevy shadow casting for the full mesh assembly, while decorative scenery remains
+tagged for render-only quality policy. Bevy does not draw the old polygon-outline
+pass, so `road` and `noOutline` need no replacement draw state beyond their
+retained semantic metadata. Damage rebuilds every car surface from the
 same deformed polygon snapshot. `VisualModel` also caches the last authoritative
 damage magnitude so a damage-only change refreshes the meshes even when it does
 not noticeably move a vertex. Normalized wear darkens and desaturates body and
@@ -398,9 +406,6 @@ a qualification target until the same tests pass on every target.
 
 ## Remaining presentation work
 
-- Decode and render the remaining meaningful RAD surface directives, including
-  `fs`, `gr`, `gwgr`, `shadow`, `decorative`, `road`, and `noOutline`, while
-  keeping painter-specific state out of physics.
 - Spatialize nearby opponent engine and impact audio; current effects are mixed
   for the local car.
 - Replace the minimal finish, elimination, and destruction HUD treatment with

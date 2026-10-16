@@ -26,6 +26,38 @@ pub enum LightChannel {
     Rear,
 }
 
+/// Authored surface intent retained from RAD without carrying the original
+/// camera-dependent painter algorithm into simulation or presentation.
+#[derive(Clone, Copy, Debug, PartialEq, Eq)]
+pub struct SurfaceSemantics {
+    /// The polygon belongs to a driveable road surface. In the Java renderer
+    /// this primarily selected an outline treatment.
+    pub road: bool,
+    /// The Java renderer drew a polygon edge unless this was disabled.
+    pub outline: bool,
+    /// Original `gr` classification used by painter shading and distance tests.
+    pub legacy_shading: i32,
+    /// Original `fs` face-order hint used by painter orientation tests.
+    pub legacy_facing: i32,
+}
+impl Default for SurfaceSemantics {
+    fn default() -> Self {
+        Self {
+            road: false,
+            outline: true,
+            legacy_shading: 0,
+            legacy_facing: 0,
+        }
+    }
+}
+
+/// Model-wide presentation classification from the original RAD file.
+#[derive(Clone, Copy, Debug, Default, PartialEq, Eq)]
+pub struct ModelSemantics {
+    pub casts_shadow: bool,
+    pub decorative: bool,
+}
+
 #[derive(Clone, Debug, PartialEq, Eq)]
 pub struct Polygon {
     pub vertices: Vec<[i32; 3]>,
@@ -33,6 +65,7 @@ pub struct Polygon {
     pub glass: bool,
     pub paint: PaintChannel,
     pub light: LightChannel,
+    pub surface: SurfaceSemantics,
 }
 #[derive(Clone, Copy, Debug, PartialEq, Eq)]
 pub struct Wheel {
@@ -40,6 +73,8 @@ pub struct Wheel {
     pub width: i32,
     pub height: i32,
     pub steering: bool,
+    /// Original `gwgr` painter-shading hint for generated wheel polygons.
+    pub legacy_shading: i32,
 }
 #[derive(Clone, Copy, Debug, PartialEq, Eq)]
 pub struct RimStyle {
@@ -65,6 +100,7 @@ pub struct Model {
     trackers: Arc<[Tracker]>,
     paint_colors: [Option<[u8; 3]>; 2],
     rim_style: RimStyle,
+    semantics: ModelSemantics,
 }
 #[derive(Clone, Debug, PartialEq, Eq, thiserror::Error)]
 #[error("content line {line}: {message}")]
@@ -94,6 +130,9 @@ struct Decoder {
     skipping_track: bool,
     paint_colors: [Option<[u8; 3]>; 2],
     rim_style: RimStyle,
+    semantics: ModelSemantics,
+    road: bool,
+    wheel_shading: i32,
 }
 impl Model {
     pub(crate) fn generated(polygons: Vec<Polygon>) -> Self {
@@ -110,13 +149,14 @@ impl Model {
             trackers: Arc::from([]),
             paint_colors: [None; 2],
             rim_style: RimStyle::default(),
+            semantics: ModelSemantics::default(),
         }
     }
 
-    /// Decode body polygons, semantic paint channels, inherited color/glass,
-    /// scale directives, collision trackers, and four wheel placements. Custom
-    /// handling is decoded separately by `CarDefinition`; dynamic rendering and
-    /// rim styling stay outside simulation.
+    /// Decode body polygons, semantic paint and surface metadata, inherited
+    /// color/glass, scale directives, collision trackers, and four wheel
+    /// placements. Custom handling is decoded separately by `CarDefinition`;
+    /// dynamic rendering stays outside simulation.
     /// # Errors
     /// Rejects malformed recognized commands, incomplete geometry, unsupported
     /// simulation blocks, excessive coordinates, and oversized model content.
@@ -155,6 +195,9 @@ impl Model {
             skipping_track: false,
             paint_colors: [None; 2],
             rim_style: RimStyle::default(),
+            semantics: ModelSemantics::default(),
+            road: false,
+            wheel_shading: 0,
         };
         for (index, line) in source.lines().enumerate() {
             decoder.line(line.trim(), index + 1)?;
@@ -174,6 +217,7 @@ impl Model {
             trackers: decoder.trackers.into(),
             paint_colors: decoder.paint_colors,
             rim_style: decoder.rim_style,
+            semantics: decoder.semantics,
         })
     }
     #[must_use]
@@ -204,6 +248,10 @@ impl Model {
     pub fn rim_style(&self) -> RimStyle {
         self.rim_style
     }
+    #[must_use]
+    pub fn semantics(&self) -> ModelSemantics {
+        self.semantics
+    }
 }
 impl Decoder {
     fn line(&mut self, line: &str, number: usize) -> Result<(), ModelError> {
@@ -214,17 +262,11 @@ impl Decoder {
         if self.track_line(line, number)? {
             return Ok(());
         }
+        if self.surface_line(line, number)? {
+            return Ok(());
+        }
         if line.starts_with("<p>") {
-            if self.current.is_some() || self.polygons.len() >= 210 {
-                return Err(error("nested or excessive polygons"));
-            }
-            self.current = Some(Polygon {
-                vertices: Vec::new(),
-                color: self.color,
-                glass: self.glass,
-                paint: PaintChannel::Fixed,
-                light: LightChannel::None,
-            });
+            self.start_polygon(number)?;
         } else if line.starts_with("</p>") {
             self.finish_polygon(number)?;
         } else if line == "gshadow" || line == "gshadow()" {
@@ -297,12 +339,64 @@ impl Decoder {
                     return Err(error("custom handling blocks need a separate decoder"));
                 }
                 "w" => self.wheel(values(line, number)?, number)?,
-                "fs" | "gr" | "gwgr" | "shadow" | "disp" | "disline" | "grounded" | "newstone"
-                | "stonecold" | "decorative" | "road" | "notroad" | "noOutline" => {}
+                "disp" | "disline" | "grounded" | "newstone" | "stonecold" => {}
                 _ => return Err(error("unsupported RAD command")),
             }
         }
         Ok(())
+    }
+    fn start_polygon(&mut self, number: usize) -> Result<(), ModelError> {
+        if self.current.is_some() || self.polygons.len() >= 210 {
+            return Err(ModelError::new(number, "nested or excessive polygons"));
+        }
+        self.current = Some(Polygon {
+            vertices: Vec::new(),
+            color: self.color,
+            glass: self.glass,
+            paint: PaintChannel::Fixed,
+            light: LightChannel::None,
+            surface: SurfaceSemantics {
+                road: self.road,
+                ..SurfaceSemantics::default()
+            },
+        });
+        Ok(())
+    }
+    fn surface_line(&mut self, line: &str, number: usize) -> Result<bool, ModelError> {
+        let key = line.split_once('(').map_or(line, |(key, _)| key);
+        let error = |message| ModelError::new(number, message);
+        match key {
+            "gr" | "fs" => {
+                let [value] = values(line, number)?;
+                let surface = &mut self
+                    .current
+                    .as_mut()
+                    .ok_or_else(|| error("surface hint outside polygon"))?
+                    .surface;
+                if key == "gr" {
+                    surface.legacy_shading = value;
+                } else {
+                    surface.legacy_facing = value;
+                }
+            }
+            "gwgr" => {
+                let [value] = values(line, number)?;
+                self.wheel_shading = value;
+            }
+            "shadow" => self.semantics.casts_shadow = true,
+            "decorative" => self.semantics.decorative = true,
+            "road" => self.road = true,
+            "notroad" => self.road = false,
+            "noOutline" => {
+                self.current
+                    .as_mut()
+                    .ok_or_else(|| error("noOutline outside polygon"))?
+                    .surface
+                    .outline = false;
+            }
+            _ => return Ok(false),
+        }
+        Ok(true)
     }
     fn set_light(&mut self, key: &str) {
         if let Some(polygon) = &mut self.current {
@@ -327,6 +421,8 @@ impl Decoder {
                 "polygon needs at least three vertices",
             ));
         }
+        // ContO passes the current model-wide road switch to Plane at `</p>`.
+        polygon.surface.road = self.road;
         if !polygon.glass {
             if self.paint_colors[0] == Some(polygon.color) {
                 polygon.paint = PaintChannel::Primary;
@@ -469,6 +565,7 @@ impl Decoder {
             width: coordinate(values[4] as f32 * self.scale * self.width, line)?,
             height,
             steering: values[3] == 11,
+            legacy_shading: self.wheel_shading,
         });
         self.wheels += 1;
         Ok(())

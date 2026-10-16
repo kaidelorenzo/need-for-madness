@@ -12,7 +12,7 @@
 )]
 use crate::{
     legacy_physics::Tracker,
-    model::{Model, PaintChannel, Polygon},
+    model::{Model, PaintChannel, Polygon, SurfaceSemantics},
 };
 use std::sync::Arc;
 struct Random(u64);
@@ -65,6 +65,7 @@ pub(crate) fn generate(
             glass: false,
             paint: PaintChannel::Fixed,
             light: crate::model::LightChannel::None,
+            surface: SurfaceSemantics::default(),
         });
         let mut tracker = Tracker {
             x: 0,
@@ -115,6 +116,7 @@ pub(crate) fn generate(
         glass: false,
         paint: PaintChannel::Fixed,
         light: crate::model::LightChannel::None,
+        surface: SurfaceSemantics::default(),
     });
     trackers.push(Tracker {
         x: (bounds_x[0] + bounds_x[1]) / 2 + position[0],

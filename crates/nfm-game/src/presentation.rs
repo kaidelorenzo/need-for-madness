@@ -15,7 +15,10 @@ use bevy::{
     core_pipeline::tonemapping::{DebandDither, Tonemapping},
 };
 use camera_shake::ImpactShake;
-use nfm_sim::race::{PlayerId, Track};
+use nfm_sim::{
+    model::ModelSemantics,
+    race::{PlayerId, Track},
+};
 
 const LEGACY_SCALE: f32 = 0.01;
 const ORIGINAL_FOCAL_LENGTH: f32 = 400.0;
@@ -169,6 +172,9 @@ pub(super) struct RaceHud;
 pub(super) struct CountdownHud;
 #[derive(Component)]
 struct AtmosphereAnchor;
+/// Render-only classification retained for future scenery culling/quality policy.
+#[derive(Component)]
+struct DecorativeVisual;
 
 pub(super) fn setup(
     mut commands: Commands,
@@ -427,6 +433,9 @@ pub(super) fn sync_cars(
             let rims = race.definition.cars()[usize::from(car.id.0)]
                 .model()
                 .rim_style();
+            let semantics = race.definition.cars()[usize::from(car.id.0)]
+                .model()
+                .semantics();
             let maximum_damage = race.definition.cars()[usize::from(car.id.0)].maximum_damage();
             spawn_car(
                 &mut commands,
@@ -434,6 +443,7 @@ pub(super) fn sync_cars(
                 &mut materials,
                 car,
                 rims,
+                semantics,
                 maximum_damage,
             );
         }
@@ -445,15 +455,11 @@ fn spawn_car(
     materials: &mut Assets<StandardMaterial>,
     snapshot: &nfm_sim::race::CarSnapshot,
     rims: nfm_sim::model::RimStyle,
+    semantics: ModelSemantics,
     maximum_damage: i32,
 ) {
     let id = snapshot.id.0;
-    let surface_materials = [
-        materials.add(car_material()),
-        materials.add(glass_material()),
-        materials.add(light_material(nfm_sim::model::LightChannel::Front)),
-        materials.add(light_material(nfm_sim::model::LightChannel::Rear)),
-    ];
+    let surface_materials = car_surface_materials(materials);
     let tire = materials.add(Color::srgb(0.035, 0.035, 0.035));
     let rim = materials.add(rim_material(rims.color));
     let polygons = snapshot.body.polygons.clone();
@@ -484,11 +490,14 @@ fn spawn_car(
                 .zip(surface_materials)
                 .zip(ModelSurface::ALL)
             {
-                car.spawn((
+                let mut surface_entity = car.spawn((
                     Mesh3d(mesh),
                     MeshMaterial3d(material),
                     Name::new(format!("{surface:?}")),
                 ));
+                if !semantics.casts_shadow {
+                    surface_entity.insert(bevy::light::NotShadowCaster);
+                }
             }
             for wheel in snapshot.wheels.iter() {
                 let radius = (wheel.height as f32 * 1.3 / 100.0).max(0.01);
@@ -506,7 +515,7 @@ fn spawn_car(
                     width * 1.06,
                     rim_radius * 0.14,
                 ));
-                car.spawn((
+                let mut wheel_entity = car.spawn((
                     WheelVisual {
                         car: PlayerId(id),
                         steering: wheel.steering,
@@ -517,24 +526,48 @@ fn spawn_car(
                     MeshMaterial3d(tire.clone()),
                     Transform::from_translation(model_position(wheel.center))
                         .with_rotation(wheel_rotation(0.0, 0.0, wheel.steering)),
-                ))
-                .with_children(|assembly| {
-                    assembly.spawn((Mesh3d(hub), MeshMaterial3d(tire.clone())));
+                ));
+                if !semantics.casts_shadow {
+                    wheel_entity.insert(bevy::light::NotShadowCaster);
+                }
+                wheel_entity.with_children(|assembly| {
+                    let mut hub_entity =
+                        assembly.spawn((Mesh3d(hub), MeshMaterial3d(tire.clone())));
+                    if !semantics.casts_shadow {
+                        hub_entity.insert(bevy::light::NotShadowCaster);
+                    }
                     for angle in [
                         0.0,
                         std::f32::consts::FRAC_PI_3,
                         2.0 * std::f32::consts::FRAC_PI_3,
                     ] {
-                        assembly.spawn((
+                        let mut spoke_entity = assembly.spawn((
                             Mesh3d(spoke.clone()),
                             MeshMaterial3d(rim.clone()),
                             Transform::from_rotation(Quat::from_rotation_y(angle)),
                         ));
+                        if !semantics.casts_shadow {
+                            spoke_entity.insert(bevy::light::NotShadowCaster);
+                        }
                     }
-                    assembly.spawn((Mesh3d(cap), MeshMaterial3d(rim.clone())));
+                    let mut cap_entity = assembly.spawn((Mesh3d(cap), MeshMaterial3d(rim.clone())));
+                    if !semantics.casts_shadow {
+                        cap_entity.insert(bevy::light::NotShadowCaster);
+                    }
                 });
             }
         });
+}
+
+fn car_surface_materials(
+    materials: &mut Assets<StandardMaterial>,
+) -> [Handle<StandardMaterial>; ModelSurface::COUNT] {
+    [
+        materials.add(car_material()),
+        materials.add(glass_material()),
+        materials.add(light_material(nfm_sim::model::LightChannel::Front)),
+        materials.add(light_material(nfm_sim::model::LightChannel::Rear)),
+    ]
 }
 
 fn car_material() -> StandardMaterial {
@@ -970,17 +1003,23 @@ fn spawn_original_track(
             })
             .clone();
         let position = world_position(object.position);
-        commands
-            .spawn((
-                Transform::from_translation(position)
-                    .with_rotation(Quat::from_rotation_y((object.yaw as f32).to_radians())),
-                Visibility::default(),
-            ))
-            .with_children(|object| {
-                for (mesh, material) in surface_meshes.into_iter().zip(surface_materials.clone()) {
-                    object.spawn((Mesh3d(mesh), MeshMaterial3d(material)));
+        let object_model_semantics = object.model.semantics();
+        let mut object_entity = commands.spawn((
+            Transform::from_translation(position)
+                .with_rotation(Quat::from_rotation_y((object.yaw as f32).to_radians())),
+            Visibility::default(),
+        ));
+        if object_model_semantics.decorative {
+            object_entity.insert(DecorativeVisual);
+        }
+        object_entity.with_children(|object| {
+            for (mesh, material) in surface_meshes.into_iter().zip(surface_materials.clone()) {
+                let mut surface_entity = object.spawn((Mesh3d(mesh), MeshMaterial3d(material)));
+                if !object_model_semantics.casts_shadow {
+                    surface_entity.insert(bevy::light::NotShadowCaster);
                 }
-            });
+            }
+        });
     }
     let (min, max) = track_bounds(track);
     let center = (min + max) / 2.0;
@@ -1206,6 +1245,7 @@ mod camera_tests {
             glass: false,
             paint: nfm_sim::model::PaintChannel::Fixed,
             light: nfm_sim::model::LightChannel::None,
+            surface: nfm_sim::model::SurfaceSemantics::default(),
         };
 
         let before = car_mesh(
@@ -1325,6 +1365,7 @@ mod camera_tests {
             glass: false,
             paint: channel,
             light: nfm_sim::model::LightChannel::None,
+            surface: nfm_sim::model::SurfaceSemantics::default(),
         };
         assert_eq!(
             painted_color(&polygon(PaintChannel::Primary), paint),
@@ -1351,6 +1392,7 @@ mod camera_tests {
             glass: false,
             paint: PaintChannel::Fixed,
             light: nfm_sim::model::LightChannel::None,
+            surface: nfm_sim::model::SurfaceSemantics::default(),
         };
         let road = polygon(vec![[0, 0, 0], [10, 0, 0], [10, 0, 10], [0, 0, 10]]);
         let neighbor = polygon(vec![[10, 0, 0], [20, 0, 0], [20, 0, 10], [10, 0, 10]]);
