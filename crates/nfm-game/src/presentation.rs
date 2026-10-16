@@ -20,6 +20,8 @@ const ORIGINAL_VIEWPORT_HEIGHT: f32 = 450.0;
 const FOLLOW_DISTANCE: f32 = 8.0;
 const FOLLOW_HEIGHT: f32 = 2.5;
 const FOLLOW_PITCH_DEGREES: f32 = 10.0;
+const LEGACY_TICKS_PER_SECOND: f32 = 30.0;
+const COPLANAR_LAYER_HEIGHT: f32 = 0.02;
 
 #[derive(Clone, Copy, Debug, PartialEq, Eq)]
 struct CarPaint {
@@ -114,6 +116,13 @@ impl Plugin for PresentationPlugin {
 }
 #[derive(Component)]
 pub(super) struct CarVisual(PlayerId);
+#[derive(Component)]
+pub(super) struct WheelVisual {
+    car: PlayerId,
+    steering: bool,
+    radius: f32,
+    roll: f32,
+}
 #[derive(Component)]
 pub(super) struct VisualModel(std::sync::Arc<[nfm_sim::model::Polygon]>);
 #[derive(Component)]
@@ -306,15 +315,22 @@ fn spawn_car(
         ))
         .with_children(|car| {
             for wheel in snapshot.wheels.iter() {
+                let radius = (wheel.height as f32 * 1.3 / 100.0).max(0.01);
                 let mesh = meshes.add(Cylinder::new(
-                    wheel.height as f32 * 1.3 / 100.0,
+                    radius,
                     wheel.width.abs() as f32 * 0.8 / 100.0,
                 ));
                 car.spawn((
+                    WheelVisual {
+                        car: PlayerId(id),
+                        steering: wheel.steering,
+                        radius,
+                        roll: 0.0,
+                    },
                     Mesh3d(mesh),
                     MeshMaterial3d(tire.clone()),
                     Transform::from_translation(model_position(wheel.center))
-                        .with_rotation(Quat::from_rotation_z(std::f32::consts::FRAC_PI_2)),
+                        .with_rotation(wheel_rotation(0.0, 0.0, wheel.steering)),
                 ));
             }
         });
@@ -339,8 +355,10 @@ fn rotation(car: &nfm_sim::race::CarSnapshot) -> Quat {
 }
 pub(super) fn present(
     race: Res<Race>,
+    time: Res<Time>,
     fixed: Res<Time<Fixed>>,
-    mut cars: Query<(&CarVisual, &mut Transform, &Mesh3d, &mut VisualModel)>,
+    mut cars: Query<(&CarVisual, &mut Transform, &Mesh3d, &mut VisualModel), Without<WheelVisual>>,
+    mut wheels: Query<(&mut WheelVisual, &mut Transform), Without<CarVisual>>,
     mut meshes: ResMut<Assets<Mesh>>,
 ) {
     for (visual, mut transform, mesh, mut model) in &mut cars {
@@ -359,6 +377,30 @@ pub(super) fn present(
             model.0.clone_from(&new.body.polygons);
         }
     }
+    for (mut wheel, mut transform) in &mut wheels {
+        let id = usize::from(wheel.car.0);
+        let Some(new) = race.current.cars.get(id) else {
+            continue;
+        };
+        let old = race.previous.cars.get(id).unwrap_or(new);
+        let alpha = fixed.overstep_fraction();
+        let steering = old.body.wxz as f32 + (new.body.wxz - old.body.wxz) as f32 * alpha;
+        let speed = old.physics.speed + (new.physics.speed - old.physics.speed) * alpha;
+        let distance = speed * LEGACY_SCALE * LEGACY_TICKS_PER_SECOND * time.delta_secs();
+        wheel.roll = (wheel.roll - distance / wheel.radius).rem_euclid(std::f32::consts::TAU);
+        transform.rotation = wheel_rotation(steering, wheel.roll, wheel.steering);
+    }
+}
+
+fn wheel_rotation(steering_degrees: f32, roll_radians: f32, steering: bool) -> Quat {
+    let steering = if steering {
+        Quat::from_rotation_y(steering_degrees.to_radians())
+    } else {
+        Quat::IDENTITY
+    };
+    steering
+        * Quat::from_rotation_z(std::f32::consts::FRAC_PI_2)
+        * Quat::from_rotation_y(roll_radians)
 }
 fn camera(
     race: Res<Race>,
@@ -483,9 +525,19 @@ fn painted_color(polygon: &nfm_sim::model::Polygon, paint: Option<CarPaint>) -> 
 }
 
 fn car_mesh(polygons: &[nfm_sim::model::Polygon], paint: Option<CarPaint>) -> Mesh {
+    polygon_mesh(polygons, paint, None)
+}
+
+fn polygon_mesh(
+    polygons: &[nfm_sim::model::Polygon],
+    paint: Option<CarPaint>,
+    vertical_offsets: Option<&[f32]>,
+) -> Mesh {
+    debug_assert!(vertical_offsets.is_none_or(|offsets| offsets.len() == polygons.len()));
     let mut positions = Vec::new();
     let mut colors = Vec::new();
-    for polygon in polygons {
+    for (index, polygon) in polygons.iter().enumerate() {
+        let vertical_offset = vertical_offsets.map_or(0.0, |offsets| offsets[index]);
         let color = if polygon.glass {
             Color::srgb(0.12, 0.22, 0.28)
         } else {
@@ -497,7 +549,7 @@ fn car_mesh(polygons: &[nfm_sim::model::Polygon], paint: Option<CarPaint>) -> Me
         for k in 1..polygon.vertices.len() - 1 {
             for index in [0, k, k + 1] {
                 let v = polygon.vertices[index];
-                positions.push(model_position(v).to_array());
+                positions.push((model_position(v) + Vec3::Y * vertical_offset).to_array());
                 colors.push(color);
             }
         }
@@ -509,6 +561,71 @@ fn car_mesh(polygons: &[nfm_sim::model::Polygon], paint: Option<CarPaint>) -> Me
     .with_inserted_attribute(Mesh::ATTRIBUTE_POSITION, positions)
     .with_inserted_attribute(Mesh::ATTRIBUTE_COLOR, colors)
     .with_computed_normals()
+}
+
+fn horizontal_y(polygon: &nfm_sim::model::Polygon) -> Option<i32> {
+    let y = polygon.vertices.first()?[1];
+    polygon
+        .vertices
+        .iter()
+        .all(|vertex| vertex[1] == y)
+        .then_some(y)
+}
+
+fn separated_on_axis(
+    a: &nfm_sim::model::Polygon,
+    b: &nfm_sim::model::Polygon,
+    axis: [i64; 2],
+) -> bool {
+    let project = |polygon: &nfm_sim::model::Polygon| {
+        polygon
+            .vertices
+            .iter()
+            .map(|vertex| i64::from(vertex[0]) * axis[0] + i64::from(vertex[2]) * axis[1])
+            .fold((i64::MAX, i64::MIN), |(min, max), value| {
+                (min.min(value), max.max(value))
+            })
+    };
+    let (a_min, a_max) = project(a);
+    let (b_min, b_max) = project(b);
+    a_max <= b_min || b_max <= a_min
+}
+
+fn coplanar_overlaps(a: &nfm_sim::model::Polygon, b: &nfm_sim::model::Polygon) -> bool {
+    if horizontal_y(a).is_none() || horizontal_y(a) != horizontal_y(b) {
+        return false;
+    }
+    for polygon in [a, b] {
+        for index in 0..polygon.vertices.len() {
+            let start = polygon.vertices[index];
+            let end = polygon.vertices[(index + 1) % polygon.vertices.len()];
+            let axis = [i64::from(end[2] - start[2]), i64::from(start[0] - end[0])];
+            if axis != [0, 0] && separated_on_axis(a, b, axis) {
+                return false;
+            }
+        }
+    }
+    true
+}
+
+fn coplanar_layers(polygons: &[nfm_sim::model::Polygon]) -> Vec<u16> {
+    let mut layers = vec![0_u16; polygons.len()];
+    for index in 0..polygons.len() {
+        layers[index] = (0..index)
+            .filter(|previous| coplanar_overlaps(&polygons[index], &polygons[*previous]))
+            .map(|previous| layers[previous] + 1)
+            .max()
+            .unwrap_or(0);
+    }
+    layers
+}
+
+fn track_mesh(polygons: &[nfm_sim::model::Polygon]) -> Mesh {
+    let offsets = coplanar_layers(polygons)
+        .into_iter()
+        .map(|layer| f32::from(layer) * COPLANAR_LAYER_HEIGHT)
+        .collect::<Vec<_>>();
+    polygon_mesh(polygons, None, Some(&offsets))
 }
 
 fn spawn_original_track(
@@ -532,7 +649,7 @@ fn spawn_original_track(
         let key = std::sync::Arc::as_ptr(&object.model) as usize;
         let mesh = cache
             .entry(key)
-            .or_insert_with(|| meshes.add(car_mesh(object.model.polygons(), None)))
+            .or_insert_with(|| meshes.add(track_mesh(object.model.polygons())))
             .clone();
         let position = world_position(object.position);
         min = min.min(Vec2::new(position.x, position.z));
@@ -567,8 +684,10 @@ fn ground_material(color: [u8; 3]) -> StandardMaterial {
 #[cfg(test)]
 mod camera_tests {
     use super::{
-        CameraSettings, CarPaint, FOLLOW_DISTANCE, FOLLOW_HEIGHT, FOLLOW_PITCH_DEGREES, camera,
-        car_material, car_mesh, follow_transform, ground_material, painted_color, pose_rotation,
+        COPLANAR_LAYER_HEIGHT, CameraSettings, CarPaint, FOLLOW_DISTANCE, FOLLOW_HEIGHT,
+        FOLLOW_PITCH_DEGREES, camera, car_material, car_mesh, coplanar_layers, coplanar_overlaps,
+        follow_transform, ground_material, painted_color, pose_rotation, track_mesh,
+        wheel_rotation,
     };
 
     #[test]
@@ -649,6 +768,20 @@ mod camera_tests {
     }
 
     #[test]
+    fn wheel_rotation_steers_only_declared_wheels_and_rolls_around_the_axle() {
+        use bevy::prelude::*;
+        let axle = Vec3::Y;
+        let tread_marker = Vec3::Z;
+        let straight = wheel_rotation(0.0, 0.0, true);
+        let steered = wheel_rotation(30.0, 0.0, true);
+        let fixed = wheel_rotation(30.0, 0.0, false);
+        let rolled = wheel_rotation(0.0, 1.0, true);
+        assert!((steered * axle).distance(straight * axle) > 0.1);
+        assert!((fixed * axle).distance(straight * axle) < f32::EPSILON);
+        assert!((rolled * tread_marker).distance(straight * tread_marker) > 0.1);
+    }
+
+    #[test]
     fn player_paint_changes_only_semantic_paint_channels() {
         use nfm_sim::model::{PaintChannel, Polygon};
         let paint = Some(CarPaint {
@@ -673,6 +806,54 @@ mod camera_tests {
             painted_color(&polygon(PaintChannel::Fixed), paint),
             [10, 20, 30]
         );
+    }
+
+    #[test]
+    fn later_overlapping_road_polygons_are_lifted_without_lifting_neighbors() {
+        use bevy::mesh::VertexAttributeValues;
+        use bevy::prelude::Mesh;
+        use nfm_sim::model::{PaintChannel, Polygon};
+        let polygon = |vertices| Polygon {
+            vertices,
+            color: [100; 3],
+            glass: false,
+            paint: PaintChannel::Fixed,
+        };
+        let road = polygon(vec![[0, 0, 0], [10, 0, 0], [10, 0, 10], [0, 0, 10]]);
+        let neighbor = polygon(vec![[10, 0, 0], [20, 0, 0], [20, 0, 10], [10, 0, 10]]);
+        let marking = polygon(vec![[2, 0, 2], [8, 0, 2], [8, 0, 8], [2, 0, 8]]);
+        assert!(!coplanar_overlaps(&road, &neighbor));
+        assert!(coplanar_overlaps(&road, &marking));
+
+        let mesh = track_mesh(&[road, neighbor, marking]);
+        let Some(VertexAttributeValues::Float32x3(positions)) =
+            mesh.attribute(Mesh::ATTRIBUTE_POSITION)
+        else {
+            panic!("track mesh needs positions");
+        };
+        assert!(
+            positions[..12]
+                .iter()
+                .all(|position| position[1].abs() < f32::EPSILON)
+        );
+        assert!(
+            positions[12..]
+                .iter()
+                .all(|position| (position[1] - COPLANAR_LAYER_HEIGHT).abs() < f32::EPSILON)
+        );
+    }
+
+    #[test]
+    fn original_start_road_contains_bounded_coplanar_overlay_layers() {
+        let model =
+            nfm_sim::model::Model::parse_object(include_str!("../../../assets/models/sroad.rad"))
+                .unwrap();
+        let highest = coplanar_layers(model.polygons())
+            .into_iter()
+            .max()
+            .unwrap_or(0);
+        assert!(highest > 0, "start-grid markings need an overlay layer");
+        assert!(highest <= 4, "unexpected coplanar layer count: {highest}");
     }
 
     #[test]

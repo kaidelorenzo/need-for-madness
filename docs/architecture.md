@@ -174,6 +174,10 @@ never depends on a wall clock.
 The renderer consumes loaded object models and snapshot car geometry/wheels.
 Player slots select deterministic paint palettes, applied only to semantic paint
 channels while damaged vertex geometry continues to update normally.
+Track mesh construction gives later overlapping coplanar polygons a small visual
+layer offset, preserving RAD road markings without changing source geometry or
+collision. Wheel child entities interpolate the snapshot steering angle and keep
+presentation-only roll state derived from vehicle speed.
 It owns disposable mesh/material caches and never creates physics definitions.
 Pointer identity is allowed only as a render-cache key, never a content hash or
 simulation decision.
