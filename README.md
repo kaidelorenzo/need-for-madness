@@ -101,10 +101,12 @@ leaving emissive light surfaces readable; repairs restore both geometry and the
 pristine authored colors. This wear is presentation-only and does not alter
 collision or damage calculations.
 
-Original stage fog color, visibility distance, density, cloud color, coverage,
-and height are decoded as immutable environment metadata. Bevy renders authored
-distance fog and a camera-following procedural cloud layer suitable for the
-large original courses.
+Original stage color snapping, ground texture palette, mountain seed, fog,
+visibility distance, density, and cloud settings are decoded as immutable
+environment metadata. A small provenance-linked compatibility module preserves
+the original Java RNG, ground-color math, and mountain silhouettes. Bevy turns
+that output into vertex-colored terrain, a modern 3D horizon, distance fog, and
+a camera-following cloud layer suitable for the large original courses.
 
 30 Hz remains the Java fidelity baseline. Higher-rate handling is experimental:
 normal driving is covered by equal-time tests, but jump-heavy recordings can

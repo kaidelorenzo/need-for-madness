@@ -173,14 +173,12 @@ pub(super) fn setup(
     track: Res<Track>,
     camera_settings: Res<CameraSettings>,
 ) {
-    commands.insert_resource(ClearColor(Color::srgb_u8(
-        track.sky[0],
-        track.sky[1],
-        track.sky[2],
-    )));
+    let sky = nfm_sim::scenery::snapped_color(track.sky, track.scenery.color_snap);
+    commands.insert_resource(ClearColor(Color::srgb_u8(sky[0], sky[1], sky[2])));
     effects::prepare(&mut commands, &mut meshes, &mut materials);
     spawn_clouds(&mut commands, &mut meshes, &mut materials, &track);
     spawn_track(&mut commands, &mut meshes, &mut materials, &track);
+    spawn_mountains(&mut commands, &mut meshes, &mut materials, &track);
     commands.spawn((
         DirectionalLight {
             illuminance: 18000.0,
@@ -202,7 +200,7 @@ pub(super) fn setup(
         DebandDither::Enabled,
         // Sky-tinted fill keeps shadow detail visible at the outdoor exposure.
         AmbientLight {
-            color: Color::srgb_u8(track.sky[0], track.sky[1], track.sky[2]),
+            color: Color::srgb_u8(sky[0], sky[1], sky[2]),
             brightness: 1500.0,
             ..default()
         },
@@ -260,7 +258,8 @@ fn spawn_clouds(
         return;
     }
     let mesh = meshes.add(Sphere::new(1.0));
-    let [r, g, b] = track.atmosphere.clouds;
+    let [r, g, b] =
+        nfm_sim::scenery::snapped_color(track.atmosphere.clouds, track.scenery.color_snap);
     let material = materials.add(StandardMaterial {
         base_color: Color::srgba_u8(r, g, b, 90 + track.atmosphere.cloud_coverage * 10),
         alpha_mode: AlphaMode::Blend,
@@ -311,13 +310,9 @@ fn stage_fog(track: &Track) -> bevy::pbr::DistanceFog {
     let end = (track.atmosphere.fade_from as f32 * LEGACY_SCALE).max(10.0);
     let density = f32::from(track.atmosphere.density);
     let start = end * (0.78 - density * 0.035).clamp(0.3, 0.78);
+    let fog = nfm_sim::scenery::snapped_color(track.atmosphere.fog, track.scenery.color_snap);
     bevy::pbr::DistanceFog {
-        color: Color::srgba_u8(
-            track.atmosphere.fog[0],
-            track.atmosphere.fog[1],
-            track.atmosphere.fog[2],
-            235,
-        ),
+        color: Color::srgba_u8(fog[0], fog[1], fog[2], 235),
         directional_light_color: Color::srgba(1.0, 0.92, 0.78, 0.35),
         directional_light_exponent: 24.0,
         falloff: bevy::pbr::FogFalloff::Linear { start, end },
@@ -958,8 +953,6 @@ fn spawn_original_track(
         materials.add(light_material(nfm_sim::model::LightChannel::Front)),
         materials.add(light_material(nfm_sim::model::LightChannel::Rear)),
     ];
-    let mut min = Vec2::splat(0.0);
-    let mut max = min;
     for object in &track.objects {
         // Pointer identity is only a disposable render-cache key, never a simulation input.
         let key = std::sync::Arc::as_ptr(&object.model) as usize;
@@ -971,8 +964,6 @@ fn spawn_original_track(
             })
             .clone();
         let position = world_position(object.position);
-        min = min.min(Vec2::new(position.x, position.z));
-        max = max.max(Vec2::new(position.x, position.z));
         commands
             .spawn((
                 Transform::from_translation(position)
@@ -985,13 +976,155 @@ fn spawn_original_track(
                 }
             });
     }
+    let (min, max) = track_bounds(track);
     let center = (min + max) / 2.0;
     let size = max - min + Vec2::splat(200.0);
-    let ground = materials.add(ground_material(track.ground));
     commands.spawn((
-        Mesh3d(meshes.add(Cuboid::new(size.x, 0.2, size.y))),
-        MeshMaterial3d(ground),
-        Transform::from_xyz(center.x, -0.11, center.y),
+        Mesh3d(meshes.add(scenery_ground_mesh(center, size, track))),
+        MeshMaterial3d(materials.add(ground_material([255; 3]))),
+    ));
+}
+
+fn track_bounds(track: &Track) -> (Vec2, Vec2) {
+    let mut positions = track.objects.iter().map(|object| {
+        let position = world_position(object.position);
+        Vec2::new(position.x, position.z)
+    });
+    let Some(first) = positions.next() else {
+        return (Vec2::splat(-100.0), Vec2::splat(100.0));
+    };
+    positions.fold((first, first), |(min, max), position| {
+        (min.min(position), max.max(position))
+    })
+}
+
+fn scenery_noise(seed: u32, x: u32, z: u32) -> f32 {
+    let mut value = seed ^ x.wrapping_mul(0x9E37_79B9) ^ z.wrapping_mul(0x85EB_CA6B) ^ 0xC2B2_AE35;
+    value ^= value >> 16;
+    value = value.wrapping_mul(0x7FEB_352D);
+    value ^= value >> 15;
+    f32::from((value & 0xffff) as u16) / f32::from(u16::MAX)
+}
+
+#[allow(clippy::cast_possible_truncation, clippy::cast_sign_loss)]
+fn scenery_ground_mesh(center: Vec2, size: Vec2, track: &Track) -> Mesh {
+    const TILES: usize = 32;
+    let palette = nfm_sim::scenery::ground_palette(
+        track.ground,
+        track.scenery.texture,
+        track.scenery.texture_blend,
+        track.scenery.color_snap,
+    );
+    let min = center - size / 2.0;
+    let tile = size / TILES as f32;
+    let mut positions = Vec::with_capacity(TILES * TILES * 6);
+    let mut colors = Vec::with_capacity(positions.capacity());
+    for z in 0..TILES {
+        for x in 0..TILES {
+            let x0 = min.x + x as f32 * tile.x;
+            let x1 = x0 + tile.x;
+            let z0 = min.y + z as f32 * tile.y;
+            let z1 = z0 + tile.y;
+            let shade = 0.97
+                + scenery_noise(
+                    track.scenery.mountain_seed,
+                    u32::try_from(x).expect("small ground grid"),
+                    u32::try_from(z).expect("small ground grid"),
+                ) * 0.03;
+            let color: [u8; 3] = std::array::from_fn(|channel| {
+                f32::midpoint(
+                    f32::from(palette.patch[channel]) * shade,
+                    f32::from(palette.base[channel]),
+                )
+                .round() as u8
+            });
+            let color = Color::srgb_u8(color[0], color[1], color[2])
+                .to_linear()
+                .to_f32_array();
+            positions.extend([
+                [x0, -0.01, z0],
+                [x1, -0.01, z1],
+                [x1, -0.01, z0],
+                [x0, -0.01, z0],
+                [x0, -0.01, z1],
+                [x1, -0.01, z1],
+            ]);
+            colors.extend([color; 6]);
+        }
+    }
+    Mesh::new(
+        PrimitiveTopology::TriangleList,
+        RenderAssetUsages::MAIN_WORLD | RenderAssetUsages::RENDER_WORLD,
+    )
+    .with_inserted_attribute(Mesh::ATTRIBUTE_POSITION, positions)
+    .with_inserted_attribute(Mesh::ATTRIBUTE_COLOR, colors)
+    .with_computed_normals()
+}
+
+fn spawn_mountains(
+    commands: &mut Commands,
+    meshes: &mut Assets<Mesh>,
+    materials: &mut Assets<StandardMaterial>,
+    track: &Track,
+) {
+    if track.objects.is_empty() || track.scenery.mountain_seed == 0 {
+        return;
+    }
+    let (min, max) = track_bounds(track);
+    let center = (min + max) / 2.0;
+    let half_extent = (max - min) / 2.0;
+    let mountains =
+        nfm_sim::scenery::mountain_strips(track.scenery.mountain_seed, track.scenery.color_snap);
+    let mut positions = Vec::new();
+    let mut colors = Vec::new();
+    for mountain in mountains {
+        let angle = (mountain.angle_degrees as f32).to_radians();
+        // Medium rotated an east-west strip around a northward radius.
+        let tangent = Vec2::new(angle.cos(), angle.sin());
+        let outward = Vec2::new(-tangent.y, tangent.x);
+        let distance = (mountain.distance - 10_000) as f32 / 500.0;
+        let origin = center
+            + Vec2::new(
+                outward.x * (half_extent.x + 25.0 + distance),
+                outward.y * (half_extent.y + 25.0 + distance),
+            );
+        for index in 0..mountain.ridge.len() - 1 {
+            let point = |x: i32, y: i32| {
+                let horizontal = origin + tangent * (x as f32 * LEGACY_SCALE);
+                [horizontal.x, -(y as f32) * LEGACY_SCALE, horizontal.y]
+            };
+            let vertices = [
+                point(mountain.ridge[index][0], mountain.ridge[index][1]),
+                point(mountain.ridge[index + 1][0], mountain.ridge[index + 1][1]),
+                point(mountain.base_x[index + 1], 10),
+                point(mountain.ridge[index][0], mountain.ridge[index][1]),
+                point(mountain.base_x[index + 1], 10),
+                point(mountain.base_x[index], 10),
+            ];
+            let color = mountain.colors[index];
+            let color = Color::srgb_u8(color[0], color[1], color[2])
+                .to_linear()
+                .to_f32_array();
+            positions.extend(vertices);
+            colors.extend([color; 6]);
+        }
+    }
+    let mesh = Mesh::new(
+        PrimitiveTopology::TriangleList,
+        RenderAssetUsages::MAIN_WORLD | RenderAssetUsages::RENDER_WORLD,
+    )
+    .with_inserted_attribute(Mesh::ATTRIBUTE_POSITION, positions)
+    .with_inserted_attribute(Mesh::ATTRIBUTE_COLOR, colors)
+    .with_computed_normals();
+    commands.spawn((
+        Mesh3d(meshes.add(mesh)),
+        MeshMaterial3d(materials.add(StandardMaterial {
+            base_color: Color::WHITE,
+            perceptual_roughness: 1.0,
+            cull_mode: None,
+            double_sided: true,
+            ..default()
+        })),
     ));
 }
 
@@ -1011,8 +1144,8 @@ mod camera_tests {
         COPLANAR_LAYER_HEIGHT, CameraSettings, CarPaint, FOLLOW_DISTANCE, FOLLOW_HEIGHT,
         FOLLOW_PITCH_DEGREES, ModelSurface, camera, car_material, car_mesh, coplanar_layers,
         coplanar_overlaps, damage_fraction, follow_transform, glass_material, ground_material,
-        light_material, painted_color, pose_rotation, rim_material, track_mesh, weathered_color,
-        wheel_rotation,
+        light_material, painted_color, pose_rotation, rim_material, scenery_ground_mesh,
+        track_mesh, weathered_color, wheel_rotation,
     };
 
     #[test]
@@ -1253,6 +1386,30 @@ mod camera_tests {
     #[test]
     fn synthetic_ground_sorts_behind_coplanar_road_markings() {
         assert!(ground_material([185, 210, 205]).depth_bias < 0.0);
+    }
+
+    #[test]
+    fn stage_texture_builds_deterministic_ground_vertex_colors() {
+        use bevy::mesh::VertexAttributeValues;
+        use bevy::prelude::{Mesh, Vec2};
+        let track = nfm_sim::race::Track {
+            ground: [185, 210, 205],
+            scenery: nfm_sim::race::StageScenery {
+                texture: [41, 119, 204],
+                texture_blend: 20,
+                color_snap: [-5, -5, 20],
+                mountain_seed: 99_406,
+            },
+            ..nfm_sim::race::Track::default()
+        };
+        let first = scenery_ground_mesh(Vec2::ZERO, Vec2::splat(200.0), &track);
+        let second = scenery_ground_mesh(Vec2::ZERO, Vec2::splat(200.0), &track);
+        let colors = |mesh: &Mesh| match mesh.attribute(Mesh::ATTRIBUTE_COLOR) {
+            Some(VertexAttributeValues::Float32x4(values)) => values.clone(),
+            other => panic!("unexpected ground color attribute: {other:?}"),
+        };
+        assert_eq!(colors(&first), colors(&second));
+        assert_eq!(colors(&first).len(), 32 * 32 * 6);
     }
 
     #[test]

@@ -14,6 +14,7 @@ pub mod race;
 pub mod rollback;
 pub mod roster;
 mod rules;
+pub mod scenery;
 pub mod stage;
 pub mod world;
 

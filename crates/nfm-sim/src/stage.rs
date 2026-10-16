@@ -68,6 +68,7 @@ impl Track {
     /// Load original stage commands, resolving stage object IDs (10–77) externally.
     /// # Errors
     /// Rejects malformed commands, missing models, missing checkpoints, or excessive content.
+    #[allow(clippy::too_many_lines)]
     pub fn parse_stage(
         source: &str,
         mut resolve: impl FnMut(usize) -> Result<Arc<Model>, ModelError>,
@@ -145,6 +146,9 @@ impl Track {
                 "fog" | "clouds" | "fadefrom" | "density" => {
                     track.set_atmosphere(key, text, number)?;
                 }
+                "snap" | "texture" | "mountains" => {
+                    track.set_scenery(key, text, number)?;
+                }
                 "name" => {
                     track.name = text
                         .split_once('(')
@@ -152,8 +156,7 @@ impl Track {
                         .map_or("Untitled", |(s, _)| s)
                         .replace('|', ",");
                 }
-                "snap" | "texture" | "mountains" | "lightson" | "polys" | "soundtrack"
-                | "stagemaker" | "publish" => {}
+                "lightson" | "polys" | "soundtrack" | "stagemaker" | "publish" => {}
                 _ if !text.contains('(') => {}
                 _ => return Err(ModelError::new(number, "unknown stage command")),
             }
@@ -192,6 +195,27 @@ impl Track {
             _ => {
                 let [density]: [i32; 1] = values(text, number)?;
                 self.atmosphere.density = u8::try_from(density.clamp(0, 10)).unwrap_or(0);
+            }
+        }
+        Ok(())
+    }
+    fn set_scenery(&mut self, key: &str, text: &str, number: usize) -> Result<(), ModelError> {
+        match key {
+            "snap" => {
+                let color: [i32; 3] = values(text, number)?;
+                self.scenery.color_snap = color.map(|value| {
+                    i16::try_from(value.clamp(-255, 255)).expect("clamped scenery color")
+                });
+            }
+            "texture" => {
+                let [r, g, b, blend]: [i32; 4] = values(text, number)?;
+                self.scenery.texture =
+                    [r, g, b].map(|value| u8::try_from(value.clamp(0, 255)).unwrap_or(0));
+                self.scenery.texture_blend = u8::try_from(blend.clamp(20, 60)).unwrap_or(20);
+            }
+            _ => {
+                let [seed]: [i32; 1] = values(text, number)?;
+                self.scenery.mountain_seed = u32::try_from(seed.max(0)).unwrap_or(0);
             }
         }
         Ok(())

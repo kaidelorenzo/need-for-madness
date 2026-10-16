@@ -218,6 +218,10 @@ impl RaceDefinition {
         hash.int(i64::from(track.atmosphere.cloud_coverage));
         hash.ints([track.atmosphere.cloud_height, track.atmosphere.fade_from]);
         hash.int(i64::from(track.atmosphere.density));
+        hash.ints(track.scenery.color_snap.map(i32::from));
+        hash.bytes(&track.scenery.texture);
+        hash.int(i64::from(track.scenery.texture_blend));
+        hash.int(i64::from(track.scenery.mountain_seed));
         hash.count(track.trackers.len());
         for tracker in &track.trackers {
             hash.tracker(tracker);

@@ -66,6 +66,25 @@ impl Default for StageAtmosphere {
     }
 }
 
+/// Authored stage scenery inputs consumed by disposable presentation systems.
+#[derive(Clone, Copy, Debug, PartialEq, Eq)]
+pub struct StageScenery {
+    pub color_snap: [i16; 3],
+    pub texture: [u8; 3],
+    pub texture_blend: u8,
+    pub mountain_seed: u32,
+}
+impl Default for StageScenery {
+    fn default() -> Self {
+        Self {
+            color_snap: [0; 3],
+            texture: [94, 110, 82],
+            texture_blend: 0,
+            mountain_seed: 0,
+        }
+    }
+}
+
 #[derive(Resource, Clone, Debug)]
 pub struct Track {
     pub trackers: Vec<Tracker>,
@@ -80,6 +99,7 @@ pub struct Track {
     pub sky: [u8; 3],
     pub ground: [u8; 3],
     pub atmosphere: StageAtmosphere,
+    pub scenery: StageScenery,
 }
 
 impl Default for Track {
@@ -134,6 +154,7 @@ impl Default for Track {
             sky: [143, 186, 212],
             ground: [94, 110, 82],
             atmosphere: StageAtmosphere::default(),
+            scenery: StageScenery::default(),
         }
     }
 }

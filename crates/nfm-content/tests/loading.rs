@@ -20,6 +20,10 @@ fn all_original_stages_and_car_definitions_load_into_a_simulation() {
             assert_eq!(track.atmosphere.cloud_height, -1062);
             assert_eq!(track.atmosphere.fade_from, 5000);
             assert_eq!(track.atmosphere.density, 3);
+            assert_eq!(track.scenery.color_snap, [-5, -5, 20]);
+            assert_eq!(track.scenery.texture, [41, 119, 204]);
+            assert_eq!(track.scenery.texture_blend, 20);
+            assert_eq!(track.scenery.mountain_seed, 99_406);
         }
         let mut simulation = Simulation::new(track);
         for _ in 0..240 {
@@ -171,6 +175,17 @@ fn agreement_hash_detects_modified_stage_atmosphere() {
         RaceDefinition::new(Track::default(), vec![CarDefinition::tornado()], 0).unwrap();
     let mut track = Track::default();
     track.atmosphere.fog[0] = track.atmosphere.fog[0].wrapping_add(1);
+    let changed = RaceDefinition::new(track, vec![CarDefinition::tornado()], 0).unwrap();
+    assert_ne!(baseline.fingerprint(), changed.fingerprint());
+}
+
+#[test]
+fn agreement_hash_detects_modified_stage_scenery() {
+    use nfm_sim::{car::CarDefinition, definition::RaceDefinition, race::Track};
+    let baseline =
+        RaceDefinition::new(Track::default(), vec![CarDefinition::tornado()], 0).unwrap();
+    let mut track = Track::default();
+    track.scenery.mountain_seed = 1;
     let changed = RaceDefinition::new(track, vec![CarDefinition::tornado()], 0).unwrap();
     assert_ne!(baseline.fingerprint(), changed.fingerprint());
 }

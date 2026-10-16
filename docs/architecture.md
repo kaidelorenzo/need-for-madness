@@ -212,6 +212,15 @@ distance fog, while cloud color, coverage, and height drive a procedural layer
 that follows the camera horizontally. This preserves authored environment intent
 without reproducing Java's painter or placing atmosphere in rollback state.
 
+Stage scenery declarations follow the same boundary. `scenery.rs` is a small
+renderer-independent compatibility library for `Medium`'s Java RNG, color-snap,
+ground/texture palette, and seeded mountain-ridge algorithms, with pinned source
+links beside the port. It returns colors and silhouettes rather than draw calls.
+The Bevy presentation layer composes those values into a deterministic
+vertex-colored ground mesh and places the original ridge profiles around the
+course as lit 3D geometry. Scenery metadata is hashed for peer agreement but no
+generated mesh or presentation placement enters rollback state.
+
 The first seven original starting positions are retained. Additional players use
 a stable grid behind them, avoiding the original eighth slot's duplicate start.
 Repair entry triggers one reset per visit, with damage and geometry restored
