@@ -133,6 +133,7 @@ pub(super) struct WheelVisual {
 pub(super) struct VisualModel {
     polygons: std::sync::Arc<[nfm_sim::model::Polygon]>,
     meshes: [Handle<Mesh>; ModelSurface::COUNT],
+    damage: i32,
 }
 
 #[derive(Clone, Copy, Debug, PartialEq, Eq)]
@@ -425,7 +426,15 @@ pub(super) fn sync_cars(
             let rims = race.definition.cars()[usize::from(car.id.0)]
                 .model()
                 .rim_style();
-            spawn_car(&mut commands, &mut meshes, &mut materials, car, rims);
+            let maximum_damage = race.definition.cars()[usize::from(car.id.0)].maximum_damage();
+            spawn_car(
+                &mut commands,
+                &mut meshes,
+                &mut materials,
+                car,
+                rims,
+                maximum_damage,
+            );
         }
     }
 }
@@ -435,6 +444,7 @@ fn spawn_car(
     materials: &mut Assets<StandardMaterial>,
     snapshot: &nfm_sim::race::CarSnapshot,
     rims: nfm_sim::model::RimStyle,
+    maximum_damage: i32,
 ) {
     let id = snapshot.id.0;
     let surface_materials = [
@@ -446,14 +456,23 @@ fn spawn_car(
     let tire = materials.add(Color::srgb(0.035, 0.035, 0.035));
     let rim = materials.add(rim_material(rims.color));
     let polygons = snapshot.body.polygons.clone();
-    let surface_meshes = ModelSurface::ALL
-        .map(|surface| meshes.add(car_mesh(&polygons, player_paint(PlayerId(id)), surface)));
+    let damage = snapshot.physics.damage_magnitude();
+    let wear = damage_fraction(damage, maximum_damage);
+    let surface_meshes = ModelSurface::ALL.map(|surface| {
+        meshes.add(car_mesh(
+            &polygons,
+            player_paint(PlayerId(id)),
+            surface,
+            wear,
+        ))
+    });
     commands
         .spawn((
             CarVisual(PlayerId(id)),
             VisualModel {
                 polygons,
                 meshes: surface_meshes.clone(),
+                damage,
             },
             Transform::default(),
             Visibility::default(),
@@ -588,13 +607,17 @@ pub(super) fn present(
         let alpha = fixed.overstep_fraction();
         transform.translation = position(old).lerp(position(new), alpha);
         transform.rotation = rotation(old).slerp(rotation(new), alpha);
-        if model.polygons != new.body.polygons {
+        let maximum_damage = race.definition.cars()[id].maximum_damage();
+        let damage = new.physics.damage_magnitude();
+        if model.polygons != new.body.polygons || model.damage != damage {
+            let wear = damage_fraction(damage, maximum_damage);
             for surface in ModelSurface::ALL {
                 if let Some(mut asset) = meshes.get_mut(&model.meshes[surface as usize]) {
-                    *asset = car_mesh(&new.body.polygons, player_paint(visual.0), surface);
+                    *asset = car_mesh(&new.body.polygons, player_paint(visual.0), surface, wear);
                 }
             }
             model.polygons.clone_from(&new.body.polygons);
+            model.damage = damage;
         }
     }
     for (mut wheel, mut transform) in &mut wheels {
@@ -757,12 +780,32 @@ fn painted_color(polygon: &nfm_sim::model::Polygon, paint: Option<CarPaint>) -> 
     }
 }
 
+fn damage_fraction(damage: i32, maximum: i32) -> f32 {
+    damage as f32 / maximum.max(1) as f32
+}
+
+#[allow(clippy::cast_possible_truncation, clippy::cast_sign_loss)]
+fn weathered_color(color: [u8; 3], damage: f32) -> [u8; 3] {
+    let wear = damage.clamp(0.0, 1.0);
+    let gray =
+        0.2126 * f32::from(color[0]) + 0.7152 * f32::from(color[1]) + 0.0722 * f32::from(color[2]);
+    let desaturation = wear * 0.48;
+    let brightness = 1.0 - wear * 0.58;
+    color.map(|channel| {
+        let mixed = f32::from(channel) * (1.0 - desaturation) + gray * desaturation;
+        (mixed * brightness).round().clamp(0.0, 255.0) as u8
+    })
+}
+
 fn car_mesh(
     polygons: &[nfm_sim::model::Polygon],
     paint: Option<CarPaint>,
     surface: ModelSurface,
+    damage: f32,
 ) -> Mesh {
-    polygon_mesh_selected(polygons, paint, None, |polygon| surface.includes(polygon))
+    polygon_mesh_selected(polygons, paint, None, damage, |polygon| {
+        surface.includes(polygon)
+    })
 }
 
 #[cfg(test)]
@@ -771,13 +814,14 @@ fn polygon_mesh(
     paint: Option<CarPaint>,
     vertical_offsets: Option<&[f32]>,
 ) -> Mesh {
-    polygon_mesh_selected(polygons, paint, vertical_offsets, |_| true)
+    polygon_mesh_selected(polygons, paint, vertical_offsets, 0.0, |_| true)
 }
 
 fn polygon_mesh_selected(
     polygons: &[nfm_sim::model::Polygon],
     paint: Option<CarPaint>,
     vertical_offsets: Option<&[f32]>,
+    damage: f32,
     include: impl Fn(&nfm_sim::model::Polygon) -> bool,
 ) -> Mesh {
     debug_assert!(vertical_offsets.is_none_or(|offsets| offsets.len() == polygons.len()));
@@ -788,10 +832,16 @@ fn polygon_mesh_selected(
             continue;
         }
         let vertical_offset = vertical_offsets.map_or(0.0, |offsets| offsets[index]);
+        let authored = painted_color(polygon, paint);
         let color = if polygon.glass {
-            Color::srgba_u8(polygon.color[0], polygon.color[1], polygon.color[2], 110)
+            let color = weathered_color(authored, damage * 0.65);
+            Color::srgba_u8(color[0], color[1], color[2], 110)
         } else {
-            let color = painted_color(polygon, paint);
+            let color = if polygon.light == nfm_sim::model::LightChannel::None {
+                weathered_color(authored, damage)
+            } else {
+                authored
+            };
             Color::srgb_u8(color[0], color[1], color[2])
         }
         .to_linear()
@@ -884,7 +934,7 @@ fn track_surface_mesh(polygons: &[nfm_sim::model::Polygon], surface: ModelSurfac
         .into_iter()
         .map(|layer| f32::from(layer) * COPLANAR_LAYER_HEIGHT)
         .collect::<Vec<_>>();
-    polygon_mesh_selected(polygons, None, Some(&offsets), |polygon| {
+    polygon_mesh_selected(polygons, None, Some(&offsets), 0.0, |polygon| {
         surface.includes(polygon)
     })
 }
@@ -960,8 +1010,9 @@ mod camera_tests {
     use super::{
         COPLANAR_LAYER_HEIGHT, CameraSettings, CarPaint, FOLLOW_DISTANCE, FOLLOW_HEIGHT,
         FOLLOW_PITCH_DEGREES, ModelSurface, camera, car_material, car_mesh, coplanar_layers,
-        coplanar_overlaps, follow_transform, glass_material, ground_material, light_material,
-        painted_color, pose_rotation, rim_material, track_mesh, wheel_rotation,
+        coplanar_overlaps, damage_fraction, follow_transform, glass_material, ground_material,
+        light_material, painted_color, pose_rotation, rim_material, track_mesh, weathered_color,
+        wheel_rotation,
     };
 
     #[test]
@@ -1018,9 +1069,14 @@ mod camera_tests {
             light: nfm_sim::model::LightChannel::None,
         };
 
-        let before = car_mesh(std::slice::from_ref(&polygon), None, ModelSurface::Opaque);
+        let before = car_mesh(
+            std::slice::from_ref(&polygon),
+            None,
+            ModelSurface::Opaque,
+            0.0,
+        );
         polygon.vertices[0][0] = -40;
-        let after = car_mesh(&[polygon], None, ModelSurface::Opaque);
+        let after = car_mesh(&[polygon], None, ModelSurface::Opaque, 0.0);
         let positions = |mesh: &Mesh| match mesh.attribute(Mesh::ATTRIBUTE_POSITION) {
             Some(VertexAttributeValues::Float32x3(values)) => values.clone(),
             other => panic!("unexpected position attribute: {other:?}"),
@@ -1040,6 +1096,20 @@ mod camera_tests {
     #[test]
     fn authored_car_colors_are_not_multiplied_by_player_tints() {
         assert_eq!(car_material().base_color, bevy::prelude::Color::WHITE);
+    }
+
+    #[test]
+    fn damage_wear_is_normalized_and_darkens_without_recoloring_pristine_paint() {
+        let color = [220, 80, 40];
+        assert_eq!(weathered_color(color, 0.0), color);
+        let half = weathered_color(color, damage_fraction(50, 100));
+        let destroyed = weathered_color(color, damage_fraction(100, 100));
+        assert!(
+            half.into_iter().map(u16::from).sum::<u16>()
+                > destroyed.into_iter().map(u16::from).sum::<u16>()
+        );
+        assert!(destroyed[0] > destroyed[1]);
+        assert_eq!(weathered_color(color, 2.0), destroyed);
     }
 
     #[test]

@@ -95,6 +95,12 @@ lift dust, repairs release a cyan pulse, and destroyed cars emit fire and smoke.
 Their directions are deterministically seeded presentation data and never consume
 simulation RNG or enter rollback state.
 
+Snapshot damage also drives progressive paint wear. The renderer combines the
+authoritative deformed geometry with normalized darkening and desaturation while
+leaving emissive light surfaces readable; repairs restore both geometry and the
+pristine authored colors. This wear is presentation-only and does not alter
+collision or damage calculations.
+
 Original stage fog color, visibility distance, density, cloud color, coverage,
 and height are decoded as immutable environment metadata. Bevy renders authored
 distance fog and a camera-following procedural cloud layer suitable for the

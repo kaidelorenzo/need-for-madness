@@ -183,7 +183,12 @@ spoke, and cap meshes use the model's authored rim color, size, and depth. Car
 and stage models split opaque, transparent glass, front-light, and rear-light
 polygons into separate meshes. Glass uses a blended reflective material; lights
 use distinct HDR emissive materials. Damage rebuilds every car surface from the
-same deformed polygon snapshot.
+same deformed polygon snapshot. `VisualModel` also caches the last authoritative
+damage magnitude so a damage-only change refreshes the meshes even when it does
+not noticeably move a vertex. Normalized wear darkens and desaturates body and
+glass colors while preserving light emission; it resets naturally when a repair
+restores damage. The treatment is disposable presentation state and never feeds
+back into physics or rollback snapshots.
 It owns disposable mesh/material caches and never creates physics definitions.
 Pointer identity is allowed only as a render-cache key, never a content hash or
 simulation decision.
