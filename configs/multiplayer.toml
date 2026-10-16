@@ -1,0 +1,14 @@
+# Use this same file for the coordinator and every client.
+[race]
+stage = "1"
+cars = ["formula7", "king"]
+seed = 42
+tick_hz = 60
+
+[client]
+connect = "127.0.0.1:3456"
+
+[server]
+bind = "127.0.0.1:3456"
+players = 2
+route = "relay"

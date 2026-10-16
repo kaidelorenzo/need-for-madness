@@ -16,7 +16,8 @@
 | --- | --- |
 | `nfm-sim` | Isolated Bevy ECS world, legacy physics, race rules, snapshots, GGRS request adapter |
 | `nfm-content` | Embedded catalog, asset-directory/custom-file I/O, shared selection options |
-| `nfm-server` | Coordinator executable and its startup configuration |
+| `nfm-config` | Shared TOML configuration, validation, and file-relative content paths |
+| `nfm-server` | Coordinator executable |
 | `nfm-net` | GGRS P2P sessions, discovery, direct/relay transport |
 | `nfm-game` | Asynchronous Bevy asset loading, race lifecycle, keyboard sampling, rendering, camera, HUD |
 | `nfm-tools` | Java reference fixture generation and comparison |
@@ -57,7 +58,9 @@ distribute transforms or replacement physics states.
 
 ## Application plugins
 
-`main` parses `clap` arguments and composes plugins. `ContentSourcesPlugin` registers
+`main` uses `clap` to select a TOML configuration file and composes plugins.
+`nfm-config` reads and validates shared race, client, and coordinator settings
+before application initialization; simulation and transport do not read config files. `ContentSourcesPlugin` registers
 embedded and explicitly selected filesystem sources before Bevy's `AssetPlugin`.
 `ContentPlugin` registers car/stage loaders and labeled stage-object assets.
 Cars and stages load asynchronously through `AssetServer`; handles retain their
@@ -65,7 +68,7 @@ assets for the race and repeated car paths share a cached asset. Stage loaders
 read only the referenced object models, record those source dependencies, and
 resolve them through the same pure stage parser used by the synchronous catalog.
 Custom files have readers rooted at their selected parent directories, preserving
-relative and absolute CLI paths without changing the default asset root.
+resolved configuration paths without changing the default asset root.
 
 `RacePlugin` waits for loaded dependencies, applies shared `RaceOptions::assemble`
 validation, constructs the immutable definition, then begins the fixed schedule.
@@ -136,7 +139,7 @@ produce ordinary input frames. No AI implementation is required by this layer.
 
 ## One tick
 
-The default tick rate is 30 Hz, configurable with `--tick-hz` from 30 to 240.
+The default tick rate is 30 Hz, configurable with `race.tick_hz` from 30 to 240.
 The fixed delta is represented as `30 / tick_hz` in legacy-frame units. Movement,
 forces and continuous controls use this scale. Integer clock boundaries retain
 the original cadence for discrete steering/chassis recurrences, stunt counters,

@@ -14,4 +14,5 @@ while [ ! -s "$smoke_dir/display" ]; do
     sleep 0.1
 done
 export DISPLAY=":$(cat "$smoke_dir/display")"
-timeout 90s target/debug/nfm-game --smoke "$@"
+if [ "$#" -eq 0 ]; then set -- configs/smoke.toml; fi
+timeout 90s target/debug/nfm-game "$@"

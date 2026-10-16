@@ -1,0 +1,111 @@
+//! Shared application configuration; no simulation or transport side effects.
+use nfm_content::RaceOptions;
+use nfm_net::config::Routing;
+use nfm_sim::{catalog::CAR_NAMES, roster::PlayerCount};
+use serde::Deserialize;
+use std::{net::SocketAddr, path::Path};
+
+#[derive(Debug, thiserror::Error)]
+pub enum Error {
+    #[error("could not read configuration: {0}")]
+    Read(#[from] std::io::Error),
+    #[error("invalid TOML configuration: {0}")]
+    Parse(#[from] toml::de::Error),
+    #[error("invalid configuration: {0}")]
+    Invalid(&'static str),
+}
+
+#[derive(Debug, Default, Deserialize)]
+#[serde(default, deny_unknown_fields)]
+pub struct Config {
+    pub race: RaceOptions,
+    pub client: Client,
+    pub server: Server,
+}
+
+#[derive(Debug, Default, Deserialize)]
+#[serde(default, deny_unknown_fields)]
+pub struct Client {
+    pub connect: Option<SocketAddr>,
+    pub players: Option<PlayerCount>,
+    /// Drive automatically, capture a screenshot, and exit after six simulated seconds.
+    pub smoke: bool,
+}
+
+#[derive(Debug, Deserialize)]
+#[serde(default, deny_unknown_fields)]
+pub struct Server {
+    pub bind: SocketAddr,
+    pub players: PlayerCount,
+    pub route: Routing,
+}
+impl Default for Server {
+    fn default() -> Self {
+        Self {
+            bind: SocketAddr::from(([127, 0, 0, 1], 3456)),
+            players: PlayerCount::default(),
+            route: Routing::default(),
+        }
+    }
+}
+
+impl Config {
+    /// Read and validate before initializing graphics or sockets. Content paths are
+    /// relative to the configuration file; built-in names remain unchanged.
+    /// # Errors
+    /// Reports unreadable files, malformed TOML, and invalid settings.
+    pub fn load(path: &Path) -> Result<Self, Error> {
+        let path = path.canonicalize()?;
+        let mut config = Self::parse(&std::fs::read_to_string(&path)?)?;
+        let directory = path
+            .parent()
+            .ok_or(Error::Invalid("configuration must be a file"))?;
+        if let Some(assets) = &mut config.race.directory {
+            *assets = directory.join(&*assets);
+        }
+        if config.race.stage != "practice" && config.race.stage.parse::<u8>().is_err() {
+            config.race.stage = directory
+                .join(&config.race.stage)
+                .to_string_lossy()
+                .into_owned();
+        }
+        for car in &mut config.race.cars {
+            if !CAR_NAMES.contains(&car.as_str()) {
+                *car = directory.join(&*car).to_string_lossy().into_owned();
+            }
+        }
+        Ok(config)
+    }
+
+    /// Parse and validate settings without loading content.
+    /// # Errors
+    /// Reports malformed TOML, unknown fields, and invalid settings.
+    pub fn parse(source: &str) -> Result<Self, Error> {
+        let config: Self = toml::from_str(source)?;
+        if !(30..=240).contains(&config.race.tick_hz) {
+            return Err(Error::Invalid("race.tick_hz must be 30..240"));
+        }
+        if config
+            .race
+            .laps
+            .is_some_and(|laps| !(1..=15).contains(&laps))
+        {
+            return Err(Error::Invalid("race.laps must be 1..15"));
+        }
+        if config.race.stage.trim().is_empty()
+            || config.race.cars.is_empty()
+            || config.race.cars.len() > 256
+            || config.race.cars.iter().any(|car| car.trim().is_empty())
+        {
+            return Err(Error::Invalid(
+                "select a stage and 1..256 nonempty car names",
+            ));
+        }
+        if config.client.connect.is_some() && config.client.players.is_some() {
+            return Err(Error::Invalid(
+                "client.players is offline only; online rosters are negotiated",
+            ));
+        }
+        Ok(config)
+    }
+}

@@ -1,17 +1,17 @@
 # Run directly into the race. No menus.
-run players="2":
-    cargo run --locked -p nfm-game -- --players {{players}}
+run config="race.toml":
+    cargo run --locked -p nfm-game -- {{quote(config)}}
 
 # Run simulation and cooperative rollback tests without graphics or networking.
 test-sim:
     cargo test --locked -p nfm-sim
 
 # Start the configured number of clients in separate terminals.
-server address="127.0.0.1:3456" players="2" route="relay":
-    cargo run --locked -p nfm-server -- {{address}} --players {{players}} --route {{route}}
+server config="configs/multiplayer.toml":
+    cargo run --locked -p nfm-server -- {{quote(config)}}
 
-join address="127.0.0.1:3456":
-    cargo run --locked -p nfm-game -- --connect {{address}}
+join config="configs/multiplayer.toml":
+    cargo run --locked -p nfm-game -- {{quote(config)}}
 
 test:
     cargo test --locked --workspace

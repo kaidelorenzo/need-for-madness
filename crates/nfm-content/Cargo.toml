@@ -7,7 +7,7 @@ license.workspace = true
 
 [dependencies]
 thiserror.workspace = true
-clap.workspace = true
+serde.workspace = true
 nfm-sim.workspace = true
 
 [lints]

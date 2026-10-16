@@ -9,14 +9,16 @@ module supplies the ported solver through ordinary Rust state and functions.
 Java is used only by the development reference checks.
 
 ```sh
-cargo run --locked -p nfm-game
-cargo run --locked -p nfm-game -- --stage 8 --cars formula7,king --laps 2
-cargo run --locked -p nfm-game -- --stage 1 --players 1 --cars assets/cars/simple.rad
+cargo run --locked -p nfm-game # reads race.toml
+cargo run --locked -p nfm-game -- path/to/race.toml
 ```
 
-All binaries use `clap` for typed arguments, validation, `--help`, and `--version`.
-Run `cargo run --locked -p nfm-game -- --help` (or `nfm-server`, `nfm-tools`)
-for the available options.
+The game and coordinator accept only an optional TOML config path, plus clap's
+`--help` and `--version`. Edit [race.toml](race.toml) to choose content and settings.
+Both binaries read the same document: `[race]` contains shared simulation settings,
+`[client]` selects offline players or an online connection, and `[server]` configures
+the coordinator. Omitted settings use defaults; unknown fields and invalid values
+are errors. Online clients omit `client.players` because the roster is negotiated.
 
 WASD or arrows drive; Space is handbrake/air stunt control; Escape quits.
 A graphical session and Vulkan-capable driver are required for the game.
@@ -31,18 +33,22 @@ Offline extra slots use the existing basic practice driver, not original AI.
 The repository bundles all 16 original car models, 68 reusable stage-object
 models, 32 original stages, and an example custom car, attributed in [NOTICE.md](NOTICE.md).
 Content is embedded in the binaries; installed games do not depend on the working
-directory. Use `--assets DIRECTORY` for a replacement tree with `models/` and
-`stages/`, or pass a custom stage/car path directly.
+directory. Set `race.assets` for a replacement tree with `models/` and
+`stages/`, or use custom stage/car paths. All file paths are relative to the
+config file, including when launched from another directory.
 
-| Flag | Meaning |
-| --- | --- |
-| `--stage NUMBER\|PATH` | Original stage 1–32 or stage text path; `practice` selects the procedural course |
-| `--cars NAME[,NAME...]` | One built-in name/custom RAD path repeated, or one car per player |
-| `--players COUNT` | Offline roster or coordinator roster, 1–256 |
-| `--seed U64` | Shared simulation RNG seed |
-| `--tick-hz HZ` | Fixed simulation rate, 30–240 Hz; defaults to 30 |
-| `--laps COUNT` | Override the stage's lap count, 1–15 |
-| `--repairs COUNT\|unlimited` | Per-car repair limit; unlimited by default |
+```toml
+[race]
+stage = "8" # Original number, custom stage path, or "practice".
+cars = ["formula7", "king"] # One repeats, or one per player.
+seed = 42
+tick_hz = 60 # 30..240
+laps = 2 # 1..15; omit for the stage default.
+repairs = "unlimited" # Or an integer 0..255.
+
+[client]
+players = 2 # Offline, 1..256.
+```
 
 Built-in names: `2000tornados`, `formula7`, `canyenaro`, `lescrab`, `nimi`,
 `maxrevenge`, `leadoxide`, `koolkat`, `drifter`, `policecops`, `mustang`, `king`,
@@ -54,7 +60,7 @@ separate data from `CarDefine.java`; custom cars use the original `stat()` and
 volumes, route markers, checkpoint heights, repair rings, seeded piles, boundaries,
 and starting grids. Invalid content fails before simulation starts.
 
-Simulation rate is independent of display refresh. `--tick-hz 60` runs smaller
+Simulation rate is independent of display refresh. `race.tick_hz = 60` runs smaller
 fixed steps at normal game speed. Motion, acceleration, gravity, grip and air
 control use the fixed timestep; legacy counters and discrete controller updates
 retain their original simulation-time cadence. GGRS predicts about 250 ms ahead
@@ -71,11 +77,11 @@ elapsed time.
 ## Multiplayer
 
 Run the coordinator, then each client in another terminal with the same content
-options. For example:
+configuration. For example:
 
 ```sh
-cargo run --locked -p nfm-server -- 127.0.0.1:3456 --players 2 --stage 1 --cars formula7,king --seed 42 --route relay
-cargo run --locked -p nfm-game -- --connect 127.0.0.1:3456 --stage 1 --cars formula7,king --seed 42
+cargo run --locked -p nfm-server -- configs/multiplayer.toml
+cargo run --locked -p nfm-game -- configs/multiplayer.toml
 ```
 
 Run the client command once per player. One car selection automatically expands
@@ -87,8 +93,8 @@ RAD cars and stage files asynchronously through Bevy asset loaders and retains
 their handles for the race. Simulation starts only after loading and validation
 complete. The server and simulation tests use the same parsers synchronously.
 
-Use `--route direct` for peer-to-peer prediction inputs or `--route relay` to
-proxy them through the coordinator. Each cooperative peer owns its immutable
+Set `server.route = "direct"` for peer-to-peer prediction inputs or
+`server.route = "relay"` to proxy them through the coordinator. Each cooperative peer owns its immutable
 tick-indexed inputs. Late inputs automatically roll back incorrect predictions;
 complete frames confirm locally. Missing inputs never become permanent guesses.
 GGRS owns prediction, retransmission, confirmation, and rollback. The coordinator
@@ -119,7 +125,7 @@ sockets, sleeps, or a separate headless executable:
 just test-sim
 cargo test --locked -p nfm-content
 cargo test --locked -p nfm-net
-cargo test --locked -p nfm-game # asset pipeline and CLI tests; no window
+cargo test --locked -p nfm-game # asset pipeline tests; no window
 ```
 
 Tests cover original content loading, independent Java physics/format fixtures,
@@ -150,11 +156,12 @@ For the managed cloud environment:
 ```sh
 sh tools/cloud/install.sh
 . tools/cloud/env.sh
-sh tools/cloud/smoke.sh --players 4 --stage 1 --cars formula7,king,radicalone,drmonster
+sh tools/cloud/smoke.sh # configs/smoke.toml, or pass another config path
 ```
 
-The wrapper creates its own X display and Mesa renderer, writes
-`target/race-smoke.png`, advances at least 180 simulation frames, and cleans up.
+The wrapper creates its own X display and Mesa renderer and cleans up afterward.
+With `client.smoke = true`, the game writes `target/race-smoke.png` and exits
+after six simulated seconds (180 frames at the default rate).
 No desktop session needs to remain running.
 
 [Architecture](docs/architecture.md) describes ownership and rollback.

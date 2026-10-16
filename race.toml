@@ -1,0 +1,19 @@
+# Shared race settings. Omitted fields use defaults; unknown fields are errors.
+[race]
+stage = "1" # Original stage 1..32, "practice", or a custom stage path.
+cars = ["2000tornados"] # One car repeats, or supply one per player.
+seed = 0
+tick_hz = 30 # 30..240; simulation frequency, independent of rendering.
+# laps = 2 # 1..15; omitted uses the stage's value.
+repairs = "unlimited" # Or an integer 0..255.
+# assets = "assets" # Replacement content tree, relative to this file.
+
+[client]
+players = 2 # Offline roster. Remove when setting connect.
+# connect = "127.0.0.1:3456"
+smoke = false # Automated driving, screenshot, then exit.
+
+[server]
+bind = "127.0.0.1:3456"
+players = 2
+route = "relay" # "direct" exchanges inputs peer to peer.

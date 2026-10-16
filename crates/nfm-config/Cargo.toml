@@ -1,0 +1,17 @@
+[package]
+name = "nfm-config"
+version.workspace = true
+edition.workspace = true
+rust-version.workspace = true
+license.workspace = true
+
+[dependencies]
+serde.workspace = true
+toml.workspace = true
+thiserror.workspace = true
+nfm-content.workspace = true
+nfm-net.workspace = true
+nfm-sim.workspace = true
+
+[lints]
+workspace = true

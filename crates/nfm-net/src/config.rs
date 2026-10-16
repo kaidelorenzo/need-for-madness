@@ -1,6 +1,7 @@
 //! Match-wide routing policy for cooperative input exchange.
 use nfm_sim::roster::PlayerCount;
 #[derive(Clone, Copy, Debug, Default, PartialEq, Eq, serde::Serialize, serde::Deserialize)]
+#[serde(rename_all = "snake_case")]
 pub enum Routing {
     /// Send proposed inputs straight to the other players.
     Direct,

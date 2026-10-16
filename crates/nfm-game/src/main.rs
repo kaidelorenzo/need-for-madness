@@ -6,12 +6,18 @@ mod content;
 mod presentation;
 mod race;
 fn main() -> Result<AppExit, Box<dyn std::error::Error>> {
-    let cli::Arguments {
+    let args = cli::Arguments::parse();
+    let nfm_config::Config {
         race: options,
-        server,
+        client,
+        ..
+    } = nfm_config::Config::load(&args.config)
+        .map_err(|error| format!("{}: {error}", args.config.display()))?;
+    let nfm_config::Client {
+        connect: server,
         players,
         smoke,
-    } = cli::Arguments::parse();
+    } = client;
     let sources = content::ContentSourcesPlugin::new(&options)?;
     let exit = App::new()
         .add_plugins(sources)

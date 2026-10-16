@@ -3102,11 +3102,23 @@ dependencies = [
 ]
 
 [[package]]
+name = "nfm-config"
+version = "0.1.0"
+dependencies = [
+ "nfm-content",
+ "nfm-net",
+ "nfm-sim",
+ "serde",
+ "thiserror 2.0.21",
+ "toml",
+]
+
+[[package]]
 name = "nfm-content"
 version = "0.1.0"
 dependencies = [
- "clap",
  "nfm-sim",
+ "serde",
  "thiserror 2.0.21",
 ]
 
@@ -3116,6 +3128,7 @@ version = "0.1.0"
 dependencies = [
  "bevy",
  "clap",
+ "nfm-config",
  "nfm-content",
  "nfm-net",
  "nfm-sim",
@@ -3140,6 +3153,7 @@ name = "nfm-server"
 version = "0.1.0"
 dependencies = [
  "clap",
+ "nfm-config",
  "nfm-content",
  "nfm-net",
  "nfm-sim",

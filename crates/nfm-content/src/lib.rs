@@ -124,32 +124,24 @@ impl Catalog {
     }
 }
 /// Selection before joining. One car name repeats across the roster; a list specifies every slot.
-#[derive(Clone, Debug, PartialEq, Eq, clap::Args)]
+#[derive(Clone, Debug, PartialEq, Eq, serde::Deserialize)]
+#[serde(default, deny_unknown_fields)]
 pub struct RaceOptions {
     /// Original stage number, custom stage path, or practice.
-    #[arg(long, default_value = "1", value_name = "NUMBER|PATH")]
     pub stage: String,
     /// One car for the entire roster, or one per player.
-    #[arg(long, default_value = "2000tornados", value_delimiter = ',', value_parser = parse_car, value_name = "NAME[,NAME...]")]
     pub cars: Vec<String>,
     /// Deterministic race seed.
-    #[arg(long, default_value_t = 0)]
     pub seed: u64,
     /// Simulation frequency in Hz (30–240).
-    #[arg(long, default_value_t = nfm_sim::race::TICK_HZ, value_parser = clap::value_parser!(u32).range(30..=240))]
     pub tick_hz: u32,
     /// Override the stage lap count (1–15).
-    #[arg(long, value_parser = clap::value_parser!(u8).range(1..=15))]
     pub laps: Option<u8>,
     /// Per-car repair allowance.
-    #[arg(
-        long = "repairs",
-        default_value = "unlimited",
-        value_name = "COUNT|unlimited"
-    )]
+    #[serde(rename = "repairs")]
     pub repair_limit: RepairLimit,
     /// Load original content from this directory instead of embedded assets.
-    #[arg(long = "assets", value_name = "DIRECTORY")]
+    #[serde(rename = "assets")]
     pub directory: Option<PathBuf>,
 }
 impl Default for RaceOptions {
@@ -247,11 +239,24 @@ impl std::str::FromStr for RepairLimit {
         }
     }
 }
-fn parse_car(value: &str) -> std::result::Result<String, String> {
-    let value = value.trim();
-    if value.is_empty() {
-        Err("car names must not be empty".into())
-    } else {
-        Ok(value.to_owned())
+impl<'de> serde::Deserialize<'de> for RepairLimit {
+    fn deserialize<D: serde::Deserializer<'de>>(
+        deserializer: D,
+    ) -> std::result::Result<Self, D::Error> {
+        #[derive(serde::Deserialize)]
+        #[serde(rename_all = "snake_case")]
+        enum Keyword {
+            Unlimited,
+        }
+        #[derive(serde::Deserialize)]
+        #[serde(untagged)]
+        enum Value {
+            Count(u8),
+            Keyword(Keyword),
+        }
+        Ok(match Value::deserialize(deserializer)? {
+            Value::Count(count) => Self::Limited(count),
+            Value::Keyword(Keyword::Unlimited) => Self::Unlimited,
+        })
     }
 }
