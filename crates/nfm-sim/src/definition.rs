@@ -330,6 +330,7 @@ impl ContentHash {
             self.bytes(&polygon.color);
             self.int(i64::from(polygon.glass));
             self.int(i64::from(polygon.paint as u8));
+            self.int(i64::from(polygon.light as u8));
             self.count(polygon.vertices.len());
             for vertex in &polygon.vertices {
                 self.ints(*vertex);

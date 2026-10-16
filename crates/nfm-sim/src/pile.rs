@@ -64,6 +64,7 @@ pub(crate) fn generate(
             color,
             glass: false,
             paint: PaintChannel::Fixed,
+            light: crate::model::LightChannel::None,
         });
         let mut tracker = Tracker {
             x: 0,
@@ -113,6 +114,7 @@ pub(crate) fn generate(
         color,
         glass: false,
         paint: PaintChannel::Fixed,
+        light: crate::model::LightChannel::None,
     });
     trackers.push(Tracker {
         x: (bounds_x[0] + bounds_x[1]) / 2 + position[0],

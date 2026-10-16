@@ -124,7 +124,32 @@ pub(super) struct WheelVisual {
     roll: f32,
 }
 #[derive(Component)]
-pub(super) struct VisualModel(std::sync::Arc<[nfm_sim::model::Polygon]>);
+pub(super) struct VisualModel {
+    polygons: std::sync::Arc<[nfm_sim::model::Polygon]>,
+    meshes: [Handle<Mesh>; ModelSurface::COUNT],
+}
+
+#[derive(Clone, Copy, Debug, PartialEq, Eq)]
+enum ModelSurface {
+    Opaque,
+    Glass,
+    FrontLight,
+    RearLight,
+}
+impl ModelSurface {
+    const ALL: [Self; 4] = [Self::Opaque, Self::Glass, Self::FrontLight, Self::RearLight];
+    const COUNT: usize = Self::ALL.len();
+
+    fn includes(self, polygon: &nfm_sim::model::Polygon) -> bool {
+        use nfm_sim::model::LightChannel;
+        match self {
+            Self::Glass => polygon.glass,
+            Self::FrontLight => !polygon.glass && polygon.light == LightChannel::Front,
+            Self::RearLight => !polygon.glass && polygon.light == LightChannel::Rear,
+            Self::Opaque => !polygon.glass && polygon.light == LightChannel::None,
+        }
+    }
+}
 #[derive(Component)]
 pub(super) struct ChaseCamera;
 #[derive(Component)]
@@ -304,21 +329,39 @@ fn spawn_car(
     rims: nfm_sim::model::RimStyle,
 ) {
     let id = snapshot.id.0;
-    let material = materials.add(car_material());
+    let surface_materials = [
+        materials.add(car_material()),
+        materials.add(glass_material()),
+        materials.add(light_material(nfm_sim::model::LightChannel::Front)),
+        materials.add(light_material(nfm_sim::model::LightChannel::Rear)),
+    ];
     let tire = materials.add(Color::srgb(0.035, 0.035, 0.035));
     let rim = materials.add(rim_material(rims.color));
     let polygons = snapshot.body.polygons.clone();
-    let model = meshes.add(car_mesh(&polygons, player_paint(PlayerId(id))));
+    let surface_meshes = ModelSurface::ALL
+        .map(|surface| meshes.add(car_mesh(&polygons, player_paint(PlayerId(id)), surface)));
     commands
         .spawn((
             CarVisual(PlayerId(id)),
-            VisualModel(polygons),
-            Mesh3d(model),
-            MeshMaterial3d(material),
+            VisualModel {
+                polygons,
+                meshes: surface_meshes.clone(),
+            },
             Transform::default(),
             Visibility::default(),
         ))
         .with_children(|car| {
+            for ((mesh, material), surface) in surface_meshes
+                .into_iter()
+                .zip(surface_materials)
+                .zip(ModelSurface::ALL)
+            {
+                car.spawn((
+                    Mesh3d(mesh),
+                    MeshMaterial3d(material),
+                    Name::new(format!("{surface:?}")),
+                ));
+            }
             for wheel in snapshot.wheels.iter() {
                 let radius = (wheel.height as f32 * 1.3 / 100.0).max(0.01);
                 let width = (wheel.width.abs() as f32 * 0.8 / 100.0).max(0.01);
@@ -386,6 +429,34 @@ fn rim_material(color: [u8; 3]) -> StandardMaterial {
     }
 }
 
+fn glass_material() -> StandardMaterial {
+    StandardMaterial {
+        base_color: Color::WHITE,
+        alpha_mode: AlphaMode::Blend,
+        metallic: 0.1,
+        perceptual_roughness: 0.12,
+        reflectance: 0.75,
+        cull_mode: None,
+        double_sided: true,
+        ..default()
+    }
+}
+
+fn light_material(channel: nfm_sim::model::LightChannel) -> StandardMaterial {
+    use bevy::color::LinearRgba;
+    let emissive = match channel {
+        nfm_sim::model::LightChannel::Rear => LinearRgba::rgb(4.0, 0.08, 0.04),
+        _ => LinearRgba::rgb(4.0, 3.6, 2.8),
+    };
+    StandardMaterial {
+        base_color: Color::WHITE,
+        emissive,
+        cull_mode: None,
+        double_sided: true,
+        ..default()
+    }
+}
+
 fn position(car: &nfm_sim::race::CarSnapshot) -> Vec3 {
     scaled(car.world_pose().position)
 }
@@ -396,11 +467,11 @@ pub(super) fn present(
     race: Res<Race>,
     time: Res<Time>,
     fixed: Res<Time<Fixed>>,
-    mut cars: Query<(&CarVisual, &mut Transform, &Mesh3d, &mut VisualModel), Without<WheelVisual>>,
+    mut cars: Query<(&CarVisual, &mut Transform, &mut VisualModel), Without<WheelVisual>>,
     mut wheels: Query<(&mut WheelVisual, &mut Transform), Without<CarVisual>>,
     mut meshes: ResMut<Assets<Mesh>>,
 ) {
-    for (visual, mut transform, mesh, mut model) in &mut cars {
+    for (visual, mut transform, mut model) in &mut cars {
         let id = usize::from(visual.0.0);
         let Some(new) = race.current.cars.get(id) else {
             continue;
@@ -409,11 +480,13 @@ pub(super) fn present(
         let alpha = fixed.overstep_fraction();
         transform.translation = position(old).lerp(position(new), alpha);
         transform.rotation = rotation(old).slerp(rotation(new), alpha);
-        if model.0 != new.body.polygons {
-            if let Some(mut asset) = meshes.get_mut(&mesh.0) {
-                *asset = car_mesh(&new.body.polygons, player_paint(visual.0));
+        if model.polygons != new.body.polygons {
+            for surface in ModelSurface::ALL {
+                if let Some(mut asset) = meshes.get_mut(&model.meshes[surface as usize]) {
+                    *asset = car_mesh(&new.body.polygons, player_paint(visual.0), surface);
+                }
             }
-            model.0.clone_from(&new.body.polygons);
+            model.polygons.clone_from(&new.body.polygons);
         }
     }
     for (mut wheel, mut transform) in &mut wheels {
@@ -563,22 +636,39 @@ fn painted_color(polygon: &nfm_sim::model::Polygon, paint: Option<CarPaint>) -> 
     }
 }
 
-fn car_mesh(polygons: &[nfm_sim::model::Polygon], paint: Option<CarPaint>) -> Mesh {
-    polygon_mesh(polygons, paint, None)
+fn car_mesh(
+    polygons: &[nfm_sim::model::Polygon],
+    paint: Option<CarPaint>,
+    surface: ModelSurface,
+) -> Mesh {
+    polygon_mesh_selected(polygons, paint, None, |polygon| surface.includes(polygon))
 }
 
+#[cfg(test)]
 fn polygon_mesh(
     polygons: &[nfm_sim::model::Polygon],
     paint: Option<CarPaint>,
     vertical_offsets: Option<&[f32]>,
 ) -> Mesh {
+    polygon_mesh_selected(polygons, paint, vertical_offsets, |_| true)
+}
+
+fn polygon_mesh_selected(
+    polygons: &[nfm_sim::model::Polygon],
+    paint: Option<CarPaint>,
+    vertical_offsets: Option<&[f32]>,
+    include: impl Fn(&nfm_sim::model::Polygon) -> bool,
+) -> Mesh {
     debug_assert!(vertical_offsets.is_none_or(|offsets| offsets.len() == polygons.len()));
     let mut positions = Vec::new();
     let mut colors = Vec::new();
     for (index, polygon) in polygons.iter().enumerate() {
+        if !include(polygon) {
+            continue;
+        }
         let vertical_offset = vertical_offsets.map_or(0.0, |offsets| offsets[index]);
         let color = if polygon.glass {
-            Color::srgb(0.12, 0.22, 0.28)
+            Color::srgba_u8(polygon.color[0], polygon.color[1], polygon.color[2], 110)
         } else {
             let color = painted_color(polygon, paint);
             Color::srgb_u8(color[0], color[1], color[2])
@@ -659,12 +749,23 @@ fn coplanar_layers(polygons: &[nfm_sim::model::Polygon]) -> Vec<u16> {
     layers
 }
 
+#[cfg(test)]
 fn track_mesh(polygons: &[nfm_sim::model::Polygon]) -> Mesh {
     let offsets = coplanar_layers(polygons)
         .into_iter()
         .map(|layer| f32::from(layer) * COPLANAR_LAYER_HEIGHT)
         .collect::<Vec<_>>();
     polygon_mesh(polygons, None, Some(&offsets))
+}
+
+fn track_surface_mesh(polygons: &[nfm_sim::model::Polygon], surface: ModelSurface) -> Mesh {
+    let offsets = coplanar_layers(polygons)
+        .into_iter()
+        .map(|layer| f32::from(layer) * COPLANAR_LAYER_HEIGHT)
+        .collect::<Vec<_>>();
+    polygon_mesh_selected(polygons, None, Some(&offsets), |polygon| {
+        surface.includes(polygon)
+    })
 }
 
 fn spawn_original_track(
@@ -674,31 +775,44 @@ fn spawn_original_track(
     track: &Track,
 ) {
     let mut cache = std::collections::HashMap::new();
-    let material = materials.add(StandardMaterial {
-        base_color: Color::WHITE,
-        cull_mode: None,
-        double_sided: true,
-        perceptual_roughness: 0.9,
-        ..default()
-    });
+    let surface_materials = [
+        materials.add(StandardMaterial {
+            base_color: Color::WHITE,
+            cull_mode: None,
+            double_sided: true,
+            perceptual_roughness: 0.9,
+            ..default()
+        }),
+        materials.add(glass_material()),
+        materials.add(light_material(nfm_sim::model::LightChannel::Front)),
+        materials.add(light_material(nfm_sim::model::LightChannel::Rear)),
+    ];
     let mut min = Vec2::splat(0.0);
     let mut max = min;
     for object in &track.objects {
         // Pointer identity is only a disposable render-cache key, never a simulation input.
         let key = std::sync::Arc::as_ptr(&object.model) as usize;
-        let mesh = cache
+        let surface_meshes = cache
             .entry(key)
-            .or_insert_with(|| meshes.add(track_mesh(object.model.polygons())))
+            .or_insert_with(|| {
+                ModelSurface::ALL
+                    .map(|surface| meshes.add(track_surface_mesh(object.model.polygons(), surface)))
+            })
             .clone();
         let position = world_position(object.position);
         min = min.min(Vec2::new(position.x, position.z));
         max = max.max(Vec2::new(position.x, position.z));
-        commands.spawn((
-            Mesh3d(mesh),
-            MeshMaterial3d(material.clone()),
-            Transform::from_translation(position)
-                .with_rotation(Quat::from_rotation_y((object.yaw as f32).to_radians())),
-        ));
+        commands
+            .spawn((
+                Transform::from_translation(position)
+                    .with_rotation(Quat::from_rotation_y((object.yaw as f32).to_radians())),
+                Visibility::default(),
+            ))
+            .with_children(|object| {
+                for (mesh, material) in surface_meshes.into_iter().zip(surface_materials.clone()) {
+                    object.spawn((Mesh3d(mesh), MeshMaterial3d(material)));
+                }
+            });
     }
     let center = (min + max) / 2.0;
     let size = max - min + Vec2::splat(200.0);
@@ -724,9 +838,9 @@ fn ground_material(color: [u8; 3]) -> StandardMaterial {
 mod camera_tests {
     use super::{
         COPLANAR_LAYER_HEIGHT, CameraSettings, CarPaint, FOLLOW_DISTANCE, FOLLOW_HEIGHT,
-        FOLLOW_PITCH_DEGREES, camera, car_material, car_mesh, coplanar_layers, coplanar_overlaps,
-        follow_transform, ground_material, painted_color, pose_rotation, rim_material, track_mesh,
-        wheel_rotation,
+        FOLLOW_PITCH_DEGREES, ModelSurface, camera, car_material, car_mesh, coplanar_layers,
+        coplanar_overlaps, follow_transform, glass_material, ground_material, light_material,
+        painted_color, pose_rotation, rim_material, track_mesh, wheel_rotation,
     };
 
     #[test]
@@ -780,11 +894,12 @@ mod camera_tests {
             color: [255, 0, 0],
             glass: false,
             paint: nfm_sim::model::PaintChannel::Fixed,
+            light: nfm_sim::model::LightChannel::None,
         };
 
-        let before = car_mesh(std::slice::from_ref(&polygon), None);
+        let before = car_mesh(std::slice::from_ref(&polygon), None, ModelSurface::Opaque);
         polygon.vertices[0][0] = -40;
-        let after = car_mesh(&[polygon], None);
+        let after = car_mesh(&[polygon], None, ModelSurface::Opaque);
         let positions = |mesh: &Mesh| match mesh.attribute(Mesh::ATTRIBUTE_POSITION) {
             Some(VertexAttributeValues::Float32x3(values)) => values.clone(),
             other => panic!("unexpected position attribute: {other:?}"),
@@ -804,6 +919,44 @@ mod camera_tests {
     #[test]
     fn authored_car_colors_are_not_multiplied_by_player_tints() {
         assert_eq!(car_material().base_color, bevy::prelude::Color::WHITE);
+    }
+
+    #[test]
+    fn glass_and_lights_use_dedicated_modern_materials() {
+        use bevy::prelude::{AlphaMode, Color};
+        let glass = glass_material();
+        assert_eq!(glass.base_color, Color::WHITE);
+        assert_eq!(glass.alpha_mode, AlphaMode::Blend);
+        assert!(glass.reflectance > 0.5);
+        let front = light_material(nfm_sim::model::LightChannel::Front);
+        let rear = light_material(nfm_sim::model::LightChannel::Rear);
+        assert_ne!(front.emissive, bevy::color::LinearRgba::BLACK);
+        assert_ne!(front.emissive, rear.emissive);
+    }
+
+    #[test]
+    fn every_authored_car_polygon_belongs_to_exactly_one_surface() {
+        let model = nfm_sim::model::Model::parse_car(include_str!(
+            "../../../assets/models/2000tornados.rad"
+        ))
+        .unwrap();
+        for polygon in model.polygons().iter() {
+            assert_eq!(
+                ModelSurface::ALL
+                    .into_iter()
+                    .filter(|surface| surface.includes(polygon))
+                    .count(),
+                1
+            );
+        }
+        for surface in ModelSurface::ALL {
+            assert!(
+                model
+                    .polygons()
+                    .iter()
+                    .any(|polygon| surface.includes(polygon))
+            );
+        }
     }
 
     #[test]
@@ -841,6 +994,7 @@ mod camera_tests {
             color: [10, 20, 30],
             glass: false,
             paint: channel,
+            light: nfm_sim::model::LightChannel::None,
         };
         assert_eq!(
             painted_color(&polygon(PaintChannel::Primary), paint),
@@ -866,6 +1020,7 @@ mod camera_tests {
             color: [100; 3],
             glass: false,
             paint: PaintChannel::Fixed,
+            light: nfm_sim::model::LightChannel::None,
         };
         let road = polygon(vec![[0, 0, 0], [10, 0, 0], [10, 0, 10], [0, 0, 10]]);
         let neighbor = polygon(vec![[10, 0, 0], [20, 0, 0], [20, 0, 10], [10, 0, 10]]);

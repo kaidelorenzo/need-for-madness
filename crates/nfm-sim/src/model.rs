@@ -17,12 +17,22 @@ pub enum PaintChannel {
     Secondary,
 }
 
+#[derive(Clone, Copy, Debug, Default, PartialEq, Eq)]
+#[repr(u8)]
+pub enum LightChannel {
+    #[default]
+    None,
+    Front,
+    Rear,
+}
+
 #[derive(Clone, Debug, PartialEq, Eq)]
 pub struct Polygon {
     pub vertices: Vec<[i32; 3]>,
     pub color: [u8; 3],
     pub glass: bool,
     pub paint: PaintChannel,
+    pub light: LightChannel,
 }
 #[derive(Clone, Copy, Debug, PartialEq, Eq)]
 pub struct Wheel {
@@ -213,6 +223,7 @@ impl Decoder {
                 color: self.color,
                 glass: self.glass,
                 paint: PaintChannel::Fixed,
+                light: LightChannel::None,
             });
         } else if line.starts_with("</p>") {
             self.finish_polygon(number)?;
@@ -230,6 +241,8 @@ impl Decoder {
                 .as_mut()
                 .ok_or_else(|| error("glass outside polygon"))?
                 .glass = true;
+        } else if matches!(line, "light" | "lightF" | "lightB") {
+            self.set_light(line);
         } else if let Some((key, _)) = line.split_once('(') {
             match key {
                 "idiv" | "div" | "iwid" | "ScaleX" | "ScaleY" | "ScaleZ" => {
@@ -279,17 +292,26 @@ impl Decoder {
                     self.paint_colors[index] = Some(parse_color(line, number)?);
                 }
                 "rims" => self.set_rims(line, number)?,
+                "light" | "lightF" | "lightB" => self.set_light(key),
                 "stat" | "physics" => {
                     return Err(error("custom handling blocks need a separate decoder"));
                 }
                 "w" => self.wheel(values(line, number)?, number)?,
                 "fs" | "gr" | "gwgr" | "shadow" | "disp" | "disline" | "grounded" | "newstone"
-                | "stonecold" | "decorative" | "road" | "notroad" | "light" | "lightF"
-                | "lightB" | "noOutline" => {} // Presentation-only metadata in this subset.
+                | "stonecold" | "decorative" | "road" | "notroad" | "noOutline" => {}
                 _ => return Err(error("unsupported RAD command")),
             }
         }
         Ok(())
+    }
+    fn set_light(&mut self, key: &str) {
+        if let Some(polygon) = &mut self.current {
+            polygon.light = if key == "lightB" {
+                LightChannel::Rear
+            } else {
+                LightChannel::Front
+            };
+        }
     }
     fn finish_polygon(&mut self, number: usize) -> Result<(), ModelError> {
         // ContO emits the retained polygon again for an unmatched closing tag.

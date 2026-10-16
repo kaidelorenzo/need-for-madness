@@ -2,7 +2,7 @@ use nfm_sim::{
     car::{BUILTIN_SPECS, CarDefinition},
     input::Input,
     legacy_physics::{CarSpec, Geometry, TORNADO},
-    model::{Model, PaintChannel, RimStyle},
+    model::{LightChannel, Model, PaintChannel, RimStyle},
     race::{Simulation, Track},
     rollback::SyncTest,
 };
@@ -63,6 +63,27 @@ fn original_rim_directive_is_retained_as_presentation_metadata() {
             radius: 20,
             depth: 20,
         }
+    );
+}
+
+#[test]
+fn original_light_directives_retain_front_and_rear_semantics() {
+    let model = Model::parse_car(MODEL).unwrap();
+    assert_eq!(
+        model
+            .polygons()
+            .iter()
+            .filter(|polygon| polygon.light == LightChannel::Front)
+            .count(),
+        2
+    );
+    assert_eq!(
+        model
+            .polygons()
+            .iter()
+            .filter(|polygon| polygon.light == LightChannel::Rear)
+            .count(),
+        2
     );
 }
 

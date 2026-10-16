@@ -172,6 +172,7 @@ mod tests {
                     color: [133, 186, 255],
                     glass: false,
                     paint: PaintChannel::Fixed,
+                    light: crate::model::LightChannel::None,
                 },
                 Polygon {
                     vertices: vec![
@@ -183,6 +184,7 @@ mod tests {
                     color: [133, 186, 255],
                     glass: false,
                     paint: PaintChannel::Fixed,
+                    light: crate::model::LightChannel::None,
                 },
             ]
             .into(),

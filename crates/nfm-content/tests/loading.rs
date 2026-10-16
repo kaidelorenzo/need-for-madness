@@ -131,6 +131,9 @@ fn agreement_hash_detects_modified_car_definition() {
         Arc::new(CarDefinition::from_rad(&changed_paint, original.spec()).unwrap());
     let changed_rims = source.replacen("rims(140,140,140,20,20)", "rims(141,140,140,20,20)", 1);
     let different_rims = Arc::new(CarDefinition::from_rad(&changed_rims, original.spec()).unwrap());
+    let changed_lights = source.replacen("lightF", "lightB", 1);
+    let different_lights =
+        Arc::new(CarDefinition::from_rad(&changed_lights, original.spec()).unwrap());
     let different_physics = Arc::new(
         CarDefinition::from_rad(
             source,
@@ -145,6 +148,7 @@ fn agreement_hash_detects_modified_car_definition() {
         different_geometry,
         different_paint,
         different_rims,
+        different_lights,
         different_physics,
     ] {
         let changed = RaceDefinition::new(Track::default(), vec![car], 0).unwrap();

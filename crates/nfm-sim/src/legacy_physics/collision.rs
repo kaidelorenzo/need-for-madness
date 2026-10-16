@@ -233,6 +233,7 @@ mod tests {
                     color: [133, 186, 255],
                     glass: false,
                     paint: PaintChannel::Fixed,
+                    light: crate::model::LightChannel::None,
                 }]
                 .into(),
                 max_radius: 220,
@@ -251,6 +252,7 @@ mod tests {
                 color: [133, 186, 255],
                 glass: false,
                 paint: PaintChannel::Fixed,
+                light: crate::model::LightChannel::None,
             }]
             .into();
             let mut a = Mad {

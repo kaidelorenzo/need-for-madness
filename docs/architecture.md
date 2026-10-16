@@ -132,10 +132,10 @@ projected-size multiplier independently of pixel density and aspect ratio.
 ## Content and mutable state
 
 `Model` decodes common RAD geometry, wheel dimensions and rim styling,
-object-local collision trackers, and the original primary/secondary paint
-declarations. Each non-glass polygon retains a fixed, primary, or secondary
-semantic channel; rendering can replace the two paint channels without tinting
-glass or authored detail colors.
+object-local collision trackers, and the original primary/secondary paint,
+glass, front-light, and rear-light declarations. Each non-glass polygon retains
+a fixed, primary, or secondary semantic channel; rendering can replace the two
+paint channels without tinting glass or authored detail colors.
 Car decoding requires four wheels; stage objects may have none.
 `CarDefinition` combines that model with immutable handling stats. Built-in stats
 come from `CarDefine.java`; custom `stat()`/`physics()` conversion is isolated in
@@ -179,7 +179,11 @@ Track mesh construction gives later overlapping coplanar polygons a small visual
 layer offset, preserving RAD road markings without changing source geometry or
 collision. Wheel child entities interpolate the snapshot steering angle and keep
 presentation-only roll state derived from vehicle speed. Their modern tire, hub,
-spoke, and cap meshes use the model's authored rim color, size, and depth.
+spoke, and cap meshes use the model's authored rim color, size, and depth. Car
+and stage models split opaque, transparent glass, front-light, and rear-light
+polygons into separate meshes. Glass uses a blended reflective material; lights
+use distinct HDR emissive materials. Damage rebuilds every car surface from the
+same deformed polygon snapshot.
 It owns disposable mesh/material caches and never creates physics definitions.
 Pointer identity is allowed only as a render-cache key, never a content hash or
 simulation decision.
