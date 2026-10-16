@@ -3,15 +3,15 @@ use super::{Context, DriveGoal, config::Driving, distance, heading_error, input}
 use crate::input::Input;
 pub(super) fn control(ctx: &Context<'_>, config: &Driving, goal: DriveGoal) -> Input {
     let target = [goal.target[0], goal.target[2]];
-    let error = heading_error(ctx.body, target);
+    let error = heading_error(ctx.me.pose, target);
     let limit = if error.unsigned_abs() > u32::from(config.corner_angle)
-        || distance(ctx.body, target) < f64::from(config.slow_distance)
+        || distance(ctx.me.position, target) < f64::from(config.slow_distance)
     {
         config.corner_speed
     } else {
         config.cruise_speed
     };
-    let throttle = if ctx.physics.speed > f32::from(limit) {
+    let throttle = if ctx.me.speed > f32::from(limit) {
         Input::DOWN
     } else {
         Input::UP

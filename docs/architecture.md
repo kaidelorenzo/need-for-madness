@@ -36,6 +36,13 @@ track collision volumes and seeded randomness are ordinary Rust values as well.
 This keeps the Java arithmetic recognizable without making the application
 inherit its architecture. A separate crate is not required for this boundary.
 
+`world.rs` is the coordinate boundary facing gameplay and presentation. It
+converts the legacy screen-era axes (Y down, vehicle forward +Z) into a canonical
+right-handed world (Y up, vehicle forward -Z). AI observations and goals use
+canonical `WorldPose`, positions, and velocities. Rendering consumes the same
+conversion. Only the physics ownership/sensing adapter reads legacy body fields;
+keyboard and AI controls therefore retain literal left/right semantics.
+
 ECS systems call the facade at explicit points: `collide`, `advance_motion`,
 `finish_stunts`, and `repair_vehicle`. Physics queries run in stable player order.
 The runtime owns input collection, checkpoint progression, repair limits,
@@ -79,6 +86,11 @@ Bevy input processing, so each fixed tick consumes the latest sampled controls.
 `PresentationPlugin` creates the scene once the race is ready and orders mesh
 synchronization, interpolation, camera, HUD, and exit handling after loading.
 A loaded asset changing later never changes an active physics definition.
+The default camera ports `Medium.follow`: it consumes the canonical form of the
+solver's movement heading (which intentionally differs from chassis yaw while
+drifting), then applies the original fixed follow distance, height, pitch, and
+focal length. It remains presentation-only and never feeds camera state back
+into simulation.
 
 Domain errors use `thiserror` with concrete variants; applications decide how to
 display or terminate on them. Network diagnostics use `tracing`, sharing Bevy's
@@ -211,6 +223,9 @@ execution. Navigation, repair, combat, recovery, stunts, and steering live in
 separate modules. Typed, ordered profile lists compose those behaviors; each
 instance has independent rollback memory. Goals return position/reason intents,
 while control policies translate intents into ordinary inputs before motion.
+The perception stage translates solver state into canonical right-handed world
+observations. Think/act systems do not receive legacy `Body` or
+`VehicleDynamics`, keeping Java coordinate conventions out of AI behavior.
 The strictly ordered inner simulation schedule uses Bevy’s single-threaded
 executor, avoiding nested worker-pool contention inside the graphical app.
 All behavior memories observe ticks even while preempted. Snapshots and digests

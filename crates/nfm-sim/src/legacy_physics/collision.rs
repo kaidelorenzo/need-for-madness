@@ -1,5 +1,9 @@
 //! Mad.colide, with both directed pairs evaluated in stable player order.
 //!
+//! The Java source leaves equal-momentum, equal-mass cars with neither side in
+//! charge. We break that exact tie by stable player ID so identical cars still
+//! resolve contact deterministically.
+//!
 //! Pinned Java reference:
 //! - [Mad.colide](https://github.com/catb0t/need-for-madness-source/blob/f0874f99c6630085da1d57a51874f68a712a8908/Mad.java#L2217).
 #![allow(
@@ -18,11 +22,12 @@ pub fn collide(
     body: &mut Body,
     b: &mut Mad,
     other: &mut Body,
-    other_id: usize,
+    ids: [usize; 2],
     specs: [CarSpec; 2],
     rng: &mut PhysicsRandom,
 ) -> bool {
     let mut contact = false;
+    let [self_id, other_id] = ids;
     let [cd, target_spec] = specs;
     let (ax, ay, az) = points(body, a, cd, a.capsized);
     // The source tests the attacking car's capsized flag for both cars.
@@ -43,6 +48,7 @@ pub fn collide(
             let theirs = (b.power * b.speed * target_spec.moment).abs();
             a.dominate[other_id] = if ours == theirs {
                 cd.moment > target_spec.moment
+                    || (cd.moment == target_spec.moment && self_id < other_id)
             } else {
                 ours > theirs
             };
@@ -162,8 +168,24 @@ mod tests {
             .lines()
             .enumerate()
         {
-            collide(&mut a, &mut c, &mut b, &mut d, 1, [TORNADO; 2], &mut rng);
-            collide(&mut b, &mut d, &mut a, &mut c, 0, [TORNADO; 2], &mut rng);
+            collide(
+                &mut a,
+                &mut c,
+                &mut b,
+                &mut d,
+                [0, 1],
+                [TORNADO; 2],
+                &mut rng,
+            );
+            collide(
+                &mut b,
+                &mut d,
+                &mut a,
+                &mut c,
+                [1, 0],
+                [TORNADO; 2],
+                &mut rng,
+            );
             let f: Vec<_> = line.split(',').collect();
             assert_eq!(
                 [a.dominate[1], a.caught[1], b.dominate[0], b.caught[0]],
@@ -250,7 +272,7 @@ mod tests {
                     &mut c,
                     &mut b,
                     &mut d,
-                    1,
+                    [0, 1],
                     [BUILTIN_SPECS[0], BUILTIN_SPECS[1]],
                     &mut rng,
                 );
@@ -259,7 +281,7 @@ mod tests {
                     &mut d,
                     &mut a,
                     &mut c,
-                    0,
+                    [1, 0],
                     [BUILTIN_SPECS[1], BUILTIN_SPECS[0]],
                     &mut rng,
                 );
@@ -294,5 +316,59 @@ mod tests {
                 assert_eq!(actual, expected, "damage scenario={scenario}, step={step}");
             }
         }
+    }
+
+    #[test]
+    fn identical_cars_use_player_id_to_resolve_an_exact_tie() {
+        let geometry = Geometry {
+            keyx: [-65, 65, -65, 65],
+            keyz: [55, 55, -147, -147],
+            grat: 44,
+        };
+        let mut first_body = Body {
+            x: 0,
+            y: 206,
+            z: 0,
+            xz: 0,
+            xy: 0,
+            zy: 0,
+            wxz: 0,
+            geometry,
+            polygons: Vec::new().into(),
+            max_radius: 220,
+        };
+        let mut second_body = first_body.clone();
+        second_body.x = 20;
+        let mut first = Mad {
+            power: 98.0,
+            speed: 100.0,
+            ..Mad::default()
+        };
+        let mut second = first.clone();
+        let mut rng = PhysicsRandom::default();
+
+        collide(
+            &mut first,
+            &mut first_body,
+            &mut second,
+            &mut second_body,
+            [0, 1],
+            [TORNADO; 2],
+            &mut rng,
+        );
+        collide(
+            &mut second,
+            &mut second_body,
+            &mut first,
+            &mut first_body,
+            [1, 0],
+            [TORNADO; 2],
+            &mut rng,
+        );
+
+        assert!(first.dominate[1]);
+        assert!(!second.dominate[0]);
+        assert!(first.caught[1]);
+        assert!(second.caught[0]);
     }
 }

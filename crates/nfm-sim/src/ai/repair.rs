@@ -33,9 +33,10 @@ impl RepairMemory {
         }
         let reachable = |index: usize| {
             let station = &ctx.track.repairs[index];
+            let position = crate::world::position(station.position);
             ctx.progress.repair.last_station != Some(index)
-                && (i64::from(station.position[1]) - i64::from(ctx.body.y)).abs() < 600
-                && distance(ctx.body, [station.position[0], station.position[2]])
+                && (i64::from(position[1]) - i64::from(ctx.me.position[1])).abs() < 600
+                && distance(ctx.me.position, [position[0], position[2]])
                     <= f64::from(config.max_distance)
         };
         if self.target.is_some_and(|index| !reachable(index)) {
@@ -50,15 +51,17 @@ impl RepairMemory {
                 .min_by(|&a, &b| {
                     let a_pos = ctx.track.repairs[a].position;
                     let b_pos = ctx.track.repairs[b].position;
-                    distance(ctx.body, [a_pos[0], a_pos[2]])
-                        .total_cmp(&distance(ctx.body, [b_pos[0], b_pos[2]]))
+                    let a_pos = crate::world::position(a_pos);
+                    let b_pos = crate::world::position(b_pos);
+                    distance(ctx.me.position, [a_pos[0], a_pos[2]])
+                        .total_cmp(&distance(ctx.me.position, [b_pos[0], b_pos[2]]))
                         .then(a.cmp(&b))
                 });
             self.remaining = ticks(config.timeout_ms, ctx.hz);
         }
         let index = self.target?;
         Some(DriveGoal {
-            target: ctx.track.repairs[index].position,
+            target: crate::world::position(ctx.track.repairs[index].position),
             kind: GoalKind::Repair(index),
         })
     }

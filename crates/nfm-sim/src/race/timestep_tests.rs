@@ -123,6 +123,48 @@ fn higher_rate_resolves_ground_contact_between_legacy_ticks() {
     assert!(high < low * 8, "contacts: {first_contact:?}");
     assert_ne!(high % 8, 0, "contact must resolve inside an original tick");
 }
+
+#[test]
+fn wall_impact_damage_is_stable_across_tick_rates() {
+    let mut results = Vec::new();
+    for hz in [30, 60, 120, 240] {
+        let track = Track {
+            trackers: vec![Tracker {
+                x: 0,
+                y: 0,
+                z: 8_000,
+                radx: 2_000,
+                rady: 1_000,
+                radz: 100,
+                xy: 0,
+                zy: 90,
+                skid: 0,
+                damage: 3,
+                notwall: false,
+            }],
+            ..Track::default()
+        };
+        let definition = RaceDefinition::new(track, vec![CarDefinition::tornado()], 0)
+            .unwrap()
+            .with_tick_hz(hz)
+            .unwrap();
+        let mut sim = Simulation::from_definition(&definition);
+        let mut peak = 0;
+        for _ in 0..hz * 10 {
+            sim.step([input(Input::UP)]);
+            peak = peak.max(sim.snapshot().cars[0].physics.hitmag);
+        }
+        results.push((hz, peak, sim.snapshot().cars[0].body.z));
+    }
+    assert!(results.iter().all(|(_, damage, _)| *damage > 0));
+    let baseline = results[0].1;
+    for (hz, damage, _) in results {
+        assert!(
+            (damage - baseline).abs() < baseline / 10,
+            "{hz} Hz wall damage {damage} differs from 30 Hz damage {baseline}"
+        );
+    }
+}
 #[test]
 fn rollback_restores_fractional_motion_and_contact_cadence() {
     for hz in [60, 120, 240] {

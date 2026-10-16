@@ -134,6 +134,21 @@ pub struct CarSnapshot {
     pub ai: Option<crate::ai::AiState>,
 }
 
+impl CarSnapshot {
+    #[must_use]
+    pub fn world_pose(&self) -> crate::world::WorldPose {
+        self.body.world_pose()
+    }
+
+    /// Direction of travel used by the original follow camera, in canonical
+    /// world degrees. This deliberately differs from the chassis yaw while
+    /// drifting or changing direction quickly.
+    #[must_use]
+    pub fn world_motion_yaw(&self) -> i32 {
+        self.physics.cxz
+    }
+}
+
 #[derive(Clone, Debug, PartialEq)]
 pub struct Snapshot {
     /// State immediately before executing this frame.
@@ -515,7 +530,7 @@ fn collide(
                 body,
                 other_mad,
                 other_body,
-                usize::from(other_id.0),
+                [usize::from(id.0), usize::from(other_id.0)],
                 [
                     roster.0[usize::from(id.0)].spec(),
                     roster.0[usize::from(other_id.0)].spec(),

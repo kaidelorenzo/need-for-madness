@@ -15,7 +15,7 @@ impl RecoveryMemory {
             self.reversing -= 1;
             self.stalled = 0;
         } else {
-            if ctx.physics.speed.abs() < 8.0 {
+            if ctx.me.speed.abs() < 8.0 {
                 self.stalled = self.stalled.saturating_add(1);
             } else {
                 self.stalled = 0;
@@ -31,7 +31,7 @@ impl RecoveryMemory {
         if self.reversing == 0 {
             return None;
         }
-        let error = -heading_error(ctx.body, [goal.target[0], goal.target[2]]);
+        let error = -heading_error(ctx.me.pose, [goal.target[0], goal.target[2]]);
         Some(input(
             Input::DOWN
                 | if error > 5 {

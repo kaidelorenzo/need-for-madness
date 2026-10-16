@@ -10,6 +10,32 @@ use bevy::{
     core_pipeline::tonemapping::{DebandDither, Tonemapping},
 };
 use nfm_sim::race::{PlayerId, Track};
+
+const LEGACY_SCALE: f32 = 0.01;
+const ORIGINAL_FOCAL_LENGTH: f32 = 400.0;
+const ORIGINAL_VIEWPORT_HEIGHT: f32 = 450.0;
+const FOLLOW_DISTANCE: f32 = 8.0;
+const FOLLOW_HEIGHT: f32 = 2.5;
+const FOLLOW_PITCH_DEGREES: f32 = 10.0;
+
+fn scaled([x, y, z]: [i32; 3]) -> Vec3 {
+    Vec3::new(x as f32, y as f32, z as f32) * LEGACY_SCALE
+}
+
+fn world_position(point: [i32; 3]) -> Vec3 {
+    scaled(nfm_sim::world::position(point))
+}
+
+fn model_position(point: [i32; 3]) -> Vec3 {
+    scaled(nfm_sim::world::model_position(point))
+}
+
+fn pose_rotation(pose: nfm_sim::world::WorldPose) -> Quat {
+    Quat::from_rotation_y((pose.yaw as f32).to_radians())
+        * Quat::from_rotation_x((pose.pitch as f32).to_radians())
+        * Quat::from_rotation_z((pose.roll as f32).to_radians())
+}
+
 /// Optical framing is local presentation, independent of monitor DPI and physics.
 #[derive(Resource)]
 pub(super) struct CameraSettings {
@@ -17,7 +43,7 @@ pub(super) struct CameraSettings {
 }
 impl CameraSettings {
     fn vertical_fov(&self) -> f32 {
-        2.0 * ((std::f32::consts::FRAC_PI_4 / 2.0).tan() / self.zoom).atan()
+        2.0 * ((ORIGINAL_VIEWPORT_HEIGHT / 2.0) / (ORIGINAL_FOCAL_LENGTH * self.zoom)).atan()
     }
 }
 pub(super) struct PresentationPlugin;
@@ -124,12 +150,12 @@ fn spawn_track(
     commands.spawn((
         Mesh3d(cube.clone()),
         MeshMaterial3d(ground),
-        Transform::from_xyz(-40.0, -0.5, 80.0).with_scale(Vec3::new(800.0, 1.0, 800.0)),
+        Transform::from_xyz(-40.0, -0.5, -80.0).with_scale(Vec3::new(800.0, 1.0, 800.0)),
     ));
     for (x, z, w, l) in [
-        (0.0, 80.0, 16.0, 180.0),
-        (-80.0, 80.0, 16.0, 180.0),
-        (-40.0, 160.0, 80.0, 16.0),
+        (0.0, -80.0, 16.0, 180.0),
+        (-80.0, -80.0, 16.0, 180.0),
+        (-40.0, -160.0, 80.0, 16.0),
         (-40.0, 0.0, 80.0, 16.0),
     ] {
         commands.spawn((
@@ -139,7 +165,7 @@ fn spawn_track(
         ));
     }
     for k in 0..36_u16 {
-        let z = f32::from(k) * 5.0 - 7.5;
+        let z = 7.5 - f32::from(k) * 5.0;
         for x in [-8.0, 8.0, -88.0, -72.0] {
             commands.spawn((
                 Mesh3d(cube.clone()),
@@ -157,12 +183,12 @@ fn spawn_track(
     commands.spawn((
         Mesh3d(cube.clone()),
         MeshMaterial3d(paint.clone()),
-        Transform::from_xyz(0.0, 4.5, 80.0)
-            .with_rotation(Quat::from_rotation_x(-ramp_angle))
+        Transform::from_xyz(0.0, 4.5, -80.0)
+            .with_rotation(Quat::from_rotation_x(ramp_angle))
             .with_scale(Vec3::new(20.0, 0.25, 30.0)),
     ));
     for (index, cp) in track.checkpoints.iter().enumerate() {
-        let center = Vec3::new(cp.x as f32 / 100.0, 0.0, cp.z as f32 / 100.0);
+        let center = world_position([cp.x, 250, cp.z]);
         let rotated = matches!(cp.axis, nfm_sim::race::Axis::X);
         let axis = if rotated { Vec3::Z } else { Vec3::X };
         for side in [-1.0, 1.0] {
@@ -217,17 +243,7 @@ fn spawn_car(
     snapshot: &nfm_sim::race::CarSnapshot,
 ) {
     let id = snapshot.id.0;
-    let color = if id == 0 {
-        Color::srgb(0.25, 0.61, 0.95)
-    } else {
-        Color::srgb(0.95, 0.38, 0.13)
-    };
-    let material = materials.add(StandardMaterial {
-        base_color: if id == 0 { Color::WHITE } else { color },
-        cull_mode: None,
-        double_sided: true,
-        ..default()
-    });
+    let material = materials.add(car_material());
     let tire = materials.add(Color::srgb(0.035, 0.035, 0.035));
     let polygons = snapshot.body.polygons.clone();
     let model = meshes.add(car_mesh(&polygons));
@@ -249,28 +265,29 @@ fn spawn_car(
                 car.spawn((
                     Mesh3d(mesh),
                     MeshMaterial3d(tire.clone()),
-                    Transform::from_xyz(
-                        wheel.center[0] as f32 / 100.0,
-                        -wheel.center[1] as f32 / 100.0,
-                        wheel.center[2] as f32 / 100.0,
-                    )
-                    .with_rotation(Quat::from_rotation_z(std::f32::consts::FRAC_PI_2)),
+                    Transform::from_translation(model_position(wheel.center))
+                        .with_rotation(Quat::from_rotation_z(std::f32::consts::FRAC_PI_2)),
                 ));
             }
         });
 }
 
-fn position(body: &nfm_sim::legacy_physics::Body) -> Vec3 {
-    Vec3::new(
-        body.x as f32 / 100.0,
-        (250 - body.y) as f32 / 100.0,
-        body.z as f32 / 100.0,
-    )
+fn car_material() -> StandardMaterial {
+    StandardMaterial {
+        // Original paint is already encoded per vertex. A whole-material tint
+        // corrupts secondary paint and glass instead of selecting a car color.
+        base_color: Color::WHITE,
+        cull_mode: None,
+        double_sided: true,
+        ..default()
+    }
 }
-fn rotation(body: &nfm_sim::legacy_physics::Body) -> Quat {
-    Quat::from_rotation_y(-(body.xz as f32).to_radians())
-        * Quat::from_rotation_x(-(body.zy as f32).to_radians())
-        * Quat::from_rotation_z(-(body.xy as f32).to_radians())
+
+fn position(car: &nfm_sim::race::CarSnapshot) -> Vec3 {
+    scaled(car.world_pose().position)
+}
+fn rotation(car: &nfm_sim::race::CarSnapshot) -> Quat {
+    pose_rotation(car.world_pose())
 }
 pub(super) fn present(
     race: Res<Race>,
@@ -280,40 +297,62 @@ pub(super) fn present(
 ) {
     for (visual, mut transform, mesh, mut model) in &mut cars {
         let id = usize::from(visual.0.0);
-        let Some(new) = race.current.cars.get(id).map(|car| &car.body) else {
+        let Some(new) = race.current.cars.get(id) else {
             continue;
         };
-        let old = race.previous.cars.get(id).map_or(new, |car| &car.body);
+        let old = race.previous.cars.get(id).unwrap_or(new);
         let alpha = fixed.overstep_fraction();
         transform.translation = position(old).lerp(position(new), alpha);
         transform.rotation = rotation(old).slerp(rotation(new), alpha);
-        if model.0 != new.polygons {
+        if model.0 != new.body.polygons {
             if let Some(mut asset) = meshes.get_mut(&mesh.0) {
-                *asset = car_mesh(&new.polygons);
+                *asset = car_mesh(&new.body.polygons);
             }
-            model.0.clone_from(&new.polygons);
+            model.0.clone_from(&new.body.polygons);
         }
     }
 }
-pub(super) fn camera(
+fn camera(
     race: Res<Race>,
-    time: Res<Time>,
+    fixed: Res<Time<Fixed>>,
+    cars: Query<(&CarVisual, &Transform), Without<ChaseCamera>>,
     mut cameras: Query<&mut Transform, With<ChaseCamera>>,
 ) {
     let player = match &race.mode {
         Mode::Offline(_) => 0,
         Mode::Online(c) => usize::from(c.player().unwrap_or(0)),
     };
-    let car = &race.current.cars[player.min(race.current.cars.len() - 1)].body;
-    let target = position(car);
-    let yaw = Quat::from_rotation_y(-(car.xz as f32).to_radians());
-    let desired = target + yaw * Vec3::new(0.0, 5.0, -10.0);
+    let player = PlayerId(u8::try_from(player).unwrap_or(u8::MAX));
+    let Some((_, car)) = cars.iter().find(|(visual, _)| visual.0 == player) else {
+        return;
+    };
+    let id = usize::from(player.0);
+    let Some(current) = race.current.cars.get(id) else {
+        return;
+    };
+    let previous = race.previous.cars.get(id).unwrap_or(current);
+    let yaw = lerp_angle(
+        (previous.world_motion_yaw() as f32).to_radians(),
+        (current.world_motion_yaw() as f32).to_radians(),
+        fixed.overstep_fraction(),
+    );
     for mut camera in &mut cameras {
-        camera.translation = camera
-            .translation
-            .lerp(desired, 1.0 - (-8.0 * time.delta_secs()).exp());
-        camera.look_at(target + Vec3::Y, Vec3::Y);
+        *camera = follow_transform(car.translation, yaw);
     }
+}
+
+fn lerp_angle(from: f32, to: f32, amount: f32) -> f32 {
+    let difference =
+        (to - from + std::f32::consts::PI).rem_euclid(std::f32::consts::TAU) - std::f32::consts::PI;
+    from + difference * amount
+}
+
+fn follow_transform(target: Vec3, yaw: f32) -> Transform {
+    let forward = Quat::from_rotation_y(yaw) * -Vec3::Z;
+    Transform::from_translation(target + Vec3::Y * FOLLOW_HEIGHT - forward * FOLLOW_DISTANCE)
+        .with_rotation(
+            Quat::from_rotation_y(yaw) * Quat::from_rotation_x(-FOLLOW_PITCH_DEGREES.to_radians()),
+        )
 }
 pub(super) fn hud(race: Res<Race>, track: Res<Track>, mut text: Query<&mut Text, With<RaceHud>>) {
     let player = match &race.mode {
@@ -395,11 +434,7 @@ fn car_mesh(polygons: &[nfm_sim::model::Polygon]) -> Mesh {
         for k in 1..polygon.vertices.len() - 1 {
             for index in [0, k, k + 1] {
                 let v = polygon.vertices[index];
-                positions.push([
-                    v[0] as f32 / 100.0,
-                    -(v[1] as f32) / 100.0,
-                    v[2] as f32 / 100.0,
-                ]);
+                positions.push(model_position(v).to_array());
                 colors.push(color);
             }
         }
@@ -436,27 +471,19 @@ fn spawn_original_track(
             .entry(key)
             .or_insert_with(|| meshes.add(car_mesh(object.model.polygons())))
             .clone();
-        let position = Vec3::new(
-            object.position[0] as f32 / 100.0,
-            (250 - object.position[1]) as f32 / 100.0,
-            object.position[2] as f32 / 100.0,
-        );
+        let position = world_position(object.position);
         min = min.min(Vec2::new(position.x, position.z));
         max = max.max(Vec2::new(position.x, position.z));
         commands.spawn((
             Mesh3d(mesh),
             MeshMaterial3d(material.clone()),
             Transform::from_translation(position)
-                .with_rotation(Quat::from_rotation_y(-(object.yaw as f32).to_radians())),
+                .with_rotation(Quat::from_rotation_y((object.yaw as f32).to_radians())),
         ));
     }
     let center = (min + max) / 2.0;
     let size = max - min + Vec2::splat(200.0);
-    let ground = materials.add(Color::srgb_u8(
-        track.ground[0],
-        track.ground[1],
-        track.ground[2],
-    ));
+    let ground = materials.add(ground_material(track.ground));
     commands.spawn((
         Mesh3d(meshes.add(Cuboid::new(size.x, 0.2, size.y))),
         MeshMaterial3d(ground),
@@ -464,9 +491,104 @@ fn spawn_original_track(
     ));
 }
 
+fn ground_material(color: [u8; 3]) -> StandardMaterial {
+    StandardMaterial {
+        base_color: Color::srgb_u8(color[0], color[1], color[2]),
+        // Original road polygons and terrain are coplanar painter surfaces.
+        // Keep the synthetic Bevy ground behind them in the depth buffer.
+        depth_bias: -1.0,
+        ..default()
+    }
+}
+
 #[cfg(test)]
 mod camera_tests {
-    use super::CameraSettings;
+    use super::{
+        CameraSettings, FOLLOW_DISTANCE, FOLLOW_HEIGHT, FOLLOW_PITCH_DEGREES, camera, car_material,
+        car_mesh, follow_transform, ground_material, pose_rotation,
+    };
+
+    #[test]
+    fn chase_camera_queries_are_disjoint() {
+        use bevy::{ecs::system::IntoSystem, prelude::*};
+        let mut world = World::new();
+        let mut system = IntoSystem::into_system(camera);
+        system.initialize(&mut world);
+    }
+
+    #[test]
+    fn canonical_left_heading_projects_to_chase_camera_left() {
+        use bevy::prelude::*;
+        use nfm_sim::world::WorldPose;
+        let camera = Transform::from_xyz(0.0, 5.0, 10.0).looking_at(Vec3::Y, Vec3::Y);
+        let screen_right = camera.rotation * Vec3::X;
+        let left_forward = pose_rotation(WorldPose {
+            position: [0; 3],
+            yaw: 10,
+            pitch: 0,
+            roll: 0,
+        }) * -Vec3::Z;
+        assert!(left_forward.dot(screen_right) < 0.0);
+    }
+
+    #[test]
+    fn original_follow_pose_tracks_motion_heading_without_extra_lag() {
+        use bevy::prelude::*;
+        let target = Vec3::new(3.0, 2.0, 7.0);
+        for yaw in [0.0, 90_f32.to_radians(), 179_f32.to_radians()] {
+            let camera = follow_transform(target, yaw);
+            let heading = Quat::from_rotation_y(yaw) * -Vec3::Z;
+            let offset = camera.translation - target - Vec3::Y * FOLLOW_HEIGHT;
+            assert!((offset.length() - FOLLOW_DISTANCE).abs() < 1e-5);
+            assert!((offset.dot(heading) + FOLLOW_DISTANCE).abs() < 1e-5);
+
+            let view = camera.rotation * -Vec3::Z;
+            let horizontal_view = Vec3::new(view.x, 0.0, view.z).normalize();
+            assert!(horizontal_view.dot(heading) > 0.999_99);
+            assert!((view.y + FOLLOW_PITCH_DEGREES.to_radians().sin()).abs() < 1e-5);
+        }
+    }
+
+    #[test]
+    fn damaged_polygon_vertices_are_written_to_the_render_mesh() {
+        use bevy::mesh::VertexAttributeValues;
+        use bevy::prelude::Mesh;
+        use nfm_sim::model::Polygon;
+        let mut polygon = Polygon {
+            vertices: vec![[-100, -50, 200], [100, -50, 200], [0, -100, -200]],
+            color: [255, 0, 0],
+            glass: false,
+        };
+
+        let before = car_mesh(std::slice::from_ref(&polygon));
+        polygon.vertices[0][0] = -40;
+        let after = car_mesh(&[polygon]);
+        let positions = |mesh: &Mesh| match mesh.attribute(Mesh::ATTRIBUTE_POSITION) {
+            Some(VertexAttributeValues::Float32x3(values)) => values.clone(),
+            other => panic!("unexpected position attribute: {other:?}"),
+        };
+
+        let before = positions(&before);
+        let after = positions(&after);
+        for (actual, expected) in before[0].into_iter().zip([-1.0, 0.5, -2.0]) {
+            assert!((actual - expected).abs() < f32::EPSILON);
+        }
+        for (actual, expected) in after[0].into_iter().zip([-0.4, 0.5, -2.0]) {
+            assert!((actual - expected).abs() < 1e-6);
+        }
+        assert!((before[0][0] - after[0][0]).abs() > 0.5);
+    }
+
+    #[test]
+    fn authored_car_colors_are_not_multiplied_by_player_tints() {
+        assert_eq!(car_material().base_color, bevy::prelude::Color::WHITE);
+    }
+
+    #[test]
+    fn synthetic_ground_sorts_behind_coplanar_road_markings() {
+        assert!(ground_material([185, 210, 205]).depth_bias < 0.0);
+    }
+
     #[test]
     fn viewport_density_and_aspect_preserve_vertical_gameplay_framing() {
         use bevy::{camera::CameraProjection, prelude::*};
@@ -488,7 +610,8 @@ mod camera_tests {
     #[test]
     fn optical_zoom_preserves_default_framing_and_scales_projected_size() {
         let base = CameraSettings { zoom: 1.0 }.vertical_fov();
-        assert!((base - std::f32::consts::FRAC_PI_4).abs() < 1e-6);
+        let original = 2.0 * (225.0_f32 / 400.0).atan();
+        assert!((base - original).abs() < 1e-6);
         for zoom in [0.5, 1.0, 1.5, 2.0] {
             let fov = CameraSettings { zoom }.vertical_fov();
             assert!(((base / 2.0).tan() / (fov / 2.0).tan() - zoom).abs() < 1e-6);

@@ -23,8 +23,8 @@ impl CombatMemory {
         let eligible = |car: &Observation| {
             car.id != ctx.me.id
                 && car.active
-                && (i64::from(car.position[1]) - i64::from(ctx.body.y)).abs() < 600
-                && distance(ctx.body, [car.position[0], car.position[2]])
+                && (i64::from(car.position[1]) - i64::from(ctx.me.position[1])).abs() < 600
+                && distance(ctx.me.position, [car.position[0], car.position[2]])
                     <= f64::from(config.max_distance)
         };
         if self.target.is_some()
@@ -45,8 +45,11 @@ impl CombatMemory {
                 .filter(|car| eligible(car))
                 .min_by(|a, b| {
                     let score = match config.target {
-                        TargetRule::Nearest => distance(ctx.body, [a.position[0], a.position[2]])
-                            .total_cmp(&distance(ctx.body, [b.position[0], b.position[2]])),
+                        TargetRule::Nearest => {
+                            distance(ctx.me.position, [a.position[0], a.position[2]]).total_cmp(
+                                &distance(ctx.me.position, [b.position[0], b.position[2]]),
+                            )
+                        }
                         TargetRule::Leader => b.progress.cmp(&a.progress),
                         TargetRule::Weakest => b.damage.cmp(&a.damage),
                     };

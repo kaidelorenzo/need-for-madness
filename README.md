@@ -31,7 +31,7 @@ The HUD shows power, damage, progress, standings, and the race result.
 Lighting uses an HDR intermediate render target, AgX tone mapping, fixed outdoor
 exposure, and sky-tinted ambient fill. Output is tone mapped for standard displays;
 the pinned Bevy version does not support native HDR monitor output.
-The default game starts solo on stage 1 in the Tornado at 30 Hz, without networking. Dedicated
+The default game starts one human against one AI Tornado on stage 1 at 120 Hz, without networking. Dedicated
 [solo](examples/races/solo.toml) and [AI race](examples/races/offline.toml) configs also run locally;
 no coordinator is needed. Offline play supports one keyboard player.
 
@@ -52,7 +52,7 @@ config file, including when launched from another directory.
 [race]
 stage = "8" # Original number, custom stage path, or "practice".
 cars = ["formula7", "king"] # One repeats, or list every human then AI car.
-bots = 1 # Added after human slots; defaults to zero.
+bots = 1 # Added after human slots; explicit configs default to zero.
 seed = 42
 tick_hz = 60 # 30..240
 laps = 2 # 1..15; omit for the stage default.
@@ -83,8 +83,8 @@ the same rate.
 30 Hz remains the Java fidelity baseline. Higher-rate handling is experimental:
 normal driving is covered by equal-time tests, but jump-heavy recordings can
 follow different trajectories and miss checkpoints that the 30 Hz recording
-passes. Rendering interpolates between simulation states; camera smoothing uses
-elapsed time.
+passes. Rendering interpolates the car and the original movement-heading camera
+between simulation states; it adds no independent chase lag.
 
 ## Desktop platforms
 
@@ -132,9 +132,10 @@ targets the display refresh rate; `race.tick_hz` remains independent.
 The 3D view already fills the window: car sizes scale with viewport height and
 the camera adapts its horizontal field of view to the aspect ratio. DPI scaling
 changes pixel density, not the portion of the world you can see. `camera_zoom`
-is a separate optical setting: 1.0 preserves the default 45-degree vertical field
-of view, and 2.0 doubles projected object size. This affects neither camera chase
-motion nor physics, and has the same meaning on every platform.
+is a separate optical setting: 1.0 preserves the original camera's roughly
+59-degree vertical field of view, and 2.0 doubles projected object size. This
+affects neither camera chase motion nor physics, and has the same meaning on
+every platform.
 
 ## Audio
 

@@ -50,6 +50,11 @@ in the development reference tool, never in the game runtime. Lint exceptions he
 loops, and independent boolean latches. Do not replace them with a different
 physics model or tidy their arithmetic without a reference comparison.
 
+Gameplay and rendering do not adopt the Java coordinate convention. The
+`world` adapter converts solver positions, velocities, and poses into a shared
+right-handed world with Y up and vehicle forward -Z; conversion never feeds
+back into the reference arithmetic.
+
 ## Timestep and units
 
 Presentation uses elapsed time; rollback physics advances in numbered fixed
@@ -117,6 +122,11 @@ The deterministic single-race runtime makes these explicit adaptations:
 2. Every car executes the original local damage calculation. The old code's
    local-player/remote-player damage gate served its state-replication scheme;
    retaining that gate would make input-only clients disagree about damage.
+
+   When identical cars have exactly equal momentum, the Java comparison gives
+   neither directed collision pair authority to resolve the contact. The port
+   uses the stable lower player ID as the exact-tie winner so one side applies
+   the impulse and deformation deterministically.
 
 3. Repairs trigger once per ring entry in the simulation, independent of camera
    visibility, painter animation counters, or the shared visual electricity

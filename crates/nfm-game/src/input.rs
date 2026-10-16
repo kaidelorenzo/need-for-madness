@@ -12,6 +12,10 @@ impl Plugin for InputPlugin {
     }
 }
 fn sample(keys: Res<ButtonInput<KeyCode>>, mut local: ResMut<LocalInput>) {
+    local.0 = sampled_input(&keys);
+}
+
+fn sampled_input(keys: &ButtonInput<KeyCode>) -> Input {
     let mut bits = 0;
     for (pressed, bit) in [
         (
@@ -36,5 +40,24 @@ fn sample(keys: Res<ButtonInput<KeyCode>>, mut local: ResMut<LocalInput>) {
             bits |= bit;
         }
     }
-    local.0 = Input::from_bits(bits).expect("known controls");
+    Input::from_bits(bits).expect("known controls")
+}
+
+#[cfg(test)]
+mod tests {
+    use super::*;
+
+    #[test]
+    fn horizontal_keys_match_the_presented_steering_direction() {
+        for (key, expected) in [
+            (KeyCode::ArrowLeft, Input::LEFT),
+            (KeyCode::KeyA, Input::LEFT),
+            (KeyCode::ArrowRight, Input::RIGHT),
+            (KeyCode::KeyD, Input::RIGHT),
+        ] {
+            let mut keys = ButtonInput::default();
+            keys.press(key);
+            assert!(sampled_input(&keys).pressed(expected));
+        }
+    }
 }

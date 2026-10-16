@@ -283,7 +283,7 @@ impl Track {
                 -90
             },
             skid: 0,
-            damage: 167,
+            damage: 1,
             notwall: false,
         });
     }
@@ -326,4 +326,22 @@ fn original_grid() -> Vec<GridPosition> {
         .zip([-760, -380, -380, 0, 380, 380, 760])
         .map(|(x, z)| GridPosition { x, z, yaw: 0 })
         .collect()
+}
+
+#[cfg(test)]
+mod tests {
+    use super::*;
+    use crate::car::CarDefinition;
+
+    #[test]
+    fn generated_stage_boundaries_use_the_original_wall_damage() {
+        let model = Arc::new(CarDefinition::tornado().model().clone());
+        for key in ["maxr", "maxl", "maxt", "maxb"] {
+            let mut track = Track::default();
+            track.trackers.clear();
+            track.boundary(key, 2, 10_000, -2_000, &model);
+            let boundary = track.trackers.last().unwrap();
+            assert_eq!(boundary.damage, 1, "{key}");
+        }
+    }
 }

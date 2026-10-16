@@ -1,7 +1,7 @@
 use super::{Context, DriveGoal, GoalKind, distance};
 use crate::{
-    legacy_physics::Body,
     race::{Progress, Track},
+    world::WorldPose,
 };
 #[derive(Clone, Debug, Default, PartialEq, Eq)]
 pub(super) struct Navigation {
@@ -12,7 +12,7 @@ pub(super) struct Navigation {
 impl Navigation {
     pub(super) fn target(
         &mut self,
-        body: &Body,
+        pose: WorldPose,
         progress: &Progress,
         track: &Track,
         radius: u16,
@@ -26,7 +26,8 @@ impl Navigation {
             .nth(progress.next_checkpoint)
             .map(|(index, _)| index)
         else {
-            return [cp.x, cp.z];
+            let point = crate::world::position([cp.x, cp.y, cp.z]);
+            return [point[0], point[2]];
         };
         if self.checkpoint != progress.next_checkpoint || self.lap != progress.completed_laps {
             self.route = if progress.next_checkpoint == 0 {
@@ -49,21 +50,23 @@ impl Navigation {
         // gate: the race rules, rather than proximity, advance checkpoint progress.
         for _ in 0..track.route.len() {
             let point = &track.route[self.route];
-            if self.route == gate
-                || distance(body, [point.position[0], point.position[2]]) > f64::from(radius)
-            {
+            if self.route == gate || {
+                let target = crate::world::position(point.position);
+                distance(pose.position, [target[0], target[2]]) > f64::from(radius)
+            } {
                 break;
             }
             self.route = (self.route + 1) % track.route.len();
         }
         let point = &track.route[self.route];
-        [point.position[0], point.position[2]]
+        let point = crate::world::position(point.position);
+        [point[0], point[2]]
     }
 
     pub fn goal(&mut self, ctx: &Context<'_>, config: &super::config::Racing) -> DriveGoal {
-        let [x, z] = self.target(ctx.body, ctx.progress, ctx.track, config.waypoint_radius);
+        let [x, z] = self.target(ctx.me.pose, ctx.progress, ctx.track, config.waypoint_radius);
         DriveGoal {
-            target: [x, ctx.body.y, z],
+            target: [x, ctx.me.position[1], z],
             kind: GoalKind::Race,
         }
     }

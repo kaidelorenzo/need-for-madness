@@ -304,8 +304,15 @@ fn recovery_uses_seconds_and_yields_to_air_control() {
     physics.mtouch = true;
     let observation = Observation {
         id: car.id,
-        position: [car.body.x, car.body.y, car.body.z],
+        position: car.world_pose().position,
         velocity: [0.0; 3],
+        pose: car.world_pose(),
+        grounded: true,
+        speed: physics.speed,
+        power: physics.power,
+        attitude: [-physics.pxy, physics.pzy],
+        angular_rate: [physics.lcomp - physics.rcomp, physics.dcomp - physics.ucomp],
+        clearance: 0.0,
         active: true,
         damage: 0,
         progress: 0,
@@ -317,9 +324,7 @@ fn recovery_uses_seconds_and_yields_to_air_control() {
     });
     for hz in [30, 60, 120, 240] {
         let mut memory = recovery::RecoveryMemory::default();
-        let mut ctx = Context {
-            body: &car.body,
-            physics: &physics,
+        let ctx = Context {
             progress: &car.progress,
             track: definition.track(),
             hz,
@@ -336,10 +341,15 @@ fn recovery_uses_seconds_and_yields_to_air_control() {
         }
         memory.observe(&ctx, &config, goal);
         assert!(memory.control(&ctx, goal).is_none());
-        let mut airborne = physics.clone();
-        airborne.mtouch = false;
-        airborne.wtouch = false;
-        ctx.physics = &airborne;
+        let airborne = Observation {
+            grounded: false,
+            ..observation.clone()
+        };
+        let ctx = Context {
+            cars: std::slice::from_ref(&airborne),
+            me: &airborne,
+            ..ctx
+        };
         memory.reversing = 30;
         memory.observe(&ctx, &config, goal);
         assert!(memory.control(&ctx, goal).is_none());

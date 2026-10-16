@@ -21,7 +21,7 @@ fn main() -> Result<AppExit, Box<dyn std::error::Error>> {
             nfm_config::Config::load(path).map_err(|error| format!("{}: {error}", path.display()))
         })
         .transpose()?
-        .unwrap_or_default();
+        .unwrap_or_else(default_game_config);
     let nfm_config::Client {
         connect: server,
         players,
@@ -68,4 +68,25 @@ fn main() -> Result<AppExit, Box<dyn std::error::Error>> {
         ))
         .run();
     Ok(exit)
+}
+
+fn default_game_config() -> nfm_config::Config {
+    let mut config = nfm_config::Config::default();
+    config.race.bots = 1;
+    config.race.tick_hz = 120;
+    config
+}
+
+#[cfg(test)]
+mod tests {
+    #[test]
+    fn no_config_game_has_one_ai_opponent() {
+        let config = super::default_game_config();
+        assert_eq!(config.race.bots, 1);
+        assert_eq!(config.race.tick_hz, 120);
+        let definition = config.race.selection().unwrap();
+        assert_eq!(definition.humans().get(), 1);
+        assert_eq!(definition.bot_count(), 1);
+        assert_eq!(definition.players().get(), 2);
+    }
 }
