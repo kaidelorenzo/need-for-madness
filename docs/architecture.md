@@ -195,6 +195,12 @@ stepped. `GO!` starts simulation and remains briefly visible. The effect
 controller voices phase transitions from the bundled countdown samples. This
 local flow state never enters rollback snapshots or legacy movement code.
 
+Short-lived particle entities are likewise presentation-only. A monotonic
+snapshot observer emits deterministic spark, dust, repair, fire, and smoke
+bursts from state transitions, then integrates and expires them using render
+time. The visual seed is derived from frame and player ID; it never reads or
+advances `PhysicsRandom`.
+
 The first seven original starting positions are retained. Additional players use
 a stable grid behind them, avoiding the original eighth slot's duplicate start.
 Repair entry triggers one reset per visit, with damage and geometry restored

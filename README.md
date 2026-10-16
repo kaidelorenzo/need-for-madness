@@ -90,6 +90,11 @@ then displays and voices `GO!` while simulation begins. Network races wait until
 the rollback session is running before starting that countdown; smoke tests skip
 presentation delays.
 
+Race snapshots also drive disposable modern effects: impacts emit sparks, skids
+lift dust, repairs release a cyan pulse, and destroyed cars emit fire and smoke.
+Their directions are deterministically seeded presentation data and never consume
+simulation RNG or enter rollback state.
+
 30 Hz remains the Java fidelity baseline. Higher-rate handling is experimental:
 normal driving is covered by equal-time tests, but jump-heavy recordings can
 follow different trajectories and miss checkpoints that the 30 Hz recording

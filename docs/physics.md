@@ -201,7 +201,8 @@ Rendering uses Bevy meshes with original body/object geometry and wheel sizes.
 Modern generated wheel assemblies retain the RAD rim color, size, and depth;
 they intentionally do not reproduce the original painter's wheel polygons.
 Cars and stage objects use separate modern opaque, transparent glass, and
-emissive light surfaces. Particles and sky/fog effects remain to be implemented.
+emissive light surfaces. Snapshot-driven sparks, dust, repair pulses, fire, and
+smoke are disposable render entities. Sky and fog effects remain to be implemented.
 Original soundtrack and sound effect samples are played separately through Bevy
 audio with a new presentation controller. Procedural piles retain original
 seeded geometry and collisions with simplified presentation colors. The new

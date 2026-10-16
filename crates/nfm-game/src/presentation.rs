@@ -3,6 +3,7 @@
 // convert to f32 here; all simulation arithmetic stays in nfm-sim.
 #![allow(clippy::needless_pass_by_value, clippy::cast_precision_loss)]
 mod camera_shake;
+mod effects;
 
 use crate::race::{Mode, Race, RaceSystems, exit};
 use bevy::prelude::*;
@@ -98,12 +99,15 @@ impl CameraSettings {
 pub(super) struct PresentationPlugin;
 impl Plugin for PresentationPlugin {
     fn build(&self, app: &mut App) {
+        app.init_resource::<effects::EffectObserver>();
         app.add_systems(
             Update,
             (
                 setup.run_if(resource_added::<Race>),
                 sync_cars,
                 present,
+                effects::emit,
+                effects::animate,
                 camera,
                 hud,
                 countdown_hud,
@@ -170,6 +174,7 @@ pub(super) fn setup(
         track.sky[1],
         track.sky[2],
     )));
+    effects::prepare(&mut commands, &mut meshes, &mut materials);
     spawn_track(&mut commands, &mut meshes, &mut materials, &track);
     commands.spawn((
         DirectionalLight {
