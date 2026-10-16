@@ -7,7 +7,6 @@ use std::path::Path;
 fn defaults_and_repository_examples_load() {
     assert_eq!(Config::parse("").unwrap().race, RaceOptions::default());
     for file in [
-        "race.toml",
         "examples/races/multiplayer.toml",
         "examples/races/smoke.toml",
         "examples/races/solo.toml",

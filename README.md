@@ -9,13 +9,16 @@ module supplies the ported solver through ordinary Rust state and functions.
 Java is used only by the development reference checks.
 
 ```sh
-cargo run --locked -p nfm-game # reads race.toml
+cargo run --locked -p nfm-game # built-in defaults; no config file needed
 cargo run --locked -p nfm-game -- examples/races/solo.toml # Offline, by yourself
 cargo run --locked -p nfm-game -- examples/races/offline.toml # Offline, three different bots
 ```
 
 The game and coordinator accept only an optional TOML config path, plus clap's
-`--help` and `--version`. Edit [race.toml](race.toml) to choose content and settings.
+`--help` and `--version`. With no path, they use built-in defaults and read no
+configuration files. Copy a preset from [examples/races](examples/races/) to a
+personal location, edit it, and pass its path to override settings. An explicit
+missing or invalid file is an error; it does not silently fall back to defaults.
 Both binaries read the same document: `[race]` contains shared simulation settings,
 `[client]` selects offline players or an online connection, and `[server]` configures
 the coordinator. Omitted settings use defaults; unknown fields and invalid values
@@ -28,7 +31,7 @@ The HUD shows power, damage, progress, standings, and the race result.
 Lighting uses an HDR intermediate render target, AgX tone mapping, fixed outdoor
 exposure, and sky-tinted ambient fill. Output is tone mapped for standard displays;
 the pinned Bevy version does not support native HDR monitor output.
-The default config starts one human and one AI car without networking. Dedicated
+The default game starts solo on stage 1 in the Tornado at 30 Hz, without networking. Dedicated
 [solo](examples/races/solo.toml) and [AI race](examples/races/offline.toml) configs also run locally;
 no coordinator is needed. Offline play supports one keyboard player.
 
@@ -269,7 +272,6 @@ at the default rate). No desktop session needs to remain running.
 
 Repository layout:
 
-- `race.toml`: the default launch configuration; edit this for normal play.
 - `examples/races/`: optional launch examples for solo, bots, multiplayer, and smoke runs.
 - `scripts/`: project development scripts, currently the Linux Wayland smoke runner.
 - `crates/nfm-tools/oracle/`: Java adapters used by the Rust reference-checking tool.

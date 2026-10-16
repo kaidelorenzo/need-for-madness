@@ -1,6 +1,6 @@
 # Run directly into the race. No menus.
-run config="race.toml":
-    cargo run --locked -p nfm-game -- {{quote(config)}}
+run config="":
+    cargo run --locked -p nfm-game -- {{ if config == "" { "" } else { quote(config) } }}
 
 # Run simulation and cooperative rollback tests without graphics or networking.
 test-sim:

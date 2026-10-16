@@ -7,9 +7,9 @@ use std::{
 #[derive(clap::Parser)]
 #[command(version, about = "Coordinate a cooperative Need for Madness race")]
 struct Arguments {
-    /// Configuration file; content paths are relative to this file.
-    #[arg(default_value = "race.toml", value_name = "CONFIG")]
-    config: std::path::PathBuf,
+    /// Optional configuration file; omit for built-in defaults. Content paths are relative to it.
+    #[arg(value_name = "CONFIG")]
+    config: Option<std::path::PathBuf>,
 }
 fn main() -> Result<(), Box<dyn Error>> {
     use clap::Parser;
@@ -18,8 +18,14 @@ fn main() -> Result<(), Box<dyn Error>> {
         race: options,
         server,
         ..
-    } = nfm_config::Config::load(&args.config)
-        .map_err(|error| format!("{}: {error}", args.config.display()))?;
+    } = args
+        .config
+        .as_deref()
+        .map(|path| {
+            nfm_config::Config::load(path).map_err(|error| format!("{}: {error}", path.display()))
+        })
+        .transpose()?
+        .unwrap_or_default();
     let nfm_config::Server {
         bind: address,
         players,

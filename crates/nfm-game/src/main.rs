@@ -14,8 +14,14 @@ fn main() -> Result<AppExit, Box<dyn std::error::Error>> {
         race: options,
         client,
         ..
-    } = nfm_config::Config::load(&args.config)
-        .map_err(|error| format!("{}: {error}", args.config.display()))?;
+    } = args
+        .config
+        .as_deref()
+        .map(|path| {
+            nfm_config::Config::load(path).map_err(|error| format!("{}: {error}", path.display()))
+        })
+        .transpose()?
+        .unwrap_or_default();
     let nfm_config::Client {
         connect: server,
         players,

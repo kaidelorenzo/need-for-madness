@@ -1,7 +1,9 @@
 # Race launch examples
 
 These are optional TOML launch configurations, not application internals or a
-second configuration layer. Normal play uses the root `race.toml` by default.
+second configuration layer. A launch with no arguments uses built-in defaults
+and does not read any configuration file. Copy a preset outside the checkout for
+personal settings, or use a preset directly.
 Pass one file to the game or coordinator to choose a preset:
 
 ```sh
