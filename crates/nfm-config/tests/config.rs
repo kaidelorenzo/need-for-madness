@@ -10,6 +10,8 @@ fn defaults_and_repository_examples_load() {
         "race.toml",
         "configs/multiplayer.toml",
         "configs/smoke.toml",
+        "configs/solo.toml",
+        "configs/offline.toml",
     ] {
         let config = Config::load(
             &Path::new(env!("CARGO_MANIFEST_DIR"))
@@ -17,7 +19,15 @@ fn defaults_and_repository_examples_load() {
                 .join(file),
         )
         .unwrap();
-        config.race.load(config.server.players).unwrap();
+        let players = if config.client.connect.is_some() {
+            config.server.players
+        } else {
+            config
+                .client
+                .players
+                .unwrap_or(nfm_sim::roster::PlayerCount::new(1).unwrap())
+        };
+        config.race.load(players).unwrap();
     }
 }
 
@@ -127,5 +137,44 @@ fn bot_rosters_are_explicit_and_bounded() {
         selection
             .for_humans(nfm_sim::roster::PlayerCount::new(2).unwrap())
             .is_err()
+    );
+}
+
+#[test]
+fn composable_profiles_reject_unknown_and_invalid_settings() {
+    for profile in [
+        "goals = [{ kind = 'teleport' }]",
+        "goals = [{ kind = 'repair', damage_percent = 101 }]",
+        "goals = [{ kind = 'combat', target = 'random' }]",
+        "goals = [{ kind = 'combat', lead_ms = 1001 }]",
+        "goals = [{ kind = 'combat', pursuit_ms = 0 }]",
+        "goals = [{ kind = 'race', typo = 1 }]",
+        "controllers = [{ kind = 'drive', cruise_speed = 0 }]",
+        "controllers = [{ kind = 'recover', reverse_ms = 0 }]",
+        "controllers = [{ kind = 'stunts', maneuvers = [] }]",
+        "controllers = [{ kind = 'stunts', power_below = 99 }]",
+    ] {
+        let source = format!("[race]\nbots = 1\n[[race.ai]]\n{profile}");
+        assert!(Config::parse(&source).is_err(), "{source}");
+    }
+    assert!(Config::parse("[race]\nbots = 3\n[[race.ai]]\n[[race.ai]]").is_err());
+    assert!(Config::parse("[race]\nbots = 0\n[[race.ai]]").is_err());
+    let config = Config::parse("[race]\nbots = 1\n[[race.ai]]\ngoals = [{kind='combat', target='leader'}, {kind='race'}]\ncontrollers = [{kind='drive'}]").unwrap();
+    let selection = config.race.selection().unwrap();
+    let negotiated = selection
+        .for_humans(nfm_sim::roster::PlayerCount::new(3).unwrap())
+        .unwrap();
+    assert_eq!(negotiated.ai_profiles(), selection.ai_profiles());
+    assert_ne!(
+        negotiated.fingerprint(),
+        config
+            .race
+            .load(nfm_sim::roster::PlayerCount::new(3).unwrap())
+            .unwrap()
+            .as_ref()
+            .clone()
+            .with_ai_profiles(&[nfm_sim::ai::config::Profile::default()])
+            .unwrap()
+            .fingerprint()
     );
 }

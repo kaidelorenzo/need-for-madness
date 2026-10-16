@@ -150,6 +150,17 @@ fn bots_need_no_peers_and_recompute_after_late_human_inputs() {
     for route in [Routing::Direct, Routing::Relay] {
         let options = RaceOptions {
             bots: 2,
+            ai: vec![
+                nfm_sim::ai::config::Profile {
+                    goals: vec![
+                        nfm_sim::ai::config::Goal::Repair(nfm_sim::ai::config::Repair::default()),
+                        nfm_sim::ai::config::Goal::Combat(nfm_sim::ai::config::Combat::default()),
+                        nfm_sim::ai::config::Goal::Race(nfm_sim::ai::config::Racing::default()),
+                    ],
+                    ..nfm_sim::ai::config::Profile::default()
+                },
+                nfm_sim::ai::config::Profile::default(),
+            ],
             ..RaceOptions::default()
         };
         let selection = options.selection().unwrap();
@@ -194,4 +205,42 @@ fn bots_need_no_peers_and_recompute_after_late_human_inputs() {
             assert!(session.rollbacks() > 0);
         }
     }
+}
+
+#[test]
+fn mismatched_ai_settings_are_rejected_before_startup() {
+    let expected = RaceOptions {
+        bots: 1,
+        ..RaceOptions::default()
+    }
+    .load(PlayerCount::new(2).unwrap())
+    .unwrap();
+    let mut profile = nfm_sim::ai::config::Profile::default();
+    profile.goals.reverse();
+    let bad = RaceOptions {
+        bots: 1,
+        ai: vec![profile],
+        ..RaceOptions::default()
+    }
+    .selection()
+    .unwrap();
+    let mut server = Server::with_definition(
+        "127.0.0.1:0".parse().unwrap(),
+        559,
+        Routing::Relay,
+        &expected,
+    )
+    .unwrap();
+    let mut client = Client::with_definition(server.local_addr().unwrap(), 1, bad).unwrap();
+    let mut rejected = false;
+    for _ in 0..12 {
+        server.poll(Instant::now()).unwrap();
+        if let Err(error) = client.poll() {
+            assert!(matches!(error, nfm_net::Error::ContentMismatch));
+            rejected = true;
+            break;
+        }
+    }
+    assert!(rejected);
+    assert!(!server.started());
 }

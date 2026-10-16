@@ -135,6 +135,8 @@ pub struct RaceOptions {
     pub seed: u64,
     /// Deterministic AI cars, appended after the human slots.
     pub bots: u16,
+    /// Ordered goal/control profiles: one shared profile or one per bot.
+    pub ai: Vec<nfm_sim::ai::config::Profile>,
     /// Simulation frequency in Hz (30–240).
     pub tick_hz: u32,
     /// Override the stage lap count (1–15).
@@ -153,6 +155,7 @@ impl Default for RaceOptions {
             cars: vec!["2000tornados".into()],
             seed: 0,
             bots: 0,
+            ai: Vec::new(),
             tick_hz: nfm_sim::race::TICK_HZ,
             laps: None,
             repair_limit: RepairLimit::Unlimited,
@@ -225,7 +228,8 @@ impl RaceOptions {
         Ok(Arc::new(
             definition
                 .with_tick_hz(self.tick_hz)?
-                .with_bots(usize::from(self.bots))?,
+                .with_bots(usize::from(self.bots))?
+                .with_ai_profiles(&self.ai)?,
         ))
     }
 }

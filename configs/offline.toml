@@ -1,0 +1,33 @@
+# One keyboard player against three bots. No coordinator or network connection.
+[race]
+stage = "1"
+cars = ["2000tornados", "formula7", "king", "radicalone"]
+bots = 3
+tick_hz = 60
+
+# Profiles apply in bot-slot order. A single profile would repeat for all bots.
+# First applicable goal/controller wins. Omit a capability to disable it.
+[[race.ai]]
+goals = [{ kind = "repair" }, { kind = "race" }]
+controllers = [{ kind = "recover" }, { kind = "stunts" }, { kind = "drive" }]
+
+# Aggressive pursuer, with repair seeking taking priority when heavily damaged.
+[[race.ai]]
+goals = [
+    { kind = "repair", damage_percent = 75 },
+    { kind = "combat", target = "weakest", max_distance = 6000, pursuit_ms = 2500 },
+    { kind = "race" },
+]
+controllers = [{ kind = "recover" }, { kind = "stunts" }, { kind = "drive" }]
+
+# A faster racer with a different stunt repertoire and no combat behavior.
+[[race.ai]]
+goals = [{ kind = "repair", damage_percent = 50 }, { kind = "race" }]
+controllers = [
+    { kind = "recover" },
+    { kind = "stunts", power_below = 85, maneuvers = ["roll_right", "front_flip"] },
+    { kind = "drive", cruise_speed = 200, corner_speed = 65 },
+]
+
+[client]
+players = 1

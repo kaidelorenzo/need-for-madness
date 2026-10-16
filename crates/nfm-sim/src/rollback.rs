@@ -94,12 +94,7 @@ impl RollbackState {
                     if i64::from(snapshot.frame) != i64::from(frame) {
                         return Err(RollbackError::InvalidState);
                     }
-                    if snapshot.cars.len() != self.simulation.player_count()
-                        || snapshot.cars.iter().enumerate().any(|(id, car)| {
-                            usize::from(car.id.0) != id
-                                || car.ai.is_some() != (id >= self.simulation.human_count())
-                        })
-                    {
+                    if !self.simulation.compatible_snapshot(&snapshot) {
                         return Err(RollbackError::InvalidRoster);
                     }
                     self.simulation.restore(&snapshot);

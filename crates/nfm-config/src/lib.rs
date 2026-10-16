@@ -102,6 +102,16 @@ impl Config {
             ));
         }
         let bots = usize::from(config.race.bots);
+        if (!config.race.ai.is_empty()
+            && (bots == 0 || (config.race.ai.len() != 1 && config.race.ai.len() != bots)))
+            || config
+                .race
+                .ai
+                .iter()
+                .any(|profile| profile.validate().is_err())
+        {
+            return Err(Error::Invalid("supply one valid AI profile or one per bot"));
+        }
         if bots >= 256
             || config.server.players.get() + bots > 256
             || config

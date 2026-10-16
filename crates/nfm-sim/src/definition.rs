@@ -21,6 +21,7 @@ pub struct RaceDefinition {
     fingerprint: [u8; 32],
     drivers: Vec<Driver>,
     shared_car: bool,
+    ai_profiles: Vec<Arc<crate::ai::config::Profile>>,
 }
 impl RaceDefinition {
     /// # Errors
@@ -31,6 +32,7 @@ impl RaceDefinition {
             return Err(ModelError::new(0, "race needs laps and checkpoints"));
         }
         let mut definition = Self {
+            ai_profiles: Vec::new(),
             shared_car: cars.len() == 1,
             drivers: vec![Driver::Human; cars.len()],
             track,
@@ -76,8 +78,39 @@ impl RaceDefinition {
         self.drivers.fill(Driver::Human);
         let humans = self.cars.len() - bots;
         self.drivers[humans..].fill(Driver::Ai);
+        let profile = Arc::new(crate::ai::config::Profile::default());
+        self.ai_profiles = vec![profile; bots];
         self.fingerprint = self.hash();
         Ok(self)
+    }
+    /// One shared profile or one per AI slot; an empty list keeps default profiles.
+    /// # Errors
+    /// Rejects invalid profiles or profile counts that differ from the bot roster.
+    pub fn with_ai_profiles(
+        mut self,
+        profiles: &[crate::ai::config::Profile],
+    ) -> Result<Self, ModelError> {
+        if profiles.is_empty() {
+            return Ok(self);
+        }
+        if self.bot_count() == 0 || (profiles.len() != 1 && profiles.len() != self.bot_count()) {
+            return Err(ModelError::new(0, "supply one AI profile or one per bot"));
+        }
+        for profile in profiles {
+            profile.validate()?;
+        }
+        self.ai_profiles = if profiles.len() == 1 {
+            let profile = Arc::new(profiles[0].clone());
+            vec![profile; self.bot_count()]
+        } else {
+            profiles.iter().cloned().map(Arc::new).collect()
+        };
+        self.fingerprint = self.hash();
+        Ok(self)
+    }
+    #[must_use]
+    pub fn ai_profiles(&self) -> &[Arc<crate::ai::config::Profile>] {
+        &self.ai_profiles
     }
     #[must_use]
     pub fn drivers(&self) -> &[Driver] {
@@ -115,7 +148,14 @@ impl RaceDefinition {
         }
         Self::shared(self.track.clone(), self.cars[0].clone(), total, self.seed)?
             .with_tick_hz(self.tick_hz)?
-            .with_bots(self.bot_count())
+            .with_bots(self.bot_count())?
+            .with_ai_profiles(
+                &self
+                    .ai_profiles
+                    .iter()
+                    .map(|p| (**p).clone())
+                    .collect::<Vec<_>>(),
+            )
     }
     /// Set the fixed simulation frequency, including the legacy timestep adaptation.
     /// # Errors
@@ -158,9 +198,12 @@ impl RaceDefinition {
         let mut hash = ContentHash(blake3::Hasher::new());
         hash.bytes(b"NFM race content v3");
         if self.bot_count() != 0 {
-            hash.bytes(b"AI driver v1");
+            hash.bytes(b"AI driver v2");
             hash.count(self.humans().get());
             hash.count(self.bot_count());
+            for profile in &self.ai_profiles {
+                hash.bytes(&profile.fingerprint());
+            }
         }
         hash.bytes(&self.seed.to_le_bytes());
         hash.bytes(&self.tick_hz.to_le_bytes());

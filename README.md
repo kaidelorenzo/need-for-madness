@@ -10,7 +10,8 @@ Java is used only by the development reference checks.
 
 ```sh
 cargo run --locked -p nfm-game # reads race.toml
-cargo run --locked -p nfm-game -- path/to/race.toml
+cargo run --locked -p nfm-game -- configs/solo.toml # Offline, by yourself
+cargo run --locked -p nfm-game -- configs/offline.toml # Offline, three different bots
 ```
 
 The game and coordinator accept only an optional TOML config path, plus clap's
@@ -26,11 +27,13 @@ The HUD shows power, damage, progress, standings, and the race result.
 Lighting uses an HDR intermediate render target, AgX tone mapping, fixed outdoor
 exposure, and sky-tinted ambient fill. Output is tone mapped for standard displays;
 the pinned Bevy version does not support native HDR monitor output.
-The default config starts one human and one AI car. Bots use a new deterministic
-Rust controller inspired by Java’s driver, with route following, corner braking,
-and stuck recovery. Offline play supports one human; online play supports multiple
-human peers. Humans plus bots must fit 1..256 car slots. It is an initial racing AI; combat, repair seeking, and planned
-stunts are not implemented.
+The default config starts one human and one AI car without networking. Dedicated
+[solo](configs/solo.toml) and [AI race](configs/offline.toml) configs also run locally;
+no coordinator is needed. Offline play supports one keyboard player.
+
+AI profiles compose route following, repair seeking, combat pursuit, recovery,
+and planned stunts with landing control. Profiles can differ per bot; see
+[AI configuration and extension](docs/ai.md). The physics port is unchanged.
 
 ## Content and selection
 
@@ -107,7 +110,7 @@ tick-indexed inputs. Late inputs automatically roll back incorrect predictions;
 complete frames confirm locally. Missing inputs never become permanent guesses.
 GGRS owns prediction, retransmission, confirmation, and rollback. The coordinator
 handles content agreement, discovery, and optional opaque packet forwarding.
-Protocol 10 requires matching client and coordinator builds. See
+Protocol 11 requires matching client and coordinator builds. See
 [GGRS networking](docs/networking.md) for waiting behavior and the transport design.
 
 Use `RUST_LOG=nfm_net=debug,info` to see rollback and connection diagnostics;
@@ -174,7 +177,7 @@ No desktop session needs to remain running.
 
 [Architecture](docs/architecture.md) describes ownership and rollback.
 [Physics provenance](docs/physics.md) records source mappings and adaptations.
-Advanced AI, sound, painter/rendering effects, and exhaustive original-game replay
+More advanced AI tactics, sound, painter/rendering effects, and exhaustive original-game replay
 parity are outside the completed single-race foundation. Linux validation does
 not establish mixed-platform determinism; the configured hosted CI matrix must
 actually pass before that claim can be made.

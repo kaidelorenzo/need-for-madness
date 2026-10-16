@@ -8,6 +8,7 @@ tick_hz = 30 # 30..240; simulation frequency, independent of rendering.
 # laps = 2 # 1..15; omitted uses the stage's value.
 repairs = "unlimited" # Or an integer 0..255.
 # assets = "assets" # Replacement content tree, relative to this file.
+# Omit race.ai for default racing/repair/stunt behavior. See docs/ai.md for profiles.
 
 [client]
 players = 1 # One offline keyboard player. Remove when setting connect.

@@ -237,7 +237,7 @@ mod tests {
     use std::time::{Duration, Instant};
 
     fn app(options: RaceOptions) -> App {
-        let players = PlayerCount::new(options.cars.len()).unwrap();
+        let players = options.selection_humans().unwrap();
         let mut app = App::new();
         app.add_plugins(ContentSourcesPlugin::new(&options).unwrap())
             .add_plugins((
@@ -315,6 +315,33 @@ mod tests {
             app.world_mut().run_schedule(PreUpdate);
             let mut expected = Simulation::from_definition(&definition);
             for _ in 0..60 {
+                expected.step([Input::from_bits(Input::UP).unwrap()]);
+                app.world_mut().run_schedule(FixedUpdate);
+                assert_eq!(app.world().resource::<Race>().current, expected.snapshot());
+            }
+        }
+    }
+    #[test]
+    fn solo_and_ai_configs_run_the_local_simulation_without_a_coordinator() {
+        for file in ["configs/solo.toml", "configs/offline.toml"] {
+            let root = Path::new(env!("CARGO_MANIFEST_DIR")).join("../..");
+            let config = nfm_config::Config::load(&root.join(file)).unwrap();
+            assert!(config.client.connect.is_none());
+            let definition = config
+                .race
+                .load(nfm_sim::roster::PlayerCount::new(1).unwrap())
+                .unwrap();
+            let mut app = app(config.race);
+            wait_for(&mut app, World::contains_resource::<Race>);
+            let race = app.world().resource::<Race>();
+            assert!(matches!(race.mode, crate::race::Mode::Offline(_)));
+            assert_eq!(race.current.cars.len(), definition.cars().len());
+            app.world_mut()
+                .resource_mut::<ButtonInput<KeyCode>>()
+                .press(KeyCode::ArrowUp);
+            app.world_mut().run_schedule(PreUpdate);
+            let mut expected = Simulation::from_definition(&definition);
+            for _ in 0..120 {
                 expected.step([Input::from_bits(Input::UP).unwrap()]);
                 app.world_mut().run_schedule(FixedUpdate);
                 assert_eq!(app.world().resource::<Race>().current, expected.snapshot());

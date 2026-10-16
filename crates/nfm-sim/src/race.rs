@@ -175,7 +175,15 @@ impl Simulation {
                 simulation
                     .world
                     .entity_mut(simulation.entities[id])
-                    .insert(crate::ai::AiState::default());
+                    .insert((
+                        crate::ai::AiState::new(
+                            &definition.ai_profiles()[id - definition.humans().get()],
+                        ),
+                        crate::ai::Brain(
+                            definition.ai_profiles()[id - definition.humans().get()].clone(),
+                        ),
+                        crate::ai::Decision::default(),
+                    ));
             }
         }
         simulation
@@ -214,6 +222,7 @@ impl Simulation {
         world.insert_resource(TickRate(TICK_HZ));
         world.insert_resource(FixedStep(crate::legacy_physics::Step::LEGACY));
         world.insert_resource(HumanCount(players.get()));
+        world.init_resource::<crate::ai::Perception>();
         world.insert_resource(Controls(vec![Input::NEUTRAL; players.get()]));
         let entities = (0..players.get())
             .map(|id| {
@@ -259,9 +268,22 @@ impl Simulation {
         world.insert_resource(CarRoster(cars));
         world.insert_resource(RaceState::default());
         let mut schedule = Schedule::default();
+        // This ordered tick can run inside an outer Bevy system. Do not block
+        // the shared worker pool waiting for a second parallel ECS executor.
+        schedule.set_executor(bevy_ecs::schedule::SingleThreadedExecutor::new());
+        schedule.configure_sets(
+            (
+                crate::ai::AiSystems::Sense,
+                crate::ai::AiSystems::Think,
+                crate::ai::AiSystems::Act,
+            )
+                .chain(),
+        );
         schedule.add_systems(
             (
-                crate::ai::decide,
+                crate::ai::sense.in_set(crate::ai::AiSystems::Sense),
+                crate::ai::think.in_set(crate::ai::AiSystems::Think),
+                crate::ai::act.in_set(crate::ai::AiSystems::Act),
                 collide,
                 drive,
                 advance_race,
@@ -351,8 +373,25 @@ impl Simulation {
                 .collect(),
         }
     }
+    pub(crate) fn compatible_snapshot(&self, state: &Snapshot) -> bool {
+        state.cars.len() == self.entities.len()
+            && state.cars.iter().enumerate().all(|(id, car)| {
+                usize::from(car.id.0) == id
+                    && match (
+                        &car.ai,
+                        self.world.get::<crate::ai::Brain>(self.entities[id]),
+                    ) {
+                        (None, None) => true,
+                        (Some(ai), Some(brain)) => ai.compatible(&brain.0),
+                        _ => false,
+                    }
+            })
+    }
     pub(crate) fn restore(&mut self, state: &Snapshot) {
-        assert_eq!(state.cars.len(), self.entities.len());
+        assert!(
+            self.compatible_snapshot(state),
+            "snapshot controller layout mismatch"
+        );
         for car in &state.cars {
             if let Some(ai) = &car.ai {
                 *self

@@ -12,6 +12,8 @@ human inputs and protocol/checksum metadata, never physics snapshots. AI cars
 are not GGRS players or network peers. Every peer recomputes their inputs during
 normal simulation and replay, restoring bot memory from local snapshots.
 `server.players` counts humans; the shared `race.bots` count adds AI cars.
+Ordered AI profiles and their parameters are fingerprinted before startup. Every
+behavior instance’s memory is restored, including inactive behaviors.
 
 `nfm-net::session::Session` runs a GGRS P2P session and retains a submitted input
 unchanged while its tick is waiting. Bevy steps the session from its fixed
@@ -57,7 +59,7 @@ Direct mode needs peer-reachable UDP endpoints. There is no ICE/STUN/TURN or
 automatic fallback to relay; choose relay when direct connectivity is unavailable.
 Peer nonces correlate messages and are not cryptographic authentication.
 
-## Wire protocol 10
+## Wire protocol 11
 
 An `NFMR`/version envelope precedes a Serde/Postcard packet. Discovery uses
 `Hello`, `Welcome`, `Ready`, `PeerQuery`, and `PeerInfo`. `Ggrs` packets contain

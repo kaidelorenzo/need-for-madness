@@ -172,30 +172,28 @@ frequency cannot decide which car consumes a random value first.
 
 ## AI ownership
 
-`RaceDefinition` assigns explicit `Driver::Human` / `Driver::Ai` slots. Human slots
-come first and map directly to GGRS peers; bots follow them. The shared content
-fingerprint includes the controller layout and AI version. A repeated single-car
-selection can expand during negotiation; an explicit list must match the full roster.
+`RaceDefinition` assigns human slots followed by AI slots. Human slots map to
+GGRS peers; bots do not require network peers. Profiles and their settings are
+included in content agreement and preserved when a repeated car selection expands.
 
-`Simulation::step` accepts only human inputs. An ECS system generates bot controls
-before collision and motion on every tick, including rollback replay. Each bot
-owns an `AiState` component; snapshots and checksums include its route cursor and
-stuck/reversing timers. Bots consume no physics RNG and have no wall-clock or
-network dependencies. The current controller uses deterministic `libm` headings,
-route markers bounded by the next required checkpoint, corner braking, and timed
-reverse recovery. Recovery durations use the configured tick rate.
-
-The controller is new Rust code, with Java `Control.preform` as a behavioral
-reference. It has no stage-specific branches or imported Java controller state.
-Race completion on practice and original stage 1 is tested; arbitrary tracks,
-planned stunts, repair seeking, and combat remain future work.
+AI has three ordered ECS stages: shared perception, goal selection, and control
+execution. Navigation, repair, combat, recovery, stunts, and steering live in
+separate modules. Typed, ordered profile lists compose those behaviors; each
+instance has independent rollback memory. Goals return position/reason intents,
+while control policies translate intents into ordinary inputs before motion.
+The strictly ordered inner simulation schedule uses Bevy’s single-threaded
+executor, avoiding nested worker-pool contention inside the graphical app.
+All behavior memories observe ticks even while preempted. Snapshots and digests
+include inactive memory; perception and intent are rebuilt on replay. Bots consume
+no physics RNG and read no wall clock. See [AI design and profiles](ai.md) for
+settings, extension points, tested scenarios, and remaining tactical limitations.
 
 ## Prediction and rollback
 
 A snapshot is the complete state immediately **before** a frame: car transforms,
 all legacy physics fields, mutable deformation vertices, race progress, frame
-counter, random generator state, AI route/recovery memory, and race/repair state. Restoring a snapshot updates the fixed
-roster in place. It never respawns presentation entities.
+counter, random generator state, every AI behavior’s memory, and race/repair
+state. Restoring a snapshot updates the fixed roster in place. It never respawns presentation entities.
 
 GGRS owns input history, prediction, retransmission, and rollback scheduling.
 `RollbackState` fulfils its save/load/advance requests against the same simulation
@@ -225,7 +223,7 @@ prediction-window tradeoff, and transport.
 
 ## UDP protocol
 
-`NFMR`, protocol version 10, precedes a Serde/Postcard payload. Discovery establishes
+`NFMR`, protocol version 11, precedes a Serde/Postcard payload. Discovery establishes
 content agreement, stable player slots, peer nonces, and endpoints. `Ggrs` packets
 carry addressed opaque message fragments. There are no custom `Inputs`,
 `Authority`, or `PeerInputs` messages and no coordinator input timeline.

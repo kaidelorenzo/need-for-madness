@@ -152,13 +152,13 @@ the checkpoint/repair predicates extracted from `Mad.drive`. These cover the
 legacy integer divisions and float/double conversion points, including custom
 car boundary values and capsized mixed-car collisions.
 
-Fingerprint format v4 adds bot route/recovery state to v3’s fractional integration
-and contact state. Human-only payloads retain their established v3 hashes. The
+Fingerprint format v5 adds every AI behavior instance’s memory to the existing
+fractional integration and contact state. Human-only payloads retain their established v3 hashes. The
 2,000-tick practice regression fingerprint is `1221890063198756850`.
 The stage-1 recording checks its human-only payload after every tick. AI tests
 compare complete state across GGRS replay and test race completion independently;
 they do not assert original-Java AI equivalence. Existing movement, RNG, damage,
-and collision fixtures remain unchanged. Wire protocol version 10 includes the
+and collision fixtures remain unchanged. Wire protocol version 11 includes the
 fixed tick rate and AI controller layout/version in pre-race content agreement
 and rejects earlier builds.
 
@@ -192,7 +192,8 @@ it does not reproduce the original painter, generated wheel/rim polygons,
 particles, sky/fog effects, or sounds. Procedural piles retain original seeded
 geometry/collisions with simplified presentation colors. The new deterministic
 AI takes behavioral inspiration from Java without porting its controller.
-Advanced tactics, planned stunts, and repair seeking remain future work.
+Modular policies now cover repair seeking, combat pursuit, and planned stunts;
+[AI design](ai.md) describes their current heuristics and limits.
 
 Loading the complete asset corpus and passing focused Java fixtures does not
 establish exhaustive original-game replay equivalence. Broad stunt combinations,

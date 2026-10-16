@@ -31,7 +31,7 @@ impl Digest {
     }
 }
 impl Snapshot {
-    /// Fingerprint protocol v4 (v3 payload for human-only races): every mutable simulation field, in canonical order.
+    /// Fingerprint protocol v5 (v3 payload for human-only races): every mutable simulation field, in canonical order.
     #[must_use]
     pub fn digest(&self) -> u64 {
         let mut d = Digest(0xcbf2_9ce4_8422_2325);
@@ -120,11 +120,7 @@ impl Snapshot {
             // Sparse AI extension preserves the established human-only replay payload.
             if let Some(ai) = &car.ai {
                 d.byte(0xa1);
-                d.u64(ai.route as u64);
-                d.u64(ai.checkpoint as u64);
-                d.byte(ai.lap);
-                d.u32(ai.stalled);
-                d.u32(ai.reversing);
+                ai.digest(&mut d);
             }
         }
         digest_race(&mut d, &self.race);

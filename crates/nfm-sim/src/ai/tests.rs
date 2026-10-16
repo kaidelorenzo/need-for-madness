@@ -1,0 +1,347 @@
+use super::*;
+use crate::{
+    definition::RaceDefinition,
+    race::{Simulation, Snapshot},
+    rollback::SyncTest,
+};
+fn definition(profile: config::Profile, hz: u32) -> RaceDefinition {
+    let track = Track {
+        trackers: vec![],
+        repair_limit: Some(1),
+        repairs: vec![crate::stage::RepairStation {
+            position: [2000, 250, 2200],
+            rotated: false,
+            special: false,
+        }],
+        ..Track::default()
+    };
+    RaceDefinition::new(track, vec![crate::car::CarDefinition::tornado(); 2], 0)
+        .unwrap()
+        .with_bots(1)
+        .unwrap()
+        .with_ai_profiles(&[profile])
+        .unwrap()
+        .with_tick_hz(hz)
+        .unwrap()
+}
+fn replay_fixture(
+    definition: &RaceDefinition,
+    setup: impl FnOnce(&mut Snapshot),
+) -> (Simulation, SyncTest) {
+    let mut expected = Simulation::from_definition(definition);
+    let mut state = expected.snapshot();
+    setup(&mut state);
+    expected.restore(&state);
+    let mut actual = Simulation::from_definition(definition);
+    actual.restore(&state);
+    (expected, SyncTest::new(actual).unwrap())
+}
+fn step(expected: &mut Simulation, replay: &mut SyncTest) -> Snapshot {
+    expected.step([Input::NEUTRAL]);
+    replay.step([Input::NEUTRAL]).unwrap();
+    let state = expected.snapshot();
+    assert_eq!(state, replay.snapshot());
+    assert_eq!(state.digest(), replay.snapshot().digest());
+    state
+}
+#[test]
+fn repair_seeking_drives_through_a_ring_and_resumes_racing() {
+    for hz in [30, 60, 120] {
+        let definition = definition(config::Profile::default(), hz);
+        let (mut expected, mut replay) = replay_fixture(&definition, |state| {
+            state.cars[1].physics.hitmag = definition.cars()[1].spec().maxmag * 7 / 10;
+        });
+        let mut seeking = false;
+        let mut repaired = false;
+        for _ in 0..hz * 6 {
+            let state = step(&mut expected, &mut replay);
+            let car = &state.cars[1];
+            seeking |= car.ai.as_ref().unwrap().goal() == Some(GoalKind::Repair(0));
+            repaired |= car.progress.repair.repairs == 1;
+        }
+        let car = &expected.snapshot().cars[1];
+        assert!(seeking && repaired, "Hz={hz}, car={car:?}");
+        assert_eq!(car.progress.repair.remaining, Some(0));
+        assert_eq!(car.ai.as_ref().unwrap().goal(), Some(GoalKind::Race));
+        assert!(replay.state.rollbacks > 0);
+    }
+}
+#[test]
+fn combat_pursuit_causes_real_collision_damage_and_replays() {
+    let profile = config::Profile {
+        goals: vec![
+            config::Goal::Combat(config::Combat::default()),
+            config::Goal::Race(config::Racing::default()),
+        ],
+        ..config::Profile::default()
+    };
+    for hz in [30, 60] {
+        let definition = definition(profile.clone(), hz);
+        let (mut expected, mut replay) = replay_fixture(&definition, |state| {
+            state.cars[0].body.x = 2000;
+            state.cars[0].body.z = 3000;
+        });
+        let mut pursuing = false;
+        let mut damaged = false;
+        let mut raced = false;
+        for _ in 0..hz * 8 {
+            let state = step(&mut expected, &mut replay);
+            pursuing |=
+                state.cars[1].ai.as_ref().unwrap().goal() == Some(GoalKind::Combat(PlayerId(0)));
+            raced |= state.cars[1].ai.as_ref().unwrap().goal() == Some(GoalKind::Race);
+            damaged |= state.cars.iter().any(|car| car.physics.hitmag > 0);
+        }
+        assert!(
+            pursuing && damaged && raced,
+            "Hz={hz}: pursuing={pursuing}, damage={damaged}, raced={raced}"
+        );
+        assert!(replay.state.rollbacks > 0);
+    }
+}
+#[test]
+fn planned_stunt_rotates_lands_and_earns_power() {
+    for (hz, maneuver) in [30, 120].into_iter().flat_map(|hz| {
+        [
+            config::Maneuver::RollLeft,
+            config::Maneuver::RollRight,
+            config::Maneuver::FrontFlip,
+            config::Maneuver::BackFlip,
+        ]
+        .map(|m| (hz, m))
+    }) {
+        let mut profile = config::Profile::default();
+        for controller in &mut profile.controllers {
+            if let config::Controller::Stunts(config) = controller {
+                config.maneuvers = vec![maneuver];
+            }
+        }
+        let definition = definition(profile, hz);
+        let (mut expected, mut replay) = replay_fixture(&definition, |state| {
+            let car = &mut state.cars[1];
+            car.body.y = -12000;
+            car.physics.power = 20.0;
+            car.physics.scy.fill(-20.0);
+        });
+        let mut controlled = false;
+        let mut rotated = false;
+        let mut landed = false;
+        let mut power = 20.0_f32;
+        for _ in 0..hz * 10 {
+            let state = step(&mut expected, &mut replay);
+            let car = &state.cars[1];
+            controlled |= car.ai.as_ref().unwrap().controller() == Some(ControllerKind::Stunts);
+            rotated |= car.physics.travxy.abs() > 135 || car.physics.travzy.abs() > 135;
+            landed |= car.physics.mtouch && !car.physics.capsized;
+            power = power.max(car.physics.power);
+        }
+        assert!(
+            controlled && rotated && landed && power > 25.0,
+            "Hz={hz} maneuver={maneuver:?} controlled={controlled}, rotated={rotated}, landed={landed}, power={power}, car={:?}",
+            expected.snapshot().cars[1]
+        );
+    }
+}
+#[test]
+fn profile_order_and_omitted_capabilities_change_behavior_and_agreement() {
+    let attack = config::Goal::Combat(config::Combat::default());
+    let profile = config::Profile {
+        goals: vec![
+            attack.clone(),
+            config::Goal::Race(config::Racing::default()),
+        ],
+        ..config::Profile::default()
+    };
+    let first = definition(profile.clone(), 30);
+    let mut reordered = profile;
+    reordered.goals.reverse();
+    let second = definition(reordered, 30);
+    assert_ne!(first.fingerprint(), second.fingerprint());
+    for (definition, expected_goal) in [
+        (first, GoalKind::Combat(PlayerId(0))),
+        (second, GoalKind::Race),
+    ] {
+        let mut simulation = Simulation::from_definition(&definition);
+        simulation.step([Input::NEUTRAL]);
+        assert_eq!(
+            simulation.snapshot().cars[1].ai.as_ref().unwrap().goal(),
+            Some(expected_goal)
+        );
+    }
+    let idle = definition(
+        config::Profile {
+            goals: vec![],
+            controllers: vec![],
+        },
+        30,
+    );
+    let mut simulation = Simulation::from_definition(&idle);
+    for _ in 0..60 {
+        simulation.step([Input::NEUTRAL]);
+    }
+    let car = &simulation.snapshot().cars[1];
+    assert_eq!(car.ai.as_ref().unwrap().goal(), None);
+    assert_eq!(car.ai.as_ref().unwrap().controller(), None);
+    assert!(car.physics.speed.abs() < 1.0);
+}
+#[test]
+fn incompatible_behavior_memory_cannot_be_loaded() {
+    use crate::rollback::{RollbackError, RollbackState};
+    use ggrs::{GameStateCell, GgrsRequest};
+    let definition = definition(config::Profile::default(), 30);
+    let mut rollback = RollbackState::new(Simulation::from_definition(&definition));
+    let before = rollback.snapshot();
+    let mut invalid = before.clone();
+    invalid.cars[1].ai = Some(AiState::new(&config::Profile {
+        goals: vec![],
+        controllers: vec![],
+    }));
+    let cell = GameStateCell::default();
+    cell.save(0, Some(invalid), None);
+    assert!(matches!(
+        rollback.apply(vec![GgrsRequest::LoadGameState { cell, frame: 0 }]),
+        Err(RollbackError::InvalidRoster)
+    ));
+    assert_eq!(rollback.snapshot(), before);
+}
+
+#[test]
+fn combat_target_rules_break_ties_by_slot_and_ignore_finished_cars() {
+    for (rule, expected_id, finished) in [
+        (config::TargetRule::Nearest, 0, false),
+        (config::TargetRule::Leader, 1, false),
+        (config::TargetRule::Weakest, 1, false),
+        (config::TargetRule::Nearest, 1, true),
+    ] {
+        let base = definition(config::Profile::default(), 30);
+        let profile = config::Profile {
+            goals: vec![config::Goal::Combat(config::Combat {
+                target: rule,
+                ..config::Combat::default()
+            })],
+            ..config::Profile::default()
+        };
+        let definition =
+            RaceDefinition::new(base.track().clone(), vec![base.cars()[0].clone(); 3], 0)
+                .unwrap()
+                .with_bots(1)
+                .unwrap()
+                .with_ai_profiles(&[profile])
+                .unwrap();
+        let mut simulation = Simulation::from_definition(&definition);
+        let mut state = simulation.snapshot();
+        state.cars[0].body.x = -1000;
+        state.cars[0].body.z = 1000;
+        state.cars[1].body.x = 1000;
+        state.cars[1].body.z = 1000;
+        state.cars[1].progress.next_checkpoint = 1;
+        state.cars[1].physics.hitmag = definition.cars()[1].spec().maxmag / 2;
+        if finished {
+            state.cars[0].progress.finished_at = Some(0);
+        }
+        state.cars[2].body.x = 0;
+        state.cars[2].body.z = 0;
+        simulation.restore(&state);
+        simulation.step([Input::NEUTRAL; 2]);
+        assert_eq!(
+            simulation.snapshot().cars[2].ai.as_ref().unwrap().goal(),
+            Some(GoalKind::Combat(PlayerId(expected_id)))
+        );
+    }
+}
+#[test]
+fn repeated_behaviors_keep_independent_memory() {
+    let profile = config::Profile {
+        goals: vec![
+            config::Goal::Combat(config::Combat {
+                pursuit_ms: 100,
+                cooldown_ms: 1000,
+                ..config::Combat::default()
+            }),
+            config::Goal::Combat(config::Combat {
+                target: config::TargetRule::Weakest,
+                pursuit_ms: 300,
+                cooldown_ms: 2000,
+                ..config::Combat::default()
+            }),
+            config::Goal::Race(config::Racing::default()),
+        ],
+        ..config::Profile::default()
+    };
+    let base = definition(config::Profile::default(), 30);
+    let definition = RaceDefinition::new(base.track().clone(), vec![base.cars()[0].clone(); 3], 0)
+        .unwrap()
+        .with_bots(1)
+        .unwrap()
+        .with_ai_profiles(&[profile])
+        .unwrap();
+    let mut simulation = Simulation::from_definition(&definition);
+    let mut state = simulation.snapshot();
+    state.cars[0].body.x = 0;
+    state.cars[0].body.z = 2000;
+    state.cars[1].body.x = 1000;
+    state.cars[1].body.z = 3000;
+    state.cars[1].physics.hitmag = definition.cars()[1].spec().maxmag / 2;
+    state.cars[2].body.x = 0;
+    state.cars[2].body.z = 0;
+    simulation.restore(&state);
+    let mut observed = [false; 3];
+    for _ in 0..24 {
+        simulation.step([Input::NEUTRAL; 2]);
+        match simulation.snapshot().cars[2].ai.as_ref().unwrap().goal() {
+            Some(GoalKind::Combat(PlayerId(0))) => observed[0] = true,
+            Some(GoalKind::Combat(PlayerId(1))) => observed[1] = true,
+            Some(GoalKind::Race) => observed[2] = true,
+            _ => {}
+        }
+    }
+    assert_eq!(observed, [true; 3]);
+}
+#[test]
+fn recovery_uses_seconds_and_yields_to_air_control() {
+    let definition = definition(config::Profile::default(), 30);
+    let car = &Simulation::from_definition(&definition).snapshot().cars[1];
+    let mut physics = car.physics.clone();
+    physics.mtouch = true;
+    let observation = Observation {
+        id: car.id,
+        position: [car.body.x, car.body.y, car.body.z],
+        velocity: [0.0; 3],
+        active: true,
+        damage: 0,
+        progress: 0,
+    };
+    let config = config::Recovery::default();
+    let goal = Some(DriveGoal {
+        target: [300, 250, 14000],
+        kind: GoalKind::Race,
+    });
+    for hz in [30, 60, 120, 240] {
+        let mut memory = recovery::RecoveryMemory::default();
+        let mut ctx = Context {
+            body: &car.body,
+            physics: &physics,
+            progress: &car.progress,
+            track: definition.track(),
+            hz,
+            cars: std::slice::from_ref(&observation),
+            me: &observation,
+        };
+        for _ in 0..hz * 2 - 1 {
+            memory.observe(&ctx, &config, goal);
+            assert!(memory.control(&ctx, goal).is_none());
+        }
+        for _ in 0..hz {
+            memory.observe(&ctx, &config, goal);
+            assert!(memory.control(&ctx, goal).unwrap().pressed(Input::DOWN));
+        }
+        memory.observe(&ctx, &config, goal);
+        assert!(memory.control(&ctx, goal).is_none());
+        let mut airborne = physics.clone();
+        airborne.mtouch = false;
+        airborne.wtouch = false;
+        ctx.physics = &airborne;
+        memory.reversing = 30;
+        memory.observe(&ctx, &config, goal);
+        assert!(memory.control(&ctx, goal).is_none());
+    }
+}
