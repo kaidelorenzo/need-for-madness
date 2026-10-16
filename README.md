@@ -26,7 +26,11 @@ The HUD shows power, damage, progress, standings, and the race result.
 Lighting uses an HDR intermediate render target, AgX tone mapping, fixed outdoor
 exposure, and sky-tinted ambient fill. Output is tone mapped for standard displays;
 the pinned Bevy version does not support native HDR monitor output.
-Offline extra slots use the existing basic practice driver, not original AI.
+The default config starts one human and one AI car. Bots use a new deterministic
+Rust controller inspired by Java’s driver, with route following, corner braking,
+and stuck recovery. Offline play supports one human; online play supports multiple
+human peers. Humans plus bots must fit 1..256 car slots. It is an initial racing AI; combat, repair seeking, and planned
+stunts are not implemented.
 
 ## Content and selection
 
@@ -40,14 +44,15 @@ config file, including when launched from another directory.
 ```toml
 [race]
 stage = "8" # Original number, custom stage path, or "practice".
-cars = ["formula7", "king"] # One repeats, or one per player.
+cars = ["formula7", "king"] # One repeats, or list every human then AI car.
+bots = 1 # Added after human slots; defaults to zero.
 seed = 42
 tick_hz = 60 # 30..240
 laps = 2 # 1..15; omit for the stage default.
 repairs = "unlimited" # Or an integer 0..255.
 
 [client]
-players = 2 # Offline, 1..256.
+players = 1 # Offline has one keyboard player; use bots for opponents.
 ```
 
 Built-in names: `2000tornados`, `formula7`, `canyenaro`, `lescrab`, `nimi`,
@@ -84,8 +89,11 @@ cargo run --locked -p nfm-server -- configs/multiplayer.toml
 cargo run --locked -p nfm-game -- configs/multiplayer.toml
 ```
 
-Run the client command once per player. One car selection automatically expands
-to the roster negotiated by the coordinator. A list must match the full roster.
+Run the client command once per human player. `server.players` counts human
+peers; `race.bots` adds cars without requiring additional clients. Bots run inside
+the simulation on every peer, and their decisions are recomputed on rollback.
+One car selection automatically expands to the roster negotiated by the
+coordinator. A list must match the full human-plus-AI roster.
 Peers acknowledge a BLAKE3 fingerprint of the decoded track, models, car roster,
 rules, grid, and seed before starting; mismatches stop startup with an error.
 Assets are loaded locally, not transferred over UDP. The graphical client loads
@@ -99,7 +107,7 @@ tick-indexed inputs. Late inputs automatically roll back incorrect predictions;
 complete frames confirm locally. Missing inputs never become permanent guesses.
 GGRS owns prediction, retransmission, confirmation, and rollback. The coordinator
 handles content agreement, discovery, and optional opaque packet forwarding.
-Protocol 9 requires matching client and coordinator builds. See
+Protocol 10 requires matching client and coordinator builds. See
 [GGRS networking](docs/networking.md) for waiting behavior and the transport design.
 
 Use `RUST_LOG=nfm_net=debug,info` to see rollback and connection diagnostics;
@@ -166,7 +174,7 @@ No desktop session needs to remain running.
 
 [Architecture](docs/architecture.md) describes ownership and rollback.
 [Physics provenance](docs/physics.md) records source mappings and adaptations.
-Original AI, sound, painter/rendering effects, and exhaustive original-game replay
+Advanced AI, sound, painter/rendering effects, and exhaustive original-game replay
 parity are outside the completed single-race foundation. Linux validation does
 not establish mixed-platform determinism; the configured hosted CI matrix must
 actually pass before that claim can be made.

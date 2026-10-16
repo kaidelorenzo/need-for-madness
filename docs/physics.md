@@ -152,16 +152,15 @@ the checkpoint/repair predicates extracted from `Mad.drive`. These cover the
 legacy integer divisions and float/double conversion points, including custom
 car boundary values and capsized mixed-car collisions.
 
-Fingerprint format v3 includes fractional integration and contact state. The
+Fingerprint format v4 adds bot route/recovery state to v3’s fractional integration
+and contact state. Human-only payloads retain their established v3 hashes. The
 2,000-tick practice regression fingerprint is `1221890063198756850`.
-The stage-1 state hashes changed to encode those fields; its original v2 hashes
-were separately checked before updating the encoding, with no 30 Hz physical
-state differences. The earlier
-model metadata correction preserves inherited polygon color/glass state, as the
-Java loader does. Existing movement, RNG, damage, and same-car collision fixtures
-remain unchanged. Wire protocol version 9 retains normalized tick rate in content agreement before
-starting and rejects earlier builds. Its GGRS transport migration does not change
-physics state or the content fingerprint.
+The stage-1 recording checks its human-only payload after every tick. AI tests
+compare complete state across GGRS replay and test race completion independently;
+they do not assert original-Java AI equivalence. Existing movement, RNG, damage,
+and collision fixtures remain unchanged. Wire protocol version 10 includes the
+fixed tick rate and AI controller layout/version in pre-race content agreement
+and rejects earlier builds.
 
 The movement harness holds power at 98 each tick and isolates movement from
 recording/UI, stunt reward bookkeeping, and damage meshes. It covers four
@@ -191,8 +190,9 @@ The application can select these for local or input-only network races.
 Rendering uses Bevy meshes with original body/object geometry and wheel sizes;
 it does not reproduce the original painter, generated wheel/rim polygons,
 particles, sky/fog effects, or sounds. Procedural piles retain original seeded
-geometry/collisions with simplified presentation colors. Original AI remains a
-separate next task; the existing checkpoint practice driver is not that AI.
+geometry/collisions with simplified presentation colors. The new deterministic
+AI takes behavioral inspiration from Java without porting its controller.
+Advanced tactics, planned stunts, and repair seeking remain future work.
 
 Loading the complete asset corpus and passing focused Java fixtures does not
 establish exhaustive original-game replay equivalence. Broad stunt combinations,

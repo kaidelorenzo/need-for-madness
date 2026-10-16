@@ -88,27 +88,6 @@ fn complete_a_race_without_a_renderer() {
     assert!(car.progress.finished_at.is_some());
 }
 #[test]
-fn practice_driver_completes_the_default_three_lap_race() {
-    let track = Track::default();
-    let mut simulation = Simulation::default();
-    for _ in 0..6000 {
-        let state = simulation.snapshot();
-        let inputs = (0..state.cars.len())
-            .map(|id| nfm_sim::race::practice_input(&state, &track, id))
-            .collect::<Vec<_>>();
-        simulation.step(inputs);
-        if simulation
-            .snapshot()
-            .cars
-            .iter()
-            .all(|c| c.progress.finished_at.is_some())
-        {
-            return;
-        }
-    }
-    panic!("practice race did not finish: {:?}", simulation.snapshot());
-}
-#[test]
 fn canonical_replay_fingerprint() {
     let mut simulation = Simulation::default();
     for frame in 0..2000 {

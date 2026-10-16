@@ -133,6 +133,8 @@ pub struct RaceOptions {
     pub cars: Vec<String>,
     /// Deterministic race seed.
     pub seed: u64,
+    /// Deterministic AI cars, appended after the human slots.
+    pub bots: u16,
     /// Simulation frequency in Hz (30–240).
     pub tick_hz: u32,
     /// Override the stage lap count (1–15).
@@ -150,6 +152,7 @@ impl Default for RaceOptions {
             stage: "1".into(),
             cars: vec!["2000tornados".into()],
             seed: 0,
+            bots: 0,
             tick_hz: nfm_sim::race::TICK_HZ,
             laps: None,
             repair_limit: RepairLimit::Unlimited,
@@ -158,11 +161,22 @@ impl Default for RaceOptions {
     }
 }
 impl RaceOptions {
+    /// Human slots represented by this pre-join selection.
+    /// # Errors
+    /// Rejects a multi-car list that cannot contain the configured bots and a human.
+    pub fn selection_humans(&self) -> Result<PlayerCount> {
+        PlayerCount::new(if self.cars.len() == 1 {
+            1
+        } else {
+            self.cars.len().saturating_sub(usize::from(self.bots))
+        })
+        .map_err(Into::into)
+    }
     /// Load once before joining; a single selected car expands to the negotiated roster.
     /// # Errors
     /// Reports invalid content, car selections, and race settings.
     pub fn selection(&self) -> Result<Arc<RaceDefinition>> {
-        self.load(PlayerCount::new(self.cars.len())?)
+        self.load(self.selection_humans()?)
     }
     /// Load and validate a full match, before clients begin ticking.
     /// # Errors
@@ -189,6 +203,7 @@ impl RaceOptions {
         cars: Vec<Arc<CarDefinition>>,
         players: PlayerCount,
     ) -> Result<Arc<RaceDefinition>> {
+        let players = PlayerCount::new(players.get() + usize::from(self.bots))?;
         if let Some(laps) = self.laps {
             if !(1..=15).contains(&laps) {
                 return Err(ContentError::InvalidLaps(laps));
@@ -202,13 +217,15 @@ impl RaceOptions {
                 actual: cars.len(),
             });
         }
-        let cars = if cars.len() == 1 {
-            vec![cars[0].clone(); players.get()]
+        let definition = if cars.len() == 1 {
+            RaceDefinition::shared(track, cars[0].clone(), players, self.seed)?
         } else {
-            cars
+            RaceDefinition::new(track, cars, self.seed)?
         };
         Ok(Arc::new(
-            RaceDefinition::new(track, cars, self.seed)?.with_tick_hz(self.tick_hz)?,
+            definition
+                .with_tick_hz(self.tick_hz)?
+                .with_bots(usize::from(self.bots))?,
         ))
     }
 }

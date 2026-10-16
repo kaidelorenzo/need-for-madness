@@ -101,6 +101,17 @@ impl Config {
                 "select a stage and 1..256 nonempty car names",
             ));
         }
+        let bots = usize::from(config.race.bots);
+        if bots >= 256
+            || config.server.players.get() + bots > 256
+            || config
+                .client
+                .players
+                .is_some_and(|players| players.get() + bots > 256)
+            || (config.race.cars.len() > 1 && config.race.cars.len() <= bots)
+        {
+            return Err(Error::Invalid("humans plus bots must fit 1..256 car slots"));
+        }
         if config.client.connect.is_some() && config.client.players.is_some() {
             return Err(Error::Invalid(
                 "client.players is offline only; online rosters are negotiated",

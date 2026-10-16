@@ -54,7 +54,7 @@ impl Server {
             socket,
             session,
             config: MatchConfig {
-                players: definition.players(),
+                players: definition.humans(),
                 routing,
             },
             content: definition.fingerprint(),

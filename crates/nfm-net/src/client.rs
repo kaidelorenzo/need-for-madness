@@ -162,9 +162,9 @@ impl Client {
                     return Err(Error::MatchChanged);
                 }
                 if let Some(definition) = &self.definition
-                    && definition.players() != config.players
+                    && definition.humans() != config.players
                 {
-                    self.definition = Some(Arc::new(definition.for_players(config.players)?));
+                    self.definition = Some(Arc::new(definition.for_humans(config.players)?));
                 }
                 let definition = self
                     .definition

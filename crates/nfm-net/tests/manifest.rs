@@ -15,6 +15,11 @@ fn mismatched_stage_roster_seed_or_rules_never_start_the_race() {
     let expected = definition(&base, 2);
     for bad in [
         RaceOptions {
+            bots: 1,
+            cars: vec!["formula7".into()],
+            ..base.clone()
+        },
+        RaceOptions {
             stage: "2".into(),
             ..base.clone()
         },
@@ -117,7 +122,7 @@ fn assert_routes_converge(tick_hz: u32) {
 #[test]
 fn a_single_car_selection_expands_after_roster_negotiation() {
     let selection = RaceOptions::default().selection().unwrap();
-    let definition = Arc::new(selection.for_players(PlayerCount::new(3).unwrap()).unwrap());
+    let definition = Arc::new(selection.for_humans(PlayerCount::new(3).unwrap()).unwrap());
     let mut server = Server::with_definition(
         "127.0.0.1:0".parse().unwrap(),
         557,
@@ -138,4 +143,55 @@ fn a_single_car_selection_expands_after_roster_negotiation() {
             .iter()
             .all(|client| client.session().unwrap().snapshot().cars.len() == 3)
     );
+}
+
+#[test]
+fn bots_need_no_peers_and_recompute_after_late_human_inputs() {
+    for route in [Routing::Direct, Routing::Relay] {
+        let options = RaceOptions {
+            bots: 2,
+            ..RaceOptions::default()
+        };
+        let selection = options.selection().unwrap();
+        let definition = options.load(PlayerCount::new(2).unwrap()).unwrap();
+        let mut server =
+            Server::with_definition("127.0.0.1:0".parse().unwrap(), 558, route, &definition)
+                .unwrap();
+        let mut clients = (0..2)
+            .map(|id| {
+                Client::with_definition(server.local_addr().unwrap(), id + 1, selection.clone())
+                    .unwrap()
+            })
+            .collect::<Vec<_>>();
+        common::synchronize(&mut server, &mut clients);
+        assert_eq!(server.config().players.get(), 2);
+        let controls = |frame, player| {
+            Input::from_bits(if (frame / 7 + u32::try_from(player).unwrap()) % 2 == 0 {
+                1
+            } else {
+                9
+            })
+            .unwrap()
+        };
+        let mut reference = Simulation::from_definition(&definition);
+        for frame in 0..180 {
+            reference.step([controls(frame, 0), controls(frame, 1)]);
+        }
+        let mut round = 0;
+        common::drive(&mut clients, 180, controls, |clients| {
+            round += 1;
+            if round % 5 == 0 {
+                common::pump(&mut server, clients);
+            }
+        });
+        for client in clients {
+            let session = client.session().unwrap();
+            assert_eq!(
+                session.confirmed_snapshot(180).unwrap(),
+                reference.snapshot()
+            );
+            assert_eq!(session.snapshot().cars.len(), 4);
+            assert!(session.rollbacks() > 0);
+        }
+    }
 }

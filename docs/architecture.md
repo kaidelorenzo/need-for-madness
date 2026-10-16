@@ -6,6 +6,7 @@
 - [Content and mutable state](#content-and-mutable-state)
 - [Application plugins](#application-plugins)
 - [One tick](#one-tick)
+- [AI ownership](#ai-ownership)
 - [Prediction and rollback](#prediction-and-rollback)
 - [UDP protocol](#udp-protocol)
 - [Validation](#validation)
@@ -14,7 +15,7 @@
 
 | Crate | Owns |
 | --- | --- |
-| `nfm-sim` | Isolated Bevy ECS world, legacy physics, race rules, snapshots, GGRS request adapter |
+| `nfm-sim` | Isolated Bevy ECS world, legacy physics, deterministic AI, race rules, snapshots, GGRS request adapter |
 | `nfm-content` | Embedded catalog, asset-directory/custom-file I/O, shared selection options |
 | `nfm-config` | Shared TOML configuration, validation, and file-relative content paths |
 | `nfm-server` | Coordinator executable |
@@ -73,7 +74,8 @@ resolved configuration paths without changing the default asset root.
 `RacePlugin` waits for loaded dependencies, applies shared `RaceOptions::assemble`
 validation, constructs the immutable definition, then begins the fixed schedule.
 Load failures log their cause and exit with an error status. It also owns UDP
-polling and conversion of hardware controls into simulation inputs.
+polling and race advancement. `InputPlugin` samples hardware in `PreUpdate`, after
+Bevy input processing, so each fixed tick consumes the latest sampled controls.
 `PresentationPlugin` creates the scene once the race is ready and orders mesh
 synchronization, interpolation, camera, HUD, and exit handling after loading.
 A loaded asset changing later never changes an active physics definition.
@@ -93,13 +95,13 @@ come from `CarDefine.java`; custom `stat()`/`physics()` conversion is isolated i
 
 `Track::parse_stage` resolves object IDs through a caller-supplied catalog. It
 places reusable models, transforms their collision volumes with original
-arithmetic, retains annotated route points for future AI, creates repair rings
+arithmetic, retains annotated route points for AI, creates repair rings
 and checkpoint heights, and generates seeded procedural piles and boundaries.
 It performs no I/O. `nfm-content` supplies embedded or filesystem-backed models.
 The shipped text assets preserve their data with normalized whitespace.
 
 `RaceDefinition` freezes the track, per-player car definitions, rules, RNG
-seed, and wall-clock tick rate. Its BLAKE3 content fingerprint uses explicit lengths, integer endianness,
+seed, controller layout, and fixed tick rate. Its BLAKE3 content fingerprint uses explicit lengths, integer endianness,
 and float bits; it never hashes pointers, Debug output, or hash-map iteration.
 A single car selection can expand to the negotiated roster; a multi-car
 selection must specify every slot. `Simulation::from_definition` is the normal
@@ -168,11 +170,31 @@ The shared seeded simulation random stream is a resource. Sorting is explicit;
 query iteration order, entity allocation, parallel execution, and rendering
 frequency cannot decide which car consumes a random value first.
 
+## AI ownership
+
+`RaceDefinition` assigns explicit `Driver::Human` / `Driver::Ai` slots. Human slots
+come first and map directly to GGRS peers; bots follow them. The shared content
+fingerprint includes the controller layout and AI version. A repeated single-car
+selection can expand during negotiation; an explicit list must match the full roster.
+
+`Simulation::step` accepts only human inputs. An ECS system generates bot controls
+before collision and motion on every tick, including rollback replay. Each bot
+owns an `AiState` component; snapshots and checksums include its route cursor and
+stuck/reversing timers. Bots consume no physics RNG and have no wall-clock or
+network dependencies. The current controller uses deterministic `libm` headings,
+route markers bounded by the next required checkpoint, corner braking, and timed
+reverse recovery. Recovery durations use the configured tick rate.
+
+The controller is new Rust code, with Java `Control.preform` as a behavioral
+reference. It has no stage-specific branches or imported Java controller state.
+Race completion on practice and original stage 1 is tested; arbitrary tracks,
+planned stunts, repair seeking, and combat remain future work.
+
 ## Prediction and rollback
 
 A snapshot is the complete state immediately **before** a frame: car transforms,
 all legacy physics fields, mutable deformation vertices, race progress, frame
-counter, random generator state, and race/repair state. Restoring a snapshot updates the fixed
+counter, random generator state, AI route/recovery memory, and race/repair state. Restoring a snapshot updates the fixed
 roster in place. It never respawns presentation entities.
 
 GGRS owns input history, prediction, retransmission, and rollback scheduling.
@@ -203,7 +225,7 @@ prediction-window tradeoff, and transport.
 
 ## UDP protocol
 
-`NFMR`, protocol version 9, precedes a Serde/Postcard payload. Discovery establishes
+`NFMR`, protocol version 10, precedes a Serde/Postcard payload. Discovery establishes
 content agreement, stable player slots, peer nonces, and endpoints. `Ggrs` packets
 carry addressed opaque message fragments. There are no custom `Inputs`,
 `Authority`, or `PeerInputs` messages and no coordinator input timeline.

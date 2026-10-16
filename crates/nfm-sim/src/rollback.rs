@@ -95,11 +95,10 @@ impl RollbackState {
                         return Err(RollbackError::InvalidState);
                     }
                     if snapshot.cars.len() != self.simulation.player_count()
-                        || snapshot
-                            .cars
-                            .iter()
-                            .enumerate()
-                            .any(|(id, car)| usize::from(car.id.0) != id)
+                        || snapshot.cars.iter().enumerate().any(|(id, car)| {
+                            usize::from(car.id.0) != id
+                                || car.ai.is_some() != (id >= self.simulation.human_count())
+                        })
                     {
                         return Err(RollbackError::InvalidRoster);
                     }
@@ -107,7 +106,7 @@ impl RollbackState {
                     self.rollbacks += 1;
                 }
                 GgrsRequest::AdvanceFrame { inputs } => {
-                    if inputs.len() != self.simulation.player_count() {
+                    if inputs.len() != self.simulation.human_count() {
                         return Err(RollbackError::InvalidRoster);
                     }
                     if inputs
@@ -142,7 +141,7 @@ impl SyncTest {
     /// # Errors
     /// Returns an invalid GGRS configuration.
     pub fn new(simulation: Simulation) -> Result<Self, RollbackError> {
-        let players = simulation.player_count();
+        let players = simulation.human_count();
         let session = SessionBuilder::<RaceConfig>::new()
             .with_num_players(players)?
             .with_fps(

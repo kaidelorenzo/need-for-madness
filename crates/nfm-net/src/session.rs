@@ -20,14 +20,14 @@ pub struct Session {
 impl Session {
     pub(crate) fn new(definition: &RaceDefinition, local: u8, socket: Socket) -> Result<Self> {
         let mut builder = SessionBuilder::<RaceConfig>::new()
-            .with_num_players(definition.players().get())?
+            .with_num_players(definition.humans().get())?
             .with_fps(usize::try_from(definition.tick_hz()).expect("bounded rate"))?
             .with_max_prediction_window(prediction_window(definition.tick_hz()))
             .with_disconnect_timeout(Duration::from_secs(30))
             .with_desync_detection_mode(DesyncDetection::On {
                 interval: definition.tick_hz(),
             });
-        for id in 0..definition.players().get() {
+        for id in 0..definition.humans().get() {
             let kind = if id == usize::from(local) {
                 PlayerType::Local
             } else {

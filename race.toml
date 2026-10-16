@@ -2,6 +2,7 @@
 [race]
 stage = "1" # Original stage 1..32, "practice", or a custom stage path.
 cars = ["2000tornados"] # One car repeats, or supply one per player.
+bots = 1 # AI slots after the humans; not network peers.
 seed = 0
 tick_hz = 30 # 30..240; simulation frequency, independent of rendering.
 # laps = 2 # 1..15; omitted uses the stage's value.
@@ -9,7 +10,7 @@ repairs = "unlimited" # Or an integer 0..255.
 # assets = "assets" # Replacement content tree, relative to this file.
 
 [client]
-players = 2 # Offline roster. Remove when setting connect.
+players = 1 # One offline keyboard player. Remove when setting connect.
 # connect = "127.0.0.1:3456"
 smoke = false # Automated driving, screenshot, then exit.
 

@@ -8,7 +8,10 @@ engine and complete-frame authority protocol have been removed.
 and stable player-slot addresses. `RollbackState` fulfils GGRS save/load/advance
 requests in order. Snapshots include RNG, deformation, fractional motion,
 contact state, progress, power, damage, and repairs. They stay local: GGRS sends
-inputs and protocol/checksum metadata, never physics snapshots.
+human inputs and protocol/checksum metadata, never physics snapshots. AI cars
+are not GGRS players or network peers. Every peer recomputes their inputs during
+normal simulation and replay, restoring bot memory from local snapshots.
+`server.players` counts humans; the shared `race.bots` count adds AI cars.
 
 `nfm-net::session::Session` runs a GGRS P2P session and retains a submitted input
 unchanged while its tick is waiting. Bevy steps the session from its fixed
@@ -54,7 +57,7 @@ Direct mode needs peer-reachable UDP endpoints. There is no ICE/STUN/TURN or
 automatic fallback to relay; choose relay when direct connectivity is unavailable.
 Peer nonces correlate messages and are not cryptographic authentication.
 
-## Wire protocol 9
+## Wire protocol 10
 
 An `NFMR`/version envelope precedes a Serde/Postcard packet. Discovery uses
 `Hello`, `Welcome`, `Ready`, `PeerQuery`, and `PeerInfo`. `Ggrs` packets contain

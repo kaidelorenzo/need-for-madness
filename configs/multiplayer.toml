@@ -1,7 +1,8 @@
 # Use this same file for the coordinator and every client.
 [race]
 stage = "1"
-cars = ["formula7", "king"]
+cars = ["formula7", "king", "radicalone", "drmonster"]
+bots = 2
 seed = 42
 tick_hz = 60
 

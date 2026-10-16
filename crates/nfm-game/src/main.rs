@@ -3,6 +3,7 @@ use bevy::prelude::*;
 use clap::Parser;
 mod cli;
 mod content;
+mod input;
 mod presentation;
 mod race;
 fn main() -> Result<AppExit, Box<dyn std::error::Error>> {

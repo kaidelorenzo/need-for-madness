@@ -2,6 +2,7 @@
 // Bevy system parameters are supplied by the scheduler.
 #![allow(clippy::needless_pass_by_value)]
 use crate::content::{CarAsset, SelectionPaths, StageAsset};
+use crate::input::LocalInput;
 use bevy::{asset::LoadState, prelude::*};
 use nfm_net::{client::Client, session::Session};
 use nfm_sim::{
@@ -58,6 +59,7 @@ impl Plugin for RacePlugin {
                     .run_if(not(resource_exists::<Race>)),
             )
             .add_systems(PreUpdate, poll_network.run_if(resource_exists::<Race>))
+            .add_plugins(crate::input::InputPlugin)
             .add_systems(FixedUpdate, tick.run_if(resource_exists::<Race>));
     }
 }
@@ -119,7 +121,7 @@ fn finish_loading(
     };
     match launch.start(track, selected) {
         Ok(race) => {
-            info!(players = race.current.cars.len(), tick_hz = race.definition.tick_hz(), stage = %race.definition.track().name, "race content ready");
+            info!(humans = race.definition.humans().get(), bots = race.definition.bot_count(), tick_hz = race.definition.tick_hz(), stage = %race.definition.track().name, "race content ready");
             commands.insert_resource(race.definition.track().clone());
             commands.insert_resource(Time::<Fixed>::from_hz(f64::from(race.definition.tick_hz())));
             commands.insert_resource(race);
@@ -137,13 +139,16 @@ impl RacePlugin {
         track: Track,
         cars: Vec<Arc<nfm_sim::car::CarDefinition>>,
     ) -> Result<Race, Box<dyn Error>> {
-        let selection =
-            self.options
-                .assemble(track, cars, PlayerCount::new(self.options.cars.len())?)?;
+        let selection = self
+            .options
+            .assemble(track, cars, self.options.selection_humans()?)?;
         let players = self
             .players
-            .map_or_else(|| PlayerCount::new(self.options.cars.len().max(2)), Ok)?;
-        let definition = Arc::new(selection.for_players(players)?);
+            .map_or_else(|| self.options.selection_humans(), Ok)?;
+        if self.server.is_none() && players.get() != 1 {
+            return Err("offline play supports one human; use race.bots for opponents".into());
+        }
+        let definition = Arc::new(selection.for_humans(players)?);
         let initial = Simulation::from_definition(&definition).snapshot();
         let mode = if let Some(server) = self.server {
             let nonce = u64::try_from(SystemTime::now().duration_since(UNIX_EPOCH)?.as_micros())?;
@@ -166,7 +171,7 @@ fn poll_network(mut race: ResMut<Race>) {
     if race.error.is_some() {
         return;
     }
-    let current_players = race.current.cars.len();
+    let current_players = race.current.cars.len() - race.definition.bot_count();
     let definition = race.definition.clone();
     if let Mode::Online(client) = &mut race.mode {
         if let Err(error) = client.poll() {
@@ -177,23 +182,22 @@ fn poll_network(mut race: ResMut<Race>) {
         if let Some(config) = client.config()
             && config.players.get() != current_players
         {
+            let negotiated = Arc::new(
+                definition
+                    .for_humans(config.players)
+                    .expect("client validated roster"),
+            );
             let next = client.session().map_or_else(
-                || {
-                    Simulation::from_definition(
-                        &definition
-                            .for_players(config.players)
-                            .expect("client validated roster"),
-                    )
-                    .snapshot()
-                },
+                || Simulation::from_definition(&negotiated).snapshot(),
                 Session::snapshot,
             );
+            race.definition = negotiated;
             race.previous = next.clone();
             race.current = next;
         }
     }
 }
-fn tick(keys: Res<ButtonInput<KeyCode>>, track: Res<Track>, mut race: ResMut<Race>) {
+fn tick(local: Res<LocalInput>, mut race: ResMut<Race>) {
     if race.error.is_some() {
         return;
     }
@@ -210,43 +214,15 @@ fn tick(keys: Res<ButtonInput<KeyCode>>, track: Res<Track>, mut race: ResMut<Rac
         race.current = state;
         return;
     }
-    let mut bits = 0;
-    for (pressed, bit) in [
-        (
-            keys.pressed(KeyCode::ArrowUp) || keys.pressed(KeyCode::KeyW),
-            Input::UP,
-        ),
-        (
-            keys.pressed(KeyCode::ArrowDown) || keys.pressed(KeyCode::KeyS),
-            Input::DOWN,
-        ),
-        (
-            keys.pressed(KeyCode::ArrowLeft) || keys.pressed(KeyCode::KeyA),
-            Input::LEFT,
-        ),
-        (
-            keys.pressed(KeyCode::ArrowRight) || keys.pressed(KeyCode::KeyD),
-            Input::RIGHT,
-        ),
-        (keys.pressed(KeyCode::Space), Input::HANDBRAKE),
-    ] {
-        if pressed {
-            bits |= bit;
-        }
-    }
-    if race.smoke {
-        bits = Input::UP;
-    }
-    let input = Input::from_bits(bits).expect("known controls");
+    let input = if race.smoke {
+        Input::from_bits(Input::UP).expect("known controls")
+    } else {
+        local.0
+    };
     race.previous = race.current.clone();
     let result = match &mut race.mode {
         Mode::Offline(session) => {
-            let state = session.snapshot();
-            let mut inputs = (0..state.cars.len())
-                .map(|id| nfm_sim::race::practice_input(&state, &track, id))
-                .collect::<Vec<_>>();
-            inputs[0] = input;
-            session.step(inputs);
+            session.step([input]);
             Ok(true)
         }
         Mode::Online(client) => client.advance(input).map_err(std::io::Error::other),

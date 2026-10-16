@@ -6,6 +6,12 @@ use crate::{
     roster::PlayerCount,
 };
 use std::sync::Arc;
+/// Humans occupy the first slots; deterministic bots follow them.
+#[derive(Clone, Copy, Debug, PartialEq, Eq)]
+pub enum Driver {
+    Human,
+    Ai,
+}
 #[derive(Clone, Debug)]
 pub struct RaceDefinition {
     track: Track,
@@ -13,6 +19,8 @@ pub struct RaceDefinition {
     seed: u64,
     tick_hz: u32,
     fingerprint: [u8; 32],
+    drivers: Vec<Driver>,
+    shared_car: bool,
 }
 impl RaceDefinition {
     /// # Errors
@@ -23,6 +31,8 @@ impl RaceDefinition {
             return Err(ModelError::new(0, "race needs laps and checkpoints"));
         }
         let mut definition = Self {
+            shared_car: cars.len() == 1,
+            drivers: vec![Driver::Human; cars.len()],
             track,
             cars,
             seed,
@@ -43,27 +53,71 @@ impl RaceDefinition {
         )
         .expect("built-in practice race")
     }
-    /// Expand a shared car selection to the negotiated roster, or verify a full roster.
+    /// Repeat one car across a roster, retaining that selection for negotiation.
     /// # Errors
-    /// Rejects a multi-car selection whose length differs from the match.
-    pub fn for_players(&self, players: PlayerCount) -> Result<Self, ModelError> {
-        if self.cars.len() == players.get() {
+    /// Rejects invalid track data.
+    pub fn shared(
+        track: Track,
+        car: Arc<CarDefinition>,
+        players: PlayerCount,
+        seed: u64,
+    ) -> Result<Self, ModelError> {
+        let mut definition = Self::new(track, vec![car; players.get()], seed)?;
+        definition.shared_car = true;
+        Ok(definition)
+    }
+    /// Mark the final slots as deterministic bots, leaving at least one human slot.
+    /// # Errors
+    /// Rejects a roster with no human input slots.
+    pub fn with_bots(mut self, bots: usize) -> Result<Self, ModelError> {
+        if bots >= self.cars.len() {
+            return Err(ModelError::new(0, "race needs at least one human slot"));
+        }
+        self.drivers.fill(Driver::Human);
+        let humans = self.cars.len() - bots;
+        self.drivers[humans..].fill(Driver::Ai);
+        self.fingerprint = self.hash();
+        Ok(self)
+    }
+    #[must_use]
+    pub fn drivers(&self) -> &[Driver] {
+        &self.drivers
+    }
+    #[must_use]
+    pub fn bot_count(&self) -> usize {
+        self.drivers
+            .iter()
+            .filter(|&&driver| driver == Driver::Ai)
+            .count()
+    }
+    /// Number of network peers / externally supplied input slots.
+    /// # Panics
+    /// Only if the validated roster invariant is violated.
+    #[must_use]
+    pub fn humans(&self) -> PlayerCount {
+        PlayerCount::new(self.cars.len() - self.bot_count()).expect("validated human roster")
+    }
+    /// Expand a shared car selection for human peers plus the configured bots.
+    /// # Errors
+    /// Rejects oversized or mismatched rosters.
+    pub fn for_humans(&self, humans: PlayerCount) -> Result<Self, ModelError> {
+        let total = PlayerCount::new(humans.get() + self.bot_count())
+            .map_err(|_| ModelError::new(0, "humans plus bots exceed 256 slots"))?;
+        if self.cars.len() == total.get() {
             return Ok(self.clone());
         }
-        if self.cars.len() != 1 {
+        // A repeated car selection contains one human and the configured bots.
+        if !self.shared_car {
             return Err(ModelError::new(
                 0,
                 "car roster differs from negotiated player count",
             ));
         }
-        Self::new(
-            self.track.clone(),
-            vec![self.cars[0].clone(); players.get()],
-            self.seed,
-        )?
-        .with_tick_hz(self.tick_hz)
+        Self::shared(self.track.clone(), self.cars[0].clone(), total, self.seed)?
+            .with_tick_hz(self.tick_hz)?
+            .with_bots(self.bot_count())
     }
-    /// Set wall-clock pacing without changing legacy per-tick physics arithmetic.
+    /// Set the fixed simulation frequency, including the legacy timestep adaptation.
     /// # Errors
     /// Rejects rates outside 30..=240 Hz.
     pub fn with_tick_hz(mut self, tick_hz: u32) -> Result<Self, ModelError> {
@@ -103,6 +157,11 @@ impl RaceDefinition {
     fn hash(&self) -> [u8; 32] {
         let mut hash = ContentHash(blake3::Hasher::new());
         hash.bytes(b"NFM race content v3");
+        if self.bot_count() != 0 {
+            hash.bytes(b"AI driver v1");
+            hash.count(self.humans().get());
+            hash.count(self.bot_count());
+        }
         hash.bytes(&self.seed.to_le_bytes());
         hash.bytes(&self.tick_hz.to_le_bytes());
         let track = &self.track;

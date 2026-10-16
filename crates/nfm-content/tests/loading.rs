@@ -154,7 +154,7 @@ fn tick_rate_is_validated_and_preserved_by_roster_expansion() {
     assert_eq!(fast.tick_hz(), 60);
     assert_ne!(normal.fingerprint(), fast.fingerprint());
     let players = PlayerCount::new(3).unwrap();
-    let fast = fast.for_players(players).unwrap();
+    let fast = fast.for_humans(players).unwrap();
     assert_eq!(fast.tick_hz(), 60);
     for tick_hz in [0, 29, 241] {
         assert!(
@@ -166,4 +166,30 @@ fn tick_rate_is_validated_and_preserved_by_roster_expansion() {
             .is_err()
         );
     }
+}
+
+#[test]
+fn original_stage_bot_can_finish_a_lap() {
+    let options = RaceOptions {
+        bots: 1,
+        laps: Some(1),
+        ..RaceOptions::default()
+    };
+    let definition = options.load(PlayerCount::new(1).unwrap()).unwrap();
+    let mut simulation = Simulation::from_definition(&definition);
+    for _ in 0..6000 {
+        simulation.step([nfm_sim::input::Input::NEUTRAL]);
+        let state = simulation.snapshot();
+        if state.cars[1].progress.finished_at.is_some() {
+            assert_eq!(state.cars[1].progress.completed_laps, 1);
+            return;
+        }
+    }
+    let car = &simulation.snapshot().cars[1];
+    panic!(
+        "stage 1 bot did not finish: position {:?}, progress {:?}, ai {:?}",
+        (car.body.x, car.body.z),
+        car.progress,
+        car.ai
+    );
 }

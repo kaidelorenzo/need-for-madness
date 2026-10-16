@@ -312,12 +312,49 @@ mod tests {
             app.world_mut()
                 .resource_mut::<ButtonInput<KeyCode>>()
                 .press(KeyCode::ArrowUp);
+            app.world_mut().run_schedule(PreUpdate);
             let mut expected = Simulation::from_definition(&definition);
             for _ in 0..60 {
                 expected.step([Input::from_bits(Input::UP).unwrap()]);
                 app.world_mut().run_schedule(FixedUpdate);
                 assert_eq!(app.world().resource::<Race>().current, expected.snapshot());
             }
+        }
+    }
+    #[test]
+    fn negotiated_human_roster_keeps_bot_layout_and_definition_in_sync() {
+        let options = RaceOptions {
+            bots: 1,
+            ..default()
+        };
+        let definition = options
+            .load(nfm_sim::roster::PlayerCount::new(2).unwrap())
+            .unwrap();
+        let mut server = nfm_net::server::Server::with_definition(
+            "127.0.0.1:0".parse().unwrap(),
+            900,
+            nfm_net::config::Routing::Relay,
+            &definition,
+        )
+        .unwrap();
+        let mut app = app(options);
+        app.world_mut().resource_mut::<RacePlugin>().server = Some(server.local_addr().unwrap());
+        let deadline = Instant::now() + Duration::from_secs(10);
+        loop {
+            server.poll(Instant::now()).unwrap();
+            app.update();
+            if let Some(race) = app.world().get_resource::<Race>() {
+                assert!(race.error.is_none(), "{:?}", race.error);
+                if race.definition.humans().get() == 2 {
+                    assert_eq!(race.current.cars.len(), 3);
+                    assert_eq!(race.definition.bot_count(), 1);
+                    assert!(race.current.cars[2].ai.is_some());
+                    assert!(race.current.cars[1].ai.is_none());
+                    break;
+                }
+            }
+            assert!(Instant::now() < deadline, "roster negotiation timed out");
+            std::thread::sleep(Duration::from_millis(1));
         }
     }
     #[test]

@@ -1,3 +1,4 @@
+pub mod ai;
 pub mod car;
 mod car_stats;
 pub mod catalog;

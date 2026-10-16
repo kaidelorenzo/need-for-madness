@@ -13,11 +13,11 @@ use bevy_ecs::prelude::*;
 use std::sync::Arc;
 
 use crate::roster::PlayerCount;
-/// Original simulation values advance once per frame. Never multiply them by delta time.
+/// Java reference frequency; the fixed-step adapter preserves simulation-time cadence.
 pub const TICK_HZ: u32 = 30;
 
 #[derive(Resource)]
-struct TickRate(u32);
+pub(crate) struct TickRate(pub(crate) u32);
 
 #[derive(Component, Clone, Copy, Debug, PartialEq, Eq, PartialOrd, Ord)]
 pub struct PlayerId(pub u8);
@@ -117,7 +117,9 @@ impl Default for Track {
 #[derive(Resource, Clone, Copy, Debug, Default, PartialEq, Eq)]
 pub struct Frame(pub u32);
 #[derive(Resource, Clone, Debug)]
-struct Controls(Vec<Input>);
+pub(crate) struct Controls(pub(crate) Vec<Input>);
+#[derive(Resource)]
+struct HumanCount(usize);
 #[derive(Resource)]
 pub(crate) struct CarRoster(pub(crate) Vec<Arc<CarDefinition>>);
 
@@ -129,6 +131,7 @@ pub struct CarSnapshot {
     pub progress: Progress,
     pub wheels: Arc<[crate::model::Wheel]>,
     pub integration: crate::legacy_physics::Integration,
+    pub ai: Option<crate::ai::AiState>,
 }
 
 #[derive(Clone, Debug, PartialEq)]
@@ -166,6 +169,15 @@ impl Simulation {
         *simulation.world.resource_mut::<SimulationRandom>() =
             SimulationRandom(PhysicsRandom::new(definition.seed()));
         simulation.world.resource_mut::<TickRate>().0 = definition.tick_hz();
+        simulation.world.resource_mut::<HumanCount>().0 = definition.humans().get();
+        for (id, driver) in definition.drivers().iter().enumerate() {
+            if *driver == crate::definition::Driver::Ai {
+                simulation
+                    .world
+                    .entity_mut(simulation.entities[id])
+                    .insert(crate::ai::AiState::default());
+            }
+        }
         simulation
     }
 
@@ -201,6 +213,7 @@ impl Simulation {
         world.insert_resource(Frame::default());
         world.insert_resource(TickRate(TICK_HZ));
         world.insert_resource(FixedStep(crate::legacy_physics::Step::LEGACY));
+        world.insert_resource(HumanCount(players.get()));
         world.insert_resource(Controls(vec![Input::NEUTRAL; players.get()]));
         let entities = (0..players.get())
             .map(|id| {
@@ -248,6 +261,7 @@ impl Simulation {
         let mut schedule = Schedule::default();
         schedule.add_systems(
             (
+                crate::ai::decide,
                 collide,
                 drive,
                 advance_race,
@@ -265,14 +279,16 @@ impl Simulation {
         })
     }
     /// # Panics
-    /// Panics before advancing if inputs do not match the frozen roster.
+    /// Panics before advancing if inputs do not match the frozen human roster.
+    /// AI inputs are generated inside the tick schedule.
     pub fn step(&mut self, inputs: impl AsRef<[Input]>) {
         let inputs = inputs.as_ref();
-        assert_eq!(inputs.len(), self.entities.len(), "input roster mismatch");
-        self.world
-            .resource_mut::<Controls>()
-            .0
-            .clone_from_slice(inputs);
+        assert_eq!(
+            inputs.len(),
+            self.human_count(),
+            "human input roster mismatch"
+        );
+        self.world.resource_mut::<Controls>().0[..inputs.len()].clone_from_slice(inputs);
         self.world.resource_mut::<FixedStep>().0 =
             crate::legacy_physics::Step::at(self.frame(), self.world.resource::<TickRate>().0);
         self.schedule.run(&mut self.world);
@@ -280,6 +296,10 @@ impl Simulation {
     #[must_use]
     pub fn tick_hz(&self) -> u32 {
         self.world.resource::<TickRate>().0
+    }
+    #[must_use]
+    pub fn human_count(&self) -> usize {
+        self.world.resource::<HumanCount>().0
     }
     #[must_use]
     pub fn player_count(&self) -> usize {
@@ -302,6 +322,7 @@ impl Simulation {
                 .iter()
                 .map(|&e| CarSnapshot {
                     id: *self.world.get::<PlayerId>(e).expect("fixed roster"),
+                    ai: self.world.get::<crate::ai::AiState>(e).cloned(),
                     wheels: self.world.resource::<CarRoster>().0
                         [usize::from(self.world.get::<PlayerId>(e).expect("fixed roster").0)]
                     .model()
@@ -333,6 +354,12 @@ impl Simulation {
     pub(crate) fn restore(&mut self, state: &Snapshot) {
         assert_eq!(state.cars.len(), self.entities.len());
         for car in &state.cars {
+            if let Some(ai) = &car.ai {
+                *self
+                    .world
+                    .get_mut::<crate::ai::AiState>(self.entities[usize::from(car.id.0)])
+                    .expect("fixed AI roster") = ai.clone();
+            }
             self.world
                 .entity_mut(self.entities[usize::from(car.id.0)])
                 .insert((
@@ -458,42 +485,6 @@ fn collide(
             );
         }
     }
-}
-
-/// A deterministic practice driver. Its decisions become ordinary input frames;
-/// it is never run speculatively inside a physics tick or on a multiplayer peer.
-///
-/// # Panics
-/// Panics if `player` is outside the roster or a checkpoint index is invalid.
-#[must_use]
-#[allow(clippy::cast_possible_truncation)]
-pub fn practice_input(snapshot: &Snapshot, track: &Track, player: usize) -> Input {
-    let car = &snapshot.cars[player];
-    if car.progress.finished_at.is_some() {
-        return Input::NEUTRAL;
-    }
-    let cp = &track.checkpoints[car.progress.next_checkpoint];
-    let dx = f64::from(cp.x - car.body.x);
-    let dz = f64::from(cp.z - car.body.z);
-    let desired = (libm::atan2(-dx, dz) / 0.017_453_292_519_943_295) as i32;
-    let error = (desired - car.body.xz + 180).rem_euclid(360) - 180;
-    let distance = libm::sqrt(dx * dx + dz * dz);
-    let limit = if error.abs() > 35 || distance < 1800.0 {
-        70.0
-    } else {
-        180.0
-    };
-    let mut bits = if car.physics.speed > limit {
-        Input::DOWN
-    } else {
-        Input::UP
-    };
-    if error > 5 {
-        bits |= Input::LEFT;
-    } else if error < -5 {
-        bits |= Input::RIGHT;
-    }
-    Input::from_bits(bits).expect("known controls")
 }
 
 fn grid_position(track: &Track, id: usize) -> crate::stage::GridPosition {

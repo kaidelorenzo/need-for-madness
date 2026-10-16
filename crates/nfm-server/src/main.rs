@@ -33,7 +33,7 @@ fn main() -> Result<(), Box<dyn Error>> {
     let definition = options.load(players)?;
     let session_id = u64::try_from(SystemTime::now().duration_since(UNIX_EPOCH)?.as_micros())?;
     let mut server = Server::with_definition(address, session_id, routing, &definition)?;
-    tracing::info!(address = %server.local_addr()?, players = players.get(), ?routing, "input coordinator listening");
+    tracing::info!(address = %server.local_addr()?, players = players.get(), bots = definition.bot_count(), ?routing, "input coordinator listening");
     let mut fingerprint = String::with_capacity(64);
     for byte in definition.fingerprint() {
         write!(&mut fingerprint, "{byte:02x}")?;

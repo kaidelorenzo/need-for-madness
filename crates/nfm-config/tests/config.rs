@@ -97,3 +97,35 @@ fn resolves_paths_relative_to_config_file() {
     std::fs::remove_dir_all(directory).unwrap();
     assert!(Config::load(&path).is_err());
 }
+
+#[test]
+fn bot_rosters_are_explicit_and_bounded() {
+    let config = Config::parse(
+        "[race]\nbots = 3\ncars = ['formula7']\n[client]\nplayers = 1\n[server]\nplayers = 2",
+    )
+    .unwrap();
+    let definition = config.race.load(config.server.players).unwrap();
+    assert_eq!(definition.humans().get(), 2);
+    assert_eq!(definition.bot_count(), 3);
+    assert_eq!(definition.cars().len(), 5);
+    for source in [
+        "[race]\nbots = 256",
+        "[race]\nbots = 255\n[server]\nplayers = 2",
+        "[race]\nbots = 1\n[client]\nplayers = 256",
+        "[race]\nbots = 2\ncars = ['king', 'formula7']",
+    ] {
+        assert!(Config::parse(source).is_err(), "{source}");
+    }
+    // The full list names human cars first, then AI cars.
+    let config =
+        Config::parse("[race]\nbots = 1\ncars = ['king', 'formula7']\n[client]\nplayers = 1")
+            .unwrap();
+    assert_eq!(config.race.selection_humans().unwrap().get(), 1);
+    let selection = config.race.selection().unwrap();
+    assert_eq!(selection.cars().len(), 2);
+    assert!(
+        selection
+            .for_humans(nfm_sim::roster::PlayerCount::new(2).unwrap())
+            .is_err()
+    );
+}
