@@ -777,6 +777,7 @@ impl Mad {
         let mut handled = [false; 4];
         let mut wall_hit = false;
         let mut wall_contact = false;
+        let resolve_wall_impact = step.reference_end();
         for t in trackers {
             let mut n54 = 0;
             let mut n55 = 0;
@@ -802,12 +803,32 @@ impl Mad {
                             self.scy[k] -= (self.scy[k] * n60).abs();
                         }
                     }
-                    if self.wall_collision(t, k, &mut z, body, cd, rng, b3, true) {
+                    if self.wall_collision(
+                        t,
+                        k,
+                        &mut z,
+                        body,
+                        cd,
+                        rng,
+                        b3,
+                        true,
+                        resolve_wall_impact,
+                    ) {
                         handled[k] = true;
                         wall_hit = true;
                         wall_contact |= !t.notwall;
                     }
-                    if self.wall_collision(t, k, &mut x, body, cd, rng, b3, false) {
+                    if self.wall_collision(
+                        t,
+                        k,
+                        &mut x,
+                        body,
+                        cd,
+                        rng,
+                        b3,
+                        false,
+                        resolve_wall_impact,
+                    ) {
                         handled[k] = true;
                         wall_hit = true;
                         wall_contact |= !t.notwall;
@@ -982,7 +1003,10 @@ impl Mad {
         } else {
             self.pxy -= roll;
         }
-        if ground_count == 4 {
+        // This branch also writes the visual chassis angles. Running it between
+        // legacy ticks erased the body-rock pose for three out of four 120 Hz
+        // snapshots, making a fully steered car visibly flash between roll angles.
+        if ground_count == 4 && step.reference_end() {
             let mut n114 = 0;
             for (physical, visual) in [(&mut self.pzy, &mut body.zy), (&mut self.pxy, &mut body.xy)]
             {
@@ -1309,6 +1333,7 @@ impl Mad {
         rng: &mut PhysicsRandom,
         grounded: bool,
         z_axis: bool,
+        resolve_impact: bool,
     ) -> bool {
         let (angle, center, radius, speed) = if z_axis {
             (t.zy, t.z, t.radz, self.scz[k])
@@ -1340,6 +1365,13 @@ impl Mad {
             }
         }
         positions[k] = boundary;
+        // A short fixed step still enforces the wall constraint immediately, but
+        // Java's bounce, deformation and skid impulse happen at its 30 Hz cadence.
+        // Reapplying that unscaled impulse on every high-rate substep pins a car
+        // against the wall and prevents steering away from it.
+        if !resolve_impact {
+            return true;
+        }
         if t.skid == 5 {
             let _ = rng.random() > rng.random();
         }

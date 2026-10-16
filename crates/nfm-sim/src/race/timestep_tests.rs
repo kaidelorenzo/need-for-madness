@@ -165,6 +165,87 @@ fn wall_impact_damage_is_stable_across_tick_rates() {
         );
     }
 }
+
+#[test]
+fn steering_away_from_a_wall_works_at_the_default_high_rate() {
+    let mut results = Vec::new();
+    for hz in [30, 120] {
+        let track = Track {
+            trackers: vec![Tracker {
+                x: 0,
+                y: 0,
+                z: 8_000,
+                radx: 2_000,
+                rady: 1_000,
+                radz: 100,
+                xy: 0,
+                zy: 90,
+                skid: 0,
+                damage: 3,
+                notwall: false,
+            }],
+            ..Track::default()
+        };
+        let definition = RaceDefinition::new(track, vec![CarDefinition::tornado()], 0)
+            .unwrap()
+            .with_tick_hz(hz)
+            .unwrap();
+        let mut sim = Simulation::from_definition(&definition);
+        for _ in 0..hz * 6 {
+            sim.step([input(Input::UP)]);
+        }
+        let contact = sim.snapshot().cars[0].clone();
+        for _ in 0..hz * 3 {
+            sim.step([input(Input::UP | Input::LEFT)]);
+        }
+        let car = &sim.snapshot().cars[0];
+        results.push((
+            hz,
+            contact.body.x,
+            contact.body.z,
+            contact.body.xz,
+            car.body.x,
+            car.body.z,
+            car.body.xz,
+            car.physics.speed,
+        ));
+    }
+    let baseline_speed = results[0].7;
+    for (hz, _, _, _, x, z, _, speed) in &results {
+        assert!(
+            *z < 7_000,
+            "{hz} Hz car remained pinned to the wall: {results:?}"
+        );
+        assert!(
+            *speed > baseline_speed * 0.75,
+            "{hz} Hz wall response removed too much speed: {results:?}"
+        );
+        assert!(
+            (*x - results[0].4).abs() < 1_500,
+            "{hz} Hz wall escape diverged laterally: {results:?}"
+        );
+    }
+}
+
+#[test]
+fn maximum_steering_body_rock_persists_between_legacy_ticks() {
+    let hz = 120;
+    let mut sim = simulation(hz, 1);
+    for _ in 0..hz * 3 {
+        sim.step([input(Input::UP | Input::LEFT)]);
+    }
+    let mut rolls = Vec::new();
+    for _ in 0..4 {
+        sim.step([input(Input::UP | Input::LEFT)]);
+        let car = &sim.snapshot().cars[0];
+        assert_eq!(car.body.wxz, 36);
+        rolls.push(car.body.xy);
+    }
+    assert!(
+        rolls.iter().all(|roll| roll.abs() >= 5),
+        "body rock was erased between legacy ticks: {rolls:?}"
+    );
+}
 #[test]
 fn rollback_restores_fractional_motion_and_contact_cadence() {
     for hz in [60, 120, 240] {
