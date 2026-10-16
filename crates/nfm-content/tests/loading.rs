@@ -13,6 +13,14 @@ fn all_original_stages_and_car_definitions_load_into_a_simulation() {
         assert!(track.checkpoints.len() >= 2);
         assert!(!track.objects.is_empty());
         assert_ne!(track.trackers, [] as [nfm_sim::legacy_physics::Tracker; 0]);
+        if stage == 1 {
+            assert_eq!(track.atmosphere.fog, [198, 219, 224]);
+            assert_eq!(track.atmosphere.clouds, [255, 255, 255]);
+            assert_eq!(track.atmosphere.cloud_coverage, 3);
+            assert_eq!(track.atmosphere.cloud_height, -1062);
+            assert_eq!(track.atmosphere.fade_from, 5000);
+            assert_eq!(track.atmosphere.density, 3);
+        }
         let mut simulation = Simulation::new(track);
         for _ in 0..240 {
             simulation.step([
@@ -154,6 +162,17 @@ fn agreement_hash_detects_modified_car_definition() {
         let changed = RaceDefinition::new(Track::default(), vec![car], 0).unwrap();
         assert_ne!(baseline.fingerprint(), changed.fingerprint());
     }
+}
+
+#[test]
+fn agreement_hash_detects_modified_stage_atmosphere() {
+    use nfm_sim::{car::CarDefinition, definition::RaceDefinition, race::Track};
+    let baseline =
+        RaceDefinition::new(Track::default(), vec![CarDefinition::tornado()], 0).unwrap();
+    let mut track = Track::default();
+    track.atmosphere.fog[0] = track.atmosphere.fog[0].wrapping_add(1);
+    let changed = RaceDefinition::new(track, vec![CarDefinition::tornado()], 0).unwrap();
+    assert_ne!(baseline.fingerprint(), changed.fingerprint());
 }
 
 #[test]

@@ -142,6 +142,9 @@ impl Track {
                         track.ground = color;
                     }
                 }
+                "fog" | "clouds" | "fadefrom" | "density" => {
+                    track.set_atmosphere(key, text, number)?;
+                }
                 "name" => {
                     track.name = text
                         .split_once('(')
@@ -149,8 +152,8 @@ impl Track {
                         .map_or("Untitled", |(s, _)| s)
                         .replace('|', ",");
                 }
-                "snap" | "fog" | "clouds" | "texture" | "density" | "fadefrom" | "mountains"
-                | "lightson" | "polys" | "soundtrack" | "stagemaker" | "publish" => {}
+                "snap" | "texture" | "mountains" | "lightson" | "polys" | "soundtrack"
+                | "stagemaker" | "publish" => {}
                 _ if !text.contains('(') => {}
                 _ => return Err(ModelError::new(number, "unknown stage command")),
             }
@@ -168,6 +171,30 @@ impl Track {
             return Err(ModelError::new(0, "stage needs checkpoints"));
         }
         Ok(track)
+    }
+    fn set_atmosphere(&mut self, key: &str, text: &str, number: usize) -> Result<(), ModelError> {
+        match key {
+            "fog" => {
+                let color: [i32; 3] = values(text, number)?;
+                self.atmosphere.fog = color.map(|n| u8::try_from(n.clamp(0, 255)).unwrap_or(0));
+            }
+            "clouds" => {
+                let [r, g, b, coverage, height]: [i32; 5] = values(text, number)?;
+                self.atmosphere.clouds =
+                    [r, g, b].map(|n| u8::try_from(n.clamp(0, 255)).unwrap_or(0));
+                self.atmosphere.cloud_coverage = u8::try_from(coverage.clamp(0, 10)).unwrap_or(0);
+                self.atmosphere.cloud_height = height.clamp(-20_000, 20_000);
+            }
+            "fadefrom" => {
+                let [distance]: [i32; 1] = values(text, number)?;
+                self.atmosphere.fade_from = distance.clamp(100, 100_000);
+            }
+            _ => {
+                let [density]: [i32; 1] = values(text, number)?;
+                self.atmosphere.density = u8::try_from(density.clamp(0, 10)).unwrap_or(0);
+            }
+        }
+        Ok(())
     }
     fn placement(
         &mut self,

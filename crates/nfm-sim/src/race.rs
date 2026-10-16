@@ -44,6 +44,28 @@ pub enum Axis {
     Z,
 }
 
+#[derive(Clone, Copy, Debug, PartialEq, Eq)]
+pub struct StageAtmosphere {
+    pub fog: [u8; 3],
+    pub clouds: [u8; 3],
+    pub cloud_coverage: u8,
+    pub cloud_height: i32,
+    pub fade_from: i32,
+    pub density: u8,
+}
+impl Default for StageAtmosphere {
+    fn default() -> Self {
+        Self {
+            fog: [143, 186, 212],
+            clouds: [255; 3],
+            cloud_coverage: 3,
+            cloud_height: -1200,
+            fade_from: 6000,
+            density: 4,
+        }
+    }
+}
+
 #[derive(Resource, Clone, Debug)]
 pub struct Track {
     pub trackers: Vec<Tracker>,
@@ -57,6 +79,7 @@ pub struct Track {
     pub repair_limit: Option<u8>,
     pub sky: [u8; 3],
     pub ground: [u8; 3],
+    pub atmosphere: StageAtmosphere,
 }
 
 impl Default for Track {
@@ -110,6 +133,7 @@ impl Default for Track {
             repair_limit: None,
             sky: [143, 186, 212],
             ground: [94, 110, 82],
+            atmosphere: StageAtmosphere::default(),
         }
     }
 }

@@ -109,6 +109,7 @@ impl Plugin for PresentationPlugin {
                 effects::emit,
                 effects::animate,
                 camera,
+                follow_atmosphere,
                 hud,
                 countdown_hud,
                 exit,
@@ -161,6 +162,8 @@ pub(super) struct ChaseCamera;
 pub(super) struct RaceHud;
 #[derive(Component)]
 pub(super) struct CountdownHud;
+#[derive(Component)]
+struct AtmosphereAnchor;
 
 pub(super) fn setup(
     mut commands: Commands,
@@ -175,6 +178,7 @@ pub(super) fn setup(
         track.sky[2],
     )));
     effects::prepare(&mut commands, &mut meshes, &mut materials);
+    spawn_clouds(&mut commands, &mut meshes, &mut materials, &track);
     spawn_track(&mut commands, &mut meshes, &mut materials, &track);
     commands.spawn((
         DirectionalLight {
@@ -201,6 +205,7 @@ pub(super) fn setup(
             brightness: 1500.0,
             ..default()
         },
+        stage_fog(&track),
         ChaseCamera,
         ImpactShake::default(),
         Transform::from_xyz(-3.0, 6.0, -12.0).looking_at(Vec3::ZERO, Vec3::Y),
@@ -241,6 +246,81 @@ pub(super) fn setup(
             ..default()
         },
     ));
+}
+
+fn spawn_clouds(
+    commands: &mut Commands,
+    meshes: &mut Assets<Mesh>,
+    materials: &mut Assets<StandardMaterial>,
+    track: &Track,
+) {
+    let coverage = usize::from(track.atmosphere.cloud_coverage);
+    if coverage == 0 {
+        return;
+    }
+    let mesh = meshes.add(Sphere::new(1.0));
+    let [r, g, b] = track.atmosphere.clouds;
+    let material = materials.add(StandardMaterial {
+        base_color: Color::srgba_u8(r, g, b, 90 + track.atmosphere.cloud_coverage * 10),
+        alpha_mode: AlphaMode::Blend,
+        unlit: true,
+        cull_mode: None,
+        ..default()
+    });
+    let height = (-track.atmosphere.cloud_height as f32 * LEGACY_SCALE).max(8.0);
+    commands
+        .spawn((
+            AtmosphereAnchor,
+            Transform::from_xyz(0.0, height, 0.0),
+            Visibility::default(),
+        ))
+        .with_children(|sky| {
+            for index in 0..(8 + coverage * 3) {
+                let angle = index as f32 * 2.399_963_1;
+                let radius = 25.0 + (index % 5) as f32 * 8.0;
+                let scale = 7.0 + (index % 4) as f32 * 2.0;
+                sky.spawn((
+                    Mesh3d(mesh.clone()),
+                    MeshMaterial3d(material.clone()),
+                    Transform::from_xyz(
+                        angle.cos() * radius,
+                        (index % 3) as f32,
+                        angle.sin() * radius,
+                    )
+                    .with_scale(Vec3::new(scale * 1.8, 0.8, scale)),
+                ));
+            }
+        });
+}
+
+fn follow_atmosphere(
+    camera: Query<&Transform, (With<ChaseCamera>, Without<AtmosphereAnchor>)>,
+    mut skies: Query<&mut Transform, (With<AtmosphereAnchor>, Without<ChaseCamera>)>,
+) {
+    let Ok(camera) = camera.single() else {
+        return;
+    };
+    for mut sky in &mut skies {
+        sky.translation.x = camera.translation.x;
+        sky.translation.z = camera.translation.z;
+    }
+}
+
+fn stage_fog(track: &Track) -> bevy::pbr::DistanceFog {
+    let end = (track.atmosphere.fade_from as f32 * LEGACY_SCALE).max(10.0);
+    let density = f32::from(track.atmosphere.density);
+    let start = end * (0.78 - density * 0.035).clamp(0.3, 0.78);
+    bevy::pbr::DistanceFog {
+        color: Color::srgba_u8(
+            track.atmosphere.fog[0],
+            track.atmosphere.fog[1],
+            track.atmosphere.fog[2],
+            235,
+        ),
+        directional_light_color: Color::srgba(1.0, 0.92, 0.78, 0.35),
+        directional_light_exponent: 24.0,
+        falloff: bevy::pbr::FogFalloff::Linear { start, end },
+    }
 }
 fn spawn_track(
     commands: &mut Commands,

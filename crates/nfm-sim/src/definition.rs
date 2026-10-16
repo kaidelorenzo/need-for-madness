@@ -213,6 +213,11 @@ impl RaceDefinition {
         hash.int(track.repair_limit.map_or(-1, i64::from));
         hash.bytes(&track.sky);
         hash.bytes(&track.ground);
+        hash.bytes(&track.atmosphere.fog);
+        hash.bytes(&track.atmosphere.clouds);
+        hash.int(i64::from(track.atmosphere.cloud_coverage));
+        hash.ints([track.atmosphere.cloud_height, track.atmosphere.fade_from]);
+        hash.int(i64::from(track.atmosphere.density));
         hash.count(track.trackers.len());
         for tracker in &track.trackers {
             hash.tracker(tracker);

@@ -95,6 +95,11 @@ lift dust, repairs release a cyan pulse, and destroyed cars emit fire and smoke.
 Their directions are deterministically seeded presentation data and never consume
 simulation RNG or enter rollback state.
 
+Original stage fog color, visibility distance, density, cloud color, coverage,
+and height are decoded as immutable environment metadata. Bevy renders authored
+distance fog and a camera-following procedural cloud layer suitable for the
+large original courses.
+
 30 Hz remains the Java fidelity baseline. Higher-rate handling is experimental:
 normal driving is covered by equal-time tests, but jump-heavy recordings can
 follow different trajectories and miss checkpoints that the 30 Hz recording

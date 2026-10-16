@@ -201,6 +201,12 @@ bursts from state transitions, then integrates and expires them using render
 time. The visual seed is derived from frame and player ID; it never reads or
 advances `PhysicsRandom`.
 
+Stage atmosphere declarations are immutable content and participate in the race
+fingerprint. The renderer maps fog color, fade distance, and density to Bevy
+distance fog, while cloud color, coverage, and height drive a procedural layer
+that follows the camera horizontally. This preserves authored environment intent
+without reproducing Java's painter or placing atmosphere in rollback state.
+
 The first seven original starting positions are retained. Additional players use
 a stable grid behind them, avoiding the original eighth slot's duplicate start.
 Repair entry triggers one reset per visit, with damage and geometry restored
