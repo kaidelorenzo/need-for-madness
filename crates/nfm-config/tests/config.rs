@@ -178,3 +178,23 @@ fn composable_profiles_reject_unknown_and_invalid_settings() {
             .fingerprint()
     );
 }
+
+#[test]
+fn music_is_local_configuration_with_validated_gain_and_stage_override() {
+    let config =
+        Config::parse("[client.music]\nenabled = false\nvolume = 0.25\nstage = 8").unwrap();
+    assert!(!config.client.music.enabled);
+    assert_eq!(config.client.music.stage, Some(8));
+    assert!((config.client.music.volume - 0.25).abs() < f32::EPSILON);
+    for source in [
+        "volume = -0.1",
+        "volume = 1.1",
+        "volume = nan",
+        "stage = 0",
+        "stage = 33",
+        "volum = 0.5",
+    ] {
+        assert!(Config::parse(&format!("[client.music]\n{source}")).is_err());
+    }
+    assert_eq!(config.race, RaceOptions::default());
+}

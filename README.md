@@ -21,7 +21,8 @@ Both binaries read the same document: `[race]` contains shared simulation settin
 the coordinator. Omitted settings use defaults; unknown fields and invalid values
 are errors. Online clients omit `client.players` because the roster is negotiated.
 
-WASD or arrows drive; Space is handbrake/air stunt control; Escape quits.
+WASD or arrows drive; Space is handbrake/air stunt control; M mutes/unmutes
+the soundtrack; Escape quits.
 A graphical session and Vulkan-capable driver are required for the game.
 The HUD shows power, damage, progress, standings, and the race result.
 Lighting uses an HDR intermediate render target, AgX tone mapping, fixed outdoor
@@ -81,6 +82,29 @@ normal driving is covered by equal-time tests, but jump-heavy recordings can
 follow different trajectories and miss checkpoints that the 30 Hz recording
 passes. Rendering interpolates between simulation states; camera smoothing uses
 elapsed time.
+
+## Soundtrack
+
+The matching original stage soundtrack plays automatically and loops independently
+of simulation and rollback. All 32 original MOD files are embedded unchanged;
+no reference checkout or external music downloads are needed at runtime.
+Practice and custom stages default to stage 1's music. Local settings can override it:
+
+```toml
+[client.music]
+enabled = true
+volume = 0.6 # Linear gain, 0..1.
+# stage = 8 # Original soundtrack override, 1..32.
+```
+
+Music is decoded by `xmrs`/`xmrsplayer` and played through Bevy audio. It uses
+native tracker timing and stereo mixing rather than reproducing Java's custom
+mono mixer and per-stage pitch/tempo/gain tuning. Decoding runs in the background;
+a music load failure or unavailable audio device does not prevent racing.
+Engine, collision, and other sound effects are not implemented yet.
+
+Linux builds need ALSA development files (`libasound2-dev` on Debian/Ubuntu).
+The cloud setup script and Linux CI install these automatically.
 
 ## Multiplayer
 
@@ -177,7 +201,7 @@ No desktop session needs to remain running.
 
 [Architecture](docs/architecture.md) describes ownership and rollback.
 [Physics provenance](docs/physics.md) records source mappings and adaptations.
-More advanced AI tactics, sound, painter/rendering effects, and exhaustive original-game replay
+More advanced AI tactics, sound effects, painter/rendering effects, and exhaustive original-game replay
 parity are outside the completed single-race foundation. Linux validation does
 not establish mixed-platform determinism; the configured hosted CI matrix must
 actually pass before that claim can be made.

@@ -189,7 +189,8 @@ The application can select these for local or input-only network races.
 
 Rendering uses Bevy meshes with original body/object geometry and wheel sizes;
 it does not reproduce the original painter, generated wheel/rim polygons,
-particles, sky/fog effects, or sounds. Procedural piles retain original seeded
+particles, sky/fog effects, or sound effects. The original stage soundtrack is
+played separately through Bevy audio. Procedural piles retain original seeded
 geometry/collisions with simplified presentation colors. The new deterministic
 AI takes behavioral inspiration from Java without porting its controller.
 Modular policies now cover repair seeking, combat pursuit, and planned stunts;

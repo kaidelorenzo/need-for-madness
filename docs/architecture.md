@@ -20,7 +20,7 @@
 | `nfm-config` | Shared TOML configuration, validation, and file-relative content paths |
 | `nfm-server` | Coordinator executable |
 | `nfm-net` | GGRS P2P sessions, discovery, direct/relay transport |
-| `nfm-game` | Asynchronous Bevy asset loading, race lifecycle, keyboard sampling, rendering, camera, HUD |
+| `nfm-game` | Asynchronous Bevy asset loading, race lifecycle, keyboard sampling, rendering, soundtrack playback, camera, HUD |
 | `nfm-tools` | Java reference fixture generation and comparison |
 
 Simulation entities contain `PlayerId`, `VehicleBody`, `VehiclePhysics`,
@@ -84,6 +84,15 @@ Domain errors use `thiserror` with concrete variants; applications decide how to
 display or terminate on them. Network diagnostics use `tracing`, sharing Bevy's
 subscriber in the game and a standalone subscriber in the coordinator.
 `RUST_LOG=nfm_net=debug,info` includes reconciliation and replay counters.
+
+The soundtrack has its own embedded asset source and Bevy audio plugin. A custom
+asset loader imports the original MOD on the async compute pool and renders one
+bounded PCM cycle. The audio source shares that allocation and loops it directly,
+without allocation or tracker work on the audio callback. Only the selected song
+is decoded. Music selection, gain, and mute are local presentation settings;
+rollback never creates, restarts, or advances audio. Music decoding tests use the
+actual 32 modules without needing a device. See README.md for playback settings
+and differences from Java's mixer.
 
 ## Content and mutable state
 

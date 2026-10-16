@@ -1,0 +1,107 @@
+//! Tracker decoding is CPU-only and independently testable without an audio device.
+use bevy::{
+    audio::{ChannelCount, Decodable, SampleRate, Source},
+    prelude::*,
+};
+use std::{sync::Arc, time::Duration};
+use xmrs::prelude::Module;
+use xmrsplayer::prelude::XmrsPlayer;
+const RATE: u32 = 44_100;
+const MAX_SAMPLES: usize = 44_100 * 2 * 600;
+#[derive(Debug, thiserror::Error)]
+pub(super) enum Error {
+    #[error(transparent)]
+    Io(#[from] std::io::Error),
+    #[error("invalid tracker module: {0}")]
+    Module(String),
+    #[error("soundtrack is empty or exceeds ten minutes")]
+    Duration,
+}
+#[derive(Asset, TypePath)]
+pub(super) struct TrackerAudio {
+    samples: Arc<[i16]>,
+}
+pub(super) fn render(bytes: &[u8]) -> Result<TrackerAudio, Error> {
+    let module = Module::load_mod(bytes).map_err(|e| Error::Module(e.to_string()))?;
+    let mut player = XmrsPlayer::new(&module, RATE, 0);
+    player.set_max_loop_count(1);
+    let samples: Vec<_> = player.take(MAX_SAMPLES + 1).collect();
+    if samples.is_empty() || samples.len() > MAX_SAMPLES || !samples.len().is_multiple_of(2) {
+        return Err(Error::Duration);
+    }
+    Ok(TrackerAudio {
+        samples: samples.into(),
+    })
+}
+impl Decodable for TrackerAudio {
+    type Decoder = LoopingPcm;
+    fn decoder(&self) -> LoopingPcm {
+        LoopingPcm {
+            samples: self.samples.clone(),
+            cursor: 0,
+        }
+    }
+}
+/// One shared PCM allocation, with no per-loop buffering or allocations on the audio thread.
+pub(super) struct LoopingPcm {
+    samples: Arc<[i16]>,
+    cursor: usize,
+}
+impl Iterator for LoopingPcm {
+    type Item = f32;
+    fn next(&mut self) -> Option<f32> {
+        let sample = self.samples[self.cursor];
+        self.cursor = (self.cursor + 1) % self.samples.len();
+        Some(f32::from(sample) / 32768.0)
+    }
+}
+impl Source for LoopingPcm {
+    fn current_span_len(&self) -> Option<usize> {
+        None
+    }
+    fn channels(&self) -> ChannelCount {
+        ChannelCount::new(2).expect("stereo")
+    }
+    fn sample_rate(&self) -> SampleRate {
+        SampleRate::new(RATE).expect("positive sample rate")
+    }
+    fn total_duration(&self) -> Option<Duration> {
+        None
+    }
+}
+#[cfg(test)]
+mod tests {
+    use super::*;
+    #[test]
+    fn every_original_module_renders_audible_samples() {
+        for (index, bytes) in super::super::bundled::TRACKS.iter().enumerate() {
+            let module = Module::load_mod(bytes).unwrap();
+            let samples: Vec<_> = XmrsPlayer::new(&module, RATE, 0)
+                .take(RATE as usize * 4)
+                .collect();
+            assert_eq!(samples.len(), RATE as usize * 4, "stage {}", index + 1);
+            assert!(
+                samples.iter().any(|&sample| sample.abs_diff(0) > 32),
+                "stage {} is silent",
+                index + 1
+            );
+        }
+    }
+    #[test]
+    fn a_complete_song_loops_without_copying_or_restarting_on_simulation_ticks() {
+        let audio = render(super::super::bundled::TRACKS[0]).unwrap();
+        assert!(audio.samples.len() > RATE as usize * 2);
+        let mut source = audio.decoder();
+        let first: Vec<_> = source.by_ref().take(100).collect();
+        source.cursor = 0;
+        assert_eq!(source.by_ref().take(100).collect::<Vec<_>>(), first);
+        source.cursor = audio.samples.len() - 1;
+        assert_eq!(
+            source.next(),
+            Some(f32::from(*audio.samples.last().unwrap()) / 32768.0)
+        );
+        assert_eq!(source.next(), Some(f32::from(audio.samples[0]) / 32768.0));
+        assert!(Arc::ptr_eq(&source.samples, &audio.samples));
+        assert!(render(b"not a module").is_err());
+    }
+}

@@ -19,3 +19,9 @@ smoke = false # Automated driving, screenshot, then exit.
 bind = "127.0.0.1:3456"
 players = 2
 route = "relay" # "direct" exchanges inputs peer to peer.
+
+# Local presentation only; does not affect multiplayer agreement.
+[client.music]
+enabled = true
+volume = 0.6
+# stage = 8 # Override the soundtrack for practice/custom stages.

@@ -30,8 +30,28 @@ pub struct Client {
     pub players: Option<PlayerCount>,
     /// Drive automatically, capture a screenshot, and exit after six simulated seconds.
     pub smoke: bool,
+    pub music: Music,
 }
 
+/// Local presentation options; never included in multiplayer content agreement.
+#[derive(Clone, Debug, Deserialize)]
+#[serde(default, deny_unknown_fields)]
+pub struct Music {
+    pub enabled: bool,
+    /// Linear gain, 0..1.
+    pub volume: f32,
+    /// Override the soundtrack stage for practice/custom courses, 1..32.
+    pub stage: Option<u8>,
+}
+impl Default for Music {
+    fn default() -> Self {
+        Self {
+            enabled: true,
+            volume: 0.6,
+            stage: None,
+        }
+    }
+}
 #[derive(Debug, Deserialize)]
 #[serde(default, deny_unknown_fields)]
 pub struct Server {
@@ -99,6 +119,18 @@ impl Config {
         {
             return Err(Error::Invalid(
                 "select a stage and 1..256 nonempty car names",
+            ));
+        }
+        if !config.client.music.volume.is_finite()
+            || !(0.0..=1.0).contains(&config.client.music.volume)
+            || config
+                .client
+                .music
+                .stage
+                .is_some_and(|stage| !(1..=32).contains(&stage))
+        {
+            return Err(Error::Invalid(
+                "client.music requires volume 0..1 and stage 1..32",
             ));
         }
         let bots = usize::from(config.race.bots);
