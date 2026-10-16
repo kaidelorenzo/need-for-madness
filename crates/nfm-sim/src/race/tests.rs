@@ -129,7 +129,7 @@ fn elimination_and_draw_results_use_stable_player_ids() {
 }
 #[test]
 fn repair_and_match_state_survive_cooperative_rollback() {
-    use crate::rollback::Session;
+    use crate::rollback::SyncTest;
     let create = || {
         let mut simulation = Simulation::new(Track {
             repairs: vec![crate::stage::RepairStation {
@@ -147,7 +147,7 @@ fn repair_and_match_state_survive_cooperative_rollback() {
         simulation
     };
     let mut reference = create();
-    let mut peer = Session::cooperative(create(), 0);
+    let mut peer = SyncTest::new(create()).unwrap();
     let up = Input::from_bits(Input::UP).unwrap();
     let remote = |frame| {
         Input::from_bits(if frame < 40 {
@@ -160,18 +160,10 @@ fn repair_and_match_state_survive_cooperative_rollback() {
     let mut repaired = false;
     for frame in 0..140 {
         reference.step([up, remote(frame)]);
-        peer.advance(up).unwrap();
+        peer.step([up, remote(frame)]).unwrap();
         repaired |= reference.snapshot().cars[0].progress.repair.repairs > 0;
-        if frame >= 12 {
-            peer.observe_remote(1, frame - 12, remote(frame - 12))
-                .unwrap();
-        }
-    }
-    for frame in 128..140 {
-        peer.observe_remote(1, frame, remote(frame)).unwrap();
     }
     assert!(repaired, "test did not cross a repair ring");
-    assert!(peer.rollbacks > 0);
+    assert!(peer.state.rollbacks > 0);
     assert_eq!(peer.snapshot(), reference.snapshot());
-    assert_eq!(peer.confirmed_through(), Some(139));
 }

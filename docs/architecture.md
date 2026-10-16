@@ -14,10 +14,10 @@
 
 | Crate | Owns |
 | --- | --- |
-| `nfm-sim` | Isolated Bevy ECS world, legacy physics, race rules, snapshots, rollback |
+| `nfm-sim` | Isolated Bevy ECS world, legacy physics, race rules, snapshots, GGRS request adapter |
 | `nfm-content` | Embedded catalog, asset-directory/custom-file I/O, shared selection options |
 | `nfm-server` | Coordinator executable and its startup configuration |
-| `nfm-net` | Versioned UDP parsing, cooperative input relay, client I/O |
+| `nfm-net` | GGRS P2P sessions, discovery, direct/relay transport |
 | `nfm-game` | Asynchronous Bevy asset loading, race lifecycle, keyboard sampling, rendering, camera, HUD |
 | `nfm-tools` | Java reference fixture generation and comparison |
 
@@ -52,8 +52,8 @@ solver is an unmodified copy of Java.
 The simulation has its own ECS world and schedule so the same implementation can
 run without a window, GPU, wall clock, or sockets. Presentation uses separate
 entities identified by stable `PlayerId`, never by simulation `Entity` handles.
-The relay collects actual inputs; it does not distribute transforms or replacement
-physics states.
+The coordinator forwards opaque GGRS messages in relay mode; it does not
+distribute transforms or replacement physics states.
 
 ## Application plugins
 
@@ -145,8 +145,8 @@ constraint displacement persists between short steps until chassis alignment.
 Each directed pair can produce one impulse per original-frame interval; contact
 can first resolve inside that interval, rather than waiting for its end. This
 prevents sustained overlap from multiplying impulses with rate.
-The coordinator paces idle rebroadcasts at the selected rate; network retry and
-poll timers remain independent wall-clock timers.
+GGRS receives the selected simulation rate. Its network timers and coordinator
+discovery rebroadcasts use wall-clock time independently of the fixed simulation.
 The chained schedule runs:
 
 1. All directed car-collision pairs, ordered by `PlayerId`.
@@ -172,95 +172,70 @@ all legacy physics fields, mutable deformation vertices, race progress, frame
 counter, random generator state, and race/repair state. Restoring a snapshot updates the fixed
 roster in place. It never respawns presentation entities.
 
-Local input is recorded once per simulation tick. In cooperative network
-sessions each peer owns its immutable inputs; unknown remote values repeat the
-latest known input, starting neutral. Late actual inputs automatically restore
-the earliest affected snapshot and replay to the prediction frontier. Once
-every peer's exact input for a tick is known, the complete frame confirms locally.
-Server arbitration is unnecessary. The explicit server-authority Session API
-remains available for offline/reference tests, but networking uses cooperative
-sessions.
+GGRS owns input history, prediction, retransmission, and rollback scheduling.
+`RollbackState` fulfils its save/load/advance requests against the same simulation
+world. Saved snapshots stay in GGRS cells; the adapter keeps inspection references
+and discards them as cells are reused. It has no independent predictor, history
+window, or reconciliation algorithm.
 
-Only a contiguous confirmed prefix can be discarded. History is bounded at eight seconds (240 frames at 30 Hz, 1,920 at 240 Hz). An unresponsive peer eventually exhausts that window and stops prediction
-with an explicit error; guesses never become permanent due to a clock deadline.
-Clients advance one simulation tick per fixed update. There is no server-clock
-catch-up that invents additional local input frames.
+Prediction repeats the last known remote input, starting neutral. Each player
+owns one immutable input per tick. A frame waiting at the prediction threshold
+keeps its first submitted local input. The rate-scaled prediction window is about
+250 ms (8–60 frames), below GGRS's fixed 128-frame queues. This replaces the former
+eight-second history. When it fills, the game pauses prediction and continues
+polling, then resumes after inputs arrive. Desyncs and peer timeout terminate the
+race; disconnected-player inputs never enter the simulation.
 
-Rendering interpolates the two most recent displayed snapshots. It does not
-write into simulation components. Corrected deformation meshes are rebuilt only
-when their vertices change; replay does not spawn duplicate particles or audio.
+`Session::snapshot` exposes the predicted frontier. `confirmed_snapshot(frame)`
+exposes a GGRS save boundary after corrections have been applied and preceding
+inputs confirmed. Polling receipt alone does not certify displayed predictions.
+Final-state checks save and compare an exact confirmed boundary while allowing
+GGRS to advance its frontier far enough to apply corrections. Offline races step
+`Simulation` directly; no second rollback engine is shipped.
 
-The [GGRS evaluation](networking.md) records why its current fixed input queues
-prevent adopting it while preserving this recovery window. The executable spike
-checks actual simulation restoration and replay using GGRS requests.
+Rendering interpolates displayed snapshots and does not write simulation state.
+Corrected deformation meshes rebuild when vertices change. The
+[networking guide](networking.md) describes the production GGRS adapter,
+prediction-window tradeoff, and transport.
 
 ## UDP protocol
 
-`NFMR`, protocol version 8, precedes a Serde/Postcard payload. Integer fields use
-Postcard's encoding, including variable-width `u32`/`u64` values. Packets are
-limited to 1,200 bytes and frame batches to 32 entries. Serialization writes into
-a fixed-size buffer; collection deserializers bound both declared lengths and
-growth. Input bits and player counts validate during deserialization, and packet
-validation rejects invalid slots, inconsistent rosters, empty complete-frame
-batches, and trailing bytes. IPv6 flow information and scope IDs are retained
-explicitly. Version 7 peers are incompatible. The packet types are:
+`NFMR`, protocol version 9, precedes a Serde/Postcard payload. Discovery establishes
+content agreement, stable player slots, peer nonces, and endpoints. `Ggrs` packets
+carry addressed opaque message fragments. There are no custom `Inputs`,
+`Authority`, or `PeerInputs` messages and no coordinator input timeline.
 
-- `Hello`: client nonce.
-- `Welcome`: match identity, echoed nonce, player slot, roster size, routing mode, content fingerprint, and started flag.
-- `Ready`: match identity, client nonce, and the acknowledged content fingerprint.
-- `Inputs`: match identity, nonce, contiguous-authority acknowledgement, and
-  tick-indexed local controls.
-- `Authority`: match identity and finalized complete input frames.
-- `PeerQuery` / `PeerInfo`: bounded discovery of server-observed peer endpoints.
-- `PeerInputs`: peer-owned controls sent directly or forwarded by the coordinator.
+Every configured slot must acknowledge the same content fingerprint before GGRS
+synchronizes endpoints. Clients load content locally; different track, car order,
+seed, rate, or rules stop startup. Direct mode continues after the coordinator is
+removed; relay mode forwards messages without interpreting them. Direct UDP
+reachability is required, with no automatic fallback or ICE/STUN/TURN negotiation.
 
-The coordinator starts only when all configured slots acknowledge the same
-content fingerprint. A client verifies its locally loaded definition before
-acknowledging or constructing a running session. Content is not streamed over
-UDP. A different seed, track, car order, model, or rule set stops startup.
+Datagrams are limited to 1,200 bytes. Messages use at most 16 fragments of 1,024
+bytes, with four incomplete messages retained per peer. Bounded Serde visitors
+reject excessive declared lengths before allocation. Reassembly tolerates
+reordering and duplicates; GGRS recovers loss. The adapter has no additional
+reliability layer. Endpoint, nonce, session, and target checks correlate messages;
+they are not cryptographic authentication.
 
-Control bits are up, down, left, right, and handbrake. Opposing controls remain
-valid because their evaluation order is part of the original handling.
-
-The server collects complete input arrays without substituting missing values.
-The first immutable input submitted for a player/tick is retained. Clients
-periodically retransmit the bounded retained input history in 32-entry batches,
-including during a pause in simulation ticks. Duplicate and reordered packets
-are safe. The server also retransmits complete frames from each client's
-acknowledgement. Cooperative peers must never submit conflicting values for the
-same player/tick; Byzantine agreement is outside this model.
-
-The roster is configurable from 1 to 256 and frozen for each match. Player IDs
-and directed collision processing retain stable numeric order. Simulation,
-rollback histories, collision flags, and presentation all use the negotiated
-count. Authority packet capacity decreases with count so complete frames fit
-inside the datagram limit; a frame is never split across packets.
-
-Relay mode forwards peer inputs through the server. Direct mode discovers
-server-observed UDP endpoints and sends inputs to each peer as well as submitting
-them to the collector. Direct packets reconcile and confirm frames without any
-server-finalization message. The collector also forwards complete frames, so a
-blocked direct path can still reconcile through the server. Missing input never
-confirms until the actual value is received.
-
-Clients verify the server endpoint; direct inputs require the advertised peer
-endpoint, nonce, and match identity. Nonces are correlation identifiers, not
-cryptographic authentication. Queues, discovery replies, and receive work are
-bounded. NAT traversal, cryptographic authentication, disconnect recovery, and
-state resynchronization are still required for production Internet play.
-All clients must use identical simulation code, geometry, seed, and track; bump
-the protocol version for an incompatible simulation/configuration change.
+Rosters contain 1–256 fixed slots. GGRS simulation replay supports that format
+capacity; live gameplay tests cover up to eight peers and bootstrap tests cover 40.
+Large-roster collision and network
+performance remain unqualified. Disconnect recovery, joining in progress,
+authentication, and state resynchronization are not implemented.
 
 ## Headless simulation tests
 
-Integration tests call `Simulation::step` and `Session::cooperative` directly,
-using tick-indexed inputs and reproducible in-memory delivery schedules. The
-tests control delay, retransmission, duplication, and reordering without sockets
-or wall-clock timers. Full snapshots are compared with a sequential baseline at
-confirmed checkpoints, including across rollback-history pruning. A missing
-input must prevent confirmation; repairing the gap must reconcile prediction
-and permit stepping to resume after history exhaustion.
-The real UDP tests stay in `nfm-net` to verify the transport boundary separately.
+`SyncTest` feeds complete input arrays into GGRS's checksum-checking synchronous
+session, then applies its actual save/load/advance requests. Tests compare full
+snapshots with sequential execution after every tick, including repairs,
+deformation, fractional integration, and seeded control changes. No sockets,
+wall clocks, renderer, or custom simulation path are needed for these checks.
+
+UDP tests in `nfm-net` exercise transport separately: multiple rosters, both
+routes, removal of the direct coordinator, packet loss/duplication/reordering,
+and prediction-limit stalls and recovery. Final assertions use applied confirmed
+snapshots, not merely received input counters.
 
 ## Validation
 
@@ -271,11 +246,11 @@ pile geometry/collisions, object collision transforms, and checkpoint/repair
 trigger boundaries. Those fixtures isolate specific
 subsystems; they are not a claim of full original-game replay equivalence.
 
-Replay tests compare complete snapshots after late/reordered/duplicate authority,
-check bounded-history behavior, finish the default three-lap practice race, and
+GGRS replay tests compare complete snapshots after save/load/resimulation,
+check invalid requests, finish the default three-lap practice race, and
 pin a canonical state fingerprint after 2,000 ticks. Real UDP tests cover 1, 3, 4, and 8 clients in both routing modes, plus
-packet drops, duplication, reordering, and short startup stalls. Protocol tests
-check maximum packet batches for every supported roster size.
+packet drops, duplication, reordering, and prediction-limit stalls. Protocol
+tests check maximum-sized fragments and bounded full-message reassembly.
 
 Content tests load all original cars and drive every original stage for 240
 ticks. A fixed input recording completes stage 1 and reproduces identical state
@@ -284,7 +259,7 @@ fingerprint, and the final state must declare a one-lap win after 549 ticks.
 These expectations are Rust regression baselines, not Java parity fixtures.
 Update them only after reviewing an intentional behavior change; tests never
 regenerate them. The workspace suite runs in debug and release on Linux, Windows, and macOS,
-including renderer-free asset loading and the GGRS compatibility spike. UDP tests also verify original-track,
+including renderer-free asset loading and the production GGRS adapter. UDP tests also verify original-track,
 mixed-car convergence and rejection of mismatched content before startup.
 
 The graphical smoke test validates startup, renders the loaded car/track geometry,

@@ -1,7 +1,7 @@
 # Need for Madness — Bevy port
 
 A Rust/Bevy single race with original car and stage loading, legacy movement,
-stunts, power, collision damage, repairs, and cooperative input-only UDP rollback.
+stunts, power, collision damage, repairs, and GGRS input-only UDP rollback.
 There are no menus. The game starts on the first original stage.
 
 The runtime is entirely Rust. Bevy owns the loop; a contained `legacy_physics`
@@ -57,8 +57,10 @@ and starting grids. Invalid content fails before simulation starts.
 Simulation rate is independent of display refresh. `--tick-hz 60` runs smaller
 fixed steps at normal game speed. Motion, acceleration, gravity, grip and air
 control use the fixed timestep; legacy counters and discrete controller updates
-retain their original simulation-time cadence. The rollback window remains eight
-seconds. Peers and the coordinator must select the same rate.
+retain their original simulation-time cadence. GGRS predicts about 250 ms ahead
+(8–60 frames, scaled by rate), then waits for
+missing inputs while networking continues. Peers and the coordinator must select
+the same rate.
 
 30 Hz remains the Java fidelity baseline. Higher-rate handling is experimental:
 normal driving is covered by equal-time tests, but jump-heavy recordings can
@@ -89,18 +91,19 @@ Use `--route direct` for peer-to-peer prediction inputs or `--route relay` to
 proxy them through the coordinator. Each cooperative peer owns its immutable
 tick-indexed inputs. Late inputs automatically roll back incorrect predictions;
 complete frames confirm locally. Missing inputs never become permanent guesses.
-The coordinator collects and forwards actual inputs without arbitrating them.
-Packets use the versioned Serde/Postcard codec; protocol 8 requires matching
-client and coordinator builds. See [networking decisions](docs/networking.md)
-for the GGRS evaluation and the current rollback implementation.
+GGRS owns prediction, retransmission, confirmation, and rollback. The coordinator
+handles content agreement, discovery, and optional opaque packet forwarding.
+Protocol 9 requires matching client and coordinator builds. See
+[GGRS networking](docs/networking.md) for waiting behavior and the transport design.
 
 Use `RUST_LOG=nfm_net=debug,info` to see rollback and connection diagnostics;
 both the graphical client and coordinator use tracing.
 
 For multiple machines, bind the coordinator to a reachable interface. Direct
 mode also needs peer-reachable UDP endpoints. There is no ICE/STUN/TURN
-negotiation or automatic change of routing mode. Complete frames forwarded by
-the coordinator can still reconcile a blocked direct path.
+negotiation or automatic change of routing mode. Choose relay when direct UDP
+connectivity is unavailable. After synchronization, direct peers can continue
+without the coordinator.
 
 The roster stays fixed for a match. The 256-player limit is a format capacity,
 not a performance guarantee; collisions and direct peer traffic scale
@@ -109,8 +112,8 @@ resynchronization, and in-progress joining are not implemented.
 
 ## Testing without graphics
 
-The same `Simulation` and `Session` APIs run in Rust tests without a GPU, sockets,
-sleeps, or a separate headless executable:
+`Simulation` and the GGRS-backed `SyncTest` run in Rust tests without a GPU,
+sockets, sleeps, or a separate headless executable:
 
 ```sh
 just test-sim
@@ -120,9 +123,9 @@ cargo test --locked -p nfm-game # asset pipeline and CLI tests; no window
 ```
 
 Tests cover original content loading, independent Java physics/format fixtures,
-race rules, complete-state replay, repairs and outcomes across rollback, missing
-inputs, and bounded histories. Real UDP tests exercise direct/relay routes and
-loss/reordering separately. Compare snapshots at equal confirmed ticks.
+race rules, complete-state replay, and repairs and outcomes across GGRS rollback.
+UDP tests exercise direct/relay routes, loss/reordering, and prediction
+stall/recovery separately. Compare applied snapshots at equal confirmed ticks.
 The asset tests compare all 16 cars and 32 stages against synchronous content
 loading, check caching and failed loads, and drive the fixed-update simulation.
 The recorded stage-1 race checks an expected state fingerprint after every tick

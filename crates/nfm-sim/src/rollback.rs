@@ -1,267 +1,207 @@
-//! Bounded prediction history. Authority finalizes complete input frames atomically.
+//! GGRS adapter. GGRS owns input history, prediction, and rollback scheduling.
 use crate::{
     input::Input,
     race::{Simulation, Snapshot},
 };
-use std::collections::{BTreeMap, VecDeque};
+use ggrs::{
+    Config, GameStateCell, GgrsRequest, InputStatus, PredictRepeatLast, SessionBuilder,
+    SyncTestSession,
+};
+use std::collections::BTreeMap;
 
-pub const HISTORY_SECONDS: u32 = 8;
-/// Default-rate capacity; sessions scale their capacity to retain eight seconds.
-pub const HISTORY_FRAMES: usize = 240;
-
-#[derive(Clone, Copy, Debug, PartialEq, Eq, thiserror::Error)]
+pub struct RaceConfig;
+impl Config for RaceConfig {
+    type Input = Input;
+    type InputPredictor = PredictRepeatLast;
+    type State = Snapshot;
+    type Address = u8;
+}
+/// About 250 ms of prediction, below GGRS's fixed 128-frame input queues.
+#[must_use]
+pub fn prediction_window(tick_hz: u32) -> usize {
+    usize::try_from((tick_hz / 4).clamp(8, 60)).unwrap_or(60)
+}
+#[derive(Debug, thiserror::Error)]
 pub enum RollbackError {
-    #[error("prediction history is full; wait for missing inputs")]
-    HistoryExhausted,
-    #[error("confirmed input predates retained history")]
-    AuthorityTooOld,
-    #[error("confirmed input exceeds the allowed future window")]
-    AuthorityTooFarAhead,
-    #[error("received conflicting immutable inputs")]
-    ConflictingAuthority,
-    #[error("input frame does not match the race roster")]
+    #[error(transparent)]
+    Ggrs(#[from] ggrs::GgrsError),
+    #[error("rollback input or snapshot does not match the fixed roster")]
     InvalidRoster,
-    #[error("peer slot is outside the race roster")]
-    InvalidPeer,
+    #[error("GGRS requested an incompatible snapshot frame")]
+    InvalidState,
+    #[error("a peer disconnected; restart the race")]
+    Disconnected,
 }
-#[derive(Clone)]
-struct History {
-    before: Snapshot,
-    inputs: Vec<Input>,
-}
-
-pub struct Session {
-    cooperative: bool,
-    history_limit: usize,
+/// The current simulation and references to GGRS-owned save cells for inspection.
+/// There is no second input queue, predictor, or replay algorithm here.
+pub struct RollbackState {
     simulation: Simulation,
-    history: VecDeque<History>,
-    authority: BTreeMap<u32, Vec<Input>>,
-    local: BTreeMap<u32, Input>,
-    observed: Vec<BTreeMap<u32, Input>>,
-    local_player: usize,
-    confirmed_through: Option<u32>,
-    last_confirmed: Vec<Input>,
+    saved: BTreeMap<u32, GameStateCell<Snapshot>>,
     pub rollbacks: u32,
     pub replayed_frames: u64,
 }
-impl Session {
-    /// # Panics
-    /// Panics if `local_player` is outside the fixed roster.
+impl RollbackState {
     #[must_use]
-    pub fn new(simulation: Simulation, local_player: usize) -> Self {
-        let count = simulation.player_count();
-        assert!(local_player < count);
+    pub fn new(simulation: Simulation) -> Self {
         Self {
-            cooperative: false,
-            history_limit: usize::try_from(simulation.tick_hz() * HISTORY_SECONDS)
-                .expect("bounded tick rate"),
             simulation,
-            history: VecDeque::new(),
-            authority: BTreeMap::new(),
-            local: BTreeMap::new(),
-            observed: vec![BTreeMap::new(); count],
-            local_player,
-            confirmed_through: None,
-            last_confirmed: vec![Input::NEUTRAL; count],
+            saved: BTreeMap::new(),
             rollbacks: 0,
             replayed_frames: 0,
         }
-    }
-    /// Each cooperative peer owns its immutable inputs. Complete frames confirm
-    /// locally, with no server arbitration or clock deadline.
-    /// # Panics
-    /// Panics if the local slot is outside the roster.
-    #[must_use]
-    pub fn cooperative(simulation: Simulation, local_player: usize) -> Self {
-        let mut session = Self::new(simulation, local_player);
-        session.cooperative = true;
-        session
-    }
-    fn confirm_complete(&mut self) -> Result<(), RollbackError> {
-        if !self.cooperative {
-            return Ok(());
-        }
-        let mut frame = self.confirmed_through.map_or(0, |n| n + 1);
-        while frame < self.frame() {
-            let Some(&local) = self.local.get(&frame) else {
-                break;
-            };
-            let mut inputs = Vec::with_capacity(self.observed.len());
-            for (player, observed) in self.observed.iter().enumerate() {
-                if player == self.local_player {
-                    inputs.push(local);
-                } else if let Some(&input) = observed.get(&frame) {
-                    inputs.push(input);
-                } else {
-                    return Ok(());
-                }
-            }
-            self.confirm(frame, inputs)?;
-            frame += 1;
-        }
-        Ok(())
-    }
-    #[must_use]
-    pub fn history_limit(&self) -> usize {
-        self.history_limit
-    }
-    #[must_use]
-    pub fn frame(&self) -> u32 {
-        self.simulation.frame()
     }
     #[must_use]
     pub fn snapshot(&self) -> Snapshot {
         self.simulation.snapshot()
     }
     #[must_use]
-    pub fn confirmed_through(&self) -> Option<u32> {
-        self.confirmed_through
+    pub fn frame(&self) -> u32 {
+        self.simulation.frame()
     }
-
-    /// The caller must stop predicting if authority falls outside the replay window.
+    #[must_use]
+    pub fn saved_snapshot(&self, frame: u32) -> Option<Snapshot> {
+        self.saved
+            .get(&frame)
+            .and_then(GameStateCell::load)
+            .filter(|state| state.frame == frame)
+    }
+    /// Fulfil GGRS requests in their original order using complete local snapshots.
     /// # Errors
-    /// Returns `HistoryExhausted` if unconfirmed inputs fill the replay window.
-    pub fn advance(&mut self, input: Input) -> Result<(), RollbackError> {
-        if self.history.len() >= self.history_limit {
-            return Err(RollbackError::HistoryExhausted);
-        }
-        self.local.insert(self.frame(), input);
-        self.step_prediction();
-        self.prune_confirmed();
-        self.confirm_complete()?;
-        Ok(())
-    }
-    fn predicted_inputs(&self, frame: u32) -> Vec<Input> {
-        if let Some(inputs) = self.authority.get(&frame) {
-            return inputs.clone();
-        }
-        let previous = self.authority.range(..frame).next_back();
-        let base_frame = previous.map(|(&n, _)| n).or(self.confirmed_through);
-        let mut predicted =
-            previous.map_or_else(|| self.last_confirmed.clone(), |(_, v)| v.clone());
-        for (player, observed) in self.observed.iter().enumerate() {
-            if let Some((&hint_frame, &input)) = observed.range(..=frame).next_back()
-                && base_frame.is_none_or(|base| hint_frame > base)
-            {
-                predicted[player] = input;
+    /// Rejects incompatible frames, rosters, and disconnected-player inputs.
+    pub fn apply(&mut self, requests: Vec<GgrsRequest<RaceConfig>>) -> Result<(), RollbackError> {
+        let mut frontier = self.frame();
+        for request in requests {
+            match request {
+                GgrsRequest::SaveGameState { cell, frame } => {
+                    let frame = u32::try_from(frame).map_err(|_| RollbackError::InvalidState)?;
+                    let snapshot = self.snapshot();
+                    if snapshot.frame != frame {
+                        return Err(RollbackError::InvalidState);
+                    }
+                    let digest = u128::from(snapshot.digest());
+                    cell.save(
+                        i32::try_from(frame).map_err(|_| RollbackError::InvalidState)?,
+                        Some(snapshot),
+                        Some(digest),
+                    );
+                    self.saved.insert(frame, cell);
+                    self.saved.retain(|&saved, cell| {
+                        cell.data().is_some_and(|state| state.frame == saved)
+                    });
+                }
+                GgrsRequest::LoadGameState { cell, frame } => {
+                    let snapshot = cell.load().ok_or(RollbackError::InvalidState)?;
+                    if i64::from(snapshot.frame) != i64::from(frame) {
+                        return Err(RollbackError::InvalidState);
+                    }
+                    if snapshot.cars.len() != self.simulation.player_count()
+                        || snapshot
+                            .cars
+                            .iter()
+                            .enumerate()
+                            .any(|(id, car)| usize::from(car.id.0) != id)
+                    {
+                        return Err(RollbackError::InvalidRoster);
+                    }
+                    self.simulation.restore(&snapshot);
+                    self.rollbacks += 1;
+                }
+                GgrsRequest::AdvanceFrame { inputs } => {
+                    if inputs.len() != self.simulation.player_count() {
+                        return Err(RollbackError::InvalidRoster);
+                    }
+                    if inputs
+                        .iter()
+                        .any(|(_, status)| *status == InputStatus::Disconnected)
+                    {
+                        return Err(RollbackError::Disconnected);
+                    }
+                    if self.frame() < frontier {
+                        self.replayed_frames += 1;
+                    }
+                    self.simulation.step(
+                        inputs
+                            .into_iter()
+                            .map(|(input, _)| input)
+                            .collect::<Vec<_>>(),
+                    );
+                    frontier = frontier.max(self.frame());
+                }
             }
         }
-        predicted[self.local_player] = self.local.get(&frame).copied().unwrap_or(Input::NEUTRAL);
-        predicted
+        Ok(())
     }
-    fn step_prediction(&mut self) {
-        let inputs = self.predicted_inputs(self.frame());
-        self.history.push_back(History {
-            before: self.snapshot(),
-            inputs: inputs.clone(),
-        });
-        self.simulation.step(inputs);
-    }
-
-    /// Accept one server-finalized frame. Reordering and duplicate UDP packets are safe.
-    /// A different value for already received authority is a protocol error.
+}
+/// Renderer-free simulation replay testing through GGRS's checksum-checking session.
+pub struct SyncTest {
+    pub state: RollbackState,
+    session: SyncTestSession<RaceConfig>,
+    players: usize,
+}
+impl SyncTest {
     /// # Errors
-    /// Rejects conflicting, too old, or excessively far ahead authority.
-    pub fn confirm(
-        &mut self,
-        frame: u32,
-        inputs: impl Into<Vec<Input>>,
-    ) -> Result<(), RollbackError> {
-        let inputs = inputs.into();
-        if inputs.len() != self.simulation.player_count() {
+    /// Returns an invalid GGRS configuration.
+    pub fn new(simulation: Simulation) -> Result<Self, RollbackError> {
+        let players = simulation.player_count();
+        let session = SessionBuilder::<RaceConfig>::new()
+            .with_num_players(players)?
+            .with_fps(
+                usize::try_from(simulation.tick_hz()).map_err(|_| RollbackError::InvalidState)?,
+            )?
+            .with_check_distance(4)
+            .start_synctest_session()?;
+        Ok(Self {
+            state: RollbackState::new(simulation),
+            session,
+            players,
+        })
+    }
+    /// # Errors
+    /// Rejects invalid inputs or any checksum mismatch after GGRS resimulation.
+    pub fn step(&mut self, inputs: impl AsRef<[Input]>) -> Result<(), RollbackError> {
+        let inputs = inputs.as_ref();
+        if inputs.len() != self.players {
             return Err(RollbackError::InvalidRoster);
         }
-        if let Some(old) = self.authority.get(&frame) {
-            if *old != inputs {
-                return Err(RollbackError::ConflictingAuthority);
-            }
-            return Ok(());
+        for (player, &input) in inputs.iter().enumerate() {
+            self.session.add_local_input(player, input)?;
         }
-        if self.confirmed_through.is_some_and(|n| frame <= n) {
-            // Pruned finalized frames cannot change the simulation.
-            return Ok(());
-        }
-        if u64::from(frame) > u64::from(self.frame()) + self.history_limit as u64 {
-            return Err(RollbackError::AuthorityTooFarAhead);
-        }
-        if frame < self.frame() && !self.history.iter().any(|h| h.before.frame == frame) {
-            return Err(RollbackError::AuthorityTooOld);
-        }
-        self.authority.insert(frame, inputs);
-        self.reconcile_predictions();
-        self.prune_confirmed();
-        Ok(())
+        self.state.apply(self.session.advance_frame()?)
     }
-    /// Cache a remote peer's proposed input without finalizing it. Server authority
-    /// always wins; arrival order and routing cannot change a finalized frame.
-    /// # Errors
-    /// Rejects a local/unknown peer or observations outside the replay window.
-    pub fn observe_remote(
-        &mut self,
-        player: usize,
-        frame: u32,
-        input: Input,
-    ) -> Result<(), RollbackError> {
-        if player >= self.observed.len() || player == self.local_player {
-            return Err(RollbackError::InvalidPeer);
-        }
-        if self.confirmed_through.is_some_and(|n| frame <= n) || self.authority.contains_key(&frame)
-        {
-            return Ok(());
-        }
-        if u64::from(frame) > u64::from(self.frame()) + self.history_limit as u64 {
-            return Err(RollbackError::AuthorityTooFarAhead);
-        }
-        if self.observed[player].contains_key(&frame) {
-            return Ok(());
-        }
-        self.observed[player].insert(frame, input);
-        self.reconcile_predictions();
-        self.confirm_complete()?;
-        Ok(())
+    #[must_use]
+    pub fn snapshot(&self) -> Snapshot {
+        self.state.snapshot()
     }
-    fn reconcile_predictions(&mut self) {
-        let mismatch = self
-            .history
-            .iter()
-            .position(|h| h.inputs != self.predicted_inputs(h.before.frame));
-        if let Some(index) = mismatch {
-            let target = self.frame();
-            let before = self.history[index].before.clone();
-            self.simulation.restore(&before);
-            self.history.truncate(index);
-            while self.frame() < target {
-                self.step_prediction();
-                self.replayed_frames += 1;
-            }
-            self.rollbacks += 1;
-        }
-    }
-    fn prune_confirmed(&mut self) {
-        let mut next = self.confirmed_through.map_or(0, |n| n + 1);
-        while next < self.frame() {
-            if let Some(inputs) = self.authority.get(&next) {
-                self.confirmed_through = Some(next);
-                self.last_confirmed.clone_from(inputs);
-                next += 1;
-            } else {
-                break;
-            }
-        }
-        if let Some(through) = self.confirmed_through {
-            while self
-                .history
-                .front()
-                .is_some_and(|h| h.before.frame <= through)
-            {
-                self.history.pop_front();
-            }
-            self.local.retain(|&n, _| n > through);
-            for observed in &mut self.observed {
-                observed.retain(|&n, _| n > through);
-            }
-            // Keep the latest authority for duplicate conflict detection and prediction.
-            self.authority.retain(|&n, _| n >= through);
-        }
+}
+
+#[cfg(test)]
+mod tests {
+    use super::*;
+    #[test]
+    fn incompatible_requests_cannot_replace_the_simulation() {
+        let mut state = RollbackState::new(Simulation::default());
+        let before = state.snapshot();
+        assert!(matches!(
+            state.apply(vec![GgrsRequest::AdvanceFrame {
+                inputs: vec![(Input::NEUTRAL, InputStatus::Confirmed)]
+            }]),
+            Err(RollbackError::InvalidRoster)
+        ));
+        let mut invalid = before.clone();
+        invalid.cars.pop();
+        let cell = GameStateCell::default();
+        cell.save(0, Some(invalid), None);
+        assert!(matches!(
+            state.apply(vec![GgrsRequest::LoadGameState { cell, frame: 0 }]),
+            Err(RollbackError::InvalidRoster)
+        ));
+        assert_eq!(state.snapshot(), before);
+        assert!(matches!(
+            state.apply(vec![GgrsRequest::AdvanceFrame {
+                inputs: vec![(Input::NEUTRAL, InputStatus::Disconnected); 2]
+            }]),
+            Err(RollbackError::Disconnected)
+        ));
+        assert_eq!(state.snapshot(), before);
     }
 }

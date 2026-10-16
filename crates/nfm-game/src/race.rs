@@ -3,11 +3,10 @@
 #![allow(clippy::needless_pass_by_value)]
 use crate::content::{CarAsset, SelectionPaths, StageAsset};
 use bevy::{asset::LoadState, prelude::*};
-use nfm_net::client::Client;
+use nfm_net::{client::Client, session::Session};
 use nfm_sim::{
     input::Input,
     race::{Simulation, Snapshot, Track},
-    rollback::Session,
     roster::PlayerCount,
 };
 use std::{
@@ -27,8 +26,8 @@ pub(super) struct Race {
     pub(super) captured: bool,
 }
 pub(super) enum Mode {
-    Offline(Session),
-    Online(Client),
+    Offline(Box<Simulation>),
+    Online(Box<Client>),
 }
 
 #[derive(Clone, Resource)]
@@ -148,9 +147,9 @@ impl RacePlugin {
         let initial = Simulation::from_definition(&definition).snapshot();
         let mode = if let Some(server) = self.server {
             let nonce = u64::try_from(SystemTime::now().duration_since(UNIX_EPOCH)?.as_micros())?;
-            Mode::Online(Client::with_definition(server, nonce, selection)?)
+            Mode::Online(Box::new(Client::with_definition(server, nonce, selection)?))
         } else {
-            Mode::Offline(Session::new(Simulation::from_definition(&definition), 0))
+            Mode::Offline(Box::new(Simulation::from_definition(&definition)))
         };
         Ok(Race {
             mode,
@@ -198,12 +197,17 @@ fn tick(keys: Res<ButtonInput<KeyCode>>, track: Res<Track>, mut race: ResMut<Rac
     if race.error.is_some() {
         return;
     }
-    if race.smoke && race.current.frame >= race.definition.tick_hz() * 6 {
-        if let Mode::Online(client) = &race.mode
-            && let Some(session) = client.session()
-        {
-            race.current = session.snapshot();
-        }
+    let target = race.definition.tick_hz() * 6;
+    if race.smoke && matches!(race.mode, Mode::Offline(_)) && race.current.frame >= target {
+        return;
+    }
+    if race.smoke
+        && let Mode::Online(client) = &race.mode
+        && let Some(state) = client
+            .session()
+            .and_then(|session| session.confirmed_snapshot(target))
+    {
+        race.current = state;
         return;
     }
     let mut bits = 0;
@@ -237,16 +241,13 @@ fn tick(keys: Res<ButtonInput<KeyCode>>, track: Res<Track>, mut race: ResMut<Rac
     race.previous = race.current.clone();
     let result = match &mut race.mode {
         Mode::Offline(session) => {
-            let frame = session.frame();
             let state = session.snapshot();
             let mut inputs = (0..state.cars.len())
                 .map(|id| nfm_sim::race::practice_input(&state, &track, id))
                 .collect::<Vec<_>>();
             inputs[0] = input;
-            session
-                .confirm(frame, inputs)
-                .and_then(|()| session.advance(input))
-                .map_err(std::io::Error::other)
+            session.step(inputs);
+            Ok(true)
         }
         Mode::Online(client) => client.advance(input).map_err(std::io::Error::other),
     };
@@ -255,9 +256,18 @@ fn tick(keys: Res<ButtonInput<KeyCode>>, track: Res<Track>, mut race: ResMut<Rac
         race.error = Some(error.to_string());
         return;
     }
+    let smoke = race.smoke;
     let next = match &race.mode {
         Mode::Offline(session) => Some(session.snapshot()),
-        Mode::Online(client) => client.session().map(Session::snapshot),
+        Mode::Online(client) => client.session().map(|session| {
+            if smoke {
+                session
+                    .confirmed_snapshot(target)
+                    .unwrap_or_else(|| session.snapshot())
+            } else {
+                session.snapshot()
+            }
+        }),
     };
     if let Some(next) = next {
         race.current = next;
@@ -291,8 +301,8 @@ pub(super) fn exit(
         Mode::Offline(_) => true,
         Mode::Online(client) => client
             .session()
-            .and_then(Session::confirmed_through)
-            .is_some_and(|frame| frame >= race.definition.tick_hz() * 6 - 1),
+            .and_then(|session| session.confirmed_snapshot(race.definition.tick_hz() * 6))
+            .is_some(),
     };
     if keys.just_pressed(KeyCode::Escape)
         || (race.smoke && race.current.frame >= race.definition.tick_hz() * 6 && confirmed)

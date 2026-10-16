@@ -16,4 +16,4 @@ mod rules;
 pub mod stage;
 
 #[cfg(test)]
-mod ggrs_evaluation;
+mod ggrs_tests;

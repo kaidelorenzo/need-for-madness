@@ -1,7 +1,7 @@
 use nfm_sim::{
     input::Input,
     race::{Simulation, Track},
-    rollback::{HISTORY_FRAMES, RollbackError, Session},
+    rollback::{RollbackError, SyncTest, prediction_window},
 };
 fn input(bits: u8) -> Input {
     Input::from_bits(bits).unwrap()
@@ -13,51 +13,34 @@ fn controls(frame: u32) -> [Input; 2] {
     ]
 }
 #[test]
-fn reordered_late_authority_replays_exactly() {
+fn ggrs_save_load_replays_exactly() {
     let mut reference = Simulation::default();
-    let mut session = Session::new(Simulation::default(), 0);
+    let mut session = SyncTest::new(Simulation::default()).unwrap();
     for frame in 0..1000 {
         reference.step(controls(frame));
-        session.advance(controls(frame)[0]).unwrap();
-        if frame >= 12 {
-            // Groups arrive backwards, with retransmitted duplicates.
-            if frame % 4 == 0 {
-                for f in (frame - 12..frame - 8).rev() {
-                    session.confirm(f, controls(f)).unwrap();
-                    session.confirm(f, controls(f)).unwrap();
-                }
-            }
-        }
+        session.step(controls(frame)).unwrap();
+        assert_eq!(session.snapshot(), reference.snapshot());
     }
-    for frame in 980..1000 {
-        session.confirm(frame, controls(frame)).unwrap();
-    }
-    assert_eq!(session.snapshot(), reference.snapshot());
-    assert!(session.rollbacks > 0);
-    assert!(session.replayed_frames > 0);
+    assert!(session.state.rollbacks > 0);
+    assert!(session.state.replayed_frames > 0);
 }
 #[test]
-fn never_discards_unconfirmed_history() {
-    let mut s = Session::new(Simulation::default(), 0);
-    for _ in 0..HISTORY_FRAMES {
-        s.advance(input(1)).unwrap();
+fn prediction_window_stays_below_ggrs_queue_capacity_at_every_rate() {
+    for hz in 30..=240 {
+        let frames = prediction_window(hz);
+        assert!((8..=60).contains(&frames));
+        assert!((f64::from(u32::try_from(frames).unwrap()) / f64::from(hz) - 0.25).abs() < 0.025);
     }
-    let before = s.snapshot();
-    assert_eq!(s.advance(input(1)), Err(RollbackError::HistoryExhausted));
-    assert_eq!(s.snapshot(), before);
 }
 #[test]
-fn reject_conflicting_and_unbounded_authority() {
-    let mut s = Session::new(Simulation::default(), 0);
-    s.confirm(0, [input(1), input(0)]).unwrap();
-    assert_eq!(
-        s.confirm(0, [input(2), input(0)]),
-        Err(RollbackError::ConflictingAuthority)
-    );
-    assert_eq!(
-        s.confirm(10000, [input(0); 2]),
-        Err(RollbackError::AuthorityTooFarAhead)
-    );
+fn malformed_rosters_do_not_mutate_replay_state() {
+    let mut session = SyncTest::new(Simulation::default()).unwrap();
+    let before = session.snapshot();
+    assert!(matches!(
+        session.step([input(1)]),
+        Err(RollbackError::InvalidRoster)
+    ));
+    assert_eq!(session.snapshot(), before);
 }
 #[test]
 fn repeated_runs_match_every_frame_and_all_values_remain_finite() {
@@ -103,15 +86,6 @@ fn complete_a_race_without_a_renderer() {
     let car = &sim.snapshot().cars[0];
     assert_eq!(car.progress.completed_laps, 1);
     assert!(car.progress.finished_at.is_some());
-}
-#[test]
-fn future_authority_is_pruned_as_simulation_advances() {
-    let mut s = Session::new(Simulation::default(), 0);
-    for frame in 0..1000 {
-        s.confirm(frame, [input(1), input(0)]).unwrap();
-        s.advance(input(1)).unwrap();
-        assert_eq!(s.confirmed_through(), Some(frame));
-    }
 }
 #[test]
 fn practice_driver_completes_the_default_three_lap_race() {
@@ -166,7 +140,7 @@ fn rollback_restores_wall_damage_and_geometry() {
         ..Track::default()
     };
     let mut reference = Simulation::new(track.clone());
-    let mut session = Session::new(Simulation::new(track), 0);
+    let mut session = SyncTest::new(Simulation::new(track)).unwrap();
     let controls = |frame| {
         if frame < 70 {
             [input(1), input(1)]
@@ -177,18 +151,12 @@ fn rollback_restores_wall_damage_and_geometry() {
     let mut damaged = false;
     for frame in 0..180 {
         reference.step(controls(frame));
-        session.advance(controls(frame)[0]).unwrap();
+        session.step(controls(frame)).unwrap();
         damaged |= reference
             .snapshot()
             .cars
             .iter()
             .any(|car| car.physics.hitmag > 0);
-        if frame >= 12 {
-            session.confirm(frame - 12, controls(frame - 12)).unwrap();
-        }
-    }
-    for frame in 168..180 {
-        session.confirm(frame, controls(frame)).unwrap();
     }
     assert!(
         damaged,

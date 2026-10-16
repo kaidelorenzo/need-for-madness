@@ -1,19 +1,19 @@
-//! One UDP socket supports both direct peer inputs and server-relayed inputs.
+//! One UDP socket carries discovery and GGRS traffic over direct or relayed paths.
 use crate::{
     Error, Result,
     config::{MatchConfig, Routing},
-    protocol::{MAX_FRAMES, MAX_PACKET, Packet},
+    protocol::{MAX_MESSAGE, MAX_PACKET, MAX_PEERS_PER_QUERY, PAYLOAD_BYTES, Packet},
+    session::Session,
+    transport::{Assembler, Socket},
 };
-use nfm_sim::{definition::RaceDefinition, input::Input, race::Simulation, rollback::Session};
+use nfm_sim::{definition::RaceDefinition, input::Input};
 use std::{
-    collections::VecDeque,
     io,
     net::{SocketAddr, UdpSocket},
     sync::Arc,
     time::{Duration, Instant},
 };
-
-#[derive(Clone, Copy)]
+#[derive(Clone, Copy, PartialEq, Eq)]
 struct RemotePeer {
     address: SocketAddr,
     nonce: u64,
@@ -31,18 +31,19 @@ pub struct Client {
     config: Option<MatchConfig>,
     session: Option<Session>,
     player: Option<u8>,
-    started: bool,
-    sent: VecDeque<(u32, Input)>,
+    server_ready: bool,
     peers: Vec<Option<RemotePeer>>,
     last_hello: Option<Instant>,
     last_query: Option<Instant>,
-    last_send: Option<Instant>,
     stats: RoutingStats,
     definition: Option<Arc<RaceDefinition>>,
+    bridge: Socket,
+    assembler: Assembler,
+    sequence: u32,
 }
 impl Client {
     /// # Errors
-    /// Returns socket creation or nonblocking configuration failures.
+    /// Reports socket creation or nonblocking configuration failures.
     pub fn connect(server: SocketAddr, nonce: u64) -> Result<Self> {
         let socket = UdpSocket::bind(if server.is_ipv4() {
             "0.0.0.0:0"
@@ -58,19 +59,19 @@ impl Client {
             config: None,
             session: None,
             player: None,
-            started: false,
-            sent: VecDeque::new(),
+            server_ready: false,
             peers: Vec::new(),
             last_hello: None,
             last_query: None,
-            last_send: None,
             stats: RoutingStats::default(),
             definition: None,
+            bridge: Socket::default(),
+            assembler: Assembler::new(0),
+            sequence: 0,
         })
     }
-    /// Connect using locally loaded immutable content, checked against the coordinator.
     /// # Errors
-    /// Returns UDP socket configuration errors.
+    /// Reports socket configuration failures. Content is checked before GGRS starts.
     pub fn with_definition(
         server: SocketAddr,
         nonce: u64,
@@ -90,7 +91,7 @@ impl Client {
     }
     #[must_use]
     pub fn started(&self) -> bool {
-        self.started
+        self.session.as_ref().is_some_and(Session::running)
     }
     #[must_use]
     pub fn config(&self) -> Option<MatchConfig> {
@@ -101,59 +102,51 @@ impl Client {
         self.stats
     }
     /// # Errors
-    /// Returns I/O errors or invalid/inconsistent authority from the server.
+    /// Reports I/O, content mismatches, disconnects, and GGRS desyncs.
     pub fn poll(&mut self) -> Result<()> {
-        if !self.started && elapsed(self.last_hello) {
+        if !self.server_ready && elapsed(self.last_hello) {
             self.send(&Packet::Hello { nonce: self.nonce }, self.server)?;
             self.last_hello = Some(Instant::now());
         }
-        let before = self.session.as_ref().and_then(Session::confirmed_through);
-        let rollbacks_before = self.session.as_ref().map_or(0, |session| session.rollbacks);
         let mut buffer = [0; MAX_PACKET + 1];
-        for _ in 0..128 {
+        for _ in 0..512 {
             let (len, address) = match self.socket.recv_from(&mut buffer) {
-                Ok(v) => v,
-                Err(e) if e.kind() == io::ErrorKind::WouldBlock => break,
-                Err(e) => return Err(e.into()),
+                Ok(value) => value,
+                Err(error) if error.kind() == io::ErrorKind::WouldBlock => break,
+                Err(error) => return Err(error.into()),
             };
             let Ok(packet) = Packet::decode(&buffer[..len]) else {
                 continue;
             };
-            if address == self.server {
-                self.receive_server(packet)?;
-            } else if let Packet::PeerInputs {
-                session,
-                player,
-                nonce,
-                frames,
-            } = packet
-                && self.config.is_some_and(|c| c.routing == Routing::Direct)
-                && self.session_id == Some(session)
-                && self
-                    .peers
-                    .get(usize::from(player))
-                    .and_then(|p| *p)
-                    .is_some_and(|peer| peer.address == address && peer.nonce == nonce)
-            {
-                self.observe(player, frames);
-                self.stats.direct_batches += 1;
+            if let Packet::Ggrs { .. } = packet {
+                self.receive_message(packet, address);
+            } else if address == self.server {
+                self.receive_server(&packet)?;
             }
         }
-        if let Some(session) = &self.session
-            && session.rollbacks != rollbacks_before
-        {
-            tracing::debug!(player = ?self.player, frame = session.frame(), rollbacks = session.rollbacks, replayed_frames = session.replayed_frames, "reconciled remote inputs");
-        }
         self.query_peers()?;
-        if self.session.as_ref().and_then(Session::confirmed_through) != before
-            || elapsed(self.last_send)
+        if self.session.is_none()
+            && self.server_ready
+            && self
+                .peers
+                .iter()
+                .enumerate()
+                .all(|(id, peer)| Some(id) == self.player.map(usize::from) || peer.is_some())
         {
-            self.send_inputs()?;
+            let definition = self.definition.as_ref().ok_or(Error::MatchChanged)?;
+            self.session = Some(Session::new(
+                definition,
+                self.player.ok_or(Error::MatchChanged)?,
+                self.bridge.clone(),
+            )?);
         }
-        Ok(())
+        if let Some(session) = &mut self.session {
+            session.poll()?;
+        }
+        self.flush()
     }
-    fn receive_server(&mut self, packet: Packet) -> Result<()> {
-        match packet {
+    fn receive_server(&mut self, packet: &Packet) -> Result<()> {
+        match *packet {
             Packet::Welcome {
                 session,
                 nonce,
@@ -164,47 +157,30 @@ impl Client {
             } if nonce == self.nonce => {
                 if self.session_id.is_some_and(|id| id != session)
                     || self.player.is_some_and(|id| id != player)
-                    || self.config.is_some_and(|c| c != config)
+                    || self.config.is_some_and(|old| old != config)
                 {
                     return Err(Error::MatchChanged);
                 }
-                if self
-                    .definition
-                    .as_ref()
-                    .is_some_and(|definition| definition.players() != config.players)
+                if let Some(definition) = &self.definition
+                    && definition.players() != config.players
                 {
-                    let definition = self
-                        .definition
-                        .as_ref()
-                        .expect("selection exists")
-                        .for_players(config.players)?;
-                    self.definition = Some(Arc::new(definition));
+                    self.definition = Some(Arc::new(definition.for_players(config.players)?));
                 }
                 let definition = self
                     .definition
                     .get_or_insert_with(|| Arc::new(RaceDefinition::practice(config.players)));
-                if definition.players() != config.players || definition.fingerprint() != content {
+                if definition.fingerprint() != content {
                     return Err(Error::ContentMismatch);
                 }
                 if self.config.is_none() {
                     self.peers = vec![None; config.players.get()];
-                }
-                if self.session_id.is_none() {
+                    self.assembler = Assembler::new(config.players.get());
                     tracing::info!(session, player, players = config.players.get(), routing = ?config.routing, "joined race");
                 }
                 self.session_id = Some(session);
                 self.player = Some(player);
                 self.config = Some(config);
-                if started && !self.started {
-                    tracing::info!(session, player, "all peers ready; starting race");
-                    self.started = true;
-                    self.session = Some(Session::cooperative(
-                        Simulation::from_definition(
-                            self.definition.as_ref().expect("content checked"),
-                        ),
-                        usize::from(player),
-                    ));
-                }
+                self.server_ready |= started;
                 self.send(
                     &Packet::Ready {
                         session,
@@ -214,13 +190,6 @@ impl Client {
                     self.server,
                 )?;
             }
-            Packet::Authority { session, frames } if self.session_id == Some(session) => {
-                if let Some(state) = &mut self.session {
-                    for (frame, inputs) in frames {
-                        state.confirm(frame, inputs)?;
-                    }
-                }
-            }
             Packet::PeerInfo {
                 session,
                 player,
@@ -228,54 +197,77 @@ impl Client {
                 address,
             } if self.session_id == Some(session) && self.player != Some(player) => {
                 if let Some(peer) = self.peers.get_mut(usize::from(player)) {
-                    *peer = Some(RemotePeer { address, nonce });
+                    let value = RemotePeer { address, nonce };
+                    if peer.is_some_and(|old| old != value) {
+                        return Err(Error::MatchChanged);
+                    }
+                    *peer = Some(value);
                 }
-            }
-            Packet::PeerInputs {
-                session,
-                player,
-                frames,
-                ..
-            } if self.session_id == Some(session)
-                && self.config.is_some_and(|c| c.routing == Routing::Relay) =>
-            {
-                self.observe(player, frames);
-                self.stats.relayed_batches += 1;
             }
             _ => {}
         }
         Ok(())
     }
-    fn observe(&mut self, player: u8, frames: Vec<(u32, Input)>) {
-        if let Some(session) = &mut self.session {
-            for (frame, input) in frames {
-                // Remote inputs reconcile prediction and confirm complete frames.
-                // Ignore packets outside the bounded retention window.
-                if let Err(error) = session.observe_remote(usize::from(player), frame, input) {
-                    tracing::debug!(player, frame, %error, "ignored remote input");
-                }
+    fn receive_message(&mut self, packet: Packet, address: SocketAddr) {
+        let Packet::Ggrs {
+            session,
+            source,
+            target,
+            nonce,
+            message,
+            part,
+            parts,
+            payload,
+        } = packet
+        else {
+            return;
+        };
+        if self.session_id != Some(session) || self.player != Some(target) || source == target {
+            return;
+        }
+        let Some(peer) = self.peers.get(usize::from(source)).and_then(|peer| *peer) else {
+            return;
+        };
+        let valid = match self.config.map(|config| config.routing) {
+            Some(Routing::Direct) => address == peer.address,
+            Some(Routing::Relay) => address == self.server,
+            None => false,
+        };
+        if !valid || nonce != peer.nonce {
+            return;
+        }
+        if let Some(bytes) = self
+            .assembler
+            .receive(source, message, part, parts, payload)
+            && let Ok((message, rest)) = postcard::take_from_bytes::<ggrs::Message>(&bytes)
+            && rest.is_empty()
+        {
+            self.bridge.receive(source, message);
+            match self.config.map(|config| config.routing) {
+                Some(Routing::Direct) => self.stats.direct_batches += 1,
+                Some(Routing::Relay) => self.stats.relayed_batches += 1,
+                None => {}
             }
         }
     }
     fn query_peers(&mut self) -> Result<()> {
-        if self.config.is_none_or(|c| c.routing != Routing::Direct) || !elapsed(self.last_query) {
+        if !elapsed(self.last_query) {
             return Ok(());
         }
-        if let (Some(session), Some(player)) = (self.session_id, self.player) {
-            let players = self
+        if let (Some(session), Some(local)) = (self.session_id, self.player) {
+            let missing = self
                 .peers
                 .iter()
                 .enumerate()
-                .filter(|(id, p)| *id != usize::from(player) && p.is_none())
-                .filter_map(|(id, _)| u8::try_from(id).ok())
-                .take(MAX_FRAMES)
-                .collect::<Vec<_>>();
-            if !players.is_empty() {
+                .filter(|(id, peer)| *id != usize::from(local) && peer.is_none())
+                .map(|(id, _)| u8::try_from(id).map_err(|_| Error::InvalidPeerSlot))
+                .collect::<Result<Vec<_>>>()?;
+            for players in missing.chunks(MAX_PEERS_PER_QUERY) {
                 self.send(
                     &Packet::PeerQuery {
                         session,
                         nonce: self.nonce,
-                        players,
+                        players: players.to_vec(),
                     },
                     self.server,
                 )?;
@@ -284,59 +276,67 @@ impl Client {
         }
         Ok(())
     }
+    /// One fixed-tick attempt. False means synchronization or prediction is waiting.
+    /// The first submitted input for a waiting frame is retained unchanged.
     /// # Errors
-    /// Returns history exhaustion or I/O errors while sending inputs to authority.
-    pub fn advance(&mut self, input: Input) -> Result<()> {
-        if let Some(session) = &mut self.session {
-            let frame = session.frame();
-            session.advance(input)?;
-            self.sent.push_back((frame, input));
-            while self.sent.len() > session.history_limit() {
-                self.sent.pop_front();
-            }
-            self.send_inputs()?;
-        }
-        Ok(())
+    /// Reports socket, GGRS, disconnect, or snapshot failures.
+    pub fn advance(&mut self, input: Input) -> Result<bool> {
+        let advanced = if let Some(session) = &mut self.session {
+            session.advance(input)?
+        } else {
+            false
+        };
+        self.flush()?;
+        Ok(advanced)
     }
-    fn send_inputs(&mut self) -> Result<()> {
-        if let (Some(session), Some(state), Some(player)) =
-            (self.session_id, &self.session, self.player)
-        {
-            let retained = self.sent.iter().copied().collect::<Vec<_>>();
-            for chunk in retained.chunks(MAX_FRAMES) {
-                let frames = chunk.to_vec();
-                self.send(
-                    &Packet::Inputs {
-                        session,
-                        nonce: self.nonce,
-                        ack: state.confirmed_through(),
-                        frames: frames.clone(),
-                    },
-                    self.server,
-                )?;
-                if self.config.is_some_and(|c| c.routing == Routing::Direct) {
-                    let packet = Packet::PeerInputs {
-                        session,
-                        player,
-                        nonce: self.nonce,
-                        frames,
-                    };
-                    for peer in self.peers.iter().flatten() {
-                        // The collector also retransmits complete peer input frames.
-                        let _ = self.send(&packet, peer.address);
-                    }
+    fn flush(&mut self) -> Result<()> {
+        let (Some(session), Some(source), Some(config)) =
+            (self.session_id, self.player, self.config)
+        else {
+            return Ok(());
+        };
+        for (target, message) in self.bridge.outgoing() {
+            let bytes = postcard::to_allocvec(&message).map_err(|_| Error::MessageTooLarge)?;
+            if bytes.len() > MAX_MESSAGE {
+                return Err(Error::MessageTooLarge);
+            }
+            let parts = u8::try_from(bytes.len().div_ceil(PAYLOAD_BYTES))
+                .map_err(|_| Error::MessageTooLarge)?;
+            let address = match config.routing {
+                Routing::Relay => self.server,
+                Routing::Direct => {
+                    self.peers
+                        .get(usize::from(target))
+                        .and_then(|peer| *peer)
+                        .ok_or(Error::MatchChanged)?
+                        .address
                 }
+            };
+            self.sequence = self.sequence.wrapping_add(1);
+            for (part, payload) in bytes.chunks(PAYLOAD_BYTES).enumerate() {
+                self.send(
+                    &Packet::Ggrs {
+                        session,
+                        source,
+                        target,
+                        nonce: self.nonce,
+                        message: self.sequence,
+                        part: u8::try_from(part).map_err(|_| Error::MessageTooLarge)?,
+                        parts,
+                        payload: payload.to_vec(),
+                    },
+                    address,
+                )?;
             }
         }
-        self.last_send = Some(Instant::now());
         Ok(())
     }
     fn send(&self, packet: &Packet, address: SocketAddr) -> Result<()> {
         let bytes = packet.encode()?;
         match self.socket.send_to(&bytes, address) {
             Ok(_) => Ok(()),
-            Err(e) if e.kind() == io::ErrorKind::WouldBlock => Ok(()),
-            Err(e) => Err(e.into()),
+            Err(error) if error.kind() == io::ErrorKind::WouldBlock => Ok(()),
+            Err(error) => Err(error.into()),
         }
     }
 }

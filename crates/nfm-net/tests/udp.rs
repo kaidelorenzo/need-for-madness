@@ -1,45 +1,7 @@
+mod common;
 use nfm_net::{client::Client, server::Server};
-use nfm_sim::{input::Input, race::Simulation};
+use nfm_sim::{input::Input, race::Simulation, rollback::prediction_window};
 use std::time::{Duration, Instant};
-#[test]
-fn two_clients_converge_to_authoritative_inputs_over_real_udp() {
-    let mut server = Server::bind("127.0.0.1:0".parse().unwrap(), 42).unwrap();
-    let mut a = Client::connect(server.local_addr().unwrap(), 10).unwrap();
-    let mut b = Client::connect(server.local_addr().unwrap(), 20).unwrap();
-    let start = Instant::now();
-    for _ in 0..4 {
-        server.poll(start).unwrap();
-        a.poll().unwrap();
-        b.poll().unwrap();
-    }
-    assert!(server.started());
-    assert!(a.started());
-    assert!(b.started());
-    let up = Input::from_bits(1).unwrap();
-    let turn = Input::from_bits(9).unwrap();
-    let mut reference = Simulation::default();
-    for frame in 0..120 {
-        a.advance(up).unwrap();
-        b.advance(turn).unwrap();
-        reference.step([up, turn]);
-        // Deliver inputs before advancing the simulated server deadline.
-        server
-            .poll(start + Duration::from_millis(frame * 34))
-            .unwrap();
-        a.poll().unwrap();
-        b.poll().unwrap();
-    }
-    for _ in 0..8 {
-        server.poll(start + Duration::from_millis(4200)).unwrap();
-        a.poll().unwrap();
-        b.poll().unwrap();
-    }
-    assert_eq!(a.session().unwrap().snapshot(), reference.snapshot());
-    assert_eq!(b.session().unwrap().snapshot(), reference.snapshot());
-    assert!(a.session().unwrap().confirmed_through().unwrap() >= 119);
-    assert!(b.session().unwrap().confirmed_through().unwrap() >= 119);
-}
-
 /// A datagram proxy that drops, duplicates, delays, and reverses gameplay packets.
 /// Handshake delivery is reliable so the test never waits on real timers.
 struct LossyLink {
@@ -95,7 +57,7 @@ impl LossyLink {
                     }
                 };
                 let packet = Packet::decode(&buffer[..len]).unwrap();
-                let gameplay = matches!(packet, Packet::Authority { .. } | Packet::Inputs { .. });
+                let gameplay = matches!(packet, Packet::Ggrs { .. });
                 self.sequence += 1;
                 if gameplay && self.sequence.is_multiple_of(4) {
                     continue;
@@ -108,6 +70,17 @@ impl LossyLink {
         }
     }
 }
+
+fn controls(frame: u32, player: usize) -> Input {
+    Input::from_bits(
+        if (frame / 13 + u32::try_from(player).unwrap()).is_multiple_of(2) {
+            1
+        } else {
+            9
+        },
+    )
+    .unwrap()
+}
 #[test]
 fn udp_loss_reordering_and_duplicates_converge_without_sending_state() {
     let mut server = Server::bind("127.0.0.1:0".parse().unwrap(), 99).unwrap();
@@ -119,115 +92,73 @@ fn udp_loss_reordering_and_duplicates_converge_without_sending_state() {
         Client::connect(links[0].front.local_addr().unwrap(), 10).unwrap(),
         Client::connect(links[1].front.local_addr().unwrap(), 20).unwrap(),
     ];
-    let start = Instant::now();
-    for _ in 0..16 {
+    let mut pump = |clients: &mut [Client]| {
         for link in &mut links {
             link.pump();
         }
-        server.poll(start).unwrap();
-        for client in &mut clients {
-            client.poll().unwrap();
-        }
-    }
-    assert!(clients.iter().all(Client::started));
-    for frame in 0..120_u64 {
-        clients[0]
-            .advance(Input::from_bits(if frame % 30 < 15 { 1 } else { 5 }).unwrap())
-            .unwrap();
-        clients[1]
-            .advance(Input::from_bits(if frame % 40 < 20 { 1 } else { 9 }).unwrap())
-            .unwrap();
-        for round in 0..4 {
-            for link in &mut links {
-                link.pump();
-            }
-            server
-                .poll(start + Duration::from_millis(frame * 34 + round))
-                .unwrap();
-            for client in &mut clients {
-                client.poll().unwrap();
-            }
-        }
-    }
-    // Real UDP uses the client's real retry timer. Drain a finite run until
-    // its tail is confirmed, including a lost last input with no future ticks.
-    let deadline = Instant::now() + Duration::from_secs(3);
-    loop {
-        for link in &mut links {
-            link.pump();
-        }
-        server.poll(Instant::now()).unwrap();
-        for client in &mut clients {
-            client.poll().unwrap();
-        }
-        if clients
-            .iter()
-            .all(|client| client.session().unwrap().confirmed_through() == Some(119))
-        {
-            break;
-        }
+        common::pump(&mut server, clients);
+    };
+    let deadline = Instant::now() + Duration::from_secs(10);
+    while !clients.iter().all(Client::started) {
+        pump(&mut clients);
         assert!(
             Instant::now() < deadline,
-            "finite UDP run did not confirm its tail"
+            "lossy GGRS synchronization timed out"
         );
         std::thread::sleep(Duration::from_millis(1));
     }
-    let mut reference = Simulation::default();
+    common::drive(&mut clients, 120, controls, &mut pump);
+    let mut expected = Simulation::default();
     for frame in 0..120 {
-        reference.step([
-            Input::from_bits(if frame % 30 < 15 { 1 } else { 5 }).unwrap(),
-            Input::from_bits(if frame % 40 < 20 { 1 } else { 9 }).unwrap(),
-        ]);
+        expected.step([controls(frame, 0), controls(frame, 1)]);
     }
-    for client in &clients {
-        assert_eq!(client.session().unwrap().snapshot(), reference.snapshot());
-        assert_eq!(client.session().unwrap().confirmed_through(), Some(119));
+    for client in clients {
+        let session = client.session().unwrap();
+        assert_eq!(
+            session.confirmed_snapshot(120).unwrap(),
+            expected.snapshot()
+        );
+        assert!(session.rollbacks() > 0);
     }
 }
-
 #[test]
-fn clients_recover_the_input_timeline_after_a_short_startup_stall() {
+fn prediction_stalls_and_resumes_without_changing_submitted_inputs() {
     let mut server = Server::bind("127.0.0.1:0".parse().unwrap(), 101).unwrap();
     let mut clients = [
         Client::connect(server.local_addr().unwrap(), 10).unwrap(),
         Client::connect(server.local_addr().unwrap(), 20).unwrap(),
     ];
-    let start = Instant::now();
-    for _ in 0..4 {
-        server.poll(start).unwrap();
-        for client in &mut clients {
-            client.poll().unwrap();
-        }
+    common::synchronize(&mut server, &mut clients);
+    let up = Input::from_bits(1).unwrap();
+    for _ in 0..40 {
+        clients[0].advance(up).unwrap();
+        clients[0].poll().unwrap();
+        server.poll(Instant::now()).unwrap();
     }
-    // Missing inputs stay unconfirmed, regardless of elapsed wall time.
-    for _ in 0..4 {
-        server.poll(start + Duration::from_secs(1)).unwrap();
-        for client in &mut clients {
-            client.poll().unwrap();
-        }
+    assert_eq!(
+        clients[0].session().unwrap().frame(),
+        u32::try_from(prediction_window(30)).unwrap()
+    );
+    let before = clients[0].session().unwrap().snapshot();
+    for _ in 0..20 {
+        assert!(!clients[0].advance(Input::from_bits(2).unwrap()).unwrap());
     }
-    assert_eq!(server.frame(), 0);
-    for step in 0..20 {
-        for client in &mut clients {
-            client.advance(Input::from_bits(1).unwrap()).unwrap();
-        }
-        server
-            .poll(start + Duration::from_millis(1000 + step * 34))
-            .unwrap();
-        for client in &mut clients {
-            client.poll().unwrap();
-        }
+    assert_eq!(clients[0].session().unwrap().snapshot(), before);
+    assert_eq!(clients[0].session().unwrap().confirmed_through(), None);
+    common::drive(
+        &mut clients,
+        60,
+        |_, _| up,
+        |clients| common::pump(&mut server, clients),
+    );
+    let mut expected = Simulation::default();
+    for _ in 0..60 {
+        expected.step([up, up]);
     }
     for client in clients {
-        let session = client.session().unwrap();
-        assert!(session.frame() >= server.frame());
-        assert!(
-            session
-                .snapshot()
-                .cars
-                .iter()
-                .all(|car| car.physics.speed > 40.0),
-            "new inputs never reached future server deadlines"
+        assert_eq!(
+            client.session().unwrap().confirmed_snapshot(60).unwrap(),
+            expected.snapshot()
         );
     }
 }

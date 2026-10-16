@@ -1,57 +1,88 @@
-# Networking library assessment
+# GGRS networking
 
-The runtime currently uses cooperative `nfm-sim::rollback::Session` sessions with
-`nfm-net` providing discovery and direct/relayed UDP input delivery. Packet
-encoding uses Serde/Postcard instead of a handwritten byte codec.
+GGRS 0.13.0 owns runtime input queues, prediction, acknowledgements,
+retransmission, confirmation, and rollback scheduling. The custom rollback
+engine and complete-frame authority protocol have been removed.
 
-## GGRS 0.13.0
+`nfm-sim::rollback::RaceConfig` supplies tick inputs, complete local snapshots,
+and stable player-slot addresses. `RollbackState` fulfils GGRS save/load/advance
+requests in order. Snapshots include RNG, deformation, fractional motion,
+contact state, progress, power, damage, and repairs. They stay local: GGRS sends
+inputs and protocol/checksum metadata, never physics snapshots.
 
-The executable assessment is
-[`ggrs_evaluation.rs`](../crates/nfm-sim/src/ggrs_evaluation.rs). It feeds changing
-inputs into the actual simulation, services GGRS save/load/advance requests, and
-checks the complete state digest against uninterrupted execution after every
-frame. It forces restoration and replay with 1, 3, and 256 players at 30, 60,
-and 240 Hz respectively. This qualifies the simulation adapter, not live
-256-peer networking or performance.
+`nfm-net::session::Session` runs a GGRS P2P session and retains a submitted input
+unchanged while its tick is waiting. Bevy steps the session from its fixed
+schedule and polls networking between ticks. Offline races step `Simulation`
+directly; there is no second rollback engine.
 
-| Requirement | Assessment |
-| --- | --- |
-| Cooperative peer-owned inputs and rollback | Supported by GGRS P2P sessions |
-| Simulation independent of Bevy rendering/version | Supported by its request API; the executable spike passes |
-| Configurable player counts and tick frequency | Builder accepts these settings; the spike covers the roster boundary |
-| Direct or server-relayed UDP | A custom `NonBlockingSocket` can implement either; discovery and relay routing still need an application adapter |
-| Eight seconds of recoverable prediction at 30–240 Hz | Conflicts with fixed upstream input and pending-output queues of 128 frames |
+## Prediction and waiting
 
-The packaged source is commit
-[`d8e2cf1`](https://github.com/gschup/ggrs/tree/d8e2cf1e16abe5c761ee6b01bab2888084c5e74c).
-Its [`input_queue.rs`](https://github.com/gschup/ggrs/blob/d8e2cf1e16abe5c761ee6b01bab2888084c5e74c/src/input_queue.rs)
-sets `INPUT_QUEUE_LENGTH = 128`, and
-[`network/protocol.rs`](https://github.com/gschup/ggrs/blob/d8e2cf1e16abe5c761ee6b01bab2888084c5e74c/src/network/protocol.rs)
-sets `PENDING_OUTPUT_SIZE = 128`. Increasing the public prediction-window setting
-does not increase either queue. Our existing contract retains 240 frames at
-30 Hz and 1,920 at 240 Hz and resumes when missing inputs repair an exhausted
-history. Silently selecting a smaller window would change that behavior.
+The prediction window is `clamp(tick_hz / 4, 8, 60)` frames: about 250 ms across
+30–240 Hz. This deliberately replaces the previous eight-second custom history.
+GGRS's input and pending-output queues are fixed at 128 frames; increasing the
+public prediction setting alone cannot safely enlarge them. The maximum of 60
+also leaves room for acknowledgement lag.
 
-Keep GGRS as a development-only compatibility test for now. Revisit runtime
-adoption if upstream makes both capacities configurable, or if we deliberately
-change the recovery contract. This avoids maintaining an upstream fork or
-shipping two rollback engines. Adoption would also need real direct/relay
-transport tests; the synchronous replay spike does not establish that integration.
+When inputs fall behind that window, advancement returns `false`. The game
+pauses prediction, continues polling, and resumes when GGRS recovers the missing
+inputs. A waiting frame keeps its first local input even if hardware controls
+change during retries. A 30-second peer timeout or a checksum desync terminates
+the race rather than substituting disconnected-player inputs. Reconnection is
+not implemented.
 
-## Wire protocol
+`Session::snapshot()` returns the predicted frontier. Receipt alone does not mean
+late corrections have been applied: GGRS applies them on an advance attempt.
+`confirmed_snapshot(frame)` returns a retained GGRS save boundary only after its
+preceding inputs have been confirmed and corrections applied. Old or not-yet-saved
+boundaries return `None`. Inspection references follow GGRS's save-cell reuse.
+Final-state tests advance far enough to save the requested boundary, then compare
+that exact state.
 
-Protocol 8 uses an explicit `NFMR`/version envelope and a Postcard-derived packet
-schema. Peers must use matching builds; there is no protocol-7 compatibility
-codec. Canonical content and state fingerprints are separate encodings and did
-not change with this migration.
+## Direct and relayed transport
 
-A 1,200-byte fixed serialization buffer enforces the UDP budget. Bounded Serde
-visitors reject excessive sequence lengths before allocation, including nested
-complete-frame inputs. Domain deserialization validates player counts and control
-bits. Semantic validation checks complete frame sizes and player slots, and
-rejects trailing data. Complete-frame batch sizes account for worst-case variable
-integer widths, tested for every supported roster size.
+The coordinator checks the immutable content fingerprint, assigns a fixed roster,
+and distributes peer identities and UDP endpoints. It has no simulation clock,
+input timeline, authority, or rollback implementation.
 
-This is a cooperative protocol. Endpoint/session/nonce checks correlate inputs;
-they are not cryptographic authentication. See [architecture](architecture.md#udp-protocol)
-for routing, retransmission, confirmation, and the current Internet-play limitations.
+- **Direct:** GGRS messages go to the addressed peer. After synchronization, the
+  coordinator may disappear without interrupting the race.
+- **Relay:** the coordinator validates the sending endpoint/session/nonce and
+  forwards opaque fragments to their addressed peers. GGRS supplies reliability
+  and confirmation; the coordinator never interprets inputs.
+
+Direct mode needs peer-reachable UDP endpoints. There is no ICE/STUN/TURN or
+automatic fallback to relay; choose relay when direct connectivity is unavailable.
+Peer nonces correlate messages and are not cryptographic authentication.
+
+## Wire protocol 9
+
+An `NFMR`/version envelope precedes a Serde/Postcard packet. Discovery uses
+`Hello`, `Welcome`, `Ready`, `PeerQuery`, and `PeerInfo`. `Ggrs` packets contain
+source/target slots, match identity, source nonce, and bounded fragments.
+Matching builds are required; protocol 8 is incompatible.
+
+A fixed 1,200-byte serialization buffer enforces the datagram budget. GGRS messages
+use 1,024-byte fragments with at most 16 fragments per message. Reassembly retains
+at most four incomplete messages per peer and tolerates reordering and duplicates.
+Incomplete messages may be discarded under pressure; GGRS retransmits its logical
+messages. The adapter adds no acknowledgements, retry timer, or reliability layer.
+Bounded deserialization rejects excessive fragment lengths before allocation.
+IPv6 scope and flow information are preserved.
+
+Rosters support 1–256 slots. This is a format capacity, not a performance
+qualification: simulation collision pairs, GGRS endpoints, roster metadata, and
+traffic grow with the roster. Fragmentation keeps large metadata within the UDP
+budget. Tests cover maximum-size reassembly, 256-car snapshot replay, and live
+1/3/4/8-peer direct and relay sessions, plus 40-peer multi-batch discovery.
+
+## Validation
+
+`nfm-sim::rollback::SyncTest` runs GGRS's checksum-checking replay session against
+the real simulation without rendering, networking, sleeps, or a custom tick path.
+Tests compare full snapshots with uninterrupted execution, including deformation,
+repairs, fractional motion, original handling, and seeded control changes.
+
+UDP tests separately exercise both routes, removal of the direct coordinator,
+loss/duplication/reordering, and prediction stalls followed by recovery. They
+compare applied, confirmed snapshots at fixed ticks. Recorded-race fingerprints
+and independent Java fixtures remain unchanged.

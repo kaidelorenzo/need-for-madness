@@ -1,3 +1,4 @@
+mod common;
 use nfm_content::RaceOptions;
 use nfm_net::{client::Client, config::Routing, server::Server};
 use nfm_sim::{definition::RaceDefinition, input::Input, race::Simulation, roster::PlayerCount};
@@ -57,7 +58,6 @@ fn mismatched_stage_roster_seed_or_rules_never_start_the_race() {
         assert!(mismatch);
         assert!(!server.started());
         assert!(!good.started());
-        assert_eq!(server.frame(), 0);
     }
 }
 #[test]
@@ -84,37 +84,31 @@ fn assert_routes_converge(tick_hz: u32) {
             Client::with_definition(address, 10, definition.clone()).unwrap(),
             Client::with_definition(address, 20, definition.clone()).unwrap(),
         ];
-        for _ in 0..12 {
-            server.poll(Instant::now()).unwrap();
-            for client in &mut clients {
-                client.poll().unwrap();
-            }
-        }
-        assert!(clients.iter().all(Client::started));
+        common::synchronize(&mut server, &mut clients);
+        let controls = |frame, player| {
+            Input::from_bits(if player == 0 || frame * 30 < 100 * tick_hz {
+                1
+            } else {
+                9
+            })
+            .unwrap()
+        };
         let mut reference = Simulation::from_definition(&definition);
         for frame in 0..tick_hz * 6 {
-            let inputs = [
-                Input::from_bits(1).unwrap(),
-                Input::from_bits(if frame * 30 < 100 * tick_hz { 1 } else { 9 }).unwrap(),
-            ];
-            reference.step(inputs);
-            for (client, input) in clients.iter_mut().zip(inputs) {
-                client.advance(input).unwrap();
-            }
-            for _ in 0..3 {
-                server.poll(Instant::now()).unwrap();
-                for client in &mut clients {
-                    client.poll().unwrap();
-                }
-            }
+            reference.step([controls(frame, 0), controls(frame, 1)]);
         }
-        for client in &mut clients {
-            client.poll().unwrap();
+        common::drive(&mut clients, tick_hz * 6, controls, |clients| {
+            common::pump(&mut server, clients);
+        });
+        for client in &clients {
             assert_eq!(
-                client.session().unwrap().confirmed_through(),
-                Some(tick_hz * 6 - 1)
+                client
+                    .session()
+                    .unwrap()
+                    .confirmed_snapshot(tick_hz * 6)
+                    .unwrap(),
+                reference.snapshot()
             );
-            assert_eq!(client.session().unwrap().snapshot(), reference.snapshot());
         }
         digests.push(reference.snapshot().digest());
     }
@@ -137,12 +131,7 @@ fn a_single_car_selection_expands_after_roster_negotiation() {
                 .unwrap()
         })
         .collect::<Vec<_>>();
-    for _ in 0..12 {
-        server.poll(Instant::now()).unwrap();
-        for client in &mut clients {
-            client.poll().unwrap();
-        }
-    }
+    common::synchronize(&mut server, &mut clients);
     assert!(clients.iter().all(Client::started));
     assert!(
         clients

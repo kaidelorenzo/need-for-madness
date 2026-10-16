@@ -3126,6 +3126,7 @@ dependencies = [
 name = "nfm-net"
 version = "0.1.0"
 dependencies = [
+ "ggrs",
  "nfm-content",
  "nfm-sim",
  "postcard",

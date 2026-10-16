@@ -1,19 +1,19 @@
-//! Bounded, versioned Postcard input packets. Physics state never crosses this boundary.
+//! Versioned discovery and bounded opaque GGRS datagrams.
 use crate::config::MatchConfig;
-use nfm_sim::{input::Input, roster::PlayerCount};
 use serde::{
     Deserialize, Deserializer,
     de::{Error as _, SeqAccess, Visitor},
 };
 use std::{fmt, net::SocketAddr};
-
-pub const VERSION: u8 = 8;
-pub const MAX_FRAMES: usize = 32;
+pub const VERSION: u8 = 9;
 pub const MAX_PACKET: usize = 1200;
+pub const MAX_PEERS_PER_QUERY: usize = 32;
+pub const PAYLOAD_BYTES: usize = 1024;
+pub const MAX_PARTS: u8 = 16;
+pub const MAX_MESSAGE: usize = PAYLOAD_BYTES * MAX_PARTS as usize;
 const MAGIC: &[u8; 4] = b"NFMR";
-const HEADER: usize = MAGIC.len() + 1;
-
-#[derive(Clone, Debug, PartialEq, Eq, serde::Serialize, serde::Deserialize)]
+const HEADER: usize = 5;
+#[derive(Clone, Debug, PartialEq, Eq, serde::Serialize, Deserialize)]
 pub enum Packet {
     Hello {
         nonce: u64,
@@ -31,18 +31,6 @@ pub enum Packet {
         nonce: u64,
         content: [u8; 32],
     },
-    Inputs {
-        session: u64,
-        nonce: u64,
-        ack: Option<u32>,
-        #[serde(deserialize_with = "input_frames")]
-        frames: Vec<(u32, Input)>,
-    },
-    Authority {
-        session: u64,
-        #[serde(deserialize_with = "authority_frames")]
-        frames: Vec<(u32, Vec<Input>)>,
-    },
     PeerQuery {
         session: u64,
         nonce: u64,
@@ -56,64 +44,55 @@ pub enum Packet {
         #[serde(with = "socket_address")]
         address: SocketAddr,
     },
-    PeerInputs {
+    Ggrs {
         session: u64,
-        player: u8,
+        source: u8,
+        target: u8,
         nonce: u64,
-        #[serde(deserialize_with = "input_frames")]
-        frames: Vec<(u32, Input)>,
+        message: u32,
+        part: u8,
+        parts: u8,
+        #[serde(deserialize_with = "payload")]
+        payload: Vec<u8>,
     },
 }
-
 #[derive(Clone, Copy, Debug, PartialEq, Eq, thiserror::Error)]
 pub enum ProtocolError {
-    #[error("malformed input packet")]
+    #[error("malformed network packet")]
     Malformed,
-    #[error("unsupported input protocol version")]
+    #[error("unsupported network protocol version")]
     UnsupportedVersion,
-    #[error("input packet exceeds its frame or datagram budget")]
+    #[error("packet exceeds the datagram budget")]
     TooLarge,
-}
-
-/// Capacity using worst-case Postcard integers, including per-frame vector lengths.
-/// A complete frame always fits, even for a 256-player roster. Never fragment it.
-#[must_use]
-pub fn authority_batch_size(players: PlayerCount) -> usize {
-    // Header, variant, u64 session, and frame count: 5 + 1 + 10 + 1.
-    // Each frame: u32 frame (5), input count (up to 2), one byte per input.
-    ((MAX_PACKET - 17) / (7 + players.get())).min(MAX_FRAMES)
 }
 impl Packet {
     /// # Errors
-    /// Rejects invalid rosters/slots, inconsistent frame lengths, and oversized batches.
+    /// Rejects invalid slots, fragments, and oversized datagrams.
     pub fn encode(&self) -> Result<Vec<u8>, ProtocolError> {
         self.validate()?;
-        // Serializing into a fixed slice enforces the MTU before allocating output.
         let mut buffer = [0; MAX_PACKET];
-        buffer[..MAGIC.len()].copy_from_slice(MAGIC);
-        buffer[MAGIC.len()] = VERSION;
+        buffer[..4].copy_from_slice(MAGIC);
+        buffer[4] = VERSION;
         let len = postcard::to_slice(self, &mut buffer[HEADER..])
             .map_err(|_| ProtocolError::TooLarge)?
             .len();
         Ok(buffer[..HEADER + len].to_vec())
     }
     /// # Errors
-    /// Rejects oversized, malformed, truncated, trailing, or incompatible data.
-    /// Collection deserializers enforce bounds before growing their allocations.
+    /// Rejects invalid envelopes, lengths, fragments, slots, or trailing bytes.
     pub fn decode(bytes: &[u8]) -> Result<Self, ProtocolError> {
         if bytes.len() > MAX_PACKET {
             return Err(ProtocolError::TooLarge);
         }
-        if bytes.get(..MAGIC.len()) != Some(MAGIC) {
+        if bytes.get(..4) != Some(MAGIC) {
             return Err(ProtocolError::Malformed);
         }
-        let version = bytes.get(MAGIC.len()).ok_or(ProtocolError::Malformed)?;
-        if *version != VERSION {
+        if *bytes.get(4).ok_or(ProtocolError::Malformed)? != VERSION {
             return Err(ProtocolError::UnsupportedVersion);
         }
-        let (packet, trailing): (Self, _) =
+        let (packet, rest): (Self, _) =
             postcard::take_from_bytes(&bytes[HEADER..]).map_err(|_| ProtocolError::Malformed)?;
-        if !trailing.is_empty() {
+        if !rest.is_empty() {
             return Err(ProtocolError::Malformed);
         }
         packet.validate()?;
@@ -126,30 +105,24 @@ impl Packet {
             {
                 Err(ProtocolError::Malformed)
             }
-            Self::Inputs { frames, .. } | Self::PeerInputs { frames, .. }
-                if frames.len() > MAX_FRAMES =>
-            {
+            Self::PeerQuery { players, .. } if players.len() > MAX_PEERS_PER_QUERY => {
                 Err(ProtocolError::TooLarge)
             }
-            Self::PeerQuery { players, .. } if players.len() > MAX_FRAMES => {
-                Err(ProtocolError::TooLarge)
+            Self::Ggrs {
+                part,
+                parts,
+                payload,
+                ..
+            } if *parts == 0 || *parts > MAX_PARTS || *part >= *parts || payload.is_empty() => {
+                Err(ProtocolError::Malformed)
             }
-            Self::Authority { frames, .. } => {
-                let count = frames.first().ok_or(ProtocolError::Malformed)?.1.len();
-                let players = PlayerCount::new(count).map_err(|_| ProtocolError::Malformed)?;
-                if frames.iter().any(|(_, inputs)| inputs.len() != count) {
-                    return Err(ProtocolError::Malformed);
-                }
-                if frames.len() > authority_batch_size(players) {
-                    return Err(ProtocolError::TooLarge);
-                }
-                Ok(())
+            Self::Ggrs { payload, .. } if payload.len() > PAYLOAD_BYTES => {
+                Err(ProtocolError::TooLarge)
             }
             _ => Ok(()),
         }
     }
 }
-
 // Serde's Vec visitor accepts a length hint from the wire. Bound both that hint
 // and incremental growth instead of trusting an arbitrary declared length.
 struct Bounded<T, const N: usize>(Vec<T>);
@@ -178,23 +151,14 @@ impl<'de, T: Deserialize<'de>, const N: usize> Deserialize<'de> for Bounded<T, N
         deserializer.deserialize_seq(BoundedVisitor::<T, N>(std::marker::PhantomData))
     }
 }
-fn input_frames<'de, D: Deserializer<'de>>(d: D) -> Result<Vec<(u32, Input)>, D::Error> {
-    Bounded::<_, MAX_FRAMES>::deserialize(d).map(|value| value.0)
-}
-fn peer_slots<'de, D: Deserializer<'de>>(d: D) -> Result<Vec<u8>, D::Error> {
-    Bounded::<_, MAX_FRAMES>::deserialize(d).map(|value| value.0)
-}
-fn authority_frames<'de, D: Deserializer<'de>>(d: D) -> Result<Vec<(u32, Vec<Input>)>, D::Error> {
-    let frames = Bounded::<(u32, Bounded<Input, { nfm_sim::roster::MAX_PLAYERS }>), MAX_FRAMES>::deserialize(d)?;
-    Ok(frames
-        .0
-        .into_iter()
-        .map(|(frame, inputs)| (frame, inputs.0))
-        .collect())
-}
 
-// Serde's standard binary SocketAddrV6 representation omits flowinfo/scope_id.
-// Preserve those fields for scoped IPv6 addresses using a derived wire value.
+fn peer_slots<'de, D: Deserializer<'de>>(d: D) -> Result<Vec<u8>, D::Error> {
+    Bounded::<_, MAX_PEERS_PER_QUERY>::deserialize(d).map(|value| value.0)
+}
+fn payload<'de, D: Deserializer<'de>>(d: D) -> Result<Vec<u8>, D::Error> {
+    Bounded::<_, PAYLOAD_BYTES>::deserialize(d).map(|value| value.0)
+}
+// Preserve IPv6 scope and flow information omitted by Serde's standard representation.
 mod socket_address {
     use serde::{Deserialize, Deserializer, Serialize, Serializer};
     use std::net::{SocketAddr, SocketAddrV6};
@@ -232,122 +196,87 @@ mod socket_address {
 mod tests {
     use super::*;
     #[test]
-    fn roundtrip_and_reject_every_truncation() {
+    fn discovery_and_fragment_packets_roundtrip_and_reject_truncation() {
         let packets = [
+            Packet::Hello { nonce: u64::MAX },
+            Packet::Welcome {
+                session: 1,
+                nonce: 2,
+                player: 1,
+                config: MatchConfig::default(),
+                started: true,
+                content: [3; 32],
+            },
             Packet::Ready {
                 session: 1,
                 nonce: 2,
                 content: [3; 32],
             },
-            Packet::Hello { nonce: 9 },
-            Packet::Welcome {
-                session: 3,
-                nonce: 9,
-                player: 1,
-                config: MatchConfig::default(),
-                started: true,
-                content: [4; 32],
-            },
-            Packet::Inputs {
-                session: 3,
-                nonce: 9,
-                ack: Some(7),
-                frames: vec![(8, Input::from_bits(31).unwrap())],
-            },
-            Packet::Authority {
-                session: 3,
-                frames: vec![(8, vec![Input::NEUTRAL; 2])],
-            },
             Packet::PeerQuery {
-                session: 3,
-                nonce: 9,
+                session: 1,
+                nonce: 2,
                 players: vec![0, 1],
             },
             Packet::PeerInfo {
-                session: 3,
-                nonce: 9,
+                session: 1,
                 player: 1,
-                address: "127.0.0.1:12345".parse().unwrap(),
+                nonce: 2,
+                address: "127.0.0.1:3456".parse().unwrap(),
             },
             Packet::PeerInfo {
-                session: 3,
-                nonce: 9,
+                session: 1,
                 player: 1,
+                nonce: 2,
                 address: SocketAddr::V6(std::net::SocketAddrV6::new(
                     std::net::Ipv6Addr::LOCALHOST,
-                    12345,
+                    3456,
                     77,
                     4,
                 )),
             },
-            Packet::PeerInputs {
-                session: 3,
-                player: 1,
-                nonce: 9,
-                frames: vec![(8, Input::NEUTRAL)],
+            Packet::Ggrs {
+                session: u64::MAX,
+                source: 255,
+                target: 0,
+                nonce: u64::MAX,
+                message: u32::MAX,
+                part: 15,
+                parts: 16,
+                payload: vec![255; PAYLOAD_BYTES],
             },
         ];
         for packet in packets {
-            let bytes = packet.encode().unwrap();
+            let mut bytes = packet.encode().unwrap();
+            assert!(bytes.len() <= MAX_PACKET);
             assert_eq!(Packet::decode(&bytes).unwrap(), packet);
-            for len in 0..bytes.len() {
-                assert!(Packet::decode(&bytes[..len]).is_err());
+            for length in 0..bytes.len() {
+                assert!(Packet::decode(&bytes[..length]).is_err());
             }
-            let mut trailing = bytes;
-            trailing.push(0);
-            assert!(Packet::decode(&trailing).is_err());
+            bytes.push(0);
+            assert!(Packet::decode(&bytes).is_err());
         }
+        assert_eq!(
+            Packet::Hello { nonce: 9 }.encode().unwrap(),
+            b"NFMR\x09\x00\x09"
+        );
     }
     #[test]
-    fn reject_unknown_version_controls_and_oversize() {
-        let mut bytes = Packet::Authority {
-            session: 3,
-            frames: vec![(0, vec![Input::NEUTRAL; 2])],
-        }
-        .encode()
-        .unwrap();
-        bytes[4] = VERSION + 1;
+    fn rejects_invalid_versions_bounds_and_rosters() {
+        let mut bytes = Packet::Hello { nonce: 1 }.encode().unwrap();
+        bytes[4] = VERSION - 1;
         assert_eq!(
             Packet::decode(&bytes),
             Err(ProtocolError::UnsupportedVersion)
         );
-        bytes[4] = VERSION;
-        *bytes.last_mut().unwrap() = 32;
-        assert_eq!(Packet::decode(&bytes), Err(ProtocolError::Malformed));
         assert_eq!(
             Packet::decode(&[0; MAX_PACKET + 1]),
             Err(ProtocolError::TooLarge)
         );
-    }
-    #[test]
-    fn postcard_envelope_has_a_stable_fixture() {
-        assert_eq!(
-            Packet::Hello { nonce: 9 }.encode().unwrap(),
-            b"NFMR\x08\x00\x09"
-        );
-    }
-    #[test]
-    fn rejects_invalid_rosters_and_bounded_collections() {
-        fn unchecked(packet: &Packet) -> Vec<u8> {
-            let mut bytes = MAGIC.to_vec();
-            bytes.push(VERSION);
-            bytes.extend(postcard::to_allocvec(packet).unwrap());
-            bytes
-        }
         for packet in [
-            Packet::Inputs {
+            Packet::PeerQuery {
                 session: 1,
                 nonce: 2,
-                ack: None,
-                frames: vec![(0, Input::NEUTRAL); MAX_FRAMES + 1],
-            },
-            Packet::Authority {
-                session: 1,
-                frames: vec![(0, vec![Input::NEUTRAL; 257])],
-            },
-            Packet::Authority {
-                session: 1,
-                frames: vec![(0, vec![Input::NEUTRAL]), (1, vec![Input::NEUTRAL; 2])],
+                players: vec![0; MAX_PEERS_PER_QUERY + 1],
             },
             Packet::Welcome {
                 session: 1,
@@ -357,19 +286,46 @@ mod tests {
                 started: false,
                 content: [0; 32],
             },
+            Packet::Ggrs {
+                session: 1,
+                source: 1,
+                target: 0,
+                nonce: 2,
+                message: 0,
+                part: 0,
+                parts: 0,
+                payload: vec![0],
+            },
+            Packet::Ggrs {
+                session: 1,
+                source: 1,
+                target: 0,
+                nonce: 2,
+                message: 0,
+                part: 1,
+                parts: 1,
+                payload: vec![0],
+            },
+            Packet::Ggrs {
+                session: 1,
+                source: 1,
+                target: 0,
+                nonce: 2,
+                message: 0,
+                part: 0,
+                parts: 1,
+                payload: vec![0; PAYLOAD_BYTES + 1],
+            },
         ] {
             assert!(packet.encode().is_err());
-            assert!(Packet::decode(&unchecked(&packet)).is_err());
+            let mut raw = b"NFMR".to_vec();
+            raw.push(VERSION);
+            raw.extend(postcard::to_allocvec(&packet).unwrap());
+            assert!(Packet::decode(&raw).is_err());
         }
-        // Domain types validate during deserialization, rather than accepting
-        // invalid private fields through an automatically derived decoder.
-        assert!(
-            postcard::from_bytes::<PlayerCount>(&postcard::to_allocvec(&0_u16).unwrap()).is_err()
-        );
-        assert!(postcard::from_bytes::<Input>(&[32]).is_err());
     }
     #[test]
-    fn rejects_a_forged_collection_length_without_allocating_it() {
+    fn forged_collection_lengths_are_rejected_before_allocation() {
         struct ForgedLength;
         impl serde::Serialize for ForgedLength {
             fn serialize<S: serde::Serializer>(&self, serializer: S) -> Result<S::Ok, S::Error> {
@@ -377,30 +333,9 @@ mod tests {
                 serializer.serialize_seq(Some(usize::MAX))?.end()
             }
         }
-        // A raw tuple has the same Postcard field layout as Inputs, but its
-        // sequence header claims an impossible number of frames with no data.
-        let payload =
-            postcard::to_allocvec(&(3_u8, 1_u64, 2_u64, None::<u32>, ForgedLength)).unwrap();
-        let mut bytes = MAGIC.to_vec();
+        let mut bytes = b"NFMR".to_vec();
         bytes.push(VERSION);
-        bytes.extend(payload);
+        bytes.extend(postcard::to_allocvec(&(3_u8, 1_u64, 2_u64, ForgedLength)).unwrap());
         assert_eq!(Packet::decode(&bytes), Err(ProtocolError::Malformed));
-    }
-    #[test]
-    fn every_supported_roster_fits_the_datagram_budget() {
-        for count in 1..=nfm_sim::roster::MAX_PLAYERS {
-            let players = PlayerCount::new(count).unwrap();
-            let frame = vec![Input::NEUTRAL; count];
-            let frames = (0..authority_batch_size(players))
-                .map(|i| (u32::MAX - u32::try_from(i).unwrap(), frame.clone()))
-                .collect();
-            let packet = Packet::Authority {
-                session: u64::MAX,
-                frames,
-            };
-            let bytes = packet.encode().unwrap();
-            assert!(bytes.len() <= MAX_PACKET);
-            assert_eq!(Packet::decode(&bytes).unwrap(), packet);
-        }
     }
 }

@@ -1,3 +1,4 @@
+mod common;
 use nfm_net::{
     client::Client,
     config::{MatchConfig, Routing},
@@ -8,8 +9,16 @@ use nfm_sim::{
     race::{Simulation, Track},
     roster::PlayerCount,
 };
-use std::time::{Duration, Instant};
-
+fn controls(frame: u32, player: usize) -> Input {
+    Input::from_bits(
+        if (frame / 7 + u32::try_from(player).unwrap()).is_multiple_of(2) {
+            1
+        } else {
+            9
+        },
+    )
+    .unwrap()
+}
 fn run(count: usize, routing: Routing) -> u64 {
     let players = PlayerCount::new(count).unwrap();
     let config = MatchConfig { players, routing };
@@ -19,54 +28,29 @@ fn run(count: usize, routing: Routing) -> u64 {
             Client::connect(server.local_addr().unwrap(), u64::try_from(id + 1).unwrap()).unwrap()
         })
         .collect::<Vec<_>>();
-    let start = Instant::now();
-    for _ in 0..12 {
-        server.poll(start).unwrap();
-        for client in &mut clients {
-            client.poll().unwrap();
-        }
-    }
-    assert!(server.started());
-    assert!(clients.iter().all(Client::started));
-    let controls = (0..count)
-        .map(|id| Input::from_bits(if id % 2 == 0 { 1 } else { 9 }).unwrap())
-        .collect::<Vec<_>>();
+    common::synchronize(&mut server, &mut clients);
     let mut expected = Simulation::with_players(Track::default(), players);
-    for frame in 0..100_u64 {
-        for (client, &input) in clients.iter_mut().zip(&controls) {
-            client.advance(input).unwrap();
-        }
-        for round in 0..3 {
-            server
-                .poll(start + Duration::from_millis(frame * 34 + round))
-                .unwrap();
-            for client in &mut clients {
-                client.poll().unwrap();
-            }
-        }
-        expected.step(&controls);
+    for frame in 0..100 {
+        expected.step((0..count).map(|id| controls(frame, id)).collect::<Vec<_>>());
     }
-    for round in 0..8 {
-        server
-            .poll(start + Duration::from_millis(3550 + round * 34))
-            .unwrap();
-        for client in &mut clients {
-            client.poll().unwrap();
-        }
-    }
+    common::drive(&mut clients, 100, controls, |clients| {
+        common::pump(&mut server, clients);
+    });
     for client in &clients {
         assert_eq!(client.config(), Some(config));
-        assert_eq!(client.session().unwrap().snapshot(), expected.snapshot());
-        assert_eq!(client.session().unwrap().confirmed_through(), Some(99));
+        assert_eq!(
+            client.session().unwrap().confirmed_snapshot(100).unwrap(),
+            expected.snapshot()
+        );
         if count > 1 {
             let stats = client.routing_stats();
             match routing {
                 Routing::Direct => {
-                    assert!(stats.direct_batches > 0, "direct path was never exercised");
+                    assert!(stats.direct_batches > 0);
                     assert_eq!(stats.relayed_batches, 0);
                 }
                 Routing::Relay => {
-                    assert!(stats.relayed_batches > 0, "relay path was never exercised");
+                    assert!(stats.relayed_batches > 0);
                     assert_eq!(stats.direct_batches, 0);
                 }
             }
@@ -80,9 +64,8 @@ fn direct_mesh_and_server_relay_produce_identical_races() {
         assert_eq!(run(count, Routing::Direct), run(count, Routing::Relay));
     }
 }
-
 #[test]
-fn direct_peers_reconcile_and_confirm_without_collector_polling() {
+fn direct_peers_continue_after_the_coordinator_is_removed() {
     let players = PlayerCount::new(3).unwrap();
     let mut server = Server::with_config(
         "127.0.0.1:0".parse().unwrap(),
@@ -96,37 +79,56 @@ fn direct_peers_reconcile_and_confirm_without_collector_polling() {
     let mut clients = (0..3)
         .map(|id| Client::connect(server.local_addr().unwrap(), id + 1).unwrap())
         .collect::<Vec<_>>();
-    for _ in 0..12 {
-        server.poll(Instant::now()).unwrap();
-        for client in &mut clients {
-            client.poll().unwrap();
-        }
-    }
-    // Bootstrap is complete. The collector never polls again.
+    common::synchronize(&mut server, &mut clients);
+    drop(server);
     let mut expected = Simulation::with_players(Track::default(), players);
     for frame in 0..60 {
-        let controls = [
-            Input::from_bits(if frame % 7 < 3 { 5 } else { 1 }).unwrap(),
-            Input::from_bits(9).unwrap(),
-            Input::NEUTRAL,
-        ];
-        for (client, input) in clients.iter_mut().zip(controls) {
-            client.advance(input).unwrap();
-        }
-        expected.step(controls);
-        // Delay delivery to force prediction and automatic rollback.
-        if frame % 5 == 4 {
+        expected.step((0..3).map(|id| controls(frame, id)).collect::<Vec<_>>());
+    }
+    let mut round = 0;
+    common::drive(&mut clients, 60, controls, |clients| {
+        round += 1;
+        if round % 5 == 0 {
             for client in clients.iter_mut().rev() {
                 client.poll().unwrap();
             }
         }
-    }
-    for client in &mut clients {
-        client.poll().unwrap();
+    });
+    for client in clients {
         let session = client.session().unwrap();
-        assert_eq!(session.confirmed_through(), Some(59));
-        assert_eq!(session.snapshot(), expected.snapshot());
-        assert!(session.rollbacks > 0);
+        assert_eq!(session.confirmed_snapshot(60).unwrap(), expected.snapshot());
+        assert!(session.rollbacks() > 0);
     }
-    assert_eq!(server.frame(), 0);
+}
+
+#[test]
+fn discovery_spans_multiple_query_batches_for_a_large_roster() {
+    let players = PlayerCount::new(40).unwrap();
+    let mut server = Server::with_config(
+        "127.0.0.1:0".parse().unwrap(),
+        789,
+        MatchConfig {
+            players,
+            routing: Routing::Direct,
+        },
+    )
+    .unwrap();
+    let mut clients = (0..players.get())
+        .map(|id| {
+            Client::connect(server.local_addr().unwrap(), u64::try_from(id + 1).unwrap()).unwrap()
+        })
+        .collect::<Vec<_>>();
+    common::synchronize(&mut server, &mut clients);
+    let mut slots = clients
+        .iter()
+        .map(|client| client.player().unwrap())
+        .collect::<Vec<_>>();
+    slots.sort_unstable();
+    assert_eq!(slots, (0..40).collect::<Vec<u8>>());
+    for client in clients {
+        assert_eq!(
+            client.session().unwrap().snapshot().cars.len(),
+            players.get()
+        );
+    }
 }

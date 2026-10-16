@@ -1,5 +1,5 @@
 use super::*;
-use crate::{definition::RaceDefinition, rollback::Session};
+use crate::{definition::RaceDefinition, rollback::SyncTest};
 fn simulation(hz: u32, players: usize) -> Simulation {
     Simulation::from_definition(
         &RaceDefinition::new(
@@ -127,7 +127,7 @@ fn higher_rate_resolves_ground_contact_between_legacy_ticks() {
 fn rollback_restores_fractional_motion_and_contact_cadence() {
     for hz in [60, 120, 240] {
         let mut baseline = simulation(hz, 2);
-        let mut session = Session::new(simulation(hz, 2), 0);
+        let mut session = SyncTest::new(simulation(hz, 2)).unwrap();
         let controls = |frame: u32| {
             [
                 input(1 | if frame / hz % 2 == 1 { 4 } else { 0 }),
@@ -136,31 +136,10 @@ fn rollback_restores_fractional_motion_and_contact_cadence() {
         };
         for frame in 0..hz * 3 {
             baseline.step(controls(frame));
-            session.advance(controls(frame)[0]).unwrap();
-            if frame >= 12 {
-                session.confirm(frame - 12, controls(frame - 12)).unwrap();
-            }
+            session.step(controls(frame)).unwrap();
         }
-        for frame in hz * 3 - 12..hz * 3 {
-            session.confirm(frame, controls(frame)).unwrap();
-        }
-        assert!(session.rollbacks > 0);
+        assert!(session.state.rollbacks > 0);
         assert_eq!(session.snapshot(), baseline.snapshot(), "{hz} Hz");
-    }
-}
-
-#[test]
-fn rollback_history_retains_eight_seconds_at_higher_rates() {
-    for hz in [60, 240] {
-        let mut session = Session::new(simulation(hz, 1), 0);
-        assert_eq!(session.history_limit(), (hz * 8) as usize);
-        for _ in 0..hz * 8 {
-            session.advance(Input::NEUTRAL).unwrap();
-        }
-        assert_eq!(
-            session.advance(Input::NEUTRAL),
-            Err(crate::rollback::RollbackError::HistoryExhausted)
-        );
     }
 }
 

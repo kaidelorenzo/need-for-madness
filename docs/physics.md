@@ -74,8 +74,9 @@ Wheel displacements and support state persist between short steps; reconstructin
 rigid wheels each time would erase partial ramp contact before chassis alignment.
 Pending wall contacts also persist until stunt bookkeeping consumes them.
 All fractional values, constraint offsets and latches are rollback state.
-The protocol requires identical rates, and rollback history retains eight seconds
-at every supported rate. The supported range is 30–240 Hz; coarser-than-original
+The protocol requires identical rates. GGRS prediction uses a rate-scaled window
+of 8–60 frames, about 250 ms, and waits for missing inputs at its limit.
+The supported range is 30–240 Hz; coarser-than-original
 integration is rejected.
 
 This is an adaptation of the original discrete solver, not a proof of equivalent
@@ -158,8 +159,8 @@ were separately checked before updating the encoding, with no 30 Hz physical
 state differences. The earlier
 model metadata correction preserves inherited polygon color/glass state, as the
 Java loader does. Existing movement, RNG, damage, and same-car collision fixtures
-remain unchanged. Wire protocol version 8 retains normalized tick rate in content agreement before
-starting and rejects earlier builds. Its Postcard codec migration does not change
+remain unchanged. Wire protocol version 9 retains normalized tick rate in content agreement before
+starting and rejects earlier builds. Its GGRS transport migration does not change
 physics state or the content fingerprint.
 
 The movement harness holds power at 98 each tick and isolates movement from

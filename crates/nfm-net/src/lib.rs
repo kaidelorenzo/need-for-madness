@@ -4,6 +4,8 @@ pub mod config;
 pub mod protocol;
 pub mod server;
 
+pub mod session;
+mod transport;
 pub type Result<T> = std::result::Result<T, Error>;
 #[derive(Debug, thiserror::Error)]
 pub enum Error {
@@ -15,16 +17,20 @@ pub enum Error {
     Rollback(#[from] nfm_sim::rollback::RollbackError),
     #[error(transparent)]
     Content(#[from] nfm_sim::model::ModelError),
+    #[error(transparent)]
+    Ggrs(#[from] ggrs::GgrsError),
     #[error("server changed match identity, roster, or routing; reconnect")]
     MatchChanged,
     #[error(
         "race content mismatch: use identical track, car roster, seed, tick rate, rules, and build"
     )]
     ContentMismatch,
-    #[error("client exceeded rollback history; restart match")]
-    HistoryExpired,
-    #[error("incomplete input frame")]
-    IncompleteFrame,
     #[error("peer slot exceeds protocol capacity")]
     InvalidPeerSlot,
+    #[error("GGRS message exceeds the transport budget")]
+    MessageTooLarge,
+    #[error("peer {0} disconnected; restart the race")]
+    Disconnected(u8),
+    #[error("simulation desync at frame {0}")]
+    Desync(i32),
 }

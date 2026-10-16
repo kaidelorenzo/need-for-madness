@@ -4,7 +4,7 @@ use nfm_sim::{
     legacy_physics::{CarSpec, Geometry, TORNADO},
     model::Model,
     race::{Simulation, Track},
-    rollback::Session,
+    rollback::SyncTest,
 };
 use std::sync::Arc;
 
@@ -82,22 +82,15 @@ fn mixed_car_race_preserves_definitions_through_rollback_without_mutating_assets
     let formula = Arc::new(CarDefinition::from_rad(MODEL, BUILTIN_SPECS[1]).unwrap());
     let cars = vec![original.clone(), formula];
     let mut reference = Simulation::with_cars(Track::default(), cars.clone()).unwrap();
-    let mut peer = Session::cooperative(Simulation::with_cars(Track::default(), cars).unwrap(), 0);
+    let mut peer = SyncTest::new(Simulation::with_cars(Track::default(), cars).unwrap()).unwrap();
     let initial_model = original.model().polygons().clone();
     let up = Input::from_bits(Input::UP).unwrap();
-    for frame in 0..100 {
+    for _ in 0..100 {
         reference.step([up, up]);
-        peer.advance(up).unwrap();
-        if frame >= 7 {
-            peer.observe_remote(1, frame - 7, up).unwrap();
-        }
+        peer.step([up, up]).unwrap();
     }
-    for frame in 93..100 {
-        peer.observe_remote(1, frame, up).unwrap();
-    }
-    assert_eq!(peer.confirmed_through(), Some(99));
     assert_eq!(peer.snapshot(), reference.snapshot());
-    assert!(peer.rollbacks > 0);
+    assert!(peer.state.rollbacks > 0);
     assert_eq!(original.model().polygons(), &initial_model);
     assert_ne!(
         reference.snapshot().cars[0].physics.speed,
