@@ -90,7 +90,9 @@ The default camera ports `Medium.follow`: it consumes the canonical form of the
 solver's movement heading (which intentionally differs from chassis yaw while
 drifting), then applies the original fixed follow distance, height, pitch, and
 focal length. It remains presentation-only and never feeds camera state back
-into simulation.
+into simulation. Impact shake is a modern component layered after that base pose:
+new local damage adds bounded trauma, smooth procedural offsets decay in elapsed
+presentation time, and repairs or player changes reset the observation baseline.
 
 Domain errors use `thiserror` with concrete variants; applications decide how to
 display or terminate on them. Network diagnostics use `tracing`, sharing Bevy's

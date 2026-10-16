@@ -2,6 +2,8 @@
 // Bevy system parameters must be passed by value. Model coordinates intentionally
 // convert to f32 here; all simulation arithmetic stays in nfm-sim.
 #![allow(clippy::needless_pass_by_value, clippy::cast_precision_loss)]
+mod camera_shake;
+
 use crate::race::{Mode, Race, RaceSystems, exit};
 use bevy::prelude::*;
 use bevy::{asset::RenderAssetUsages, mesh::PrimitiveTopology};
@@ -9,6 +11,7 @@ use bevy::{
     camera::{Exposure, Hdr},
     core_pipeline::tonemapping::{DebandDither, Tonemapping},
 };
+use camera_shake::ImpactShake;
 use nfm_sim::race::{PlayerId, Track};
 
 const LEGACY_SCALE: f32 = 0.01;
@@ -113,6 +116,7 @@ pub(super) fn setup(
             ..default()
         },
         ChaseCamera,
+        ImpactShake::default(),
         Transform::from_xyz(-3.0, 6.0, -12.0).looking_at(Vec3::ZERO, Vec3::Y),
     ));
     commands.spawn((
@@ -314,9 +318,10 @@ pub(super) fn present(
 }
 fn camera(
     race: Res<Race>,
+    time: Res<Time>,
     fixed: Res<Time<Fixed>>,
     cars: Query<(&CarVisual, &Transform), Without<ChaseCamera>>,
-    mut cameras: Query<&mut Transform, With<ChaseCamera>>,
+    mut cameras: Query<(&mut Transform, &mut ImpactShake), With<ChaseCamera>>,
 ) {
     let player = match &race.mode {
         Mode::Offline(_) => 0,
@@ -336,8 +341,10 @@ fn camera(
         (current.world_motion_yaw() as f32).to_radians(),
         fixed.overstep_fraction(),
     );
-    for mut camera in &mut cameras {
+    let damage = current.physics.damage_magnitude();
+    for (mut camera, mut shake) in &mut cameras {
         *camera = follow_transform(car.translation, yaw);
+        shake.apply(&mut camera, player, damage, time.delta_secs());
     }
 }
 
