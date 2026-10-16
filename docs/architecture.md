@@ -213,6 +213,11 @@ their flickering lightning meshes use a separate deterministic visual hash. The
 beacons communicate an active repair volume but do not detect entry, consume a
 repair, or access the simulation random stream.
 
+A single local checkpoint guide reads the displayed player's authoritative
+`next_checkpoint`, moves to that gate, and adopts its authored axis and height.
+Its emissive pulse uses render time and hides after destruction or completion;
+the guide has no checkpoint detection or rollback responsibility.
+
 Stage atmosphere declarations are immutable content and participate in the race
 fingerprint. The renderer maps fog color, fade distance, and density to Bevy
 distance fog, while cloud color, coverage, and height drive a procedural layer

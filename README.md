@@ -28,6 +28,8 @@ WASD or arrows drive; Space is handbrake/air stunt control; M mutes/unmutes
 the soundtrack; N mutes/unmutes effects; Escape quits.
 A graphical session and Vulkan-capable driver are required for the game.
 The HUD shows power, damage, progress, standings, and the race result.
+An emissive world-space guide marks the local player's next required checkpoint
+and follows authoritative progress without becoming simulation state.
 Lighting uses an HDR intermediate render target, AgX tone mapping, fixed outdoor
 exposure, and sky-tinted ambient fill. Output is tone mapped for standard displays;
 the pinned Bevy version does not support native HDR monitor output.
