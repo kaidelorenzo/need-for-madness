@@ -10,6 +10,16 @@ use bevy::{
     core_pipeline::tonemapping::{DebandDither, Tonemapping},
 };
 use nfm_sim::race::{PlayerId, Track};
+/// Optical framing is local presentation, independent of monitor DPI and physics.
+#[derive(Resource)]
+pub(super) struct CameraSettings {
+    pub zoom: f32,
+}
+impl CameraSettings {
+    fn vertical_fov(&self) -> f32 {
+        2.0 * ((std::f32::consts::FRAC_PI_4 / 2.0).tan() / self.zoom).atan()
+    }
+}
 pub(super) struct PresentationPlugin;
 impl Plugin for PresentationPlugin {
     fn build(&self, app: &mut App) {
@@ -43,6 +53,7 @@ pub(super) fn setup(
     mut meshes: ResMut<Assets<Mesh>>,
     mut materials: ResMut<Assets<StandardMaterial>>,
     track: Res<Track>,
+    camera_settings: Res<CameraSettings>,
 ) {
     commands.insert_resource(ClearColor(Color::srgb_u8(
         track.sky[0],
@@ -60,6 +71,10 @@ pub(super) fn setup(
     ));
     commands.spawn((
         Camera3d::default(),
+        Projection::Perspective(PerspectiveProjection {
+            fov: camera_settings.vertical_fov(),
+            ..default()
+        }),
         // Keep scene lighting in a floating-point target until the display transform.
         Hdr,
         Tonemapping::AgX,
@@ -447,4 +462,36 @@ fn spawn_original_track(
         MeshMaterial3d(ground),
         Transform::from_xyz(center.x, -0.11, center.y),
     ));
+}
+
+#[cfg(test)]
+mod camera_tests {
+    use super::CameraSettings;
+    #[test]
+    fn viewport_density_and_aspect_preserve_vertical_gameplay_framing() {
+        use bevy::{camera::CameraProjection, prelude::*};
+        let mut projection = PerspectiveProjection {
+            fov: CameraSettings { zoom: 1.0 }.vertical_fov(),
+            ..default()
+        };
+        let point = Vec3::new(1.0, 1.0, -10.0);
+        projection.update(1280.0, 720.0);
+        let reference = projection.get_clip_from_view().project_point3(point);
+        for (width, height) in [(2560.0, 1440.0), (960.0, 720.0), (1680.0, 720.0)] {
+            projection.update(width, height);
+            let actual = projection.get_clip_from_view().project_point3(point);
+            assert!((actual.y - reference.y).abs() < 1e-6);
+            let expected_x = reference.x * (1280.0 / 720.0) / (width / height);
+            assert!((actual.x - expected_x).abs() < 1e-6);
+        }
+    }
+    #[test]
+    fn optical_zoom_preserves_default_framing_and_scales_projected_size() {
+        let base = CameraSettings { zoom: 1.0 }.vertical_fov();
+        assert!((base - std::f32::consts::FRAC_PI_4).abs() < 1e-6);
+        for zoom in [0.5, 1.0, 1.5, 2.0] {
+            let fov = CameraSettings { zoom }.vertical_fov();
+            assert!(((base / 2.0).tan() / (fov / 2.0).tan() - zoom).abs() < 1e-6);
+        }
+    }
 }

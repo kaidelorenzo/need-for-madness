@@ -67,6 +67,9 @@ route = "direct"
 fn rejects_typos_ranges_and_conflicting_rosters() {
     for source in [
         "typo = true",
+        "[client.display]\ncamera_zoom = 0.0",
+        "[client.display]\ncamera_zoom = 2.1",
+        "[client.display]\ncamera_zoom = nan",
         "[client.display]\nwidth = 0",
         "[client.display]\nheight = 0",
         "[client.display]\nfullscreen = 1",
@@ -218,9 +221,12 @@ fn sound_effects_are_local_configurable_presentation() {
 
 #[test]
 fn display_settings_accept_arbitrary_positive_window_sizes() {
-    let config =
-        Config::parse("[client.display]\nwidth = 320\nheight = 200\nfullscreen = true").unwrap();
+    let config = Config::parse(
+        "[client.display]\nwidth = 320\nheight = 200\nfullscreen = true\ncamera_zoom = 1.5",
+    )
+    .unwrap();
     assert_eq!(config.client.display.width, 320);
     assert_eq!(config.client.display.height, 200);
     assert!(config.client.display.fullscreen);
+    assert_eq!(config.client.display.camera_zoom, 1.5);
 }

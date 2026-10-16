@@ -111,7 +111,9 @@ inactive and the HUD is removed from layout. The warning is an opaque full-windo
 UI root. OS scaling comes from winit's window resolution without an override;
 UI sizes and the threshold share logical units. F11 uses Bevy's borderless
 fullscreen mode and current-monitor selection. Display changes never pause or
-modify the rollback simulation.
+modify the rollback simulation. Optical camera zoom is separate from OS scaling;
+it adjusts the perspective FOV using the tangent ratio, preserving the configured
+projected-size multiplier independently of pixel density and aspect ratio.
 
 ## Content and mutable state
 

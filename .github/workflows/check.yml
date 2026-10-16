@@ -12,20 +12,23 @@ jobs:
     runs-on: ${{ matrix.os }}
     steps:
       - uses: actions/checkout@11d5960a326750d5838078e36cf38b85af677262 # v4
-      - name: Install Linux audio dependencies
+      - name: Install Linux native dependencies
         if: runner.os == 'Linux'
-        run: sudo apt-get update && sudo apt-get install -y libasound2-dev
+        run: sudo apt-get update && sudo apt-get install -y libasound2-dev libwayland-dev libxkbcommon-dev
       - name: Install pinned Rust
         run: rustup show
       - name: Test simulations, assets, application arguments and UDP
         run: cargo test --locked --profile ${{ matrix.profile }} --workspace
+      - name: Build native application and tools
+        if: matrix.profile == 'dev'
+        run: cargo build --locked --workspace
   application:
     runs-on: ubuntu-24.04
     steps:
       - uses: actions/checkout@11d5960a326750d5838078e36cf38b85af677262 # v4
-      - name: Install Linux audio dependencies
+      - name: Install Linux native dependencies
         if: runner.os == 'Linux'
-        run: sudo apt-get update && sudo apt-get install -y libasound2-dev
+        run: sudo apt-get update && sudo apt-get install -y libasound2-dev libwayland-dev libxkbcommon-dev
       - name: Install pinned Rust
         run: rustup show
       - name: Install pinned Just
@@ -34,3 +37,12 @@ jobs:
         run: just check
       - name: Build application and tools
         run: cargo build --locked --workspace
+      - name: Install headless Wayland compositor and Vulkan software driver
+        if: runner.os == 'Linux'
+        run: sudo apt-get install -y weston mesa-vulkan-drivers
+      - name: Render a race through native Wayland
+        if: runner.os == 'Linux'
+        env:
+          WGPU_BACKEND: vulkan
+          LP_NUM_THREADS: 2
+        run: sh tools/smoke-wayland.sh

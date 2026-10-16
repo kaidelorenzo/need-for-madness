@@ -15,7 +15,15 @@ rustup toolchain install "$rust_version" --profile minimal --component rustfmt,c
 if ! command -v just >/dev/null 2>&1 || [ "$(just --version)" != "just $(cat tools/just-version)" ]; then
     cargo install just --version "$(cat tools/just-version)" --locked
 fi
-if [ ! -x /workspace/sysroot/usr/bin/Xvfb ] || [ ! -x /workspace/sysroot/usr/lib/jvm/java-21-openjdk-amd64/bin/javac ] || [ ! -f /workspace/sysroot/usr/share/vulkan/icd.d/lvp_icd.json ] || [ ! -f /workspace/sysroot/usr/lib/x86_64-linux-gnu/pkgconfig/alsa.pc ]; then
+if [ ! -f /workspace/sysroot/usr/lib/x86_64-linux-gnu/libwayland-client.so ] ||
+    [ ! -f /workspace/sysroot/usr/lib/x86_64-linux-gnu/libffi.so ] ||
+    [ ! -f /workspace/sysroot/usr/lib/x86_64-linux-gnu/pkgconfig/libffi.pc ] ||
+    [ ! -x /workspace/sysroot/usr/bin/weston ] ||
+    [ ! -f /workspace/sysroot/usr/lib/x86_64-linux-gnu/pkgconfig/wayland-client.pc ] ||
+    [ ! -x /workspace/sysroot/usr/bin/Xvfb ] ||
+    [ ! -x /workspace/sysroot/usr/lib/jvm/java-21-openjdk-amd64/bin/javac ] ||
+    [ ! -f /workspace/sysroot/usr/share/vulkan/icd.d/lvp_icd.json ] ||
+    [ ! -f /workspace/sysroot/usr/lib/x86_64-linux-gnu/pkgconfig/alsa.pc ]; then
     mkdir -p /workspace/.apt/lists/partial /workspace/.apt/cache/archives/partial /workspace/.apt/downloads /workspace/sysroot
     cat > /workspace/.apt/sources.list <<'SOURCES'
 deb [signed-by=/usr/share/keyrings/debian-archive-keyring.gpg] https://deb.debian.org/debian trixie main
@@ -27,12 +35,15 @@ SOURCES
     apt_local update
     (
         cd /workspace/.apt/downloads
-        apt_local download libasound2-dev libasound2t64 libasound2-data openjdk-21-jdk-headless xvfb xauth xserver-common libxfont2 libvulkan-dev mesa-vulkan-drivers libllvm19 libdrm-amdgpu1 libxcb-dri3-0 libxcb-present0 libxcb-sync1 libxshmfence1 libx11-dev libxkbcommon-dev libxi-dev libxrandr-dev libxcursor-dev libxinerama-dev
+        apt_local download libwayland-dev libwayland-bin libwayland-client0 libwayland-server0 libwayland-cursor0 libwayland-egl1 libffi-dev libffi8 weston libweston-14-0 libasound2-dev libasound2t64 libasound2-data openjdk-21-jdk-headless xvfb xauth xserver-common libxfont2 libvulkan-dev mesa-vulkan-drivers libllvm19 libdrm-amdgpu1 libxcb-dri3-0 libxcb-present0 libxcb-sync1 libxshmfence1 libx11-dev libxkbcommon-dev libxi-dev libxrandr-dev libxcursor-dev libxinerama-dev
         for archive in ./*.deb; do dpkg-deb --extract "$archive" /workspace/sysroot; done
     )
 fi
 # Keep ALSA metadata pointed at the user-local libraries, without a global sysroot.
 sed -i 's|^prefix=/usr$|prefix=/workspace/sysroot/usr|' /workspace/sysroot/usr/lib/x86_64-linux-gnu/pkgconfig/alsa.pc
+for metadata in /workspace/sysroot/usr/lib/x86_64-linux-gnu/pkgconfig/wayland-*.pc /workspace/sysroot/usr/lib/x86_64-linux-gnu/pkgconfig/libffi.pc; do
+    sed -i 's|^prefix=/usr$|prefix=/workspace/sysroot/usr|' "$metadata"
+done
 . ./tools/cloud/env.sh
 mkdir -p /workspace/.cache/mesa
 if [ ! -d reference/multiplayer-java/.git ]; then

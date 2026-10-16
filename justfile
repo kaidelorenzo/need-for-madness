@@ -28,6 +28,10 @@ oracle:
 cloud-smoke:
     sh tools/cloud/smoke.sh
 
+# Render via native Wayland in the managed cloud environment.
+cloud-smoke-wayland:
+    sh tools/cloud/smoke-wayland.sh
+
 # Refresh compatible resolutions. Pinned manifest/toolchain upgrades need review.
 update:
     cargo update

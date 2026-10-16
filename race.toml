@@ -34,3 +34,4 @@ volume = 0.7
 width = 1280
 height = 720
 fullscreen = false # F11 toggles borderless fullscreen on the current monitor.
+camera_zoom = 1.0 # 0.5..2; optical zoom, independent of OS scaling.

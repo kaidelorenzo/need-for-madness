@@ -44,6 +44,9 @@ fn main() -> Result<AppExit, Box<dyn std::error::Error>> {
             }),
             ..default()
         }))
+        .insert_resource(presentation::CameraSettings {
+            zoom: display.camera_zoom,
+        })
         .add_plugins((
             content::ContentPlugin,
             race::RacePlugin {

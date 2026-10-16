@@ -83,6 +83,30 @@ follow different trajectories and miss checkpoints that the 30 Hz recording
 passes. Rendering interpolates between simulation states; camera smoothing uses
 elapsed time.
 
+## Desktop platforms
+
+Initial targets are **Windows**, **Linux Wayland**, and **macOS**. Bevy/winit
+provides native windowing, input, fullscreen, and display scaling; rendering uses
+wgpu's native backends (Direct3D 12, Vulkan, and Metal). Linux builds enable both
+Wayland and X11, with backend selection left to winit and the desktop session.
+No XWayland session is required. Web/mobile targets are not currently configured.
+
+On Debian/Ubuntu, building needs `libasound2-dev libwayland-dev libxkbcommon-dev`
+and a suitable graphics driver. Windows/macOS use their native platform libraries.
+CI tests debug/release simulations on all three OSes and builds application
+binaries on each. Linux also renders a six-second race smoke test through Weston with
+`DISPLAY` unset, so native Wayland is exercised without an X11 fallback:
+
+```sh
+# Install weston and mesa-vulkan-drivers for a headless Linux smoke run.
+sh tools/smoke-wayland.sh
+# Managed cloud checkout, using its user-local dependencies:
+sh tools/cloud/smoke-wayland.sh
+```
+
+A configured CI matrix is not a claim that interactive Windows/macOS display,
+audio, and monitor switching have been verified; those still need native runs.
+
 ## Display sizes
 
 The resizable window defaults to **1280×720 logical pixels**, with no aspect-ratio
@@ -96,6 +120,7 @@ each client:
 width = 1280
 height = 720
 fullscreen = false
+camera_zoom = 1.0 # 0.5..2; larger values zoom in.
 ```
 
 Below **960×540 logical pixels**, only a “Window too small” message appears;
@@ -110,6 +135,13 @@ when moving between monitors. UI pixels are logical pixels: at 200% scaling,
 scale override or second application zoom multiplier. Larger resolutions and
 arbitrary aspect ratios depend on the display/GPU and rendering cost. VSync
 targets the display refresh rate; `race.tick_hz` remains independent.
+
+The 3D view already fills the window: car sizes scale with viewport height and
+the camera adapts its horizontal field of view to the aspect ratio. DPI scaling
+changes pixel density, not the portion of the world you can see. `camera_zoom`
+is a separate optical setting: 1.0 preserves the default 45-degree vertical field
+of view, and 2.0 doubles projected object size. This affects neither camera chase
+motion nor physics, and has the same meaning on every platform.
 
 ## Audio
 

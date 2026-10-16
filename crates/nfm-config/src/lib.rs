@@ -42,6 +42,8 @@ pub struct Display {
     pub width: u32,
     pub height: u32,
     pub fullscreen: bool,
+    /// Optical zoom independent of OS pixel density, 0.5..2.
+    pub camera_zoom: f32,
 }
 impl Default for Display {
     fn default() -> Self {
@@ -49,6 +51,7 @@ impl Default for Display {
             width: 1280,
             height: 720,
             fullscreen: false,
+            camera_zoom: 1.0,
         }
     }
 }
@@ -177,6 +180,11 @@ impl Config {
         }
         if config.client.display.width == 0 || config.client.display.height == 0 {
             return Err(Error::Invalid("client.display dimensions must be positive"));
+        }
+        if !config.client.display.camera_zoom.is_finite()
+            || !(0.5..=2.0).contains(&config.client.display.camera_zoom)
+        {
+            return Err(Error::Invalid("client.display.camera_zoom must be 0.5..2"));
         }
         let bots = usize::from(config.race.bots);
         if (!config.race.ai.is_empty()
