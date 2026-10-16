@@ -188,6 +188,13 @@ It owns disposable mesh/material caches and never creates physics definitions.
 Pointer identity is allowed only as a render-cache key, never a content hash or
 simulation decision.
 
+The application owns a non-authoritative start sequence around the simulation.
+Offline races count down immediately; network races first wait for the GGRS
+session. While `3`, `2`, or `1` is shown, neither the human nor AI simulation is
+stepped. `GO!` starts simulation and remains briefly visible. The effect
+controller voices phase transitions from the bundled countdown samples. This
+local flow state never enters rollback snapshots or legacy movement code.
+
 The first seven original starting positions are retained. Additional players use
 a stable grid behind them, avoiding the original eighth slot's duplicate start.
 Repair entry triggers one reset per visit, with damage and geometry restored

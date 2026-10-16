@@ -106,6 +106,7 @@ impl Plugin for PresentationPlugin {
                 present,
                 camera,
                 hud,
+                countdown_hud,
                 exit,
             )
                 .chain()
@@ -154,6 +155,8 @@ impl ModelSurface {
 pub(super) struct ChaseCamera;
 #[derive(Component)]
 pub(super) struct RaceHud;
+#[derive(Component)]
+pub(super) struct CountdownHud;
 
 pub(super) fn setup(
     mut commands: Commands,
@@ -210,6 +213,26 @@ pub(super) fn setup(
             top: px(18),
             left: px(22),
             right: px(22),
+            ..default()
+        },
+    ));
+    commands.spawn((
+        Text::new(""),
+        CountdownHud,
+        TextFont {
+            font_size: bevy::text::FontSize::Px(96.0),
+            ..default()
+        },
+        TextColor(Color::srgb(1.0, 0.82, 0.2)),
+        TextLayout::justify(Justify::Center),
+        TextShadow {
+            offset: Vec2::splat(4.0),
+            color: Color::srgba(0.0, 0.0, 0.0, 0.8),
+        },
+        Node {
+            position_type: PositionType::Absolute,
+            top: percent(30),
+            width: percent(100),
             ..default()
         },
     ));
@@ -623,6 +646,19 @@ pub(super) fn hud(race: Res<Race>, track: Res<Track>, mut text: Query<&mut Text,
             car.physics.speed.abs(),
             car.physics.power
         );
+    }
+}
+
+fn countdown_hud(
+    race: Res<Race>,
+    mut text: Query<&mut Text, (With<CountdownHud>, Without<RaceHud>)>,
+) {
+    let label = race
+        .start
+        .label(race.definition.tick_hz())
+        .unwrap_or_default();
+    for mut text in &mut text {
+        text.0.clone_from(&label);
     }
 }
 fn painted_color(polygon: &nfm_sim::model::Polygon, paint: Option<CarPaint>) -> [u8; 3] {

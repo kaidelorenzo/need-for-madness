@@ -178,6 +178,7 @@ struct EventObserver {
     frame: Option<u32>,
     previous: Option<CarSnapshot>,
     last_impact: Option<u32>,
+    start_label: Option<String>,
 }
 impl EventObserver {
     fn observe(&mut self, frame: u32, car: &CarSnapshot, hz: u32) -> Vec<&'static str> {
@@ -229,6 +230,22 @@ fn events(
     let Some(race) = race.filter(|race| race.error.is_none()) else {
         return;
     };
+    let mut budget = 8_usize.saturating_sub(voices.iter().count());
+    let start_label = race.start.label(race.definition.tick_hz());
+    if observer.start_label != start_label {
+        observer.start_label.clone_from(&start_label);
+        if let Some(sample) = countdown_sample(start_label.as_deref())
+            && budget > 0
+        {
+            budget -= 1;
+            commands.spawn((
+                EffectVoice,
+                OneShot,
+                AudioPlayer(sounds.handles[sample].clone()),
+                sounds.settings(false),
+            ));
+        }
+    }
     let Some(player) = local_player(&race) else {
         return;
     };
@@ -255,7 +272,6 @@ fn events(
             ));
         }
     };
-    let mut budget = 8_usize.saturating_sub(voices.iter().count());
     match &race.mode {
         Mode::Offline(_) => {
             if let Some(car) = race.current.cars.get(player) {
@@ -283,6 +299,16 @@ fn events(
                 }
             }
         }
+    }
+}
+
+fn countdown_sample(label: Option<&str>) -> Option<&'static str> {
+    match label {
+        Some("3") => Some("three.wav"),
+        Some("2") => Some("two.wav"),
+        Some("1") => Some("one.wav"),
+        Some("GO!") => Some("go.wav"),
+        _ => None,
     }
 }
 fn mute(
@@ -326,6 +352,14 @@ mod tests {
                 "{name}"
             );
         }
+    }
+    #[test]
+    fn countdown_labels_select_the_original_voice_samples() {
+        assert_eq!(countdown_sample(Some("3")), Some("three.wav"));
+        assert_eq!(countdown_sample(Some("2")), Some("two.wav"));
+        assert_eq!(countdown_sample(Some("1")), Some("one.wav"));
+        assert_eq!(countdown_sample(Some("GO!")), Some("go.wav"));
+        assert_eq!(countdown_sample(None), None);
     }
     #[test]
     fn confirmed_events_do_not_repeat_on_replay_or_duplicate_boundaries() {

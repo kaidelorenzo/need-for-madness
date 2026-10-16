@@ -1,7 +1,7 @@
 //! Window policy is local presentation. Bevy/winit tracks the OS scale factor;
 //! UI dimensions and minimum size are logical pixels, never physical pixels.
 #![allow(clippy::needless_pass_by_value)]
-use crate::presentation::{ChaseCamera, RaceHud};
+use crate::presentation::{ChaseCamera, CountdownHud, RaceHud};
 use bevy::{
     camera::ClearColorConfig,
     prelude::*,
@@ -66,7 +66,7 @@ fn setup(mut commands: Commands) {
 fn too_small(window: &Window) -> bool {
     window.width() < MIN_WIDTH || window.height() < MIN_HEIGHT
 }
-type SizeDependentUi = Or<(With<TooSmall>, With<RaceHud>)>;
+type SizeDependentUi = Or<(With<TooSmall>, With<RaceHud>, With<CountdownHud>)>;
 fn adapt(
     windows: Query<&Window, With<PrimaryWindow>>,
     mut cameras: Query<&mut Camera, With<ChaseCamera>>,

@@ -85,6 +85,11 @@ retain their original simulation-time cadence. GGRS predicts about 250 ms ahead
 missing inputs while networking continues. Peers and the coordinator must select
 the same rate.
 
+The game holds cars and AI on the grid for a three-second local start sequence,
+then displays and voices `GO!` while simulation begins. Network races wait until
+the rollback session is running before starting that countdown; smoke tests skip
+presentation delays.
+
 30 Hz remains the Java fidelity baseline. Higher-rate handling is experimental:
 normal driving is covered by equal-time tests, but jump-heavy recordings can
 follow different trajectories and miss checkpoints that the 30 Hz recording

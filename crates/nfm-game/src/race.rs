@@ -25,10 +25,73 @@ pub(super) struct Race {
     pub(super) definition: Arc<nfm_sim::definition::RaceDefinition>,
     pub(super) smoke: bool,
     pub(super) captured: bool,
+    pub(super) start: StartSequence,
 }
 pub(super) enum Mode {
     Offline(Box<Simulation>),
     Online(Box<Client>),
+}
+
+#[derive(Clone, Copy, Debug, PartialEq, Eq)]
+pub(super) enum StartSequence {
+    Waiting,
+    Countdown { ticks_left: u32 },
+    Go { ticks_left: u32 },
+    Running,
+}
+impl StartSequence {
+    fn new(online: bool, smoke: bool, tick_hz: u32) -> Self {
+        if smoke {
+            Self::Running
+        } else if online {
+            Self::Waiting
+        } else {
+            Self::Countdown {
+                ticks_left: tick_hz * 3,
+            }
+        }
+    }
+
+    fn advance(&mut self, ready: bool, tick_hz: u32) -> bool {
+        match self {
+            Self::Waiting if ready => {
+                *self = Self::Countdown {
+                    ticks_left: tick_hz * 3,
+                };
+                false
+            }
+            Self::Waiting => false,
+            Self::Countdown { ticks_left } if *ticks_left > 1 => {
+                *ticks_left -= 1;
+                false
+            }
+            Self::Countdown { .. } => {
+                *self = Self::Go {
+                    ticks_left: tick_hz,
+                };
+                true
+            }
+            Self::Go { ticks_left } if *ticks_left > 1 => {
+                *ticks_left -= 1;
+                true
+            }
+            Self::Go { .. } => {
+                *self = Self::Running;
+                true
+            }
+            Self::Running => true,
+        }
+    }
+
+    pub(super) fn label(self, tick_hz: u32) -> Option<String> {
+        match self {
+            Self::Waiting | Self::Running => None,
+            Self::Countdown { ticks_left } => {
+                Some(((ticks_left.saturating_sub(1)) / tick_hz + 1).to_string())
+            }
+            Self::Go { .. } => Some("GO!".into()),
+        }
+    }
 }
 
 #[derive(Clone, Resource)]
@@ -161,6 +224,7 @@ impl RacePlugin {
         } else {
             Mode::Offline(Box::new(Simulation::from_definition(&definition)))
         };
+        let start = StartSequence::new(self.server.is_some(), self.smoke, definition.tick_hz());
         Ok(Race {
             mode,
             previous: initial.clone(),
@@ -169,6 +233,7 @@ impl RacePlugin {
             definition,
             smoke: self.smoke,
             captured: false,
+            start,
         })
     }
 }
@@ -204,6 +269,15 @@ fn poll_network(mut race: ResMut<Race>) {
 }
 fn tick(local: Res<LocalInput>, mut race: ResMut<Race>) {
     if race.error.is_some() {
+        return;
+    }
+    let ready = match &race.mode {
+        Mode::Offline(_) => true,
+        Mode::Online(client) => client.started(),
+    };
+    let tick_hz = race.definition.tick_hz();
+    if !race.start.advance(ready, tick_hz) {
+        race.previous = race.current.clone();
         return;
     }
     let target = race.definition.tick_hz() * 6;
@@ -295,5 +369,42 @@ pub(super) fn exit(
             );
         }
         app_exit.write(AppExit::Success);
+    }
+}
+
+#[cfg(test)]
+mod tests {
+    use super::StartSequence;
+
+    #[test]
+    fn offline_countdown_holds_simulation_for_three_seconds() {
+        let mut start = StartSequence::new(false, false, 120);
+        assert_eq!(start.label(120).as_deref(), Some("3"));
+        for _ in 0..120 {
+            assert!(!start.advance(true, 120));
+        }
+        assert_eq!(start.label(120).as_deref(), Some("2"));
+        for _ in 0..120 {
+            assert!(!start.advance(true, 120));
+        }
+        assert_eq!(start.label(120).as_deref(), Some("1"));
+        for _ in 0..119 {
+            assert!(!start.advance(true, 120));
+        }
+        assert!(start.advance(true, 120));
+        assert_eq!(start.label(120).as_deref(), Some("GO!"));
+    }
+
+    #[test]
+    fn online_countdown_waits_for_the_session_and_smoke_skips_it() {
+        let mut online = StartSequence::new(true, false, 60);
+        assert!(!online.advance(false, 60));
+        assert_eq!(online, StartSequence::Waiting);
+        assert!(!online.advance(true, 60));
+        assert_eq!(online.label(60).as_deref(), Some("3"));
+
+        let mut smoke = StartSequence::new(false, true, 120);
+        assert!(smoke.advance(true, 120));
+        assert_eq!(smoke, StartSequence::Running);
     }
 }

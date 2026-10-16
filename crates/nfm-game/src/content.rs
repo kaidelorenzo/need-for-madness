@@ -305,6 +305,7 @@ mod tests {
             let mut app = app(options);
             assert!(!app.world().contains_resource::<Race>());
             wait_for(&mut app, World::contains_resource::<Race>);
+            app.world_mut().resource_mut::<Race>().start = crate::race::StartSequence::Running;
             assert_eq!(
                 app.world().resource::<Race>().definition.fingerprint(),
                 definition.fingerprint()
@@ -333,6 +334,7 @@ mod tests {
                 .unwrap();
             let mut app = app(config.race);
             wait_for(&mut app, World::contains_resource::<Race>);
+            app.world_mut().resource_mut::<Race>().start = crate::race::StartSequence::Running;
             let race = app.world().resource::<Race>();
             assert!(matches!(race.mode, crate::race::Mode::Offline(_)));
             assert_eq!(race.current.cars.len(), definition.cars().len());
