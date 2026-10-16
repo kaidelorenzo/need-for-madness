@@ -289,6 +289,31 @@ cargo run --locked -p nfm-tools -- oracle
 This reads original source and compiles focused adapters. Fixtures are changed
 only with an explicit reference path and `--write`; inspect those changes.
 
+Navigate from the crate that owns the behavior before searching the whole
+workspace:
+
+- `nfm-sim` owns deterministic physics, race rules, AI, rollback state, and the
+  renderer-independent RAD/stage model.
+- `nfm-content` owns embedded/filesystem asset loading and race assembly.
+- `nfm-game` owns hardware input and disposable rendering, camera, UI, and audio.
+- `nfm-net` owns protocol, transport, and GGRS session integration.
+
+Use rust-analyzer definitions and references when a language-server client is
+available; otherwise search exact symbols with `rg` and let `cargo check` resolve
+types and trait errors. During implementation, prefer the narrowest useful check,
+for example `cargo check --locked -p nfm-game` or a filtered crate test. Run the
+quiet full suite once at a completion boundary:
+
+```sh
+cargo test --locked -p nfm-game result --quiet
+cargo test --locked --workspace --quiet
+```
+
+Quiet mode retains failure diagnostics while avoiding a line for every passing
+test. The networking suites bind local UDP sockets, so restricted environments
+must explicitly permit loopback socket access. Do not repeat an unchanged full
+suite after a narrower check has already established the same behavior.
+
 Repository layout:
 
 - `examples/races/`: optional launch examples for solo, bots, and multiplayer.
@@ -299,6 +324,7 @@ environment configuration, outside this repository.
 
 [Architecture](docs/architecture.md) describes ownership and rollback.
 [Physics provenance](docs/physics.md) records source mappings and adaptations.
-The remaining presentation work is tracked in the architecture document. Linux
-validation does not establish mixed-platform determinism; the same replay tests
-must pass on each target platform before that claim can be made.
+The architecture document also records the manual presentation-validation
+checklist. Linux validation does not establish mixed-platform determinism; the
+same replay tests must pass on each target platform before that claim can be
+made.
