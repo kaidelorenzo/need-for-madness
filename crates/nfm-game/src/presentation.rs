@@ -4,6 +4,7 @@
 #![allow(clippy::needless_pass_by_value, clippy::cast_precision_loss)]
 mod camera_shake;
 mod effects;
+mod repair;
 
 use crate::race::{Mode, Race, RaceSystems, exit};
 use bevy::prelude::*;
@@ -108,6 +109,7 @@ impl Plugin for PresentationPlugin {
                 present,
                 effects::emit,
                 effects::animate,
+                repair::animate,
                 camera,
                 follow_atmosphere,
                 hud,
@@ -179,6 +181,7 @@ pub(super) fn setup(
     spawn_clouds(&mut commands, &mut meshes, &mut materials, &track);
     spawn_track(&mut commands, &mut meshes, &mut materials, &track);
     spawn_mountains(&mut commands, &mut meshes, &mut materials, &track);
+    repair::spawn(&mut commands, &mut meshes, &mut materials, &track);
     commands.spawn((
         DirectionalLight {
             illuminance: 18000.0,

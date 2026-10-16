@@ -206,6 +206,13 @@ bursts from state transitions, then integrates and expires them using render
 time. The visual seed is derived from frame and player ID; it never reads or
 advances `PhysicsRandom`.
 
+Repair-station beacons are ordinary Bevy entities built from the immutable
+`RepairStation` list. Emissive rings retain `ContO.electrify`'s reference motion
+rate of 11 degrees per 30 Hz frame, converted to elapsed-time rotation, while
+their flickering lightning meshes use a separate deterministic visual hash. The
+beacons communicate an active repair volume but do not detect entry, consume a
+repair, or access the simulation random stream.
+
 Stage atmosphere declarations are immutable content and participate in the race
 fingerprint. The renderer maps fog color, fade distance, and density to Bevy
 distance fog, while cloud color, coverage, and height drive a procedural layer

@@ -207,7 +207,9 @@ repair pulses, fire, and smoke are disposable render entities. Stage-authored
 fog and cloud parameters drive modern distance fog and procedural clouds.
 Original color, texture, and seeded mountain algorithms supply palettes and
 silhouettes to modern Bevy terrain and horizon meshes without reviving the Java
-painter.
+painter. Repair stations add elapsed-time emissive rings and deterministic
+visual lightning around the original models; authoritative repair entry and
+limits remain in race rules.
 Original soundtrack and sound effect samples are played separately through Bevy
 audio with a new presentation controller. Procedural piles retain original
 seeded geometry and collisions with simplified presentation colors. The new

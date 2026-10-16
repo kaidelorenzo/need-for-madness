@@ -93,7 +93,9 @@ presentation delays.
 Race snapshots also drive disposable modern effects: impacts emit sparks, skids
 lift dust, repairs release a cyan pulse, and destroyed cars emit fire and smoke.
 Their directions are deterministically seeded presentation data and never consume
-simulation RNG or enter rollback state.
+simulation RNG or enter rollback state. Authored repair stations carry continuous
+emissive rings and visual-only lightning; their time-based rotation retains the
+original ring speed without coupling the animation to simulation ticks.
 
 Snapshot damage also drives progressive paint wear. The renderer combines the
 authoritative deformed geometry with normalized darkening and desaturation while
