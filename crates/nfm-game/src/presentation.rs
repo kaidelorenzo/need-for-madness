@@ -218,6 +218,7 @@ pub(super) fn setup(
         },
         stage_fog(&track),
         ChaseCamera,
+        bevy::audio::SpatialListener::new(0.4),
         ImpactShake::default(),
         Transform::from_xyz(-3.0, 6.0, -12.0).looking_at(Vec3::ZERO, Vec3::Y),
     ));

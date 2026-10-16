@@ -110,14 +110,17 @@ and differences from Java's mixer.
 
 Sound effects use a separate embedded WAV source and Bevy's standard decoder.
 Continuous engine/air/skid layers read the local predicted car once per display
-frame. A fixed-step observer compares local car state at monotonically increasing
-confirmed saved boundaries online (each completed step offline), then spawns
-bounded, automatically despawning one-shot voices. Rollback schedules never
-contain audio systems. The observer does not change simulation state or consume
-its RNG. It derives impact sounds from damage changes rather than copying Java's
-render/audio callbacks. Available GGRS history is bounded; skipped intermediate
-boundaries can lose transient presentation events. Music and effects have
-independent local gain/mute settings and do not affect content fingerprints.
+frame. Nearby opponents add positional engine loops, culled outside a bounded
+radius; the chase camera is the single spatial listener. A fixed-step observer
+compares car state at monotonically increasing confirmed saved boundaries online
+(each completed step offline), then spawns bounded, automatically despawning
+one-shot voices. Local feedback remains centered while nearby opponent impacts
+play from their world positions. Rollback schedules never contain audio systems.
+The observer does not change simulation state or consume its RNG. It derives
+impact sounds from damage changes rather than copying Java's render/audio
+callbacks. Available GGRS history is bounded; skipped intermediate boundaries
+can lose transient presentation events. Music and effects have independent local
+gain/mute settings and do not affect content fingerprints.
 
 Display policy lives outside the simulation. A separate UI camera renders the
 HUD and size warning; below the logical 960×540 minimum the race camera is
@@ -253,7 +256,8 @@ produce ordinary input frames. No AI implementation is required by this layer.
 
 ## One tick
 
-The default tick rate is 30 Hz, configurable with `race.tick_hz` from 30 to 240.
+The no-config game launch defaults to 120 Hz; `race.tick_hz` is configurable from
+30 to 240 Hz.
 The fixed delta is represented as `30 / tick_hz` in legacy-frame units. Movement,
 forces and continuous controls use this scale. Integer clock boundaries retain
 the original cadence for discrete steering/chassis recurrences, stunt counters,
@@ -406,8 +410,6 @@ a qualification target until the same tests pass on every target.
 
 ## Remaining presentation work
 
-- Spatialize nearby opponent engine and impact audio; current effects are mixed
-  for the local car.
 - Replace the minimal finish, elimination, and destruction HUD treatment with
   modern in-race transitions, without adding menus or rollback state.
 - Perform an interactive rendered-frame review across representative cars,

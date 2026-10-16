@@ -11,7 +11,7 @@ use bevy::{
         AssetSourceBuilder,
         memory::{Dir, MemoryAssetReader},
     },
-    audio::{AudioSinkPlayback, Volume},
+    audio::{AudioSinkPlayback, SpatialAudioSink, SpatialScale, Volume},
     prelude::*,
 };
 use nfm_config::Effects;
@@ -70,18 +70,34 @@ impl Sounds {
             }
         }
     }
+    fn spatial_settings(&self, looping: bool) -> PlaybackSettings {
+        self.settings(looping)
+            .with_spatial(true)
+            // Race geometry uses hundredths of a legacy unit. Compressing Bevy
+            // world positions gives useful panning without silencing a nearby car.
+            .with_spatial_scale(SpatialScale::new(0.05))
+    }
 }
 #[derive(Component)]
 struct EffectVoice;
 #[derive(Component)]
 struct ContinuousVoice {
     layer: Layer,
+    player: u8,
     sample: String,
+    spatial: bool,
 }
 #[derive(Clone, Copy, PartialEq, Eq)]
 enum Layer {
     Engine,
     Surface,
+}
+const NEARBY_OPPONENT_DISTANCE: f32 = 80.0;
+
+#[allow(clippy::cast_precision_loss)]
+fn audio_position(car: &CarSnapshot) -> Vec3 {
+    let [x, y, z] = car.world_pose().position;
+    Vec3::new(x as f32, y as f32, z as f32) * 0.01
 }
 #[derive(Component)]
 struct OneShot;
@@ -130,47 +146,93 @@ fn continuous(
     race: Option<Res<Race>>,
     launch: Res<RacePlugin>,
     sounds: Res<Sounds>,
-    voices: Query<(Entity, &ContinuousVoice)>,
+    mut voices: Query<(Entity, &ContinuousVoice, &mut Transform)>,
 ) {
-    let desired = race
+    let mut desired = race
         .as_ref()
         .filter(|race| race.error.is_none())
-        .and_then(|race| {
-            let player = local_player(race)?;
-            let car = race.current.cars.get(player)?;
-            #[allow(clippy::cast_precision_loss)]
-            let max_speed = race.definition.cars().get(player)?.spec().swits[2] as f32;
-            Some(loop_samples(
-                car,
-                engine_bank(&launch.options.cars, player),
-                max_speed,
-            ))
-        })
-        .unwrap_or([None, None]);
-    for (layer, wanted) in [Layer::Engine, Layer::Surface].into_iter().zip(desired) {
-        let mut retained = false;
-        for (entity, voice) in &voices {
-            if voice.layer != layer {
-                continue;
-            }
-            if wanted.as_ref() == Some(&voice.sample) {
-                retained = true;
-            } else {
-                commands.entity(entity).despawn();
-            }
-        }
-        if !retained && let Some(sample) = wanted {
-            commands.spawn((
-                EffectVoice,
-                ContinuousVoice {
-                    layer,
-                    sample: sample.clone(),
-                },
-                AudioPlayer(sounds.handles[&sample].clone()),
-                sounds.settings(true),
-            ));
+        .and_then(|race| desired_loops(race, &launch.options.cars))
+        .unwrap_or_default();
+    for (entity, voice, mut transform) in &mut voices {
+        let wanted = desired.iter_mut().find(|wanted| {
+            wanted.player == voice.player && wanted.layer == voice.layer && !wanted.retained
+        });
+        if let Some(wanted) =
+            wanted.filter(|wanted| wanted.sample == voice.sample && wanted.spatial == voice.spatial)
+        {
+            wanted.retained = true;
+            transform.translation = wanted.position;
+        } else {
+            commands.entity(entity).despawn();
         }
     }
+    for wanted in desired.into_iter().filter(|wanted| !wanted.retained) {
+        let settings = if wanted.spatial {
+            sounds.spatial_settings(true)
+        } else {
+            sounds.settings(true)
+        };
+        commands.spawn((
+            EffectVoice,
+            ContinuousVoice {
+                layer: wanted.layer,
+                player: wanted.player,
+                sample: wanted.sample.clone(),
+                spatial: wanted.spatial,
+            },
+            AudioPlayer(sounds.handles[&wanted.sample].clone()),
+            settings,
+            Transform::from_translation(wanted.position),
+        ));
+    }
+}
+
+struct DesiredLoop {
+    layer: Layer,
+    player: u8,
+    sample: String,
+    spatial: bool,
+    position: Vec3,
+    retained: bool,
+}
+
+fn desired_loops(race: &Race, names: &[String]) -> Option<Vec<DesiredLoop>> {
+    let local = local_player(race)?;
+    let local_car = race.current.cars.get(local)?;
+    let local_position = audio_position(local_car);
+    let mut desired = Vec::new();
+    for (index, car) in race.current.cars.iter().enumerate() {
+        #[allow(clippy::cast_precision_loss)]
+        let max_speed = race.definition.cars().get(index)?.spec().swits[2] as f32;
+        let samples = loop_samples(car, engine_bank(names, index), max_speed);
+        let position = audio_position(car);
+        if index == local {
+            for (layer, sample) in [Layer::Engine, Layer::Surface].into_iter().zip(samples) {
+                if let Some(sample) = sample {
+                    desired.push(DesiredLoop {
+                        layer,
+                        player: car.id.0,
+                        sample,
+                        spatial: false,
+                        position: Vec3::ZERO,
+                        retained: false,
+                    });
+                }
+            }
+        } else if position.distance(local_position) <= NEARBY_OPPONENT_DISTANCE
+            && let Some(sample) = samples[0].clone()
+        {
+            desired.push(DesiredLoop {
+                layer: Layer::Engine,
+                player: car.id.0,
+                sample,
+                spatial: true,
+                position,
+                retained: false,
+            });
+        }
+    }
+    Some(desired)
 }
 
 #[derive(Resource, Default)]
@@ -178,6 +240,9 @@ struct EventObserver {
     frame: Option<u32>,
     previous: Option<CarSnapshot>,
     last_impact: Option<u32>,
+    opponent_frame: Option<u32>,
+    opponent_damage: BTreeMap<u8, i32>,
+    last_opponent_impact: BTreeMap<u8, u32>,
     start_label: Option<String>,
 }
 impl EventObserver {
@@ -219,6 +284,50 @@ impl EventObserver {
         self.previous = Some(car.clone());
         samples
     }
+    fn observe_opponents(
+        &mut self,
+        frame: u32,
+        cars: &[CarSnapshot],
+        local: usize,
+        hz: u32,
+    ) -> Vec<SpatialImpact> {
+        if self.opponent_frame.is_some_and(|last| frame <= last) {
+            return Vec::new();
+        }
+        self.opponent_frame = Some(frame);
+        let mut impacts = Vec::new();
+        for (index, car) in cars.iter().enumerate() {
+            if index == local {
+                continue;
+            }
+            let previous = self.opponent_damage.insert(car.id.0, car.physics.hitmag);
+            let Some(damage) = previous.map(|old| car.physics.hitmag.saturating_sub(old)) else {
+                continue;
+            };
+            let ready = self
+                .last_opponent_impact
+                .get(&car.id.0)
+                .is_none_or(|last| frame.saturating_sub(*last) >= (hz / 10).max(1));
+            if damage > 0 && ready {
+                impacts.push(SpatialImpact {
+                    sample: if damage >= 170 {
+                        "crash1.wav"
+                    } else {
+                        "lowcrash1.wav"
+                    },
+                    position: audio_position(car),
+                });
+                self.last_opponent_impact.insert(car.id.0, frame);
+            }
+        }
+        impacts
+    }
+}
+
+#[derive(Clone, Copy, Debug, PartialEq)]
+struct SpatialImpact {
+    sample: &'static str,
+    position: Vec3,
 }
 fn events(
     mut commands: Commands,
@@ -256,9 +365,13 @@ fn events(
         && let Some(car) = race.previous.cars.get(player)
     {
         observer.observe(0, car, race.definition.tick_hz());
+        observer.observe_opponents(0, &race.previous.cars, player, race.definition.tick_hz());
     }
     let last_observed = observer.frame;
-    let mut emit = |frame, car: &CarSnapshot, budget: &mut usize| {
+    let mut emit = |frame, cars: &[CarSnapshot], budget: &mut usize| {
+        let Some(car) = cars.get(player) else {
+            return;
+        };
         for sample in observer.observe(frame, car, race.definition.tick_hz()) {
             if *budget == 0 {
                 break;
@@ -271,12 +384,24 @@ fn events(
                 sounds.settings(false),
             ));
         }
+        let local_position = audio_position(car);
+        for impact in observer.observe_opponents(frame, cars, player, race.definition.tick_hz()) {
+            if *budget == 0 || local_position.distance(impact.position) > NEARBY_OPPONENT_DISTANCE {
+                continue;
+            }
+            *budget -= 1;
+            commands.spawn((
+                EffectVoice,
+                OneShot,
+                AudioPlayer(sounds.handles[impact.sample].clone()),
+                sounds.spatial_settings(false),
+                Transform::from_translation(impact.position),
+            ));
+        }
     };
     match &race.mode {
         Mode::Offline(_) => {
-            if let Some(car) = race.current.cars.get(player) {
-                emit(race.current.frame, car, &mut budget);
-            }
+            emit(race.current.frame, &race.current.cars, &mut budget);
         }
         Mode::Online(client) => {
             let Some(session) = client.session() else {
@@ -292,10 +417,8 @@ fn events(
                 .map_or(end.saturating_sub(255), |frame| frame.saturating_add(1))
                 .max(end.saturating_sub(255));
             for frame in start..=end {
-                if let Some(snapshot) = session.confirmed_snapshot(frame)
-                    && let Some(car) = snapshot.cars.get(player)
-                {
-                    emit(frame, car, &mut budget);
+                if let Some(snapshot) = session.confirmed_snapshot(frame) {
+                    emit(frame, &snapshot.cars, &mut budget);
                 }
             }
         }
@@ -314,20 +437,29 @@ fn countdown_sample(label: Option<&str>) -> Option<&'static str> {
 fn mute(
     keys: Res<ButtonInput<KeyCode>>,
     mut sounds: ResMut<Sounds>,
-    mut voices: Query<(Option<&mut AudioSink>, &mut PlaybackSettings), With<EffectVoice>>,
+    mut settings: Query<&mut PlaybackSettings, With<EffectVoice>>,
+    mut regular: Query<&mut AudioSink, With<EffectVoice>>,
+    mut spatial: Query<&mut SpatialAudioSink, With<EffectVoice>>,
 ) {
     if !keys.just_pressed(KeyCode::KeyN) {
         return;
     }
     sounds.muted = !sounds.muted;
-    for (sink, mut settings) in &mut voices {
+    for mut settings in &mut settings {
         settings.muted = sounds.muted;
-        if let Some(mut sink) = sink {
-            if sounds.muted {
-                sink.mute();
-            } else {
-                sink.unmute();
-            }
+    }
+    for mut sink in &mut regular {
+        if sounds.muted {
+            sink.mute();
+        } else {
+            sink.unmute();
+        }
+    }
+    for mut sink in &mut spatial {
+        if sounds.muted {
+            sink.mute();
+        } else {
+            sink.unmute();
         }
     }
 }
@@ -398,6 +530,28 @@ mod tests {
             car.physics.hitmag += 20;
             assert_eq!(observer.observe(1 + hz / 10, &car, hz), ["lowcrash1.wav"]);
         }
+    }
+    #[test]
+    fn opponent_impacts_are_positional_confirmed_events() {
+        let mut observer = EventObserver::default();
+        let local = car();
+        let mut opponent = local.clone();
+        opponent.id = nfm_sim::race::PlayerId(1);
+        opponent.body.x = 2_000;
+        let mut cars = vec![local, opponent];
+
+        assert!(observer.observe_opponents(0, &cars, 0, 120).is_empty());
+        cars[1].physics.hitmag += 200;
+        assert_eq!(
+            observer.observe_opponents(1, &cars, 0, 120),
+            [SpatialImpact {
+                sample: "crash1.wav",
+                position: audio_position(&cars[1]),
+            }]
+        );
+        assert!(observer.observe_opponents(1, &cars, 0, 120).is_empty());
+        cars[1].physics.hitmag += 20;
+        assert!(observer.observe_opponents(2, &cars, 0, 120).is_empty());
     }
     #[test]
     fn continuous_layers_follow_state_and_stop_at_destruction() {
