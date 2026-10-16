@@ -6,6 +6,7 @@ mod camera_shake;
 mod checkpoint;
 mod effects;
 mod repair;
+mod result;
 
 use crate::race::{Mode, Race, RaceSystems, exit};
 use bevy::prelude::*;
@@ -115,6 +116,7 @@ impl Plugin for PresentationPlugin {
                 effects::animate,
                 repair::animate,
                 checkpoint::animate,
+                result::animate,
                 camera,
                 follow_atmosphere,
                 hud,
@@ -258,6 +260,7 @@ pub(super) fn setup(
             ..default()
         },
     ));
+    result::prepare(&mut commands);
 }
 
 fn spawn_clouds(
@@ -742,10 +745,8 @@ pub(super) fn hud(race: Res<Race>, track: Res<Track>, mut text: Query<&mut Text,
     } else {
         "Local race".into()
     };
-    let line = if car.physics.is_destroyed() {
-        "WASTED".into()
-    } else if car.progress.finished_at.is_some() {
-        "RACE FINISHED".into()
+    let line = if car.physics.is_destroyed() || car.progress.finished_at.is_some() {
+        String::new()
     } else {
         format!(
             "LAP {} / {}    CHECKPOINT {} / {}",
@@ -770,20 +771,9 @@ pub(super) fn hud(race: Res<Race>, track: Res<Track>, mut text: Query<&mut Text,
         .iter()
         .position(|id| *id == car.id)
         .map_or(1, |n| n + 1);
-    let outcome = match race.current.race.outcome {
-        nfm_sim::race::Outcome::Racing => String::new(),
-        nfm_sim::race::Outcome::Draw => " | No survivors".into(),
-        nfm_sim::race::Outcome::Won { player, by } => {
-            let reason = match by {
-                nfm_sim::race::Victory::Race => "finishes first",
-                nfm_sim::race::Victory::Elimination => "is the last car running",
-            };
-            format!(" | Player {} {reason}", player.0 + 1)
-        }
-    };
     for mut text in &mut text {
         text.0 = format!(
-            "{} | Position {rank}/{} | Damage {damage:02.0}%{outcome}\n{line}\nSpeed {:03.0}    Power {:02.0}\n{status}\n\nWASD / arrows | Drive\nSpace | Handbrake / air stunts    Esc | Quit\nM | Mute music    N | Mute effects    F11 | Fullscreen",
+            "{} | Position {rank}/{} | Damage {damage:02.0}%\n{line}\nSpeed {:03.0}    Power {:02.0}\n{status}\n\nWASD / arrows | Drive\nSpace | Handbrake / air stunts    Esc | Quit\nM | Mute music    N | Mute effects    F11 | Fullscreen",
             track.name,
             race.current.cars.len(),
             car.physics.speed.abs(),

@@ -217,6 +217,12 @@ bursts from state transitions, then integrates and expires them using render
 time. The visual seed is derived from frame and player ID; it never reads or
 advances `PhysicsRandom`.
 
+Finish, elimination, destruction, opponent victory, and draw states use a
+dedicated in-race overlay instead of being appended to the telemetry HUD. The
+overlay derives its message and winner context from the authoritative outcome,
+then performs its fade, scale, and subtle hold pulse using render time. Switching
+or replaying snapshots cannot feed animation state back into simulation.
+
 Repair-station beacons are ordinary Bevy entities built from the immutable
 `RepairStation` list. Emissive rings retain `ContO.electrify`'s reference motion
 rate of 11 degrees per 30 Hz frame, converted to elapsed-time rotation, while
@@ -410,8 +416,6 @@ a qualification target until the same tests pass on every target.
 
 ## Remaining presentation work
 
-- Replace the minimal finish, elimination, and destruction HUD treatment with
-  modern in-race transitions, without adding menus or rollback state.
 - Perform an interactive rendered-frame review across representative cars,
   stages, damage states, repair stations, and checkpoint types. There is no
   automated graphical smoke-test harness at present.
