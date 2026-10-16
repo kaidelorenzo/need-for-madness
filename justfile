@@ -24,10 +24,6 @@ check:
 oracle:
     cargo run --locked -p nfm-tools -- oracle
 
-# Render through a temporary native Wayland compositor on Linux.
-smoke:
-    sh scripts/smoke-wayland.sh
-
 # Refresh compatible resolutions. Pinned manifest/toolchain upgrades need review.
 update:
     cargo update

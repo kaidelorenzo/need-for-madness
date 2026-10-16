@@ -89,8 +89,7 @@ the same rate.
 
 The game holds cars and AI on the grid for a three-second local start sequence,
 then displays and voices `GO!` while simulation begins. Network races wait until
-the rollback session is running before starting that countdown; smoke tests skip
-presentation delays.
+the rollback session is running before starting that countdown.
 
 Race snapshots also drive disposable modern effects: impacts emit sparks, skids
 lift dust, repairs release a cyan pulse, and destroyed cars emit fire and smoke.
@@ -290,23 +289,9 @@ cargo run --locked -p nfm-tools -- oracle
 This reads original source and compiles focused adapters. Fixtures are changed
 only with an explicit reference path and `--write`; inspect those changes.
 
-For a graphical smoke test in a Linux Wayland session, run:
-
-```sh
-cargo run --locked -p nfm-game -- examples/races/smoke.toml
-```
-
-For a headless graphical run, install Weston and a Vulkan software driver (for
-example `weston mesa-vulkan-drivers` on Debian/Ubuntu), then run
-`sh scripts/smoke-wayland.sh`. This project script starts a temporary Wayland
-compositor, runs the same smoke configuration, and cleans up afterward. The game
-writes `target/race-smoke.png` and exits after six simulated seconds (180 frames
-at the default rate). No desktop session needs to remain running.
-
 Repository layout:
 
-- `examples/races/`: optional launch examples for solo, bots, multiplayer, and smoke runs.
-- `scripts/`: project development scripts, currently the Linux Wayland smoke runner.
+- `examples/races/`: optional launch examples for solo, bots, and multiplayer.
 - `crates/nfm-tools/oracle/`: Java adapters used by the Rust reference-checking tool.
 
 Machine-specific installation and startup instructions belong to the development
@@ -314,7 +299,6 @@ environment configuration, outside this repository.
 
 [Architecture](docs/architecture.md) describes ownership and rollback.
 [Physics provenance](docs/physics.md) records source mappings and adaptations.
-More advanced AI tactics, spatial opponent audio, painter/rendering effects, and exhaustive original-game replay
-parity are outside the completed single-race foundation. Linux validation does
-not establish mixed-platform determinism; the same replay tests must pass on
-each target platform before that claim can be made.
+The remaining presentation work is tracked in the architecture document. Linux
+validation does not establish mixed-platform determinism; the same replay tests
+must pass on each target platform before that claim can be made.

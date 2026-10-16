@@ -254,7 +254,6 @@ mod tests {
                     options,
                     players: Some(players),
                     server: None,
-                    smoke: false,
                 },
             ));
         app.finish();

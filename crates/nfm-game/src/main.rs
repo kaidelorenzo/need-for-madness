@@ -25,7 +25,6 @@ fn main() -> Result<AppExit, Box<dyn std::error::Error>> {
     let nfm_config::Client {
         connect: server,
         players,
-        smoke,
         music,
         effects,
         display,
@@ -59,7 +58,6 @@ fn main() -> Result<AppExit, Box<dyn std::error::Error>> {
                 options,
                 server,
                 players,
-                smoke,
             },
             presentation::PresentationPlugin,
             display::DisplayPlugin,

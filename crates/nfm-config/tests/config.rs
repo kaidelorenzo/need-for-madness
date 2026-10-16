@@ -8,7 +8,6 @@ fn defaults_and_repository_examples_load() {
     assert_eq!(Config::parse("").unwrap().race, RaceOptions::default());
     for file in [
         "examples/races/multiplayer.toml",
-        "examples/races/smoke.toml",
         "examples/races/solo.toml",
         "examples/races/offline.toml",
     ] {

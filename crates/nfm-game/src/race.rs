@@ -6,7 +6,6 @@ use crate::input::LocalInput;
 use bevy::{asset::LoadState, prelude::*};
 use nfm_net::{client::Client, session::Session};
 use nfm_sim::{
-    input::Input,
     race::{Simulation, Snapshot, Track},
     roster::PlayerCount,
 };
@@ -23,8 +22,6 @@ pub(super) struct Race {
     pub(super) current: Snapshot,
     pub(super) error: Option<String>,
     pub(super) definition: Arc<nfm_sim::definition::RaceDefinition>,
-    pub(super) smoke: bool,
-    pub(super) captured: bool,
     pub(super) start: StartSequence,
 }
 pub(super) enum Mode {
@@ -40,10 +37,8 @@ pub(super) enum StartSequence {
     Running,
 }
 impl StartSequence {
-    fn new(online: bool, smoke: bool, tick_hz: u32) -> Self {
-        if smoke {
-            Self::Running
-        } else if online {
+    fn new(online: bool, tick_hz: u32) -> Self {
+        if online {
             Self::Waiting
         } else {
             Self::Countdown {
@@ -99,7 +94,6 @@ pub(super) struct RacePlugin {
     pub options: nfm_content::RaceOptions,
     pub server: Option<SocketAddr>,
     pub players: Option<PlayerCount>,
-    pub smoke: bool,
 }
 #[derive(SystemSet, Debug, Clone, PartialEq, Eq, Hash)]
 pub(super) enum RaceSystems {
@@ -224,15 +218,13 @@ impl RacePlugin {
         } else {
             Mode::Offline(Box::new(Simulation::from_definition(&definition)))
         };
-        let start = StartSequence::new(self.server.is_some(), self.smoke, definition.tick_hz());
+        let start = StartSequence::new(self.server.is_some(), definition.tick_hz());
         Ok(Race {
             mode,
             previous: initial.clone(),
             current: initial,
             error: None,
             definition,
-            smoke: self.smoke,
-            captured: false,
             start,
         })
     }
@@ -280,24 +272,7 @@ fn tick(local: Res<LocalInput>, mut race: ResMut<Race>) {
         race.previous = race.current.clone();
         return;
     }
-    let target = race.definition.tick_hz() * 6;
-    if race.smoke && matches!(race.mode, Mode::Offline(_)) && race.current.frame >= target {
-        return;
-    }
-    if race.smoke
-        && let Mode::Online(client) = &race.mode
-        && let Some(state) = client
-            .session()
-            .and_then(|session| session.confirmed_snapshot(target))
-    {
-        race.current = state;
-        return;
-    }
-    let input = if race.smoke {
-        Input::from_bits(Input::UP).expect("known controls")
-    } else {
-        local.0
-    };
+    let input = local.0;
     race.previous = race.current.clone();
     let result = match &mut race.mode {
         Mode::Offline(session) => {
@@ -311,63 +286,16 @@ fn tick(local: Res<LocalInput>, mut race: ResMut<Race>) {
         race.error = Some(error.to_string());
         return;
     }
-    let smoke = race.smoke;
     let next = match &race.mode {
         Mode::Offline(session) => Some(session.snapshot()),
-        Mode::Online(client) => client.session().map(|session| {
-            if smoke {
-                session
-                    .confirmed_snapshot(target)
-                    .unwrap_or_else(|| session.snapshot())
-            } else {
-                session.snapshot()
-            }
-        }),
+        Mode::Online(client) => client.session().map(Session::snapshot),
     };
     if let Some(next) = next {
         race.current = next;
     }
 }
-pub(super) fn exit(
-    keys: Res<ButtonInput<KeyCode>>,
-    mut race: ResMut<Race>,
-    mut commands: Commands,
-    mut app_exit: MessageWriter<AppExit>,
-) {
-    if race.smoke
-        && let Some(error) = &race.error
-    {
-        eprintln!("Smoke race failed: {error}");
-        app_exit.write(AppExit::error());
-        return;
-    }
-    if race.smoke
-        && matches!(race.mode, Mode::Offline(_))
-        && !race.captured
-        && race.current.frame >= race.definition.tick_hz() * 3
-    {
-        use bevy::render::view::screenshot::{Screenshot, save_to_disk};
-        commands
-            .spawn(Screenshot::primary_window())
-            .observe(save_to_disk("target/race-smoke.png"));
-        race.captured = true;
-    }
-    let confirmed = match &race.mode {
-        Mode::Offline(_) => true,
-        Mode::Online(client) => client
-            .session()
-            .and_then(|session| session.confirmed_snapshot(race.definition.tick_hz() * 6))
-            .is_some(),
-    };
-    if keys.just_pressed(KeyCode::Escape)
-        || (race.smoke && race.current.frame >= race.definition.tick_hz() * 6 && confirmed)
-    {
-        if race.smoke {
-            println!(
-                "Rendered smoke test: {} simulation frames; car z={}",
-                race.current.frame, race.current.cars[0].body.z
-            );
-        }
+pub(super) fn exit(keys: Res<ButtonInput<KeyCode>>, mut app_exit: MessageWriter<AppExit>) {
+    if keys.just_pressed(KeyCode::Escape) {
         app_exit.write(AppExit::Success);
     }
 }
@@ -378,7 +306,7 @@ mod tests {
 
     #[test]
     fn offline_countdown_holds_simulation_for_three_seconds() {
-        let mut start = StartSequence::new(false, false, 120);
+        let mut start = StartSequence::new(false, 120);
         assert_eq!(start.label(120).as_deref(), Some("3"));
         for _ in 0..120 {
             assert!(!start.advance(true, 120));
@@ -396,15 +324,11 @@ mod tests {
     }
 
     #[test]
-    fn online_countdown_waits_for_the_session_and_smoke_skips_it() {
-        let mut online = StartSequence::new(true, false, 60);
+    fn online_countdown_waits_for_the_session() {
+        let mut online = StartSequence::new(true, 60);
         assert!(!online.advance(false, 60));
         assert_eq!(online, StartSequence::Waiting);
         assert!(!online.advance(true, 60));
         assert_eq!(online.label(60).as_deref(), Some("3"));
-
-        let mut smoke = StartSequence::new(false, true, 120);
-        assert!(smoke.advance(true, 120));
-        assert_eq!(smoke, StartSequence::Running);
     }
 }

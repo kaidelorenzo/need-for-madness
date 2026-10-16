@@ -28,8 +28,6 @@ pub struct Config {
 pub struct Client {
     pub connect: Option<SocketAddr>,
     pub players: Option<PlayerCount>,
-    /// Drive automatically, capture a screenshot, and exit after six simulated seconds.
-    pub smoke: bool,
     pub music: Music,
     pub effects: Effects,
     pub display: Display,

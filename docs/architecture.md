@@ -393,10 +393,21 @@ Windows, and macOS, including renderer-free asset loading and the production
 GGRS adapter. UDP tests also verify original-track, mixed-car convergence and
 rejection of mismatched content before startup.
 
-The graphical smoke test validates startup, renders the loaded car/track geometry,
-captures a screenshot, advances the simulation, and exits successfully. Automated
-CI workflows are currently disabled. Mixed-platform determinism remains a
-qualification target until the same tests pass on every target.
+Automated CI workflows are currently disabled. Mixed-platform determinism remains
+a qualification target until the same tests pass on every target.
+
+## Remaining presentation work
+
+- Decode and render the remaining meaningful RAD surface directives, including
+  `fs`, `gr`, `gwgr`, `shadow`, `decorative`, `road`, and `noOutline`, while
+  keeping painter-specific state out of physics.
+- Spatialize nearby opponent engine and impact audio; current effects are mixed
+  for the local car.
+- Replace the minimal finish, elimination, and destruction HUD treatment with
+  modern in-race transitions, without adding menus or rollback state.
+- Perform an interactive rendered-frame review across representative cars,
+  stages, damage states, repair stations, and checkpoint types. There is no
+  automated graphical smoke-test harness at present.
 
 Fixed-timestep tests compare equal-duration driving, steering, gravity and
 braking at 30/60/120/240 Hz, check destruction timing also at 59 Hz, verify that
