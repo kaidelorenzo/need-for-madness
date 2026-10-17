@@ -37,12 +37,6 @@ pub(super) fn spawn(
                     Transform::from_xyz(x, 3.0, 0.0).with_scale(Vec3::new(0.12, 6.0, 0.12)),
                 ));
             }
-            guide.spawn((
-                Mesh3d(beam),
-                MeshMaterial3d(material),
-                bevy::light::NotShadowCaster,
-                Transform::from_xyz(0.0, 6.0, 0.0).with_scale(Vec3::new(14.0, 0.12, 0.12)),
-            ));
         });
 }
 
