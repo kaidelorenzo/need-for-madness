@@ -1008,17 +1008,24 @@ fn is_finish_overlay(polygon: &nfm_sim::model::Polygon) -> bool {
     polygon.surface.legacy_shading == -13
 }
 
+fn is_checkpoint_gray_bar(polygon: &nfm_sim::model::Polygon) -> bool {
+    polygon.color == [127; 3] && polygon.surface.legacy_shading == 150
+}
+
 fn track_surface_mesh_for_checkpoint(
     polygons: &[nfm_sim::model::Polygon],
     surface: ModelSurface,
     show_finish_overlay: bool,
+    is_checkpoint: bool,
 ) -> Mesh {
     let offsets = coplanar_layers(polygons)
         .into_iter()
         .map(|layer| f32::from(layer) * COPLANAR_LAYER_HEIGHT)
         .collect::<Vec<_>>();
     polygon_mesh_selected(polygons, None, Some(&offsets), 0.0, |polygon| {
-        surface.includes(polygon) && (show_finish_overlay || !is_finish_overlay(polygon))
+        surface.includes(polygon)
+            && (!is_checkpoint || !is_checkpoint_gray_bar(polygon))
+            && (show_finish_overlay || !is_finish_overlay(polygon))
     })
 }
 
@@ -1080,6 +1087,7 @@ fn spawn_original_track(
         });
         let show_finish_overlay =
             checkpoint_index.is_none_or(|index| index + 1 == track.checkpoints.len());
+        let is_checkpoint = checkpoint_index.is_some();
         let key = (
             std::sync::Arc::as_ptr(&object.model) as usize,
             show_finish_overlay,
@@ -1093,6 +1101,7 @@ fn spawn_original_track(
                             object.model.polygons(),
                             surface,
                             show_finish_overlay,
+                            is_checkpoint,
                         ))
                     })
                 })
@@ -1311,9 +1320,9 @@ mod camera_tests {
         COPLANAR_LAYER_HEIGHT, CameraSettings, CarPaint, FOLLOW_DISTANCE, FOLLOW_HEIGHT,
         FOLLOW_PITCH_DEGREES, ModelSurface, camera, car_material, car_mesh, coplanar_layers,
         coplanar_overlaps, damage_fraction, follow_motion_yaw, follow_transform, glass_material,
-        ground_material, has_surface, is_finish_overlay, light_material, painted_color,
-        pose_rotation, rim_material, scenery_ground_mesh, track_mesh, weathered_color,
-        wheel_rotation,
+        ground_material, has_surface, is_checkpoint_gray_bar, is_finish_overlay, light_material,
+        painted_color, pose_rotation, rim_material, scenery_ground_mesh, track_mesh,
+        weathered_color, wheel_rotation,
     };
 
     #[test]
@@ -1587,6 +1596,7 @@ mod camera_tests {
         ))
         .unwrap();
         assert!(model.polygons().iter().any(is_finish_overlay));
+        assert!(model.polygons().iter().any(is_checkpoint_gray_bar));
         assert!(
             model
                 .polygons()
