@@ -999,13 +999,23 @@ fn track_mesh(polygons: &[nfm_sim::model::Polygon]) -> Mesh {
     polygon_mesh(polygons, None, Some(&offsets))
 }
 
-fn track_surface_mesh(polygons: &[nfm_sim::model::Polygon], surface: ModelSurface) -> Mesh {
+fn is_finish_overlay(polygon: &nfm_sim::model::Polygon) -> bool {
+    // checkpoint.rad's `// finish:` section uses this authored shading class.
+    // It is metadata in the original painter stream, not a separate model.
+    polygon.surface.legacy_shading == -13
+}
+
+fn track_surface_mesh_for_checkpoint(
+    polygons: &[nfm_sim::model::Polygon],
+    surface: ModelSurface,
+    show_finish_overlay: bool,
+) -> Mesh {
     let offsets = coplanar_layers(polygons)
         .into_iter()
         .map(|layer| f32::from(layer) * COPLANAR_LAYER_HEIGHT)
         .collect::<Vec<_>>();
     polygon_mesh_selected(polygons, None, Some(&offsets), 0.0, |polygon| {
-        surface.includes(polygon)
+        surface.includes(polygon) && (show_finish_overlay || !is_finish_overlay(polygon))
     })
 }
 
@@ -1030,13 +1040,28 @@ fn spawn_original_track(
     ];
     for object in &track.objects {
         // Pointer identity is only a disposable render-cache key, never a simulation input.
-        let key = std::sync::Arc::as_ptr(&object.model) as usize;
+        let checkpoint_index = track.checkpoints.iter().position(|checkpoint| {
+            checkpoint.x == object.position[0]
+                && checkpoint.y == object.position[1]
+                && checkpoint.z == object.position[2]
+        });
+        let show_finish_overlay =
+            checkpoint_index.is_none_or(|index| index + 1 == track.checkpoints.len());
+        let key = (
+            std::sync::Arc::as_ptr(&object.model) as usize,
+            show_finish_overlay,
+        );
         let surface_meshes = cache
             .entry(key)
             .or_insert_with(|| {
                 ModelSurface::ALL.map(|surface| {
-                    has_surface(object.model.polygons(), surface)
-                        .then(|| meshes.add(track_surface_mesh(object.model.polygons(), surface)))
+                    has_surface(object.model.polygons(), surface).then(|| {
+                        meshes.add(track_surface_mesh_for_checkpoint(
+                            object.model.polygons(),
+                            surface,
+                            show_finish_overlay,
+                        ))
+                    })
                 })
             })
             .clone();
@@ -1233,8 +1258,9 @@ mod camera_tests {
         COPLANAR_LAYER_HEIGHT, CameraSettings, CarPaint, FOLLOW_DISTANCE, FOLLOW_HEIGHT,
         FOLLOW_PITCH_DEGREES, ModelSurface, camera, car_material, car_mesh, coplanar_layers,
         coplanar_overlaps, damage_fraction, follow_motion_yaw, follow_transform, glass_material,
-        ground_material, has_surface, light_material, painted_color, pose_rotation, rim_material,
-        scenery_ground_mesh, track_mesh, weathered_color, wheel_rotation,
+        ground_material, has_surface, is_finish_overlay, light_material, painted_color,
+        pose_rotation, rim_material, scenery_ground_mesh, track_mesh, weathered_color,
+        wheel_rotation,
     };
 
     #[test]
@@ -1499,6 +1525,21 @@ mod camera_tests {
             .unwrap_or(0);
         assert!(highest > 0, "start-grid markings need an overlay layer");
         assert!(highest <= 4, "unexpected coplanar layer count: {highest}");
+    }
+
+    #[test]
+    fn checkpoint_finish_polygons_are_identifiable_as_a_separate_overlay() {
+        let model = nfm_sim::model::Model::parse_object(include_str!(
+            "../../../assets/models/checkpoint.rad"
+        ))
+        .unwrap();
+        assert!(model.polygons().iter().any(is_finish_overlay));
+        assert!(
+            model
+                .polygons()
+                .iter()
+                .any(|polygon| !is_finish_overlay(polygon))
+        );
     }
 
     #[test]
