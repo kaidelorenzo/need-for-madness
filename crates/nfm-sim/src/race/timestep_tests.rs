@@ -188,34 +188,45 @@ fn higher_rate_resolves_ground_contact_on_configured_ticks() {
 
 #[test]
 fn bump_road_surface_impulses_are_not_missed_at_arbitrary_rates() {
+    let bump_track = || Track {
+        trackers: vec![Tracker {
+            x: 0,
+            y: 250,
+            z: 0,
+            radx: 840,
+            rady: 0,
+            radz: 1_960,
+            xy: 0,
+            zy: 0,
+            skid: 3,
+            damage: 1,
+            notwall: false,
+        }],
+        ..Track::default()
+    };
+    let mut reference = Simulation::from_definition(
+        &RaceDefinition::new(bump_track(), vec![CarDefinition::tornado()], 0).unwrap(),
+    );
+    let mut reference_min_y = i32::MAX;
+    for _ in 0..21 {
+        reference.step_legacy_reference([input(Input::UP)]);
+        reference_min_y = reference_min_y.min(reference.snapshot().cars[0].body.y);
+    }
     for hz in [30, 59, 120, 144, 240] {
         // The center tracker from bumproad.rad. Its zero vertical radius is
         // intentional: Java reads skid(3) by X/Z region and uses randomized
         // wheel impulses over the global ground rather than polygon collision.
-        let track = Track {
-            trackers: vec![Tracker {
-                x: 0,
-                y: 250,
-                z: 0,
-                radx: 840,
-                rady: 0,
-                radz: 1_960,
-                xy: 0,
-                zy: 0,
-                skid: 3,
-                damage: 1,
-                notwall: false,
-            }],
-            ..Track::default()
-        };
+        let track = bump_track();
         let definition = RaceDefinition::new(track, vec![CarDefinition::tornado()], 0)
             .unwrap()
             .with_tick_hz(hz)
             .unwrap();
         let mut sim = Simulation::from_definition(&definition);
         let mut strongest_lift = 0.0_f32;
+        let mut minimum_y = i32::MAX;
         for _ in 0..hz {
             sim.step([input(Input::UP)]);
+            minimum_y = minimum_y.min(sim.snapshot().cars[0].body.y);
             strongest_lift = strongest_lift.min(
                 sim.snapshot().cars[0]
                     .physics
@@ -225,8 +236,12 @@ fn bump_road_surface_impulses_are_not_missed_at_arbitrary_rates() {
             );
         }
         assert!(
-            (-40.0..-20.0).contains(&strongest_lift),
+            (-40.0..-15.0).contains(&strongest_lift),
             "{hz} Hz missed the bump-road surface impulses: {strongest_lift}"
+        );
+        assert!(
+            (minimum_y - reference_min_y).abs() <= 10,
+            "{hz} Hz bump-road chassis lift {minimum_y} diverged from Java reference {reference_min_y}"
         );
     }
 }

@@ -712,7 +712,7 @@ impl Mad {
         }
         let mut ground_count = 0;
         for k in 0..4 {
-            if y[k] > 245.0 {
+            if touches_horizontal_surface(y[k], 250.0, self.scy[k], dt) {
                 ground_count += 1;
                 self.wtouch = true;
                 self.gtouch = true;
@@ -753,7 +753,11 @@ impl Mad {
                     && y[k] > (t.y - t.rady) as f32
                     && y[k] < (t.y + t.rady) as f32
                 {
-                    if t.xy == 0 && t.zy == 0 && t.y != 250 && y[k] > (t.y - 5) as f32 {
+                    if t.xy == 0
+                        && t.zy == 0
+                        && t.y != 250
+                        && touches_horizontal_surface(y[k], t.y as f32, self.scy[k], dt)
+                    {
                         handled[k] = true;
                         n55 += 1;
                         self.wtouch = true;
@@ -1231,6 +1235,15 @@ fn approach(value: &mut f32, target: f32, step: f32) {
         *value = target;
     }
 }
+
+/// Preserve the source's five-unit contact skin without trapping a wheel whose
+/// velocity would carry it clear of that skin during one authored update.
+/// At the original timestep this reduces exactly to Java's position test.
+fn touches_horizontal_surface(position: f32, surface: f32, velocity: f32, dt: f32) -> bool {
+    let contact_edge = surface - 5.0;
+    position > contact_edge && position + velocity * (1.0 - dt) > contact_edge
+}
+
 #[must_use]
 pub fn mean(a: [f32; 4]) -> f32 {
     (a[0] + a[1] + a[2] + a[3]) / 4.0

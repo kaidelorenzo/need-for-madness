@@ -90,9 +90,12 @@ those event times, including non-multiple rates. Physical chassis alignment is
 instead solved every tick with its correction scaled by elapsed time and its
 fractional angles retained. Airborne wheel displacement also relaxes
 continuously, so crossing a synthetic legacy-event boundary cannot snap the
-chassis or camera. Pending wall contacts persist until stunt bookkeeping
-consumes them. All fractional values, constraint offsets and contact latches are
-rollback state.
+chassis or camera. The source's five-unit horizontal contact skin is preserved,
+but a separating wheel is tested against where its current velocity would carry
+it over one authored update. This keeps short configured ticks from recapturing
+a rough-surface kick before the wheel can leave the contact skin. Pending wall
+contacts persist until stunt bookkeeping consumes them. All fractional values,
+constraint offsets and contact latches are rollback state.
 The protocol requires identical rates. GGRS prediction uses a rate-scaled window
 of 8–60 frames, about 250 ms, and waits for missing inputs at its limit.
 The supported range is 30–240 Hz; coarser-than-original
