@@ -24,6 +24,10 @@ impl Step {
                 > u64::from(frame) * numerator / denominator,
         }
     }
+
+    pub fn exact_legacy(self) -> bool {
+        self.scale == Self::LEGACY.scale
+    }
 }
 
 #[cfg(test)]
@@ -57,6 +61,28 @@ pub struct Integration {
     pub(crate) heading_initialized: bool,
 }
 impl Integration {
+    pub(crate) fn continuous_position(&self, body: &super::Body) -> [f32; 3] {
+        [
+            body.x as f32 + self.position[Coordinate::X as usize],
+            body.y as f32 + self.position[Coordinate::Y as usize],
+            body.z as f32 + self.position[Coordinate::Z as usize],
+        ]
+    }
+
+    pub(crate) fn continuous_heading(&self, body: &super::Body) -> f32 {
+        body.xz as f32
+            + self.angles[AngularRate::AirYaw as usize]
+            + self.angles[AngularRate::Heading as usize]
+            + self.angles[AngularRate::WheelTorque as usize]
+    }
+
+    pub(crate) fn continuous_attitude(&self, dynamics: &super::VehicleDynamics) -> [f32; 2] {
+        [
+            dynamics.pxy as f32 + self.angles[AngularRate::AirRoll as usize],
+            dynamics.pzy as f32 + self.angles[AngularRate::AirPitch as usize],
+        ]
+    }
+
     pub(crate) fn angle(&mut self, slot: usize, value: f32, scale: f32) -> i32 {
         if scale == 1.0 {
             return value as i32;
@@ -106,6 +132,9 @@ impl<'a> MotionStep<'a> {
     }
     pub fn legacy_event(&self) -> bool {
         self.timing.legacy_event
+    }
+    pub fn exact_legacy(&self) -> bool {
+        self.timing.exact_legacy()
     }
     pub fn steering(
         &mut self,

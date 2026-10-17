@@ -194,6 +194,30 @@ impl CarSnapshot {
         self.body.world_pose()
     }
 
+    /// Canonical position including the fractional fixed-step remainder.
+    #[must_use]
+    pub fn continuous_world_position(&self) -> [f32; 3] {
+        let [x, y, z] = self.integration.continuous_position(&self.body);
+        [x, 250.0 - y, -z]
+    }
+
+    /// Canonical render angles including fixed-step fractional rotation.
+    #[must_use]
+    #[allow(clippy::cast_precision_loss)] // Solver angles stay near a few revolutions.
+    pub fn continuous_world_angles(&self) -> [f32; 3] {
+        let yaw = self.integration.continuous_heading(&self.body);
+        if self.physics.mtouch {
+            [
+                yaw,
+                self.body.zy as f32,
+                -(self.body.xy as f32 + self.physics.tilt),
+            ]
+        } else {
+            let [roll, pitch] = self.integration.continuous_attitude(&self.physics);
+            [yaw, pitch, -roll]
+        }
+    }
+
     /// Direction of travel used by the original follow camera, in canonical
     /// world degrees. This deliberately differs from the chassis yaw while
     /// drifting or changing direction quickly.

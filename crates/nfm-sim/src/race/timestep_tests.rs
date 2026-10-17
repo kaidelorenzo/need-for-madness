@@ -253,22 +253,28 @@ fn steering_away_from_a_wall_works_across_tick_rates() {
 }
 
 #[test]
-fn maximum_steering_body_rock_is_continuous_at_high_rates() {
+fn maximum_steering_body_rock_does_not_accumulate_between_legacy_events() {
     let hz = 120;
     let mut sim = simulation(hz, 1);
     for _ in 0..hz * 3 {
         sim.step([input(Input::UP | Input::LEFT)]);
     }
+    let mut tilts = Vec::new();
     let mut rolls = Vec::new();
-    for _ in 0..4 {
+    for _ in 0..hz {
         sim.step([input(Input::UP | Input::LEFT)]);
         let car = &sim.snapshot().cars[0];
         assert_eq!(car.body.wxz, 36);
+        tilts.push(car.physics.tilt);
         rolls.push(car.body.xy);
     }
     assert!(
-        rolls.iter().all(|roll| roll.abs() >= 5),
-        "body rock was erased between legacy ticks: {rolls:?}"
+        tilts.iter().any(|tilt| tilt.abs() > 1.0),
+        "steering did not produce body tilt"
+    );
+    assert!(
+        rolls.iter().all(|roll| roll.abs() < 10),
+        "body roll accumulated between legacy events: {rolls:?}"
     );
 }
 #[test]

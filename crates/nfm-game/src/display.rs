@@ -165,7 +165,10 @@ mod tests {
                 PrimaryWindow,
             ))
             .id();
-        let camera = app.world_mut().spawn((Camera::default(), ChaseCamera)).id();
+        let camera = app
+            .world_mut()
+            .spawn((Camera::default(), ChaseCamera::default()))
+            .id();
         let hud = app.world_mut().spawn((Node::default(), RaceHud)).id();
         let message = app.world_mut().spawn((Node::default(), TooSmall)).id();
         app.update();

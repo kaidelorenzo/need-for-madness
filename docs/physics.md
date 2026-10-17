@@ -67,6 +67,8 @@ air-control growth and angular rates use elapsed simulation time. Fractional
 position, steering, heading and angle state prevents integer fields from turning
 small ticks into alternating zero/one-unit impulses. Direct one-update fixture
 tests still use an unscaled legacy step to preserve Java rounding exactly.
+Presentation reads those fractional position and airborne-angle remainders, so
+the integer compatibility fields do not reintroduce visible quantization.
 
 Operations are classified by time semantics rather than uniformly multiplied by
 the tick duration. Continuous rates are scaled and proportional damping uses its

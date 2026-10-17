@@ -456,15 +456,8 @@ impl Mad {
                     AngularRate::AirPitch,
                     (self.dcomp - self.ucomp) * cos(self.pxy),
                 );
-                let yaw = step.angle(
-                    AngularRate::AirYaw,
-                    (self.dcomp - self.ucomp) * sin(self.pxy),
-                );
-                if zyinv {
-                    body.xz += yaw;
-                } else {
-                    body.xz -= yaw;
-                }
+                let yaw = (self.dcomp - self.ucomp) * sin(self.pxy);
+                body.xz += step.angle(AngularRate::AirYaw, if zyinv { yaw } else { -yaw });
                 self.pxy += step.angle(AngularRate::AirRoll, self.rcomp - self.lcomp);
             } else {
                 self.accelerate_scaled(control, cd, dt);
@@ -496,15 +489,8 @@ impl Mad {
                         AngularRate::AirPitch,
                         (self.dcomp - self.ucomp) * cos(self.pxy),
                     );
-                    let yaw = step.angle(
-                        AngularRate::AirYaw,
-                        (self.dcomp - self.ucomp) * sin(self.pxy),
-                    );
-                    if zyinv {
-                        body.xz += yaw;
-                    } else {
-                        body.xz -= yaw;
-                    }
+                    let yaw = (self.dcomp - self.ucomp) * sin(self.pxy);
+                    body.xz += step.angle(AngularRate::AirYaw, if zyinv { yaw } else { -yaw });
                     self.pxy += step.angle(AngularRate::AirRoll, self.rcomp - self.lcomp);
                 }
             }
@@ -1083,9 +1069,12 @@ impl Mad {
             } else {
                 self.tilt = 0.0;
             }
-            // This is a pose offset recomputed from the current tilt, not an
-            // accumulated impulse, so it belongs on every configured tick.
-            body.xy += self.tilt as i32;
+            // Java applies this visual offset after its once-per-update chassis
+            // alignment. Repeating the addition on every modern fixed tick would
+            // accumulate roll between legacy alignment events and then snap back.
+            if step.exact_legacy() {
+                body.xy += self.tilt as i32;
+            }
             if self.gtouch {
                 body.y -= (f64::from(self.tilt) / 1.5) as i32;
             }

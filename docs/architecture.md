@@ -86,11 +86,13 @@ Bevy input processing, so each fixed tick consumes the latest sampled controls.
 `PresentationPlugin` creates the scene once the race is ready and orders mesh
 synchronization, interpolation, camera, HUD, and exit handling after loading.
 A loaded asset changing later never changes an active physics definition.
-The default camera ports `Medium.follow`: it consumes the canonical form of the
-solver's movement heading (which intentionally differs from chassis yaw while
-drifting), then applies the original fixed follow distance, height, pitch, and
-focal length. It remains presentation-only and never feeds camera state back
-into simulation. Impact shake is a modern component layered after that base pose:
+The default camera ports `Medium.follow`: it consumes the canonical movement
+heading (which intentionally differs from chassis yaw while drifting), then
+applies the original fixed follow distance, height, pitch, and focal length. A
+presentation-owned heading component converts the original 10-degree chase and
+quarter-error response into elapsed-time motion, avoiding visible legacy-tick
+steps without feeding camera state back into simulation. Impact shake is a modern
+component layered after that base pose:
 new local damage adds bounded trauma, smooth procedural offsets decay in elapsed
 presentation time, and repairs or player changes reset the observation baseline.
 
@@ -203,6 +205,13 @@ back into physics or rollback snapshots.
 It owns disposable mesh/material caches and never creates physics definitions.
 Pointer identity is allowed only as a render-cache key, never a content hash or
 simulation decision.
+
+Car presentation reconstructs positions and airborne attitudes from the
+rollback-safe fractional integration remainder before interpolating snapshots.
+Grounded steering tilt is likewise applied as a render pose offset instead of
+being accumulated into the authoritative chassis angle on every high-rate tick.
+Semantic car surface entities are created only for channels containing polygons;
+absent glass or light channels never allocate empty GPU meshes.
 
 The application owns a non-authoritative start sequence around the simulation.
 Offline races count down immediately; network races first wait for the GGRS

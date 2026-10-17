@@ -85,6 +85,7 @@ fn model_position(point: [i32; 3]) -> Vec3 {
     scaled(nfm_sim::world::model_position(point))
 }
 
+#[cfg(test)]
 fn pose_rotation(pose: nfm_sim::world::WorldPose) -> Quat {
     Quat::from_rotation_y((pose.yaw as f32).to_radians())
         * Quat::from_rotation_x((pose.pitch as f32).to_radians())
@@ -140,7 +141,7 @@ pub(super) struct WheelVisual {
 #[derive(Component)]
 pub(super) struct VisualModel {
     polygons: std::sync::Arc<[nfm_sim::model::Polygon]>,
-    meshes: [Handle<Mesh>; ModelSurface::COUNT],
+    meshes: [Option<Handle<Mesh>>; ModelSurface::COUNT],
     damage: i32,
 }
 
@@ -165,8 +166,13 @@ impl ModelSurface {
         }
     }
 }
-#[derive(Component)]
-pub(super) struct ChaseCamera;
+fn has_surface(polygons: &[nfm_sim::model::Polygon], surface: ModelSurface) -> bool {
+    polygons.iter().any(|polygon| surface.includes(polygon))
+}
+#[derive(Component, Default)]
+pub(super) struct ChaseCamera {
+    yaw: Option<f32>,
+}
 #[derive(Component)]
 pub(super) struct RaceHud;
 #[derive(Component)]
@@ -218,7 +224,7 @@ pub(super) fn setup(
             ..default()
         },
         stage_fog(&track),
-        ChaseCamera,
+        ChaseCamera::default(),
         bevy::audio::SpatialListener::new(0.4),
         ImpactShake::default(),
         Transform::from_xyz(-3.0, 6.0, -12.0).looking_at(Vec3::ZERO, Vec3::Y),
@@ -468,14 +474,7 @@ fn spawn_car(
     let polygons = snapshot.body.polygons.clone();
     let damage = snapshot.physics.damage_magnitude();
     let wear = damage_fraction(damage, maximum_damage);
-    let surface_meshes = ModelSurface::ALL.map(|surface| {
-        meshes.add(car_mesh(
-            &polygons,
-            player_paint(PlayerId(id)),
-            surface,
-            wear,
-        ))
-    });
+    let surface_meshes = car_surface_meshes(meshes, &polygons, PlayerId(id), wear);
     commands
         .spawn((
             CarVisual(PlayerId(id)),
@@ -493,6 +492,9 @@ fn spawn_car(
                 .zip(surface_materials)
                 .zip(ModelSurface::ALL)
             {
+                let Some(mesh) = mesh else {
+                    continue;
+                };
                 let mut surface_entity = car.spawn((
                     Mesh3d(mesh),
                     MeshMaterial3d(material),
@@ -562,6 +564,18 @@ fn spawn_car(
         });
 }
 
+fn car_surface_meshes(
+    meshes: &mut Assets<Mesh>,
+    polygons: &[nfm_sim::model::Polygon],
+    player: PlayerId,
+    wear: f32,
+) -> [Option<Handle<Mesh>>; ModelSurface::COUNT] {
+    ModelSurface::ALL.map(|surface| {
+        has_surface(polygons, surface)
+            .then(|| meshes.add(car_mesh(polygons, player_paint(player), surface, wear)))
+    })
+}
+
 fn car_surface_materials(
     materials: &mut Assets<StandardMaterial>,
 ) -> [Handle<StandardMaterial>; ModelSurface::COUNT] {
@@ -622,10 +636,13 @@ fn light_material(channel: nfm_sim::model::LightChannel) -> StandardMaterial {
 }
 
 fn position(car: &nfm_sim::race::CarSnapshot) -> Vec3 {
-    scaled(car.world_pose().position)
+    Vec3::from_array(car.continuous_world_position()) * LEGACY_SCALE
 }
 fn rotation(car: &nfm_sim::race::CarSnapshot) -> Quat {
-    pose_rotation(car.world_pose())
+    let [yaw, pitch, roll] = car.continuous_world_angles();
+    Quat::from_rotation_y(yaw.to_radians())
+        * Quat::from_rotation_x(pitch.to_radians())
+        * Quat::from_rotation_z(roll.to_radians())
 }
 pub(super) fn present(
     race: Res<Race>,
@@ -649,7 +666,9 @@ pub(super) fn present(
         if model.polygons != new.body.polygons || model.damage != damage {
             let wear = damage_fraction(damage, maximum_damage);
             for surface in ModelSurface::ALL {
-                if let Some(mut asset) = meshes.get_mut(&model.meshes[surface as usize]) {
+                if let Some(handle) = &model.meshes[surface as usize]
+                    && let Some(mut asset) = meshes.get_mut(handle)
+                {
                     *asset = car_mesh(&new.body.polygons, player_paint(visual.0), surface, wear);
                 }
             }
@@ -688,7 +707,7 @@ fn camera(
     time: Res<Time>,
     fixed: Res<Time<Fixed>>,
     cars: Query<(&CarVisual, &Transform), Without<ChaseCamera>>,
-    mut cameras: Query<(&mut Transform, &mut ImpactShake), With<ChaseCamera>>,
+    mut cameras: Query<(&mut Transform, &mut ChaseCamera, &mut ImpactShake)>,
 ) {
     let player = match &race.mode {
         Mode::Offline(_) => 0,
@@ -703,13 +722,18 @@ fn camera(
         return;
     };
     let previous = race.previous.cars.get(id).unwrap_or(current);
-    let yaw = lerp_angle(
-        (previous.world_motion_yaw() as f32).to_radians(),
-        (current.world_motion_yaw() as f32).to_radians(),
+    let target_yaw = lerp_angle(
+        (previous.physics.mxz as f32).to_radians(),
+        (current.physics.mxz as f32).to_radians(),
         fixed.overstep_fraction(),
     );
     let damage = current.physics.damage_magnitude();
-    for (mut camera, mut shake) in &mut cameras {
+    for (mut camera, mut chase, mut shake) in &mut cameras {
+        let yaw = chase.yaw.map_or_else(
+            || (current.world_motion_yaw() as f32).to_radians(),
+            |yaw| follow_motion_yaw(yaw, target_yaw, time.delta_secs()),
+        );
+        chase.yaw = Some(yaw);
         *camera = follow_transform(car.translation, yaw);
         shake.apply(&mut camera, player, damage, time.delta_secs());
     }
@@ -719,6 +743,18 @@ fn lerp_angle(from: f32, to: f32, amount: f32) -> f32 {
     let difference =
         (to - from + std::f32::consts::PI).rem_euclid(std::f32::consts::TAU) - std::f32::consts::PI;
     from + difference * amount
+}
+
+fn follow_motion_yaw(from: f32, to: f32, delta_seconds: f32) -> f32 {
+    let difference =
+        (to - from + std::f32::consts::PI).rem_euclid(std::f32::consts::TAU) - std::f32::consts::PI;
+    let legacy_steps = delta_seconds.clamp(0.0, 0.1) * nfm_sim::race::LEGACY_UPDATES_PER_SECOND;
+    let change = if difference.abs() < 30.0_f32.to_radians() {
+        difference * (1.0 - 0.75_f32.powf(legacy_steps))
+    } else {
+        difference.signum() * (10.0_f32.to_radians() * legacy_steps).min(difference.abs())
+    };
+    from + change
 }
 
 fn follow_transform(target: Vec3, yaw: f32) -> Transform {
@@ -1179,9 +1215,9 @@ mod camera_tests {
     use super::{
         COPLANAR_LAYER_HEIGHT, CameraSettings, CarPaint, FOLLOW_DISTANCE, FOLLOW_HEIGHT,
         FOLLOW_PITCH_DEGREES, ModelSurface, camera, car_material, car_mesh, coplanar_layers,
-        coplanar_overlaps, damage_fraction, follow_transform, glass_material, ground_material,
-        light_material, painted_color, pose_rotation, rim_material, scenery_ground_mesh,
-        track_mesh, weathered_color, wheel_rotation,
+        coplanar_overlaps, damage_fraction, follow_motion_yaw, follow_transform, glass_material,
+        ground_material, has_surface, light_material, painted_color, pose_rotation, rim_material,
+        scenery_ground_mesh, track_mesh, weathered_color, wheel_rotation,
     };
 
     #[test]
@@ -1190,6 +1226,32 @@ mod camera_tests {
         let mut world = World::new();
         let mut system = IntoSystem::into_system(camera);
         system.initialize(&mut world);
+    }
+
+    #[test]
+    fn movement_heading_uses_the_original_response_over_elapsed_time() {
+        let legacy_step = 1.0 / nfm_sim::race::LEGACY_UPDATES_PER_SECOND;
+        let far = follow_motion_yaw(0.0, 90.0_f32.to_radians(), legacy_step);
+        let near = follow_motion_yaw(0.0, 20.0_f32.to_radians(), legacy_step);
+        assert!((far.to_degrees() - 10.0).abs() < 0.001);
+        assert!((near.to_degrees() - 5.0).abs() < 0.001);
+    }
+
+    #[test]
+    fn absent_car_surface_channels_are_not_renderable_meshes() {
+        use nfm_sim::model::{LightChannel, PaintChannel, Polygon, SurfaceSemantics};
+        let polygons = [Polygon {
+            vertices: vec![[0, 0, 0], [10, 0, 0], [0, 10, 0]],
+            color: [255; 3],
+            glass: false,
+            paint: PaintChannel::Fixed,
+            light: LightChannel::None,
+            surface: SurfaceSemantics::default(),
+        }];
+        assert!(has_surface(&polygons, ModelSurface::Opaque));
+        assert!(!has_surface(&polygons, ModelSurface::Glass));
+        assert!(!has_surface(&polygons, ModelSurface::FrontLight));
+        assert!(!has_surface(&polygons, ModelSurface::RearLight));
     }
 
     #[test]
