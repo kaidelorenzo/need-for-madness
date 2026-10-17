@@ -3,7 +3,7 @@
 stage = "1"
 cars = ["2000tornados", "formula7", "king", "radicalone"]
 bots = 3
-tick_hz = 60
+tick_hz = 120
 
 # Profiles apply in bot-slot order. A single profile would repeat for all bots.
 # First applicable goal/controller wins. Omit a capability to disable it.
