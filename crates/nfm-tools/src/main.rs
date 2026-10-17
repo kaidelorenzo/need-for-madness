@@ -118,6 +118,7 @@ fn generate(source: &Path, temp: &Path, root: &Path, write: bool) -> Result<()> 
         ("Runner", Some("ramp"), "ramp"),
         ("Runner", Some("wall"), "wall"),
         ("Runner", Some("air"), "air"),
+        ("Runner", Some("rear"), "rear_landing"),
         ("RandomRunner", None, "random"),
         ("DamageRunner", None, "damage"),
         ("CollisionRunner", None, "collision"),

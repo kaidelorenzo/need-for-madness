@@ -93,6 +93,12 @@ pub struct Mad {
     pub cxz: i32,
     pub skid: i32,
     pub dcnt: i32,
+    /// Monotonic record of the source `xtGraphics.skid` call site.  Audio is
+    /// presentation-only, but it must observe the same random wheel-slip
+    /// pulse rather than infer sounds from a persistent physics counter.
+    pub skid_events: u32,
+    /// The source `n22` surface class for the most recent skid event.
+    pub skid_surface: u8,
     pub pushed: bool,
     pub loop_state: i32,
     pub ucomp: f32,
@@ -150,6 +156,8 @@ impl Default for Mad {
             cxz: 0,
             skid: 0,
             dcnt: 0,
+            skid_events: 0,
+            skid_surface: 0,
             pushed: false,
             loop_state: 0,
             ucomp: 0.0,
@@ -293,14 +301,7 @@ impl Mad {
         trackers: &[Tracker],
         rng: &mut PhysicsRandom,
     ) {
-        let wall_contact = self.drive_movement(control, body, cd, trackers, rng);
-        let mut integration = crate::legacy_physics::Integration {
-            stunt_surface_time: self.srfcnt as f32,
-            stunt_landing_time: (self.trcnt - 1).max(0) as f32,
-            capsized_time: self.capcnt as f32,
-            ..Default::default()
-        };
-        self.stunts(body, cd, wall_contact, 1.0, &mut integration);
+        self.drive_movement(control, body, cd, trackers, rng);
     }
 
     pub(crate) fn drive_movement(
@@ -669,6 +670,15 @@ impl Mad {
                     }
                     if self.dcnt as f32 > 40.0 * n25 / cd.grip || self.capsized {
                         if step.random_above(rng, 0.65) {
+                            // Mad.drive invokes xtGraphics.skid from this
+                            // exact random pulse (for the local, non-capsized
+                            // car).  Keep the pulse in deterministic state so
+                            // presentation can apply its independent audio
+                            // cooldown without consuming solver randomness.
+                            if !self.capsized {
+                                self.skid_events = self.skid_events.wrapping_add(1);
+                                self.skid_surface = n22;
+                            }
                             consume_dust(
                                 rng,
                                 k,
@@ -739,6 +749,13 @@ impl Mad {
                     }
                 }
                 self.skid = 0;
+            }
+            // Mad.drive disables rough-road visual kicks once a capsized car
+            // has no horizontal wheel motion. Without this, the modern
+            // separated stunt phase receives a spurious visual roll while
+            // the Java body remains still.
+            if self.capsized && n29 == 0.0 && n30 == 0.0 {
+                n22 = 0;
             }
             self.mtouch = false;
             b3 = true;

@@ -118,6 +118,7 @@ impl Plugin for PresentationPlugin {
                 animate_finish_overlays,
                 result::animate,
                 camera,
+                animate_checkpoint_facing_art,
                 follow_atmosphere,
                 hud,
                 countdown_hud,
@@ -132,7 +133,18 @@ impl Plugin for PresentationPlugin {
 #[derive(Component)]
 pub(super) struct CarVisual(PlayerId);
 #[derive(Component)]
-struct FinishOverlay;
+struct FinishOverlay {
+    checkpoint: usize,
+}
+/// Java's painter model mirrors the checkpoint's flat sign and stripe planes
+/// to the camera-facing side.  Keep that source-only behavior at the modern
+/// presentation boundary instead of placing both copies in the world.
+#[derive(Component)]
+struct CheckpointFacingArt {
+    position: Vec3,
+    yaw: f32,
+    mirrored: bool,
+}
 #[derive(Component)]
 pub(super) struct WheelVisual {
     car: PlayerId,
@@ -1056,6 +1068,10 @@ fn is_finish_overlay(polygon: &nfm_sim::model::Polygon) -> bool {
     polygon.surface.legacy_shading == -13
 }
 
+fn is_checkpoint_facing_art(polygon: &nfm_sim::model::Polygon) -> bool {
+    matches!(polygon.surface.legacy_shading, -11 | -12)
+}
+
 fn is_checkpoint_gray_bar(polygon: &nfm_sim::model::Polygon) -> bool {
     polygon.color == [127; 3] && polygon.surface.legacy_shading == 150
 }
@@ -1069,8 +1085,24 @@ fn track_surface_mesh_for_checkpoint(
         .map(|layer| f32::from(layer) * COPLANAR_LAYER_HEIGHT)
         .collect::<Vec<_>>();
     stage_polygon_mesh_selected(polygons, Some(&offsets), |polygon| {
-        surface.includes(polygon) && !is_finish_overlay(polygon)
+        surface.includes(polygon)
+            && !is_finish_overlay(polygon)
+            && !is_checkpoint_facing_art(polygon)
     })
+}
+
+fn checkpoint_facing_art_mesh(
+    polygons: &[nfm_sim::model::Polygon],
+    surface: ModelSurface,
+) -> Option<Mesh> {
+    polygons
+        .iter()
+        .any(|polygon| surface.includes(polygon) && is_checkpoint_facing_art(polygon))
+        .then(|| {
+            stage_polygon_mesh_selected(polygons, None, |polygon| {
+                surface.includes(polygon) && is_checkpoint_facing_art(polygon)
+            })
+        })
 }
 
 fn finish_surface_mesh(polygons: &[nfm_sim::model::Polygon], surface: ModelSurface) -> Mesh {
@@ -1088,7 +1120,7 @@ fn has_finish_surface(polygons: &[nfm_sim::model::Polygon], surface: ModelSurfac
 fn animate_finish_overlays(
     race: Res<Race>,
     track: Res<Track>,
-    mut overlays: Query<&mut Visibility, With<FinishOverlay>>,
+    mut overlays: Query<(&mut Visibility, &FinishOverlay)>,
 ) {
     let local = match &race.mode {
         Mode::Offline(_) => 0,
@@ -1100,8 +1132,33 @@ fn animate_finish_overlays(
             && car.progress.finished_at.is_none()
             && !car.physics.is_destroyed()
     });
-    for mut visibility in &mut overlays {
+    for (mut visibility, overlay) in &mut overlays {
         *visibility = if visible {
+            if overlay.checkpoint + 1 == track.checkpoints.len() {
+                Visibility::Inherited
+            } else {
+                Visibility::Hidden
+            }
+        } else {
+            Visibility::Hidden
+        };
+    }
+}
+
+fn animate_checkpoint_facing_art(
+    cameras: Query<&Transform, With<ChaseCamera>>,
+    mut art: Query<(&mut Visibility, &CheckpointFacingArt)>,
+) {
+    let Some(camera) = cameras.iter().next() else {
+        return;
+    };
+    for (mut visibility, facing) in &mut art {
+        *visibility = if checkpoint_art_is_visible(
+            camera.translation,
+            facing.position,
+            facing.yaw,
+            facing.mirrored,
+        ) {
             Visibility::Inherited
         } else {
             Visibility::Hidden
@@ -1109,6 +1166,17 @@ fn animate_finish_overlays(
     }
 }
 
+fn checkpoint_art_is_visible(camera: Vec3, position: Vec3, yaw: f32, mirrored: bool) -> bool {
+    let local = Quat::from_rotation_y(-yaw) * (camera - position);
+    // In canonical axes the raw RAD art (legacy Z < 0) is local +Z.  The
+    // source reflects both X and Z for the opposite camera side.
+    let raw_side_faces_camera = local.z >= 0.0;
+    raw_side_faces_camera != mirrored
+}
+
+// Stage-object construction keeps the complete model/surface ownership in one
+// place; splitting it would force its mesh cache and material cache outward.
+#[allow(clippy::too_many_lines)]
 fn spawn_original_track(
     commands: &mut Commands,
     meshes: &mut Assets<Mesh>,
@@ -1156,10 +1224,16 @@ fn spawn_original_track(
             })
         });
         let position = world_position(object.position);
+        let yaw = (object.yaw as f32).to_radians();
+        let checkpoint_art_meshes = checkpoint_index.map(|_| {
+            ModelSurface::ALL.map(|surface| {
+                checkpoint_facing_art_mesh(object.model.polygons(), surface)
+                    .map(|mesh| meshes.add(mesh))
+            })
+        });
         let object_model_semantics = object.model.semantics();
         let mut object_entity = commands.spawn((
-            Transform::from_translation(position)
-                .with_rotation(Quat::from_rotation_y((object.yaw as f32).to_radians())),
+            Transform::from_translation(position).with_rotation(Quat::from_rotation_y(yaw)),
             Visibility::default(),
         ));
         if object_model_semantics.decorative {
@@ -1184,12 +1258,41 @@ fn spawn_original_track(
                 {
                     let Some(mesh) = mesh else { continue };
                     object.spawn((
-                        FinishOverlay,
+                        FinishOverlay {
+                            checkpoint: checkpoint_index.expect("checkpoint finish mesh"),
+                        },
                         Mesh3d(mesh),
                         MeshMaterial3d(surface_materials[surface_index].clone()),
                         bevy::light::NotShadowCaster,
                         Visibility::Hidden,
                     ));
+                }
+            }
+            if let Some(checkpoint_art_meshes) = checkpoint_art_meshes {
+                for (surface_index, mesh) in checkpoint_art_meshes.into_iter().enumerate() {
+                    let Some(mesh) = mesh else { continue };
+                    for mirrored in [false, true] {
+                        object.spawn((
+                            CheckpointFacingArt {
+                                position,
+                                yaw,
+                                mirrored,
+                            },
+                            Mesh3d(mesh.clone()),
+                            MeshMaterial3d(surface_materials[surface_index].clone()),
+                            Transform::from_rotation(if mirrored {
+                                Quat::from_rotation_y(std::f32::consts::PI)
+                            } else {
+                                Quat::IDENTITY
+                            }),
+                            bevy::light::NotShadowCaster,
+                            if mirrored {
+                                Visibility::Hidden
+                            } else {
+                                Visibility::Inherited
+                            },
+                        ));
+                    }
                 }
             }
         });
@@ -1363,11 +1466,11 @@ fn ground_material(color: [u8; 3]) -> StandardMaterial {
 mod camera_tests {
     use super::{
         COPLANAR_LAYER_HEIGHT, CameraSettings, CarPaint, FOLLOW_DISTANCE, FOLLOW_HEIGHT,
-        FOLLOW_PITCH_DEGREES, ModelSurface, camera, car_material, car_mesh, coplanar_layers,
-        coplanar_overlaps, damage_fraction, follow_motion_yaw, follow_transform, glass_material,
-        ground_material, has_surface, is_checkpoint_gray_bar, is_finish_overlay, light_material,
-        painted_color, pose_rotation, rim_material, scenery_ground_mesh, track_mesh,
-        weathered_color, wheel_rotation,
+        FOLLOW_PITCH_DEGREES, ModelSurface, camera, car_material, car_mesh,
+        checkpoint_art_is_visible, coplanar_layers, coplanar_overlaps, damage_fraction,
+        follow_motion_yaw, follow_transform, glass_material, ground_material, has_surface,
+        is_checkpoint_gray_bar, is_finish_overlay, light_material, painted_color, pose_rotation,
+        rim_material, scenery_ground_mesh, track_mesh, weathered_color, wheel_rotation,
     };
 
     #[test]
@@ -1648,6 +1751,17 @@ mod camera_tests {
                 .iter()
                 .any(|polygon| !is_finish_overlay(polygon))
         );
+    }
+
+    #[test]
+    fn checkpoint_stripes_follow_the_camera_facing_side() {
+        use bevy::prelude::Vec3;
+
+        let origin = Vec3::ZERO;
+        assert!(checkpoint_art_is_visible(Vec3::Z, origin, 0.0, false));
+        assert!(!checkpoint_art_is_visible(Vec3::Z, origin, 0.0, true));
+        assert!(!checkpoint_art_is_visible(-Vec3::Z, origin, 0.0, false));
+        assert!(checkpoint_art_is_visible(-Vec3::Z, origin, 0.0, true));
     }
 
     #[test]

@@ -28,6 +28,7 @@ fn longitudinal_physics_matches_java_bits_for_all_controls_and_gear_boundaries()
     assert_eq!(count, 1760);
 }
 #[test]
+#[allow(clippy::too_many_lines)]
 fn four_wheel_movement_matches_java_reference() {
     use nfm_sim::{
         legacy_physics::PhysicsRandom,
@@ -38,6 +39,7 @@ fn four_wheel_movement_matches_java_reference() {
         ("ramp", include_str!("fixtures/ramp.csv")),
         ("wall", include_str!("fixtures/wall.csv")),
         ("air", include_str!("fixtures/air.csv")),
+        ("rear", include_str!("fixtures/rear_landing.csv")),
     ] {
         let trackers = match scenario {
             "ramp" => vec![nfm_sim::legacy_physics::Tracker {
@@ -89,6 +91,11 @@ fn four_wheel_movement_matches_java_reference() {
         dynamics.forca = VehicleDynamics::for_geometry(body.geometry, TORNADO).forca;
         if scenario == "air" {
             body.y = -1000;
+        }
+        if scenario == "rear" {
+            body.y = 40;
+            dynamics.pzy = 45;
+            dynamics.scy = [80.0; 4];
         }
         for (frame, line) in csv.lines().enumerate() {
             let f: Vec<_> = line.split(',').collect();

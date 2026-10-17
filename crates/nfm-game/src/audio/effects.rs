@@ -144,14 +144,8 @@ fn loop_samples(car: &CarSnapshot, bank: u8, max_speed: f32) -> [Option<String>;
     } else {
         4
     };
-    let surface = if !car.physics.wtouch && speed > 20.0 {
-        Some("air0.wav")
-    } else if car.physics.skid != 0 && speed > 40.0 {
-        Some("skid1.wav")
-    } else {
-        None
-    };
-    [Some(format!("{bank}{rev}.wav")), surface.map(str::to_owned)]
+    let surface = (!car.physics.wtouch && speed > 20.0).then(|| "air0.wav".to_owned());
+    [Some(format!("{bank}{rev}.wav")), surface]
 }
 fn continuous(
     mut commands: Commands,
@@ -256,6 +250,10 @@ struct EventObserver {
     opponent_damage: BTreeMap<u8, i32>,
     last_opponent_impact: BTreeMap<u8, u32>,
     impact_variant: u8,
+    skid_variants: [u8; 2],
+    last_skid_event: u32,
+    skid_ready_at: u32,
+    crash_ready_at: u32,
     opponent_impact_variant: BTreeMap<u8, u8>,
     start_label: Option<String>,
 }
@@ -290,6 +288,21 @@ impl EventObserver {
                 samples.push(crash_sample(damage, self.impact_variant));
                 self.impact_variant = self.impact_variant.wrapping_add(1);
                 self.last_impact = Some(frame);
+                // xtGraphics.crash sets `bfcrash = 2`, which prevents a skid
+                // voice during the immediately following Java updates.
+                self.crash_ready_at = frame.saturating_add(java_updates(2, hz));
+            }
+            if car.physics.skid_events != self.last_skid_event {
+                self.last_skid_event = car.physics.skid_events;
+                if frame >= self.skid_ready_at
+                    && frame >= self.crash_ready_at
+                    && car.physics.speed.abs() > 150.0
+                {
+                    let dusty = usize::from(car.physics.skid_surface != 0);
+                    samples.push(skid_sample(self.skid_variants[dusty], dusty != 0));
+                    self.skid_variants[dusty] = self.skid_variants[dusty].wrapping_add(1);
+                    self.skid_ready_at = frame.saturating_add(java_updates(35, hz));
+                }
             }
         }
         self.previous = Some(car.clone());
@@ -330,6 +343,21 @@ impl EventObserver {
             }
         }
         impacts
+    }
+}
+
+fn java_updates(updates: u32, hz: u32) -> u32 {
+    (updates * hz * 53).div_ceil(1_100).max(1)
+}
+
+fn skid_sample(variant: u8, dusty: bool) -> &'static str {
+    match (dusty, variant % 3) {
+        (false, 0) => "skid1.wav",
+        (false, 1) => "skid2.wav",
+        (false, _) => "skid3.wav",
+        (true, 0) => "dustskid1.wav",
+        (true, 1) => "dustskid2.wav",
+        (true, _) => "dustskid3.wav",
     }
 }
 
@@ -550,6 +578,26 @@ mod tests {
         assert_eq!(crash_sample(200, 2), "crash3.wav");
     }
     #[test]
+    fn source_skid_pulses_play_uncancelled_one_shots() {
+        let mut observer = EventObserver::default();
+        let mut car = car();
+        car.physics.speed = 200.0;
+        observer.observe(0, &car, 120);
+        car.physics.skid_events = 1;
+        assert_eq!(observer.observe(1, &car, 120), ["skid1.wav"]);
+        car.physics.skid_events = 2;
+        assert!(observer.observe(2, &car, 120).is_empty());
+        // Releasing the steering/slip state does not emit a stop event; the
+        // spawned one-shot owns its natural playback lifetime.
+        car.physics.skid_events = 3;
+        assert!(observer.observe(3, &car, 120).is_empty());
+        car.physics.skid_events = 4;
+        assert!(observer.observe(4, &car, 120).is_empty());
+        car.physics.skid_events = 5;
+        car.physics.skid_surface = 2;
+        assert_eq!(observer.observe(205, &car, 120), ["dustskid1.wav"]);
+    }
+    #[test]
     fn opponent_impacts_are_positional_confirmed_events() {
         let mut observer = EventObserver::default();
         let local = car();
@@ -582,10 +630,7 @@ mod tests {
         );
         car.physics.wtouch = true;
         car.physics.skid = 2;
-        assert_eq!(
-            loop_samples(&car, 3, 200.0)[1].as_deref(),
-            Some("skid1.wav")
-        );
+        assert_eq!(loop_samples(&car, 3, 200.0)[1], None);
         car.physics.dest = true;
         assert_eq!(loop_samples(&car, 3, 200.0), [None, None]);
         assert_eq!(engine_bank(&["masheen".into()], 5), 4);

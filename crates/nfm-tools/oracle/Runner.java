@@ -11,6 +11,7 @@ class Runner {
    if(scenario.equals("wall")){t.y[0]=0;t.z[0]=4000;t.radx[0]=2000;t.rady[0]=1000;t.radz[0]=100;t.zy[0]=90;}
   }
   if(scenario.equals("air"))body.y=-1000;
+  if(scenario.equals("rear")){body.y=40;mad.pzy=45;for(int wheel=0;wheel<4;wheel++)mad.scy[wheel]=80.0f;}
   CheckPoints cp=new CheckPoints();
   for(int frame=0;frame<240;frame++){
    int bits=scenario.equals("flat")?(frame<120?1:frame<180?5:frame<210?18:1):1;
