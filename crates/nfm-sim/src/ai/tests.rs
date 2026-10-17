@@ -75,7 +75,7 @@ fn combat_pursuit_causes_real_collision_damage_and_replays() {
         ],
         ..config::Profile::default()
     };
-    for hz in [30, 60] {
+    for hz in [30, 59, 60, 120, 144, 240] {
         let definition = definition(profile.clone(), hz);
         let (mut expected, mut replay) = replay_fixture(&definition, |state| {
             state.cars[0].body.x = 2000;

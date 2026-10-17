@@ -205,12 +205,16 @@ impl<'a> MotionStep<'a> {
         ground_offset: i32,
         wheels: [[f32; 4]; 3],
     ) {
-        if self.legacy_event() {
+        if self.exact_legacy()
+            || (self.legacy_event() && (dynamics.wtouch || dynamics.mtouch))
+        {
             self.state.wheels = [[0.0; 4]; 3];
             return;
         }
-        // Preserve partial contact until the scheduled legacy constraint solve;
-        // rebuilding rigid wheels here would erase a ramp or landing contact.
+        // In flight, relax the preserved displacement continuously instead of
+        // discarding it at an unrelated legacy-event boundary. Contact retains
+        // the original rigid landing solve used by stunt and damage rules.
+        let carry = (-self.timing.scale).exp();
         let mut x = std::array::from_fn(|k| (body.geometry.keyx[k] + body.x) as f32);
         let mut y = [(ground_offset + body.y) as f32; 4];
         let mut z = std::array::from_fn(|k| (body.geometry.keyz[k] + body.z) as f32);
@@ -218,9 +222,9 @@ impl<'a> MotionStep<'a> {
         super::movement::rot(&mut y, &mut z, body.y, body.z, dynamics.pzy);
         super::movement::rot(&mut x, &mut z, body.x, body.z, body.xz);
         self.state.wheels = [
-            std::array::from_fn(|k| wheels[0][k] - x[k]),
-            std::array::from_fn(|k| wheels[1][k] - y[k]),
-            std::array::from_fn(|k| wheels[2][k] - z[k]),
+            std::array::from_fn(|k| (wheels[0][k] - x[k]) * carry),
+            std::array::from_fn(|k| (wheels[1][k] - y[k]) * carry),
+            std::array::from_fn(|k| (wheels[2][k] - z[k]) * carry),
         ];
     }
     pub fn record_wall_contact(&mut self, contact: bool) {

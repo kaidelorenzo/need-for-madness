@@ -111,6 +111,39 @@ fn gravity_uses_elapsed_simulation_time() {
         assert!(!car.physics.wtouch);
     }
 }
+
+#[test]
+fn airborne_chassis_motion_does_not_snap_on_legacy_event_cadence() {
+    for hz in [59, 120, 144, 240] {
+        let mut sim = simulation(hz, 1);
+        sim.world.get_mut::<VehicleBody>(sim.entities[0]).unwrap().y = -12_000;
+        sim.world
+            .get_mut::<VehiclePhysics>(sim.entities[0])
+            .unwrap()
+            .scy = [-20.0; 4];
+        let mut previous_position: Option<[f32; 3]> = None;
+        let mut previous_velocity: Option<[f32; 3]> = None;
+        let mut max_vertical_acceleration = 0.0_f32;
+        for _ in 0..hz * 2 {
+            sim.step([input(Input::UP | Input::LEFT | Input::HANDBRAKE)]);
+            let position = sim.snapshot().cars[0].continuous_world_position();
+            if let Some(previous) = previous_position {
+                let velocity: [f32; 3] =
+                    std::array::from_fn(|axis| position[axis] - previous[axis]);
+                if let Some(previous_velocity) = previous_velocity {
+                    max_vertical_acceleration =
+                        max_vertical_acceleration.max((velocity[1] - previous_velocity[1]).abs());
+                }
+                previous_velocity = Some(velocity);
+            }
+            previous_position = Some(position);
+        }
+        assert!(
+            max_vertical_acceleration < 4.0,
+            "{hz} Hz airborne chassis snapped by {max_vertical_acceleration} solver units per tick"
+        );
+    }
+}
 #[test]
 fn destruction_delay_is_the_same_duration_at_every_rate() {
     for hz in [30, 59, 60, 120, 240] {

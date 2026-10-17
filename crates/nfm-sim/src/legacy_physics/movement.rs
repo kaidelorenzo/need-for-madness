@@ -956,8 +956,9 @@ impl Mad {
                     - self.scx[2] * self.nmlt as f32
                     - self.scx[3] * self.pmlt as f32),
         );
-        // Wheel alignment is a constraint solve at the authored legacy cadence.
-        // Fractional wheel displacement remains rollback state between solves.
+        // Wheel alignment is a discrete rigid-body projection. Running the full
+        // correction every short tick over-corrects stunt rotation; fractional
+        // wheel displacement is instead relaxed continuously between solves.
         let pitch = if step.legacy_event() { pitch } else { 0 };
         let roll = if step.legacy_event() { roll } else { 0 };
         if zyinv {

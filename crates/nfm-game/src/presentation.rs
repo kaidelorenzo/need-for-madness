@@ -1025,8 +1025,10 @@ fn spawn_original_track(
         let surface_meshes = cache
             .entry(key)
             .or_insert_with(|| {
-                ModelSurface::ALL
-                    .map(|surface| meshes.add(track_surface_mesh(object.model.polygons(), surface)))
+                ModelSurface::ALL.map(|surface| {
+                    has_surface(object.model.polygons(), surface)
+                        .then(|| meshes.add(track_surface_mesh(object.model.polygons(), surface)))
+                })
             })
             .clone();
         let position = world_position(object.position);
@@ -1041,6 +1043,7 @@ fn spawn_original_track(
         }
         object_entity.with_children(|object| {
             for (mesh, material) in surface_meshes.into_iter().zip(surface_materials.clone()) {
+                let Some(mesh) = mesh else { continue };
                 let mut surface_entity = object.spawn((Mesh3d(mesh), MeshMaterial3d(material)));
                 if !object_model_semantics.casts_shadow {
                     surface_entity.insert(bevy::light::NotShadowCaster);
@@ -1238,7 +1241,7 @@ mod camera_tests {
     }
 
     #[test]
-    fn absent_car_surface_channels_are_not_renderable_meshes() {
+    fn absent_surface_channels_are_not_renderable_meshes() {
         use nfm_sim::model::{LightChannel, PaintChannel, Polygon, SurfaceSemantics};
         let polygons = [Polygon {
             vertices: vec![[0, 0, 0], [10, 0, 0], [0, 10, 0]],
