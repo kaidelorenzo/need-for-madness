@@ -140,8 +140,8 @@ impl Config {
     /// Reports malformed TOML, unknown fields, and invalid settings.
     pub fn parse(source: &str) -> Result<Self, Error> {
         let config: Self = toml::from_str(source)?;
-        if !(30..=240).contains(&config.race.tick_hz) {
-            return Err(Error::Invalid("race.tick_hz must be 30..240"));
+        if !(20..=240).contains(&config.race.tick_hz) {
+            return Err(Error::Invalid("race.tick_hz must be 20..240"));
         }
         if config
             .race

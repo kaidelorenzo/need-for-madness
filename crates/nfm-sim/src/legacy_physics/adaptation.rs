@@ -8,20 +8,12 @@
 #[derive(Clone, Copy)]
 pub(crate) struct Step {
     pub scale: f32,
-    pub legacy_event: bool,
 }
 impl Step {
-    pub const LEGACY: Self = Self {
-        scale: 1.0,
-        legacy_event: true,
-    };
-    pub fn at(frame: u32, hz: u32) -> Self {
-        let numerator = u64::from(crate::race::LEGACY_UPDATE_NUMERATOR);
-        let denominator = u64::from(hz) * u64::from(crate::race::LEGACY_UPDATE_DENOMINATOR);
+    pub const LEGACY: Self = Self { scale: 1.0 };
+    pub fn at(_frame: u32, hz: u32) -> Self {
         Self {
             scale: crate::race::LEGACY_UPDATES_PER_SECOND / hz as f32,
-            legacy_event: (u64::from(frame) + 1) * numerator / denominator
-                > u64::from(frame) * numerator / denominator,
         }
     }
 
@@ -30,20 +22,6 @@ impl Step {
     }
 }
 
-#[cfg(test)]
-mod tests {
-    use super::Step;
-
-    #[test]
-    fn event_clock_matches_the_original_timing_target_at_arbitrary_rates() {
-        for hz in [30, 59, 60, 120, 144, 240] {
-            let events = (0..hz * 53)
-                .filter(|&frame| Step::at(frame, hz).legacy_event)
-                .count();
-            assert_eq!(events, 1_100, "{hz} Hz");
-        }
-    }
-}
 /// Fractional coordinates and angular increments that Java's integer fields cannot hold.
 /// These are physical integration state, not presentation interpolation.
 #[derive(Clone, Debug, Default, PartialEq)]
@@ -57,6 +35,7 @@ pub struct Integration {
     pub(crate) previous_heading: f32,
     pub(crate) heading_initialized: bool,
     pub(crate) ground_contact_time: f32,
+    pub(crate) skid_time: f32,
     pub(crate) stunt_remainder: [f32; 2],
     pub(crate) stunt_surface_time: f32,
     pub(crate) stunt_landing_time: f32,
@@ -147,11 +126,13 @@ impl<'a> MotionStep<'a> {
     pub fn scale(&self) -> f32 {
         self.timing.scale
     }
-    pub fn legacy_event(&self) -> bool {
-        self.timing.legacy_event
-    }
     pub fn exact_legacy(&self) -> bool {
         self.timing.exact_legacy()
+    }
+    /// Evaluate a source probability on every fixed tick while preserving its
+    /// elapsed-time rate. `threshold` is Java's `random() > threshold` value.
+    pub fn random_above(&self, rng: &mut super::PhysicsRandom, threshold: f32) -> bool {
+        rng.random() > libm::powf(threshold, self.timing.scale)
     }
     pub fn add_ground_contact_time(&mut self, amount: f32) {
         self.state.ground_contact_time += amount;
@@ -161,6 +142,21 @@ impl<'a> MotionStep<'a> {
     }
     pub fn clear_ground_contact_time(&mut self) {
         self.state.ground_contact_time = 0.0;
+    }
+    /// Java's skid counter is an integer updated once per source frame. Keep
+    /// its elapsed-time value here so dust thresholds do not accelerate with
+    /// a higher fixed rate.
+    pub fn skid_counter(&mut self, skidding: bool) -> i32 {
+        if skidding {
+            self.state.skid_time += self.timing.scale;
+        } else {
+            self.state.skid_time = 0.0;
+        }
+        self.state.skid_time as i32
+    }
+    pub fn decay_skid_counter(&mut self) -> i32 {
+        self.state.skid_time = (self.state.skid_time - 2.0 * self.timing.scale).max(0.0);
+        self.state.skid_time as i32
     }
     pub fn add_destruction_time(&mut self, amount: f32) -> f32 {
         self.state.destruction_time += amount;

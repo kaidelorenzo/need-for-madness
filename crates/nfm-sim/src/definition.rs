@@ -159,10 +159,10 @@ impl RaceDefinition {
     }
     /// Set the fixed simulation frequency, including the legacy timestep adaptation.
     /// # Errors
-    /// Rejects rates outside 30..=240 Hz.
+    /// Rejects rates outside 20..=240 Hz.
     pub fn with_tick_hz(mut self, tick_hz: u32) -> Result<Self, ModelError> {
-        if !(30..=240).contains(&tick_hz) {
-            return Err(ModelError::new(0, "tick rate must be 30..240 Hz"));
+        if !(20..=240).contains(&tick_hz) {
+            return Err(ModelError::new(0, "tick rate must be 20..240 Hz"));
         }
         self.tick_hz = tick_hz;
         self.fingerprint = self.hash();

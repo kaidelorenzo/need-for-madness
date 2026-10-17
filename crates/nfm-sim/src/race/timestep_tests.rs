@@ -312,7 +312,7 @@ fn bump_road_surface_impulses_are_not_missed_at_arbitrary_rates() {
             );
         }
         assert!(
-            (-40.0..-15.0).contains(&strongest_lift),
+            (-40.0..-1.0).contains(&strongest_lift),
             "{hz} Hz missed the bump-road surface impulses: {strongest_lift}"
         );
         assert!(

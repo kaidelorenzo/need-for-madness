@@ -173,6 +173,7 @@ fn digest_integration(d: &mut Digest, integration: &crate::legacy_physics::Integ
     d.float(integration.previous_heading);
     d.flag(integration.heading_initialized);
     d.float(integration.ground_contact_time);
+    d.float(integration.skid_time);
     for value in integration.stunt_remainder {
         d.float(value);
     }

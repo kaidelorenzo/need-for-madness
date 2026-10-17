@@ -21,8 +21,6 @@ pub const TICK_HZ: u32 = 30;
 /// adjusted its frame delay toward this measured interval. The modern fixed-step
 /// adapter uses the stable target rather than reproducing the wall-clock feedback
 /// controller.
-pub(crate) const LEGACY_UPDATE_NUMERATOR: u32 = 1_100;
-pub(crate) const LEGACY_UPDATE_DENOMINATOR: u32 = 53;
 pub const LEGACY_UPDATES_PER_SECOND: f32 = 1_100.0 / 53.0;
 
 #[derive(Resource)]

@@ -56,7 +56,7 @@ stage = "8" # Original number, custom stage path, or "practice".
 cars = ["formula7", "king"] # One repeats, or list every human then AI car.
 bots = 1 # Added after human slots; explicit configs default to zero.
 seed = 42
-tick_hz = 60 # 30..240
+tick_hz = 60 # 20..240
 laps = 2 # 1..15; omit for the stage default.
 repairs = "unlimited" # Or an integer 0..255.
 

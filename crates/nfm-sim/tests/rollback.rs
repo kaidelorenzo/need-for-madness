@@ -26,7 +26,7 @@ fn ggrs_save_load_replays_exactly() {
 }
 #[test]
 fn prediction_window_stays_below_ggrs_queue_capacity_at_every_rate() {
-    for hz in 30..=240 {
+    for hz in 20..=240 {
         let frames = prediction_window(hz);
         assert!((8..=60).contains(&frames));
         assert!((f64::from(u32::try_from(frames).unwrap()) / f64::from(hz) - 0.25).abs() < 0.025);
