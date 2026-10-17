@@ -537,7 +537,6 @@ fn advance_frame(mut frame: ResMut<Frame>) {
 
 fn collide(
     roster: Res<CarRoster>,
-    step: Res<FixedStep>,
     mut random: ResMut<SimulationRandom>,
     mut cars: Query<(
         &PlayerId,
@@ -548,11 +547,6 @@ fn collide(
 ) {
     let mut ordered = cars.iter_mut().collect::<Vec<_>>();
     ordered.sort_unstable_by_key(|(id, _, _, _)| **id);
-    if step.legacy_start {
-        for (_, _, _, integration) in &mut ordered {
-            integration.contacts.fill(false);
-        }
-    }
     for i in 0..ordered.len() {
         for j in 0..ordered.len() {
             if i == j {
@@ -567,9 +561,7 @@ fn collide(
             };
             let (id, body, dynamics, integration) = a;
             let (other_id, other_body, other_mad, _) = b;
-            if integration.contacts[usize::from(other_id.0)] {
-                continue;
-            }
+            let was_contact = integration.contacts[usize::from(other_id.0)];
             integration.contacts[usize::from(other_id.0)] = crate::legacy_physics::collide(
                 dynamics,
                 body,
@@ -581,6 +573,7 @@ fn collide(
                     roster.0[usize::from(other_id.0)].spec(),
                 ],
                 &mut random,
+                !was_contact,
             );
         }
     }

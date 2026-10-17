@@ -100,7 +100,7 @@ fn combat_pursuit_causes_real_collision_damage_and_replays() {
 }
 #[test]
 fn planned_stunt_rotates_lands_and_earns_power() {
-    for (hz, maneuver) in [30, 120].into_iter().flat_map(|hz| {
+    for (hz, maneuver) in [30, 59, 120, 144, 240].into_iter().flat_map(|hz| {
         [
             config::Maneuver::RollLeft,
             config::Maneuver::RollRight,

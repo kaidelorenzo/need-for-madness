@@ -115,7 +115,7 @@ fn a_recorded_original_race_finishes_and_replays_with_external_assets() {
     }
     let snapshot = original.snapshot();
     assert_eq!(snapshot.frame, 549);
-    assert_eq!(snapshot.digest(), 3_541_563_338_060_558_750);
+    assert_eq!(snapshot.digest(), 1_431_297_702_539_688_495);
     assert_eq!(snapshot.cars[0].progress.completed_laps, 1);
     assert!(snapshot.cars[0].progress.finished_at.is_some());
     assert_eq!(

@@ -318,7 +318,6 @@ impl Mad {
         step: &mut MotionStep<'_>,
     ) -> bool {
         let dt = step.scale();
-        step.begin_support(self);
         let up = control.pressed(Input::UP);
         let down = control.pressed(Input::DOWN);
         let left = control.pressed(Input::LEFT);
@@ -510,38 +509,9 @@ impl Mad {
                 }
             }
         }
-        // Wheel visual rotation does not feed back into Mad.drive.
-        if step.reference_start() {
-            if right {
-                body.wxz = (body.wxz - cd.turn).max(-36);
-            }
-            if left {
-                body.wxz = (body.wxz + cd.turn).min(36);
-            }
-            if body.wxz != 0 && !left && !right {
-                if self.speed.abs() < 10.0 {
-                    if body.wxz.abs() == 1 {
-                        body.wxz = 0;
-                    }
-                    if body.wxz > 0 {
-                        body.wxz -= 1;
-                    }
-                    if body.wxz < 0 {
-                        body.wxz += 1;
-                    }
-                } else {
-                    if body.wxz.abs() < cd.turn * 2 {
-                        body.wxz = 0;
-                    }
-                    if body.wxz > 0 {
-                        body.wxz -= cd.turn * 2;
-                    }
-                    if body.wxz < 0 {
-                        body.wxz += cd.turn * 2;
-                    }
-                }
-            }
-        }
+        // Wheel steering is an authored rate, expressed by Java as degrees per
+        // 30 Hz frame. Keep fractional steering at arbitrary configured rates.
+        body.wxz = step.steering(body.wxz, cd.turn, self.speed, left, right);
         let mut n12 = ((3600.0 / (self.speed * self.speed)) as i32).max(5);
         if self.speed < 0.0 {
             n12 = -n12;
@@ -562,7 +532,7 @@ impl Mad {
         } else {
             body.xz += step.angle(AngularRate::Heading, self.fxz as f32);
         }
-        if step.reference_end() && (self.speed > 30.0 || self.speed < -100.0) {
+        if step.legacy_event() && (self.speed > 30.0 || self.speed < -100.0) {
             while (self.mxz - self.cxz).abs() > 180 {
                 if self.cxz > self.mxz {
                     self.cxz -= 360;
@@ -625,15 +595,21 @@ impl Mad {
         }
         let mut b3 = false;
         if self.mtouch {
-            let mut n25 = cd.grip - (self.txz - body.xz).abs() as f32 * self.speed / 250.0;
+            let heading_rate = step.heading_change(self.txz, body.xz).abs() / dt;
+            let mut n25 = cd.grip - heading_rate * self.speed / 250.0;
             if handb {
-                n25 -= ((self.txz - body.xz).abs() * 4) as f32;
+                n25 -= heading_rate * 4.0;
             }
             if n25 < cd.grip {
                 if self.skid != 2 {
                     self.skid = 1;
                 }
-                self.speed -= self.speed / 100.0 * dt;
+                self.speed = if dt == 1.0 {
+                    // Preserve Java's operation order at the authored rate.
+                    self.speed - self.speed / 100.0
+                } else {
+                    (f64::from(self.speed) * libm::pow(0.99, f64::from(dt))) as f32
+                };
             } else if self.skid == 1 {
                 self.skid = 2;
             }
@@ -673,7 +649,7 @@ impl Mad {
                 approach(&mut self.scx[k], n26 as f32, n25 * dt);
                 approach(&mut self.scz[k], n27 as f32, n25 * dt);
                 approach(&mut self.scy[k], n28 as f32, n25 * dt);
-                if step.reference_end() && n25 < cd.grip {
+                if step.legacy_event() && n25 < cd.grip {
                     if self.txz != body.xz {
                         self.dcnt += 1;
                     } else if self.dcnt != 0 {
@@ -712,10 +688,10 @@ impl Mad {
                             );
                         }
                     }
-                } else if step.reference_end() && self.dcnt != 0 {
+                } else if step.legacy_event() && self.dcnt != 0 {
                     self.dcnt = (self.dcnt - 2).max(0);
                 }
-                if step.reference_end() && (n22 == 3 || n22 == 4) {
+                if step.legacy_event() && (n22 == 3 || n22 == 4) {
                     let wheel = (rng.random() * 4.0) as usize;
                     let scale = if n22 == 3 { -100.0 } else { -150.0 };
                     self.scy[wheel] =
@@ -724,6 +700,7 @@ impl Mad {
                 }
             }
             self.txz = body.xz;
+            step.retain_heading(body.xz);
             let mut n29 = self.scx.iter().copied().sum::<f32>();
             let mut n30 = self.scz.iter().copied().sum::<f32>();
             let n39 = if n29 > 0.0 { -1.0 } else { 1.0 };
@@ -753,7 +730,7 @@ impl Mad {
                 ground_count += 1;
                 self.wtouch = true;
                 self.gtouch = true;
-                if step.reference_end() && !b3 && self.scy[k] != 7.0 * dt {
+                if step.legacy_event() && !b3 && self.scy[k] != 7.0 * dt {
                     consume_dust(
                         rng,
                         k,
@@ -777,8 +754,8 @@ impl Mad {
         let mut handled = [false; 4];
         let mut wall_hit = false;
         let mut wall_contact = false;
-        let resolve_wall_impact = step.reference_end();
-        for t in trackers {
+        step.begin_wall_contacts(trackers.len());
+        for (tracker, t) in trackers.iter().enumerate() {
             let mut n54 = 0;
             let mut n55 = 0;
             for k in 0..4 {
@@ -812,7 +789,8 @@ impl Mad {
                         rng,
                         b3,
                         true,
-                        resolve_wall_impact,
+                        tracker * 8 + k,
+                        step,
                     ) {
                         handled[k] = true;
                         wall_hit = true;
@@ -827,7 +805,8 @@ impl Mad {
                         rng,
                         b3,
                         false,
-                        resolve_wall_impact,
+                        tracker * 8 + 4 + k,
+                        step,
                     ) {
                         handled[k] = true;
                         wall_hit = true;
@@ -853,7 +832,7 @@ impl Mad {
                             }
                             self.wtouch = true;
                             self.gtouch = false;
-                            if step.reference_end() && !b3 && n22 != 0 {
+                            if step.legacy_event() && !b3 && n22 != 0 {
                                 consume_dust(
                                     rng,
                                     k,
@@ -889,7 +868,7 @@ impl Mad {
                             }
                             self.wtouch = true;
                             self.gtouch = false;
-                            if step.reference_end() && !b3 && n22 != 0 {
+                            if step.legacy_event() && !b3 && n22 != 0 {
                                 consume_dust(
                                     rng,
                                     k,
@@ -914,6 +893,7 @@ impl Mad {
                 ground_count = 4;
             }
         }
+        step.finish_wall_contacts();
         if slope_count == 4 {
             self.mtouch = true;
         }
@@ -990,9 +970,10 @@ impl Mad {
                     - self.scx[2] * self.nmlt as f32
                     - self.scx[3] * self.pmlt as f32),
         );
-        // Wheel alignment is a discrete legacy constraint correction, not an angular rate.
-        let pitch = if step.reference_end() { pitch } else { 0 };
-        let roll = if step.reference_end() { roll } else { 0 };
+        // Wheel alignment is a constraint solve at the authored 30 Hz cadence.
+        // Fractional wheel displacement remains rollback state between solves.
+        let pitch = if step.legacy_event() { pitch } else { 0 };
+        let roll = if step.legacy_event() { roll } else { 0 };
         if zyinv {
             self.pzy -= pitch;
         } else {
@@ -1003,10 +984,7 @@ impl Mad {
         } else {
             self.pxy -= roll;
         }
-        // This branch also writes the visual chassis angles. Running it between
-        // legacy ticks erased the body-rock pose for three out of four 120 Hz
-        // snapshots, making a fully steered car visibly flash between roll angles.
-        if ground_count == 4 && step.reference_end() {
+        if ground_count == 4 {
             let mut n114 = 0;
             for (physical, visual) in [(&mut self.pzy, &mut body.zy), (&mut self.pxy, &mut body.xy)]
             {
@@ -1036,7 +1014,7 @@ impl Mad {
         if !self.mtouch && self.wtouch {
             if self.cntouch == 10 {
                 self.mtouch = true;
-            } else if step.reference_end() {
+            } else if step.legacy_event() {
                 self.cntouch += 1;
             }
         } else {
@@ -1075,7 +1053,7 @@ impl Mad {
                 - grat as f32 * sin(self.pzy) * cos(body.xz)
                 + n5 * dt,
         );
-        if step.reference_end() && (self.speed.abs() > 10.0 || !self.mtouch) {
+        if step.legacy_event() && (self.speed.abs() > 10.0 || !self.mtouch) {
             for (physical, visual) in [(self.pxy, &mut body.xy), (self.pzy, &mut body.zy)] {
                 if (physical - *visual).abs() >= 4 {
                     if physical > *visual {
@@ -1105,18 +1083,16 @@ impl Mad {
             } else {
                 self.tilt = 0.0;
             }
-            // Java's body-rock pose is a discrete visual/chassis correction,
-            // not another angular velocity to add at each short step.
-            if step.reference_end() {
-                body.xy += self.tilt as i32;
-                if self.gtouch {
-                    body.y -= (f64::from(self.tilt) / 1.5) as i32;
-                }
+            // This is a pose offset recomputed from the current tilt, not an
+            // accumulated impulse, so it belongs on every configured tick.
+            body.xy += self.tilt as i32;
+            if self.gtouch {
+                body.y -= (f64::from(self.tilt) / 1.5) as i32;
             }
         } else if self.tilt != 0.0 {
             self.tilt = 0.0;
         }
-        if step.reference_end() && self.wtouch && (n22 == 1 || n22 == 2) {
+        if step.legacy_event() && self.wtouch && (n22 == 1 || n22 == 2) {
             let (scale, offset) = if n22 == 2 { (6.0, 3.0) } else { (4.0, 2.0) };
             body.zy += (f64::from(
                 rng.random() * scale * self.speed / cd.swits[2] as f32
@@ -1127,7 +1103,7 @@ impl Mad {
                     - offset * self.speed / cd.swits[2] as f32,
             ) * (f64::from(cd.bounce) - 0.3)) as i32;
         }
-        if step.reference_end() && self.hitmag >= cd.maxmag && !self.dest {
+        if step.legacy_event() && self.hitmag >= cd.maxmag && !self.dest {
             if self.cntdest == 7 {
                 self.dest = true;
             } else {
@@ -1333,7 +1309,8 @@ impl Mad {
         rng: &mut PhysicsRandom,
         grounded: bool,
         z_axis: bool,
-        resolve_impact: bool,
+        contact: usize,
+        step: &mut MotionStep<'_>,
     ) -> bool {
         let (angle, center, radius, speed) = if z_axis {
             (t.zy, t.z, t.radz, self.scz[k])
@@ -1345,12 +1322,28 @@ impl Mad {
         }
         let sign = if angle < 0 { -1 } else { 1 };
         let boundary = (center - sign * radius) as f32;
-        let hit = if sign < 0 {
-            positions[k] < boundary && (speed < 0.0 || radius == 287)
+        let penetrated = if sign < 0 {
+            positions[k] < boundary
         } else {
-            positions[k] > boundary && (speed > 0.0 || radius == 287)
+            positions[k] > boundary
         };
-        if !hit {
+        let separated = if sign < 0 {
+            positions[k] > boundary + 50.0
+        } else {
+            positions[k] < boundary - 50.0
+        };
+        let active = step.wall_contact_active(contact) && !separated;
+        if active {
+            step.retain_wall_contact(contact);
+        }
+        let entering = penetrated
+            && (active
+                || if sign < 0 {
+                    speed < 0.0 || radius == 287
+                } else {
+                    speed > 0.0 || radius == 287
+                });
+        if !entering {
             return false;
         }
         for other in 0..4 {
@@ -1365,21 +1358,25 @@ impl Mad {
             }
         }
         positions[k] = boundary;
-        // A short fixed step still enforces the wall constraint immediately, but
-        // Java's bounce, deformation and skid impulse happen at its 30 Hz cadence.
-        // Reapplying that unscaled impulse on every high-rate substep pins a car
-        // against the wall and prevents steering away from it.
-        if !resolve_impact {
-            return true;
-        }
-        if t.skid == 5 {
-            let _ = rng.random() > rng.random();
-        }
+        // Project and restitute persistent contact every tick, but deformation is
+        // an impact event and only occurs on entry. A small release margin keeps
+        // numerical separation from manufacturing fresh damage at higher rates.
         let mut n66 = ((cos(self.pxy).abs() + cos(self.pzy).abs()) / 4.0).min(0.3);
         if grounded {
             n66 = 0.0;
         }
         let n67 = ((f64::from(n66) + (f64::from(cd.bounce) - 0.2)) as f32).max(1.1);
+        if active || !step.enter_wall_contact(contact) {
+            if z_axis {
+                self.scz[k] -= sign as f32 * (speed * n67).abs();
+            } else {
+                self.scx[k] -= sign as f32 * (speed * n67).abs();
+            }
+            return true;
+        }
+        if t.skid == 5 {
+            let _ = rng.random() > rng.random();
+        }
         let force = -(sign as f32) * (speed * n67 * t.damage as f32).abs();
         self.reg_horizontal(k, force, body, cd, rng, z_axis);
         if z_axis {

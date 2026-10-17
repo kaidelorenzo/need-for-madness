@@ -34,7 +34,7 @@ pub(crate) fn finish_stunts(
     step: Step,
     integration: &mut Integration,
 ) {
-    if !step.legacy_tick {
+    if !step.legacy_event {
         return;
     }
     dynamics.stunts(body, spec, integration.wall_contact);

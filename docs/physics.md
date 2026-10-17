@@ -58,39 +58,47 @@ back into the reference arithmetic.
 ## Timestep and units
 
 Presentation uses elapsed time; rollback physics advances in numbered fixed
-steps. The original 30 Hz update is the reference interval. The policy in
-`legacy_physics/adaptation.rs` keeps cadence and carry state outside the Java
-formulas; its `Step.scale` is
-`30 / tick_hz`; velocity values retain their Java units. Motion, acceleration,
-gravity, grip, air-control growth and angular rates use that scale. Fractional
-position and angle remainders prevent integer truncation from slowing short
-steps. The default step bypasses fractional accumulation to preserve Java
-rounding exactly.
+ticks. The original 30 Hz update supplies authored units, not a required grouping
+of simulation ticks. Every configured tick is a complete update covering
+`30 / tick_hz` legacy-frame units. This works for arbitrary supported rates such
+as 59 or 144 Hz as well as multiples of 30. Motion, acceleration, gravity, grip,
+air-control growth and angular rates use elapsed simulation time. Fractional
+position, steering, heading and angle state prevents integer fields from turning
+small ticks into alternating zero/one-unit impulses. At 30 Hz the adapter still
+bypasses fractional coordinate and angle accumulation to preserve Java rounding.
 
-The source's discrete steering, chassis alignment, stunt/power bookkeeping,
-destruction counters and rough-surface random impulses retain a 30 Hz cadence.
-An integer clock derived from the input frame and configured rate determines
-those boundaries, including rates such as 59 Hz. They are simulation time,
-not render frames. Contact projections and impulses are not multiplied as if
-all of them were continuous forces. Directed car pairs latch one impulse per
-reference interval, avoiding repeated overlap damage proportional to tick rate.
+Operations are classified by time semantics rather than uniformly multiplied by
+the tick duration. Continuous rates are scaled and proportional damping uses its
+equivalent exponential decay; constraints are projected on every configured
+tick; collision deformation and vehicle impulses occur on
+contact entry and remain latched until separation. Persistent wall contact may
+continue to restitute inward velocity, but it cannot manufacture new damage on
+every tick. Grip uses fractional heading change per unit time rather than an
+integer difference between adjacent snapshots.
 
-Wheel displacements and support state persist between short steps; reconstructing
-rigid wheels each time would erase partial ramp contact before chassis alignment.
-Pending wall contacts also persist until stunt bookkeeping consumes them.
-All fractional values, constraint offsets and latches are rollback state.
+The source's genuinely discrete stunt/power bookkeeping, destruction counters,
+rough-surface random impulses and chassis constraint solve retain an authored
+30-events-per-second clock. An integer phase calculation determines which
+configured ticks cross those event times, including non-multiple rates. Wheel
+displacements persist until the next scheduled chassis solve so partial ramp or
+landing contact is not discarded. Pending wall contacts also persist until
+stunt bookkeeping consumes them. All fractional values, constraint offsets and
+contact latches are rollback state.
 The protocol requires identical rates. GGRS prediction uses a rate-scaled window
 of 8–60 frames, about 250 ms, and waits for missing inputs at its limit.
 The supported range is 30–240 Hz; coarser-than-original
 integration is rejected.
 
-This is an adaptation of the original discrete solver, not a proof of equivalent
-continuous dynamics. Equal-time tests bound normal driving displacement error to
-4%, heading error to three degrees, and final speed error to two legacy units in
-the Tornado steering scenario. Handling-record braking tests allow one original
-braking increment around a reversal. Gravity, timer duration, high-rate contact
-resolution and rollback have separate checks. Per-rate state hashes detect
-regressions across the target platforms.
+This is an adaptation of the original discrete solver, not a claim that different
+integration rates produce identical trajectories. Equal-time tests exercise 30,
+59, 60, 120, 144 and 240 Hz. They bound normal driving, handbrake handling,
+braking, gravity, steering, wall escape and impact damage while preserving exact
+30 Hz Java fixtures. Airborne stunt and rollback tests cover the same mix of
+multiple and non-multiple rates.
+
+After an intentional rollback-state encoding change, refresh the reviewed stage
+replay checksums with `cargo run -p nfm-content --example update-stage1-state`
+and inspect the fixture diff before committing it.
 
 Higher-rate handling remains experimental: the stage-1 input recording still
 passes unchanged at 30 Hz, but its resampled higher-rate versions can miss a

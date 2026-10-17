@@ -34,7 +34,7 @@ fn autonomous_bot_finishes_three_laps() {
 }
 #[test]
 fn bots_recompute_identically_during_ggrs_rollback_at_all_rates() {
-    for hz in [30, 60, 120, 240] {
+    for hz in [30, 59, 60, 120, 144, 240] {
         let definition = definition(hz);
         assert_eq!(definition.drivers(), &[Driver::Human, Driver::Ai]);
         let mut expected = Simulation::from_definition(&definition);

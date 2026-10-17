@@ -49,8 +49,8 @@ The runtime owns input collection, checkpoint progression, repair limits,
 standings, rollback, and when each solver operation runs. Track data is immutable
 after race creation.
 
-`legacy_physics/adaptation.rs` owns fixed-step cadence, fractional integration,
-support caching and retained wheel displacements. Its short-lived `MotionStep`
+`legacy_physics/adaptation.rs` owns elapsed-time scaling, fractional integration,
+contact-entry latches and retained wheel displacements. Its short-lived `MotionStep`
 borrows the rollback integration state; it owns no clock and computes no game
 inputs. Named angular/coordinate channels replace storage indices in movement
 code. The movement port still scales rates at their original expressions: moving
@@ -173,8 +173,8 @@ The plain `Body`, `VehicleDynamics`, `Integration`, `Progress`, RNG, and
 Snapshots include repair-entry latches, remaining repairs, elimination/finish
 times, standings, and the declared outcome. Deformed polygon data uses
 copy-on-write and cannot alter a car definition or an earlier snapshot.
-`Integration` holds fractional position/rotation, retained wheel-constraint
-displacements, support state, pair-contact latches and pending wall contacts.
+`Integration` holds fractional position, rotation, steering and heading,
+retained wheel-constraint displacements, pair-contact latches and wall contacts.
 Those values affect future physics and are included in snapshots and digests.
 The legacy phase is derived from integer tick count and the immutable rate; it
 never depends on a wall clock.
@@ -264,14 +264,15 @@ produce ordinary input frames. No AI implementation is required by this layer.
 
 The no-config game launch defaults to 120 Hz; `race.tick_hz` is configurable from
 30 to 240 Hz.
-The fixed delta is represented as `30 / tick_hz` in legacy-frame units. Movement,
-forces and continuous controls use this scale. Integer clock boundaries retain
-the original cadence for discrete steering/chassis recurrences, stunt counters,
-power bookkeeping, destruction delay and rough-surface random impulses. Wheel
-constraint displacement persists between short steps until chassis alignment.
-Each directed pair can produce one impulse per original-frame interval; contact
-can first resolve inside that interval, rather than waiting for its end. This
-prevents sustained overlap from multiplying impulses with rate.
+Each configured tick is a complete solver update whose duration is represented
+as `30 / tick_hz` in legacy-frame units; rates need not be multiples of 30.
+Movement, forces, steering and continuous controls use this duration. Fractional
+steering and heading state keeps integer snapshots from changing grip behavior at
+high rates. An integer phase clock schedules only genuinely discrete 30-per-second
+chassis, stunt, power, destruction and random events. Wheel constraint displacement
+persists until the next scheduled chassis solve. Wall wheels and directed car
+pairs retain contact identity across ticks: constraints remain active, while
+damage and vehicle impulses occur only on contact entry and re-arm on separation.
 GGRS receives the selected simulation rate. Its network timers and coordinator
 discovery rebroadcasts use wall-clock time independently of the fixed simulation.
 The chained schedule runs:

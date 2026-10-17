@@ -8,22 +8,17 @@
 #[derive(Clone, Copy)]
 pub(crate) struct Step {
     pub scale: f32,
-    pub legacy_tick: bool,
-    pub legacy_start: bool,
+    pub legacy_event: bool,
 }
 impl Step {
     pub const LEGACY: Self = Self {
         scale: 1.0,
-        legacy_tick: true,
-        legacy_start: true,
+        legacy_event: true,
     };
     pub fn at(frame: u32, hz: u32) -> Self {
         Self {
             scale: 30.0 / hz as f32,
-            legacy_start: frame == 0
-                || u64::from(frame) * 30 / u64::from(hz)
-                    > (u64::from(frame) - 1) * 30 / u64::from(hz),
-            legacy_tick: (u64::from(frame) + 1) * 30 / u64::from(hz)
+            legacy_event: (u64::from(frame) + 1) * 30 / u64::from(hz)
                 > u64::from(frame) * 30 / u64::from(hz),
         }
     }
@@ -36,8 +31,13 @@ pub struct Integration {
     pub(crate) wheels: [[f32; 4]; 3],
     pub(crate) angles: [f32; 5],
     pub(crate) contacts: Vec<bool>,
+    pub(crate) wall_contacts: Vec<bool>,
+    pub(crate) next_wall_contacts: Vec<bool>,
     pub(crate) wall_contact: bool,
-    pub(crate) support: [bool; 3],
+    pub(crate) steering: f32,
+    pub(crate) steering_initialized: bool,
+    pub(crate) previous_heading: f32,
+    pub(crate) heading_initialized: bool,
 }
 impl Integration {
     pub(crate) fn angle(&mut self, slot: usize, value: f32, scale: f32) -> i32 {
@@ -87,18 +87,41 @@ impl<'a> MotionStep<'a> {
     pub fn scale(&self) -> f32 {
         self.timing.scale
     }
-    pub fn reference_start(&self) -> bool {
-        self.timing.legacy_start
+    pub fn legacy_event(&self) -> bool {
+        self.timing.legacy_event
     }
-    pub fn reference_end(&self) -> bool {
-        self.timing.legacy_tick
-    }
-    pub fn begin_support(&mut self, dynamics: &mut super::movement::Mad) {
-        if self.reference_start() {
-            self.state.support = [dynamics.mtouch, dynamics.wtouch, dynamics.gtouch];
-        } else {
-            [dynamics.mtouch, dynamics.wtouch, dynamics.gtouch] = self.state.support;
+    pub fn steering(
+        &mut self,
+        current: i32,
+        turn: i32,
+        speed: f32,
+        left: bool,
+        right: bool,
+    ) -> i32 {
+        if !self.state.steering_initialized {
+            self.state.steering = current as f32;
+            self.state.steering_initialized = true;
         }
+        if right {
+            self.state.steering =
+                (self.state.steering - turn as f32 * self.timing.scale).max(-36.0);
+        }
+        if left {
+            self.state.steering = (self.state.steering + turn as f32 * self.timing.scale).min(36.0);
+        }
+        if !left && !right {
+            let rate = if speed.abs() < 10.0 {
+                1.0
+            } else {
+                (turn * 2) as f32
+            } * self.timing.scale;
+            if self.state.steering.abs() <= rate {
+                self.state.steering = 0.0;
+            } else {
+                self.state.steering -= self.state.steering.signum() * rate;
+            }
+        }
+        self.state.steering as i32
     }
     pub fn angle(&mut self, role: AngularRate, value: f32) -> i32 {
         self.state.angle(role as usize, value, self.timing.scale)
@@ -106,6 +129,21 @@ impl<'a> MotionStep<'a> {
     pub fn coordinate(&mut self, axis: Coordinate, value: f32) -> i32 {
         self.state
             .coordinate(axis as usize, value, self.timing.scale)
+    }
+    pub fn heading_change(&mut self, previous: i32, heading: i32) -> f32 {
+        let heading = heading as f32
+            + self.state.angles[AngularRate::Heading as usize]
+            + self.state.angles[AngularRate::WheelTorque as usize];
+        if !self.state.heading_initialized {
+            self.state.previous_heading = previous as f32;
+            self.state.heading_initialized = true;
+        }
+        self.state.previous_heading - heading
+    }
+    pub fn retain_heading(&mut self, heading: i32) {
+        self.state.previous_heading = heading as f32
+            + self.state.angles[AngularRate::Heading as usize]
+            + self.state.angles[AngularRate::WheelTorque as usize];
     }
     pub fn apply_wheel_offsets(&self, x: &mut [f32; 4], y: &mut [f32; 4], z: &mut [f32; 4]) {
         for k in 0..4 {
@@ -121,12 +159,12 @@ impl<'a> MotionStep<'a> {
         ground_offset: i32,
         wheels: [[f32; 4]; 3],
     ) {
-        if self.reference_end() {
+        if self.legacy_event() {
             self.state.wheels = [[0.0; 4]; 3];
             return;
         }
-        // Preserve partial contact until chassis alignment, rather than rebuilding
-        // rigid wheels and erasing constraint displacement at each short step.
+        // Preserve partial contact until the scheduled legacy constraint solve;
+        // rebuilding rigid wheels here would erase a ramp or landing contact.
         let mut x = std::array::from_fn(|k| (body.geometry.keyx[k] + body.x) as f32);
         let mut y = [(ground_offset + body.y) as f32; 4];
         let mut z = std::array::from_fn(|k| (body.geometry.keyz[k] + body.z) as f32);
@@ -141,5 +179,27 @@ impl<'a> MotionStep<'a> {
     }
     pub fn record_wall_contact(&mut self, contact: bool) {
         self.state.wall_contact |= contact;
+    }
+    pub fn begin_wall_contacts(&mut self, trackers: usize) {
+        let contacts = trackers.saturating_mul(8);
+        self.state.wall_contacts.resize(contacts, false);
+        self.state.next_wall_contacts.resize(contacts, false);
+        self.state.next_wall_contacts.fill(false);
+    }
+    pub fn enter_wall_contact(&mut self, contact: usize) -> bool {
+        self.state.next_wall_contacts[contact] = true;
+        !self.state.wall_contacts[contact]
+    }
+    pub fn wall_contact_active(&self, contact: usize) -> bool {
+        self.state.wall_contacts[contact]
+    }
+    pub fn retain_wall_contact(&mut self, contact: usize) {
+        self.state.next_wall_contacts[contact] = true;
+    }
+    pub fn finish_wall_contacts(&mut self) {
+        std::mem::swap(
+            &mut self.state.wall_contacts,
+            &mut self.state.next_wall_contacts,
+        );
     }
 }

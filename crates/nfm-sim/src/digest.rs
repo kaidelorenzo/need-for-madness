@@ -167,11 +167,18 @@ fn digest_integration(d: &mut Digest, integration: &crate::legacy_physics::Integ
     for &value in integration.wheels.iter().flatten() {
         d.float(value);
     }
-    for &value in &integration.support {
-        d.flag(value);
-    }
+    d.float(integration.steering);
+    d.flag(integration.steering_initialized);
+    d.float(integration.previous_heading);
+    d.flag(integration.heading_initialized);
     d.flag(integration.wall_contact);
     for &contact in &integration.contacts {
+        d.flag(contact);
+    }
+    for &contact in &integration.wall_contacts {
+        d.flag(contact);
+    }
+    for &contact in &integration.next_wall_contacts {
         d.flag(contact);
     }
 }

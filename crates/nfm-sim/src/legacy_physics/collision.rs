@@ -17,6 +17,7 @@ use super::{
     random::PhysicsRandom,
 };
 
+#[allow(clippy::too_many_arguments)]
 pub fn collide(
     a: &mut Mad,
     body: &mut Body,
@@ -25,6 +26,7 @@ pub fn collide(
     ids: [usize; 2],
     specs: [CarSpec; 2],
     rng: &mut PhysicsRandom,
+    resolve_impact: bool,
 ) -> bool {
     let mut contact = false;
     let [self_id, other_id] = ids;
@@ -69,6 +71,9 @@ pub fn collide(
         for k in 0..4 {
             if (distance(ax[j], bx[k], ay[j], by[k], az[j], bz[k]) as f32) < radius {
                 contact = true;
+                if !resolve_impact {
+                    continue;
+                }
                 if (a.scx[j] * cd.moment).abs() > (b.scx[k] * target_spec.moment).abs() {
                     let n6 = (b.scx[k] * cd.revpush as f32).clamp(-300.0, 300.0);
                     let n7 = (a.scx[j] * cd.push as f32).clamp(-300.0, 300.0);
@@ -176,6 +181,7 @@ mod tests {
                 [0, 1],
                 [TORNADO; 2],
                 &mut rng,
+                true,
             );
             collide(
                 &mut b,
@@ -185,6 +191,7 @@ mod tests {
                 [1, 0],
                 [TORNADO; 2],
                 &mut rng,
+                true,
             );
             let f: Vec<_> = line.split(',').collect();
             assert_eq!(
@@ -284,6 +291,7 @@ mod tests {
                     [0, 1],
                     [BUILTIN_SPECS[0], BUILTIN_SPECS[1]],
                     &mut rng,
+                    true,
                 );
                 collide(
                     &mut b,
@@ -293,6 +301,7 @@ mod tests {
                     [1, 0],
                     [BUILTIN_SPECS[1], BUILTIN_SPECS[0]],
                     &mut rng,
+                    true,
                 );
                 let fields = lines[scenario * 12 + step].split(',').collect::<Vec<_>>();
                 assert_eq!(
@@ -356,7 +365,7 @@ mod tests {
         let mut second = first.clone();
         let mut rng = PhysicsRandom::default();
 
-        collide(
+        assert!(collide(
             &mut first,
             &mut first_body,
             &mut second,
@@ -364,6 +373,35 @@ mod tests {
             [0, 1],
             [TORNADO; 2],
             &mut rng,
+            true,
+        ));
+        let held = (
+            first.clone(),
+            first_body.clone(),
+            second.clone(),
+            second_body.clone(),
+            rng.clone(),
+        );
+        assert!(collide(
+            &mut first,
+            &mut first_body,
+            &mut second,
+            &mut second_body,
+            [0, 1],
+            [TORNADO; 2],
+            &mut rng,
+            false,
+        ));
+        assert_eq!(
+            (
+                first.clone(),
+                first_body.clone(),
+                second.clone(),
+                second_body.clone(),
+                rng.clone()
+            ),
+            held,
+            "persistent overlap must not apply another impact"
         );
         collide(
             &mut second,
@@ -373,6 +411,7 @@ mod tests {
             [1, 0],
             [TORNADO; 2],
             &mut rng,
+            true,
         );
 
         assert!(first.dominate[1]);
