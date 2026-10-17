@@ -148,6 +148,26 @@ fn airborne_chassis_motion_does_not_snap_on_legacy_event_cadence() {
         );
     }
 }
+
+#[test]
+fn held_air_controls_start_after_ground_handbrake_without_repressing() {
+    let mut sim = simulation(120, 1);
+    let car = sim.entities[0];
+    sim.world.get_mut::<VehicleBody>(car).unwrap().y = -12_000;
+    sim.world.get_mut::<VehiclePhysics>(car).unwrap().scy = [-20.0; 4];
+
+    for _ in 0..120 {
+        sim.step([input(Input::UP | Input::HANDBRAKE)]);
+    }
+
+    let physics = &sim.snapshot().cars[0].physics;
+    assert_eq!(physics.loop_state, 2);
+    assert!(
+        physics.ucomp > 0.0,
+        "held forward input did not engage airborne pitch control"
+    );
+}
+
 #[test]
 fn destruction_delay_is_the_same_duration_at_every_rate() {
     for hz in [30, 59, 60, 120, 240] {

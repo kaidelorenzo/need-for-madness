@@ -609,6 +609,10 @@ fn collide(
             let (id, body, dynamics, integration) = a;
             let (other_id, other_body, other_mad, _) = b;
             let was_contact = integration.contacts[usize::from(other_id.0)];
+            // Contact acquisition is an impulse event, independent of the
+            // configured tick rate. Persistent overlap response is a continuous
+            // correction and is scaled by elapsed solver time.
+            let response_scale = if was_contact { step.scale } else { 1.0 };
             integration.contacts[usize::from(other_id.0)] = crate::legacy_physics::collide_step(
                 dynamics,
                 body,
@@ -620,7 +624,7 @@ fn collide(
                     roster.0[usize::from(other_id.0)].spec(),
                 ],
                 &mut random,
-                step.scale,
+                response_scale,
                 !was_contact,
             );
         }

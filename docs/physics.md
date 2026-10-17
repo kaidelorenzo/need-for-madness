@@ -77,7 +77,8 @@ the integer compatibility fields do not reintroduce visible quantization.
 Operations are classified by time semantics rather than uniformly multiplied by
 the tick duration. Continuous rates are scaled and proportional damping uses its
 equivalent exponential decay; constraints are projected on every configured
-tick. Car-to-car overlap response runs every tick, scaled by elapsed time, and
+tick. Car-to-car contact acquisition applies one full impact impulse regardless
+of tick rate; persistent overlap response then runs every tick, scaled by elapsed time, and
 only while relative motion is inward. Deformation occurs on acquisition of a new
 impact contact and re-arms after geometric separation; there is no arbitrary
 damage cooldown. Wall contacts likewise project every tick but restitute only

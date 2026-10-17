@@ -400,14 +400,16 @@ impl Mad {
             self.rcomp = 0.0;
         }
         if handb {
-            if !self.pushed {
-                if !self.wtouch {
-                    if self.loop_state == 0 {
-                        self.loop_state = 1;
-                    }
-                } else if self.gtouch {
-                    self.pushed = true;
+            if !self.wtouch {
+                // A held handbrake can carry from the ground into a jump. The
+                // ground skid latch must not require a release/re-press before
+                // airborne controls become active.
+                self.pushed = false;
+                if self.loop_state == 0 {
+                    self.loop_state = 1;
                 }
+            } else if !self.pushed && self.gtouch {
+                self.pushed = true;
             }
         } else {
             self.pushed = false;
