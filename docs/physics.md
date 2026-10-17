@@ -24,7 +24,9 @@ that reference to make a comparison pass.
 - `legacy_physics/movement.rs` follows `Mad.drive`, retaining frame-based acceleration, reverse
   and braking order, integer steering, four wheel velocities, air-control
   latches, ground/slope/wall projection, chassis rotation, stunt power, and
-  capsized recovery.
+  capsized recovery. The original `bumproad.rad` has zero-height trackers: its
+  visible lumps are represented physically by `skid(3)` wheel impulses over the
+  global ground plane, not by collision against its render polygons.
 - `legacy_physics/collision.rs` follows `Mad.colide`, including directed dominance/caught state,
   the multiplayer collision envelope and multiplier, and wheel impulse order.
 - `legacy_physics/damage.rs` follows the physical portions of `Mad.regx`, `Mad.regy`, and
@@ -73,10 +75,10 @@ the integer compatibility fields do not reintroduce visible quantization.
 Operations are classified by time semantics rather than uniformly multiplied by
 the tick duration. Continuous rates are scaled and proportional damping uses its
 equivalent exponential decay; constraints are projected on every configured
-tick. Collision deformation occurs on contact entry and remains latched until
-separation. Car-to-car response occurs immediately on entry and then at the
-authored solver cadence while overlap persists, preventing cars from passing
-through one another without multiplying damage by the configured tick rate.
+tick. Car-to-car response occurs immediately on entry and then runs the complete
+Java collision operation, including deformation, at the authored solver cadence
+while overlap persists. This prevents cars from passing through one another
+without multiplying the operation by the configured tick rate.
 Persistent wall contact may continue to restitute inward velocity, but it cannot
 manufacture new damage on every tick. Grip uses fractional heading change per
 unit time rather than an integer difference between adjacent snapshots.

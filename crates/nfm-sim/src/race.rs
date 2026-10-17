@@ -606,7 +606,6 @@ fn collide(
             let (id, body, dynamics, integration) = a;
             let (other_id, other_body, other_mad, _) = b;
             let was_contact = integration.contacts[usize::from(other_id.0)];
-            let response = crate::legacy_physics::CollisionResponse::for_step(was_contact, step.0);
             integration.contacts[usize::from(other_id.0)] = crate::legacy_physics::collide(
                 dynamics,
                 body,
@@ -618,7 +617,7 @@ fn collide(
                     roster.0[usize::from(other_id.0)].spec(),
                 ],
                 &mut random,
-                response,
+                !was_contact || step.legacy_event,
             );
         }
     }

@@ -187,6 +187,51 @@ fn higher_rate_resolves_ground_contact_on_configured_ticks() {
 }
 
 #[test]
+fn bump_road_surface_impulses_are_not_missed_at_arbitrary_rates() {
+    for hz in [30, 59, 120, 144, 240] {
+        // The center tracker from bumproad.rad. Its zero vertical radius is
+        // intentional: Java reads skid(3) by X/Z region and uses randomized
+        // wheel impulses over the global ground rather than polygon collision.
+        let track = Track {
+            trackers: vec![Tracker {
+                x: 0,
+                y: 250,
+                z: 0,
+                radx: 840,
+                rady: 0,
+                radz: 1_960,
+                xy: 0,
+                zy: 0,
+                skid: 3,
+                damage: 1,
+                notwall: false,
+            }],
+            ..Track::default()
+        };
+        let definition = RaceDefinition::new(track, vec![CarDefinition::tornado()], 0)
+            .unwrap()
+            .with_tick_hz(hz)
+            .unwrap();
+        let mut sim = Simulation::from_definition(&definition);
+        let mut strongest_lift = 0.0_f32;
+        for _ in 0..hz {
+            sim.step([input(Input::UP)]);
+            strongest_lift = strongest_lift.min(
+                sim.snapshot().cars[0]
+                    .physics
+                    .scy
+                    .into_iter()
+                    .fold(0.0_f32, f32::min),
+            );
+        }
+        assert!(
+            (-40.0..-20.0).contains(&strongest_lift),
+            "{hz} Hz missed the bump-road surface impulses: {strongest_lift}"
+        );
+    }
+}
+
+#[test]
 fn wall_impact_damage_is_stable_across_tick_rates() {
     let mut results = Vec::new();
     for hz in [30, 59, 60, 120, 144, 240] {
