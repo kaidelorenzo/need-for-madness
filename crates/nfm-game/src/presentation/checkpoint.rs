@@ -17,9 +17,11 @@ pub(super) fn spawn(
     }
     let beam = meshes.add(Cuboid::new(1.0, 1.0, 1.0));
     let material = materials.add(StandardMaterial {
-        base_color: Color::srgb(1.0, 0.75, 0.12),
-        emissive: bevy::color::LinearRgba::rgb(6.0, 2.5, 0.05),
+        base_color: Color::srgba(1.0, 0.75, 0.12, 0.55),
+        emissive: bevy::color::LinearRgba::rgb(3.0, 1.2, 0.02),
+        alpha_mode: AlphaMode::Blend,
         unlit: true,
+        cull_mode: None,
         ..default()
     });
     commands
@@ -33,12 +35,14 @@ pub(super) fn spawn(
                 guide.spawn((
                     Mesh3d(beam.clone()),
                     MeshMaterial3d(material.clone()),
+                    bevy::light::NotShadowCaster,
                     Transform::from_xyz(x, 3.0, 0.0).with_scale(Vec3::new(0.12, 6.0, 0.12)),
                 ));
             }
             guide.spawn((
                 Mesh3d(beam),
                 MeshMaterial3d(material),
+                bevy::light::NotShadowCaster,
                 Transform::from_xyz(0.0, 6.0, 0.0).with_scale(Vec3::new(14.0, 0.12, 0.12)),
             ));
         });

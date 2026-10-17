@@ -200,7 +200,7 @@ pub(super) fn setup(
     checkpoint::spawn(&mut commands, &mut meshes, &mut materials, &track);
     commands.spawn((
         DirectionalLight {
-            illuminance: 18000.0,
+            illuminance: 12000.0,
             shadow_maps_enabled: true,
             ..default()
         },
@@ -220,7 +220,7 @@ pub(super) fn setup(
         // Sky-tinted fill keeps shadow detail visible at the outdoor exposure.
         AmbientLight {
             color: Color::srgb_u8(sky[0], sky[1], sky[2]),
-            brightness: 1500.0,
+            brightness: 3000.0,
             ..default()
         },
         stage_fog(&track),
@@ -288,7 +288,10 @@ fn spawn_clouds(
         cull_mode: None,
         ..default()
     });
-    let height = (-track.atmosphere.cloud_height as f32 * LEGACY_SCALE).max(8.0);
+    // The source height is in a very large screen-era coordinate system. A
+    // direct 1:100 conversion leaves the cloud billboards at road level in the
+    // modern world, so keep a generous ceiling above the camera and scenery.
+    let height = (-track.atmosphere.cloud_height as f32 * LEGACY_SCALE * 1.5).max(18.0);
     commands
         .spawn((
             AtmosphereAnchor,
@@ -303,6 +306,7 @@ fn spawn_clouds(
                 sky.spawn((
                     Mesh3d(mesh.clone()),
                     MeshMaterial3d(material.clone()),
+                    bevy::light::NotShadowCaster,
                     Transform::from_xyz(
                         angle.cos() * radius,
                         (index % 3) as f32,
@@ -629,6 +633,11 @@ fn light_material(channel: nfm_sim::model::LightChannel) -> StandardMaterial {
     StandardMaterial {
         base_color: Color::WHITE,
         emissive,
+        // Light polygons sit on the authored body shell. Keep them in front of
+        // that shell and out of the shadow pass so they cannot z-fight or pulse
+        // as the car rotates relative to the sun.
+        depth_bias: 2.0,
+        unlit: true,
         cull_mode: None,
         double_sided: true,
         ..default()
