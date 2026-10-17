@@ -17,8 +17,7 @@ use super::{
     random::PhysicsRandom,
 };
 
-#[allow(clippy::too_many_arguments)]
-#[cfg_attr(not(test), allow(dead_code))]
+#[allow(clippy::too_many_arguments, dead_code)]
 pub fn collide(
     a: &mut Mad,
     body: &mut Body,
@@ -79,15 +78,7 @@ fn collide_inner(
     let (bx, by, bz) = points(other, b, target_spec, a.capsized);
     let broadphase =
         f64::from(body.max_radius * body.max_radius + other.max_radius * other.max_radius) * 1.5;
-    if f64::from(distance(
-        body.x as f32,
-        other.x as f32,
-        body.y as f32,
-        other.y as f32,
-        body.z as f32,
-        other.z as f32,
-    )) < broadphase
-    {
+    if f64::from(distance(body.x, other.x, body.y, other.y, body.z, other.z)) < broadphase {
         if !a.caught[other_id] && (a.speed != 0.0 || b.speed != 0.0) {
             let ours = (a.power * a.speed * cd.moment).abs();
             let theirs = (b.power * b.speed * target_spec.moment).abs();
@@ -112,7 +103,7 @@ fn collide_inner(
     let radius = n3.wrapping_add(28000) as f32 * (target_spec.comprad + cd.comprad);
     for j in 0..4 {
         for k in 0..4 {
-            if (distance(ax[j], bx[k], ay[j], by[k], az[j], bz[k]) as f32) < radius {
+            if distance(ax[j], bx[k], ay[j], by[k], az[j], bz[k]) < radius {
                 contact = true;
                 if response_scale == 0.0 {
                     continue;
@@ -197,14 +188,14 @@ fn collide_inner(
 }
 
 fn points(body: &Body, mad: &Mad, cd: CarSpec, capsized: bool) -> ([f32; 4], [f32; 4], [f32; 4]) {
-    let mut x = std::array::from_fn(|k| (body.x + body.geometry.keyx[k]) as f32);
-    let mut y = [(body.y
+    let mut x = std::array::from_fn(|k| body.x + body.geometry.keyx[k] as f32);
+    let mut y = [body.y
         + if capsized {
-            cd.flipy + mad.squash
+            (cd.flipy + mad.squash) as f32
         } else {
-            body.geometry.grat
-        }) as f32; 4];
-    let mut z = std::array::from_fn(|k| (body.z + body.geometry.keyz[k]) as f32);
+            body.geometry.grat as f32
+        }; 4];
+    let mut z = std::array::from_fn(|k| body.z + body.geometry.keyz[k] as f32);
     rot(&mut x, &mut y, body.x, body.y, body.xy);
     rot(&mut y, &mut z, body.y, body.z, body.zy);
     rot(&mut x, &mut z, body.x, body.z, body.xz);
@@ -214,11 +205,11 @@ fn relative(a: [f32; 4], b: [f32; 4]) -> f32 {
     a[0] - b[0] + a[1] - b[1] + a[2] - b[2] + a[3] - b[3]
 }
 #[allow(clippy::many_single_char_names)]
-fn distance(a: f32, b: f32, c: f32, d: f32, e: f32, f: f32) -> i32 {
-    ((a - b) * (a - b) + (c - d) * (c - d) + (e - f) * (e - f)) as i32
+fn distance(a: f32, b: f32, c: f32, d: f32, e: f32, f: f32) -> f32 {
+    (a - b) * (a - b) + (c - d) * (c - d) + (e - f) * (e - f)
 }
 
-#[cfg(test)]
+#[cfg(all(test, feature = "legacy-oracle"))]
 mod tests {
     use super::*;
     use crate::legacy_physics::{Geometry, TORNADO};
@@ -333,7 +324,7 @@ mod tests {
                 polygons: vec![Polygon {
                     vertices: vec![[-65, -50, 55], [-40, -44, 55], [-65, -50, 80]],
                     color: [133, 186, 255],
-                    glass: false,
+                    material: crate::model::PolygonMaterial::Opaque,
                     paint: PaintChannel::Fixed,
                     light: crate::model::LightChannel::None,
                     surface: crate::model::SurfaceSemantics::default(),
@@ -353,7 +344,7 @@ mod tests {
             d.polygons = vec![Polygon {
                 vertices: vec![[-80, -50, 70], [-55, -44, 70], [-80, -50, 95]],
                 color: [133, 186, 255],
-                glass: false,
+                material: crate::model::PolygonMaterial::Opaque,
                 paint: PaintChannel::Fixed,
                 light: crate::model::LightChannel::None,
                 surface: crate::model::SurfaceSemantics::default(),

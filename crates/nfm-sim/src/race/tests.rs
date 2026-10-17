@@ -41,14 +41,14 @@ fn ordered_checkpoints_require_every_gate_and_complete_all_laps() {
         laps: 2,
         ..empty_track()
     });
-    car(&mut simulation, 0, |body, _, _| body.z = 2000);
+    car(&mut simulation, 0, |body, _, _| body.z = 2000.0);
     neutral(&mut simulation);
     assert_eq!(simulation.snapshot().cars[0].progress.next_checkpoint, 0);
     for lap in 0..2 {
-        car(&mut simulation, 0, |body, _, _| body.z = 1000);
+        car(&mut simulation, 0, |body, _, _| body.z = 1000.0);
         neutral(&mut simulation);
         assert_eq!(simulation.snapshot().cars[0].progress.next_checkpoint, 1);
-        car(&mut simulation, 0, |body, _, _| body.z = 2000);
+        car(&mut simulation, 0, |body, _, _| body.z = 2000.0);
         neutral(&mut simulation);
         assert_eq!(
             simulation.snapshot().cars[0].progress.completed_laps,
@@ -95,10 +95,10 @@ fn repair_restores_geometry_and_damage_preserving_power_and_respecting_limits() 
     assert!(driver.physics.speed > 0.0);
     assert_eq!(driver.progress.repair.repairs, 1);
     assert_eq!(driver.progress.repair.remaining, Some(0));
-    car(&mut simulation, 0, |body, _, _| body.z = 2000);
+    car(&mut simulation, 0, |body, _, _| body.z = 2000.0);
     neutral(&mut simulation);
     car(&mut simulation, 0, |body, dynamics, _| {
-        body.z = 0;
+        body.z = 0.0;
         dynamics.hitmag = 2000;
     });
     neutral(&mut simulation);

@@ -5,13 +5,13 @@
 //! this conversion at the solver boundary instead of teaching gameplay systems
 //! the legacy handedness.
 
-/// World-space vehicle pose in exact simulation units and integer degrees.
-#[derive(Clone, Copy, Debug, PartialEq, Eq)]
+/// World-space vehicle pose in continuous simulation units and degrees.
+#[derive(Clone, Copy, Debug, PartialEq)]
 pub struct WorldPose {
-    pub position: [i32; 3],
-    pub yaw: i32,
-    pub pitch: i32,
-    pub roll: i32,
+    pub position: [f32; 3],
+    pub yaw: f32,
+    pub pitch: f32,
+    pub roll: f32,
 }
 
 /// Convert a legacy point to the canonical right-handed world.

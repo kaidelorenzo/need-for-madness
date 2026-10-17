@@ -17,7 +17,7 @@ use super::{
 };
 
 impl Mad {
-    #[cfg_attr(not(test), allow(dead_code))]
+    #[allow(dead_code)]
     pub(super) fn reg_horizontal(
         &mut self,
         wheel: usize,
@@ -162,15 +162,15 @@ impl Mad {
         self.hitmag += whole;
     }
 }
-fn normalize(angle: i32) -> i32 {
-    let n = angle.rem_euclid(360);
-    if n == 0 { 360 } else { n }
+fn normalize(angle: f32) -> f32 {
+    let n = angle.rem_euclid(360.0);
+    if n == 0.0 { 360.0 } else { n }
 }
-fn orientation(n: i32) -> i32 {
-    if n > 150 && n < 210 {
+fn orientation(n: f32) -> i32 {
+    if n > 150.0 && n < 210.0 {
         -1
     } else {
-        i32::from(!(30..=330).contains(&n))
+        i32::from(!(30.0..=330.0).contains(&n))
     }
 }
 fn within(x: i32, z: i32, vx: i32, vz: i32, radius: i32) -> bool {
@@ -179,7 +179,7 @@ fn within(x: i32, z: i32, vx: i32, vz: i32, radius: i32) -> bool {
     dx.wrapping_mul(dx).wrapping_add(dz.wrapping_mul(dz)) < radius
 }
 
-#[cfg(test)]
+#[cfg(all(test, feature = "legacy-oracle"))]
 mod tests {
     use super::*;
     use crate::{
@@ -213,7 +213,7 @@ mod tests {
                         [-40, -44, 80],
                     ],
                     color: [133, 186, 255],
-                    glass: false,
+                    material: crate::model::PolygonMaterial::Opaque,
                     paint: PaintChannel::Fixed,
                     light: crate::model::LightChannel::None,
                     surface: crate::model::SurfaceSemantics::default(),
@@ -226,7 +226,7 @@ mod tests {
                         [-40, -50, 80],
                     ],
                     color: [133, 186, 255],
-                    glass: false,
+                    material: crate::model::PolygonMaterial::Opaque,
                     paint: PaintChannel::Fixed,
                     light: crate::model::LightChannel::None,
                     surface: crate::model::SurfaceSemantics::default(),

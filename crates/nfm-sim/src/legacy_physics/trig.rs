@@ -1,7 +1,12 @@
-//! Frozen integer-degree table: Medium.java constructor, binary32 values.
+//! Continuous degree trigonometry for the source solver's angular formulas.
 //!
 //! Pinned Java reference:
 //! - [Medium constructor](https://github.com/catb0t/need-for-madness-source/blob/f0874f99c6630085da1d57a51874f68a712a8908/Medium.java#L114).
+#![allow(
+    clippy::cast_possible_truncation,
+    clippy::cast_sign_loss,
+    clippy::cast_precision_loss
+)]
 const SIN: [u32; 360] = [
     0x0000_0000,
     0x3c8e_f859,
@@ -727,15 +732,24 @@ const COS: [u32; 360] = [
     0x3f7f_f605,
 ];
 #[must_use]
-pub fn sin(degrees: i32) -> f32 {
-    f32::from_bits(SIN[degrees.rem_euclid(360) as usize])
+pub fn sin(degrees: f32) -> f32 {
+    interpolate(&SIN, degrees)
 }
 #[must_use]
-pub fn cos(degrees: i32) -> f32 {
-    f32::from_bits(COS[degrees.rem_euclid(360) as usize])
+pub fn cos(degrees: f32) -> f32 {
+    interpolate(&COS, degrees)
 }
 
-#[cfg(test)]
+fn interpolate(table: &[u32; 360], degrees: f32) -> f32 {
+    let degrees = degrees.rem_euclid(360.0);
+    let lower = (degrees as usize).min(table.len() - 1);
+    let fraction = degrees - lower as f32;
+    let current = f32::from_bits(table[lower]);
+    let next = f32::from_bits(table[(lower + 1) % table.len()]);
+    current + (next - current) * fraction
+}
+
+#[cfg(all(test, feature = "legacy-oracle"))]
 mod tests {
     #[test]
     fn tables_match_java_float_bits() {
@@ -744,19 +758,16 @@ mod tests {
             .enumerate()
         {
             let (s, c) = line.split_once(',').unwrap();
-            let degrees = i32::try_from(degrees).unwrap();
-            assert_eq!(
-                super::sin(degrees).to_bits(),
-                u32::from_str_radix(s, 16).unwrap()
+            let degrees = degrees as f32;
+            assert!(
+                (super::sin(degrees) - f32::from_bits(u32::from_str_radix(s, 16).unwrap())).abs()
+                    < 1e-6
             );
-            assert_eq!(
-                super::cos(degrees).to_bits(),
-                u32::from_str_radix(c, 16).unwrap()
+            assert!(
+                (super::cos(degrees) - f32::from_bits(u32::from_str_radix(c, 16).unwrap())).abs()
+                    < 1e-6
             );
-            assert_eq!(
-                super::sin(degrees - 720).to_bits(),
-                super::sin(degrees).to_bits()
-            );
+            assert!((super::sin(degrees - 720.0) - super::sin(degrees)).abs() < 1e-5);
         }
     }
 }

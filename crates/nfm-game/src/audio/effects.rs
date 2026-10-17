@@ -94,10 +94,9 @@ enum Layer {
 }
 const NEARBY_OPPONENT_DISTANCE: f32 = 80.0;
 
-#[allow(clippy::cast_precision_loss)]
 fn audio_position(car: &CarSnapshot) -> Vec3 {
     let [x, y, z] = car.world_pose().position;
-    Vec3::new(x as f32, y as f32, z as f32) * 0.01
+    Vec3::new(x, y, z) * 0.01
 }
 #[derive(Component)]
 struct OneShot;
@@ -603,7 +602,7 @@ mod tests {
         let local = car();
         let mut opponent = local.clone();
         opponent.id = nfm_sim::race::PlayerId(1);
-        opponent.body.x = 2_000;
+        opponent.body.x = 2_000.0;
         let mut cars = vec![local, opponent];
 
         assert!(observer.observe_opponents(0, &cars, 0, 120).is_empty());

@@ -1,5 +1,38 @@
 use nfm_content::{Catalog, RaceOptions};
 use nfm_sim::{catalog::CAR_NAMES, race::Simulation, roster::PlayerCount};
+
+#[test]
+fn stage_26_ramp_launch_is_stable_across_tick_rates() {
+    let mut launches = Vec::new();
+    for hz in [30, 120] {
+        let definition = RaceOptions {
+            stage: "26".into(),
+            tick_hz: hz,
+            ..RaceOptions::default()
+        }
+        .load(PlayerCount::new(1).unwrap())
+        .unwrap();
+        let mut simulation = Simulation::from_definition(&definition);
+        for _ in 0..hz * 8 {
+            simulation.step([nfm_sim::input::Input::from_bits(1).unwrap()]);
+            let car = &simulation.snapshot().cars[0];
+            if car.body.z >= 25_000.0 {
+                assert!(!car.physics.wtouch, "{hz} Hz car did not leave the ramp");
+                launches.push((
+                    car.physics.scy.iter().sum::<f32>() / 4.0,
+                    car.physics.scz.iter().sum::<f32>() / 4.0,
+                ));
+                break;
+            }
+        }
+    }
+    assert_eq!(launches.len(), 2);
+    let [(vertical_30, forward_30), (vertical_120, forward_120)] = launches[..] else {
+        unreachable!()
+    };
+    assert!((vertical_120 / vertical_30 - 1.0).abs() < 0.15);
+    assert!((forward_120 / forward_30 - 1.0).abs() < 0.15);
+}
 #[test]
 fn all_original_stages_and_car_definitions_load_into_a_simulation() {
     let mut catalog = Catalog::embedded();

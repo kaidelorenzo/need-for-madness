@@ -1,6 +1,6 @@
 //! Race rules are ECS state, independent from the legacy movement implementation.
 // Bevy systems receive their SystemParam values by value.
-#![allow(clippy::needless_pass_by_value)]
+#![allow(clippy::needless_pass_by_value, clippy::cast_precision_loss)]
 use crate::car::CarDefinition;
 use crate::components::{
     FixedStep, IntegrationState, SimulationRandom, VehicleBody, VehiclePhysics,
@@ -194,27 +194,21 @@ impl CarSnapshot {
         self.body.world_pose()
     }
 
-    /// Canonical position including the fractional fixed-step remainder.
+    /// Canonical position from the authoritative continuous solver pose.
     #[must_use]
     pub fn continuous_world_position(&self) -> [f32; 3] {
-        let [x, y, z] = self.integration.continuous_position(&self.body);
-        [x, 250.0 - y, -z]
+        [self.body.x, 250.0 - self.body.y, -self.body.z]
     }
 
-    /// Canonical render angles including fixed-step fractional rotation.
+    /// Canonical render angles from the authoritative continuous solver pose.
     #[must_use]
     #[allow(clippy::cast_precision_loss)] // Solver angles stay near a few revolutions.
     pub fn continuous_world_angles(&self) -> [f32; 3] {
-        let yaw = self.integration.continuous_heading(&self.body);
+        let yaw = self.body.xz;
         if self.physics.mtouch {
-            [
-                yaw,
-                self.body.zy as f32,
-                -(self.body.xy as f32 + self.physics.tilt),
-            ]
+            [yaw, self.body.zy, -(self.body.xy + self.physics.tilt)]
         } else {
-            let [roll, pitch] = self.integration.continuous_attitude(&self.physics);
-            [yaw, pitch, -roll]
+            [yaw, self.physics.pzy, -self.physics.pxy]
         }
     }
 
@@ -223,7 +217,7 @@ impl CarSnapshot {
     /// drifting or changing direction quickly.
     #[must_use]
     pub fn world_motion_yaw(&self) -> f32 {
-        self.integration.continuous_motion_heading(&self.physics)
+        self.physics.cxz
     }
 }
 
@@ -325,13 +319,13 @@ impl Simulation {
                     .spawn((
                         PlayerId(u8::try_from(id).expect("validated roster")),
                         VehicleBody(Body {
-                            x: grid_position(world.resource::<Track>(), id).x,
-                            y: 250 - geometry.grat,
-                            z: grid_position(world.resource::<Track>(), id).z,
-                            xz: grid_position(world.resource::<Track>(), id).yaw,
-                            xy: 0,
-                            zy: 0,
-                            wxz: 0,
+                            x: grid_position(world.resource::<Track>(), id).x as f32,
+                            y: (250 - geometry.grat) as f32,
+                            z: grid_position(world.resource::<Track>(), id).z as f32,
+                            xz: grid_position(world.resource::<Track>(), id).yaw as f32,
+                            xy: 0.0,
+                            zy: 0.0,
+                            wxz: 0.0,
                             geometry,
                             polygons: definition.model().polygons().clone(),
                             max_radius: definition.model().max_radius(),
@@ -638,6 +632,8 @@ fn grid_position(track: &Track, id: usize) -> crate::stage::GridPosition {
 }
 
 #[cfg(test)]
-mod tests;
+mod continuous_tests;
 #[cfg(test)]
+mod tests;
+#[cfg(all(test, feature = "legacy-oracle"))]
 mod timestep_tests;

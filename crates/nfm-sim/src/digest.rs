@@ -40,19 +40,11 @@ impl Snapshot {
         for car in &self.cars {
             d.byte(car.id.0);
             let b = &car.body;
-            for n in [
-                b.x,
-                b.y,
-                b.z,
-                b.xz,
-                b.xy,
-                b.zy,
-                b.wxz,
-                b.max_radius,
-                b.geometry.grat,
-            ] {
-                d.i32(n);
+            for n in [b.x, b.y, b.z, b.xz, b.xy, b.zy, b.wxz] {
+                d.float(n);
             }
+            d.i32(b.max_radius);
+            d.i32(b.geometry.grat);
             for n in b.geometry.keyx.into_iter().chain(b.geometry.keyz) {
                 d.i32(n);
             }
@@ -67,7 +59,7 @@ impl Snapshot {
                 for color in p.color {
                     d.byte(color);
                 }
-                d.flag(p.glass);
+                d.byte(p.material as u8);
             }
             let m = &car.physics;
             for n in [
@@ -78,21 +70,19 @@ impl Snapshot {
             for n in m.scx.into_iter().chain(m.scy).chain(m.scz) {
                 d.float(n);
             }
+            for n in m.wheel_offsets.into_iter().flatten() {
+                d.float(n);
+            }
             for n in [
-                m.pxy,
-                m.pzy,
+                m.pxy, m.pzy, m.fxz, m.txz, m.mxz, m.cxz, m.travxy, m.travzy, m.travxz, m.lxz,
+            ] {
+                d.float(n);
+            }
+            for n in [
                 m.cntouch,
-                m.fxz,
-                m.txz,
-                m.mxz,
-                m.cxz,
                 m.skid,
                 m.dcnt,
                 m.loop_state,
-                m.travxy,
-                m.travzy,
-                m.travxz,
-                m.lxz,
                 m.trcnt,
                 m.capcnt,
                 m.xtpower,
@@ -162,21 +152,10 @@ fn digest_race(d: &mut Digest, race: &crate::race::RaceState) {
 }
 
 fn digest_integration(d: &mut Digest, integration: &crate::legacy_physics::Integration) {
-    for &value in integration.position.iter().chain(&integration.angles) {
-        d.float(value);
-    }
-    for &value in integration.wheels.iter().flatten() {
-        d.float(value);
-    }
-    d.float(integration.steering);
-    d.flag(integration.steering_initialized);
     d.float(integration.previous_heading);
     d.flag(integration.heading_initialized);
     d.float(integration.ground_contact_time);
     d.float(integration.skid_time);
-    for value in integration.stunt_remainder {
-        d.float(value);
-    }
     d.float(integration.stunt_surface_time);
     d.float(integration.stunt_landing_time);
     d.float(integration.capsized_time);

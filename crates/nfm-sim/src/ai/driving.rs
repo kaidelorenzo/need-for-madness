@@ -2,8 +2,9 @@
 use super::{Context, DriveGoal, config::Driving, distance, heading_error, input};
 use crate::input::Input;
 pub(super) fn control(ctx: &Context<'_>, config: &Driving, goal: DriveGoal) -> Input {
-    let target = [goal.target[0], goal.target[2]];
-    let error = heading_error(ctx.me.pose, target);
+    let heading_target = [goal.target[0], goal.target[2]];
+    let target = heading_target.map(|value| value as f32);
+    let error = heading_error(ctx.me.pose, heading_target);
     let limit = if error.unsigned_abs() > u32::from(config.corner_angle)
         || distance(ctx.me.position, target) < f64::from(config.slow_distance)
     {

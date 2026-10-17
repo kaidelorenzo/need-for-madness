@@ -2,7 +2,11 @@
 //!
 //! Pinned Java reference:
 //! - [Mad.drive checkpoint, repair and stunt ordering](https://github.com/catb0t/need-for-madness-source/blob/f0874f99c6630085da1d57a51874f68a712a8908/Mad.java#L255).
-#![allow(clippy::needless_pass_by_value)]
+#![allow(
+    clippy::needless_pass_by_value,
+    clippy::cast_possible_truncation,
+    clippy::cast_precision_loss
+)]
 use crate::race::PlayerId;
 // Bevy supplies its system parameters by value.
 use bevy_ecs::prelude::Resource;
@@ -51,25 +55,30 @@ pub fn crossed_checkpoint(
     let [velocity_x, _, velocity_z] = dynamics.wheel_velocity_sum();
     let width = match checkpoint.axis {
         Axis::Z => {
-            ((body.z - checkpoint.z).abs() as f32) < 60.0 + velocity_z.abs() / 4.0
-                && (body.x - checkpoint.x).abs() < 700
+            (body.z - checkpoint.z as f32).abs() < 60.0 + velocity_z.abs() / 4.0
+                && (body.x - checkpoint.x as f32).abs() < 700.0
         }
         Axis::X => {
-            ((body.x - checkpoint.x).abs() as f32) < 60.0 + velocity_x.abs() / 4.0
-                && (body.z - checkpoint.z).abs() < 700
+            (body.x - checkpoint.x as f32).abs() < 60.0 + velocity_x.abs() / 4.0
+                && (body.z - checkpoint.z as f32).abs() < 700.0
         }
     };
-    width && (body.y - checkpoint.y + 350).abs() < 450
+    width && (body.y - checkpoint.y as f32 + 350.0).abs() < 450.0
 }
 /// Original repair-ring envelope. Integer divisions intentionally precede squaring.
 #[must_use]
 pub fn inside_repair(body: &Body, station: &crate::stage::RepairStation) -> bool {
     let [x, y, z] = station.position;
-    let dy = body.y / 100 - y / 100;
+    // Repair rings are authored in hundred-unit cells. Preserve that discrete
+    // rule locally without quantizing the vehicle's physical pose.
+    let body_x = (body.x as i32) / 100;
+    let body_y = (body.y as i32) / 100;
+    let body_z = (body.z as i32) / 100;
+    let dy = body_y - y / 100;
     if station.rotated {
-        (body.x - x).abs() < 200 && (body.z / 100 - z / 100).pow(2) + dy.pow(2) < 30
+        (body.x - x as f32).abs() < 200.0 && (body_z - z / 100).pow(2) + dy.pow(2) < 30
     } else {
-        (body.z - z).abs() < 200 && (body.x / 100 - x / 100).pow(2) + dy.pow(2) < 30
+        (body.z - z as f32).abs() < 200.0 && (body_x - x / 100).pow(2) + dy.pow(2) < 30
     }
 }
 pub(crate) fn repair_cars(
@@ -145,8 +154,8 @@ pub(crate) fn update_results(
             progress.eliminated_at = Some(frame.0);
         }
         let checkpoint = &track.checkpoints[progress.next_checkpoint];
-        let dx = i64::from(body.x / 100 - checkpoint.x / 100);
-        let dz = i64::from(body.z / 100 - checkpoint.z / 100);
+        let dx = i64::from((body.x / 100.0 - checkpoint.x as f32 / 100.0) as i32);
+        let dz = i64::from((body.z / 100.0 - checkpoint.z as f32 / 100.0) as i32);
         let clear = usize::from(progress.completed_laps) * track.checkpoints.len()
             + progress.next_checkpoint;
         entries.push((

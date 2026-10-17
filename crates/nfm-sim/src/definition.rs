@@ -348,7 +348,7 @@ impl ContentHash {
         self.count(model.polygons().len());
         for polygon in model.polygons().iter() {
             self.bytes(&polygon.color);
-            self.int(i64::from(polygon.glass));
+            self.int(i64::from(polygon.material as u8));
             self.int(i64::from(polygon.paint as u8));
             self.int(i64::from(polygon.light as u8));
             self.ints([

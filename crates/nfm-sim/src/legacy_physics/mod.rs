@@ -88,7 +88,7 @@ impl Body {
     #[must_use]
     pub fn world_pose(&self) -> crate::world::WorldPose {
         crate::world::WorldPose {
-            position: crate::world::position([self.x, self.y, self.z]),
+            position: [self.x, 250.0 - self.y, -self.z],
             yaw: self.xz,
             pitch: self.zy,
             roll: -self.xy,

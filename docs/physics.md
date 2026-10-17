@@ -67,12 +67,10 @@ milliseconds (about 20.75 Hz); that update supplies authored units, not a requir
 grouping of simulation ticks. Every configured tick is a complete update covering
 `(1100 / 53) / tick_hz` legacy-frame units. This works for arbitrary supported rates such
 as 59 or 144 Hz as well as multiples of 30. Motion, acceleration, gravity, grip,
-air-control growth and angular rates use elapsed simulation time. Fractional
-position, steering, heading and angle state prevents integer fields from turning
-small ticks into alternating zero/one-unit impulses. Direct one-update fixture
-tests still use an unscaled legacy step to preserve Java rounding exactly.
-Presentation reads those fractional position and airborne-angle remainders, so
-the integer compatibility fields do not reintroduce visible quantization.
+air-control growth and angular rates use elapsed simulation time. The live
+chassis pose, steering, heading, wheel points, and stunt angles are continuous
+values, so small ticks never alternate between zero- and one-unit updates.
+Authored stage/model data and discrete gameplay counters remain integral.
 
 Operations are classified by time semantics rather than uniformly multiplied by
 the tick duration. Continuous rates are scaled and proportional damping uses its
@@ -82,22 +80,22 @@ transfer and deformation inputs are scaled by elapsed time on every overlapping
 tick. This preserves the source's repeated-overlap behavior without multiplying
 the effect merely because a peer chose a higher rate. Wall contact likewise
 projects, restitutes, and applies scaled deformation on every overlapping tick.
-Grip uses fractional heading change
-per unit time rather than an integer difference between adjacent snapshots.
+Grip uses continuous heading change per unit time rather than a difference
+between adjacent quantized snapshots.
 
 Only authored random pulses and their dependent random-stream draws retain the
 legacy event clock. An integer rational phase calculation determines which
 configured ticks cross those event times, including non-multiple rates. Stunt
 travel, landing/capsize/destruction timers, power decay, contact stabilization,
 motion heading, and chassis alignment advance from elapsed time every tick.
-Fractional state retains sub-tick changes. Grounded wheel displacement is solved
-as a rigid constraint every tick; airborne displacement relaxes continuously,
-so crossing a synthetic legacy-event boundary cannot snap the chassis or camera.
+Grounded wheel displacement is solved as a rigid constraint every tick; airborne
+displacement is continuous, so crossing a synthetic legacy-event boundary cannot
+snap the chassis or camera.
 The source's five-unit horizontal contact skin is preserved,
 but only approaching wheels acquire contact within it; separating wheels leave
 the skin immediately at every configured rate. This keeps short ticks from
 recapturing a rough-surface kick without introducing another authored-rate
-clock. All fractional values and constraint offsets are rollback state.
+clock. The continuous vehicle state and elapsed-time history are rollback state.
 The protocol requires identical rates. GGRS prediction uses a rate-scaled window
 of 8–60 frames, about 250 ms, and waits for missing inputs at its limit.
 The supported range is 30–240 Hz; coarser-than-original

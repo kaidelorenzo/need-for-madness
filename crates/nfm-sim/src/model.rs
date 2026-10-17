@@ -26,6 +26,17 @@ pub enum LightChannel {
     Rear,
 }
 
+/// Mutually exclusive material treatment authored by a RAD polygon.
+#[derive(Clone, Copy, Debug, Default, PartialEq, Eq)]
+#[repr(u8)]
+pub enum PolygonMaterial {
+    #[default]
+    Opaque,
+    Glass,
+    /// Ground-colored shadow footprint resolved against the active stage.
+    GroundShadow,
+}
+
 /// Authored surface intent retained from RAD without carrying the original
 /// camera-dependent painter algorithm into simulation or presentation.
 #[derive(Clone, Copy, Debug, PartialEq, Eq)]
@@ -62,7 +73,7 @@ pub struct ModelSemantics {
 pub struct Polygon {
     pub vertices: Vec<[i32; 3]>,
     pub color: [u8; 3],
-    pub glass: bool,
+    pub material: PolygonMaterial,
     pub paint: PaintChannel,
     pub light: LightChannel,
     pub surface: SurfaceSemantics,
@@ -122,7 +133,7 @@ struct Decoder {
     width: f32,
     axes: [f32; 3],
     color: [u8; 3],
-    glass: bool,
+    material: PolygonMaterial,
     wheel_models: Vec<Wheel>,
     trackers: Vec<Tracker>,
     tracker: Option<Tracker>,
@@ -153,8 +164,8 @@ impl Model {
         }
     }
 
-    /// Decode body polygons, semantic paint and surface metadata, inherited
-    /// color/glass, scale directives, collision trackers, and four wheel
+    /// Decode body polygons, semantic paint and material metadata, inherited
+    /// color/material state, scale directives, collision trackers, and four wheel
     /// placements. Custom handling is decoded separately by `CarDefinition`;
     /// dynamic rendering stays outside simulation.
     /// # Errors
@@ -187,7 +198,7 @@ impl Model {
             width: 1.0,
             axes: [1.0; 3],
             color: [0; 3],
-            glass: false,
+            material: PolygonMaterial::Opaque,
             wheel_models: Vec::new(),
             trackers: Vec::new(),
             tracker: None,
@@ -270,19 +281,19 @@ impl Decoder {
         } else if line.starts_with("</p>") {
             self.finish_polygon(number)?;
         } else if line == "gshadow" || line == "gshadow()" {
-            self.glass = false;
+            self.material = PolygonMaterial::GroundShadow;
             if let Some(polygon) = &mut self.current {
-                polygon.glass = false;
+                polygon.material = PolygonMaterial::GroundShadow;
             }
         } else if line == "glass" || line == "glass()" {
             if self.current.is_none() {
                 return Ok(());
             }
-            self.glass = true;
+            self.material = PolygonMaterial::Glass;
             self.current
                 .as_mut()
                 .ok_or_else(|| error("glass outside polygon"))?
-                .glass = true;
+                .material = PolygonMaterial::Glass;
         } else if matches!(line, "light" | "lightF" | "lightB") {
             self.set_light(line);
         } else if let Some((key, _)) = line.split_once('(') {
@@ -352,7 +363,7 @@ impl Decoder {
         self.current = Some(Polygon {
             vertices: Vec::new(),
             color: self.color,
-            glass: self.glass,
+            material: self.material,
             paint: PaintChannel::Fixed,
             light: LightChannel::None,
             surface: SurfaceSemantics {
@@ -423,7 +434,7 @@ impl Decoder {
         }
         // ContO passes the current model-wide road switch to Plane at `</p>`.
         polygon.surface.road = self.road;
-        if !polygon.glass {
+        if polygon.material == PolygonMaterial::Opaque {
             if self.paint_colors[0] == Some(polygon.color) {
                 polygon.paint = PaintChannel::Primary;
             }
@@ -441,9 +452,9 @@ impl Decoder {
             .as_mut()
             .ok_or_else(|| ModelError::new(number, "color outside polygon"))?;
         polygon.color = color;
-        polygon.glass = false;
+        polygon.material = PolygonMaterial::Opaque;
         self.color = color;
-        self.glass = false;
+        self.material = PolygonMaterial::Opaque;
         Ok(())
     }
     fn set_rims(&mut self, line: &str, number: usize) -> Result<(), ModelError> {

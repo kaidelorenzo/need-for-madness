@@ -17,7 +17,7 @@ fn ggrs_can_restore_and_replay_the_simulation() {
                 .collect::<Vec<_>>();
             expected.step(&inputs);
             actual.step(inputs).unwrap();
-            assert_eq!(actual.snapshot(), expected.snapshot());
+            assert_eq!(actual.snapshot(), expected.snapshot(), "frame {frame}");
         }
         assert!(actual.state.rollbacks > 0);
     }

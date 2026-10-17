@@ -1,144 +1,65 @@
-//! Fixed-step conversion at the Java boundary. Velocities retain legacy units.
+//! Fixed-step conversion at the Java boundary.
+//!
+//! The source solver expresses rates per update. This module turns those into
+//! elapsed-time rates; the vehicle itself owns the resulting continuous pose.
+//! It deliberately contains no shadow position, wheel, or angle state.
 #![allow(
     clippy::cast_possible_truncation,
     clippy::cast_precision_loss,
-    clippy::float_cmp
+    clippy::unused_self
 )]
 
 #[derive(Clone, Copy)]
 pub(crate) struct Step {
     pub scale: f32,
 }
+
 impl Step {
     pub const LEGACY: Self = Self { scale: 1.0 };
+
     pub fn at(_frame: u32, hz: u32) -> Self {
         Self {
             scale: crate::race::LEGACY_UPDATES_PER_SECOND / hz as f32,
         }
     }
-
-    pub fn exact_legacy(self) -> bool {
-        self.scale == Self::LEGACY.scale
-    }
 }
 
-/// Fractional coordinates and angular increments that Java's integer fields cannot hold.
-/// These are physical integration state, not presentation interpolation.
+/// Elapsed-time state which has no natural home in a single source counter.
 #[derive(Clone, Debug, Default, PartialEq)]
 pub struct Integration {
-    pub(crate) position: [f32; 3],
-    pub(crate) wheels: [[f32; 4]; 3],
-    pub(crate) angles: [f32; 10],
     pub(crate) wall_contact: bool,
-    pub(crate) steering: f32,
-    pub(crate) steering_initialized: bool,
     pub(crate) previous_heading: f32,
     pub(crate) heading_initialized: bool,
     pub(crate) ground_contact_time: f32,
     pub(crate) skid_time: f32,
-    pub(crate) stunt_remainder: [f32; 2],
     pub(crate) stunt_surface_time: f32,
     pub(crate) stunt_landing_time: f32,
     pub(crate) capsized_time: f32,
     pub(crate) power_boost_remainder: f32,
     pub(crate) destruction_time: f32,
 }
-impl Integration {
-    pub(crate) fn continuous_position(&self, body: &super::Body) -> [f32; 3] {
-        [
-            body.x as f32 + self.position[Coordinate::X as usize],
-            body.y as f32 + self.position[Coordinate::Y as usize],
-            body.z as f32 + self.position[Coordinate::Z as usize],
-        ]
-    }
 
-    pub(crate) fn continuous_heading(&self, body: &super::Body) -> f32 {
-        body.xz as f32
-            + self.angles[AngularRate::AirYaw as usize]
-            + self.angles[AngularRate::Heading as usize]
-            + self.angles[AngularRate::WheelTorque as usize]
-    }
-
-    pub(crate) fn continuous_attitude(&self, dynamics: &super::VehicleDynamics) -> [f32; 2] {
-        [
-            dynamics.pxy as f32
-                + self.angles[AngularRate::AirRoll as usize]
-                + self.angles[AngularRate::ConstraintRoll as usize],
-            dynamics.pzy as f32
-                + self.angles[AngularRate::AirPitch as usize]
-                + self.angles[AngularRate::ConstraintPitch as usize],
-        ]
-    }
-
-    pub(crate) fn continuous_motion_heading(&self, dynamics: &super::VehicleDynamics) -> f32 {
-        dynamics.cxz as f32 + self.angles[AngularRate::MotionHeading as usize]
-    }
-
-    pub(crate) fn angle(&mut self, slot: usize, value: f32, scale: f32) -> i32 {
-        if scale == 1.0 {
-            return value as i32;
-        }
-        let value = value * scale + self.angles[slot];
-        let whole = value as i32;
-        self.angles[slot] = value - whole as f32;
-        whole
-    }
-    pub(crate) fn coordinate(&mut self, slot: usize, value: f32, scale: f32) -> i32 {
-        if scale == 1.0 {
-            return value as i32;
-        }
-        let value = value + self.position[slot];
-        let whole = value as i32;
-        self.position[slot] = value - whole as f32;
-        whole
-    }
-}
-
-/// Stable slots in the rollback encoding; names describe integration roles.
-pub(crate) enum AngularRate {
-    AirPitch,
-    AirYaw,
-    AirRoll,
-    Heading,
-    WheelTorque,
-    ConstraintPitch,
-    ConstraintRoll,
-    MotionHeading,
-    VisualPitch,
-    VisualRoll,
-}
-pub(crate) enum Coordinate {
-    X,
-    Y,
-    Z,
-}
-
-/// Adapt one fixed step to the Java solver's units and discrete cadence.
-/// Policy and fractional bookkeeping live here; source formulas stay in movement.
+/// Adapt one fixed step to the source solver's units and random cadence.
 pub(crate) struct MotionStep<'a> {
     timing: Step,
     state: &'a mut Integration,
 }
+
 impl<'a> MotionStep<'a> {
     pub fn new(timing: Step, state: &'a mut Integration) -> Self {
         Self { timing, state }
     }
+
     pub fn scale(&self) -> f32 {
         self.timing.scale
     }
-    pub fn exact_legacy(&self) -> bool {
-        self.timing.exact_legacy()
-    }
+
     /// Evaluate a source probability on every fixed tick while preserving its
     /// elapsed-time rate. `threshold` is Java's `random() > threshold` value.
     pub fn random_above(&self, rng: &mut super::PhysicsRandom, threshold: f64) -> bool {
-        let threshold = if self.exact_legacy() {
-            threshold
-        } else {
-            libm::pow(threshold, f64::from(self.timing.scale))
-        };
-        f64::from(rng.random()) > threshold
+        f64::from(rng.random()) > libm::pow(threshold, f64::from(self.timing.scale))
     }
+
     pub fn add_ground_contact_time(&mut self, amount: f32) {
         self.state.ground_contact_time += amount;
     }
@@ -148,9 +69,6 @@ impl<'a> MotionStep<'a> {
     pub fn clear_ground_contact_time(&mut self) {
         self.state.ground_contact_time = 0.0;
     }
-    /// Java's skid counter is an integer updated once per source frame. Keep
-    /// its elapsed-time value here so dust thresholds do not accelerate with
-    /// a higher fixed rate.
     pub fn skid_counter(&mut self, skidding: bool) -> i32 {
         if skidding {
             self.state.skid_time += self.timing.scale;
@@ -170,24 +88,13 @@ impl<'a> MotionStep<'a> {
     pub fn clear_destruction_time(&mut self) {
         self.state.destruction_time = 0.0;
     }
-    pub fn steering(
-        &mut self,
-        current: i32,
-        turn: i32,
-        speed: f32,
-        left: bool,
-        right: bool,
-    ) -> i32 {
-        if !self.state.steering_initialized {
-            self.state.steering = current as f32;
-            self.state.steering_initialized = true;
-        }
+    pub fn steering(&self, current: f32, turn: i32, speed: f32, left: bool, right: bool) -> f32 {
+        let mut steering = current;
         if right {
-            self.state.steering =
-                (self.state.steering - turn as f32 * self.timing.scale).max(-36.0);
+            steering = (steering - turn as f32 * self.timing.scale).max(-36.0);
         }
         if left {
-            self.state.steering = (self.state.steering + turn as f32 * self.timing.scale).min(36.0);
+            steering = (steering + turn as f32 * self.timing.scale).min(36.0);
         }
         if !left && !right {
             let rate = if speed.abs() < 10.0 {
@@ -195,82 +102,29 @@ impl<'a> MotionStep<'a> {
             } else {
                 (turn * 2) as f32
             } * self.timing.scale;
-            if self.state.steering.abs() <= rate {
-                self.state.steering = 0.0;
+            steering = if steering.abs() <= rate {
+                0.0
             } else {
-                self.state.steering -= self.state.steering.signum() * rate;
-            }
+                steering - steering.signum() * rate
+            };
         }
-        self.state.steering as i32
+        steering
     }
-    pub fn angle(&mut self, role: AngularRate, value: f32) -> i32 {
-        self.state.angle(role as usize, value, self.timing.scale)
+    pub fn angle(&self, value: f32) -> f32 {
+        value * self.timing.scale
     }
-    pub fn coordinate(&mut self, axis: Coordinate, value: f32) -> i32 {
-        self.state
-            .coordinate(axis as usize, value, self.timing.scale)
+    pub fn coordinate_delta(&self, coordinate: &mut f32, delta: f32) {
+        *coordinate += delta;
     }
-    /// Apply a time-scaled positional correction after a coordinate has already
-    /// been integrated this tick, preserving its existing fractional remainder.
-    pub fn coordinate_delta(&mut self, axis: Coordinate, coordinate: &mut i32, delta: f32) {
-        if self.exact_legacy() {
-            *coordinate += delta as i32;
-            return;
-        }
-        let slot = axis as usize;
-        let value = self.state.position[slot] + delta;
-        let whole = value as i32;
-        self.state.position[slot] = value - whole as f32;
-        *coordinate += whole;
-    }
-    pub fn heading_change(&mut self, previous: i32, heading: i32) -> f32 {
-        let heading = heading as f32
-            + self.state.angles[AngularRate::Heading as usize]
-            + self.state.angles[AngularRate::WheelTorque as usize];
+    pub fn heading_change(&mut self, previous: f32, heading: f32) -> f32 {
         if !self.state.heading_initialized {
-            self.state.previous_heading = previous as f32;
+            self.state.previous_heading = previous;
             self.state.heading_initialized = true;
         }
         self.state.previous_heading - heading
     }
-    pub fn retain_heading(&mut self, heading: i32) {
-        self.state.previous_heading = heading as f32
-            + self.state.angles[AngularRate::Heading as usize]
-            + self.state.angles[AngularRate::WheelTorque as usize];
-    }
-    pub fn apply_wheel_offsets(&self, x: &mut [f32; 4], y: &mut [f32; 4], z: &mut [f32; 4]) {
-        for k in 0..4 {
-            x[k] += self.state.wheels[0][k];
-            y[k] += self.state.wheels[1][k];
-            z[k] += self.state.wheels[2][k];
-        }
-    }
-    pub fn retain_wheel_offsets(
-        &mut self,
-        body: &super::Body,
-        dynamics: &super::VehicleDynamics,
-        ground_offset: i32,
-        wheels: [[f32; 4]; 3],
-    ) {
-        if self.exact_legacy() || dynamics.wtouch || dynamics.mtouch {
-            self.state.wheels = [[0.0; 4]; 3];
-            return;
-        }
-        // Ground contact is a rigid constraint solved on every tick. Airborne
-        // displacement instead relaxes continuously; neither path depends on a
-        // synthetic legacy-event boundary.
-        let carry = (-self.timing.scale).exp();
-        let mut x = std::array::from_fn(|k| (body.geometry.keyx[k] + body.x) as f32);
-        let mut y = [(ground_offset + body.y) as f32; 4];
-        let mut z = std::array::from_fn(|k| (body.geometry.keyz[k] + body.z) as f32);
-        super::movement::rot(&mut x, &mut y, body.x, body.y, dynamics.pxy);
-        super::movement::rot(&mut y, &mut z, body.y, body.z, dynamics.pzy);
-        super::movement::rot(&mut x, &mut z, body.x, body.z, body.xz);
-        self.state.wheels = [
-            std::array::from_fn(|k| (wheels[0][k] - x[k]) * carry),
-            std::array::from_fn(|k| (wheels[1][k] - y[k]) * carry),
-            std::array::from_fn(|k| (wheels[2][k] - z[k]) * carry),
-        ];
+    pub fn retain_heading(&mut self, heading: f32) {
+        self.state.previous_heading = heading;
     }
     pub fn record_wall_contact(&mut self, contact: bool) {
         self.state.wall_contact |= contact;

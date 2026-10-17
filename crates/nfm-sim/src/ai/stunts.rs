@@ -51,14 +51,13 @@ impl StuntMemory {
             self.attempted = true;
             self.remaining = ticks(config.maneuver_ms, ctx.hz);
             let (angle, _, sign) = axis(ctx, maneuver);
-            self.target_angle = angle.saturating_add(sign * 360);
+            self.target_angle = (angle + (sign * 360) as f32) as i32;
         }
         if let Some(maneuver) = self.maneuver {
             let (angle, rate, _) = axis(ctx, maneuver);
             if self.remaining == 0
                 || airtime_ms <= f64::from(config.landing_margin_ms)
-                || ((i64::from(self.target_angle) - i64::from(angle)).abs() < 15
-                    && rate.abs() < 3.0)
+                || ((self.target_angle as f32 - angle).abs() < 15.0 && rate.abs() < 3.0)
             {
                 self.landing = true;
             }
@@ -84,8 +83,8 @@ impl StuntMemory {
             }
         }
         // Stabilization is available independently of initiating a stunt, even at full power.
-        let roll = (ctx.me.attitude[0].rem_euclid(360) + 180).rem_euclid(360) - 180;
-        let pitch = -(ctx.me.attitude[1].rem_euclid(360) + 180).rem_euclid(360) + 180;
+        let roll = (ctx.me.attitude[0].rem_euclid(360.0) + 180.0).rem_euclid(360.0) - 180.0;
+        let pitch = -(ctx.me.attitude[1].rem_euclid(360.0) + 180.0).rem_euclid(360.0) + 180.0;
         let roll_error = f64::from(roll) + f64::from(ctx.me.angular_rate[0]) * 6.0;
         let pitch_error = f64::from(pitch) - f64::from(ctx.me.angular_rate[1]) * 6.0;
         let mut bits = Input::HANDBRAKE;
@@ -110,7 +109,7 @@ impl StuntMemory {
         d.flag(self.attempted);
     }
 }
-fn axis(ctx: &Context<'_>, maneuver: Maneuver) -> (i32, f32, i32) {
+fn axis(ctx: &Context<'_>, maneuver: Maneuver) -> (f32, f32, i32) {
     match maneuver {
         Maneuver::RollLeft => (ctx.me.attitude[0], ctx.me.angular_rate[0], 1),
         Maneuver::RollRight => (ctx.me.attitude[0], ctx.me.angular_rate[0], -1),

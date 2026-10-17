@@ -84,5 +84,5 @@ fn empty_route_uses_checkpoint_guidance() {
     for _ in 0..120 {
         simulation.step([Input::NEUTRAL]);
     }
-    assert!(simulation.snapshot().cars[1].body.z > 5000);
+    assert!(simulation.snapshot().cars[1].body.z > 5000.0);
 }

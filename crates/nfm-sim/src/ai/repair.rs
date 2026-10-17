@@ -35,8 +35,8 @@ impl RepairMemory {
             let station = &ctx.track.repairs[index];
             let position = crate::world::position(station.position);
             ctx.progress.repair.last_station != Some(index)
-                && (i64::from(position[1]) - i64::from(ctx.me.position[1])).abs() < 600
-                && distance(ctx.me.position, [position[0], position[2]])
+                && (position[1] as f32 - ctx.me.position[1]).abs() < 600.0
+                && distance(ctx.me.position, [position[0] as f32, position[2] as f32])
                     <= f64::from(config.max_distance)
         };
         if self.target.is_some_and(|index| !reachable(index)) {
@@ -53,8 +53,11 @@ impl RepairMemory {
                     let b_pos = ctx.track.repairs[b].position;
                     let a_pos = crate::world::position(a_pos);
                     let b_pos = crate::world::position(b_pos);
-                    distance(ctx.me.position, [a_pos[0], a_pos[2]])
-                        .total_cmp(&distance(ctx.me.position, [b_pos[0], b_pos[2]]))
+                    distance(ctx.me.position, [a_pos[0] as f32, a_pos[2] as f32])
+                        .total_cmp(&distance(
+                            ctx.me.position,
+                            [b_pos[0] as f32, b_pos[2] as f32],
+                        ))
                         .then(a.cmp(&b))
                 });
             self.remaining = ticks(config.timeout_ms, ctx.hz);

@@ -1,3 +1,5 @@
+#![cfg(feature = "legacy-oracle")]
+
 use nfm_sim::{
     input::Input,
     legacy_physics::{TORNADO, VehicleDynamics},

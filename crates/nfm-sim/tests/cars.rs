@@ -2,13 +2,25 @@ use nfm_sim::{
     car::{BUILTIN_SPECS, CarDefinition},
     input::Input,
     legacy_physics::{CarSpec, Geometry, TORNADO},
-    model::{LightChannel, Model, ModelSemantics, PaintChannel, RimStyle, SurfaceSemantics},
+    model::{
+        LightChannel, Model, ModelSemantics, PaintChannel, PolygonMaterial, RimStyle,
+        SurfaceSemantics,
+    },
     race::{Simulation, Track},
     rollback::SyncTest,
 };
 use std::sync::Arc;
 
 const MODEL: &str = include_str!("../../../assets/models/2000tornados.rad");
+const LEAFY_TREE: &str = include_str!("../../../assets/models/tree6.rad");
+
+#[test]
+fn leafy_tree_ground_shadow_does_not_inherit_its_leaf_material() {
+    let model = Model::parse_object(LEAFY_TREE).unwrap();
+    let shadow = model.polygons().last().unwrap();
+    assert_eq!(shadow.color, [81, 138, 24]);
+    assert_eq!(shadow.material, PolygonMaterial::GroundShadow);
+}
 
 #[test]
 fn decoded_tornado_matches_the_previous_geometry() {
@@ -48,7 +60,7 @@ fn original_paint_directives_label_only_non_glass_channel_polygons() {
         model
             .polygons()
             .iter()
-            .filter(|polygon| polygon.glass)
+            .filter(|polygon| polygon.material == PolygonMaterial::Glass)
             .all(|polygon| polygon.paint == PaintChannel::Fixed)
     );
 }
@@ -232,7 +244,14 @@ fn decoded_model_matches_extracted_java_geometry_and_metadata() {
             polygon.color,
             std::array::from_fn(|k| fields[k + 1].parse::<u8>().unwrap())
         );
-        assert_eq!(polygon.glass, fields[4] == "1");
+        assert_eq!(
+            polygon.material,
+            if fields[4] == "1" {
+                PolygonMaterial::Glass
+            } else {
+                PolygonMaterial::Opaque
+            }
+        );
         let expected = fields[5..]
             .iter()
             .map(|n| n.parse::<i32>().unwrap())

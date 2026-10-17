@@ -49,14 +49,11 @@ The runtime owns input collection, checkpoint progression, repair limits,
 standings, rollback, and when each solver operation runs. Track data is immutable
 after race creation.
 
-`legacy_physics/adaptation.rs` owns elapsed-time scaling, fractional integration,
-contact-entry latches and retained wheel displacements. Its short-lived `MotionStep`
-borrows the rollback integration state; it owns no clock and computes no game
-inputs. Named angular/coordinate channels replace storage indices in movement
-code. The movement port still scales rates at their original expressions: moving
-all scaling outside the numerical solver would change operation order. The
-adapter separates that policy and bookkeeping without pretending the normalized
-solver is an unmodified copy of Java.
+`legacy_physics/adaptation.rs` owns elapsed-time scaling and timer history. The
+short-lived `MotionStep` owns no pose, wheel, steering, or angle remainders:
+those continuous values live directly on `Body` and `VehicleDynamics`. The
+movement port still scales rates at their original expressions, preserving the
+source formula and branch order without retaining Java's integer truncation.
 
 The simulation has its own ECS world and schedule so the same implementation can
 run without a window, GPU, wall clock, or sockets. Presentation uses separate
@@ -175,9 +172,9 @@ The plain `Body`, `VehicleDynamics`, `Integration`, `Progress`, RNG, and
 Snapshots include repair-entry latches, remaining repairs, elimination/finish
 times, standings, and the declared outcome. Deformed polygon data uses
 copy-on-write and cannot alter a car definition or an earlier snapshot.
-`Integration` holds fractional position, rotation, steering and heading,
-retained wheel-constraint displacements, elapsed gameplay timers, pair-contact
-latches and wall contacts.
+`Integration` holds elapsed gameplay timers, heading history, and wall contact;
+the authoritative continuous pose, wheel motion, steering, and angles live on
+`Body` and `VehicleDynamics`.
 Those values affect future physics and are included in snapshots and digests.
 The legacy phase is derived from integer tick count and the immutable rate; it
 never depends on a wall clock.
@@ -194,9 +191,12 @@ presentation-only roll state derived from vehicle speed. Their modern tire, hub,
 spoke, and cap meshes use the model's authored rim color, size, and depth. Car
 and stage models split opaque, transparent glass, front-light, and rear-light
 polygons into separate meshes. Glass uses a blended reflective material; lights
-use distinct HDR emissive materials. The model-wide `shadow` declaration controls
-Bevy shadow casting for the full mesh assembly, while decorative scenery remains
-tagged for render-only quality policy. Bevy does not draw the old polygon-outline
+use distinct HDR emissive materials. Polygon material semantics also retain
+`gshadow` footprints, whose color is resolved from the active stage's snapped
+ground palette instead of inheriting a model color. The model-wide `shadow`
+declaration controls Bevy shadow casting for the full mesh assembly, while
+decorative scenery remains tagged for render-only quality policy. Bevy does not
+draw the old polygon-outline
 pass, so `road` and `noOutline` need no replacement draw state beyond their
 retained semantic metadata. Damage rebuilds every car surface from the
 same deformed polygon snapshot. `VisualModel` also caches the last authoritative

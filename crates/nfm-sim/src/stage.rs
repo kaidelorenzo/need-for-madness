@@ -386,11 +386,12 @@ fn transformed_surfaces(
         polygon.vertices[1..].windows(2).filter_map(move |edge| {
             let vertices = [origin, edge[0], edge[1]].map(|vertex| {
                 [
-                    (position[0] as f32 + vertex[0] as f32 * cos(yaw) - vertex[2] as f32 * sin(yaw))
-                        as i32,
+                    (position[0] as f32 + vertex[0] as f32 * cos(yaw as f32)
+                        - vertex[2] as f32 * sin(yaw as f32)) as i32,
                     position[1] + vertex[1],
-                    (position[2] as f32 + vertex[2] as f32 * cos(yaw) + vertex[0] as f32 * sin(yaw))
-                        as i32,
+                    (position[2] as f32
+                        + vertex[2] as f32 * cos(yaw as f32)
+                        + vertex[0] as f32 * sin(yaw as f32)) as i32,
                 ]
             });
             let projected_area = i64::from(vertices[1][0] - vertices[0][0])
@@ -409,13 +410,18 @@ pub fn transformed_tracker(source: &Tracker, position: [i32; 3], yaw: i32) -> Tr
         extent = 0;
     }
     Tracker {
-        x: (position[0] as f32 + source.x as f32 * cos(yaw) - source.z as f32 * sin(yaw)) as i32,
-        z: (position[2] as f32 + source.z as f32 * cos(yaw) + source.x as f32 * sin(yaw)) as i32,
+        x: (position[0] as f32 + source.x as f32 * cos(yaw as f32)
+            - source.z as f32 * sin(yaw as f32)) as i32,
+        z: (position[2] as f32
+            + source.z as f32 * cos(yaw as f32)
+            + source.x as f32 * sin(yaw as f32)) as i32,
         y: position[1] + source.y,
-        xy: (source.xy as f32 * cos(yaw) - source.zy as f32 * sin(yaw)) as i32,
-        zy: (source.zy as f32 * cos(yaw) + source.xy as f32 * sin(yaw)) as i32,
-        radx: (source.radx as f32 * cos(extent) + source.radz as f32 * sin(extent)).abs() as i32,
-        radz: (source.radx as f32 * sin(extent) + source.radz as f32 * cos(extent)).abs() as i32,
+        xy: (source.xy as f32 * cos(yaw as f32) - source.zy as f32 * sin(yaw as f32)) as i32,
+        zy: (source.zy as f32 * cos(yaw as f32) + source.xy as f32 * sin(yaw as f32)) as i32,
+        radx: (source.radx as f32 * cos(extent as f32) + source.radz as f32 * sin(extent as f32))
+            .abs() as i32,
+        radz: (source.radx as f32 * sin(extent as f32) + source.radz as f32 * cos(extent as f32))
+            .abs() as i32,
         ..source.clone()
     }
 }

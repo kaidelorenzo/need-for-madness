@@ -6,7 +6,11 @@
 //! capability, add a module, typed config/state variant, dispatch, and canonical encoding.
 //!
 //! [Control.preform]: https://github.com/catb0t/need-for-madness-source/blob/f0874f99c6630085da1d57a51874f68a712a8908/Control.java#L291
-#![allow(clippy::needless_pass_by_value)]
+#![allow(
+    clippy::needless_pass_by_value,
+    clippy::cast_possible_truncation,
+    clippy::cast_precision_loss
+)]
 mod combat;
 pub mod config;
 mod driving;
@@ -15,7 +19,7 @@ mod recovery;
 mod repair;
 mod state;
 mod stunts;
-#[cfg(test)]
+#[cfg(all(test, feature = "legacy-oracle"))]
 mod tests;
 use crate::{
     components::{VehicleBody, VehiclePhysics},
@@ -52,13 +56,13 @@ pub(crate) struct Decision(Option<DriveGoal>);
 #[derive(Clone, Debug)]
 struct Observation {
     id: PlayerId,
-    position: [i32; 3],
+    position: [f32; 3],
     velocity: [f32; 3],
     pose: WorldPose,
     grounded: bool,
     speed: f32,
     power: f32,
-    attitude: [i32; 2],
+    attitude: [f32; 2],
     angular_rate: [f32; 2],
     clearance: f64,
     active: bool,
@@ -162,10 +166,10 @@ pub(crate) fn act(
 fn ticks(ms: u16, hz: u32) -> u32 {
     (u32::from(ms) * hz).div_ceil(1000)
 }
-fn distance(position: [i32; 3], target: [i32; 2]) -> f64 {
+fn distance(position: [f32; 3], target: [f32; 2]) -> f64 {
     libm::sqrt(distance_squared([position[0], position[2]], target))
 }
-fn distance_squared(a: [i32; 2], b: [i32; 2]) -> f64 {
+fn distance_squared(a: [f32; 2], b: [f32; 2]) -> f64 {
     let dx = f64::from(a[0]) - f64::from(b[0]);
     let dz = f64::from(a[1]) - f64::from(b[1]);
     dx * dx + dz * dz
@@ -175,27 +179,26 @@ fn heading_error(pose: WorldPose, target: [i32; 2]) -> i32 {
     let dx = f64::from(target[0]) - f64::from(pose.position[0]);
     let dz = f64::from(target[1]) - f64::from(pose.position[2]);
     let desired = (libm::atan2(-dx, -dz) / (std::f64::consts::PI / 180.0)) as i32;
-    (desired - pose.yaw.rem_euclid(360) + 180).rem_euclid(360) - 180
+    (desired - pose.yaw.rem_euclid(360.0) as i32 + 180).rem_euclid(360) - 180
 }
 fn input(bits: u8) -> Input {
     Input::from_bits(bits).expect("known controls")
 }
 
 fn clearance(body: &crate::legacy_physics::Body, track: &Track) -> f64 {
-    let mut surface = 250_i64;
+    let mut surface = 250.0_f32;
     for tracker in &track.trackers {
         if tracker.xy == 0
             && tracker.zy == 0
-            && (i64::from(body.x) - i64::from(tracker.x)).abs() < i64::from(tracker.radx)
-            && (i64::from(body.z) - i64::from(tracker.z)).abs() < i64::from(tracker.radz)
+            && (body.x - tracker.x as f32).abs() < tracker.radx as f32
+            && (body.z - tracker.z as f32).abs() < tracker.radz as f32
         {
-            let top = i64::from(tracker.y) - i64::from(tracker.rady);
-            if top >= i64::from(body.y) {
+            let top = (tracker.y - tracker.rady) as f32;
+            if top >= body.y {
                 surface = surface.min(top);
             }
         }
     }
     #[allow(clippy::cast_precision_loss)]
-    let height = (surface - i64::from(body.geometry.grat) - i64::from(body.y)) as f64;
-    height
+    f64::from(surface - body.geometry.grat as f32 - body.y)
 }

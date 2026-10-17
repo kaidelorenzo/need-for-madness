@@ -52,7 +52,7 @@ impl Navigation {
             let point = &track.route[self.route];
             if self.route == gate || {
                 let target = crate::world::position(point.position);
-                distance(pose.position, [target[0], target[2]]) > f64::from(radius)
+                distance(pose.position, [target[0] as f32, target[2] as f32]) > f64::from(radius)
             } {
                 break;
             }
@@ -66,7 +66,7 @@ impl Navigation {
     pub fn goal(&mut self, ctx: &Context<'_>, config: &super::config::Racing) -> DriveGoal {
         let [x, z] = self.target(ctx.me.pose, ctx.progress, ctx.track, config.waypoint_radius);
         DriveGoal {
-            target: [x, ctx.me.position[1], z],
+            target: [x, ctx.me.position[1] as i32, z],
             kind: GoalKind::Race,
         }
     }

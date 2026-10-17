@@ -6,7 +6,7 @@ engine and complete-frame authority protocol have been removed.
 
 `nfm-sim::rollback::RaceConfig` supplies tick inputs, complete local snapshots,
 and stable player-slot addresses. `RollbackState` fulfils GGRS save/load/advance
-requests in order. Snapshots include RNG, deformation, fractional motion,
+requests in order. Snapshots include RNG, deformation, continuous motion,
 contact state, progress, power, damage, and repairs. They stay local: GGRS sends
 human inputs and protocol/checksum metadata, never physics snapshots. AI cars
 are not GGRS players or network peers. Every peer recomputes their inputs during

@@ -209,6 +209,43 @@ fn simultaneous_air_brakes_apply_the_java_lift() {
 }
 
 #[test]
+fn airborne_directional_controls_keep_their_translation_at_high_rates() {
+    for bits in [Input::LEFT, Input::RIGHT, Input::UP, Input::DOWN] {
+        let mut reference: Option<([i32; 3], [i32; 2])> = None;
+        for hz in [20, 30, 120] {
+            let mut sim = simulation(hz, 1);
+            let car = sim.entities[0];
+            sim.world.get_mut::<VehicleBody>(car).unwrap().y = -12_000;
+            sim.world.get_mut::<VehiclePhysics>(car).unwrap().scy = [-20.0; 4];
+            for _ in 0..hz {
+                sim.step([input(bits | Input::HANDBRAKE)]);
+            }
+            let car = &sim.snapshot().cars[0];
+            let position = [car.body.x, car.body.y, car.body.z];
+            if hz == 30 {
+                reference = Some((position, [car.physics.pxy, car.physics.pzy]));
+            } else if let Some((reference_position, reference_angles)) = reference {
+                let translation_error = position
+                    .into_iter()
+                    .zip(reference_position)
+                    .map(|(actual, expected)| (actual - expected).abs())
+                    .max()
+                    .unwrap();
+                assert!(
+                    translation_error < 125,
+                    "{hz} Hz air control {bits} translated by {translation_error} solver units"
+                );
+                assert!(
+                    (car.physics.pxy - reference_angles[0]).abs() < 30
+                        && (car.physics.pzy - reference_angles[1]).abs() < 30,
+                    "{hz} Hz air control {bits} changed attitude"
+                );
+            }
+        }
+    }
+}
+
+#[test]
 fn stationary_capsized_car_rights_itself_after_the_java_delay() {
     let mut sim = simulation(120, 1);
     let car = sim.entities[0];

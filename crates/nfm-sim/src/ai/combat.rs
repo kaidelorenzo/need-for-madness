@@ -26,7 +26,7 @@ impl CombatMemory {
         let eligible = |car: &Observation| {
             car.id != ctx.me.id
                 && car.active
-                && (i64::from(car.position[1]) - i64::from(ctx.me.position[1])).abs() < 600
+                && (car.position[1] - ctx.me.position[1]).abs() < 600.0
                 && distance(ctx.me.position, [car.position[0], car.position[2]])
                     <= f64::from(config.max_distance)
         };
@@ -63,14 +63,18 @@ impl CombatMemory {
         }
         let id = self.target?;
         let car = ctx.cars.iter().find(|car| car.id == id)?;
-        let mut target = car.position;
+        let mut target = [
+            car.position[0] as i32,
+            car.position[1] as i32,
+            car.position[2] as i32,
+        ];
         for axis in [0, 2] {
             // Velocities use reference-tick units. Lead time is independent of simulation Hz.
             let lead = f64::from(car.velocity[axis])
                 * f64::from(LEGACY_UPDATES_PER_SECOND)
                 * f64::from(config.lead_ms)
                 / 1000.0;
-            target[axis] = predicted_coordinate(car.position[axis], lead);
+            target[axis] = predicted_coordinate(car.position[axis] as i32, lead);
         }
         Some(DriveGoal {
             target,

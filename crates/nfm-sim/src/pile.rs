@@ -12,7 +12,7 @@
 )]
 use crate::{
     legacy_physics::Tracker,
-    model::{Model, PaintChannel, Polygon, SurfaceSemantics},
+    model::{Model, PaintChannel, Polygon, PolygonMaterial, SurfaceSemantics},
 };
 use std::sync::Arc;
 struct Random(u64);
@@ -62,7 +62,7 @@ pub(crate) fn generate(
         polygons.push(Polygon {
             vertices,
             color,
-            glass: false,
+            material: PolygonMaterial::Opaque,
             paint: PaintChannel::Fixed,
             light: crate::model::LightChannel::None,
             surface: SurfaceSemantics::default(),
@@ -113,7 +113,7 @@ pub(crate) fn generate(
     polygons.push(Polygon {
         vertices: (0..8).map(|k| [inner_x[k], y[k], inner_z[k]]).collect(),
         color,
-        glass: false,
+        material: PolygonMaterial::Opaque,
         paint: PaintChannel::Fixed,
         light: crate::model::LightChannel::None,
         surface: SurfaceSemantics::default(),
