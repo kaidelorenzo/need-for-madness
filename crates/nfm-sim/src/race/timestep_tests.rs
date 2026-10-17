@@ -405,6 +405,43 @@ fn wall_impact_damage_is_stable_across_tick_rates() {
 }
 
 #[test]
+fn new_car_contact_uses_fractional_velocity_transfer() {
+    let outcome = |hz| {
+        let mut sim = simulation(hz, 2);
+        let [first, second] = [sim.entities[0], sim.entities[1]];
+        sim.world.get_mut::<VehicleBody>(first).unwrap().x = 0;
+        sim.world.get_mut::<VehicleBody>(first).unwrap().z = 0;
+        sim.world.get_mut::<VehicleBody>(second).unwrap().x = 0;
+        sim.world.get_mut::<VehicleBody>(second).unwrap().z = 100;
+        {
+            let mut physics = sim.world.get_mut::<VehiclePhysics>(first).unwrap();
+            physics.power = 98.0;
+            physics.speed = 120.0;
+            physics.scz = [120.0; 4];
+        }
+        {
+            let mut physics = sim.world.get_mut::<VehiclePhysics>(second).unwrap();
+            physics.power = 75.0;
+            physics.speed = -45.0;
+            physics.scz = [-45.0; 4];
+        }
+        sim.step([Input::NEUTRAL; 2]);
+        let state = sim.snapshot();
+        (
+            state.cars[1].physics.scz.into_iter().sum::<f32>() / 4.0,
+            state.cars[1].physics.hitmag,
+        )
+    };
+    let (low_rate_velocity, low_rate_damage) = outcome(30);
+    let (high_rate_velocity, high_rate_damage) = outcome(120);
+    assert!(
+        high_rate_velocity < low_rate_velocity,
+        "a shorter first contact must transfer less momentum: {high_rate_velocity} >= {low_rate_velocity}"
+    );
+    assert!(low_rate_damage > 0 && high_rate_damage > 0);
+}
+
+#[test]
 fn steering_away_from_a_wall_works_across_tick_rates() {
     let mut results = Vec::new();
     for hz in [30, 59, 120, 144, 240] {
