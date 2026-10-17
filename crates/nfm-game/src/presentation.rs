@@ -116,6 +116,7 @@ impl Plugin for PresentationPlugin {
                 effects::animate,
                 repair::animate,
                 checkpoint::animate,
+                animate_finish_overlays,
                 result::animate,
                 camera,
                 follow_atmosphere,
@@ -131,6 +132,8 @@ impl Plugin for PresentationPlugin {
 }
 #[derive(Component)]
 pub(super) struct CarVisual(PlayerId);
+#[derive(Component)]
+struct FinishOverlay;
 #[derive(Component)]
 pub(super) struct WheelVisual {
     car: PlayerId,
@@ -1019,6 +1022,36 @@ fn track_surface_mesh_for_checkpoint(
     })
 }
 
+fn finish_surface_mesh(polygons: &[nfm_sim::model::Polygon], surface: ModelSurface) -> Mesh {
+    polygon_mesh_selected(polygons, None, None, 0.0, |polygon| {
+        surface.includes(polygon) && is_finish_overlay(polygon)
+    })
+}
+
+fn animate_finish_overlays(
+    race: Res<Race>,
+    track: Res<Track>,
+    mut overlays: Query<&mut Visibility, With<FinishOverlay>>,
+) {
+    let local = match &race.mode {
+        Mode::Offline(_) => 0,
+        Mode::Online(client) => usize::from(client.player().unwrap_or(0)),
+    };
+    let visible = race.current.cars.get(local).is_some_and(|car| {
+        car.progress.completed_laps + 1 == track.laps
+            && car.progress.next_checkpoint + 1 == track.checkpoints.len()
+            && car.progress.finished_at.is_none()
+            && !car.physics.is_destroyed()
+    });
+    for mut visibility in &mut overlays {
+        *visibility = if visible {
+            Visibility::Inherited
+        } else {
+            Visibility::Hidden
+        };
+    }
+}
+
 fn spawn_original_track(
     commands: &mut Commands,
     meshes: &mut Assets<Mesh>,
@@ -1065,6 +1098,12 @@ fn spawn_original_track(
                 })
             })
             .clone();
+        let finish_meshes = checkpoint_index.map(|_| {
+            ModelSurface::ALL.map(|surface| {
+                has_surface(object.model.polygons(), surface)
+                    .then(|| meshes.add(finish_surface_mesh(object.model.polygons(), surface)))
+            })
+        });
         let position = world_position(object.position);
         let object_model_semantics = object.model.semantics();
         let mut object_entity = commands.spawn((
@@ -1086,6 +1125,20 @@ fn spawn_original_track(
                     || matches!(surface, ModelSurface::FrontLight | ModelSurface::RearLight)
                 {
                     surface_entity.insert(bevy::light::NotShadowCaster);
+                }
+            }
+            if let Some(finish_meshes) = finish_meshes {
+                for (surface_index, (_surface, mesh)) in
+                    ModelSurface::ALL.into_iter().zip(finish_meshes).enumerate()
+                {
+                    let Some(mesh) = mesh else { continue };
+                    object.spawn((
+                        FinishOverlay,
+                        Mesh3d(mesh),
+                        MeshMaterial3d(surface_materials[surface_index].clone()),
+                        bevy::light::NotShadowCaster,
+                        Visibility::Hidden,
+                    ));
                 }
             }
         });
