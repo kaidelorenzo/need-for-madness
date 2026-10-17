@@ -212,6 +212,19 @@ impl<'a> MotionStep<'a> {
         self.state
             .coordinate(axis as usize, value, self.timing.scale)
     }
+    /// Apply a time-scaled positional correction after a coordinate has already
+    /// been integrated this tick, preserving its existing fractional remainder.
+    pub fn coordinate_delta(&mut self, axis: Coordinate, coordinate: &mut i32, delta: f32) {
+        if self.exact_legacy() {
+            *coordinate += delta as i32;
+            return;
+        }
+        let slot = axis as usize;
+        let value = self.state.position[slot] + delta;
+        let whole = value as i32;
+        self.state.position[slot] = value - whole as f32;
+        *coordinate += whole;
+    }
     pub fn heading_change(&mut self, previous: i32, heading: i32) -> f32 {
         let heading = heading as f32
             + self.state.angles[AngularRate::Heading as usize]

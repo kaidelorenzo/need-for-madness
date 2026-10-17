@@ -1103,14 +1103,15 @@ impl Mad {
             } else {
                 self.tilt = 0.0;
             }
-            // Java applies this visual offset after its once-per-update chassis
-            // alignment. Repeating the addition on every modern fixed tick would
-            // accumulate roll between legacy alignment events and then snap back.
-            if step.exact_legacy() {
-                body.xy += self.tilt as i32;
-            }
+            // This visual roll is a rate, not a discrete legacy event. Retain
+            // its fractional angle at arbitrary fixed rates just like the
+            // chassis alignment above.
+            body.xy += step.angle(AngularRate::VisualRoll, self.tilt);
             if self.gtouch {
-                body.y -= (f64::from(self.tilt) / 1.5) as i32;
+                // This source correction is per original update. Applying it
+                // unscaled after every modern fixed tick drove cars into the
+                // ground at high rates.
+                step.coordinate_delta(Coordinate::Y, &mut body.y, -(self.tilt / 1.5) * dt);
             }
         } else if self.tilt != 0.0 {
             self.tilt = 0.0;
@@ -1235,7 +1236,11 @@ impl Mad {
                 if self.trcnt != 0 {
                     self.reset_stunt(integration);
                 }
-                if self.capcnt == 0 {
+                // `capcnt` is the legacy integer display/state field. At a
+                // higher fixed rate its fractional elapsed time can still
+                // truncate to zero, so use the integration clock to tell a
+                // newly capsized car from one already waiting to self-right.
+                if integration.capsized_time == 0.0 {
                     if (0..4).all(|k| self.scz[k].abs() < 70.0 && self.scx[k].abs() < 70.0) {
                         self.capcnt = 1;
                         integration.capsized_time = dt;

@@ -65,7 +65,7 @@ fn equal_time_driving_and_turning_remain_close_across_rates() {
 }
 #[test]
 fn equal_time_handbrake_turning_remains_close_across_rates() {
-    let mut reference: Option<(i32, i32, i32, f32)> = None;
+    let mut reference: Option<(i32, i32, i32, i32, i32, f32)> = None;
     for hz in [30, 59, 60, 120, 144, 240] {
         let mut sim = simulation(hz, 1);
         for frame in 0..hz * 6 {
@@ -73,18 +73,35 @@ fn equal_time_handbrake_turning_remains_close_across_rates() {
             sim.step([input(Input::UP | Input::LEFT | handbrake)]);
         }
         let car = &sim.snapshot().cars[0];
-        if let Some((x, z, yaw, speed)) = reference {
+        if let Some((x, y, z, yaw, roll, speed)) = reference {
             let error = f64::from(car.body.x - x).hypot(f64::from(car.body.z - z));
             let distance = f64::from(x + 300).hypot(f64::from(z));
             let yaw_error = (car.body.xz - yaw + 180).rem_euclid(360) - 180;
             assert!(error < distance * 0.25, "{hz} Hz handbrake path");
             assert!(yaw_error.abs() <= 5, "{hz} Hz handbrake heading");
             assert!(
+                (car.body.y - y).abs() <= 3,
+                "{hz} Hz steering tilt changed ground height: {} versus {y}",
+                car.body.y
+            );
+            assert!(
+                (car.body.xy - roll).abs() <= 3,
+                "{hz} Hz steering tilt changed body roll: {} versus {roll}",
+                car.body.xy
+            );
+            assert!(
                 (car.physics.speed - speed).abs() < 2.0,
                 "{hz} Hz handbrake speed"
             );
         } else {
-            reference = Some((car.body.x, car.body.z, car.body.xz, car.physics.speed));
+            reference = Some((
+                car.body.x,
+                car.body.y,
+                car.body.z,
+                car.body.xz,
+                car.body.xy,
+                car.physics.speed,
+            ));
         }
     }
 }
@@ -188,6 +205,26 @@ fn simultaneous_air_brakes_apply_the_java_lift() {
     assert!(
         gliding.cars[0].body.y < coasting.cars[0].body.y,
         "Up+Down+Space should apply Java's upward Down-control force"
+    );
+}
+
+#[test]
+fn stationary_capsized_car_rights_itself_after_the_java_delay() {
+    let mut sim = simulation(120, 1);
+    let car = sim.entities[0];
+    let mut body = sim.world.get_mut::<VehicleBody>(car).unwrap();
+    body.xy = 180;
+    let mut physics = sim.world.get_mut::<VehiclePhysics>(car).unwrap();
+    physics.pxy = 180;
+    // Java waits thirty 20.75 Hz updates before rolling the car upright.
+    for _ in 0..120 * 2 {
+        sim.step([Input::NEUTRAL]);
+    }
+    let snapshot = sim.snapshot();
+    assert!(
+        snapshot.cars[0].physics.pxy.rem_euclid(360) < 10,
+        "stationary capsized car did not right itself: {:?}",
+        snapshot.cars[0].physics
     );
 }
 
