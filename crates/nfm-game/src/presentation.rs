@@ -1061,14 +1061,13 @@ fn is_checkpoint_gray_bar(polygon: &nfm_sim::model::Polygon) -> bool {
 fn track_surface_mesh_for_checkpoint(
     polygons: &[nfm_sim::model::Polygon],
     surface: ModelSurface,
-    show_finish_overlay: bool,
 ) -> Mesh {
     let offsets = coplanar_layers(polygons)
         .into_iter()
         .map(|layer| f32::from(layer) * COPLANAR_LAYER_HEIGHT)
         .collect::<Vec<_>>();
     stage_polygon_mesh_selected(polygons, Some(&offsets), |polygon| {
-        surface.includes(polygon) && (show_finish_overlay || !is_finish_overlay(polygon))
+        surface.includes(polygon) && !is_finish_overlay(polygon)
     })
 }
 
@@ -1076,6 +1075,12 @@ fn finish_surface_mesh(polygons: &[nfm_sim::model::Polygon], surface: ModelSurfa
     stage_polygon_mesh_selected(polygons, None, |polygon| {
         surface.includes(polygon) && is_finish_overlay(polygon)
     })
+}
+
+fn has_finish_surface(polygons: &[nfm_sim::model::Polygon], surface: ModelSurface) -> bool {
+    polygons
+        .iter()
+        .any(|polygon| surface.includes(polygon) && is_finish_overlay(polygon))
 }
 
 fn animate_finish_overlays(
@@ -1128,12 +1133,7 @@ fn spawn_original_track(
                 && checkpoint.y == object.position[1]
                 && checkpoint.z == object.position[2]
         });
-        let show_finish_overlay =
-            checkpoint_index.is_none_or(|index| index + 1 == track.checkpoints.len());
-        let key = (
-            std::sync::Arc::as_ptr(&object.model) as usize,
-            show_finish_overlay,
-        );
+        let key = std::sync::Arc::as_ptr(&object.model) as usize;
         let surface_meshes = cache
             .entry(key)
             .or_insert_with(|| {
@@ -1142,7 +1142,6 @@ fn spawn_original_track(
                         meshes.add(track_surface_mesh_for_checkpoint(
                             object.model.polygons(),
                             surface,
-                            show_finish_overlay,
                         ))
                     })
                 })
@@ -1150,7 +1149,7 @@ fn spawn_original_track(
             .clone();
         let finish_meshes = checkpoint_index.map(|_| {
             ModelSurface::ALL.map(|surface| {
-                has_surface(object.model.polygons(), surface)
+                has_finish_surface(object.model.polygons(), surface)
                     .then(|| meshes.add(finish_surface_mesh(object.model.polygons(), surface)))
             })
         });
@@ -1299,7 +1298,10 @@ fn spawn_mountains(
         // Medium rotated an east-west strip around a northward radius.
         let tangent = Vec2::new(angle.cos(), angle.sin());
         let outward = Vec2::new(-tangent.y, tangent.x);
-        let distance = (mountain.distance - 10_000) as f32 / 500.0;
+        // `distance` is authored in legacy world units. The previous
+        // normalization compressed 10,000–20,000 units into 0–20 modern units,
+        // placing the ridge strips on the track like giant walls.
+        let distance = mountain.distance as f32 * LEGACY_SCALE;
         let origin = center
             + Vec2::new(
                 outward.x * (half_extent.x + 25.0 + distance),
