@@ -17,11 +17,9 @@ pub(super) fn spawn(
     }
     let beam = meshes.add(Cuboid::new(1.0, 1.0, 1.0));
     let material = materials.add(StandardMaterial {
-        base_color: Color::srgba(1.0, 0.75, 0.12, 0.55),
+        base_color: Color::srgb(1.0, 0.75, 0.12),
         emissive: bevy::color::LinearRgba::rgb(3.0, 1.2, 0.02),
-        alpha_mode: AlphaMode::Blend,
         unlit: true,
-        cull_mode: None,
         ..default()
     });
     commands

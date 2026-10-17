@@ -291,7 +291,7 @@ fn spawn_clouds(
     // The source height is in a very large screen-era coordinate system. A
     // direct 1:100 conversion leaves the cloud billboards at road level in the
     // modern world, so keep a generous ceiling above the camera and scenery.
-    let height = (-track.atmosphere.cloud_height as f32 * LEGACY_SCALE * 1.5).max(18.0);
+    let height = (-track.atmosphere.cloud_height as f32 * LEGACY_SCALE * 3.0).max(30.0);
     commands
         .spawn((
             AtmosphereAnchor,
@@ -332,7 +332,7 @@ fn follow_atmosphere(
 }
 
 fn stage_fog(track: &Track) -> bevy::pbr::DistanceFog {
-    let end = (track.atmosphere.fade_from as f32 * LEGACY_SCALE).max(10.0);
+    let end = (track.atmosphere.fade_from as f32 * LEGACY_SCALE * 2.0).max(80.0);
     let density = f32::from(track.atmosphere.density);
     let start = end * (0.78 - density * 0.035).clamp(0.3, 0.78);
     let fog = nfm_sim::scenery::snapped_color(track.atmosphere.fog, track.scenery.color_snap);
@@ -398,7 +398,7 @@ fn spawn_track(
             .with_rotation(Quat::from_rotation_x(ramp_angle))
             .with_scale(Vec3::new(20.0, 0.25, 30.0)),
     ));
-    for (index, cp) in track.checkpoints.iter().enumerate() {
+    for cp in &track.checkpoints {
         let center = world_position([cp.x, 250, cp.z]);
         let rotated = matches!(cp.axis, nfm_sim::race::Axis::X);
         let axis = if rotated { Vec3::Z } else { Vec3::X };
@@ -406,6 +406,7 @@ fn spawn_track(
             commands.spawn((
                 Mesh3d(cube.clone()),
                 MeshMaterial3d(paint.clone()),
+                bevy::light::NotShadowCaster,
                 Transform::from_translation(center + axis * (side * 7.0) + Vec3::Y * 3.0)
                     .with_scale(Vec3::new(0.35, 6.0, 0.35)),
             ));
@@ -417,11 +418,8 @@ fn spawn_track(
         };
         commands.spawn((
             Mesh3d(cube.clone()),
-            MeshMaterial3d(if index == 0 {
-                red.clone()
-            } else {
-                paint.clone()
-            }),
+            MeshMaterial3d(paint.clone()),
+            bevy::light::NotShadowCaster,
             Transform::from_translation(center + Vec3::Y * 6.0).with_scale(scale),
         ));
     }
@@ -504,7 +502,9 @@ fn spawn_car(
                     MeshMaterial3d(material),
                     Name::new(format!("{surface:?}")),
                 ));
-                if !semantics.casts_shadow {
+                if !semantics.casts_shadow
+                    || matches!(surface, ModelSurface::FrontLight | ModelSurface::RearLight)
+                {
                     surface_entity.insert(bevy::light::NotShadowCaster);
                 }
             }
@@ -1051,10 +1051,15 @@ fn spawn_original_track(
             object_entity.insert(DecorativeVisual);
         }
         object_entity.with_children(|object| {
-            for (mesh, material) in surface_meshes.into_iter().zip(surface_materials.clone()) {
+            for (surface, (mesh, material)) in ModelSurface::ALL
+                .into_iter()
+                .zip(surface_meshes.into_iter().zip(surface_materials.clone()))
+            {
                 let Some(mesh) = mesh else { continue };
                 let mut surface_entity = object.spawn((Mesh3d(mesh), MeshMaterial3d(material)));
-                if !object_model_semantics.casts_shadow {
+                if !object_model_semantics.casts_shadow
+                    || matches!(surface, ModelSurface::FrontLight | ModelSurface::RearLight)
+                {
                     surface_entity.insert(bevy::light::NotShadowCaster);
                 }
             }
