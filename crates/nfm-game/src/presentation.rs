@@ -3,7 +3,6 @@
 // convert to f32 here; all simulation arithmetic stays in nfm-sim.
 #![allow(clippy::needless_pass_by_value, clippy::cast_precision_loss)]
 mod camera_shake;
-mod checkpoint;
 mod effects;
 mod repair;
 mod result;
@@ -116,7 +115,6 @@ impl Plugin for PresentationPlugin {
                 effects::emit,
                 effects::animate,
                 repair::animate,
-                checkpoint::animate,
                 animate_finish_overlays,
                 result::animate,
                 camera,
@@ -201,7 +199,6 @@ pub(super) fn setup(
     spawn_track(&mut commands, &mut meshes, &mut materials, &track);
     spawn_mountains(&mut commands, &mut meshes, &mut materials, &track);
     repair::spawn(&mut commands, &mut meshes, &mut materials, &track);
-    checkpoint::spawn(&mut commands, &mut meshes, &mut materials, &track);
     commands.spawn((
         DirectionalLight {
             illuminance: 12000.0,
