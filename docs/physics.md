@@ -80,13 +80,13 @@ every tick. Grip uses fractional heading change per unit time rather than an
 integer difference between adjacent snapshots.
 
 The source's genuinely discrete stunt/power bookkeeping, destruction counters,
-rough-surface random impulses and full rigid-body chassis projection retain the
-authored legacy event clock. An integer rational phase calculation determines
-which configured ticks cross those event times, including non-multiple rates.
-Airborne wheel displacement relaxes continuously between those projections so
-crossing a synthetic legacy-event boundary cannot snap the chassis or camera.
-Ground and landing contact retains the authored rigid projection needed by stunt
-and damage rules. Pending wall contacts also persist until stunt bookkeeping
+and rough-surface random impulses retain the authored legacy event clock. An
+integer rational phase calculation determines which configured ticks cross
+those event times, including non-multiple rates. Physical chassis alignment is
+instead solved every tick with its correction scaled by elapsed time and its
+fractional angles retained. Airborne wheel displacement also relaxes
+continuously, so crossing a synthetic legacy-event boundary cannot snap the
+chassis or camera. Pending wall contacts persist until stunt bookkeeping
 consumes them. All fractional values, constraint offsets and contact latches are
 rollback state.
 The protocol requires identical rates. GGRS prediction uses a rate-scaled window

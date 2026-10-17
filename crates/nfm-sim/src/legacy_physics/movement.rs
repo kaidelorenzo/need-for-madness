@@ -956,11 +956,11 @@ impl Mad {
                     - self.scx[2] * self.nmlt as f32
                     - self.scx[3] * self.pmlt as f32),
         );
-        // Wheel alignment is a discrete rigid-body projection. Running the full
-        // correction every short tick over-corrects stunt rotation; fractional
-        // wheel displacement is instead relaxed continuously between solves.
-        let pitch = if step.legacy_event() { pitch } else { 0 };
-        let roll = if step.legacy_event() { roll } else { 0 };
+        // Wheel alignment is a physical constraint, so solve it every tick.
+        // Its authored correction is per original update and must be scaled,
+        // with fractional degrees retained instead of quantized away.
+        let pitch = step.angle(AngularRate::ConstraintPitch, pitch as f32);
+        let roll = step.angle(AngularRate::ConstraintRoll, roll as f32);
         if zyinv {
             self.pzy -= pitch;
         } else {

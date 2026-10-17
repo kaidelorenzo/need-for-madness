@@ -50,7 +50,7 @@ mod tests {
 pub struct Integration {
     pub(crate) position: [f32; 3],
     pub(crate) wheels: [[f32; 4]; 3],
-    pub(crate) angles: [f32; 5],
+    pub(crate) angles: [f32; 7],
     pub(crate) contacts: Vec<bool>,
     pub(crate) wall_contacts: Vec<bool>,
     pub(crate) next_wall_contacts: Vec<bool>,
@@ -78,8 +78,12 @@ impl Integration {
 
     pub(crate) fn continuous_attitude(&self, dynamics: &super::VehicleDynamics) -> [f32; 2] {
         [
-            dynamics.pxy as f32 + self.angles[AngularRate::AirRoll as usize],
-            dynamics.pzy as f32 + self.angles[AngularRate::AirPitch as usize],
+            dynamics.pxy as f32
+                + self.angles[AngularRate::AirRoll as usize]
+                + self.angles[AngularRate::ConstraintRoll as usize],
+            dynamics.pzy as f32
+                + self.angles[AngularRate::AirPitch as usize]
+                + self.angles[AngularRate::ConstraintPitch as usize],
         ]
     }
 
@@ -110,6 +114,8 @@ pub(crate) enum AngularRate {
     AirRoll,
     Heading,
     WheelTorque,
+    ConstraintPitch,
+    ConstraintRoll,
 }
 pub(crate) enum Coordinate {
     X,
@@ -205,9 +211,7 @@ impl<'a> MotionStep<'a> {
         ground_offset: i32,
         wheels: [[f32; 4]; 3],
     ) {
-        if self.exact_legacy()
-            || (self.legacy_event() && (dynamics.wtouch || dynamics.mtouch))
-        {
+        if self.exact_legacy() || (self.legacy_event() && (dynamics.wtouch || dynamics.mtouch)) {
             self.state.wheels = [[0.0; 4]; 3];
             return;
         }
