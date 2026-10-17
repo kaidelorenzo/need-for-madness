@@ -292,10 +292,10 @@ fn spawn_clouds(
         cull_mode: None,
         ..default()
     });
-    // The source height is in a very large screen-era coordinate system. A
-    // direct 1:100 conversion leaves the cloud billboards at road level in the
-    // modern world, so keep a generous ceiling above the camera and scenery.
-    let height = (-track.atmosphere.cloud_height as f32 * LEGACY_SCALE * 3.0).max(30.0);
+    // Java renders the cloud layer after converting world coordinates by 1/20.
+    // Convert that authored height into the modern 1/100 world scale rather
+    // than placing the clouds near the road (the equivalent factor is 5).
+    let height = (-track.atmosphere.cloud_height as f32 * LEGACY_SCALE * 5.0).max(30.0);
     commands
         .spawn((
             AtmosphereAnchor,
@@ -336,9 +336,14 @@ fn follow_atmosphere(
 }
 
 fn stage_fog(track: &Track) -> bevy::pbr::DistanceFog {
-    let end = (track.atmosphere.fade_from as f32 * LEGACY_SCALE * 2.0).max(80.0);
+    // `fadfrom(n)` creates Java fade bands at n, 1.5n, ... 4n.  Use the
+    // authored first band for the start and the last band for the end, so the
+    // modern fog covers the same spatial range instead of ending after only
+    // twice the first band.
+    let first_band = (track.atmosphere.fade_from as f32 * LEGACY_SCALE).max(10.0);
+    let end = (first_band * 4.0).max(80.0);
     let density = f32::from(track.atmosphere.density);
-    let start = end * (0.78 - density * 0.035).clamp(0.3, 0.78);
+    let start = first_band * (0.78 - density * 0.035).clamp(0.3, 0.78);
     let fog = nfm_sim::scenery::snapped_color(track.atmosphere.fog, track.scenery.color_snap);
     bevy::pbr::DistanceFog {
         color: Color::srgba_u8(fog[0], fog[1], fog[2], 235),

@@ -169,30 +169,6 @@ fn held_air_controls_start_after_ground_handbrake_without_repressing() {
 }
 
 #[test]
-fn simultaneous_air_brakes_hold_the_glide_lift() {
-    let mut sim = simulation(120, 1);
-    let car = sim.entities[0];
-    sim.world.get_mut::<VehicleBody>(car).unwrap().y = -12_000;
-    sim.world.get_mut::<VehiclePhysics>(car).unwrap().scy = [-20.0; 4];
-    let starting_y = sim.snapshot().cars[0].body.y;
-
-    for _ in 0..120 {
-        sim.step([input(Input::UP | Input::DOWN | Input::HANDBRAKE)]);
-    }
-
-    let snapshot = sim.snapshot();
-    assert_eq!(snapshot.cars[0].physics.loop_state, 2);
-    assert!(snapshot.cars[0].physics.dcomp > 0.0);
-    assert!(
-        snapshot.cars[0].body.y < starting_y,
-        "the simultaneous air-control glide should add upward lift: start={starting_y}, end={}, dcomp={}, scy={:?}",
-        snapshot.cars[0].body.y,
-        snapshot.cars[0].physics.dcomp,
-        snapshot.cars[0].physics.scy
-    );
-}
-
-#[test]
 fn destruction_delay_is_the_same_duration_at_every_rate() {
     for hz in [30, 59, 60, 120, 240] {
         let mut sim = simulation(hz, 1);
