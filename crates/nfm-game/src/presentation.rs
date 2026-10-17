@@ -958,6 +958,30 @@ fn polygon_mesh_selected_with_adjustment(
     .with_computed_normals()
 }
 
+/// Apply the shared presentation policy for authored stage-object overlays.
+/// Coplanar layers handle markings within a model; this small semantic lift
+/// handles authored overlays that intentionally meet the separate road mesh.
+fn stage_polygon_mesh_selected(
+    polygons: &[nfm_sim::model::Polygon],
+    vertical_offsets: Option<&[f32]>,
+    include: impl Fn(&nfm_sim::model::Polygon) -> bool,
+) -> Mesh {
+    polygon_mesh_selected_with_adjustment(
+        polygons,
+        None,
+        vertical_offsets,
+        0.0,
+        include,
+        |polygon| {
+            if is_checkpoint_gray_bar(polygon) {
+                CHECKPOINT_OVERLAY_HEIGHT
+            } else {
+                0.0
+            }
+        },
+    )
+}
+
 fn horizontal_y(polygon: &nfm_sim::model::Polygon) -> Option<i32> {
     let y = polygon.vertices.first()?[1];
     polygon
@@ -1038,30 +1062,18 @@ fn track_surface_mesh_for_checkpoint(
     polygons: &[nfm_sim::model::Polygon],
     surface: ModelSurface,
     show_finish_overlay: bool,
-    is_checkpoint: bool,
 ) -> Mesh {
     let offsets = coplanar_layers(polygons)
         .into_iter()
         .map(|layer| f32::from(layer) * COPLANAR_LAYER_HEIGHT)
         .collect::<Vec<_>>();
-    polygon_mesh_selected_with_adjustment(
-        polygons,
-        None,
-        Some(&offsets),
-        0.0,
-        |polygon| surface.includes(polygon) && (show_finish_overlay || !is_finish_overlay(polygon)),
-        |polygon| {
-            if is_checkpoint && is_checkpoint_gray_bar(polygon) {
-                CHECKPOINT_OVERLAY_HEIGHT
-            } else {
-                0.0
-            }
-        },
-    )
+    stage_polygon_mesh_selected(polygons, Some(&offsets), |polygon| {
+        surface.includes(polygon) && (show_finish_overlay || !is_finish_overlay(polygon))
+    })
 }
 
 fn finish_surface_mesh(polygons: &[nfm_sim::model::Polygon], surface: ModelSurface) -> Mesh {
-    polygon_mesh_selected(polygons, None, None, 0.0, |polygon| {
+    stage_polygon_mesh_selected(polygons, None, |polygon| {
         surface.includes(polygon) && is_finish_overlay(polygon)
     })
 }
@@ -1118,7 +1130,6 @@ fn spawn_original_track(
         });
         let show_finish_overlay =
             checkpoint_index.is_none_or(|index| index + 1 == track.checkpoints.len());
-        let is_checkpoint = checkpoint_index.is_some();
         let key = (
             std::sync::Arc::as_ptr(&object.model) as usize,
             show_finish_overlay,
@@ -1132,7 +1143,6 @@ fn spawn_original_track(
                             object.model.polygons(),
                             surface,
                             show_finish_overlay,
-                            is_checkpoint,
                         ))
                     })
                 })
