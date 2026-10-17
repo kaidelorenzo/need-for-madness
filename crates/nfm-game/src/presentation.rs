@@ -28,6 +28,7 @@ const FOLLOW_DISTANCE: f32 = 8.0;
 const FOLLOW_HEIGHT: f32 = 2.5;
 const FOLLOW_PITCH_DEGREES: f32 = 10.0;
 const COPLANAR_LAYER_HEIGHT: f32 = 0.02;
+const CHECKPOINT_OVERLAY_HEIGHT: f32 = 0.04;
 
 #[derive(Clone, Copy, Debug, PartialEq, Eq)]
 struct CarPaint {
@@ -897,6 +898,24 @@ fn polygon_mesh_selected(
     damage: f32,
     include: impl Fn(&nfm_sim::model::Polygon) -> bool,
 ) -> Mesh {
+    polygon_mesh_selected_with_adjustment(
+        polygons,
+        paint,
+        vertical_offsets,
+        damage,
+        include,
+        |_| 0.0,
+    )
+}
+
+fn polygon_mesh_selected_with_adjustment(
+    polygons: &[nfm_sim::model::Polygon],
+    paint: Option<CarPaint>,
+    vertical_offsets: Option<&[f32]>,
+    damage: f32,
+    include: impl Fn(&nfm_sim::model::Polygon) -> bool,
+    adjustment: impl Fn(&nfm_sim::model::Polygon) -> f32,
+) -> Mesh {
     debug_assert!(vertical_offsets.is_none_or(|offsets| offsets.len() == polygons.len()));
     let mut positions = Vec::new();
     let mut colors = Vec::new();
@@ -922,7 +941,10 @@ fn polygon_mesh_selected(
         for k in 1..polygon.vertices.len() - 1 {
             for index in [0, k, k + 1] {
                 let v = polygon.vertices[index];
-                positions.push((model_position(v) + Vec3::Y * vertical_offset).to_array());
+                positions.push(
+                    (model_position(v) + Vec3::Y * (vertical_offset + adjustment(polygon)))
+                        .to_array(),
+                );
                 colors.push(color);
             }
         }
@@ -1022,11 +1044,20 @@ fn track_surface_mesh_for_checkpoint(
         .into_iter()
         .map(|layer| f32::from(layer) * COPLANAR_LAYER_HEIGHT)
         .collect::<Vec<_>>();
-    polygon_mesh_selected(polygons, None, Some(&offsets), 0.0, |polygon| {
-        surface.includes(polygon)
-            && (!is_checkpoint || !is_checkpoint_gray_bar(polygon))
-            && (show_finish_overlay || !is_finish_overlay(polygon))
-    })
+    polygon_mesh_selected_with_adjustment(
+        polygons,
+        None,
+        Some(&offsets),
+        0.0,
+        |polygon| surface.includes(polygon) && (show_finish_overlay || !is_finish_overlay(polygon)),
+        |polygon| {
+            if is_checkpoint && is_checkpoint_gray_bar(polygon) {
+                CHECKPOINT_OVERLAY_HEIGHT
+            } else {
+                0.0
+            }
+        },
+    )
 }
 
 fn finish_surface_mesh(polygons: &[nfm_sim::model::Polygon], surface: ModelSurface) -> Mesh {
