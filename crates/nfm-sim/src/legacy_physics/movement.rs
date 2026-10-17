@@ -658,7 +658,15 @@ impl Mad {
                 approach(&mut self.scz[k], n27 as f32, n25 * dt);
                 approach(&mut self.scy[k], n28 as f32, n25 * dt);
                 if n25 < cd.grip {
-                    self.dcnt = step.skid_counter(self.txz != body.xz);
+                    if step.exact_legacy() {
+                        if self.txz != body.xz {
+                            self.dcnt += 1;
+                        } else if self.dcnt != 0 {
+                            self.dcnt = 0;
+                        }
+                    } else {
+                        self.dcnt = step.skid_counter(self.txz != body.xz);
+                    }
                     if self.dcnt as f32 > 40.0 * n25 / cd.grip || self.capsized {
                         if step.random_above(rng, 0.65) {
                             consume_dust(
@@ -693,7 +701,11 @@ impl Mad {
                         }
                     }
                 } else if self.dcnt != 0 {
-                    self.dcnt = step.decay_skid_counter();
+                    self.dcnt = if step.exact_legacy() {
+                        (self.dcnt - 2).max(0)
+                    } else {
+                        step.decay_skid_counter()
+                    };
                 }
                 if n22 == 3 || n22 == 4 {
                     let wheel = (rng.random() * 4.0) as usize;
@@ -701,7 +713,11 @@ impl Mad {
                     let target =
                         (f64::from(scale * rng.random() * (self.speed / cd.swits[2] as f32))
                             * (f64::from(cd.bounce) - 0.3)) as f32;
-                    self.scy[wheel] += (target - self.scy[wheel]) * dt;
+                    if step.exact_legacy() {
+                        self.scy[wheel] = target;
+                    } else {
+                        self.scy[wheel] += (target - self.scy[wheel]) * dt;
+                    }
                 }
             }
             self.txz = body.xz;
@@ -1093,16 +1109,21 @@ impl Mad {
         }
         if self.wtouch && (n22 == 1 || n22 == 2) {
             let (scale, offset) = if n22 == 2 { (6.0, 3.0) } else { (4.0, 2.0) };
-            body.zy += (f64::from(
+            let rock_z = (f64::from(
                 rng.random() * scale * self.speed / cd.swits[2] as f32
                     - offset * self.speed / cd.swits[2] as f32,
-            ) * (f64::from(cd.bounce) - 0.3)
-                * f64::from(dt)) as i32;
-            body.xy += (f64::from(
+            ) * (f64::from(cd.bounce) - 0.3)) as i32;
+            let rock_x = (f64::from(
                 rng.random() * scale * self.speed / cd.swits[2] as f32
                     - offset * self.speed / cd.swits[2] as f32,
-            ) * (f64::from(cd.bounce) - 0.3)
-                * f64::from(dt)) as i32;
+            ) * (f64::from(cd.bounce) - 0.3)) as i32;
+            if step.exact_legacy() {
+                body.zy += rock_z;
+                body.xy += rock_x;
+            } else {
+                body.zy += (rock_z as f32 * dt) as i32;
+                body.xy += (rock_x as f32 * dt) as i32;
+            }
         }
         if self.hitmag >= cd.maxmag && !self.dest {
             let destruction_time = step.add_destruction_time(dt);

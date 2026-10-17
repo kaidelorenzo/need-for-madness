@@ -29,7 +29,8 @@ fn prediction_window_stays_below_ggrs_queue_capacity_at_every_rate() {
     for hz in 20..=240 {
         let frames = prediction_window(hz);
         assert!((8..=60).contains(&frames));
-        assert!((f64::from(u32::try_from(frames).unwrap()) / f64::from(hz) - 0.25).abs() < 0.025);
+        let expected = (f64::from(hz) / 4.0).clamp(8.0, 60.0);
+        assert!((f64::from(u32::try_from(frames).unwrap()) - expected).abs() < 1.0);
     }
 }
 #[test]
@@ -95,7 +96,7 @@ fn canonical_replay_fingerprint() {
     }
     assert_eq!(
         simulation.snapshot().digest(),
-        17_833_018_834_142_589_991,
+        16_093_295_776_704_466_784,
         "canonical replay changed"
     );
 }

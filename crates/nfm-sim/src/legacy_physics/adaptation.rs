@@ -131,8 +131,13 @@ impl<'a> MotionStep<'a> {
     }
     /// Evaluate a source probability on every fixed tick while preserving its
     /// elapsed-time rate. `threshold` is Java's `random() > threshold` value.
-    pub fn random_above(&self, rng: &mut super::PhysicsRandom, threshold: f32) -> bool {
-        rng.random() > libm::powf(threshold, self.timing.scale)
+    pub fn random_above(&self, rng: &mut super::PhysicsRandom, threshold: f64) -> bool {
+        let threshold = if self.exact_legacy() {
+            threshold
+        } else {
+            libm::pow(threshold, f64::from(self.timing.scale))
+        };
+        f64::from(rng.random()) > threshold
     }
     pub fn add_ground_contact_time(&mut self, amount: f32) {
         self.state.ground_contact_time += amount;
