@@ -115,6 +115,18 @@ fn engine_bank(names: &[String], player: usize) -> u8 {
     name.and_then(|name| nfm_sim::catalog::CAR_NAMES.iter().position(|n| n == name))
         .map_or(0, |index| BANKS[index])
 }
+
+fn crash_sample(damage: i32, variant: u8) -> &'static str {
+    match (damage >= 170, variant % 3) {
+        (true, 0) => "crash1.wav",
+        (true, 1) => "crash2.wav",
+        (true, _) => "crash3.wav",
+        (false, 0) => "lowcrash1.wav",
+        (false, 1) => "lowcrash2.wav",
+        (false, _) => "lowcrash3.wav",
+    }
+}
+
 fn loop_samples(car: &CarSnapshot, bank: u8, max_speed: f32) -> [Option<String>; 2] {
     if car.physics.dest || car.progress.eliminated_at.is_some() {
         return [None, None];
@@ -243,6 +255,8 @@ struct EventObserver {
     opponent_frame: Option<u32>,
     opponent_damage: BTreeMap<u8, i32>,
     last_opponent_impact: BTreeMap<u8, u32>,
+    impact_variant: u8,
+    opponent_impact_variant: BTreeMap<u8, u8>,
     start_label: Option<String>,
 }
 impl EventObserver {
@@ -273,11 +287,8 @@ impl EventObserver {
                     .last_impact
                     .is_none_or(|last| frame.saturating_sub(last) >= (hz / 10).max(1))
             {
-                samples.push(if damage >= 170 {
-                    "crash1.wav"
-                } else {
-                    "lowcrash1.wav"
-                });
+                samples.push(crash_sample(damage, self.impact_variant));
+                self.impact_variant = self.impact_variant.wrapping_add(1);
                 self.last_impact = Some(frame);
             }
         }
@@ -309,14 +320,12 @@ impl EventObserver {
                 .get(&car.id.0)
                 .is_none_or(|last| frame.saturating_sub(*last) >= (hz / 10).max(1));
             if damage > 0 && ready {
+                let variant = self.opponent_impact_variant.entry(car.id.0).or_insert(0);
                 impacts.push(SpatialImpact {
-                    sample: if damage >= 170 {
-                        "crash1.wav"
-                    } else {
-                        "lowcrash1.wav"
-                    },
+                    sample: crash_sample(damage, *variant),
                     position: audio_position(car),
                 });
+                *variant = variant.wrapping_add(1);
                 self.last_opponent_impact.insert(car.id.0, frame);
             }
         }
@@ -528,8 +537,17 @@ mod tests {
             car.physics.hitmag += 20;
             assert_eq!(observer.observe(2, &car, hz), [] as [&str; 0]);
             car.physics.hitmag += 20;
-            assert_eq!(observer.observe(1 + hz / 10, &car, hz), ["lowcrash1.wav"]);
+            assert_eq!(observer.observe(1 + hz / 10, &car, hz), ["lowcrash2.wav"]);
         }
+    }
+    #[test]
+    fn collision_samples_rotate_after_each_accepted_impact() {
+        assert_eq!(crash_sample(20, 0), "lowcrash1.wav");
+        assert_eq!(crash_sample(20, 1), "lowcrash2.wav");
+        assert_eq!(crash_sample(20, 2), "lowcrash3.wav");
+        assert_eq!(crash_sample(200, 0), "crash1.wav");
+        assert_eq!(crash_sample(200, 1), "crash2.wav");
+        assert_eq!(crash_sample(200, 2), "crash3.wav");
     }
     #[test]
     fn opponent_impacts_are_positional_confirmed_events() {
