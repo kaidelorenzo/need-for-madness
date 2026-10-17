@@ -4,7 +4,10 @@ use super::{
     config::{Combat, TargetRule},
     distance, ticks,
 };
-use crate::{digest::Digest, race::PlayerId};
+use crate::{
+    digest::Digest,
+    race::{LEGACY_UPDATES_PER_SECOND, PlayerId},
+};
 #[derive(Clone, Debug, Default, PartialEq, Eq)]
 pub(super) struct CombatMemory {
     target: Option<PlayerId>,
@@ -63,7 +66,10 @@ impl CombatMemory {
         let mut target = car.position;
         for axis in [0, 2] {
             // Velocities use reference-tick units. Lead time is independent of simulation Hz.
-            let lead = f64::from(car.velocity[axis]) * 30.0 * f64::from(config.lead_ms) / 1000.0;
+            let lead = f64::from(car.velocity[axis])
+                * f64::from(LEGACY_UPDATES_PER_SECOND)
+                * f64::from(config.lead_ms)
+                / 1000.0;
             target[axis] = predicted_coordinate(car.position[axis], lead);
         }
         Some(DriveGoal {

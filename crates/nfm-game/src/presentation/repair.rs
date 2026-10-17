@@ -1,13 +1,14 @@
 //! Modern repair-station presentation driven by immutable stage metadata.
 //!
-//! The original ring advanced its orientation by 11 degrees per reference frame
+//! The original ring advanced its orientation by 11 degrees per reference update
 //! in [`ContO.electrify`](https://github.com/catb0t/need-for-madness-source/blob/f0874f99c6630085da1d57a51874f68a712a8908/ContO.java#L1764).
-//! We retain that recognizable 330-degree-per-second motion, while Bevy owns the
+//! at the racing loop's nominal cadence. Bevy owns the
 //! meshes, elapsed-time animation, and deterministic visual-only lightning.
 use bevy::{asset::RenderAssetUsages, mesh::PrimitiveTopology, prelude::*};
 use nfm_sim::race::Track;
 
-const ROTATION_SPEED: f32 = 330.0_f32.to_radians();
+const ROTATION_SPEED: f32 =
+    11.0 * nfm_sim::race::LEGACY_UPDATES_PER_SECOND * std::f32::consts::PI / 180.0;
 const ARC_HZ: f32 = 15.0;
 const ARC_COUNT: usize = 4;
 const ARC_SEGMENTS: usize = 8;
@@ -159,6 +160,7 @@ mod tests {
 
     #[test]
     fn original_reference_rotation_is_time_based() {
-        assert!((ROTATION_SPEED.to_degrees() - 330.0).abs() < f32::EPSILON);
+        let expected = 11.0 * nfm_sim::race::LEGACY_UPDATES_PER_SECOND;
+        assert!((ROTATION_SPEED.to_degrees() - expected).abs() < 0.001);
     }
 }

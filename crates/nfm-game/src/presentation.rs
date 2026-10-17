@@ -27,7 +27,6 @@ const ORIGINAL_VIEWPORT_HEIGHT: f32 = 450.0;
 const FOLLOW_DISTANCE: f32 = 8.0;
 const FOLLOW_HEIGHT: f32 = 2.5;
 const FOLLOW_PITCH_DEGREES: f32 = 10.0;
-const LEGACY_TICKS_PER_SECOND: f32 = 30.0;
 const COPLANAR_LAYER_HEIGHT: f32 = 0.02;
 
 #[derive(Clone, Copy, Debug, PartialEq, Eq)]
@@ -667,7 +666,8 @@ pub(super) fn present(
         let alpha = fixed.overstep_fraction();
         let steering = old.body.wxz as f32 + (new.body.wxz - old.body.wxz) as f32 * alpha;
         let speed = old.physics.speed + (new.physics.speed - old.physics.speed) * alpha;
-        let distance = speed * LEGACY_SCALE * LEGACY_TICKS_PER_SECOND * time.delta_secs();
+        let distance =
+            speed * LEGACY_SCALE * nfm_sim::race::LEGACY_UPDATES_PER_SECOND * time.delta_secs();
         wheel.roll = (wheel.roll - distance / wheel.radius).rem_euclid(std::f32::consts::TAU);
         transform.rotation = wheel_rotation(steering, wheel.roll, wheel.steering);
     }

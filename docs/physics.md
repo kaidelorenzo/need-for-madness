@@ -58,14 +58,15 @@ back into the reference arithmetic.
 ## Timestep and units
 
 Presentation uses elapsed time; rollback physics advances in numbered fixed
-ticks. The original 30 Hz update supplies authored units, not a required grouping
-of simulation ticks. Every configured tick is a complete update covering
-`30 / tick_hz` legacy-frame units. This works for arbitrary supported rates such
+ticks. The original racing loop's timing controller targeted 11 updates per 530
+milliseconds (about 20.75 Hz); that update supplies authored units, not a required
+grouping of simulation ticks. Every configured tick is a complete update covering
+`(1100 / 53) / tick_hz` legacy-frame units. This works for arbitrary supported rates such
 as 59 or 144 Hz as well as multiples of 30. Motion, acceleration, gravity, grip,
 air-control growth and angular rates use elapsed simulation time. Fractional
 position, steering, heading and angle state prevents integer fields from turning
-small ticks into alternating zero/one-unit impulses. At 30 Hz the adapter still
-bypasses fractional coordinate and angle accumulation to preserve Java rounding.
+small ticks into alternating zero/one-unit impulses. Direct one-update fixture
+tests still use an unscaled legacy step to preserve Java rounding exactly.
 
 Operations are classified by time semantics rather than uniformly multiplied by
 the tick duration. Continuous rates are scaled and proportional damping uses its
@@ -77,8 +78,8 @@ every tick. Grip uses fractional heading change per unit time rather than an
 integer difference between adjacent snapshots.
 
 The source's genuinely discrete stunt/power bookkeeping, destruction counters,
-rough-surface random impulses and chassis constraint solve retain an authored
-30-events-per-second clock. An integer phase calculation determines which
+rough-surface random impulses and chassis constraint solve retain the authored
+legacy event clock. An integer rational phase calculation determines which
 configured ticks cross those event times, including non-multiple rates. Wheel
 displacements persist until the next scheduled chassis solve so partial ramp or
 landing contact is not discarded. Pending wall contacts also persist until
@@ -89,11 +90,17 @@ of 8–60 frames, about 250 ms, and waits for missing inputs at its limit.
 The supported range is 30–240 Hz; coarser-than-original
 integration is rejected.
 
+The cadence comes from pinned
+[`GameSparker.run`](https://github.com/catb0t/need-for-madness-source/blob/f0874f99c6630085da1d57a51874f68a712a8908/GameSparker.java#L1703):
+its race controller measures 11 loop iterations and adjusts toward 530 ms, after
+initializing the race delay near 47 ms. The modern engine uses that stable target
+and does not reproduce the old wall-clock feedback loop.
+
 This is an adaptation of the original discrete solver, not a claim that different
 integration rates produce identical trajectories. Equal-time tests exercise 30,
 59, 60, 120, 144 and 240 Hz. They bound normal driving, handbrake handling,
 braking, gravity, steering, wall escape and impact damage while preserving exact
-30 Hz Java fixtures. Airborne stunt and rollback tests cover the same mix of
+single-update Java fixtures. Airborne stunt and rollback tests cover the same mix of
 multiple and non-multiple rates.
 
 After an intentional rollback-state encoding change, refresh the reviewed stage

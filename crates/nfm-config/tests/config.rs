@@ -213,7 +213,7 @@ fn sound_effects_are_local_configurable_presentation() {
     let custom = Config::parse("[client.effects]\nenabled = false\nvolume = 0.25").unwrap();
     assert!(defaults.client.effects.enabled);
     assert!(!custom.client.effects.enabled);
-    assert_eq!(custom.client.effects.volume, 0.25);
+    assert_eq!(custom.client.effects.volume.to_bits(), 0.25_f32.to_bits());
     assert_eq!(defaults.race, custom.race);
 }
 
@@ -226,5 +226,8 @@ fn display_settings_accept_arbitrary_positive_window_sizes() {
     assert_eq!(config.client.display.width, 320);
     assert_eq!(config.client.display.height, 200);
     assert!(config.client.display.fullscreen);
-    assert_eq!(config.client.display.camera_zoom, 1.5);
+    assert_eq!(
+        config.client.display.camera_zoom.to_bits(),
+        1.5_f32.to_bits()
+    );
 }

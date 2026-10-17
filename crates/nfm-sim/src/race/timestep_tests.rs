@@ -41,7 +41,11 @@ fn equal_time_driving_and_turning_remain_close_across_rates() {
             );
             assert!((car.body.xz - yaw).abs() <= 3, "{hz} Hz steering");
             assert!((car.physics.speed - speed).abs() < 2.0, "{hz} Hz speed");
-            assert_eq!(car.physics.power, power, "{hz} Hz power timing");
+            assert_eq!(
+                car.physics.power.to_bits(),
+                power.to_bits(),
+                "{hz} Hz power timing"
+            );
         } else {
             baseline = Some((
                 car.body.x,
@@ -90,16 +94,17 @@ fn gravity_uses_elapsed_simulation_time() {
         }
         let state = sim.snapshot();
         let car = &state.cars[0];
+        let expected_velocity = 14.0 * super::LEGACY_UPDATES_PER_SECOND;
         assert!(
             car.physics
                 .scy
                 .iter()
-                .all(|velocity| (*velocity - 420.0).abs() < 0.001),
+                .all(|velocity| (*velocity - expected_velocity).abs() < 0.001),
             "{hz} Hz gravity velocity: {:?}",
             car.physics.scy
         );
         assert!(
-            (-7390..=-7180).contains(&car.body.y),
+            (-14050..=-13750).contains(&car.body.y),
             "{hz} Hz fall: {}",
             car.body.y
         );
@@ -114,7 +119,7 @@ fn destruction_delay_is_the_same_duration_at_every_rate() {
             .get_mut::<VehiclePhysics>(sim.entities[0])
             .unwrap()
             .hitmag = i32::MAX / 2;
-        let ticks = (8 * hz).div_ceil(30);
+        let ticks = (8 * hz * 53).div_ceil(1_100);
         for _ in 0..ticks - 1 {
             sim.step([Input::NEUTRAL]);
             assert!(!sim.snapshot().cars[0].physics.dest);
@@ -235,9 +240,9 @@ fn steering_away_from_a_wall_works_across_tick_rates() {
         ));
     }
     let baseline_speed = results[0].7;
-    for (hz, _, _, _, x, z, _, speed) in &results {
+    for (hz, contact_x, contact_z, _, x, z, _, speed) in &results {
         assert!(
-            *z < 7_500 || x.abs() > 2_200,
+            (*x - *contact_x).abs() > 500 || *z < *contact_z - 100,
             "{hz} Hz car remained pinned to the wall: {results:?}"
         );
         assert!(

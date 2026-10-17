@@ -194,8 +194,8 @@ fn mixed_car_race_preserves_definitions_through_rollback_without_mutating_assets
     assert!(peer.state.rollbacks > 0);
     assert_eq!(original.model().polygons(), &initial_model);
     assert_ne!(
-        reference.snapshot().cars[0].physics.speed,
-        reference.snapshot().cars[1].physics.speed
+        reference.snapshot().cars[0].physics.speed.to_bits(),
+        reference.snapshot().cars[1].physics.speed.to_bits()
     );
     assert!(Simulation::with_cars(Track::default(), vec![]).is_err());
 }

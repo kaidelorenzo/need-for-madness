@@ -753,7 +753,10 @@ mod tests {
                 super::cos(degrees).to_bits(),
                 u32::from_str_radix(c, 16).unwrap()
             );
-            assert_eq!(super::sin(degrees - 720), super::sin(degrees));
+            assert_eq!(
+                super::sin(degrees - 720).to_bits(),
+                super::sin(degrees).to_bits()
+            );
         }
     }
 }

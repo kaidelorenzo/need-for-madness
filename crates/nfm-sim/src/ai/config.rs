@@ -134,7 +134,8 @@ impl Default for Stunts {
         Self {
             power_below: 70,
             min_height: 1000,
-            maneuver_ms: 1000,
+            // Roughly 30 authored updates at the original racing-loop cadence.
+            maneuver_ms: 1450,
             landing_margin_ms: 500,
             maneuvers: vec![Maneuver::RollLeft, Maneuver::BackFlip],
         }

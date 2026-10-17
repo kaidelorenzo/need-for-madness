@@ -111,9 +111,11 @@ the original Java RNG, ground-color math, and mountain silhouettes. Bevy turns
 that output into vertex-colored terrain, a modern 3D horizon, distance fog, and
 a camera-following cloud layer suitable for the large original courses.
 
-30 Hz remains the Java fidelity baseline. Higher-rate handling is experimental:
-normal driving is covered by equal-time tests, but jump-heavy recordings can
-follow different trajectories and miss checkpoints that the 30 Hz recording
+The original racing loop's nominal cadence (11 updates per 530 ms) defines the
+Java solver's authored time units. The modern fixed clock defaults to 120 Hz and
+adapts those units by elapsed time. Higher-rate handling is experimental: normal
+driving is covered by equal-time tests, but jump-heavy recordings can follow
+different trajectories and miss checkpoints that the 30 Hz recording
 passes. Rendering interpolates the car and the original movement-heading camera
 between simulation states; it adds no independent chase lag.
 

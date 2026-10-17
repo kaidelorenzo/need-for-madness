@@ -17,7 +17,8 @@ fn main() -> Result<(), Box<dyn Error>> {
     {
         let (frame, bits) = line.split_once(',').expect("recorded input row");
         assert_eq!(frame.parse::<usize>()?, index);
-        simulation.step([Input::from_bits(bits.parse()?).expect("recorded input bits")]);
+        simulation
+            .step_legacy_reference([Input::from_bits(bits.parse()?).expect("recorded input bits")]);
         writeln!(fixture, "{index},{}", simulation.snapshot().digest())?;
     }
     let path = PathBuf::from(env!("CARGO_MANIFEST_DIR")).join("tests/fixtures/stage1-state.csv");

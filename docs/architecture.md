@@ -225,7 +225,8 @@ or replaying snapshots cannot feed animation state back into simulation.
 
 Repair-station beacons are ordinary Bevy entities built from the immutable
 `RepairStation` list. Emissive rings retain `ContO.electrify`'s reference motion
-rate of 11 degrees per 30 Hz frame, converted to elapsed-time rotation, while
+rate of 11 degrees per legacy update, converted using the original racing loop's
+nominal cadence into elapsed-time rotation, while
 their flickering lightning meshes use a separate deterministic visual hash. The
 beacons communicate an active repair volume but do not detect entry, consume a
 repair, or access the simulation random stream.
@@ -265,10 +266,11 @@ produce ordinary input frames. No AI implementation is required by this layer.
 The no-config game launch defaults to 120 Hz; `race.tick_hz` is configurable from
 30 to 240 Hz.
 Each configured tick is a complete solver update whose duration is represented
-as `30 / tick_hz` in legacy-frame units; rates need not be multiples of 30.
+as `(1100 / 53) / tick_hz` in legacy-frame units; rates need not be multiples of
+the roughly 20.75 Hz original loop cadence.
 Movement, forces, steering and continuous controls use this duration. Fractional
 steering and heading state keeps integer snapshots from changing grip behavior at
-high rates. An integer phase clock schedules only genuinely discrete 30-per-second
+high rates. An integer phase clock schedules only genuinely discrete legacy-rate
 chassis, stunt, power, destruction and random events. Wheel constraint displacement
 persists until the next scheduled chassis solve. Wall wheels and directed car
 pairs retain contact identity across ticks: constraints remain active, while

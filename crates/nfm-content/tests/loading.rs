@@ -99,13 +99,13 @@ fn a_recorded_original_race_finishes_and_replays_with_external_assets() {
         expected.len(),
         include_str!("fixtures/stage1.csv").lines().count()
     );
-    // Fixed input recording on the original route; no bot runs during this test.
+    // The recording is indexed by original solver updates, not wall-clock ticks.
     for (index, line) in include_str!("fixtures/stage1.csv").lines().enumerate() {
         let (frame, bits) = line.split_once(',').unwrap();
         assert_eq!(frame.parse::<usize>().unwrap(), index);
         let input = nfm_sim::input::Input::from_bits(bits.parse().unwrap()).unwrap();
-        original.step([input]);
-        replay.step([input]);
+        original.step_legacy_reference([input]);
+        replay.step_legacy_reference([input]);
         assert_eq!(original.snapshot(), replay.snapshot(), "tick {index}");
         assert_eq!(
             (index, original.snapshot().digest()),

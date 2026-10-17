@@ -13,8 +13,17 @@ use bevy_ecs::prelude::*;
 use std::sync::Arc;
 
 use crate::roster::PlayerCount;
-/// Java reference frequency; the fixed-step adapter preserves simulation-time cadence.
+/// Default fixed simulation frequency when content does not choose one.
 pub const TICK_HZ: u32 = 30;
+/// Nominal rate of the original racing loop: 11 updates per 530 milliseconds.
+///
+/// [`GameSparker.run`](https://github.com/catb0t/need-for-madness-source/blob/f0874f99c6630085da1d57a51874f68a712a8908/GameSparker.java#L1703)
+/// adjusted its frame delay toward this measured interval. The modern fixed-step
+/// adapter uses the stable target rather than reproducing the wall-clock feedback
+/// controller.
+pub(crate) const LEGACY_UPDATE_NUMERATOR: u32 = 1_100;
+pub(crate) const LEGACY_UPDATE_DENOMINATOR: u32 = 53;
+pub const LEGACY_UPDATES_PER_SECOND: f32 = 1_100.0 / 53.0;
 
 #[derive(Resource)]
 pub(crate) struct TickRate(pub(crate) u32);
@@ -364,15 +373,25 @@ impl Simulation {
     /// Panics before advancing if inputs do not match the frozen human roster.
     /// AI inputs are generated inside the tick schedule.
     pub fn step(&mut self, inputs: impl AsRef<[Input]>) {
-        let inputs = inputs.as_ref();
+        let timing =
+            crate::legacy_physics::Step::at(self.frame(), self.world.resource::<TickRate>().0);
+        self.step_with_timing(inputs.as_ref(), timing);
+    }
+    /// Advance exactly one original `Mad.drive` update.
+    ///
+    /// This is for source-parity fixtures and legacy update recordings. Runtime
+    /// play should use [`Self::step`], which adapts to the configured fixed rate.
+    pub fn step_legacy_reference(&mut self, inputs: impl AsRef<[Input]>) {
+        self.step_with_timing(inputs.as_ref(), crate::legacy_physics::Step::LEGACY);
+    }
+    fn step_with_timing(&mut self, inputs: &[Input], timing: crate::legacy_physics::Step) {
         assert_eq!(
             inputs.len(),
             self.human_count(),
             "human input roster mismatch"
         );
         self.world.resource_mut::<Controls>().0[..inputs.len()].clone_from_slice(inputs);
-        self.world.resource_mut::<FixedStep>().0 =
-            crate::legacy_physics::Step::at(self.frame(), self.world.resource::<TickRate>().0);
+        self.world.resource_mut::<FixedStep>().0 = timing;
         self.schedule.run(&mut self.world);
     }
     #[must_use]

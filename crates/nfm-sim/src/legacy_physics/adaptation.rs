@@ -16,10 +16,27 @@ impl Step {
         legacy_event: true,
     };
     pub fn at(frame: u32, hz: u32) -> Self {
+        let numerator = u64::from(crate::race::LEGACY_UPDATE_NUMERATOR);
+        let denominator = u64::from(hz) * u64::from(crate::race::LEGACY_UPDATE_DENOMINATOR);
         Self {
-            scale: 30.0 / hz as f32,
-            legacy_event: (u64::from(frame) + 1) * 30 / u64::from(hz)
-                > u64::from(frame) * 30 / u64::from(hz),
+            scale: crate::race::LEGACY_UPDATES_PER_SECOND / hz as f32,
+            legacy_event: (u64::from(frame) + 1) * numerator / denominator
+                > u64::from(frame) * numerator / denominator,
+        }
+    }
+}
+
+#[cfg(test)]
+mod tests {
+    use super::Step;
+
+    #[test]
+    fn event_clock_matches_the_original_timing_target_at_arbitrary_rates() {
+        for hz in [30, 59, 60, 120, 144, 240] {
+            let events = (0..hz * 53)
+                .filter(|&frame| Step::at(frame, hz).legacy_event)
+                .count();
+            assert_eq!(events, 1_100, "{hz} Hz");
         }
     }
 }

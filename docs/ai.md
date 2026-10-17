@@ -67,7 +67,7 @@ milliseconds and convert to whole simulation ticks, rounding up.
 | Controller | Behavior and settings |
 | --- | --- |
 | `recover` | Reverse after being stationary on the ground for `stalled_ms` (2000), for `reverse_ms` (1000). Retain the goal and invert steering while reversing. Yield when airborne. |
-| `stunts` | Below `power_below` (70), cycle through `maneuvers`: `roll_left`, `roll_right`, `front_flip`, `back_flip`. Begin only with sufficient `min_height` (1000) and estimated flight time for `maneuver_ms` (1000) plus `landing_margin_ms` (500). Use angular feedback, then level for landing. Airborne leveling also works without starting a maneuver. |
+| `stunts` | Below `power_below` (70), cycle through `maneuvers`: `roll_left`, `roll_right`, `front_flip`, `back_flip`. Begin only with sufficient `min_height` (1000) and estimated flight time for `maneuver_ms` (1450, about 30 original updates) plus `landing_margin_ms` (500). Use angular feedback, then level for landing. Airborne leveling also works without starting a maneuver. |
 | `drive` | Translate any goal into throttle and steering. `cruise_speed` 180, `corner_speed` 70, `corner_angle` 35 degrees, `slow_distance` 1800, `steering_deadzone` 5 degrees. |
 
 ## Ownership and extension

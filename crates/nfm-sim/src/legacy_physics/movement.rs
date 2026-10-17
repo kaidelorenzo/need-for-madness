@@ -510,7 +510,7 @@ impl Mad {
             }
         }
         // Wheel steering is an authored rate, expressed by Java as degrees per
-        // 30 Hz frame. Keep fractional steering at arbitrary configured rates.
+        // reference update. Keep fractional steering at arbitrary configured rates.
         body.wxz = step.steering(body.wxz, cd.turn, self.speed, left, right);
         let mut n12 = ((3600.0 / (self.speed * self.speed)) as i32).max(5);
         if self.speed < 0.0 {
@@ -970,7 +970,7 @@ impl Mad {
                     - self.scx[2] * self.nmlt as f32
                     - self.scx[3] * self.pmlt as f32),
         );
-        // Wheel alignment is a constraint solve at the authored 30 Hz cadence.
+        // Wheel alignment is a constraint solve at the authored legacy cadence.
         // Fractional wheel displacement remains rollback state between solves.
         let pitch = if step.legacy_event() { pitch } else { 0 };
         let roll = if step.legacy_event() { roll } else { 0 };

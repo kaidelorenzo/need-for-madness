@@ -5,7 +5,7 @@ use super::{
     config::{Maneuver, Stunts},
     input, ticks,
 };
-use crate::{digest::Digest, input::Input};
+use crate::{digest::Digest, input::Input, race::LEGACY_UPDATES_PER_SECOND};
 #[derive(Clone, Debug, Default, PartialEq, Eq)]
 pub(super) struct StuntMemory {
     maneuver: Option<Maneuver>,
@@ -34,8 +34,11 @@ impl StuntMemory {
             return None;
         }
         let v = f64::from(ctx.me.velocity[1]);
-        let airtime_ms =
-            ((v + libm::sqrt(v * v + 14.0 * height.max(0.0))) / 7.0 / 30.0 * 1000.0).max(0.0);
+        let airtime_ms = ((v + libm::sqrt(v * v + 14.0 * height.max(0.0)))
+            / 7.0
+            / f64::from(LEGACY_UPDATES_PER_SECOND)
+            * 1000.0)
+            .max(0.0);
         if self.maneuver.is_none()
             && !self.attempted
             && ctx.me.power < f32::from(config.power_below)
