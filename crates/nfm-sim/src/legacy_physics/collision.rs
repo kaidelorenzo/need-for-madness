@@ -26,7 +26,7 @@ pub fn collide(
     ids: [usize; 2],
     specs: [CarSpec; 2],
     rng: &mut PhysicsRandom,
-    resolve_impact: bool,
+    response: CollisionResponse,
 ) -> bool {
     let mut contact = false;
     let [self_id, other_id] = ids;
@@ -71,36 +71,74 @@ pub fn collide(
         for k in 0..4 {
             if (distance(ax[j], bx[k], ay[j], by[k], az[j], bz[k]) as f32) < radius {
                 contact = true;
-                if !resolve_impact {
+                if !response.resolve {
                     continue;
                 }
                 if (a.scx[j] * cd.moment).abs() > (b.scx[k] * target_spec.moment).abs() {
                     let n6 = (b.scx[k] * cd.revpush as f32).clamp(-300.0, 300.0);
                     let n7 = (a.scx[j] * cd.push as f32).clamp(-300.0, 300.0);
                     b.scx[k] += n7;
-                    b.reg_horizontal(k, n7 * cd.moment * 1.27, other, target_spec, rng, false);
+                    if response.damage {
+                        b.reg_horizontal(k, n7 * cd.moment * 1.27, other, target_spec, rng, false);
+                    }
                     a.scx[j] -= n6;
-                    a.reg_horizontal(j, -n6 * cd.moment * 1.27, body, cd, rng, false);
+                    if response.damage {
+                        a.reg_horizontal(j, -n6 * cd.moment * 1.27, body, cd, rng, false);
+                    }
                     a.scy[j] -= cd.revlift as f32;
-                    b.regy(k, (cd.revlift * 7) as f32, other, target_spec, rng);
-                    let _spark = rng.random() > rng.random();
+                    if response.damage {
+                        b.regy(k, (cd.revlift * 7) as f32, other, target_spec, rng);
+                        let _spark = rng.random() > rng.random();
+                    }
                 }
                 if (a.scz[j] * cd.moment).abs() > (b.scz[k] * target_spec.moment).abs() {
                     let n12 = (b.scz[k] * cd.revpush as f32).clamp(-300.0, 300.0);
                     let n13 = (a.scz[j] * cd.push as f32).clamp(-300.0, 300.0);
                     b.scz[k] += n13;
-                    b.reg_horizontal(k, n13 * cd.moment * 1.27, other, target_spec, rng, true);
+                    if response.damage {
+                        b.reg_horizontal(k, n13 * cd.moment * 1.27, other, target_spec, rng, true);
+                    }
                     a.scz[j] -= n12;
-                    a.reg_horizontal(j, -n12 * cd.moment * 1.27, body, cd, rng, true);
+                    if response.damage {
+                        a.reg_horizontal(j, -n12 * cd.moment * 1.27, body, cd, rng, true);
+                    }
                     a.scy[j] -= cd.revlift as f32;
-                    b.regy(k, (cd.revlift * 7) as f32, other, target_spec, rng);
-                    let _spark = rng.random() > rng.random();
+                    if response.damage {
+                        b.regy(k, (cd.revlift * 7) as f32, other, target_spec, rng);
+                        let _spark = rng.random() > rng.random();
+                    }
                 }
                 b.scy[k] -= cd.lift as f32;
             }
         }
     }
     contact
+}
+
+#[derive(Clone, Copy, Debug, PartialEq, Eq)]
+pub(crate) struct CollisionResponse {
+    pub resolve: bool,
+    pub damage: bool,
+}
+
+impl CollisionResponse {
+    pub(crate) const IMPACT: Self = Self {
+        resolve: true,
+        damage: true,
+    };
+
+    pub(crate) fn for_step(was_contact: bool, step: super::Step) -> Self {
+        if !was_contact {
+            return Self::IMPACT;
+        }
+        Self {
+            resolve: step.legacy_event,
+            // The explicit reference runner remains a literal Java update.
+            // Runtime adaptation separates repeated overlap response from the
+            // one impact that may deform a car.
+            damage: step.exact_legacy(),
+        }
+    }
 }
 fn points(body: &Body, mad: &Mad, cd: CarSpec, capsized: bool) -> ([f32; 4], [f32; 4], [f32; 4]) {
     let mut x = std::array::from_fn(|k| (body.x + body.geometry.keyx[k]) as f32);
@@ -128,6 +166,36 @@ fn distance(a: f32, b: f32, c: f32, d: f32, e: f32, f: f32) -> i32 {
 mod tests {
     use super::*;
     use crate::legacy_physics::{Geometry, TORNADO};
+
+    #[test]
+    fn persistent_contact_responds_on_legacy_time_without_repeating_damage() {
+        assert_eq!(
+            CollisionResponse::for_step(false, super::super::Step::at(0, 120)),
+            CollisionResponse::IMPACT
+        );
+        assert_eq!(
+            CollisionResponse::for_step(true, super::super::Step::at(1, 120)),
+            CollisionResponse {
+                resolve: false,
+                damage: false,
+            }
+        );
+        let event = (1..120)
+            .map(|frame| super::super::Step::at(frame, 120))
+            .find(|step| step.legacy_event)
+            .expect("legacy event within one second");
+        assert_eq!(
+            CollisionResponse::for_step(true, event),
+            CollisionResponse {
+                resolve: true,
+                damage: false,
+            }
+        );
+        assert_eq!(
+            CollisionResponse::for_step(true, super::super::Step::LEGACY),
+            CollisionResponse::IMPACT
+        );
+    }
     #[test]
     #[allow(clippy::many_single_char_names)]
     fn multiplayer_impulses_match_java_reference() {
@@ -181,7 +249,7 @@ mod tests {
                 [0, 1],
                 [TORNADO; 2],
                 &mut rng,
-                true,
+                CollisionResponse::IMPACT,
             );
             collide(
                 &mut b,
@@ -191,7 +259,7 @@ mod tests {
                 [1, 0],
                 [TORNADO; 2],
                 &mut rng,
-                true,
+                CollisionResponse::IMPACT,
             );
             let f: Vec<_> = line.split(',').collect();
             assert_eq!(
@@ -291,7 +359,7 @@ mod tests {
                     [0, 1],
                     [BUILTIN_SPECS[0], BUILTIN_SPECS[1]],
                     &mut rng,
-                    true,
+                    CollisionResponse::IMPACT,
                 );
                 collide(
                     &mut b,
@@ -301,7 +369,7 @@ mod tests {
                     [1, 0],
                     [BUILTIN_SPECS[1], BUILTIN_SPECS[0]],
                     &mut rng,
-                    true,
+                    CollisionResponse::IMPACT,
                 );
                 let fields = lines[scenario * 12 + step].split(',').collect::<Vec<_>>();
                 assert_eq!(
@@ -363,6 +431,8 @@ mod tests {
             ..Mad::default()
         };
         let mut second = first.clone();
+        first.scz = [120.0; 4];
+        second.scz = [-30.0; 4];
         let mut rng = PhysicsRandom::default();
 
         assert!(collide(
@@ -373,15 +443,12 @@ mod tests {
             [0, 1],
             [TORNADO; 2],
             &mut rng,
-            true,
+            CollisionResponse::IMPACT,
         ));
-        let held = (
-            first.clone(),
-            first_body.clone(),
-            second.clone(),
-            second_body.clone(),
-            rng.clone(),
-        );
+        let velocities = [
+            first.scx, first.scy, first.scz, second.scx, second.scy, second.scz,
+        ];
+        let damage = (first.hitmag, second.hitmag, rng.clone());
         assert!(collide(
             &mut first,
             &mut first_body,
@@ -390,18 +457,22 @@ mod tests {
             [0, 1],
             [TORNADO; 2],
             &mut rng,
-            false,
+            CollisionResponse {
+                resolve: true,
+                damage: false,
+            },
         ));
+        assert_ne!(
+            [
+                first.scx, first.scy, first.scz, second.scx, second.scy, second.scz
+            ],
+            velocities,
+            "persistent overlap still needs physical collision response"
+        );
         assert_eq!(
-            (
-                first.clone(),
-                first_body.clone(),
-                second.clone(),
-                second_body.clone(),
-                rng.clone()
-            ),
-            held,
-            "persistent overlap must not apply another impact"
+            (first.hitmag, second.hitmag, rng.clone()),
+            damage,
+            "persistent response must not manufacture another damage event"
         );
         collide(
             &mut second,
@@ -411,7 +482,7 @@ mod tests {
             [1, 0],
             [TORNADO; 2],
             &mut rng,
-            true,
+            CollisionResponse::IMPACT,
         );
 
         assert!(first.dominate[1]);

@@ -73,11 +73,13 @@ the integer compatibility fields do not reintroduce visible quantization.
 Operations are classified by time semantics rather than uniformly multiplied by
 the tick duration. Continuous rates are scaled and proportional damping uses its
 equivalent exponential decay; constraints are projected on every configured
-tick; collision deformation and vehicle impulses occur on
-contact entry and remain latched until separation. Persistent wall contact may
-continue to restitute inward velocity, but it cannot manufacture new damage on
-every tick. Grip uses fractional heading change per unit time rather than an
-integer difference between adjacent snapshots.
+tick. Collision deformation occurs on contact entry and remains latched until
+separation. Car-to-car response occurs immediately on entry and then at the
+authored solver cadence while overlap persists, preventing cars from passing
+through one another without multiplying damage by the configured tick rate.
+Persistent wall contact may continue to restitute inward velocity, but it cannot
+manufacture new damage on every tick. Grip uses fractional heading change per
+unit time rather than an integer difference between adjacent snapshots.
 
 The source's genuinely discrete stunt/power bookkeeping, destruction counters,
 and rough-surface random impulses retain the authored legacy event clock. An
