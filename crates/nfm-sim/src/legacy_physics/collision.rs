@@ -39,7 +39,6 @@ pub fn collide(
         rng,
         f32::from(resolve_impact),
         resolve_impact,
-        false,
     )
 }
 
@@ -57,18 +56,7 @@ pub(crate) fn collide_step(
     response_scale: f32,
     deform: bool,
 ) -> bool {
-    collide_inner(
-        a,
-        body,
-        b,
-        other,
-        ids,
-        specs,
-        rng,
-        response_scale,
-        deform,
-        true,
-    )
+    collide_inner(a, body, b, other, ids, specs, rng, response_scale, deform)
 }
 
 #[allow(clippy::too_many_arguments)]
@@ -82,7 +70,6 @@ fn collide_inner(
     rng: &mut PhysicsRandom,
     response_scale: f32,
     deform: bool,
-    require_approach: bool,
 ) -> bool {
     let mut contact = false;
     let [self_id, other_id] = ids;
@@ -127,7 +114,7 @@ fn collide_inner(
         for k in 0..4 {
             if (distance(ax[j], bx[k], ay[j], by[k], az[j], bz[k]) as f32) < radius {
                 contact = true;
-                if response_scale == 0.0 || (require_approach && !approaching(a, body, b, other)) {
+                if response_scale == 0.0 {
                     continue;
                 }
                 if (a.scx[j] * cd.moment).abs() > (b.scx[k] * target_spec.moment).abs() {
@@ -179,15 +166,6 @@ fn points(body: &Body, mad: &Mad, cd: CarSpec, capsized: bool) -> ([f32; 4], [f3
 }
 fn relative(a: [f32; 4], b: [f32; 4]) -> f32 {
     a[0] - b[0] + a[1] - b[1] + a[2] - b[2] + a[3] - b[3]
-}
-fn approaching(a: &Mad, body: &Body, b: &Mad, other: &Body) -> bool {
-    let relative_x = super::movement::mean(b.scx) - super::movement::mean(a.scx);
-    let relative_y = super::movement::mean(b.scy) - super::movement::mean(a.scy);
-    let relative_z = super::movement::mean(b.scz) - super::movement::mean(a.scz);
-    (other.x - body.x) as f32 * relative_x
-        + (other.y - body.y) as f32 * relative_y
-        + (other.z - body.z) as f32 * relative_z
-        < 0.0
 }
 #[allow(clippy::many_single_char_names)]
 fn distance(a: f32, b: f32, c: f32, d: f32, e: f32, f: f32) -> i32 {

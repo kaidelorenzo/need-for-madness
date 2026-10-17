@@ -169,6 +169,29 @@ fn held_air_controls_start_after_ground_handbrake_without_repressing() {
 }
 
 #[test]
+fn simultaneous_air_brakes_apply_the_java_lift() {
+    let mut glide = simulation(120, 1);
+    let mut neutral = simulation(120, 1);
+    for sim in [&mut glide, &mut neutral] {
+        let car = sim.entities[0];
+        sim.world.get_mut::<VehicleBody>(car).unwrap().y = -12_000;
+        sim.world.get_mut::<VehiclePhysics>(car).unwrap().scy = [-20.0; 4];
+    }
+    for _ in 0..120 {
+        glide.step([input(Input::UP | Input::DOWN | Input::HANDBRAKE)]);
+        neutral.step([Input::NEUTRAL]);
+    }
+    let gliding = glide.snapshot();
+    let coasting = neutral.snapshot();
+    assert_eq!(gliding.cars[0].physics.loop_state, 2);
+    assert!(gliding.cars[0].physics.dcomp > 0.0);
+    assert!(
+        gliding.cars[0].body.y < coasting.cars[0].body.y,
+        "Up+Down+Space should apply Java's upward Down-control force"
+    );
+}
+
+#[test]
 fn destruction_delay_is_the_same_duration_at_every_rate() {
     for hz in [30, 59, 60, 120, 240] {
         let mut sim = simulation(hz, 1);
