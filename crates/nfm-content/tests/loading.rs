@@ -14,6 +14,15 @@ fn all_original_stages_and_car_definitions_load_into_a_simulation() {
         assert!(!track.objects.is_empty());
         assert_ne!(track.trackers, [] as [nfm_sim::legacy_physics::Tracker; 0]);
         if stage == 1 {
+            assert!(!track.surfaces.is_empty());
+            assert!(
+                track
+                    .surfaces
+                    .iter()
+                    .flat_map(|surface| surface.vertices)
+                    .any(|vertex| vertex[1] < 250),
+                "stage 1 rough road did not retain its raised ride surface"
+            );
             assert_eq!(track.atmosphere.fog, [198, 219, 224]);
             assert_eq!(track.atmosphere.clouds, [255, 255, 255]);
             assert_eq!(track.atmosphere.cloud_coverage, 3);
@@ -115,7 +124,7 @@ fn a_recorded_original_race_finishes_and_replays_with_external_assets() {
     }
     let snapshot = original.snapshot();
     assert_eq!(snapshot.frame, 549);
-    assert_eq!(snapshot.digest(), 2_001_607_515_631_386_479);
+    assert_eq!(snapshot.digest(), 7_742_602_496_408_284_111);
     assert_eq!(snapshot.cars[0].progress.completed_laps, 1);
     assert!(snapshot.cars[0].progress.finished_at.is_some());
     assert_eq!(

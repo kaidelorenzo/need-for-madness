@@ -18,6 +18,7 @@ use super::{
 };
 
 #[allow(clippy::too_many_arguments)]
+#[cfg_attr(not(test), allow(dead_code))]
 pub fn collide(
     a: &mut Mad,
     body: &mut Body,
@@ -27,6 +28,61 @@ pub fn collide(
     specs: [CarSpec; 2],
     rng: &mut PhysicsRandom,
     resolve_impact: bool,
+) -> bool {
+    collide_inner(
+        a,
+        body,
+        b,
+        other,
+        ids,
+        specs,
+        rng,
+        f32::from(resolve_impact),
+        resolve_impact,
+        false,
+    )
+}
+
+/// Resolve overlap for one elapsed-time step. Velocity response is continuous;
+/// irreversible deformation belongs only to a newly acquired impact contact.
+#[allow(clippy::too_many_arguments)]
+pub(crate) fn collide_step(
+    a: &mut Mad,
+    body: &mut Body,
+    b: &mut Mad,
+    other: &mut Body,
+    ids: [usize; 2],
+    specs: [CarSpec; 2],
+    rng: &mut PhysicsRandom,
+    response_scale: f32,
+    deform: bool,
+) -> bool {
+    collide_inner(
+        a,
+        body,
+        b,
+        other,
+        ids,
+        specs,
+        rng,
+        response_scale,
+        deform,
+        true,
+    )
+}
+
+#[allow(clippy::too_many_arguments)]
+fn collide_inner(
+    a: &mut Mad,
+    body: &mut Body,
+    b: &mut Mad,
+    other: &mut Body,
+    ids: [usize; 2],
+    specs: [CarSpec; 2],
+    rng: &mut PhysicsRandom,
+    response_scale: f32,
+    deform: bool,
+    require_approach: bool,
 ) -> bool {
     let mut contact = false;
     let [self_id, other_id] = ids;
@@ -71,32 +127,36 @@ pub fn collide(
         for k in 0..4 {
             if (distance(ax[j], bx[k], ay[j], by[k], az[j], bz[k]) as f32) < radius {
                 contact = true;
-                if !resolve_impact {
+                if response_scale == 0.0 || (require_approach && !approaching(a, body, b, other)) {
                     continue;
                 }
                 if (a.scx[j] * cd.moment).abs() > (b.scx[k] * target_spec.moment).abs() {
                     let n6 = (b.scx[k] * cd.revpush as f32).clamp(-300.0, 300.0);
                     let n7 = (a.scx[j] * cd.push as f32).clamp(-300.0, 300.0);
-                    b.scx[k] += n7;
-                    b.reg_horizontal(k, n7 * cd.moment * 1.27, other, target_spec, rng, false);
-                    a.scx[j] -= n6;
-                    a.reg_horizontal(j, -n6 * cd.moment * 1.27, body, cd, rng, false);
-                    a.scy[j] -= cd.revlift as f32;
-                    b.regy(k, (cd.revlift * 7) as f32, other, target_spec, rng);
-                    let _spark = rng.random() > rng.random();
+                    b.scx[k] += n7 * response_scale;
+                    a.scx[j] -= n6 * response_scale;
+                    a.scy[j] -= cd.revlift as f32 * response_scale;
+                    if deform {
+                        b.reg_horizontal(k, n7 * cd.moment * 1.27, other, target_spec, rng, false);
+                        a.reg_horizontal(j, -n6 * cd.moment * 1.27, body, cd, rng, false);
+                        b.regy(k, (cd.revlift * 7) as f32, other, target_spec, rng);
+                        let _spark = rng.random() > rng.random();
+                    }
                 }
                 if (a.scz[j] * cd.moment).abs() > (b.scz[k] * target_spec.moment).abs() {
                     let n12 = (b.scz[k] * cd.revpush as f32).clamp(-300.0, 300.0);
                     let n13 = (a.scz[j] * cd.push as f32).clamp(-300.0, 300.0);
-                    b.scz[k] += n13;
-                    b.reg_horizontal(k, n13 * cd.moment * 1.27, other, target_spec, rng, true);
-                    a.scz[j] -= n12;
-                    a.reg_horizontal(j, -n12 * cd.moment * 1.27, body, cd, rng, true);
-                    a.scy[j] -= cd.revlift as f32;
-                    b.regy(k, (cd.revlift * 7) as f32, other, target_spec, rng);
-                    let _spark = rng.random() > rng.random();
+                    b.scz[k] += n13 * response_scale;
+                    a.scz[j] -= n12 * response_scale;
+                    a.scy[j] -= cd.revlift as f32 * response_scale;
+                    if deform {
+                        b.reg_horizontal(k, n13 * cd.moment * 1.27, other, target_spec, rng, true);
+                        a.reg_horizontal(j, -n12 * cd.moment * 1.27, body, cd, rng, true);
+                        b.regy(k, (cd.revlift * 7) as f32, other, target_spec, rng);
+                        let _spark = rng.random() > rng.random();
+                    }
                 }
-                b.scy[k] -= cd.lift as f32;
+                b.scy[k] -= cd.lift as f32 * response_scale;
             }
         }
     }
@@ -119,6 +179,15 @@ fn points(body: &Body, mad: &Mad, cd: CarSpec, capsized: bool) -> ([f32; 4], [f3
 }
 fn relative(a: [f32; 4], b: [f32; 4]) -> f32 {
     a[0] - b[0] + a[1] - b[1] + a[2] - b[2] + a[3] - b[3]
+}
+fn approaching(a: &Mad, body: &Body, b: &Mad, other: &Body) -> bool {
+    let relative_x = super::movement::mean(b.scx) - super::movement::mean(a.scx);
+    let relative_y = super::movement::mean(b.scy) - super::movement::mean(a.scy);
+    let relative_z = super::movement::mean(b.scz) - super::movement::mean(a.scz);
+    (other.x - body.x) as f32 * relative_x
+        + (other.y - body.y) as f32 * relative_y
+        + (other.z - body.z) as f32 * relative_z
+        < 0.0
 }
 #[allow(clippy::many_single_char_names)]
 fn distance(a: f32, b: f32, c: f32, d: f32, e: f32, f: f32) -> i32 {
@@ -419,5 +488,70 @@ mod tests {
         assert!(!second.dominate[0]);
         assert!(first.caught[1]);
         assert!(second.caught[0]);
+    }
+
+    #[test]
+    fn persistent_contact_responds_without_repeating_deformation() {
+        let geometry = Geometry {
+            keyx: [-65, 65, -65, 65],
+            keyz: [55, 55, -147, -147],
+            grat: 44,
+        };
+        let mut first_body = Body {
+            x: 0,
+            y: 206,
+            z: 0,
+            xz: 0,
+            xy: 0,
+            zy: 0,
+            wxz: 0,
+            geometry,
+            polygons: Vec::new().into(),
+            max_radius: 220,
+        };
+        let mut second_body = first_body.clone();
+        second_body.x = 20;
+        second_body.z = 20;
+        let mut first = Mad {
+            power: 98.0,
+            speed: 100.0,
+            scz: [120.0; 4],
+            ..Mad::default()
+        };
+        let mut second = Mad {
+            power: 50.0,
+            speed: -30.0,
+            scz: [-30.0; 4],
+            ..Mad::default()
+        };
+        let mut rng = PhysicsRandom::default();
+        assert!(collide_step(
+            &mut first,
+            &mut first_body,
+            &mut second,
+            &mut second_body,
+            [0, 1],
+            [TORNADO; 2],
+            &mut rng,
+            0.25,
+            true,
+        ));
+        let damage = (first.hitmag, second.hitmag);
+        first.scz = [120.0; 4];
+        second.scz = [-30.0; 4];
+        let velocities = (first.scz, second.scz);
+        assert!(collide_step(
+            &mut first,
+            &mut first_body,
+            &mut second,
+            &mut second_body,
+            [0, 1],
+            [TORNADO; 2],
+            &mut rng,
+            0.25,
+            false,
+        ));
+        assert_eq!((first.hitmag, second.hitmag), damage);
+        assert_ne!((first.scz, second.scz), velocities);
     }
 }

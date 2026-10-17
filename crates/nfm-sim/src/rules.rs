@@ -79,10 +79,11 @@ pub(crate) fn repair_cars(
         &crate::race::PlayerId,
         &mut VehicleBody,
         &mut VehiclePhysics,
+        &mut IntegrationState,
         &mut Progress,
     )>,
 ) {
-    for (id, mut body, mut dynamics, mut progress) in &mut cars {
+    for (id, mut body, mut dynamics, mut integration, mut progress) in &mut cars {
         let station = track
             .repairs
             .iter()
@@ -97,6 +98,7 @@ pub(crate) fn repair_cars(
         crate::legacy_physics::repair_vehicle(
             &mut dynamics,
             &mut body,
+            &mut integration,
             roster.0[usize::from(id.0)].model().polygons(),
         );
         progress.eliminated_at = None;

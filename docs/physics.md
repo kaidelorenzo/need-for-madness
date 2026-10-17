@@ -25,8 +25,10 @@ that reference to make a comparison pass.
   and braking order, integer steering, four wheel velocities, air-control
   latches, ground/slope/wall projection, chassis rotation, stunt power, and
   capsized recovery. The original `bumproad.rad` has zero-height trackers: its
-  visible lumps are represented physically by `skid(3)` wheel impulses over the
-  global ground plane, not by collision against its render polygons.
+  visible lumps were represented physically only by `skid(3)` wheel impulses in
+  Java. Stage loading now derives immutable wheel-support triangles from those
+  same rough-road polygons, so modern 3D presentation cannot expose the old
+  render/physics intersection while the authored random roughness remains.
 - `legacy_physics/collision.rs` follows `Mad.colide`, including directed dominance/caught state,
   the multiplayer collision envelope and multiplier, and wheel impulse order.
 - `legacy_physics/damage.rs` follows the physical portions of `Mad.regx`, `Mad.regy`, and
@@ -75,22 +77,22 @@ the integer compatibility fields do not reintroduce visible quantization.
 Operations are classified by time semantics rather than uniformly multiplied by
 the tick duration. Continuous rates are scaled and proportional damping uses its
 equivalent exponential decay; constraints are projected on every configured
-tick. Car-to-car response occurs immediately on entry and then runs the complete
-Java collision operation, including deformation, at the authored solver cadence
-while overlap persists. This prevents cars from passing through one another
-without multiplying the operation by the configured tick rate.
-Persistent wall contact may continue to restitute inward velocity, but it cannot
-manufacture new damage on every tick. Grip uses fractional heading change per
-unit time rather than an integer difference between adjacent snapshots.
+tick. Car-to-car overlap response runs every tick, scaled by elapsed time, and
+only while relative motion is inward. Deformation occurs on acquisition of a new
+impact contact and re-arms after geometric separation; there is no arbitrary
+damage cooldown. Wall contacts likewise project every tick but restitute only
+inward velocity, and damage only on entry. Grip uses fractional heading change
+per unit time rather than an integer difference between adjacent snapshots.
 
-The source's genuinely discrete stunt/power bookkeeping, destruction counters,
-and rough-surface random impulses retain the authored legacy event clock. An
-integer rational phase calculation determines which configured ticks cross
-those event times, including non-multiple rates. Physical chassis alignment is
-instead solved every tick with its correction scaled by elapsed time and its
-fractional angles retained. Airborne wheel displacement also relaxes
-continuously, so crossing a synthetic legacy-event boundary cannot snap the
-chassis or camera. The source's five-unit horizontal contact skin is preserved,
+Only authored random pulses and their dependent random-stream draws retain the
+legacy event clock. An integer rational phase calculation determines which
+configured ticks cross those event times, including non-multiple rates. Stunt
+travel, landing/capsize/destruction timers, power decay, contact stabilization,
+motion heading, and chassis alignment advance from elapsed time every tick.
+Fractional state retains sub-tick changes. Grounded wheel displacement is solved
+as a rigid constraint every tick; airborne displacement relaxes continuously,
+so crossing a synthetic legacy-event boundary cannot snap the chassis or camera.
+The source's five-unit horizontal contact skin is preserved,
 but only approaching wheels acquire contact within it; separating wheels leave
 the skin immediately at every configured rate. This keeps short ticks from
 recapturing a rough-surface kick without introducing another authored-rate
@@ -188,9 +190,11 @@ the checkpoint/repair predicates extracted from `Mad.drive`. These cover the
 legacy integer divisions and float/double conversion points, including custom
 car boundary values and capsized mixed-car collisions.
 
-Fingerprint format v5 adds every AI behavior instance’s memory to the existing
-fractional integration and contact state. Human-only payloads retain their established v3 hashes. The
-2,000-tick practice regression fingerprint is `1221890063198756850`.
+Fingerprint format v6 includes elapsed contact, stunt, destruction, and power
+timers in addition to every AI behavior instance’s memory and fractional
+integration state. The 2,000-tick practice regression fingerprint is updated
+only after review of intentional solver changes; it is currently
+`17265896974010132202`.
 The stage-1 recording checks its human-only payload after every tick. AI tests
 compare complete state across GGRS replay and test race completion independently;
 they do not assert original-Java AI equivalence. Existing movement, RNG, damage,

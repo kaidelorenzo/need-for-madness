@@ -730,7 +730,7 @@ fn camera(
     let damage = current.physics.damage_magnitude();
     for (mut camera, mut chase, mut shake) in &mut cameras {
         let yaw = chase.yaw.map_or_else(
-            || (current.world_motion_yaw() as f32).to_radians(),
+            || current.world_motion_yaw().to_radians(),
             |yaw| follow_motion_yaw(yaw, target_yaw, time.delta_secs()),
         );
         chase.yaw = Some(yaw);

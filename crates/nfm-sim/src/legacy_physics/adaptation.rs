@@ -50,7 +50,7 @@ mod tests {
 pub struct Integration {
     pub(crate) position: [f32; 3],
     pub(crate) wheels: [[f32; 4]; 3],
-    pub(crate) angles: [f32; 7],
+    pub(crate) angles: [f32; 10],
     pub(crate) contacts: Vec<bool>,
     pub(crate) wall_contacts: Vec<bool>,
     pub(crate) next_wall_contacts: Vec<bool>,
@@ -59,6 +59,13 @@ pub struct Integration {
     pub(crate) steering_initialized: bool,
     pub(crate) previous_heading: f32,
     pub(crate) heading_initialized: bool,
+    pub(crate) ground_contact_time: f32,
+    pub(crate) stunt_remainder: [f32; 2],
+    pub(crate) stunt_surface_time: f32,
+    pub(crate) stunt_landing_time: f32,
+    pub(crate) capsized_time: f32,
+    pub(crate) power_boost_remainder: f32,
+    pub(crate) destruction_time: f32,
 }
 impl Integration {
     pub(crate) fn continuous_position(&self, body: &super::Body) -> [f32; 3] {
@@ -85,6 +92,10 @@ impl Integration {
                 + self.angles[AngularRate::AirPitch as usize]
                 + self.angles[AngularRate::ConstraintPitch as usize],
         ]
+    }
+
+    pub(crate) fn continuous_motion_heading(&self, dynamics: &super::VehicleDynamics) -> f32 {
+        dynamics.cxz as f32 + self.angles[AngularRate::MotionHeading as usize]
     }
 
     pub(crate) fn angle(&mut self, slot: usize, value: f32, scale: f32) -> i32 {
@@ -116,6 +127,9 @@ pub(crate) enum AngularRate {
     WheelTorque,
     ConstraintPitch,
     ConstraintRoll,
+    MotionHeading,
+    VisualPitch,
+    VisualRoll,
 }
 pub(crate) enum Coordinate {
     X,
@@ -141,6 +155,22 @@ impl<'a> MotionStep<'a> {
     }
     pub fn exact_legacy(&self) -> bool {
         self.timing.exact_legacy()
+    }
+    pub fn add_ground_contact_time(&mut self, amount: f32) {
+        self.state.ground_contact_time += amount;
+    }
+    pub fn ground_contact_time(&self) -> f32 {
+        self.state.ground_contact_time
+    }
+    pub fn clear_ground_contact_time(&mut self) {
+        self.state.ground_contact_time = 0.0;
+    }
+    pub fn add_destruction_time(&mut self, amount: f32) -> f32 {
+        self.state.destruction_time += amount;
+        self.state.destruction_time
+    }
+    pub fn clear_destruction_time(&mut self) {
+        self.state.destruction_time = 0.0;
     }
     pub fn steering(
         &mut self,
@@ -211,13 +241,13 @@ impl<'a> MotionStep<'a> {
         ground_offset: i32,
         wheels: [[f32; 4]; 3],
     ) {
-        if self.exact_legacy() || (self.legacy_event() && (dynamics.wtouch || dynamics.mtouch)) {
+        if self.exact_legacy() || dynamics.wtouch || dynamics.mtouch {
             self.state.wheels = [[0.0; 4]; 3];
             return;
         }
-        // In flight, relax the preserved displacement continuously instead of
-        // discarding it at an unrelated legacy-event boundary. Contact retains
-        // the original rigid landing solve used by stunt and damage rules.
+        // Ground contact is a rigid constraint solved on every tick. Airborne
+        // displacement instead relaxes continuously; neither path depends on a
+        // synthetic legacy-event boundary.
         let carry = (-self.timing.scale).exp();
         let mut x = std::array::from_fn(|k| (body.geometry.keyx[k] + body.x) as f32);
         let mut y = [(ground_offset + body.y) as f32; 4];

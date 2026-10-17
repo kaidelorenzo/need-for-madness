@@ -171,6 +171,15 @@ fn digest_integration(d: &mut Digest, integration: &crate::legacy_physics::Integ
     d.flag(integration.steering_initialized);
     d.float(integration.previous_heading);
     d.flag(integration.heading_initialized);
+    d.float(integration.ground_contact_time);
+    for value in integration.stunt_remainder {
+        d.float(value);
+    }
+    d.float(integration.stunt_surface_time);
+    d.float(integration.stunt_landing_time);
+    d.float(integration.capsized_time);
+    d.float(integration.power_boost_remainder);
+    d.float(integration.destruction_time);
     d.flag(integration.wall_contact);
     for &contact in &integration.contacts {
         d.flag(contact);

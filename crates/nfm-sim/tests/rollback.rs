@@ -95,7 +95,7 @@ fn canonical_replay_fingerprint() {
     }
     assert_eq!(
         simulation.snapshot().digest(),
-        7_643_867_235_534_591_086,
+        17_265_896_974_010_132_202,
         "canonical replay changed"
     );
 }

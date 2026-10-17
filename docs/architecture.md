@@ -176,7 +176,8 @@ Snapshots include repair-entry latches, remaining repairs, elimination/finish
 times, standings, and the declared outcome. Deformed polygon data uses
 copy-on-write and cannot alter a car definition or an earlier snapshot.
 `Integration` holds fractional position, rotation, steering and heading,
-retained wheel-constraint displacements, pair-contact latches and wall contacts.
+retained wheel-constraint displacements, elapsed gameplay timers, pair-contact
+latches and wall contacts.
 Those values affect future physics and are included in snapshots and digests.
 The legacy phase is derived from integer tick count and the immutable rate; it
 never depends on a wall clock.
@@ -186,7 +187,9 @@ Player slots select deterministic paint palettes, applied only to semantic paint
 channels while damaged vertex geometry continues to update normally.
 Track mesh construction gives later overlapping coplanar polygons a small visual
 layer offset, preserving RAD road markings without changing source geometry or
-collision. Wheel child entities interpolate the snapshot steering angle and keep
+ordinary collision. Rough-road objects are the exception: stage loading derives
+immutable wheel-support triangles from their original visible polygons, and the
+result is part of content agreement. Wheel child entities interpolate the snapshot steering angle and keep
 presentation-only roll state derived from vehicle speed. Their modern tire, hub,
 spoke, and cap meshes use the model's authored rim color, size, and depth. Car
 and stage models split opaque, transparent glass, front-light, and rear-light
@@ -279,11 +282,13 @@ as `(1100 / 53) / tick_hz` in legacy-frame units; rates need not be multiples of
 the roughly 20.75 Hz original loop cadence.
 Movement, forces, steering and continuous controls use this duration. Fractional
 steering and heading state keeps integer snapshots from changing grip behavior at
-high rates. An integer phase clock schedules only genuinely discrete legacy-rate
-chassis, stunt, power, destruction and random events. Wheel constraint displacement
-persists until the next scheduled chassis solve. Wall wheels and directed car
-pairs retain contact identity across ticks: constraints remain active, while
-damage and vehicle impulses occur only on contact entry and re-arm on separation.
+high rates. Contact constraints, chassis alignment, stunt observation, power,
+and duration counters advance every tick using elapsed time. An integer phase
+clock remains only for authored random pulses and their deterministic random
+draws. Grounded wheel constraints solve every tick and airborne offsets relax
+continuously. Wall wheels and directed car pairs retain contact identity across
+ticks: inward response remains active, while irreversible damage occurs only on
+impact entry and re-arms on geometric separation, without a cooldown.
 GGRS receives the selected simulation rate. Its network timers and coordinator
 discovery rebroadcasts use wall-clock time independently of the fixed simulation.
 The chained schedule runs:

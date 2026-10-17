@@ -17,6 +17,33 @@ pub struct PlacedObject {
     pub position: [i32; 3],
     pub yaw: i32,
 }
+/// World-space support generated from visible rough-road polygons. This modern
+/// stage representation composes with, but is not part of, the Java physics port.
+#[derive(Clone, Copy, Debug, PartialEq, Eq)]
+pub struct DriveSurface {
+    pub vertices: [[i32; 3]; 3],
+}
+impl DriveSurface {
+    pub(crate) fn height_at(self, x: f32, z: f32) -> Option<f32> {
+        const EDGE_TOLERANCE: f64 = -0.000_001;
+        let [[ax, ay, az], [bx, by, bz], [cx, cy, cz]] = self.vertices;
+        let (x, z) = (f64::from(x), f64::from(z));
+        let (ax, az) = (f64::from(ax), f64::from(az));
+        let (bx, bz) = (f64::from(bx), f64::from(bz));
+        let (cx, cz) = (f64::from(cx), f64::from(cz));
+        let area = (bx - ax) * (cz - az) - (bz - az) * (cx - ax);
+        if area == 0.0 {
+            return None;
+        }
+        let ab = ((bx - x) * (cz - z) - (bz - z) * (cx - x)) / area;
+        let bc = ((cx - x) * (az - z) - (cz - z) * (ax - x)) / area;
+        let ca = 1.0 - ab - bc;
+        if ab < EDGE_TOLERANCE || bc < EDGE_TOLERANCE || ca < EDGE_TOLERANCE {
+            return None;
+        }
+        Some((ab * f64::from(ay) + bc * f64::from(by) + ca * f64::from(cy)) as f32)
+    }
+}
 #[derive(Clone, Debug, PartialEq, Eq)]
 pub struct RoutePoint {
     pub position: [i32; 3],
@@ -76,6 +103,7 @@ impl Track {
         let mut track = Self {
             name: "Untitled".into(),
             trackers: Vec::new(),
+            surfaces: Vec::new(),
             checkpoints: Vec::new(),
             objects: Vec::new(),
             route: Vec::new(),
@@ -276,6 +304,14 @@ impl Track {
         Ok(())
     }
     fn place(&mut self, model: Arc<Model>, position: [i32; 3], yaw: i32) {
+        if model
+            .trackers()
+            .iter()
+            .any(|tracker| matches!(tracker.skid, 3 | 4) && tracker.rady == 0)
+        {
+            self.surfaces
+                .extend(transformed_surfaces(&model, position, yaw));
+        }
         self.trackers.extend(
             model
                 .trackers()
@@ -339,6 +375,32 @@ impl Track {
         });
     }
 }
+
+fn transformed_surfaces(
+    model: &Model,
+    position: [i32; 3],
+    yaw: i32,
+) -> impl Iterator<Item = DriveSurface> + '_ {
+    model.polygons().iter().flat_map(move |polygon| {
+        let origin = polygon.vertices[0];
+        polygon.vertices[1..].windows(2).filter_map(move |edge| {
+            let vertices = [origin, edge[0], edge[1]].map(|vertex| {
+                [
+                    (position[0] as f32 + vertex[0] as f32 * cos(yaw) - vertex[2] as f32 * sin(yaw))
+                        as i32,
+                    position[1] + vertex[1],
+                    (position[2] as f32 + vertex[2] as f32 * cos(yaw) + vertex[0] as f32 * sin(yaw))
+                        as i32,
+                ]
+            });
+            let projected_area = i64::from(vertices[1][0] - vertices[0][0])
+                * i64::from(vertices[2][2] - vertices[0][2])
+                - i64::from(vertices[1][2] - vertices[0][2])
+                    * i64::from(vertices[2][0] - vertices[0][0]);
+            (projected_area != 0).then_some(DriveSurface { vertices })
+        })
+    })
+}
 /// `ContO`'s placement transform, including the legacy radius-envelope calculation.
 #[must_use]
 pub fn transformed_tracker(source: &Tracker, position: [i32; 3], yaw: i32) -> Tracker {
@@ -394,5 +456,26 @@ mod tests {
             let boundary = track.trackers.last().unwrap();
             assert_eq!(boundary.damage, 1, "{key}");
         }
+    }
+
+    #[test]
+    fn rough_surface_models_derive_support_triangles_without_changing_rad() {
+        let model = Arc::new(
+            Model::parse_object(
+                "tracks(1)\n<track>\nradx(10)\nradz(10)\nskid(3)\n</track>\n<p>\np(-10,0,-10)\np(10,-1,-10)\np(10,-1,10)\np(-10,0,10)\n</p>",
+            )
+            .unwrap(),
+        );
+        let mut track = Track::default();
+        track.surfaces.clear();
+        track.place(model, [100, 250, 200], 0);
+        assert_eq!(track.surfaces.len(), 2);
+        assert!(
+            track
+                .surfaces
+                .iter()
+                .flat_map(|surface| surface.vertices)
+                .any(|vertex| vertex[1] == 249)
+        );
     }
 }

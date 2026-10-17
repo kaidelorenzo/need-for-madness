@@ -97,6 +97,7 @@ impl Default for StageScenery {
 #[derive(Resource, Clone, Debug)]
 pub struct Track {
     pub trackers: Vec<Tracker>,
+    pub surfaces: Vec<crate::stage::DriveSurface>,
     pub checkpoints: Vec<Checkpoint>,
     pub laps: u8,
     pub name: String,
@@ -127,6 +128,7 @@ impl Default for Track {
                 damage: 1,
                 notwall: false,
             }],
+            surfaces: Vec::new(),
             checkpoints: vec![
                 Checkpoint {
                     x: 0,
@@ -222,8 +224,8 @@ impl CarSnapshot {
     /// world degrees. This deliberately differs from the chassis yaw while
     /// drifting or changing direction quickly.
     #[must_use]
-    pub fn world_motion_yaw(&self) -> i32 {
-        self.physics.cxz
+    pub fn world_motion_yaw(&self) -> f32 {
+        self.integration.continuous_motion_heading(&self.physics)
     }
 }
 
@@ -540,6 +542,7 @@ fn drive(
             controls.0[usize::from(id.0)],
             roster.0[usize::from(id.0)].spec(),
             &track.trackers,
+            &track.surfaces,
             &mut random,
             &mut motion_step,
         );
@@ -606,7 +609,7 @@ fn collide(
             let (id, body, dynamics, integration) = a;
             let (other_id, other_body, other_mad, _) = b;
             let was_contact = integration.contacts[usize::from(other_id.0)];
-            integration.contacts[usize::from(other_id.0)] = crate::legacy_physics::collide(
+            integration.contacts[usize::from(other_id.0)] = crate::legacy_physics::collide_step(
                 dynamics,
                 body,
                 other_mad,
@@ -617,7 +620,8 @@ fn collide(
                     roster.0[usize::from(other_id.0)].spec(),
                 ],
                 &mut random,
-                !was_contact || step.legacy_event,
+                step.scale,
+                !was_contact,
             );
         }
     }

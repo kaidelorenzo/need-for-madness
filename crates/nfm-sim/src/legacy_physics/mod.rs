@@ -8,22 +8,24 @@ mod random;
 mod trig;
 pub use adaptation::Integration;
 pub(crate) use adaptation::{MotionStep, Step};
-pub(crate) use collision::collide;
+pub(crate) use collision::collide_step;
 pub use movement::{Body, CarSpec, Geometry, Mad as VehicleDynamics, TORNADO, Tracker};
 pub use random::PhysicsRandom;
 pub(crate) use trig::{cos, sin};
 
 /// Invoke the port at the movement boundary, retaining adaptation state separately.
+#[allow(clippy::too_many_arguments)]
 pub(crate) fn advance_motion(
     dynamics: &mut VehicleDynamics,
     body: &mut Body,
     input: crate::input::Input,
     spec: CarSpec,
     trackers: &[Tracker],
+    surfaces: &[crate::stage::DriveSurface],
     random: &mut PhysicsRandom,
     step: &mut MotionStep<'_>,
 ) {
-    let contact = dynamics.advance_motion(input, body, spec, trackers, random, step);
+    let contact = dynamics.advance_motion(input, body, spec, trackers, surfaces, random, step);
     step.record_wall_contact(contact);
 }
 
@@ -34,10 +36,13 @@ pub(crate) fn finish_stunts(
     step: Step,
     integration: &mut Integration,
 ) {
-    if !step.legacy_event {
-        return;
-    }
-    dynamics.stunts(body, spec, integration.wall_contact);
+    dynamics.stunts(
+        body,
+        spec,
+        integration.wall_contact,
+        step.scale,
+        integration,
+    );
     integration.wall_contact = false;
 }
 
@@ -45,6 +50,7 @@ pub(crate) fn finish_stunts(
 pub(crate) fn repair_vehicle(
     dynamics: &mut VehicleDynamics,
     body: &mut Body,
+    integration: &mut Integration,
     pristine: &std::sync::Arc<[crate::model::Polygon]>,
 ) {
     dynamics.squash = 0;
@@ -52,6 +58,7 @@ pub(crate) fn repair_vehicle(
     dynamics.hitmag = 0;
     dynamics.cntdest = 0;
     dynamics.dest = false;
+    integration.destruction_time = 0.0;
     body.polygons = pristine.clone();
 }
 
