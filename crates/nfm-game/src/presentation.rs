@@ -1131,12 +1131,12 @@ fn scenery_ground_mesh(center: Vec2, size: Vec2, track: &Track) -> Mesh {
                 .to_linear()
                 .to_f32_array();
             positions.extend([
-                [x0, -0.01, z0],
-                [x1, -0.01, z1],
-                [x1, -0.01, z0],
-                [x0, -0.01, z0],
-                [x0, -0.01, z1],
-                [x1, -0.01, z1],
+                [x0, -0.05, z0],
+                [x1, -0.05, z1],
+                [x1, -0.05, z0],
+                [x0, -0.05, z0],
+                [x0, -0.05, z1],
+                [x1, -0.05, z1],
             ]);
             colors.extend([color; 6]);
         }
@@ -1222,7 +1222,7 @@ fn ground_material(color: [u8; 3]) -> StandardMaterial {
         base_color: Color::srgb_u8(color[0], color[1], color[2]),
         // Original road polygons and terrain are coplanar painter surfaces.
         // Keep the synthetic Bevy ground behind them in the depth buffer.
-        depth_bias: -1.0,
+        depth_bias: -4.0,
         ..default()
     }
 }
