@@ -42,8 +42,8 @@ pub fn collide(
     )
 }
 
-/// Resolve overlap for one elapsed-time step. Velocity response is continuous;
-/// irreversible deformation belongs only to a newly acquired impact contact.
+/// Resolve overlap for one elapsed-time step. Both response and deformation
+/// use the supplied fraction of a Java reference update.
 #[allow(clippy::too_many_arguments)]
 pub(crate) fn collide_step(
     a: &mut Mad,

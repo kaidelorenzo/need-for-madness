@@ -51,8 +51,6 @@ pub struct Integration {
     pub(crate) position: [f32; 3],
     pub(crate) wheels: [[f32; 4]; 3],
     pub(crate) angles: [f32; 10],
-    pub(crate) wall_contacts: Vec<bool>,
-    pub(crate) next_wall_contacts: Vec<bool>,
     pub(crate) wall_contact: bool,
     pub(crate) steering: f32,
     pub(crate) steering_initialized: bool,
@@ -275,27 +273,5 @@ impl<'a> MotionStep<'a> {
     }
     pub fn record_wall_contact(&mut self, contact: bool) {
         self.state.wall_contact |= contact;
-    }
-    pub fn begin_wall_contacts(&mut self, trackers: usize) {
-        let contacts = trackers.saturating_mul(8);
-        self.state.wall_contacts.resize(contacts, false);
-        self.state.next_wall_contacts.resize(contacts, false);
-        self.state.next_wall_contacts.fill(false);
-    }
-    pub fn enter_wall_contact(&mut self, contact: usize) -> bool {
-        self.state.next_wall_contacts[contact] = true;
-        !self.state.wall_contacts[contact]
-    }
-    pub fn wall_contact_active(&self, contact: usize) -> bool {
-        self.state.wall_contacts[contact]
-    }
-    pub fn retain_wall_contact(&mut self, contact: usize) {
-        self.state.next_wall_contacts[contact] = true;
-    }
-    pub fn finish_wall_contacts(&mut self) {
-        std::mem::swap(
-            &mut self.state.wall_contacts,
-            &mut self.state.next_wall_contacts,
-        );
     }
 }

@@ -182,10 +182,4 @@ fn digest_integration(d: &mut Digest, integration: &crate::legacy_physics::Integ
     d.float(integration.power_boost_remainder);
     d.float(integration.destruction_time);
     d.flag(integration.wall_contact);
-    for &contact in &integration.wall_contacts {
-        d.flag(contact);
-    }
-    for &contact in &integration.next_wall_contacts {
-        d.flag(contact);
-    }
 }

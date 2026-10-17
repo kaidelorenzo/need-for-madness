@@ -769,8 +769,7 @@ impl Mad {
         let mut handled = [false; 4];
         let mut wall_hit = false;
         let mut wall_contact = false;
-        step.begin_wall_contacts(trackers.len());
-        for (tracker, t) in trackers.iter().enumerate() {
+        for t in trackers {
             let mut n54 = 0;
             let mut n55 = 0;
             for k in 0..4 {
@@ -799,34 +798,12 @@ impl Mad {
                             self.scy[k] -= (self.scy[k] * n60).abs();
                         }
                     }
-                    if self.wall_collision(
-                        t,
-                        k,
-                        &mut z,
-                        body,
-                        cd,
-                        rng,
-                        b3,
-                        true,
-                        tracker * 8 + k,
-                        step,
-                    ) {
+                    if self.wall_collision(t, k, &mut z, body, cd, rng, b3, true, step) {
                         handled[k] = true;
                         wall_hit = true;
                         wall_contact |= !t.notwall;
                     }
-                    if self.wall_collision(
-                        t,
-                        k,
-                        &mut x,
-                        body,
-                        cd,
-                        rng,
-                        b3,
-                        false,
-                        tracker * 8 + 4 + k,
-                        step,
-                    ) {
+                    if self.wall_collision(t, k, &mut x, body, cd, rng, b3, false, step) {
                         handled[k] = true;
                         wall_hit = true;
                         wall_contact |= !t.notwall;
@@ -912,7 +889,6 @@ impl Mad {
                 ground_count = 4;
             }
         }
-        step.finish_wall_contacts();
         if slope_count == 4 {
             self.mtouch = true;
         }
@@ -1401,7 +1377,6 @@ impl Mad {
         rng: &mut PhysicsRandom,
         grounded: bool,
         z_axis: bool,
-        contact: usize,
         step: &mut MotionStep<'_>,
     ) -> bool {
         let (angle, center, radius, speed) = if z_axis {
@@ -1419,18 +1394,8 @@ impl Mad {
         } else {
             positions[k] > boundary
         };
-        let separated = if sign < 0 {
-            positions[k] > boundary + 50.0
-        } else {
-            positions[k] < boundary - 50.0
-        };
-        let active = step.wall_contact_active(contact) && !separated;
-        if active {
-            step.retain_wall_contact(contact);
-        }
         let inward = if sign < 0 { speed < 0.0 } else { speed > 0.0 };
-        let entering = penetrated && (active || inward || radius == 287);
-        if !entering {
+        if !penetrated || (!inward && radius != 287) {
             return false;
         }
         for other in 0..4 {
@@ -1445,34 +1410,23 @@ impl Mad {
             }
         }
         positions[k] = boundary;
-        // Project and restitute persistent contact every tick, but deformation is
-        // an impact event and only occurs on entry. A small release margin keeps
-        // numerical separation from manufacturing fresh damage at higher rates.
+        // Java evaluates the wall test every update. Apply the same response on
+        // every overlapping fixed tick, scaled to that tick's elapsed time.
         let mut n66 = ((cos(self.pxy).abs() + cos(self.pzy).abs()) / 4.0).min(0.3);
         if grounded {
             n66 = 0.0;
         }
         let n67 = ((f64::from(n66) + (f64::from(cd.bounce) - 0.2)) as f32).max(1.1);
-        if active || !step.enter_wall_contact(contact) {
-            if inward {
-                if z_axis {
-                    self.scz[k] -= sign as f32 * (speed * n67).abs();
-                } else {
-                    self.scx[k] -= sign as f32 * (speed * n67).abs();
-                }
-            }
-            return true;
-        }
         if t.skid == 5 {
             let _ = rng.random() > rng.random();
         }
         let force = -(sign as f32) * (speed * n67 * t.damage as f32).abs();
-        self.reg_horizontal(k, force, body, cd, rng, z_axis);
+        self.reg_horizontal_scaled(k, force, step.scale(), body, cd, rng, z_axis);
         if inward {
             if z_axis {
-                self.scz[k] -= sign as f32 * (speed * n67).abs();
+                self.scz[k] -= sign as f32 * (speed * n67).abs() * step.scale();
             } else {
-                self.scx[k] -= sign as f32 * (speed * n67).abs();
+                self.scx[k] -= sign as f32 * (speed * n67).abs() * step.scale();
             }
         }
         self.skid = 2;

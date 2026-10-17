@@ -80,8 +80,9 @@ equivalent exponential decay; constraints are projected on every configured
 tick. Car-to-car contact is tested every configured tick. Its Java push/lift
 transfer and deformation inputs are scaled by elapsed time on every overlapping
 tick. This preserves the source's repeated-overlap behavior without multiplying
-the effect merely because a peer chose a higher rate. Wall contacts likewise project every tick but restitute only
-inward velocity, and damage only on entry. Grip uses fractional heading change
+the effect merely because a peer chose a higher rate. Wall contact likewise
+projects, restitutes, and applies scaled deformation on every overlapping tick.
+Grip uses fractional heading change
 per unit time rather than an integer difference between adjacent snapshots.
 
 Only authored random pulses and their dependent random-stream draws retain the
@@ -96,8 +97,7 @@ The source's five-unit horizontal contact skin is preserved,
 but only approaching wheels acquire contact within it; separating wheels leave
 the skin immediately at every configured rate. This keeps short ticks from
 recapturing a rough-surface kick without introducing another authored-rate
-clock. Pending wall contacts persist until stunt bookkeeping consumes them. All
-fractional values, constraint offsets and contact latches are rollback state.
+clock. All fractional values and constraint offsets are rollback state.
 The protocol requires identical rates. GGRS prediction uses a rate-scaled window
 of 8–60 frames, about 250 ms, and waits for missing inputs at its limit.
 The supported range is 30–240 Hz; coarser-than-original
@@ -194,7 +194,7 @@ Fingerprint format v6 includes elapsed contact, stunt, destruction, and power
 timers in addition to every AI behavior instance’s memory and fractional
 integration state. The 2,000-tick practice regression fingerprint is updated
 only after review of intentional solver changes; it is currently
-`17265896974010132202`.
+`17833018834142589991`.
 The stage-1 recording checks its human-only payload after every tick. AI tests
 compare complete state across GGRS replay and test race completion independently;
 they do not assert original-Java AI equivalence. Existing movement, RNG, damage,

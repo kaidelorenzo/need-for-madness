@@ -17,6 +17,7 @@ use super::{
 };
 
 impl Mad {
+    #[cfg_attr(not(test), allow(dead_code))]
     pub(super) fn reg_horizontal(
         &mut self,
         wheel: usize,
