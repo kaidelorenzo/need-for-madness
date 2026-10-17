@@ -352,10 +352,7 @@ impl Simulation {
                             },
                             ..Progress::default()
                         },
-                        IntegrationState(crate::legacy_physics::Integration {
-                            contacts: vec![false; players.get()],
-                            ..Default::default()
-                        }),
+                        IntegrationState(crate::legacy_physics::Integration::default()),
                     ))
                     .id()
             })
@@ -606,15 +603,14 @@ fn collide(
                 let (left, right) = ordered.split_at_mut(i);
                 (&mut right[0], &mut left[j])
             };
-            let (id, body, dynamics, integration) = a;
+            let (id, body, dynamics, _) = a;
             let (other_id, other_body, other_mad, _) = b;
-            let was_contact = integration.contacts[usize::from(other_id.0)];
             // Java's push/lift values are per reference update, including the
             // update on which points first overlap. Integrate them over this
             // fixed tick rather than injecting a full reference-sized impulse
             // when a higher-rate simulation first observes contact.
             let response_scale = step.scale;
-            integration.contacts[usize::from(other_id.0)] = crate::legacy_physics::collide_step(
+            let _ = crate::legacy_physics::collide_step(
                 dynamics,
                 body,
                 other_mad,
@@ -626,7 +622,7 @@ fn collide(
                 ],
                 &mut random,
                 response_scale,
-                !was_contact,
+                true,
             );
         }
     }

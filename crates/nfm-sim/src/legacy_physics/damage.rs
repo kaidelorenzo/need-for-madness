@@ -20,21 +20,36 @@ impl Mad {
     pub(super) fn reg_horizontal(
         &mut self,
         wheel: usize,
+        force: f32,
+        body: &mut Body,
+        cd: CarSpec,
+        rng: &mut PhysicsRandom,
+        z_axis: bool,
+    ) {
+        self.reg_horizontal_scaled(wheel, force, 1.0, body, cd, rng, z_axis);
+    }
+    #[allow(clippy::too_many_arguments)]
+    pub(super) fn reg_horizontal_scaled(
+        &mut self,
+        wheel: usize,
         mut force: f32,
+        scale: f32,
         body: &mut Body,
         cd: CarSpec,
         rng: &mut PhysicsRandom,
         z_axis: bool,
     ) {
         force *= cd.dammult;
-        if force.abs() <= 100.0 {
+        let threshold = 100.0 * scale;
+        force *= scale;
+        if force.abs() <= threshold {
             return;
         }
-        if force > 100.0 {
-            force -= 100.0;
+        if force > threshold {
+            force -= threshold;
         }
-        if force < -100.0 {
-            force += 100.0;
+        if force < -threshold {
+            force += threshold;
         }
         for polygon in std::sync::Arc::make_mut(&mut body.polygons) {
             for vertex in &mut polygon.vertices {
@@ -53,7 +68,7 @@ impl Mad {
                         vertex[2] -= (ctmag * sin(body.xz) * cos(body.zy)) as i32;
                         vertex[0] += (ctmag * cos(body.xz) * cos(body.xy)) as i32;
                     }
-                    self.hitmag += ctmag.abs() as i32;
+                    self.add_damage(ctmag.abs(), scale);
                 }
             }
         }
@@ -61,16 +76,29 @@ impl Mad {
     pub(super) fn regy(
         &mut self,
         wheel: usize,
+        force: f32,
+        body: &mut Body,
+        cd: CarSpec,
+        rng: &mut PhysicsRandom,
+    ) {
+        self.regy_scaled(wheel, force, 1.0, body, cd, rng);
+    }
+    pub(super) fn regy_scaled(
+        &mut self,
+        wheel: usize,
         mut force: f32,
+        scale: f32,
         body: &mut Body,
         cd: CarSpec,
         rng: &mut PhysicsRandom,
     ) {
         force *= cd.dammult;
-        if force <= 100.0 {
+        let threshold = 100.0 * scale;
+        force *= scale;
+        if force <= threshold {
             return;
         }
-        force -= 100.0;
+        force -= threshold;
         let pitch = normalize(body.zy);
         let roll = normalize(body.xy);
         let n4 = orientation(pitch);
@@ -88,7 +116,7 @@ impl Mad {
                         let ctmag = force / 20.0 * rng.random();
                         vertex[2] += (ctmag * sin(pitch)) as i32;
                         vertex[0] -= (ctmag * sin(roll)) as i32;
-                        self.hitmag += ctmag.abs() as i32;
+                        self.add_damage(ctmag.abs(), scale);
                     }
                 }
             }
@@ -107,7 +135,7 @@ impl Mad {
                             vertex[1] += ctmag as i32;
                             n8 += ctmag as i32;
                             n9 += 1;
-                            self.hitmag += ctmag.abs() as i32;
+                            self.add_damage(ctmag.abs(), scale);
                         }
                     }
                 }
@@ -117,6 +145,20 @@ impl Mad {
                 self.nbsq += 1;
             }
         }
+    }
+}
+impl Mad {
+    /// Retain sub-integer damage from fractional reference updates without
+    /// changing Java's truncation at one whole source update.
+    fn add_damage(&mut self, amount: f32, scale: f32) {
+        if scale == 1.0 {
+            self.hitmag += amount as i32;
+            return;
+        }
+        let total = self.hitmag_remainder + amount;
+        let whole = total as i32;
+        self.hitmag_remainder = total - whole as f32;
+        self.hitmag += whole;
     }
 }
 fn normalize(angle: i32) -> i32 {

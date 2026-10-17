@@ -106,6 +106,7 @@ impl Snapshot {
             ] {
                 d.i32(n);
             }
+            d.float(m.hitmag_remainder);
             for flag in [
                 m.mtouch, m.wtouch, m.gtouch, m.capsized, m.pushed, m.pl, m.pr, m.pu, m.pd, m.rtab,
                 m.ftab, m.btab, m.surfer, m.dest,
@@ -181,9 +182,6 @@ fn digest_integration(d: &mut Digest, integration: &crate::legacy_physics::Integ
     d.float(integration.power_boost_remainder);
     d.float(integration.destruction_time);
     d.flag(integration.wall_contact);
-    for &contact in &integration.contacts {
-        d.flag(contact);
-    }
     for &contact in &integration.wall_contacts {
         d.flag(contact);
     }

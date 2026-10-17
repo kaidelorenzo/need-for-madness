@@ -51,7 +51,6 @@ pub struct Integration {
     pub(crate) position: [f32; 3],
     pub(crate) wheels: [[f32; 4]; 3],
     pub(crate) angles: [f32; 10],
-    pub(crate) contacts: Vec<bool>,
     pub(crate) wall_contacts: Vec<bool>,
     pub(crate) next_wall_contacts: Vec<bool>,
     pub(crate) wall_contact: bool,

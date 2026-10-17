@@ -59,7 +59,7 @@ pub(crate) fn collide_step(
     collide_inner(a, body, b, other, ids, specs, rng, response_scale, deform)
 }
 
-#[allow(clippy::too_many_arguments)]
+#[allow(clippy::too_many_arguments, clippy::too_many_lines)]
 fn collide_inner(
     a: &mut Mad,
     body: &mut Body,
@@ -124,9 +124,32 @@ fn collide_inner(
                     a.scx[j] -= n6 * response_scale;
                     a.scy[j] -= cd.revlift as f32 * response_scale;
                     if deform {
-                        b.reg_horizontal(k, n7 * cd.moment * 1.27, other, target_spec, rng, false);
-                        a.reg_horizontal(j, -n6 * cd.moment * 1.27, body, cd, rng, false);
-                        b.regy(k, (cd.revlift * 7) as f32, other, target_spec, rng);
+                        b.reg_horizontal_scaled(
+                            k,
+                            n7 * cd.moment * 1.27,
+                            response_scale,
+                            other,
+                            target_spec,
+                            rng,
+                            false,
+                        );
+                        a.reg_horizontal_scaled(
+                            j,
+                            -n6 * cd.moment * 1.27,
+                            response_scale,
+                            body,
+                            cd,
+                            rng,
+                            false,
+                        );
+                        b.regy_scaled(
+                            k,
+                            (cd.revlift * 7) as f32,
+                            response_scale,
+                            other,
+                            target_spec,
+                            rng,
+                        );
                         let _spark = rng.random() > rng.random();
                     }
                 }
@@ -137,9 +160,32 @@ fn collide_inner(
                     a.scz[j] -= n12 * response_scale;
                     a.scy[j] -= cd.revlift as f32 * response_scale;
                     if deform {
-                        b.reg_horizontal(k, n13 * cd.moment * 1.27, other, target_spec, rng, true);
-                        a.reg_horizontal(j, -n12 * cd.moment * 1.27, body, cd, rng, true);
-                        b.regy(k, (cd.revlift * 7) as f32, other, target_spec, rng);
+                        b.reg_horizontal_scaled(
+                            k,
+                            n13 * cd.moment * 1.27,
+                            response_scale,
+                            other,
+                            target_spec,
+                            rng,
+                            true,
+                        );
+                        a.reg_horizontal_scaled(
+                            j,
+                            -n12 * cd.moment * 1.27,
+                            response_scale,
+                            body,
+                            cd,
+                            rng,
+                            true,
+                        );
+                        b.regy_scaled(
+                            k,
+                            (cd.revlift * 7) as f32,
+                            response_scale,
+                            other,
+                            target_spec,
+                            rng,
+                        );
                         let _spark = rng.random() > rng.random();
                     }
                 }

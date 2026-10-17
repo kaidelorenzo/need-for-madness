@@ -56,6 +56,7 @@ pub(crate) fn repair_vehicle(
     dynamics.squash = 0;
     dynamics.nbsq = 0;
     dynamics.hitmag = 0;
+    dynamics.hitmag_remainder = 0.0;
     dynamics.cntdest = 0;
     dynamics.dest = false;
     integration.destruction_time = 0.0;

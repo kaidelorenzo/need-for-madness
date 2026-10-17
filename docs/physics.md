@@ -78,10 +78,9 @@ Operations are classified by time semantics rather than uniformly multiplied by
 the tick duration. Continuous rates are scaled and proportional damping uses its
 equivalent exponential decay; constraints are projected on every configured
 tick. Car-to-car contact is tested every configured tick. Its Java push/lift
-transfer is scaled by elapsed time from the first overlapping tick onward;
-deformation occurs on acquisition of a new impact contact and re-arms after
-geometric separation, so damage cannot multiply merely because a peer chose a
-higher rate. There is no arbitrary damage cooldown. Wall contacts likewise project every tick but restitute only
+transfer and deformation inputs are scaled by elapsed time on every overlapping
+tick. This preserves the source's repeated-overlap behavior without multiplying
+the effect merely because a peer chose a higher rate. Wall contacts likewise project every tick but restitute only
 inward velocity, and damage only on entry. Grip uses fractional heading change
 per unit time rather than an integer difference between adjacent snapshots.
 
