@@ -340,6 +340,7 @@ impl Mad {
         let left = control.pressed(Input::LEFT);
         let right = control.pressed(Input::RIGHT);
         let handb = control.pressed(Input::HANDBRAKE);
+        let glide = up && down && handb && !step.exact_legacy();
         let mut n = 1;
         let mut n2 = 1;
         let mut i = self.pzy.abs();
@@ -478,6 +479,13 @@ impl Mad {
                 let yaw = (self.dcomp - self.ucomp) * sin(self.pxy);
                 body.xz += step.angle(AngularRate::AirYaw, if zyinv { yaw } else { -yaw });
                 self.pxy += step.angle(AngularRate::AirRoll, self.rcomp - self.lcomp);
+                if glide {
+                    // The modern arbitrary-rate solver needs a continuous lift
+                    // term for the original simultaneous Up+Down+Space glide.
+                    // Counter the accumulated vertical velocity first, then add
+                    // the car's air-control lift so the mode visibly floats.
+                    n6 = -mean(self.scy) - cd.airc as f32 * 4.0;
+                }
             } else {
                 self.accelerate_scaled(control, cd, dt);
                 if self.loop_state == -1 && body.y < 100 {
