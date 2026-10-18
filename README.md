@@ -258,6 +258,18 @@ The renderer requests a maximum of one queued GPU frame to reduce presentation
 latency during resizing and fullscreen changes. Projected HUD elements update
 after the camera's new dimensions and before UI layout in the same frame.
 
+To investigate fullscreen or resize delays on a particular desktop, enable
+window/camera timing and render-surface logs:
+
+```sh
+RUST_LOG=info,nfm_game::display=debug,bevy_render::view::window=debug cargo run --release -p nfm-game -- examples/races/offline.toml
+```
+
+The logs distinguish the mode request, native resize, updated camera dimensions,
+and render-surface reconfiguration. The frame time reported at resize is the
+previous frame's interval, not a measurement of GPU presentation or compositor
+animation. Visual confirmation on the affected desktop is still needed.
+
 The 3D view already fills the window: car sizes scale with viewport height and
 the camera adapts its horizontal field of view to the aspect ratio. DPI scaling
 changes pixel density, not the portion of the world you can see. `camera_zoom`

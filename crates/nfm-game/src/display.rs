@@ -5,7 +5,7 @@ use crate::presentation::{AuxiliaryHud, CountdownHud, RaceCamera, RaceHud};
 use bevy::{
     camera::ClearColorConfig,
     prelude::*,
-    window::{MonitorSelection, PrimaryWindow, WindowMode},
+    window::{MonitorSelection, PrimaryWindow, WindowMode, WindowResized},
 };
 const MIN_WIDTH: f32 = 960.0;
 const MIN_HEIGHT: f32 = 540.0;
@@ -26,6 +26,10 @@ impl Plugin for DisplayPlugin {
                 adapt
                     .before(bevy::camera::CameraUpdateSystems)
                     .before(bevy::ui::UiSystems::Prepare),
+            )
+            .add_systems(
+                PostUpdate,
+                log_resize.after(bevy::camera::CameraUpdateSystems),
             );
     }
 }
@@ -114,6 +118,39 @@ fn toggle_fullscreen(
             matches!(window.mode, WindowMode::Windowed),
             MonitorSelection::Current,
         );
+        debug!(
+            mode = ?window.mode,
+            physical_size = ?window.physical_size(),
+            "Requested window mode change; waiting for the native resize"
+        );
+    }
+}
+
+fn log_resize(
+    mut resized: MessageReader<WindowResized>,
+    windows: Query<&Window, With<PrimaryWindow>>,
+    cameras: Query<&Camera, With<RaceCamera>>,
+    time: Res<Time<Real>>,
+) {
+    for event in resized.read() {
+        let Ok(window) = windows.get(event.window) else {
+            continue;
+        };
+        debug!(
+            mode = ?window.mode,
+            physical_size = ?window.physical_size(),
+            logical_size = ?window.size(),
+            scale_factor = window.scale_factor(),
+            previous_frame_ms = time.delta_secs_f64() * 1000.0,
+            "Processed native window resize"
+        );
+        for camera in &cameras {
+            debug!(
+                physical_viewport = ?camera.physical_viewport_size(),
+                logical_viewport = ?camera.logical_viewport_size(),
+                "Camera dimensions after resize"
+            );
+        }
     }
 }
 #[cfg(test)]
