@@ -157,6 +157,70 @@ fn elimination_and_draw_results_use_stable_player_ids() {
     assert_eq!(draw.snapshot().race.outcome, Outcome::Draw);
 }
 #[test]
+fn wasted_cars_place_by_survival_time_and_replay_the_same_order() {
+    let mut simulation = Simulation::with_players(empty_track(), PlayerCount::new(4).unwrap());
+    car(&mut simulation, 0, |_, dynamics, progress| {
+        dynamics.dest = true;
+        progress.completed_laps = 1;
+    });
+    neutral(&mut simulation);
+    let first_elimination = simulation.snapshot();
+    assert_eq!(first_elimination.race.standings.last(), Some(&PlayerId(0)));
+    assert_eq!(first_elimination.race.outcome, Outcome::Racing);
+
+    car(&mut simulation, 1, |_, dynamics, _| dynamics.dest = true);
+    neutral(&mut simulation);
+    let second_elimination = simulation.snapshot();
+    assert_eq!(
+        &second_elimination.race.standings[2..],
+        &[PlayerId(1), PlayerId(0)]
+    );
+    assert_eq!(second_elimination.race.outcome, Outcome::Racing);
+
+    simulation.restore(&first_elimination);
+    car(&mut simulation, 1, |_, dynamics, _| dynamics.dest = true);
+    neutral(&mut simulation);
+    assert_eq!(simulation.snapshot(), second_elimination);
+
+    car(&mut simulation, 2, |_, dynamics, _| dynamics.dest = true);
+    neutral(&mut simulation);
+    let finished = simulation.snapshot();
+    assert_eq!(
+        finished.race.standings,
+        vec![PlayerId(3), PlayerId(2), PlayerId(1), PlayerId(0)]
+    );
+    assert_eq!(
+        finished.race.outcome,
+        Outcome::Won {
+            player: PlayerId(3),
+            by: Victory::Elimination
+        }
+    );
+}
+#[test]
+fn simultaneous_eliminations_keep_stable_placings_as_wrecks_move() {
+    let mut simulation = Simulation::with_players(empty_track(), PlayerCount::new(4).unwrap());
+    for id in 0..2 {
+        car(&mut simulation, id, |_, dynamics, progress| {
+            dynamics.dest = true;
+            progress.completed_laps = u8::try_from(id).unwrap();
+        });
+    }
+    neutral(&mut simulation);
+    for tick in 0..3 {
+        assert_eq!(
+            &simulation.snapshot().race.standings[2..],
+            &[PlayerId(0), PlayerId(1)]
+        );
+        car(&mut simulation, 0, |body, _, _| body.z = -10_000.0);
+        car(&mut simulation, 1, |body, _, progress| {
+            body.z = 10_000.0;
+            progress.completed_laps = tick;
+        });
+        neutral(&mut simulation);
+    }
+}
+#[test]
 fn repair_and_match_state_survive_cooperative_rollback() {
     use crate::rollback::SyncTest;
     let create = || {

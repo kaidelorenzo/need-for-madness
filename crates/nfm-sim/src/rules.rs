@@ -177,8 +177,12 @@ pub(crate) fn update_results(
             eliminated.is_some(),
             finish.is_none(),
             finish.unwrap_or(u32::MAX),
-            std::cmp::Reverse(*clear),
-            *distance,
+            // Surviving longer earns a better elimination placing. Wrecks
+            // keep that placing even as their bodies continue moving; equal
+            // elimination ticks are resolved by the stable player ID below.
+            std::cmp::Reverse(eliminated.unwrap_or(0)),
+            std::cmp::Reverse(if eliminated.is_none() { *clear } else { 0 }),
+            if eliminated.is_none() { *distance } else { 0 },
             *id,
         )
     });
