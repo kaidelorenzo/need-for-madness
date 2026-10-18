@@ -84,8 +84,8 @@ impl Plugin for PresentationPlugin {
                 nameplates::update,
                 standings::update,
                 power::update,
+                network::toggle,
                 hud,
-                network::toggle.before(hud),
                 countdown_hud,
                 exit,
             )
@@ -1794,6 +1794,13 @@ mod tests {
         stage_ground_offsets, stage_ground_shadow_color, stage_polygon_footprint,
         track_ground_mesh, track_mesh, weathered_color, wheel_rotation, world_position,
     };
+
+    #[test]
+    fn presentation_schedule_initializes_without_a_renderer() {
+        let mut app = bevy::prelude::App::new();
+        app.add_plugins((bevy::prelude::MinimalPlugins, super::PresentationPlugin));
+        app.update();
+    }
 
     #[test]
     fn absent_surface_channels_are_not_renderable_meshes() {
