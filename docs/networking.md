@@ -1,5 +1,8 @@
 # GGRS networking
 
+For the source-level comparison of late-input policies, server authority, and
+alternative libraries, see [Networking options](networking-options.md).
+
 GGRS 0.13.0 owns runtime input queues, prediction, acknowledgements,
 retransmission, confirmation, and rollback scheduling. The custom rollback
 engine and complete-frame authority protocol have been removed.
