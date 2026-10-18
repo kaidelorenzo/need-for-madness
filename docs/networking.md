@@ -157,7 +157,8 @@ F3 adds confirmation lag and replay details.
 `Client::diagnostics` also includes its cumulative server-rejected input tick
 count, shown in the normal HUD. Repeated receipts do not count a proposal twice;
 race restarts retain the counter. Casual sessions wait rather than reject inputs
-and report zero. Dropped ticks are distinct from UDP packet loss and replay work.
+and leave the counter absent; the HUD hides it in that mode. Dropped ticks are
+distinct from UDP packet loss and replay work.
 
 ## Routing and wire format
 
@@ -191,7 +192,7 @@ format limit, not a performance qualification.
 `Simulation` and `SyncTest` run the real physics without graphics. Network tests
 use real localhost UDP sockets and full race snapshots, including original
 tracks, mixed cars, deterministic bots, both routing modes, and packet faults.
-Casual tests cover two- and three-peer meshes, prediction stalls with immutable
+Casual tests cover two-, three-, seven- and eight-peer meshes, prediction stalls with immutable
 local controls, rollback after delayed inputs, content mismatches, and confirmed
 race-end freezing. A headless Bevy test launches casual clients through the
 application's network polling, countdown and fixed-step driving schedules.

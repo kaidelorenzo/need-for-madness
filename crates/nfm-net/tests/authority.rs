@@ -166,7 +166,7 @@ fn late_proposal(accepted: bool) {
     assert_eq!(clients[1].rejected_inputs() > 0, !accepted);
     assert_eq!(
         clients[1].diagnostics().unwrap().dropped_ticks,
-        clients[1].rejected_inputs()
+        Some(clients[1].rejected_inputs())
     );
 }
 

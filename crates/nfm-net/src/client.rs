@@ -117,7 +117,7 @@ impl Client {
         use crate::session::SessionView;
         self.session.as_ref().map(|session| {
             let mut diagnostics = session.diagnostics();
-            diagnostics.dropped_ticks = self.rejected_inputs();
+            diagnostics.dropped_ticks = Some(self.rejected_inputs());
             diagnostics
         })
     }

@@ -34,7 +34,10 @@ pub(super) fn status(diagnostics: &Diagnostics, details: bool) -> String {
         })
         .collect::<Vec<_>>()
         .join(" | ");
-    let mut status = format!("RTT {pings} | Dropped ticks: {}", diagnostics.dropped_ticks);
+    let mut status = format!("RTT {pings}");
+    if let Some(dropped) = diagnostics.dropped_ticks {
+        let _ = write!(status, " | Dropped ticks: {dropped}");
+    }
     if diagnostics.waiting {
         status.push_str("\nWaiting for network inputs…");
     }
@@ -65,13 +68,24 @@ mod tests {
         };
         assert!(status(&diagnostics, false).contains("P2: measuring"));
         diagnostics.connections[0].ping_ms = Some(42);
-        diagnostics.dropped_ticks = 3;
         diagnostics.waiting = true;
         let text = status(&diagnostics, true);
         assert!(text.contains("P2: 42 ms"));
-        assert!(text.contains("Dropped ticks: 3"));
-        assert!(status(&diagnostics, false).contains("Dropped ticks: 3"));
+        assert!(!text.contains("Dropped ticks"));
+        assert!(!status(&diagnostics, false).contains("Dropped ticks"));
         assert!(text.contains("Waiting for network inputs"));
         assert!(text.contains("Confirmation lag: 150 ms"));
+    }
+    #[test]
+    fn authoritative_dropped_ticks_remain_visible_even_at_zero() {
+        let mut diagnostics = Diagnostics {
+            dropped_ticks: Some(0),
+            ..Default::default()
+        };
+        for details in [false, true] {
+            assert!(status(&diagnostics, details).contains("Dropped ticks: 0"));
+        }
+        diagnostics.dropped_ticks = Some(3);
+        assert!(status(&diagnostics, false).contains("Dropped ticks: 3"));
     }
 }

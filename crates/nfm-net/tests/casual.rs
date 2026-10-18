@@ -137,9 +137,9 @@ fn input(frame: u32, player: usize) -> Input {
 
 #[test]
 fn serverless_mesh_replays_late_inputs_and_converges_with_packet_faults() {
-    for humans in [2, 3] {
+    for humans in [2, 3, 7, 8] {
         let definition = nfm_content::RaceOptions {
-            bots: 1,
+            bots: u16::from(humans < 4),
             tick_hz: 60,
             ..Default::default()
         }
@@ -200,7 +200,7 @@ fn prediction_stalls_preserve_the_first_captured_input_then_resume() {
     let stalled = peers[0].frame();
     let diagnostics = peers[0].diagnostics();
     assert!(diagnostics.waiting);
-    assert_eq!(diagnostics.dropped_ticks, 0);
+    assert_eq!(diagnostics.dropped_ticks, None);
     assert!(diagnostics.confirmation_lag_ms > 0);
     assert_eq!(diagnostics.connections.len(), 1);
     assert_eq!(diagnostics.connections[0].player, Some(1));

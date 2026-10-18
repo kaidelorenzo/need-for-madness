@@ -127,6 +127,7 @@ fn defaults_and_repository_examples_load() {
         "examples/races/offline.toml",
         "examples/races/casual-1.toml",
         "examples/races/casual-2.toml",
+        "examples/races/casual-seven.toml",
     ] {
         let config = Config::load(
             &Path::new(env!("CARGO_MANIFEST_DIR"))

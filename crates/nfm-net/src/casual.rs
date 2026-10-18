@@ -359,7 +359,7 @@ impl SessionView for Peer {
     fn diagnostics(&self) -> crate::diagnostics::Diagnostics {
         use crate::diagnostics::{Connection, Diagnostics, confirmation_lag};
         Diagnostics {
-            dropped_ticks: 0,
+            dropped_ticks: None,
             connections: (0..self.config.peers.len())
                 .filter(|slot| *slot != usize::from(self.player()))
                 .map(|slot| Connection {

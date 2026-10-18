@@ -30,8 +30,8 @@ A graphical session and Vulkan-capable driver are required for the game.
 The HUD shows power, damage, progress, standings, and the race result. Online
 races also show server RTT or per-peer RTT in casual mode, plus dropped input
 ticks. This cumulative connection total counts server-rejected local proposals
-(late or conflicting), persists across race restarts, and stays zero in casual
-mode, which waits for inputs. It does not count dropped UDP packets or render
+(late or conflicting) and persists across race restarts. The counter is hidden
+in casual mode, which waits for inputs. It does not count dropped UDP packets or render
 frames. RTT measurements initially
 read `measuring…`; a stalled prediction window shows `Waiting for network inputs…`.
 `F3` expands confirmation lag, rollback count, and replayed ticks. RTT measures a
@@ -328,6 +328,12 @@ the actual inputs. There is no authority acceptance window or discarded late
 input. If a peer falls behind beyond the prediction window, everyone can stall
 until it catches up; disconnects and desyncs stop the match rather than electing
 an authority or changing its roster.
+
+`examples/races/casual-seven.toml` provides a seven-human match with no bots.
+Each player uses the same race and endpoint list, sets `player` to their slot
+(0–6), and changes `bind` to their local endpoint's port. Seven- and eight-human
+meshes are covered by UDP loss/reordering tests. The format supports larger
+rosters, but that is not a performance guarantee.
 
 The race settings, including bots and paint, must match on all clients. Each
 client has different local connection settings:
