@@ -58,7 +58,7 @@ fn all_original_stages_and_car_definitions_load_into_a_simulation() {
         assert!(!track.objects.is_empty());
         assert_ne!(track.trackers, [] as [nfm_sim::legacy_physics::Tracker; 0]);
         if stage == 1 {
-            assert!(!track.surfaces.is_empty());
+            assert_ne!(track.surfaces, []);
             assert!(
                 track
                     .surfaces

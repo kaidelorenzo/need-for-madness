@@ -581,13 +581,13 @@ mod tests {
         car.physics.skid_events = 1;
         assert_eq!(observer.observe(1, &car, 120), ["skid1.wav"]);
         car.physics.skid_events = 2;
-        assert!(observer.observe(2, &car, 120).is_empty());
+        assert_eq!(observer.observe(2, &car, 120), [] as [&str; 0]);
         // Releasing the steering/slip state does not emit a stop event; the
         // spawned one-shot owns its natural playback lifetime.
         car.physics.skid_events = 3;
-        assert!(observer.observe(3, &car, 120).is_empty());
+        assert_eq!(observer.observe(3, &car, 120), [] as [&str; 0]);
         car.physics.skid_events = 4;
-        assert!(observer.observe(4, &car, 120).is_empty());
+        assert_eq!(observer.observe(4, &car, 120), [] as [&str; 0]);
         car.physics.skid_events = 5;
         car.physics.skid_surface = 2;
         assert_eq!(observer.observe(205, &car, 120), ["dustskid1.wav"]);
@@ -601,7 +601,7 @@ mod tests {
         opponent.body.x = 2_000.0;
         let mut cars = vec![local, opponent];
 
-        assert!(observer.observe_opponents(0, &cars, 0, 120).is_empty());
+        assert_eq!(observer.observe_opponents(0, &cars, 0, 120), []);
         cars[1].physics.hitmag += 200;
         assert_eq!(
             observer.observe_opponents(1, &cars, 0, 120),
@@ -610,9 +610,9 @@ mod tests {
                 position: audio_position(&cars[1]),
             }]
         );
-        assert!(observer.observe_opponents(1, &cars, 0, 120).is_empty());
+        assert_eq!(observer.observe_opponents(1, &cars, 0, 120), []);
         cars[1].physics.hitmag += 20;
-        assert!(observer.observe_opponents(2, &cars, 0, 120).is_empty());
+        assert_eq!(observer.observe_opponents(2, &cars, 0, 120), []);
     }
     #[test]
     fn continuous_layers_follow_state_and_stop_at_destruction() {

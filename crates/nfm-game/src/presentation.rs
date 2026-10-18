@@ -1925,7 +1925,7 @@ mod camera_tests {
         };
 
         assert!(!super::is_stage_ground_polygon(&polygon));
-        assert!(!super::triangulate_polygon(&polygon).is_empty());
+        assert_ne!(super::triangulate_polygon(&polygon), [] as [[usize; 3]; 0]);
     }
 
     #[test]
@@ -2062,7 +2062,7 @@ mod camera_tests {
             .zip(offsets)
             .filter(|(polygon, _)| polygon.light != nfm_sim::model::LightChannel::None)
             .collect::<Vec<_>>();
-        assert!(!lights.is_empty());
+        assert_ne!(lights, []);
         for (polygon, offset) in lights {
             assert!((offset.length() - CAR_LIGHT_SURFACE_OFFSET).abs() < f32::EPSILON);
             assert!(offset.dot(polygon_center(polygon) - center) > 0.0);
@@ -2239,7 +2239,7 @@ mod camera_tests {
             .filter(|(polygon, _)| polygon.surface.legacy_shading == -14)
             .map(|(_, offset)| offset)
             .collect::<Vec<_>>();
-        assert!(!marking_offsets.is_empty());
+        assert_ne!(marking_offsets, []);
         assert!(
             marking_offsets.iter().all(|offset| offset.y > 0.0),
             "every takeoff marking must be separated above its road surface"
@@ -2389,7 +2389,7 @@ mod camera_tests {
             .filter(|(polygon, _)| polygon.surface.legacy_shading == -12)
             .map(|(_, offset)| offset)
             .collect::<Vec<_>>();
-        assert!(!stripe_offsets.is_empty());
+        assert_ne!(stripe_offsets, []);
         assert!(stripe_offsets.iter().all(|offset| offset.z >= 0.0));
         assert!(stripe_offsets.iter().any(|offset| offset.z > 0.0));
 
