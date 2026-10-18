@@ -204,7 +204,12 @@ fn desired_loops(race: &Race, names: &[String]) -> Option<Vec<DesiredLoop>> {
     }
     let local = local_player(race)?;
     let local_car = race.current.cars.get(local)?;
-    let local_position = audio_position(local_car);
+    let local_position = audio_position(
+        race.current
+            .cars
+            .get(race.viewed_player())
+            .unwrap_or(local_car),
+    );
     let mut desired = Vec::new();
     for (index, car) in race.current.cars.iter().enumerate() {
         #[allow(clippy::cast_precision_loss)]
@@ -242,6 +247,7 @@ fn desired_loops(race: &Race, names: &[String]) -> Option<Vec<DesiredLoop>> {
 
 #[derive(Resource, Default)]
 struct EventObserver {
+    round: Option<u32>,
     frame: Option<u32>,
     previous: Option<CarSnapshot>,
     last_impact: Option<u32>,
@@ -257,6 +263,18 @@ struct EventObserver {
     start_label: Option<String>,
 }
 impl EventObserver {
+    fn begin_round(&mut self, round: u32) -> bool {
+        let changed = self.round.is_some_and(|previous| previous != round);
+        if changed {
+            let start_label = self.start_label.take();
+            *self = Self {
+                start_label,
+                ..Default::default()
+            };
+        }
+        self.round = Some(round);
+        changed
+    }
     fn observe(&mut self, frame: u32, car: &CarSnapshot, hz: u32) -> Vec<&'static str> {
         if self.frame.is_some_and(|last| frame <= last) {
             return Vec::new();
@@ -367,13 +385,13 @@ fn events(
     race: Option<Res<Race>>,
     sounds: Res<Sounds>,
     mut observer: ResMut<EventObserver>,
-    voices: Query<(), With<OneShot>>,
+    voices: Query<Entity, With<OneShot>>,
 ) {
     let Some(race) = race.filter(|race| race.error.is_none()) else {
         return;
     };
     let mut budget = 8_usize.saturating_sub(voices.iter().count());
-    let start_label = race.start.label(race.definition.tick_hz());
+    let start_label = race.start_label();
     if observer.start_label != start_label {
         observer.start_label.clone_from(&start_label);
         if let Some(sample) = countdown_sample(start_label.as_deref())
@@ -401,7 +419,15 @@ fn events(
         observer.observe_opponents(0, &race.previous.cars, player, race.definition.tick_hz());
     }
     let last_observed = observer.frame;
-    let mut emit = |frame, cars: &[CarSnapshot], budget: &mut usize| {
+    let mut emit = |snapshot: &nfm_sim::race::Snapshot, budget: &mut usize| {
+        let frame = snapshot.frame;
+        let cars = &snapshot.cars;
+        if observer.begin_round(snapshot.race.restart.round) {
+            for voice in &voices {
+                commands.entity(voice).despawn();
+            }
+            *budget = 8;
+        }
         let Some(car) = cars.get(player) else {
             return;
         };
@@ -417,7 +443,7 @@ fn events(
                 sounds.settings(false),
             ));
         }
-        let local_position = audio_position(car);
+        let local_position = audio_position(cars.get(race.viewed_player()).unwrap_or(car));
         for impact in observer.observe_opponents(frame, cars, player, race.definition.tick_hz()) {
             if *budget == 0 || local_position.distance(impact.position) > NEARBY_OPPONENT_DISTANCE {
                 continue;
@@ -433,7 +459,7 @@ fn events(
         }
     };
     if matches!(race.mode, Mode::Offline(_)) {
-        emit(race.current.frame, &race.current.cars, &mut budget);
+        emit(&race.current, &mut budget);
     } else {
         let Some(session) = race.mode.session() else {
             return;
@@ -449,7 +475,7 @@ fn events(
             .max(end.saturating_sub(255));
         for frame in start..=end {
             if let Some(snapshot) = session.confirmed_snapshot(frame) {
-                emit(frame, &snapshot.cars, &mut budget);
+                emit(&snapshot, &mut budget);
             }
         }
     }
@@ -503,6 +529,20 @@ mod tests {
     fn car() -> CarSnapshot {
         Simulation::new(Track::default()).snapshot().cars.remove(0)
     }
+    #[test]
+    fn restart_rebaselines_events_without_checkpoint_or_repair_sounds() {
+        let mut observer = EventObserver::default();
+        let mut car = car();
+        observer.begin_round(0);
+        observer.observe(0, &car, 60);
+        car.progress.next_checkpoint += 1;
+        assert_eq!(observer.observe(1, &car, 60), ["checkpoint.wav"]);
+        assert!(observer.begin_round(1));
+        let reset = self::car();
+        assert_eq!(observer.observe(2, &reset, 60), [] as [&str; 0]);
+        assert!(!observer.begin_round(1));
+    }
+
     #[test]
     fn bundled_wavs_decode_to_audible_samples() {
         for &(name, bytes) in SAMPLES {

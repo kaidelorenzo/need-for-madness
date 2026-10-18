@@ -90,6 +90,10 @@ validation, constructs the immutable definition, then begins the fixed schedule.
 Load failures log their cause and exit with an error status. It also owns UDP
 polling and race advancement. `InputPlugin` samples hardware in `PreUpdate`, after
 Bevy input processing, so each fixed tick consumes the latest sampled controls.
+Restart requests are sampled separately so R works even after driving stops.
+Round-tagged votes travel through the same input streams; unanimous human votes
+restore the immutable initial snapshot and start a deterministic countdown while
+network frames continue. Round state and votes participate in rollback and hashes.
 `PresentationPlugin` creates the scene once the race is ready and orders mesh
 synchronization, interpolation, camera, HUD, and exit handling after loading.
 A loaded asset changing later never changes an active physics definition.
@@ -102,6 +106,9 @@ steps without feeding camera state back into simulation. Impact shake is a moder
 component layered after that base pose:
 new local damage adds bounded trauma, smooth procedural offsets decay in elapsed
 presentation time, and repairs or player changes reset the observation baseline.
+Once the local car is confirmed wasted, the camera follows the current first
+place. Subject/round changes reset camera history. Audio observes the same view
+for positional culling, and confirmed round changes rebaseline event sounds.
 
 Domain errors use `thiserror` with concrete variants; applications decide how to
 display or terminate on them. Network diagnostics use `tracing`, sharing Bevy's
@@ -366,13 +373,15 @@ world. Saved snapshots stay in GGRS cells; the adapter keeps inspection referenc
 and discards them as cells are reused. It has no independent predictor, history
 window, or reconciliation algorithm.
 
-Prediction repeats the last known remote input, starting neutral. Each player
-owns one immutable input per tick. A frame waiting at the prediction threshold
-keeps its first submitted local input. The rate-scaled prediction window is about
-250 ms (8–60 frames), below GGRS's fixed 128-frame queues. This replaces the former
-eight-second history. When it fills, the game pauses prediction and continues
-polling, then resumes after inputs arrive. Desyncs and peer timeout terminate the
-race; disconnected-player inputs never enter the simulation.
+Casual prediction holds the last remote driving controls, starting neutral, and
+never invents restart commands. Each player owns an immutable input per tick.
+Authoritative mode resolves speculative hints from tick-indexed history until the
+server finalizes accepted or synthetic controls. A waiting frame retains its first
+captured local input. The rate-scaled prediction window is about 500 ms (8–120
+frames), below GGRS's fixed 128-frame queues. At the limit, prediction waits while
+network polling continues. Desyncs and peer timeouts stop the race; disconnected
+inputs never enter the simulation. Local GGRS RTT, interruption, confirmation-lag
+and replay measurements feed the HUD without entering simulation state.
 
 `Session::snapshot` exposes the predicted frontier. `confirmed_snapshot(frame)`
 exposes a GGRS save boundary after corrections have been applied and preceding
@@ -388,16 +397,18 @@ prediction-window tradeoff, and transport.
 
 ## UDP protocol
 
-`NFMR`, protocol version 11, precedes a Serde/Postcard payload. Discovery establishes
+`NFMR`, protocol version 14, precedes a Serde/Postcard payload. Discovery establishes
 content agreement, stable player slots, peer nonces, and endpoints. `Ggrs` packets
-carry addressed opaque message fragments. There are no custom `Inputs`,
-`Authority`, or `PeerInputs` messages and no server input timeline.
+carry addressed opaque message fragments. Authoritative `Inputs` proposals,
+`Receipt` decisions and `Clock` reports surround the canonical server stream.
+Casual peers use `CasualHello` agreement and ordinary GGRS local/remote streams.
 
 Every configured slot must acknowledge the same content fingerprint before GGRS
 synchronizes endpoints. Clients load content locally; different track, car order,
-seed, rate, or rules stop startup. Direct mode continues after the server is
-removed; relay mode forwards messages without interpreting them. Direct UDP
-reachability is required, with no automatic fallback or ICE/STUN/TURN negotiation.
+seed, rate, paint, or rules stop startup. Authoritative direct and relay modes
+both require the server; routing changes how prediction hints travel. Casual
+mode has no authority server. Direct UDP reachability is required for casual
+peers and authoritative direct hints, with no automatic fallback or ICE/STUN/TURN.
 
 Datagrams are limited to 1,200 bytes. Messages use at most 16 fragments of 1,024
 bytes, with four incomplete messages retained per peer. Bounded Serde visitors

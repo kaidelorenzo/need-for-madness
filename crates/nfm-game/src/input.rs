@@ -4,15 +4,38 @@ use bevy::{input::InputSystems, prelude::*};
 use nfm_sim::input::Input;
 #[derive(Resource, Default)]
 pub(super) struct LocalInput(pub Input);
+#[derive(Resource, Default)]
+pub(super) struct RestartRequest(pub Option<u32>);
 pub(super) struct InputPlugin;
 impl Plugin for InputPlugin {
     fn build(&self, app: &mut App) {
-        app.init_resource::<LocalInput>().add_systems(
-            PreUpdate,
-            (sample.run_if(driving), clear.run_if(not(driving)))
-                .after(InputSystems)
-                .after(crate::race::RaceSystems::Network),
-        );
+        app.init_resource::<RestartRequest>()
+            .add_systems(
+                PreUpdate,
+                request_restart
+                    .after(crate::race::RaceSystems::Network)
+                    .run_if(resource_exists::<crate::race::Race>),
+            )
+            .init_resource::<LocalInput>()
+            .add_systems(
+                PreUpdate,
+                (sample.run_if(driving), clear.run_if(not(driving)))
+                    .after(InputSystems)
+                    .after(crate::race::RaceSystems::Network),
+            );
+    }
+}
+fn request_restart(
+    keys: Res<ButtonInput<KeyCode>>,
+    race: Res<crate::race::Race>,
+    mut request: ResMut<RestartRequest>,
+) {
+    let round = race.current.race.restart.round;
+    if request.0.is_some_and(|requested| requested != round) {
+        request.0 = None;
+    }
+    if race.error.is_none() && race.mode.ready() && keys.just_pressed(KeyCode::KeyR) {
+        request.0 = Some(round);
     }
 }
 fn driving(race: Option<Res<crate::race::Race>>) -> bool {
@@ -93,6 +116,23 @@ mod tests {
             .press(KeyCode::Space);
         app.update();
         assert_eq!(app.world().resource::<LocalInput>().0, Input::NEUTRAL);
+        app.world_mut()
+            .resource_mut::<ButtonInput<KeyCode>>()
+            .press(KeyCode::KeyR);
+        app.update();
+        assert_eq!(app.world().resource::<RestartRequest>().0, Some(0));
+        assert_eq!(app.world().resource::<LocalInput>().0, Input::NEUTRAL);
+        app.world_mut()
+            .resource_mut::<ButtonInput<KeyCode>>()
+            .clear();
+        app.world_mut()
+            .resource_mut::<Race>()
+            .current
+            .race
+            .restart
+            .round = 1;
+        app.update();
+        assert_eq!(app.world().resource::<RestartRequest>().0, None);
         app.update();
         assert_eq!(app.world().resource::<LocalInput>().0, Input::NEUTRAL);
     }

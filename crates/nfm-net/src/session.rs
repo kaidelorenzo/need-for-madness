@@ -17,6 +17,7 @@ use nfm_sim::{
 
 /// Read-only presentation of applied network history, shared by both session modes.
 pub trait SessionView {
+    fn diagnostics(&self) -> crate::diagnostics::Diagnostics;
     fn snapshot(&self) -> Snapshot;
     fn confirmed_through(&self) -> Option<u32>;
     fn confirmed_snapshot(&self, frame: u32) -> Option<Snapshot>;
@@ -27,6 +28,20 @@ pub trait SessionView {
     }
 }
 impl SessionView for Session {
+    fn diagnostics(&self) -> crate::diagnostics::Diagnostics {
+        use crate::diagnostics::{Connection, Diagnostics, confirmation_lag};
+        Diagnostics {
+            connections: vec![Connection {
+                player: None,
+                ping_ms: self.inner.network_stats(0).ok().map(|stats| stats.ping),
+                interrupted: self.interrupted,
+            }],
+            confirmation_lag_ms: confirmation_lag(self.frame(), self.applied_confirmation, self.hz),
+            waiting: self.stalled || self.interrupted || !self.running(),
+            rollbacks: self.state.rollbacks,
+            replayed_frames: self.state.replayed_frames,
+        }
+    }
     fn snapshot(&self) -> Snapshot {
         self.snapshot()
     }
@@ -51,6 +66,8 @@ pub struct Session {
     official: Option<Snapshot>,
     horizon: u32,
     hz: u32,
+    stalled: bool,
+    interrupted: bool,
 }
 impl Session {
     pub(crate) fn new(definition: &RaceDefinition, local: u8, socket: Socket) -> Result<Self> {
@@ -67,6 +84,8 @@ impl Session {
             applied_confirmation: None,
             official: None,
             hz: definition.tick_hz(),
+            stalled: false,
+            interrupted: false,
             horizon: u32::try_from(prediction_window(definition.tick_hz()))
                 .expect("bounded horizon"),
         })
@@ -154,9 +173,13 @@ impl Session {
                 GgrsEvent::Disconnected { addr } => return Err(Error::Disconnected(addr)),
                 GgrsEvent::DesyncDetected { frame, .. } => return Err(Error::Desync(frame)),
                 GgrsEvent::NetworkInterrupted { .. } => {
+                    self.interrupted = true;
                     tracing::warn!("authority connection interrupted");
                 }
-                GgrsEvent::NetworkResumed { .. } => tracing::info!("authority connection resumed"),
+                GgrsEvent::NetworkResumed { .. } => {
+                    self.interrupted = false;
+                    tracing::info!("authority connection resumed");
+                }
                 _ => {}
             }
         }
@@ -171,7 +194,7 @@ impl Session {
     /// Capture once per waiting tick. Hardware sampling never occurs during replay.
     pub(crate) fn propose(&mut self, input: Input, live_frame: u32) -> Option<InputSample> {
         if !self.running()
-            || self.is_finished()
+            || (self.is_finished() && input.restart().is_none())
             || self.pending.is_some()
             || self.frame() < live_frame
         {
@@ -192,9 +215,13 @@ impl Session {
         let before = self.frame();
         let requests = match self.inner.advance_frame() {
             Ok(requests) => requests,
-            Err(GgrsError::PredictionThreshold | GgrsError::NotSynchronized) => return Ok(false),
+            Err(GgrsError::PredictionThreshold | GgrsError::NotSynchronized) => {
+                self.stalled = true;
+                return Ok(false);
+            }
             Err(error) => return Err(error.into()),
         };
+        self.stalled = false;
         // An unresolved marker must never enter the immutable input timeline.
         if requests.iter().any(|request| matches!(request,
             GgrsRequest::AdvanceFrame { inputs } if inputs.iter().any(|(input, status)| *status == InputStatus::Confirmed && !input.canonical))) {
@@ -221,6 +248,7 @@ impl Session {
             .filter(|_| self.frame() > 0)
             .map(|frame| frame.min(self.frame() - 1));
         let advanced = self.frame() > before;
+        self.stalled = !advanced;
         if advanced {
             self.pending = None;
         }

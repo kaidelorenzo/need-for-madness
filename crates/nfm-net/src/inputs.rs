@@ -52,13 +52,20 @@ impl ProposalOutbox {
         self.pending.clear();
         self.recent.clear();
     }
+    pub fn has_restart(&self) -> bool {
+        self.pending.values().any(|input| input.restart().is_some())
+            || self
+                .recent
+                .iter()
+                .any(|sample| sample.input.restart().is_some())
+    }
 }
 
 /// Prediction policy shared by server substitutions and client guesses.
 fn predict(previous: Option<(u32, Input)>, frame: u32, hz: u32) -> Input {
     previous
         .filter(|(tick, _)| frame.saturating_sub(*tick) <= hz.div_ceil(2))
-        .map_or(Input::NEUTRAL, |(_, input)| input)
+        .map_or(Input::NEUTRAL, |(_, input)| input.without_restart())
 }
 
 pub(crate) struct InputHistory {
@@ -129,6 +136,9 @@ impl InputTimeline {
     pub fn close(&mut self) {
         self.closed = true;
     }
+    pub fn reopen(&mut self) {
+        self.closed = false;
+    }
     pub fn offer(
         &mut self,
         player: usize,
@@ -145,7 +155,9 @@ impl InputTimeline {
                 InputReceipt::Conflict
             };
         }
-        if self.closed || sample.frame < self.next.max(closed_before) {
+        if (self.closed && sample.input.restart().is_none())
+            || sample.frame < self.next.max(closed_before)
+        {
             return InputReceipt::Closed;
         }
         if sample.frame > self.next.saturating_add(self.horizon) {
@@ -164,8 +176,10 @@ impl InputTimeline {
                 if let Some(input) = pending.remove(&frame) {
                     self.previous[player] = Some((frame, input));
                     self.accepted[player].insert(frame, input);
+                    input
+                } else {
+                    predict(self.previous[player], frame, self.hz)
                 }
-                predict(self.previous[player], frame, self.hz)
             })
             .collect();
         self.next += 1;

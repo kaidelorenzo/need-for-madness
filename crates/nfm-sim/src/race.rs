@@ -231,6 +231,7 @@ pub struct Simulation {
     world: World,
     schedule: Schedule,
     entities: Vec<Entity>,
+    initial: Option<Box<Snapshot>>,
 }
 
 impl Default for Simulation {
@@ -268,6 +269,7 @@ impl Simulation {
                     ));
             }
         }
+        simulation.initial = Some(Box::new(simulation.snapshot()));
         simulation
     }
 
@@ -373,11 +375,14 @@ impl Simulation {
             )
                 .chain(),
         );
-        Ok(Self {
+        let mut simulation = Self {
             world,
             schedule,
             entities,
-        })
+            initial: None,
+        };
+        simulation.initial = Some(Box::new(simulation.snapshot()));
+        Ok(simulation)
     }
     /// Run one fixed tick. Terminal races retain all gameplay state while frame
     /// numbers continue advancing for rollback delivery. Offline controllers can
@@ -402,6 +407,9 @@ impl Simulation {
             self.human_count(),
             "human input roster mismatch"
         );
+        if self.manage_round(inputs) {
+            return;
+        }
         if self.is_finished() {
             // GGRS still needs consecutive frame numbers for delivery and replay.
             // A terminal race never runs physics, rules, RNG, or AI again.
@@ -411,6 +419,38 @@ impl Simulation {
         self.world.resource_mut::<Controls>().0[..inputs.len()].clone_from_slice(inputs);
         self.world.resource_mut::<FixedStep>().0 = timing;
         self.schedule.run(&mut self.world);
+    }
+    fn manage_round(&mut self, inputs: &[Input]) -> bool {
+        let hz = self.tick_hz();
+        let mut race = self.world.resource_mut::<RaceState>();
+        for (slot, input) in inputs.iter().enumerate() {
+            if input.restart() == Some(race.restart.round) {
+                race.restart
+                    .votes
+                    .insert(PlayerId(u8::try_from(slot).expect("validated roster")));
+            }
+        }
+        if race.restart.votes.len() == inputs.len() {
+            let round = race.restart.round.wrapping_add(1);
+            let frame = self.frame() + 1;
+            let initial = self.initial.as_ref().expect("initial race state").clone();
+            self.restore(&initial);
+            let ticks = self.tick_hz() * 4;
+            let mut race = self.world.resource_mut::<RaceState>();
+            race.restart.round = round;
+            race.restart.start_ticks = ticks;
+            self.world.resource_mut::<Frame>().0 = frame;
+            return true;
+        }
+        if race.restart.start_ticks > 0 {
+            let hold = race.restart.start_ticks > hz;
+            self.world.resource_mut::<RaceState>().restart.start_ticks -= 1;
+            if hold {
+                self.world.resource_mut::<Frame>().0 += 1;
+                return true;
+            }
+        }
+        false
     }
     #[must_use]
     pub fn tick_hz(&self) -> u32 {

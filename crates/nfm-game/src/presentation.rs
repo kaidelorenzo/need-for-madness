@@ -4,6 +4,7 @@
 #![allow(clippy::needless_pass_by_value, clippy::cast_precision_loss)]
 mod camera_shake;
 mod effects;
+mod network;
 mod repair;
 mod result;
 
@@ -19,6 +20,7 @@ use nfm_sim::{
     definition::CarPaint,
     race::{PlayerId, Track},
 };
+use std::fmt::Write as _;
 
 const LEGACY_SCALE: f32 = 0.01;
 const ORIGINAL_FOCAL_LENGTH: f32 = 400.0;
@@ -67,6 +69,7 @@ pub(super) struct PresentationPlugin;
 impl Plugin for PresentationPlugin {
     fn build(&self, app: &mut App) {
         app.init_resource::<effects::EffectObserver>();
+        app.init_resource::<network::DisplayOptions>();
         app.add_systems(
             Update,
             (
@@ -81,6 +84,7 @@ impl Plugin for PresentationPlugin {
                 camera,
                 follow_atmosphere,
                 hud,
+                network::toggle.before(hud),
                 countdown_hud,
                 exit,
             )
@@ -143,6 +147,7 @@ fn has_surface(polygons: &[nfm_sim::model::Polygon], surface: ModelSurface) -> b
 #[derive(Component, Default)]
 pub(super) struct ChaseCamera {
     yaw: Option<f32>,
+    subject: Option<(PlayerId, u32)>,
 }
 #[derive(Component)]
 pub(super) struct RaceHud;
@@ -714,7 +719,7 @@ fn camera(
     fixed: Res<Time<Fixed>>,
     mut cameras: Query<(&mut Transform, &mut ChaseCamera, &mut ImpactShake)>,
 ) {
-    let player = race.mode.player().unwrap_or(0);
+    let player = race.viewed_player();
     let player = PlayerId(u8::try_from(player).unwrap_or(u8::MAX));
     let id = usize::from(player.0);
     let Some(current) = race.current.cars.get(id) else {
@@ -730,6 +735,12 @@ fn camera(
     );
     let damage = current.physics.damage_magnitude();
     for (mut camera, mut chase, mut shake) in &mut cameras {
+        let subject = (player, race.current.race.restart.round);
+        if chase.subject != Some(subject) {
+            chase.subject = Some(subject);
+            chase.yaw = None;
+            *shake = ImpactShake::default();
+        }
         let yaw = chase.yaw.map_or_else(
             || current.world_motion_yaw().to_radians(),
             |yaw| follow_motion_yaw(yaw, target_yaw, time.delta_secs()),
@@ -765,10 +776,16 @@ fn follow_transform(target: Vec3, yaw: f32) -> Transform {
             Quat::from_rotation_y(yaw) * Quat::from_rotation_x(-FOLLOW_PITCH_DEGREES.to_radians()),
         )
 }
-pub(super) fn hud(race: Res<Race>, track: Res<Track>, mut text: Query<&mut Text, With<RaceHud>>) {
+fn hud(
+    race: Res<Race>,
+    track: Res<Track>,
+    restart: Res<crate::input::RestartRequest>,
+    network: Res<network::DisplayOptions>,
+    mut text: Query<&mut Text, With<RaceHud>>,
+) {
     let player = race.mode.player().unwrap_or(0);
     let car = &race.current.cars[player.min(race.current.cars.len() - 1)];
-    let status = if let Some(error) = &race.error {
+    let mut status = if let Some(error) = &race.error {
         format!("Connection stopped: {error}")
     } else if !matches!(race.mode, Mode::Offline(_)) {
         if race.mode.ready() {
@@ -779,6 +796,35 @@ pub(super) fn hud(race: Res<Race>, track: Res<Track>, mut text: Query<&mut Text,
     } else {
         "Local race".into()
     };
+    if let Some(session) = race.mode.session() {
+        status.push('\n');
+        status.push_str(&network::status(&session.diagnostics(), network.details));
+    }
+    if race.viewed_player() != player {
+        let _ = write!(
+            status,
+            "\nSpectating first place: Player {}",
+            race.viewed_player() + 1
+        );
+    }
+    let result = race
+        .mode
+        .session()
+        .and_then(|session| session.official_snapshot())
+        .unwrap_or(&race.current);
+    let votes = result.race.restart.votes.len();
+    if votes > 0 || restart.0 == Some(race.current.race.restart.round) {
+        let _ = write!(
+            status,
+            "\nRestart: {votes}/{} agreed{}",
+            race.definition.humans().get(),
+            if restart.0.is_some() {
+                " — requested"
+            } else {
+                " — press R to agree"
+            }
+        );
+    }
     let line = if car.physics.is_destroyed() || car.progress.finished_at.is_some() {
         String::new()
     } else {
@@ -807,7 +853,7 @@ pub(super) fn hud(race: Res<Race>, track: Res<Track>, mut text: Query<&mut Text,
         .map_or(1, |n| n + 1);
     for mut text in &mut text {
         text.0 = format!(
-            "{} | Position {rank}/{} | Damage {damage:02.0}%\n{line}\nSpeed {:03.0}    Power {:02.0}\n{status}\n\nWASD / arrows | Drive\nSpace | Handbrake / air stunts    Esc | Quit\nM | Mute music    N | Mute effects    F11 | Fullscreen",
+            "{} | Position {rank}/{} | Damage {damage:02.0}%\n{line}\nSpeed {:03.0}    Power {:02.0}\n{status}\n\nWASD / arrows | Drive\nSpace | Handbrake / air stunts    Esc | Quit\nM | Mute music    N | Mute effects    F11 | Fullscreen\nR | Restart (all players agree)    F3 | Network details",
             track.name,
             race.current.cars.len(),
             car.physics.speed.abs(),
@@ -820,10 +866,7 @@ fn countdown_hud(
     race: Res<Race>,
     mut text: Query<&mut Text, (With<CountdownHud>, Without<RaceHud>)>,
 ) {
-    let label = race
-        .start
-        .label(race.definition.tick_hz())
-        .unwrap_or_default();
+    let label = race.start_label().unwrap_or_default();
     for mut text in &mut text {
         text.0.clone_from(&label);
     }

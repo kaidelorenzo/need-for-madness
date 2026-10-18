@@ -41,6 +41,26 @@ impl Outcome {
 pub struct RaceState {
     pub standings: Vec<PlayerId>,
     pub outcome: Outcome,
+    pub restart: RestartState,
+}
+
+/// Round management is deterministic race state, independent of the legacy solver.
+#[derive(Clone, Debug, Default, PartialEq, Eq)]
+pub struct RestartState {
+    pub round: u32,
+    /// Three seconds on the grid followed by one second showing GO.
+    pub start_ticks: u32,
+    pub votes: std::collections::BTreeSet<PlayerId>,
+}
+impl RestartState {
+    #[must_use]
+    pub fn label(&self, hz: u32) -> Option<String> {
+        match self.start_ticks {
+            0 => None,
+            ticks if ticks > hz => Some((ticks - hz).div_ceil(hz).to_string()),
+            _ => Some("GO!".into()),
+        }
+    }
 }
 
 use crate::components::{

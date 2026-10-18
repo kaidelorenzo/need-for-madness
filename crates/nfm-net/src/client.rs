@@ -398,7 +398,8 @@ impl Client {
         Ok(())
     }
     fn flush_inputs(&mut self, force: bool, now: Instant) -> Result<()> {
-        if self.session.as_ref().is_some_and(Session::is_finished) {
+        if self.session.as_ref().is_some_and(Session::is_finished) && !self.proposals.has_restart()
+        {
             self.proposals.finish();
             return Ok(());
         }

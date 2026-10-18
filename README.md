@@ -27,7 +27,12 @@ are errors. Online clients omit `client.players` because the roster is negotiate
 WASD or arrows drive; Space is handbrake/air stunt control; M mutes/unmutes
 the soundtrack; N mutes/unmutes effects; Escape quits.
 A graphical session and Vulkan-capable driver are required for the game.
-The HUD shows power, damage, progress, standings, and the race result.
+The HUD shows power, damage, progress, standings, and the race result. Online
+races also show server RTT or per-peer RTT in casual mode. Measurements initially
+read `measuring…`; a stalled prediction window shows `Waiting for network inputs…`.
+`F3` expands confirmation lag, rollback count, and replayed ticks. RTT measures a
+network round trip; confirmation lag measures how far predicted simulation leads
+confirmed inputs, so the two values have different meanings.
 An emissive world-space guide marks the local player's next required checkpoint
 and follows authoritative progress without becoming simulation state.
 Lighting uses an HDR intermediate render target, AgX tone mapping, fixed outdoor
@@ -117,8 +122,18 @@ the rollback session is running before starting that countdown.
 
 A winner or draw freezes cars, AI, and race state. Driving controls and engine/
 surface loops stop while the result remains visible. Online races disable driving
-only after the server verifies the result; network delivery continues so all
-clients can finish reconciling. Escape and fullscreen controls remain available.
+only after the result is confirmed (and server-verified in authoritative mode);
+network delivery continues so all clients can finish reconciling. After your car
+is confirmed wasted, the camera follows whoever is in first place, updating as
+the leader changes. Escape and fullscreen controls remain available.
+
+Press `R` to request a restart during a race or after its result. Offline play
+restarts immediately; online, **every human player must press R**. Bots do not
+vote. The HUD shows how many have agreed while the current race continues. Votes
+remain active until the restart. Agreement restores the original grid, cars,
+power, damage, repairs, AI and random seed, then runs a fresh three-second
+countdown. Connections, player slots, track, car selection, and paint stay the
+same. Old votes cannot restart the next race.
 
 Wasted cars fall behind surviving cars in the placings. Among wasted cars, those
 eliminated later place higher. Same-tick finishes and eliminations use a seeded
@@ -280,7 +295,7 @@ immediately and replay when canonical controls arrive. Configure
 The server runs the finalized simulation. Clients verify complete confirmed state
 against its digests, and online result overlays use that verified state. GGRS
 handles complete-state rollback and canonical-stream reliability; physics snapshots
-stay local. Protocol 13 requires matching builds. See
+stay local. Protocol 14 requires matching builds. See
 [Networking](docs/networking.md) for ownership, deadlines, and transport details.
 
 Use `RUST_LOG=nfm_net=debug,info` for connection diagnostics. Both executables use

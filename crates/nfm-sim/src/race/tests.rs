@@ -22,6 +22,91 @@ fn neutral(simulation: &mut Simulation) {
     simulation.step(vec![Input::NEUTRAL; simulation.player_count()]);
 }
 #[test]
+fn unanimous_restart_restores_the_seeded_grid_and_counts_down_without_resetting_ticks() {
+    let definition = crate::definition::RaceDefinition::practice(PlayerCount::default())
+        .with_bots(1)
+        .unwrap();
+    // One human plus one bot: only the human votes.
+    let mut simulation = Simulation::from_definition(&definition);
+    let initial = simulation.snapshot();
+    let up = Input::from_bits(Input::UP).unwrap();
+    for _ in 0..10 {
+        simulation.step([up]);
+    }
+    let frame = simulation.frame();
+    simulation.step([up.with_restart(0)]);
+    let restarted = simulation.snapshot();
+    assert_eq!(restarted.frame, frame + 1);
+    assert_eq!(restarted.race.restart.round, 1);
+    assert_eq!(restarted.cars, initial.cars);
+    assert_eq!(restarted.random, initial.random);
+    assert_eq!(
+        restarted
+            .race
+            .restart
+            .label(simulation.tick_hz())
+            .as_deref(),
+        Some("3")
+    );
+    for _ in 0..simulation.tick_hz() * 3 {
+        simulation.step([up]);
+    }
+    assert_eq!(simulation.snapshot().cars, initial.cars);
+    assert_eq!(simulation.snapshot().random, initial.random);
+    assert_eq!(
+        simulation
+            .snapshot()
+            .race
+            .restart
+            .label(simulation.tick_hz())
+            .as_deref(),
+        Some("GO!")
+    );
+    simulation.step([up]);
+    assert_ne!(simulation.snapshot().cars, initial.cars);
+}
+#[test]
+fn finished_races_require_every_human_and_ignore_votes_for_earlier_rounds() {
+    let mut simulation = Simulation::default();
+    let mut finished = simulation.snapshot();
+    finished.race.outcome = Outcome::Won {
+        player: PlayerId(0),
+        by: Victory::Race,
+    };
+    simulation.restore(&finished);
+    let vote = Input::NEUTRAL.with_restart(0);
+    simulation.step([vote, Input::NEUTRAL]);
+    assert!(simulation.is_finished());
+    assert_eq!(simulation.snapshot().race.restart.votes.len(), 1);
+    simulation.step([Input::NEUTRAL, vote]);
+    assert!(!simulation.is_finished());
+    assert_eq!(simulation.snapshot().race.restart.round, 1);
+    for _ in 0..10 {
+        simulation.step([vote; 2]);
+    }
+    assert_eq!(simulation.snapshot().race.restart.round, 1);
+    assert!(simulation.snapshot().race.restart.votes.is_empty());
+    simulation.step([Input::NEUTRAL.with_restart(1); 2]);
+    assert_eq!(simulation.snapshot().race.restart.round, 2);
+}
+#[test]
+fn restart_votes_and_countdown_replay_through_ggrs() {
+    let mut reference = Simulation::default();
+    let mut replay = crate::rollback::SyncTest::new(Simulation::default()).unwrap();
+    let up = Input::from_bits(Input::UP).unwrap();
+    for frame in 0..160 {
+        let inputs = [
+            if frame == 5 { up.with_restart(0) } else { up },
+            if frame == 17 { up.with_restart(0) } else { up },
+        ];
+        reference.step(inputs);
+        replay.step(inputs).unwrap();
+        assert_eq!(replay.snapshot(), reference.snapshot());
+    }
+    assert_eq!(reference.snapshot().race.restart.round, 1);
+    assert!(replay.state.rollbacks > 0);
+}
+#[test]
 fn terminal_races_freeze_all_gameplay_and_restore_can_resume_a_speculative_finish() {
     let mut simulation = Simulation::default();
     let racing = simulation.snapshot();

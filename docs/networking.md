@@ -109,7 +109,7 @@ Prediction history is bounded to about **500 ms** (`ceil(tick_hz / 2)`, clamped 
 8–120 frames). GGRS's fixed 128-frame input/output queues still impose limits.
 Losing authoritative traffic can exhaust history and return `false` from an
 advance attempt; polling continues. A slow player's missing proposals alone do
-not stall publication. Prolonged transport failure requires restarting the match;
+not stall publication. Prolonged transport failure requires relaunching the match;
 checkpoint recovery, reconnect, host migration, and late joining are not implemented.
 
 Clock reports help a delayed client catch up a bounded number of ticks per
@@ -128,10 +128,32 @@ Wins by racing or elimination, and draws, freeze physics, AI, RNG, damage,
 power, and race progress. Offline play stops stepping entirely. Online clients
 stop capturing driving controls and submitting proposals only once the terminal
 result is server-verified; a predicted finish can still be rolled back. The
-server closes new proposals, while acknowledgements and canonical replay keep
-working. Online frame numbers continue for protocol bookkeeping without advancing
+server closes new driving proposals but still accepts restart commands, while
+acknowledgements and canonical replay keep working. Online frame numbers continue without advancing
 gameplay. The result overlay remains visible, engine/surface loops stop, and
 Escape and fullscreen controls remain available.
+
+## Restart agreement and diagnostics
+
+Each input carries its original driving bits and an optional round-tagged restart
+vote. Its Serde wire form uses a fixed-width flag and round number: GGRS's Bincode
+input grouping requires equal encoded sizes for commands and ordinary controls.
+Prediction holds driving controls and clears the command. Server substitutions
+never invent votes, and provisional authoritative hints cannot commit a vote.
+
+`RaceState::restart` stores the current round, agreed human slots, and countdown
+ticks. It is part of snapshots and state digests. Once all human streams vote for
+that round, the simulation restores its immutable initial snapshot, increments
+the round, and holds gameplay for the countdown. Network frame numbers continue;
+neither GGRS nor the UDP sockets are recreated. Commands from old rounds are
+ignored, and ordinary driving proposals reopen after an authoritative restart.
+Votes work while physics is frozen at a terminal result. Bots never vote.
+
+`SessionView::diagnostics` exposes GGRS RTT estimates, connection interruptions,
+prediction stalls, applied confirmation lag and replay counters. These are local
+presentation data, never rollback state. Unavailable RTT measurements remain
+unknown rather than displaying zero. The HUD shows ping and waiting status;
+F3 adds confirmation lag and replay details.
 
 ## Routing and wire format
 
@@ -146,7 +168,7 @@ match authoritative after the server disappears. Direct endpoints must be
 reachable; ICE/STUN/TURN and automatic relay fallback are not implemented.
 Nonces correlate cooperative peers; they are not cryptographic authentication.
 
-Protocol **13** uses an `NFMR`/version envelope and Serde/Postcard packets.
+Protocol **14** uses an `NFMR`/version envelope and Serde/Postcard packets.
 Discovery uses `Hello`, `Welcome`, `Ready`, `PeerQuery`, and `PeerInfo`.
 `Inputs` carries at most 32 samples; `Receipt` acknowledges an individual record;
 `Clock` carries timeline/digest metadata. `CasualHello` handles serverless content

@@ -129,6 +129,15 @@ fn digest_progress(d: &mut Digest, progress: &crate::race::Progress) {
 }
 
 fn digest_race(d: &mut Digest, race: &crate::race::RaceState) {
+    if race.restart != crate::rules::RestartState::default() {
+        d.byte(0xb1);
+        d.u32(race.restart.round);
+        d.u32(race.restart.start_ticks);
+        d.u64(race.restart.votes.len() as u64);
+        for player in &race.restart.votes {
+            d.byte(player.0);
+        }
+    }
     d.u64(race.standings.len() as u64);
     for id in &race.standings {
         d.byte(id.0);

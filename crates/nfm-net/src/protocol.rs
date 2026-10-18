@@ -5,7 +5,7 @@ use serde::{
     de::{Error as _, SeqAccess, Visitor},
 };
 use std::{fmt, net::SocketAddr};
-pub const VERSION: u8 = 13;
+pub const VERSION: u8 = 14;
 pub const MAX_PACKET: usize = 1200;
 pub const MAX_PEERS_PER_QUERY: usize = 32;
 pub const PAYLOAD_BYTES: usize = 1024;
@@ -342,7 +342,7 @@ mod tests {
         }
         assert_eq!(
             Packet::Hello { nonce: 9 }.encode().unwrap(),
-            b"NFMR\x0d\x00\x09"
+            b"NFMR\x0e\x00\x09"
         );
     }
     #[test]

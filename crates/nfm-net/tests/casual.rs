@@ -198,6 +198,11 @@ fn prediction_stalls_preserve_the_first_captured_input_then_resume() {
         peers[0].advance(up).unwrap();
     }
     let stalled = peers[0].frame();
+    let diagnostics = peers[0].diagnostics();
+    assert!(diagnostics.waiting);
+    assert!(diagnostics.confirmation_lag_ms > 0);
+    assert_eq!(diagnostics.connections.len(), 1);
+    assert_eq!(diagnostics.connections[0].player, Some(1));
     assert!(stalled > 0 && stalled < 40);
     for _ in 0..5 {
         assert!(!peers[0].advance(Input::NEUTRAL).unwrap());
@@ -228,6 +233,63 @@ fn prediction_stalls_preserve_the_first_captured_input_then_resume() {
             peer.confirmed_snapshot(target).unwrap(),
             reference.snapshot()
         );
+    }
+}
+
+#[test]
+fn every_human_must_vote_to_restart_a_lossy_three_peer_race() {
+    let definition = nfm_content::RaceOptions {
+        bots: 1,
+        tick_hz: 60,
+        ..Default::default()
+    }
+    .load(PlayerCount::new(3).unwrap())
+    .unwrap();
+    let initial = Simulation::from_definition(&definition).snapshot();
+    let (mut mesh, mut peers) = Mesh::peers(&vec![(*definition).clone(); 3]);
+    let mut now = synchronize(&mut mesh, &mut peers);
+    mesh.lossy = true;
+    for _ in 0..30 {
+        for (slot, peer) in peers.iter_mut().enumerate() {
+            peer.advance(if slot < 2 {
+                Input::NEUTRAL.with_restart(0)
+            } else {
+                Input::NEUTRAL
+            })
+            .unwrap();
+        }
+        pump(&mut mesh, &mut peers, now);
+        now += Duration::from_millis(17);
+    }
+    for peer in &peers {
+        assert_eq!(peer.snapshot().race.restart.round, 0);
+        assert_eq!(peer.snapshot().race.restart.votes.len(), 2);
+    }
+    let deadline = Instant::now() + Duration::from_secs(10);
+    while !peers.iter().all(|peer| {
+        peer.official_snapshot()
+            .is_some_and(|snapshot| snapshot.race.restart.round == 1)
+    }) {
+        for peer in &mut peers {
+            peer.advance(Input::NEUTRAL.with_restart(0)).unwrap();
+        }
+        pump(&mut mesh, &mut peers, now);
+        now += Duration::from_millis(17);
+        assert!(Instant::now() < deadline);
+    }
+    for _ in 0..10 {
+        for peer in &mut peers {
+            peer.advance(Input::NEUTRAL.with_restart(0)).unwrap();
+        }
+        pump(&mut mesh, &mut peers, now);
+        now += Duration::from_millis(17);
+    }
+    for peer in &peers {
+        let snapshot = peer.snapshot();
+        assert_eq!(snapshot.race.restart.round, 1);
+        assert!(snapshot.race.restart.votes.is_empty());
+        assert_eq!(snapshot.cars, initial.cars);
+        assert_eq!(snapshot.random, initial.random);
     }
 }
 
@@ -297,5 +359,22 @@ fn a_peer_win_is_final_only_after_inputs_are_confirmed_and_then_freezes_gameplay
     for peer in &peers {
         assert_eq!(peer.snapshot().cars, final_cars);
         assert_eq!(peer.official_snapshot().unwrap().race, result);
+    }
+    // Terminal races retain their input streams so a unanimous vote can restart.
+    let deadline = Instant::now() + Duration::from_secs(10);
+    while !peers.iter().all(|peer| {
+        peer.official_snapshot()
+            .is_some_and(|snapshot| snapshot.race.restart.round == 1)
+    }) {
+        for peer in &mut peers {
+            peer.advance(Input::NEUTRAL.with_restart(0)).unwrap();
+        }
+        pump(&mut mesh, &mut peers, now);
+        now += Duration::from_millis(20);
+        assert!(Instant::now() < deadline);
+    }
+    for peer in &peers {
+        assert!(!peer.is_finished());
+        assert!(peer.snapshot().race.restart.start_ticks > 0);
     }
 }

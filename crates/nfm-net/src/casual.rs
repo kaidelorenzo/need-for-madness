@@ -48,6 +48,8 @@ pub struct Peer {
     confirmed: Option<u32>,
     official: Option<Snapshot>,
     skip: u32,
+    stalled: bool,
+    interrupted: std::collections::BTreeSet<u8>,
 }
 
 impl Peer {
@@ -92,6 +94,8 @@ impl Peer {
             confirmed: None,
             official: None,
             skip: 0,
+            stalled: false,
+            interrupted: std::collections::BTreeSet::new(),
         })
     }
 
@@ -187,10 +191,12 @@ impl Peer {
                     GgrsEvent::WaitRecommendation { skip_frames } => {
                         self.skip = self.skip.max(skip_frames);
                     }
-                    GgrsEvent::NetworkInterrupted { .. } => {
+                    GgrsEvent::NetworkInterrupted { addr, .. } => {
+                        self.interrupted.insert(addr);
                         tracing::warn!("casual peer connection interrupted");
                     }
-                    GgrsEvent::NetworkResumed { .. } => {
+                    GgrsEvent::NetworkResumed { addr } => {
+                        self.interrupted.remove(&addr);
                         tracing::info!("casual peer connection resumed");
                     }
                     _ => {}
@@ -308,9 +314,11 @@ impl Peer {
             return Ok(false);
         }
         let finished = self.is_finished();
-        let input = *self
-            .pending
-            .get_or_insert(if finished { Input::NEUTRAL } else { input });
+        let input = *self.pending.get_or_insert(if finished {
+            input.without_driving()
+        } else {
+            input
+        });
         let local = usize::from(self.player());
         let Some(session) = self.inner.as_mut() else {
             return Ok(false);
@@ -320,11 +328,13 @@ impl Peer {
         let requests = match session.advance_frame() {
             Ok(requests) => requests,
             Err(GgrsError::PredictionThreshold | GgrsError::NotSynchronized) => {
+                self.stalled = true;
                 self.flush()?;
                 return Ok(false);
             }
             Err(error) => return Err(error.into()),
         };
+        self.stalled = false;
         self.state.apply(requests)?;
         self.confirmed = u32::try_from(session.confirmed_frame())
             .ok()
@@ -336,6 +346,7 @@ impl Peer {
             self.official = Some(snapshot);
         }
         let advanced = self.state.frame() > before;
+        self.stalled = !advanced;
         if advanced {
             self.pending = None;
         }
@@ -345,6 +356,29 @@ impl Peer {
 }
 
 impl SessionView for Peer {
+    fn diagnostics(&self) -> crate::diagnostics::Diagnostics {
+        use crate::diagnostics::{Connection, Diagnostics, confirmation_lag};
+        Diagnostics {
+            connections: (0..self.config.peers.len())
+                .filter(|slot| *slot != usize::from(self.player()))
+                .map(|slot| Connection {
+                    player: Some(u8::try_from(slot).expect("validated roster")),
+                    ping_ms: self
+                        .inner
+                        .as_ref()
+                        .and_then(|session| session.network_stats(slot).ok())
+                        .map(|stats| stats.ping),
+                    interrupted: self
+                        .interrupted
+                        .contains(&u8::try_from(slot).expect("validated roster")),
+                })
+                .collect(),
+            confirmation_lag_ms: confirmation_lag(self.frame(), self.confirmed, self.hz),
+            waiting: self.stalled || !self.interrupted.is_empty() || !self.started(),
+            rollbacks: self.state.rollbacks,
+            replayed_frames: self.state.replayed_frames,
+        }
+    }
     fn snapshot(&self) -> Snapshot {
         self.state.snapshot()
     }

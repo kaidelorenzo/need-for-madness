@@ -328,6 +328,8 @@ impl Server {
             authority.publish(&self.timeline.finalize())?;
             if authority.is_finished() {
                 self.timeline.close();
+            } else {
+                self.timeline.reopen();
             }
         }
         Ok(())

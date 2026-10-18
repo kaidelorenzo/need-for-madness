@@ -23,6 +23,7 @@ pub(super) struct RaceParticle {
 #[derive(Resource, Default)]
 pub(super) struct EffectObserver {
     frame: Option<u32>,
+    round: u32,
 }
 
 pub(super) fn prepare(
@@ -61,7 +62,15 @@ pub(super) fn emit(
     race: Res<Race>,
     assets: Res<EffectAssets>,
     mut observer: ResMut<EffectObserver>,
+    particles: Query<Entity, With<RaceParticle>>,
 ) {
+    if observer.round != race.current.race.restart.round {
+        observer.round = race.current.race.restart.round;
+        observer.frame = None;
+        for entity in &particles {
+            commands.entity(entity).despawn();
+        }
+    }
     let frame = race.current.frame;
     if observer.frame.is_some_and(|seen| frame <= seen) {
         return;

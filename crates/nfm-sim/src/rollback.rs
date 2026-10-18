@@ -4,15 +4,22 @@ use crate::{
     race::{Simulation, Snapshot},
 };
 use ggrs::{
-    Config, GameStateCell, GgrsRequest, InputStatus, PredictRepeatLast, SessionBuilder,
+    Config, GameStateCell, GgrsRequest, InputPredictor, InputStatus, SessionBuilder,
     SyncTestSession,
 };
 use std::collections::BTreeMap;
 
 pub struct RaceConfig;
+/// Hold driving controls; never synthesize a restart command for a peer.
+pub struct DrivingPrediction;
+impl InputPredictor<Input> for DrivingPrediction {
+    fn predict(previous: Input) -> Input {
+        previous.without_restart()
+    }
+}
 impl Config for RaceConfig {
     type Input = Input;
-    type InputPredictor = PredictRepeatLast;
+    type InputPredictor = DrivingPrediction;
     type State = Snapshot;
     type Address = u8;
 }

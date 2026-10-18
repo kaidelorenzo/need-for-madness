@@ -3,6 +3,117 @@ use nfm_net::{client::Client, server::Server};
 use nfm_sim::{input::Input, race::Simulation};
 use std::time::{Duration, Instant};
 
+fn advance_pair(
+    server: &mut Server,
+    clients: &mut [Client; 2],
+    inputs: [Input; 2],
+    now: &mut Instant,
+) {
+    for (client, input) in clients.iter_mut().zip(inputs) {
+        client.advance_at(input, *now).unwrap();
+    }
+    common::pump_at(server, clients, *now);
+    *now += Duration::from_millis(34);
+}
+
+#[test]
+fn unanimous_authoritative_restarts_work_mid_race_and_after_a_winner() {
+    use nfm_net::{config::Routing, session::SessionView};
+    use nfm_sim::{
+        definition::RaceDefinition,
+        race::{Axis, Checkpoint},
+        roster::PlayerCount,
+    };
+    use std::sync::Arc;
+    for routing in [Routing::Direct, Routing::Relay] {
+        for finish in [false, true] {
+            let base = RaceDefinition::practice(PlayerCount::default());
+            let mut track = base.track().clone();
+            if finish {
+                track.checkpoints = vec![Checkpoint {
+                    x: -300,
+                    y: 250,
+                    z: 0,
+                    axis: Axis::Z,
+                }];
+                track.laps = 1;
+            }
+            let definition = Arc::new(RaceDefinition::new(track, base.cars().to_vec(), 0).unwrap());
+            let initial = Simulation::from_definition(&definition).snapshot();
+            let mut server =
+                Server::with_definition("127.0.0.1:0".parse().unwrap(), 902, routing, &definition)
+                    .unwrap();
+            let mut clients = [
+                Client::with_definition(server.local_addr().unwrap(), 10, definition.clone())
+                    .unwrap(),
+                Client::with_definition(server.local_addr().unwrap(), 20, definition).unwrap(),
+            ];
+            common::synchronize(&mut server, &mut clients);
+            let mut now = Instant::now();
+            for _ in 0..30 {
+                advance_pair(&mut server, &mut clients, [Input::NEUTRAL; 2], &mut now);
+            }
+            assert_eq!(
+                server.snapshot().unwrap().race.outcome.is_finished(),
+                finish
+            );
+            for _ in 0..20 {
+                clients[0]
+                    .advance_at(Input::NEUTRAL.with_restart(0), now)
+                    .unwrap();
+                clients[1].advance_at(Input::NEUTRAL, now).unwrap();
+                common::pump_at(&mut server, &mut clients, now);
+                now += Duration::from_millis(34);
+            }
+            let waiting = server.snapshot().unwrap();
+            assert_eq!(waiting.race.restart.round, 0);
+            assert_eq!(waiting.race.restart.votes.len(), 1);
+            let deadline = Instant::now() + Duration::from_secs(10);
+            while !clients.iter().all(|client| {
+                client
+                    .session()
+                    .unwrap()
+                    .official_snapshot()
+                    .is_some_and(|snapshot| snapshot.race.restart.round == 1)
+            }) {
+                advance_pair(
+                    &mut server,
+                    &mut clients,
+                    [Input::NEUTRAL.with_restart(0); 2],
+                    &mut now,
+                );
+                assert!(
+                    Instant::now() < deadline,
+                    "restart did not confirm: {routing:?} finished={finish}"
+                );
+            }
+            let restarted = server.snapshot().unwrap();
+            assert_eq!(restarted.race.restart.round, 1);
+            assert_eq!(restarted.cars, initial.cars);
+            assert_eq!(restarted.random, initial.random);
+            for client in &clients {
+                assert!(!client.session().unwrap().is_finished());
+                assert_eq!(client.session().unwrap().snapshot().cars, initial.cars);
+                assert_eq!(
+                    client.session().unwrap().diagnostics().connections[0].player,
+                    None
+                );
+            }
+            let rejected = clients.each_ref().map(Client::rejected_inputs);
+            for _ in 0..10 {
+                for client in &mut clients {
+                    client
+                        .advance_at(Input::from_bits(Input::UP).unwrap(), now)
+                        .unwrap();
+                }
+                common::pump_at(&mut server, &mut clients, now);
+                now += Duration::from_millis(34);
+            }
+            assert_eq!(clients.each_ref().map(Client::rejected_inputs), rejected);
+        }
+    }
+}
+
 fn late_proposal(accepted: bool) {
     let mut server = Server::bind("127.0.0.1:0".parse().unwrap(), 900).unwrap();
     let mut clients = [

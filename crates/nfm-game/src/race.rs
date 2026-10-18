@@ -2,7 +2,7 @@
 // Bevy system parameters are supplied by the scheduler.
 #![allow(clippy::needless_pass_by_value)]
 use crate::content::{CarAsset, SelectionPaths, StageAsset};
-use crate::input::LocalInput;
+use crate::input::{LocalInput, RestartRequest};
 use bevy::{asset::LoadState, prelude::*};
 use nfm_net::{
     casual::Peer,
@@ -35,6 +35,32 @@ pub(super) enum Mode {
     Casual(Box<Peer>),
 }
 impl Race {
+    pub(super) fn start_label(&self) -> Option<String> {
+        self.current
+            .race
+            .restart
+            .label(self.definition.tick_hz())
+            .or_else(|| self.start.label(self.definition.tick_hz()))
+    }
+    pub(super) fn viewed_player(&self) -> usize {
+        let local = self.mode.player().unwrap_or(0);
+        let result = match &self.mode {
+            Mode::Offline(_) => Some(&self.current),
+            _ => self.mode.session().and_then(SessionView::official_snapshot),
+        };
+        if result
+            .and_then(|snapshot| snapshot.cars.get(local))
+            .is_some_and(|car| car.physics.is_destroyed())
+        {
+            self.current
+                .race
+                .standings
+                .first()
+                .map_or(local, |id| usize::from(id.0))
+        } else {
+            local
+        }
+    }
     pub(super) fn is_finished(&self) -> bool {
         match &self.mode {
             Mode::Offline(_) => self.current.race.outcome.is_finished(),
@@ -320,14 +346,14 @@ fn poll_network(mut race: ResMut<Race>) {
         }
     }
 }
-fn tick(local: Res<LocalInput>, mut race: ResMut<Race>) {
+fn tick(local: Res<LocalInput>, restart: Res<RestartRequest>, mut race: ResMut<Race>) {
     if race.error.is_some() {
         return;
     }
     let finished = race.is_finished();
     if finished {
         race.start = StartSequence::Running;
-        if matches!(race.mode, Mode::Offline(_)) {
+        if matches!(race.mode, Mode::Offline(_)) && restart.0.is_none() {
             race.previous = race.current.clone();
             return;
         }
@@ -339,11 +365,14 @@ fn tick(local: Res<LocalInput>, mut race: ResMut<Race>) {
         return;
     }
     // Online transport/reconciliation keeps ticking after the world has stopped.
-    let input = if finished {
+    let mut input = if finished {
         nfm_sim::input::Input::NEUTRAL
     } else {
         local.0
     };
+    if restart.0 == Some(race.current.race.restart.round) {
+        input = input.with_restart(race.current.race.restart.round);
+    }
     race.previous = race.current.clone();
     let result = match &mut race.mode {
         Mode::Offline(session) => {
@@ -363,6 +392,10 @@ fn tick(local: Res<LocalInput>, mut race: ResMut<Race>) {
         _ => race.mode.session().map(SessionView::snapshot),
     };
     if let Some(next) = next {
+        if next.race.restart.round != race.current.race.restart.round {
+            race.start = StartSequence::Running;
+            race.previous = next.clone();
+        }
         race.current = next;
     }
 }
@@ -376,8 +409,7 @@ pub(super) fn exit(keys: Res<ButtonInput<KeyCode>>, mut app_exit: MessageWriter<
 mod tests {
     use super::StartSequence;
 
-    #[test]
-    fn casual_clients_start_count_down_and_drive_through_bevy_schedules() {
+    fn running_casual_apps() -> Vec<bevy::prelude::App> {
         use super::*;
         use nfm_sim::input::Input;
         use std::{
@@ -421,6 +453,7 @@ mod tests {
                 assert_eq!(race.definition.bot_count(), 1);
                 let mut app = App::new();
                 app.insert_resource(race)
+                    .init_resource::<RestartRequest>()
                     .insert_resource(LocalInput(Input::from_bits(Input::UP).unwrap()))
                     .add_systems(PreUpdate, poll_network)
                     .add_systems(FixedUpdate, tick);
@@ -463,6 +496,14 @@ mod tests {
             }
             assert!(Instant::now() < deadline);
         }
+        apps
+    }
+
+    #[test]
+    fn casual_clients_start_count_down_and_drive_through_bevy_schedules() {
+        use super::*;
+        let apps = running_casual_apps();
+        let target = 10;
         let snapshots = apps
             .iter()
             .map(|app| {
@@ -476,6 +517,70 @@ mod tests {
             })
             .collect::<Vec<_>>();
         assert_eq!(snapshots[0], snapshots[1]);
+    }
+
+    #[test]
+    fn casual_restart_requests_flow_through_the_fixed_schedule() {
+        use super::*;
+        use std::time::{Duration, Instant};
+        let mut apps = running_casual_apps();
+        let initial =
+            Simulation::from_definition(&apps[0].world().resource::<Race>().definition).snapshot();
+        apps[0].world_mut().resource_mut::<RestartRequest>().0 = Some(0);
+        for _ in 0..15 {
+            for app in &mut apps {
+                app.world_mut().run_schedule(PreUpdate);
+                app.world_mut().run_schedule(FixedUpdate);
+                assert_eq!(app.world().resource::<Race>().current.race.restart.round, 0);
+            }
+        }
+        apps[1].world_mut().resource_mut::<RestartRequest>().0 = Some(0);
+        let deadline = Instant::now() + Duration::from_secs(10);
+        while !apps.iter().all(|app| {
+            app.world()
+                .resource::<Race>()
+                .mode
+                .session()
+                .unwrap()
+                .official_snapshot()
+                .is_some_and(|snapshot| snapshot.race.restart.round == 1)
+        }) {
+            for app in &mut apps {
+                app.world_mut().run_schedule(PreUpdate);
+                app.world_mut().run_schedule(FixedUpdate);
+                assert!(app.world().resource::<Race>().error.is_none());
+            }
+            assert!(Instant::now() < deadline);
+        }
+        for app in &apps {
+            let race = app.world().resource::<Race>();
+            assert_eq!(race.current.cars, initial.cars);
+            assert!(race.current.race.restart.start_ticks > 0);
+        }
+    }
+
+    #[test]
+    fn a_wasted_driver_follows_the_leader_as_first_place_changes() {
+        use super::*;
+        use nfm_sim::{definition::RaceDefinition, race::PlayerId};
+        let definition = Arc::new(RaceDefinition::practice(PlayerCount::new(3).unwrap()));
+        let simulation = Simulation::from_definition(&definition);
+        let mut snapshot = simulation.snapshot();
+        snapshot.cars[0].physics.dest = true;
+        snapshot.race.standings = vec![PlayerId(2), PlayerId(1), PlayerId(0)];
+        let mut race = Race {
+            mode: Mode::Offline(Box::new(simulation)),
+            previous: snapshot.clone(),
+            current: snapshot,
+            definition,
+            error: None,
+            start: StartSequence::Running,
+        };
+        assert_eq!(race.viewed_player(), 2);
+        race.current.race.standings.swap(0, 1);
+        assert_eq!(race.viewed_player(), 1);
+        race.current.cars[0].physics.dest = false;
+        assert_eq!(race.viewed_player(), 0);
     }
 
     #[test]
