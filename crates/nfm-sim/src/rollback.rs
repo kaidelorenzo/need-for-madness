@@ -54,6 +54,10 @@ impl RollbackState {
         self.simulation.frame()
     }
     #[must_use]
+    pub fn is_finished(&self) -> bool {
+        self.simulation.is_finished()
+    }
+    #[must_use]
     pub fn saved_snapshot(&self, frame: u32) -> Option<Snapshot> {
         self.saved
             .get(&frame)

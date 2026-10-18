@@ -272,6 +272,7 @@ impl Server {
         now: Instant,
     ) -> Result<()> {
         let session = self.session;
+        let finished = self.authority.as_ref().is_some_and(Authority::is_finished);
         for &sample in &samples {
             let receipt =
                 self.timeline
@@ -287,7 +288,7 @@ impl Server {
                 address,
             )?;
         }
-        if self.config.routing == Routing::Relay {
+        if !finished && self.config.routing == Routing::Relay {
             let hints = Packet::Inputs {
                 session,
                 player,
@@ -325,6 +326,9 @@ impl Server {
                 break;
             }
             authority.publish(&self.timeline.finalize())?;
+            if authority.is_finished() {
+                self.timeline.close();
+            }
         }
         Ok(())
     }

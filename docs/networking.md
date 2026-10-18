@@ -96,6 +96,15 @@ server clock reports also carry a **state digest**, not a physics snapshot.
 digest; mismatches stop the race. Online result overlays use this verified state,
 so speculative wins and eliminations do not become official results.
 
+Wins by racing or elimination, and draws, freeze physics, AI, RNG, damage,
+power, and race progress. Offline play stops stepping entirely. Online clients
+stop capturing driving controls and submitting proposals only once the terminal
+result is server-verified; a predicted finish can still be rolled back. The
+server closes new proposals, while acknowledgements and canonical replay keep
+working. Online frame numbers continue for protocol bookkeeping without advancing
+gameplay. The result overlay remains visible, engine/surface loops stop, and
+Escape and fullscreen controls remain available.
+
 ## Routing and wire format
 
 All clients send proposals to the authority and receive its canonical GGRS stream.

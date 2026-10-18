@@ -31,6 +31,12 @@ pub enum Outcome {
     },
     Draw,
 }
+impl Outcome {
+    #[must_use]
+    pub const fn is_finished(self) -> bool {
+        !matches!(self, Self::Racing)
+    }
+}
 #[derive(Resource, Clone, Debug, Default, PartialEq, Eq)]
 pub struct RaceState {
     pub standings: Vec<PlayerId>,

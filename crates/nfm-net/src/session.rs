@@ -70,6 +70,13 @@ impl Session {
     pub fn official_snapshot(&self) -> Option<&Snapshot> {
         self.official.as_ref()
     }
+    /// Only a server-verified terminal result ends local input capture.
+    #[must_use]
+    pub fn is_finished(&self) -> bool {
+        self.official
+            .as_ref()
+            .is_some_and(|snapshot| snapshot.race.outcome.is_finished())
+    }
     #[must_use]
     pub fn confirmed_snapshot(&self, frame: u32) -> Option<Snapshot> {
         if frame
@@ -137,7 +144,11 @@ impl Session {
     }
     /// Capture once per waiting tick. Hardware sampling never occurs during replay.
     pub(crate) fn propose(&mut self, input: Input, live_frame: u32) -> Option<InputSample> {
-        if !self.running() || self.pending.is_some() || self.frame() < live_frame {
+        if !self.running()
+            || self.is_finished()
+            || self.pending.is_some()
+            || self.frame() < live_frame
+        {
             return None;
         }
         let sample = InputSample {

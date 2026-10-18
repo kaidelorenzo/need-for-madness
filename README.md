@@ -93,6 +93,11 @@ The game holds cars and AI on the grid for a three-second local start sequence,
 then displays and voices `GO!` while simulation begins. Network races wait until
 the rollback session is running before starting that countdown.
 
+A winner or draw freezes cars, AI, and race state. Driving controls and engine/
+surface loops stop while the result remains visible. Online races disable driving
+only after the server verifies the result; network delivery continues so all
+clients can finish reconciling. Escape and fullscreen controls remain available.
+
 Race snapshots also drive disposable modern effects: impacts emit sparks, skids
 lift dust, repairs release a cyan pulse, and destroyed cars emit fire and smoke.
 Their directions are deterministically seeded presentation data and never consume

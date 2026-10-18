@@ -28,6 +28,14 @@ pub(super) enum Mode {
     Offline(Box<Simulation>),
     Online(Box<Client>),
 }
+impl Race {
+    pub(super) fn is_finished(&self) -> bool {
+        match &self.mode {
+            Mode::Offline(_) => self.current.race.outcome.is_finished(),
+            Mode::Online(client) => client.session().is_some_and(Session::is_finished),
+        }
+    }
+}
 
 #[derive(Clone, Copy, Debug, PartialEq, Eq)]
 pub(super) enum StartSequence {
@@ -98,6 +106,7 @@ pub(super) struct RacePlugin {
 #[derive(SystemSet, Debug, Clone, PartialEq, Eq, Hash)]
 pub(super) enum RaceSystems {
     Load,
+    Network,
     Step,
 }
 #[derive(Resource)]
@@ -116,7 +125,12 @@ impl Plugin for RacePlugin {
                     .run_if(resource_exists::<RaceAssets>)
                     .run_if(not(resource_exists::<Race>)),
             )
-            .add_systems(PreUpdate, poll_network.run_if(resource_exists::<Race>))
+            .add_systems(
+                PreUpdate,
+                poll_network
+                    .in_set(RaceSystems::Network)
+                    .run_if(resource_exists::<Race>),
+            )
             .add_plugins(crate::input::InputPlugin)
             .add_systems(
                 FixedUpdate,
@@ -263,6 +277,14 @@ fn tick(local: Res<LocalInput>, mut race: ResMut<Race>) {
     if race.error.is_some() {
         return;
     }
+    let finished = race.is_finished();
+    if finished {
+        race.start = StartSequence::Running;
+        if matches!(race.mode, Mode::Offline(_)) {
+            race.previous = race.current.clone();
+            return;
+        }
+    }
     let ready = match &race.mode {
         Mode::Offline(_) => true,
         Mode::Online(client) => client.started(),
@@ -272,7 +294,12 @@ fn tick(local: Res<LocalInput>, mut race: ResMut<Race>) {
         race.previous = race.current.clone();
         return;
     }
-    let input = local.0;
+    // Online transport/reconciliation keeps ticking after the world has stopped.
+    let input = if finished {
+        nfm_sim::input::Input::NEUTRAL
+    } else {
+        local.0
+    };
     race.previous = race.current.clone();
     let result = match &mut race.mode {
         Mode::Offline(session) => {

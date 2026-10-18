@@ -48,6 +48,10 @@ impl ProposalOutbox {
     pub fn rejected(&self) -> u64 {
         self.rejected
     }
+    pub fn finish(&mut self) {
+        self.pending.clear();
+        self.recent.clear();
+    }
 }
 
 /// Prediction policy shared by server substitutions and client guesses.
@@ -99,6 +103,7 @@ impl InputHistory {
 }
 
 pub(crate) struct InputTimeline {
+    closed: bool,
     next: u32,
     hz: u32,
     horizon: u32,
@@ -109,6 +114,7 @@ pub(crate) struct InputTimeline {
 impl InputTimeline {
     pub fn new(players: usize, hz: u32, horizon: u32) -> Self {
         Self {
+            closed: false,
             next: 0,
             hz,
             horizon,
@@ -119,6 +125,9 @@ impl InputTimeline {
     }
     pub fn next_frame(&self) -> u32 {
         self.next
+    }
+    pub fn close(&mut self) {
+        self.closed = true;
     }
     pub fn offer(
         &mut self,
@@ -136,7 +145,7 @@ impl InputTimeline {
                 InputReceipt::Conflict
             };
         }
-        if sample.frame < self.next.max(closed_before) {
+        if self.closed || sample.frame < self.next.max(closed_before) {
             return InputReceipt::Closed;
         }
         if sample.frame > self.next.saturating_add(self.horizon) {
@@ -205,6 +214,15 @@ mod tests {
         assert_eq!(timeline.offer(0, sample(0, 1), 1), InputReceipt::Accepted);
         assert_eq!(timeline.offer(1, sample(0, 2), 1), InputReceipt::Closed);
         assert_eq!(timeline.offer(0, sample(17, 1), 1), InputReceipt::TooEarly);
+    }
+    #[test]
+    fn closed_races_reject_new_controls_without_revoking_accepted_receipts() {
+        let mut timeline = InputTimeline::new(1, 30, 15);
+        timeline.offer(0, sample(0, 1), 0);
+        timeline.close();
+        assert_eq!(timeline.offer(0, sample(0, 1), 0), InputReceipt::Accepted);
+        assert_eq!(timeline.offer(0, sample(1, 1), 0), InputReceipt::Closed);
+        assert_eq!(timeline.finalize(), vec![sample(0, 1).input]);
     }
     #[test]
     fn missing_controls_hold_briefly_then_become_neutral() {

@@ -74,6 +74,9 @@ impl Authority {
     pub fn snapshot(&self) -> Snapshot {
         self.state.snapshot()
     }
+    pub fn is_finished(&self) -> bool {
+        self.state.is_finished()
+    }
     pub fn checkpoint(&self) -> (u32, u64) {
         (self.published.frame, self.published.digest())
     }

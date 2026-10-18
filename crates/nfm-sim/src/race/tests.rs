@@ -22,6 +22,35 @@ fn neutral(simulation: &mut Simulation) {
     simulation.step(vec![Input::NEUTRAL; simulation.player_count()]);
 }
 #[test]
+fn terminal_races_freeze_all_gameplay_and_restore_can_resume_a_speculative_finish() {
+    let mut simulation = Simulation::default();
+    let racing = simulation.snapshot();
+    for outcome in [
+        Outcome::Won {
+            player: PlayerId(0),
+            by: Victory::Race,
+        },
+        Outcome::Won {
+            player: PlayerId(1),
+            by: Victory::Elimination,
+        },
+        Outcome::Draw,
+    ] {
+        let mut finished = racing.clone();
+        finished.race.outcome = outcome;
+        simulation.restore(&finished);
+        for _ in 0..10 {
+            simulation.step([Input::from_bits(31).unwrap(); 2]);
+            finished.frame += 1;
+            assert_eq!(simulation.snapshot(), finished);
+        }
+    }
+    simulation.restore(&racing);
+    simulation.step([Input::from_bits(Input::UP).unwrap(); 2]);
+    assert!(!simulation.is_finished());
+    assert_ne!(simulation.snapshot().cars, racing.cars);
+}
+#[test]
 fn ordered_checkpoints_require_every_gate_and_complete_all_laps() {
     let mut simulation = Simulation::new(Track {
         checkpoints: vec![

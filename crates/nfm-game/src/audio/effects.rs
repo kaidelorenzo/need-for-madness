@@ -202,6 +202,9 @@ struct DesiredLoop {
 }
 
 fn desired_loops(race: &Race, names: &[String]) -> Option<Vec<DesiredLoop>> {
+    if race.is_finished() {
+        return None;
+    }
     let local = local_player(race)?;
     let local_car = race.current.cars.get(local)?;
     let local_position = audio_position(local_car);

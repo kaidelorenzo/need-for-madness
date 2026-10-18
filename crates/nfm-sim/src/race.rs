@@ -379,6 +379,9 @@ impl Simulation {
             entities,
         })
     }
+    /// Run one fixed tick. Terminal races retain all gameplay state while frame
+    /// numbers continue advancing for rollback delivery. Offline controllers can
+    /// stop calling this once `is_finished()` is true.
     /// # Panics
     /// Panics before advancing if inputs do not match the frozen human roster.
     /// AI inputs are generated inside the tick schedule.
@@ -399,6 +402,12 @@ impl Simulation {
             self.human_count(),
             "human input roster mismatch"
         );
+        if self.is_finished() {
+            // GGRS still needs consecutive frame numbers for delivery and replay.
+            // A terminal race never runs physics, rules, RNG, or AI again.
+            self.world.resource_mut::<Frame>().0 += 1;
+            return;
+        }
         self.world.resource_mut::<Controls>().0[..inputs.len()].clone_from_slice(inputs);
         self.world.resource_mut::<FixedStep>().0 = timing;
         self.schedule.run(&mut self.world);
@@ -406,6 +415,10 @@ impl Simulation {
     #[must_use]
     pub fn tick_hz(&self) -> u32 {
         self.world.resource::<TickRate>().0
+    }
+    #[must_use]
+    pub fn is_finished(&self) -> bool {
+        self.world.resource::<RaceState>().outcome.is_finished()
     }
     #[must_use]
     pub fn human_count(&self) -> usize {
