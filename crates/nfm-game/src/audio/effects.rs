@@ -102,10 +102,7 @@ fn audio_position(car: &CarSnapshot) -> Vec3 {
 struct OneShot;
 
 fn local_player(race: &Race) -> Option<usize> {
-    match &race.mode {
-        Mode::Offline(_) => Some(0),
-        Mode::Online(client) => client.player().map(usize::from),
-    }
+    race.mode.player()
 }
 // Presentation choice only: original CarDefine.enginsignature, in CAR_NAMES order.
 const BANKS: [u8; 16] = [0, 1, 2, 1, 0, 3, 2, 2, 1, 0, 3, 4, 1, 4, 0, 3];
@@ -435,27 +432,24 @@ fn events(
             ));
         }
     };
-    match &race.mode {
-        Mode::Offline(_) => {
-            emit(race.current.frame, &race.current.cars, &mut budget);
-        }
-        Mode::Online(client) => {
-            let Some(session) = client.session() else {
-                return;
-            };
-            let Some(confirmed) = session.confirmed_through() else {
-                return;
-            };
-            // GGRS retains a bounded set of snapshots. Consume available confirmed
-            // boundaries in order; never play speculative or re-simulated one-shots.
-            let end = confirmed.saturating_add(1);
-            let start = last_observed
-                .map_or(end.saturating_sub(255), |frame| frame.saturating_add(1))
-                .max(end.saturating_sub(255));
-            for frame in start..=end {
-                if let Some(snapshot) = session.confirmed_snapshot(frame) {
-                    emit(frame, &snapshot.cars, &mut budget);
-                }
+    if matches!(race.mode, Mode::Offline(_)) {
+        emit(race.current.frame, &race.current.cars, &mut budget);
+    } else {
+        let Some(session) = race.mode.session() else {
+            return;
+        };
+        let Some(confirmed) = session.confirmed_through() else {
+            return;
+        };
+        // Consume available confirmed boundaries in order; never play speculative
+        // or re-simulated one-shots. GGRS retains only bounded snapshot history.
+        let end = confirmed.saturating_add(1);
+        let start = last_observed
+            .map_or(end.saturating_sub(255), |frame| frame.saturating_add(1))
+            .max(end.saturating_sub(255));
+        for frame in start..=end {
+            if let Some(snapshot) = session.confirmed_snapshot(frame) {
+                emit(frame, &snapshot.cars, &mut budget);
             }
         }
     }

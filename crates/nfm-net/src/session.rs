@@ -15,6 +15,32 @@ use nfm_sim::{
     rollback::RollbackState,
 };
 
+/// Read-only presentation of applied network history, shared by both session modes.
+pub trait SessionView {
+    fn snapshot(&self) -> Snapshot;
+    fn confirmed_through(&self) -> Option<u32>;
+    fn confirmed_snapshot(&self, frame: u32) -> Option<Snapshot>;
+    fn official_snapshot(&self) -> Option<&Snapshot>;
+    fn is_finished(&self) -> bool {
+        self.official_snapshot()
+            .is_some_and(|snapshot| snapshot.race.outcome.is_finished())
+    }
+}
+impl SessionView for Session {
+    fn snapshot(&self) -> Snapshot {
+        self.snapshot()
+    }
+    fn confirmed_through(&self) -> Option<u32> {
+        self.confirmed_through()
+    }
+    fn confirmed_snapshot(&self, frame: u32) -> Option<Snapshot> {
+        self.confirmed_snapshot(frame)
+    }
+    fn official_snapshot(&self) -> Option<&Snapshot> {
+        self.official_snapshot()
+    }
+}
+
 pub struct Session {
     inner: P2PSession<AuthorityConfig>,
     state: RollbackState,

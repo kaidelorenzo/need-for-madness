@@ -229,7 +229,7 @@ impl Server {
                     }
                 }
             }
-            Packet::AuthorityGgrs {
+            Packet::Ggrs {
                 session,
                 player,
                 nonce,

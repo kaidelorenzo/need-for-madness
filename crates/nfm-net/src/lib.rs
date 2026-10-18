@@ -1,5 +1,6 @@
 //! Authoritative input publication and cooperative prediction over UDP.
 //! Complete physics snapshots stay local.
+pub mod casual;
 pub mod client;
 pub mod config;
 pub mod protocol;
@@ -31,6 +32,8 @@ pub enum Error {
     ContentMismatch,
     #[error("peer slot exceeds protocol capacity")]
     InvalidPeerSlot,
+    #[error("invalid casual match configuration: {0}")]
+    InvalidCasual(&'static str),
     #[error("GGRS message exceeds the transport budget")]
     MessageTooLarge,
     #[error("authority endpoint {0} disconnected; restart the race")]

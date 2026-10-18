@@ -1,0 +1,301 @@
+use nfm_net::{
+    casual::Peer,
+    config::Casual,
+    protocol::{MAX_PACKET, Packet},
+    session::SessionView,
+};
+use nfm_sim::{definition::RaceDefinition, input::Input, race::Simulation, roster::PlayerCount};
+use std::{
+    io,
+    net::{SocketAddr, UdpSocket},
+    time::{Duration, Instant},
+};
+
+fn socket() -> UdpSocket {
+    let socket = UdpSocket::bind("127.0.0.1:0").unwrap();
+    socket.set_nonblocking(true).unwrap();
+    socket
+}
+
+// Actual UDP peers behind test-only endpoint forwarding. Packets keep their
+// advertised source identity; faults are deterministic datagram operations.
+struct Mesh {
+    endpoints: Vec<UdpSocket>,
+    destinations: Vec<SocketAddr>,
+    queued: Vec<(usize, usize, Vec<u8>)>,
+    sequence: usize,
+    lossy: bool,
+}
+impl Mesh {
+    fn peers(definitions: &[RaceDefinition]) -> (Self, Vec<Peer>) {
+        let endpoints = (0..definitions.len()).map(|_| socket()).collect::<Vec<_>>();
+        let sockets = (0..definitions.len()).map(|_| socket()).collect::<Vec<_>>();
+        let advertised = endpoints
+            .iter()
+            .map(|socket| socket.local_addr().unwrap())
+            .collect::<Vec<_>>();
+        let destinations = sockets
+            .iter()
+            .map(|socket| socket.local_addr().unwrap())
+            .collect();
+        let peers = sockets
+            .into_iter()
+            .enumerate()
+            .map(|(slot, socket)| {
+                Peer::with_socket(
+                    Casual {
+                        bind: socket.local_addr().unwrap(),
+                        player: u8::try_from(slot).unwrap(),
+                        peers: advertised.clone(),
+                        match_id: 100,
+                    },
+                    &definitions[slot],
+                    u64::try_from(slot).unwrap() + 1,
+                    socket,
+                )
+                .unwrap()
+            })
+            .collect();
+        (
+            Self {
+                endpoints,
+                destinations,
+                queued: Vec::new(),
+                sequence: 0,
+                lossy: false,
+            },
+            peers,
+        )
+    }
+    fn pump(&mut self) {
+        for (source, destination, bytes) in std::mem::take(&mut self.queued).into_iter().rev() {
+            self.endpoints[source]
+                .send_to(&bytes, self.destinations[destination])
+                .unwrap();
+        }
+        for (destination, endpoint) in self.endpoints.iter().enumerate() {
+            let mut buffer = [0; MAX_PACKET + 1];
+            loop {
+                let (len, address) = match endpoint.recv_from(&mut buffer) {
+                    Ok(packet) => packet,
+                    Err(error) if error.kind() == io::ErrorKind::WouldBlock => break,
+                    Err(error) => panic!("{error}"),
+                };
+                let source = self
+                    .destinations
+                    .iter()
+                    .position(|peer| *peer == address)
+                    .unwrap();
+                let gameplay =
+                    matches!(Packet::decode(&buffer[..len]).unwrap(), Packet::Ggrs { .. });
+                self.sequence += 1;
+                if self.lossy && gameplay && self.sequence.is_multiple_of(5) {
+                    continue;
+                }
+                self.queued
+                    .push((source, destination, buffer[..len].to_vec()));
+                if self.lossy && gameplay && self.sequence.is_multiple_of(7) {
+                    self.queued
+                        .push((source, destination, buffer[..len].to_vec()));
+                }
+            }
+        }
+    }
+}
+fn pump(mesh: &mut Mesh, peers: &mut [Peer], now: Instant) {
+    for _ in 0..3 {
+        mesh.pump();
+        for peer in &mut *peers {
+            peer.poll_at(now).unwrap();
+        }
+    }
+}
+fn synchronize(mesh: &mut Mesh, peers: &mut [Peer]) -> Instant {
+    let deadline = Instant::now() + Duration::from_secs(10);
+    let mut now = Instant::now();
+    while !peers.iter().all(Peer::started) {
+        pump(mesh, peers, now);
+        now += Duration::from_millis(20);
+        assert!(
+            Instant::now() < deadline,
+            "casual synchronization timed out"
+        );
+        std::thread::sleep(Duration::from_millis(1));
+    }
+    now
+}
+fn input(frame: u32, player: usize) -> Input {
+    Input::from_bits(
+        if (frame / 9 + u32::try_from(player).unwrap()).is_multiple_of(2) {
+            Input::UP
+        } else {
+            Input::UP | Input::RIGHT
+        },
+    )
+    .unwrap()
+}
+
+#[test]
+fn serverless_mesh_replays_late_inputs_and_converges_with_packet_faults() {
+    for humans in [2, 3] {
+        let definition = nfm_content::RaceOptions {
+            bots: 1,
+            tick_hz: 60,
+            ..Default::default()
+        }
+        .load(PlayerCount::new(humans).unwrap())
+        .unwrap();
+        let (mut mesh, mut peers) = Mesh::peers(&vec![(*definition).clone(); humans]);
+        let mut now = synchronize(&mut mesh, &mut peers);
+        // The first peer predicts remote controls before their owner submits them.
+        for _ in 0..6 {
+            let controls = input(peers[0].frame(), 0);
+            peers[0].advance(controls).unwrap();
+        }
+        mesh.lossy = true;
+        let target = 70;
+        let mut reference = Simulation::from_definition(&definition);
+        for frame in 0..target {
+            reference.step(
+                (0..humans)
+                    .map(|slot| input(frame, slot))
+                    .collect::<Vec<_>>(),
+            );
+        }
+        let deadline = Instant::now() + Duration::from_secs(20);
+        while !peers
+            .iter()
+            .all(|peer| peer.confirmed_snapshot(target).is_some())
+        {
+            for (slot, peer) in peers.iter_mut().enumerate() {
+                if peer.confirmed_snapshot(target).is_none() {
+                    peer.advance(input(peer.frame(), slot)).unwrap();
+                }
+            }
+            pump(&mut mesh, &mut peers, now);
+            now += Duration::from_millis(17);
+            assert!(Instant::now() < deadline, "casual frames did not confirm");
+            std::thread::sleep(Duration::from_millis(1));
+        }
+        assert!(peers[0].rollbacks() > 0);
+        for peer in &peers {
+            assert_eq!(
+                peer.confirmed_snapshot(target).unwrap(),
+                reference.snapshot()
+            );
+        }
+    }
+}
+
+#[test]
+fn prediction_stalls_preserve_the_first_captured_input_then_resume() {
+    let definition = RaceDefinition::practice(PlayerCount::default());
+    let (mut mesh, mut peers) = Mesh::peers(&[definition.clone(), definition.clone()]);
+    let mut now = synchronize(&mut mesh, &mut peers);
+    let up = Input::from_bits(Input::UP).unwrap();
+    let right = Input::from_bits(Input::UP | Input::RIGHT).unwrap();
+    for _ in 0..40 {
+        peers[0].advance(up).unwrap();
+    }
+    let stalled = peers[0].frame();
+    assert!(stalled > 0 && stalled < 40);
+    for _ in 0..5 {
+        assert!(!peers[0].advance(Input::NEUTRAL).unwrap());
+        assert_eq!(peers[0].frame(), stalled);
+    }
+    let target = stalled + 10;
+    let deadline = Instant::now() + Duration::from_secs(10);
+    while !peers
+        .iter()
+        .all(|peer| peer.confirmed_snapshot(target).is_some())
+    {
+        for (slot, peer) in peers.iter_mut().enumerate() {
+            if peer.confirmed_snapshot(target).is_none() {
+                peer.advance(if slot == 0 { Input::NEUTRAL } else { right })
+                    .unwrap();
+            }
+        }
+        pump(&mut mesh, &mut peers, now);
+        now += Duration::from_millis(20);
+        assert!(Instant::now() < deadline);
+    }
+    let mut reference = Simulation::from_definition(&definition);
+    for frame in 0..target {
+        reference.step([if frame <= stalled { up } else { Input::NEUTRAL }, right]);
+    }
+    for peer in &peers {
+        assert_eq!(
+            peer.confirmed_snapshot(target).unwrap(),
+            reference.snapshot()
+        );
+    }
+}
+
+#[test]
+fn casual_content_mismatches_cannot_start() {
+    let original = RaceDefinition::practice(PlayerCount::default());
+    let painted = original
+        .clone()
+        .with_paint(&[nfm_sim::definition::CarPaint {
+            primary: Some([1, 2, 3]),
+            secondary: None,
+        }])
+        .unwrap();
+    let (mut mesh, mut peers) = Mesh::peers(&[original, painted]);
+    let now = Instant::now();
+    let mut rejected = false;
+    for step in 0..10 {
+        mesh.pump();
+        for peer in &mut peers {
+            if let Err(error) = peer.poll_at(now + Duration::from_millis(step * 100)) {
+                assert!(matches!(error, nfm_net::Error::ContentMismatch));
+                rejected = true;
+            }
+            assert!(!peer.started());
+            assert_eq!(peer.frame(), 0);
+        }
+    }
+    assert!(rejected);
+}
+
+#[test]
+fn a_peer_win_is_final_only_after_inputs_are_confirmed_and_then_freezes_gameplay() {
+    use nfm_sim::race::{Axis, Checkpoint};
+    let base = RaceDefinition::practice(PlayerCount::default());
+    let mut track = base.track().clone();
+    track.checkpoints = vec![Checkpoint {
+        x: -300,
+        y: 250,
+        z: 0,
+        axis: Axis::Z,
+    }];
+    track.laps = 1;
+    let definition = RaceDefinition::new(track, base.cars().to_vec(), 0).unwrap();
+    let (mut mesh, mut peers) = Mesh::peers(&[definition.clone(), definition]);
+    let mut now = synchronize(&mut mesh, &mut peers);
+    peers[0].advance(Input::NEUTRAL).unwrap();
+    assert!(peers[0].snapshot().race.outcome.is_finished());
+    assert!(!peers[0].is_finished());
+    let deadline = Instant::now() + Duration::from_secs(10);
+    while !peers.iter().all(SessionView::is_finished) {
+        for peer in &mut peers {
+            peer.advance(Input::NEUTRAL).unwrap();
+        }
+        pump(&mut mesh, &mut peers, now);
+        now += Duration::from_millis(20);
+        assert!(Instant::now() < deadline);
+    }
+    let result = peers[0].official_snapshot().unwrap().race.clone();
+    let final_cars = peers[0].snapshot().cars;
+    for _ in 0..12 {
+        for peer in &mut peers {
+            peer.advance(Input::from_bits(31).unwrap()).unwrap();
+        }
+        pump(&mut mesh, &mut peers, now);
+        now += Duration::from_millis(20);
+    }
+    for peer in &peers {
+        assert_eq!(peer.snapshot().cars, final_cars);
+        assert_eq!(peer.official_snapshot().unwrap().race, result);
+    }
+}

@@ -1,5 +1,42 @@
 //! Match-wide routing policy for cooperative input exchange.
 use nfm_sim::roster::PlayerCount;
+use std::net::SocketAddr;
+
+/// Explicit full-mesh endpoints in player-slot order, including this machine.
+#[derive(Clone, Debug, PartialEq, Eq, serde::Deserialize)]
+#[serde(deny_unknown_fields)]
+pub struct Casual {
+    pub bind: SocketAddr,
+    pub player: u8,
+    pub peers: Vec<SocketAddr>,
+    /// Change between matches to reject packets from earlier races.
+    pub match_id: u64,
+}
+impl Casual {
+    /// # Errors
+    /// Rejects ambiguous slots, invalid endpoints and invalid rosters.
+    pub fn validate(&self) -> Result<PlayerCount, &'static str> {
+        let players =
+            PlayerCount::new(self.peers.len()).map_err(|_| "casual needs 2..256 peers")?;
+        if players.get() < 2 || usize::from(self.player) >= players.get() {
+            return Err("casual needs 2..256 peers and a valid local player slot");
+        }
+        if self.bind.port() == 0
+            || self.peers.iter().enumerate().any(|(index, address)| {
+                address.port() == 0
+                    || address.ip().is_unspecified()
+                    || address.ip().is_multicast()
+                    || address.is_ipv4() != self.bind.is_ipv4()
+                    || self.peers[..index].contains(address)
+            })
+        {
+            return Err(
+                "casual needs a nonzero bind port and unique reachable peer addresses in the same address family",
+            );
+        }
+        Ok(players)
+    }
+}
 #[derive(Clone, Copy, Debug, Default, PartialEq, Eq, serde::Serialize, serde::Deserialize)]
 #[serde(rename_all = "snake_case")]
 pub enum Routing {

@@ -27,6 +27,7 @@ pub struct Config {
 #[serde(default, deny_unknown_fields)]
 pub struct Client {
     pub connect: Option<SocketAddr>,
+    pub casual: Option<nfm_net::config::Casual>,
     pub players: Option<PlayerCount>,
     pub music: Music,
     pub effects: Effects,
@@ -220,6 +221,17 @@ impl Config {
             return Err(Error::Invalid(
                 "client.players is offline only; online rosters are negotiated",
             ));
+        }
+        if let Some(casual) = &config.client.casual {
+            if config.client.connect.is_some() || config.client.players.is_some() {
+                return Err(Error::Invalid(
+                    "client.casual cannot be combined with connect or players",
+                ));
+            }
+            let humans = casual.validate().map_err(Error::Invalid)?;
+            if humans.get() + bots > 256 {
+                return Err(Error::Invalid("humans plus bots must fit 1..256 car slots"));
+            }
         }
         Ok(config)
     }

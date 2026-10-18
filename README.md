@@ -242,8 +242,8 @@ volume = 0.7 # Linear gain, 0..1; independent of music.
 Network event sounds wait for confirmed saved simulation boundaries and are never
 replayed by rollback. GGRS retains bounded history, so a long stall can skip brief
 intermediate events; checkpoints and repairs are detected from accumulated state.
-One-shot voices are capped at eight. Countdown samples are bundled but unused:
-the current race starts immediately, without a countdown phase.
+One-shot voices are capped at eight. Original voice samples accompany the
+three-second countdown, which waits for network synchronization in online modes.
 
 Linux builds need ALSA development files (`libasound2-dev` on Debian/Ubuntu).
 Install these with your distribution’s package manager before building.
@@ -280,7 +280,7 @@ immediately and replay when canonical controls arrive. Configure
 The server runs the finalized simulation. Clients verify complete confirmed state
 against its digests, and online result overlays use that verified state. GGRS
 handles complete-state rollback and canonical-stream reliability; physics snapshots
-stay local. Protocol 12 requires matching builds. See
+stay local. Protocol 13 requires matching builds. See
 [Networking](docs/networking.md) for ownership, deadlines, and transport details.
 
 Use `RUST_LOG=nfm_net=debug,info` for connection diagnostics. Both executables use
@@ -293,6 +293,51 @@ The roster stays fixed for a match. The 256-player limit is a format capacity,
 not a performance guarantee; collisions and direct peer traffic scale
 quadratically. Authentication, matchmaking, disconnect recovery, state
 resynchronization, and in-progress joining are not implemented.
+
+### Casual peer-to-peer (no authority server)
+
+For a cooperative casual match, launch these in separate terminals:
+
+```sh
+cargo run --locked -p nfm-game -- examples/races/casual-1.toml
+cargo run --locked -p nfm-game -- examples/races/casual-2.toml
+```
+
+No `nfm-server` process is involved. Each player sends their own inputs directly
+to every other player. GGRS predicts missing inputs and rolls back on receipt of
+the actual inputs. There is no authority acceptance window or discarded late
+input. If a peer falls behind beyond the prediction window, everyone can stall
+until it catches up; disconnects and desyncs stop the match rather than electing
+an authority or changing its roster.
+
+The race settings, including bots and paint, must match on all clients. Each
+client has different local connection settings:
+
+```toml
+[client.casual]
+bind = "0.0.0.0:7000"
+player = 0
+match_id = 42
+peers = ["192.168.1.10:7000", "192.168.1.20:7000"]
+```
+
+`peers` lists **every human endpoint, including yourself**, in the same order on
+all machines. `player` is your zero-based index in that list; bots occupy later
+simulation slots and have no endpoints. `bind` is the local UDP interface/port;
+the listed endpoint is the address reachable by other players. Use a unique
+`match_id` for each new match, shared by all participants. Do not combine
+`client.casual` with `client.connect` or `client.players`.
+
+Clients check race content and slot identity before synchronizing GGRS, then
+count down automatically. Everyone simulates race outcomes; result overlays and
+driving-input shutdown wait until the deciding inputs are confirmed. Periodic
+GGRS state checksums detect divergence. Continuous audio follows prediction;
+one-shots follow confirmed history just as in authoritative mode.
+
+All endpoints need direct UDP reachability. Localhost, LAN, and reachable VPN
+addresses work; Internet play requires suitable routing/port forwarding. There
+is no automatic NAT traversal, relay fallback, lobby, or late joining in this
+mode. For players who cannot connect directly, use the authoritative relay mode.
 
 ## Testing without graphics
 

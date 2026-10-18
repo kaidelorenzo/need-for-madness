@@ -714,10 +714,7 @@ fn camera(
     fixed: Res<Time<Fixed>>,
     mut cameras: Query<(&mut Transform, &mut ChaseCamera, &mut ImpactShake)>,
 ) {
-    let player = match &race.mode {
-        Mode::Offline(_) => 0,
-        Mode::Online(c) => usize::from(c.player().unwrap_or(0)),
-    };
+    let player = race.mode.player().unwrap_or(0);
     let player = PlayerId(u8::try_from(player).unwrap_or(u8::MAX));
     let id = usize::from(player.0);
     let Some(current) = race.current.cars.get(id) else {
@@ -769,15 +766,12 @@ fn follow_transform(target: Vec3, yaw: f32) -> Transform {
         )
 }
 pub(super) fn hud(race: Res<Race>, track: Res<Track>, mut text: Query<&mut Text, With<RaceHud>>) {
-    let player = match &race.mode {
-        Mode::Offline(_) => 0,
-        Mode::Online(c) => usize::from(c.player().unwrap_or(0)),
-    };
+    let player = race.mode.player().unwrap_or(0);
     let car = &race.current.cars[player.min(race.current.cars.len() - 1)];
     let status = if let Some(error) = &race.error {
         format!("Connection stopped: {error}")
-    } else if let Mode::Online(c) = &race.mode {
-        if c.started() {
+    } else if !matches!(race.mode, Mode::Offline(_)) {
+        if race.mode.ready() {
             format!("Player {}", player + 1)
         } else {
             "Waiting for all drivers...".into()
@@ -1490,10 +1484,7 @@ fn animate_finish_overlays(
     track: Res<Track>,
     mut overlays: Query<(&mut Visibility, &FinishOverlay)>,
 ) {
-    let local = match &race.mode {
-        Mode::Offline(_) => 0,
-        Mode::Online(client) => usize::from(client.player().unwrap_or(0)),
-    };
+    let local = race.mode.player().unwrap_or(0);
     let visible = race.current.cars.get(local).is_some_and(|car| {
         car.progress.completed_laps + 1 == track.laps
             && car.progress.next_checkpoint + 1 == track.checkpoints.len()

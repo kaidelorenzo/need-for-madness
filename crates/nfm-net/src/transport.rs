@@ -24,7 +24,7 @@ pub(crate) fn fragments(
         .chunks(PAYLOAD_BYTES)
         .enumerate()
         .map(|(part, payload)| {
-            Ok(crate::protocol::Packet::AuthorityGgrs {
+            Ok(crate::protocol::Packet::Ggrs {
                 session,
                 player,
                 nonce,
@@ -264,7 +264,7 @@ mod ggrs_tests {
                     let chunks = bytes.chunks(PAYLOAD_BYTES).collect::<Vec<_>>();
                     sequence += 1;
                     for (part, chunk) in chunks.iter().enumerate().rev() {
-                        let packet = Packet::AuthorityGgrs {
+                        let packet = Packet::Ggrs {
                             session: 1,
                             player: target,
                             nonce: 2,
@@ -273,7 +273,7 @@ mod ggrs_tests {
                             parts: u8::try_from(chunks.len()).unwrap(),
                             payload: chunk.to_vec(),
                         };
-                        let Packet::AuthorityGgrs {
+                        let Packet::Ggrs {
                             message: id,
                             part,
                             parts,

@@ -140,9 +140,9 @@ pub(super) fn animate(
 fn current_result(race: &Race) -> Option<(ResultKey, usize)> {
     let (local, snapshot) = match &race.mode {
         Mode::Offline(_) => (0, &race.current),
-        Mode::Online(client) => (
-            usize::from(client.player()?),
-            client.session()?.official_snapshot()?,
+        _ => (
+            race.mode.player()?,
+            race.mode.session()?.official_snapshot()?,
         ),
     };
     let car = snapshot.cars.get(local)?;

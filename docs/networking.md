@@ -1,4 +1,32 @@
-# Authoritative inputs with GGRS rollback
+# Network sessions with GGRS rollback
+
+## Casual serverless sessions
+
+`casual::Peer` uses standard GGRS `P2PSession<RaceConfig>`. Each process registers
+one local player and every other human as remote. A static ordered endpoint list
+defines slots; bots are simulation-only. UDP hello packets check slot identity,
+match ID, process nonce, and the shared race fingerprint before GGRS starts.
+All peers must acknowledge compatible content before that peer synchronizes.
+Hello retransmission continues so startup order and dropped discovery packets
+do not require a coordinator. A changed process nonce stops an existing match.
+
+The existing bounded socket bridge and fragmentation carry GGRS messages.
+There is no input proposal timeline, authority clock, canonical marker or
+acceptance deadline. GGRS owns delivery, prediction, save/load/replay, and input
+confirmation. Captured local controls remain immutable across prediction stalls;
+wait recommendations pace faster peers. The prediction budget is about 500 ms,
+as in authoritative clients. Losing a peer can stall the mesh; a GGRS disconnect
+or checksum mismatch stops it. No roster migration or state recovery is attempted.
+
+`session::SessionView` exposes applied history to presentation for both network
+modes. A casual official snapshot means all deciding inputs are confirmed and
+applied locally; it has no server digest. Periodic GGRS checksums detect divergent
+confirmed simulation. Results and input shutdown use confirmed outcomes, while
+continuous audio follows prediction and one-shots consume confirmed history.
+The complete deterministic simulation, RNG, AI, rules and rollback adapter are
+shared with the authoritative path. See the README's casual examples to launch.
+
+## Authoritative sessions
 
 The server owns the canonical input timeline and runs the finalized race.
 Clients immediately predict every human driver and the interacting physics world.
@@ -118,11 +146,12 @@ match authoritative after the server disappears. Direct endpoints must be
 reachable; ICE/STUN/TURN and automatic relay fallback are not implemented.
 Nonces correlate cooperative peers; they are not cryptographic authentication.
 
-Protocol **12** uses an `NFMR`/version envelope and Serde/Postcard packets.
+Protocol **13** uses an `NFMR`/version envelope and Serde/Postcard packets.
 Discovery uses `Hello`, `Welcome`, `Ready`, `PeerQuery`, and `PeerInfo`.
 `Inputs` carries at most 32 samples; `Receipt` acknowledges an individual record;
-`Clock` carries timeline/digest metadata. `AuthorityGgrs` carries bounded GGRS
-fragments between a client and the server. Matching builds are required.
+`Clock` carries timeline/digest metadata. `CasualHello` handles serverless content
+agreement. `Ggrs` carries bounded GGRS fragments between authority endpoints or
+casual peers. Matching builds are required.
 
 Datagrams have a 1,200-byte limit; GGRS messages use up to sixteen 1,024-byte
 fragments. Reassembly keeps at most four incomplete messages per endpoint.
@@ -136,6 +165,10 @@ format limit, not a performance qualification.
 `Simulation` and `SyncTest` run the real physics without graphics. Network tests
 use real localhost UDP sockets and full race snapshots, including original
 tracks, mixed cars, deterministic bots, both routing modes, and packet faults.
+Casual tests cover two- and three-peer meshes, prediction stalls with immutable
+local controls, rollback after delayed inputs, content mismatches, and confirmed
+race-end freezing. A headless Bevy test launches casual clients through the
+application's network polling, countdown and fixed-step driving schedules.
 `Server::poll(now)`, `Client::poll_at(now)`, and `Client::advance_at(input, now)`
 let a Rust test control deadlines explicitly instead of depending on CPU speed.
 Ordinary clients use the convenience methods backed by `Instant::now()`.

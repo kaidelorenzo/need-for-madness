@@ -57,8 +57,7 @@ impl LossyLink {
                     }
                 };
                 let packet = Packet::decode(&buffer[..len]).unwrap();
-                let gameplay =
-                    matches!(packet, Packet::AuthorityGgrs { .. } | Packet::Inputs { .. });
+                let gameplay = matches!(packet, Packet::Ggrs { .. } | Packet::Inputs { .. });
                 self.sequence += 1;
                 if gameplay && self.sequence.is_multiple_of(4) {
                     continue;

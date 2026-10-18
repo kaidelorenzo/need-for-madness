@@ -4,6 +4,31 @@ use nfm_net::config::Routing;
 use std::path::Path;
 
 #[test]
+fn casual_configuration_is_explicit_and_excludes_other_connection_modes() {
+    let source = r#"
+[client.casual]
+bind = "0.0.0.0:7000"
+player = 0
+match_id = 42
+peers = ["127.0.0.1:7000", "127.0.0.1:7001"]
+"#;
+    let config = Config::parse(source).unwrap();
+    assert_eq!(config.client.casual.unwrap().validate().unwrap().get(), 2);
+    for invalid in [
+        source.replace("player = 0", "player = 2"),
+        source.replace("0.0.0.0:7000", "0.0.0.0:0"),
+        source.replace("7001", "7000"),
+        source.replace("127.0.0.1:7001", "0.0.0.0:7001"),
+        source.replace("127.0.0.1:7001", "[::1]:7001"),
+        source.replace("player = 0", "player = 0\ntypo = 1"),
+        format!("[client]\nconnect = '127.0.0.1:3456'\n{source}"),
+        format!("[client]\nplayers = 2\n{source}"),
+    ] {
+        assert!(Config::parse(&invalid).is_err(), "{invalid}");
+    }
+}
+
+#[test]
 fn paint_configuration_covers_shared_schemes_and_ordered_human_and_bot_slots() {
     use nfm_sim::{definition::CarPaint, race::PlayerId, roster::PlayerCount};
     let config = Config::parse(
@@ -100,6 +125,8 @@ fn defaults_and_repository_examples_load() {
         "examples/races/multiplayer.toml",
         "examples/races/solo.toml",
         "examples/races/offline.toml",
+        "examples/races/casual-1.toml",
+        "examples/races/casual-2.toml",
     ] {
         let config = Config::load(
             &Path::new(env!("CARGO_MANIFEST_DIR"))
@@ -107,7 +134,9 @@ fn defaults_and_repository_examples_load() {
                 .join(file),
         )
         .unwrap();
-        let players = if config.client.connect.is_some() {
+        let players = if let Some(casual) = config.client.casual {
+            casual.validate().unwrap()
+        } else if config.client.connect.is_some() {
             config.server.players
         } else {
             config

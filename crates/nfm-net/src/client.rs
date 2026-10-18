@@ -134,7 +134,7 @@ impl Client {
                 continue;
             };
             match packet {
-                packet @ Packet::AuthorityGgrs { .. } => self.receive_message(packet, address),
+                packet @ Packet::Ggrs { .. } => self.receive_message(packet, address),
                 packet @ Packet::Inputs { .. } => self.receive_hints(packet, address),
                 _ if address == self.server => self.receive_server(&packet, now)?,
                 _ => {}
@@ -244,7 +244,7 @@ impl Client {
         Ok(())
     }
     fn receive_message(&mut self, packet: Packet, address: SocketAddr) {
-        let Packet::AuthorityGgrs {
+        let Packet::Ggrs {
             session,
             player,
             nonce,

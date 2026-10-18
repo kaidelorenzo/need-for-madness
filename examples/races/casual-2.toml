@@ -1,0 +1,19 @@
+# Same race, roster, peer order and match ID as casual-1.toml; different local slot.
+[race]
+stage = "1"
+cars = ["formula7", "king", "radicalone", "drmonster"]
+bots = 2
+seed = 42
+tick_hz = 60
+paint = [
+    { primary = [237, 86, 75] },
+    { primary = [76, 190, 119] },
+    {},
+    {},
+]
+
+[client.casual]
+bind = "127.0.0.1:7001"
+player = 1
+match_id = 1
+peers = ["127.0.0.1:7000", "127.0.0.1:7001"]

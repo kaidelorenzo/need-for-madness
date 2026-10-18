@@ -19,7 +19,7 @@
 | `nfm-content` | Embedded catalog, asset-directory/custom-file I/O, shared selection options |
 | `nfm-config` | Shared TOML configuration, validation, and file-relative content paths |
 | `nfm-server` | Coordinator executable |
-| `nfm-net` | Authoritative input finalization, GGRS predictive receivers, discovery, direct/relay hints |
+| `nfm-net` | Authoritative input finalization, GGRS predictive receivers, casual peer sessions, discovery, direct/relay hints |
 | `nfm-game` | Asynchronous Bevy asset loading, race lifecycle, keyboard sampling, rendering, audio playback, camera, HUD |
 | `nfm-tools` | Java reference fixture generation and comparison |
 
@@ -64,7 +64,10 @@ The server runs the finalized simulation and publishes immutable input streams
 through GGRS. Client adapters resolve speculative controls from tick-indexed
 history; GGRS schedules complete-state replay. Direct and relay modes differ
 only in the delivery of prediction hints. Official result overlays use confirmed
-state verified against server digests. See [Networking](networking.md) for module
+state verified against server digests. Casual sessions instead use ordinary GGRS
+local/remote input ownership in a serverless mesh, with results based on confirmed
+inputs. Both adapters expose applied history through `SessionView`, keeping
+camera, results and audio independent of input ownership. See [Networking](networking.md) for module
 ownership, acceptance deadlines, and bounded histories. Physics snapshots stay
 local.
 
@@ -193,7 +196,7 @@ Probabilistic source events are converted to the configured tick duration and
 evaluated within ordinary ticks; simulation timing never depends on a wall clock.
 
 The renderer consumes loaded object models and snapshot car geometry/wheels.
-Player slots select deterministic paint palettes, applied only to semantic paint
+Player slots select configured paint overrides, applied only to semantic paint
 channels while damaged vertex geometry continues to update normally.
 Track mesh construction gives later overlapping coplanar polygons a small visual
 layer offset, preserving RAD road markings without changing source geometry or

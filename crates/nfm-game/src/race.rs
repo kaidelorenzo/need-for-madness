@@ -4,7 +4,12 @@
 use crate::content::{CarAsset, SelectionPaths, StageAsset};
 use crate::input::LocalInput;
 use bevy::{asset::LoadState, prelude::*};
-use nfm_net::{client::Client, session::Session};
+use nfm_net::{
+    casual::Peer,
+    client::Client,
+    config::Casual,
+    session::{Session, SessionView},
+};
 use nfm_sim::{
     race::{Simulation, Snapshot, Track},
     roster::PlayerCount,
@@ -27,12 +32,37 @@ pub(super) struct Race {
 pub(super) enum Mode {
     Offline(Box<Simulation>),
     Online(Box<Client>),
+    Casual(Box<Peer>),
 }
 impl Race {
     pub(super) fn is_finished(&self) -> bool {
         match &self.mode {
             Mode::Offline(_) => self.current.race.outcome.is_finished(),
-            Mode::Online(client) => client.session().is_some_and(Session::is_finished),
+            _ => self.mode.session().is_some_and(SessionView::is_finished),
+        }
+    }
+}
+
+impl Mode {
+    pub(super) fn session(&self) -> Option<&dyn SessionView> {
+        match self {
+            Self::Offline(_) => None,
+            Self::Online(client) => client.session().map(|session| session as &dyn SessionView),
+            Self::Casual(peer) => Some(peer.as_ref()),
+        }
+    }
+    pub(super) fn player(&self) -> Option<usize> {
+        match self {
+            Self::Offline(_) => Some(0),
+            Self::Online(client) => client.player().map(usize::from),
+            Self::Casual(peer) => Some(usize::from(peer.player())),
+        }
+    }
+    pub(super) fn ready(&self) -> bool {
+        match self {
+            Self::Offline(_) => true,
+            Self::Online(client) => client.started(),
+            Self::Casual(peer) => peer.started(),
         }
     }
 }
@@ -101,6 +131,7 @@ impl StartSequence {
 pub(super) struct RacePlugin {
     pub options: nfm_content::RaceOptions,
     pub server: Option<SocketAddr>,
+    pub casual: Option<Casual>,
     pub players: Option<PlayerCount>,
 }
 #[derive(SystemSet, Debug, Clone, PartialEq, Eq, Hash)]
@@ -218,21 +249,30 @@ impl RacePlugin {
         let selection = self
             .options
             .assemble(track, cars, self.options.selection_humans()?)?;
-        let players = self
-            .players
-            .map_or_else(|| self.options.selection_humans(), Ok)?;
-        if self.server.is_none() && players.get() != 1 {
+        let players = if let Some(casual) = &self.casual {
+            casual.validate().map_err(std::io::Error::other)?
+        } else {
+            self.players
+                .map_or_else(|| self.options.selection_humans(), Ok)?
+        };
+        if self.server.is_none() && self.casual.is_none() && players.get() != 1 {
             return Err("offline play supports one human; use race.bots for opponents".into());
         }
         let definition = Arc::new(selection.for_humans(players)?);
         let initial = Simulation::from_definition(&definition).snapshot();
-        let mode = if let Some(server) = self.server {
+        let mode = if let Some(casual) = &self.casual {
+            let nonce = u64::try_from(SystemTime::now().duration_since(UNIX_EPOCH)?.as_micros())?;
+            Mode::Casual(Box::new(Peer::bind(casual.clone(), &definition, nonce)?))
+        } else if let Some(server) = self.server {
             let nonce = u64::try_from(SystemTime::now().duration_since(UNIX_EPOCH)?.as_micros())?;
             Mode::Online(Box::new(Client::with_definition(server, nonce, selection)?))
         } else {
             Mode::Offline(Box::new(Simulation::from_definition(&definition)))
         };
-        let start = StartSequence::new(self.server.is_some(), definition.tick_hz());
+        let start = StartSequence::new(
+            self.server.is_some() || self.casual.is_some(),
+            definition.tick_hz(),
+        );
         Ok(Race {
             mode,
             previous: initial.clone(),
@@ -245,6 +285,13 @@ impl RacePlugin {
 }
 fn poll_network(mut race: ResMut<Race>) {
     if race.error.is_some() {
+        return;
+    }
+    if let Mode::Casual(peer) = &mut race.mode {
+        if let Err(error) = peer.poll() {
+            error!(%error, "casual race stopped");
+            race.error = Some(error.to_string());
+        }
         return;
     }
     let current_players = race.current.cars.len() - race.definition.bot_count();
@@ -285,10 +332,7 @@ fn tick(local: Res<LocalInput>, mut race: ResMut<Race>) {
             return;
         }
     }
-    let ready = match &race.mode {
-        Mode::Offline(_) => true,
-        Mode::Online(client) => client.started(),
-    };
+    let ready = race.mode.ready();
     let tick_hz = race.definition.tick_hz();
     if !race.start.advance(ready, tick_hz) {
         race.previous = race.current.clone();
@@ -307,6 +351,7 @@ fn tick(local: Res<LocalInput>, mut race: ResMut<Race>) {
             Ok(true)
         }
         Mode::Online(client) => client.advance(input).map_err(std::io::Error::other),
+        Mode::Casual(peer) => peer.advance(input).map_err(std::io::Error::other),
     };
     if let Err(error) = result {
         error!(%error, "race stopped");
@@ -315,7 +360,7 @@ fn tick(local: Res<LocalInput>, mut race: ResMut<Race>) {
     }
     let next = match &race.mode {
         Mode::Offline(session) => Some(session.snapshot()),
-        Mode::Online(client) => client.session().map(Session::snapshot),
+        _ => race.mode.session().map(SessionView::snapshot),
     };
     if let Some(next) = next {
         race.current = next;
@@ -330,6 +375,108 @@ pub(super) fn exit(keys: Res<ButtonInput<KeyCode>>, mut app_exit: MessageWriter<
 #[cfg(test)]
 mod tests {
     use super::StartSequence;
+
+    #[test]
+    fn casual_clients_start_count_down_and_drive_through_bevy_schedules() {
+        use super::*;
+        use nfm_sim::input::Input;
+        use std::{
+            net::UdpSocket,
+            time::{Duration, Instant},
+        };
+        let sockets = [
+            UdpSocket::bind("127.0.0.1:0").unwrap(),
+            UdpSocket::bind("127.0.0.1:0").unwrap(),
+        ];
+        let endpoints = sockets
+            .iter()
+            .map(|socket| socket.local_addr().unwrap())
+            .collect::<Vec<_>>();
+        // Reserve distinct ports first; RacePlugin opens its own sockets.
+        drop(sockets);
+        let mut apps = (0..2)
+            .map(|slot| {
+                let launch = RacePlugin {
+                    options: nfm_content::RaceOptions {
+                        bots: 1,
+                        ..Default::default()
+                    },
+                    server: None,
+                    players: None,
+                    casual: Some(Casual {
+                        bind: endpoints[slot],
+                        player: u8::try_from(slot).unwrap(),
+                        match_id: 99,
+                        peers: endpoints.clone(),
+                    }),
+                };
+                let race = launch
+                    .start(
+                        Track::default(),
+                        vec![nfm_sim::car::CarDefinition::tornado()],
+                    )
+                    .unwrap();
+                assert_eq!(race.mode.player(), Some(slot));
+                assert_eq!(race.definition.humans().get(), 2);
+                assert_eq!(race.definition.bot_count(), 1);
+                let mut app = App::new();
+                app.insert_resource(race)
+                    .insert_resource(LocalInput(Input::from_bits(Input::UP).unwrap()))
+                    .add_systems(PreUpdate, poll_network)
+                    .add_systems(FixedUpdate, tick);
+                app
+            })
+            .collect::<Vec<_>>();
+        let deadline = Instant::now() + Duration::from_secs(10);
+        while !apps
+            .iter()
+            .all(|app| app.world().resource::<Race>().mode.ready())
+        {
+            for app in &mut apps {
+                app.world_mut().run_schedule(PreUpdate);
+            }
+            assert!(Instant::now() < deadline);
+            std::thread::sleep(Duration::from_millis(1));
+        }
+        // The first ready tick enters the countdown; the next 90 hold the grid.
+        for _ in 0..90 {
+            for app in &mut apps {
+                app.world_mut().run_schedule(PreUpdate);
+                app.world_mut().run_schedule(FixedUpdate);
+                assert_eq!(app.world().resource::<Race>().current.frame, 0);
+            }
+        }
+        let target = 10;
+        while !apps.iter().all(|app| {
+            app.world()
+                .resource::<Race>()
+                .mode
+                .session()
+                .unwrap()
+                .confirmed_snapshot(target)
+                .is_some()
+        }) {
+            for app in &mut apps {
+                app.world_mut().run_schedule(PreUpdate);
+                app.world_mut().run_schedule(FixedUpdate);
+                assert!(app.world().resource::<Race>().error.is_none());
+            }
+            assert!(Instant::now() < deadline);
+        }
+        let snapshots = apps
+            .iter()
+            .map(|app| {
+                app.world()
+                    .resource::<Race>()
+                    .mode
+                    .session()
+                    .unwrap()
+                    .confirmed_snapshot(target)
+                    .unwrap()
+            })
+            .collect::<Vec<_>>();
+        assert_eq!(snapshots[0], snapshots[1]);
+    }
 
     #[test]
     fn offline_countdown_holds_simulation_for_three_seconds() {

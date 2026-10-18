@@ -5,7 +5,7 @@ use serde::{
     de::{Error as _, SeqAccess, Visitor},
 };
 use std::{fmt, net::SocketAddr};
-pub const VERSION: u8 = 12;
+pub const VERSION: u8 = 13;
 pub const MAX_PACKET: usize = 1200;
 pub const MAX_PEERS_PER_QUERY: usize = 32;
 pub const PAYLOAD_BYTES: usize = 1024;
@@ -44,7 +44,7 @@ pub enum Packet {
         #[serde(with = "socket_address")]
         address: SocketAddr,
     },
-    AuthorityGgrs {
+    Ggrs {
         session: u64,
         player: u8,
         nonce: u64,
@@ -73,6 +73,13 @@ pub enum Packet {
         live_frame: Option<u32>,
         frame: u32,
         digest: u64,
+    },
+    CasualHello {
+        session: u64,
+        player: u8,
+        nonce: u64,
+        content: [u8; 32],
+        ready: bool,
     },
 }
 pub const MAX_INPUT_SAMPLES: usize = 32;
@@ -148,7 +155,7 @@ impl Packet {
             Self::PeerQuery { players, .. } if players.len() > MAX_PEERS_PER_QUERY => {
                 Err(ProtocolError::TooLarge)
             }
-            Self::AuthorityGgrs {
+            Self::Ggrs {
                 part,
                 parts,
                 payload,
@@ -156,7 +163,7 @@ impl Packet {
             } if *parts == 0 || *parts > MAX_PARTS || *part >= *parts || payload.is_empty() => {
                 Err(ProtocolError::Malformed)
             }
-            Self::AuthorityGgrs { payload, .. } if payload.len() > PAYLOAD_BYTES => {
+            Self::Ggrs { payload, .. } if payload.len() > PAYLOAD_BYTES => {
                 Err(ProtocolError::TooLarge)
             }
             _ => Ok(()),
@@ -238,6 +245,13 @@ mod tests {
     #[test]
     fn discovery_and_fragment_packets_roundtrip_and_reject_truncation() {
         let packets = [
+            Packet::CasualHello {
+                session: 42,
+                player: 255,
+                nonce: u64::MAX,
+                content: [17; 32],
+                ready: true,
+            },
             Packet::Hello { nonce: u64::MAX },
             Packet::Welcome {
                 session: 1,
@@ -306,7 +320,7 @@ mod tests {
                     4,
                 )),
             },
-            Packet::AuthorityGgrs {
+            Packet::Ggrs {
                 session: u64::MAX,
                 player: 255,
                 nonce: u64::MAX,
@@ -328,7 +342,7 @@ mod tests {
         }
         assert_eq!(
             Packet::Hello { nonce: 9 }.encode().unwrap(),
-            b"NFMR\x0c\x00\x09"
+            b"NFMR\x0d\x00\x09"
         );
     }
     #[test]
@@ -375,7 +389,7 @@ mod tests {
                 started: false,
                 content: [0; 32],
             },
-            Packet::AuthorityGgrs {
+            Packet::Ggrs {
                 session: 1,
                 player: 1,
                 nonce: 2,
@@ -384,7 +398,7 @@ mod tests {
                 parts: 0,
                 payload: vec![0],
             },
-            Packet::AuthorityGgrs {
+            Packet::Ggrs {
                 session: 1,
                 player: 1,
                 nonce: 2,
@@ -393,7 +407,7 @@ mod tests {
                 parts: 1,
                 payload: vec![0],
             },
-            Packet::AuthorityGgrs {
+            Packet::Ggrs {
                 session: 1,
                 player: 1,
                 nonce: 2,

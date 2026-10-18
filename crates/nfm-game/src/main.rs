@@ -24,6 +24,7 @@ fn main() -> Result<AppExit, Box<dyn std::error::Error>> {
         .unwrap_or_else(default_game_config);
     let nfm_config::Client {
         connect: server,
+        casual,
         players,
         music,
         effects,
@@ -57,6 +58,7 @@ fn main() -> Result<AppExit, Box<dyn std::error::Error>> {
             race::RacePlugin {
                 options,
                 server,
+                casual,
                 players,
             },
             presentation::PresentationPlugin,
