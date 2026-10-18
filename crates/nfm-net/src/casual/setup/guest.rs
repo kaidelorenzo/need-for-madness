@@ -134,6 +134,9 @@ impl Guest {
         }
         Ok(())
     }
+    pub fn connected(&self) -> bool {
+        self.channel.is_some()
+    }
     pub fn player(&self) -> Option<u8> {
         self.settings.as_ref().map(|s| s.player)
     }

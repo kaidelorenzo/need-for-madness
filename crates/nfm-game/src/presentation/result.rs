@@ -140,7 +140,7 @@ pub(super) fn animate(
 fn current_result(race: &Race) -> Option<(ResultKey, usize)> {
     let (local, snapshot) = match &race.mode {
         Mode::Offline(_) => (0, &race.current),
-        _ => (
+        Mode::Network(_) => (
             race.mode.player()?,
             race.mode.session()?.official_snapshot()?,
         ),

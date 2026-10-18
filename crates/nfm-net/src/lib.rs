@@ -3,7 +3,10 @@
 pub mod casual;
 pub mod client;
 pub mod config;
+pub mod connection;
 pub mod diagnostics;
+pub mod identity;
+mod peer;
 pub mod protocol;
 pub mod server;
 

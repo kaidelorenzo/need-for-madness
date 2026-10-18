@@ -3,7 +3,10 @@ use nfm_content::RaceOptions;
 use nfm_net::config::Routing;
 use nfm_sim::{catalog::CAR_NAMES, roster::PlayerCount};
 use serde::Deserialize;
-use std::{net::SocketAddr, path::Path};
+use std::{
+    net::SocketAddr,
+    path::{Path, PathBuf},
+};
 
 #[derive(Debug, thiserror::Error)]
 pub enum Error {
@@ -143,6 +146,9 @@ impl Config {
         if let Some(assets) = &mut config.race.directory {
             *assets = directory.join(&*assets);
         }
+        if client && config.client.receives_race_settings() {
+            return Ok(config);
+        }
         if config.race.stage != "practice" && config.race.stage.parse::<u8>().is_err() {
             config.race.stage = directory
                 .join(&config.race.stage)
@@ -170,44 +176,18 @@ impl Config {
         Self::parse_for(source, true)
     }
     fn parse_for(source: &str, client: bool) -> Result<Self, Error> {
-        let mut config: Self = toml::from_str(source)?;
-        if client && config.client.receives_race_settings() {
-            config.race = RaceOptions {
-                directory: config.race.directory,
-                ..RaceOptions::default()
-            };
+        let config: Self = toml::from_str(source)?;
+        config.validate_local()?;
+        config.validate_connection()?;
+        if !client || !config.client.receives_race_settings() {
+            config.validate_race()?;
         }
-        if !(20..=240).contains(&config.race.tick_hz) {
-            return Err(Error::Invalid("race.tick_hz must be 20..240"));
-        }
-        if config
-            .race
-            .laps
-            .is_some_and(|laps| !(1..=15).contains(&laps))
-        {
-            return Err(Error::Invalid("race.laps must be 1..15"));
-        }
-        if config.race.stage.trim().is_empty()
-            || config.race.cars.is_empty()
-            || config.race.cars.len() > 256
-            || config.race.cars.iter().any(|car| car.trim().is_empty())
-        {
-            return Err(Error::Invalid(
-                "select a stage and 1..256 nonempty car names",
-            ));
-        }
-        if config.race.paint.len() > 256
-            || (config.race.paint.len() > 1
-                && config.race.cars.len() > 1
-                && config.race.paint.len() != config.race.cars.len())
-        {
-            return Err(Error::Invalid(
-                "supply one paint scheme or one per car, up to 256",
-            ));
-        }
-        if !config.client.music.volume.is_finite()
-            || !(0.0..=1.0).contains(&config.client.music.volume)
-            || config
+        Ok(config)
+    }
+    fn validate_local(&self) -> Result<(), Error> {
+        if !self.client.music.volume.is_finite()
+            || !(0.0..=1.0).contains(&self.client.music.volume)
+            || self
                 .client
                 .music
                 .stage
@@ -217,23 +197,50 @@ impl Config {
                 "client.music requires volume 0..1 and stage 1..32",
             ));
         }
-        if !config.client.effects.volume.is_finite()
-            || !(0.0..=1.0).contains(&config.client.effects.volume)
+        if !self.client.effects.volume.is_finite()
+            || !(0.0..=1.0).contains(&self.client.effects.volume)
         {
             return Err(Error::Invalid("client.effects requires volume 0..1"));
         }
-        if config.client.display.width == 0 || config.client.display.height == 0 {
+        if self.client.display.width == 0 || self.client.display.height == 0 {
             return Err(Error::Invalid("client.display dimensions must be positive"));
         }
-        if !config.client.display.camera_zoom.is_finite()
-            || !(0.5..=2.0).contains(&config.client.display.camera_zoom)
+        if !self.client.display.camera_zoom.is_finite()
+            || !(0.5..=2.0).contains(&self.client.display.camera_zoom)
         {
             return Err(Error::Invalid("client.display.camera_zoom must be 0.5..2"));
         }
-        let bots = usize::from(config.race.bots);
-        if (!config.race.ai.is_empty()
-            && (bots == 0 || (config.race.ai.len() != 1 && config.race.ai.len() != bots)))
-            || config
+        Ok(())
+    }
+    fn validate_race(&self) -> Result<(), Error> {
+        if !(20..=240).contains(&self.race.tick_hz) {
+            return Err(Error::Invalid("race.tick_hz must be 20..240"));
+        }
+        if self.race.laps.is_some_and(|laps| !(1..=15).contains(&laps)) {
+            return Err(Error::Invalid("race.laps must be 1..15"));
+        }
+        if self.race.stage.trim().is_empty()
+            || self.race.cars.is_empty()
+            || self.race.cars.len() > 256
+            || self.race.cars.iter().any(|car| car.trim().is_empty())
+        {
+            return Err(Error::Invalid(
+                "select a stage and 1..256 nonempty car names",
+            ));
+        }
+        if self.race.paint.len() > 256
+            || (self.race.paint.len() > 1
+                && self.race.cars.len() > 1
+                && self.race.paint.len() != self.race.cars.len())
+        {
+            return Err(Error::Invalid(
+                "supply one paint scheme or one per car, up to 256",
+            ));
+        }
+        let bots = usize::from(self.race.bots);
+        if (!self.race.ai.is_empty()
+            && (bots == 0 || (self.race.ai.len() != 1 && self.race.ai.len() != bots)))
+            || self
                 .race
                 .ai
                 .iter()
@@ -242,17 +249,16 @@ impl Config {
             return Err(Error::Invalid("supply one valid AI profile or one per bot"));
         }
         if bots >= 256
-            || config.server.players.get() + bots > 256
-            || config
+            || self.server.players.get() + bots > 256
+            || self
                 .client
                 .players
                 .is_some_and(|players| players.get() + bots > 256)
-            || (config.race.cars.len() > 1 && config.race.cars.len() <= bots)
+            || (self.race.cars.len() > 1 && self.race.cars.len() <= bots)
         {
             return Err(Error::Invalid("humans plus bots must fit 1..256 car slots"));
         }
-        config.validate_connection()?;
-        Ok(config)
+        Ok(())
     }
     fn validate_connection(&self) -> Result<(), Error> {
         if self.client.connect.is_some() && self.client.players.is_some() {
@@ -275,5 +281,107 @@ impl Config {
             }
         }
         Ok(())
+    }
+}
+
+/// Validated application choices. A joiner has no local race selection.
+#[derive(Clone, Debug)]
+pub enum LaunchMode {
+    Offline {
+        race: RaceOptions,
+    },
+    AuthoritativeJoin {
+        server: SocketAddr,
+    },
+    CasualHost {
+        race: RaceOptions,
+        players: PlayerCount,
+        bind: SocketAddr,
+        advertise: Option<SocketAddr>,
+    },
+    CasualJoin {
+        host: SocketAddr,
+        bind: Option<SocketAddr>,
+        advertise: Option<SocketAddr>,
+    },
+}
+impl LaunchMode {
+    #[must_use]
+    pub fn selection(&self) -> Option<&RaceOptions> {
+        match self {
+            Self::Offline { race } | Self::CasualHost { race, .. } => Some(race),
+            _ => None,
+        }
+    }
+}
+#[derive(Clone, Debug)]
+pub struct LocalPreferences {
+    pub assets: Option<PathBuf>,
+    pub music: Music,
+    pub effects: Effects,
+    pub display: Display,
+}
+#[derive(Clone, Debug)]
+pub struct GameConfig {
+    pub launch: LaunchMode,
+    pub local: LocalPreferences,
+}
+impl Config {
+    /// Resolve the external TOML shape into one application launch mode.
+    /// # Errors
+    /// Rejects conflicting modes, invalid local settings, and unsupported offline rosters.
+    pub fn into_game(mut self) -> Result<GameConfig, Error> {
+        self.validate_local()?;
+        self.validate_connection()?;
+        if !self.client.receives_race_settings() {
+            self.validate_race()?;
+        }
+        let local = LocalPreferences {
+            assets: self.race.directory.take(),
+            music: self.client.music,
+            effects: self.client.effects,
+            display: self.client.display,
+        };
+        let launch = if let Some(server) = self.client.connect {
+            LaunchMode::AuthoritativeJoin { server }
+        } else if let Some(casual) = self.client.casual {
+            match casual {
+                nfm_net::config::Casual::Host {
+                    bind,
+                    players,
+                    advertise,
+                } => LaunchMode::CasualHost {
+                    race: self.race,
+                    bind,
+                    players,
+                    advertise,
+                },
+                nfm_net::config::Casual::Join {
+                    host,
+                    bind,
+                    advertise,
+                } => LaunchMode::CasualJoin {
+                    host,
+                    bind,
+                    advertise,
+                },
+            }
+        } else {
+            let players = self.client.players.map_or_else(
+                || {
+                    self.race
+                        .selection_humans()
+                        .map_err(|_| Error::Invalid("invalid offline roster"))
+                },
+                Ok,
+            )?;
+            if players.get() != 1 {
+                return Err(Error::Invalid(
+                    "offline play supports one human; use race.bots for opponents",
+                ));
+            }
+            LaunchMode::Offline { race: self.race }
+        };
+        Ok(GameConfig { launch, local })
     }
 }

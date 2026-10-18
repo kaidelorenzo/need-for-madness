@@ -8,18 +8,13 @@ use serde::{Deserialize, Deserializer, Serialize};
 use std::{
     collections::VecDeque,
     io::{self, Read, Write},
-    net::{SocketAddr, TcpStream},
+    net::TcpStream,
 };
 const MAX_FRAME: usize = MAX_MANIFEST_BYTES + 16 * 1024;
 const IO_BUDGET: usize = 64 * 1024;
 // Use the gameplay protocol version so differing builds fail before asset loading.
 const MAGIC: [u8; 5] = [b'N', b'F', b'M', b'S', crate::protocol::VERSION];
-#[derive(Clone, Copy, Debug, PartialEq, Eq, Serialize, Deserialize)]
-pub(super) struct Endpoint {
-    #[serde(with = "crate::protocol::socket_address")]
-    pub address: SocketAddr,
-    pub nonce: u64,
-}
+pub(super) use crate::peer::Endpoint;
 #[derive(Serialize, Deserialize)]
 pub(super) enum Message {
     Join(Endpoint),

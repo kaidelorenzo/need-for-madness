@@ -10,11 +10,7 @@ mod presentation;
 mod race;
 fn main() -> Result<AppExit, Box<dyn std::error::Error>> {
     let args = cli::Arguments::parse();
-    let nfm_config::Config {
-        race: options,
-        client,
-        ..
-    } = args
+    let config = args
         .config
         .as_deref()
         .map(|path| {
@@ -23,16 +19,15 @@ fn main() -> Result<AppExit, Box<dyn std::error::Error>> {
         })
         .transpose()?
         .unwrap_or_else(default_game_config);
-    let nfm_config::Client {
-        connect: server,
-        casual,
-        players,
+    let nfm_config::GameConfig { launch, local } = config.into_game()?;
+    let nfm_config::LocalPreferences {
+        assets,
         music,
         effects,
         display,
-    } = client;
-    let soundtrack = audio::MusicPlugin::new(&options.stage, music);
-    let sources = content::ContentSourcesPlugin::new(&options)?;
+    } = local;
+    let soundtrack = audio::MusicPlugin::new(music);
+    let sources = content::ContentSourcesPlugin::for_launch(&launch, assets.clone())?;
     let exit = App::new()
         .add_plugins((
             sources,
@@ -56,12 +51,7 @@ fn main() -> Result<AppExit, Box<dyn std::error::Error>> {
         })
         .add_plugins((
             content::ContentPlugin,
-            race::RacePlugin {
-                options,
-                server,
-                casual,
-                players,
-            },
+            race::RacePlugin { launch, assets },
             presentation::PresentationPlugin,
             display::DisplayPlugin,
             soundtrack,

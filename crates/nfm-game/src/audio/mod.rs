@@ -37,15 +37,10 @@ impl Plugin for MusicSourcesPlugin {
 }
 pub(super) struct MusicPlugin {
     settings: Music,
-    stage: u8,
 }
 impl MusicPlugin {
-    pub fn new(stage: &str, settings: Music) -> Self {
-        let stage = settings
-            .stage
-            .or_else(|| stage.parse().ok().filter(|n| (1..=32).contains(n)))
-            .unwrap_or(1);
-        Self { settings, stage }
+    pub fn new(settings: Music) -> Self {
+        Self { settings }
     }
 }
 #[derive(Resource)]
@@ -56,7 +51,6 @@ struct Soundtrack {
     started: bool,
     failed: bool,
     stage_override: Option<u8>,
-    fallback: u8,
 }
 #[derive(Component)]
 struct MusicPlayer;
@@ -72,7 +66,6 @@ impl Plugin for MusicPlugin {
                 started: false,
                 failed: false,
                 stage_override: self.settings.stage,
-                fallback: self.stage,
             })
             .add_systems(Update, (start, mute).chain());
         }
@@ -104,7 +97,7 @@ impl AssetLoader for TrackerLoader {
 fn start(
     mut commands: Commands,
     race: Option<Res<Race>>,
-    launch: Option<Res<crate::race::RacePlugin>>,
+    settings: Option<Res<crate::race::RaceSettings>>,
     mut music: ResMut<Soundtrack>,
     assets: Res<Assets<TrackerAudio>>,
     server: Res<AssetServer>,
@@ -116,19 +109,12 @@ fn start(
         return;
     }
     if music.handle.is_none() {
-        let stage = music
-            .stage_override
-            .or_else(|| {
-                launch.as_ref().and_then(|launch| {
-                    launch
-                        .options
-                        .stage
-                        .parse::<u8>()
-                        .ok()
-                        .filter(|n| (1..=32).contains(n))
-                })
-            })
-            .unwrap_or(music.fallback);
+        let stage = stage_for(
+            settings
+                .as_ref()
+                .map_or("practice", |settings| settings.options.stage.as_str()),
+            music.stage_override,
+        );
         music.handle = Some(server.load(format!("soundtrack://stage{stage}.mod")));
     }
     let Some(handle) = &music.handle else {
@@ -153,6 +139,11 @@ fn start(
     ));
     music.started = true;
     info!("original stage soundtrack started");
+}
+fn stage_for(stage: &str, stage_override: Option<u8>) -> u8 {
+    stage_override
+        .or_else(|| stage.parse().ok().filter(|n| (1..=32).contains(n)))
+        .unwrap_or(1)
 }
 fn mute(
     keys: Res<ButtonInput<KeyCode>>,
@@ -179,20 +170,11 @@ mod tests {
     use super::*;
     #[test]
     fn selection_defaults_and_custom_stage_override() {
-        assert_eq!(MusicPlugin::new("8", Music::default()).stage, 8);
-        assert_eq!(MusicPlugin::new("practice", Music::default()).stage, 1);
-        assert_eq!(
-            MusicPlugin::new(
-                "custom.txt",
-                Music {
-                    stage: Some(12),
-                    ..Music::default()
-                }
-            )
-            .stage,
-            12
-        );
+        assert_eq!(stage_for("8", None), 8);
+        assert_eq!(stage_for("practice", None), 1);
+        assert_eq!(stage_for("custom.txt", Some(12)), 12);
     }
+
     #[test]
     fn mute_before_the_audio_sink_exists_is_retained() {
         let mut app = App::new();
@@ -204,7 +186,6 @@ mod tests {
                 started: true,
                 failed: false,
                 stage_override: None,
-                fallback: 1,
             })
             .add_systems(Update, mute);
         let player = app

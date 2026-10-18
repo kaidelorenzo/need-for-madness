@@ -131,6 +131,14 @@ impl Setup {
             .local_addr()?)
     }
     #[must_use]
+    pub fn connected(&self) -> bool {
+        match &self.role {
+            Role::Host(_) => true,
+            Role::Guest(g) => g.connected(),
+            Role::Complete => false,
+        }
+    }
+    #[must_use]
     pub fn player(&self) -> Option<u8> {
         match &self.role {
             Role::Host(_) => Some(0),
@@ -230,7 +238,6 @@ fn mesh(bind: SocketAddr, player: u8, match_id: u64, peers: &[Endpoint]) -> Mesh
         bind,
         player,
         match_id,
-        peers: peers.iter().map(|p| p.address).collect(),
-        nonces: peers.iter().map(|p| p.nonce).collect(),
+        peers: peers.to_vec(),
     }
 }

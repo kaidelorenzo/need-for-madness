@@ -162,6 +162,25 @@ impl SelectionPaths {
     }
 }
 impl ContentSourcesPlugin {
+    pub fn for_launch(
+        launch: &nfm_config::LaunchMode,
+        assets: Option<PathBuf>,
+    ) -> std::io::Result<Self> {
+        if let Some(selection) = launch.selection() {
+            let mut options = selection.clone();
+            options.directory = assets;
+            Self::new(&options)
+        } else {
+            Ok(Self {
+                directory: assets.as_ref().map(std::path::absolute).transpose()?,
+                files: Vec::new(),
+                paths: SelectionPaths {
+                    stage: None,
+                    cars: Vec::new(),
+                },
+            })
+        }
+    }
     pub fn new(options: &RaceOptions) -> std::io::Result<Self> {
         let mut files = Vec::new();
         let stage = if options.stage == "practice" {
@@ -262,14 +281,16 @@ impl Plugin for ContentPlugin {
 #[cfg(test)]
 mod tests {
     use super::*;
-    use crate::race::{Race, RacePlugin};
+    use crate::race::{Race, RacePhase, RacePlugin, RaceSettings};
+    use nfm_config::LaunchMode;
     use nfm_sim::{input::Input, race::Simulation, roster::PlayerCount};
     use std::time::{Duration, Instant};
 
-    fn app(options: RaceOptions) -> App {
-        let players = options.selection_humans().unwrap();
+    fn app(mut options: RaceOptions) -> App {
         let mut app = App::new();
-        app.add_plugins(ContentSourcesPlugin::new(&options).unwrap())
+        let sources = ContentSourcesPlugin::new(&options).unwrap();
+        let assets = options.directory.take();
+        app.add_plugins(sources)
             .add_plugins((
                 MinimalPlugins,
                 bevy::asset::AssetPlugin::default(),
@@ -281,10 +302,8 @@ mod tests {
             .add_plugins((
                 ContentPlugin,
                 RacePlugin {
-                    options,
-                    players: Some(players),
-                    server: None,
-                    casual: None,
+                    launch: LaunchMode::Offline { race: options },
+                    assets,
                 },
             ));
         app.finish();
@@ -303,8 +322,54 @@ mod tests {
         }
     }
     #[test]
+    fn missing_content_enters_failed_state_without_constructing_a_race() {
+        let mut app = app(RaceOptions {
+            stage: "missing-local-stage.txt".into(),
+            ..default()
+        });
+        wait_for(&mut app, |world| {
+            *world.resource::<State<RacePhase>>().get() == RacePhase::Failed
+        });
+        assert!(!app.world().contains_resource::<Race>());
+    }
+    #[test]
+    fn remote_launch_has_no_placeholder_selection_or_agreed_settings() {
+        let socket = std::net::UdpSocket::bind("127.0.0.1:0").unwrap();
+        let source = format!(
+            "[race]\nstage='missing.txt'\ncars=[]\nbots=65535\n[client]\nconnect='{}'",
+            socket.local_addr().unwrap()
+        );
+        let nfm_config::GameConfig { launch, local } = nfm_config::Config::parse_client(&source)
+            .unwrap()
+            .into_game()
+            .unwrap();
+        let mut app = App::new();
+        app.add_plugins(ContentSourcesPlugin::for_launch(&launch, local.assets.clone()).unwrap())
+            .add_plugins((
+                MinimalPlugins,
+                bevy::asset::AssetPlugin::default(),
+                bevy::input::InputPlugin,
+            ))
+            .add_plugins((
+                ContentPlugin,
+                RacePlugin {
+                    launch,
+                    assets: local.assets,
+                },
+            ));
+        app.finish();
+        app.cleanup();
+        app.update();
+        assert!(!app.world().contains_resource::<RaceSettings>());
+        assert!(!app.world().contains_resource::<Race>());
+        assert_eq!(
+            *app.world().resource::<State<RacePhase>>().get(),
+            RacePhase::Connecting
+        );
+        assert_eq!(app.world().resource::<SelectionPaths>().cars.len(), 0);
+    }
+    #[test]
     fn casual_guests_load_host_settings_and_join_the_udp_mesh_through_bevy() {
-        use nfm_net::config::Casual;
         let options = RaceOptions {
             stage: "8".into(),
             cars: vec!["formula7".into()],
@@ -322,18 +387,23 @@ mod tests {
         let mut host = app(options.clone());
         {
             let mut launch = host.world_mut().resource_mut::<RacePlugin>();
-            launch.players = None;
-            launch.casual = Some(Casual::Host {
+            launch.launch = LaunchMode::CasualHost {
+                race: options.clone(),
                 bind: "127.0.0.1:0".parse().unwrap(),
                 players: PlayerCount::new(2).unwrap(),
                 advertise: None,
-            });
+            };
         }
         wait_for(&mut host, World::contains_resource::<Race>);
-        let crate::race::Mode::Preparing(setup) = &host.world().resource::<Race>().mode else {
+        host.update();
+        assert_eq!(
+            *host.world().resource::<State<RacePhase>>().get(),
+            RacePhase::Synchronizing
+        );
+        let crate::race::Mode::Network(connection) = &host.world().resource::<Race>().mode else {
             panic!("host must wait for a guest");
         };
-        let invitation = setup.local_addr().unwrap();
+        let invitation = connection.local_addr().unwrap();
         let mut guest = app(RaceOptions {
             stage: "missing-local-stage.txt".into(),
             cars: vec!["missing-local-car.rad".into()],
@@ -341,12 +411,11 @@ mod tests {
         });
         {
             let mut launch = guest.world_mut().resource_mut::<RacePlugin>();
-            launch.players = None;
-            launch.casual = Some(Casual::Join {
+            launch.launch = LaunchMode::CasualJoin {
                 host: invitation,
                 bind: None,
                 advertise: None,
-            });
+            };
         }
         let mut apps = [host, guest];
         let deadline = Instant::now() + Duration::from_secs(10);
@@ -364,11 +433,18 @@ mod tests {
             );
             std::thread::sleep(Duration::from_millis(1));
         }
+        for app in &mut apps {
+            app.update();
+        }
         for (slot, app) in apps.iter().enumerate() {
+            assert_eq!(
+                *app.world().resource::<State<RacePhase>>().get(),
+                RacePhase::Racing
+            );
             let race = app.world().resource::<Race>();
             assert_eq!(race.definition.fingerprint(), expected.fingerprint());
             assert_eq!(race.mode.player(), Some(slot));
-            assert_eq!(app.world().resource::<RacePlugin>().options, options);
+            assert_eq!(app.world().resource::<RaceSettings>().options, options);
         }
     }
     #[test]
@@ -405,10 +481,11 @@ mod tests {
             .unwrap()
             .encode()
             .unwrap();
-        let adopted = Manifest::decode(&bytes, humans)
+        let mut adopted = Manifest::decode(&bytes, humans)
             .unwrap()
             .local_options(host.directory.clone())
             .unwrap();
+        adopted.directory = None;
         let mut server = Server::with_manifest(
             "127.0.0.1:0".parse().unwrap(),
             88,
@@ -428,13 +505,16 @@ mod tests {
         });
         {
             let mut launch = app.world_mut().resource_mut::<RacePlugin>();
-            launch.server = Some(server.local_addr().unwrap());
-            launch.players = None;
+            launch.launch = LaunchMode::AuthoritativeJoin {
+                server: server.local_addr().unwrap(),
+            };
         }
         let deadline = Instant::now() + Duration::from_secs(10);
+        let mut phases = Vec::new();
         loop {
             server.poll(Instant::now()).unwrap();
             app.update();
+            phases.push(*app.world().resource::<State<RacePhase>>().get());
             if app
                 .world()
                 .get_resource::<Race>()
@@ -448,9 +528,25 @@ mod tests {
             );
             std::thread::sleep(Duration::from_millis(1));
         }
+        app.update();
+        for expected_phase in [
+            RacePhase::Connecting,
+            RacePhase::ReceivingSettings,
+            RacePhase::Loading,
+            RacePhase::Synchronizing,
+        ] {
+            assert!(
+                phases.contains(&expected_phase),
+                "missing {expected_phase:?}: {phases:?}"
+            );
+        }
+        assert_eq!(
+            *app.world().resource::<State<RacePhase>>().get(),
+            RacePhase::Racing
+        );
         let race = app.world().resource::<Race>();
         assert_eq!(race.definition.fingerprint(), expected.fingerprint());
-        assert_eq!(app.world().resource::<RacePlugin>().options, adopted);
+        assert_eq!(app.world().resource::<RaceSettings>().options, adopted);
         assert_eq!(
             app.world().resource::<Time<Fixed>>().timestep(),
             Duration::from_secs_f64(1.0 / f64::from(host.tick_hz))
@@ -560,7 +656,9 @@ mod tests {
         )
         .unwrap();
         let mut app = app(RaceOptions::default());
-        app.world_mut().resource_mut::<RacePlugin>().server = Some(server.local_addr().unwrap());
+        app.world_mut().resource_mut::<RacePlugin>().launch = LaunchMode::AuthoritativeJoin {
+            server: server.local_addr().unwrap(),
+        };
         let deadline = Instant::now() + Duration::from_secs(10);
         loop {
             server.poll(Instant::now()).unwrap();

@@ -17,7 +17,7 @@
 | --- | --- |
 | `nfm-sim` | Isolated Bevy ECS world, legacy physics, deterministic AI, race rules, snapshots, GGRS request adapter |
 | `nfm-content` | Embedded catalog, asset-directory/custom-file I/O, shared selection options |
-| `nfm-config` | Shared TOML configuration, validation, and file-relative content paths |
+| `nfm-config` | TOML validation, typed launch plans, local preferences and file-relative paths |
 | `nfm-server` | Coordinator executable |
 | `nfm-net` | Authoritative input finalization, GGRS predictive receivers, casual peer sessions, discovery, direct/relay hints |
 | `nfm-game` | Asynchronous Bevy asset loading, race lifecycle, keyboard sampling, rendering, audio playback, camera, HUD |
@@ -73,27 +73,40 @@ local.
 
 ## Application plugins
 
-`main` uses `clap` to select a TOML configuration file and composes plugins.
-`nfm-config` reads and validates shared race, client, and server settings
-before application initialization; simulation and transport do not read config files. `ContentSourcesPlugin` registers
-embedded and explicitly selected filesystem sources before Bevy's `AssetPlugin`.
-`ContentPlugin` registers car/stage loaders and labeled stage-object assets.
-Cars and stages load asynchronously through `AssetServer`; handles retain their
-assets for the race and repeated car paths share a cached asset. Stage loaders
-read only the referenced object models, record those source dependencies, and
-resolve them through the same pure stage parser used by the synchronous catalog.
-Custom files have readers rooted at their selected parent directories, preserving
-resolved configuration paths without changing the default asset root.
+`main` uses `clap` to select a TOML file, normalizes it with
+`Config::into_game`, and composes plugins. `LaunchMode` is exactly one of offline,
+authoritative join, casual host or casual join. Only offline/host variants own a
+race selection. Joiners carry no placeholder selection. `LocalPreferences` owns
+the asset directory, display and audio choices separately; normalization moves
+the local root out of the selected `RaceOptions`. Raw TOML is an application I/O
+format; simulation and transport never read config files.
 
-For authoritative online play, `race::joining` connects before requesting content.
-It receives the host's bounded manifest, validates portable selections through
-`nfm-content::manifest`, and replaces local race choices. Custom selections use a
-pre-registered reader rooted at the client's own asset directory. Presentation
-preferences and asset roots are never chosen remotely. Soundtrack loading waits
-for the selected race so it follows the host's stage. Offline play and casual hosts
-load local race settings; casual guests receive the host manifest over setup TCP.
-`Mode::Preparing` holds the loaded scene while all humans agree on content and
-roster. Handoff replaces it with `Mode::Casual` and closes the setup sockets.
+`ContentSourcesPlugin` registers embedded and selected filesystem sources before
+Bevy's `AssetPlugin`. Joiners register only their local asset sources, without
+requesting any race content. `ContentPlugin` registers car/stage loaders and
+labeled stage-object assets. Cars and stages load asynchronously through
+`AssetServer`; handles retain their assets for the race and repeated paths share
+a cached asset. Stage loaders resolve referenced object models through the same
+pure stage parser as the synchronous catalog. Explicit local custom files have
+readers rooted at their selected parent directories.
+
+`race::startup` owns explicit Bevy `RacePhase` states: connecting, receiving
+settings, loading, synchronizing, racing and failed. Its Rust `Startup` enum owns
+either a receiving connection or a pending session while loading. A transition
+moves that connection; there is no requested flag or optional missing connection.
+Both network policies use `nfm-net::connection::Connection::agreement` to receive
+host selections. `nfm-content::manifest` validates portable keys before the Bevy
+adapter requests assets under the client's own source roots.
+
+After selection, the immutable `RaceSettings` resource owns gameplay choices and
+the agreed human count; it contains no local asset root. Audio reads its stage
+and car names directly. Startup does not overwrite launch configuration, and the
+startup launch resource is removed once the race is constructed. A matching
+content hash consumes the connection's joining state and begins synchronization.
+The runtime has just `Mode::Offline` and `Mode::Network`. Polling, input advancement,
+readiness, snapshots and diagnostics dispatch through their respective methods;
+`Connection` owns authoritative and casual setup/gameplay transitions. Casual
+handoff closes its TCP setup sockets while preserving the original UDP socket.
 
 `RacePlugin` waits for loaded dependencies, applies shared `RaceOptions::assemble`
 validation, constructs the immutable definition, then begins the fixed schedule.
@@ -420,7 +433,8 @@ Authoritative clients first fetch server settings via `ManifestRequest` and
 handles opaque bytes; TOML/schema validation and portable asset keys belong to
 `nfm-content`. Every configured slot must acknowledge the same decoded content
 fingerprint before GGRS synchronizes endpoints. Assets load locally; missing or
-different assets/builds stop startup. Casual hosts distribute settings before every peer verifies locally loaded content. Authoritative direct and relay modes
+different assets/builds stop startup. Casual hosts distribute settings before
+every peer verifies locally loaded content. Authoritative direct and relay modes
 both require the server; routing changes how prediction hints travel. Casual
 mode has no authority server. Direct UDP reachability is required for casual
 peers and authoritative direct hints, with no automatic fallback or ICE/STUN/TURN.
@@ -429,7 +443,8 @@ Datagrams are limited to 1,200 bytes. Messages use at most 16 fragments of 1,024
 bytes, with four incomplete messages retained per peer. Bounded Serde visitors
 reject excessive declared lengths before allocation. Reassembly tolerates
 reordering and duplicates; GGRS recovers loss. The GGRS adapter has no additional
-reliability layer; pre-race settings requests retry missing parts separately. Endpoint, nonce, session, and target checks correlate messages;
+reliability layer; pre-race settings requests retry missing parts separately.
+Endpoint, nonce, session, and target checks correlate messages;
 they are not cryptographic authentication.
 
 Rosters contain 1–256 fixed slots. GGRS simulation replay supports that format

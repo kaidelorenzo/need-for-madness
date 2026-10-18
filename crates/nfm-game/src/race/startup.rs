@@ -1,0 +1,296 @@
+//! Explicit application phases with owned data for settings exchange and asset loading.
+use super::{Mode, Race, RaceAssets, RacePlugin, StartSequence};
+use crate::content::{CarAsset, SelectionPaths, StageAsset};
+use bevy::{asset::LoadState, prelude::*};
+use nfm_config::LaunchMode;
+use nfm_content::RaceOptions;
+use nfm_net::connection::{Agreement, Connection};
+use nfm_sim::{
+    definition::RaceDefinition,
+    race::{Simulation, Track},
+    roster::PlayerCount,
+};
+use std::{error::Error, net::SocketAddr, sync::Arc};
+#[derive(States, Default, Clone, Copy, Debug, PartialEq, Eq, Hash)]
+pub(crate) enum RacePhase {
+    #[default]
+    Connecting,
+    ReceivingSettings,
+    Loading,
+    Synchronizing,
+    Racing,
+    Failed,
+}
+/// Immutable selected settings, with no local asset directory or presentation preferences.
+#[derive(Resource)]
+pub(crate) struct RaceSettings {
+    pub options: RaceOptions,
+    pub humans: PlayerCount,
+}
+#[derive(Resource)]
+pub(super) enum Startup {
+    Receiving(Connection),
+    Loading(PendingSession),
+    Complete,
+}
+pub(super) enum PendingSession {
+    Offline,
+    Host {
+        bind: SocketAddr,
+        advertise: Option<SocketAddr>,
+        manifest: Vec<u8>,
+    },
+    Join(Connection),
+}
+impl PendingSession {
+    fn finish(self, definition: Arc<RaceDefinition>) -> Result<Mode, Box<dyn Error>> {
+        Ok(match self {
+            Self::Offline => Mode::Offline(Box::new(Simulation::from_definition(&definition))),
+            Self::Host {
+                bind,
+                advertise,
+                manifest,
+            } => {
+                let connection = Connection::casual_host(bind, advertise, definition, manifest)?;
+                info!(address = %connection.local_addr()?, "casual setup listening on TCP and UDP");
+                Mode::Network(connection)
+            }
+            Self::Join(connection) => Mode::Network(connection.accept_content(definition)?),
+        })
+    }
+}
+pub(super) fn begin(
+    mut commands: Commands,
+    assets: Res<AssetServer>,
+    paths: Res<SelectionPaths>,
+    launch: Res<RacePlugin>,
+    mut phase: ResMut<NextState<RacePhase>>,
+    mut exit: MessageWriter<AppExit>,
+) {
+    if let Err(error) = prepare(&launch, &assets, &paths, &mut commands, &mut phase) {
+        fail(&mut commands, &mut phase, &mut exit, &*error);
+    }
+}
+fn prepare(
+    launch: &RacePlugin,
+    assets: &AssetServer,
+    paths: &SelectionPaths,
+    commands: &mut Commands,
+    phase: &mut NextState<RacePhase>,
+) -> Result<(), Box<dyn Error>> {
+    let (options, humans, session) = match &launch.launch {
+        LaunchMode::Offline { race } => (race, PlayerCount::new(1)?, PendingSession::Offline),
+        LaunchMode::CasualHost {
+            race,
+            players,
+            bind,
+            advertise,
+        } => {
+            let manifest = nfm_content::manifest::Manifest::from_selection(
+                race,
+                *players,
+                launch.assets.as_deref(),
+            )?
+            .encode()?;
+            (
+                race,
+                *players,
+                PendingSession::Host {
+                    bind: *bind,
+                    advertise: *advertise,
+                    manifest,
+                },
+            )
+        }
+        LaunchMode::AuthoritativeJoin { server } => {
+            commands.insert_resource(Startup::Receiving(Connection::authoritative(*server)?));
+            return Ok(());
+        }
+        LaunchMode::CasualJoin {
+            host,
+            bind,
+            advertise,
+        } => {
+            commands.insert_resource(Startup::Receiving(Connection::casual_join(
+                *host, *bind, *advertise,
+            )?));
+            return Ok(());
+        }
+    };
+    let mut options = options.clone();
+    options.directory = None;
+    commands.insert_resource(RaceSettings { options, humans });
+    commands.insert_resource(RaceAssets::request(assets, paths));
+    commands.insert_resource(Startup::Loading(session));
+    phase.set(RacePhase::Loading);
+    Ok(())
+}
+pub(super) fn poll(
+    mut commands: Commands,
+    mut startup: ResMut<Startup>,
+    launch: Res<RacePlugin>,
+    assets: Res<AssetServer>,
+    mut phase: ResMut<NextState<RacePhase>>,
+    mut exit: MessageWriter<AppExit>,
+) {
+    if let Err(error) = receive(&mut startup, &launch, &assets, &mut commands, &mut phase) {
+        fail(&mut commands, &mut phase, &mut exit, &*error);
+    }
+}
+fn receive(
+    startup: &mut Startup,
+    launch: &RacePlugin,
+    assets: &AssetServer,
+    commands: &mut Commands,
+    phase: &mut NextState<RacePhase>,
+) -> Result<(), Box<dyn Error>> {
+    let connection = match startup {
+        Startup::Receiving(connection) => connection,
+        Startup::Loading(PendingSession::Join(connection)) => {
+            connection.poll()?;
+            return Ok(());
+        }
+        _ => return Ok(()),
+    };
+    connection.poll()?;
+    let settings = match connection.agreement() {
+        Agreement::Connecting => {
+            phase.set(RacePhase::Connecting);
+            return Ok(());
+        }
+        Agreement::ReceivingSettings => {
+            phase.set(RacePhase::ReceivingSettings);
+            return Ok(());
+        }
+        Agreement::Settings(settings) => settings,
+        Agreement::Agreed => return Err("content was acknowledged before asset loading".into()),
+    };
+    let manifest = nfm_content::manifest::Manifest::decode(settings.manifest, settings.players)?;
+    let mut options = manifest.local_options(launch.assets.clone())?;
+    options.directory = None;
+    let paths = SelectionPaths::from_manifest(&options);
+    commands.insert_resource(RaceSettings {
+        options,
+        humans: settings.players,
+    });
+    commands.insert_resource(RaceAssets::request(assets, &paths));
+    let Startup::Receiving(connection) = std::mem::replace(startup, Startup::Complete) else {
+        return Err("invalid receiving state".into());
+    };
+    *startup = Startup::Loading(PendingSession::Join(connection));
+    phase.set(RacePhase::Loading);
+    Ok(())
+}
+pub(super) fn finish_loading(
+    mut commands: Commands,
+    server: Res<AssetServer>,
+    loading: Res<RaceAssets>,
+    assets: (Res<Assets<StageAsset>>, Res<Assets<CarAsset>>),
+    settings: Res<RaceSettings>,
+    mut startup: ResMut<Startup>,
+    control: (ResMut<NextState<RacePhase>>, MessageWriter<AppExit>),
+) {
+    let (mut phase, mut exit) = control;
+    match loaded(&server, &loading, &assets.0, &assets.1) {
+        Ok(Some((track, cars))) => {
+            let result = build(&settings, &mut startup, track, cars);
+            match result {
+                Ok(race) => {
+                    info!(humans = race.definition.humans().get(), bots = race.definition.bot_count(), stage = %race.definition.track().name, "race content ready");
+                    phase.set(if race.mode.ready() {
+                        RacePhase::Racing
+                    } else {
+                        RacePhase::Synchronizing
+                    });
+                    commands.insert_resource(race.definition.track().clone());
+                    commands.insert_resource(Time::<Fixed>::from_hz(f64::from(
+                        race.definition.tick_hz(),
+                    )));
+                    commands.insert_resource(race);
+                    commands.remove_resource::<Startup>();
+                    commands.remove_resource::<RacePlugin>();
+                }
+                Err(error) => fail(&mut commands, &mut phase, &mut exit, &*error),
+            }
+        }
+        Ok(None) => {}
+        Err(error) => fail(&mut commands, &mut phase, &mut exit, &*error),
+    }
+}
+type Loaded = (Track, Vec<Arc<nfm_sim::car::CarDefinition>>);
+fn loaded(
+    server: &AssetServer,
+    loading: &RaceAssets,
+    stages: &Assets<StageAsset>,
+    cars: &Assets<CarAsset>,
+) -> Result<Option<Loaded>, Box<dyn Error>> {
+    let ids = loading
+        .stage
+        .iter()
+        .map(Handle::id)
+        .map(bevy::asset::UntypedAssetId::from)
+        .chain(
+            loading
+                .cars
+                .iter()
+                .map(Handle::id)
+                .map(bevy::asset::UntypedAssetId::from),
+        );
+    let mut ready = true;
+    for id in ids {
+        if let Some(LoadState::Failed(error)) = server.get_load_state(id) {
+            return Err(error.into());
+        }
+        ready &= server.is_loaded_with_dependencies(id);
+    }
+    if !ready {
+        return Ok(None);
+    }
+    let track = loading.stage.as_ref().map_or_else(
+        || Some(Track::default()),
+        |h| stages.get(h).map(|s| s.track.clone()),
+    );
+    let cars = loading
+        .cars
+        .iter()
+        .map(|h| cars.get(h).map(|c| c.0.clone()))
+        .collect::<Option<Vec<_>>>();
+    Ok(track.zip(cars))
+}
+fn build(
+    settings: &RaceSettings,
+    startup: &mut Startup,
+    track: Track,
+    cars: Vec<Arc<nfm_sim::car::CarDefinition>>,
+) -> Result<Race, Box<dyn Error>> {
+    let definition = settings.options.assemble(track, cars, settings.humans)?;
+    let Startup::Loading(session) = std::mem::replace(startup, Startup::Complete) else {
+        return Err("invalid loading state".into());
+    };
+    let mode = session.finish(definition.clone())?;
+    let initial = mode
+        .snapshot()
+        .unwrap_or_else(|| Simulation::from_definition(&definition).snapshot());
+    let start = StartSequence::new(matches!(mode, Mode::Network(_)), definition.tick_hz());
+    Ok(Race {
+        mode,
+        previous: initial.clone(),
+        current: initial,
+        error: None,
+        definition,
+        start,
+    })
+}
+fn fail(
+    commands: &mut Commands,
+    phase: &mut NextState<RacePhase>,
+    exit: &mut MessageWriter<AppExit>,
+    error: &dyn std::fmt::Display,
+) {
+    error!(%error, "race startup failed");
+    phase.set(RacePhase::Failed);
+    commands.remove_resource::<Startup>();
+    commands.remove_resource::<RacePlugin>();
+    commands.remove_resource::<RaceAssets>();
+    exit.write(AppExit::error());
+}

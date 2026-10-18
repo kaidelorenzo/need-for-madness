@@ -5,7 +5,7 @@
 //! <https://github.com/catb0t/need-for-madness-source/blob/f0874f99c6630085da1d57a51874f68a712a8908/xtGraphics.java#L9265>
 #![allow(clippy::needless_pass_by_value)]
 use super::effects_bundled::SAMPLES;
-use crate::race::{Mode, Race, RacePlugin, RaceSystems};
+use crate::race::{Mode, Race, RaceSettings, RaceSystems};
 use bevy::{
     asset::io::{
         AssetSourceBuilder,
@@ -146,14 +146,15 @@ fn loop_samples(car: &CarSnapshot, bank: u8, max_speed: f32) -> [Option<String>;
 fn continuous(
     mut commands: Commands,
     race: Option<Res<Race>>,
-    launch: Res<RacePlugin>,
+    settings: Option<Res<RaceSettings>>,
     sounds: Res<Sounds>,
     mut voices: Query<(Entity, &ContinuousVoice, &mut Transform)>,
 ) {
     let mut desired = race
         .as_ref()
         .filter(|race| race.error.is_none())
-        .and_then(|race| desired_loops(race, &launch.options.cars))
+        .zip(settings.as_deref())
+        .and_then(|(race, settings)| desired_loops(race, &settings.options.cars))
         .unwrap_or_default();
     for (entity, voice, mut transform) in &mut voices {
         let wanted = desired.iter_mut().find(|wanted| {

@@ -36,8 +36,7 @@ struct Remote {
 struct MeshConfig {
     bind: std::net::SocketAddr,
     player: u8,
-    peers: Vec<std::net::SocketAddr>,
-    nonces: Vec<u64>,
+    peers: Vec<crate::peer::Endpoint>,
     match_id: u64,
 }
 
@@ -99,6 +98,11 @@ impl Peer {
         })
     }
 
+    /// # Errors
+    /// Reports failures reading the bound UDP address.
+    pub fn local_addr(&self) -> crate::Result<std::net::SocketAddr> {
+        Ok(self.socket.local_addr()?)
+    }
     #[must_use]
     pub fn player(&self) -> u8 {
         self.config.player
@@ -142,7 +146,12 @@ impl Peer {
                 Err(error) if error.kind() == io::ErrorKind::WouldBlock => break,
                 Err(error) => return Err(error.into()),
             };
-            let Some(slot) = self.config.peers.iter().position(|peer| *peer == address) else {
+            let Some(slot) = self
+                .config
+                .peers
+                .iter()
+                .position(|peer| peer.address == address)
+            else {
                 continue;
             };
             if slot == usize::from(self.player()) {
@@ -215,7 +224,7 @@ impl Peer {
                 content,
                 ready,
             } if session == self.config.match_id => {
-                if usize::from(player) != slot || self.config.nonces[slot] != nonce {
+                if usize::from(player) != slot || self.config.peers[slot].nonce != nonce {
                     return Err(Error::InvalidPeerSlot);
                 }
                 if content != self.content {
@@ -278,7 +287,7 @@ impl Peer {
     fn send(&self, slot: usize, packet: &Packet) -> Result<()> {
         match self
             .socket
-            .send_to(&packet.encode()?, self.config.peers[slot])
+            .send_to(&packet.encode()?, self.config.peers[slot].address)
         {
             Ok(_) => Ok(()),
             Err(error) if error.kind() == io::ErrorKind::WouldBlock => Ok(()),

@@ -1,9 +1,5 @@
 use nfm_net::server::{SERVER_POLL_INTERVAL, Server};
-use std::{
-    error::Error,
-    fmt::Write as _,
-    time::{Instant, SystemTime, UNIX_EPOCH},
-};
+use std::{error::Error, fmt::Write as _, time::Instant};
 #[derive(clap::Parser)]
 #[command(version, about = "Host an authoritative Need for Madness race")]
 struct Arguments {
@@ -38,7 +34,7 @@ fn main() -> Result<(), Box<dyn Error>> {
         )
         .init();
     let definition = options.load(players)?;
-    let session_id = u64::try_from(SystemTime::now().duration_since(UNIX_EPOCH)?.as_micros())?;
+    let session_id = nfm_net::identity::new_nonce()?;
     let manifest = nfm_content::manifest::Manifest::from_options(&options, players)?.encode()?;
     let mut server = Server::with_manifest(
         address,

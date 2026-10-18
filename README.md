@@ -26,6 +26,8 @@ casual P2P, the host player chooses it. Joining players receive the settings
 automatically and keep their local display, audio, and asset-directory preferences.
 Offline play and casual hosts use local race settings. Omitted settings use defaults; unknown fields are errors. Online clients
 omit `client.players` because the roster comes from the server or host.
+The runtime uses a typed launch plan and separate local preferences; see
+[application ownership](docs/architecture.md#application-plugins).
 
 WASD or arrows drive; Space is handbrake/air stunt control; M mutes/unmutes
 the soundtrack; N mutes/unmutes effects; Escape quits.

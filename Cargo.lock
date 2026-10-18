@@ -3404,6 +3404,7 @@ dependencies = [
 name = "nfm-net"
 version = "0.1.0"
 dependencies = [
+ "getrandom 0.4.3",
  "ggrs",
  "nfm-content",
  "nfm-sim",

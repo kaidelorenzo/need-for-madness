@@ -1,5 +1,27 @@
 # Network sessions with GGRS rollback
 
+## Application connection lifecycle
+
+`connection::Connection` is the common application adapter for authoritative and
+casual play. `Agreement` distinguishes connecting, receiving settings, a complete
+borrowed manifest with its human count, and agreed content. The application loads
+and validates assets, then consumes the joining connection with `accept_content`.
+Already accepted connections cannot acknowledge different content again. Host
+connections start with their selected immutable definition.
+
+The same connection subsequently polls synchronization and gameplay, advances
+inputs, and exposes `SessionView` plus mode-specific diagnostics. Casual setup
+hands off to a gameplay peer internally; the application does not branch on TCP
+setup versus UDP play. The underlying server authority and full-mesh prediction
+policies retain their separate implementations.
+
+`identity::new_nonce` uses OS entropy through `getrandom`. Connection/session
+identities never consume the simulation's seeded RNG or depend on wall-clock
+timestamps. Low-level constructors still accept explicit identities for tests.
+Discovery, setup and gameplay share an endpoint record containing its address
+and process nonce, so casual rosters do not maintain parallel identity arrays.
+Nonces correlate cooperative participants; they are not authentication.
+
 ## Casual serverless sessions
 
 `casual::setup::Setup` coordinates a host-selected match before handing its UDP
@@ -96,6 +118,7 @@ agreed definition, without a settings manifest.
 | `clock::AuthorityClock` | Convert elapsed wall time into fixed-tick acceptance deadlines. |
 | `authority::Authority` | Publish immutable controls through GGRS and simulate official state. |
 | `session::Session` | Receive canonical streams, resolve predictions, fulfil replay requests, verify authoritative state digests. |
+| `connection::Connection` | Shared application agreement, handoff and runtime dispatch; no content I/O. |
 | `client::Client` / `server::Server` | Discovery, endpoint validation, bounded UDP traffic, polling, and lifecycle. |
 | `nfm-sim::rollback::RollbackState` | Execute ordered save/load/advance requests against the isolated simulation world. |
 

@@ -1,4 +1,5 @@
 //! UDP boundary for authoritative streams, proposal receipts, and provisional peer hints.
+use crate::peer::Endpoint as RemotePeer;
 use crate::{
     Error, Result,
     config::{MatchConfig, Routing},
@@ -14,11 +15,6 @@ use std::{
     sync::Arc,
     time::{Duration, Instant},
 };
-#[derive(Clone, Copy, PartialEq, Eq)]
-struct RemotePeer {
-    address: SocketAddr,
-    nonce: u64,
-}
 #[derive(Clone, Copy, Debug, Default)]
 pub struct RoutingStats {
     pub direct_batches: u64,
@@ -142,6 +138,11 @@ impl Client {
     #[must_use]
     pub fn session(&self) -> Option<&Session> {
         self.session.as_ref()
+    }
+    /// # Errors
+    /// Reports failures reading the bound UDP address.
+    pub fn local_addr(&self) -> crate::Result<std::net::SocketAddr> {
+        Ok(self.socket.local_addr()?)
     }
     #[must_use]
     pub fn player(&self) -> Option<u8> {

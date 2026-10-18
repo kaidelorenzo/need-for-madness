@@ -22,13 +22,23 @@ impl Manifest {
     /// # Errors
     /// Rejects nonportable selections and invalid settings for the human roster.
     pub fn from_options(options: &RaceOptions, humans: PlayerCount) -> Result<Self, Error> {
+        Self::from_selection(options, humans, options.directory.as_deref())
+    }
+    /// Encode a selection whose local asset root is owned separately by the application.
+    /// # Errors
+    /// Rejects invalid settings or nonportable asset paths.
+    pub fn from_selection(
+        options: &RaceOptions,
+        humans: PlayerCount,
+        assets: Option<&Path>,
+    ) -> Result<Self, Error> {
         let mut portable = options.clone();
         if portable.stage != "practice" && portable.stage.parse::<u8>().is_err() {
-            portable.stage = portable_key(&portable.stage, options.directory.as_deref())?;
+            portable.stage = portable_key(&portable.stage, assets)?;
         }
         for car in &mut portable.cars {
             if !CAR_NAMES.contains(&car.as_str()) {
-                *car = portable_key(car, options.directory.as_deref())?;
+                *car = portable_key(car, assets)?;
             }
         }
         portable.directory = None;

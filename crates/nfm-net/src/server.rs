@@ -16,8 +16,7 @@ use std::{
     time::{Duration, Instant},
 };
 struct Peer {
-    address: SocketAddr,
-    nonce: u64,
+    endpoint: crate::peer::Endpoint,
     ready: bool,
 }
 pub struct Server {
@@ -174,12 +173,12 @@ impl Server {
                 self.send(
                     &Packet::Clock {
                         session: self.session,
-                        nonce: peer.nonce,
+                        nonce: peer.endpoint.nonce,
                         live_frame: self.clock.live_frame(now),
                         frame,
                         digest,
                     },
-                    peer.address,
+                    peer.endpoint.address,
                 )?;
             }
         }
@@ -250,8 +249,8 @@ impl Server {
                             &Packet::PeerInfo {
                                 session,
                                 player,
-                                nonce: peer.nonce,
-                                address: peer.address,
+                                nonce: peer.endpoint.nonce,
+                                address: peer.endpoint.address,
                             },
                             address,
                         )?;
@@ -347,8 +346,8 @@ impl Server {
                 samples,
             };
             for peer in &self.peers {
-                if peer.address != address {
-                    self.send(&hints, peer.address)?;
+                if peer.endpoint.address != address {
+                    self.send(&hints, peer.endpoint.address)?;
                 }
             }
         }
@@ -389,8 +388,14 @@ impl Server {
         for (player, message) in self.bridge.outgoing() {
             self.sequence = self.sequence.wrapping_add(1);
             let peer = &self.peers[usize::from(player)];
-            for packet in fragments(self.session, player, peer.nonce, self.sequence, &message)? {
-                self.send(&packet, peer.address)?;
+            for packet in fragments(
+                self.session,
+                player,
+                peer.endpoint.nonce,
+                self.sequence,
+                &message,
+            )? {
+                self.send(&packet, peer.endpoint.address)?;
             }
         }
         Ok(())
@@ -399,12 +404,14 @@ impl Server {
         let id = if let Some(id) = self.peer_id(address, nonce) {
             id
         } else if self.peers.len() < self.config.players.get()
-            && !self.peers.iter().any(|peer| peer.address == address)
+            && !self
+                .peers
+                .iter()
+                .any(|peer| peer.endpoint.address == address)
         {
             tracing::info!(peer = self.peers.len(), %address, "peer joined coordinator");
             self.peers.push(Peer {
-                address,
-                nonce,
+                endpoint: crate::peer::Endpoint { address, nonce },
                 ready: false,
             });
             self.peers.len() - 1
@@ -416,21 +423,21 @@ impl Server {
     fn peer_id(&self, address: SocketAddr, nonce: u64) -> Option<usize> {
         self.peers
             .iter()
-            .position(|peer| peer.address == address && peer.nonce == nonce)
+            .position(|peer| peer.endpoint.address == address && peer.endpoint.nonce == nonce)
     }
     fn welcome(&self, id: usize) -> Result<()> {
         let peer = &self.peers[id];
         self.send(
             &Packet::Welcome {
                 session: self.session,
-                nonce: peer.nonce,
+                nonce: peer.endpoint.nonce,
                 player: u8::try_from(id).map_err(|_| Error::InvalidPeerSlot)?,
                 config: self.config,
                 started: self.authority.is_some(),
                 manifest: self.manifest.is_some(),
                 content: self.content,
             },
-            peer.address,
+            peer.endpoint.address,
         )
     }
     fn send(&self, packet: &Packet, address: SocketAddr) -> Result<()> {

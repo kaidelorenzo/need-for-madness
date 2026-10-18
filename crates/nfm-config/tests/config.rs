@@ -390,19 +390,53 @@ fullscreen = true
     assert_eq!(host.race.bots, 2);
     assert_eq!(host.race.seed, 123);
     let client = Config::parse_client(source).unwrap();
-    assert_eq!(
-        client.race,
-        RaceOptions {
-            directory: Some("local-assets".into()),
-            ..RaceOptions::default()
-        }
-    );
-    assert_eq!(client.client.music.volume, 0.25);
-    assert!(client.client.display.fullscreen);
+    let game = client.into_game().unwrap();
+    assert!(matches!(
+        game.launch,
+        nfm_config::LaunchMode::AuthoritativeJoin { .. }
+    ));
+    assert!(game.launch.selection().is_none());
+    assert_eq!(game.local.assets, Some("local-assets".into()));
+    assert_eq!(game.local.music.volume, 0.25);
+    assert!(game.local.display.fullscreen);
     // Gameplay validation applies to host/offline settings, not ignored client selections.
     let stale = source.replace("bots = 2", "bots = 256");
     assert!(Config::parse(&stale).is_err());
     assert!(Config::parse_client(&stale).is_ok());
     let offline = source.replace("connect = \"127.0.0.1:3456\"", "");
     assert_eq!(Config::parse_client(&offline).unwrap().race.seed, 123);
+}
+
+#[test]
+fn normalized_launch_modes_own_only_the_settings_they_choose() {
+    use nfm_config::LaunchMode;
+    for (source, kind) in [
+        ("[race]\nassets='local-assets'\nbots=1", 0),
+        ("[client]\nconnect='127.0.0.1:3456'", 1),
+        ("[client.casual]\nmode='host'\nplayers=7", 2),
+        ("[client.casual]\nmode='join'\nhost='127.0.0.1:7000'", 3),
+    ] {
+        let game = Config::parse_client(source).unwrap().into_game().unwrap();
+        match (&game.launch, kind) {
+            (LaunchMode::Offline { race }, 0) => {
+                assert_eq!(race.bots, 1);
+                assert_eq!(race.directory, None);
+                assert_eq!(game.local.assets, Some("local-assets".into()));
+            }
+            (LaunchMode::AuthoritativeJoin { .. }, 1) | (LaunchMode::CasualJoin { .. }, 3) => {
+                assert!(game.launch.selection().is_none());
+            }
+            (LaunchMode::CasualHost { race, players, .. }, 2) => {
+                assert_eq!(players.get(), 7);
+                assert_eq!(race.directory, None);
+            }
+            _ => panic!("wrong normalized mode: {:?}", game.launch),
+        }
+    }
+    assert!(
+        Config::parse_client("[client]\nplayers=2")
+            .unwrap()
+            .into_game()
+            .is_err()
+    );
 }
