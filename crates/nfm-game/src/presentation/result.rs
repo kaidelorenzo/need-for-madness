@@ -54,7 +54,7 @@ pub(super) fn prepare(commands: &mut Commands) {
             Node {
                 display: Display::None,
                 position_type: PositionType::Absolute,
-                top: percent(34),
+                top: percent(10),
                 width: percent(100),
                 flex_direction: FlexDirection::Column,
                 align_items: AlignItems::Center,
@@ -70,7 +70,7 @@ pub(super) fn prepare(commands: &mut Commands) {
                 ResultTitle,
                 Text::new(""),
                 TextFont {
-                    font_size: bevy::text::FontSize::Px(82.0),
+                    font_size: bevy::text::FontSize::Px(64.0),
                     ..default()
                 },
                 TextColor(Color::NONE),
@@ -90,6 +90,7 @@ pub(super) fn prepare(commands: &mut Commands) {
                 TextColor(Color::NONE),
                 TextLayout::justify(Justify::Center),
             ));
+            super::standings::spawn(panel);
         });
 }
 
@@ -118,13 +119,13 @@ pub(super) fn animate(
     if overlay.key != Some(key) {
         overlay.key = Some(key);
         overlay.elapsed = 0.0;
-        let message = message(key, count);
+        let message = message(key, count, &race.definition);
         title.0 = message.title.into();
         detail.0 = message.detail;
     }
     overlay.elapsed += time.delta_secs().min(0.05);
     let fade = smoothstep((overlay.elapsed / 0.35).clamp(0.0, 1.0));
-    let message = message(key, count);
+    let message = message(key, count, &race.definition);
     node.display = Display::Flex;
     background.0 = Color::srgba(0.015, 0.02, 0.035, 0.68 * fade);
     title_color.0 = message.accent.with_alpha(fade);
@@ -193,7 +194,11 @@ struct ResultMessage {
     accent: Color,
 }
 
-fn message(key: ResultKey, cars: usize) -> ResultMessage {
+fn message(
+    key: ResultKey,
+    cars: usize,
+    definition: &nfm_sim::definition::RaceDefinition,
+) -> ResultMessage {
     let (title, detail, accent) = match key {
         ResultKey::Victory(Victory::Race) => (
             "VICTORY",
@@ -212,7 +217,7 @@ fn message(key: ResultKey, cars: usize) -> ResultMessage {
         ),
         ResultKey::Wasted(Outcome::Won { player, by }) => (
             "WASTED",
-            winner_detail(player, by),
+            winner_detail(&definition.label(player), by),
             Color::srgb(1.0, 0.16, 0.08),
         ),
         ResultKey::Wasted(Outcome::Racing) => (
@@ -227,7 +232,7 @@ fn message(key: ResultKey, cars: usize) -> ResultMessage {
         ),
         ResultKey::OpponentWon(player, by) => (
             "RACE OVER",
-            winner_detail(player, by),
+            winner_detail(&definition.label(player), by),
             Color::srgb(1.0, 0.48, 0.12),
         ),
         ResultKey::Draw => (
@@ -243,12 +248,12 @@ fn message(key: ResultKey, cars: usize) -> ResultMessage {
     }
 }
 
-fn winner_detail(player: PlayerId, by: Victory) -> String {
+fn winner_detail(name: &str, by: Victory) -> String {
     let reason = match by {
         Victory::Race => "finished first",
         Victory::Elimination => "is the last car running",
     };
-    format!("Player {} {reason}.", player.0 + 1)
+    format!("{name} {reason}.")
 }
 
 fn smoothstep(value: f32) -> f32 {
@@ -287,7 +292,14 @@ mod tests {
             Some(ResultKey::Wasted(outcome))
         );
         assert_eq!(
-            message(ResultKey::Wasted(outcome), 2).detail,
+            message(
+                ResultKey::Wasted(outcome),
+                2,
+                &nfm_sim::definition::RaceDefinition::practice(
+                    nfm_sim::roster::PlayerCount::new(2).unwrap()
+                )
+            )
+            .detail,
             "Player 2 is the last car running."
         );
     }

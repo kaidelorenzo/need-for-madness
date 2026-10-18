@@ -9,6 +9,8 @@ use nfm_net::{connection::Connection, session::SessionView};
 use nfm_sim::race::{Simulation, Snapshot};
 pub(super) use startup::{RacePhase, RaceSettings};
 use std::{path::PathBuf, sync::Arc};
+#[derive(Resource, Default)]
+pub(super) struct LocalPlayer(pub nfm_sim::player::PlayerSelection);
 #[derive(Resource)]
 pub(super) struct Race {
     pub(super) mode: Mode,
@@ -23,6 +25,13 @@ pub(super) enum Mode {
     Network(Connection),
 }
 impl Race {
+    /// Only confirmed network state can supply official results.
+    pub(super) fn official_snapshot(&self) -> Option<&Snapshot> {
+        match &self.mode {
+            Mode::Offline(_) => Some(&self.current),
+            Mode::Network(_) => self.mode.session().and_then(SessionView::official_snapshot),
+        }
+    }
     pub(super) fn start_label(&self) -> Option<String> {
         self.current
             .race
@@ -195,6 +204,7 @@ impl RaceAssets {
 }
 impl Plugin for RacePlugin {
     fn build(&self, app: &mut App) {
+        app.init_resource::<LocalPlayer>();
         if !app.is_plugin_added::<bevy::state::app::StatesPlugin>() {
             app.add_plugins(bevy::state::app::StatesPlugin);
         }

@@ -88,6 +88,7 @@ fn host_distributes_all_settings_and_waits_for_loaded_guests_before_udp_handoff(
 
 fn options() -> RaceOptions {
     RaceOptions {
+        names: Vec::new(),
         stage: "8".into(),
         cars: vec![
             "formula7".into(),

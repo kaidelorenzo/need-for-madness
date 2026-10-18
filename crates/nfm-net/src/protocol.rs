@@ -5,7 +5,7 @@ use serde::{
     de::{Error as _, SeqAccess, Visitor},
 };
 use std::{fmt, net::SocketAddr};
-pub const VERSION: u8 = 16;
+pub const VERSION: u8 = 17;
 pub const MAX_MANIFEST_PARTS: u16 = 2048;
 pub const MAX_MANIFEST_BYTES: usize = PAYLOAD_BYTES * MAX_MANIFEST_PARTS as usize;
 pub const MAX_PACKET: usize = 1200;
@@ -97,6 +97,10 @@ pub enum Packet {
         #[serde(deserialize_with = "payload")]
         payload: Vec<u8>,
     },
+    Join {
+        nonce: u64,
+        selection: nfm_sim::player::PlayerSelection,
+    },
 }
 pub const MAX_INPUT_SAMPLES: usize = 32;
 #[derive(Clone, Copy, Debug, PartialEq, Eq, serde::Serialize, Deserialize)]
@@ -157,6 +161,9 @@ impl Packet {
         Ok(packet)
     }
     fn validate(&self) -> Result<(), ProtocolError> {
+        if let Self::Join { selection, .. } = self {
+            selection.validate().map_err(|_| ProtocolError::Malformed)?;
+        }
         match self {
             Self::ManifestPart {
                 part,
@@ -379,7 +386,7 @@ mod tests {
     fn discovery_envelope_is_versioned() {
         assert_eq!(
             Packet::Hello { nonce: 9 }.encode().unwrap(),
-            b"NFMR\x10\x00\x09"
+            b"NFMR\x11\x00\x09"
         );
     }
     #[test]

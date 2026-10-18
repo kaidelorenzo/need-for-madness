@@ -30,6 +30,7 @@ pub struct RaceDefinition {
     shared_car: bool,
     ai_profiles: Vec<Arc<crate::ai::config::Profile>>,
     paint: Vec<CarPaint>,
+    names: Vec<String>,
 }
 impl RaceDefinition {
     /// # Errors
@@ -41,6 +42,9 @@ impl RaceDefinition {
         }
         let mut definition = Self {
             paint: Vec::new(),
+            names: (1..=cars.len())
+                .map(|slot| format!("Player {slot}"))
+                .collect(),
             ai_profiles: Vec::new(),
             shared_car: cars.len() == 1,
             drivers: vec![Driver::Human; cars.len()],
@@ -87,6 +91,9 @@ impl RaceDefinition {
         self.drivers.fill(Driver::Human);
         let humans = self.cars.len() - bots;
         self.drivers[humans..].fill(Driver::Ai);
+        for (bot, name) in self.names[humans..].iter_mut().enumerate() {
+            *name = format!("Bot {}", bot + 1);
+        }
         let profile = Arc::new(crate::ai::config::Profile::default());
         self.ai_profiles = vec![profile; bots];
         self.fingerprint = self.hash();
@@ -143,6 +150,47 @@ impl RaceDefinition {
             })
             .copied()
             .unwrap_or_default()
+    }
+    /// Display names are agreed content, independent of rollback state.
+    /// # Errors
+    /// Rejects invalid names or a list that does not cover the whole roster.
+    pub fn with_names(mut self, names: &[String]) -> Result<Self, ModelError> {
+        if !names.is_empty() {
+            if names.len() != self.cars.len()
+                || names
+                    .iter()
+                    .any(|name| !crate::player::valid_nickname(name))
+            {
+                return Err(ModelError::new(
+                    0,
+                    "supply a valid display name for every driver",
+                ));
+            }
+            self.names = names.to_vec();
+            self.shared_car = false;
+        }
+        self.fingerprint = self.hash();
+        Ok(self)
+    }
+    #[must_use]
+    pub fn name(&self, player: PlayerId) -> &str {
+        &self.names[usize::from(player.0)]
+    }
+    /// Duplicate nicknames retain a stable slot suffix in presentation.
+    #[must_use]
+    pub fn label(&self, player: PlayerId) -> String {
+        let name = self.name(player);
+        if self
+            .names
+            .iter()
+            .filter(|other| other.as_str() == name)
+            .count()
+            > 1
+        {
+            format!("{name} (P{})", u16::from(player.0) + 1)
+        } else {
+            name.to_owned()
+        }
     }
     #[must_use]
     pub fn drivers(&self) -> &[Driver] {
@@ -227,9 +275,7 @@ impl RaceDefinition {
     pub fn players(&self) -> PlayerCount {
         PlayerCount::new(self.cars.len()).expect("validated race")
     }
-    fn hash(&self) -> [u8; 32] {
-        let mut hash = ContentHash(blake3::Hasher::new());
-        hash.bytes(b"NFM race content v9");
+    fn hash_drivers(&self, hash: &mut ContentHash) {
         if self.bot_count() != 0 {
             hash.bytes(b"AI driver v2");
             hash.count(self.humans().get());
@@ -238,6 +284,14 @@ impl RaceDefinition {
                 hash.bytes(&profile.fingerprint());
             }
         }
+        for name in &self.names {
+            hash.bytes(name.as_bytes());
+        }
+    }
+    fn hash(&self) -> [u8; 32] {
+        let mut hash = ContentHash(blake3::Hasher::new());
+        hash.bytes(b"NFM race content v10");
+        self.hash_drivers(&mut hash);
         hash.bytes(&self.seed.to_le_bytes());
         hash.bytes(&self.tick_hz.to_le_bytes());
         let track = &self.track;

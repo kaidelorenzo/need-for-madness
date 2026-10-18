@@ -23,6 +23,7 @@ pub enum Error {
 pub struct Config {
     pub race: RaceOptions,
     pub client: Client,
+    pub player: nfm_sim::player::PlayerSelection,
     pub server: Server,
 }
 
@@ -196,6 +197,18 @@ impl Config {
         Ok(config)
     }
     fn validate_local(&self) -> Result<(), Error> {
+        self.player
+            .validate()
+            .map_err(|_| Error::Invalid("invalid player nickname or car key"))?;
+        if self
+            .player
+            .car
+            .as_deref()
+            .is_some_and(|car| !CAR_NAMES.contains(&car))
+            && self.race.directory.is_none()
+        {
+            return Err(Error::Invalid("custom player cars require race.assets"));
+        }
         if !self.client.music.volume.is_finite()
             || !(0.0..=1.0).contains(&self.client.music.volume)
             || self
@@ -337,6 +350,7 @@ pub struct LocalPreferences {
 pub struct GameConfig {
     pub launch: LaunchMode,
     pub local: LocalPreferences,
+    pub player: nfm_sim::player::PlayerSelection,
 }
 impl Config {
     /// Resolve the external TOML shape into one application launch mode.
@@ -393,8 +407,17 @@ impl Config {
                     "offline play supports one human; use race.bots for opponents",
                 ));
             }
-            LaunchMode::Offline { race: self.race }
+            LaunchMode::Offline {
+                race: self
+                    .race
+                    .with_players(std::slice::from_ref(&self.player))
+                    .map_err(|_| Error::Invalid("invalid offline player selection"))?,
+            }
         };
-        Ok(GameConfig { launch, local })
+        Ok(GameConfig {
+            launch,
+            local,
+            player: self.player,
+        })
     }
 }

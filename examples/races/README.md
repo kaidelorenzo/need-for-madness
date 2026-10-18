@@ -23,3 +23,7 @@ cargo run --locked -p nfm-game -- examples/races/solo.toml
 Paths in a launch configuration resolve relative to that file. Bundled stage/car
 names do not need filesystem paths. See [the README](../../README.md) for settings
 and multiplayer startup.
+
+Use `[player]` in your own preset to choose a nickname, car and paint. Both
+casual examples intentionally use the same car with different paint and names.
+The host publishes the final roster after collecting every player’s choices.

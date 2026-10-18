@@ -3,8 +3,10 @@
 // convert to f32 here; all simulation arithmetic stays in nfm-sim.
 #![allow(clippy::needless_pass_by_value, clippy::cast_precision_loss)]
 mod camera_shake;
+mod nameplates;
 mod navigation;
 mod power;
+mod standings;
 pub(super) use navigation::NavigationSettings;
 mod effects;
 mod network;
@@ -78,6 +80,7 @@ impl Plugin for PresentationPlugin {
             Update,
             (
                 setup.run_if(resource_added::<Race>),
+                nameplates::spawn.run_if(resource_added::<Race>),
                 sync_cars,
                 present,
                 effects::emit,
@@ -88,6 +91,8 @@ impl Plugin for PresentationPlugin {
                 camera,
                 follow_atmosphere,
                 navigation::update,
+                nameplates::update,
+                standings::update,
                 power::update,
                 hud,
                 network::toggle.before(hud),
@@ -801,7 +806,7 @@ fn hud(
         format!("Connection stopped: {error}")
     } else if !matches!(race.mode, Mode::Offline(_)) {
         if race.mode.ready() {
-            format!("Player {}", player + 1)
+            race.definition.label(race.current.cars[player].id)
         } else {
             "Waiting for all drivers...".into()
         }
@@ -815,8 +820,9 @@ fn hud(
     if race.viewed_player() != player {
         let _ = write!(
             status,
-            "\nSpectating first place: Player {}",
-            race.viewed_player() + 1
+            "\nSpectating first place: {}",
+            race.definition
+                .label(race.current.cars[race.viewed_player()].id)
         );
     }
     let result = race

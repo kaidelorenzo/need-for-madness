@@ -82,6 +82,62 @@ impl Setup {
             nonce,
         })
     }
+    /// Wait for player selections before the application loads final content.
+    /// # Errors
+    /// Rejects invalid selections, endpoints and unavailable TCP/UDP ports.
+    pub fn selecting_host(
+        bind: SocketAddr,
+        advertise: Option<SocketAddr>,
+        players: PlayerCount,
+        nonce: u64,
+        selection: nfm_sim::player::PlayerSelection,
+    ) -> Result<Self> {
+        selection.validate().map_err(|_| Error::InvalidManifest)?;
+        let socket = UdpSocket::bind(bind)?;
+        let bind = socket.local_addr()?;
+        Casual::Host {
+            bind,
+            advertise,
+            players,
+        }
+        .validate()
+        .map_err(Error::InvalidCasual)?;
+        Ok(Self {
+            socket: Some(socket),
+            role: Role::Host(host::Host::selecting(
+                bind, advertise, players, nonce, selection,
+            )?),
+            definition: None,
+            nonce,
+        })
+    }
+    #[must_use]
+    pub fn selections(&self) -> Option<Vec<nfm_sim::player::PlayerSelection>> {
+        match &self.role {
+            Role::Host(host) => host.selections(),
+            _ => None,
+        }
+    }
+    /// # Errors
+    /// Rejects publication before all selections arrived or after settings were sent.
+    pub fn publish_content(&mut self, content: [u8; 32], manifest: Vec<u8>) -> Result<()> {
+        match &mut self.role {
+            Role::Host(host) => host.publish(content, manifest),
+            _ => Err(Error::MatchChanged),
+        }
+    }
+    /// # Errors
+    /// Rejects an invalid selection or selection after joining started.
+    pub fn select(&mut self, selection: nfm_sim::player::PlayerSelection) -> Result<()> {
+        selection.validate().map_err(|_| Error::InvalidManifest)?;
+        match &mut self.role {
+            Role::Guest(guest) if !guest.connected() => {
+                guest.select(selection);
+                Ok(())
+            }
+            _ => Err(Error::MatchChanged),
+        }
+    }
     /// Connect in a bounded worker; subsequent setup I/O is nonblocking.
     /// # Errors
     /// Rejects incompatible endpoints, UDP bind failures or thread creation failures.
@@ -157,7 +213,8 @@ impl Setup {
     #[must_use]
     pub fn manifest(&self) -> Option<&[u8]> {
         match &self.role {
-            Role::Host(_) | Role::Complete => None,
+            Role::Host(host) => host.manifest(),
+            Role::Complete => None,
             Role::Guest(g) => g.manifest(),
         }
     }
@@ -166,12 +223,7 @@ impl Setup {
     pub fn provide_definition(&mut self, definition: Arc<RaceDefinition>) -> Result<()> {
         match &mut self.role {
             Role::Guest(guest) => guest.provide(&definition)?,
-            Role::Host(_)
-                if self
-                    .definition
-                    .as_ref()
-                    .is_none_or(|old| old.fingerprint() != definition.fingerprint()) =>
-            {
+            Role::Host(host) if host.content() != Some(definition.fingerprint()) => {
                 return Err(Error::ContentMismatch);
             }
             Role::Host(_) => {}

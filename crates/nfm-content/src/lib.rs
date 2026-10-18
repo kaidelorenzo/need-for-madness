@@ -138,6 +138,8 @@ pub struct RaceOptions {
     pub stage: String,
     /// One car for the entire roster, or one per player.
     pub cars: Vec<String>,
+    /// Finalized display names; empty uses distinct human and bot defaults.
+    pub names: Vec<String>,
     /// One paint scheme for the roster, or one per car; omitted channels keep authored colors.
     pub paint: Vec<nfm_sim::definition::CarPaint>,
     /// Deterministic race seed.
@@ -162,6 +164,7 @@ impl Default for RaceOptions {
         Self {
             stage: "1".into(),
             cars: vec!["2000tornados".into()],
+            names: Vec::new(),
             paint: Vec::new(),
             seed: 0,
             bots: 0,
@@ -174,6 +177,57 @@ impl Default for RaceOptions {
     }
 }
 impl RaceOptions {
+    /// Finalize human choices in assigned slot order while preserving the host's bot setup.
+    /// # Errors
+    /// Rejects invalid choices, unsupported rosters or inconsistent host defaults.
+    pub fn with_players(&self, players: &[nfm_sim::player::PlayerSelection]) -> Result<Self> {
+        let total = PlayerCount::new(players.len() + usize::from(self.bots))?.get();
+        if players.is_empty()
+            || (self.cars.len() != 1 && self.cars.len() != total)
+            || (self.paint.len() > 1 && self.paint.len() != total)
+        {
+            return Err(ContentError::Model(ModelError {
+                line: 0,
+                message: "invalid player selection roster",
+            }));
+        }
+        let mut options = self.clone();
+        options.cars = (0..total)
+            .map(|slot| self.cars[if self.cars.len() == 1 { 0 } else { slot }].clone())
+            .collect();
+        options.paint = (0..total)
+            .map(|slot| {
+                self.paint
+                    .get(if self.paint.len() == 1 { 0 } else { slot })
+                    .copied()
+                    .unwrap_or_default()
+            })
+            .collect();
+        options.names = (0..total)
+            .map(|slot| {
+                self.names.get(slot).cloned().unwrap_or_else(|| {
+                    if slot < players.len() {
+                        format!("Player {}", slot + 1)
+                    } else {
+                        format!("Bot {}", slot - players.len() + 1)
+                    }
+                })
+            })
+            .collect();
+        for (slot, player) in players.iter().enumerate() {
+            player.validate()?;
+            if let Some(name) = &player.nickname {
+                options.names[slot].clone_from(name);
+            }
+            if let Some(car) = &player.car {
+                options.cars[slot].clone_from(car);
+            }
+            if let Some(paint) = player.paint {
+                options.paint[slot] = paint;
+            }
+        }
+        Ok(options)
+    }
     /// Human slots represented by this pre-join selection.
     /// # Errors
     /// Rejects car/paint lists that cannot contain the configured bots and a human.
@@ -241,7 +295,8 @@ impl RaceOptions {
                 .with_tick_hz(self.tick_hz)?
                 .with_bots(usize::from(self.bots))?
                 .with_ai_profiles(&self.ai)?
-                .with_paint(&self.paint)?,
+                .with_paint(&self.paint)?
+                .with_names(&self.names)?,
         ))
     }
 }

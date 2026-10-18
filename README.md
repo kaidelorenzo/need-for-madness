@@ -20,10 +20,12 @@ configuration files. Copy a preset from [examples/races](examples/races/) to a
 personal location, edit it, and pass its path to override settings. An explicit
 missing or invalid file is an error; it does not silently fall back to defaults.
 Both binaries accept the same file format: `[race]` contains simulation settings,
-`[client]` selects offline play or an online connection, and `[server]` configures
+`[player]` chooses your nickname, car and paint, `[client]` selects offline play
+or an online connection, and `[server]` configures
 the authority. In authoritative online play, the server chooses the race; in
 casual P2P, the host player chooses it. Joining players receive the settings
-automatically and keep their local display, audio, and asset-directory preferences.
+automatically after submitting their own player choices, and keep their local
+display, audio, and asset-directory preferences.
 Offline play and casual hosts use local race settings. Omitted settings use defaults; unknown fields are errors. Online clients
 omit `client.players` because the roster comes from the server or host.
 The runtime uses a typed launch plan and separate local preferences; see
@@ -61,8 +63,9 @@ The repository bundles all 16 original car models, 68 reusable stage-object
 models, 32 original stages, and an example custom car, attributed in [NOTICE.md](NOTICE.md).
 Content is embedded in the binaries; installed games do not depend on the working
 directory. Set `race.assets` for a replacement tree with `models/` and
-`stages/`, or use custom stage/car paths. All file paths are relative to the
-config file, including when launched from another directory.
+`stages/`, or use custom stage/car paths. Race file paths are relative to the
+config file, including when launched from another directory. Player car keys
+are relative to the local asset root, as described below.
 
 ```toml
 [race]
@@ -94,8 +97,33 @@ conversion. Stages resolve placed object models and their collision volumes,
 route markers, checkpoint heights, repair rings, seeded piles, boundaries, and
 starting grids. Invalid content fails before simulation starts.
 
-Set paint in the server or casual host
-race configuration. Colors are sRGB triples of integers
+Choose your own car and paint in `[player]` (offline, authoritative, and casual
+P2P all use the same choices):
+
+```toml
+[player]
+nickname = "Road Runner"
+car = "king"
+
+[player.paint]
+primary = [40, 100, 240]
+secondary = [240, 80, 40]
+```
+
+Nicknames are 1–24 characters, without surrounding whitespace or control
+characters. Missing nicknames become “Player N”; bots get distinct “Bot N” names.
+Duplicate nicknames receive stable player-number suffixes in the HUD. Car keys
+are built-in names or portable relative paths under each machine’s `race.assets`
+root; custom assets must be installed on every participant’s machine. Selections
+are fixed for the session and retained across restarts.
+
+The server or casual host collects all human choices before publishing one final
+roster. The host still owns track/rules and bot selections. Unspecified car or
+paint choices use the corresponding host defaults from `[race]`. An explicit
+`[player.paint]` replaces that player’s scheme; omitted channels keep the car’s
+authored color.
+
+`race.paint` configures bot paint and defaults for unspecified human choices. Colors are sRGB triples of integers
 from 0 to 255. Omitted channels retain each car's original color. Supply one
 scheme to repeat across all cars, or one per roster slot (humans first, then bots):
 
@@ -110,9 +138,9 @@ paint = [
 ]
 ```
 
-Authoritative clients receive these paint choices together with the rest of the
-server's race settings; casual guests receive them from the host player. Joiners'
-local race selections are ignored. Resolved colors participate in the
+All participants receive the finalized nicknames, cars and paint with the shared
+race settings. Joiners' local `[race]` selections are ignored; their `[player]`
+choices are submitted to the host. Names and resolved colors participate in the
 pre-race content hash. Display and audio settings stay local. Paint stays outside
 physics and rollback snapshots; damage wear and repairs retain the selected scheme.
 
@@ -133,7 +161,11 @@ the rollback session is running before starting that countdown.
 A winner or draw freezes cars, AI, and race state. Driving controls and engine/
 surface loops stop while the result remains visible. Online races disable driving
 only after the result is confirmed (and server-verified in authoritative mode);
-network delivery continues so all clients can finish reconciling. After your car
+network delivery continues so all clients can finish reconciling. The end screen
+shows the confirmed final standings, including nicknames and finish/waste status;
+use the mouse wheel to scroll larger rosters. Opponents have fading nameplates
+with paint-color accents; navigation, spectating and winner messages use the
+same shared names. After your car
 is confirmed wasted, the camera follows whoever is in first place, updating as
 the leader changes. Escape and fullscreen controls remain available.
 
@@ -292,7 +324,8 @@ Clients only need a connection address:
 connect = "127.0.0.1:3456"
 ```
 
-The server sends stage, cars, paint, bots, AI profiles, seed, simulation frequency,
+After collecting each human’s `[player]` choices, the server sends finalized
+nicknames, stage, cars, paint, bots, AI profiles, seed, simulation frequency,
 laps, and repair rules before clients request any race assets. Client-side race
 selections are ignored; `race.assets` remains an optional local asset directory.
 One server car selection automatically expands to the roster; a list must match

@@ -13,17 +13,22 @@ struct Guest {
     channel: Channel,
     source: SocketAddr,
     endpoint: Option<Endpoint>,
+    selection: Option<nfm_sim::player::PlayerSelection>,
     loaded: bool,
     acknowledged: bool,
     connected: Instant,
+}
+struct Published {
+    content: [u8; 32],
+    manifest: Vec<u8>,
 }
 pub(super) struct Host {
     listener: TcpListener,
     bind: SocketAddr,
     endpoint: Endpoint,
     players: PlayerCount,
-    content: [u8; 32],
-    manifest: Vec<u8>,
+    settings: Option<Published>,
+    selection: Option<nfm_sim::player::PlayerSelection>,
     guests: Vec<Guest>,
     roster: Option<Vec<Endpoint>>,
 }
@@ -36,6 +41,23 @@ impl Host {
         manifest: Vec<u8>,
         nonce: u64,
     ) -> Result<Self> {
+        Self::listen(
+            bind,
+            advertise,
+            players,
+            nonce,
+            Some(Published { content, manifest }),
+            None,
+        )
+    }
+    fn listen(
+        bind: SocketAddr,
+        advertise: Option<SocketAddr>,
+        players: PlayerCount,
+        nonce: u64,
+        settings: Option<Published>,
+        selection: Option<nfm_sim::player::PlayerSelection>,
+    ) -> Result<Self> {
         let listener = TcpListener::bind(bind)?;
         listener.set_nonblocking(true)?;
         Ok(Self {
@@ -46,11 +68,61 @@ impl Host {
                 nonce,
             },
             players,
-            content,
-            manifest,
+            settings,
+            selection,
             guests: Vec::new(),
             roster: None,
         })
+    }
+    pub fn selecting(
+        bind: SocketAddr,
+        advertise: Option<SocketAddr>,
+        players: PlayerCount,
+        nonce: u64,
+        selection: nfm_sim::player::PlayerSelection,
+    ) -> Result<Self> {
+        Self::listen(bind, advertise, players, nonce, None, Some(selection))
+    }
+
+    pub fn selections(&self) -> Option<Vec<nfm_sim::player::PlayerSelection>> {
+        if self.settings.is_some() || self.guests.len() + 1 != self.players.get() {
+            return None;
+        }
+        let mut players = vec![self.selection.clone()?];
+        players.extend(
+            self.guests
+                .iter()
+                .map(|guest| guest.selection.clone())
+                .collect::<Option<Vec<_>>>()?,
+        );
+        Some(players)
+    }
+    pub fn manifest(&self) -> Option<&[u8]> {
+        self.settings
+            .as_ref()
+            .map(|settings| settings.manifest.as_slice())
+    }
+    pub fn content(&self) -> Option<[u8; 32]> {
+        self.settings.as_ref().map(|settings| settings.content)
+    }
+    pub fn publish(&mut self, content: [u8; 32], manifest: Vec<u8>) -> Result<()> {
+        if self.selections().is_none()
+            || manifest.is_empty()
+            || manifest.len() > crate::protocol::MAX_MANIFEST_BYTES
+        {
+            return Err(Error::InvalidManifest);
+        }
+        for (index, guest) in self.guests.iter_mut().enumerate() {
+            guest.channel.queue(&Message::Settings {
+                session: self.endpoint.nonce,
+                player: u8::try_from(index + 1).map_err(|_| Error::InvalidPeerSlot)?,
+                players: self.players,
+                content,
+                manifest: manifest.clone(),
+            })?;
+        }
+        self.settings = Some(Published { content, manifest });
+        Ok(())
     }
     pub fn players(&self) -> PlayerCount {
         self.players
@@ -92,6 +164,7 @@ impl Host {
                         channel: Channel::new(stream)?,
                         source,
                         endpoint: None,
+                        selection: None,
                         loaded: false,
                         acknowledged: false,
                         connected: now,
@@ -106,7 +179,11 @@ impl Host {
     fn receive(&mut self, index: usize, message: &Message) -> Result<()> {
         let guest = &mut self.guests[index];
         match *message {
-            Message::Join(mut endpoint) if guest.endpoint.is_none() => {
+            Message::Join {
+                mut endpoint,
+                ref selection,
+            } if guest.endpoint.is_none() => {
+                selection.validate().map_err(|_| Error::InvalidManifest)?;
                 if endpoint.address.ip().is_unspecified() {
                     endpoint.address.set_ip(guest.source.ip());
                 }
@@ -115,13 +192,16 @@ impl Host {
                     return Err(Error::Setup("invalid peer UDP endpoint"));
                 }
                 guest.endpoint = Some(endpoint);
-                guest.channel.queue(&Message::Settings {
-                    session: self.endpoint.nonce,
-                    player: u8::try_from(index + 1).map_err(|_| Error::InvalidPeerSlot)?,
-                    players: self.players,
-                    content: self.content,
-                    manifest: self.manifest.clone(),
-                })?;
+                guest.selection = Some(selection.clone());
+                if let Some(settings) = &self.settings {
+                    guest.channel.queue(&Message::Settings {
+                        session: self.endpoint.nonce,
+                        player: u8::try_from(index + 1).map_err(|_| Error::InvalidPeerSlot)?,
+                        players: self.players,
+                        content: settings.content,
+                        manifest: settings.manifest.clone(),
+                    })?;
+                }
             }
             Message::Loaded {
                 session,
@@ -130,7 +210,11 @@ impl Host {
             } if guest.endpoint.is_some_and(|peer| peer.nonce == nonce)
                 && session == self.endpoint.nonce =>
             {
-                if content != self.content {
+                if self
+                    .settings
+                    .as_ref()
+                    .is_none_or(|settings| content != settings.content)
+                {
                     return Err(Error::ContentMismatch);
                 }
                 guest.loaded = true;

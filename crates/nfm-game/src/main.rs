@@ -19,7 +19,11 @@ fn main() -> Result<AppExit, Box<dyn std::error::Error>> {
         })
         .transpose()?
         .unwrap_or_else(default_game_config);
-    let nfm_config::GameConfig { launch, local } = config.into_game()?;
+    let nfm_config::GameConfig {
+        launch,
+        local,
+        player,
+    } = config.into_game()?;
     let nfm_config::LocalPreferences {
         assets,
         music,
@@ -47,6 +51,7 @@ fn main() -> Result<AppExit, Box<dyn std::error::Error>> {
             }),
             ..default()
         }))
+        .insert_resource(race::LocalPlayer(player))
         .insert_resource(presentation::NavigationSettings::new(navigation))
         .insert_resource(presentation::CameraSettings {
             zoom: display.camera_zoom,

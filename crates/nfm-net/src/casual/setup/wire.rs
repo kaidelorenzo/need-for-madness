@@ -17,7 +17,10 @@ const MAGIC: [u8; 5] = [b'N', b'F', b'M', b'S', crate::protocol::VERSION];
 pub(super) use crate::peer::Endpoint;
 #[derive(Serialize, Deserialize)]
 pub(super) enum Message {
-    Join(Endpoint),
+    Join {
+        endpoint: Endpoint,
+        selection: nfm_sim::player::PlayerSelection,
+    },
     Settings {
         session: u64,
         player: u8,

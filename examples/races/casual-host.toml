@@ -16,3 +16,10 @@ paint = [
 mode = "host"
 bind = "127.0.0.1:7000"
 players = 2
+
+[player]
+nickname = "Host"
+car = "king"
+
+[player.paint]
+primary = [237, 86, 75]

@@ -8,6 +8,7 @@ use nfm_sim::{
 fn portable_settings_preserve_all_race_choices_and_content_hash() {
     let humans = PlayerCount::new(2).unwrap();
     let options = RaceOptions {
+        names: Vec::new(),
         stage: "8".into(),
         cars: vec!["formula7".into(), "king".into(), "2000tornados".into()],
         paint: vec![CarPaint {

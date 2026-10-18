@@ -25,6 +25,7 @@ pub(super) struct Guest {
     loaded: bool,
     roster: Option<Vec<Endpoint>>,
     began: Instant,
+    selection: nfm_sim::player::PlayerSelection,
 }
 impl Guest {
     pub fn new(
@@ -51,7 +52,11 @@ impl Guest {
             loaded: false,
             roster: None,
             began: Instant::now(),
+            selection: nfm_sim::player::PlayerSelection::default(),
         })
+    }
+    pub fn select(&mut self, selection: nfm_sim::player::PlayerSelection) {
+        self.selection = selection;
     }
     pub fn poll(&mut self, now: Instant) -> Result<()> {
         if now.saturating_duration_since(self.began) > Duration::from_secs(120) {
@@ -69,7 +74,10 @@ impl Guest {
             let mut channel = worker
                 .join()
                 .map_err(|_| Error::Setup("connection worker failed"))??;
-            channel.queue(&Message::Join(self.endpoint))?;
+            channel.queue(&Message::Join {
+                endpoint: self.endpoint,
+                selection: self.selection.clone(),
+            })?;
             self.channel = Some(channel);
         }
         if let Some(channel) = &mut self.channel {

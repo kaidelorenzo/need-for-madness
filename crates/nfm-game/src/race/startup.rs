@@ -1,5 +1,5 @@
 //! Explicit application phases with owned data for settings exchange and asset loading.
-use super::{Mode, Race, RaceAssets, RacePlugin, StartSequence};
+use super::{LocalPlayer, Mode, Race, RaceAssets, RacePlugin, StartSequence};
 use crate::content::{CarAsset, SelectionPaths, StageAsset};
 use bevy::{asset::LoadState, prelude::*};
 use nfm_config::LaunchMode;
@@ -10,7 +10,7 @@ use nfm_sim::{
     race::{Simulation, Track},
     roster::PlayerCount,
 };
-use std::{error::Error, net::SocketAddr, sync::Arc};
+use std::{error::Error, sync::Arc};
 #[derive(States, Default, Clone, Copy, Debug, PartialEq, Eq, Hash)]
 pub(crate) enum RacePhase {
     #[default]
@@ -36,8 +36,7 @@ pub(super) enum Startup {
 pub(super) enum PendingSession {
     Offline,
     Host {
-        bind: SocketAddr,
-        advertise: Option<SocketAddr>,
+        connection: Connection,
         manifest: Vec<u8>,
     },
     Join(Connection),
@@ -47,13 +46,11 @@ impl PendingSession {
         Ok(match self {
             Self::Offline => Mode::Offline(Box::new(Simulation::from_definition(&definition))),
             Self::Host {
-                bind,
-                advertise,
+                mut connection,
                 manifest,
             } => {
-                let connection = Connection::casual_host(bind, advertise, definition, manifest)?;
-                info!(address = %connection.local_addr()?, "casual setup listening on TCP and UDP");
-                Mode::Network(connection)
+                connection.publish_content(&definition, manifest)?;
+                Mode::Network(connection.accept_content(definition)?)
             }
             Self::Join(connection) => Mode::Network(connection.accept_content(definition)?),
         })
@@ -64,15 +61,24 @@ pub(super) fn begin(
     assets: Res<AssetServer>,
     paths: Res<SelectionPaths>,
     launch: Res<RacePlugin>,
+    player: Res<LocalPlayer>,
     mut phase: ResMut<NextState<RacePhase>>,
     mut exit: MessageWriter<AppExit>,
 ) {
-    if let Err(error) = prepare(&launch, &assets, &paths, &mut commands, &mut phase) {
+    if let Err(error) = prepare(
+        &launch,
+        &player.0,
+        &assets,
+        &paths,
+        &mut commands,
+        &mut phase,
+    ) {
         fail(&mut commands, &mut phase, &mut exit, &*error);
     }
 }
 fn prepare(
     launch: &RacePlugin,
+    player: &nfm_sim::player::PlayerSelection,
     assets: &AssetServer,
     paths: &SelectionPaths,
     commands: &mut Commands,
@@ -81,29 +87,21 @@ fn prepare(
     let (options, humans, session) = match &launch.launch {
         LaunchMode::Offline { race } => (race, PlayerCount::new(1)?, PendingSession::Offline),
         LaunchMode::CasualHost {
-            race,
             players,
             bind,
             advertise,
+            ..
         } => {
-            let manifest = nfm_content::manifest::Manifest::from_selection(
-                race,
-                *players,
-                launch.assets.as_deref(),
-            )?
-            .encode()?;
-            (
-                race,
-                *players,
-                PendingSession::Host {
-                    bind: *bind,
-                    advertise: *advertise,
-                    manifest,
-                },
-            )
+            let connection = Connection::casual_host(*bind, *advertise, *players, player.clone())?;
+            info!(address = %connection.local_addr()?, "casual setup waiting for player selections");
+            commands.insert_resource(Startup::Receiving(connection));
+            return Ok(());
         }
         LaunchMode::AuthoritativeJoin { server } => {
-            commands.insert_resource(Startup::Receiving(Connection::authoritative(*server)?));
+            commands.insert_resource(Startup::Receiving(Connection::authoritative(
+                *server,
+                player.clone(),
+            )?));
             return Ok(());
         }
         LaunchMode::CasualJoin {
@@ -112,7 +110,10 @@ fn prepare(
             advertise,
         } => {
             commands.insert_resource(Startup::Receiving(Connection::casual_join(
-                *host, *bind, *advertise,
+                *host,
+                *bind,
+                *advertise,
+                player.clone(),
             )?));
             return Ok(());
         }
@@ -146,38 +147,64 @@ fn receive(
 ) -> Result<(), Box<dyn Error>> {
     let connection = match startup {
         Startup::Receiving(connection) => connection,
-        Startup::Loading(PendingSession::Join(connection)) => {
+        Startup::Loading(
+            PendingSession::Join(connection) | PendingSession::Host { connection, .. },
+        ) => {
             connection.poll()?;
             return Ok(());
         }
         _ => return Ok(()),
     };
     connection.poll()?;
-    let settings = match connection.agreement() {
-        Agreement::Connecting => {
-            phase.set(RacePhase::Connecting);
-            return Ok(());
-        }
-        Agreement::ReceivingSettings => {
-            phase.set(RacePhase::ReceivingSettings);
-            return Ok(());
-        }
-        Agreement::Settings(settings) => settings,
-        Agreement::Agreed => return Err("content was acknowledged before asset loading".into()),
+    let (manifest, humans, publication) = if let Some(players) = connection.selections() {
+        let options = launch
+            .launch
+            .selection()
+            .ok_or("only a host collects player selections")?
+            .with_players(&players)?;
+        let humans = PlayerCount::new(players.len())?;
+        let manifest = nfm_content::manifest::Manifest::from_selection(
+            &options,
+            humans,
+            launch.assets.as_deref(),
+        )?;
+        let bytes = manifest.encode()?;
+        (manifest, humans, Some(bytes))
+    } else {
+        let settings = match connection.agreement() {
+            Agreement::Connecting => {
+                phase.set(RacePhase::Connecting);
+                return Ok(());
+            }
+            Agreement::ReceivingSettings => {
+                phase.set(RacePhase::ReceivingSettings);
+                return Ok(());
+            }
+            Agreement::Settings(settings) => settings,
+            Agreement::Agreed => return Err("content was acknowledged before asset loading".into()),
+        };
+        (
+            nfm_content::manifest::Manifest::decode(settings.manifest, settings.players)?,
+            settings.players,
+            None,
+        )
     };
-    let manifest = nfm_content::manifest::Manifest::decode(settings.manifest, settings.players)?;
     let mut options = manifest.local_options(launch.assets.clone())?;
     options.directory = None;
     let paths = SelectionPaths::from_manifest(&options);
-    commands.insert_resource(RaceSettings {
-        options,
-        humans: settings.players,
-    });
+    commands.insert_resource(RaceSettings { options, humans });
     commands.insert_resource(RaceAssets::request(assets, &paths));
     let Startup::Receiving(connection) = std::mem::replace(startup, Startup::Complete) else {
         return Err("invalid receiving state".into());
     };
-    *startup = Startup::Loading(PendingSession::Join(connection));
+    let pending = match publication {
+        Some(manifest) => PendingSession::Host {
+            connection,
+            manifest,
+        },
+        None => PendingSession::Join(connection),
+    };
+    *startup = Startup::Loading(pending);
     phase.set(RacePhase::Loading);
     Ok(())
 }

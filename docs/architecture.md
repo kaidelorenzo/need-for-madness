@@ -76,8 +76,8 @@ local.
 `main` uses `clap` to select a TOML file, normalizes it with
 `Config::into_game`, and composes plugins. `LaunchMode` is exactly one of offline,
 authoritative join, casual host or casual join. Only offline/host variants own a
-race selection. Joiners carry no placeholder selection. `LocalPreferences` owns
-the asset directory, display and audio choices separately; normalization moves
+race selection. Joiners carry no placeholder selection. `GameConfig::player` owns local pre-race identity/car choices. `LocalPreferences`
+owns the asset directory, navigation, display and audio choices separately; normalization moves
 the local root out of the selected `RaceOptions`. Raw TOML is an application I/O
 format; simulation and transport never read config files.
 
@@ -94,8 +94,13 @@ readers rooted at their selected parent directories.
 settings, loading, synchronizing, racing and failed. Its Rust `Startup` enum owns
 either a receiving connection or a pending session while loading. A transition
 moves that connection; there is no requested flag or optional missing connection.
-Both network policies use `nfm-net::connection::Connection::agreement` to receive
-host selections. `nfm-content::manifest` validates portable keys before the Bevy
+Both network policies collect `PlayerSelection` values before content loading.
+The server/host application resolves those choices in assigned slot order with
+`RaceOptions::with_players`, preserving bot choices. Networking transports choices
+and opaque settings; it never decodes assets. The casual host loads the finalized
+content through Bevy before publishing it, then acknowledges that same definition
+through the join path. Both policies use
+`nfm-net::connection::Connection::agreement` to receive the final host settings. `nfm-content::manifest` validates portable keys before the Bevy
 adapter requests assets under the client's own source roots.
 
 After selection, the immutable `RaceSettings` resource owns gameplay choices and
@@ -202,11 +207,16 @@ selection must specify every slot. `Simulation::from_definition` is the normal
 game/network entry point. Default simulation constructors retain the small
 procedural course for focused tests.
 
-`race.paint` supplies optional primary/secondary sRGB overrides, shared or per
+`player.paint` overrides the local human’s colors. `race.paint` supplies bot
+colors and fallback primary/secondary sRGB overrides, shared or per
 roster slot. `RaceDefinition` retains the selection across roster negotiation and
 hashes each slot's resolved overrides in the content agreement. Paint is immutable
 presentation data: it never changes model polygons, physics, or rollback state.
 Car mesh creation and damage/repair rebuilds use the same selected scheme.
+Display names are likewise immutable agreed metadata in `RaceDefinition`; stable
+`PlayerId` slots own simulation identity. Duplicate nicknames get slot suffixes
+only in presentation. Screen-space nameplates follow rendered car transforms,
+while final standings read confirmed snapshots, never predicted race outcomes.
 
 The private `CarRoster` resource supplies each car's own stats to driving and
 directed collision pairs. An attacker's stats determine its impulse; the
@@ -420,7 +430,7 @@ prediction-window tradeoff, and transport.
 
 ## UDP protocol
 
-`NFMR`, protocol version 16, precedes a Serde/Postcard payload. Discovery establishes
+`NFMR`, protocol version 17, precedes a Serde/Postcard payload. Discovery establishes
 content agreement, stable player slots, peer nonces, and endpoints. `Ggrs` packets
 carry addressed opaque message fragments. Authoritative `Inputs` proposals,
 `Receipt` decisions and `Clock` reports surround the canonical server stream.

@@ -44,6 +44,7 @@ pub struct Client {
     expected_content: Option<[u8; 32]>,
     manifest: Option<crate::manifest::Download>,
     require_manifest: bool,
+    selection: Option<nfm_sim::player::PlayerSelection>,
 }
 impl Client {
     /// # Errors
@@ -79,6 +80,7 @@ impl Client {
             expected_content: None,
             manifest: None,
             require_manifest: false,
+            selection: None,
         })
     }
     /// # Errors
@@ -98,6 +100,19 @@ impl Client {
     pub fn join(server: SocketAddr, nonce: u64) -> Result<Self> {
         let mut client = Self::connect(server, nonce)?;
         client.require_manifest = true;
+        Ok(client)
+    }
+    /// Join with a locally chosen identity and car, finalized before content agreement.
+    /// # Errors
+    /// Reports invalid selections or socket configuration failures.
+    pub fn join_with_selection(
+        server: SocketAddr,
+        nonce: u64,
+        selection: nfm_sim::player::PlayerSelection,
+    ) -> Result<Self> {
+        selection.validate().map_err(|_| Error::InvalidManifest)?;
+        let mut client = Self::join(server, nonce)?;
+        client.selection = Some(selection);
         Ok(client)
     }
     #[must_use]
@@ -181,7 +196,16 @@ impl Client {
     /// Reports the same transport and validation failures as `poll`.
     pub fn poll_at(&mut self, now: Instant) -> Result<()> {
         if !self.server_ready && elapsed(self.last_hello, now) {
-            self.send(&Packet::Hello { nonce: self.nonce }, self.server)?;
+            let hello =
+                self.selection
+                    .as_ref()
+                    .map_or(Packet::Hello { nonce: self.nonce }, |selection| {
+                        Packet::Join {
+                            nonce: self.nonce,
+                            selection: selection.clone(),
+                        }
+                    });
+            self.send(&hello, self.server)?;
             self.last_hello = Some(now);
         }
         let mut buffer = [0; MAX_PACKET + 1];

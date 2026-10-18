@@ -153,15 +153,7 @@ pub(super) fn update(
                 (
                     Vec3::from_array(race.current.cars[index].continuous_world_position())
                         * super::LEGACY_SCALE,
-                    format!(
-                        "Player {}{}",
-                        index + 1,
-                        if race.current.cars[index].ai.is_some() {
-                            " (AI)"
-                        } else {
-                            ""
-                        }
-                    ),
+                    race.definition.label(race.current.cars[index].id),
                 )
             })
         }

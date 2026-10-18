@@ -33,45 +33,71 @@ pub struct Connection {
 }
 impl Connection {
     /// # Errors
-    /// Reports socket creation or identity generation failures.
-    pub fn authoritative(server: SocketAddr) -> Result<Self> {
+    /// Reports invalid selections or setup socket failures.
+    pub fn authoritative(
+        server: SocketAddr,
+        selection: nfm_sim::player::PlayerSelection,
+    ) -> Result<Self> {
         Ok(Self {
-            state: State::JoiningAuthority(Box::new(Client::join(server, new_nonce()?)?)),
+            state: State::JoiningAuthority(Box::new(Client::join_with_selection(
+                server,
+                new_nonce()?,
+                selection,
+            )?)),
         })
     }
     /// # Errors
-    /// Reports invalid endpoints, socket failures or connection worker creation failures.
+    /// Reports invalid selections, endpoints or setup socket failures.
     pub fn casual_join(
         host: SocketAddr,
         bind: Option<SocketAddr>,
         advertise: Option<SocketAddr>,
+        selection: nfm_sim::player::PlayerSelection,
     ) -> Result<Self> {
+        let mut setup = Setup::join(host, bind, advertise, new_nonce()?)?;
+        setup.select(selection)?;
         Ok(Self {
-            state: State::JoiningCasual(Box::new(Setup::join(
-                host,
-                bind,
-                advertise,
-                new_nonce()?,
-            )?)),
+            state: State::JoiningCasual(Box::new(setup)),
         })
     }
     /// # Errors
-    /// Reports invalid settings, rosters, identities or unavailable TCP/UDP ports.
+    /// Reports invalid selections or unavailable setup endpoints.
     pub fn casual_host(
         bind: SocketAddr,
         advertise: Option<SocketAddr>,
-        definition: Arc<RaceDefinition>,
-        manifest: Vec<u8>,
+        players: PlayerCount,
+        selection: nfm_sim::player::PlayerSelection,
     ) -> Result<Self> {
         Ok(Self {
-            state: State::PreparingCasual(Box::new(Setup::host(
+            state: State::JoiningCasual(Box::new(Setup::selecting_host(
                 bind,
                 advertise,
-                definition,
-                manifest,
+                players,
                 new_nonce()?,
+                selection,
             )?)),
         })
+    }
+    #[must_use]
+    pub fn selections(&self) -> Option<Vec<nfm_sim::player::PlayerSelection>> {
+        match &self.state {
+            State::JoiningCasual(setup) => setup.selections(),
+            _ => None,
+        }
+    }
+    /// # Errors
+    /// Rejects content publication outside host roster selection.
+    pub fn publish_content(
+        &mut self,
+        definition: &RaceDefinition,
+        manifest: Vec<u8>,
+    ) -> Result<()> {
+        match &mut self.state {
+            State::JoiningCasual(setup) => {
+                setup.publish_content(definition.fingerprint(), manifest)
+            }
+            _ => Err(Error::MatchChanged),
+        }
     }
     /// # Errors
     /// Reports failures reading the bound UDP address.

@@ -9,3 +9,10 @@ connect = "127.0.0.1:3456"
 # For preinstalled custom content or replacement assets only:
 # [race]
 # assets = "/path/to/local/content"
+
+[player]
+nickname = "Driver"
+car = "king"
+
+[player.paint]
+primary = [40, 100, 240]

@@ -1,4 +1,11 @@
-# Only the host selects the race, bots, paint and AI.
+# The host selects the track, rules and bots; choose your own car below.
 [client.casual]
 mode = "join"
 host = "127.0.0.1:7000"
+
+[player]
+nickname = "Guest"
+car = "king"
+
+[player.paint]
+primary = [76, 190, 119]

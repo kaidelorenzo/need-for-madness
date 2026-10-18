@@ -18,6 +18,7 @@ use std::{
 struct Peer {
     endpoint: crate::peer::Endpoint,
     ready: bool,
+    selection: nfm_sim::player::PlayerSelection,
 }
 pub struct Server {
     socket: UdpSocket,
@@ -36,6 +37,7 @@ pub struct Server {
     sequence: u32,
     has_input: bool,
     manifest: Option<Vec<u8>>,
+    collecting: bool,
 }
 impl Server {
     /// # Errors
@@ -109,6 +111,7 @@ impl Server {
             sequence: 0,
             has_input: false,
             manifest: None,
+            collecting: false,
         })
     }
     /// Host settings for clients to load before content agreement.
@@ -127,6 +130,38 @@ impl Server {
         let mut server = Self::with_options(address, session, config, definition)?;
         server.manifest = Some(manifest);
         Ok(server)
+    }
+    /// Collect per-player choices before publishing the final shared settings.
+    pub fn collect_selections(&mut self) {
+        self.collecting = true;
+    }
+    #[must_use]
+    pub fn selections(&self) -> Option<Vec<nfm_sim::player::PlayerSelection>> {
+        (self.collecting && self.peers.len() == self.config.players.get()).then(|| {
+            self.peers
+                .iter()
+                .map(|peer| peer.selection.clone())
+                .collect()
+        })
+    }
+    /// Publish content built by the application after the complete roster joined.
+    /// # Errors
+    /// Rejects unexpected changes to the roster, rate or settings transfer bounds.
+    pub fn publish_content(&mut self, definition: RaceDefinition, manifest: Vec<u8>) -> Result<()> {
+        if self.selections().is_none()
+            || definition.humans() != self.config.players
+            || definition.tick_hz() != self.definition.tick_hz()
+            || manifest.is_empty()
+            || manifest.len() > crate::protocol::MAX_MANIFEST_BYTES
+        {
+            return Err(Error::InvalidManifest);
+        }
+        self.content = definition.fingerprint();
+        self.definition = definition;
+        self.manifest = Some(manifest);
+        self.collecting = false;
+        self.last_broadcast = None;
+        Ok(())
     }
     /// # Errors
     /// Returns socket address errors.
@@ -201,12 +236,16 @@ impl Server {
         discovery_budget: &mut usize,
     ) -> Result<()> {
         match packet {
-            Packet::Hello { nonce } => self.join(address, nonce)?,
+            Packet::Hello { nonce } => {
+                self.join(address, nonce, nfm_sim::player::PlayerSelection::default())?;
+            }
+            Packet::Join { nonce, selection } => self.join(address, nonce, selection)?,
             Packet::ManifestRequest {
                 session,
                 nonce,
                 part,
             } if session == self.session
+                && !self.collecting
                 && self.peer_id(address, nonce).is_some()
                 && *discovery_budget > 0 =>
             {
@@ -217,7 +256,7 @@ impl Server {
                 session,
                 nonce,
                 content,
-            } if session == self.session && content == self.content => {
+            } if !self.collecting && session == self.session && content == self.content => {
                 if let Some(id) = self.peer_id(address, nonce) {
                     self.peers[id].ready = true;
                     if self.authority.is_none()
@@ -400,7 +439,12 @@ impl Server {
         }
         Ok(())
     }
-    fn join(&mut self, address: SocketAddr, nonce: u64) -> Result<()> {
+    fn join(
+        &mut self,
+        address: SocketAddr,
+        nonce: u64,
+        selection: nfm_sim::player::PlayerSelection,
+    ) -> Result<()> {
         let id = if let Some(id) = self.peer_id(address, nonce) {
             id
         } else if self.peers.len() < self.config.players.get()
@@ -413,6 +457,7 @@ impl Server {
             self.peers.push(Peer {
                 endpoint: crate::peer::Endpoint { address, nonce },
                 ready: false,
+                selection,
             });
             self.peers.len() - 1
         } else {
@@ -426,6 +471,9 @@ impl Server {
             .position(|peer| peer.endpoint.address == address && peer.endpoint.nonce == nonce)
     }
     fn welcome(&self, id: usize) -> Result<()> {
+        if self.collecting {
+            return Ok(());
+        }
         let peer = &self.peers[id];
         self.send(
             &Packet::Welcome {

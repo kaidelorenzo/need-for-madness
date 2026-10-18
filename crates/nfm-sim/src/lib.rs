@@ -10,6 +10,7 @@ pub mod input;
 pub mod legacy_physics;
 pub mod model;
 mod pile;
+pub mod player;
 pub mod race;
 pub mod rollback;
 pub mod roster;

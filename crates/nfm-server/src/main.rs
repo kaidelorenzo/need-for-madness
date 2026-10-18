@@ -47,15 +47,23 @@ fn main() -> Result<(), Box<dyn Error>> {
         &definition,
         manifest,
     )?;
+    server.collect_selections();
     tracing::info!(address = %server.local_addr()?, players = players.get(), bots = definition.bot_count(), ?routing, "race authority listening");
-    let mut fingerprint = String::with_capacity(64);
-    for byte in definition.fingerprint() {
-        write!(&mut fingerprint, "{byte:02x}")?;
-    }
-    tracing::info!(stage = %definition.track().name, laps = definition.track().laps, tick_hz = definition.tick_hz(), content = %fingerprint, "race configured");
 
     loop {
         server.poll(Instant::now())?;
+        if let Some(selections) = server.selections() {
+            let selected = options.with_players(&selections)?;
+            let definition = selected.load(players)?;
+            let manifest =
+                nfm_content::manifest::Manifest::from_options(&selected, players)?.encode()?;
+            let mut fingerprint = String::with_capacity(64);
+            for byte in definition.fingerprint() {
+                write!(&mut fingerprint, "{byte:02x}")?;
+            }
+            tracing::info!(stage = %definition.track().name, laps = definition.track().laps, tick_hz = definition.tick_hz(), content = %fingerprint, "race configured");
+            server.publish_content((*definition).clone(), manifest)?;
+        }
         std::thread::sleep(SERVER_POLL_INTERVAL);
     }
 }

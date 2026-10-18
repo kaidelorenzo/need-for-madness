@@ -440,3 +440,44 @@ fn normalized_launch_modes_own_only_the_settings_they_choose() {
             .is_err()
     );
 }
+
+#[test]
+fn local_player_choices_apply_offline_and_remain_available_to_joiners() {
+    use nfm_sim::race::PlayerId;
+    let player = "[player]\nnickname='Road Runner'\ncar='king'\n[player.paint]\nprimary=[20, 80, 240]\nsecondary=[240, 40, 20]\n";
+    let config = Config::parse_client(&format!("[race]\nbots=1\n{player}"))
+        .unwrap()
+        .into_game()
+        .unwrap();
+    let nfm_config::LaunchMode::Offline { race } = config.launch else {
+        panic!("offline race");
+    };
+    let definition = race
+        .load(nfm_sim::roster::PlayerCount::new(1).unwrap())
+        .unwrap();
+    assert_eq!(race.cars, ["king", "2000tornados"]);
+    assert_eq!(definition.name(PlayerId(0)), "Road Runner");
+    assert_eq!(definition.name(PlayerId(1)), "Bot 1");
+    assert_eq!(definition.paint(PlayerId(0)).primary, Some([20, 80, 240]));
+    assert_eq!(definition.paint(PlayerId(1)).primary, None);
+    let joined = Config::parse_client(&format!("[client]\nconnect='127.0.0.1:7000'\n{player}"))
+        .unwrap()
+        .into_game()
+        .unwrap();
+    assert_eq!(joined.player.nickname.as_deref(), Some("Road Runner"));
+    assert_eq!(joined.player.car.as_deref(), Some("king"));
+    assert!(joined.launch.selection().is_none());
+    for invalid in [
+        "nickname=''",
+        "nickname=' leading'",
+        "nickname='abcdefghijklmnopqrstuvwxyz'",
+        "nickname=\"line\\nbreak\"",
+        "car='../escape.rad'",
+        "car='/absolute.rad'",
+    ] {
+        assert!(
+            Config::parse_client(&format!("[player]\n{invalid}")).is_err(),
+            "{invalid}"
+        );
+    }
+}

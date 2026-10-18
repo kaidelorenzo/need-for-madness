@@ -188,7 +188,11 @@ impl ContentSourcesPlugin {
         } else if options.stage.parse::<u8>().is_ok() {
             Some(format!("nfm://stages/{}.txt", options.stage).into())
         } else {
-            Some(file_path(&options.stage, "selected-stage", &mut files)?)
+            Some(file_path(
+                selected_file(options, &options.stage),
+                "selected-stage",
+                &mut files,
+            )?)
         };
         let cars = options
             .cars
@@ -198,7 +202,11 @@ impl ContentSourcesPlugin {
                 if CAR_NAMES.contains(&name.as_str()) {
                     Ok(format!("nfm://models/{name}.rad").into())
                 } else {
-                    file_path(name, &format!("selected-car-{index}"), &mut files)
+                    file_path(
+                        selected_file(options, name),
+                        &format!("selected-car-{index}"),
+                        &mut files,
+                    )
                 }
             })
             .collect::<std::io::Result<_>>()?;
@@ -213,8 +221,14 @@ impl ContentSourcesPlugin {
         })
     }
 }
+fn selected_file(options: &RaceOptions, name: &str) -> PathBuf {
+    options
+        .directory
+        .as_ref()
+        .map_or_else(|| PathBuf::from(name), |root| root.join(name))
+}
 fn file_path(
-    name: &str,
+    name: impl AsRef<Path>,
     source: &str,
     files: &mut Vec<(String, PathBuf)>,
 ) -> std::io::Result<AssetPath<'static>> {
@@ -322,6 +336,31 @@ mod tests {
         }
     }
     #[test]
+    fn offline_player_custom_car_loads_under_the_local_asset_root() {
+        let root = Path::new(env!("CARGO_MANIFEST_DIR")).join("../../assets");
+        let source = format!(
+            "[race]\nstage='practice'\nassets='{}'\n[player]\nnickname='Custom Driver'\ncar='cars/simple.rad'",
+            root.display()
+        );
+        let config = nfm_config::Config::parse_client(&source)
+            .unwrap()
+            .into_game()
+            .unwrap();
+        let LaunchMode::Offline { mut race } = config.launch else {
+            panic!("offline selection");
+        };
+        race.directory = config.local.assets;
+        let expected = race.load(PlayerCount::new(1).unwrap()).unwrap();
+        let mut app = app(race);
+        wait_for(&mut app, World::contains_resource::<Race>);
+        let actual = app.world().resource::<Race>();
+        assert_eq!(actual.definition.fingerprint(), expected.fingerprint());
+        assert_eq!(
+            actual.definition.name(nfm_sim::race::PlayerId(0)),
+            "Custom Driver"
+        );
+    }
+    #[test]
     fn missing_content_enters_failed_state_without_constructing_a_race() {
         let mut app = app(RaceOptions {
             stage: "missing-local-stage.txt".into(),
@@ -339,10 +378,11 @@ mod tests {
             "[race]\nstage='missing.txt'\ncars=[]\nbots=65535\n[client]\nconnect='{}'",
             socket.local_addr().unwrap()
         );
-        let nfm_config::GameConfig { launch, local } = nfm_config::Config::parse_client(&source)
-            .unwrap()
-            .into_game()
-            .unwrap();
+        let nfm_config::GameConfig { launch, local, .. } =
+            nfm_config::Config::parse_client(&source)
+                .unwrap()
+                .into_game()
+                .unwrap();
         let mut app = App::new();
         app.add_plugins(ContentSourcesPlugin::for_launch(&launch, local.assets.clone()).unwrap())
             .add_plugins((
@@ -383,27 +423,27 @@ mod tests {
             ai: vec![nfm_sim::ai::config::Profile::default()],
             ..default()
         };
-        let expected = options.load(PlayerCount::new(2).unwrap()).unwrap();
+        let selections = selected_players();
+        let selected = options.with_players(&selections).unwrap();
+        let expected = selected.load(PlayerCount::new(2).unwrap()).unwrap();
         let mut host = app(options.clone());
-        {
-            let mut launch = host.world_mut().resource_mut::<RacePlugin>();
-            launch.launch = LaunchMode::CasualHost {
-                race: options.clone(),
-                bind: "127.0.0.1:0".parse().unwrap(),
-                players: PlayerCount::new(2).unwrap(),
-                advertise: None,
-            };
-        }
-        wait_for(&mut host, World::contains_resource::<Race>);
-        host.update();
-        assert_eq!(
-            *host.world().resource::<State<RacePhase>>().get(),
-            RacePhase::Synchronizing
-        );
-        let crate::race::Mode::Network(connection) = &host.world().resource::<Race>().mode else {
-            panic!("host must wait for a guest");
+        host.world_mut()
+            .resource_mut::<crate::race::LocalPlayer>()
+            .0 = selections[0].clone();
+        let socket = std::net::UdpSocket::bind("127.0.0.1:0").unwrap();
+        let invitation = socket.local_addr().unwrap();
+        drop(socket);
+        host.world_mut().resource_mut::<RacePlugin>().launch = LaunchMode::CasualHost {
+            race: options,
+            bind: invitation,
+            players: PlayerCount::new(2).unwrap(),
+            advertise: None,
         };
-        let invitation = connection.local_addr().unwrap();
+        host.update();
+        assert!(
+            !host.world().contains_resource::<Race>(),
+            "host waits for player choices"
+        );
         let mut guest = app(RaceOptions {
             stage: "missing-local-stage.txt".into(),
             cars: vec!["missing-local-car.rad".into()],
@@ -417,6 +457,10 @@ mod tests {
                 advertise: None,
             };
         }
+        guest
+            .world_mut()
+            .resource_mut::<crate::race::LocalPlayer>()
+            .0 = selections[1].clone();
         let mut apps = [host, guest];
         let deadline = Instant::now() + Duration::from_secs(10);
         while !apps.iter().all(|app| {
@@ -444,8 +488,23 @@ mod tests {
             let race = app.world().resource::<Race>();
             assert_eq!(race.definition.fingerprint(), expected.fingerprint());
             assert_eq!(race.mode.player(), Some(slot));
-            assert_eq!(app.world().resource::<RaceSettings>().options, options);
+            assert_eq!(app.world().resource::<RaceSettings>().options, selected);
+            assert_eq!(
+                race.definition
+                    .label(nfm_sim::race::PlayerId(u8::try_from(slot).unwrap())),
+                format!("Racer (P{})", slot + 1)
+            );
         }
+    }
+    fn selected_players() -> [nfm_sim::player::PlayerSelection; 2] {
+        [[240, 30, 50], [30, 80, 240]].map(|color| nfm_sim::player::PlayerSelection {
+            nickname: Some("Racer".into()),
+            car: Some("king".into()),
+            paint: Some(nfm_sim::definition::CarPaint {
+                primary: Some(color),
+                ..default()
+            }),
+        })
     }
     #[test]
     fn connected_app_uses_host_selections_before_loading_any_local_race() {

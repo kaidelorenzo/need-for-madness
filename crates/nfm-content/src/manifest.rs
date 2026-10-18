@@ -1,4 +1,4 @@
-//! Portable server-selected settings. Asset files and local filesystem roots are not sent.
+//! Portable host-published settings, including finalized player choices. Asset files and local filesystem roots are not sent.
 use crate::RaceOptions;
 use nfm_sim::{catalog::CAR_NAMES, roster::PlayerCount};
 use std::path::{Component, Path, PathBuf};
@@ -108,7 +108,12 @@ impl Manifest {
         {
             return Err(Error::Invalid("invalid stage key"));
         }
-        if (options.cars.len() != 1 && options.cars.len() != total)
+        if (!options.names.is_empty() && options.names.len() != total)
+            || options
+                .names
+                .iter()
+                .any(|name| !nfm_sim::player::valid_nickname(name))
+            || (options.cars.len() != 1 && options.cars.len() != total)
             || options.cars.iter().any(|name| !safe_key(name))
             || (!options.paint.is_empty()
                 && options.paint.len() != 1
@@ -117,7 +122,7 @@ impl Manifest {
             || (!options.ai.is_empty() && options.bots == 0)
             || options.ai.iter().any(|profile| profile.validate().is_err())
         {
-            return Err(Error::Invalid("invalid cars, paint or AI profiles"));
+            return Err(Error::Invalid("invalid names, cars, paint or AI profiles"));
         }
         Ok(())
     }

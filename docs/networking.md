@@ -6,8 +6,9 @@
 casual play. `Agreement` distinguishes connecting, receiving settings, a complete
 borrowed manifest with its human count, and agreed content. The application loads
 and validates assets, then consumes the joining connection with `accept_content`.
-Already accepted connections cannot acknowledge different content again. Host
-connections start with their selected immutable definition.
+Already accepted connections cannot acknowledge different content again. Hosts
+first collect player choices, load the finalized content, publish the shared
+settings, and accept the same immutable definition through this lifecycle.
 
 The same connection subsequently polls synchronization and gameplay, advances
 inputs, and exposes `SessionView` plus mode-specific diagnostics. Casual setup
@@ -22,17 +23,38 @@ Discovery, setup and gameplay share an endpoint record containing its address
 and process nonce, so casual rosters do not maintain parallel identity arrays.
 Nonces correlate cooperative participants; they are not authentication.
 
+## Player choices and content publication
+
+The production authority collects retried `Join` datagrams before sending a
+`Welcome`. Each nonce/address receives one stable slot and immutable player
+choices; retries do not replace that slot or its choices. Once the expected
+human count joins, the server application applies `RaceOptions::with_players`,
+loads the resulting cars, and publishes a manifest and content fingerprint.
+Transport never performs asset I/O. `race.cars` and `race.paint` remain bot
+settings and defaults for omitted player choices. Names, selected models and
+resolved paint are agreed before any gameplay input is accepted.
+
+Both network modes retain these selections across a race restart. They do not
+support changing cars or nicknames mid-session. Player IDs and nonces identify
+players; duplicate nicknames are display metadata and cannot merge identities.
+Custom player car keys must be portable relative paths in a preinstalled shared
+asset tree; asset files are not uploaded during joining.
+
 ## Casual serverless sessions
 
 `casual::setup::Setup` coordinates a host-selected match before handing its UDP
-socket to `casual::Peer`. Host configs specify the human count and race choices;
-guests specify only an invitation address. The old local player/index/endpoint
+socket to `casual::Peer`. Host configs specify the human count, track, rules and
+bot choices. Each participant submits a local `PlayerSelection` (nickname, car
+and paint); guests also specify an invitation address. The old local player/index/endpoint
 list configuration and public explicit-roster constructors have been removed.
 Host slot zero and guest slots in connection acceptance order form an immutable
 roster. Setup never runs physics or finalizes results.
 
 The host binds TCP and UDP on the same port. TCP reliably carries length-delimited
-`Join`, `Settings`, `Loaded`, `Roster` and `Ack` messages. Settings reuse the typed
+`Join`, `Settings`, `Loaded`, `Roster` and `Ack` messages. `Join` includes the
+guest’s player choices; the host contributes its own choices to slot zero. Only
+after all expected humans joined does the application resolve and load the final
+car roster. `Settings` then carries that complete selection. Settings reuse the typed
 portable manifest in `nfm-content`; neither asset files nor local asset roots are
 transferred. Local content fingerprints must match before the host publishes the
 roster. Each guest's UDP endpoint defaults to its observed TCP source IP and bound
