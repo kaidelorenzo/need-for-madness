@@ -246,7 +246,7 @@ fn tick_rate_is_validated_and_preserved_by_roster_expansion() {
     assert_eq!(fast.tick_hz(), 60);
     assert_ne!(normal.fingerprint(), fast.fingerprint());
     let players = PlayerCount::new(3).unwrap();
-    let fast = fast.for_humans(players).unwrap();
+    let fast = options.load(players).unwrap();
     assert_eq!(fast.tick_hz(), 60);
     for tick_hz in [0, 19, 241] {
         assert!(

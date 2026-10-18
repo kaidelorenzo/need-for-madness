@@ -1,5 +1,6 @@
 mod common;
 use nfm_net::{client::Client, server::Server};
+use nfm_sim::player::PlayerSelection;
 use nfm_sim::{input::Input, race::Simulation};
 use std::time::{Duration, Instant};
 
@@ -16,39 +17,53 @@ fn advance_pair(
     *now += Duration::from_millis(34);
 }
 
-#[test]
-fn unanimous_authoritative_restarts_work_mid_race_and_after_a_winner() {
-    use nfm_net::{config::Routing, session::SessionView};
+fn restart_match(
+    finish: bool,
+    routing: nfm_net::config::Routing,
+) -> (Server, [Client; 2], nfm_sim::race::Snapshot) {
     use nfm_sim::{
         definition::RaceDefinition,
         race::{Axis, Checkpoint},
         roster::PlayerCount,
     };
     use std::sync::Arc;
+    let base = RaceDefinition::practice(PlayerCount::default());
+    let mut track = base.track().clone();
+    if finish {
+        track.checkpoints = vec![Checkpoint {
+            x: -300,
+            y: 250,
+            z: 0,
+            axis: Axis::Z,
+        }];
+        track.laps = 1;
+    }
+    let definition = Arc::new(RaceDefinition::new(track, base.cars().to_vec(), 0).unwrap());
+    let initial = Simulation::from_definition(&definition).snapshot();
+    let mut server = Server::bind(
+        "127.0.0.1:0".parse().unwrap(),
+        902,
+        nfm_net::config::MatchConfig {
+            players: definition.humans(),
+            routing,
+            ..Default::default()
+        },
+    )
+    .unwrap();
+    let mut clients = [
+        Client::join(server.local_addr().unwrap(), 10, PlayerSelection::default()).unwrap(),
+        Client::join(server.local_addr().unwrap(), 20, PlayerSelection::default()).unwrap(),
+    ];
+    common::synchronize_content(&mut server, &mut clients, &definition);
+    (server, clients, initial)
+}
+
+#[test]
+fn unanimous_authoritative_restarts_work_mid_race_and_after_a_winner() {
+    use nfm_net::{config::Routing, session::SessionView};
     for routing in [Routing::Direct, Routing::Relay] {
         for finish in [false, true] {
-            let base = RaceDefinition::practice(PlayerCount::default());
-            let mut track = base.track().clone();
-            if finish {
-                track.checkpoints = vec![Checkpoint {
-                    x: -300,
-                    y: 250,
-                    z: 0,
-                    axis: Axis::Z,
-                }];
-                track.laps = 1;
-            }
-            let definition = Arc::new(RaceDefinition::new(track, base.cars().to_vec(), 0).unwrap());
-            let initial = Simulation::from_definition(&definition).snapshot();
-            let mut server =
-                Server::with_definition("127.0.0.1:0".parse().unwrap(), 902, routing, &definition)
-                    .unwrap();
-            let mut clients = [
-                Client::with_definition(server.local_addr().unwrap(), 10, definition.clone())
-                    .unwrap(),
-                Client::with_definition(server.local_addr().unwrap(), 20, definition).unwrap(),
-            ];
-            common::synchronize(&mut server, &mut clients);
+            let (mut server, mut clients, initial) = restart_match(finish, routing);
             let mut now = Instant::now();
             for _ in 0..30 {
                 advance_pair(&mut server, &mut clients, [Input::NEUTRAL; 2], &mut now);
@@ -115,10 +130,15 @@ fn unanimous_authoritative_restarts_work_mid_race_and_after_a_winner() {
 }
 
 fn late_proposal(accepted: bool) {
-    let mut server = Server::bind("127.0.0.1:0".parse().unwrap(), 900).unwrap();
+    let mut server = Server::bind(
+        "127.0.0.1:0".parse().unwrap(),
+        900,
+        nfm_net::config::MatchConfig::default(),
+    )
+    .unwrap();
     let mut clients = [
-        Client::connect(server.local_addr().unwrap(), 10).unwrap(),
-        Client::connect(server.local_addr().unwrap(), 20).unwrap(),
+        Client::join(server.local_addr().unwrap(), 10, PlayerSelection::default()).unwrap(),
+        Client::join(server.local_addr().unwrap(), 20, PlayerSelection::default()).unwrap(),
     ];
     common::synchronize(&mut server, &mut clients);
     let now = Instant::now();
@@ -199,18 +219,21 @@ fn winner_freezes_the_world_and_only_verified_results_stop_proposals() {
     }];
     track.laps = 1;
     let definition = Arc::new(RaceDefinition::new(track, base.cars().to_vec(), 0).unwrap());
-    let mut server = Server::with_definition(
+    let mut server = Server::bind(
         "127.0.0.1:0".parse().unwrap(),
         901,
-        Routing::Relay,
-        &definition,
+        nfm_net::config::MatchConfig {
+            players: definition.humans(),
+            routing: Routing::Relay,
+            ..Default::default()
+        },
     )
     .unwrap();
     let mut clients = [
-        Client::with_definition(server.local_addr().unwrap(), 10, definition.clone()).unwrap(),
-        Client::with_definition(server.local_addr().unwrap(), 20, definition.clone()).unwrap(),
+        Client::join(server.local_addr().unwrap(), 10, PlayerSelection::default()).unwrap(),
+        Client::join(server.local_addr().unwrap(), 20, PlayerSelection::default()).unwrap(),
     ];
-    common::synchronize(&mut server, &mut clients);
+    common::synchronize_content(&mut server, &mut clients, &definition);
     let now = Instant::now();
     for client in &mut clients {
         client.advance_at(Input::NEUTRAL, now).unwrap();

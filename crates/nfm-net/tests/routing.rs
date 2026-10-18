@@ -4,6 +4,7 @@ use nfm_net::{
     config::{MatchConfig, Routing},
     server::Server,
 };
+use nfm_sim::player::PlayerSelection;
 use nfm_sim::{
     input::Input,
     race::{Simulation, Track},
@@ -26,10 +27,15 @@ fn run(count: usize, routing: Routing) -> u64 {
         routing,
         ..MatchConfig::default()
     };
-    let mut server = Server::with_config("127.0.0.1:0".parse().unwrap(), 123, config).unwrap();
+    let mut server = Server::bind("127.0.0.1:0".parse().unwrap(), 123, config).unwrap();
     let mut clients = (0..count)
         .map(|id| {
-            Client::connect(server.local_addr().unwrap(), u64::try_from(id + 1).unwrap()).unwrap()
+            Client::join(
+                server.local_addr().unwrap(),
+                u64::try_from(id + 1).unwrap(),
+                PlayerSelection::default(),
+            )
+            .unwrap()
         })
         .collect::<Vec<_>>();
     common::synchronize(&mut server, &mut clients);
@@ -71,7 +77,7 @@ fn direct_mesh_and_server_relay_produce_identical_races() {
 #[test]
 fn direct_hints_cannot_finalize_without_the_authority() {
     let players = PlayerCount::new(3).unwrap();
-    let mut server = Server::with_config(
+    let mut server = Server::bind(
         "127.0.0.1:0".parse().unwrap(),
         456,
         MatchConfig {
@@ -82,7 +88,14 @@ fn direct_hints_cannot_finalize_without_the_authority() {
     )
     .unwrap();
     let mut clients = (0..3)
-        .map(|id| Client::connect(server.local_addr().unwrap(), id + 1).unwrap())
+        .map(|id| {
+            Client::join(
+                server.local_addr().unwrap(),
+                id + 1,
+                PlayerSelection::default(),
+            )
+            .unwrap()
+        })
         .collect::<Vec<_>>();
     common::synchronize(&mut server, &mut clients);
     drop(server);
@@ -112,7 +125,7 @@ fn direct_hints_cannot_finalize_without_the_authority() {
 #[test]
 fn discovery_spans_multiple_query_batches_for_a_large_roster() {
     let players = PlayerCount::new(40).unwrap();
-    let mut server = Server::with_config(
+    let mut server = Server::bind(
         "127.0.0.1:0".parse().unwrap(),
         789,
         MatchConfig {
@@ -124,7 +137,12 @@ fn discovery_spans_multiple_query_batches_for_a_large_roster() {
     .unwrap();
     let mut clients = (0..players.get())
         .map(|id| {
-            Client::connect(server.local_addr().unwrap(), u64::try_from(id + 1).unwrap()).unwrap()
+            Client::join(
+                server.local_addr().unwrap(),
+                u64::try_from(id + 1).unwrap(),
+                PlayerSelection::default(),
+            )
+            .unwrap()
         })
         .collect::<Vec<_>>();
     common::synchronize(&mut server, &mut clients);

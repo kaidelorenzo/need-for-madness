@@ -39,7 +39,7 @@ impl Connection {
         selection: nfm_sim::player::PlayerSelection,
     ) -> Result<Self> {
         Ok(Self {
-            state: State::JoiningAuthority(Box::new(Client::join_with_selection(
+            state: State::JoiningAuthority(Box::new(Client::join(
                 server,
                 new_nonce()?,
                 selection,
@@ -54,8 +54,7 @@ impl Connection {
         advertise: Option<SocketAddr>,
         selection: nfm_sim::player::PlayerSelection,
     ) -> Result<Self> {
-        let mut setup = Setup::join(host, bind, advertise, new_nonce()?)?;
-        setup.select(selection)?;
+        let setup = Setup::join(host, bind, advertise, new_nonce()?, selection)?;
         Ok(Self {
             state: State::JoiningCasual(Box::new(setup)),
         })
@@ -69,7 +68,7 @@ impl Connection {
         selection: nfm_sim::player::PlayerSelection,
     ) -> Result<Self> {
         Ok(Self {
-            state: State::JoiningCasual(Box::new(Setup::selecting_host(
+            state: State::JoiningCasual(Box::new(Setup::host(
                 bind,
                 advertise,
                 players,

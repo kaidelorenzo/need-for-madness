@@ -202,21 +202,30 @@ The shipped text assets preserve their data with normalized whitespace.
 `RaceDefinition` freezes the track, per-player car definitions, rules, RNG
 seed, controller layout, and fixed tick rate. Its BLAKE3 content fingerprint uses explicit lengths, integer endianness,
 and float bits; it never hashes pointers, Debug output, or hash-map iteration.
-A single car selection can expand to the negotiated roster; a multi-car
-selection must specify every slot. `Simulation::from_definition` is the normal
-game/network entry point. Default simulation constructors retain the small
+`RaceOptions` expands a single car selection for the complete human/bot roster
+before constructing `RaceDefinition`; a multi-car selection must specify every
+slot. Definitions have no post-construction roster-resizing path.
+`Simulation::from_definition` is the normal game/network entry point. Default simulation constructors retain the small
 procedural course for focused tests.
 
 `player.paint` overrides the local human’s colors. `race.paint` supplies bot
 colors and fallback primary/secondary sRGB overrides, shared or per
-roster slot. `RaceDefinition` retains the selection across roster negotiation and
-hashes each slot's resolved overrides in the content agreement. Paint is immutable
+roster slot. `RaceDefinition` stores the finalized selection and hashes each
+slot's resolved overrides in the content agreement. Paint is immutable
 presentation data: it never changes model polygons, physics, or rollback state.
 Car mesh creation and damage/repair rebuilds use the same selected scheme.
 Display names are likewise immutable agreed metadata in `RaceDefinition`; stable
 `PlayerId` slots own simulation identity. Duplicate nicknames get slot suffixes
-only in presentation. Screen-space nameplates follow rendered car transforms,
-while final standings read confirmed snapshots, never predicted race outcomes.
+only in presentation. The definition computes those labels once when names
+change. Screen-space nameplates hold direct references to their rendered car
+entities, avoiding per-label roster searches.
+
+The result overlay owns `ResultState`: racing, an active finish/waste message, or
+game over. Game over stores its confirmed round, message and computed standings.
+Animation and scrolling read that cached presentation; they neither reformat the
+classification every frame nor add strings to simulation snapshots. A restart
+drops the completed result. The startup-only `LocalPlayer` resource is removed
+after its choices become agreed content.
 
 The private `CarRoster` resource supplies each car's own stats to driving and
 directed collision pairs. An attacker's stats determine its impulse; the
@@ -430,7 +439,7 @@ prediction-window tradeoff, and transport.
 
 ## UDP protocol
 
-`NFMR`, protocol version 17, precedes a Serde/Postcard payload. Discovery establishes
+`NFMR`, protocol version 18, precedes a Serde/Postcard payload. Discovery establishes
 content agreement, stable player slots, peer nonces, and endpoints. `Ggrs` packets
 carry addressed opaque message fragments. Authoritative `Inputs` proposals,
 `Receipt` decisions and `Clock` reports surround the canonical server stream.

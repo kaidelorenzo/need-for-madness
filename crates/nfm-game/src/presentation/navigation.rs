@@ -153,7 +153,9 @@ pub(super) fn update(
                 (
                     Vec3::from_array(race.current.cars[index].continuous_world_position())
                         * super::LEGACY_SCALE,
-                    race.definition.label(race.current.cars[index].id),
+                    race.definition
+                        .label(race.current.cars[index].id)
+                        .to_owned(),
                 )
             })
         }

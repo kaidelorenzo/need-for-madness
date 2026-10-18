@@ -27,10 +27,10 @@ pub struct RaceDefinition {
     tick_hz: u32,
     fingerprint: [u8; 32],
     drivers: Vec<Driver>,
-    shared_car: bool,
     ai_profiles: Vec<Arc<crate::ai::config::Profile>>,
     paint: Vec<CarPaint>,
     names: Vec<String>,
+    labels: Vec<String>,
 }
 impl RaceDefinition {
     /// # Errors
@@ -42,11 +42,11 @@ impl RaceDefinition {
         }
         let mut definition = Self {
             paint: Vec::new(),
+            labels: Vec::new(),
             names: (1..=cars.len())
                 .map(|slot| format!("Player {slot}"))
                 .collect(),
             ai_profiles: Vec::new(),
-            shared_car: cars.len() == 1,
             drivers: vec![Driver::Human; cars.len()],
             track,
             cars,
@@ -54,6 +54,7 @@ impl RaceDefinition {
             tick_hz: crate::race::TICK_HZ,
             fingerprint: [0; 32],
         };
+        definition.refresh_labels();
         definition.fingerprint = definition.hash();
         Ok(definition)
     }
@@ -67,19 +68,6 @@ impl RaceDefinition {
             0,
         )
         .expect("built-in practice race")
-    }
-    /// Repeat one car across a roster, retaining that selection for negotiation.
-    /// # Errors
-    /// Rejects invalid track data.
-    pub fn shared(
-        track: Track,
-        car: Arc<CarDefinition>,
-        players: PlayerCount,
-        seed: u64,
-    ) -> Result<Self, ModelError> {
-        let mut definition = Self::new(track, vec![car; players.get()], seed)?;
-        definition.shared_car = true;
-        Ok(definition)
     }
     /// Mark the final slots as deterministic bots, leaving at least one human slot.
     /// # Errors
@@ -96,6 +84,7 @@ impl RaceDefinition {
         }
         let profile = Arc::new(crate::ai::config::Profile::default());
         self.ai_profiles = vec![profile; bots];
+        self.refresh_labels();
         self.fingerprint = self.hash();
         Ok(self)
     }
@@ -167,7 +156,7 @@ impl RaceDefinition {
                 ));
             }
             self.names = names.to_vec();
-            self.shared_car = false;
+            self.refresh_labels();
         }
         self.fingerprint = self.hash();
         Ok(self)
@@ -178,19 +167,26 @@ impl RaceDefinition {
     }
     /// Duplicate nicknames retain a stable slot suffix in presentation.
     #[must_use]
-    pub fn label(&self, player: PlayerId) -> String {
-        let name = self.name(player);
-        if self
+    pub fn label(&self, player: PlayerId) -> &str {
+        &self.labels[usize::from(player.0)]
+    }
+    fn refresh_labels(&mut self) {
+        let mut counts = std::collections::BTreeMap::new();
+        for name in &self.names {
+            *counts.entry(name.as_str()).or_insert(0_usize) += 1;
+        }
+        self.labels = self
             .names
             .iter()
-            .filter(|other| other.as_str() == name)
-            .count()
-            > 1
-        {
-            format!("{name} (P{})", u16::from(player.0) + 1)
-        } else {
-            name.to_owned()
-        }
+            .enumerate()
+            .map(|(slot, name)| {
+                if counts[name.as_str()] > 1 {
+                    format!("{name} (P{})", slot + 1)
+                } else {
+                    name.clone()
+                }
+            })
+            .collect();
     }
     #[must_use]
     pub fn drivers(&self) -> &[Driver] {
@@ -209,34 +205,6 @@ impl RaceDefinition {
     #[must_use]
     pub fn humans(&self) -> PlayerCount {
         PlayerCount::new(self.cars.len() - self.bot_count()).expect("validated human roster")
-    }
-    /// Expand a shared car selection for human peers plus the configured bots.
-    /// # Errors
-    /// Rejects oversized or mismatched rosters.
-    pub fn for_humans(&self, humans: PlayerCount) -> Result<Self, ModelError> {
-        let total = PlayerCount::new(humans.get() + self.bot_count())
-            .map_err(|_| ModelError::new(0, "humans plus bots exceed 256 slots"))?;
-        if self.cars.len() == total.get() {
-            return Ok(self.clone());
-        }
-        // A repeated car selection contains one human and the configured bots.
-        if !self.shared_car {
-            return Err(ModelError::new(
-                0,
-                "car roster differs from negotiated player count",
-            ));
-        }
-        Self::shared(self.track.clone(), self.cars[0].clone(), total, self.seed)?
-            .with_tick_hz(self.tick_hz)?
-            .with_bots(self.bot_count())?
-            .with_ai_profiles(
-                &self
-                    .ai_profiles
-                    .iter()
-                    .map(|p| (**p).clone())
-                    .collect::<Vec<_>>(),
-            )?
-            .with_paint(&self.paint)
     }
     /// Set the fixed simulation frequency, including the legacy timestep adaptation.
     /// # Errors

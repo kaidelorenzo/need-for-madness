@@ -28,7 +28,7 @@ pub(super) struct Host {
     endpoint: Endpoint,
     players: PlayerCount,
     settings: Option<Published>,
-    selection: Option<nfm_sim::player::PlayerSelection>,
+    selection: nfm_sim::player::PlayerSelection,
     guests: Vec<Guest>,
     roster: Option<Vec<Endpoint>>,
 }
@@ -37,26 +37,8 @@ impl Host {
         bind: SocketAddr,
         advertise: Option<SocketAddr>,
         players: PlayerCount,
-        content: [u8; 32],
-        manifest: Vec<u8>,
         nonce: u64,
-    ) -> Result<Self> {
-        Self::listen(
-            bind,
-            advertise,
-            players,
-            nonce,
-            Some(Published { content, manifest }),
-            None,
-        )
-    }
-    fn listen(
-        bind: SocketAddr,
-        advertise: Option<SocketAddr>,
-        players: PlayerCount,
-        nonce: u64,
-        settings: Option<Published>,
-        selection: Option<nfm_sim::player::PlayerSelection>,
+        selection: nfm_sim::player::PlayerSelection,
     ) -> Result<Self> {
         let listener = TcpListener::bind(bind)?;
         listener.set_nonblocking(true)?;
@@ -68,27 +50,17 @@ impl Host {
                 nonce,
             },
             players,
-            settings,
+            settings: None,
             selection,
             guests: Vec::new(),
             roster: None,
         })
     }
-    pub fn selecting(
-        bind: SocketAddr,
-        advertise: Option<SocketAddr>,
-        players: PlayerCount,
-        nonce: u64,
-        selection: nfm_sim::player::PlayerSelection,
-    ) -> Result<Self> {
-        Self::listen(bind, advertise, players, nonce, None, Some(selection))
-    }
-
     pub fn selections(&self) -> Option<Vec<nfm_sim::player::PlayerSelection>> {
         if self.settings.is_some() || self.guests.len() + 1 != self.players.get() {
             return None;
         }
-        let mut players = vec![self.selection.clone()?];
+        let mut players = vec![self.selection.clone()];
         players.extend(
             self.guests
                 .iter()
@@ -193,15 +165,6 @@ impl Host {
                 }
                 guest.endpoint = Some(endpoint);
                 guest.selection = Some(selection.clone());
-                if let Some(settings) = &self.settings {
-                    guest.channel.queue(&Message::Settings {
-                        session: self.endpoint.nonce,
-                        player: u8::try_from(index + 1).map_err(|_| Error::InvalidPeerSlot)?,
-                        players: self.players,
-                        content: settings.content,
-                        manifest: settings.manifest.clone(),
-                    })?;
-                }
             }
             Message::Loaded {
                 session,

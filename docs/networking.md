@@ -30,6 +30,9 @@ The production authority collects retried `Join` datagrams before sending a
 choices; retries do not replace that slot or its choices. Once the expected
 human count joins, the server application applies `RaceOptions::with_players`,
 loads the resulting cars, and publishes a manifest and content fingerprint.
+`Server` binds in `Collecting`, enters `Loading` once the roster is complete,
+then owns either verified `Ready` content or a `Running` authority. It loads no
+default race and constructs its timeline/clock only when all humans acknowledge.
 Transport never performs asset I/O. `race.cars` and `race.paint` remain bot
 settings and defaults for omitted player choices. Names, selected models and
 resolved paint are agreed before any gameplay input is accepted.
@@ -106,8 +109,9 @@ Offline races still call `Simulation::step` directly.
 
 ### Server-selected race settings
 
-The server binary loads its race config and publishes a portable TOML manifest.
-`Welcome` advertises the manifest and the decoded content fingerprint; clients
+The server binary reads configuration, collects choices, and loads the finalized
+race once before publishing a portable TOML manifest. `Welcome` supplies the
+decoded content fingerprint; settings transfer is mandatory. Clients
 retrieve missing parts with `ManifestRequest`/`ManifestPart` before loading assets.
 The same typed `RaceOptions` schema covers cars, paint, bots, composable AI profiles,
 stage, seed, simulation rate, laps and repairs. Local display/audio settings stay
@@ -127,8 +131,9 @@ Receiving settings is not readiness. Only after loading the selected content and
 matching its fingerprint does the client send `Ready`; all configured humans must
 acknowledge before GGRS begins. The same socket remains in use through download,
 asset loading and the race. Casual P2P uses the same manifest from its host player over the setup connection.
-Low-level `with_definition` APIs also support callers that already possess an
-agreed definition, without a settings manifest.
+There is one startup path: every participant submits choices, receives settings,
+and supplies its decoded definition for verification. Tests use that same path;
+transport tests supply test-owned fixture content at the application boundary.
 
 ## Ownership and boundaries
 

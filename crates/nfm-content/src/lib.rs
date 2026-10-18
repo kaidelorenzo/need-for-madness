@@ -286,7 +286,7 @@ impl RaceOptions {
             });
         }
         let definition = if cars.len() == 1 {
-            RaceDefinition::shared(track, cars[0].clone(), players, self.seed)?
+            RaceDefinition::new(track, vec![cars[0].clone(); players.get()], self.seed)?
         } else {
             RaceDefinition::new(track, cars, self.seed)?
         };

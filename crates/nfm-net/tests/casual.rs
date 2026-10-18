@@ -4,6 +4,7 @@ use nfm_net::{
     protocol::{MAX_PACKET, Packet},
     session::SessionView,
 };
+use nfm_sim::player::PlayerSelection;
 use nfm_sim::{definition::RaceDefinition, input::Input, race::Simulation, roster::PlayerCount};
 use std::{
     io,
@@ -43,9 +44,9 @@ impl Mesh {
         let host = Setup::host_with_socket(
             host_socket,
             Some(advertised[0]),
-            std::sync::Arc::new(definitions[0].clone()),
-            b"test-owned settings".to_vec(),
+            (std::sync::Arc::new(definitions[0].clone())).humans(),
             100,
+            PlayerSelection::default(),
         )
         .unwrap();
         let invitation = host.local_addr().unwrap();
@@ -57,6 +58,7 @@ impl Mesh {
                     socket,
                     Some(advertised[slot + 1]),
                     u64::try_from(slot + 1).unwrap(),
+                    PlayerSelection::default(),
                 )
                 .unwrap(),
             );
@@ -69,7 +71,15 @@ impl Mesh {
                     continue;
                 }
                 setup.poll().unwrap();
-                if slot > 0 && setup.manifest().is_some() {
+                if slot == 0 && setup.selections().is_some() {
+                    setup
+                        .publish_content(
+                            definitions[0].fingerprint(),
+                            b"test-owned settings".to_vec(),
+                        )
+                        .unwrap();
+                }
+                if setup.manifest().is_some() {
                     setup
                         .provide_definition(std::sync::Arc::new(definitions[slot].clone()))
                         .unwrap();
@@ -334,15 +344,28 @@ fn casual_content_mismatches_cannot_start() {
     let mut host = Setup::host(
         "127.0.0.1:0".parse().unwrap(),
         None,
-        std::sync::Arc::new(original),
-        b"settings".to_vec(),
+        original.humans(),
         500,
+        PlayerSelection::default(),
     )
     .unwrap();
-    let mut guest = Setup::join(host.local_addr().unwrap(), None, None, 501).unwrap();
+    let mut guest = Setup::join(
+        host.local_addr().unwrap(),
+        None,
+        None,
+        501,
+        PlayerSelection::default(),
+    )
+    .unwrap();
     let deadline = Instant::now() + Duration::from_secs(5);
     while guest.manifest().is_none() {
         host.poll().unwrap();
+        if host.selections().is_some() {
+            host.publish_content(original.fingerprint(), b"settings".to_vec())
+                .unwrap();
+            host.provide_definition(std::sync::Arc::new(original.clone()))
+                .unwrap();
+        }
         guest.poll().unwrap();
         assert!(Instant::now() < deadline);
         std::thread::sleep(Duration::from_millis(1));

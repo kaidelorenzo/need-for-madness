@@ -297,6 +297,7 @@ mod tests {
     use super::*;
     use crate::race::{Race, RacePhase, RacePlugin, RaceSettings};
     use nfm_config::LaunchMode;
+    use nfm_sim::player::PlayerSelection;
     use nfm_sim::{input::Input, race::Simulation, roster::PlayerCount};
     use std::time::{Duration, Instant};
 
@@ -545,15 +546,13 @@ mod tests {
             .local_options(host.directory.clone())
             .unwrap();
         adopted.directory = None;
-        let mut server = Server::with_manifest(
+        let mut server = Server::bind(
             "127.0.0.1:0".parse().unwrap(),
             88,
             MatchConfig {
                 players: humans,
                 ..default()
             },
-            &expected,
-            bytes,
         )
         .unwrap();
         let mut app = app(RaceOptions {
@@ -572,6 +571,11 @@ mod tests {
         let mut phases = Vec::new();
         loop {
             server.poll(Instant::now()).unwrap();
+            if server.selections().is_some() {
+                server
+                    .publish_content((*expected).clone(), bytes.clone())
+                    .unwrap();
+            }
             app.update();
             phases.push(*app.world().resource::<State<RacePhase>>().get());
             if app
@@ -702,7 +706,7 @@ mod tests {
             .unwrap()
             .encode()
             .unwrap();
-        let mut server = nfm_net::server::Server::with_manifest(
+        let mut server = nfm_net::server::Server::bind(
             "127.0.0.1:0".parse().unwrap(),
             900,
             nfm_net::config::MatchConfig {
@@ -710,8 +714,12 @@ mod tests {
                 routing: nfm_net::config::Routing::Relay,
                 ..default()
             },
-            &definition,
-            bytes,
+        )
+        .unwrap();
+        let mut other = nfm_net::client::Client::join(
+            server.local_addr().unwrap(),
+            77,
+            PlayerSelection::default(),
         )
         .unwrap();
         let mut app = app(RaceOptions::default());
@@ -720,7 +728,13 @@ mod tests {
         };
         let deadline = Instant::now() + Duration::from_secs(10);
         loop {
+            other.poll().unwrap();
             server.poll(Instant::now()).unwrap();
+            if server.selections().is_some() {
+                server
+                    .publish_content((*definition).clone(), bytes.clone())
+                    .unwrap();
+            }
             app.update();
             if let Some(race) = app.world().get_resource::<Race>() {
                 assert!(race.error.is_none(), "{:?}", race.error);

@@ -42,12 +42,7 @@ fn authoritative_roster_collects_choices_before_loading_and_runs_both_routes() {
     for routing in [Routing::Direct, Routing::Relay] {
         let options = options();
         let humans = PlayerCount::new(2).unwrap();
-        let base = options.load(humans).unwrap();
-        let bytes = Manifest::from_options(&options, humans)
-            .unwrap()
-            .encode()
-            .unwrap();
-        let mut server = Server::with_manifest(
+        let mut server = Server::bind(
             "127.0.0.1:0".parse().unwrap(),
             800,
             MatchConfig {
@@ -55,16 +50,13 @@ fn authoritative_roster_collects_choices_before_loading_and_runs_both_routes() {
                 routing,
                 ..MatchConfig::default()
             },
-            &base,
-            bytes,
         )
         .unwrap();
-        server.collect_selections();
         let address = server.local_addr().unwrap();
         let choices = [selection(1), selection(2)];
         let mut clients = [
-            Client::join_with_selection(address, 101, choices[0].clone()).unwrap(),
-            Client::join_with_selection(address, 102, choices[1].clone()).unwrap(),
+            Client::join(address, 101, choices[0].clone()).unwrap(),
+            Client::join(address, 102, choices[1].clone()).unwrap(),
         ];
         let deadline = Instant::now() + Duration::from_secs(10);
         let players = loop {
@@ -125,7 +117,7 @@ fn authoritative_roster_collects_choices_before_loading_and_runs_both_routes() {
 fn casual_host_collects_three_players_and_hands_off_the_final_roster() {
     let choices = [selection(1), selection(2), selection(3)];
     let humans = PlayerCount::new(3).unwrap();
-    let host = Setup::selecting_host(
+    let host = Setup::host(
         "127.0.0.1:0".parse().unwrap(),
         None,
         humans,
@@ -134,10 +126,8 @@ fn casual_host_collects_three_players_and_hands_off_the_final_roster() {
     )
     .unwrap();
     let address = host.local_addr().unwrap();
-    let mut guest1 = Setup::join(address, None, None, 502).unwrap();
-    guest1.select(choices[1].clone()).unwrap();
-    let mut guest2 = Setup::join(address, None, None, 503).unwrap();
-    guest2.select(choices[2].clone()).unwrap();
+    let guest1 = Setup::join(address, None, None, 502, choices[1].clone()).unwrap();
+    let guest2 = Setup::join(address, None, None, 503, choices[2].clone()).unwrap();
     let mut setups = [host, guest1, guest2];
     let deadline = Instant::now() + Duration::from_secs(10);
     let players = loop {

@@ -317,6 +317,7 @@ pub(super) fn exit(keys: Res<ButtonInput<KeyCode>>, mut app_exit: MessageWriter<
 #[cfg(test)]
 mod tests {
     use super::StartSequence;
+    use nfm_sim::player::PlayerSelection;
     use nfm_sim::roster::PlayerCount;
 
     fn prepared_casual_peers() -> (
@@ -344,10 +345,22 @@ mod tests {
             .encode()
             .unwrap();
         let [host_socket, guest_socket] = sockets;
-        let host =
-            Setup::host_with_socket(host_socket, None, definition.clone(), manifest, 99).unwrap();
-        let guest =
-            Setup::join_with_socket(host.local_addr().unwrap(), guest_socket, None, 100).unwrap();
+        let host = Setup::host_with_socket(
+            host_socket,
+            None,
+            definition.humans(),
+            99,
+            PlayerSelection::default(),
+        )
+        .unwrap();
+        let guest = Setup::join_with_socket(
+            host.local_addr().unwrap(),
+            guest_socket,
+            None,
+            100,
+            PlayerSelection::default(),
+        )
+        .unwrap();
         let mut setups = [host, guest];
         let mut peers = [None, None];
         let setup_deadline = Instant::now() + Duration::from_secs(5);
@@ -357,7 +370,12 @@ mod tests {
                     continue;
                 }
                 setup.poll().unwrap();
-                if slot == 1 && setup.manifest().is_some() {
+                if slot == 0 && setup.selections().is_some() {
+                    setup
+                        .publish_content(definition.fingerprint(), manifest.clone())
+                        .unwrap();
+                }
+                if setup.manifest().is_some() {
                     setup.provide_definition(definition.clone()).unwrap();
                 }
                 peers[slot] = setup.take_peer().unwrap();

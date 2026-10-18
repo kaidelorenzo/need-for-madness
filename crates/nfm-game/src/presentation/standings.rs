@@ -1,5 +1,5 @@
 //! Final, confirmed classification, with scrolling for large rosters.
-use crate::race::Race;
+use super::result::ResultOverlay;
 use bevy::{
     input::mouse::{MouseScrollUnit, MouseWheel},
     prelude::*,
@@ -12,7 +12,9 @@ use std::fmt::Write as _;
 #[derive(Component)]
 pub(super) struct Standings;
 #[derive(Component)]
-pub(super) struct Rows;
+pub(super) struct Rows {
+    round: Option<u32>,
+}
 
 pub(super) fn spawn(panel: &mut ChildSpawnerCommands) {
     panel
@@ -32,7 +34,7 @@ pub(super) fn spawn(panel: &mut ChildSpawnerCommands) {
         ))
         .with_children(|list| {
             list.spawn((
-                Rows,
+                Rows { round: None },
                 Node {
                     flex_shrink: 0.0,
                     ..default()
@@ -46,7 +48,7 @@ pub(super) fn spawn(panel: &mut ChildSpawnerCommands) {
             ));
         });
 }
-fn classification(snapshot: &Snapshot, definition: &RaceDefinition) -> String {
+pub(super) fn classification(snapshot: &Snapshot, definition: &RaceDefinition) -> String {
     let mut text = String::from("FINAL STANDINGS\n");
     for (rank, id) in snapshot.race.standings.iter().enumerate() {
         let car = &snapshot.cars[usize::from(id.0)];
@@ -66,14 +68,12 @@ fn classification(snapshot: &Snapshot, definition: &RaceDefinition) -> String {
     text
 }
 pub(super) fn update(
-    race: Res<Race>,
+    results: Query<&ResultOverlay>,
     mut wheel: MessageReader<MouseWheel>,
     mut lists: Query<(&mut Node, &ComputedNode, &mut ScrollPosition), With<Standings>>,
-    mut rows: Query<&mut Text, With<Rows>>,
+    mut rows: Query<(&mut Text, &mut Rows)>,
 ) {
-    let snapshot = race
-        .official_snapshot()
-        .filter(|snapshot| snapshot.race.outcome.is_finished());
+    let standings = results.single().ok().and_then(ResultOverlay::standings);
     let delta = wheel
         .read()
         .map(|event| {
@@ -85,12 +85,12 @@ pub(super) fn update(
         })
         .sum::<f32>();
     for (mut node, computed, mut scroll) in &mut lists {
-        node.display = if snapshot.is_some() {
+        node.display = if standings.is_some() {
             Display::Flex
         } else {
             Display::None
         };
-        if snapshot.is_some() {
+        if standings.is_some() {
             let maximum = (computed.content_size().y - computed.size().y).max(0.0)
                 * computed.inverse_scale_factor();
             scroll.y = (scroll.y - delta).clamp(0.0, maximum);
@@ -98,10 +98,12 @@ pub(super) fn update(
             scroll.y = 0.0;
         }
     }
-    for mut text in &mut rows {
-        text.0 = snapshot.map_or_else(String::new, |snapshot| {
-            classification(snapshot, &race.definition)
-        });
+    for (mut text, mut rows) in &mut rows {
+        let round = standings.map(|(round, _)| round);
+        if rows.round != round {
+            text.0 = standings.map_or_else(String::new, |(_, text)| text.to_owned());
+            rows.round = round;
+        }
     }
 }
 

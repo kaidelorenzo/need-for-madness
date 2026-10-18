@@ -1,5 +1,6 @@
 mod common;
 use nfm_net::{client::Client, config::prediction_window, server::Server};
+use nfm_sim::player::PlayerSelection;
 use nfm_sim::{input::Input, race::Simulation};
 use std::time::{Duration, Instant};
 /// A datagram proxy that drops, duplicates, delays, and reverses gameplay packets.
@@ -83,14 +84,29 @@ fn controls(frame: u32, player: usize) -> Input {
 }
 #[test]
 fn udp_loss_reordering_and_duplicates_converge_without_sending_state() {
-    let mut server = Server::bind("127.0.0.1:0".parse().unwrap(), 99).unwrap();
+    let mut server = Server::bind(
+        "127.0.0.1:0".parse().unwrap(),
+        99,
+        nfm_net::config::MatchConfig::default(),
+    )
+    .unwrap();
     let mut links = [
         LossyLink::new(server.local_addr().unwrap()),
         LossyLink::new(server.local_addr().unwrap()),
     ];
     let mut clients = [
-        Client::connect(links[0].front.local_addr().unwrap(), 10).unwrap(),
-        Client::connect(links[1].front.local_addr().unwrap(), 20).unwrap(),
+        Client::join(
+            links[0].front.local_addr().unwrap(),
+            10,
+            PlayerSelection::default(),
+        )
+        .unwrap(),
+        Client::join(
+            links[1].front.local_addr().unwrap(),
+            20,
+            PlayerSelection::default(),
+        )
+        .unwrap(),
     ];
     let mut finalized = None;
     let mut pump = |clients: &mut [Client], now| {
@@ -98,6 +114,11 @@ fn udp_loss_reordering_and_duplicates_converge_without_sending_state() {
             link.pump();
         }
         common::pump_at(&mut server, clients, now);
+        common::fixture_content(
+            &mut server,
+            clients,
+            &nfm_sim::definition::RaceDefinition::practice(nfm_sim::roster::PlayerCount::default()),
+        );
         if let Some(snapshot) = server.snapshot()
             && snapshot.frame == 120
         {
@@ -129,10 +150,15 @@ fn udp_loss_reordering_and_duplicates_converge_without_sending_state() {
 }
 #[test]
 fn prediction_stalls_and_resumes_without_changing_submitted_inputs() {
-    let mut server = Server::bind("127.0.0.1:0".parse().unwrap(), 101).unwrap();
+    let mut server = Server::bind(
+        "127.0.0.1:0".parse().unwrap(),
+        101,
+        nfm_net::config::MatchConfig::default(),
+    )
+    .unwrap();
     let mut clients = [
-        Client::connect(server.local_addr().unwrap(), 10).unwrap(),
-        Client::connect(server.local_addr().unwrap(), 20).unwrap(),
+        Client::join(server.local_addr().unwrap(), 10, PlayerSelection::default()).unwrap(),
+        Client::join(server.local_addr().unwrap(), 20, PlayerSelection::default()).unwrap(),
     ];
     common::synchronize(&mut server, &mut clients);
     let up = Input::from_bits(1).unwrap();

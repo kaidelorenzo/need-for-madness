@@ -58,15 +58,10 @@ paint = [{ primary = [240, 40, 80] }, { secondary = [20, 60, 100] }, {}]
     assert_eq!(selected.paint(PlayerId(0)).secondary, None);
     assert_eq!(selected.paint(PlayerId(1)).secondary, Some([20, 60, 100]));
     assert_eq!(selected.paint(PlayerId(2)), CarPaint::default());
-    assert!(selected.for_humans(PlayerCount::new(3).unwrap()).is_err());
+    assert!(config.race.load(PlayerCount::new(3).unwrap()).is_err());
 
     let shared = Config::parse("[race]\nbots = 1\npaint = [{primary = [1, 2, 3]}]").unwrap();
-    let negotiated = shared
-        .race
-        .selection()
-        .unwrap()
-        .for_humans(PlayerCount::new(3).unwrap())
-        .unwrap();
+    let negotiated = shared.race.load(PlayerCount::new(3).unwrap()).unwrap();
     assert_eq!(
         negotiated.fingerprint(),
         shared
@@ -279,8 +274,9 @@ fn bot_rosters_are_explicit_and_bounded() {
     let selection = config.race.selection().unwrap();
     assert_eq!(selection.cars().len(), 2);
     assert!(
-        selection
-            .for_humans(nfm_sim::roster::PlayerCount::new(2).unwrap())
+        config
+            .race
+            .load(nfm_sim::roster::PlayerCount::new(2).unwrap())
             .is_err()
     );
 }
@@ -306,8 +302,9 @@ fn composable_profiles_reject_unknown_and_invalid_settings() {
     assert!(Config::parse("[race]\nbots = 0\n[[race.ai]]").is_err());
     let config = Config::parse("[race]\nbots = 1\n[[race.ai]]\ngoals = [{kind='combat', target='leader'}, {kind='race'}]\ncontrollers = [{kind='drive'}]").unwrap();
     let selection = config.race.selection().unwrap();
-    let negotiated = selection
-        .for_humans(nfm_sim::roster::PlayerCount::new(3).unwrap())
+    let negotiated = config
+        .race
+        .load(nfm_sim::roster::PlayerCount::new(3).unwrap())
         .unwrap();
     assert_eq!(negotiated.ai_profiles(), selection.ai_profiles());
     assert_ne!(

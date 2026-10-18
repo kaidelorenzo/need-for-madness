@@ -80,8 +80,8 @@ impl Plugin for PresentationPlugin {
             Update,
             (
                 setup.run_if(resource_added::<Race>),
-                nameplates::spawn.run_if(resource_added::<Race>),
                 sync_cars,
+                nameplates::spawn.run_if(resource_added::<Race>),
                 present,
                 effects::emit,
                 effects::animate,
@@ -169,9 +169,6 @@ pub(super) struct AuxiliaryHud;
 pub(super) struct CountdownHud;
 #[derive(Component)]
 struct AtmosphereAnchor;
-/// Render-only classification retained for future scenery culling/quality policy.
-#[derive(Component)]
-struct DecorativeVisual;
 
 pub(super) fn setup(
     mut commands: Commands,
@@ -806,7 +803,9 @@ fn hud(
         format!("Connection stopped: {error}")
     } else if !matches!(race.mode, Mode::Offline(_)) {
         if race.mode.ready() {
-            race.definition.label(race.current.cars[player].id)
+            race.definition
+                .label(race.current.cars[player].id)
+                .to_owned()
         } else {
             "Waiting for all drivers...".into()
         }
@@ -1637,9 +1636,6 @@ fn spawn_original_track(
             Transform::from_translation(position).with_rotation(Quat::from_rotation_y(yaw)),
             Visibility::default(),
         ));
-        if object_model_semantics.decorative {
-            object_entity.insert(DecorativeVisual);
-        }
         object_entity.with_children(|object| {
             for (surface, (mesh, material)) in ModelSurface::ALL
                 .into_iter()

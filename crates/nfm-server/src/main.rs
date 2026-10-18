@@ -33,10 +33,8 @@ fn main() -> Result<(), Box<dyn Error>> {
             tracing_subscriber::EnvFilter::try_from_default_env().unwrap_or_else(|_| "info".into()),
         )
         .init();
-    let definition = options.load(players)?;
     let session_id = nfm_net::identity::new_nonce()?;
-    let manifest = nfm_content::manifest::Manifest::from_options(&options, players)?.encode()?;
-    let mut server = Server::with_manifest(
+    let mut server = Server::bind(
         address,
         session_id,
         nfm_net::config::MatchConfig {
@@ -44,11 +42,8 @@ fn main() -> Result<(), Box<dyn Error>> {
             routing,
             input_window,
         },
-        &definition,
-        manifest,
     )?;
-    server.collect_selections();
-    tracing::info!(address = %server.local_addr()?, players = players.get(), bots = definition.bot_count(), ?routing, "race authority listening");
+    tracing::info!(address = %server.local_addr()?, players = players.get(), bots = options.bots, ?routing, "race authority waiting for player selections");
 
     loop {
         server.poll(Instant::now())?;

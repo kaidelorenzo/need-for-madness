@@ -33,6 +33,7 @@ impl Guest {
         bind: SocketAddr,
         advertise: Option<SocketAddr>,
         nonce: u64,
+        selection: nfm_sim::player::PlayerSelection,
     ) -> Result<Self> {
         // Only the bounded connect call blocks; no socket I/O blocks the game loop.
         let connecting = std::thread::Builder::new()
@@ -52,11 +53,8 @@ impl Guest {
             loaded: false,
             roster: None,
             began: Instant::now(),
-            selection: nfm_sim::player::PlayerSelection::default(),
+            selection,
         })
-    }
-    pub fn select(&mut self, selection: nfm_sim::player::PlayerSelection) {
-        self.selection = selection;
     }
     pub fn poll(&mut self, now: Instant) -> Result<()> {
         if now.saturating_duration_since(self.began) > Duration::from_secs(120) {

@@ -7,7 +7,6 @@ use super::{MeshConfig, Peer};
 use crate::{
     Error, Result,
     config::{Casual, reachable, unspecified},
-    protocol::MAX_MANIFEST_BYTES,
 };
 use nfm_sim::{definition::RaceDefinition, roster::PlayerCount};
 use std::{
@@ -28,72 +27,29 @@ pub struct Setup {
     nonce: u64,
 }
 impl Setup {
-    /// Host listens for setup TCP and gameplay UDP on the same numeric port.
+    /// Bind setup TCP and gameplay UDP, collecting every player's choice before loading.
     /// # Errors
-    /// Rejects invalid settings, rosters, endpoints and unavailable ports.
+    /// Rejects invalid selections, endpoints and unavailable ports.
     pub fn host(
-        bind: SocketAddr,
-        advertise: Option<SocketAddr>,
-        definition: Arc<RaceDefinition>,
-        manifest: Vec<u8>,
-        nonce: u64,
-    ) -> Result<Self> {
-        Self::host_with_socket(
-            UdpSocket::bind(bind)?,
-            advertise,
-            definition,
-            manifest,
-            nonce,
-        )
-    }
-    /// Use an already-bound UDP socket, including explicit forwarding endpoints.
-    /// # Errors
-    /// Same validation and TCP bind failures as `host`.
-    pub fn host_with_socket(
-        socket: UdpSocket,
-        advertise: Option<SocketAddr>,
-        definition: Arc<RaceDefinition>,
-        manifest: Vec<u8>,
-        nonce: u64,
-    ) -> Result<Self> {
-        let bind = socket.local_addr()?;
-        Casual::Host {
-            bind,
-            advertise,
-            players: definition.humans(),
-        }
-        .validate()
-        .map_err(Error::InvalidCasual)?;
-        if manifest.is_empty() || manifest.len() > MAX_MANIFEST_BYTES {
-            return Err(Error::InvalidManifest);
-        }
-        let role = Role::Host(host::Host::new(
-            bind,
-            advertise,
-            definition.humans(),
-            definition.fingerprint(),
-            manifest,
-            nonce,
-        )?);
-        Ok(Self {
-            socket: Some(socket),
-            role,
-            definition: Some(definition),
-            nonce,
-        })
-    }
-    /// Wait for player selections before the application loads final content.
-    /// # Errors
-    /// Rejects invalid selections, endpoints and unavailable TCP/UDP ports.
-    pub fn selecting_host(
         bind: SocketAddr,
         advertise: Option<SocketAddr>,
         players: PlayerCount,
         nonce: u64,
         selection: nfm_sim::player::PlayerSelection,
     ) -> Result<Self> {
+        Self::host_with_socket(UdpSocket::bind(bind)?, advertise, players, nonce, selection)
+    }
+    /// Retain an explicitly bound/forwarded UDP endpoint through setup and gameplay.
+    /// # Errors
+    /// Same validation and TCP bind failures as `host`.
+    pub fn host_with_socket(
+        socket: UdpSocket,
+        advertise: Option<SocketAddr>,
+        players: PlayerCount,
+        nonce: u64,
+        selection: nfm_sim::player::PlayerSelection,
+    ) -> Result<Self> {
         selection.validate().map_err(|_| Error::InvalidManifest)?;
-        let socket = UdpSocket::bind(bind)?;
         let bind = socket.local_addr()?;
         Casual::Host {
             bind,
@@ -104,9 +60,7 @@ impl Setup {
         .map_err(Error::InvalidCasual)?;
         Ok(Self {
             socket: Some(socket),
-            role: Role::Host(host::Host::selecting(
-                bind, advertise, players, nonce, selection,
-            )?),
+            role: Role::Host(host::Host::new(bind, advertise, players, nonce, selection)?),
             definition: None,
             nonce,
         })
@@ -126,18 +80,6 @@ impl Setup {
             _ => Err(Error::MatchChanged),
         }
     }
-    /// # Errors
-    /// Rejects an invalid selection or selection after joining started.
-    pub fn select(&mut self, selection: nfm_sim::player::PlayerSelection) -> Result<()> {
-        selection.validate().map_err(|_| Error::InvalidManifest)?;
-        match &mut self.role {
-            Role::Guest(guest) if !guest.connected() => {
-                guest.select(selection);
-                Ok(())
-            }
-            _ => Err(Error::MatchChanged),
-        }
-    }
     /// Connect in a bounded worker; subsequent setup I/O is nonblocking.
     /// # Errors
     /// Rejects incompatible endpoints, UDP bind failures or thread creation failures.
@@ -146,12 +88,14 @@ impl Setup {
         bind: Option<SocketAddr>,
         advertise: Option<SocketAddr>,
         nonce: u64,
+        selection: nfm_sim::player::PlayerSelection,
     ) -> Result<Self> {
         Self::join_with_socket(
             host,
             UdpSocket::bind(bind.unwrap_or_else(|| unspecified(host)))?,
             advertise,
             nonce,
+            selection,
         )
     }
     /// # Errors
@@ -161,7 +105,9 @@ impl Setup {
         socket: UdpSocket,
         advertise: Option<SocketAddr>,
         nonce: u64,
+        selection: nfm_sim::player::PlayerSelection,
     ) -> Result<Self> {
+        selection.validate().map_err(|_| Error::InvalidManifest)?;
         let bind = socket.local_addr()?;
         Casual::Join {
             host,
@@ -172,7 +118,7 @@ impl Setup {
         .map_err(Error::InvalidCasual)?;
         Ok(Self {
             socket: Some(socket),
-            role: Role::Guest(guest::Guest::new(host, bind, advertise, nonce)?),
+            role: Role::Guest(guest::Guest::new(host, bind, advertise, nonce, selection)?),
             definition: None,
             nonce,
         })
@@ -258,6 +204,9 @@ impl Setup {
         let Some(config) = config else {
             return Ok(None);
         };
+        if self.definition.is_none() {
+            return Ok(None);
+        }
         let Some(socket) = self.socket.take() else {
             return Ok(None);
         };

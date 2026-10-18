@@ -5,7 +5,7 @@ use serde::{
     de::{Error as _, SeqAccess, Visitor},
 };
 use std::{fmt, net::SocketAddr};
-pub const VERSION: u8 = 17;
+pub const VERSION: u8 = 18;
 pub const MAX_MANIFEST_PARTS: u16 = 2048;
 pub const MAX_MANIFEST_BYTES: usize = PAYLOAD_BYTES * MAX_MANIFEST_PARTS as usize;
 pub const MAX_PACKET: usize = 1200;
@@ -17,16 +17,12 @@ const MAGIC: &[u8; 4] = b"NFMR";
 const HEADER: usize = 5;
 #[derive(Clone, Debug, PartialEq, Eq, serde::Serialize, Deserialize)]
 pub enum Packet {
-    Hello {
-        nonce: u64,
-    },
     Welcome {
         session: u64,
         nonce: u64,
         player: u8,
         config: MatchConfig,
         started: bool,
-        manifest: bool,
         content: [u8; 32],
     },
     Ready {
@@ -282,6 +278,7 @@ pub(crate) mod socket_address {
 #[cfg(test)]
 mod tests {
     use super::*;
+    use nfm_sim::player::PlayerSelection;
     #[test]
     fn discovery_and_fragment_packets_roundtrip_and_reject_truncation() {
         let packets = [
@@ -292,14 +289,16 @@ mod tests {
                 content: [17; 32],
                 ready: true,
             },
-            Packet::Hello { nonce: u64::MAX },
+            Packet::Join {
+                nonce: u64::MAX,
+                selection: PlayerSelection::default(),
+            },
             Packet::Welcome {
                 session: 1,
                 nonce: 2,
                 player: 1,
                 config: MatchConfig::default(),
                 started: true,
-                manifest: true,
                 content: [3; 32],
             },
             Packet::Ready {
@@ -385,13 +384,23 @@ mod tests {
     #[test]
     fn discovery_envelope_is_versioned() {
         assert_eq!(
-            Packet::Hello { nonce: 9 }.encode().unwrap(),
-            b"NFMR\x11\x00\x09"
+            Packet::Join {
+                nonce: 9,
+                selection: PlayerSelection::default()
+            }
+            .encode()
+            .unwrap(),
+            b"NFMR\x12\x0b\x09\x00\x00\x00"
         );
     }
     #[test]
     fn rejects_invalid_versions_bounds_and_rosters() {
-        let mut bytes = Packet::Hello { nonce: 1 }.encode().unwrap();
+        let mut bytes = Packet::Join {
+            nonce: 1,
+            selection: PlayerSelection::default(),
+        }
+        .encode()
+        .unwrap();
         bytes[4] = VERSION - 1;
         assert_eq!(
             Packet::decode(&bytes),
@@ -431,7 +440,6 @@ mod tests {
                 player: 2,
                 config: MatchConfig::default(),
                 started: false,
-                manifest: false,
                 content: [0; 32],
             },
             Packet::Ggrs {

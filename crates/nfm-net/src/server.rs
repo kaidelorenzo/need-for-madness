@@ -20,146 +20,96 @@ struct Peer {
     ready: bool,
     selection: nfm_sim::player::PlayerSelection,
 }
+struct Publication {
+    content: [u8; 32],
+    manifest: Vec<u8>,
+}
+struct Loaded {
+    definition: RaceDefinition,
+    publication: Publication,
+}
+struct Running {
+    publication: Publication,
+    authority: Authority,
+    timeline: InputTimeline,
+    clock: AuthorityClock,
+    has_input: bool,
+}
+enum State {
+    Collecting,
+    Loading,
+    Ready(Box<Loaded>),
+    Running(Box<Running>),
+}
+impl State {
+    fn publication(&self) -> Option<&Publication> {
+        match self {
+            Self::Ready(loaded) => Some(&loaded.publication),
+            Self::Running(running) => Some(&running.publication),
+            Self::Collecting | Self::Loading => None,
+        }
+    }
+}
 pub struct Server {
     socket: UdpSocket,
     session: u64,
     config: MatchConfig,
-    content: [u8; 32],
     peers: Vec<Peer>,
+    state: State,
     last_broadcast: Option<Instant>,
     last_clock: Option<Instant>,
-    definition: RaceDefinition,
-    authority: Option<Authority>,
-    timeline: InputTimeline,
-    clock: AuthorityClock,
     bridge: Socket,
     assembler: Assembler,
     sequence: u32,
-    has_input: bool,
-    manifest: Option<Vec<u8>>,
-    collecting: bool,
 }
 impl Server {
+    /// Bind without loading any race content. The complete roster precedes asset loading.
     /// # Errors
-    /// Returns socket bind or configuration failures.
-    pub fn bind(address: SocketAddr, session: u64) -> Result<Self> {
-        Self::with_config(address, session, MatchConfig::default())
-    }
-    /// # Errors
-    /// Returns socket bind or configuration failures.
-    pub fn with_config(address: SocketAddr, session: u64, config: MatchConfig) -> Result<Self> {
-        Self::with_options(
-            address,
-            session,
-            config,
-            &RaceDefinition::practice(config.players),
-        )
-    }
-    /// # Errors
-    /// Returns socket bind or configuration failures.
-    pub fn with_definition(
-        address: SocketAddr,
-        session: u64,
-        routing: Routing,
-        definition: &RaceDefinition,
-    ) -> Result<Self> {
-        Self::with_options(
-            address,
-            session,
-            MatchConfig {
-                players: definition.humans(),
-                routing,
-                ..MatchConfig::default()
-            },
-            definition,
-        )
-    }
-    /// # Errors
-    /// Rejects inconsistent rosters or socket configuration failures.
-    pub fn with_options(
-        address: SocketAddr,
-        session: u64,
-        config: MatchConfig,
-        definition: &RaceDefinition,
-    ) -> Result<Self> {
-        if config.players != definition.humans() {
-            return Err(Error::MatchChanged);
-        }
+    /// Returns socket bind or nonblocking configuration failures.
+    pub fn bind(address: SocketAddr, session: u64, config: MatchConfig) -> Result<Self> {
         let socket = UdpSocket::bind(address)?;
         socket.set_nonblocking(true)?;
         Ok(Self {
             socket,
             session,
             config,
-            content: definition.fingerprint(),
             peers: Vec::new(),
+            state: State::Collecting,
             last_broadcast: None,
             last_clock: None,
-            definition: definition.clone(),
-            authority: None,
-            timeline: InputTimeline::new(
-                config.players.get(),
-                definition.tick_hz(),
-                u32::try_from(prediction_window(definition.tick_hz())).unwrap_or(120),
-            ),
-            clock: AuthorityClock::new(
-                definition.tick_hz(),
-                config.input_window.ticks(definition.tick_hz()),
-            ),
             bridge: Socket::default(),
             assembler: Assembler::new(config.players.get()),
             sequence: 0,
-            has_input: false,
-            manifest: None,
-            collecting: false,
         })
-    }
-    /// Host settings for clients to load before content agreement.
-    /// # Errors
-    /// Rejects empty/oversized settings, inconsistent rosters, or socket failures.
-    pub fn with_manifest(
-        address: SocketAddr,
-        session: u64,
-        config: MatchConfig,
-        definition: &RaceDefinition,
-        manifest: Vec<u8>,
-    ) -> Result<Self> {
-        if manifest.is_empty() || manifest.len() > crate::protocol::MAX_MANIFEST_BYTES {
-            return Err(Error::InvalidManifest);
-        }
-        let mut server = Self::with_options(address, session, config, definition)?;
-        server.manifest = Some(manifest);
-        Ok(server)
-    }
-    /// Collect per-player choices before publishing the final shared settings.
-    pub fn collect_selections(&mut self) {
-        self.collecting = true;
     }
     #[must_use]
     pub fn selections(&self) -> Option<Vec<nfm_sim::player::PlayerSelection>> {
-        (self.collecting && self.peers.len() == self.config.players.get()).then(|| {
+        matches!(self.state, State::Loading).then(|| {
             self.peers
                 .iter()
                 .map(|peer| peer.selection.clone())
                 .collect()
         })
     }
-    /// Publish content built by the application after the complete roster joined.
+    /// Publish content built once by the application after the complete roster joined.
     /// # Errors
-    /// Rejects unexpected changes to the roster, rate or settings transfer bounds.
+    /// Rejects publication outside loading, inconsistent rosters or invalid settings sizes.
     pub fn publish_content(&mut self, definition: RaceDefinition, manifest: Vec<u8>) -> Result<()> {
-        if self.selections().is_none()
+        if !matches!(self.state, State::Loading)
             || definition.humans() != self.config.players
-            || definition.tick_hz() != self.definition.tick_hz()
             || manifest.is_empty()
             || manifest.len() > crate::protocol::MAX_MANIFEST_BYTES
         {
             return Err(Error::InvalidManifest);
         }
-        self.content = definition.fingerprint();
-        self.definition = definition;
-        self.manifest = Some(manifest);
-        self.collecting = false;
+        let publication = Publication {
+            content: definition.fingerprint(),
+            manifest,
+        };
+        self.state = State::Ready(Box::new(Loaded {
+            definition,
+            publication,
+        }));
         self.last_broadcast = None;
         Ok(())
     }
@@ -170,7 +120,7 @@ impl Server {
     }
     #[must_use]
     pub fn started(&self) -> bool {
-        self.authority.is_some()
+        matches!(self.state, State::Running(_))
     }
     #[must_use]
     pub fn config(&self) -> MatchConfig {
@@ -197,19 +147,19 @@ impl Server {
         }
         self.advance_authority(now)?;
         self.flush()?;
-        if let Some(authority) = &self.authority
+        if let State::Running(running) = &self.state
             && self
                 .last_clock
                 .is_none_or(|last| now.saturating_duration_since(last) >= Duration::from_millis(50))
         {
             self.last_clock = Some(now);
-            let (frame, digest) = authority.checkpoint();
+            let (frame, digest) = running.authority.checkpoint();
             for peer in &self.peers {
                 self.send(
                     &Packet::Clock {
                         session: self.session,
                         nonce: peer.endpoint.nonce,
-                        live_frame: self.clock.live_frame(now),
+                        live_frame: running.clock.live_frame(now),
                         frame,
                         digest,
                     },
@@ -236,16 +186,13 @@ impl Server {
         discovery_budget: &mut usize,
     ) -> Result<()> {
         match packet {
-            Packet::Hello { nonce } => {
-                self.join(address, nonce, nfm_sim::player::PlayerSelection::default())?;
-            }
             Packet::Join { nonce, selection } => self.join(address, nonce, selection)?,
             Packet::ManifestRequest {
                 session,
                 nonce,
                 part,
             } if session == self.session
-                && !self.collecting
+                && self.state.publication().is_some()
                 && self.peer_id(address, nonce).is_some()
                 && *discovery_budget > 0 =>
             {
@@ -256,22 +203,15 @@ impl Server {
                 session,
                 nonce,
                 content,
-            } if !self.collecting && session == self.session && content == self.content => {
+            } if session == self.session
+                && self
+                    .state
+                    .publication()
+                    .is_some_and(|published| content == published.content) =>
+            {
                 if let Some(id) = self.peer_id(address, nonce) {
                     self.peers[id].ready = true;
-                    if self.authority.is_none()
-                        && self.peers.len() == self.config.players.get()
-                        && self.peers.iter().all(|peer| peer.ready)
-                    {
-                        self.authority =
-                            Some(Authority::new(&self.definition, self.bridge.clone())?);
-                        self.last_broadcast = None;
-                        tracing::info!(
-                            session,
-                            players = self.peers.len(),
-                            "content agreement complete; peers may synchronize GGRS"
-                        );
-                    }
+                    self.start_if_ready()?;
                 }
             }
             Packet::PeerQuery {
@@ -306,7 +246,7 @@ impl Server {
                 parts,
                 payload,
             } if session == self.session
-                && self.authority.is_some()
+                && self.started()
                 && self.peer_id(address, nonce) == Some(usize::from(player)) =>
             {
                 if let Some(message) = self
@@ -322,7 +262,7 @@ impl Server {
                 nonce,
                 samples,
             } if session == self.session
-                && self.authority.is_some()
+                && self.started()
                 && self.peer_id(address, nonce) == Some(usize::from(player)) =>
             {
                 self.receive_inputs(address, player, nonce, samples, now)?;
@@ -331,9 +271,41 @@ impl Server {
         }
         Ok(())
     }
+    fn start_if_ready(&mut self) -> Result<()> {
+        let State::Ready(loaded) = &self.state else {
+            return Ok(());
+        };
+        if !self.peers.iter().all(|peer| peer.ready) {
+            return Ok(());
+        }
+        let authority = Authority::new(&loaded.definition, self.bridge.clone())?;
+        let hz = loaded.definition.tick_hz();
+        let State::Ready(loaded) = std::mem::replace(&mut self.state, State::Loading) else {
+            unreachable!()
+        };
+        self.state = State::Running(Box::new(Running {
+            publication: loaded.publication,
+            authority,
+            timeline: InputTimeline::new(
+                self.config.players.get(),
+                hz,
+                u32::try_from(prediction_window(hz)).unwrap_or(120),
+            ),
+            clock: AuthorityClock::new(hz, self.config.input_window.ticks(hz)),
+            has_input: false,
+        }));
+        self.last_broadcast = None;
+        tracing::info!(
+            session = self.session,
+            players = self.peers.len(),
+            "content agreement complete; peers may synchronize GGRS"
+        );
+        Ok(())
+    }
     fn manifest_part(&self, address: SocketAddr, nonce: u64, part: u16) -> Result<()> {
         let session = self.session;
-        if let Some(bytes) = &self.manifest {
+        if let Some(publication) = self.state.publication() {
+            let bytes = &publication.manifest;
             let parts = bytes.len().div_ceil(crate::protocol::PAYLOAD_BYTES);
             if usize::from(part) < parts {
                 let start = usize::from(part) * crate::protocol::PAYLOAD_BYTES;
@@ -361,12 +333,20 @@ impl Server {
         now: Instant,
     ) -> Result<()> {
         let session = self.session;
-        let finished = self.authority.as_ref().is_some_and(Authority::is_finished);
+        let State::Running(running) = &self.state else {
+            return Ok(());
+        };
+        let finished = running.authority.is_finished();
         for &sample in &samples {
-            let receipt =
-                self.timeline
-                    .offer(usize::from(player), sample, self.clock.closed_before(now));
-            self.has_input |= receipt == InputReceipt::Accepted;
+            let State::Running(running) = &mut self.state else {
+                unreachable!()
+            };
+            let receipt = running.timeline.offer(
+                usize::from(player),
+                sample,
+                running.clock.closed_before(now),
+            );
+            running.has_input |= receipt == InputReceipt::Accepted;
             self.send(
                 &Packet::Receipt {
                     session,
@@ -395,30 +375,33 @@ impl Server {
     /// Latest finalized server state, including official race outcomes.
     #[must_use]
     pub fn snapshot(&self) -> Option<Snapshot> {
-        self.authority.as_ref().map(Authority::snapshot)
+        match &self.state {
+            State::Running(running) => Some(running.authority.snapshot()),
+            _ => None,
+        }
     }
     fn advance_authority(&mut self, now: Instant) -> Result<()> {
-        let Some(authority) = &mut self.authority else {
+        let State::Running(running) = &mut self.state else {
             return Ok(());
         };
-        authority.poll();
-        if !authority.running() {
+        running.authority.poll();
+        if !running.authority.running() {
             return Ok(());
         }
-        if self.has_input {
-            self.clock.start(now);
+        if running.has_input {
+            running.clock.start(now);
         }
-        let closed_before = self.clock.closed_before(now);
+        let closed_before = running.clock.closed_before(now);
         // Bound catch-up work per poll; networking continues between batches.
         for _ in 0..8 {
-            if self.timeline.next_frame() >= closed_before {
+            if running.timeline.next_frame() >= closed_before {
                 break;
             }
-            authority.publish(&self.timeline.finalize())?;
-            if authority.is_finished() {
-                self.timeline.close();
+            running.authority.publish(&running.timeline.finalize())?;
+            if running.authority.is_finished() {
+                running.timeline.close();
             } else {
-                self.timeline.reopen();
+                running.timeline.reopen();
             }
         }
         Ok(())
@@ -463,6 +446,10 @@ impl Server {
         } else {
             return Ok(());
         };
+        if matches!(self.state, State::Collecting) && self.peers.len() == self.config.players.get()
+        {
+            self.state = State::Loading;
+        }
         self.welcome(id)
     }
     fn peer_id(&self, address: SocketAddr, nonce: u64) -> Option<usize> {
@@ -471,9 +458,9 @@ impl Server {
             .position(|peer| peer.endpoint.address == address && peer.endpoint.nonce == nonce)
     }
     fn welcome(&self, id: usize) -> Result<()> {
-        if self.collecting {
+        let Some(publication) = self.state.publication() else {
             return Ok(());
-        }
+        };
         let peer = &self.peers[id];
         self.send(
             &Packet::Welcome {
@@ -481,9 +468,8 @@ impl Server {
                 nonce: peer.endpoint.nonce,
                 player: u8::try_from(id).map_err(|_| Error::InvalidPeerSlot)?,
                 config: self.config,
-                started: self.authority.is_some(),
-                manifest: self.manifest.is_some(),
-                content: self.content,
+                started: self.started(),
+                content: publication.content,
             },
             peer.endpoint.address,
         )

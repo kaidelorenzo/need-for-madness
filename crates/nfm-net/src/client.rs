@@ -43,13 +43,17 @@ pub struct Client {
     checkpoint: Option<(u32, u64)>,
     expected_content: Option<[u8; 32]>,
     manifest: Option<crate::manifest::Download>,
-    require_manifest: bool,
-    selection: Option<nfm_sim::player::PlayerSelection>,
+    selection: nfm_sim::player::PlayerSelection,
 }
 impl Client {
     /// # Errors
     /// Reports socket creation or nonblocking configuration failures.
-    pub fn connect(server: SocketAddr, nonce: u64) -> Result<Self> {
+    pub fn join(
+        server: SocketAddr,
+        nonce: u64,
+        selection: nfm_sim::player::PlayerSelection,
+    ) -> Result<Self> {
+        selection.validate().map_err(|_| Error::InvalidManifest)?;
         let socket = UdpSocket::bind(if server.is_ipv4() {
             "0.0.0.0:0"
         } else {
@@ -79,41 +83,8 @@ impl Client {
             checkpoint: None,
             expected_content: None,
             manifest: None,
-            require_manifest: false,
-            selection: None,
+            selection,
         })
-    }
-    /// # Errors
-    /// Reports socket configuration failures. Content is checked before GGRS starts.
-    pub fn with_definition(
-        server: SocketAddr,
-        nonce: u64,
-        definition: Arc<RaceDefinition>,
-    ) -> Result<Self> {
-        let mut client = Self::connect(server, nonce)?;
-        client.definition = Some(definition);
-        Ok(client)
-    }
-    /// Connect without local race selections. The host must publish settings.
-    /// # Errors
-    /// Reports socket configuration failures.
-    pub fn join(server: SocketAddr, nonce: u64) -> Result<Self> {
-        let mut client = Self::connect(server, nonce)?;
-        client.require_manifest = true;
-        Ok(client)
-    }
-    /// Join with a locally chosen identity and car, finalized before content agreement.
-    /// # Errors
-    /// Reports invalid selections or socket configuration failures.
-    pub fn join_with_selection(
-        server: SocketAddr,
-        nonce: u64,
-        selection: nfm_sim::player::PlayerSelection,
-    ) -> Result<Self> {
-        selection.validate().map_err(|_| Error::InvalidManifest)?;
-        let mut client = Self::join(server, nonce)?;
-        client.selection = Some(selection);
-        Ok(client)
     }
     #[must_use]
     pub fn manifest(&self) -> Option<&[u8]> {
@@ -196,16 +167,13 @@ impl Client {
     /// Reports the same transport and validation failures as `poll`.
     pub fn poll_at(&mut self, now: Instant) -> Result<()> {
         if !self.server_ready && elapsed(self.last_hello, now) {
-            let hello =
-                self.selection
-                    .as_ref()
-                    .map_or(Packet::Hello { nonce: self.nonce }, |selection| {
-                        Packet::Join {
-                            nonce: self.nonce,
-                            selection: selection.clone(),
-                        }
-                    });
-            self.send(&hello, self.server)?;
+            self.send(
+                &Packet::Join {
+                    nonce: self.nonce,
+                    selection: self.selection.clone(),
+                },
+                self.server,
+            )?;
             self.last_hello = Some(now);
         }
         let mut buffer = [0; MAX_PACKET + 1];
@@ -263,9 +231,8 @@ impl Client {
                 config,
                 started,
                 content,
-                manifest,
             } if nonce == self.nonce => {
-                self.welcome(session, player, config, started, content, manifest)?;
+                self.welcome(session, player, config, started, content)?;
             }
             Packet::ManifestPart {
                 session,
@@ -327,7 +294,6 @@ impl Client {
         config: MatchConfig,
         started: bool,
         content: [u8; 32],
-        manifest: bool,
     ) -> Result<()> {
         if self.session_id.is_some_and(|id| id != session)
             || self.player.is_some_and(|id| id != player)
@@ -339,33 +305,13 @@ impl Client {
         if self.config.is_none() {
             self.peers = vec![None; config.players.get()];
             self.assembler = Assembler::new(1);
-            if self.definition.is_none() {
-                if manifest {
-                    self.manifest = Some(crate::manifest::Download::default());
-                } else if self.require_manifest {
-                    return Err(Error::InvalidManifest);
-                } else {
-                    self.definition = Some(Arc::new(RaceDefinition::practice(config.players)));
-                }
-            }
+            self.manifest = Some(crate::manifest::Download::default());
             tracing::info!(
                 session,
                 player,
                 players = config.players.get(),
                 "joined race"
             );
-        }
-        if let Some(definition) = &self.definition {
-            if definition.humans() != config.players {
-                self.definition = Some(Arc::new(definition.for_humans(config.players)?));
-            }
-            if self
-                .definition
-                .as_ref()
-                .is_none_or(|definition| definition.fingerprint() != content)
-            {
-                return Err(Error::ContentMismatch);
-            }
         }
         self.session_id = Some(session);
         self.player = Some(player);

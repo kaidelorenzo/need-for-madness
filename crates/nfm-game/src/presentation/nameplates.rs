@@ -7,11 +7,13 @@ use nfm_sim::race::PlayerId;
 #[derive(Component)]
 pub(super) struct Nameplate {
     player: PlayerId,
+    car: Entity,
     height: f32,
 }
 
-pub(super) fn spawn(mut commands: Commands, race: Res<Race>) {
-    for car in &race.current.cars {
+pub(super) fn spawn(mut commands: Commands, race: Res<Race>, cars: Query<(Entity, &CarVisual)>) {
+    for (entity, visual) in &cars {
+        let car = &race.current.cars[usize::from(visual.0.0)];
         let definition = &race.definition.cars()[usize::from(car.id.0)];
         let color = race
             .definition
@@ -23,6 +25,7 @@ pub(super) fn spawn(mut commands: Commands, race: Res<Race>) {
             AuxiliaryHud,
             Nameplate {
                 player: car.id,
+                car: entity,
                 height: definition
                     .model()
                     .polygons()
@@ -73,7 +76,7 @@ type Plates<'w, 's> = Query<
 pub(super) fn update(
     race: Res<Race>,
     camera: Query<(&Camera, &Transform), With<ChaseCamera>>,
-    cars: Query<(&CarVisual, &Transform)>,
+    cars: Query<&Transform, With<CarVisual>>,
     mut labels: Plates,
 ) {
     let Ok((camera, pose)) = camera.single() else {
@@ -87,7 +90,7 @@ pub(super) fn update(
         if plate.player == viewed {
             continue;
         }
-        let Some((_, car)) = cars.iter().find(|(visual, _)| visual.0 == plate.player) else {
+        let Ok(car) = cars.get(plate.car) else {
             continue;
         };
         let position = car.translation + Vec3::Y * plate.height;

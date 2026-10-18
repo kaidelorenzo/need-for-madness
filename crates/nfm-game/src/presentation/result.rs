@@ -1,11 +1,14 @@
 //! Disposable in-race result presentation derived from authoritative snapshots.
-use crate::race::{Mode, Race};
+use crate::race::Race;
 use bevy::{color::Alpha, prelude::*};
-use nfm_sim::race::{Outcome, PlayerId, Victory};
+use nfm_sim::{
+    definition::RaceDefinition,
+    race::{Outcome, PlayerId, Snapshot, Victory},
+};
 
 #[derive(Component, Default)]
 pub(super) struct ResultOverlay {
-    key: Option<ResultKey>,
+    state: ResultState,
     elapsed: f32,
 }
 
@@ -21,6 +24,78 @@ enum ResultKey {
     Finished(usize),
     OpponentWon(PlayerId, Victory),
     Draw,
+}
+
+/// Computed presentation belongs to the lifetime of its confirmed race result.
+#[derive(Default)]
+enum ResultState {
+    #[default]
+    Racing,
+    Active {
+        round: u32,
+        key: ResultKey,
+        message: ResultMessage,
+    },
+    GameOver {
+        round: u32,
+        key: ResultKey,
+        message: ResultMessage,
+        standings: String,
+    },
+}
+impl ResultState {
+    fn update(&mut self, key: ResultKey, snapshot: &Snapshot, definition: &RaceDefinition) -> bool {
+        let finished = snapshot.race.outcome.is_finished();
+        let round = snapshot.race.restart.round;
+        let unchanged = match self {
+            Self::Racing => false,
+            Self::Active {
+                key: previous,
+                round: previous_round,
+                ..
+            } => *previous == key && *previous_round == round && !finished,
+            Self::GameOver {
+                key: previous,
+                round: previous_round,
+                ..
+            } => *previous == key && *previous_round == round && finished,
+        };
+        if unchanged {
+            return false;
+        }
+        let message = message(key, snapshot.cars.len(), definition);
+        *self = if finished {
+            Self::GameOver {
+                round,
+                key,
+                message,
+                standings: super::standings::classification(snapshot, definition),
+            }
+        } else {
+            Self::Active {
+                round,
+                key,
+                message,
+            }
+        };
+        true
+    }
+    fn message(&self) -> Option<&ResultMessage> {
+        match self {
+            Self::Active { message, .. } | Self::GameOver { message, .. } => Some(message),
+            Self::Racing => None,
+        }
+    }
+}
+impl ResultOverlay {
+    pub(super) fn standings(&self) -> Option<(u32, &str)> {
+        match &self.state {
+            ResultState::GameOver {
+                round, standings, ..
+            } => Some((*round, standings)),
+            _ => None,
+        }
+    }
 }
 
 type OverlayQuery<'w, 's> = Query<
@@ -104,9 +179,9 @@ pub(super) fn animate(
     let Ok((mut overlay, mut node, mut background, mut transform)) = overlays.single_mut() else {
         return;
     };
-    let Some((key, count)) = current_result(&race) else {
+    let Some((key, snapshot)) = current_result(&race) else {
         node.display = Display::None;
-        overlay.key = None;
+        overlay.state = ResultState::Racing;
         overlay.elapsed = 0.0;
         return;
     };
@@ -116,19 +191,25 @@ pub(super) fn animate(
     let Ok((mut detail, mut detail_color)) = details.single_mut() else {
         return;
     };
-    if overlay.key != Some(key) {
-        overlay.key = Some(key);
+    if overlay.state.update(key, snapshot, &race.definition) {
         overlay.elapsed = 0.0;
-        let message = message(key, count, &race.definition);
+        let message = overlay
+            .state
+            .message()
+            .expect("visible result has a message");
         title.0 = message.title.into();
-        detail.0 = message.detail;
+        detail.0.clone_from(&message.detail);
     }
     overlay.elapsed += time.delta_secs().min(0.05);
     let fade = smoothstep((overlay.elapsed / 0.35).clamp(0.0, 1.0));
-    let message = message(key, count, &race.definition);
+    let accent = overlay
+        .state
+        .message()
+        .expect("visible result has a message")
+        .accent;
     node.display = Display::Flex;
     background.0 = Color::srgba(0.015, 0.02, 0.035, 0.68 * fade);
-    title_color.0 = message.accent.with_alpha(fade);
+    title_color.0 = accent.with_alpha(fade);
     detail_color.0 = Color::WHITE.with_alpha(fade * 0.95);
     let pulse = if fade < 1.0 {
         1.0 + (1.0 - fade) * 0.2
@@ -138,14 +219,9 @@ pub(super) fn animate(
     transform.scale = Vec2::splat(pulse);
 }
 
-fn current_result(race: &Race) -> Option<(ResultKey, usize)> {
-    let (local, snapshot) = match &race.mode {
-        Mode::Offline(_) => (0, &race.current),
-        Mode::Network(_) => (
-            race.mode.player()?,
-            race.mode.session()?.official_snapshot()?,
-        ),
-    };
+fn current_result(race: &Race) -> Option<(ResultKey, &Snapshot)> {
+    let local = race.mode.player().unwrap_or(0);
+    let snapshot = race.official_snapshot()?;
     let car = snapshot.cars.get(local)?;
     let rank = snapshot
         .race
@@ -160,7 +236,7 @@ fn current_result(race: &Race) -> Option<(ResultKey, usize)> {
         car.progress.finished_at.is_some(),
         rank,
     )
-    .map(|key| (key, snapshot.cars.len()))
+    .map(|key| (key, snapshot))
 }
 
 fn result_key(
@@ -217,7 +293,7 @@ fn message(
         ),
         ResultKey::Wasted(Outcome::Won { player, by }) => (
             "WASTED",
-            winner_detail(&definition.label(player), by),
+            winner_detail(definition.label(player), by),
             Color::srgb(1.0, 0.16, 0.08),
         ),
         ResultKey::Wasted(Outcome::Racing) => (
@@ -232,7 +308,7 @@ fn message(
         ),
         ResultKey::OpponentWon(player, by) => (
             "RACE OVER",
-            winner_detail(&definition.label(player), by),
+            winner_detail(definition.label(player), by),
             Color::srgb(1.0, 0.48, 0.12),
         ),
         ResultKey::Draw => (
@@ -263,6 +339,40 @@ fn smoothstep(value: f32) -> f32 {
 #[cfg(test)]
 mod tests {
     use super::*;
+
+    #[test]
+    fn a_new_round_invalidates_an_identical_waste_message() {
+        let definition = RaceDefinition::practice(nfm_sim::roster::PlayerCount::default());
+        let mut snapshot = nfm_sim::race::Simulation::from_definition(&definition).snapshot();
+        let key = ResultKey::Wasted(Outcome::Racing);
+        let mut state = ResultState::default();
+        assert!(state.update(key, &snapshot, &definition));
+        assert!(!state.update(key, &snapshot, &definition));
+        snapshot.race.restart.round += 1;
+        assert!(state.update(key, &snapshot, &definition));
+    }
+
+    #[test]
+    fn completed_result_owns_standings_until_the_next_round() {
+        let definition = RaceDefinition::practice(nfm_sim::roster::PlayerCount::default());
+        let mut snapshot = nfm_sim::race::Simulation::from_definition(&definition).snapshot();
+        snapshot.race.outcome = Outcome::Won {
+            player: PlayerId(0),
+            by: Victory::Race,
+        };
+        let key = ResultKey::Victory(Victory::Race);
+        let mut result = ResultOverlay::default();
+        assert!(result.state.update(key, &snapshot, &definition));
+        let text = result.standings().unwrap().1.as_ptr();
+        snapshot.frame += 1;
+        assert!(!result.state.update(key, &snapshot, &definition));
+        assert_eq!(result.standings().unwrap().1.as_ptr(), text);
+        snapshot.race.restart.round += 1;
+        assert!(result.state.update(key, &snapshot, &definition));
+        assert_eq!(result.standings().unwrap().0, 1);
+        result.state = ResultState::Racing;
+        assert!(result.standings().is_none());
+    }
 
     #[test]
     fn local_victory_takes_priority_over_finish_and_damage() {

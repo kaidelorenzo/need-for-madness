@@ -1,6 +1,7 @@
 mod common;
 use nfm_content::RaceOptions;
 use nfm_net::{client::Client, config::Routing, server::Server};
+use nfm_sim::player::PlayerSelection;
 use nfm_sim::{definition::RaceDefinition, input::Input, race::Simulation, roster::PlayerCount};
 use std::{sync::Arc, time::Instant};
 fn definition(options: &RaceOptions, count: usize) -> Arc<RaceDefinition> {
@@ -47,29 +48,29 @@ fn mismatched_stage_roster_seed_or_rules_never_start_the_race() {
             ..base.clone()
         },
     ] {
-        let mut server = Server::with_definition(
+        let mut server = Server::bind(
             "127.0.0.1:0".parse().unwrap(),
             555,
-            Routing::Relay,
-            &expected,
+            nfm_net::config::MatchConfig {
+                players: expected.humans(),
+                routing: Routing::Relay,
+                ..Default::default()
+            },
         )
         .unwrap();
         let address = server.local_addr().unwrap();
-        let mut good = Client::with_definition(address, 10, expected.clone()).unwrap();
-        let mut bad = Client::with_definition(address, 20, definition(&bad, 2)).unwrap();
-        let mut mismatch = false;
-        for _ in 0..12 {
-            server.poll(Instant::now()).unwrap();
-            good.poll().unwrap();
-            if let Err(error) = bad.poll() {
-                assert!(error.to_string().contains("content mismatch"));
-                mismatch = true;
-                break;
-            }
-        }
-        assert!(mismatch);
+        let mut clients = [
+            Client::join(address, 10, PlayerSelection::default()).unwrap(),
+            Client::join(address, 20, PlayerSelection::default()).unwrap(),
+        ];
+        common::settings(&mut server, &mut clients, &expected);
+        clients[0].provide_definition(expected.clone()).unwrap();
+        assert!(matches!(
+            clients[1].provide_definition(definition(&bad, 2)),
+            Err(nfm_net::Error::ContentMismatch)
+        ));
         assert!(!server.started());
-        assert!(!good.started());
+        assert!(!clients[0].started());
     }
 }
 #[test]
@@ -98,15 +99,22 @@ fn assert_routes_converge(tick_hz: u32) {
     let definition = definition(&options, 2);
     let mut digests = Vec::new();
     for route in [Routing::Direct, Routing::Relay] {
-        let mut server =
-            Server::with_definition("127.0.0.1:0".parse().unwrap(), 556, route, &definition)
-                .unwrap();
+        let mut server = Server::bind(
+            "127.0.0.1:0".parse().unwrap(),
+            556,
+            nfm_net::config::MatchConfig {
+                players: definition.humans(),
+                routing: route,
+                ..Default::default()
+            },
+        )
+        .unwrap();
         let address = server.local_addr().unwrap();
         let mut clients = [
-            Client::with_definition(address, 10, definition.clone()).unwrap(),
-            Client::with_definition(address, 20, definition.clone()).unwrap(),
+            Client::join(address, 10, PlayerSelection::default()).unwrap(),
+            Client::join(address, 20, PlayerSelection::default()).unwrap(),
         ];
-        common::synchronize(&mut server, &mut clients);
+        common::synchronize_content(&mut server, &mut clients, &definition);
         let controls = |frame, player| {
             Input::from_bits(if player == 0 || frame * 30 < 100 * tick_hz {
                 1
@@ -138,22 +146,30 @@ fn assert_routes_converge(tick_hz: u32) {
 }
 #[test]
 fn a_single_car_selection_expands_after_roster_negotiation() {
-    let selection = RaceOptions::default().selection().unwrap();
-    let definition = Arc::new(selection.for_humans(PlayerCount::new(3).unwrap()).unwrap());
-    let mut server = Server::with_definition(
+    let definition = RaceOptions::default()
+        .load(PlayerCount::new(3).unwrap())
+        .unwrap();
+    let mut server = Server::bind(
         "127.0.0.1:0".parse().unwrap(),
         557,
-        Routing::Relay,
-        &definition,
+        nfm_net::config::MatchConfig {
+            players: definition.humans(),
+            routing: Routing::Relay,
+            ..Default::default()
+        },
     )
     .unwrap();
     let mut clients = (0..3)
         .map(|id| {
-            Client::with_definition(server.local_addr().unwrap(), id + 1, selection.clone())
-                .unwrap()
+            Client::join(
+                server.local_addr().unwrap(),
+                id + 1,
+                PlayerSelection::default(),
+            )
+            .unwrap()
         })
         .collect::<Vec<_>>();
-    common::synchronize(&mut server, &mut clients);
+    common::synchronize_content(&mut server, &mut clients, &definition);
     assert!(clients.iter().all(Client::started));
     assert!(
         clients
@@ -180,18 +196,28 @@ fn bots_need_no_peers_and_recompute_after_late_human_inputs() {
             ],
             ..RaceOptions::default()
         };
-        let selection = options.selection().unwrap();
         let definition = options.load(PlayerCount::new(2).unwrap()).unwrap();
-        let mut server =
-            Server::with_definition("127.0.0.1:0".parse().unwrap(), 558, route, &definition)
-                .unwrap();
+        let mut server = Server::bind(
+            "127.0.0.1:0".parse().unwrap(),
+            558,
+            nfm_net::config::MatchConfig {
+                players: definition.humans(),
+                routing: route,
+                ..Default::default()
+            },
+        )
+        .unwrap();
         let mut clients = (0..2)
             .map(|id| {
-                Client::with_definition(server.local_addr().unwrap(), id + 1, selection.clone())
-                    .unwrap()
+                Client::join(
+                    server.local_addr().unwrap(),
+                    id + 1,
+                    PlayerSelection::default(),
+                )
+                .unwrap()
             })
             .collect::<Vec<_>>();
-        common::synchronize(&mut server, &mut clients);
+        common::synchronize_content(&mut server, &mut clients, &definition);
         assert_eq!(server.config().players.get(), 2);
         let controls = |frame, player| {
             Input::from_bits(if (frame / 7 + u32::try_from(player).unwrap()) % 2 == 0 {
@@ -239,26 +265,27 @@ fn mismatched_ai_settings_are_rejected_before_startup() {
         ai: vec![profile],
         ..RaceOptions::default()
     }
-    .selection()
+    .load(PlayerCount::new(2).unwrap())
     .unwrap();
-    let mut server = Server::with_definition(
+    let mut server = Server::bind(
         "127.0.0.1:0".parse().unwrap(),
         559,
-        Routing::Relay,
-        &expected,
+        nfm_net::config::MatchConfig {
+            players: expected.humans(),
+            routing: Routing::Relay,
+            ..Default::default()
+        },
     )
     .unwrap();
-    let mut client = Client::with_definition(server.local_addr().unwrap(), 1, bad).unwrap();
-    let mut rejected = false;
-    for _ in 0..12 {
-        server.poll(Instant::now()).unwrap();
-        if let Err(error) = client.poll() {
-            assert!(matches!(error, nfm_net::Error::ContentMismatch));
-            rejected = true;
-            break;
-        }
-    }
-    assert!(rejected);
+    let mut clients = [
+        Client::join(server.local_addr().unwrap(), 1, PlayerSelection::default()).unwrap(),
+        Client::join(server.local_addr().unwrap(), 2, PlayerSelection::default()).unwrap(),
+    ];
+    common::settings(&mut server, &mut clients, &expected);
+    assert!(matches!(
+        clients[0].provide_definition(bad),
+        Err(nfm_net::Error::ContentMismatch)
+    ));
     assert!(!server.started());
 }
 
@@ -295,7 +322,7 @@ fn joining_clients_load_server_settings_before_ready_and_converge_on_both_routes
             .encode()
             .unwrap();
         assert!(bytes.len() > 1024, "exercise multiple datagrams");
-        let mut server = Server::with_manifest(
+        let mut server = Server::bind(
             "127.0.0.1:0".parse().unwrap(),
             559,
             MatchConfig {
@@ -303,17 +330,20 @@ fn joining_clients_load_server_settings_before_ready_and_converge_on_both_routes
                 routing,
                 ..MatchConfig::default()
             },
-            &expected,
-            bytes,
         )
         .unwrap();
         let mut clients = [
-            Client::join(server.local_addr().unwrap(), 10).unwrap(),
-            Client::join(server.local_addr().unwrap(), 20).unwrap(),
+            Client::join(server.local_addr().unwrap(), 10, PlayerSelection::default()).unwrap(),
+            Client::join(server.local_addr().unwrap(), 20, PlayerSelection::default()).unwrap(),
         ];
         let deadline = Instant::now() + std::time::Duration::from_secs(5);
         while clients.iter().any(|client| client.manifest().is_none()) {
             common::pump(&mut server, &mut clients);
+            if server.selections().is_some() {
+                server
+                    .publish_content((*expected).clone(), bytes.clone())
+                    .unwrap();
+            }
             assert!(Instant::now() < deadline, "settings transfer timed out");
             std::thread::sleep(std::time::Duration::from_millis(1));
         }
@@ -335,7 +365,7 @@ fn joining_clients_load_server_settings_before_ready_and_converge_on_both_routes
                 .provide_definition(selected.load(humans).unwrap())
                 .unwrap();
         }
-        common::synchronize(&mut server, &mut clients);
+        common::synchronize_content(&mut server, &mut clients, &expected);
         let controls = |_, _| Input::from_bits(1).unwrap();
         common::drive(&mut clients, 120, controls, |clients, now| {
             common::pump_at(&mut server, clients, now);
@@ -371,21 +401,20 @@ fn settings_download_recovers_lost_requests_and_reordered_duplicate_udp_parts() 
     let bytes = (0..PAYLOAD_BYTES * 4 + 41)
         .map(|i| u8::try_from(i % 251).unwrap())
         .collect::<Vec<_>>();
-    let mut server = Server::with_manifest(
+    let mut server = Server::bind(
         "127.0.0.1:0".parse().unwrap(),
         560,
         MatchConfig {
             players: humans,
             ..MatchConfig::default()
         },
-        &definition,
-        bytes.clone(),
     )
     .unwrap();
     let upstream = server.local_addr().unwrap();
     let proxy = UdpSocket::bind("127.0.0.1:0").unwrap();
     proxy.set_nonblocking(true).unwrap();
-    let mut client = Client::join(proxy.local_addr().unwrap(), 42).unwrap();
+    let mut client =
+        Client::join(proxy.local_addr().unwrap(), 42, PlayerSelection::default()).unwrap();
     let mut client_address = None;
     let mut dropped_request = false;
     let mut dropped_part = false;
@@ -418,6 +447,11 @@ fn settings_download_recovers_lost_requests_and_reordered_duplicate_udp_parts() 
             }
         }
         server.poll(now).unwrap();
+        if server.selections().is_some() {
+            server
+                .publish_content(definition.clone(), bytes.clone())
+                .unwrap();
+        }
         if let Some(received) = client.manifest() {
             assert_eq!(received, bytes);
             assert!(dropped_request && dropped_part);
@@ -430,15 +464,19 @@ fn settings_download_recovers_lost_requests_and_reordered_duplicate_udp_parts() 
 }
 
 #[test]
-fn settings_join_rejects_hosts_without_a_manifest_instead_of_using_a_local_race() {
-    let mut server = Server::bind("127.0.0.1:0".parse().unwrap(), 561).unwrap();
-    let mut client = Client::join(server.local_addr().unwrap(), 42).unwrap();
-    client.poll().unwrap();
-    server.poll(Instant::now()).unwrap();
-    assert!(matches!(
-        client.poll(),
-        Err(nfm_net::Error::InvalidManifest)
-    ));
+fn settings_loading_requires_explicit_content_agreement() {
+    let mut server = Server::bind(
+        "127.0.0.1:0".parse().unwrap(),
+        561,
+        nfm_net::config::MatchConfig::default(),
+    )
+    .unwrap();
+    let mut clients = [
+        Client::join(server.local_addr().unwrap(), 1, PlayerSelection::default()).unwrap(),
+        Client::join(server.local_addr().unwrap(), 2, PlayerSelection::default()).unwrap(),
+    ];
+    let definition = RaceDefinition::practice(PlayerCount::default());
+    common::settings(&mut server, &mut clients, &definition);
     assert!(!server.started());
-    assert!(client.session().is_none());
+    assert!(clients.iter().all(|client| client.session().is_none()));
 }

@@ -1,5 +1,6 @@
 use nfm_content::{RaceOptions, manifest::Manifest};
 use nfm_net::casual::{Peer, setup::Setup};
+use nfm_sim::player::PlayerSelection;
 use nfm_sim::{
     ai::config::{Combat, Goal, Profile},
     definition::CarPaint,
@@ -22,19 +23,25 @@ fn host_distributes_all_settings_and_waits_for_loaded_guests_before_udp_handoff(
     let host = Setup::host(
         "127.0.0.1:0".parse().unwrap(),
         None,
-        definition.clone(),
-        bytes,
+        definition.humans(),
         900,
+        PlayerSelection::default(),
     )
     .unwrap();
     let invitation = host.local_addr().unwrap();
-    let guest1 = Setup::join(invitation, None, None, 901).unwrap();
-    let guest2 = Setup::join(invitation, None, None, 902).unwrap();
+    let guest1 = Setup::join(invitation, None, None, 901, PlayerSelection::default()).unwrap();
+    let guest2 = Setup::join(invitation, None, None, 902, PlayerSelection::default()).unwrap();
     let mut setups = [host, guest1, guest2];
     let deadline = Instant::now() + Duration::from_secs(5);
     while setups[1..].iter().any(|guest| guest.manifest().is_none()) {
         for setup in &mut setups {
             setup.poll().unwrap();
+        }
+        if setups[0].selections().is_some() {
+            setups[0]
+                .publish_content(definition.fingerprint(), bytes.clone())
+                .unwrap();
+            setups[0].provide_definition(definition.clone()).unwrap();
         }
         assert!(Instant::now() < deadline);
         std::thread::sleep(Duration::from_millis(1));

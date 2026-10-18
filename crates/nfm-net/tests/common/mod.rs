@@ -10,13 +10,13 @@ pub fn pump_at(server: &mut Server, clients: &mut [Client], now: Instant) {
         client.poll_at(now).unwrap();
     }
 }
+#[allow(
+    dead_code,
+    reason = "content-specific targets provide their own definitions"
+)]
 pub fn synchronize(server: &mut Server, clients: &mut [Client]) {
-    let deadline = Instant::now() + Duration::from_secs(10);
-    while !clients.iter().all(Client::started) {
-        pump(server, clients);
-        assert!(Instant::now() < deadline, "GGRS synchronization timed out");
-        std::thread::sleep(Duration::from_millis(1));
-    }
+    let definition = nfm_sim::definition::RaceDefinition::practice(server.config().players);
+    synchronize_content(server, clients, &definition);
 }
 #[allow(dead_code, reason = "some integration targets only exercise startup")]
 pub fn drive(
@@ -51,5 +51,63 @@ pub fn drive(
             Instant::now() < deadline,
             "GGRS run failed to confirm boundary {target}"
         );
+    }
+}
+
+/// The test application supplies fixture assets only after the real settings transfer.
+/// Transport remains opaque to content; content-parser coverage uses actual TOML manifests.
+pub fn fixture_content(
+    server: &mut Server,
+    clients: &mut [Client],
+    definition: &nfm_sim::definition::RaceDefinition,
+) {
+    if server.selections().is_some() {
+        server
+            .publish_content(definition.clone(), b"fixture content".to_vec())
+            .unwrap();
+    }
+    for client in clients {
+        if let Some(bytes) = client.manifest() {
+            assert_eq!(bytes, b"fixture content");
+            client
+                .provide_definition(std::sync::Arc::new(definition.clone()))
+                .unwrap();
+        }
+    }
+}
+pub fn synchronize_content(
+    server: &mut Server,
+    clients: &mut [Client],
+    definition: &nfm_sim::definition::RaceDefinition,
+) {
+    let deadline = Instant::now() + Duration::from_secs(10);
+    while !clients.iter().all(Client::started) {
+        pump(server, clients);
+        fixture_content(server, clients, definition);
+        assert!(Instant::now() < deadline, "GGRS synchronization timed out");
+        std::thread::sleep(Duration::from_millis(1));
+    }
+}
+
+/// Reach the application loading boundary without acknowledging either client's assets.
+#[allow(
+    dead_code,
+    reason = "only mismatch tests stop at the content-loading boundary"
+)]
+pub fn settings(
+    server: &mut Server,
+    clients: &mut [Client],
+    definition: &nfm_sim::definition::RaceDefinition,
+) {
+    let deadline = Instant::now() + Duration::from_secs(10);
+    while clients.iter().any(|client| client.manifest().is_none()) {
+        pump(server, clients);
+        if server.selections().is_some() {
+            server
+                .publish_content(definition.clone(), b"fixture content".to_vec())
+                .unwrap();
+        }
+        assert!(Instant::now() < deadline, "settings transfer timed out");
+        std::thread::sleep(Duration::from_millis(1));
     }
 }

@@ -235,6 +235,7 @@ pub(super) fn finish_loading(
                     )));
                     commands.insert_resource(race);
                     commands.remove_resource::<Startup>();
+                    commands.remove_resource::<LocalPlayer>();
                     commands.remove_resource::<RacePlugin>();
                 }
                 Err(error) => fail(&mut commands, &mut phase, &mut exit, &*error),
@@ -317,6 +318,7 @@ fn fail(
     error!(%error, "race startup failed");
     phase.set(RacePhase::Failed);
     commands.remove_resource::<Startup>();
+    commands.remove_resource::<LocalPlayer>();
     commands.remove_resource::<RacePlugin>();
     commands.remove_resource::<RaceAssets>();
     exit.write(AppExit::error());
