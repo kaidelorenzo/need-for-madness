@@ -74,23 +74,33 @@ Authored stage/model data and discrete gameplay counters remain integral.
 
 Operations are classified by time semantics rather than uniformly multiplied by
 the tick duration. Continuous rates are scaled and proportional damping uses its
-equivalent exponential decay; constraints are projected on every configured
-tick. Car-to-car contact is tested every configured tick. Its Java push/lift
-transfer and deformation inputs are scaled by elapsed time on every overlapping
-tick. This preserves the source's repeated-overlap behavior without multiplying
-the effect merely because a peer chose a higher rate. Wall contact likewise
-projects, restitutes, and applies scaled deformation on every overlapping tick.
+equivalent exponential decay. Java gravity updates velocity before position;
+its exact continuous extension is `dv/dt = 7`, `dy/dt = v + 3.5`, which both
+matches one source update and remains independent of how that interval is
+partitioned. Constraints are projected on every configured tick. Car-to-car
+contact is tested every configured tick. Collision projection, restitution,
+push/lift transfer, and deformation are discrete responses and are never scaled
+by elapsed time. A higher-rate simulation observes the collision sooner and at
+shallower penetration, then applies the same complete response as the source.
+This rule also applies to horizontal ground, sloped tracker, and vertical wall
+contact; only forces and rates outside collision resolution use elapsed time.
 Grip uses continuous heading change per unit time rather than a difference
 between adjacent quantized snapshots.
 
-Only authored random pulses and their dependent random-stream draws retain the
-legacy event clock. An integer rational phase calculation determines which
-configured ticks cross those event times, including non-multiple rates. Stunt
-travel, landing/capsize/destruction timers, power decay, contact stabilization,
-motion heading, and chassis alignment advance from elapsed time every tick.
+Authored random pulses are evaluated on every configured tick. Their probability
+is converted from the source's per-update probability to an equal elapsed-time
+rate, while dependent random draws remain on the deterministic rollback stream.
+There is no separate legacy event clock. Stunt travel,
+landing/capsize/destruction timers, power decay, contact stabilization, motion
+heading, and chassis alignment advance from elapsed time every tick.
 Grounded wheel displacement is solved as a rigid constraint every tick; airborne
-displacement is continuous, so crossing a synthetic legacy-event boundary cannot
-snap the chassis or camera.
+displacement is continuous, so crossing a configured tick boundary cannot snap
+the chassis or camera.
+During the source landing phase at configured rates, the final
+continuous chassis pose also receives a unilateral vertical projection against
+the same horizontal support geometry. This closes the mismatch between Java's
+mean of four independently projected wheel points and the rigid model rendered
+by Bevy, without changing the source-rate oracle path or ordinary grounded travel.
 The source's five-unit horizontal contact skin is preserved,
 but only approaching wheels acquire contact within it; separating wheels leave
 the skin immediately at every configured rate. This keeps short ticks from
@@ -98,8 +108,7 @@ recapturing a rough-surface kick without introducing another authored-rate
 clock. The continuous vehicle state and elapsed-time history are rollback state.
 The protocol requires identical rates. GGRS prediction uses a rate-scaled window
 of 8–60 frames, about 250 ms, and waits for missing inputs at its limit.
-The supported range is 30–240 Hz; coarser-than-original
-integration is rejected.
+The supported range is 20–240 Hz.
 
 The cadence comes from pinned
 [`GameSparker.run`](https://github.com/catb0t/need-for-madness-source/blob/f0874f99c6630085da1d57a51874f68a712a8908/GameSparker.java#L1703):
@@ -118,12 +127,13 @@ After an intentional rollback-state encoding change, refresh the reviewed stage
 replay checksums with `cargo run -p nfm-content --example update-stage1-state`
 and inspect the fixture diff before committing it.
 
-Higher-rate handling remains experimental: the stage-1 input recording still
-passes unchanged at 30 Hz, but its resampled higher-rate versions can miss a
-tight checkpoint after jumps. That discrepancy is not hidden by new golden
-fixtures. Further surface/airborne behavior work is needed before claiming
-near-identical complete-race handling across rates. Java source links remain
-pinned beside the adapted routines.
+Higher-rate handling remains experimental. The stage-1 recording predates the
+continuous-pose migration and remains a deterministic replay/content-loading
+fixture, not a completion or Java-parity oracle. Focused Java fixtures establish
+source behavior, while separate headless tests establish race completion.
+Further surface/airborne behavior work is needed before claiming near-identical
+complete-race handling across rates. Java source links remain pinned beside the
+adapted routines.
 
 ## Determinism
 
@@ -192,7 +202,7 @@ Fingerprint format v6 includes elapsed contact, stunt, destruction, and power
 timers in addition to every AI behavior instance’s memory and fractional
 integration state. The 2,000-tick practice regression fingerprint is updated
 only after review of intentional solver changes; it is currently
-`17833018834142589991`.
+`12973579725674270075`.
 The stage-1 recording checks its human-only payload after every tick. AI tests
 compare complete state across GGRS replay and test race completion independently;
 they do not assert original-Java AI equivalence. Existing movement, RNG, damage,
@@ -201,12 +211,15 @@ fixed tick rate and AI controller layout/version in pre-race content agreement
 and rejects earlier builds.
 
 The movement harness holds power at 98 each tick and isolates movement from
-recording/UI, stunt reward bookkeeping, and damage meshes. It covers four
-240-tick sequences: flat acceleration/turning/braking, a ramp, a wall, and
-handbrake-enabled air controls. Collision impulses and damage/squash have separate
-Java harnesses. Damage uses a small controlled two-polygon mesh to expose vertex
-and accumulation differences. It does not use a rewritten Rust formula as its
-expected result.
+recording/UI, stunt reward bookkeeping, and damage meshes. Its Java fixtures
+cover flat acceleration/turning/braking, a ramp, a wall, handbrake-enabled air
+controls, and a rear-first hard landing. Because the live Rust pose now retains
+fractions that Java truncated every update, tests compare the first update of
+each movement branch and the complete hard-landing sequence within the documented
+sub-unit tolerance; equal-time tests cover longer continuous trajectories.
+Collision impulses and damage/squash have separate Java harnesses. Damage uses a
+small controlled two-polygon mesh to expose vertex displacement and accumulation
+differences. It does not use a rewritten Rust formula as its expected result.
 
 After a deliberate source/reference change, regenerate with:
 

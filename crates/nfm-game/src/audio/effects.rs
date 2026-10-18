@@ -293,10 +293,7 @@ impl EventObserver {
             }
             if car.physics.skid_events != self.last_skid_event {
                 self.last_skid_event = car.physics.skid_events;
-                if frame >= self.skid_ready_at
-                    && frame >= self.crash_ready_at
-                    && car.physics.speed.abs() > 150.0
-                {
+                if frame >= self.skid_ready_at && frame >= self.crash_ready_at {
                     let dusty = usize::from(car.physics.skid_surface != 0);
                     samples.push(skid_sample(self.skid_variants[dusty], dusty != 0));
                     self.skid_variants[dusty] = self.skid_variants[dusty].wrapping_add(1);
@@ -580,7 +577,6 @@ mod tests {
     fn source_skid_pulses_play_uncancelled_one_shots() {
         let mut observer = EventObserver::default();
         let mut car = car();
-        car.physics.speed = 200.0;
         observer.observe(0, &car, 120);
         car.physics.skid_events = 1;
         assert_eq!(observer.observe(1, &car, 120), ["skid1.wav"]);

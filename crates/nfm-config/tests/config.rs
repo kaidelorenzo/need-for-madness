@@ -75,7 +75,7 @@ fn rejects_typos_ranges_and_conflicting_rosters() {
         "[client.effects]\nvolume = 1.1",
         "[client.effects]\nvolume = nan",
         "[client.effects]\nvolum = 0.5",
-        "[race]\ntick_hz = 29",
+        "[race]\ntick_hz = 19",
         "[race]\ntick_hz = 241",
         "[race]\nlaps = 0",
         "[race]\nlaps = 16",

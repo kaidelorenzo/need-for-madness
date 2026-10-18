@@ -23,7 +23,7 @@ directly; there is no second rollback engine.
 ## Prediction and waiting
 
 The prediction window is `clamp(tick_hz / 4, 8, 60)` frames: about 250 ms across
-30–240 Hz. This deliberately replaces the previous eight-second custom history.
+20–240 Hz. This deliberately replaces the previous eight-second custom history.
 GGRS's input and pending-output queues are fixed at 128 frames; increasing the
 public prediction setting alone cannot safely enlarge them. The maximum of 60
 also leaves room for acknowledgement lag.

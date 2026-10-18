@@ -33,6 +33,7 @@ const COPLANAR_LAYER_HEIGHT: f32 = 0.04;
 const CAR_LIGHT_SURFACE_OFFSET: f32 = 0.01;
 const OVERLAY_PLANE_TOLERANCE: f32 = 0.05;
 const OVERLAP_SEPARATION_EPSILON: f32 = 0.0001;
+const STAGE_GROUND_DEPTH_BIAS_STEP: f32 = 16.0;
 
 #[derive(Clone, Copy, Debug, PartialEq, Eq)]
 struct CarPaint {
@@ -182,7 +183,7 @@ impl ModelSurface {
     }
 }
 fn has_surface(polygons: &[nfm_sim::model::Polygon], surface: ModelSurface) -> bool {
-    polygons.iter().any(|polygon| surface.includes(polygon))
+    has_renderable_polygon(polygons, |polygon| surface.includes(polygon))
 }
 #[derive(Component, Default)]
 pub(super) struct ChaseCamera {
@@ -631,6 +632,24 @@ fn track_material() -> StandardMaterial {
     }
 }
 
+fn stage_ground_material(order: usize) -> StandardMaterial {
+    let order = u16::try_from(order).unwrap_or(u16::MAX);
+    StandardMaterial {
+        depth_bias: f32::from(order) * STAGE_GROUND_DEPTH_BIAS_STEP,
+        ..track_material()
+    }
+}
+
+fn ground_decal_material(stage_object_count: usize) -> StandardMaterial {
+    let order = u16::try_from(stage_object_count.saturating_add(1)).unwrap_or(u16::MAX);
+    StandardMaterial {
+        // These flat authored polygons span separately placed road objects.
+        // A depth bias gives them a stable painter order at every distance.
+        depth_bias: f32::from(order) * STAGE_GROUND_DEPTH_BIAS_STEP,
+        ..track_material()
+    }
+}
+
 fn checkpoint_art_material() -> StandardMaterial {
     StandardMaterial {
         base_color: Color::WHITE,
@@ -951,7 +970,7 @@ fn polygon_mesh_selected(
     damage: f32,
     include: impl Fn(&nfm_sim::model::Polygon) -> bool,
 ) -> Mesh {
-    polygon_mesh_selected_with_adjustment(
+    polygon_mesh_selected_with_options(
         polygons,
         PolygonMeshOptions {
             paint,
@@ -960,7 +979,6 @@ fn polygon_mesh_selected(
             ..Default::default()
         },
         include,
-        |_| Vec3::ZERO,
     )
 }
 
@@ -973,11 +991,10 @@ struct PolygonMeshOptions<'a> {
     front_direction: Option<Vec3>,
 }
 
-fn polygon_mesh_selected_with_adjustment(
+fn polygon_mesh_selected_with_options(
     polygons: &[nfm_sim::model::Polygon],
     options: PolygonMeshOptions<'_>,
     include: impl Fn(&nfm_sim::model::Polygon) -> bool,
-    adjustment: impl Fn(&nfm_sim::model::Polygon) -> Vec3,
 ) -> Mesh {
     debug_assert!(
         options
@@ -1022,8 +1039,7 @@ fn polygon_mesh_selected_with_adjustment(
             }
             for index in triangle {
                 let v = polygon.vertices[index];
-                positions
-                    .push((model_position(v) + polygon_offset + adjustment(polygon)).to_array());
+                positions.push((model_position(v) + polygon_offset).to_array());
                 colors.push(color);
             }
         }
@@ -1129,9 +1145,15 @@ fn triangulate_polygon(polygon: &nfm_sim::model::Polygon) -> Vec<[usize; 3]> {
     triangles
 }
 
-/// Apply the shared presentation policy for authored stage-object overlays.
-/// Coplanar layers handle markings within a model; this small semantic lift
-/// handles authored overlays that intentionally meet the separate road mesh.
+fn has_renderable_polygon(
+    polygons: &[nfm_sim::model::Polygon],
+    include: impl Fn(&nfm_sim::model::Polygon) -> bool,
+) -> bool {
+    polygons
+        .iter()
+        .any(|polygon| include(polygon) && !triangulate_polygon(polygon).is_empty())
+}
+
 fn stage_polygon_mesh_selected(
     polygons: &[nfm_sim::model::Polygon],
     polygon_offsets: Option<&[Vec3]>,
@@ -1139,7 +1161,7 @@ fn stage_polygon_mesh_selected(
     front_direction: Option<Vec3>,
     include: impl Fn(&nfm_sim::model::Polygon) -> bool,
 ) -> Mesh {
-    polygon_mesh_selected_with_adjustment(
+    polygon_mesh_selected_with_options(
         polygons,
         PolygonMeshOptions {
             polygon_offsets,
@@ -1148,13 +1170,6 @@ fn stage_polygon_mesh_selected(
             ..Default::default()
         },
         include,
-        |polygon| {
-            if is_checkpoint_gray_bar(polygon) {
-                Vec3::Y * COPLANAR_LAYER_HEIGHT
-            } else {
-                Vec3::ZERO
-            }
-        },
     )
 }
 
@@ -1303,8 +1318,49 @@ fn is_checkpoint_art(polygon: &nfm_sim::model::Polygon) -> bool {
     matches!(polygon.surface.legacy_shading, -11 | -12)
 }
 
-fn is_checkpoint_gray_bar(polygon: &nfm_sim::model::Polygon) -> bool {
-    polygon.color == [127; 3] && polygon.surface.legacy_shading == 150
+fn is_checkpoint_ground_decal(polygon: &nfm_sim::model::Polygon) -> bool {
+    polygon.surface.legacy_shading == 150 && polygon.vertices.iter().all(|vertex| vertex[1] == 0)
+}
+
+fn is_checkpoint_model(polygons: &[nfm_sim::model::Polygon]) -> bool {
+    polygons.iter().any(is_checkpoint_art)
+}
+
+fn is_stage_ground_polygon(polygon: &nfm_sim::model::Polygon) -> bool {
+    let Some(first) = polygon.vertices.first() else {
+        return false;
+    };
+    polygon.material != nfm_sim::model::PolygonMaterial::Glass
+        && polygon.light == nfm_sim::model::LightChannel::None
+        && polygon.vertices.iter().all(|vertex| vertex[1] == first[1])
+        && polygon_normal(polygon).is_some_and(|normal| normal.y.abs() > 0.999)
+}
+
+fn is_track_surface_polygon(
+    polygon: &nfm_sim::model::Polygon,
+    surface: ModelSurface,
+    checkpoint_model: bool,
+) -> bool {
+    if !surface.includes(polygon)
+        || is_checkpoint_art(polygon)
+        || is_finish_overlay(polygon)
+        || checkpoint_model && is_checkpoint_ground_decal(polygon)
+    {
+        return false;
+    }
+
+    surface != ModelSurface::Opaque || !is_stage_ground_polygon(polygon)
+}
+
+fn is_track_ground_polygon(polygon: &nfm_sim::model::Polygon, checkpoint_model: bool) -> bool {
+    if is_checkpoint_art(polygon)
+        || is_finish_overlay(polygon)
+        || checkpoint_model && is_checkpoint_ground_decal(polygon)
+    {
+        return false;
+    }
+
+    is_stage_ground_polygon(polygon)
 }
 
 fn track_surface_mesh(
@@ -1313,14 +1369,44 @@ fn track_surface_mesh(
     ground_shadow_color: [u8; 3],
 ) -> Mesh {
     let offsets = coplanar_offsets(polygons);
+    let checkpoint_model = is_checkpoint_model(polygons);
     stage_polygon_mesh_selected(
         polygons,
         Some(&offsets),
         ground_shadow_color,
         None,
-        |polygon| {
-            surface.includes(polygon) && !is_checkpoint_art(polygon) && !is_finish_overlay(polygon)
-        },
+        |polygon| is_track_surface_polygon(polygon, surface, checkpoint_model),
+    )
+}
+
+fn track_ground_mesh(polygons: &[nfm_sim::model::Polygon], ground_shadow_color: [u8; 3]) -> Mesh {
+    let offsets = coplanar_offsets(polygons);
+    let checkpoint_model = is_checkpoint_model(polygons);
+    stage_polygon_mesh_selected(
+        polygons,
+        Some(&offsets),
+        ground_shadow_color,
+        None,
+        |polygon| is_track_ground_polygon(polygon, checkpoint_model),
+    )
+}
+
+fn checkpoint_ground_decal_mesh(
+    polygons: &[nfm_sim::model::Polygon],
+    ground_shadow_color: [u8; 3],
+) -> Mesh {
+    let mut offsets = coplanar_offsets(polygons);
+    for (polygon, offset) in polygons.iter().zip(&mut offsets) {
+        if is_checkpoint_ground_decal(polygon) {
+            *offset += Vec3::Y * COPLANAR_LAYER_HEIGHT;
+        }
+    }
+    stage_polygon_mesh_selected(
+        polygons,
+        Some(&offsets),
+        ground_shadow_color,
+        None,
+        is_checkpoint_ground_decal,
     )
 }
 
@@ -1392,7 +1478,8 @@ fn spawn_original_track(
         materials.add(light_material(nfm_sim::model::LightChannel::Rear)),
     ];
     let checkpoint_art_material = materials.add(checkpoint_art_material());
-    for object in &track.objects {
+    let ground_decal_material = materials.add(ground_decal_material(track.objects.len()));
+    for (object_index, object) in track.objects.iter().enumerate() {
         // Pointer identity is only a disposable render-cache key, never a simulation input.
         let checkpoint_index = track.checkpoints.iter().position(|checkpoint| {
             checkpoint.x == object.position[0]
@@ -1400,30 +1487,52 @@ fn spawn_original_track(
                 && checkpoint.z == object.position[2]
         });
         let key = std::sync::Arc::as_ptr(&object.model) as usize;
-        let surface_meshes = cache
+        let checkpoint_model = is_checkpoint_model(object.model.polygons());
+        let (surface_meshes, ground_mesh) = cache
             .entry(key)
             .or_insert_with(|| {
-                ModelSurface::ALL.map(|surface| {
-                    has_surface(object.model.polygons(), surface).then(|| {
+                let surface_meshes = ModelSurface::ALL.map(|surface| {
+                    has_renderable_polygon(object.model.polygons(), |polygon| {
+                        is_track_surface_polygon(polygon, surface, checkpoint_model)
+                    })
+                    .then(|| {
                         meshes.add(track_surface_mesh(
                             object.model.polygons(),
                             surface,
                             ground_shadow_color,
                         ))
                     })
+                });
+                let ground_mesh = has_renderable_polygon(object.model.polygons(), |polygon| {
+                    is_track_ground_polygon(polygon, checkpoint_model)
                 })
+                .then(|| {
+                    meshes.add(track_ground_mesh(
+                        object.model.polygons(),
+                        ground_shadow_color,
+                    ))
+                });
+                (surface_meshes, ground_mesh)
             })
             .clone();
         let checkpoint_art_mesh = checkpoint_index
-            .filter(|_| object.model.polygons().iter().any(is_checkpoint_art))
+            .filter(|_| has_renderable_polygon(object.model.polygons(), is_checkpoint_art))
             .map(|_| {
                 meshes.add(checkpoint_art_mesh(
                     object.model.polygons(),
                     ground_shadow_color,
                 ))
             });
+        let checkpoint_ground_decal_mesh = checkpoint_index
+            .filter(|_| has_renderable_polygon(object.model.polygons(), is_checkpoint_ground_decal))
+            .map(|_| {
+                meshes.add(checkpoint_ground_decal_mesh(
+                    object.model.polygons(),
+                    ground_shadow_color,
+                ))
+            });
         let finish_mesh = checkpoint_index
-            .filter(|_| object.model.polygons().iter().any(is_finish_overlay))
+            .filter(|_| has_renderable_polygon(object.model.polygons(), is_finish_overlay))
             .map(|_| {
                 meshes.add(finish_surface_mesh(
                     object.model.polygons(),
@@ -1453,6 +1562,15 @@ fn spawn_original_track(
                     surface_entity.insert(bevy::light::NotShadowCaster);
                 }
             }
+            if let Some(mesh) = ground_mesh {
+                let mut ground_entity = object.spawn((
+                    Mesh3d(mesh),
+                    MeshMaterial3d(materials.add(stage_ground_material(object_index))),
+                ));
+                if !object_model_semantics.casts_shadow {
+                    ground_entity.insert(bevy::light::NotShadowCaster);
+                }
+            }
             if let Some(mesh) = checkpoint_art_mesh {
                 for rotation in [Quat::IDENTITY, Quat::from_rotation_y(std::f32::consts::PI)] {
                     object.spawn((
@@ -1462,6 +1580,13 @@ fn spawn_original_track(
                         bevy::light::NotShadowCaster,
                     ));
                 }
+            }
+            if let Some(mesh) = checkpoint_ground_decal_mesh {
+                object.spawn((
+                    Mesh3d(mesh),
+                    MeshMaterial3d(ground_decal_material.clone()),
+                    bevy::light::NotShadowCaster,
+                ));
             }
             if let Some(mesh) = finish_mesh {
                 for rotation in [Quat::IDENTITY, Quat::from_rotation_y(std::f32::consts::PI)] {
@@ -1660,12 +1785,13 @@ mod camera_tests {
     use super::{
         CAR_LIGHT_SURFACE_OFFSET, COPLANAR_LAYER_HEIGHT, CameraSettings, CarPaint, FOLLOW_DISTANCE,
         FOLLOW_HEIGHT, FOLLOW_PITCH_DEGREES, ModelSurface, camera, car_material, car_mesh,
-        car_surface_offsets, checkpoint_art_material, checkpoint_art_mesh, coplanar_layers,
-        coplanar_offsets, coplanar_overlaps, damage_fraction, follow_motion_yaw, follow_transform,
-        glass_material, ground_material, has_surface, is_checkpoint_gray_bar, is_finish_overlay,
-        light_material, model_center, painted_color, polygon_center, pose_rotation, rim_material,
-        scenery_ground_mesh, stage_ground_shadow_color, track_mesh, track_surface_mesh,
-        weathered_color, wheel_rotation,
+        car_surface_offsets, checkpoint_art_material, checkpoint_art_mesh,
+        checkpoint_ground_decal_mesh, coplanar_layers, coplanar_offsets, coplanar_overlaps,
+        damage_fraction, follow_motion_yaw, follow_transform, glass_material,
+        ground_decal_material, ground_material, has_surface, is_checkpoint_ground_decal,
+        is_finish_overlay, light_material, model_center, painted_color, polygon_center,
+        pose_rotation, rim_material, scenery_ground_mesh, stage_ground_material,
+        stage_ground_shadow_color, track_ground_mesh, track_mesh, weathered_color, wheel_rotation,
     };
 
     #[test]
@@ -1700,6 +1826,44 @@ mod camera_tests {
         assert!(!has_surface(&polygons, ModelSurface::Glass));
         assert!(!has_surface(&polygons, ModelSurface::FrontLight));
         assert!(!has_surface(&polygons, ModelSurface::RearLight));
+    }
+
+    #[test]
+    fn nonplanar_pile_face_with_a_horizontal_rim_remains_structural() {
+        use nfm_sim::model::{LightChannel, PaintChannel, Polygon, SurfaceSemantics};
+        let polygon = Polygon {
+            vertices: vec![
+                [-154, 0, 158],
+                [9, 0, 195],
+                [161, 0, 143],
+                [78, -21, 66],
+                [13, -18, 67],
+                [-45, -25, 65],
+            ],
+            color: [120; 3],
+            material: nfm_sim::model::PolygonMaterial::Opaque,
+            paint: PaintChannel::Fixed,
+            light: LightChannel::None,
+            surface: SurfaceSemantics::default(),
+        };
+
+        assert!(!super::is_stage_ground_polygon(&polygon));
+        assert!(!super::triangulate_polygon(&polygon).is_empty());
+    }
+
+    #[test]
+    fn degenerate_surface_does_not_request_an_empty_render_mesh() {
+        use nfm_sim::model::{LightChannel, PaintChannel, Polygon, SurfaceSemantics};
+        let polygon = Polygon {
+            vertices: vec![[0, 0, 0], [10, 0, 0], [20, 0, 0]],
+            color: [120; 3],
+            material: nfm_sim::model::PolygonMaterial::Opaque,
+            paint: PaintChannel::Fixed,
+            light: LightChannel::None,
+            surface: SurfaceSemantics::default(),
+        };
+
+        assert!(!has_surface(&[polygon], ModelSurface::Opaque));
     }
 
     #[test]
@@ -1845,7 +2009,7 @@ mod camera_tests {
         let model =
             nfm_sim::model::Model::parse_object(include_str!("../../../assets/models/tree6.rad"))
                 .unwrap();
-        let mesh = track_surface_mesh(model.polygons(), ModelSurface::Opaque, shadow_color);
+        let mesh = track_ground_mesh(model.polygons(), shadow_color);
         let Some(VertexAttributeValues::Float32x4(colors)) =
             mesh.attribute(bevy::prelude::Mesh::ATTRIBUTE_COLOR)
         else {
@@ -2011,12 +2175,57 @@ mod camera_tests {
         ))
         .unwrap();
         assert!(model.polygons().iter().any(is_finish_overlay));
-        assert!(model.polygons().iter().any(is_checkpoint_gray_bar));
+        assert!(model.polygons().iter().any(is_checkpoint_ground_decal));
         assert!(
             model
                 .polygons()
                 .iter()
                 .any(|polygon| !is_finish_overlay(polygon))
+        );
+    }
+
+    #[test]
+    fn checkpoint_ground_decal_recognizes_paved_and_dirt_variants_by_geometry() {
+        let paved = nfm_sim::model::Model::parse_object(include_str!(
+            "../../../assets/models/checkpoint.rad"
+        ))
+        .unwrap();
+        let dirt = nfm_sim::model::Model::parse_object(include_str!(
+            "../../../assets/models/offcheckpoint.rad"
+        ))
+        .unwrap();
+        let air = nfm_sim::model::Model::parse_object(include_str!(
+            "../../../assets/models/aircheckpoint.rad"
+        ))
+        .unwrap();
+
+        assert!(paved.polygons().iter().any(is_checkpoint_ground_decal));
+        assert!(dirt.polygons().iter().any(is_checkpoint_ground_decal));
+        assert!(!air.polygons().iter().any(is_checkpoint_ground_decal));
+    }
+
+    #[test]
+    fn checkpoint_ground_decal_sorts_above_separately_placed_road_meshes() {
+        use bevy::mesh::VertexAttributeValues;
+        let model = nfm_sim::model::Model::parse_object(include_str!(
+            "../../../assets/models/checkpoint.rad"
+        ))
+        .unwrap();
+        let last_ground = stage_ground_material(199);
+        let material = ground_decal_material(200);
+        assert!(material.depth_bias > last_ground.depth_bias);
+
+        let mesh = checkpoint_ground_decal_mesh(model.polygons(), [0; 3]);
+        let Some(VertexAttributeValues::Float32x3(positions)) =
+            mesh.attribute(bevy::prelude::Mesh::ATTRIBUTE_POSITION)
+        else {
+            panic!("checkpoint ground decal needs positions");
+        };
+        assert!(!positions.is_empty());
+        assert!(
+            positions
+                .iter()
+                .all(|position| { (position[1] - COPLANAR_LAYER_HEIGHT).abs() < f32::EPSILON })
         );
     }
 

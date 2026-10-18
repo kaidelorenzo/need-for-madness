@@ -17,7 +17,7 @@ pub(crate) struct Step {
 impl Step {
     pub const LEGACY: Self = Self { scale: 1.0 };
 
-    pub fn at(_frame: u32, hz: u32) -> Self {
+    pub fn at(hz: u32) -> Self {
         Self {
             scale: crate::race::LEGACY_UPDATES_PER_SECOND / hz as f32,
         }
@@ -54,10 +54,26 @@ impl<'a> MotionStep<'a> {
         self.timing.scale
     }
 
+    pub fn exact_legacy(&self) -> bool {
+        self.timing.scale.to_bits() == 1.0_f32.to_bits()
+    }
+
     /// Evaluate a source probability on every fixed tick while preserving its
     /// elapsed-time rate. `threshold` is Java's `random() > threshold` value.
     pub fn random_above(&self, rng: &mut super::PhysicsRandom, threshold: f64) -> bool {
-        f64::from(rng.random()) > libm::pow(threshold, f64::from(self.timing.scale))
+        if self.exact_legacy() {
+            return f64::from(rng.random()) > threshold;
+        }
+        // Medium.random has ten equally spaced results (0.0 through 0.9), so
+        // derive the source event rate from those actual bins. At high tick
+        // rates the adjusted chance can be below 0.1; adapted_random supplies
+        // enough resolution for that event to remain possible.
+        let successful_bins = (0..10)
+            .filter(|digit| f64::from(*digit) / 10.0 > threshold)
+            .count();
+        let source_probability = successful_bins as f64 / 10.0;
+        let probability = 1.0 - libm::pow(1.0 - source_probability, f64::from(self.timing.scale));
+        rng.adapted_random() < probability
     }
 
     pub fn add_ground_contact_time(&mut self, amount: f32) {
@@ -112,9 +128,6 @@ impl<'a> MotionStep<'a> {
     }
     pub fn angle(&self, value: f32) -> f32 {
         value * self.timing.scale
-    }
-    pub fn coordinate_delta(&self, coordinate: &mut f32, delta: f32) {
-        *coordinate += delta;
     }
     pub fn heading_change(&mut self, previous: f32, heading: f32) -> f32 {
         if !self.state.heading_initialized {

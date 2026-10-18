@@ -78,8 +78,8 @@ fn combat_pursuit_causes_real_collision_damage_and_replays() {
     for hz in [30, 59, 60, 120, 144, 240] {
         let definition = definition(profile.clone(), hz);
         let (mut expected, mut replay) = replay_fixture(&definition, |state| {
-            state.cars[0].body.x = 2000;
-            state.cars[0].body.z = 3000;
+            state.cars[0].body.x = 2000.0;
+            state.cars[0].body.z = 3000.0;
         });
         let mut pursuing = false;
         let mut damaged = false;
@@ -118,7 +118,7 @@ fn planned_stunt_rotates_lands_and_earns_power() {
         let definition = definition(profile, hz);
         let (mut expected, mut replay) = replay_fixture(&definition, |state| {
             let car = &mut state.cars[1];
-            car.body.y = -12000;
+            car.body.y = -12000.0;
             car.physics.power = 20.0;
             car.physics.scy.fill(-20.0);
         });
@@ -130,7 +130,7 @@ fn planned_stunt_rotates_lands_and_earns_power() {
             let state = step(&mut expected, &mut replay);
             let car = &state.cars[1];
             controlled |= car.ai.as_ref().unwrap().controller() == Some(ControllerKind::Stunts);
-            rotated |= car.physics.travxy.abs() > 135 || car.physics.travzy.abs() > 135;
+            rotated |= car.physics.travxy.abs() > 135.0 || car.physics.travzy.abs() > 135.0;
             landed |= car.physics.mtouch && !car.physics.capsized;
             power = power.max(car.physics.power);
         }
@@ -229,17 +229,17 @@ fn combat_target_rules_break_ties_by_slot_and_ignore_finished_cars() {
                 .unwrap();
         let mut simulation = Simulation::from_definition(&definition);
         let mut state = simulation.snapshot();
-        state.cars[0].body.x = -1000;
-        state.cars[0].body.z = 1000;
-        state.cars[1].body.x = 1000;
-        state.cars[1].body.z = 1000;
+        state.cars[0].body.x = -1000.0;
+        state.cars[0].body.z = 1000.0;
+        state.cars[1].body.x = 1000.0;
+        state.cars[1].body.z = 1000.0;
         state.cars[1].progress.next_checkpoint = 1;
         state.cars[1].physics.hitmag = definition.cars()[1].spec().maxmag / 2;
         if finished {
             state.cars[0].progress.finished_at = Some(0);
         }
-        state.cars[2].body.x = 0;
-        state.cars[2].body.z = 0;
+        state.cars[2].body.x = 0.0;
+        state.cars[2].body.z = 0.0;
         simulation.restore(&state);
         simulation.step([Input::NEUTRAL; 2]);
         assert_eq!(
@@ -276,13 +276,13 @@ fn repeated_behaviors_keep_independent_memory() {
         .unwrap();
     let mut simulation = Simulation::from_definition(&definition);
     let mut state = simulation.snapshot();
-    state.cars[0].body.x = 0;
-    state.cars[0].body.z = 2000;
-    state.cars[1].body.x = 1000;
-    state.cars[1].body.z = 3000;
+    state.cars[0].body.x = 0.0;
+    state.cars[0].body.z = 2000.0;
+    state.cars[1].body.x = 1000.0;
+    state.cars[1].body.z = 3000.0;
     state.cars[1].physics.hitmag = definition.cars()[1].spec().maxmag / 2;
-    state.cars[2].body.x = 0;
-    state.cars[2].body.z = 0;
+    state.cars[2].body.x = 0.0;
+    state.cars[2].body.z = 0.0;
     simulation.restore(&state);
     let mut observed = [false; 3];
     for _ in 0..24 {

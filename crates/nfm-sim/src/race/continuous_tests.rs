@@ -43,6 +43,29 @@ fn body() -> Body {
     }
 }
 
+fn rigid_contact_heights(car: &super::CarSnapshot) -> [f32; 4] {
+    let body = &car.body;
+    let mut x: [f32; 4] = std::array::from_fn(|wheel| body.geometry.keyx[wheel] as f32 + body.x);
+    let mut y = [body.geometry.grat as f32 + body.y; 4];
+    let mut z: [f32; 4] = std::array::from_fn(|wheel| body.geometry.keyz[wheel] as f32 + body.z);
+    let (roll, pitch) = (body.xy, body.zy);
+    for wheel in 0..4 {
+        let local_x = x[wheel] - body.x;
+        let local_y = y[wheel] - body.y;
+        x[wheel] =
+            body.x + local_x * legacy_physics::cos(roll) - local_y * legacy_physics::sin(roll);
+        y[wheel] =
+            body.y + local_x * legacy_physics::sin(roll) + local_y * legacy_physics::cos(roll);
+        let local_y = y[wheel] - body.y;
+        let local_z = z[wheel] - body.z;
+        y[wheel] =
+            body.y + local_y * legacy_physics::cos(pitch) - local_z * legacy_physics::sin(pitch);
+        z[wheel] =
+            body.z + local_y * legacy_physics::sin(pitch) + local_z * legacy_physics::cos(pitch);
+    }
+    y
+}
+
 fn airborne_maneuver(hz: u32, bits: u8) -> ([f32; 3], [f32; 2]) {
     let mut sim = simulation(hz);
     let car = sim.entities[0];
@@ -102,6 +125,25 @@ fn continuous_trigonometry_interpolates_between_source_degrees() {
 }
 
 #[test]
+fn handbrake_turning_emits_skid_events_at_arbitrary_rates() {
+    for hz in [20, 30, 120] {
+        let mut sim = simulation(hz);
+        for frame in 0..hz * 8 {
+            let handbrake = if frame >= hz * 3 { Input::HANDBRAKE } else { 0 };
+            sim.step([Input::from_bits(Input::UP | Input::LEFT | handbrake).unwrap()]);
+        }
+        let car = &sim.snapshot().cars[0];
+        assert!(
+            car.physics.skid_events > 0,
+            "{hz} Hz handbrake turn produced no skid event (speed {}, skid {}, dcnt {})",
+            car.physics.speed,
+            car.physics.skid,
+            car.physics.dcnt,
+        );
+    }
+}
+
+#[test]
 fn unsupported_wheels_do_not_project_the_chassis_rotation() {
     let mut body = body();
     body.y = -12_000.0;
@@ -109,7 +151,7 @@ fn unsupported_wheels_do_not_project_the_chassis_rotation() {
     dynamics.scy = [-80.0, 80.0, -80.0, 80.0];
     let mut integration = Integration::default();
     let mut random = PhysicsRandom::default();
-    let mut step = legacy_physics::MotionStep::new(Step::at(0, 120), &mut integration);
+    let mut step = legacy_physics::MotionStep::new(Step::at(120), &mut integration);
 
     legacy_physics::advance_motion(
         &mut dynamics,
@@ -123,6 +165,102 @@ fn unsupported_wheels_do_not_project_the_chassis_rotation() {
     );
 
     assert_eq!([dynamics.pxy, dynamics.pzy], [0.0, 0.0]);
+}
+
+#[test]
+fn source_rate_rear_landing_preserves_java_gravity_order() {
+    let mut body = body();
+    body.y = 40.0;
+    let mut dynamics = VehicleDynamics::for_geometry(body.geometry, TORNADO);
+    dynamics.pzy = 45.0;
+    dynamics.scy = [80.0; 4];
+    let mut integration = Integration::default();
+    let mut random = PhysicsRandom::default();
+    let mut step = legacy_physics::MotionStep::new(Step::LEGACY, &mut integration);
+
+    legacy_physics::advance_motion(
+        &mut dynamics,
+        &mut body,
+        Input::from_bits(Input::UP).unwrap(),
+        TORNADO,
+        &[],
+        &[],
+        &mut random,
+        &mut step,
+    );
+
+    // First row of the Java rear_landing fixture. Continuous pose values are
+    // allowed to retain their sub-unit remainder, unlike Java's integer body.
+    for (actual, expected) in [body.x, body.y, body.z, body.xz, body.xy, body.zy]
+        .into_iter()
+        .zip([-300.0, 146.0, 23.0, 0.0, 0.0, 16.0])
+    {
+        assert!((actual - expected).abs() < 1.0, "{actual} != {expected}");
+    }
+    assert!((dynamics.pzy - 29.0).abs() < 1.0);
+    assert!(dynamics.wtouch);
+}
+
+#[test]
+fn rear_first_landings_settle_upright_at_arbitrary_rates() {
+    for hz in [20, 30, 59, 120, 144, 240] {
+        let mut sim = simulation(hz);
+        let car = sim.entities[0];
+        sim.world
+            .get_mut::<crate::components::VehicleBody>(car)
+            .unwrap()
+            .y = -1000.0;
+        let mut physics = sim
+            .world
+            .get_mut::<crate::components::VehiclePhysics>(car)
+            .unwrap();
+        physics.pzy = 45.0;
+        physics.scy = [80.0; 4];
+
+        let mut deepest_center = f32::NEG_INFINITY;
+        let mut deepest_wheel = f32::NEG_INFINITY;
+        let mut deepest_state = None;
+        for frame in 0..hz * 4 {
+            sim.step([Input::NEUTRAL]);
+            let snapshot = sim.snapshot();
+            let car = &snapshot.cars[0];
+            deepest_center = deepest_center.max(car.body.y);
+            if car.physics.wtouch {
+                let heights = rigid_contact_heights(car);
+                let deepest = heights.into_iter().fold(f32::NEG_INFINITY, f32::max);
+                if deepest > deepest_wheel {
+                    deepest_wheel = deepest;
+                    deepest_state = Some((
+                        frame,
+                        car.body.y,
+                        car.body.xy,
+                        car.body.zy,
+                        car.physics.pxy,
+                        car.physics.pzy,
+                        car.physics.mtouch,
+                        heights,
+                    ));
+                }
+            }
+        }
+
+        let landed = &sim.snapshot().cars[0];
+        let pitch = landed
+            .physics
+            .pzy
+            .rem_euclid(360.0)
+            .min((360.0 - landed.physics.pzy.rem_euclid(360.0)).abs());
+        assert!(landed.physics.mtouch, "{hz} Hz car did not settle");
+        assert!(pitch < 10.0, "{hz} Hz car settled at {pitch} degrees");
+        assert!(
+            deepest_center < 250.0,
+            "{hz} Hz chassis center crossed the ground: {deepest_center}"
+        );
+        assert!(
+            deepest_wheel <= 256.0,
+            "{hz} Hz rigid wheel crossed the contact skin: {deepest_wheel}, {deepest_state:?}"
+        );
+    }
 }
 
 #[test]

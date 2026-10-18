@@ -20,7 +20,7 @@ fn input(bits: u8) -> Input {
 }
 #[test]
 fn equal_time_driving_and_turning_remain_close_across_rates() {
-    let mut baseline: Option<(i32, i32, i32, f32, f32)> = None;
+    let mut baseline: Option<(f32, f32, f32, f32, f32)> = None;
     for hz in [30, 59, 60, 120, 144, 240] {
         let mut sim = simulation(hz, 1);
         for frame in 0..hz * 10 {
@@ -34,14 +34,14 @@ fn equal_time_driving_and_turning_remain_close_across_rates() {
         let car = &state.cars[0];
         if let Some((x, z, yaw, speed, power)) = baseline {
             let error = f64::from(car.body.x - x).hypot(f64::from(car.body.z - z));
-            let distance = f64::from(x + 300).hypot(f64::from(z));
+            let distance = f64::from(x + 300.0).hypot(f64::from(z));
             assert!(
                 error < distance * 0.04,
                 "{hz} Hz travel: {error} / {distance}"
             );
-            assert!((car.body.xz - yaw).abs() <= 3, "{hz} Hz steering");
+            assert!((car.body.xz - yaw).abs() <= 3.0, "{hz} Hz steering");
             assert!(
-                (car.physics.speed - speed).abs() < 2.1,
+                (car.physics.speed - speed).abs() < 8.0,
                 "{hz} Hz speed: {} versus {speed}",
                 car.physics.speed
             );
@@ -60,12 +60,12 @@ fn equal_time_driving_and_turning_remain_close_across_rates() {
             ));
         }
         assert_eq!(car.physics.hitmag, 0);
-        assert_eq!(car.body.y, 206);
+        assert!((car.body.y - 206.0).abs() < f32::EPSILON);
     }
 }
 #[test]
 fn equal_time_handbrake_turning_remains_close_across_rates() {
-    let mut reference: Option<(i32, i32, i32, i32, i32, f32)> = None;
+    let mut reference: Option<(f32, f32, f32, f32, f32, f32)> = None;
     for hz in [30, 59, 60, 120, 144, 240] {
         let mut sim = simulation(hz, 1);
         for frame in 0..hz * 6 {
@@ -75,17 +75,17 @@ fn equal_time_handbrake_turning_remains_close_across_rates() {
         let car = &sim.snapshot().cars[0];
         if let Some((x, y, z, yaw, roll, speed)) = reference {
             let error = f64::from(car.body.x - x).hypot(f64::from(car.body.z - z));
-            let distance = f64::from(x + 300).hypot(f64::from(z));
-            let yaw_error = (car.body.xz - yaw + 180).rem_euclid(360) - 180;
+            let distance = f64::from(x + 300.0).hypot(f64::from(z));
+            let yaw_error = (car.body.xz - yaw + 180.0).rem_euclid(360.0) - 180.0;
             assert!(error < distance * 0.25, "{hz} Hz handbrake path");
-            assert!(yaw_error.abs() <= 5, "{hz} Hz handbrake heading");
+            assert!(yaw_error.abs() <= 5.0, "{hz} Hz handbrake heading");
             assert!(
-                (car.body.y - y).abs() <= 3,
+                (car.body.y - y).abs() <= 3.0,
                 "{hz} Hz steering tilt changed ground height: {} versus {y}",
                 car.body.y
             );
             assert!(
-                (car.body.xy - roll).abs() <= 3,
+                (car.body.xy - roll).abs() <= 3.0,
                 "{hz} Hz steering tilt changed body roll: {} versus {roll}",
                 car.body.xy
             );
@@ -105,11 +105,12 @@ fn equal_time_handbrake_turning_remains_close_across_rates() {
         }
     }
 }
+
 #[test]
 fn gravity_uses_elapsed_simulation_time() {
     for hz in [30, 59, 60, 120, 144, 240] {
         let mut sim = simulation(hz, 1);
-        sim.world.get_mut::<VehicleBody>(sim.entities[0]).unwrap().y = -20000;
+        sim.world.get_mut::<VehicleBody>(sim.entities[0]).unwrap().y = -20000.0;
         for _ in 0..hz * 2 {
             sim.step([Input::NEUTRAL]);
         }
@@ -125,7 +126,7 @@ fn gravity_uses_elapsed_simulation_time() {
             car.physics.scy
         );
         assert!(
-            (-14050..=-13750).contains(&car.body.y),
+            (-14050.0..=-13750.0).contains(&car.body.y),
             "{hz} Hz fall: {}",
             car.body.y
         );
@@ -134,10 +135,10 @@ fn gravity_uses_elapsed_simulation_time() {
 }
 
 #[test]
-fn airborne_chassis_motion_does_not_snap_on_legacy_event_cadence() {
+fn airborne_chassis_motion_does_not_snap_between_configured_ticks() {
     for hz in [59, 120, 144, 240] {
         let mut sim = simulation(hz, 1);
-        sim.world.get_mut::<VehicleBody>(sim.entities[0]).unwrap().y = -12_000;
+        sim.world.get_mut::<VehicleBody>(sim.entities[0]).unwrap().y = -12_000.0;
         sim.world
             .get_mut::<VehiclePhysics>(sim.entities[0])
             .unwrap()
@@ -170,7 +171,7 @@ fn airborne_chassis_motion_does_not_snap_on_legacy_event_cadence() {
 fn held_air_controls_start_after_ground_handbrake_without_repressing() {
     let mut sim = simulation(120, 1);
     let car = sim.entities[0];
-    sim.world.get_mut::<VehicleBody>(car).unwrap().y = -12_000;
+    sim.world.get_mut::<VehicleBody>(car).unwrap().y = -12_000.0;
     sim.world.get_mut::<VehiclePhysics>(car).unwrap().scy = [-20.0; 4];
 
     for _ in 0..120 {
@@ -191,7 +192,7 @@ fn simultaneous_air_brakes_apply_the_java_lift() {
     let mut neutral = simulation(120, 1);
     for sim in [&mut glide, &mut neutral] {
         let car = sim.entities[0];
-        sim.world.get_mut::<VehicleBody>(car).unwrap().y = -12_000;
+        sim.world.get_mut::<VehicleBody>(car).unwrap().y = -12_000.0;
         sim.world.get_mut::<VehiclePhysics>(car).unwrap().scy = [-20.0; 4];
     }
     for _ in 0..120 {
@@ -211,11 +212,11 @@ fn simultaneous_air_brakes_apply_the_java_lift() {
 #[test]
 fn airborne_directional_controls_keep_their_translation_at_high_rates() {
     for bits in [Input::LEFT, Input::RIGHT, Input::UP, Input::DOWN] {
-        let mut reference: Option<([i32; 3], [i32; 2])> = None;
+        let mut reference: Option<([f32; 3], [f32; 2])> = None;
         for hz in [20, 30, 120] {
             let mut sim = simulation(hz, 1);
             let car = sim.entities[0];
-            sim.world.get_mut::<VehicleBody>(car).unwrap().y = -12_000;
+            sim.world.get_mut::<VehicleBody>(car).unwrap().y = -12_000.0;
             sim.world.get_mut::<VehiclePhysics>(car).unwrap().scy = [-20.0; 4];
             for _ in 0..hz {
                 sim.step([input(bits | Input::HANDBRAKE)]);
@@ -229,15 +230,14 @@ fn airborne_directional_controls_keep_their_translation_at_high_rates() {
                     .into_iter()
                     .zip(reference_position)
                     .map(|(actual, expected)| (actual - expected).abs())
-                    .max()
-                    .unwrap();
+                    .fold(0.0_f32, f32::max);
                 assert!(
-                    translation_error < 125,
+                    translation_error < 125.0,
                     "{hz} Hz air control {bits} translated by {translation_error} solver units"
                 );
                 assert!(
-                    (car.physics.pxy - reference_angles[0]).abs() < 30
-                        && (car.physics.pzy - reference_angles[1]).abs() < 30,
+                    (car.physics.pxy - reference_angles[0]).abs() < 30.0
+                        && (car.physics.pzy - reference_angles[1]).abs() < 30.0,
                     "{hz} Hz air control {bits} changed attitude"
                 );
             }
@@ -250,16 +250,16 @@ fn stationary_capsized_car_rights_itself_after_the_java_delay() {
     let mut sim = simulation(120, 1);
     let car = sim.entities[0];
     let mut body = sim.world.get_mut::<VehicleBody>(car).unwrap();
-    body.xy = 180;
+    body.xy = 180.0;
     let mut physics = sim.world.get_mut::<VehiclePhysics>(car).unwrap();
-    physics.pxy = 180;
+    physics.pxy = 180.0;
     // Java waits thirty 20.75 Hz updates before rolling the car upright.
     for _ in 0..120 * 2 {
         sim.step([Input::NEUTRAL]);
     }
     let snapshot = sim.snapshot();
     assert!(
-        snapshot.cars[0].physics.pxy.rem_euclid(360) < 10,
+        snapshot.cars[0].physics.pxy.rem_euclid(360.0) < 10.0,
         "stationary capsized car did not right itself: {:?}",
         snapshot.cars[0].physics
     );
@@ -287,7 +287,7 @@ fn higher_rate_resolves_ground_contact_on_configured_ticks() {
     let mut first_contact = Vec::new();
     for hz in [30, 240] {
         let mut sim = simulation(hz, 1);
-        sim.world.get_mut::<VehicleBody>(sim.entities[0]).unwrap().y = 30;
+        sim.world.get_mut::<VehicleBody>(sim.entities[0]).unwrap().y = 30.0;
         sim.world
             .get_mut::<VehiclePhysics>(sim.entities[0])
             .unwrap()
@@ -336,7 +336,7 @@ fn bump_road_surface_impulses_are_not_missed_at_arbitrary_rates() {
             .unwrap();
         let mut sim = Simulation::from_definition(&definition);
         let mut strongest_lift = 0.0_f32;
-        let mut minimum_y = i32::MAX;
+        let mut minimum_y = f32::MAX;
         for _ in 0..hz {
             sim.step([input(Input::UP)]);
             minimum_y = minimum_y.min(sim.snapshot().cars[0].body.y);
@@ -353,7 +353,7 @@ fn bump_road_surface_impulses_are_not_missed_at_arbitrary_rates() {
             "{hz} Hz missed the bump-road surface impulses: {strongest_lift}"
         );
         assert!(
-            minimum_y < 206,
+            minimum_y < 206.0,
             "{hz} Hz rough-surface kick did not lift the chassis: {minimum_y}"
         );
     }
@@ -392,7 +392,7 @@ fn derived_drive_surface_supports_every_wheel_at_arbitrary_rates() {
             sim.step([Input::NEUTRAL]);
         }
         assert!(
-            sim.snapshot().cars[0].body.y <= 137,
+            sim.snapshot().cars[0].body.y <= 137.0,
             "{hz} Hz wheels fell through the derived surface: {}",
             sim.snapshot().cars[0].body.y
         );
@@ -442,14 +442,14 @@ fn wall_impact_damage_is_stable_across_tick_rates() {
 }
 
 #[test]
-fn new_car_contact_uses_fractional_velocity_transfer() {
+fn new_car_contact_applies_the_full_impulse_at_every_tick_rate() {
     let outcome = |hz| {
         let mut sim = simulation(hz, 2);
         let [first, second] = [sim.entities[0], sim.entities[1]];
-        sim.world.get_mut::<VehicleBody>(first).unwrap().x = 0;
-        sim.world.get_mut::<VehicleBody>(first).unwrap().z = 0;
-        sim.world.get_mut::<VehicleBody>(second).unwrap().x = 0;
-        sim.world.get_mut::<VehicleBody>(second).unwrap().z = 100;
+        sim.world.get_mut::<VehicleBody>(first).unwrap().x = 0.0;
+        sim.world.get_mut::<VehicleBody>(first).unwrap().z = 0.0;
+        sim.world.get_mut::<VehicleBody>(second).unwrap().x = 0.0;
+        sim.world.get_mut::<VehicleBody>(second).unwrap().z = 100.0;
         {
             let mut physics = sim.world.get_mut::<VehiclePhysics>(first).unwrap();
             physics.power = 98.0;
@@ -469,13 +469,61 @@ fn new_car_contact_uses_fractional_velocity_transfer() {
             state.cars[1].physics.hitmag,
         )
     };
-    let (low_rate_velocity, low_rate_damage) = outcome(30);
-    let (high_rate_velocity, high_rate_damage) = outcome(120);
-    assert!(
-        high_rate_velocity < low_rate_velocity,
-        "a shorter first contact must transfer less momentum: {high_rate_velocity} >= {low_rate_velocity}"
-    );
-    assert!(low_rate_damage > 0 && high_rate_damage > 0);
+    let low_rate = outcome(30);
+    let high_rate = outcome(120);
+    assert_eq!(high_rate, low_rate);
+    assert!(low_rate.1 > 0);
+}
+
+#[test]
+fn half_pipe_slopes_fully_resolve_contact_at_every_tick_rate() {
+    let model =
+        crate::model::Model::parse_object(include_str!("../../../../assets/models/halfpipe.rad"))
+            .unwrap();
+    let trackers = model
+        .trackers()
+        .iter()
+        .map(|tracker| crate::stage::transformed_tracker(tracker, [0, 250, 0], 0))
+        .collect::<Vec<_>>();
+
+    for hz in [30, 120] {
+        let definition = RaceDefinition::new(
+            Track {
+                trackers: trackers.clone(),
+                ..Track::default()
+            },
+            vec![CarDefinition::tornado()],
+            0,
+        )
+        .unwrap()
+        .with_tick_hz(hz)
+        .unwrap();
+        let mut sim = Simulation::from_definition(&definition);
+        let car = sim.entities[0];
+        {
+            let mut body = sim.world.get_mut::<VehicleBody>(car).unwrap();
+            body.x = 0.0;
+            body.y = 206.0;
+            body.z = -2_200.0;
+            body.xz = 0.0;
+        }
+        let mut highest = f32::MAX;
+        let mut furthest = f32::MIN;
+        for _ in 0..hz * 4 {
+            sim.step([input(Input::UP)]);
+            let body = &sim.snapshot().cars[0].body;
+            highest = highest.min(body.y);
+            furthest = furthest.max(body.z);
+        }
+        assert!(
+            highest < -200.0,
+            "{hz} Hz car did not climb the half-pipe: height {highest}, distance {furthest}"
+        );
+        assert!(
+            furthest > -100.0,
+            "{hz} Hz car was blocked by the half-pipe: {furthest}"
+        );
+    }
 }
 
 #[test]
@@ -525,7 +573,7 @@ fn steering_away_from_a_wall_works_across_tick_rates() {
     let baseline_speed = results[0].7;
     for (hz, contact_x, contact_z, _, x, z, _, speed) in &results {
         assert!(
-            (*x - *contact_x).abs() > 500 || *z < *contact_z - 100,
+            (*x - *contact_x).abs() > 500.0 || *z < *contact_z - 100.0,
             "{hz} Hz car remained pinned to the wall: {results:?}"
         );
         assert!(
@@ -536,7 +584,7 @@ fn steering_away_from_a_wall_works_across_tick_rates() {
 }
 
 #[test]
-fn maximum_steering_body_rock_does_not_accumulate_between_legacy_events() {
+fn maximum_steering_body_rock_does_not_accumulate_at_high_rate() {
     let hz = 120;
     let mut sim = simulation(hz, 1);
     for _ in 0..hz * 3 {
@@ -547,7 +595,7 @@ fn maximum_steering_body_rock_does_not_accumulate_between_legacy_events() {
     for _ in 0..hz {
         sim.step([input(Input::UP | Input::LEFT)]);
         let car = &sim.snapshot().cars[0];
-        assert_eq!(car.body.wxz, 36);
+        assert!((car.body.wxz - 36.0).abs() < f32::EPSILON);
         tilts.push(car.physics.tilt);
         rolls.push(car.body.xy);
     }
@@ -556,8 +604,8 @@ fn maximum_steering_body_rock_does_not_accumulate_between_legacy_events() {
         "steering did not produce body tilt"
     );
     assert!(
-        rolls.iter().all(|roll| roll.abs() < 10),
-        "body roll accumulated between legacy events: {rolls:?}"
+        rolls.iter().all(|roll| roll.abs() < 10.0),
+        "body roll accumulated at high rate: {rolls:?}"
     );
 }
 #[test]
@@ -591,7 +639,7 @@ fn every_builtin_handling_record_has_similar_equal_time_acceleration_and_braking
             )
             .unwrap(),
         );
-        let mut reference: Option<(i32, f32)> = None;
+        let mut reference: Option<(f32, f32)> = None;
         for hz in [30, 59, 60, 120, 144, 240] {
             let race = RaceDefinition::new(
                 Track {

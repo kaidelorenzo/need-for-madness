@@ -31,7 +31,7 @@ impl Digest {
     }
 }
 impl Snapshot {
-    /// Fingerprint protocol v5 (v3 payload for human-only races): every mutable simulation field, in canonical order.
+    /// Fingerprint protocol v6: every mutable simulation field, in canonical order.
     #[must_use]
     pub fn digest(&self) -> u64 {
         let mut d = Digest(0xcbf2_9ce4_8422_2325);
@@ -96,7 +96,6 @@ impl Snapshot {
             ] {
                 d.i32(n);
             }
-            d.float(m.hitmag_remainder);
             for flag in [
                 m.mtouch, m.wtouch, m.gtouch, m.capsized, m.pushed, m.pl, m.pr, m.pu, m.pd, m.rtab,
                 m.ftab, m.btab, m.surfer, m.dest,

@@ -8,7 +8,7 @@ mod random;
 mod trig;
 pub use adaptation::Integration;
 pub(crate) use adaptation::{MotionStep, Step};
-pub(crate) use collision::collide_step;
+pub(crate) use collision::collide;
 pub use movement::{Body, CarSpec, Geometry, Mad as VehicleDynamics, TORNADO, Tracker};
 pub use random::PhysicsRandom;
 pub(crate) use trig::{cos, sin};
@@ -56,7 +56,6 @@ pub(crate) fn repair_vehicle(
     dynamics.squash = 0;
     dynamics.nbsq = 0;
     dynamics.hitmag = 0;
-    dynamics.hitmag_remainder = 0.0;
     dynamics.cntdest = 0;
     dynamics.dest = false;
     integration.destruction_time = 0.0;

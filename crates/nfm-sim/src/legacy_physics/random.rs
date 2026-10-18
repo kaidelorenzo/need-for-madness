@@ -64,6 +64,28 @@ impl PhysicsRandom {
         }
         self.digits[self.turn] as f32 / 10.0
     }
+
+    /// One source RNG advance, expanded to a stable unit-interval sample.
+    ///
+    /// `Medium.random` intentionally returns only the ten decimal tenths. A
+    /// timestep-adjusted probability can be smaller than one tenth, so using
+    /// that value directly can make an otherwise valid event impossible. The
+    /// mixer adds resolution without advancing or replacing the source stream.
+    pub(crate) fn adapted_random(&mut self) -> f64 {
+        let source = self.random();
+        let mut value = self.seed ^ u64::from(source.to_bits());
+        value ^= u64::from(self.counter.cast_unsigned()) << 32;
+        value ^= u64::try_from(self.turn).unwrap_or_default() << 60;
+        for (index, digit) in self.digits.into_iter().enumerate() {
+            value ^= u64::from(digit.cast_unsigned()) << (index * 8);
+        }
+        // SplitMix64 finalizer: deterministic diffusion, not a second RNG
+        // stream and therefore not additional simulation entropy.
+        value = (value ^ (value >> 30)).wrapping_mul(0xbf58_476d_1ce4_e5b9);
+        value = (value ^ (value >> 27)).wrapping_mul(0x94d0_49bb_1331_11eb);
+        value ^= value >> 31;
+        (value >> 11) as f64 / 9_007_199_254_740_992.0
+    }
 }
 impl PhysicsRandom {
     pub(crate) fn digest(&self, d: &mut crate::digest::Digest) {

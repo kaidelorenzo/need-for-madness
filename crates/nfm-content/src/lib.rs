@@ -137,7 +137,7 @@ pub struct RaceOptions {
     pub bots: u16,
     /// Ordered goal/control profiles: one shared profile or one per bot.
     pub ai: Vec<nfm_sim::ai::config::Profile>,
-    /// Simulation frequency in Hz (30–240).
+    /// Simulation frequency in Hz (20–240).
     pub tick_hz: u32,
     /// Override the stage lap count (1–15).
     pub laps: Option<u8>,

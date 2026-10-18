@@ -26,36 +26,8 @@ pub fn collide(
     ids: [usize; 2],
     specs: [CarSpec; 2],
     rng: &mut PhysicsRandom,
-    resolve_impact: bool,
 ) -> bool {
-    collide_inner(
-        a,
-        body,
-        b,
-        other,
-        ids,
-        specs,
-        rng,
-        f32::from(resolve_impact),
-        resolve_impact,
-    )
-}
-
-/// Resolve overlap for one elapsed-time step. Both response and deformation
-/// use the supplied fraction of a Java reference update.
-#[allow(clippy::too_many_arguments)]
-pub(crate) fn collide_step(
-    a: &mut Mad,
-    body: &mut Body,
-    b: &mut Mad,
-    other: &mut Body,
-    ids: [usize; 2],
-    specs: [CarSpec; 2],
-    rng: &mut PhysicsRandom,
-    response_scale: f32,
-    deform: bool,
-) -> bool {
-    collide_inner(a, body, b, other, ids, specs, rng, response_scale, deform)
+    collide_inner(a, body, b, other, ids, specs, rng)
 }
 
 #[allow(clippy::too_many_arguments, clippy::too_many_lines)]
@@ -67,8 +39,6 @@ fn collide_inner(
     ids: [usize; 2],
     specs: [CarSpec; 2],
     rng: &mut PhysicsRandom,
-    response_scale: f32,
-    deform: bool,
 ) -> bool {
     let mut contact = false;
     let [self_id, other_id] = ids;
@@ -105,82 +75,29 @@ fn collide_inner(
         for k in 0..4 {
             if distance(ax[j], bx[k], ay[j], by[k], az[j], bz[k]) < radius {
                 contact = true;
-                if response_scale == 0.0 {
-                    continue;
-                }
                 if (a.scx[j] * cd.moment).abs() > (b.scx[k] * target_spec.moment).abs() {
                     let n6 = (b.scx[k] * cd.revpush as f32).clamp(-300.0, 300.0);
                     let n7 = (a.scx[j] * cd.push as f32).clamp(-300.0, 300.0);
-                    b.scx[k] += n7 * response_scale;
-                    a.scx[j] -= n6 * response_scale;
-                    a.scy[j] -= cd.revlift as f32 * response_scale;
-                    if deform {
-                        b.reg_horizontal_scaled(
-                            k,
-                            n7 * cd.moment * 1.27,
-                            response_scale,
-                            other,
-                            target_spec,
-                            rng,
-                            false,
-                        );
-                        a.reg_horizontal_scaled(
-                            j,
-                            -n6 * cd.moment * 1.27,
-                            response_scale,
-                            body,
-                            cd,
-                            rng,
-                            false,
-                        );
-                        b.regy_scaled(
-                            k,
-                            (cd.revlift * 7) as f32,
-                            response_scale,
-                            other,
-                            target_spec,
-                            rng,
-                        );
-                        let _spark = rng.random() > rng.random();
-                    }
+                    b.scx[k] += n7;
+                    a.scx[j] -= n6;
+                    a.scy[j] -= cd.revlift as f32;
+                    b.reg_horizontal(k, n7 * cd.moment * 1.27, other, target_spec, rng, false);
+                    a.reg_horizontal(j, -n6 * cd.moment * 1.27, body, cd, rng, false);
+                    b.regy(k, (cd.revlift * 7) as f32, other, target_spec, rng);
+                    let _spark = rng.random() > rng.random();
                 }
                 if (a.scz[j] * cd.moment).abs() > (b.scz[k] * target_spec.moment).abs() {
                     let n12 = (b.scz[k] * cd.revpush as f32).clamp(-300.0, 300.0);
                     let n13 = (a.scz[j] * cd.push as f32).clamp(-300.0, 300.0);
-                    b.scz[k] += n13 * response_scale;
-                    a.scz[j] -= n12 * response_scale;
-                    a.scy[j] -= cd.revlift as f32 * response_scale;
-                    if deform {
-                        b.reg_horizontal_scaled(
-                            k,
-                            n13 * cd.moment * 1.27,
-                            response_scale,
-                            other,
-                            target_spec,
-                            rng,
-                            true,
-                        );
-                        a.reg_horizontal_scaled(
-                            j,
-                            -n12 * cd.moment * 1.27,
-                            response_scale,
-                            body,
-                            cd,
-                            rng,
-                            true,
-                        );
-                        b.regy_scaled(
-                            k,
-                            (cd.revlift * 7) as f32,
-                            response_scale,
-                            other,
-                            target_spec,
-                            rng,
-                        );
-                        let _spark = rng.random() > rng.random();
-                    }
+                    b.scz[k] += n13;
+                    a.scz[j] -= n12;
+                    a.scy[j] -= cd.revlift as f32;
+                    b.reg_horizontal(k, n13 * cd.moment * 1.27, other, target_spec, rng, true);
+                    a.reg_horizontal(j, -n12 * cd.moment * 1.27, body, cd, rng, true);
+                    b.regy(k, (cd.revlift * 7) as f32, other, target_spec, rng);
+                    let _spark = rng.random() > rng.random();
                 }
-                b.scy[k] -= cd.lift as f32 * response_scale;
+                b.scy[k] -= cd.lift as f32;
             }
         }
     }
@@ -223,21 +140,21 @@ mod tests {
             grat: 44,
         };
         let mut c = Body {
-            x: -300,
-            y: 206,
-            z: 0,
-            xz: 0,
-            xy: 0,
-            zy: 0,
-            wxz: 0,
+            x: -300.0,
+            y: 206.0,
+            z: 0.0,
+            xz: 0.0,
+            xy: 0.0,
+            zy: 0.0,
+            wxz: 0.0,
             geometry,
             polygons: vec![].into(),
             max_radius: 220,
         };
         let mut d = c.clone();
-        d.x = -180;
-        d.z = 80;
-        d.xz = 45;
+        d.x = -180.0;
+        d.z = 80.0;
+        d.xz = 45.0;
         let mut a = Mad {
             power: 98.0,
             speed: 120.0,
@@ -267,7 +184,6 @@ mod tests {
                 [0, 1],
                 [TORNADO; 2],
                 &mut rng,
-                true,
             );
             collide(
                 &mut b,
@@ -277,7 +193,6 @@ mod tests {
                 [1, 0],
                 [TORNADO; 2],
                 &mut rng,
-                true,
             );
             let f: Vec<_> = line.split(',').collect();
             assert_eq!(
@@ -313,13 +228,13 @@ mod tests {
                 grat: 44,
             };
             let mut c = Body {
-                x: -300,
-                y: 206,
-                z: 0,
-                xz: 0,
-                xy: 0,
-                zy: 0,
-                wxz: 0,
+                x: -300.0,
+                y: 206.0,
+                z: 0.0,
+                xz: 0.0,
+                xy: 0.0,
+                zy: 0.0,
+                wxz: 0.0,
                 geometry,
                 polygons: vec![Polygon {
                     vertices: vec![[-65, -50, 55], [-40, -44, 55], [-65, -50, 80]],
@@ -333,9 +248,9 @@ mod tests {
                 max_radius: 220,
             };
             let mut d = c.clone();
-            d.x = -180;
-            d.z = 80;
-            d.xz = 45;
+            d.x = -180.0;
+            d.z = 80.0;
+            d.xz = 45.0;
             d.geometry = Geometry {
                 keyx: [-80, 80, -80, 80],
                 keyz: [70, 70, -170, -170],
@@ -377,7 +292,6 @@ mod tests {
                     [0, 1],
                     [BUILTIN_SPECS[0], BUILTIN_SPECS[1]],
                     &mut rng,
-                    true,
                 );
                 collide(
                     &mut b,
@@ -387,7 +301,6 @@ mod tests {
                     [1, 0],
                     [BUILTIN_SPECS[1], BUILTIN_SPECS[0]],
                     &mut rng,
-                    true,
                 );
                 let fields = lines[scenario * 12 + step].split(',').collect::<Vec<_>>();
                 assert_eq!(
@@ -430,19 +343,19 @@ mod tests {
             grat: 44,
         };
         let mut first_body = Body {
-            x: 0,
-            y: 206,
-            z: 0,
-            xz: 0,
-            xy: 0,
-            zy: 0,
-            wxz: 0,
+            x: 0.0,
+            y: 206.0,
+            z: 0.0,
+            xz: 0.0,
+            xy: 0.0,
+            zy: 0.0,
+            wxz: 0.0,
             geometry,
             polygons: Vec::new().into(),
             max_radius: 220,
         };
         let mut second_body = first_body.clone();
-        second_body.x = 20;
+        second_body.x = 20.0;
         let mut first = Mad {
             power: 98.0,
             speed: 100.0,
@@ -461,7 +374,6 @@ mod tests {
             [0, 1],
             [TORNADO; 2],
             &mut rng,
-            true,
         ));
         let velocities = [
             first.scx, first.scy, first.scz, second.scx, second.scy, second.scz,
@@ -475,7 +387,6 @@ mod tests {
             [0, 1],
             [TORNADO; 2],
             &mut rng,
-            true,
         ));
         assert_ne!(
             [
@@ -496,77 +407,11 @@ mod tests {
             [1, 0],
             [TORNADO; 2],
             &mut rng,
-            true,
         );
 
         assert!(first.dominate[1]);
         assert!(!second.dominate[0]);
         assert!(first.caught[1]);
         assert!(second.caught[0]);
-    }
-
-    #[test]
-    fn persistent_contact_responds_without_repeating_deformation() {
-        let geometry = Geometry {
-            keyx: [-65, 65, -65, 65],
-            keyz: [55, 55, -147, -147],
-            grat: 44,
-        };
-        let mut first_body = Body {
-            x: 0,
-            y: 206,
-            z: 0,
-            xz: 0,
-            xy: 0,
-            zy: 0,
-            wxz: 0,
-            geometry,
-            polygons: Vec::new().into(),
-            max_radius: 220,
-        };
-        let mut second_body = first_body.clone();
-        second_body.x = 20;
-        second_body.z = 20;
-        let mut first = Mad {
-            power: 98.0,
-            speed: 100.0,
-            scz: [120.0; 4],
-            ..Mad::default()
-        };
-        let mut second = Mad {
-            power: 50.0,
-            speed: -30.0,
-            scz: [-30.0; 4],
-            ..Mad::default()
-        };
-        let mut rng = PhysicsRandom::default();
-        assert!(collide_step(
-            &mut first,
-            &mut first_body,
-            &mut second,
-            &mut second_body,
-            [0, 1],
-            [TORNADO; 2],
-            &mut rng,
-            0.25,
-            true,
-        ));
-        let damage = (first.hitmag, second.hitmag);
-        first.scz = [120.0; 4];
-        second.scz = [-30.0; 4];
-        let velocities = (first.scz, second.scz);
-        assert!(collide_step(
-            &mut first,
-            &mut first_body,
-            &mut second,
-            &mut second_body,
-            [0, 1],
-            [TORNADO; 2],
-            &mut rng,
-            0.25,
-            false,
-        ));
-        assert_eq!((first.hitmag, second.hitmag), damage);
-        assert_ne!((first.scz, second.scz), velocities);
     }
 }

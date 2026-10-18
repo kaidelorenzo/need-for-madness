@@ -176,15 +176,20 @@ copy-on-write and cannot alter a car definition or an earlier snapshot.
 the authoritative continuous pose, wheel motion, steering, and angles live on
 `Body` and `VehicleDynamics`.
 Those values affect future physics and are included in snapshots and digests.
-The legacy phase is derived from integer tick count and the immutable rate; it
-never depends on a wall clock.
+Probabilistic source events are converted to the configured tick duration and
+evaluated within ordinary ticks; simulation timing never depends on a wall clock.
 
 The renderer consumes loaded object models and snapshot car geometry/wheels.
 Player slots select deterministic paint palettes, applied only to semantic paint
 channels while damaged vertex geometry continues to update normally.
 Track mesh construction gives later overlapping coplanar polygons a small visual
 layer offset, preserving RAD road markings without changing source geometry or
-ordinary collision. Rough-road objects are the exception: stage loading derives
+ordinary collision. The checkpoint's authored ground bar is a cross-object
+decal: it retains the same geometric layer offset and uses the material depth
+bias intended for stable ordering over separately placed road meshes. Opaque
+horizontal surfaces also receive stable stage-order depth priorities, preventing
+separately placed road pieces from fighting where their geometry overlaps.
+Rough-road objects are the exception: stage loading derives
 immutable wheel-support triangles from their original visible polygons, and the
 result is part of content agreement. Wheel child entities interpolate the snapshot steering angle and keep
 presentation-only roll state derived from vehicle speed. Their modern tire, hub,
@@ -276,19 +281,18 @@ produce ordinary input frames. No AI implementation is required by this layer.
 ## One tick
 
 The no-config game launch defaults to 120 Hz; `race.tick_hz` is configurable from
-30 to 240 Hz.
+20 to 240 Hz.
 Each configured tick is a complete solver update whose duration is represented
 as `(1100 / 53) / tick_hz` in legacy-frame units; rates need not be multiples of
 the roughly 20.75 Hz original loop cadence.
-Movement, forces, steering and continuous controls use this duration. Fractional
-steering and heading state keeps integer snapshots from changing grip behavior at
-high rates. Contact constraints, chassis alignment, stunt observation, power,
-and duration counters advance every tick using elapsed time. An integer phase
-clock remains only for authored random pulses and their deterministic random
-draws. Grounded wheel constraints solve every tick and airborne offsets relax
-continuously. Wall wheels and directed car pairs retain contact identity across
-ticks: inward response remains active, while irreversible damage occurs only on
-impact entry and re-arms on geometric separation, without a cooldown.
+Movement, forces, steering and continuous controls use this duration. Continuous
+steering, heading, and pose keep quantization from changing grip behavior at high
+rates. Contact constraints, chassis alignment, stunt observation, power, and
+duration counters advance every tick. Authored random events are converted to
+an equivalent per-tick probability. Grounded wheel constraints solve every tick
+and airborne offsets relax continuously. Collision response and deformation run
+in full whenever the corresponding contact qualifies, matching the source's
+discrete collision semantics rather than scaling an impulse by elapsed time.
 GGRS receives the selected simulation rate. Its network timers and coordinator
 discovery rebroadcasts use wall-clock time independently of the fixed simulation.
 The chained schedule runs:

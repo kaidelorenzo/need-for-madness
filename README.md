@@ -79,10 +79,11 @@ conversion. Stages resolve placed object models and their collision volumes,
 route markers, checkpoint heights, repair rings, seeded piles, boundaries, and
 starting grids. Invalid content fails before simulation starts.
 
-Simulation rate is independent of display refresh. Any configured rate from 30
+Simulation rate is independent of display refresh. Any configured rate from 20
 through 240 Hz, including non-multiples such as 59 or 144 Hz, runs at normal game
 speed. Motion, acceleration, gravity, grip, steering and air control use elapsed
-simulation time; genuinely discrete legacy events use an integer phase clock.
+simulation time; collision responses remain complete discrete events, while
+authored random probabilities are adjusted to the configured tick duration.
 GGRS predicts about 250 ms ahead (8–60 frames, scaled by rate), then waits for
 missing inputs while networking continues. Peers and the coordinator must select
 the same rate.

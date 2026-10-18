@@ -17,40 +17,24 @@ use super::{
 };
 
 impl Mad {
-    #[allow(dead_code)]
     pub(super) fn reg_horizontal(
         &mut self,
         wheel: usize,
-        force: f32,
-        body: &mut Body,
-        cd: CarSpec,
-        rng: &mut PhysicsRandom,
-        z_axis: bool,
-    ) {
-        self.reg_horizontal_scaled(wheel, force, 1.0, body, cd, rng, z_axis);
-    }
-    #[allow(clippy::too_many_arguments)]
-    pub(super) fn reg_horizontal_scaled(
-        &mut self,
-        wheel: usize,
         mut force: f32,
-        scale: f32,
         body: &mut Body,
         cd: CarSpec,
         rng: &mut PhysicsRandom,
         z_axis: bool,
     ) {
         force *= cd.dammult;
-        let threshold = 100.0 * scale;
-        force *= scale;
-        if force.abs() <= threshold {
+        if force.abs() <= 100.0 {
             return;
         }
-        if force > threshold {
-            force -= threshold;
+        if force > 100.0 {
+            force -= 100.0;
         }
-        if force < -threshold {
-            force += threshold;
+        if force < -100.0 {
+            force += 100.0;
         }
         for polygon in std::sync::Arc::make_mut(&mut body.polygons) {
             for vertex in &mut polygon.vertices {
@@ -69,7 +53,7 @@ impl Mad {
                         vertex[2] -= (ctmag * sin(body.xz) * cos(body.zy)) as i32;
                         vertex[0] += (ctmag * cos(body.xz) * cos(body.xy)) as i32;
                     }
-                    self.add_damage(ctmag.abs(), scale);
+                    self.hitmag += ctmag.abs() as i32;
                 }
             }
         }
@@ -77,29 +61,16 @@ impl Mad {
     pub(super) fn regy(
         &mut self,
         wheel: usize,
-        force: f32,
-        body: &mut Body,
-        cd: CarSpec,
-        rng: &mut PhysicsRandom,
-    ) {
-        self.regy_scaled(wheel, force, 1.0, body, cd, rng);
-    }
-    pub(super) fn regy_scaled(
-        &mut self,
-        wheel: usize,
         mut force: f32,
-        scale: f32,
         body: &mut Body,
         cd: CarSpec,
         rng: &mut PhysicsRandom,
     ) {
         force *= cd.dammult;
-        let threshold = 100.0 * scale;
-        force *= scale;
-        if force <= threshold {
+        if force <= 100.0 {
             return;
         }
-        force -= threshold;
+        force -= 100.0;
         let pitch = normalize(body.zy);
         let roll = normalize(body.xy);
         let n4 = orientation(pitch);
@@ -117,7 +88,7 @@ impl Mad {
                         let ctmag = force / 20.0 * rng.random();
                         vertex[2] += (ctmag * sin(pitch)) as i32;
                         vertex[0] -= (ctmag * sin(roll)) as i32;
-                        self.add_damage(ctmag.abs(), scale);
+                        self.hitmag += ctmag.abs() as i32;
                     }
                 }
             }
@@ -136,7 +107,7 @@ impl Mad {
                             vertex[1] += ctmag as i32;
                             n8 += ctmag as i32;
                             n9 += 1;
-                            self.add_damage(ctmag.abs(), scale);
+                            self.hitmag += ctmag.abs() as i32;
                         }
                     }
                 }
@@ -146,20 +117,6 @@ impl Mad {
                 self.nbsq += 1;
             }
         }
-    }
-}
-impl Mad {
-    /// Retain sub-integer damage from fractional reference updates without
-    /// changing Java's truncation at one whole source update.
-    fn add_damage(&mut self, amount: f32, scale: f32) {
-        if scale == 1.0 {
-            self.hitmag += amount as i32;
-            return;
-        }
-        let total = self.hitmag_remainder + amount;
-        let whole = total as i32;
-        self.hitmag_remainder = total - whole as f32;
-        self.hitmag += whole;
     }
 }
 fn normalize(angle: f32) -> f32 {
@@ -191,13 +148,13 @@ mod tests {
         let mut mad = Mad::default();
         let mut rng = PhysicsRandom::default();
         let mut body = Body {
-            x: 0,
-            y: 0,
-            z: 0,
-            xz: 0,
-            xy: 0,
-            zy: 0,
-            wxz: 0,
+            x: 0.0,
+            y: 0.0,
+            z: 0.0,
+            xz: 0.0,
+            xy: 0.0,
+            zy: 0.0,
+            wxz: 0.0,
             max_radius: 220,
             geometry: Geometry {
                 keyx: [-65, 65, -65, 65],
@@ -242,9 +199,9 @@ mod tests {
             let num = |i: usize| f[i].parse::<i32>().unwrap();
             let axis = num(0);
             let force = f32::from_bits(u32::from_str_radix(f[1], 16).unwrap());
-            body.xz = num(2);
-            body.xy = num(3);
-            body.zy = num(4);
+            body.xz = num(2) as f32;
+            body.xy = num(3) as f32;
+            body.zy = num(4) as f32;
             mad.mtouch = num(5) == 1;
             if axis == 1 {
                 mad.regy(0, force.abs(), &mut body, TORNADO, &mut rng);

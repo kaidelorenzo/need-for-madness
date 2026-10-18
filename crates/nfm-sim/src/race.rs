@@ -204,12 +204,7 @@ impl CarSnapshot {
     #[must_use]
     #[allow(clippy::cast_precision_loss)] // Solver angles stay near a few revolutions.
     pub fn continuous_world_angles(&self) -> [f32; 3] {
-        let yaw = self.body.xz;
-        if self.physics.mtouch {
-            [yaw, self.body.zy, -(self.body.xy + self.physics.tilt)]
-        } else {
-            [yaw, self.physics.pzy, -self.physics.pxy]
-        }
+        [self.body.xz, self.body.zy, -self.body.xy]
     }
 
     /// Direction of travel used by the original follow camera, in canonical
@@ -388,8 +383,7 @@ impl Simulation {
     /// Panics before advancing if inputs do not match the frozen human roster.
     /// AI inputs are generated inside the tick schedule.
     pub fn step(&mut self, inputs: impl AsRef<[Input]>) {
-        let timing =
-            crate::legacy_physics::Step::at(self.frame(), self.world.resource::<TickRate>().0);
+        let timing = crate::legacy_physics::Step::at(self.world.resource::<TickRate>().0);
         self.step_with_timing(inputs.as_ref(), timing);
     }
     /// Advance exactly one original `Mad.drive` update.
@@ -572,7 +566,6 @@ fn advance_frame(mut frame: ResMut<Frame>) {
 
 fn collide(
     roster: Res<CarRoster>,
-    step: Res<FixedStep>,
     mut random: ResMut<SimulationRandom>,
     mut cars: Query<(
         &PlayerId,
@@ -597,12 +590,7 @@ fn collide(
             };
             let (id, body, dynamics, _) = a;
             let (other_id, other_body, other_mad, _) = b;
-            // Java's push/lift values are per reference update, including the
-            // update on which points first overlap. Integrate them over this
-            // fixed tick rather than injecting a full reference-sized impulse
-            // when a higher-rate simulation first observes contact.
-            let response_scale = step.scale;
-            let _ = crate::legacy_physics::collide_step(
+            let _ = crate::legacy_physics::collide(
                 dynamics,
                 body,
                 other_mad,
@@ -613,8 +601,6 @@ fn collide(
                     roster.0[usize::from(other_id.0)].spec(),
                 ],
                 &mut random,
-                response_scale,
-                true,
             );
         }
     }

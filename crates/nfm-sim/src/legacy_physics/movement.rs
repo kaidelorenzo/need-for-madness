@@ -127,7 +127,6 @@ pub struct Mad {
     pub srfcnt: i32,
     pub surfer: bool,
     pub hitmag: i32,
-    pub hitmag_remainder: f32,
     pub squash: i32,
     pub nbsq: i32,
     pub dest: bool,
@@ -187,7 +186,6 @@ impl Default for Mad {
             srfcnt: 0,
             surfer: false,
             hitmag: 0,
-            hitmag_remainder: 0.0,
             squash: 0,
             nbsq: 0,
             dest: false,
@@ -586,10 +584,10 @@ impl Mad {
             }
         }
         for k in 0..4 {
-            // Gravity is a continuous acceleration. Integrating the average
-            // velocity avoids making a full second of flight depend on how
-            // that second was partitioned into fixed updates.
-            y[k] += vertical_velocity_before_gravity[k].midpoint(self.scy[k]) * dt;
+            // This is the exact continuous extension of Java's
+            // `scy += 7; y += scy` recurrence. The half-step offset preserves
+            // both the source-rate displacement and partition independence.
+            y[k] += vertical_velocity_before_gravity[k].midpoint(self.scy[k]) * dt + 3.5 * dt;
             x[k] += mean(self.scx) * dt;
             z[k] += mean(self.scz) * dt;
         }
@@ -663,12 +661,15 @@ impl Mad {
                     self.dcnt = step.skid_counter((self.txz - body.xz).abs() > f32::EPSILON);
                     if self.dcnt as f32 > 40.0 * n25 / cd.grip || self.capsized {
                         if step.random_above(rng, 0.65) {
-                            // Mad.drive invokes xtGraphics.skid from this
-                            // exact random pulse (for the local, non-capsized
-                            // car).  Keep the pulse in deterministic state so
-                            // presentation can apply its independent audio
-                            // cooldown without consuming solver randomness.
-                            if !self.capsized {
+                            // Mad.drive invokes xtGraphics.skid from this exact
+                            // random pulse. xtGraphics accepts it only when
+                            // this wheel's planar velocity exceeds 150; retain
+                            // that accepted event instead of later testing the
+                            // car's different scalar speed in presentation.
+                            let wheel_speed =
+                                f64::from(self.scx[k] * self.scx[k] + self.scz[k] * self.scz[k])
+                                    .sqrt();
+                            if !self.capsized && wheel_speed > 150.0 {
                                 self.skid_events = self.skid_events.wrapping_add(1);
                                 self.skid_surface = n22;
                             }
@@ -754,10 +755,12 @@ impl Mad {
             self.skid = 2;
         }
         let mut ground_count = 0;
+        let mut vertical_support = [false; 4];
         for k in 0..4 {
             let ground = surface_height(surfaces, x[k], z[k]);
             if touches_horizontal_surface(y[k], ground, self.scy[k]) {
                 ground_count += 1;
+                vertical_support[k] = true;
                 self.wtouch = true;
                 self.gtouch = true;
                 if !b3 && self.scy[k] != 7.0 * dt {
@@ -803,6 +806,7 @@ impl Mad {
                     {
                         handled[k] = true;
                         n55 += 1;
+                        vertical_support[k] = true;
                         self.wtouch = true;
                         self.gtouch = true;
                         y[k] = t.y as f32;
@@ -832,13 +836,11 @@ impl Mad {
                         let mut n93 = t.z as f32
                             + ((y[k] - t.y as f32) * sin(angle) + (z[k] - t.z as f32) * cos(angle));
                         if n93 > t.z as f32 && n93 < (t.z + 200) as f32 {
-                            // This is a velocity change per authored update, not a
-                            // conversion from position to velocity. Scale its rate;
-                            // dividing by `dt` made ramp lift grow with tick rate.
-                            self.scy[k] -= (n93 - t.z as f32) / divisor * dt;
+                            self.scy[k] -= (n93 - t.z as f32) / divisor;
                             n93 = t.z as f32;
                         }
                         if n93 > (t.z - 30) as f32 {
+                            vertical_support[k] = true;
                             if t.skid == 2 {
                                 n54 += 1;
                             } else {
@@ -871,10 +873,11 @@ impl Mad {
                         let mut n98 = t.x as f32
                             + ((y[k] - t.y as f32) * sin(angle) + (x[k] - t.x as f32) * cos(angle));
                         if n98 > t.x as f32 && n98 < (t.x + 200) as f32 {
-                            self.scy[k] -= (n98 - t.x as f32) / divisor * dt;
+                            self.scy[k] -= (n98 - t.x as f32) / divisor;
                             n98 = t.x as f32;
                         }
                         if n98 > (t.x - 30) as f32 {
+                            vertical_support[k] = true;
                             if t.skid == 2 {
                                 n54 += 1;
                             } else {
@@ -982,10 +985,7 @@ impl Mad {
                     - self.scx[2] * self.nmlt as f32
                     - self.scx[3] * self.pmlt as f32),
         );
-        // Wheel alignment constrains a supported chassis; it is not an
-        // airborne torque. Applying the projection with no supporting wheel
-        // let small integration differences accumulate into a full flip at
-        // high fixed rates. Intentional air controls above remain active.
+        // Wheel alignment is a supported response, not airborne torque.
         let (pitch, roll) = if ground_count != 0 || slope_count != 0 || wall_contact {
             (step.angle(pitch), step.angle(roll))
         } else {
@@ -1098,7 +1098,7 @@ impl Mad {
                 // This source correction is per original update. Applying it
                 // unscaled after every modern fixed tick drove cars into the
                 // ground at high rates.
-                step.coordinate_delta(&mut body.y, -(self.tilt / 1.5) * dt);
+                body.y -= self.tilt / 1.5 * dt;
             }
         } else if self.tilt != 0.0 {
             self.tilt = 0.0;
@@ -1115,6 +1115,22 @@ impl Mad {
             ) * (f64::from(cd.bounce) - 0.3)) as f32;
             body.zy += rock_z * dt;
             body.xy += rock_x * dt;
+        }
+        if !step.exact_legacy()
+            && (!self.mtouch || self.trcnt != 0)
+            && vertical_support.into_iter().any(|supported| supported)
+        {
+            // Java reconstructs the chassis from the mean of four independent
+            // wheel points. On short partial-landed steps that mean can put a
+            // rigidly rendered wheel below the surface even though its solver
+            // point was projected. Complete the unilateral position constraint
+            // against the final continuous pose used by presentation. The
+            // source-rate oracle path retains its reference reconstruction.
+            let penetration = rigid_wheel_points(body, grat, body.xy, body.zy)
+                .into_iter()
+                .map(|[x, y, z]| y - surface_height(surfaces, x, z))
+                .fold(0.0_f32, f32::max);
+            body.y -= penetration;
         }
         if self.hitmag >= cd.maxmag && !self.dest {
             let destruction_time = step.add_destruction_time(dt);
@@ -1325,6 +1341,22 @@ fn touches_horizontal_surface(position: f32, surface: f32, velocity: f32) -> boo
     position > surface || (position > contact_edge && velocity >= 0.0)
 }
 
+fn rigid_wheel_points(body: &Body, grat: i32, roll: f32, pitch: f32) -> [[f32; 3]; 4] {
+    std::array::from_fn(|wheel| {
+        let local_x = body.geometry.keyx[wheel] as f32;
+        let local_z = body.geometry.keyz[wheel] as f32;
+        let rolled_x = local_x * cos(roll) - grat as f32 * sin(roll);
+        let rolled_y = local_x * sin(roll) + grat as f32 * cos(roll);
+        let pitched_y = rolled_y * cos(pitch) - local_z * sin(pitch);
+        let pitched_z = rolled_y * sin(pitch) + local_z * cos(pitch);
+        [
+            body.x + rolled_x * cos(body.xz) - pitched_z * sin(body.xz),
+            body.y + pitched_y,
+            body.z + rolled_x * sin(body.xz) + pitched_z * cos(body.xz),
+        ]
+    })
+}
+
 #[must_use]
 pub fn mean(a: [f32; 4]) -> f32 {
     (a[0] + a[1] + a[2] + a[3]) / 4.0
@@ -1426,26 +1458,53 @@ impl Mad {
             }
         }
         positions[k] = boundary;
-        // Java evaluates the wall test every update. Apply the same response on
-        // every overlapping fixed tick, scaled to that tick's elapsed time.
+        // At shorter timesteps, throttle can press a projected wheel back into
+        // the same wall by less than one source update's acceleration. Keep
+        // that as continuing contact rather than manufacturing another impact.
+        let drive_step = cd.acelf.into_iter().fold(0.0_f32, f32::max);
+        let impact = step.exact_legacy() || speed.abs() > drive_step;
         let mut n66 = ((cos(self.pxy).abs() + cos(self.pzy).abs()) / 4.0).min(0.3);
         if grounded {
             n66 = 0.0;
         }
         let n67 = ((f64::from(n66) + (f64::from(cd.bounce) - 0.2)) as f32).max(1.1);
-        if t.skid == 5 {
-            let _ = rng.random() > rng.random();
-        }
-        let force = -(sign as f32) * (speed * n67 * t.damage as f32).abs();
-        self.reg_horizontal_scaled(k, force, step.scale(), body, cd, rng, z_axis);
-        if inward {
-            if z_axis {
-                self.scz[k] -= sign as f32 * (speed * n67).abs() * step.scale();
+        if impact {
+            if t.skid == 5 {
+                let _ = rng.random() > rng.random();
+            }
+            let force = -(sign as f32) * (speed * n67 * t.damage as f32).abs();
+            self.reg_horizontal(k, force, body, cd, rng, z_axis);
+            if step.exact_legacy() {
+                if z_axis {
+                    self.scz[k] -= sign as f32 * (speed * n67).abs();
+                } else {
+                    self.scx[k] -= sign as f32 * (speed * n67).abs();
+                }
             } else {
-                self.scx[k] -= sign as f32 * (speed * n67).abs() * step.scale();
+                // A shorter tick can discover the leading wheels before the
+                // rest of the rigid chassis reaches the same wall. Resolve the
+                // complete normal-velocity constraint for this one impact so
+                // the remaining wheels do not manufacture extra impacts.
+                let velocities = if z_axis { &mut self.scz } else { &mut self.scx };
+                for velocity in velocities {
+                    let inward = if sign < 0 {
+                        *velocity < 0.0
+                    } else {
+                        *velocity > 0.0
+                    };
+                    if inward {
+                        *velocity -= sign as f32 * (*velocity * n67).abs();
+                    }
+                }
+            }
+            self.skid = 2;
+        } else if inward {
+            if z_axis {
+                self.scz[k] = 0.0;
+            } else {
+                self.scx[k] = 0.0;
             }
         }
-        self.skid = 2;
         true
     }
 }
