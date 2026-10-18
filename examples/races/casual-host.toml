@@ -1,4 +1,4 @@
-# Same race, roster, peer order and match ID as casual-1.toml; different local slot.
+# Host a casual race; other players use casual-join.toml. No server binary.
 [race]
 stage = "1"
 cars = ["formula7", "king", "radicalone", "drmonster"]
@@ -13,7 +13,6 @@ paint = [
 ]
 
 [client.casual]
-bind = "127.0.0.1:7001"
-player = 1
-match_id = 1
-peers = ["127.0.0.1:7000", "127.0.0.1:7001"]
+mode = "host"
+bind = "127.0.0.1:7000"
+players = 2

@@ -1,0 +1,4 @@
+# Only the host selects the race, bots, paint and AI.
+[client.casual]
+mode = "join"
+host = "127.0.0.1:7000"

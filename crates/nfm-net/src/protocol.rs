@@ -5,7 +5,7 @@ use serde::{
     de::{Error as _, SeqAccess, Visitor},
 };
 use std::{fmt, net::SocketAddr};
-pub const VERSION: u8 = 15;
+pub const VERSION: u8 = 16;
 pub const MAX_MANIFEST_PARTS: u16 = 2048;
 pub const MAX_MANIFEST_BYTES: usize = PAYLOAD_BYTES * MAX_MANIFEST_PARTS as usize;
 pub const MAX_PACKET: usize = 1200;
@@ -205,7 +205,7 @@ impl Packet {
 }
 // Serde's Vec visitor accepts a length hint from the wire. Bound both that hint
 // and incremental growth instead of trusting an arbitrary declared length.
-struct Bounded<T, const N: usize>(Vec<T>);
+pub(crate) struct Bounded<T, const N: usize>(pub Vec<T>);
 impl<'de, T: Deserialize<'de>, const N: usize> Deserialize<'de> for Bounded<T, N> {
     fn deserialize<D: Deserializer<'de>>(deserializer: D) -> Result<Self, D::Error> {
         struct BoundedVisitor<T, const N: usize>(std::marker::PhantomData<T>);
@@ -239,7 +239,7 @@ fn payload<'de, D: Deserializer<'de>>(d: D) -> Result<Vec<u8>, D::Error> {
     Bounded::<_, PAYLOAD_BYTES>::deserialize(d).map(|value| value.0)
 }
 // Preserve IPv6 scope and flow information omitted by Serde's standard representation.
-mod socket_address {
+pub(crate) mod socket_address {
     use serde::{Deserialize, Deserializer, Serialize, Serializer};
     use std::net::{SocketAddr, SocketAddrV6};
     #[derive(Serialize, Deserialize)]
@@ -379,7 +379,7 @@ mod tests {
     fn discovery_envelope_is_versioned() {
         assert_eq!(
             Packet::Hello { nonce: 9 }.encode().unwrap(),
-            b"NFMR\x0f\x00\x09"
+            b"NFMR\x10\x00\x09"
         );
     }
     #[test]

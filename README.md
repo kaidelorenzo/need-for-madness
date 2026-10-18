@@ -21,11 +21,11 @@ personal location, edit it, and pass its path to override settings. An explicit
 missing or invalid file is an error; it does not silently fall back to defaults.
 Both binaries accept the same file format: `[race]` contains simulation settings,
 `[client]` selects offline play or an online connection, and `[server]` configures
-the authority. In authoritative online play, only the server chooses the race;
-clients receive its settings when joining. Clients keep their local display,
-audio, and asset-directory preferences. Offline and casual P2P play use local race
-settings. Omitted settings use defaults; unknown fields are errors. Online clients
-omit `client.players` because the roster comes from the server.
+the authority. In authoritative online play, the server chooses the race; in
+casual P2P, the host player chooses it. Joining players receive the settings
+automatically and keep their local display, audio, and asset-directory preferences.
+Offline play and casual hosts use local race settings. Omitted settings use defaults; unknown fields are errors. Online clients
+omit `client.players` because the roster comes from the server or host.
 
 WASD or arrows drive; Space is handbrake/air stunt control; M mutes/unmutes
 the soundtrack; N mutes/unmutes effects; Escape quits.
@@ -92,7 +92,8 @@ conversion. Stages resolve placed object models and their collision volumes,
 route markers, checkpoint heights, repair rings, seeded piles, boundaries, and
 starting grids. Invalid content fails before simulation starts.
 
-Set paint in the server race configuration (or each local config for casual P2P). Colors are sRGB triples of integers
+Set paint in the server or casual host
+race configuration. Colors are sRGB triples of integers
 from 0 to 255. Omitted channels retain each car's original color. Supply one
 scheme to repeat across all cars, or one per roster slot (humans first, then bots):
 
@@ -108,8 +109,8 @@ paint = [
 ```
 
 Authoritative clients receive these paint choices together with the rest of the
-server's race settings; local race selections are ignored. Casual peers must
-configure the same race and paint choices. Resolved colors participate in the
+server's race settings; casual guests receive them from the host player. Joiners'
+local race selections are ignored. Resolved colors participate in the
 pre-race content hash. Display and audio settings stay local. Paint stays outside
 physics and rollback snapshots; damage wear and repairs retain the selected scheme.
 
@@ -317,7 +318,7 @@ immediately and replay when canonical controls arrive. Configure
 The server runs the finalized simulation. Clients verify complete confirmed state
 against its digests, and online result overlays use that verified state. GGRS
 handles complete-state rollback and canonical-stream reliability; physics snapshots
-stay local. Protocol 15 requires matching builds. See
+stay local. Protocol 16 requires matching builds. See
 [Networking](docs/networking.md) for ownership, deadlines, and transport details.
 
 Use `RUST_LOG=nfm_net=debug,info` for connection diagnostics. Both executables use
@@ -336,51 +337,65 @@ resynchronization, and in-progress joining are not implemented.
 For a cooperative casual match, launch these in separate terminals:
 
 ```sh
-cargo run --locked -p nfm-game -- examples/races/casual-1.toml
-cargo run --locked -p nfm-game -- examples/races/casual-2.toml
+cargo run --locked -p nfm-game -- examples/races/casual-host.toml
+cargo run --locked -p nfm-game -- examples/races/casual-join.toml
 ```
 
-No `nfm-server` process is involved. Each player sends their own inputs directly
-to every other player. GGRS predicts missing inputs and rolls back on receipt of
-the actual inputs. There is no authority acceptance window or discarded late
-input. If a peer falls behind beyond the prediction window, everyone can stall
-until it catches up; disconnects and desyncs stop the match rather than electing
-an authority or changing its roster.
-
-`examples/races/casual-seven.toml` provides a seven-human match with no bots.
-Each player uses the same race and endpoint list, sets `player` to their slot
-(0–6), and changes `bind` to their local endpoint's port. Seven- and eight-human
-meshes are covered by UDP loss/reordering tests. The format supports larger
-rosters, but that is not a performance guarantee.
-
-The race settings, including bots and paint, must match on all clients. Each
-client has different local connection settings:
+The host chooses `[race]` settings and the human count, including themselves:
 
 ```toml
 [client.casual]
+mode = "host"
 bind = "0.0.0.0:7000"
-player = 0
-match_id = 42
-peers = ["192.168.1.10:7000", "192.168.1.20:7000"]
+players = 2
 ```
 
-`peers` lists **every human endpoint, including yourself**, in the same order on
-all machines. `player` is your zero-based index in that list; bots occupy later
-simulation slots and have no endpoints. `bind` is the local UDP interface/port;
-the listed endpoint is the address reachable by other players. Use a unique
-`match_id` for each new match, shared by all participants. Do not combine
-`client.casual` with `client.connect` or `client.players`.
+Every guest only needs the host's address:
 
-Clients check race content and slot identity before synchronizing GGRS, then
-count down automatically. Everyone simulates race outcomes; result overlays and
-driving-input shutdown wait until the deciding inputs are confirmed. Periodic
-GGRS state checksums detect divergence. Continuous audio follows prediction;
-one-shots follow confirmed history just as in authoritative mode.
+```toml
+[client.casual]
+mode = "join"
+host = "192.168.1.10:7000"
+```
 
-All endpoints need direct UDP reachability. Localhost, LAN, and reachable VPN
-addresses work; Internet play requires suitable routing/port forwarding. There
-is no automatic NAT traversal, relay fallback, lobby, or late joining in this
-mode. For players who cannot connect directly, use the authoritative relay mode.
+The host sends the stage, cars, colors, bots, AI and rules. Guests ignore local
+race selections and keep their own asset directory, display and audio preferences.
+The host occupies slot zero; guest slots follow connection acceptance order.
+Bots occupy the later simulation slots. No player indexes, match IDs or full peer
+lists belong in launch configs; the old explicit-roster mode has been removed.
+Do not combine `client.casual` with `client.connect` or `client.players`.
+
+Setup uses a reliable TCP connection to the host, on the same numeric port as its
+UDP gameplay socket. After every human loads matching content, the host distributes
+the ordered roster and UDP addresses. Guests acknowledge it, then setup sockets
+close. The original UDP sockets carry direct full-mesh GGRS traffic; each player
+sends inputs to every other human. No `nfm-server` process or gameplay coordinator
+is involved. TCP setup has a versioned, bounded framing protocol, a three-second
+connection timeout and a two-minute timeout for connected participants to load and
+complete setup. A host can wait for additional players before they connect.
+
+By default, the host learns each guest's IP from its setup connection and uses
+the guest's UDP port. Guests bind an available UDP port automatically. Optional
+`bind = "0.0.0.0:7001"` and `advertise = "203.0.113.20:7001"` specify fixed local
+and externally reachable UDP endpoints when routing/port forwarding requires it.
+Hosts can also set `advertise` for their UDP endpoint; guests still connect to the
+host's TCP invitation address. For LAN play, bind the host to a reachable interface
+and replace the join preset's localhost address. Internet play needs TCP access
+to the host during setup and direct UDP reachability between every pair of players.
+There is no automatic NAT traversal, relay fallback, lobby, or late joining.
+
+GGRS predicts missing inputs and rolls back on receipt of actual inputs. There
+is no authority acceptance deadline or discarded late input. Prediction-window
+stalls, disconnect handling, confirmed results, audio and unanimous restarts keep
+their existing P2P behavior. Losing any participant, including the host player,
+can stall or stop the match; setup coordination grants no special physics or
+result authority.
+
+`examples/races/casual-seven.toml` hosts seven humans without bots; six guests use
+the same join preset. Seven- and eight-player meshes are covered by UDP packet
+fault tests after host/join setup. The format supports larger rosters, without a
+performance guarantee. For players who cannot connect directly, use the
+authoritative relay mode.
 
 ## Testing without graphics
 

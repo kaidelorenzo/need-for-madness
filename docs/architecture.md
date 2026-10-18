@@ -90,8 +90,10 @@ It receives the host's bounded manifest, validates portable selections through
 `nfm-content::manifest`, and replaces local race choices. Custom selections use a
 pre-registered reader rooted at the client's own asset directory. Presentation
 preferences and asset roots are never chosen remotely. Soundtrack loading waits
-for the selected race so it follows the host's stage. Offline and casual P2P
-continue to load their local race settings.
+for the selected race so it follows the host's stage. Offline play and casual hosts
+load local race settings; casual guests receive the host manifest over setup TCP.
+`Mode::Preparing` holds the loaded scene while all humans agree on content and
+roster. Handoff replaces it with `Mode::Casual` and closes the setup sockets.
 
 `RacePlugin` waits for loaded dependencies, applies shared `RaceOptions::assemble`
 validation, constructs the immutable definition, then begins the fixed schedule.
@@ -405,18 +407,20 @@ prediction-window tradeoff, and transport.
 
 ## UDP protocol
 
-`NFMR`, protocol version 15, precedes a Serde/Postcard payload. Discovery establishes
+`NFMR`, protocol version 16, precedes a Serde/Postcard payload. Discovery establishes
 content agreement, stable player slots, peer nonces, and endpoints. `Ggrs` packets
 carry addressed opaque message fragments. Authoritative `Inputs` proposals,
 `Receipt` decisions and `Clock` reports surround the canonical server stream.
-Casual peers use `CasualHello` agreement and ordinary GGRS local/remote streams.
+Casual peers first use bounded TCP host/join setup, then `CasualHello` mesh
+agreement and ordinary GGRS local/remote streams. Their public launch API cannot
+construct independently configured rosters.
 
 Authoritative clients first fetch server settings via `ManifestRequest` and
 `ManifestPart` (up to 2 MiB in 1,024-byte parts, with bounded retries). The transport
 handles opaque bytes; TOML/schema validation and portable asset keys belong to
 `nfm-content`. Every configured slot must acknowledge the same decoded content
 fingerprint before GGRS synchronizes endpoints. Assets load locally; missing or
-different assets/builds stop startup. Casual peers still compare local selections. Authoritative direct and relay modes
+different assets/builds stop startup. Casual hosts distribute settings before every peer verifies locally loaded content. Authoritative direct and relay modes
 both require the server; routing changes how prediction hints travel. Casual
 mode has no authority server. Direct UDP reachability is required for casual
 peers and authoritative direct hints, with no automatic fallback or ICE/STUN/TURN.

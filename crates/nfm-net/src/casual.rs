@@ -2,7 +2,7 @@
 //! Content agreement precedes GGRS synchronization; physics and replay stay shared.
 use crate::{
     Error, Result,
-    config::{Casual, prediction_window},
+    config::prediction_window,
     protocol::{MAX_PACKET, Packet},
     session::SessionView,
     transport::{Assembler, Socket, fragments},
@@ -22,6 +22,8 @@ use std::{
     time::{Duration, Instant},
 };
 
+pub mod setup;
+
 const HELLO_INTERVAL: Duration = Duration::from_millis(100);
 const RECEIVE_BUDGET: usize = 512;
 
@@ -31,8 +33,16 @@ struct Remote {
     ready: bool,
 }
 
+struct MeshConfig {
+    bind: std::net::SocketAddr,
+    player: u8,
+    peers: Vec<std::net::SocketAddr>,
+    nonces: Vec<u64>,
+    match_id: u64,
+}
+
 pub struct Peer {
-    config: Casual,
+    config: MeshConfig,
     socket: UdpSocket,
     nonce: u64,
     content: [u8; 32],
@@ -53,27 +63,17 @@ pub struct Peer {
 }
 
 impl Peer {
-    /// # Errors
-    /// Rejects invalid endpoints/rosters or unavailable local UDP ports.
-    pub fn bind(config: Casual, definition: &RaceDefinition, nonce: u64) -> Result<Self> {
-        config.validate().map_err(Error::InvalidCasual)?;
-        let socket = UdpSocket::bind(config.bind)?;
-        Self::with_socket(config, definition, nonce, socket)
-    }
-
-    /// Use an already-bound socket, useful for allocating ports for local matches.
-    /// # Errors
-    /// Rejects invalid configuration or a socket that differs from the configured bind.
-    pub fn with_socket(
-        config: Casual,
+    // Only setup can construct a mesh: callers cannot launch with independent rosters.
+    fn with_socket(
+        config: MeshConfig,
         definition: &RaceDefinition,
         nonce: u64,
         socket: UdpSocket,
     ) -> Result<Self> {
-        let players = config.validate().map_err(Error::InvalidCasual)?;
-        if players != definition.humans() || socket.local_addr()? != config.bind {
+        let players = definition.humans();
+        if config.peers.len() != players.get() || socket.local_addr()? != config.bind {
             return Err(Error::InvalidCasual(
-                "socket or human roster differs from casual configuration",
+                "socket or roster differs from agreed setup",
             ));
         }
         socket.set_nonblocking(true)?;
@@ -215,7 +215,7 @@ impl Peer {
                 content,
                 ready,
             } if session == self.config.match_id => {
-                if usize::from(player) != slot {
+                if usize::from(player) != slot || self.config.nonces[slot] != nonce {
                     return Err(Error::InvalidPeerSlot);
                 }
                 if content != self.content {

@@ -1,6 +1,4 @@
-# Seven human players, no server and no bots.
-# Each player copies this config, sets their player index (0..6), and binds
-# the corresponding port. Replace localhost endpoints for LAN/VPN play.
+# Host seven human players; six guests use casual-join.toml.
 [race]
 stage = "1"
 cars = ["2000tornados", "formula7", "canyenaro", "nimi", "king", "radicalone", "drmonster"]
@@ -9,15 +7,6 @@ seed = 42
 tick_hz = 60
 
 [client.casual]
+mode = "host"
 bind = "127.0.0.1:7000"
-player = 0
-match_id = 1
-peers = [
-    "127.0.0.1:7000",
-    "127.0.0.1:7001",
-    "127.0.0.1:7002",
-    "127.0.0.1:7003",
-    "127.0.0.1:7004",
-    "127.0.0.1:7005",
-    "127.0.0.1:7006",
-]
+players = 7

@@ -34,6 +34,16 @@ pub struct Client {
     pub display: Display,
 }
 
+impl Client {
+    fn receives_race_settings(&self) -> bool {
+        self.connect.is_some()
+            || self
+                .casual
+                .as_ref()
+                .is_some_and(nfm_net::config::Casual::receives_settings)
+    }
+}
+
 /// Initial window size in logical pixels; scaling follows the operating system.
 #[derive(Clone, Debug, Deserialize)]
 #[serde(default, deny_unknown_fields)]
@@ -161,7 +171,7 @@ impl Config {
     }
     fn parse_for(source: &str, client: bool) -> Result<Self, Error> {
         let mut config: Self = toml::from_str(source)?;
-        if client && config.client.connect.is_some() {
+        if client && config.client.receives_race_settings() {
             config.race = RaceOptions {
                 directory: config.race.directory,
                 ..RaceOptions::default()
@@ -241,22 +251,29 @@ impl Config {
         {
             return Err(Error::Invalid("humans plus bots must fit 1..256 car slots"));
         }
-        if config.client.connect.is_some() && config.client.players.is_some() {
+        config.validate_connection()?;
+        Ok(config)
+    }
+    fn validate_connection(&self) -> Result<(), Error> {
+        if self.client.connect.is_some() && self.client.players.is_some() {
             return Err(Error::Invalid(
                 "client.players is offline only; online rosters are negotiated",
             ));
         }
-        if let Some(casual) = &config.client.casual {
-            if config.client.connect.is_some() || config.client.players.is_some() {
+        if let Some(casual) = &self.client.casual {
+            if self.client.connect.is_some() || self.client.players.is_some() {
                 return Err(Error::Invalid(
                     "client.casual cannot be combined with connect or players",
                 ));
             }
-            let humans = casual.validate().map_err(Error::Invalid)?;
-            if humans.get() + bots > 256 {
+            casual.validate().map_err(Error::Invalid)?;
+            if casual
+                .humans()
+                .is_some_and(|humans| humans.get() + usize::from(self.race.bots) > 256)
+            {
                 return Err(Error::Invalid("humans plus bots must fit 1..256 car slots"));
             }
         }
-        Ok(config)
+        Ok(())
     }
 }

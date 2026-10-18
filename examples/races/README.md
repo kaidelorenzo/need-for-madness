@@ -16,8 +16,9 @@ cargo run --locked -p nfm-game -- examples/races/solo.toml
 | `offline.toml` | One local player against three bots with different AI profiles. |
 | `multiplayer.toml` | Authoritative server: two humans and two bots. |
 | `client.toml` | Join the server; receive its race settings automatically. |
-| `casual-1.toml`, `casual-2.toml` | Serverless two-player P2P race with two bots; shared race settings. |
-| `casual-seven.toml` | Serverless seven-player P2P race; shared race settings. |
+| `casual-host.toml` | Host a serverless two-human P2P race with two bots. |
+| `casual-join.toml` | Join a casual host and receive its settings and roster. |
+| `casual-seven.toml` | Host seven humans without bots; guests use the join preset. |
 
 Paths in a launch configuration resolve relative to that file. Bundled stage/car
 names do not need filesystem paths. See [the README](../../README.md) for settings

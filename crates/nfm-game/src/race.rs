@@ -6,7 +6,12 @@ use crate::content::{CarAsset, SelectionPaths, StageAsset};
 use crate::input::{LocalInput, RestartRequest};
 use bevy::{asset::LoadState, prelude::*};
 use joining::Joining;
-use nfm_net::{casual::Peer, client::Client, config::Casual, session::SessionView};
+use nfm_net::{
+    casual::{Peer, setup::Setup},
+    client::Client,
+    config::Casual,
+    session::SessionView,
+};
 use nfm_sim::{
     race::{Simulation, Snapshot, Track},
     roster::PlayerCount,
@@ -30,6 +35,7 @@ pub(super) enum Mode {
     Offline(Box<Simulation>),
     Online(Box<Client>),
     Casual(Box<Peer>),
+    Preparing(Box<Setup>),
 }
 impl Race {
     pub(super) fn start_label(&self) -> Option<String> {
@@ -69,14 +75,14 @@ impl Race {
 impl Mode {
     pub(super) fn diagnostics(&self) -> Option<nfm_net::diagnostics::Diagnostics> {
         match self {
-            Self::Offline(_) => None,
+            Self::Offline(_) | Self::Preparing(_) => None,
             Self::Online(client) => client.diagnostics(),
             Self::Casual(peer) => Some(peer.diagnostics()),
         }
     }
     pub(super) fn session(&self) -> Option<&dyn SessionView> {
         match self {
-            Self::Offline(_) => None,
+            Self::Offline(_) | Self::Preparing(_) => None,
             Self::Online(client) => client.session().map(|session| session as &dyn SessionView),
             Self::Casual(peer) => Some(peer.as_ref()),
         }
@@ -86,6 +92,7 @@ impl Mode {
             Self::Offline(_) => Some(0),
             Self::Online(client) => client.player().map(usize::from),
             Self::Casual(peer) => Some(usize::from(peer.player())),
+            Self::Preparing(setup) => setup.player().map(usize::from),
         }
     }
     pub(super) fn ready(&self) -> bool {
@@ -93,6 +100,7 @@ impl Mode {
             Self::Offline(_) => true,
             Self::Online(client) => client.started(),
             Self::Casual(peer) => peer.started(),
+            Self::Preparing(_) => false,
         }
     }
 }
@@ -214,8 +222,17 @@ fn request_content(
     launch: Res<RacePlugin>,
     mut exit: MessageWriter<AppExit>,
 ) {
-    if let Some(address) = launch.server {
-        match joining::connect(address) {
+    let connection = if let Some(address) = launch.server {
+        Some(joining::connect(address))
+    } else {
+        launch
+            .casual
+            .as_ref()
+            .filter(|config| config.receives_settings())
+            .map(joining::casual)
+    };
+    if let Some(connection) = connection {
+        match connection {
             Ok(joining) => {
                 commands.insert_resource(joining);
             }
@@ -287,8 +304,10 @@ fn finish_loading(
     let (Some(track), Some(selected)) = (track, selected) else {
         return;
     };
-    let client = joining.as_mut().and_then(|joining| joining.client.take());
-    match launch.start_with_client(track, selected, client) {
+    let connection = joining
+        .as_mut()
+        .and_then(|joining| joining.connection.take());
+    match launch.start(track, selected, connection) {
         Ok(race) => {
             info!(humans = race.definition.humans().get(), bots = race.definition.bot_count(), tick_hz = race.definition.tick_hz(), stage = %race.definition.track().name, "race content ready");
             commands.insert_resource(race.definition.track().clone());
@@ -304,24 +323,18 @@ fn finish_loading(
     }
 }
 impl RacePlugin {
-    #[cfg(test)]
     fn start(
         &self,
         track: Track,
         cars: Vec<Arc<nfm_sim::car::CarDefinition>>,
+        connection: Option<joining::Connection>,
     ) -> Result<Race, Box<dyn Error>> {
-        self.start_with_client(track, cars, None)
-    }
-    fn start_with_client(
-        &self,
-        track: Track,
-        cars: Vec<Arc<nfm_sim::car::CarDefinition>>,
-        client: Option<Client>,
-    ) -> Result<Race, Box<dyn Error>> {
-        let players = if let Some(client) = &client {
-            client.config().ok_or("server settings missing")?.players
+        let players = if let Some(connection) = &connection {
+            connection.players().ok_or("host settings missing")?
         } else if let Some(casual) = &self.casual {
-            casual.validate().map_err(std::io::Error::other)?
+            casual
+                .humans()
+                .ok_or("casual join requires host settings")?
         } else {
             self.players
                 .map_or_else(|| self.options.selection_humans(), Ok)?
@@ -331,14 +344,29 @@ impl RacePlugin {
         }
         let definition = self.options.assemble(track, cars, players)?;
         let initial = Simulation::from_definition(&definition).snapshot();
-        let mode = if let Some(casual) = &self.casual {
+        let mode = if let Some(connection) = connection {
+            match connection {
+                joining::Connection::Authority(mut client) => {
+                    client.provide_definition(definition.clone())?;
+                    Mode::Online(client)
+                }
+                joining::Connection::Casual(mut setup) => {
+                    setup.provide_definition(definition.clone())?;
+                    Mode::Preparing(setup)
+                }
+            }
+        } else if let Some(Casual::Host {
+            bind, advertise, ..
+        }) = self.casual
+        {
             let nonce = u64::try_from(SystemTime::now().duration_since(UNIX_EPOCH)?.as_micros())?;
-            Mode::Casual(Box::new(Peer::bind(casual.clone(), &definition, nonce)?))
-        } else if let Some(mut client) = client {
-            client.provide_definition(definition.clone())?;
-            Mode::Online(Box::new(client))
-        } else if self.server.is_some() {
-            return Err("server settings must be received before loading a race".into());
+            let manifest =
+                nfm_content::manifest::Manifest::from_options(&self.options, players)?.encode()?;
+            let setup = Setup::host(bind, advertise, definition.clone(), manifest, nonce)?;
+            info!(address = %setup.local_addr()?, "casual setup listening on TCP and UDP");
+            Mode::Preparing(Box::new(setup))
+        } else if self.server.is_some() || self.casual.is_some() {
+            return Err("host settings must be received before loading a race".into());
         } else {
             Mode::Offline(Box::new(Simulation::from_definition(&definition)))
         };
@@ -358,6 +386,19 @@ impl RacePlugin {
 }
 fn poll_network(mut race: ResMut<Race>) {
     if race.error.is_some() {
+        return;
+    }
+    if let Mode::Preparing(setup) = &mut race.mode {
+        match setup.poll().and_then(|()| setup.take_peer()) {
+            Ok(Some(peer)) => {
+                race.mode = Mode::Casual(Box::new(peer));
+            }
+            Ok(None) => {}
+            Err(error) => {
+                error!(%error, "casual setup stopped");
+                race.error = Some(error.to_string());
+            }
+        }
         return;
     }
     if let Mode::Casual(peer) = &mut race.mode {
@@ -410,6 +451,7 @@ fn tick(local: Res<LocalInput>, restart: Res<RestartRequest>, mut race: ResMut<R
         }
         Mode::Online(client) => client.advance(input).map_err(std::io::Error::other),
         Mode::Casual(peer) => peer.advance(input).map_err(std::io::Error::other),
+        Mode::Preparing(_) => Ok(false),
     };
     if let Err(error) = result {
         error!(%error, "race stopped");
@@ -438,9 +480,11 @@ pub(super) fn exit(keys: Res<ButtonInput<KeyCode>>, mut app_exit: MessageWriter<
 mod tests {
     use super::StartSequence;
 
-    fn running_casual_apps() -> Vec<bevy::prelude::App> {
+    fn prepared_casual_peers() -> (
+        std::sync::Arc<nfm_sim::definition::RaceDefinition>,
+        [super::Peer; 2],
+    ) {
         use super::*;
-        use nfm_sim::input::Input;
         use std::{
             net::UdpSocket,
             time::{Duration, Instant},
@@ -449,37 +493,61 @@ mod tests {
             UdpSocket::bind("127.0.0.1:0").unwrap(),
             UdpSocket::bind("127.0.0.1:0").unwrap(),
         ];
-        let endpoints = sockets
-            .iter()
-            .map(|socket| socket.local_addr().unwrap())
-            .collect::<Vec<_>>();
-        // Reserve distinct ports first; RacePlugin opens its own sockets.
-        drop(sockets);
-        let mut apps = (0..2)
-            .map(|slot| {
-                let launch = RacePlugin {
-                    options: nfm_content::RaceOptions {
-                        bots: 1,
-                        ..Default::default()
-                    },
-                    server: None,
-                    players: None,
-                    casual: Some(Casual {
-                        bind: endpoints[slot],
-                        player: u8::try_from(slot).unwrap(),
-                        match_id: 99,
-                        peers: endpoints.clone(),
-                    }),
+        let options = nfm_content::RaceOptions {
+            stage: "practice".into(),
+            bots: 1,
+            ..Default::default()
+        };
+        let players = PlayerCount::new(2).unwrap();
+        let definition = options.load(players).unwrap();
+        let manifest = nfm_content::manifest::Manifest::from_options(&options, players)
+            .unwrap()
+            .encode()
+            .unwrap();
+        let [host_socket, guest_socket] = sockets;
+        let host =
+            Setup::host_with_socket(host_socket, None, definition.clone(), manifest, 99).unwrap();
+        let guest =
+            Setup::join_with_socket(host.local_addr().unwrap(), guest_socket, None, 100).unwrap();
+        let mut setups = [host, guest];
+        let mut peers = [None, None];
+        let setup_deadline = Instant::now() + Duration::from_secs(5);
+        while peers.iter().any(Option::is_none) {
+            for (slot, setup) in setups.iter_mut().enumerate() {
+                if peers[slot].is_some() {
+                    continue;
+                }
+                setup.poll().unwrap();
+                if slot == 1 && setup.manifest().is_some() {
+                    setup.provide_definition(definition.clone()).unwrap();
+                }
+                peers[slot] = setup.take_peer().unwrap();
+            }
+            assert!(Instant::now() < setup_deadline);
+            std::thread::sleep(Duration::from_millis(1));
+        }
+        drop(setups);
+        (definition, peers.map(Option::unwrap))
+    }
+    fn running_casual_apps() -> Vec<bevy::prelude::App> {
+        use super::*;
+        use nfm_sim::input::Input;
+        use std::time::{Duration, Instant};
+        let (definition, peers) = prepared_casual_peers();
+        let mut apps = peers
+            .into_iter()
+            .enumerate()
+            .map(|(slot, peer)| {
+                let initial = Simulation::from_definition(&definition).snapshot();
+                let race = Race {
+                    mode: Mode::Casual(Box::new(peer)),
+                    previous: initial.clone(),
+                    current: initial,
+                    error: None,
+                    definition: definition.clone(),
+                    start: StartSequence::Waiting,
                 };
-                let race = launch
-                    .start(
-                        Track::default(),
-                        vec![nfm_sim::car::CarDefinition::tornado()],
-                    )
-                    .unwrap();
                 assert_eq!(race.mode.player(), Some(slot));
-                assert_eq!(race.definition.humans().get(), 2);
-                assert_eq!(race.definition.bot_count(), 1);
                 let mut app = App::new();
                 app.insert_resource(race)
                     .init_resource::<RestartRequest>()

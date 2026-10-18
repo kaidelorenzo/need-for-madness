@@ -2,13 +2,40 @@
 
 ## Casual serverless sessions
 
+`casual::setup::Setup` coordinates a host-selected match before handing its UDP
+socket to `casual::Peer`. Host configs specify the human count and race choices;
+guests specify only an invitation address. The old local player/index/endpoint
+list configuration and public explicit-roster constructors have been removed.
+Host slot zero and guest slots in connection acceptance order form an immutable
+roster. Setup never runs physics or finalizes results.
+
+The host binds TCP and UDP on the same port. TCP reliably carries length-delimited
+`Join`, `Settings`, `Loaded`, `Roster` and `Ack` messages. Settings reuse the typed
+portable manifest in `nfm-content`; neither asset files nor local asset roots are
+transferred. Local content fingerprints must match before the host publishes the
+roster. Each guest's UDP endpoint defaults to its observed TCP source IP and bound
+UDP port; an explicit `advertise` supports forwarded/multihomed endpoints. All
+roster endpoints and nonces must be unique. Source address families must match.
+
+A bounded worker performs the three-second TCP connect; other setup I/O is
+nonblocking and capped at 64 KiB per direction per connection per poll. Frames have a five-byte
+magic/version and a big-endian u32 length, capped at 2 MiB plus 16 KiB of metadata.
+Serde visitors bound manifest bytes and endpoint lists before allocation.
+Connected participants have two minutes to load and acknowledge; partial frames,
+unexpected messages, changed identities, invalid rosters and disconnects fail setup.
+
+Guests acknowledge receipt of the complete roster. After their acknowledgement
+is flushed, they can hand off; the host waits for every acknowledgement. Control
+connections and the listener are dropped during handoff. The gameplay peer uses
+the same UDP port throughout, so advertised endpoints remain valid. No setup
+coordinator or TCP traffic is needed during the race.
+
 `casual::Peer` uses standard GGRS `P2PSession<RaceConfig>`. Each process registers
-one local player and every other human as remote. A static ordered endpoint list
-defines slots; bots are simulation-only. UDP hello packets check slot identity,
-match ID, process nonce, and the shared race fingerprint before GGRS starts.
-All peers must acknowledge compatible content before that peer synchronizes.
-Hello retransmission continues so startup order and dropped discovery packets
-do not require a coordinator. A changed process nonce stops an existing match.
+one local player and every other human as remote; bots are simulation-only. UDP
+hello packets check assigned slots, the host-generated match ID, agreed process
+nonces and the content fingerprint. Two-phase hello agreement establishes mesh
+readiness before GGRS synchronization. Hello retries tolerate packet loss; changing
+a nonce stops the match. The setup host remains an ordinary gameplay participant.
 
 The existing bounded socket bridge and fragmentation carry GGRS messages.
 There is no input proposal timeline, authority clock, canonical marker or
@@ -55,7 +82,7 @@ Assets themselves must already be installed locally.
 Receiving settings is not readiness. Only after loading the selected content and
 matching its fingerprint does the client send `Ready`; all configured humans must
 acknowledge before GGRS begins. The same socket remains in use through download,
-asset loading and the race. Casual P2P continues to require shared local settings.
+asset loading and the race. Casual P2P uses the same manifest from its host player over the setup connection.
 Low-level `with_definition` APIs also support callers that already possess an
 agreed definition, without a settings manifest.
 
@@ -199,7 +226,7 @@ match authoritative after the server disappears. Direct endpoints must be
 reachable; ICE/STUN/TURN and automatic relay fallback are not implemented.
 Nonces correlate cooperative peers; they are not cryptographic authentication.
 
-Protocol **15** uses an `NFMR`/version envelope and Serde/Postcard packets.
+Protocol **16** uses an `NFMR`/version envelope and Serde/Postcard packets.
 Discovery uses `Hello`, `Welcome`, `Ready`, `PeerQuery`, and `PeerInfo`;
 `ManifestRequest` and `ManifestPart` transfer server settings before readiness.
 `Inputs` carries at most 32 samples; `Receipt` acknowledges an individual record;

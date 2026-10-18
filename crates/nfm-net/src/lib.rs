@@ -26,9 +26,9 @@ pub enum Error {
     Content(#[from] nfm_sim::model::ModelError),
     #[error(transparent)]
     Ggrs(#[from] ggrs::GgrsError),
-    #[error("server changed match identity, roster, or routing; reconnect")]
+    #[error("match identity, roster, or routing changed; reconnect")]
     MatchChanged,
-    #[error("server race settings are unavailable or invalid")]
+    #[error("host race settings are unavailable or invalid")]
     InvalidManifest,
     #[error(
         "race content mismatch: use identical track, car roster, seed, tick rate, rules, and build"
@@ -38,6 +38,8 @@ pub enum Error {
     InvalidPeerSlot,
     #[error("invalid casual match configuration: {0}")]
     InvalidCasual(&'static str),
+    #[error("casual session setup failed: {0}")]
+    Setup(&'static str),
     #[error("GGRS message exceeds the transport budget")]
     MessageTooLarge,
     #[error("authority endpoint {0} disconnected; restart the race")]

@@ -303,6 +303,75 @@ mod tests {
         }
     }
     #[test]
+    fn casual_guests_load_host_settings_and_join_the_udp_mesh_through_bevy() {
+        use nfm_net::config::Casual;
+        let options = RaceOptions {
+            stage: "8".into(),
+            cars: vec!["formula7".into()],
+            bots: 2,
+            seed: 123,
+            tick_hz: 120,
+            paint: vec![nfm_sim::definition::CarPaint {
+                primary: Some([10, 20, 30]),
+                ..default()
+            }],
+            ai: vec![nfm_sim::ai::config::Profile::default()],
+            ..default()
+        };
+        let expected = options.load(PlayerCount::new(2).unwrap()).unwrap();
+        let mut host = app(options.clone());
+        {
+            let mut launch = host.world_mut().resource_mut::<RacePlugin>();
+            launch.players = None;
+            launch.casual = Some(Casual::Host {
+                bind: "127.0.0.1:0".parse().unwrap(),
+                players: PlayerCount::new(2).unwrap(),
+                advertise: None,
+            });
+        }
+        wait_for(&mut host, World::contains_resource::<Race>);
+        let crate::race::Mode::Preparing(setup) = &host.world().resource::<Race>().mode else {
+            panic!("host must wait for a guest");
+        };
+        let invitation = setup.local_addr().unwrap();
+        let mut guest = app(RaceOptions {
+            stage: "missing-local-stage.txt".into(),
+            cars: vec!["missing-local-car.rad".into()],
+            ..default()
+        });
+        {
+            let mut launch = guest.world_mut().resource_mut::<RacePlugin>();
+            launch.players = None;
+            launch.casual = Some(Casual::Join {
+                host: invitation,
+                bind: None,
+                advertise: None,
+            });
+        }
+        let mut apps = [host, guest];
+        let deadline = Instant::now() + Duration::from_secs(10);
+        while !apps.iter().all(|app| {
+            app.world()
+                .get_resource::<Race>()
+                .is_some_and(|race| race.mode.ready())
+        }) {
+            for app in &mut apps {
+                app.update();
+            }
+            assert!(
+                Instant::now() < deadline,
+                "host/join Bevy startup timed out"
+            );
+            std::thread::sleep(Duration::from_millis(1));
+        }
+        for (slot, app) in apps.iter().enumerate() {
+            let race = app.world().resource::<Race>();
+            assert_eq!(race.definition.fingerprint(), expected.fingerprint());
+            assert_eq!(race.mode.player(), Some(slot));
+            assert_eq!(app.world().resource::<RacePlugin>().options, options);
+        }
+    }
+    #[test]
     fn connected_app_uses_host_selections_before_loading_any_local_race() {
         let host = RaceOptions {
             stage: "8".into(),

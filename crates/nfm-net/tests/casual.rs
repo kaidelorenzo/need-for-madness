@@ -1,6 +1,6 @@
 use nfm_net::{
     casual::Peer,
-    config::Casual,
+    casual::setup::Setup,
     protocol::{MAX_PACKET, Packet},
     session::SessionView,
 };
@@ -38,24 +38,51 @@ impl Mesh {
             .iter()
             .map(|socket| socket.local_addr().unwrap())
             .collect();
-        let peers = sockets
-            .into_iter()
-            .enumerate()
-            .map(|(slot, socket)| {
-                Peer::with_socket(
-                    Casual {
-                        bind: socket.local_addr().unwrap(),
-                        player: u8::try_from(slot).unwrap(),
-                        peers: advertised.clone(),
-                        match_id: 100,
-                    },
-                    &definitions[slot],
-                    u64::try_from(slot).unwrap() + 1,
+        let mut sockets = sockets.into_iter();
+        let host_socket = sockets.next().unwrap();
+        let host = Setup::host_with_socket(
+            host_socket,
+            Some(advertised[0]),
+            std::sync::Arc::new(definitions[0].clone()),
+            b"test-owned settings".to_vec(),
+            100,
+        )
+        .unwrap();
+        let invitation = host.local_addr().unwrap();
+        let mut setups = vec![host];
+        for (slot, socket) in sockets.enumerate() {
+            setups.push(
+                Setup::join_with_socket(
+                    invitation,
                     socket,
+                    Some(advertised[slot + 1]),
+                    u64::try_from(slot + 1).unwrap(),
                 )
-                .unwrap()
-            })
-            .collect();
+                .unwrap(),
+            );
+        }
+        let deadline = Instant::now() + Duration::from_secs(10);
+        let mut peers = (0..definitions.len()).map(|_| None).collect::<Vec<_>>();
+        while peers.iter().any(Option::is_none) {
+            for (slot, setup) in setups.iter_mut().enumerate() {
+                if peers[slot].is_some() {
+                    continue;
+                }
+                setup.poll().unwrap();
+                if slot > 0 && setup.manifest().is_some() {
+                    setup
+                        .provide_definition(std::sync::Arc::new(definitions[slot].clone()))
+                        .unwrap();
+                }
+                peers[slot] = setup.take_peer().unwrap();
+            }
+            assert!(Instant::now() < deadline, "casual setup timed out");
+            std::thread::sleep(Duration::from_millis(1));
+        }
+        let mut peers = peers.into_iter().map(Option::unwrap).collect::<Vec<_>>();
+        peers.sort_by_key(Peer::player);
+        drop(setups); // Gameplay has no setup connection or listener dependency.
+
         (
             Self {
                 endpoints,
@@ -304,21 +331,28 @@ fn casual_content_mismatches_cannot_start() {
             secondary: None,
         }])
         .unwrap();
-    let (mut mesh, mut peers) = Mesh::peers(&[original, painted]);
-    let now = Instant::now();
-    let mut rejected = false;
-    for step in 0..10 {
-        mesh.pump();
-        for peer in &mut peers {
-            if let Err(error) = peer.poll_at(now + Duration::from_millis(step * 100)) {
-                assert!(matches!(error, nfm_net::Error::ContentMismatch));
-                rejected = true;
-            }
-            assert!(!peer.started());
-            assert_eq!(peer.frame(), 0);
-        }
+    let mut host = Setup::host(
+        "127.0.0.1:0".parse().unwrap(),
+        None,
+        std::sync::Arc::new(original),
+        b"settings".to_vec(),
+        500,
+    )
+    .unwrap();
+    let mut guest = Setup::join(host.local_addr().unwrap(), None, None, 501).unwrap();
+    let deadline = Instant::now() + Duration::from_secs(5);
+    while guest.manifest().is_none() {
+        host.poll().unwrap();
+        guest.poll().unwrap();
+        assert!(Instant::now() < deadline);
+        std::thread::sleep(Duration::from_millis(1));
     }
-    assert!(rejected);
+    assert!(matches!(
+        guest.provide_definition(std::sync::Arc::new(painted)),
+        Err(nfm_net::Error::ContentMismatch)
+    ));
+    assert!(host.take_peer().unwrap().is_none());
+    assert!(guest.take_peer().unwrap().is_none());
 }
 
 #[test]

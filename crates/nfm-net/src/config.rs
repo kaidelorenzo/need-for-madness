@@ -2,39 +2,87 @@
 use nfm_sim::roster::PlayerCount;
 use std::net::SocketAddr;
 
-/// Explicit full-mesh endpoints in player-slot order, including this machine.
+/// Only the host selects race settings and roster size; joiners need its address.
 #[derive(Clone, Debug, PartialEq, Eq, serde::Deserialize)]
-#[serde(deny_unknown_fields)]
-pub struct Casual {
-    pub bind: SocketAddr,
-    pub player: u8,
-    pub peers: Vec<SocketAddr>,
-    /// Change between matches to reject packets from earlier races.
-    pub match_id: u64,
+#[serde(tag = "mode", rename_all = "snake_case", deny_unknown_fields)]
+pub enum Casual {
+    Host {
+        #[serde(default = "casual_bind")]
+        bind: SocketAddr,
+        players: PlayerCount,
+        #[serde(default)]
+        advertise: Option<SocketAddr>,
+    },
+    Join {
+        host: SocketAddr,
+        #[serde(default)]
+        bind: Option<SocketAddr>,
+        #[serde(default)]
+        advertise: Option<SocketAddr>,
+    },
+}
+fn casual_bind() -> SocketAddr {
+    SocketAddr::from(([0, 0, 0, 0], 7000))
 }
 impl Casual {
+    #[must_use]
+    pub fn receives_settings(&self) -> bool {
+        matches!(self, Self::Join { .. })
+    }
+    #[must_use]
+    pub fn humans(&self) -> Option<PlayerCount> {
+        if let Self::Host { players, .. } = self {
+            Some(*players)
+        } else {
+            None
+        }
+    }
     /// # Errors
-    /// Rejects ambiguous slots, invalid endpoints and invalid rosters.
-    pub fn validate(&self) -> Result<PlayerCount, &'static str> {
-        let players =
-            PlayerCount::new(self.peers.len()).map_err(|_| "casual needs 2..256 peers")?;
-        if players.get() < 2 || usize::from(self.player) >= players.get() {
-            return Err("casual needs 2..256 peers and a valid local player slot");
-        }
-        if self.bind.port() == 0
-            || self.peers.iter().enumerate().any(|(index, address)| {
-                address.port() == 0
-                    || address.ip().is_unspecified()
-                    || address.ip().is_multicast()
-                    || address.is_ipv4() != self.bind.is_ipv4()
-                    || self.peers[..index].contains(address)
-            })
+    /// Rejects invalid rosters, unreachable invitations and incompatible endpoint families.
+    pub fn validate(&self) -> Result<(), &'static str> {
+        let (bind, advertise) = match *self {
+            Self::Host {
+                bind,
+                players,
+                advertise,
+            } => {
+                if players.get() < 2 {
+                    return Err("casual hosting needs 2..256 humans");
+                }
+                (bind, advertise)
+            }
+            Self::Join {
+                host,
+                bind,
+                advertise,
+            } => {
+                if !reachable(host) {
+                    return Err("casual join needs a reachable host address");
+                }
+                let bind = bind.unwrap_or_else(|| unspecified(host));
+                if bind.is_ipv4() != host.is_ipv4() {
+                    return Err("bind and host address families must match");
+                }
+                (bind, advertise)
+            }
+        };
+        if bind.ip().is_multicast()
+            || advertise
+                .is_some_and(|address| !reachable(address) || address.is_ipv4() != bind.is_ipv4())
         {
-            return Err(
-                "casual needs a nonzero bind port and unique reachable peer addresses in the same address family",
-            );
+            return Err("advertise must be reachable and match the bind address family");
         }
-        Ok(players)
+        Ok(())
+    }
+}
+pub(crate) fn reachable(address: SocketAddr) -> bool {
+    address.port() != 0 && !address.ip().is_unspecified() && !address.ip().is_multicast()
+}
+pub(crate) fn unspecified(address: SocketAddr) -> SocketAddr {
+    if address.is_ipv4() {
+        SocketAddr::from(([0, 0, 0, 0], 0))
+    } else {
+        SocketAddr::from(([0; 8], 0))
     }
 }
 #[derive(Clone, Copy, Debug, Default, PartialEq, Eq, serde::Serialize, serde::Deserialize)]

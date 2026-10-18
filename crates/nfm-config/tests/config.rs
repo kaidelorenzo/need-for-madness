@@ -7,25 +7,38 @@ use std::path::Path;
 fn casual_configuration_is_explicit_and_excludes_other_connection_modes() {
     let source = r#"
 [client.casual]
+mode = "host"
 bind = "0.0.0.0:7000"
-player = 0
-match_id = 42
-peers = ["127.0.0.1:7000", "127.0.0.1:7001"]
+players = 7
 "#;
     let config = Config::parse(source).unwrap();
-    assert_eq!(config.client.casual.unwrap().validate().unwrap().get(), 2);
+    assert_eq!(config.client.casual.unwrap().humans().unwrap().get(), 7);
     for invalid in [
-        source.replace("player = 0", "player = 2"),
-        source.replace("0.0.0.0:7000", "0.0.0.0:0"),
-        source.replace("7001", "7000"),
-        source.replace("127.0.0.1:7001", "0.0.0.0:7001"),
-        source.replace("127.0.0.1:7001", "[::1]:7001"),
-        source.replace("player = 0", "player = 0\ntypo = 1"),
+        source.replace("players = 7", "players = 1"),
+        source.replace("players = 7", "players = 257"),
+        source.replace("players = 7", "players = 7\nplayer = 0"),
+        source.replace("players = 7", "players = 7\nmatch_id = 1"),
+        source.replace("players = 7", "players = 7\npeers = []"),
+        source.replace("players = 7", "players = 7\nadvertise = '0.0.0.0:7000'"),
         format!("[client]\nconnect = '127.0.0.1:3456'\n{source}"),
         format!("[client]\nplayers = 2\n{source}"),
+        "[client.casual]\nmode='join'\nhost='0.0.0.0:7000'".into(),
+        "[client.casual]\nmode='join'\nhost='127.0.0.1:7000'\nbind='[::]:0'".into(),
     ] {
         assert!(Config::parse(&invalid).is_err(), "{invalid}");
     }
+    let source = "[client.casual]\nmode='join'\nhost='127.0.0.1:7000'";
+    assert!(
+        Config::parse_client(source)
+            .unwrap()
+            .client
+            .casual
+            .unwrap()
+            .receives_settings()
+    );
+    let stale = format!("[race]\nbots=256\n{source}");
+    assert!(Config::parse_client(&stale).is_ok());
+    assert!(Config::parse(&stale).is_err());
 }
 
 #[test]
@@ -126,8 +139,8 @@ fn defaults_and_repository_examples_load() {
         "examples/races/client.toml",
         "examples/races/solo.toml",
         "examples/races/offline.toml",
-        "examples/races/casual-1.toml",
-        "examples/races/casual-2.toml",
+        "examples/races/casual-host.toml",
+        "examples/races/casual-join.toml",
         "examples/races/casual-seven.toml",
     ] {
         let config = Config::load(
@@ -137,7 +150,10 @@ fn defaults_and_repository_examples_load() {
         )
         .unwrap();
         let players = if let Some(casual) = config.client.casual {
-            casual.validate().unwrap()
+            casual.validate().unwrap();
+            casual
+                .humans()
+                .unwrap_or(nfm_sim::roster::PlayerCount::new(2).unwrap())
         } else if config.client.connect.is_some() {
             config.server.players
         } else {
