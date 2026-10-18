@@ -134,7 +134,7 @@ fn repair_restores_geometry_and_damage_preserving_power_and_respecting_limits() 
     assert_eq!(simulation.snapshot().cars[0].physics.hitmag, 2000);
 }
 #[test]
-fn elimination_and_draw_results_use_stable_player_ids() {
+fn elimination_results_award_a_winner_even_when_the_last_cars_tie() {
     let mut simulation = Simulation::new(empty_track());
     car(&mut simulation, 1, |_, dynamics, _| dynamics.dest = true);
     neutral(&mut simulation);
@@ -154,7 +154,14 @@ fn elimination_and_draw_results_use_stable_player_ids() {
         car(&mut draw, id, |_, dynamics, _| dynamics.dest = true);
     }
     neutral(&mut draw);
-    assert_eq!(draw.snapshot().race.outcome, Outcome::Draw);
+    let result = draw.snapshot();
+    assert_eq!(
+        result.race.outcome,
+        Outcome::Won {
+            player: result.race.standings[0],
+            by: Victory::Elimination
+        }
+    );
 }
 #[test]
 fn wasted_cars_place_by_survival_time_and_replay_the_same_order() {
@@ -206,11 +213,17 @@ fn simultaneous_eliminations_keep_stable_placings_as_wrecks_move() {
             progress.completed_laps = u8::try_from(id).unwrap();
         });
     }
+    let before = simulation.snapshot();
     neutral(&mut simulation);
+    let after = simulation.snapshot();
+    let tied_order = after.race.standings[2..].to_vec();
+    simulation.restore(&before);
+    neutral(&mut simulation);
+    assert_eq!(simulation.snapshot(), after);
     for tick in 0..3 {
         assert_eq!(
             &simulation.snapshot().race.standings[2..],
-            &[PlayerId(0), PlayerId(1)]
+            tied_order.as_slice()
         );
         car(&mut simulation, 0, |body, _, _| body.z = -10_000.0);
         car(&mut simulation, 1, |body, _, progress| {
@@ -218,6 +231,45 @@ fn simultaneous_eliminations_keep_stable_placings_as_wrecks_move() {
             progress.completed_laps = tick;
         });
         neutral(&mut simulation);
+    }
+}
+#[test]
+fn tied_finishes_and_eliminations_can_choose_either_player_and_replay_identically() {
+    for finish in [false, true] {
+        let mut winners = [false; 2];
+        for seed in 0..32 {
+            let mut simulation = Simulation::new(empty_track());
+            simulation.world.resource_mut::<SimulationRandom>().0 = PhysicsRandom::new(seed);
+            for id in 0..2 {
+                car(&mut simulation, id, |_, dynamics, progress| {
+                    if finish {
+                        progress.finished_at = Some(0);
+                    } else {
+                        dynamics.dest = true;
+                    }
+                });
+            }
+            let before = simulation.snapshot();
+            neutral(&mut simulation);
+            let after = simulation.snapshot();
+            let winner = after.race.standings[0];
+            assert_eq!(
+                after.race.outcome,
+                Outcome::Won {
+                    player: winner,
+                    by: if finish {
+                        Victory::Race
+                    } else {
+                        Victory::Elimination
+                    },
+                }
+            );
+            winners[usize::from(winner.0)] = true;
+            simulation.restore(&before);
+            neutral(&mut simulation);
+            assert_eq!(simulation.snapshot(), after);
+        }
+        assert_eq!(winners, [true, true]);
     }
 }
 #[test]

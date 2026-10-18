@@ -43,7 +43,9 @@ pub struct RaceState {
     pub outcome: Outcome,
 }
 
-use crate::components::{FixedStep, IntegrationState, VehicleBody, VehiclePhysics};
+use crate::components::{
+    FixedStep, IntegrationState, SimulationRandom, VehicleBody, VehiclePhysics,
+};
 use crate::{
     legacy_physics::{Body, VehicleDynamics},
     race::{Axis, CarRoster, Checkpoint, Frame, Progress, Track},
@@ -146,6 +148,7 @@ pub(crate) fn finish_stunts(
 pub(crate) fn update_results(
     frame: Res<Frame>,
     track: Res<Track>,
+    mut random: ResMut<SimulationRandom>,
     mut state: ResMut<RaceState>,
     mut cars: Query<(
         &crate::race::PlayerId,
@@ -177,15 +180,33 @@ pub(crate) fn update_results(
             eliminated.is_some(),
             finish.is_none(),
             finish.unwrap_or(u32::MAX),
-            // Surviving longer earns a better elimination placing. Wrecks
-            // keep that placing even as their bodies continue moving; equal
-            // elimination ticks are resolved by the stable player ID below.
+            // Preserve the already drawn order of tied wrecks as they move.
             std::cmp::Reverse(eliminated.unwrap_or(0)),
             std::cmp::Reverse(if eliminated.is_none() { *clear } else { 0 }),
             if eliminated.is_none() { *distance } else { 0 },
+            if eliminated.is_some() {
+                state.standings.iter().position(|player| player == id)
+            } else {
+                None
+            },
             *id,
         )
     });
+    // Draw only when a tied result first occurs. Standings and RNG are both
+    // snapshotted, so replay draws identically and later ticks keep the order.
+    for tied in entries.chunk_by_mut(|a, b| (a.1, a.2) == (b.1, b.2)) {
+        if tied[0].1.or(tied[0].2) == Some(frame.0) {
+            // Canonicalize before drawing, independent of ECS query order or
+            // the racers' previous positions. Fisher-Yates also handles >2 ties.
+            tied.sort_by_key(|entry| entry.0);
+            for index in (1..tied.len()).rev() {
+                // adapted_random is in [0, 1), so this is in 0..=index.
+                #[allow(clippy::cast_sign_loss)]
+                let other = (random.adapted_random() * (index + 1) as f64) as usize;
+                tied.swap(index, other);
+            }
+        }
+    }
     state.standings = entries.iter().map(|entry| entry.0).collect();
     if state.outcome != Outcome::Racing {
         return;
@@ -201,7 +222,12 @@ pub(crate) fn update_results(
             .filter(|entry| entry.2.is_none())
             .collect::<Vec<_>>();
         if alive.is_empty() {
-            state.outcome = Outcome::Draw;
+            if let Some(winner) = entries.first() {
+                state.outcome = Outcome::Won {
+                    player: winner.0,
+                    by: Victory::Elimination,
+                };
+            }
         } else if alive.len() == 1 && entries.len() > 1 {
             state.outcome = Outcome::Won {
                 player: alive[0].0,

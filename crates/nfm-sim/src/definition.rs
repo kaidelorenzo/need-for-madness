@@ -196,7 +196,7 @@ impl RaceDefinition {
     }
     fn hash(&self) -> [u8; 32] {
         let mut hash = ContentHash(blake3::Hasher::new());
-        hash.bytes(b"NFM race content v6");
+        hash.bytes(b"NFM race content v7");
         if self.bot_count() != 0 {
             hash.bytes(b"AI driver v2");
             hash.count(self.humans().get());

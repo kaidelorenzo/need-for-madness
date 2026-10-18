@@ -99,8 +99,9 @@ only after the server verifies the result; network delivery continues so all
 clients can finish reconciling. Escape and fullscreen controls remain available.
 
 Wasted cars fall behind surviving cars in the placings. Among wasted cars, those
-eliminated later place higher; simultaneous eliminations use player ID to break
-ties. A draw occurs when no cars survive and nobody has finished the race.
+eliminated later place higher. Same-tick finishes and eliminations use a seeded
+random draw to break ties, including choosing a winner when the last cars are
+wasted together. Every client and rollback replay reproduces the same draw.
 
 Race snapshots also drive disposable modern effects: impacts emit sparks, skids
 lift dust, repairs release a cyan pulse, and destroyed cars emit fire and smoke.
