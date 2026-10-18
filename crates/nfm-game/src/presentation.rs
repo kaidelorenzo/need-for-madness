@@ -80,8 +80,6 @@ impl Plugin for PresentationPlugin {
                 camera::controls,
                 camera::update,
                 follow_atmosphere,
-                navigation::update,
-                nameplates::update,
                 standings::update,
                 power::update,
                 network::toggle,
@@ -91,6 +89,16 @@ impl Plugin for PresentationPlugin {
             )
                 .chain()
                 .after(RaceSystems::Load)
+                .run_if(resource_exists::<Race>),
+        );
+        // World-to-screen projection must use this frame's window size. Bevy
+        // updates camera projection in PostUpdate, after our camera motion.
+        app.add_systems(
+            PostUpdate,
+            (navigation::update, nameplates::update)
+                .after(bevy::camera::CameraUpdateSystems)
+                .before(bevy::ui::UiSystems::Prepare)
+                .before(bevy::camera::visibility::VisibilitySystems::VisibilityPropagate)
                 .run_if(resource_exists::<Race>),
         );
     }

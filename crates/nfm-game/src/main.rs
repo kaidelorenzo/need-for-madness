@@ -47,6 +47,8 @@ fn main() -> Result<AppExit, Box<dyn std::error::Error>> {
                     display.fullscreen,
                     bevy::window::MonitorSelection::Primary,
                 ),
+                // Avoid a queue of old-size frames during fullscreen/resize changes.
+                desired_maximum_frame_latency: std::num::NonZero::new(1),
                 ..default()
             }),
             ..default()

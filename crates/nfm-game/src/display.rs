@@ -21,7 +21,12 @@ impl Plugin for DisplayPlugin {
     fn build(&self, app: &mut App) {
         app.add_systems(Startup, setup)
             .add_systems(Update, toggle_fullscreen)
-            .add_systems(PostUpdate, adapt.before(bevy::ui::UiSystems::Layout));
+            .add_systems(
+                PostUpdate,
+                adapt
+                    .before(bevy::camera::CameraUpdateSystems)
+                    .before(bevy::ui::UiSystems::Prepare),
+            );
     }
 }
 #[derive(Component)]

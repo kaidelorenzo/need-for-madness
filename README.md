@@ -254,6 +254,9 @@ when moving between monitors. UI pixels are logical pixels: at 200% scaling,
 scale override or second application zoom multiplier. Larger resolutions and
 arbitrary aspect ratios depend on the display/GPU and rendering cost. VSync
 targets the display refresh rate; `race.tick_hz` remains independent.
+The renderer requests a maximum of one queued GPU frame to reduce presentation
+latency during resizing and fullscreen changes. Projected HUD elements update
+after the camera's new dimensions and before UI layout in the same frame.
 
 The 3D view already fills the window: car sizes scale with viewport height and
 the camera adapts its horizontal field of view to the aspect ratio. DPI scaling
