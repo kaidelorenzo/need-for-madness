@@ -544,9 +544,12 @@ made.
 ## Navigation and supercharge HUD
 
 `Tab` cycles **Checkpoint → Opponent → Off**. The camera-relative arrow points
-at the next required checkpoint or the closest surviving opponent (including
-bots), with a player label and distance in world metres. Opponent targeting
-retains its current choice until another is at least 10% closer. Both navigation
+along the authored race route toward the next required checkpoint, or at the
+closest surviving opponent (including bots), with a label and distance in world
+metres. Route guidance looks two waypoints ahead within the current checkpoint
+leg and locks onto its gate until cleared. It falls back to the gate on tracks
+without route markers; the label distinguishes route guidance from gate targeting.
+Opponent targeting retains its current choice until another is at least 10% closer. Both navigation
 and the power HUD follow the viewed car when spectating.
 
 Set the initial navigation mode locally:

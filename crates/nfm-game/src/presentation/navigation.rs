@@ -1,4 +1,5 @@
 //! A local camera-relative compass. Target selection never affects driving.
+mod route;
 use super::{AuxiliaryHud, RaceCamera, world_position};
 use crate::race::Race;
 use bevy::prelude::*;
@@ -10,6 +11,7 @@ pub(crate) struct NavigationSettings {
     mode: Navigation,
     opponent: Option<usize>,
     subject: Option<(usize, u32)>,
+    route: route::Guide,
 }
 impl NavigationSettings {
     pub(crate) fn new(mode: Navigation) -> Self {
@@ -133,18 +135,24 @@ pub(super) fn update(
     let subject = (viewed, race.current.race.restart.round);
     if settings.subject != Some(subject) {
         settings.opponent = None;
+        settings.route = route::Guide::default();
         settings.subject = Some(subject);
     }
     let car = &race.current.cars[viewed];
     let origin = Vec3::from_array(car.continuous_world_position()) * super::LEGACY_SCALE;
     let target = match settings.mode {
-        Navigation::Checkpoint => track
-            .next_checkpoint(&car.progress)
+        Navigation::Checkpoint => settings
+            .route
+            .target(&track, &car.progress, car.continuous_world_position())
             .filter(|_| car.progress.finished_at.is_none() && !race.is_finished())
-            .map(|gate| {
+            .map(|target| {
                 (
-                    world_position([gate.x, gate.y, gate.z]),
-                    format!("Checkpoint {}", car.progress.next_checkpoint + 1),
+                    world_position(target.position),
+                    format!(
+                        "{}Checkpoint {}",
+                        if target.checkpoint { "" } else { "Route · " },
+                        car.progress.next_checkpoint + 1
+                    ),
                 )
             }),
         Navigation::Opponent => {
