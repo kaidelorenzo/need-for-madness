@@ -31,6 +31,7 @@ impl SessionView for Session {
     fn diagnostics(&self) -> crate::diagnostics::Diagnostics {
         use crate::diagnostics::{Connection, Diagnostics, confirmation_lag};
         Diagnostics {
+            dropped_ticks: 0,
             connections: vec![Connection {
                 player: None,
                 ping_ms: self.inner.network_stats(0).ok().map(|stats| stats.ping),

@@ -110,6 +110,17 @@ impl Client {
     pub fn routing_stats(&self) -> RoutingStats {
         self.stats
     }
+    /// Connection diagnostics include proposal decisions owned by this client,
+    /// in addition to the GGRS session's transport and replay measurements.
+    #[must_use]
+    pub fn diagnostics(&self) -> Option<crate::diagnostics::Diagnostics> {
+        use crate::session::SessionView;
+        self.session.as_ref().map(|session| {
+            let mut diagnostics = session.diagnostics();
+            diagnostics.dropped_ticks = self.rejected_inputs();
+            diagnostics
+        })
+    }
     /// # Errors
     /// Reports I/O, content mismatches, disconnects, and GGRS desyncs.
     pub fn poll(&mut self) -> Result<()> {

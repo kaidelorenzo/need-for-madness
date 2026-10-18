@@ -28,7 +28,11 @@ WASD or arrows drive; Space is handbrake/air stunt control; M mutes/unmutes
 the soundtrack; N mutes/unmutes effects; Escape quits.
 A graphical session and Vulkan-capable driver are required for the game.
 The HUD shows power, damage, progress, standings, and the race result. Online
-races also show server RTT or per-peer RTT in casual mode. Measurements initially
+races also show server RTT or per-peer RTT in casual mode, plus dropped input
+ticks. This cumulative connection total counts server-rejected local proposals
+(late or conflicting), persists across race restarts, and stays zero in casual
+mode, which waits for inputs. It does not count dropped UDP packets or render
+frames. RTT measurements initially
 read `measuring…`; a stalled prediction window shows `Waiting for network inputs…`.
 `F3` expands confirmation lag, rollback count, and replayed ticks. RTT measures a
 network round trip; confirmation lag measures how far predicted simulation leads

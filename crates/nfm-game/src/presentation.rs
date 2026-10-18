@@ -796,9 +796,9 @@ fn hud(
     } else {
         "Local race".into()
     };
-    if let Some(session) = race.mode.session() {
+    if let Some(diagnostics) = race.mode.diagnostics() {
         status.push('\n');
-        status.push_str(&network::status(&session.diagnostics(), network.details));
+        status.push_str(&network::status(&diagnostics, network.details));
     }
     if race.viewed_player() != player {
         let _ = write!(

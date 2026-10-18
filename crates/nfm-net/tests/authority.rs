@@ -164,6 +164,10 @@ fn late_proposal(accepted: bool) {
         assert!(client.session().unwrap().rollbacks() > 0);
     }
     assert_eq!(clients[1].rejected_inputs() > 0, !accepted);
+    assert_eq!(
+        clients[1].diagnostics().unwrap().dropped_ticks,
+        clients[1].rejected_inputs()
+    );
 }
 
 #[test]

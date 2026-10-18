@@ -11,6 +11,9 @@ pub struct Connection {
 #[derive(Clone, Debug, Default)]
 pub struct Diagnostics {
     pub connections: Vec<Connection>,
+    /// Unique local input proposals rejected by the authority, across race restarts.
+    /// Casual sessions never drop inputs and report zero.
+    pub dropped_ticks: u64,
     pub confirmation_lag_ms: u64,
     pub waiting: bool,
     pub rollbacks: u32,

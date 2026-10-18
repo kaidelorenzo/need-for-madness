@@ -70,6 +70,13 @@ impl Race {
 }
 
 impl Mode {
+    pub(super) fn diagnostics(&self) -> Option<nfm_net::diagnostics::Diagnostics> {
+        match self {
+            Self::Offline(_) => None,
+            Self::Online(client) => client.diagnostics(),
+            Self::Casual(peer) => Some(peer.diagnostics()),
+        }
+    }
     pub(super) fn session(&self) -> Option<&dyn SessionView> {
         match self {
             Self::Offline(_) => None,

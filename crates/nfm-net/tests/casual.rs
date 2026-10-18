@@ -200,6 +200,7 @@ fn prediction_stalls_preserve_the_first_captured_input_then_resume() {
     let stalled = peers[0].frame();
     let diagnostics = peers[0].diagnostics();
     assert!(diagnostics.waiting);
+    assert_eq!(diagnostics.dropped_ticks, 0);
     assert!(diagnostics.confirmation_lag_ms > 0);
     assert_eq!(diagnostics.connections.len(), 1);
     assert_eq!(diagnostics.connections[0].player, Some(1));

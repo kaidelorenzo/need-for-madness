@@ -154,6 +154,10 @@ prediction stalls, applied confirmation lag and replay counters. These are local
 presentation data, never rollback state. Unavailable RTT measurements remain
 unknown rather than displaying zero. The HUD shows ping and waiting status;
 F3 adds confirmation lag and replay details.
+`Client::diagnostics` also includes its cumulative server-rejected input tick
+count, shown in the normal HUD. Repeated receipts do not count a proposal twice;
+race restarts retain the counter. Casual sessions wait rather than reject inputs
+and report zero. Dropped ticks are distinct from UDP packet loss and replay work.
 
 ## Routing and wire format
 
