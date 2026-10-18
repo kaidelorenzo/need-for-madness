@@ -56,7 +56,9 @@ movement port still scales rates at their original expressions, preserving the
 source formula and branch order without retaining Java's integer truncation.
 
 The simulation has its own ECS world and schedule so the same implementation can
-run without a window, GPU, wall clock, or sockets. Presentation uses separate
+run without a window, GPU, wall clock, or sockets. Direct `Simulation::step`
+loops are unpaced and can advance an AI race as fast as the host permits while
+preserving the configured physics timestep. Presentation uses separate
 entities identified by stable `PlayerId`, never by simulation `Entity` handles.
 The coordinator forwards opaque GGRS messages in relay mode; it does not
 distribute transforms or replacement physics states.
@@ -184,11 +186,14 @@ Player slots select deterministic paint palettes, applied only to semantic paint
 channels while damaged vertex geometry continues to update normally.
 Track mesh construction gives later overlapping coplanar polygons a small visual
 layer offset, preserving RAD road markings without changing source geometry or
-ordinary collision. The checkpoint's authored ground bar is a cross-object
-decal: it retains the same geometric layer offset and uses the material depth
-bias intended for stable ordering over separately placed road meshes. Opaque
-horizontal surfaces also receive stable stage-order depth priorities, preventing
-separately placed road pieces from fighting where their geometry overlaps.
+ordinary collision. All opaque horizontal stage polygons—including road bases,
+road markings, starting markers, and checkpoint ground bars—use this same ground
+layer path. A world-space overlap pass follows authored polygon and stage-object
+order while placing larger supporting surfaces before smaller details. Ground
+artwork on objects declared by `chk(...)`, and explicit `gshadow` footprints,
+form the final overlay class. Every overlapping layer receives a small geometric
+offset. This prevents separately placed road pieces from fighting without
+material-order ladders or model-name, color, or coordinate exceptions.
 Rough-road objects are the exception: stage loading derives
 immutable wheel-support triangles from their original visible polygons, and the
 result is part of content agreement. Wheel child entities interpolate the snapshot steering angle and keep

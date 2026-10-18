@@ -268,6 +268,11 @@ cargo test --locked -p nfm-net
 cargo test --locked -p nfm-game # asset pipeline tests; no window
 ```
 
+Calling `Simulation::step` in a loop is unpaced: simulation time advances as
+fast as the host can execute ticks. `race.tick_hz` selects the physics timestep;
+it does not limit headless execution to real time and should not be raised to
+make a test finish sooner.
+
 Tests cover original content loading, independent Java physics/format fixtures,
 race rules, complete-state replay, and repairs and outcomes across GGRS rollback.
 UDP tests exercise direct/relay routes, loss/reordering, and prediction
