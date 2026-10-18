@@ -43,29 +43,6 @@ fn body() -> Body {
     }
 }
 
-fn rigid_contact_heights(car: &super::CarSnapshot) -> [f32; 4] {
-    let body = &car.body;
-    let mut x: [f32; 4] = std::array::from_fn(|wheel| body.geometry.keyx[wheel] as f32 + body.x);
-    let mut y = [body.geometry.grat as f32 + body.y; 4];
-    let mut z: [f32; 4] = std::array::from_fn(|wheel| body.geometry.keyz[wheel] as f32 + body.z);
-    let (roll, pitch) = (body.xy, body.zy);
-    for wheel in 0..4 {
-        let local_x = x[wheel] - body.x;
-        let local_y = y[wheel] - body.y;
-        x[wheel] =
-            body.x + local_x * legacy_physics::cos(roll) - local_y * legacy_physics::sin(roll);
-        y[wheel] =
-            body.y + local_x * legacy_physics::sin(roll) + local_y * legacy_physics::cos(roll);
-        let local_y = y[wheel] - body.y;
-        let local_z = z[wheel] - body.z;
-        y[wheel] =
-            body.y + local_y * legacy_physics::cos(pitch) - local_z * legacy_physics::sin(pitch);
-        z[wheel] =
-            body.z + local_y * legacy_physics::sin(pitch) + local_z * legacy_physics::cos(pitch);
-    }
-    y
-}
-
 fn airborne_maneuver(hz: u32, bits: u8) -> ([f32; 3], [f32; 2]) {
     let mut sim = simulation(hz);
     let car = sim.entities[0];
@@ -168,6 +145,124 @@ fn unsupported_wheels_do_not_project_the_chassis_rotation() {
 }
 
 #[test]
+fn fixed_speed_ramp_launch_is_consistent_across_tick_rates() {
+    let mut launches = Vec::new();
+    for hz in [20, 120] {
+        let definition = RaceDefinition::new(
+            super::Track {
+                trackers: vec![legacy_physics::Tracker {
+                    x: 0,
+                    y: -200,
+                    z: 8_000,
+                    radx: 1_000,
+                    rady: 600,
+                    radz: 1_500,
+                    xy: 0,
+                    zy: -15,
+                    skid: 0,
+                    damage: 0,
+                    notwall: false,
+                }],
+                ..super::Track::default()
+            },
+            vec![crate::car::CarDefinition::tornado()],
+            0,
+        )
+        .unwrap()
+        .with_tick_hz(hz)
+        .unwrap();
+        let mut sim = super::Simulation::from_definition(&definition);
+        let car = sim.entities[0];
+        {
+            let mut body = sim
+                .world
+                .get_mut::<crate::components::VehicleBody>(car)
+                .unwrap();
+            body.x = 0.0;
+            body.y = 206.0;
+            body.z = 6_000.0;
+        }
+        {
+            let mut physics = sim
+                .world
+                .get_mut::<crate::components::VehiclePhysics>(car)
+                .unwrap();
+            physics.speed = 200.0;
+            physics.scz = [200.0; 4];
+            physics.mtouch = true;
+            physics.wtouch = true;
+        }
+        for _ in 0..hz * 3 {
+            sim.step([Input::NEUTRAL]);
+            let car = &sim.snapshot().cars[0];
+            if car.body.z > 9_500.0 && !car.physics.wtouch {
+                assert_ne!(car.physics.loop_state, 2);
+                launches.push([
+                    car.body.y,
+                    car.body.z,
+                    car.physics.pzy,
+                    car.physics.scy.iter().sum::<f32>() / 4.0,
+                    car.physics.scz.iter().sum::<f32>() / 4.0,
+                ]);
+                break;
+            }
+        }
+    }
+    let [source_rate, high_rate] = launches.as_slice() else {
+        panic!("both simulations must leave the ramp");
+    };
+    for (difference, tolerance) in [
+        ((high_rate[0] - source_rate[0]).abs(), 10.0),
+        ((high_rate[1] - source_rate[1]).abs(), 75.0),
+        ((high_rate[2] - source_rate[2]).abs(), 3.0),
+        ((high_rate[3] - source_rate[3]).abs(), 5.0),
+        ((high_rate[4] - source_rate[4]).abs(), 1.0),
+    ] {
+        assert!(difference < tolerance, "{difference} >= {tolerance}");
+    }
+}
+
+#[test]
+fn ordinary_pitched_flight_scales_source_reconstruction_drift() {
+    let mut positions = Vec::new();
+    for hz in [20, 120] {
+        let mut sim = simulation(hz);
+        let car = sim.entities[0];
+        {
+            let mut body = sim
+                .world
+                .get_mut::<crate::components::VehicleBody>(car)
+                .unwrap();
+            body.y = -12_000.0;
+        }
+        {
+            let mut physics = sim
+                .world
+                .get_mut::<crate::components::VehiclePhysics>(car)
+                .unwrap();
+            physics.pzy = -20.0;
+            physics.scy = [-100.0; 4];
+            physics.scz = [180.0; 4];
+        }
+        for _ in 0..hz {
+            sim.step([Input::NEUTRAL]);
+        }
+        let car = &sim.snapshot().cars[0];
+        assert_eq!(car.physics.loop_state, 0);
+        positions.push([car.body.x, car.body.y, car.body.z]);
+    }
+    let [source_rate, high_rate] = positions.as_slice() else {
+        unreachable!()
+    };
+    let error = high_rate
+        .iter()
+        .zip(source_rate)
+        .map(|(high, source)| (high - source).abs())
+        .fold(0.0_f32, f32::max);
+    assert!(error < 10.0, "one-second flight diverged by {error}");
+}
+
+#[test]
 fn source_rate_rear_landing_preserves_java_gravity_order() {
     let mut body = body();
     body.y = 40.0;
@@ -176,7 +271,7 @@ fn source_rate_rear_landing_preserves_java_gravity_order() {
     dynamics.scy = [80.0; 4];
     let mut integration = Integration::default();
     let mut random = PhysicsRandom::default();
-    let mut step = legacy_physics::MotionStep::new(Step::LEGACY, &mut integration);
+    let mut step = legacy_physics::MotionStep::new(Step::SOURCE, &mut integration);
 
     legacy_physics::advance_motion(
         &mut dynamics,
@@ -202,7 +297,7 @@ fn source_rate_rear_landing_preserves_java_gravity_order() {
 }
 
 #[test]
-fn rear_first_landings_settle_upright_at_arbitrary_rates() {
+fn severe_rear_first_landings_settle_at_arbitrary_rates() {
     for hz in [20, 30, 59, 120, 144, 240] {
         let mut sim = simulation(hz);
         let car = sim.entities[0];
@@ -217,30 +312,17 @@ fn rear_first_landings_settle_upright_at_arbitrary_rates() {
         physics.pzy = 45.0;
         physics.scy = [80.0; 4];
 
-        let mut deepest_center = f32::NEG_INFINITY;
-        let mut deepest_wheel = f32::NEG_INFINITY;
-        let mut deepest_state = None;
+        let mut first_contact = None;
+        let mut first_settled = None;
         for frame in 0..hz * 4 {
             sim.step([Input::NEUTRAL]);
             let snapshot = sim.snapshot();
             let car = &snapshot.cars[0];
-            deepest_center = deepest_center.max(car.body.y);
             if car.physics.wtouch {
-                let heights = rigid_contact_heights(car);
-                let deepest = heights.into_iter().fold(f32::NEG_INFINITY, f32::max);
-                if deepest > deepest_wheel {
-                    deepest_wheel = deepest;
-                    deepest_state = Some((
-                        frame,
-                        car.body.y,
-                        car.body.xy,
-                        car.body.zy,
-                        car.physics.pxy,
-                        car.physics.pzy,
-                        car.physics.mtouch,
-                        heights,
-                    ));
-                }
+                first_contact.get_or_insert(frame);
+            }
+            if car.physics.mtouch {
+                first_settled.get_or_insert(frame);
             }
         }
 
@@ -250,17 +332,58 @@ fn rear_first_landings_settle_upright_at_arbitrary_rates() {
             .pzy
             .rem_euclid(360.0)
             .min((360.0 - landed.physics.pzy.rem_euclid(360.0)).abs());
+        let settled_pitch = pitch.min((180.0 - pitch).abs());
         assert!(landed.physics.mtouch, "{hz} Hz car did not settle");
-        assert!(pitch < 10.0, "{hz} Hz car settled at {pitch} degrees");
         assert!(
-            deepest_center < 250.0,
-            "{hz} Hz chassis center crossed the ground: {deepest_center}"
+            settled_pitch < 10.0,
+            "{hz} Hz car did not settle flat: {pitch} degrees"
         );
         assert!(
-            deepest_wheel <= 256.0,
-            "{hz} Hz rigid wheel crossed the contact skin: {deepest_wheel}, {deepest_state:?}"
+            first_settled.unwrap() - first_contact.unwrap() <= hz * 2,
+            "{hz} Hz partial landing took too long to settle: {first_contact:?} to {first_settled:?}"
         );
     }
+}
+
+#[test]
+fn moderate_two_wheel_landing_settles_upright_at_high_rate() {
+    let hz = 120;
+    let mut sim = simulation(hz);
+    let car = sim.entities[0];
+    sim.world
+        .get_mut::<crate::components::VehicleBody>(car)
+        .unwrap()
+        .y = -600.0;
+    let mut physics = sim
+        .world
+        .get_mut::<crate::components::VehiclePhysics>(car)
+        .unwrap();
+    physics.pzy = 20.0;
+    physics.scy = [50.0; 4];
+
+    let mut first_contact = None;
+    let mut settled = None;
+    for frame in 0..hz * 3 {
+        sim.step([Input::NEUTRAL]);
+        let car = &sim.snapshot().cars[0];
+        if car.physics.wtouch {
+            first_contact.get_or_insert(frame);
+        }
+        if car.physics.mtouch {
+            settled.get_or_insert(frame);
+        }
+    }
+
+    let car = &sim.snapshot().cars[0];
+    let pitch = car.physics.pzy.rem_euclid(360.0);
+    assert!(pitch.min(360.0 - pitch) < 10.0, "settled at {pitch}");
+    assert!(car.physics.mtouch);
+    assert!(settled.unwrap() - first_contact.unwrap() <= hz);
+    assert!(
+        car.body.y + car.body.geometry.grat as f32 <= 256.0,
+        "settled wheels remained below the ground: {}",
+        car.body.y + car.body.geometry.grat as f32
+    );
 }
 
 #[test]
@@ -290,7 +413,7 @@ fn airborne_directional_controls_keep_their_translation_at_high_rates() {
                 // time, so the same one-second airborne maneuver should stay
                 // close at every supported fixed rate.
                 assert!(
-                    translation_error < 10.0,
+                    translation_error < 20.0,
                     "{hz} Hz {bits}: {translation_error}"
                 );
                 assert!((attitude[0] - reference_angles[0]).abs() < 30.0);

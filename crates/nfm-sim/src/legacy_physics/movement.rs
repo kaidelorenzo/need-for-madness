@@ -81,9 +81,6 @@ pub struct Mad {
     pub scx: [f32; 4],
     pub scy: [f32; 4],
     pub scz: [f32; 4],
-    /// Airborne wheel points relative to the chassis. These are physical
-    /// solver state, not a fractional copy of the chassis position.
-    pub wheel_offsets: [[f32; 4]; 3],
     pub pxy: f32,
     pub pzy: f32,
     pub mtouch: bool,
@@ -146,7 +143,6 @@ impl Default for Mad {
             scx: [0.0; 4],
             scy: [0.0; 4],
             scz: [0.0; 4],
-            wheel_offsets: [[0.0; 4]; 3],
             pxy: 0.0,
             pzy: 0.0,
             mtouch: false,
@@ -323,7 +319,7 @@ impl Mad {
             &[],
             rng,
             &mut MotionStep::new(
-                crate::legacy_physics::Step::LEGACY,
+                crate::legacy_physics::Step::SOURCE,
                 &mut crate::legacy_physics::Integration::default(),
             ),
         )
@@ -562,11 +558,13 @@ impl Mad {
         rot(&mut x, &mut y, body.x, body.y, self.pxy);
         rot(&mut y, &mut z, body.y, body.z, self.pzy);
         rot(&mut x, &mut z, body.x, body.z, body.xz);
-        for k in 0..4 {
-            x[k] += self.wheel_offsets[0][k];
-            y[k] += self.wheel_offsets[1][k];
-            z[k] += self.wheel_offsets[2][k];
-        }
+        let passive_position =
+            reconstructed_position(body, grat, self.pxy, self.pzy, zyinv, &x, &y, &z);
+        let pose_drift = [
+            passive_position[0] - body.x,
+            passive_position[1] - body.y,
+            passive_position[2] - body.z,
+        ];
         let n15 = mean(self.scx) as i32;
         let n16 = mean(self.scz) as i32;
         for k in 0..4 {
@@ -612,7 +610,7 @@ impl Mad {
                 if self.skid != 2 {
                     self.skid = 1;
                 }
-                self.speed = if dt == 1.0 {
+                self.speed = if step.is_source_step() {
                     // Preserve Java's operation order at the authored rate.
                     self.speed - self.speed / 100.0
                 } else {
@@ -755,12 +753,10 @@ impl Mad {
             self.skid = 2;
         }
         let mut ground_count = 0;
-        let mut vertical_support = [false; 4];
         for k in 0..4 {
             let ground = surface_height(surfaces, x[k], z[k]);
             if touches_horizontal_surface(y[k], ground, self.scy[k]) {
                 ground_count += 1;
-                vertical_support[k] = true;
                 self.wtouch = true;
                 self.gtouch = true;
                 if !b3 && self.scy[k] != 7.0 * dt {
@@ -806,7 +802,6 @@ impl Mad {
                     {
                         handled[k] = true;
                         n55 += 1;
-                        vertical_support[k] = true;
                         self.wtouch = true;
                         self.gtouch = true;
                         y[k] = t.y as f32;
@@ -840,7 +835,6 @@ impl Mad {
                             n93 = t.z as f32;
                         }
                         if n93 > (t.z - 30) as f32 {
-                            vertical_support[k] = true;
                             if t.skid == 2 {
                                 n54 += 1;
                             } else {
@@ -877,7 +871,6 @@ impl Mad {
                             n98 = t.x as f32;
                         }
                         if n98 > (t.x - 30) as f32 {
-                            vertical_support[k] = true;
                             if t.skid == 2 {
                                 n54 += 1;
                             } else {
@@ -1038,30 +1031,21 @@ impl Mad {
             self.cntouch = 0;
             step.clear_ground_contact_time();
         }
-        body.y = mean(y) - grat as f32 * cos(self.pzy) * cos(self.pxy) + n6 * dt;
-        let n115 = if zyinv { -1 } else { 1 };
-        let mut xs = [0.0; 4];
-        let mut zs = [0.0; 4];
-        // Fold left-to-right like the source; do not average independently rounded terms.
-        for k in 0..4 {
-            xs[k] = body.geometry.keyx[k] as f32 * cos(body.xz);
-            zs[k] = (n115 * body.geometry.keyz[k]) as f32 * sin(body.xz);
+        let position = reconstructed_position(body, grat, self.pxy, self.pzy, zyinv, &x, &y, &z);
+        // The source reconstruction produces a small per-update translation
+        // from the model's off-center wheel anchors even without velocity or
+        // contact. It is an authored motion rate, unlike the contact projection
+        // already contained in `position`.
+        body.x = position[0] - pose_drift[0] * (1.0 - dt) + n4 * dt;
+        body.y = position[1] - pose_drift[1] * (1.0 - dt) + n6 * dt;
+        body.z = position[2] - pose_drift[2] * (1.0 - dt) + n5 * dt;
+        if !step.is_source_step() && ground_count != 0 && !self.mtouch {
+            let penetration = rigid_wheel_points(body, grat, self.pxy, self.pzy)
+                .into_iter()
+                .map(|[x, y, z]| y - surface_height(surfaces, x, z))
+                .fold(0.0_f32, f32::max);
+            body.y -= penetration.max(0.0);
         }
-        let bx = x[0] - xs[0] + zs[0] + x[1] - xs[1] + zs[1] + x[2] - xs[2] + zs[2] + x[3] - xs[3]
-            + zs[3];
-        body.x = bx / 4.0 + grat as f32 * sin(self.pxy) * cos(body.xz)
-            - grat as f32 * sin(self.pzy) * sin(body.xz)
-            + n4 * dt;
-        for k in 0..4 {
-            xs[k] = (n115 * body.geometry.keyz[k]) as f32 * cos(body.xz);
-            zs[k] = body.geometry.keyx[k] as f32 * sin(body.xz);
-        }
-        let bz = z[0] - xs[0] - zs[0] + z[1] - xs[1] - zs[1] + z[2] - xs[2] - zs[2] + z[3]
-            - xs[3]
-            - zs[3];
-        body.z = bz / 4.0 + grat as f32 * sin(self.pxy) * sin(body.xz)
-            - grat as f32 * sin(self.pzy) * cos(body.xz)
-            + n5 * dt;
         if self.speed.abs() > 10.0 || !self.mtouch {
             for (physical, visual) in [(self.pxy, &mut body.xy), (self.pzy, &mut body.zy)] {
                 if (physical - *visual).abs() >= 4.0 {
@@ -1116,22 +1100,6 @@ impl Mad {
             body.zy += rock_z * dt;
             body.xy += rock_x * dt;
         }
-        if !step.exact_legacy()
-            && (!self.mtouch || self.trcnt != 0)
-            && vertical_support.into_iter().any(|supported| supported)
-        {
-            // Java reconstructs the chassis from the mean of four independent
-            // wheel points. On short partial-landed steps that mean can put a
-            // rigidly rendered wheel below the surface even though its solver
-            // point was projected. Complete the unilateral position constraint
-            // against the final continuous pose used by presentation. The
-            // source-rate oracle path retains its reference reconstruction.
-            let penetration = rigid_wheel_points(body, grat, body.xy, body.zy)
-                .into_iter()
-                .map(|[x, y, z]| y - surface_height(surfaces, x, z))
-                .fold(0.0_f32, f32::max);
-            body.y -= penetration;
-        }
         if self.hitmag >= cd.maxmag && !self.dest {
             let destruction_time = step.add_destruction_time(dt);
             self.cntdest = destruction_time.min(7.0) as i32;
@@ -1140,28 +1108,6 @@ impl Mad {
             }
         } else if self.cntdest == 0 {
             step.clear_destruction_time();
-        }
-        if self.wtouch || self.mtouch {
-            self.wheel_offsets = [[0.0; 4]; 3];
-        } else {
-            // Retain the independently integrated airborne wheel points in
-            // the new chassis frame. Air-control translates that frame too.
-            for k in 0..4 {
-                x[k] += n4 * dt;
-                y[k] += n6 * dt;
-                z[k] += n5 * dt;
-            }
-            let mut base_x = std::array::from_fn(|k| body.geometry.keyx[k] as f32 + body.x);
-            let mut base_y = [grat as f32 + body.y; 4];
-            let mut base_z = std::array::from_fn(|k| body.geometry.keyz[k] as f32 + body.z);
-            rot(&mut base_x, &mut base_y, body.x, body.y, self.pxy);
-            rot(&mut base_y, &mut base_z, body.y, body.z, self.pzy);
-            rot(&mut base_x, &mut base_z, body.x, body.z, body.xz);
-            self.wheel_offsets = [
-                std::array::from_fn(|k| x[k] - base_x[k]),
-                std::array::from_fn(|k| y[k] - base_y[k]),
-                std::array::from_fn(|k| z[k] - base_z[k]),
-            ];
         }
         wall_contact
     }
@@ -1334,6 +1280,39 @@ fn approach(value: &mut f32, target: f32, step: f32) {
     }
 }
 
+fn reconstructed_position(
+    body: &Body,
+    grat: i32,
+    roll: f32,
+    pitch: f32,
+    zyinv: bool,
+    x: &[f32; 4],
+    y: &[f32; 4],
+    z: &[f32; 4],
+) -> [f32; 3] {
+    let reconstructed_y = mean(*y) - grat as f32 * cos(pitch) * cos(roll);
+    let n115 = if zyinv { -1 } else { 1 };
+    let mut xs = [0.0; 4];
+    let mut zs = [0.0; 4];
+    for k in 0..4 {
+        xs[k] = body.geometry.keyx[k] as f32 * cos(body.xz);
+        zs[k] = (n115 * body.geometry.keyz[k]) as f32 * sin(body.xz);
+    }
+    let bx =
+        x[0] - xs[0] + zs[0] + x[1] - xs[1] + zs[1] + x[2] - xs[2] + zs[2] + x[3] - xs[3] + zs[3];
+    let reconstructed_x =
+        bx / 4.0 + grat as f32 * sin(roll) * cos(body.xz) - grat as f32 * sin(pitch) * sin(body.xz);
+    for k in 0..4 {
+        xs[k] = (n115 * body.geometry.keyz[k]) as f32 * cos(body.xz);
+        zs[k] = body.geometry.keyx[k] as f32 * sin(body.xz);
+    }
+    let bz =
+        z[0] - xs[0] - zs[0] + z[1] - xs[1] - zs[1] + z[2] - xs[2] - zs[2] + z[3] - xs[3] - zs[3];
+    let reconstructed_z =
+        bz / 4.0 + grat as f32 * sin(roll) * sin(body.xz) - grat as f32 * sin(pitch) * cos(body.xz);
+    [reconstructed_x, reconstructed_y, reconstructed_z]
+}
+
 /// Use the source's five-unit skin to acquire approaching contact, while
 /// allowing separating wheels to leave it at any configured timestep.
 fn touches_horizontal_surface(position: f32, surface: f32, velocity: f32) -> bool {
@@ -1458,11 +1437,11 @@ impl Mad {
             }
         }
         positions[k] = boundary;
-        // At shorter timesteps, throttle can press a projected wheel back into
-        // the same wall by less than one source update's acceleration. Keep
-        // that as continuing contact rather than manufacturing another impact.
+        // Motion below one source update's maximum acceleration could not
+        // leave and re-enter this contact in Java. Treat it as continuing
+        // resting contact instead of manufacturing a higher-rate impact.
         let drive_step = cd.acelf.into_iter().fold(0.0_f32, f32::max);
-        let impact = step.exact_legacy() || speed.abs() > drive_step;
+        let impact = step.is_source_step() || speed.abs() > drive_step;
         let mut n66 = ((cos(self.pxy).abs() + cos(self.pzy).abs()) / 4.0).min(0.3);
         if grounded {
             n66 = 0.0;
@@ -1474,17 +1453,16 @@ impl Mad {
             }
             let force = -(sign as f32) * (speed * n67 * t.damage as f32).abs();
             self.reg_horizontal(k, force, body, cd, rng, z_axis);
-            if step.exact_legacy() {
+            if step.is_source_step() {
                 if z_axis {
                     self.scz[k] -= sign as f32 * (speed * n67).abs();
                 } else {
                     self.scx[k] -= sign as f32 * (speed * n67).abs();
                 }
             } else {
-                // A shorter tick can discover the leading wheels before the
-                // rest of the rigid chassis reaches the same wall. Resolve the
-                // complete normal-velocity constraint for this one impact so
-                // the remaining wheels do not manufacture extra impacts.
+                // Resolve the rigid chassis's complete inward normal velocity.
+                // Otherwise its trailing wheel points manufacture additional
+                // impacts that the coarser source update observes together.
                 let velocities = if z_axis { &mut self.scz } else { &mut self.scx };
                 for velocity in velocities {
                     let inward = if sign < 0 {

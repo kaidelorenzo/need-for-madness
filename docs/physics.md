@@ -68,8 +68,8 @@ grouping of simulation ticks. Every configured tick is a complete update coverin
 `(1100 / 53) / tick_hz` legacy-frame units. This works for arbitrary supported rates such
 as 59 or 144 Hz as well as multiples of 30. Motion, acceleration, gravity, grip,
 air-control growth and angular rates use elapsed simulation time. The live
-chassis pose, steering, heading, wheel points, and stunt angles are continuous
-values, so small ticks never alternate between zero- and one-unit updates.
+chassis pose, steering, heading, and stunt angles are continuous values, so
+small ticks never alternate between zero- and one-unit updates.
 Authored stage/model data and discrete gameplay counters remain integral.
 
 Operations are classified by time semantics rather than uniformly multiplied by
@@ -82,10 +82,25 @@ contact is tested every configured tick. Collision projection, restitution,
 push/lift transfer, and deformation are discrete responses and are never scaled
 by elapsed time. A higher-rate simulation observes the collision sooner and at
 shallower penetration, then applies the same complete response as the source.
-This rule also applies to horizontal ground, sloped tracker, and vertical wall
-contact; only forces and rates outside collision resolution use elapsed time.
+This rule also applies to horizontal ground and sloped trackers; only forces and
+rates outside collision resolution use elapsed time. Configured-step wall
+contact resolves the complete rigid chassis normal velocity when its first wheel
+hits. Inward motion smaller than the acceleration possible during one source
+update remains resting contact, rather than becoming an impact Java could not
+have observed. The direct source-step path retains Java's per-wheel operation
+order for oracle comparison.
 Grip uses continuous heading change per unit time rather than a difference
 between adjacent quantized snapshots.
+
+Java represents a sloped tracker by rotating each wheel into the tracker's local
+two-dimensional frame. Penetration is the local collision-axis distance beyond
+the plane. The solver subtracts that distance, divided by Java's angle-dependent
+softness, from the wheel's vertical velocity; clamps the local wheel coordinate
+to the plane; and rotates the point back into world space. The port preserves
+that ordering and formula. It deliberately does not multiply the response by
+the tick duration: it is collision projection/restitution, not a force applied
+over time. Shorter ticks naturally produce a smaller correction because they
+detect a shallower penetration.
 
 Authored random pulses are evaluated on every configured tick. Their probability
 is converted from the source's per-update probability to an equal elapsed-time
@@ -93,14 +108,18 @@ rate, while dependent random draws remain on the deterministic rollback stream.
 There is no separate legacy event clock. Stunt travel,
 landing/capsize/destruction timers, power decay, contact stabilization, motion
 heading, and chassis alignment advance from elapsed time every tick.
-Grounded wheel displacement is solved as a rigid constraint every tick; airborne
-displacement is continuous, so crossing a configured tick boundary cannot snap
-the chassis or camera.
-During the source landing phase at configured rates, the final
-continuous chassis pose also receives a unilateral vertical projection against
-the same horizontal support geometry. This closes the mismatch between Java's
-mean of four independently projected wheel points and the rigid model rendered
-by Bevy, without changing the source-rate oracle path or ordinary grounded travel.
+Contact-derived angular response aligns the chassis over elapsed time, while
+airborne displacement remains continuous at arbitrary update rates.
+The four wheel points are local values reconstructed and discarded during every
+update, as in `Mad.drive`; the simulation does not retain a second hidden set of
+wheel positions beside the authoritative chassis pose. The original
+reconstruction creates a small translation from the model's off-center wheel
+anchors even without velocity or contact. That per-update translation is an
+authored motion rate, so the adapter applies it over elapsed time rather than
+once per configured tick. Contact projection remains immediate. During a
+partial landing, reconstruction also enforces the modern rough-road mesh's
+unilateral support constraint using physical wheel angles. Presentation angles
+never feed back into wheel contact or authoritative chassis position.
 The source's five-unit horizontal contact skin is preserved,
 but only approaching wheels acquire contact within it; separating wheels leave
 the skin immediately at every configured rate. This keeps short ticks from
@@ -117,8 +136,8 @@ initializing the race delay near 47 ms. The modern engine uses that stable targe
 and does not reproduce the old wall-clock feedback loop.
 
 This is an adaptation of the original discrete solver, not a claim that different
-integration rates produce identical trajectories. Equal-time tests exercise 30,
-59, 60, 120, 144 and 240 Hz. They bound normal driving, handbrake handling,
+integration rates produce identical trajectories. Equal-time tests exercise 20,
+30, 59, 60, 120, 144 and 240 Hz. They bound normal driving, handbrake handling,
 braking, gravity, steering, wall escape and impact damage while preserving exact
 single-update Java fixtures. Airborne stunt and rollback tests cover the same mix of
 multiple and non-multiple rates.
@@ -198,11 +217,12 @@ the checkpoint/repair predicates extracted from `Mad.drive`. These cover the
 legacy integer divisions and float/double conversion points, including custom
 car boundary values and capsized mixed-car collisions.
 
-Fingerprint format v6 includes elapsed contact, stunt, destruction, and power
-timers in addition to every AI behavior instance’s memory and fractional
-integration state. The 2,000-tick practice regression fingerprint is updated
+Fingerprint format v7 includes elapsed contact, stunt, destruction, and power
+timers in addition to every AI behavior instance’s memory and the remaining
+elapsed-time integration state; it no longer serializes a duplicate set of
+airborne wheel positions. The 2,000-tick practice regression fingerprint is updated
 only after review of intentional solver changes; it is currently
-`12973579725674270075`.
+`4959065601238224594`.
 The stage-1 recording checks its human-only payload after every tick. AI tests
 compare complete state across GGRS replay and test race completion independently;
 they do not assert original-Java AI equivalence. Existing movement, RNG, damage,

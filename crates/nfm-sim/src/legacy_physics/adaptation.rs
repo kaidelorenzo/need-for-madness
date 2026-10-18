@@ -15,7 +15,7 @@ pub(crate) struct Step {
 }
 
 impl Step {
-    pub const LEGACY: Self = Self { scale: 1.0 };
+    pub const SOURCE: Self = Self { scale: 1.0 };
 
     pub fn at(hz: u32) -> Self {
         Self {
@@ -54,14 +54,14 @@ impl<'a> MotionStep<'a> {
         self.timing.scale
     }
 
-    pub fn exact_legacy(&self) -> bool {
+    pub fn is_source_step(&self) -> bool {
         self.timing.scale.to_bits() == 1.0_f32.to_bits()
     }
 
     /// Evaluate a source probability on every fixed tick while preserving its
     /// elapsed-time rate. `threshold` is Java's `random() > threshold` value.
     pub fn random_above(&self, rng: &mut super::PhysicsRandom, threshold: f64) -> bool {
-        if self.exact_legacy() {
+        if self.is_source_step() {
             return f64::from(rng.random()) > threshold;
         }
         // Medium.random has ten equally spaced results (0.0 through 0.9), so

@@ -1326,6 +1326,17 @@ fn is_checkpoint_model(polygons: &[nfm_sim::model::Polygon]) -> bool {
     polygons.iter().any(is_checkpoint_art)
 }
 
+fn placed_checkpoint_index(track: &Track, object: &nfm_sim::stage::PlacedObject) -> Option<usize> {
+    if !is_checkpoint_model(object.model.polygons()) {
+        return None;
+    }
+    track.checkpoints.iter().position(|checkpoint| {
+        checkpoint.x == object.position[0]
+            && checkpoint.y == object.position[1]
+            && checkpoint.z == object.position[2]
+    })
+}
+
 fn is_stage_ground_polygon(polygon: &nfm_sim::model::Polygon) -> bool {
     let Some(first) = polygon.vertices.first() else {
         return false;
@@ -1481,11 +1492,7 @@ fn spawn_original_track(
     let ground_decal_material = materials.add(ground_decal_material(track.objects.len()));
     for (object_index, object) in track.objects.iter().enumerate() {
         // Pointer identity is only a disposable render-cache key, never a simulation input.
-        let checkpoint_index = track.checkpoints.iter().position(|checkpoint| {
-            checkpoint.x == object.position[0]
-                && checkpoint.y == object.position[1]
-                && checkpoint.z == object.position[2]
-        });
+        let checkpoint_index = placed_checkpoint_index(track, object);
         let key = std::sync::Arc::as_ptr(&object.model) as usize;
         let checkpoint_model = is_checkpoint_model(object.model.polygons());
         let (surface_meshes, ground_mesh) = cache
@@ -1789,9 +1796,10 @@ mod camera_tests {
         checkpoint_ground_decal_mesh, coplanar_layers, coplanar_offsets, coplanar_overlaps,
         damage_fraction, follow_motion_yaw, follow_transform, glass_material,
         ground_decal_material, ground_material, has_surface, is_checkpoint_ground_decal,
-        is_finish_overlay, light_material, model_center, painted_color, polygon_center,
-        pose_rotation, rim_material, scenery_ground_mesh, stage_ground_material,
-        stage_ground_shadow_color, track_ground_mesh, track_mesh, weathered_color, wheel_rotation,
+        is_checkpoint_model, is_finish_overlay, light_material, model_center, painted_color,
+        placed_checkpoint_index, polygon_center, pose_rotation, rim_material, scenery_ground_mesh,
+        stage_ground_material, stage_ground_shadow_color, track_ground_mesh, track_mesh,
+        weathered_color, wheel_rotation,
     };
 
     #[test]
@@ -2202,6 +2210,35 @@ mod camera_tests {
         assert!(paved.polygons().iter().any(is_checkpoint_ground_decal));
         assert!(dirt.polygons().iter().any(is_checkpoint_ground_decal));
         assert!(!air.polygons().iter().any(is_checkpoint_ground_decal));
+    }
+
+    #[test]
+    fn stage_26_colocated_road_is_not_mistaken_for_a_checkpoint_decal() {
+        let track = nfm_content::Catalog::embedded().stage("26").unwrap();
+        let checkpoint_position = [-46_550, 250, 54_950];
+        let colocated = track
+            .objects
+            .iter()
+            .filter(|object| object.position == checkpoint_position)
+            .collect::<Vec<_>>();
+        assert_eq!(colocated.len(), 2, "stage fixture changed");
+        assert_eq!(
+            colocated
+                .iter()
+                .filter(|object| placed_checkpoint_index(&track, object).is_some())
+                .count(),
+            1,
+            "only the actual checkpoint model may own checkpoint overlays"
+        );
+        let road = colocated
+            .iter()
+            .find(|object| !is_checkpoint_model(object.model.polygons()))
+            .expect("stage 26 colocated road");
+        assert!(
+            road.model.polygons().iter().any(is_checkpoint_ground_decal),
+            "the road shares the decal's legacy shading and geometry metadata"
+        );
+        assert_eq!(placed_checkpoint_index(&track, road), None);
     }
 
     #[test]

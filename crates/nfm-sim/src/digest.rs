@@ -31,7 +31,7 @@ impl Digest {
     }
 }
 impl Snapshot {
-    /// Fingerprint protocol v6: every mutable simulation field, in canonical order.
+    /// Fingerprint protocol v7: every mutable simulation field, in canonical order.
     #[must_use]
     pub fn digest(&self) -> u64 {
         let mut d = Digest(0xcbf2_9ce4_8422_2325);
@@ -68,9 +68,6 @@ impl Snapshot {
                 d.float(n);
             }
             for n in m.scx.into_iter().chain(m.scy).chain(m.scz) {
-                d.float(n);
-            }
-            for n in m.wheel_offsets.into_iter().flatten() {
                 d.float(n);
             }
             for n in [

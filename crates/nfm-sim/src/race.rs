@@ -302,7 +302,7 @@ impl Simulation {
         world.insert_resource(SimulationRandom(PhysicsRandom::default()));
         world.insert_resource(Frame::default());
         world.insert_resource(TickRate(TICK_HZ));
-        world.insert_resource(FixedStep(crate::legacy_physics::Step::LEGACY));
+        world.insert_resource(FixedStep(crate::legacy_physics::Step::SOURCE));
         world.insert_resource(HumanCount(players.get()));
         world.init_resource::<crate::ai::Perception>();
         world.insert_resource(Controls(vec![Input::NEUTRAL; players.get()]));
@@ -391,7 +391,7 @@ impl Simulation {
     /// This is for source-parity fixtures and legacy update recordings. Runtime
     /// play should use [`Self::step`], which adapts to the configured fixed rate.
     pub fn step_legacy_reference(&mut self, inputs: impl AsRef<[Input]>) {
-        self.step_with_timing(inputs.as_ref(), crate::legacy_physics::Step::LEGACY);
+        self.step_with_timing(inputs.as_ref(), crate::legacy_physics::Step::SOURCE);
     }
     fn step_with_timing(&mut self, inputs: &[Input], timing: crate::legacy_physics::Step) {
         assert_eq!(

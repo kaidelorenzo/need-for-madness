@@ -2,9 +2,9 @@ use nfm_content::{Catalog, RaceOptions};
 use nfm_sim::{catalog::CAR_NAMES, race::Simulation, roster::PlayerCount};
 
 #[test]
-fn stage_26_ramp_launch_remains_effective_across_tick_rates() {
+fn stage_26_ramp_launch_without_tricks_is_consistent_across_tick_rates() {
     let mut launches = Vec::new();
-    for hz in [30, 120] {
+    for hz in [20, 120] {
         let definition = RaceOptions {
             stage: "26".into(),
             tick_hz: hz,
@@ -18,6 +18,7 @@ fn stage_26_ramp_launch_remains_effective_across_tick_rates() {
             let car = &simulation.snapshot().cars[0];
             if car.body.z >= 25_000.0 {
                 assert!(!car.physics.wtouch, "{hz} Hz car did not leave the ramp");
+                assert_ne!(car.physics.loop_state, 2, "{hz} Hz entered trick mode");
                 launches.push((
                     car.physics.scy.iter().sum::<f32>() / 4.0,
                     car.physics.scz.iter().sum::<f32>() / 4.0,
@@ -27,16 +28,20 @@ fn stage_26_ramp_launch_remains_effective_across_tick_rates() {
         }
     }
     assert_eq!(launches.len(), 2);
-    let [(vertical_30, forward_30), (vertical_120, forward_120)] = launches[..] else {
+    let [
+        (source_vertical, source_forward),
+        (high_vertical, high_forward),
+    ] = launches[..]
+    else {
         unreachable!()
     };
     assert!(
-        vertical_30 < -150.0 && vertical_120 < -150.0,
-        "ramp launch vertical velocity: 30 Hz {vertical_30}, 120 Hz {vertical_120}"
+        source_vertical < -150.0 && high_vertical < -150.0,
+        "ramp launch vertical velocity: 20 Hz {source_vertical}, 120 Hz {high_vertical}"
     );
     assert!(
-        (forward_120 / forward_30 - 1.0).abs() < 0.15,
-        "ramp launch forward velocity: 30 Hz {forward_30}, 120 Hz {forward_120}"
+        (high_forward / source_forward - 1.0).abs() < 0.15,
+        "ramp launch forward velocity: 20 Hz {source_forward}, 120 Hz {high_forward}"
     );
 }
 #[test]
@@ -163,7 +168,7 @@ fn recorded_original_inputs_replay_with_external_assets() {
     }
     let snapshot = original.snapshot();
     assert_eq!(snapshot.frame, 549);
-    assert_eq!(snapshot.digest(), 15_766_944_784_983_593_471);
+    assert_eq!(snapshot.digest(), 5_424_805_915_983_093_491);
 }
 
 #[test]
