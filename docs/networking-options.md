@@ -178,9 +178,15 @@ One coherent variant makes the server a predicting simulation too:
    decisions; a watermark alone cannot make missing guesses correct. Inputs, not physics
    snapshots, can remain the normal simulation traffic if all peers reproduce
    the same authoritative input history.
-5. Input aimed at a finalized tick cannot change it. A declared policy rejects it
-   or treats the newest held controls as a proposal for a future tick. Continuous
-   controls and one-shot actions need different treatment if we add the latter.
+5. Input aimed at a finalized tick cannot change it. The preferred cutoff policy
+   is to reject that input and notify its sender, rather than silently changing
+   its intended tick. Include the rejected input sequence/tick and the finalized
+   frontier in feedback. The sender reconciles against what the server actually
+   used; other clients must receive the same authoritative decisions, since they
+   may already have predicted or received the rejected input directly. Future
+   samples carry the current held controls; do not keep retrying a rejected old
+   tick. Continuous controls and one-shot actions need different treatment if we
+   add the latter.
 6. Only results from finalized simulation ticks become official. Presentations
    may show provisional progress without causing irreversible result side effects.
 7. Missing history, late joining and a failed state hash need a checkpoint/resync
@@ -190,6 +196,13 @@ This variant deliberately permits **bounded server rollback**. If the server
 must never rewind, use a forward-only authority with a separately defined
 applied-input policy and client state reconciliation instead. Those are two
 coherent alternatives, not interchangeable configurations of the same protocol.
+
+Apply the cutoff to individual input records, not indiscriminately to whole
+packets: one datagram may contain redundant old samples and valid newer samples.
+Rejecting a logical input is also different from ordinary UDP packet loss, for
+which the transport or redundant input batches normally attempt recovery. Sender
+feedback and final input decisions need reliable or repeated delivery; one
+unacknowledged rejection notification cannot establish agreement.
 
 An RTT-informed bound needs a maximum cap and stable changes. Different peers
 must never independently pick which ticks have become final. Larger bounds can
