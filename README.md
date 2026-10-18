@@ -204,7 +204,11 @@ Original WAV effects play through Bevy audio: the local car has engine/rev banks
 air and skid loops, plus impact, checkpoint, repair, power-up, and destruction
 sounds. Engine banks follow the original built-in car mapping; custom cars use
 bank 0. This is a new presentation controller, not a port of Java's audio logic.
-Effects are local to your car; nearby opponents do not yet have spatial audio.
+Local feedback stays centered. Nearby opponents have positional engine loops and
+collision sounds, with stereo panning and distance attenuation relative to the
+chase camera. Opponent engines follow predicted state in real time; collision
+sounds use confirmed state so rollback does not repeat them. This spatial mix is
+a modern addition: the Java engine controller plays the viewed car's engine.
 
 ```toml
 [client.effects]
