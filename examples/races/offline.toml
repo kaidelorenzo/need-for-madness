@@ -4,6 +4,15 @@ stage = "26"
 cars = ["2000tornados", "nimi", "formula7", "king", "radicalone"]
 bots = 4
 tick_hz = 120
+# Paint slots follow cars: human first, then bots. RGB channels are 0..255.
+# Empty schemes and omitted channels preserve the car's original colors.
+paint = [
+    {},
+    { primary = [237, 86, 75], secondary = [255, 205, 86] },
+    { primary = [76, 190, 119] },
+    { primary = [174, 101, 224], secondary = [89, 216, 221] },
+    { primary = [245, 128, 48] },
+]
 
 # Profiles apply in bot-slot order. A single profile would repeat for all bots.
 # First applicable goal/controller wins. Omit a capability to disable it.

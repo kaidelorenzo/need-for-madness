@@ -4,6 +4,84 @@ use nfm_net::config::Routing;
 use std::path::Path;
 
 #[test]
+fn paint_configuration_covers_shared_schemes_and_ordered_human_and_bot_slots() {
+    use nfm_sim::{definition::CarPaint, race::PlayerId, roster::PlayerCount};
+    let config = Config::parse(
+        r"
+[race]
+bots = 1
+paint = [{ primary = [240, 40, 80] }, { secondary = [20, 60, 100] }, {}]
+",
+    )
+    .unwrap();
+    assert_eq!(config.race.selection_humans().unwrap().get(), 2);
+    let selected = config.race.selection().unwrap();
+    assert_eq!(selected.paint(PlayerId(0)).primary, Some([240, 40, 80]));
+    assert_eq!(selected.paint(PlayerId(0)).secondary, None);
+    assert_eq!(selected.paint(PlayerId(1)).secondary, Some([20, 60, 100]));
+    assert_eq!(selected.paint(PlayerId(2)), CarPaint::default());
+    assert!(selected.for_humans(PlayerCount::new(3).unwrap()).is_err());
+
+    let shared = Config::parse("[race]\nbots = 1\npaint = [{primary = [1, 2, 3]}]").unwrap();
+    let negotiated = shared
+        .race
+        .selection()
+        .unwrap()
+        .for_humans(PlayerCount::new(3).unwrap())
+        .unwrap();
+    assert_eq!(
+        negotiated.fingerprint(),
+        shared
+            .race
+            .load(PlayerCount::new(3).unwrap())
+            .unwrap()
+            .fingerprint()
+    );
+    for id in 0..4 {
+        assert_eq!(negotiated.paint(PlayerId(id)).primary, Some([1, 2, 3]));
+    }
+}
+
+#[test]
+fn paint_is_validated_and_agreed_without_changing_physics() {
+    use nfm_sim::{race::Simulation, roster::PlayerCount};
+    let players = PlayerCount::new(2).unwrap();
+    let original = Config::default().race.load(players).unwrap();
+    let empty = Config::parse("[race]\npaint = [{}]")
+        .unwrap()
+        .race
+        .load(players)
+        .unwrap();
+    assert_eq!(original.fingerprint(), empty.fingerprint());
+    let painted = Config::parse("[race]\npaint = [{primary = [1, 2, 3]}]")
+        .unwrap()
+        .race
+        .load(players)
+        .unwrap();
+    assert_ne!(original.fingerprint(), painted.fingerprint());
+    let mut original_sim = Simulation::from_definition(&original);
+    let mut painted_sim = Simulation::from_definition(&painted);
+    for _ in 0..10 {
+        original_sim.step([nfm_sim::input::Input::NEUTRAL; 2]);
+        painted_sim.step([nfm_sim::input::Input::NEUTRAL; 2]);
+        assert_eq!(original_sim.snapshot(), painted_sim.snapshot());
+    }
+    for invalid in [
+        "paint = [{ primary = [256, 0, 0] }]",
+        "paint = [{ primary = [-1, 0, 0] }]",
+        "paint = [{ primary = [1, 2] }]",
+        "paint = [{ primary = 'red' }]",
+        "paint = [{ typo = [1, 2, 3] }]",
+        "cars = ['king', 'nimi']\npaint = [{}, {}, {}]",
+    ] {
+        assert!(
+            Config::parse(&format!("[race]\n{invalid}")).is_err(),
+            "{invalid}"
+        );
+    }
+}
+
+#[test]
 fn acceptance_window_is_bounded_independently_of_physics_rate() {
     assert_eq!(u16::from(Config::default().server.input_window_ms), 150);
     for ms in [0, 150, 250] {

@@ -2,7 +2,7 @@
 use crate::{
     car::CarDefinition,
     model::{Model, ModelError},
-    race::{Axis, Track},
+    race::{Axis, PlayerId, Track},
     roster::PlayerCount,
 };
 use std::sync::Arc;
@@ -11,6 +11,13 @@ use std::sync::Arc;
 pub enum Driver {
     Human,
     Ai,
+}
+/// Optional sRGB paint overrides. Fixed details, glass and rims retain authored colors.
+#[derive(Clone, Copy, Debug, Default, PartialEq, Eq, serde::Deserialize)]
+#[serde(default, deny_unknown_fields)]
+pub struct CarPaint {
+    pub primary: Option<[u8; 3]>,
+    pub secondary: Option<[u8; 3]>,
 }
 #[derive(Clone, Debug)]
 pub struct RaceDefinition {
@@ -22,6 +29,7 @@ pub struct RaceDefinition {
     drivers: Vec<Driver>,
     shared_car: bool,
     ai_profiles: Vec<Arc<crate::ai::config::Profile>>,
+    paint: Vec<CarPaint>,
 }
 impl RaceDefinition {
     /// # Errors
@@ -32,6 +40,7 @@ impl RaceDefinition {
             return Err(ModelError::new(0, "race needs laps and checkpoints"));
         }
         let mut definition = Self {
+            paint: Vec::new(),
             ai_profiles: Vec::new(),
             shared_car: cars.len() == 1,
             drivers: vec![Driver::Human; cars.len()],
@@ -112,6 +121,29 @@ impl RaceDefinition {
     pub fn ai_profiles(&self) -> &[Arc<crate::ai::config::Profile>] {
         &self.ai_profiles
     }
+    /// Omit paint for authored colors, repeat one scheme, or specify every slot.
+    /// # Errors
+    /// Rejects a paint list that differs from the roster size.
+    pub fn with_paint(mut self, paint: &[CarPaint]) -> Result<Self, ModelError> {
+        if paint.len() > 1 && paint.len() != self.cars.len() {
+            return Err(ModelError::new(0, "supply one paint scheme or one per car"));
+        }
+        self.paint = paint.to_vec();
+        self.fingerprint = self.hash();
+        Ok(self)
+    }
+    /// Resolved overrides for a validated roster slot; absent channels keep authored colors.
+    #[must_use]
+    pub fn paint(&self, player: PlayerId) -> CarPaint {
+        self.paint
+            .get(if self.paint.len() == 1 {
+                0
+            } else {
+                usize::from(player.0)
+            })
+            .copied()
+            .unwrap_or_default()
+    }
     #[must_use]
     pub fn drivers(&self) -> &[Driver] {
         &self.drivers
@@ -155,7 +187,8 @@ impl RaceDefinition {
                     .iter()
                     .map(|p| (**p).clone())
                     .collect::<Vec<_>>(),
-            )
+            )?
+            .with_paint(&self.paint)
     }
     /// Set the fixed simulation frequency, including the legacy timestep adaptation.
     /// # Errors
@@ -196,7 +229,7 @@ impl RaceDefinition {
     }
     fn hash(&self) -> [u8; 32] {
         let mut hash = ContentHash(blake3::Hasher::new());
-        hash.bytes(b"NFM race content v7");
+        hash.bytes(b"NFM race content v8");
         if self.bot_count() != 0 {
             hash.bytes(b"AI driver v2");
             hash.count(self.humans().get());
@@ -262,7 +295,8 @@ impl RaceDefinition {
             hash.model(&object.model);
         }
         hash.count(self.cars.len());
-        for car in &self.cars {
+        for (slot, car) in self.cars.iter().enumerate() {
+            hash.paint(self.paint(PlayerId(u8::try_from(slot).expect("validated roster"))));
             let spec = car.spec();
             hash.ints(spec.swits);
             for value in spec.acelf.into_iter().chain([
@@ -296,6 +330,14 @@ impl RaceDefinition {
 }
 struct ContentHash(blake3::Hasher);
 impl ContentHash {
+    fn paint(&mut self, paint: CarPaint) {
+        for color in [paint.primary, paint.secondary] {
+            self.int(i64::from(color.is_some()));
+            if let Some(color) = color {
+                self.bytes(&color);
+            }
+        }
+    }
     fn bytes(&mut self, bytes: &[u8]) {
         self.0.update(&(bytes.len() as u64).to_le_bytes());
         self.0.update(bytes);

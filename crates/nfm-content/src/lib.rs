@@ -131,6 +131,8 @@ pub struct RaceOptions {
     pub stage: String,
     /// One car for the entire roster, or one per player.
     pub cars: Vec<String>,
+    /// One paint scheme for the roster, or one per car; omitted channels keep authored colors.
+    pub paint: Vec<nfm_sim::definition::CarPaint>,
     /// Deterministic race seed.
     pub seed: u64,
     /// Deterministic AI cars, appended after the human slots.
@@ -153,6 +155,7 @@ impl Default for RaceOptions {
         Self {
             stage: "1".into(),
             cars: vec!["2000tornados".into()],
+            paint: Vec::new(),
             seed: 0,
             bots: 0,
             ai: Vec::new(),
@@ -166,12 +169,13 @@ impl Default for RaceOptions {
 impl RaceOptions {
     /// Human slots represented by this pre-join selection.
     /// # Errors
-    /// Rejects a multi-car list that cannot contain the configured bots and a human.
+    /// Rejects car/paint lists that cannot contain the configured bots and a human.
     pub fn selection_humans(&self) -> Result<PlayerCount> {
-        PlayerCount::new(if self.cars.len() == 1 {
+        let slots = self.cars.len().max(self.paint.len());
+        PlayerCount::new(if slots == 1 {
             1
         } else {
-            self.cars.len().saturating_sub(usize::from(self.bots))
+            slots.saturating_sub(usize::from(self.bots))
         })
         .map_err(Into::into)
     }
@@ -229,7 +233,8 @@ impl RaceOptions {
             definition
                 .with_tick_hz(self.tick_hz)?
                 .with_bots(usize::from(self.bots))?
-                .with_ai_profiles(&self.ai)?,
+                .with_ai_profiles(&self.ai)?
+                .with_paint(&self.paint)?,
         ))
     }
 }

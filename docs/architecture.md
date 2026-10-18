@@ -169,6 +169,12 @@ selection must specify every slot. `Simulation::from_definition` is the normal
 game/network entry point. Default simulation constructors retain the small
 procedural course for focused tests.
 
+`race.paint` supplies optional primary/secondary sRGB overrides, shared or per
+roster slot. `RaceDefinition` retains the selection across roster negotiation and
+hashes each slot's resolved overrides in the content agreement. Paint is immutable
+presentation data: it never changes model polygons, physics, or rollback state.
+Car mesh creation and damage/repair rebuilds use the same selected scheme.
+
 The private `CarRoster` resource supplies each car's own stats to driving and
 directed collision pairs. An attacker's stats determine its impulse; the
 receiver's stats determine its damage response, as in Java. Immutable models

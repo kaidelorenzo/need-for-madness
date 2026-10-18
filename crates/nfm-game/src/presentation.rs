@@ -16,7 +16,7 @@ use bevy::{
 };
 use camera_shake::ImpactShake;
 use nfm_sim::{
-    model::ModelSemantics,
+    definition::CarPaint,
     race::{PlayerId, Track},
 };
 
@@ -33,50 +33,6 @@ const COPLANAR_LAYER_HEIGHT: f32 = 0.04;
 const CAR_LIGHT_SURFACE_OFFSET: f32 = 0.01;
 const OVERLAY_PLANE_TOLERANCE: f32 = 0.05;
 const OVERLAP_SEPARATION_EPSILON: f32 = 0.0001;
-
-#[derive(Clone, Copy, Debug, PartialEq, Eq)]
-struct CarPaint {
-    primary: [u8; 3],
-    secondary: [u8; 3],
-}
-
-const PLAYER_PAINTS: [CarPaint; 7] = [
-    CarPaint {
-        primary: [237, 86, 75],
-        secondary: [255, 205, 86],
-    },
-    CarPaint {
-        primary: [76, 190, 119],
-        secondary: [50, 98, 168],
-    },
-    CarPaint {
-        primary: [174, 101, 224],
-        secondary: [89, 216, 221],
-    },
-    CarPaint {
-        primary: [245, 128, 48],
-        secondary: [76, 88, 107],
-    },
-    CarPaint {
-        primary: [238, 94, 159],
-        secondary: [105, 214, 197],
-    },
-    CarPaint {
-        primary: [230, 223, 211],
-        secondary: [61, 69, 83],
-    },
-    CarPaint {
-        primary: [247, 214, 62],
-        secondary: [51, 126, 196],
-    },
-];
-
-fn player_paint(player: PlayerId) -> Option<CarPaint> {
-    let index = usize::from(player.0);
-    index
-        .checked_sub(1)
-        .map(|index| PLAYER_PAINTS[index % PLAYER_PAINTS.len()])
-}
 
 fn scaled([x, y, z]: [i32; 3]) -> Vec3 {
     Vec3::new(x as f32, y as f32, z as f32) * LEGACY_SCALE
@@ -460,21 +416,13 @@ pub(super) fn sync_cars(
     }
     for car in &race.current.cars {
         if !present[usize::from(car.id.0)] {
-            let rims = race.definition.cars()[usize::from(car.id.0)]
-                .model()
-                .rim_style();
-            let semantics = race.definition.cars()[usize::from(car.id.0)]
-                .model()
-                .semantics();
-            let maximum_damage = race.definition.cars()[usize::from(car.id.0)].maximum_damage();
             spawn_car(
                 &mut commands,
                 &mut meshes,
                 &mut materials,
                 car,
-                rims,
-                semantics,
-                maximum_damage,
+                &race.definition.cars()[usize::from(car.id.0)],
+                race.definition.paint(car.id),
             );
         }
     }
@@ -484,18 +432,20 @@ fn spawn_car(
     meshes: &mut Assets<Mesh>,
     materials: &mut Assets<StandardMaterial>,
     snapshot: &nfm_sim::race::CarSnapshot,
-    rims: nfm_sim::model::RimStyle,
-    semantics: ModelSemantics,
-    maximum_damage: i32,
+    definition: &nfm_sim::car::CarDefinition,
+    paint: CarPaint,
 ) {
     let id = snapshot.id.0;
+    let rims = definition.model().rim_style();
+    let semantics = definition.model().semantics();
+    let maximum_damage = definition.maximum_damage();
     let surface_materials = car_surface_materials(materials);
     let tire = materials.add(Color::srgb(0.035, 0.035, 0.035));
     let rim = materials.add(rim_material(rims.color));
     let polygons = snapshot.body.polygons.clone();
     let damage = snapshot.physics.damage_magnitude();
     let wear = damage_fraction(damage, maximum_damage);
-    let surface_meshes = car_surface_meshes(meshes, &polygons, PlayerId(id), wear);
+    let surface_meshes = car_surface_meshes(meshes, &polygons, Some(paint), wear);
     commands
         .spawn((
             CarVisual(PlayerId(id)),
@@ -590,12 +540,11 @@ fn spawn_car(
 fn car_surface_meshes(
     meshes: &mut Assets<Mesh>,
     polygons: &[nfm_sim::model::Polygon],
-    player: PlayerId,
+    paint: Option<CarPaint>,
     wear: f32,
 ) -> [Option<Handle<Mesh>>; ModelSurface::COUNT] {
     ModelSurface::ALL.map(|surface| {
-        has_surface(polygons, surface)
-            .then(|| meshes.add(car_mesh(polygons, player_paint(player), surface, wear)))
+        has_surface(polygons, surface).then(|| meshes.add(car_mesh(polygons, paint, surface, wear)))
     })
 }
 
@@ -721,7 +670,12 @@ pub(super) fn present(
                 if let Some(handle) = &model.meshes[surface as usize]
                     && let Some(mut asset) = meshes.get_mut(handle)
                 {
-                    *asset = car_mesh(&new.body.polygons, player_paint(visual.0), surface, wear);
+                    *asset = car_mesh(
+                        &new.body.polygons,
+                        Some(race.definition.paint(visual.0)),
+                        surface,
+                        wear,
+                    );
                 }
             }
             model.polygons.clone_from(&new.body.polygons);
@@ -886,8 +840,8 @@ fn painted_color(polygon: &nfm_sim::model::Polygon, paint: Option<CarPaint>) -> 
     };
     match polygon.paint {
         nfm_sim::model::PaintChannel::Fixed => polygon.color,
-        nfm_sim::model::PaintChannel::Primary => paint.primary,
-        nfm_sim::model::PaintChannel::Secondary => paint.secondary,
+        nfm_sim::model::PaintChannel::Primary => paint.primary.unwrap_or(polygon.color),
+        nfm_sim::model::PaintChannel::Secondary => paint.secondary.unwrap_or(polygon.color),
     }
 }
 
@@ -2151,8 +2105,8 @@ mod camera_tests {
     fn player_paint_changes_only_semantic_paint_channels() {
         use nfm_sim::model::{PaintChannel, Polygon};
         let paint = Some(CarPaint {
-            primary: [1, 2, 3],
-            secondary: [4, 5, 6],
+            primary: Some([1, 2, 3]),
+            secondary: Some([4, 5, 6]),
         });
         let polygon = |channel| Polygon {
             vertices: vec![[0; 3]; 3],
@@ -2174,6 +2128,28 @@ mod camera_tests {
             painted_color(&polygon(PaintChannel::Fixed), paint),
             [10, 20, 30]
         );
+        let partial = Some(CarPaint {
+            primary: Some([90, 80, 70]),
+            secondary: None,
+        });
+        assert_eq!(
+            painted_color(&polygon(PaintChannel::Primary), partial),
+            [90, 80, 70]
+        );
+        assert_eq!(
+            painted_color(&polygon(PaintChannel::Secondary), partial),
+            [10, 20, 30]
+        );
+        for channel in [
+            PaintChannel::Primary,
+            PaintChannel::Secondary,
+            PaintChannel::Fixed,
+        ] {
+            assert_eq!(
+                painted_color(&polygon(channel), Some(CarPaint::default())),
+                [10, 20, 30]
+            );
+        }
     }
 
     #[test]

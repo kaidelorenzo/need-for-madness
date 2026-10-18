@@ -69,8 +69,9 @@ Built-in names: `2000tornados`, `formula7`, `canyenaro`, `lescrab`, `nimi`,
 `audir8`, `masheen`, `radicalone`, `drmonster`.
 
 Car geometry, wheel placement, semantic `1stColor`/`2ndColor` paint channels,
-and rim styling come from RAD. Player palettes replace only those channels,
-preserving glass and fixed detail colors. The renderer uses the rim declaration
+and rim styling come from RAD. Cars keep their original colors unless configured
+otherwise. Paint overrides replace only those channels, preserving glass, rims,
+and fixed detail colors. The renderer uses the rim declaration
 to build modern tire, spoke, hub, and cap assemblies, and separates opaque,
 transparent glass, front-light, and rear-light surfaces into modern materials.
 Light surfaces use distinct HDR emissive colors. Handling is separate data from
@@ -78,6 +79,27 @@ Light surfaces use distinct HDR emissive colors. Handling is separate data from
 conversion. Stages resolve placed object models and their collision volumes,
 route markers, checkpoint heights, repair rings, seeded piles, boundaries, and
 starting grids. Invalid content fails before simulation starts.
+
+Set paint in the shared race configuration. Colors are sRGB triples of integers
+from 0 to 255. Omitted channels retain each car's original color. Supply one
+scheme to repeat across all cars, or one per roster slot (humans first, then bots):
+
+```toml
+[race]
+cars = ["2000tornados", "king", "nimi"]
+bots = 2
+paint = [
+    { primary = [237, 86, 75], secondary = [255, 205, 86] },
+    { primary = [76, 190, 119] },
+    {}, # Both original colors.
+]
+```
+
+The server and every client load their own config; config files are not transferred
+over the network. Resolved paint schemes are included in the pre-race content
+agreement, so peers with different colors cannot start together. Local settings
+such as display and audio may still differ. Paint stays outside physics and
+rollback snapshots; damage wear and repairs retain the selected scheme.
 
 Simulation rate is independent of display refresh. Any configured rate from 20
 through 240 Hz, including non-multiples such as 59 or 144 Hz, runs at normal game

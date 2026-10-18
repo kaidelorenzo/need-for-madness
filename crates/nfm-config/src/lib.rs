@@ -161,6 +161,15 @@ impl Config {
                 "select a stage and 1..256 nonempty car names",
             ));
         }
+        if config.race.paint.len() > 256
+            || (config.race.paint.len() > 1
+                && config.race.cars.len() > 1
+                && config.race.paint.len() != config.race.cars.len())
+        {
+            return Err(Error::Invalid(
+                "supply one paint scheme or one per car, up to 256",
+            ));
+        }
         if !config.client.music.volume.is_finite()
             || !(0.0..=1.0).contains(&config.client.music.volume)
             || config

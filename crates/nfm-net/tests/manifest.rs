@@ -15,6 +15,13 @@ fn mismatched_stage_roster_seed_or_rules_never_start_the_race() {
     let expected = definition(&base, 2);
     for bad in [
         RaceOptions {
+            paint: vec![nfm_sim::definition::CarPaint {
+                primary: Some([255, 0, 0]),
+                ..Default::default()
+            }],
+            ..base.clone()
+        },
+        RaceOptions {
             bots: 1,
             cars: vec!["formula7".into()],
             ..base.clone()
@@ -74,6 +81,16 @@ fn original_track_mixed_cars_and_seed_converge_on_both_routes() {
 fn assert_routes_converge(tick_hz: u32) {
     let options = RaceOptions {
         cars: vec!["formula7".into(), "king".into()],
+        paint: vec![
+            nfm_sim::definition::CarPaint {
+                primary: Some([255, 0, 0]),
+                secondary: None,
+            },
+            nfm_sim::definition::CarPaint {
+                primary: None,
+                secondary: Some([0, 255, 0]),
+            },
+        ],
         seed: 123,
         tick_hz,
         ..RaceOptions::default()
