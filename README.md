@@ -479,3 +479,26 @@ The architecture document also records the manual presentation-validation
 checklist. Linux validation does not establish mixed-platform determinism; the
 same replay tests must pass on each target platform before that claim can be
 made.
+
+## Navigation and supercharge HUD
+
+`Tab` cycles **Checkpoint → Opponent → Off**. The camera-relative arrow points
+at the next required checkpoint or the closest surviving opponent (including
+bots), with a player label and distance in world metres. Opponent targeting
+retains its current choice until another is at least 10% closer. Both navigation
+and the power HUD follow the viewed car when spectating.
+
+Set the initial navigation mode locally:
+
+```toml
+[client]
+navigation = "checkpoint" # "opponent" or "off" also supported
+```
+
+Stunt power awards activate a **SUPERCHARGED** reserve bar and seconds readout.
+The bar shows remaining protection against power decay, relative to the maximum
+200 legacy updates. It reads the simulation's fractional reserve directly;
+when the original solver pauses that timer (for example at rest), the display
+pauses too. This is active reserve time rather than a wall-clock expiry.
+Navigation settings and HUD state are local and do not affect network inputs or
+rollback state.

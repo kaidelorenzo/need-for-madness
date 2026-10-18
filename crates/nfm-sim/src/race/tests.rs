@@ -397,3 +397,52 @@ fn repair_and_match_state_survive_cooperative_rollback() {
     assert!(peer.state.rollbacks > 0);
     assert_eq!(peer.snapshot(), reference.snapshot());
 }
+
+#[test]
+fn reserve_readout_follows_fractional_solver_time_at_each_rate() {
+    for hz in [30, 60, 120, 240] {
+        let definition = crate::definition::RaceDefinition::new(
+            Track {
+                trackers: vec![],
+                ..Track::default()
+            },
+            vec![CarDefinition::tornado()],
+            0,
+        )
+        .unwrap()
+        .with_tick_hz(hz)
+        .unwrap();
+        let mut sim = Simulation::from_definition(&definition);
+        let entity = sim.entities[0];
+        assert_eq!(sim.snapshot().cars[0].power_reserve_seconds(), 0.0);
+        sim.world.get_mut::<VehiclePhysics>(entity).unwrap().xtpower = 200;
+        let full = 200.0 / LEGACY_UPDATES_PER_SECOND;
+        assert!((sim.snapshot().cars[0].power_reserve_seconds() - full).abs() < 0.0001);
+        // At rest, the original solver retains its protection reserve.
+        for _ in 0..hz {
+            sim.step([Input::NEUTRAL]);
+        }
+        assert!((sim.snapshot().cars[0].power_reserve_seconds() - full).abs() < 0.0001);
+        let mut elapsed = 0.0;
+        for _ in 0..hz {
+            let before = sim.snapshot().cars[0].power_reserve_seconds();
+            sim.step([Input::from_bits(Input::UP).unwrap()]);
+            let after = sim.snapshot().cars[0].power_reserve_seconds();
+            let consumed = before - after;
+            if consumed > 0.00001 {
+                assert!((consumed - 1.0 / hz as f32).abs() < 0.0001);
+                elapsed += consumed;
+            }
+        }
+        assert!(
+            elapsed > 0.5,
+            "reserve must count down while driving at {hz} Hz"
+        );
+        // Rendering restored snapshots reads the same fractional reserve.
+        let saved = sim.snapshot();
+        let remaining = saved.cars[0].power_reserve_seconds();
+        sim.step([Input::from_bits(Input::UP).unwrap()]);
+        sim.restore(&saved);
+        assert_eq!(sim.snapshot().cars[0].power_reserve_seconds(), remaining);
+    }
+}

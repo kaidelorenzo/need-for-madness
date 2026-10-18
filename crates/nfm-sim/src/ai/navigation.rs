@@ -17,7 +17,9 @@ impl Navigation {
         track: &Track,
         radius: u16,
     ) -> [i32; 2] {
-        let cp = &track.checkpoints[progress.next_checkpoint];
+        let cp = track
+            .next_checkpoint(progress)
+            .expect("validated checkpoint progress");
         let Some(gate) = track
             .route
             .iter()

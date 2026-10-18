@@ -35,6 +35,7 @@ pub struct Client {
     pub music: Music,
     pub effects: Effects,
     pub display: Display,
+    pub navigation: Navigation,
 }
 
 impl Client {
@@ -45,6 +46,16 @@ impl Client {
                 .as_ref()
                 .is_some_and(nfm_net::config::Casual::receives_settings)
     }
+}
+
+/// Local navigation aid; never part of shared race settings.
+#[derive(Clone, Copy, Debug, Default, Deserialize, PartialEq, Eq)]
+#[serde(rename_all = "snake_case")]
+pub enum Navigation {
+    #[default]
+    Checkpoint,
+    Opponent,
+    Off,
 }
 
 /// Initial window size in logical pixels; scaling follows the operating system.
@@ -320,6 +331,7 @@ pub struct LocalPreferences {
     pub music: Music,
     pub effects: Effects,
     pub display: Display,
+    pub navigation: Navigation,
 }
 #[derive(Clone, Debug)]
 pub struct GameConfig {
@@ -341,6 +353,7 @@ impl Config {
             music: self.client.music,
             effects: self.client.effects,
             display: self.client.display,
+            navigation: self.client.navigation,
         };
         let launch = if let Some(server) = self.client.connect {
             LaunchMode::AuthoritativeJoin { server }

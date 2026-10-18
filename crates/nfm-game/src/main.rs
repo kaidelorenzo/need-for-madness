@@ -25,6 +25,7 @@ fn main() -> Result<AppExit, Box<dyn std::error::Error>> {
         music,
         effects,
         display,
+        navigation,
     } = local;
     let soundtrack = audio::MusicPlugin::new(music);
     let sources = content::ContentSourcesPlugin::for_launch(&launch, assets.clone())?;
@@ -46,6 +47,7 @@ fn main() -> Result<AppExit, Box<dyn std::error::Error>> {
             }),
             ..default()
         }))
+        .insert_resource(presentation::NavigationSettings::new(navigation))
         .insert_resource(presentation::CameraSettings {
             zoom: display.camera_zoom,
         })

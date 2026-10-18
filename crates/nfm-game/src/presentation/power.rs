@@ -1,0 +1,83 @@
+//! Read-only reserve display: the solver owns awards, pauses and countdown.
+use super::AuxiliaryHud;
+use crate::race::Race;
+use bevy::prelude::*;
+
+#[derive(Component)]
+pub(super) struct Reserve;
+#[derive(Component)]
+pub(super) struct Fill;
+#[derive(Component)]
+pub(super) struct Label;
+pub(super) fn spawn(commands: &mut Commands) {
+    commands
+        .spawn((
+            AuxiliaryHud,
+            Reserve,
+            Visibility::Hidden,
+            Node {
+                position_type: PositionType::Absolute,
+                left: px(22),
+                bottom: px(30),
+                width: px(270),
+                flex_direction: FlexDirection::Column,
+                row_gap: px(8),
+                ..default()
+            },
+        ))
+        .with_children(|parent| {
+            parent.spawn((
+                Label,
+                Text::new(""),
+                TextColor(Color::srgb(1.0, 0.82, 0.2)),
+                TextFont {
+                    font_size: bevy::text::FontSize::Px(22.0),
+                    ..default()
+                },
+            ));
+            parent
+                .spawn((
+                    Node {
+                        width: percent(100),
+                        height: px(8),
+                        ..default()
+                    },
+                    BackgroundColor(Color::srgba(1.0, 0.82, 0.2, 0.2)),
+                ))
+                .with_children(|bar| {
+                    bar.spawn((
+                        Fill,
+                        Node {
+                            height: percent(100),
+                            ..default()
+                        },
+                        BackgroundColor(Color::srgb(1.0, 0.82, 0.2)),
+                    ));
+                });
+        });
+}
+pub(super) fn update(
+    race: Res<Race>,
+    mut roots: Query<&mut Visibility, With<Reserve>>,
+    mut fills: Query<&mut Node, With<Fill>>,
+    mut labels: Query<&mut Text, With<Label>>,
+) {
+    let car = &race.current.cars[race.viewed_player()];
+    let seconds = car.power_reserve_seconds();
+    let active = seconds > 0.0 && !car.physics.is_destroyed() && !race.is_finished();
+    for mut visibility in &mut roots {
+        *visibility = if active {
+            Visibility::Inherited
+        } else {
+            Visibility::Hidden
+        };
+    }
+    for mut node in &mut fills {
+        node.width = percent(
+            (seconds * nfm_sim::race::LEGACY_UPDATES_PER_SECOND / 200.0).clamp(0.0, 1.0) * 100.0,
+        );
+    }
+    for mut text in &mut labels {
+        text.0 = format!("SUPERCHARGED  {seconds:.1}s");
+    }
+}

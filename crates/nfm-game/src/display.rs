@@ -1,7 +1,7 @@
 //! Window policy is local presentation. Bevy/winit tracks the OS scale factor;
 //! UI dimensions and minimum size are logical pixels, never physical pixels.
 #![allow(clippy::needless_pass_by_value)]
-use crate::presentation::{ChaseCamera, CountdownHud, RaceHud};
+use crate::presentation::{AuxiliaryHud, ChaseCamera, CountdownHud, RaceHud};
 use bevy::{
     camera::ClearColorConfig,
     prelude::*,
@@ -66,7 +66,12 @@ fn setup(mut commands: Commands) {
 fn too_small(window: &Window) -> bool {
     window.width() < MIN_WIDTH || window.height() < MIN_HEIGHT
 }
-type SizeDependentUi = Or<(With<TooSmall>, With<RaceHud>, With<CountdownHud>)>;
+type SizeDependentUi = Or<(
+    With<TooSmall>,
+    With<RaceHud>,
+    With<CountdownHud>,
+    With<AuxiliaryHud>,
+)>;
 fn adapt(
     windows: Query<&Window, With<PrimaryWindow>>,
     mut cameras: Query<&mut Camera, With<ChaseCamera>>,
@@ -170,10 +175,15 @@ mod tests {
             .spawn((Camera::default(), ChaseCamera::default()))
             .id();
         let hud = app.world_mut().spawn((Node::default(), RaceHud)).id();
+        let auxiliary = app.world_mut().spawn((Node::default(), AuxiliaryHud)).id();
         let message = app.world_mut().spawn((Node::default(), TooSmall)).id();
         app.update();
         assert!(!app.world().get::<Camera>(camera).unwrap().is_active);
         assert_eq!(app.world().get::<Node>(hud).unwrap().display, Display::None);
+        assert_eq!(
+            app.world().get::<Node>(auxiliary).unwrap().display,
+            Display::None
+        );
         assert_eq!(
             app.world().get::<Node>(message).unwrap().display,
             Display::Flex
@@ -186,6 +196,10 @@ mod tests {
         app.update();
         assert!(app.world().get::<Camera>(camera).unwrap().is_active);
         assert_eq!(app.world().get::<Node>(hud).unwrap().display, Display::Flex);
+        assert_eq!(
+            app.world().get::<Node>(auxiliary).unwrap().display,
+            Display::Flex
+        );
         assert_eq!(
             app.world().get::<Node>(message).unwrap().display,
             Display::None

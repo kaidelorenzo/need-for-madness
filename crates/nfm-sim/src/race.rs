@@ -110,6 +110,14 @@ pub struct Track {
     pub scenery: StageScenery,
 }
 
+impl Track {
+    /// Required gate, independent of any AI route or local presentation.
+    #[must_use]
+    pub fn next_checkpoint(&self, progress: &Progress) -> Option<&Checkpoint> {
+        self.checkpoints.get(progress.next_checkpoint)
+    }
+}
+
 impl Default for Track {
     fn default() -> Self {
         Self {
@@ -189,6 +197,14 @@ pub struct CarSnapshot {
 }
 
 impl CarSnapshot {
+    /// Remaining protection from power decay, in active simulation seconds.
+    /// The legacy solver can pause this reserve during stunts or at rest.
+    #[must_use]
+    pub fn power_reserve_seconds(&self) -> f32 {
+        (self.physics.xtpower as f32 - self.integration.power_boost_remainder).max(0.0)
+            / LEGACY_UPDATES_PER_SECOND
+    }
+
     #[must_use]
     pub fn world_pose(&self) -> crate::world::WorldPose {
         self.body.world_pose()

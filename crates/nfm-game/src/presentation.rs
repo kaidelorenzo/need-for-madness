@@ -3,6 +3,9 @@
 // convert to f32 here; all simulation arithmetic stays in nfm-sim.
 #![allow(clippy::needless_pass_by_value, clippy::cast_precision_loss)]
 mod camera_shake;
+mod navigation;
+mod power;
+pub(super) use navigation::NavigationSettings;
 mod effects;
 mod network;
 mod repair;
@@ -70,6 +73,7 @@ impl Plugin for PresentationPlugin {
     fn build(&self, app: &mut App) {
         app.init_resource::<effects::EffectObserver>();
         app.init_resource::<network::DisplayOptions>();
+        app.init_resource::<NavigationSettings>();
         app.add_systems(
             Update,
             (
@@ -83,6 +87,8 @@ impl Plugin for PresentationPlugin {
                 result::animate,
                 camera,
                 follow_atmosphere,
+                navigation::update,
+                power::update,
                 hud,
                 network::toggle.before(hud),
                 countdown_hud,
@@ -151,6 +157,9 @@ pub(super) struct ChaseCamera {
 }
 #[derive(Component)]
 pub(super) struct RaceHud;
+/// Additional UI roots hidden by the minimum-window-size policy.
+#[derive(Component)]
+pub(super) struct AuxiliaryHud;
 #[derive(Component)]
 pub(super) struct CountdownHud;
 #[derive(Component)]
@@ -240,6 +249,8 @@ pub(super) fn setup(
             ..default()
         },
     ));
+    navigation::spawn(&mut commands);
+    power::spawn(&mut commands);
     result::prepare(&mut commands);
 }
 
@@ -784,7 +795,8 @@ fn hud(
     mut text: Query<&mut Text, With<RaceHud>>,
 ) {
     let player = race.mode.player().unwrap_or(0);
-    let car = &race.current.cars[player.min(race.current.cars.len() - 1)];
+    let viewed = race.viewed_player();
+    let car = &race.current.cars[viewed];
     let mut status = if let Some(error) = &race.error {
         format!("Connection stopped: {error}")
     } else if !matches!(race.mode, Mode::Offline(_)) {
@@ -839,7 +851,7 @@ fn hud(
     let max_damage = race
         .definition
         .cars()
-        .get(player)
+        .get(viewed)
         .unwrap_or(&race.definition.cars()[0])
         .maximum_damage();
     let damage =
@@ -853,7 +865,7 @@ fn hud(
         .map_or(1, |n| n + 1);
     for mut text in &mut text {
         text.0 = format!(
-            "{} | Position {rank}/{} | Damage {damage:02.0}%\n{line}\nSpeed {:03.0}    Power {:02.0}\n{status}\n\nWASD / arrows | Drive\nSpace | Handbrake / air stunts    Esc | Quit\nM | Mute music    N | Mute effects    F11 | Fullscreen\nR | Restart (all players agree)    F3 | Network details",
+            "{} | Position {rank}/{} | Damage {damage:02.0}%\n{line}\nSpeed {:03.0}    Power {:02.0}\n{status}\n\nWASD / arrows | Drive\nSpace | Handbrake / air stunts    Esc | Quit\nM | Mute music    N | Mute effects    F11 | Fullscreen\nR | Restart (all players agree)    F3 | Network details    Tab | Navigation",
             track.name,
             race.current.cars.len(),
             car.physics.speed.abs(),
