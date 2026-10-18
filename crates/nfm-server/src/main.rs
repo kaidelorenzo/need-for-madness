@@ -5,7 +5,7 @@ use std::{
     time::{Instant, SystemTime, UNIX_EPOCH},
 };
 #[derive(clap::Parser)]
-#[command(version, about = "Coordinate a cooperative Need for Madness race")]
+#[command(version, about = "Host an authoritative Need for Madness race")]
 struct Arguments {
     /// Optional configuration file; omit for built-in defaults. Content paths are relative to it.
     #[arg(value_name = "CONFIG")]
@@ -30,6 +30,7 @@ fn main() -> Result<(), Box<dyn Error>> {
         bind: address,
         players,
         route: routing,
+        input_window_ms: input_window,
     } = server;
     tracing_subscriber::fmt()
         .with_env_filter(
@@ -38,8 +39,17 @@ fn main() -> Result<(), Box<dyn Error>> {
         .init();
     let definition = options.load(players)?;
     let session_id = u64::try_from(SystemTime::now().duration_since(UNIX_EPOCH)?.as_micros())?;
-    let mut server = Server::with_definition(address, session_id, routing, &definition)?;
-    tracing::info!(address = %server.local_addr()?, players = players.get(), bots = definition.bot_count(), ?routing, "input coordinator listening");
+    let mut server = Server::with_options(
+        address,
+        session_id,
+        nfm_net::config::MatchConfig {
+            players,
+            routing,
+            input_window,
+        },
+        &definition,
+    )?;
+    tracing::info!(address = %server.local_addr()?, players = players.get(), bots = definition.bot_count(), ?routing, "race authority listening");
     let mut fingerprint = String::with_capacity(64);
     for byte in definition.fingerprint() {
         write!(&mut fingerprint, "{byte:02x}")?;

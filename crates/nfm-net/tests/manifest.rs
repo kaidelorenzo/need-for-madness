@@ -102,8 +102,8 @@ fn assert_routes_converge(tick_hz: u32) {
         for frame in 0..tick_hz * 6 {
             reference.step([controls(frame, 0), controls(frame, 1)]);
         }
-        common::drive(&mut clients, tick_hz * 6, controls, |clients| {
-            common::pump(&mut server, clients);
+        common::drive(&mut clients, tick_hz * 6, controls, |clients, now| {
+            common::pump_at(&mut server, clients, now);
         });
         for client in &clients {
             assert_eq!(
@@ -189,10 +189,10 @@ fn bots_need_no_peers_and_recompute_after_late_human_inputs() {
             reference.step([controls(frame, 0), controls(frame, 1)]);
         }
         let mut round = 0;
-        common::drive(&mut clients, 180, controls, |clients| {
+        common::drive(&mut clients, 180, controls, |clients, now| {
             round += 1;
             if round % 5 == 0 {
-                common::pump(&mut server, clients);
+                common::pump_at(&mut server, clients, now);
             }
         });
         for client in clients {

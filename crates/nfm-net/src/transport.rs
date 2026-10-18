@@ -7,6 +7,35 @@ use std::{
 };
 const QUEUE_LIMIT: usize = 4096;
 const IN_FLIGHT_PER_PEER: usize = 4;
+pub(crate) fn fragments(
+    session: u64,
+    player: u8,
+    nonce: u64,
+    sequence: u32,
+    message: &Message,
+) -> crate::Result<Vec<crate::protocol::Packet>> {
+    let bytes = postcard::to_allocvec(message).map_err(|_| crate::Error::MessageTooLarge)?;
+    if bytes.len() > MAX_MESSAGE {
+        return Err(crate::Error::MessageTooLarge);
+    }
+    let parts = u8::try_from(bytes.len().div_ceil(PAYLOAD_BYTES))
+        .map_err(|_| crate::Error::MessageTooLarge)?;
+    bytes
+        .chunks(PAYLOAD_BYTES)
+        .enumerate()
+        .map(|(part, payload)| {
+            Ok(crate::protocol::Packet::AuthorityGgrs {
+                session,
+                player,
+                nonce,
+                message: sequence,
+                part: u8::try_from(part).map_err(|_| crate::Error::MessageTooLarge)?,
+                parts,
+                payload: payload.to_vec(),
+            })
+        })
+        .collect()
+}
 #[derive(Default)]
 struct Queues {
     incoming: Vec<(u8, Message)>,
@@ -44,6 +73,18 @@ pub(crate) struct Assembler(Vec<VecDeque<PartialMessage>>);
 impl Assembler {
     pub fn new(players: usize) -> Self {
         Self((0..players).map(|_| VecDeque::new()).collect())
+    }
+    pub fn message(
+        &mut self,
+        source: u8,
+        sequence: u32,
+        part: u8,
+        parts: u8,
+        bytes: Vec<u8>,
+    ) -> Option<Message> {
+        let bytes = self.receive(source, sequence, part, parts, bytes)?;
+        let (message, rest) = postcard::take_from_bytes(&bytes).ok()?;
+        rest.is_empty().then_some(message)
     }
     /// Drops incomplete old messages under pressure. A lost fragment is recovered
     /// by GGRS retransmission of its logical message, not another reliability layer.
@@ -223,18 +264,16 @@ mod ggrs_tests {
                     let chunks = bytes.chunks(PAYLOAD_BYTES).collect::<Vec<_>>();
                     sequence += 1;
                     for (part, chunk) in chunks.iter().enumerate().rev() {
-                        let packet = Packet::Ggrs {
+                        let packet = Packet::AuthorityGgrs {
                             session: 1,
-                            source: u8::try_from(source).unwrap(),
-                            target,
+                            player: target,
                             nonce: 2,
                             message: sequence,
                             part: u8::try_from(part).unwrap(),
                             parts: u8::try_from(chunks.len()).unwrap(),
                             payload: chunk.to_vec(),
                         };
-                        let Packet::Ggrs {
-                            source,
+                        let Packet::AuthorityGgrs {
                             message: id,
                             part,
                             parts,
@@ -244,14 +283,19 @@ mod ggrs_tests {
                         else {
                             unreachable!()
                         };
-                        if let Some(bytes) = assemblers[usize::from(target)]
-                            .receive(source, id, part, parts, payload)
-                        {
+                        if let Some(bytes) = assemblers[usize::from(target)].receive(
+                            u8::try_from(source).unwrap(),
+                            id,
+                            part,
+                            parts,
+                            payload,
+                        ) {
                             let (decoded, rest) =
                                 postcard::take_from_bytes::<Message>(&bytes).unwrap();
                             assert_eq!(decoded, message);
                             assert_eq!(rest, []);
-                            sockets[usize::from(target)].receive(source, decoded);
+                            sockets[usize::from(target)]
+                                .receive(u8::try_from(source).unwrap(), decoded);
                         }
                     }
                 }

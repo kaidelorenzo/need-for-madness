@@ -1,4 +1,4 @@
-# Use this same file for the coordinator and every client.
+# Use this same file for the server and every client.
 [race]
 stage = "1"
 cars = ["formula7", "king", "radicalone", "drmonster"]
@@ -13,3 +13,4 @@ connect = "127.0.0.1:3456"
 bind = "127.0.0.1:3456"
 players = 2
 route = "relay"
+input_window_ms = 150

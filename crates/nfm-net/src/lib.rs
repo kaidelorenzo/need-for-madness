@@ -1,9 +1,13 @@
-//! Cooperative input exchange over UDP. Physics state never travels over the wire.
+//! Authoritative input publication and cooperative prediction over UDP.
+//! Complete physics snapshots stay local.
 pub mod client;
 pub mod config;
 pub mod protocol;
 pub mod server;
 
+mod authority;
+mod clock;
+mod inputs;
 pub mod session;
 mod transport;
 pub type Result<T> = std::result::Result<T, Error>;
@@ -29,7 +33,7 @@ pub enum Error {
     InvalidPeerSlot,
     #[error("GGRS message exceeds the transport budget")]
     MessageTooLarge,
-    #[error("peer {0} disconnected; restart the race")]
+    #[error("authority endpoint {0} disconnected; restart the race")]
     Disconnected(u8),
     #[error("simulation desync at frame {0}")]
     Desync(i32),

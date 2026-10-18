@@ -1,10 +1,15 @@
-//! Content agreement, peer discovery, and an optional opaque GGRS relay.
+//! Match lifecycle and UDP boundary around the authoritative input publisher.
+use crate::config::prediction_window;
 use crate::{
     Error, Result,
+    authority::Authority,
+    clock::AuthorityClock,
     config::{MatchConfig, Routing},
-    protocol::{MAX_PACKET, Packet},
+    inputs::InputTimeline,
+    protocol::{InputReceipt, MAX_PACKET, Packet},
+    transport::{Assembler, Socket, fragments},
 };
-use nfm_sim::definition::RaceDefinition;
+use nfm_sim::{definition::RaceDefinition, race::Snapshot};
 use std::{
     io,
     net::{SocketAddr, UdpSocket},
@@ -21,8 +26,16 @@ pub struct Server {
     config: MatchConfig,
     content: [u8; 32],
     peers: Vec<Peer>,
-    started: bool,
     last_broadcast: Option<Instant>,
+    last_clock: Option<Instant>,
+    definition: RaceDefinition,
+    authority: Option<Authority>,
+    timeline: InputTimeline,
+    clock: AuthorityClock,
+    bridge: Socket,
+    assembler: Assembler,
+    sequence: u32,
+    has_input: bool,
 }
 impl Server {
     /// # Errors
@@ -33,10 +46,10 @@ impl Server {
     /// # Errors
     /// Returns socket bind or configuration failures.
     pub fn with_config(address: SocketAddr, session: u64, config: MatchConfig) -> Result<Self> {
-        Self::with_definition(
+        Self::with_options(
             address,
             session,
-            config.routing,
+            config,
             &RaceDefinition::practice(config.players),
         )
     }
@@ -48,19 +61,53 @@ impl Server {
         routing: Routing,
         definition: &RaceDefinition,
     ) -> Result<Self> {
+        Self::with_options(
+            address,
+            session,
+            MatchConfig {
+                players: definition.humans(),
+                routing,
+                ..MatchConfig::default()
+            },
+            definition,
+        )
+    }
+    /// # Errors
+    /// Rejects inconsistent rosters or socket configuration failures.
+    pub fn with_options(
+        address: SocketAddr,
+        session: u64,
+        config: MatchConfig,
+        definition: &RaceDefinition,
+    ) -> Result<Self> {
+        if config.players != definition.humans() {
+            return Err(Error::MatchChanged);
+        }
         let socket = UdpSocket::bind(address)?;
         socket.set_nonblocking(true)?;
         Ok(Self {
             socket,
             session,
-            config: MatchConfig {
-                players: definition.humans(),
-                routing,
-            },
+            config,
             content: definition.fingerprint(),
             peers: Vec::new(),
-            started: false,
             last_broadcast: None,
+            last_clock: None,
+            definition: definition.clone(),
+            authority: None,
+            timeline: InputTimeline::new(
+                config.players.get(),
+                definition.tick_hz(),
+                u32::try_from(prediction_window(definition.tick_hz())).unwrap_or(120),
+            ),
+            clock: AuthorityClock::new(
+                definition.tick_hz(),
+                config.input_window.ticks(definition.tick_hz()),
+            ),
+            bridge: Socket::default(),
+            assembler: Assembler::new(config.players.get()),
+            sequence: 0,
+            has_input: false,
         })
     }
     /// # Errors
@@ -70,15 +117,16 @@ impl Server {
     }
     #[must_use]
     pub fn started(&self) -> bool {
-        self.started
+        self.authority.is_some()
     }
     #[must_use]
     pub fn config(&self) -> MatchConfig {
         self.config
     }
     /// # Errors
-    /// Returns socket failures. The coordinator never interprets GGRS messages.
+    /// Process arrivals and advance fixed-tick deadlines independently of clients.
     pub fn poll(&mut self, now: Instant) -> Result<()> {
+        self.advance_authority(now)?;
         let mut buffer = [0; MAX_PACKET + 1];
         // Cover several complete rosters per poll so large lobbies do not
         // serialize discovery behind the 250 ms client retry timer.
@@ -92,69 +140,28 @@ impl Server {
             let Ok(packet) = Packet::decode(&buffer[..len]) else {
                 continue;
             };
-            match packet {
-                Packet::Hello { nonce } => self.join(address, nonce)?,
-                Packet::Ready {
-                    session,
-                    nonce,
-                    content,
-                } if session == self.session && content == self.content => {
-                    if let Some(id) = self.peer_id(address, nonce) {
-                        self.peers[id].ready = true;
-                        if !self.started
-                            && self.peers.len() == self.config.players.get()
-                            && self.peers.iter().all(|peer| peer.ready)
-                        {
-                            self.started = true;
-                            self.last_broadcast = None;
-                            tracing::info!(
-                                session,
-                                players = self.peers.len(),
-                                "content agreement complete; peers may synchronize GGRS"
-                            );
-                        }
-                    }
-                }
-                Packet::PeerQuery {
-                    session,
-                    nonce,
-                    players,
-                } if session == self.session && self.peer_id(address, nonce).is_some() => {
-                    for player in players {
-                        if discovery_budget == 0 {
-                            break;
-                        }
-                        if let Some(peer) = self.peers.get(usize::from(player)) {
-                            self.send(
-                                &Packet::PeerInfo {
-                                    session,
-                                    player,
-                                    nonce: peer.nonce,
-                                    address: peer.address,
-                                },
-                                address,
-                            )?;
-                            discovery_budget -= 1;
-                        }
-                    }
-                }
-                ref packet @ Packet::Ggrs {
-                    session,
-                    source,
-                    target,
-                    nonce,
-                    ..
-                } if session == self.session
-                    && self.started
-                    && self.config.routing == Routing::Relay
-                    && self.peer_id(address, nonce) == Some(usize::from(source))
-                    && source != target =>
-                {
-                    if let Some(peer) = self.peers.get(usize::from(target)) {
-                        self.send(packet, peer.address)?;
-                    }
-                }
-                _ => {}
+            self.receive(packet, address, now, &mut discovery_budget)?;
+        }
+        self.advance_authority(now)?;
+        self.flush()?;
+        if let Some(authority) = &self.authority
+            && self
+                .last_clock
+                .is_none_or(|last| now.saturating_duration_since(last) >= Duration::from_millis(50))
+        {
+            self.last_clock = Some(now);
+            let (frame, digest) = authority.checkpoint();
+            for peer in &self.peers {
+                self.send(
+                    &Packet::Clock {
+                        session: self.session,
+                        nonce: peer.nonce,
+                        live_frame: self.clock.live_frame(now),
+                        frame,
+                        digest,
+                    },
+                    peer.address,
+                )?;
             }
         }
         if self
@@ -164,6 +171,169 @@ impl Server {
             self.last_broadcast = Some(now);
             for id in 0..self.peers.len() {
                 self.welcome(id)?;
+            }
+        }
+        Ok(())
+    }
+    fn receive(
+        &mut self,
+        packet: Packet,
+        address: SocketAddr,
+        now: Instant,
+        discovery_budget: &mut usize,
+    ) -> Result<()> {
+        match packet {
+            Packet::Hello { nonce } => self.join(address, nonce)?,
+            Packet::Ready {
+                session,
+                nonce,
+                content,
+            } if session == self.session && content == self.content => {
+                if let Some(id) = self.peer_id(address, nonce) {
+                    self.peers[id].ready = true;
+                    if self.authority.is_none()
+                        && self.peers.len() == self.config.players.get()
+                        && self.peers.iter().all(|peer| peer.ready)
+                    {
+                        self.authority =
+                            Some(Authority::new(&self.definition, self.bridge.clone())?);
+                        self.last_broadcast = None;
+                        tracing::info!(
+                            session,
+                            players = self.peers.len(),
+                            "content agreement complete; peers may synchronize GGRS"
+                        );
+                    }
+                }
+            }
+            Packet::PeerQuery {
+                session,
+                nonce,
+                players,
+            } if session == self.session && self.peer_id(address, nonce).is_some() => {
+                for player in players {
+                    if *discovery_budget == 0 {
+                        break;
+                    }
+                    if let Some(peer) = self.peers.get(usize::from(player)) {
+                        self.send(
+                            &Packet::PeerInfo {
+                                session,
+                                player,
+                                nonce: peer.nonce,
+                                address: peer.address,
+                            },
+                            address,
+                        )?;
+                        *discovery_budget -= 1;
+                    }
+                }
+            }
+            Packet::AuthorityGgrs {
+                session,
+                player,
+                nonce,
+                message,
+                part,
+                parts,
+                payload,
+            } if session == self.session
+                && self.authority.is_some()
+                && self.peer_id(address, nonce) == Some(usize::from(player)) =>
+            {
+                if let Some(message) = self
+                    .assembler
+                    .message(player, message, part, parts, payload)
+                {
+                    self.bridge.receive(player, message);
+                }
+            }
+            Packet::Inputs {
+                session,
+                player,
+                nonce,
+                samples,
+            } if session == self.session
+                && self.authority.is_some()
+                && self.peer_id(address, nonce) == Some(usize::from(player)) =>
+            {
+                self.receive_inputs(address, player, nonce, samples, now)?;
+            }
+            _ => {}
+        }
+        Ok(())
+    }
+    fn receive_inputs(
+        &mut self,
+        address: SocketAddr,
+        player: u8,
+        nonce: u64,
+        samples: Vec<crate::protocol::InputSample>,
+        now: Instant,
+    ) -> Result<()> {
+        let session = self.session;
+        for &sample in &samples {
+            let receipt =
+                self.timeline
+                    .offer(usize::from(player), sample, self.clock.closed_before(now));
+            self.has_input |= receipt == InputReceipt::Accepted;
+            self.send(
+                &Packet::Receipt {
+                    session,
+                    nonce,
+                    frame: sample.frame,
+                    receipt,
+                },
+                address,
+            )?;
+        }
+        if self.config.routing == Routing::Relay {
+            let hints = Packet::Inputs {
+                session,
+                player,
+                nonce,
+                samples,
+            };
+            for peer in &self.peers {
+                if peer.address != address {
+                    self.send(&hints, peer.address)?;
+                }
+            }
+        }
+        Ok(())
+    }
+    /// Latest finalized server state, including official race outcomes.
+    #[must_use]
+    pub fn snapshot(&self) -> Option<Snapshot> {
+        self.authority.as_ref().map(Authority::snapshot)
+    }
+    fn advance_authority(&mut self, now: Instant) -> Result<()> {
+        let Some(authority) = &mut self.authority else {
+            return Ok(());
+        };
+        authority.poll();
+        if !authority.running() {
+            return Ok(());
+        }
+        if self.has_input {
+            self.clock.start(now);
+        }
+        let closed_before = self.clock.closed_before(now);
+        // Bound catch-up work per poll; networking continues between batches.
+        for _ in 0..8 {
+            if self.timeline.next_frame() >= closed_before {
+                break;
+            }
+            authority.publish(&self.timeline.finalize())?;
+        }
+        Ok(())
+    }
+    fn flush(&mut self) -> Result<()> {
+        for (player, message) in self.bridge.outgoing() {
+            self.sequence = self.sequence.wrapping_add(1);
+            let peer = &self.peers[usize::from(player)];
+            for packet in fragments(self.session, player, peer.nonce, self.sequence, &message)? {
+                self.send(&packet, peer.address)?;
             }
         }
         Ok(())
@@ -199,7 +369,7 @@ impl Server {
                 nonce: peer.nonce,
                 player: u8::try_from(id).map_err(|_| Error::InvalidPeerSlot)?,
                 config: self.config,
-                started: self.started,
+                started: self.authority.is_some(),
                 content: self.content,
             },
             peer.address,

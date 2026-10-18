@@ -96,6 +96,7 @@ pub struct Server {
     pub bind: SocketAddr,
     pub players: PlayerCount,
     pub route: Routing,
+    pub input_window_ms: nfm_net::config::InputWindow,
 }
 impl Default for Server {
     fn default() -> Self {
@@ -103,6 +104,7 @@ impl Default for Server {
             bind: SocketAddr::from(([127, 0, 0, 1], 3456)),
             players: PlayerCount::default(),
             route: Routing::default(),
+            input_window_ms: nfm_net::config::InputWindow::default(),
         }
     }
 }

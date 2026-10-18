@@ -1,11 +1,11 @@
-//! Versioned discovery and bounded opaque GGRS datagrams.
+//! Versioned discovery, input proposals, and bounded canonical GGRS datagrams.
 use crate::config::MatchConfig;
 use serde::{
     Deserialize, Deserializer,
     de::{Error as _, SeqAccess, Visitor},
 };
 use std::{fmt, net::SocketAddr};
-pub const VERSION: u8 = 11;
+pub const VERSION: u8 = 12;
 pub const MAX_PACKET: usize = 1200;
 pub const MAX_PEERS_PER_QUERY: usize = 32;
 pub const PAYLOAD_BYTES: usize = 1024;
@@ -44,10 +44,9 @@ pub enum Packet {
         #[serde(with = "socket_address")]
         address: SocketAddr,
     },
-    Ggrs {
+    AuthorityGgrs {
         session: u64,
-        source: u8,
-        target: u8,
+        player: u8,
         nonce: u64,
         message: u32,
         part: u8,
@@ -55,6 +54,42 @@ pub enum Packet {
         #[serde(deserialize_with = "payload")]
         payload: Vec<u8>,
     },
+    Inputs {
+        session: u64,
+        player: u8,
+        nonce: u64,
+        #[serde(deserialize_with = "input_samples")]
+        samples: Vec<InputSample>,
+    },
+    Receipt {
+        session: u64,
+        nonce: u64,
+        frame: u32,
+        receipt: InputReceipt,
+    },
+    Clock {
+        session: u64,
+        nonce: u64,
+        live_frame: Option<u32>,
+        frame: u32,
+        digest: u64,
+    },
+}
+pub const MAX_INPUT_SAMPLES: usize = 32;
+#[derive(Clone, Copy, Debug, PartialEq, Eq, serde::Serialize, Deserialize)]
+pub struct InputSample {
+    pub frame: u32,
+    pub input: nfm_sim::input::Input,
+}
+#[derive(Clone, Copy, Debug, PartialEq, Eq, serde::Serialize, Deserialize)]
+pub enum InputReceipt {
+    Accepted,
+    Closed,
+    TooEarly,
+    Conflict,
+}
+fn input_samples<'de, D: Deserializer<'de>>(d: D) -> Result<Vec<InputSample>, D::Error> {
+    Bounded::<_, MAX_INPUT_SAMPLES>::deserialize(d).map(|value| value.0)
 }
 #[derive(Clone, Copy, Debug, PartialEq, Eq, thiserror::Error)]
 pub enum ProtocolError {
@@ -100,6 +135,11 @@ impl Packet {
     }
     fn validate(&self) -> Result<(), ProtocolError> {
         match self {
+            Self::Inputs { samples, .. }
+                if samples.is_empty() || samples.len() > MAX_INPUT_SAMPLES =>
+            {
+                Err(ProtocolError::Malformed)
+            }
             Self::Welcome { player, config, .. }
                 if usize::from(*player) >= config.players.get() =>
             {
@@ -108,7 +148,7 @@ impl Packet {
             Self::PeerQuery { players, .. } if players.len() > MAX_PEERS_PER_QUERY => {
                 Err(ProtocolError::TooLarge)
             }
-            Self::Ggrs {
+            Self::AuthorityGgrs {
                 part,
                 parts,
                 payload,
@@ -116,7 +156,7 @@ impl Packet {
             } if *parts == 0 || *parts > MAX_PARTS || *part >= *parts || payload.is_empty() => {
                 Err(ProtocolError::Malformed)
             }
-            Self::Ggrs { payload, .. } if payload.len() > PAYLOAD_BYTES => {
+            Self::AuthorityGgrs { payload, .. } if payload.len() > PAYLOAD_BYTES => {
                 Err(ProtocolError::TooLarge)
             }
             _ => Ok(()),
@@ -212,6 +252,38 @@ mod tests {
                 nonce: 2,
                 content: [3; 32],
             },
+            Packet::Inputs {
+                session: 1,
+                player: 0,
+                nonce: 2,
+                samples: vec![
+                    InputSample {
+                        frame: 10,
+                        input: nfm_sim::input::Input::NEUTRAL
+                    };
+                    MAX_INPUT_SAMPLES
+                ],
+            },
+            Packet::Receipt {
+                session: 1,
+                nonce: 2,
+                frame: 10,
+                receipt: InputReceipt::Closed,
+            },
+            Packet::Clock {
+                session: 1,
+                nonce: 2,
+                frame: 10,
+                digest: 99,
+                live_frame: Some(15),
+            },
+            Packet::Clock {
+                session: 1,
+                nonce: 2,
+                frame: 0,
+                digest: 99,
+                live_frame: None,
+            },
             Packet::PeerQuery {
                 session: 1,
                 nonce: 2,
@@ -234,10 +306,9 @@ mod tests {
                     4,
                 )),
             },
-            Packet::Ggrs {
+            Packet::AuthorityGgrs {
                 session: u64::MAX,
-                source: 255,
-                target: 0,
+                player: 255,
                 nonce: u64::MAX,
                 message: u32::MAX,
                 part: 15,
@@ -257,7 +328,7 @@ mod tests {
         }
         assert_eq!(
             Packet::Hello { nonce: 9 }.encode().unwrap(),
-            b"NFMR\x0b\x00\x09"
+            b"NFMR\x0c\x00\x09"
         );
     }
     #[test]
@@ -273,6 +344,24 @@ mod tests {
             Err(ProtocolError::TooLarge)
         );
         for packet in [
+            Packet::Inputs {
+                session: 1,
+                player: 0,
+                nonce: 2,
+                samples: vec![],
+            },
+            Packet::Inputs {
+                session: 1,
+                player: 0,
+                nonce: 2,
+                samples: vec![
+                    InputSample {
+                        frame: 0,
+                        input: nfm_sim::input::Input::NEUTRAL
+                    };
+                    MAX_INPUT_SAMPLES + 1
+                ],
+            },
             Packet::PeerQuery {
                 session: 1,
                 nonce: 2,
@@ -286,30 +375,27 @@ mod tests {
                 started: false,
                 content: [0; 32],
             },
-            Packet::Ggrs {
+            Packet::AuthorityGgrs {
                 session: 1,
-                source: 1,
-                target: 0,
+                player: 1,
                 nonce: 2,
                 message: 0,
                 part: 0,
                 parts: 0,
                 payload: vec![0],
             },
-            Packet::Ggrs {
+            Packet::AuthorityGgrs {
                 session: 1,
-                source: 1,
-                target: 0,
+                player: 1,
                 nonce: 2,
                 message: 0,
                 part: 1,
                 parts: 1,
                 payload: vec![0],
             },
-            Packet::Ggrs {
+            Packet::AuthorityGgrs {
                 session: 1,
-                source: 1,
-                target: 0,
+                player: 1,
                 nonce: 2,
                 message: 0,
                 part: 0,
@@ -337,5 +423,9 @@ mod tests {
         bytes.push(VERSION);
         bytes.extend(postcard::to_allocvec(&(3_u8, 1_u64, 2_u64, ForgedLength)).unwrap());
         assert_eq!(Packet::decode(&bytes), Err(ProtocolError::Malformed));
+        let mut inputs = b"NFMR".to_vec();
+        inputs.push(VERSION);
+        inputs.extend(postcard::to_allocvec(&(6_u8, 1_u64, 0_u8, 2_u64, ForgedLength)).unwrap());
+        assert_eq!(Packet::decode(&inputs), Err(ProtocolError::Malformed));
     }
 }

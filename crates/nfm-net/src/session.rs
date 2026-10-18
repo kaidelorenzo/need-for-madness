@@ -1,51 +1,57 @@
-//! GGRS session lifecycle and local simulation request handling.
-use crate::{Error, Result, transport::Socket};
-use ggrs::{
-    DesyncDetection, GgrsError, GgrsEvent, P2PSession, PlayerType, SessionBuilder, SessionState,
+//! Predictive receiver: GGRS schedules replay; tick history supplies speculative controls.
+use crate::config::prediction_window;
+use crate::{
+    Error, Result,
+    authority::{AuthorityConfig, builder},
+    inputs::InputHistory,
+    protocol::InputSample,
+    transport::Socket,
 };
+use ggrs::{GgrsError, GgrsEvent, GgrsRequest, InputStatus, P2PSession, PlayerType, SessionState};
 use nfm_sim::{
     definition::RaceDefinition,
     input::Input,
     race::{Simulation, Snapshot},
-    rollback::{RaceConfig, RollbackState, prediction_window},
+    rollback::RollbackState,
 };
-use std::time::Duration;
+
 pub struct Session {
-    inner: P2PSession<RaceConfig>,
+    inner: P2PSession<AuthorityConfig>,
     state: RollbackState,
+    history: InputHistory,
     local: usize,
-    pending: Option<Input>,
+    pending: Option<InputSample>,
     applied_confirmation: Option<u32>,
+    official: Option<Snapshot>,
+    horizon: u32,
+    hz: u32,
 }
 impl Session {
     pub(crate) fn new(definition: &RaceDefinition, local: u8, socket: Socket) -> Result<Self> {
-        let mut builder = SessionBuilder::<RaceConfig>::new()
-            .with_num_players(definition.humans().get())?
-            .with_fps(usize::try_from(definition.tick_hz()).expect("bounded rate"))?
-            .with_max_prediction_window(prediction_window(definition.tick_hz()))
-            .with_disconnect_timeout(Duration::from_secs(30))
-            .with_desync_detection_mode(DesyncDetection::On {
-                interval: definition.tick_hz(),
-            });
+        let mut builder = builder(definition)?;
         for id in 0..definition.humans().get() {
-            let kind = if id == usize::from(local) {
-                PlayerType::Local
-            } else {
-                PlayerType::Remote(u8::try_from(id).map_err(|_| Error::InvalidPeerSlot)?)
-            };
-            builder = builder.add_player(kind, id)?;
+            builder = builder.add_player(PlayerType::Remote(0), id)?;
         }
         Ok(Self {
             inner: builder.start_p2p_session(socket)?,
             state: RollbackState::new(Simulation::from_definition(definition)),
+            history: InputHistory::new(definition.humans().get(), definition.tick_hz()),
             local: usize::from(local),
             pending: None,
             applied_confirmation: None,
+            official: None,
+            hz: definition.tick_hz(),
+            horizon: u32::try_from(prediction_window(definition.tick_hz()))
+                .expect("bounded horizon"),
         })
     }
     #[must_use]
     pub fn running(&self) -> bool {
         self.inner.current_state() == SessionState::Running
+    }
+    #[must_use]
+    pub fn tick_hz(&self) -> u32 {
+        self.hz
     }
     #[must_use]
     pub fn frame(&self) -> u32 {
@@ -59,7 +65,11 @@ impl Session {
     pub fn confirmed_through(&self) -> Option<u32> {
         self.applied_confirmation
     }
-    /// A GGRS-saved boundary whose corrections have actually been applied locally.
+    /// Complete state checked against the authority's digest, never a speculative result.
+    #[must_use]
+    pub fn official_snapshot(&self) -> Option<&Snapshot> {
+        self.official.as_ref()
+    }
     #[must_use]
     pub fn confirmed_snapshot(&self, frame: u32) -> Option<Snapshot> {
         if frame
@@ -79,61 +89,106 @@ impl Session {
     pub fn replayed_frames(&self) -> u64 {
         self.state.replayed_frames
     }
+    pub(crate) fn verify(&mut self, frame: u32, digest: u64) -> Result<()> {
+        if self
+            .official
+            .as_ref()
+            .is_some_and(|snapshot| snapshot.frame >= frame)
+        {
+            return Ok(());
+        }
+        if let Some(snapshot) = self.confirmed_snapshot(frame) {
+            if snapshot.digest() != digest {
+                return Err(Error::Desync(i32::try_from(frame).unwrap_or(i32::MAX)));
+            }
+            self.official = Some(snapshot);
+        }
+        Ok(())
+    }
+    pub(crate) fn hint(&mut self, player: u8, sample: InputSample) {
+        let floor = self
+            .applied_confirmation
+            .map_or(0, |frame| frame.saturating_add(1));
+        if sample.frame >= floor && sample.frame <= self.frame().saturating_add(self.horizon) {
+            self.history.propose(usize::from(player), sample);
+        }
+    }
     pub(crate) fn poll(&mut self) -> Result<()> {
         let was_running = self.running();
         self.inner.poll_remote_clients();
-        if !was_running && self.running() {
-            tracing::info!(player = self.local, "GGRS peers synchronized");
-        }
-        self.events()
-    }
-    fn events(&mut self) -> Result<()> {
         for event in self.inner.events() {
             match event {
                 GgrsEvent::Disconnected { addr } => return Err(Error::Disconnected(addr)),
                 GgrsEvent::DesyncDetected { frame, .. } => return Err(Error::Desync(frame)),
-                GgrsEvent::NetworkInterrupted { addr, .. } => {
-                    tracing::warn!(peer = addr, "peer connection interrupted");
+                GgrsEvent::NetworkInterrupted { .. } => {
+                    tracing::warn!("authority connection interrupted");
                 }
-                GgrsEvent::NetworkResumed { addr } => {
-                    tracing::info!(peer = addr, "peer connection resumed");
-                }
+                GgrsEvent::NetworkResumed { .. } => tracing::info!("authority connection resumed"),
                 _ => {}
             }
         }
+        if !was_running && self.running() {
+            tracing::info!(
+                player = self.local,
+                "authoritative input stream synchronized"
+            );
+        }
         Ok(())
     }
-    pub(crate) fn advance(&mut self, input: Input) -> Result<bool> {
+    /// Capture once per waiting tick. Hardware sampling never occurs during replay.
+    pub(crate) fn propose(&mut self, input: Input, live_frame: u32) -> Option<InputSample> {
+        if !self.running() || self.pending.is_some() || self.frame() < live_frame {
+            return None;
+        }
+        let sample = InputSample {
+            frame: self.frame(),
+            input,
+        };
+        self.history.propose(self.local, sample);
+        self.pending = Some(sample);
+        Some(sample)
+    }
+    pub(crate) fn advance(&mut self) -> Result<bool> {
         if !self.running() {
             return Ok(false);
         }
         let before = self.frame();
-        let rollbacks_before = self.state.rollbacks;
-        let input = *self.pending.get_or_insert(input);
-        self.inner.add_local_input(self.local, input)?;
         let requests = match self.inner.advance_frame() {
             Ok(requests) => requests,
             Err(GgrsError::PredictionThreshold | GgrsError::NotSynchronized) => return Ok(false),
             Err(error) => return Err(error.into()),
         };
-        self.events()?;
-        self.state.apply(requests)?;
-        if self.state.rollbacks != rollbacks_before {
-            tracing::debug!(
-                player = self.local,
-                frame = self.frame(),
-                rollbacks = self.state.rollbacks,
-                replayed_frames = self.state.replayed_frames,
-                "GGRS reconciled prediction"
-            );
+        // An unresolved marker must never enter the immutable input timeline.
+        if requests.iter().any(|request| matches!(request,
+            GgrsRequest::AdvanceFrame { inputs } if inputs.iter().any(|(input, status)| *status == InputStatus::Confirmed && !input.canonical))) {
+            return Err(crate::protocol::ProtocolError::Malformed.into());
         }
+        let history = &mut self.history;
+        self.state
+            .apply_resolved(requests, |frame, player, input, status| {
+                if status == InputStatus::Confirmed {
+                    history.confirm(
+                        player,
+                        InputSample {
+                            frame,
+                            input: input.controls,
+                        },
+                    );
+                    input.controls
+                } else {
+                    history.resolve(frame, player)
+                }
+            })?;
         self.applied_confirmation = u32::try_from(self.inner.confirmed_frame())
             .ok()
-            .map(|frame| frame.min(self.frame().saturating_sub(1)));
+            .filter(|_| self.frame() > 0)
+            .map(|frame| frame.min(self.frame() - 1));
         let advanced = self.frame() > before;
         if advanced {
             self.pending = None;
         }
+        self.history
+            .prune(self.frame().saturating_sub(self.horizon + 1));
         Ok(advanced)
     }
 }

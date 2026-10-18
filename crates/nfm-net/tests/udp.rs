@@ -1,6 +1,6 @@
 mod common;
-use nfm_net::{client::Client, server::Server};
-use nfm_sim::{input::Input, race::Simulation, rollback::prediction_window};
+use nfm_net::{client::Client, config::prediction_window, server::Server};
+use nfm_sim::{input::Input, race::Simulation};
 use std::time::{Duration, Instant};
 /// A datagram proxy that drops, duplicates, delays, and reverses gameplay packets.
 /// Handshake delivery is reliable so the test never waits on real timers.
@@ -57,7 +57,8 @@ impl LossyLink {
                     }
                 };
                 let packet = Packet::decode(&buffer[..len]).unwrap();
-                let gameplay = matches!(packet, Packet::Ggrs { .. });
+                let gameplay =
+                    matches!(packet, Packet::AuthorityGgrs { .. } | Packet::Inputs { .. });
                 self.sequence += 1;
                 if gameplay && self.sequence.is_multiple_of(4) {
                     continue;
@@ -92,15 +93,15 @@ fn udp_loss_reordering_and_duplicates_converge_without_sending_state() {
         Client::connect(links[0].front.local_addr().unwrap(), 10).unwrap(),
         Client::connect(links[1].front.local_addr().unwrap(), 20).unwrap(),
     ];
-    let mut pump = |clients: &mut [Client]| {
+    let mut pump = |clients: &mut [Client], now| {
         for link in &mut links {
             link.pump();
         }
-        common::pump(&mut server, clients);
+        common::pump_at(&mut server, clients, now);
     };
     let deadline = Instant::now() + Duration::from_secs(10);
     while !clients.iter().all(Client::started) {
-        pump(&mut clients);
+        pump(&mut clients, Instant::now());
         assert!(
             Instant::now() < deadline,
             "lossy GGRS synchronization timed out"
@@ -149,7 +150,7 @@ fn prediction_stalls_and_resumes_without_changing_submitted_inputs() {
         &mut clients,
         60,
         |_, _| up,
-        |clients| common::pump(&mut server, clients),
+        |clients, now| common::pump_at(&mut server, clients, now),
     );
     let mut expected = Simulation::default();
     for _ in 0..60 {

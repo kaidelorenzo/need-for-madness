@@ -1,96 +1,138 @@
-# GGRS networking
+# Authoritative inputs with GGRS rollback
 
-For the source-level comparison of late-input policies, server authority, and
-alternative libraries, see [Networking options](networking-options.md).
+The server owns the canonical input timeline and runs the finalized race.
+Clients immediately predict every human driver and the interacting physics world.
+GGRS 0.13.0 schedules complete-state save/load/replay; its source is unmodified.
+Offline races still call `Simulation::step` directly.
 
-GGRS 0.13.0 owns runtime input queues, prediction, acknowledgements,
-retransmission, confirmation, and rollback scheduling. The custom rollback
-engine and complete-frame authority protocol have been removed.
+## Ownership and boundaries
 
-`nfm-sim::rollback::RaceConfig` supplies tick inputs, complete local snapshots,
-and stable player-slot addresses. `RollbackState` fulfils GGRS save/load/advance
-requests in order. Snapshots include RNG, deformation, continuous motion,
-contact state, progress, power, damage, and repairs. They stay local: GGRS sends
-human inputs and protocol/checksum metadata, never physics snapshots. AI cars
-are not GGRS players or network peers. Every peer recomputes their inputs during
-normal simulation and replay, restoring bot memory from local snapshots.
-`server.players` counts humans; the shared `race.bots` count adds AI cars.
-Ordered AI profiles and their parameters are fingerprinted before startup. Every
-behavior instance’s memory is restored, including inactive behaviors.
+| Component | Responsibility |
+| --- | --- |
+| `inputs::InputTimeline` | Accept proposals, enforce immutable decisions, substitute missing controls. No sockets or clocks. |
+| `inputs::InputHistory` | Resolve speculative controls for a specific player and replay tick. |
+| `inputs::ProposalOutbox` | Retry unacknowledged samples and retain recent redundant hints. Receipts do not confirm physics. |
+| `clock::AuthorityClock` | Convert elapsed wall time into fixed-tick acceptance deadlines. |
+| `authority::Authority` | Publish immutable controls through GGRS and simulate official state. |
+| `session::Session` | Receive canonical streams, resolve predictions, fulfil replay requests, verify authoritative state digests. |
+| `client::Client` / `server::Server` | Discovery, endpoint validation, bounded UDP traffic, polling, and lifecycle. |
+| `nfm-sim::rollback::RollbackState` | Execute ordered save/load/advance requests against the isolated simulation world. |
 
-`nfm-net::session::Session` runs a GGRS P2P session and retains a submitted input
-unchanged while its tick is waiting. Bevy steps the session from its fixed
-schedule and polls networking between ticks. Offline races step `Simulation`
-directly; there is no second rollback engine.
+GGRS input ownership is separate from keyboard ownership. The server registers
+all human streams as local and each client as a spectator endpoint for publishing.
+Each client uses a predictive **P2P session** with every human stream remote at
+one authority address. It does not use GGRS's non-predicting spectator session.
+No player slot is reserved for the authority, so 1–256 humans remain representable.
+Bots are simulation entities, not network endpoints or GGRS players.
 
-## Prediction and waiting
+## Proposals, deadlines, and finality
 
-The prediction window is `clamp(tick_hz / 4, 8, 60)` frames: about 250 ms across
-20–240 Hz. This deliberately replaces the previous eight-second custom history.
-GGRS's input and pending-output queues are fixed at 128 frames; increasing the
-public prediction setting alone cannot safely enlarge them. The maximum of 60
-also leaves room for acknowledgement lag.
+Each proposal contains a tick and digital controls. Match identity, player slot,
+nonce, and source endpoint are checked at the UDP boundary. The first accepted
+proposal for a player/tick wins; identical retries are idempotent, and conflicting
+revisions are rejected. Samples are bounded individually, so a batch can contain
+both closed old ticks and acceptable new ticks.
 
-When inputs fall behind that window, advancement returns `false`. The game
-pauses prediction, continues polling, and resumes when GGRS recovers the missing
-inputs. A waiting frame keeps its first local input even if hardware controls
-change during retries. A 30-second peer timeout or a checksum desync terminates
-the race rather than substituting disconnected-player inputs. Reconnection is
-not implemented.
+`server.input_window_ms` defaults to **150**, accepts 0–250, and is negotiated in
+the welcome message. It rounds up to simulation ticks. After gameplay starts,
+let `live_frame = floor(elapsed_seconds * tick_hz)` and
+`window_ticks = ceil(input_window_ms * tick_hz / 1000)`. Ticks strictly below
+`live_frame - window_ticks` close. Current-tick quantization can therefore add up
+to one tick to the budget. This setting is fixed for the match, not RTT-adaptive.
 
-`Session::snapshot()` returns the predicted frontier. Receipt alone does not mean
-late corrections have been applied: GGRS applies them on an advance attempt.
-`confirmed_snapshot(frame)` returns a retained GGRS save boundary only after its
-preceding inputs have been confirmed and corrections applied. Old or not-yet-saved
-boundaries return `None`. Inspection references follow GGRS's save-cell reuse.
-Final-state tests advance far enough to save the requested boundary, then compare
-that exact state.
+The server starts its gameplay clock after GGRS synchronization and the first
+accepted proposal, so clients can load and complete the existing countdown before
+the deadline clock begins. It then advances independently of missing players.
+Finalized controls are never revised. Late proposals receive `Closed`; too-far
+future proposals receive `TooEarly`; conflicts receive `Conflict`. Lost receipts
+are recovered by retrying the proposal and receiving the decision again. Closed
+or conflicting proposals stop retrying. A receipt saying `Accepted` does not
+advance a client's GGRS confirmation frontier.
 
-## Direct and relayed transport
+Missing controls repeat the last received sample for up to half a simulation
+second, then become neutral. Synthetic samples do not reset that age. Continuous
+prediction decay remains a follow-up in [Networking options](networking-options.md).
 
-The coordinator checks the immutable content fingerprint, assigns a fixed roster,
-and distributes peer identities and UDP endpoints. It has no simulation clock,
-input timeline, authority, or rollback implementation.
+The official simulation trails the live timeline by the acceptance budget.
+Clients remain responsive through prediction. This avoids rewriting published
+GGRS inputs or maintaining a second server rollback engine. Official results have
+this deliberate finalization delay. Server catch-up is bounded per poll so packet
+processing continues between batches.
 
-- **Direct:** GGRS messages go to the addressed peer. After synchronization, the
-  coordinator may disappear without interrupting the race.
-- **Relay:** the coordinator validates the sending endpoint/session/nonce and
-  forwards opaque fragments to their addressed peers. GGRS supplies reliability
-  and confirmation; the coordinator never interprets inputs.
+## Prediction and reconciliation
 
-Direct mode needs peer-reachable UDP endpoints. There is no ICE/STUN/TURN or
-automatic fallback to relay; choose relay when direct connectivity is unavailable.
-Peer nonces correlate messages and are not cryptographic authentication.
+Clients capture each local tick once, retaining that sample if advancement waits.
+Peer hints are provisional and can never replace canonical controls. The game
+adapter resolves predicted `AdvanceFrame` inputs from tick-indexed history after
+restoring snapshots; it never samples current hardware during resimulation.
 
-## Wire protocol 11
+The GGRS input envelope contains controls and a canonical marker. All published
+inputs set that marker; default predictions clear it. Consequently every canonical
+arrival differs from GGRS's unresolved prediction and triggers any necessary
+replay, even when the guessed controls were correct. This extra replay is
+intentional: silently substituting controls without the marker could cause GGRS
+to miss a correction. The marker never reaches the physics engine.
 
-An `NFMR`/version envelope precedes a Serde/Postcard packet. Discovery uses
-`Hello`, `Welcome`, `Ready`, `PeerQuery`, and `PeerInfo`. `Ggrs` packets contain
-source/target slots, match identity, source nonce, and bounded fragments.
-Matching builds are required; protocol 8 is incompatible.
+Snapshots include RNG, deformation, fractional motion, contacts, power, damage,
+repairs, progress, outcomes, and all AI memory. Bot decisions are recomputed on
+replay. Presentation/audio remain outside simulation snapshots.
 
-A fixed 1,200-byte serialization buffer enforces the datagram budget. GGRS messages
-use 1,024-byte fragments with at most 16 fragments per message. Reassembly retains
-at most four incomplete messages per peer and tolerates reordering and duplicates.
-Incomplete messages may be discarded under pressure; GGRS retransmits its logical
-messages. The adapter adds no acknowledgements, retry timer, or reliability layer.
-Bounded deserialization rejects excessive fragment lengths before allocation.
-IPv6 scope and flow information are preserved.
+Prediction history is bounded to about **500 ms** (`ceil(tick_hz / 2)`, clamped to
+8–120 frames). GGRS's fixed 128-frame input/output queues still impose limits.
+Losing authoritative traffic can exhaust history and return `false` from an
+advance attempt; polling continues. A slow player's missing proposals alone do
+not stall publication. Prolonged transport failure requires restarting the match;
+checkpoint recovery, reconnect, host migration, and late joining are not implemented.
 
-Rosters support 1–256 slots. This is a format capacity, not a performance
-qualification: simulation collision pairs, GGRS endpoints, roster metadata, and
-traffic grow with the roster. Fragmentation keeps large metadata within the UDP
-budget. Tests cover maximum-size reassembly, 256-car snapshot replay, and live
-1/3/4/8-peer direct and relay sessions, plus 40-peer multi-batch discovery.
+Clock reports help a delayed client catch up a bounded number of ticks per
+advance call. Fresh controls target the live timeline rather than being repeatedly
+submitted to already closed ticks. Simulation always advances with the configured
+fixed timestep, independently of display refresh.
 
-## Validation
+`Session::snapshot()` is predicted state. `confirmed_snapshot(frame)` exposes a
+retained GGRS boundary only after its corrections have been applied. Periodic
+server clock reports also carry a **state digest**, not a physics snapshot.
+`official_snapshot()` advances only when a local confirmed boundary matches that
+digest; mismatches stop the race. Online result overlays use this verified state,
+so speculative wins and eliminations do not become official results.
 
-`nfm-sim::rollback::SyncTest` runs GGRS's checksum-checking replay session against
-the real simulation without rendering, networking, sleeps, or a custom tick path.
-Tests compare full snapshots with uninterrupted execution, including deformation,
-repairs, fractional motion, original handling, and seeded control changes.
+## Routing and wire format
 
-UDP tests separately exercise both routes, removal of the direct coordinator,
-loss/duplication/reordering, and prediction stalls followed by recovery. They
-compare applied, confirmed snapshots at fixed ticks. Recorded-race fingerprints
-and independent Java fixtures remain unchanged.
+All clients send proposals to the authority and receive its canonical GGRS stream.
+The routing choice controls prediction hints:
+
+- `direct`: clients additionally exchange proposal batches with peers.
+- `relay`: the server forwards proposal batches to other clients.
+
+Both modes require the authority for finalization. Direct hints cannot keep a
+match authoritative after the server disappears. Direct endpoints must be
+reachable; ICE/STUN/TURN and automatic relay fallback are not implemented.
+Nonces correlate cooperative peers; they are not cryptographic authentication.
+
+Protocol **12** uses an `NFMR`/version envelope and Serde/Postcard packets.
+Discovery uses `Hello`, `Welcome`, `Ready`, `PeerQuery`, and `PeerInfo`.
+`Inputs` carries at most 32 samples; `Receipt` acknowledges an individual record;
+`Clock` carries timeline/digest metadata. `AuthorityGgrs` carries bounded GGRS
+fragments between a client and the server. Matching builds are required.
+
+Datagrams have a 1,200-byte limit; GGRS messages use up to sixteen 1,024-byte
+fragments. Reassembly keeps at most four incomplete messages per endpoint.
+GGRS supplies canonical-stream retransmission and acknowledgements; proposals
+use bounded redundant batches and receipts. No physics snapshots travel over the
+network. IPv6 scope/flow information is preserved. The roster capacity is a
+format limit, not a performance qualification.
+
+## Verification without a GUI
+
+`Simulation` and `SyncTest` run the real physics without graphics. Network tests
+use real localhost UDP sockets and full race snapshots, including original
+tracks, mixed cars, deterministic bots, both routing modes, and packet faults.
+`Server::poll(now)`, `Client::poll_at(now)`, and `Client::advance_at(input, now)`
+let a Rust test control deadlines explicitly instead of depending on CPU speed.
+Ordinary clients use the convenience methods backed by `Instant::now()`.
+
+Tests cover accepted late controls, rejected local predictions, synthetic final
+controls, receipts, prediction stalls/recovery, authority loss, and immutable
+finality. They compare full state at equal confirmed ticks. These tests do not
+establish a particular real-world latency tolerance or mixed-platform determinism;
+the same simulation suite can be run on each target platform.

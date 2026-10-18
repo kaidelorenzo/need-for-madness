@@ -4,6 +4,18 @@ use nfm_net::config::Routing;
 use std::path::Path;
 
 #[test]
+fn acceptance_window_is_bounded_independently_of_physics_rate() {
+    assert_eq!(u16::from(Config::default().server.input_window_ms), 150);
+    for ms in [0, 150, 250] {
+        let config = Config::parse(&format!("[server]\ninput_window_ms = {ms}")).unwrap();
+        assert_eq!(u16::from(config.server.input_window_ms), ms);
+    }
+    for ms in [-1, 251, 65536] {
+        assert!(Config::parse(&format!("[server]\ninput_window_ms = {ms}")).is_err());
+    }
+}
+
+#[test]
 fn defaults_and_repository_examples_load() {
     assert_eq!(Config::parse("").unwrap().race, RaceOptions::default());
     for file in [

@@ -1,4 +1,4 @@
-//! GGRS adapter. GGRS owns input history, prediction, and rollback scheduling.
+//! GGRS request adapter. Callers may resolve controls from tick-indexed history.
 use crate::{
     input::Input,
     race::{Simulation, Snapshot},
@@ -15,11 +15,6 @@ impl Config for RaceConfig {
     type InputPredictor = PredictRepeatLast;
     type State = Snapshot;
     type Address = u8;
-}
-/// About 250 ms of prediction, below GGRS's fixed 128-frame input queues.
-#[must_use]
-pub fn prediction_window(tick_hz: u32) -> usize {
-    usize::try_from((tick_hz / 4).clamp(8, 60)).unwrap_or(60)
 }
 #[derive(Debug, thiserror::Error)]
 pub enum RollbackError {
@@ -69,6 +64,17 @@ impl RollbackState {
     /// # Errors
     /// Rejects incompatible frames, rosters, and disconnected-player inputs.
     pub fn apply(&mut self, requests: Vec<GgrsRequest<RaceConfig>>) -> Result<(), RollbackError> {
+        self.apply_resolved(requests, |_, _, input, _| input)
+    }
+    /// Fulfil requests while the caller resolves controls for each restored tick.
+    /// The resolver must use tick-indexed history, never current hardware state.
+    /// # Errors
+    /// Rejects incompatible frames, rosters, and disconnected-player inputs.
+    pub fn apply_resolved<C: Config<State = Snapshot>>(
+        &mut self,
+        requests: Vec<GgrsRequest<C>>,
+        mut resolve: impl FnMut(u32, usize, C::Input, InputStatus) -> Input,
+    ) -> Result<(), RollbackError> {
         let mut frontier = self.frame();
         for request in requests {
             match request {
@@ -116,7 +122,10 @@ impl RollbackState {
                     self.simulation.step(
                         inputs
                             .into_iter()
-                            .map(|(input, _)| input)
+                            .enumerate()
+                            .map(|(player, (input, status))| {
+                                resolve(self.frame(), player, input, status)
+                            })
                             .collect::<Vec<_>>(),
                     );
                     frontier = frontier.max(self.frame());

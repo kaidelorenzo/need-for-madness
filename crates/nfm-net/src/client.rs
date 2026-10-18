@@ -1,10 +1,11 @@
-//! One UDP socket carries discovery and GGRS traffic over direct or relayed paths.
+//! UDP boundary for authoritative streams, proposal receipts, and provisional peer hints.
 use crate::{
     Error, Result,
     config::{MatchConfig, Routing},
-    protocol::{MAX_MESSAGE, MAX_PACKET, MAX_PEERS_PER_QUERY, PAYLOAD_BYTES, Packet},
+    inputs::ProposalOutbox,
+    protocol::{MAX_INPUT_SAMPLES, MAX_PACKET, MAX_PEERS_PER_QUERY, Packet},
     session::Session,
-    transport::{Assembler, Socket},
+    transport::{Assembler, Socket, fragments},
 };
 use nfm_sim::{definition::RaceDefinition, input::Input};
 use std::{
@@ -40,6 +41,10 @@ pub struct Client {
     bridge: Socket,
     assembler: Assembler,
     sequence: u32,
+    proposals: ProposalOutbox,
+    last_inputs: Option<Instant>,
+    remote_clock: Option<(u32, Instant)>,
+    checkpoint: Option<(u32, u64)>,
 }
 impl Client {
     /// # Errors
@@ -68,6 +73,10 @@ impl Client {
             bridge: Socket::default(),
             assembler: Assembler::new(0),
             sequence: 0,
+            proposals: ProposalOutbox::default(),
+            last_inputs: None,
+            remote_clock: None,
+            checkpoint: None,
         })
     }
     /// # Errors
@@ -104,9 +113,15 @@ impl Client {
     /// # Errors
     /// Reports I/O, content mismatches, disconnects, and GGRS desyncs.
     pub fn poll(&mut self) -> Result<()> {
-        if !self.server_ready && elapsed(self.last_hello) {
+        self.poll_at(Instant::now())
+    }
+    /// Poll using an explicit monotonic clock, useful for simulation drivers.
+    /// # Errors
+    /// Reports the same transport and validation failures as `poll`.
+    pub fn poll_at(&mut self, now: Instant) -> Result<()> {
+        if !self.server_ready && elapsed(self.last_hello, now) {
             self.send(&Packet::Hello { nonce: self.nonce }, self.server)?;
-            self.last_hello = Some(Instant::now());
+            self.last_hello = Some(now);
         }
         let mut buffer = [0; MAX_PACKET + 1];
         for _ in 0..512 {
@@ -118,21 +133,15 @@ impl Client {
             let Ok(packet) = Packet::decode(&buffer[..len]) else {
                 continue;
             };
-            if let Packet::Ggrs { .. } = packet {
-                self.receive_message(packet, address);
-            } else if address == self.server {
-                self.receive_server(&packet)?;
+            match packet {
+                packet @ Packet::AuthorityGgrs { .. } => self.receive_message(packet, address),
+                packet @ Packet::Inputs { .. } => self.receive_hints(packet, address),
+                _ if address == self.server => self.receive_server(&packet, now)?,
+                _ => {}
             }
         }
-        self.query_peers()?;
-        if self.session.is_none()
-            && self.server_ready
-            && self
-                .peers
-                .iter()
-                .enumerate()
-                .all(|(id, peer)| Some(id) == self.player.map(usize::from) || peer.is_some())
-        {
+        self.query_peers(now)?;
+        if self.session.is_none() && self.server_ready {
             let definition = self.definition.as_ref().ok_or(Error::MatchChanged)?;
             self.session = Some(Session::new(
                 definition,
@@ -143,9 +152,11 @@ impl Client {
         if let Some(session) = &mut self.session {
             session.poll()?;
         }
-        self.flush()
+        self.verify_checkpoint()?;
+        self.flush()?;
+        self.flush_inputs(false, now)
     }
-    fn receive_server(&mut self, packet: &Packet) -> Result<()> {
+    fn receive_server(&mut self, packet: &Packet, now: Instant) -> Result<()> {
         match *packet {
             Packet::Welcome {
                 session,
@@ -174,7 +185,7 @@ impl Client {
                 }
                 if self.config.is_none() {
                     self.peers = vec![None; config.players.get()];
-                    self.assembler = Assembler::new(config.players.get());
+                    self.assembler = Assembler::new(1);
                     tracing::info!(session, player, players = config.players.get(), routing = ?config.routing, "joined race");
                 }
                 self.session_id = Some(session);
@@ -204,15 +215,38 @@ impl Client {
                     *peer = Some(value);
                 }
             }
+            Packet::Receipt {
+                session,
+                nonce,
+                frame,
+                receipt,
+            } if self.session_id == Some(session) && nonce == self.nonce => {
+                self.proposals.receipt(frame, receipt);
+            }
+            Packet::Clock {
+                session,
+                nonce,
+                live_frame,
+                frame,
+                digest,
+            } if self.session_id == Some(session) && nonce == self.nonce => {
+                if let Some(live) = live_frame
+                    && self.remote_clock.is_none_or(|(old, _)| live > old)
+                {
+                    self.remote_clock = Some((live, now));
+                }
+                if self.checkpoint.is_none_or(|(old, _)| frame >= old) {
+                    self.checkpoint = Some((frame, digest));
+                }
+            }
             _ => {}
         }
         Ok(())
     }
     fn receive_message(&mut self, packet: Packet, address: SocketAddr) {
-        let Packet::Ggrs {
+        let Packet::AuthorityGgrs {
             session,
-            source,
-            target,
+            player,
             nonce,
             message,
             part,
@@ -222,10 +256,31 @@ impl Client {
         else {
             return;
         };
-        if self.session_id != Some(session) || self.player != Some(target) || source == target {
+        if address != self.server
+            || self.session_id != Some(session)
+            || self.player != Some(player)
+            || nonce != self.nonce
+        {
             return;
         }
-        let Some(peer) = self.peers.get(usize::from(source)).and_then(|peer| *peer) else {
+        if let Some(message) = self.assembler.message(0, message, part, parts, payload) {
+            self.bridge.receive(0, message);
+        }
+    }
+    fn receive_hints(&mut self, packet: Packet, address: SocketAddr) {
+        let Packet::Inputs {
+            session,
+            player,
+            nonce,
+            samples,
+        } = packet
+        else {
+            return;
+        };
+        if self.session_id != Some(session) || self.player == Some(player) {
+            return;
+        }
+        let Some(peer) = self.peers.get(usize::from(player)).and_then(|peer| *peer) else {
             return;
         };
         let valid = match self.config.map(|config| config.routing) {
@@ -236,22 +291,19 @@ impl Client {
         if !valid || nonce != peer.nonce {
             return;
         }
-        if let Some(bytes) = self
-            .assembler
-            .receive(source, message, part, parts, payload)
-            && let Ok((message, rest)) = postcard::take_from_bytes::<ggrs::Message>(&bytes)
-            && rest.is_empty()
-        {
-            self.bridge.receive(source, message);
-            match self.config.map(|config| config.routing) {
-                Some(Routing::Direct) => self.stats.direct_batches += 1,
-                Some(Routing::Relay) => self.stats.relayed_batches += 1,
-                None => {}
+        if let Some(session) = &mut self.session {
+            for sample in samples {
+                session.hint(player, sample);
             }
         }
+        match self.config.map(|config| config.routing) {
+            Some(Routing::Direct) => self.stats.direct_batches += 1,
+            Some(Routing::Relay) => self.stats.relayed_batches += 1,
+            None => {}
+        }
     }
-    fn query_peers(&mut self) -> Result<()> {
-        if !elapsed(self.last_query) {
+    fn query_peers(&mut self, now: Instant) -> Result<()> {
+        if !elapsed(self.last_query, now) {
             return Ok(());
         }
         if let (Some(session), Some(local)) = (self.session_id, self.player) {
@@ -272,63 +324,108 @@ impl Client {
                     self.server,
                 )?;
             }
-            self.last_query = Some(Instant::now());
+            self.last_query = Some(now);
         }
         Ok(())
     }
-    /// One fixed-tick attempt. False means synchronization or prediction is waiting.
-    /// The first submitted input for a waiting frame is retained unchanged.
+    /// Predict one tick, or catch up a bounded number of authoritative ticks.
+    /// The first sample for a waiting tick remains unchanged.
     /// # Errors
-    /// Reports socket, GGRS, disconnect, or snapshot failures.
+    /// Reports transport, authority, or simulation reconciliation failures.
     pub fn advance(&mut self, input: Input) -> Result<bool> {
-        let advanced = if let Some(session) = &mut self.session {
-            session.advance(input)?
+        self.advance_at(input, Instant::now())
+    }
+    /// Advance using the same explicit clock as `poll_at`.
+    /// # Errors
+    /// Reports the same transport and reconciliation failures as `advance`.
+    pub fn advance_at(&mut self, input: Input, now: Instant) -> Result<bool> {
+        let live = if let Some((frame, observed)) = self.remote_clock {
+            let hz = self
+                .definition
+                .as_ref()
+                .ok_or(Error::MatchChanged)?
+                .tick_hz();
+            frame.saturating_add(crate::clock::ticks(
+                now.saturating_duration_since(observed),
+                hz,
+            ))
         } else {
-            false
+            0
         };
+        let mut advanced = false;
+        let mut proposed = false;
+        if let Some(session) = &mut self.session {
+            for _ in 0..8 {
+                if let Some(sample) = session.propose(input, live) {
+                    self.proposals.push(sample);
+                    proposed = true;
+                }
+                let stepped = session.advance()?;
+                advanced |= stepped;
+                if !stepped || session.frame() >= live {
+                    break;
+                }
+            }
+            if let Some(confirmed) = session.confirmed_through() {
+                self.proposals.prune(confirmed);
+            }
+        }
+        self.verify_checkpoint()?;
         self.flush()?;
+        self.flush_inputs(proposed, now)?;
         Ok(advanced)
     }
+    #[must_use]
+    pub fn rejected_inputs(&self) -> u64 {
+        self.proposals.rejected()
+    }
+    fn verify_checkpoint(&mut self) -> Result<()> {
+        if let (Some(session), Some((frame, digest))) = (&mut self.session, self.checkpoint) {
+            session.verify(frame, digest)?;
+        }
+        Ok(())
+    }
     fn flush(&mut self) -> Result<()> {
-        let (Some(session), Some(source), Some(config)) =
+        let (Some(session), Some(player)) = (self.session_id, self.player) else {
+            return Ok(());
+        };
+        for (_, message) in self.bridge.outgoing() {
+            self.sequence = self.sequence.wrapping_add(1);
+            for packet in fragments(session, player, self.nonce, self.sequence, &message)? {
+                self.send(&packet, self.server)?;
+            }
+        }
+        Ok(())
+    }
+    fn flush_inputs(&mut self, force: bool, now: Instant) -> Result<()> {
+        if !force
+            && self
+                .last_inputs
+                .is_some_and(|last| now.saturating_duration_since(last) < Duration::from_millis(25))
+        {
+            return Ok(());
+        }
+        let (Some(session), Some(player), Some(config)) =
             (self.session_id, self.player, self.config)
         else {
             return Ok(());
         };
-        for (target, message) in self.bridge.outgoing() {
-            let bytes = postcard::to_allocvec(&message).map_err(|_| Error::MessageTooLarge)?;
-            if bytes.len() > MAX_MESSAGE {
-                return Err(Error::MessageTooLarge);
-            }
-            let parts = u8::try_from(bytes.len().div_ceil(PAYLOAD_BYTES))
-                .map_err(|_| Error::MessageTooLarge)?;
-            let address = match config.routing {
-                Routing::Relay => self.server,
-                Routing::Direct => {
-                    self.peers
-                        .get(usize::from(target))
-                        .and_then(|peer| *peer)
-                        .ok_or(Error::MatchChanged)?
-                        .address
-                }
+        let samples = self.proposals.samples();
+        for samples in samples.chunks(MAX_INPUT_SAMPLES) {
+            let packet = Packet::Inputs {
+                session,
+                player,
+                nonce: self.nonce,
+                samples: samples.to_vec(),
             };
-            self.sequence = self.sequence.wrapping_add(1);
-            for (part, payload) in bytes.chunks(PAYLOAD_BYTES).enumerate() {
-                self.send(
-                    &Packet::Ggrs {
-                        session,
-                        source,
-                        target,
-                        nonce: self.nonce,
-                        message: self.sequence,
-                        part: u8::try_from(part).map_err(|_| Error::MessageTooLarge)?,
-                        parts,
-                        payload: payload.to_vec(),
-                    },
-                    address,
-                )?;
+            self.send(&packet, self.server)?;
+            if config.routing == Routing::Direct {
+                for peer in self.peers.iter().flatten() {
+                    self.send(&packet, peer.address)?;
+                }
             }
         }
+        self.last_inputs = Some(now);
         Ok(())
     }
     fn send(&self, packet: &Packet, address: SocketAddr) -> Result<()> {
@@ -340,6 +437,6 @@ impl Client {
         }
     }
 }
-fn elapsed(time: Option<Instant>) -> bool {
-    time.is_none_or(|last| last.elapsed() >= Duration::from_millis(250))
+fn elapsed(time: Option<Instant>, now: Instant) -> bool {
+    time.is_none_or(|last| now.saturating_duration_since(last) >= Duration::from_millis(250))
 }

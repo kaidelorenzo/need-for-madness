@@ -14,14 +14,14 @@ cargo run --locked -p nfm-game -- examples/races/solo.toml # Offline, by yoursel
 cargo run --locked -p nfm-game -- examples/races/offline.toml # Offline, three different bots
 ```
 
-The game and coordinator accept only an optional TOML config path, plus clap's
+The game and server accept only an optional TOML config path, plus clap's
 `--help` and `--version`. With no path, they use built-in defaults and read no
 configuration files. Copy a preset from [examples/races](examples/races/) to a
 personal location, edit it, and pass its path to override settings. An explicit
 missing or invalid file is an error; it does not silently fall back to defaults.
 Both binaries read the same document: `[race]` contains shared simulation settings,
 `[client]` selects offline players or an online connection, and `[server]` configures
-the coordinator. Omitted settings use defaults; unknown fields and invalid values
+the authority. Omitted settings use defaults; unknown fields and invalid values
 are errors. Online clients omit `client.players` because the roster is negotiated.
 
 WASD or arrows drive; Space is handbrake/air stunt control; M mutes/unmutes
@@ -35,7 +35,7 @@ exposure, and sky-tinted ambient fill. Output is tone mapped for standard displa
 the pinned Bevy version does not support native HDR monitor output.
 The default game starts one human against one AI Tornado on stage 1 at 120 Hz, without networking. Dedicated
 [solo](examples/races/solo.toml) and [AI race](examples/races/offline.toml) configs also run locally;
-no coordinator is needed. Offline play supports one keyboard player.
+no server is needed. Offline play supports one keyboard player.
 
 AI profiles compose route following, repair seeking, combat pursuit, recovery,
 and planned stunts with landing control. Profiles can differ per bot; see
@@ -84,9 +84,10 @@ through 240 Hz, including non-multiples such as 59 or 144 Hz, runs at normal gam
 speed. Motion, acceleration, gravity, grip, steering and air control use elapsed
 simulation time; collision responses remain complete discrete events, while
 authored random probabilities are adjusted to the configured tick duration.
-GGRS predicts about 250 ms ahead (8–60 frames, scaled by rate), then waits for
-missing inputs while networking continues. Peers and the coordinator must select
-the same rate.
+GGRS predicts about 500 ms ahead (8–120 frames, scaled by rate). The server
+finalizes accepted or synthetic controls after a configurable acceptance window
+(default 150 ms), so a missing player does not stall everyone. Clients and the
+server must select the same rate.
 
 The game holds cars and AI on the grid for a three-second local start sequence,
 then displays and voices `GO!` while simulation begins. Network races wait until
@@ -213,7 +214,7 @@ Install these with your distribution’s package manager before building.
 
 ## Multiplayer
 
-Run the coordinator, then each client in another terminal with the same content
+Run the server, then each client in another terminal with the same content
 configuration. For example:
 
 ```sh
@@ -225,7 +226,7 @@ Run the client command once per human player. `server.players` counts human
 peers; `race.bots` adds cars without requiring additional clients. Bots run inside
 the simulation on every peer, and their decisions are recomputed on rollback.
 One car selection automatically expands to the roster negotiated by the
-coordinator. A list must match the full human-plus-AI roster.
+server. A list must match the full human-plus-AI roster.
 Peers acknowledge a BLAKE3 fingerprint of the decoded track, models, car roster,
 rules, grid, and seed before starting; mismatches stop startup with an error.
 Assets are loaded locally, not transferred over UDP. The graphical client loads
@@ -233,23 +234,24 @@ RAD cars and stage files asynchronously through Bevy asset loaders and retains
 their handles for the race. Simulation starts only after loading and validation
 complete. The server and simulation tests use the same parsers synchronously.
 
-Set `server.route = "direct"` for peer-to-peer prediction inputs or
-`server.route = "relay"` to proxy them through the coordinator. Each cooperative peer owns its immutable
-tick-indexed inputs. Late inputs automatically roll back incorrect predictions;
-complete frames confirm locally. Missing inputs never become permanent guesses.
-GGRS owns prediction, retransmission, confirmation, and rollback. The coordinator
-handles content agreement, discovery, and optional opaque packet forwarding.
-Protocol 11 requires matching client and coordinator builds. See
-[GGRS networking](docs/networking.md) for waiting behavior and the transport design.
+Set `server.route = "direct"` for peer-to-peer prediction hints or
+`server.route = "relay"` to forward them through the server. Both modes send
+proposed controls to the authority. The server accepts timely samples, fills
+missing controls, and publishes an immutable GGRS input stream. Clients predict
+immediately and replay when canonical controls arrive. Configure
+`server.input_window_ms = 150` (0–250) to choose the acceptance budget.
 
-Use `RUST_LOG=nfm_net=debug,info` to see rollback and connection diagnostics;
-both the graphical client and coordinator use tracing.
+The server runs the finalized simulation. Clients verify complete confirmed state
+against its digests, and online result overlays use that verified state. GGRS
+handles complete-state rollback and canonical-stream reliability; physics snapshots
+stay local. Protocol 12 requires matching builds. See
+[Networking](docs/networking.md) for ownership, deadlines, and transport details.
 
-For multiple machines, bind the coordinator to a reachable interface. Direct
-mode also needs peer-reachable UDP endpoints. There is no ICE/STUN/TURN
-negotiation or automatic change of routing mode. Choose relay when direct UDP
-connectivity is unavailable. After synchronization, direct peers can continue
-without the coordinator.
+Use `RUST_LOG=nfm_net=debug,info` for connection diagnostics. Both executables use
+tracing. Bind the server to a reachable interface for multiple machines. Direct
+mode also requires peer-reachable UDP endpoints; choose relay when unavailable.
+ICE/STUN/TURN and automatic routing fallback are not implemented. Both modes
+require the server for authoritative progress.
 
 The roster stays fixed for a match. The 256-player limit is a format capacity,
 not a performance guarantee; collisions and direct peer traffic scale

@@ -19,7 +19,7 @@
 | `nfm-content` | Embedded catalog, asset-directory/custom-file I/O, shared selection options |
 | `nfm-config` | Shared TOML configuration, validation, and file-relative content paths |
 | `nfm-server` | Coordinator executable |
-| `nfm-net` | GGRS P2P sessions, discovery, direct/relay transport |
+| `nfm-net` | Authoritative input finalization, GGRS predictive receivers, discovery, direct/relay hints |
 | `nfm-game` | Asynchronous Bevy asset loading, race lifecycle, keyboard sampling, rendering, audio playback, camera, HUD |
 | `nfm-tools` | Java reference fixture generation and comparison |
 
@@ -60,13 +60,18 @@ run without a window, GPU, wall clock, or sockets. Direct `Simulation::step`
 loops are unpaced and can advance an AI race as fast as the host permits while
 preserving the configured physics timestep. Presentation uses separate
 entities identified by stable `PlayerId`, never by simulation `Entity` handles.
-The coordinator forwards opaque GGRS messages in relay mode; it does not
-distribute transforms or replacement physics states.
+The server runs the finalized simulation and publishes immutable input streams
+through GGRS. Client adapters resolve speculative controls from tick-indexed
+history; GGRS schedules complete-state replay. Direct and relay modes differ
+only in the delivery of prediction hints. Official result overlays use confirmed
+state verified against server digests. See [Networking](networking.md) for module
+ownership, acceptance deadlines, and bounded histories. Physics snapshots stay
+local.
 
 ## Application plugins
 
 `main` uses `clap` to select a TOML configuration file and composes plugins.
-`nfm-config` reads and validates shared race, client, and coordinator settings
+`nfm-config` reads and validates shared race, client, and server settings
 before application initialization; simulation and transport do not read config files. `ContentSourcesPlugin` registers
 embedded and explicitly selected filesystem sources before Bevy's `AssetPlugin`.
 `ContentPlugin` registers car/stage loaders and labeled stage-object assets.
@@ -97,7 +102,7 @@ presentation time, and repairs or player changes reset the observation baseline.
 
 Domain errors use `thiserror` with concrete variants; applications decide how to
 display or terminate on them. Network diagnostics use `tracing`, sharing Bevy's
-subscriber in the game and a standalone subscriber in the coordinator.
+subscriber in the game and a standalone subscriber in the server.
 `RUST_LOG=nfm_net=debug,info` includes reconciliation and replay counters.
 
 The soundtrack has its own embedded asset source and Bevy audio plugin. A custom
@@ -298,7 +303,7 @@ an equivalent per-tick probability. Grounded wheel constraints solve every tick
 and airborne offsets relax continuously. Collision response and deformation run
 in full whenever the corresponding contact qualifies, matching the source's
 discrete collision semantics rather than scaling an impulse by elapsed time.
-GGRS receives the selected simulation rate. Its network timers and coordinator
+GGRS receives the selected simulation rate. Its network timers and server
 discovery rebroadcasts use wall-clock time independently of the fixed simulation.
 The chained schedule runs:
 
@@ -377,11 +382,11 @@ prediction-window tradeoff, and transport.
 `NFMR`, protocol version 11, precedes a Serde/Postcard payload. Discovery establishes
 content agreement, stable player slots, peer nonces, and endpoints. `Ggrs` packets
 carry addressed opaque message fragments. There are no custom `Inputs`,
-`Authority`, or `PeerInputs` messages and no coordinator input timeline.
+`Authority`, or `PeerInputs` messages and no server input timeline.
 
 Every configured slot must acknowledge the same content fingerprint before GGRS
 synchronizes endpoints. Clients load content locally; different track, car order,
-seed, rate, or rules stop startup. Direct mode continues after the coordinator is
+seed, rate, or rules stop startup. Direct mode continues after the server is
 removed; relay mode forwards messages without interpreting them. Direct UDP
 reachability is required, with no automatic fallback or ICE/STUN/TURN negotiation.
 
@@ -407,7 +412,7 @@ deformation, fractional integration, and seeded control changes. No sockets,
 wall clocks, renderer, or custom simulation path are needed for these checks.
 
 UDP tests in `nfm-net` exercise transport separately: multiple rosters, both
-routes, removal of the direct coordinator, packet loss/duplication/reordering,
+routes, removal of the direct server, packet loss/duplication/reordering,
 and prediction-limit stalls and recovery. Final assertions use applied confirmed
 snapshots, not merely received input counters.
 

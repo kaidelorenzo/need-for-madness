@@ -21,7 +21,11 @@ fn controls(frame: u32, player: usize) -> Input {
 }
 fn run(count: usize, routing: Routing) -> u64 {
     let players = PlayerCount::new(count).unwrap();
-    let config = MatchConfig { players, routing };
+    let config = MatchConfig {
+        players,
+        routing,
+        ..MatchConfig::default()
+    };
     let mut server = Server::with_config("127.0.0.1:0".parse().unwrap(), 123, config).unwrap();
     let mut clients = (0..count)
         .map(|id| {
@@ -33,8 +37,8 @@ fn run(count: usize, routing: Routing) -> u64 {
     for frame in 0..100 {
         expected.step((0..count).map(|id| controls(frame, id)).collect::<Vec<_>>());
     }
-    common::drive(&mut clients, 100, controls, |clients| {
-        common::pump(&mut server, clients);
+    common::drive(&mut clients, 100, controls, |clients, now| {
+        common::pump_at(&mut server, clients, now);
     });
     for client in &clients {
         assert_eq!(client.config(), Some(config));
@@ -65,7 +69,7 @@ fn direct_mesh_and_server_relay_produce_identical_races() {
     }
 }
 #[test]
-fn direct_peers_continue_after_the_coordinator_is_removed() {
+fn direct_hints_cannot_finalize_without_the_authority() {
     let players = PlayerCount::new(3).unwrap();
     let mut server = Server::with_config(
         "127.0.0.1:0".parse().unwrap(),
@@ -73,6 +77,7 @@ fn direct_peers_continue_after_the_coordinator_is_removed() {
         MatchConfig {
             players,
             routing: Routing::Direct,
+            ..MatchConfig::default()
         },
     )
     .unwrap();
@@ -81,23 +86,26 @@ fn direct_peers_continue_after_the_coordinator_is_removed() {
         .collect::<Vec<_>>();
     common::synchronize(&mut server, &mut clients);
     drop(server);
-    let mut expected = Simulation::with_players(Track::default(), players);
-    for frame in 0..60 {
-        expected.step((0..3).map(|id| controls(frame, id)).collect::<Vec<_>>());
-    }
-    let mut round = 0;
-    common::drive(&mut clients, 60, controls, |clients| {
-        round += 1;
-        if round % 5 == 0 {
-            for client in clients.iter_mut().rev() {
-                client.poll().unwrap();
-            }
+    for _ in 0..40 {
+        for client in &mut clients {
+            client.advance(Input::from_bits(1).unwrap()).unwrap();
         }
-    });
+        for client in &mut clients {
+            client.poll().unwrap();
+        }
+    }
     for client in clients {
         let session = client.session().unwrap();
-        assert_eq!(session.confirmed_snapshot(60).unwrap(), expected.snapshot());
-        assert!(session.rollbacks() > 0);
+        assert_eq!(
+            session.frame(),
+            u32::try_from(nfm_net::config::prediction_window(30)).unwrap()
+        );
+        assert_eq!(session.confirmed_through(), None);
+        assert!(
+            session
+                .official_snapshot()
+                .is_none_or(|snapshot| snapshot.frame == 0)
+        );
     }
 }
 
@@ -110,6 +118,7 @@ fn discovery_spans_multiple_query_batches_for_a_large_roster() {
         MatchConfig {
             players,
             routing: Routing::Direct,
+            ..MatchConfig::default()
         },
     )
     .unwrap();

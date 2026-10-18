@@ -1,8 +1,9 @@
 # Networking options and late-input authority
 
-This is a design review with a small executable GGRS feasibility experiment,
-not a migration or a performance qualification with this game. The current
-production implementation remains GGRS 0.13.0. The application uses Bevy 0.20.0.
+This comparison records the library research behind the server-owned GGRS
+design. That design is now implemented with unmodified GGRS 0.13.0 and Bevy
+0.20.0. See [Networking](networking.md) for the current protocol and operational
+limits. Alternative libraries have not been integrated or benchmarked.
 
 ## What we need
 
@@ -92,7 +93,7 @@ not on compiling every framework or testing their platform support.
 | Option | Whole-world prediction and authority | Late-input behavior and main gap | Bevy fit |
 | --- | --- | --- | --- |
 | Keep GGRS 0.13.0 and add a result referee | Already predicts all human input streams and restores our whole simulation. A server spectator can reproduce confirmed races and publish official results. | Preserves actual inputs and waits at the prediction horizon. A referee alone cannot finalize substitute inputs or prevent a sufficiently slow peer from stalling others. | Engine-independent; already integrated with our 0.20 application. |
-| Restructure around server-owned GGRS streams | Server owns every canonical input stream; clients apply speculative controls through the game adapter. A public-API experiment passes without a fork. | Requires a separate proposal/deadline protocol. An unresolved prediction marker guarantees correction but forces replay even for correctly predicted controls. Finalized inputs cannot subsequently change. | Engine-independent; reuses our GGRS integration. Production performance and routing remain unqualified. |
+| Restructure around server-owned GGRS streams | Server owns every canonical input stream; clients apply speculative controls through the game adapter. Implemented through public APIs without a fork. | Requires a separate proposal/deadline protocol. An unresolved prediction marker guarantees correction but forces replay even for correctly predicted controls. Finalized inputs cannot subsequently change. | Engine-independent; reuses our GGRS integration. Real-simulation direct/relay tests pass; production performance remains unqualified. |
 | Lightyear 0.30.1 | Separate input-based and state-based rollback policies, remote-input rebroadcast, component/resource prediction histories, interpolation, and server authority. Its Avian example predicts all interacting players. Avian is an optional integration, not a replacement requirement for our physics. | Conventional server mode predicts missing controls and continues. A late historical input is not proof that server physics will be replayed. Its deterministic input-only mode also has an explicit prediction-window wait. Very old rollback requests can be rejected by the configured bound; recovery still needs a policy. | Published core/input/prediction crates require Bevy 0.19; current inspected Git also uses 0.19. Not a drop-in 0.20 plugin. |
 | bevy_rewind Git | Explicit whole-world client resimulation on authoritative state; server forwards input history to support predicting other players. Inspired by Rocket League, with a toy-car example. | Server queue ignores newly received history before its current tick and uses repeat/default behavior when current input is absent. It is not automatic bounded historical server rollback. | Inspected Git uses Bevy 0.18 and Replicon 0.38. Published 0.0.1 is a placeholder, not the implementation. Needs a port and qualification. |
 | Replicon 0.45.2 + bevy_replicon_renet2 1.0.0 | Server-authoritative ECS replication and messaging over an established transport. | No built-in complete prediction/replay policy. We would supply the input timeline and integrate our simulation restore/replay machinery. | Published support for Bevy 0.20. |
@@ -142,22 +143,22 @@ registered components/resources in their application world. A framework
 integration needs a deliberate adapter or an ECS integration refactor; none of
 the libraries can safely reconcile only car transforms for us.
 
-Our present prediction budget is approximately 250 ms, not a measured per-peer
-RTT policy. Existing UDP fault tests establish convergence under scripted packet
+Our prediction budget is approximately 500 ms, with a separately configured
+server acceptance budget; neither is a measured per-peer RTT policy. Existing UDP fault tests establish convergence under scripted packet
 faults, not calibrated 20–150 ms latency or acceptable correction magnitudes.
 A framework change is not justified merely by assuming that normal latency
 already exceeds our window.
 
 A result-authoritative server also changes direct-mode availability: prediction
 can use peer-to-peer hints, but official results still require that server (or an
-explicit authority-migration policy). Today's ability to continue after removing
-the direct coordinator does not imply that an absent referee can finalize results.
+explicit authority-migration policy). Direct peers can exchange provisional hints, but they cannot finalize new state
+without the authority.
 
 The current GGRS adapter already handles complete-state restore/replay. Its
 simulation facilities are reusable, but GGRS input queues and scheduling are not
 an independent general-purpose authoritative rollback service.
 
-## Server-owned GGRS streams: an executable alternative
+## Selected design: server-owned GGRS streams
 
 The narrow prediction hook is not the only place the application participates.
 `GgrsRequest::AdvanceFrame` supplies an ordered vector of inputs and their
@@ -180,7 +181,7 @@ ownership:
    stream registered as `Remote(authority_address)`. It receives the authority's
    full input stream and can predict ahead. The inspected builder permits zero
    local players and groups multiple remote streams at one address. The
-   asymmetric endpoint arrangement successfully handshakes in the experiment;
+   asymmetric endpoint arrangement is covered by real-simulation network tests;
    it should remain covered when updating GGRS because it is not a documented
    authority recipe.
 4. When an `AdvanceFrame` input is predicted, the adapter uses local input history,
@@ -195,12 +196,12 @@ arrivals with its own internal prediction, not what the adapter simulated. If
 GGRS predicted neutral, the adapter simulated acceleration, and the server
 finalizes neutral, GGRS would see no mismatch and incorrectly skip rollback.
 
-The experiment solves that conservatively with a fixed-size input envelope:
+The adapter solves that conservatively with a fixed-size input envelope:
 
 ```rust
-struct WireInput {
+struct CanonicalInput {
     canonical: bool,
-    buttons: u8,
+    controls: Input,
 }
 ```
 
@@ -227,7 +228,7 @@ That introduces official-state/result delay, while client prediction remains
 immediate. A server that also needs a current provisional world can maintain a
 separate predicting simulation; it must not feed mutable decisions into the
 canonical publisher. Immediate broadcast of revisable server inputs would need
-additional machinery beyond this experiment.
+additional machinery beyond this adapter.
 
 The prediction horizon must cover finalization delay, authoritative delivery,
 client lead, and jitter. Missing player proposals need not stop publication once
@@ -236,24 +237,13 @@ stream can still exhaust a client's history and stall it. Deadlines, clock sync,
 proposal redundancy, rejection feedback, security, peer hints, routing, and
 checkpoint recovery remain application responsibilities.
 
-The executable experiment is
-[`ggrs_authority.rs`](../crates/nfm-net/tests/ggrs_authority.rs). Five tests exercise
-the unmodified GGRS 0.13.0 API, including its `sync-send` feature:
-
-- Accepted proposals replay to the canonical state on two predictive clients.
-- Rejected proposals are replaced and both clients converge.
-- Completely missing inputs can be finalized as synthetic neutral controls.
-- Losing the authoritative stream stalls at the history bound; publication
-  resumes prediction and corrects history.
-- A negative control demonstrates the missed rollback from naïve substitution.
-
-The transport is an in-memory implementation of GGRS's public socket trait, and
-the state is a small coupled integer simulation. These tests establish API
-feasibility, not race-physics parity, real-network behavior, replay cost, or a
-complete authority protocol. The tests passed both in an isolated GGRS/Serde
-harness and through the project's pinned toolchain with
-`cargo test --locked -p nfm-net --test ggrs_authority`. The full workspace suite
-was not run for this experiment.
+The production implementation follows this topology. Real-physics UDP tests in
+[`authority.rs`](../crates/nfm-net/tests/authority.rs) cover accepted late samples,
+rejected local predictions, synthetic replacements, and verified authoritative
+state. The broader routing and packet-fault suites cover multiple rosters, bots,
+original tracks, and loss/reordering. Deterministic clock injection makes cutoff
+expectations independent of test-machine speed. These checks do not establish
+cross-platform determinism or a production latency/performance budget.
 
 ## A reasonable custom design
 
@@ -330,11 +320,10 @@ when a transport supplies basic delivery.
 
 ## Recommendation and evaluation gate
 
-Keep GGRS as the working baseline. **Evaluate the server-owned-stream adapter
-with the actual race simulation before choosing a replacement.** The executable
-experiment establishes a no-fork route to authoritative input selection and
-whole-world rollback, despite the limitations of the prediction hook. Measure
-the forced replay cost and qualify the asymmetric endpoint behavior first.
+The project uses **server-owned GGRS streams**. This preserves the existing
+whole-world replay machinery while the application owns acceptance deadlines and
+canonical publication. Forced replay is an accepted tradeoff. Consider replacing
+the library only if measured limitations justify the migration.
 
 For a framework migration, **Lightyear is the strongest functional candidate**.
 First resolve Bevy 0.20 compatibility and adapt a two-car interacting simulation,
@@ -366,9 +355,9 @@ Before choosing, compare the candidates with the same real simulation:
   require every prediction hint to travel through it, but peer hints cannot
   override authoritative history. Route changes alter the required history budget.
 
-This review performed source/metadata inspection and the five-test GGRS API
-experiment above. It did not run a cross-library network benchmark, port a
-dependency, or change the game's production protocol.
+The library comparison is based on source/metadata inspection, followed by the
+GGRS integration described in [Networking](networking.md). It is not a
+cross-library network benchmark or a port of the alternative dependencies.
 
 ## Sources and reproducible versions
 

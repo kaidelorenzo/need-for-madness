@@ -138,26 +138,28 @@ pub(super) fn animate(
 }
 
 fn current_result(race: &Race) -> Option<(ResultKey, usize)> {
-    let local = match &race.mode {
-        Mode::Offline(_) => 0,
-        Mode::Online(client) => usize::from(client.player().unwrap_or(0)),
+    let (local, snapshot) = match &race.mode {
+        Mode::Offline(_) => (0, &race.current),
+        Mode::Online(client) => (
+            usize::from(client.player()?),
+            client.session()?.official_snapshot()?,
+        ),
     };
-    let car = race.current.cars.get(local)?;
-    let rank = race
-        .current
+    let car = snapshot.cars.get(local)?;
+    let rank = snapshot
         .race
         .standings
         .iter()
         .position(|id| *id == car.id)
         .map_or(1, |index| index + 1);
     result_key(
-        race.current.race.outcome,
+        snapshot.race.outcome,
         car.id,
         car.physics.is_destroyed(),
         car.progress.finished_at.is_some(),
         rank,
     )
-    .map(|key| (key, race.current.cars.len()))
+    .map(|key| (key, snapshot.cars.len()))
 }
 
 fn result_key(

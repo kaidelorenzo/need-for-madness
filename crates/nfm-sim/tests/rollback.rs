@@ -1,7 +1,7 @@
 use nfm_sim::{
     input::Input,
     race::{Simulation, Track},
-    rollback::{RollbackError, SyncTest, prediction_window},
+    rollback::{RollbackError, SyncTest},
 };
 fn input(bits: u8) -> Input {
     Input::from_bits(bits).unwrap()
@@ -23,15 +23,6 @@ fn ggrs_save_load_replays_exactly() {
     }
     assert!(session.state.rollbacks > 0);
     assert!(session.state.replayed_frames > 0);
-}
-#[test]
-fn prediction_window_stays_below_ggrs_queue_capacity_at_every_rate() {
-    for hz in 20..=240 {
-        let frames = prediction_window(hz);
-        assert!((8..=60).contains(&frames));
-        let expected = (f64::from(hz) / 4.0).clamp(8.0, 60.0);
-        assert!((f64::from(u32::try_from(frames).unwrap()) - expected).abs() < 1.0);
-    }
 }
 #[test]
 fn malformed_rosters_do_not_mutate_replay_state() {
