@@ -1,5 +1,5 @@
 //! A local camera-relative compass. Target selection never affects driving.
-use super::{AuxiliaryHud, ChaseCamera, world_position};
+use super::{AuxiliaryHud, RaceCamera, world_position};
 use crate::race::Race;
 use bevy::prelude::*;
 use nfm_config::Navigation;
@@ -118,7 +118,7 @@ pub(super) fn update(
     track: Res<Track>,
     keys: Res<ButtonInput<KeyCode>>,
     mut settings: ResMut<NavigationSettings>,
-    camera: Query<(&Camera, &Transform), With<ChaseCamera>>,
+    camera: Query<(&Camera, &Transform), With<RaceCamera>>,
     mut arrows: Query<(&mut UiTransform, &mut Visibility), With<Arrow>>,
     mut labels: Query<&mut Text, With<Label>>,
 ) {

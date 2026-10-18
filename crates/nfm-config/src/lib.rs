@@ -59,6 +59,16 @@ pub enum Navigation {
     Off,
 }
 
+/// Local race camera; independent of simulation and multiplayer settings.
+#[derive(Clone, Copy, Debug, Default, Deserialize, PartialEq, Eq)]
+#[serde(rename_all = "snake_case")]
+pub enum CameraView {
+    #[default]
+    Chase,
+    Orbit,
+    Trackside,
+}
+
 /// Initial window size in logical pixels; scaling follows the operating system.
 #[derive(Clone, Debug, Deserialize)]
 #[serde(default, deny_unknown_fields)]
@@ -68,6 +78,7 @@ pub struct Display {
     pub fullscreen: bool,
     /// Optical zoom independent of OS pixel density, 0.5..2.
     pub camera_zoom: f32,
+    pub camera_view: CameraView,
 }
 impl Default for Display {
     fn default() -> Self {
@@ -76,6 +87,7 @@ impl Default for Display {
             height: 720,
             fullscreen: false,
             camera_zoom: 1.0,
+            camera_view: CameraView::default(),
         }
     }
 }

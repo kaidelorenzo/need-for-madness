@@ -2,7 +2,9 @@
 // Bevy system parameters must be passed by value. Model coordinates intentionally
 // convert to f32 here; all simulation arithmetic stays in nfm-sim.
 #![allow(clippy::needless_pass_by_value, clippy::cast_precision_loss)]
+mod camera;
 mod camera_shake;
+pub(super) use camera::{CameraSettings, RaceCamera};
 mod nameplates;
 mod navigation;
 mod power;
@@ -28,11 +30,6 @@ use nfm_sim::{
 use std::fmt::Write as _;
 
 const LEGACY_SCALE: f32 = 0.01;
-const ORIGINAL_FOCAL_LENGTH: f32 = 400.0;
-const ORIGINAL_VIEWPORT_HEIGHT: f32 = 450.0;
-const FOLLOW_DISTANCE: f32 = 8.0;
-const FOLLOW_HEIGHT: f32 = 2.5;
-const FOLLOW_PITCH_DEGREES: f32 = 10.0;
 // Painter-authored surfaces can differ by a few legacy coordinate units even
 // when one is visibly intended to cover the other. Four world centimetres is
 // enough to establish stable depth ordering without visibly floating markings.
@@ -60,19 +57,11 @@ fn pose_rotation(pose: nfm_sim::world::WorldPose) -> Quat {
         * Quat::from_rotation_z(pose.roll.to_radians())
 }
 
-/// Optical framing is local presentation, independent of monitor DPI and physics.
-#[derive(Resource)]
-pub(super) struct CameraSettings {
-    pub zoom: f32,
-}
-impl CameraSettings {
-    fn vertical_fov(&self) -> f32 {
-        2.0 * ((ORIGINAL_VIEWPORT_HEIGHT / 2.0) / (ORIGINAL_FOCAL_LENGTH * self.zoom)).atan()
-    }
-}
 pub(super) struct PresentationPlugin;
 impl Plugin for PresentationPlugin {
     fn build(&self, app: &mut App) {
+        app.init_resource::<CameraSettings>();
+        app.init_resource::<camera::LookInput>();
         app.init_resource::<effects::EffectObserver>();
         app.init_resource::<network::DisplayOptions>();
         app.init_resource::<NavigationSettings>();
@@ -88,7 +77,8 @@ impl Plugin for PresentationPlugin {
                 repair::animate,
                 animate_finish_overlays,
                 result::animate,
-                camera,
+                camera::controls,
+                camera::update,
                 follow_atmosphere,
                 navigation::update,
                 nameplates::update,
@@ -155,11 +145,6 @@ impl ModelSurface {
 fn has_surface(polygons: &[nfm_sim::model::Polygon], surface: ModelSurface) -> bool {
     has_renderable_polygon(polygons, |polygon| surface.includes(polygon))
 }
-#[derive(Component, Default)]
-pub(super) struct ChaseCamera {
-    yaw: Option<f32>,
-    subject: Option<(PlayerId, u32)>,
-}
 #[derive(Component)]
 pub(super) struct RaceHud;
 /// Additional UI roots hidden by the minimum-window-size policy.
@@ -210,7 +195,7 @@ pub(super) fn setup(
             ..default()
         },
         stage_fog(&track),
-        ChaseCamera::default(),
+        RaceCamera::default(),
         bevy::audio::SpatialListener::new(0.4),
         ImpactShake::default(),
         Transform::from_xyz(-3.0, 6.0, -12.0).looking_at(Vec3::ZERO, Vec3::Y),
@@ -307,8 +292,8 @@ fn spawn_clouds(
 }
 
 fn follow_atmosphere(
-    camera: Query<&Transform, (With<ChaseCamera>, Without<AtmosphereAnchor>)>,
-    mut skies: Query<&mut Transform, (With<AtmosphereAnchor>, Without<ChaseCamera>)>,
+    camera: Query<&Transform, (With<RaceCamera>, Without<AtmosphereAnchor>)>,
+    mut skies: Query<&mut Transform, (With<AtmosphereAnchor>, Without<RaceCamera>)>,
 ) {
     let Ok(camera) = camera.single() else {
         return;
@@ -726,74 +711,12 @@ fn wheel_rotation(steering_degrees: f32, roll_radians: f32, steering: bool) -> Q
         * Quat::from_rotation_z(std::f32::consts::FRAC_PI_2)
         * Quat::from_rotation_y(roll_radians)
 }
-fn camera(
-    race: Res<Race>,
-    time: Res<Time>,
-    fixed: Res<Time<Fixed>>,
-    mut cameras: Query<(&mut Transform, &mut ChaseCamera, &mut ImpactShake)>,
-) {
-    let player = race.viewed_player();
-    let player = PlayerId(u8::try_from(player).unwrap_or(u8::MAX));
-    let id = usize::from(player.0);
-    let Some(current) = race.current.cars.get(id) else {
-        return;
-    };
-    let previous = race.previous.cars.get(id).unwrap_or(current);
-    let alpha = fixed.overstep_fraction();
-    let target = interpolated_position(previous, current, alpha);
-    let target_yaw = lerp_angle(
-        previous.physics.mxz.to_radians(),
-        current.physics.mxz.to_radians(),
-        alpha,
-    );
-    let damage = current.physics.damage_magnitude();
-    for (mut camera, mut chase, mut shake) in &mut cameras {
-        let subject = (player, race.current.race.restart.round);
-        if chase.subject != Some(subject) {
-            chase.subject = Some(subject);
-            chase.yaw = None;
-            *shake = ImpactShake::default();
-        }
-        let yaw = chase.yaw.map_or_else(
-            || current.world_motion_yaw().to_radians(),
-            |yaw| follow_motion_yaw(yaw, target_yaw, time.delta_secs()),
-        );
-        chase.yaw = Some(yaw);
-        *camera = follow_transform(target, yaw);
-        shake.apply(&mut camera, player, damage, time.delta_secs());
-    }
-}
-
-fn lerp_angle(from: f32, to: f32, amount: f32) -> f32 {
-    let difference =
-        (to - from + std::f32::consts::PI).rem_euclid(std::f32::consts::TAU) - std::f32::consts::PI;
-    from + difference * amount
-}
-
-fn follow_motion_yaw(from: f32, to: f32, delta_seconds: f32) -> f32 {
-    let difference =
-        (to - from + std::f32::consts::PI).rem_euclid(std::f32::consts::TAU) - std::f32::consts::PI;
-    let legacy_steps = delta_seconds.clamp(0.0, 0.1) * nfm_sim::race::LEGACY_UPDATES_PER_SECOND;
-    let change = if difference.abs() < 30.0_f32.to_radians() {
-        difference * (1.0 - 0.75_f32.powf(legacy_steps))
-    } else {
-        difference.signum() * (10.0_f32.to_radians() * legacy_steps).min(difference.abs())
-    };
-    from + change
-}
-
-fn follow_transform(target: Vec3, yaw: f32) -> Transform {
-    let forward = Quat::from_rotation_y(yaw) * -Vec3::Z;
-    Transform::from_translation(target + Vec3::Y * FOLLOW_HEIGHT - forward * FOLLOW_DISTANCE)
-        .with_rotation(
-            Quat::from_rotation_y(yaw) * Quat::from_rotation_x(-FOLLOW_PITCH_DEGREES.to_radians()),
-        )
-}
 fn hud(
     race: Res<Race>,
     track: Res<Track>,
     restart: Res<crate::input::RestartRequest>,
     network: Res<network::DisplayOptions>,
+    camera: Res<CameraSettings>,
     mut text: Query<&mut Text, With<RaceHud>>,
 ) {
     let player = race.mode.player().unwrap_or(0);
@@ -870,11 +793,12 @@ fn hud(
         .map_or(1, |n| n + 1);
     for mut text in &mut text {
         text.0 = format!(
-            "{} | Position {rank}/{} | Damage {damage:02.0}%\n{line}\nSpeed {:03.0}    Power {:02.0}\n{status}\n\nWASD / arrows | Drive\nSpace | Handbrake / air stunts    Esc | Quit\nM | Mute music    N | Mute effects    F11 | Fullscreen\nR | Restart (all players agree)    F3 | Network details    Tab | Navigation",
+            "{} | Position {rank}/{} | Damage {damage:02.0}%\n{line}\nSpeed {:03.0}    Power {:02.0}\n{status}\n\nWASD / arrows | Drive\nSpace | Handbrake / air stunts    Esc | Quit\nM | Mute music    N | Mute effects    F11 | Fullscreen\nR | Restart (all players agree)    F3 | Network details    Tab | Navigation\nV | Camera: {}    Z / X (hold) | Look left / right",
             track.name,
             race.current.cars.len(),
             car.physics.speed.abs(),
-            car.physics.power
+            car.physics.power,
+            camera.label()
         );
     }
 }
@@ -1859,36 +1783,17 @@ fn ground_material(color: [u8; 3]) -> StandardMaterial {
 }
 
 #[cfg(test)]
-mod camera_tests {
+mod tests {
     use super::{
-        CAR_LIGHT_SURFACE_OFFSET, COPLANAR_LAYER_HEIGHT, CameraSettings, CarPaint, FOLLOW_DISTANCE,
-        FOLLOW_HEIGHT, FOLLOW_PITCH_DEGREES, ModelSurface, camera, car_material, car_mesh,
-        car_surface_offsets, checkpoint_art_material, checkpoint_art_mesh, coplanar_layers,
-        coplanar_offsets, coplanar_overlaps, damage_fraction, follow_motion_yaw, follow_transform,
-        glass_material, ground_footprints_overlap, ground_material, has_surface,
-        is_checkpoint_model, is_finish_overlay, is_stage_ground_polygon, light_material,
-        model_center, painted_color, placed_checkpoint_index, polygon_center, pose_rotation,
-        rim_material, scenery_ground_mesh, stage_ground_offsets, stage_ground_shadow_color,
-        stage_polygon_footprint, track_ground_mesh, track_mesh, weathered_color, wheel_rotation,
-        world_position,
+        CAR_LIGHT_SURFACE_OFFSET, COPLANAR_LAYER_HEIGHT, CameraSettings, CarPaint, ModelSurface,
+        car_material, car_mesh, car_surface_offsets, checkpoint_art_material, checkpoint_art_mesh,
+        coplanar_layers, coplanar_offsets, coplanar_overlaps, damage_fraction, glass_material,
+        ground_footprints_overlap, ground_material, has_surface, is_checkpoint_model,
+        is_finish_overlay, is_stage_ground_polygon, light_material, model_center, painted_color,
+        placed_checkpoint_index, polygon_center, pose_rotation, rim_material, scenery_ground_mesh,
+        stage_ground_offsets, stage_ground_shadow_color, stage_polygon_footprint,
+        track_ground_mesh, track_mesh, weathered_color, wheel_rotation, world_position,
     };
-
-    #[test]
-    fn chase_camera_queries_are_disjoint() {
-        use bevy::{ecs::system::IntoSystem, prelude::*};
-        let mut world = World::new();
-        let mut system = IntoSystem::into_system(camera);
-        system.initialize(&mut world);
-    }
-
-    #[test]
-    fn movement_heading_uses_the_original_response_over_elapsed_time() {
-        let legacy_step = 1.0 / nfm_sim::race::LEGACY_UPDATES_PER_SECOND;
-        let far = follow_motion_yaw(0.0, 90.0_f32.to_radians(), legacy_step);
-        let near = follow_motion_yaw(0.0, 20.0_f32.to_radians(), legacy_step);
-        assert!((far.to_degrees() - 10.0).abs() < 0.001);
-        assert!((near.to_degrees() - 5.0).abs() < 0.001);
-    }
 
     #[test]
     fn absent_surface_channels_are_not_renderable_meshes() {
@@ -1958,24 +1863,6 @@ mod camera_tests {
             roll: 0.0,
         }) * -Vec3::Z;
         assert!(left_forward.dot(screen_right) < 0.0);
-    }
-
-    #[test]
-    fn original_follow_pose_tracks_motion_heading_without_extra_lag() {
-        use bevy::prelude::*;
-        let target = Vec3::new(3.0, 2.0, 7.0);
-        for yaw in [0.0, 90_f32.to_radians(), 179_f32.to_radians()] {
-            let camera = follow_transform(target, yaw);
-            let heading = Quat::from_rotation_y(yaw) * -Vec3::Z;
-            let offset = camera.translation - target - Vec3::Y * FOLLOW_HEIGHT;
-            assert!((offset.length() - FOLLOW_DISTANCE).abs() < 1e-5);
-            assert!((offset.dot(heading) + FOLLOW_DISTANCE).abs() < 1e-5);
-
-            let view = camera.rotation * -Vec3::Z;
-            let horizontal_view = Vec3::new(view.x, 0.0, view.z).normalize();
-            assert!(horizontal_view.dot(heading) > 0.999_99);
-            assert!((view.y + FOLLOW_PITCH_DEGREES.to_radians().sin()).abs() < 1e-5);
-        }
     }
 
     #[test]
@@ -2472,7 +2359,11 @@ mod camera_tests {
     fn viewport_density_and_aspect_preserve_vertical_gameplay_framing() {
         use bevy::{camera::CameraProjection, prelude::*};
         let mut projection = PerspectiveProjection {
-            fov: CameraSettings { zoom: 1.0 }.vertical_fov(),
+            fov: CameraSettings {
+                zoom: 1.0,
+                ..Default::default()
+            }
+            .vertical_fov(),
             ..default()
         };
         let point = Vec3::new(1.0, 1.0, -10.0);
@@ -2488,11 +2379,19 @@ mod camera_tests {
     }
     #[test]
     fn optical_zoom_preserves_default_framing_and_scales_projected_size() {
-        let base = CameraSettings { zoom: 1.0 }.vertical_fov();
+        let base = CameraSettings {
+            zoom: 1.0,
+            ..Default::default()
+        }
+        .vertical_fov();
         let original = 2.0 * (225.0_f32 / 400.0).atan();
         assert!((base - original).abs() < 1e-6);
         for zoom in [0.5, 1.0, 1.5, 2.0] {
-            let fov = CameraSettings { zoom }.vertical_fov();
+            let fov = CameraSettings {
+                zoom,
+                ..Default::default()
+            }
+            .vertical_fov();
             assert!(((base / 2.0).tan() / (fov / 2.0).tan() - zoom).abs() < 1e-6);
         }
     }

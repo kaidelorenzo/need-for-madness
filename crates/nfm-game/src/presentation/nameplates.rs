@@ -1,5 +1,5 @@
 //! Screen-space identities follow rendered cars; no names live in rollback state.
-use super::{AuxiliaryHud, CarVisual, ChaseCamera};
+use super::{AuxiliaryHud, CarVisual, RaceCamera};
 use crate::race::Race;
 use bevy::prelude::*;
 use nfm_sim::race::PlayerId;
@@ -75,7 +75,7 @@ type Plates<'w, 's> = Query<
 
 pub(super) fn update(
     race: Res<Race>,
-    camera: Query<(&Camera, &Transform), With<ChaseCamera>>,
+    camera: Query<(&Camera, &Transform), With<RaceCamera>>,
     cars: Query<&Transform, With<CarVisual>>,
     mut labels: Plates,
 ) {

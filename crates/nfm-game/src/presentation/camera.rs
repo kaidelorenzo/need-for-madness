@@ -1,0 +1,421 @@
+//! Local camera input and disposable view state; no camera data enters rollback.
+//! Java behavior references (functional guidance, not a source port):
+//! [controls](https://github.com/catb0t/need-for-madness-source/blob/f0874f99c6630085da1d57a51874f68a712a8908/GameSparker.java#L3585),
+//! [follow](https://github.com/catb0t/need-for-madness-source/blob/f0874f99c6630085da1d57a51874f68a712a8908/Medium.java#L618),
+//! [around/watch](https://github.com/catb0t/need-for-madness-source/blob/f0874f99c6630085da1d57a51874f68a712a8908/Medium.java#L270).
+use super::{camera_shake::ImpactShake, interpolated_position};
+use crate::race::Race;
+use bevy::prelude::*;
+use nfm_config::CameraView;
+use nfm_sim::race::{LEGACY_UPDATES_PER_SECOND, PlayerId};
+
+const ORIGINAL_FOCAL_LENGTH: f32 = 400.0;
+const ORIGINAL_VIEWPORT_HEIGHT: f32 = 450.0;
+const FOLLOW_DISTANCE: f32 = 8.0;
+const FOLLOW_HEIGHT: f32 = 2.5;
+const FOLLOW_PITCH_DEGREES: f32 = 10.0;
+const TRANSITION_SECONDS: f32 = 0.3;
+
+#[derive(Resource)]
+pub(crate) struct CameraSettings {
+    pub zoom: f32,
+    pub view: CameraView,
+}
+impl Default for CameraSettings {
+    fn default() -> Self {
+        Self {
+            zoom: 1.0,
+            view: CameraView::default(),
+        }
+    }
+}
+impl CameraSettings {
+    pub(super) fn vertical_fov(&self) -> f32 {
+        2.0 * ((ORIGINAL_VIEWPORT_HEIGHT / 2.0) / (ORIGINAL_FOCAL_LENGTH * self.zoom)).atan()
+    }
+    pub(super) fn label(&self) -> &'static str {
+        match self.view {
+            CameraView::Chase => "Chase",
+            CameraView::Orbit => "Orbit",
+            CameraView::Trackside => "Trackside",
+        }
+    }
+}
+#[derive(Resource, Default)]
+pub(super) struct LookInput(f32);
+
+pub(super) fn controls(
+    keys: Res<ButtonInput<KeyCode>>,
+    mut settings: ResMut<CameraSettings>,
+    mut look: ResMut<LookInput>,
+) {
+    if keys.just_pressed(KeyCode::KeyV) {
+        settings.view = match settings.view {
+            CameraView::Chase => CameraView::Orbit,
+            CameraView::Orbit => CameraView::Trackside,
+            CameraView::Trackside => CameraView::Chase,
+        };
+    }
+    look.0 = match (keys.pressed(KeyCode::KeyZ), keys.pressed(KeyCode::KeyX)) {
+        (true, false) => 1.0,
+        (false, true) => -1.0,
+        _ => 0.0,
+    };
+}
+struct Subject {
+    key: (PlayerId, u32),
+    position: Vec3,
+    heading: f32,
+    initial_heading: f32,
+}
+#[derive(Default)]
+enum ViewState {
+    #[default]
+    Chase,
+    Orbit {
+        angle: f32,
+        height_phase: f32,
+    },
+    Trackside {
+        position: Vec3,
+    },
+}
+impl ViewState {
+    fn new(view: CameraView, subject: &Subject) -> Self {
+        match view {
+            CameraView::Chase => Self::Chase,
+            CameraView::Orbit => Self::Orbit {
+                angle: subject.initial_heading,
+                height_phase: 0.0,
+            },
+            CameraView::Trackside => Self::Trackside {
+                position: trackside_position(subject),
+            },
+        }
+    }
+    fn mode(&self) -> CameraView {
+        match self {
+            Self::Chase => CameraView::Chase,
+            Self::Orbit { .. } => CameraView::Orbit,
+            Self::Trackside { .. } => CameraView::Trackside,
+        }
+    }
+    fn pose(&mut self, subject: &Subject, yaw: f32, look: f32, dt: f32) -> Transform {
+        match self {
+            Self::Chase => follow_transform(subject.position, yaw + look),
+            Self::Orbit {
+                angle,
+                height_phase,
+            } => {
+                // Java's 2 degrees per update becomes angular velocity; height is
+                // a gentle bounded oscillation rather than mutable frame counters.
+                *angle = (*angle + 2.0_f32.to_radians() * LEGACY_UPDATES_PER_SECOND * dt)
+                    .rem_euclid(std::f32::consts::TAU);
+                *height_phase = (*height_phase + std::f32::consts::TAU / 40.0 * dt)
+                    .rem_euclid(std::f32::consts::TAU);
+                let height = 5.0 + 4.0 * height_phase.sin();
+                let radius = (5.0 + height).max(10.0);
+                let offset = Quat::from_rotation_y(*angle) * Vec3::Z * radius + Vec3::Y * height;
+                Transform::from_translation(subject.position + offset)
+                    .looking_at(subject.position + Vec3::Y * 0.5, Vec3::Y)
+            }
+            Self::Trackside { position } => {
+                // Watch from a fixed point until the car is 60 metres away, then
+                // cut ahead. A fixed height avoids borrowing simulation randomness.
+                if position.distance_squared(subject.position) > 60.0 * 60.0 {
+                    *position = trackside_position(subject);
+                }
+                Transform::from_translation(*position)
+                    .looking_at(subject.position + Vec3::Y * 0.8, Vec3::Y)
+            }
+        }
+    }
+}
+fn trackside_position(subject: &Subject) -> Vec3 {
+    let heading = Quat::from_rotation_y(subject.heading);
+    subject.position + heading * Vec3::new(4.0, 8.5, -50.0)
+}
+struct Transition {
+    from: Transform,
+    elapsed: f32,
+}
+#[derive(Component, Default)]
+pub(crate) struct RaceCamera {
+    subject: Option<(PlayerId, u32)>,
+    yaw: f32,
+    look: f32,
+    view: ViewState,
+    base: Option<Transform>,
+    transition: Option<Transition>,
+}
+impl RaceCamera {
+    fn pose(&mut self, subject: Subject, mode: CameraView, look: f32, dt: f32) -> Transform {
+        if self.subject == Some(subject.key) {
+            self.yaw = follow_motion_yaw(self.yaw, subject.heading, dt);
+            if self.view.mode() != mode {
+                self.view = ViewState::new(mode, &subject);
+                self.look = 0.0;
+                self.transition = self.base.map(|from| Transition { from, elapsed: 0.0 });
+            }
+        } else {
+            *self = Self {
+                subject: Some(subject.key),
+                yaw: subject.initial_heading,
+                view: ViewState::new(mode, &subject),
+                ..default()
+            };
+        }
+        let goal = if mode == CameraView::Chase {
+            look * std::f32::consts::PI
+        } else {
+            0.0
+        };
+        self.look += (goal - self.look) * (1.0 - (-8.0 * dt).exp());
+        if (goal - self.look).abs() < 0.001 {
+            self.look = goal;
+        }
+        let mut pose = self.view.pose(&subject, self.yaw, self.look, dt);
+        if let Some(transition) = &mut self.transition {
+            transition.elapsed += dt;
+            let t = (transition.elapsed / TRANSITION_SECONDS).clamp(0.0, 1.0);
+            let weight = t * t * (3.0 - 2.0 * t);
+            pose.translation = transition.from.translation.lerp(pose.translation, weight);
+            pose.rotation = transition.from.rotation.slerp(pose.rotation, weight);
+            if transition.elapsed >= TRANSITION_SECONDS {
+                self.transition = None;
+            }
+        }
+        self.base = Some(pose);
+        pose
+    }
+}
+pub(super) fn update(
+    race: Res<Race>,
+    time: Res<Time>,
+    fixed: Res<Time<Fixed>>,
+    settings: Res<CameraSettings>,
+    look: Res<LookInput>,
+    mut cameras: Query<(&mut Transform, &mut RaceCamera, &mut ImpactShake)>,
+) {
+    let id = race.viewed_player();
+    let Some(current) = race.current.cars.get(id) else {
+        return;
+    };
+    let previous = race.previous.cars.get(id).unwrap_or(current);
+    let alpha = fixed.overstep_fraction();
+    let dt = time.delta_secs().clamp(0.0, 0.1);
+    for (mut camera, mut rig, mut shake) in &mut cameras {
+        let subject = Subject {
+            key: (current.id, race.current.race.restart.round),
+            position: interpolated_position(previous, current, alpha),
+            heading: lerp_angle(
+                previous.physics.mxz.to_radians(),
+                current.physics.mxz.to_radians(),
+                alpha,
+            ),
+            initial_heading: current.world_motion_yaw().to_radians(),
+        };
+        if rig.subject != Some(subject.key) {
+            *shake = ImpactShake::default();
+        }
+        *camera = rig.pose(subject, settings.view, look.0, dt);
+        shake.apply(
+            &mut camera,
+            current.id,
+            current.physics.damage_magnitude(),
+            dt,
+        );
+    }
+}
+fn lerp_angle(from: f32, to: f32, amount: f32) -> f32 {
+    let difference =
+        (to - from + std::f32::consts::PI).rem_euclid(std::f32::consts::TAU) - std::f32::consts::PI;
+    from + difference * amount
+}
+
+fn follow_motion_yaw(from: f32, to: f32, delta_seconds: f32) -> f32 {
+    let difference =
+        (to - from + std::f32::consts::PI).rem_euclid(std::f32::consts::TAU) - std::f32::consts::PI;
+    let legacy_steps = delta_seconds.clamp(0.0, 0.1) * nfm_sim::race::LEGACY_UPDATES_PER_SECOND;
+    let change = if difference.abs() < 30.0_f32.to_radians() {
+        difference * (1.0 - 0.75_f32.powf(legacy_steps))
+    } else {
+        difference.signum() * (10.0_f32.to_radians() * legacy_steps).min(difference.abs())
+    };
+    from + change
+}
+
+fn follow_transform(target: Vec3, yaw: f32) -> Transform {
+    let forward = Quat::from_rotation_y(yaw) * -Vec3::Z;
+    Transform::from_translation(target + Vec3::Y * FOLLOW_HEIGHT - forward * FOLLOW_DISTANCE)
+        .with_rotation(
+            Quat::from_rotation_y(yaw) * Quat::from_rotation_x(-FOLLOW_PITCH_DEGREES.to_radians()),
+        )
+}
+
+#[cfg(test)]
+mod tests {
+    use super::*;
+    fn subject(position: Vec3) -> Subject {
+        Subject {
+            key: (PlayerId(0), 0),
+            position,
+            heading: 0.0,
+            initial_heading: 0.0,
+        }
+    }
+
+    #[test]
+    fn held_look_is_symmetric_returns_forward_and_is_independent_of_render_rate() {
+        let mut baseline: Option<f32> = None;
+        for hz in [30_u16, 60, 120, 144, 240] {
+            let dt = 1.0 / f32::from(hz);
+            let mut left = RaceCamera::default();
+            let mut right = RaceCamera::default();
+            for _ in 0..hz / 2 {
+                left.pose(subject(Vec3::ZERO), CameraView::Chase, 1.0, dt);
+                right.pose(subject(Vec3::ZERO), CameraView::Chase, -1.0, dt);
+            }
+            assert!(left.look > 150.0_f32.to_radians() && left.look <= std::f32::consts::PI);
+            assert!((left.look + right.look).abs() < 0.0001);
+            if let Some(angle) = baseline {
+                assert!((left.look - angle).abs() < 0.0001);
+            } else {
+                baseline = Some(left.look);
+            }
+            for _ in 0..hz * 2 {
+                left.pose(subject(Vec3::ZERO), CameraView::Chase, 0.0, dt);
+            }
+            assert_eq!(left.look, 0.0);
+            let expected = follow_transform(Vec3::ZERO, 0.0);
+            assert!(
+                left.base
+                    .unwrap()
+                    .translation
+                    .distance(expected.translation)
+                    < 0.0001
+            );
+        }
+    }
+
+    #[test]
+    fn orbit_covers_equal_angles_and_heights_over_equal_elapsed_time() {
+        let mut reference: Option<Transform> = None;
+        for hz in [30_u16, 60, 144, 240] {
+            let mut rig = RaceCamera::default();
+            let dt = 1.0 / f32::from(hz);
+            for _ in 0..hz * 2 {
+                rig.pose(subject(Vec3::ZERO), CameraView::Orbit, 0.0, dt);
+            }
+            let actual = rig.base.unwrap();
+            assert!(actual.translation.y > 5.0 && actual.translation.y < 9.0);
+            if let Some(reference) = reference {
+                assert!(actual.translation.distance(reference.translation) < 0.002);
+                assert!(actual.rotation.angle_between(reference.rotation) < 0.002);
+            } else {
+                reference = Some(actual);
+            }
+        }
+    }
+
+    #[test]
+    fn trackside_stays_in_world_space_until_the_car_leaves_its_range() {
+        let mut rig = RaceCamera::default();
+        let first = rig.pose(subject(Vec3::ZERO), CameraView::Trackside, 0.0, 0.0);
+        let passed = rig.pose(subject(Vec3::NEG_Z * 40.0), CameraView::Trackside, 0.0, 0.0);
+        assert_eq!(first.translation, passed.translation);
+        assert!(first.rotation.angle_between(passed.rotation) > 0.1);
+        let cut = rig.pose(
+            subject(Vec3::NEG_Z * 120.0),
+            CameraView::Trackside,
+            0.0,
+            0.0,
+        );
+        assert!(cut.translation.distance(first.translation) > 100.0);
+        assert!(cut.translation.distance(Vec3::NEG_Z * 120.0) < 60.0);
+    }
+
+    #[test]
+    fn changing_view_blends_but_spectating_or_restarting_snaps_to_the_new_subject() {
+        let mut rig = RaceCamera::default();
+        let initial = rig.pose(subject(Vec3::ZERO), CameraView::Chase, 0.0, 0.0);
+        let switched = rig.pose(subject(Vec3::ZERO), CameraView::Orbit, 0.0, 0.0);
+        assert_eq!(initial, switched);
+        for _ in 0..4 {
+            rig.pose(subject(Vec3::ZERO), CameraView::Orbit, 0.0, 0.1);
+        }
+        assert!(rig.transition.is_none());
+        for key in [(PlayerId(1), 0), (PlayerId(1), 1)] {
+            let mut next = subject(Vec3::X * 1000.0);
+            next.key = key;
+            let pose = rig.pose(next, CameraView::Trackside, 0.0, 0.0);
+            assert!(pose.translation.distance(Vec3::X * 1000.0) < 60.0);
+            assert!(rig.transition.is_none());
+            assert_eq!(rig.look, 0.0);
+            assert!(pose.rotation.is_finite());
+        }
+    }
+
+    #[test]
+    fn local_controls_cycle_views_and_opposing_look_keys_cancel() {
+        let mut app = App::new();
+        app.init_resource::<ButtonInput<KeyCode>>()
+            .init_resource::<CameraSettings>()
+            .init_resource::<LookInput>()
+            .add_systems(Update, controls);
+        {
+            let mut keys = app.world_mut().resource_mut::<ButtonInput<KeyCode>>();
+            keys.press(KeyCode::KeyZ);
+            keys.press(KeyCode::KeyX);
+        }
+        app.update();
+        assert_eq!(app.world().resource::<LookInput>().0, 0.0);
+        app.world_mut()
+            .resource_mut::<ButtonInput<KeyCode>>()
+            .release(KeyCode::KeyX);
+        app.update();
+        assert_eq!(app.world().resource::<LookInput>().0, 1.0);
+        for expected in [CameraView::Orbit, CameraView::Trackside, CameraView::Chase] {
+            let mut keys = app.world_mut().resource_mut::<ButtonInput<KeyCode>>();
+            keys.reset(KeyCode::KeyV);
+            keys.press(KeyCode::KeyV);
+            app.update();
+            assert_eq!(app.world().resource::<CameraSettings>().view, expected);
+        }
+    }
+
+    #[test]
+    fn chase_camera_queries_are_disjoint() {
+        use bevy::{ecs::system::IntoSystem, prelude::*};
+        let mut world = World::new();
+        let mut system = IntoSystem::into_system(update);
+        system.initialize(&mut world);
+    }
+
+    #[test]
+    fn movement_heading_uses_the_original_response_over_elapsed_time() {
+        let legacy_step = 1.0 / nfm_sim::race::LEGACY_UPDATES_PER_SECOND;
+        let far = follow_motion_yaw(0.0, 90.0_f32.to_radians(), legacy_step);
+        let near = follow_motion_yaw(0.0, 20.0_f32.to_radians(), legacy_step);
+        assert!((far.to_degrees() - 10.0).abs() < 0.001);
+        assert!((near.to_degrees() - 5.0).abs() < 0.001);
+    }
+
+    #[test]
+    fn original_follow_pose_tracks_motion_heading_without_extra_lag() {
+        use bevy::prelude::*;
+        let target = Vec3::new(3.0, 2.0, 7.0);
+        for yaw in [0.0, 90_f32.to_radians(), 179_f32.to_radians()] {
+            let camera = follow_transform(target, yaw);
+            let heading = Quat::from_rotation_y(yaw) * -Vec3::Z;
+            let offset = camera.translation - target - Vec3::Y * FOLLOW_HEIGHT;
+            assert!((offset.length() - FOLLOW_DISTANCE).abs() < 1e-5);
+            assert!((offset.dot(heading) + FOLLOW_DISTANCE).abs() < 1e-5);
+
+            let view = camera.rotation * -Vec3::Z;
+            let horizontal_view = Vec3::new(view.x, 0.0, view.z).normalize();
+            assert!(horizontal_view.dot(heading) > 0.999_99);
+            assert!((view.y + FOLLOW_PITCH_DEGREES.to_radians().sin()).abs() < 1e-5);
+        }
+    }
+}

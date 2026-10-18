@@ -32,7 +32,8 @@ The runtime uses a typed launch plan and separate local preferences; see
 [application ownership](docs/architecture.md#application-plugins).
 
 WASD or arrows drive; Space is handbrake/air stunt control; M mutes/unmutes
-the soundtrack; N mutes/unmutes effects; Escape quits.
+the soundtrack; N mutes/unmutes effects; Escape quits. `V` cycles camera views;
+hold `Z` / `X` to look left / right toward the rear in chase view.
 A graphical session and Vulkan-capable driver are required for the game.
 The HUD shows power, damage, progress, standings, and the race result. Online
 races also show server RTT or per-peer RTT in casual mode, plus dropped input
@@ -238,6 +239,7 @@ width = 1280
 height = 720
 fullscreen = false
 camera_zoom = 1.0 # 0.5..2; larger values zoom in.
+camera_view = "chase" # "chase", "orbit", or "trackside"; V cycles at runtime.
 ```
 
 Below **960×540 logical pixels**, only a “Window too small” message appears;
@@ -260,6 +262,32 @@ is a separate optical setting: 1.0 preserves the original camera's roughly
 59-degree vertical field of view, and 2.0 doubles projected object size. This
 affects neither camera chase motion nor physics, and has the same meaning on
 every platform.
+
+## Camera views
+
+`V` cycles **Chase → Orbit → Trackside → Chase**, following the Java game's three
+race views. Hold **Z** to look left as the chase camera swings toward the rear,
+or **X** to look right. Releasing the key returns forward; holding
+both cancels the look request. Look controls apply to chase view.
+
+Chase retains the movement-heading response and framing. Orbit circles the car
+with gently varying height. Trackside watches from a fixed point ahead of the
+car, then cuts to a new point when the car moves more than 60 metres away.
+Mode changes blend over 0.3 seconds; changing the viewed player or restarting
+snaps to the new subject so the camera does not fly across the track. These
+controls remain available after finishing and while spectating.
+
+Camera input, mode, interpolation, orbit motion and impact shake are local
+presentation and use render elapsed time. They do not enter input packets,
+physics or rollback snapshots. Navigation, nameplates and spatial audio use the
+active race camera in all three views. `client.display.camera_view` selects the
+initial view; changes made with V persist across restarts for that process.
+
+The implementation takes functional guidance from Java
+[`GameSparker` controls](https://github.com/catb0t/need-for-madness-source/blob/f0874f99c6630085da1d57a51874f68a712a8908/GameSparker.java#L3585)
+and [`Medium` camera methods](https://github.com/catb0t/need-for-madness-source/blob/f0874f99c6630085da1d57a51874f68a712a8908/Medium.java#L270).
+It uses continuous smoothing and a bounded orbit height instead of Java's frame
+counters, and a fixed trackside height instead of random camera placement.
 
 ## Audio
 

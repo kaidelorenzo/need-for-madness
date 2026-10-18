@@ -437,6 +437,23 @@ Corrected deformation meshes rebuild when vertices change. The
 [networking guide](networking.md) describes the production GGRS adapter,
 prediction-window tradeoff, and transport.
 
+## Local race camera
+
+`presentation::camera` owns the view controls and a `RaceCamera` component.
+`CameraSettings` contains local optical zoom and selected view, and `LookInput`
+contains the current held look direction. These resources are independent of
+`nfm_sim::input::Input` and shared race configuration. The camera HUD shows the
+selected mode.
+
+A typed `ViewState` carries only the data needed by chase, orbit or trackside
+views. Each computes a base pose from the interpolated viewed car. The rig blends
+mode transitions using render elapsed time, then applies impact shake to that
+base pose. Camera-relative navigation, projected nameplates and the spatial audio
+listener all use the resulting transform. A subject key (player and restart
+round) clears temporary motion and transitions while retaining the local view
+preference. Window sizing policy uses the shared `RaceCamera` marker for every
+view.
+
 ## UDP protocol
 
 `NFMR`, protocol version 18, precedes a Serde/Postcard payload. Discovery establishes

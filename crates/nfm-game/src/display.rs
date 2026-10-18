@@ -1,7 +1,7 @@
 //! Window policy is local presentation. Bevy/winit tracks the OS scale factor;
 //! UI dimensions and minimum size are logical pixels, never physical pixels.
 #![allow(clippy::needless_pass_by_value)]
-use crate::presentation::{AuxiliaryHud, ChaseCamera, CountdownHud, RaceHud};
+use crate::presentation::{AuxiliaryHud, CountdownHud, RaceCamera, RaceHud};
 use bevy::{
     camera::ClearColorConfig,
     prelude::*,
@@ -74,7 +74,7 @@ type SizeDependentUi = Or<(
 )>;
 fn adapt(
     windows: Query<&Window, With<PrimaryWindow>>,
-    mut cameras: Query<&mut Camera, With<ChaseCamera>>,
+    mut cameras: Query<&mut Camera, With<RaceCamera>>,
     mut nodes: Query<(&mut Node, Has<TooSmall>), SizeDependentUi>,
 ) {
     let Ok(window) = windows.single() else {
@@ -172,7 +172,7 @@ mod tests {
             .id();
         let camera = app
             .world_mut()
-            .spawn((Camera::default(), ChaseCamera::default()))
+            .spawn((Camera::default(), RaceCamera::default()))
             .id();
         let hud = app.world_mut().spawn((Node::default(), RaceHud)).id();
         let auxiliary = app.world_mut().spawn((Node::default(), AuxiliaryHud)).id();

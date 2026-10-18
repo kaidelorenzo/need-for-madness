@@ -203,6 +203,7 @@ fn rejects_typos_ranges_and_conflicting_rosters() {
         "[client.display]\nwidth = 0",
         "[client.display]\nheight = 0",
         "[client.display]\nfullscreen = 1",
+        "[client.display]\ncamera_view = 'cockpit'",
         "[client.effects]\nvolume = -0.1",
         "[client.effects]\nvolume = 1.1",
         "[client.effects]\nvolume = nan",
@@ -354,12 +355,16 @@ fn sound_effects_are_local_configurable_presentation() {
 #[test]
 fn display_settings_accept_arbitrary_positive_window_sizes() {
     let config = Config::parse(
-        "[client.display]\nwidth = 320\nheight = 200\nfullscreen = true\ncamera_zoom = 1.5",
+        "[client.display]\nwidth = 320\nheight = 200\nfullscreen = true\ncamera_zoom = 1.5\ncamera_view = 'trackside'",
     )
     .unwrap();
     assert_eq!(config.client.display.width, 320);
     assert_eq!(config.client.display.height, 200);
     assert!(config.client.display.fullscreen);
+    assert_eq!(
+        config.client.display.camera_view,
+        nfm_config::CameraView::Trackside
+    );
     assert_eq!(
         config.client.display.camera_zoom.to_bits(),
         1.5_f32.to_bits()
