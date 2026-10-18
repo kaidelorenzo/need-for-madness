@@ -1,9 +1,9 @@
 # Offline driving: no coordinator or UDP sockets.
 [race]
-stage = "1"
+stage = "27"
 cars = ["2000tornados"]
-bots = 0
-tick_hz = 60
+bots = 6
+tick_hz = 120
 
 [client]
 players = 1
