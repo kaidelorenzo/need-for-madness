@@ -50,11 +50,13 @@ impl MusicPlugin {
 }
 #[derive(Resource)]
 struct Soundtrack {
-    handle: Handle<TrackerAudio>,
+    handle: Option<Handle<TrackerAudio>>,
     volume: f32,
     muted: bool,
     started: bool,
     failed: bool,
+    stage_override: Option<u8>,
+    fallback: u8,
 }
 #[derive(Component)]
 struct MusicPlayer;
@@ -63,16 +65,14 @@ impl Plugin for MusicPlugin {
         app.add_audio_source::<TrackerAudio>()
             .init_asset_loader::<TrackerLoader>();
         if self.settings.enabled {
-            let handle = app
-                .world()
-                .resource::<AssetServer>()
-                .load(format!("soundtrack://stage{}.mod", self.stage));
             app.insert_resource(Soundtrack {
-                handle,
+                handle: None,
                 volume: self.settings.volume,
                 muted: false,
                 started: false,
                 failed: false,
+                stage_override: self.settings.stage,
+                fallback: self.stage,
             })
             .add_systems(Update, (start, mute).chain());
         }
@@ -104,6 +104,7 @@ impl AssetLoader for TrackerLoader {
 fn start(
     mut commands: Commands,
     race: Option<Res<Race>>,
+    launch: Option<Res<crate::race::RacePlugin>>,
     mut music: ResMut<Soundtrack>,
     assets: Res<Assets<TrackerAudio>>,
     server: Res<AssetServer>,
@@ -111,17 +112,39 @@ fn start(
     if music.started || music.failed {
         return;
     }
-    if let Some(bevy::asset::LoadState::Failed(error)) = server.get_load_state(music.handle.id()) {
+    if race.is_none() {
+        return;
+    }
+    if music.handle.is_none() {
+        let stage = music
+            .stage_override
+            .or_else(|| {
+                launch.as_ref().and_then(|launch| {
+                    launch
+                        .options
+                        .stage
+                        .parse::<u8>()
+                        .ok()
+                        .filter(|n| (1..=32).contains(n))
+                })
+            })
+            .unwrap_or(music.fallback);
+        music.handle = Some(server.load(format!("soundtrack://stage{stage}.mod")));
+    }
+    let Some(handle) = &music.handle else {
+        return;
+    };
+    if let Some(bevy::asset::LoadState::Failed(error)) = server.get_load_state(handle.id()) {
         warn!(%error, "soundtrack failed to load; continuing race without music");
         music.failed = true;
         return;
     }
-    if race.is_none() || !assets.contains(&music.handle) {
+    if !assets.contains(handle) {
         return;
     }
     commands.spawn((
         MusicPlayer,
-        AudioPlayer(music.handle.clone()),
+        AudioPlayer(handle.clone()),
         PlaybackSettings {
             volume: Volume::Linear(music.volume),
             muted: music.muted,
@@ -175,11 +198,13 @@ mod tests {
         let mut app = App::new();
         app.init_resource::<ButtonInput<KeyCode>>()
             .insert_resource(Soundtrack {
-                handle: Handle::default(),
+                handle: None,
                 volume: 0.6,
                 muted: false,
                 started: true,
                 failed: false,
+                stage_override: None,
+                fallback: 1,
             })
             .add_systems(Update, mute);
         let player = app

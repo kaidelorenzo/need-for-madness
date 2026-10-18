@@ -36,6 +36,7 @@ pub struct Server {
     assembler: Assembler,
     sequence: u32,
     has_input: bool,
+    manifest: Option<Vec<u8>>,
 }
 impl Server {
     /// # Errors
@@ -108,7 +109,25 @@ impl Server {
             assembler: Assembler::new(config.players.get()),
             sequence: 0,
             has_input: false,
+            manifest: None,
         })
+    }
+    /// Host settings for clients to load before content agreement.
+    /// # Errors
+    /// Rejects empty/oversized settings, inconsistent rosters, or socket failures.
+    pub fn with_manifest(
+        address: SocketAddr,
+        session: u64,
+        config: MatchConfig,
+        definition: &RaceDefinition,
+        manifest: Vec<u8>,
+    ) -> Result<Self> {
+        if manifest.is_empty() || manifest.len() > crate::protocol::MAX_MANIFEST_BYTES {
+            return Err(Error::InvalidManifest);
+        }
+        let mut server = Self::with_options(address, session, config, definition)?;
+        server.manifest = Some(manifest);
+        Ok(server)
     }
     /// # Errors
     /// Returns socket address errors.
@@ -184,6 +203,17 @@ impl Server {
     ) -> Result<()> {
         match packet {
             Packet::Hello { nonce } => self.join(address, nonce)?,
+            Packet::ManifestRequest {
+                session,
+                nonce,
+                part,
+            } if session == self.session
+                && self.peer_id(address, nonce).is_some()
+                && *discovery_budget > 0 =>
+            {
+                self.manifest_part(address, nonce, part)?;
+                *discovery_budget -= 1;
+            }
             Packet::Ready {
                 session,
                 nonce,
@@ -260,6 +290,27 @@ impl Server {
                 self.receive_inputs(address, player, nonce, samples, now)?;
             }
             _ => {}
+        }
+        Ok(())
+    }
+    fn manifest_part(&self, address: SocketAddr, nonce: u64, part: u16) -> Result<()> {
+        let session = self.session;
+        if let Some(bytes) = &self.manifest {
+            let parts = bytes.len().div_ceil(crate::protocol::PAYLOAD_BYTES);
+            if usize::from(part) < parts {
+                let start = usize::from(part) * crate::protocol::PAYLOAD_BYTES;
+                let end = (start + crate::protocol::PAYLOAD_BYTES).min(bytes.len());
+                self.send(
+                    &Packet::ManifestPart {
+                        session,
+                        nonce,
+                        part,
+                        parts: u16::try_from(parts).map_err(|_| Error::InvalidManifest)?,
+                        payload: bytes[start..end].to_vec(),
+                    },
+                    address,
+                )?;
+            }
         }
         Ok(())
     }
@@ -376,6 +427,7 @@ impl Server {
                 player: u8::try_from(id).map_err(|_| Error::InvalidPeerSlot)?,
                 config: self.config,
                 started: self.authority.is_some(),
+                manifest: self.manifest.is_some(),
                 content: self.content,
             },
             peer.address,

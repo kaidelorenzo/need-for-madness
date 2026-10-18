@@ -1,0 +1,11 @@
+# Authoritative race selections are received from the server.
+[client]
+connect = "127.0.0.1:3456"
+
+# Display and audio preferences stay local.
+# [client.display]
+# fullscreen = true
+
+# For preinstalled custom content or replacement assets only:
+# [race]
+# assets = "/path/to/local/content"

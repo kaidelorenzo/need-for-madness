@@ -123,6 +123,7 @@ fn defaults_and_repository_examples_load() {
     assert_eq!(Config::parse("").unwrap().race, RaceOptions::default());
     for file in [
         "examples/races/multiplayer.toml",
+        "examples/races/client.toml",
         "examples/races/solo.toml",
         "examples/races/offline.toml",
         "examples/races/casual-1.toml",
@@ -350,4 +351,42 @@ fn display_settings_accept_arbitrary_positive_window_sizes() {
         config.client.display.camera_zoom.to_bits(),
         1.5_f32.to_bits()
     );
+}
+
+#[test]
+fn connected_clients_keep_local_preferences_but_ignore_local_race_choices() {
+    let source = r#"
+[race]
+stage = "missing-local-track.txt"
+cars = ["king"]
+assets = "local-assets"
+bots = 2
+seed = 123
+paint = [{primary = [255, 0, 0]}]
+[client]
+connect = "127.0.0.1:3456"
+[client.music]
+volume = 0.25
+[client.display]
+fullscreen = true
+"#;
+    let host = Config::parse(source).unwrap();
+    assert_eq!(host.race.bots, 2);
+    assert_eq!(host.race.seed, 123);
+    let client = Config::parse_client(source).unwrap();
+    assert_eq!(
+        client.race,
+        RaceOptions {
+            directory: Some("local-assets".into()),
+            ..RaceOptions::default()
+        }
+    );
+    assert_eq!(client.client.music.volume, 0.25);
+    assert!(client.client.display.fullscreen);
+    // Gameplay validation applies to host/offline settings, not ignored client selections.
+    let stale = source.replace("bots = 2", "bots = 256");
+    assert!(Config::parse(&stale).is_err());
+    assert!(Config::parse_client(&stale).is_ok());
+    let offline = source.replace("connect = \"127.0.0.1:3456\"", "");
+    assert_eq!(Config::parse_client(&offline).unwrap().race.seed, 123);
 }

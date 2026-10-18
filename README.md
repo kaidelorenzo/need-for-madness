@@ -19,10 +19,13 @@ The game and server accept only an optional TOML config path, plus clap's
 configuration files. Copy a preset from [examples/races](examples/races/) to a
 personal location, edit it, and pass its path to override settings. An explicit
 missing or invalid file is an error; it does not silently fall back to defaults.
-Both binaries read the same document: `[race]` contains shared simulation settings,
-`[client]` selects offline players or an online connection, and `[server]` configures
-the authority. Omitted settings use defaults; unknown fields and invalid values
-are errors. Online clients omit `client.players` because the roster is negotiated.
+Both binaries accept the same file format: `[race]` contains simulation settings,
+`[client]` selects offline play or an online connection, and `[server]` configures
+the authority. In authoritative online play, only the server chooses the race;
+clients receive its settings when joining. Clients keep their local display,
+audio, and asset-directory preferences. Offline and casual P2P play use local race
+settings. Omitted settings use defaults; unknown fields are errors. Online clients
+omit `client.players` because the roster comes from the server.
 
 WASD or arrows drive; Space is handbrake/air stunt control; M mutes/unmutes
 the soundtrack; N mutes/unmutes effects; Escape quits.
@@ -89,7 +92,7 @@ conversion. Stages resolve placed object models and their collision volumes,
 route markers, checkpoint heights, repair rings, seeded piles, boundaries, and
 starting grids. Invalid content fails before simulation starts.
 
-Set paint in the shared race configuration. Colors are sRGB triples of integers
+Set paint in the server race configuration (or each local config for casual P2P). Colors are sRGB triples of integers
 from 0 to 255. Omitted channels retain each car's original color. Supply one
 scheme to repeat across all cars, or one per roster slot (humans first, then bots):
 
@@ -104,11 +107,11 @@ paint = [
 ]
 ```
 
-The server and every client load their own config; config files are not transferred
-over the network. Resolved paint schemes are included in the pre-race content
-agreement, so peers with different colors cannot start together. Local settings
-such as display and audio may still differ. Paint stays outside physics and
-rollback snapshots; damage wear and repairs retain the selected scheme.
+Authoritative clients receive these paint choices together with the rest of the
+server's race settings; local race selections are ignored. Casual peers must
+configure the same race and paint choices. Resolved colors participate in the
+pre-race content hash. Display and audio settings stay local. Paint stays outside
+physics and rollback snapshots; damage wear and repairs retain the selected scheme.
 
 Simulation rate is independent of display refresh. Any configured rate from 20
 through 240 Hz, including non-multiples such as 59 or 144 Hz, runs at normal game
@@ -269,25 +272,40 @@ Install these with your distribution’s package manager before building.
 
 ## Multiplayer
 
-Run the server, then each client in another terminal with the same content
-configuration. For example:
+Choose the race on the server, then point each client at it. For example:
 
 ```sh
 cargo run --locked -p nfm-server -- examples/races/multiplayer.toml
-cargo run --locked -p nfm-game -- examples/races/multiplayer.toml
+cargo run --locked -p nfm-game -- examples/races/client.toml
 ```
 
 Run the client command once per human player. `server.players` counts human
 peers; `race.bots` adds cars without requiring additional clients. Bots run inside
 the simulation on every peer, and their decisions are recomputed on rollback.
-One car selection automatically expands to the roster negotiated by the
-server. A list must match the full human-plus-AI roster.
+Clients only need a connection address:
+
+```toml
+[client]
+connect = "127.0.0.1:3456"
+```
+
+The server sends stage, cars, paint, bots, AI profiles, seed, simulation frequency,
+laps, and repair rules before clients request any race assets. Client-side race
+selections are ignored; `race.assets` remains an optional local asset directory.
+One server car selection automatically expands to the roster; a list must match
+the full human-plus-AI roster. You can still give both binaries the same file,
+but clients do not need a copy of its race settings.
 Peers acknowledge a BLAKE3 fingerprint of the decoded track, models, car roster,
 rules, grid, and seed before starting; mismatches stop startup with an error.
 Assets are loaded locally, not transferred over UDP. The graphical client loads
 RAD cars and stage files asynchronously through Bevy asset loaders and retains
 their handles for the race. Simulation starts only after loading and validation
 complete. The server and simulation tests use the same parsers synchronously.
+Custom content must already exist on each client under its local `race.assets`
+root. Custom files inside the host's asset root keep their relative keys; files
+outside it use their filename. The server never sends filesystem roots or asset
+files, and clients reject absolute paths and traversal in received selections.
+Missing or different content stops startup before any player begins racing.
 
 Set `server.route = "direct"` for peer-to-peer prediction hints or
 `server.route = "relay"` to forward them through the server. Both modes send
@@ -299,7 +317,7 @@ immediately and replay when canonical controls arrive. Configure
 The server runs the finalized simulation. Clients verify complete confirmed state
 against its digests, and online result overlays use that verified state. GGRS
 handles complete-state rollback and canonical-stream reliability; physics snapshots
-stay local. Protocol 14 requires matching builds. See
+stay local. Protocol 15 requires matching builds. See
 [Networking](docs/networking.md) for ownership, deadlines, and transport details.
 
 Use `RUST_LOG=nfm_net=debug,info` for connection diagnostics. Both executables use

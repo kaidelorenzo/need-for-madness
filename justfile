@@ -10,7 +10,7 @@ test-sim:
 server config="examples/races/multiplayer.toml":
     cargo run --locked -p nfm-server -- {{quote(config)}}
 
-join config="examples/races/multiplayer.toml":
+join config="examples/races/client.toml":
     cargo run --locked -p nfm-game -- {{quote(config)}}
 
 test:

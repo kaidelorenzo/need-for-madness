@@ -136,6 +136,31 @@ pub(super) struct SelectionPaths {
     pub stage: Option<AssetPath<'static>>,
     pub cars: Vec<AssetPath<'static>>,
 }
+impl SelectionPaths {
+    /// Settings have already been validated by the content manifest boundary.
+    pub fn from_manifest(options: &RaceOptions) -> Self {
+        let shared = |key: &str| AssetPath::from_path_buf(PathBuf::from(key)).with_source("shared");
+        let stage = if options.stage == "practice" {
+            None
+        } else if options.stage.parse::<u8>().is_ok() {
+            Some(format!("nfm://stages/{}.txt", options.stage).into())
+        } else {
+            Some(shared(&options.stage))
+        };
+        let cars = options
+            .cars
+            .iter()
+            .map(|name| {
+                if CAR_NAMES.contains(&name.as_str()) {
+                    format!("nfm://models/{name}.rad").into()
+                } else {
+                    shared(name)
+                }
+            })
+            .collect();
+        Self { stage, cars }
+    }
+}
 impl ContentSourcesPlugin {
     pub fn new(options: &RaceOptions) -> std::io::Result<Self> {
         let mut files = Vec::new();
@@ -193,6 +218,11 @@ fn file_path(
 impl Plugin for ContentSourcesPlugin {
     fn build(&self, app: &mut App) {
         if let Some(directory) = &self.directory {
+            let shared = directory.clone();
+            app.register_asset_source(
+                "shared",
+                AssetSourceBuilder::new(move || Box::new(FileAssetReader::new(shared.clone()))),
+            );
             let directory = directory.clone();
             app.register_asset_source(
                 "nfm",
@@ -273,6 +303,91 @@ mod tests {
         }
     }
     #[test]
+    fn connected_app_uses_host_selections_before_loading_any_local_race() {
+        let host = RaceOptions {
+            stage: "8".into(),
+            cars: vec!["formula7".into(), "king".into()],
+            bots: 1,
+            seed: 987,
+            tick_hz: 120,
+            paint: vec![nfm_sim::definition::CarPaint {
+                primary: Some([10, 20, 30]),
+                ..default()
+            }],
+            ai: vec![nfm_sim::ai::config::Profile::default()],
+            ..default()
+        };
+        assert_host_content(&host);
+        let root = Path::new(env!("CARGO_MANIFEST_DIR")).join("../../assets");
+        assert_host_content(&RaceOptions {
+            stage: root.join("stages/1.txt").to_string_lossy().into_owned(),
+            cars: vec![root.join("cars/simple.rad").to_string_lossy().into_owned()],
+            directory: Some(root),
+            tick_hz: 60,
+            ..default()
+        });
+    }
+    fn assert_host_content(host: &RaceOptions) {
+        use nfm_content::manifest::Manifest;
+        use nfm_net::{config::MatchConfig, server::Server};
+        let humans = PlayerCount::new(1).unwrap();
+        let expected = host.load(humans).unwrap();
+        let bytes = Manifest::from_options(host, humans)
+            .unwrap()
+            .encode()
+            .unwrap();
+        let adopted = Manifest::decode(&bytes, humans)
+            .unwrap()
+            .local_options(host.directory.clone())
+            .unwrap();
+        let mut server = Server::with_manifest(
+            "127.0.0.1:0".parse().unwrap(),
+            88,
+            MatchConfig {
+                players: humans,
+                ..default()
+            },
+            &expected,
+            bytes,
+        )
+        .unwrap();
+        let mut app = app(RaceOptions {
+            stage: "missing-local-stage.txt".into(),
+            cars: vec!["missing-local-car.rad".into()],
+            directory: host.directory.clone(),
+            ..default()
+        });
+        {
+            let mut launch = app.world_mut().resource_mut::<RacePlugin>();
+            launch.server = Some(server.local_addr().unwrap());
+            launch.players = None;
+        }
+        let deadline = Instant::now() + Duration::from_secs(10);
+        loop {
+            server.poll(Instant::now()).unwrap();
+            app.update();
+            if app
+                .world()
+                .get_resource::<Race>()
+                .is_some_and(|race| race.mode.ready())
+            {
+                break;
+            }
+            assert!(
+                Instant::now() < deadline,
+                "network content startup timed out"
+            );
+            std::thread::sleep(Duration::from_millis(1));
+        }
+        let race = app.world().resource::<Race>();
+        assert_eq!(race.definition.fingerprint(), expected.fingerprint());
+        assert_eq!(app.world().resource::<RacePlugin>().options, adopted);
+        assert_eq!(
+            app.world().resource::<Time<Fixed>>().timestep(),
+            Duration::from_secs_f64(1.0 / f64::from(host.tick_hz))
+        );
+    }
+    #[test]
     fn async_content_matches_catalog_and_drives_the_same_race() {
         let root = Path::new(env!("CARGO_MANIFEST_DIR")).join("../..");
         for options in [
@@ -351,7 +466,7 @@ mod tests {
         }
     }
     #[test]
-    fn negotiated_human_roster_keeps_bot_layout_and_definition_in_sync() {
+    fn server_roster_places_bots_after_all_humans_before_race_start() {
         let options = RaceOptions {
             bots: 1,
             ..default()
@@ -359,14 +474,23 @@ mod tests {
         let definition = options
             .load(nfm_sim::roster::PlayerCount::new(2).unwrap())
             .unwrap();
-        let mut server = nfm_net::server::Server::with_definition(
+        let bytes = nfm_content::manifest::Manifest::from_options(&options, definition.humans())
+            .unwrap()
+            .encode()
+            .unwrap();
+        let mut server = nfm_net::server::Server::with_manifest(
             "127.0.0.1:0".parse().unwrap(),
             900,
-            nfm_net::config::Routing::Relay,
+            nfm_net::config::MatchConfig {
+                players: definition.humans(),
+                routing: nfm_net::config::Routing::Relay,
+                ..default()
+            },
             &definition,
+            bytes,
         )
         .unwrap();
-        let mut app = app(options);
+        let mut app = app(RaceOptions::default());
         app.world_mut().resource_mut::<RacePlugin>().server = Some(server.local_addr().unwrap());
         let deadline = Instant::now() + Duration::from_secs(10);
         loop {

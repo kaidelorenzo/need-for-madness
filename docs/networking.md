@@ -33,6 +33,32 @@ Clients immediately predict every human driver and the interacting physics world
 GGRS 0.13.0 schedules complete-state save/load/replay; its source is unmodified.
 Offline races still call `Simulation::step` directly.
 
+### Server-selected race settings
+
+The server binary loads its race config and publishes a portable TOML manifest.
+`Welcome` advertises the manifest and the decoded content fingerprint; clients
+retrieve missing parts with `ManifestRequest`/`ManifestPart` before loading assets.
+The same typed `RaceOptions` schema covers cars, paint, bots, composable AI profiles,
+stage, seed, simulation rate, laps and repairs. Local display/audio settings stay
+local. `nfm-net` transfers opaque bytes; `nfm-content` validates and decodes them,
+and the Bevy adapter requests the selected assets asynchronously.
+
+Settings are immutable for a match, limited to 2 MiB, and transferred in at most
+2,048 parts of 1,024 bytes. Requests retry missing parts every 125 ms in batches
+of at most 32. Endpoint, session and nonce checks apply; changed part counts or
+conflicting duplicate data fail the join. Server replies share the bounded
+per-poll discovery budget. No host asset roots are sent: custom paths become
+relative keys under the client's own explicit `race.assets` root. Absolute paths,
+traversal, invalid roster/rules and unknown fields are rejected before asset I/O.
+Assets themselves must already be installed locally.
+
+Receiving settings is not readiness. Only after loading the selected content and
+matching its fingerprint does the client send `Ready`; all configured humans must
+acknowledge before GGRS begins. The same socket remains in use through download,
+asset loading and the race. Casual P2P continues to require shared local settings.
+Low-level `with_definition` APIs also support callers that already possess an
+agreed definition, without a settings manifest.
+
 ## Ownership and boundaries
 
 | Component | Responsibility |
@@ -173,8 +199,9 @@ match authoritative after the server disappears. Direct endpoints must be
 reachable; ICE/STUN/TURN and automatic relay fallback are not implemented.
 Nonces correlate cooperative peers; they are not cryptographic authentication.
 
-Protocol **14** uses an `NFMR`/version envelope and Serde/Postcard packets.
-Discovery uses `Hello`, `Welcome`, `Ready`, `PeerQuery`, and `PeerInfo`.
+Protocol **15** uses an `NFMR`/version envelope and Serde/Postcard packets.
+Discovery uses `Hello`, `Welcome`, `Ready`, `PeerQuery`, and `PeerInfo`;
+`ManifestRequest` and `ManifestPart` transfer server settings before readiness.
 `Inputs` carries at most 32 samples; `Receipt` acknowledges an individual record;
 `Clock` carries timeline/digest metadata. `CasualHello` handles serverless content
 agreement. `Ggrs` carries bounded GGRS fragments between authority endpoints or

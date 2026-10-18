@@ -1,15 +1,12 @@
 //! Application lifecycle, hardware input, and simulation scheduling.
 // Bevy system parameters are supplied by the scheduler.
 #![allow(clippy::needless_pass_by_value)]
+mod joining;
 use crate::content::{CarAsset, SelectionPaths, StageAsset};
 use crate::input::{LocalInput, RestartRequest};
 use bevy::{asset::LoadState, prelude::*};
-use nfm_net::{
-    casual::Peer,
-    client::Client,
-    config::Casual,
-    session::{Session, SessionView},
-};
+use joining::Joining;
+use nfm_net::{casual::Peer, client::Client, config::Casual, session::SessionView};
 use nfm_sim::{
     race::{Simulation, Snapshot, Track},
     roster::PlayerCount,
@@ -195,6 +192,13 @@ impl Plugin for RacePlugin {
                     .in_set(RaceSystems::Network)
                     .run_if(resource_exists::<Race>),
             )
+            .add_systems(
+                PreUpdate,
+                joining::poll
+                    .in_set(RaceSystems::Network)
+                    .run_if(resource_exists::<Joining>)
+                    .run_if(not(resource_exists::<Race>)),
+            )
             .add_plugins(crate::input::InputPlugin)
             .add_systems(
                 FixedUpdate,
@@ -203,25 +207,49 @@ impl Plugin for RacePlugin {
             );
     }
 }
-fn request_content(mut commands: Commands, server: Res<AssetServer>, paths: Res<SelectionPaths>) {
-    commands.insert_resource(RaceAssets {
-        stage: paths.stage.as_ref().map(|path| server.load(path.clone())),
-        cars: paths
-            .cars
-            .iter()
-            .map(|path| server.load(path.clone()))
-            .collect(),
-    });
+fn request_content(
+    mut commands: Commands,
+    server: Res<AssetServer>,
+    paths: Res<SelectionPaths>,
+    launch: Res<RacePlugin>,
+    mut exit: MessageWriter<AppExit>,
+) {
+    if let Some(address) = launch.server {
+        match joining::connect(address) {
+            Ok(joining) => {
+                commands.insert_resource(joining);
+            }
+            Err(error) => {
+                error!(%error, "could not connect to race");
+                exit.write(AppExit::error());
+            }
+        }
+        return;
+    }
+    commands.insert_resource(RaceAssets::request(&server, &paths));
+}
+impl RaceAssets {
+    fn request(server: &AssetServer, paths: &SelectionPaths) -> Self {
+        Self {
+            stage: paths.stage.as_ref().map(|path| server.load(path.clone())),
+            cars: paths
+                .cars
+                .iter()
+                .map(|path| server.load(path.clone()))
+                .collect(),
+        }
+    }
 }
 fn finish_loading(
     mut commands: Commands,
     server: Res<AssetServer>,
     loading: Res<RaceAssets>,
-    stages: Res<Assets<StageAsset>>,
-    cars: Res<Assets<CarAsset>>,
+    assets: (Res<Assets<StageAsset>>, Res<Assets<CarAsset>>),
     launch: Res<RacePlugin>,
+    mut joining: Option<ResMut<Joining>>,
     mut exit: MessageWriter<AppExit>,
 ) {
+    let (stages, cars) = assets;
     let ids = loading
         .stage
         .iter()
@@ -259,12 +287,14 @@ fn finish_loading(
     let (Some(track), Some(selected)) = (track, selected) else {
         return;
     };
-    match launch.start(track, selected) {
+    let client = joining.as_mut().and_then(|joining| joining.client.take());
+    match launch.start_with_client(track, selected, client) {
         Ok(race) => {
             info!(humans = race.definition.humans().get(), bots = race.definition.bot_count(), tick_hz = race.definition.tick_hz(), stage = %race.definition.track().name, "race content ready");
             commands.insert_resource(race.definition.track().clone());
             commands.insert_resource(Time::<Fixed>::from_hz(f64::from(race.definition.tick_hz())));
             commands.insert_resource(race);
+            commands.remove_resource::<Joining>();
         }
         Err(error) => {
             error!(%error, "could not start race");
@@ -274,15 +304,23 @@ fn finish_loading(
     }
 }
 impl RacePlugin {
+    #[cfg(test)]
     fn start(
         &self,
         track: Track,
         cars: Vec<Arc<nfm_sim::car::CarDefinition>>,
     ) -> Result<Race, Box<dyn Error>> {
-        let selection = self
-            .options
-            .assemble(track, cars, self.options.selection_humans()?)?;
-        let players = if let Some(casual) = &self.casual {
+        self.start_with_client(track, cars, None)
+    }
+    fn start_with_client(
+        &self,
+        track: Track,
+        cars: Vec<Arc<nfm_sim::car::CarDefinition>>,
+        client: Option<Client>,
+    ) -> Result<Race, Box<dyn Error>> {
+        let players = if let Some(client) = &client {
+            client.config().ok_or("server settings missing")?.players
+        } else if let Some(casual) = &self.casual {
             casual.validate().map_err(std::io::Error::other)?
         } else {
             self.players
@@ -291,14 +329,16 @@ impl RacePlugin {
         if self.server.is_none() && self.casual.is_none() && players.get() != 1 {
             return Err("offline play supports one human; use race.bots for opponents".into());
         }
-        let definition = Arc::new(selection.for_humans(players)?);
+        let definition = self.options.assemble(track, cars, players)?;
         let initial = Simulation::from_definition(&definition).snapshot();
         let mode = if let Some(casual) = &self.casual {
             let nonce = u64::try_from(SystemTime::now().duration_since(UNIX_EPOCH)?.as_micros())?;
             Mode::Casual(Box::new(Peer::bind(casual.clone(), &definition, nonce)?))
-        } else if let Some(server) = self.server {
-            let nonce = u64::try_from(SystemTime::now().duration_since(UNIX_EPOCH)?.as_micros())?;
-            Mode::Online(Box::new(Client::with_definition(server, nonce, selection)?))
+        } else if let Some(mut client) = client {
+            client.provide_definition(definition.clone())?;
+            Mode::Online(Box::new(client))
+        } else if self.server.is_some() {
+            return Err("server settings must be received before loading a race".into());
         } else {
             Mode::Offline(Box::new(Simulation::from_definition(&definition)))
         };
@@ -327,32 +367,14 @@ fn poll_network(mut race: ResMut<Race>) {
         }
         return;
     }
-    let current_players = race.current.cars.len() - race.definition.bot_count();
-    let definition = race.definition.clone();
-    if let Mode::Online(client) = &mut race.mode {
-        if let Err(error) = client.poll() {
-            error!(%error, "race stopped");
-            race.error = Some(error.to_string());
-            return;
-        }
-        if let Some(config) = client.config()
-            && config.players.get() != current_players
-        {
-            let negotiated = Arc::new(
-                definition
-                    .for_humans(config.players)
-                    .expect("client validated roster"),
-            );
-            let next = client.session().map_or_else(
-                || Simulation::from_definition(&negotiated).snapshot(),
-                Session::snapshot,
-            );
-            race.definition = negotiated;
-            race.previous = next.clone();
-            race.current = next;
-        }
+    if let Mode::Online(client) = &mut race.mode
+        && let Err(error) = client.poll()
+    {
+        error!(%error, "race stopped");
+        race.error = Some(error.to_string());
     }
 }
+
 fn tick(local: Res<LocalInput>, restart: Res<RestartRequest>, mut race: ResMut<Race>) {
     if race.error.is_some() {
         return;

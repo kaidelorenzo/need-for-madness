@@ -39,7 +39,8 @@ fn main() -> Result<(), Box<dyn Error>> {
         .init();
     let definition = options.load(players)?;
     let session_id = u64::try_from(SystemTime::now().duration_since(UNIX_EPOCH)?.as_micros())?;
-    let mut server = Server::with_options(
+    let manifest = nfm_content::manifest::Manifest::from_options(&options, players)?.encode()?;
+    let mut server = Server::with_manifest(
         address,
         session_id,
         nfm_net::config::MatchConfig {
@@ -48,6 +49,7 @@ fn main() -> Result<(), Box<dyn Error>> {
             input_window,
         },
         &definition,
+        manifest,
     )?;
     tracing::info!(address = %server.local_addr()?, players = players.get(), bots = definition.bot_count(), ?routing, "race authority listening");
     let mut fingerprint = String::with_capacity(64);

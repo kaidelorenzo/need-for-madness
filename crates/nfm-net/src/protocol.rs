@@ -5,7 +5,9 @@ use serde::{
     de::{Error as _, SeqAccess, Visitor},
 };
 use std::{fmt, net::SocketAddr};
-pub const VERSION: u8 = 14;
+pub const VERSION: u8 = 15;
+pub const MAX_MANIFEST_PARTS: u16 = 2048;
+pub const MAX_MANIFEST_BYTES: usize = PAYLOAD_BYTES * MAX_MANIFEST_PARTS as usize;
 pub const MAX_PACKET: usize = 1200;
 pub const MAX_PEERS_PER_QUERY: usize = 32;
 pub const PAYLOAD_BYTES: usize = 1024;
@@ -24,6 +26,7 @@ pub enum Packet {
         player: u8,
         config: MatchConfig,
         started: bool,
+        manifest: bool,
         content: [u8; 32],
     },
     Ready {
@@ -80,6 +83,19 @@ pub enum Packet {
         nonce: u64,
         content: [u8; 32],
         ready: bool,
+    },
+    ManifestRequest {
+        session: u64,
+        nonce: u64,
+        part: u16,
+    },
+    ManifestPart {
+        session: u64,
+        nonce: u64,
+        part: u16,
+        parts: u16,
+        #[serde(deserialize_with = "payload")]
+        payload: Vec<u8>,
     },
 }
 pub const MAX_INPUT_SAMPLES: usize = 32;
@@ -142,6 +158,23 @@ impl Packet {
     }
     fn validate(&self) -> Result<(), ProtocolError> {
         match self {
+            Self::ManifestPart {
+                part,
+                parts,
+                payload,
+                ..
+            } if *parts == 0
+                || *parts > MAX_MANIFEST_PARTS
+                || *part >= *parts
+                || payload.is_empty()
+                || payload.len() > PAYLOAD_BYTES
+                || (*part + 1 < *parts && payload.len() != PAYLOAD_BYTES) =>
+            {
+                Err(ProtocolError::Malformed)
+            }
+            Self::ManifestRequest { part, .. } if *part >= MAX_MANIFEST_PARTS => {
+                Err(ProtocolError::Malformed)
+            }
             Self::Inputs { samples, .. }
                 if samples.is_empty() || samples.len() > MAX_INPUT_SAMPLES =>
             {
@@ -259,6 +292,7 @@ mod tests {
                 player: 1,
                 config: MatchConfig::default(),
                 started: true,
+                manifest: true,
                 content: [3; 32],
             },
             Packet::Ready {
@@ -340,9 +374,12 @@ mod tests {
             bytes.push(0);
             assert!(Packet::decode(&bytes).is_err());
         }
+    }
+    #[test]
+    fn discovery_envelope_is_versioned() {
         assert_eq!(
             Packet::Hello { nonce: 9 }.encode().unwrap(),
-            b"NFMR\x0e\x00\x09"
+            b"NFMR\x0f\x00\x09"
         );
     }
     #[test]
@@ -387,6 +424,7 @@ mod tests {
                 player: 2,
                 config: MatchConfig::default(),
                 started: false,
+                manifest: false,
                 content: [0; 32],
             },
             Packet::Ggrs {

@@ -116,8 +116,17 @@ impl Config {
     /// # Errors
     /// Reports unreadable files, malformed TOML, and invalid settings.
     pub fn load(path: &Path) -> Result<Self, Error> {
+        Self::load_for(path, false)
+    }
+    /// Load local presentation settings. Connected clients receive race selections from the host.
+    /// # Errors
+    /// Reports unreadable files, malformed TOML or invalid local preferences.
+    pub fn load_client(path: &Path) -> Result<Self, Error> {
+        Self::load_for(path, true)
+    }
+    fn load_for(path: &Path, client: bool) -> Result<Self, Error> {
         let path = path.canonicalize()?;
-        let mut config = Self::parse(&std::fs::read_to_string(&path)?)?;
+        let mut config = Self::parse_for(&std::fs::read_to_string(&path)?, client)?;
         let directory = path
             .parent()
             .ok_or(Error::Invalid("configuration must be a file"))?;
@@ -142,7 +151,22 @@ impl Config {
     /// # Errors
     /// Reports malformed TOML, unknown fields, and invalid settings.
     pub fn parse(source: &str) -> Result<Self, Error> {
-        let config: Self = toml::from_str(source)?;
+        Self::parse_for(source, false)
+    }
+    /// Parse local preferences; a connected client ignores local race selections.
+    /// # Errors
+    /// Reports malformed TOML and invalid local preferences.
+    pub fn parse_client(source: &str) -> Result<Self, Error> {
+        Self::parse_for(source, true)
+    }
+    fn parse_for(source: &str, client: bool) -> Result<Self, Error> {
+        let mut config: Self = toml::from_str(source)?;
+        if client && config.client.connect.is_some() {
+            config.race = RaceOptions {
+                directory: config.race.directory,
+                ..RaceOptions::default()
+            };
+        }
         if !(20..=240).contains(&config.race.tick_hz) {
             return Err(Error::Invalid("race.tick_hz must be 20..240"));
         }

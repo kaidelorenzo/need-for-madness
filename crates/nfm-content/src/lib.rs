@@ -43,6 +43,7 @@ pub fn bundled_sources() -> impl Iterator<Item = (&'static str, &'static str)> {
     embedded::CONTENT.iter().copied()
 }
 mod embedded;
+pub mod manifest;
 pub struct Catalog {
     directory: Option<PathBuf>,
     models: BTreeMap<String, Arc<Model>>,
@@ -82,9 +83,11 @@ impl Catalog {
                 BUILTIN_SPECS[index],
             )?))
         } else {
-            Ok(Arc::new(CarDefinition::custom(&read_source(Path::new(
-                name,
-            ))?)?))
+            let path = self
+                .directory
+                .as_ref()
+                .map_or_else(|| PathBuf::from(name), |root| root.join(name));
+            Ok(Arc::new(CarDefinition::custom(&read_source(&path)?)?))
         }
     }
     /// Load an original stage number or a stage text path.
@@ -97,7 +100,11 @@ impl Catalog {
         let source = if name.parse::<u8>().is_ok() {
             self.source(&format!("stages/{name}.txt"))?
         } else {
-            read_source(Path::new(name))?
+            let path = self
+                .directory
+                .as_ref()
+                .map_or_else(|| PathBuf::from(name), |root| root.join(name));
+            read_source(&path)?
         };
         Track::parse_stage(&source, |id| self.object(id)).map_err(Into::into)
     }
@@ -124,7 +131,7 @@ impl Catalog {
     }
 }
 /// Selection before joining. One car name repeats across the roster; a list specifies every slot.
-#[derive(Clone, Debug, PartialEq, Eq, serde::Deserialize)]
+#[derive(Clone, Debug, PartialEq, Eq, serde::Deserialize, serde::Serialize)]
 #[serde(default, deny_unknown_fields)]
 pub struct RaceOptions {
     /// Original stage number, custom stage path, or practice.
@@ -245,6 +252,17 @@ pub enum RepairLimit {
     #[default]
     Unlimited,
     Limited(u8),
+}
+impl serde::Serialize for RepairLimit {
+    fn serialize<S: serde::Serializer>(
+        &self,
+        serializer: S,
+    ) -> std::result::Result<S::Ok, S::Error> {
+        match self {
+            Self::Unlimited => serializer.serialize_str("unlimited"),
+            Self::Limited(count) => serializer.serialize_u8(*count),
+        }
+    }
 }
 impl RepairLimit {
     #[must_use]

@@ -92,11 +92,17 @@ fn udp_loss_reordering_and_duplicates_converge_without_sending_state() {
         Client::connect(links[0].front.local_addr().unwrap(), 10).unwrap(),
         Client::connect(links[1].front.local_addr().unwrap(), 20).unwrap(),
     ];
+    let mut finalized = None;
     let mut pump = |clients: &mut [Client], now| {
         for link in &mut links {
             link.pump();
         }
         common::pump_at(&mut server, clients, now);
+        if let Some(snapshot) = server.snapshot()
+            && snapshot.frame == 120
+        {
+            finalized = Some(snapshot);
+        }
     };
     let deadline = Instant::now() + Duration::from_secs(10);
     while !clients.iter().all(Client::started) {
@@ -108,15 +114,15 @@ fn udp_loss_reordering_and_duplicates_converge_without_sending_state() {
         std::thread::sleep(Duration::from_millis(1));
     }
     common::drive(&mut clients, 120, controls, &mut pump);
-    let mut expected = Simulation::default();
-    for frame in 0..120 {
-        expected.step([controls(frame, 0), controls(frame, 1)]);
-    }
+    // Loss may push proposals beyond the acceptance deadline. Compare the
+    // finalized authority timeline, including valid synthetic controls, rather
+    // than assuming every generated proposal was accepted.
+    let expected = finalized.expect("authority finalized boundary 120");
     for client in clients {
         let session = client.session().unwrap();
         assert_eq!(
-            session.confirmed_snapshot(120).unwrap(),
-            expected.snapshot()
+            session.confirmed_snapshot(120).unwrap().digest(),
+            expected.digest()
         );
         assert!(session.rollbacks() > 0);
     }

@@ -1,4 +1,4 @@
-# Use this same file for the server and every client.
+# Server-owned race settings. Clients can use client.toml instead.
 [race]
 stage = "1"
 cars = ["formula7", "king", "radicalone", "drmonster"]

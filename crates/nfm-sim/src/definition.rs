@@ -13,7 +13,7 @@ pub enum Driver {
     Ai,
 }
 /// Optional sRGB paint overrides. Fixed details, glass and rims retain authored colors.
-#[derive(Clone, Copy, Debug, Default, PartialEq, Eq, serde::Deserialize)]
+#[derive(Clone, Copy, Debug, Default, PartialEq, Eq, serde::Deserialize, serde::Serialize)]
 #[serde(default, deny_unknown_fields)]
 pub struct CarPaint {
     pub primary: Option<[u8; 3]>,

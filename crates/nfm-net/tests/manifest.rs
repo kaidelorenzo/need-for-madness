@@ -261,3 +261,184 @@ fn mismatched_ai_settings_are_rejected_before_startup() {
     assert!(rejected);
     assert!(!server.started());
 }
+
+#[test]
+fn joining_clients_load_server_settings_before_ready_and_converge_on_both_routes() {
+    use nfm_content::{RepairLimit, manifest::Manifest};
+    use nfm_net::config::MatchConfig;
+    use nfm_sim::{ai::config::Profile, definition::CarPaint};
+    for routing in [Routing::Direct, Routing::Relay] {
+        let humans = PlayerCount::new(2).unwrap();
+        let options = RaceOptions {
+            stage: "8".into(),
+            cars: vec![
+                "formula7".into(),
+                "king".into(),
+                "2000tornados".into(),
+                "nimi".into(),
+            ],
+            bots: 2,
+            ai: vec![Profile::default(), Profile::default()],
+            seed: 456,
+            tick_hz: 120,
+            laps: Some(3),
+            repair_limit: RepairLimit::Limited(2),
+            paint: vec![CarPaint {
+                primary: Some([240, 30, 80]),
+                secondary: Some([10, 20, 30]),
+            }],
+            ..RaceOptions::default()
+        };
+        let expected = options.load(humans).unwrap();
+        let bytes = Manifest::from_options(&options, humans)
+            .unwrap()
+            .encode()
+            .unwrap();
+        assert!(bytes.len() > 1024, "exercise multiple datagrams");
+        let mut server = Server::with_manifest(
+            "127.0.0.1:0".parse().unwrap(),
+            559,
+            MatchConfig {
+                players: humans,
+                routing,
+                ..MatchConfig::default()
+            },
+            &expected,
+            bytes,
+        )
+        .unwrap();
+        let mut clients = [
+            Client::join(server.local_addr().unwrap(), 10).unwrap(),
+            Client::join(server.local_addr().unwrap(), 20).unwrap(),
+        ];
+        let deadline = Instant::now() + std::time::Duration::from_secs(5);
+        while clients.iter().any(|client| client.manifest().is_none()) {
+            common::pump(&mut server, &mut clients);
+            assert!(Instant::now() < deadline, "settings transfer timed out");
+            std::thread::sleep(std::time::Duration::from_millis(1));
+        }
+        assert!(
+            !server.started(),
+            "receiving settings must not acknowledge content"
+        );
+        assert!(clients.iter().all(|client| client.session().is_none()));
+        let wrong = RaceOptions::default().load(humans).unwrap();
+        assert!(clients[0].provide_definition(wrong).is_err());
+        for client in &mut clients {
+            let selected =
+                Manifest::decode(client.manifest().unwrap(), client.config().unwrap().players)
+                    .unwrap()
+                    .local_options(None)
+                    .unwrap();
+            assert_eq!(selected, options);
+            client
+                .provide_definition(selected.load(humans).unwrap())
+                .unwrap();
+        }
+        common::synchronize(&mut server, &mut clients);
+        let controls = |_, _| Input::from_bits(1).unwrap();
+        common::drive(&mut clients, 120, controls, |clients, now| {
+            common::pump_at(&mut server, clients, now);
+        });
+        let mut reference = Simulation::from_definition(&expected);
+        for _ in 0..120 {
+            reference.step([controls(0, 0), controls(0, 1)]);
+        }
+        for client in &clients {
+            assert_eq!(
+                client
+                    .session()
+                    .unwrap()
+                    .confirmed_snapshot(120)
+                    .unwrap()
+                    .digest(),
+                reference.snapshot().digest()
+            );
+        }
+    }
+}
+
+#[test]
+fn settings_download_recovers_lost_requests_and_reordered_duplicate_udp_parts() {
+    use nfm_net::{
+        config::MatchConfig,
+        protocol::{MAX_PACKET, PAYLOAD_BYTES, Packet},
+    };
+    use std::{net::UdpSocket, time::Duration};
+    let humans = PlayerCount::new(1).unwrap();
+    let definition = RaceDefinition::practice(humans);
+    // Transport treats settings as opaque bytes; decoding belongs to nfm-content.
+    let bytes = (0..PAYLOAD_BYTES * 4 + 41)
+        .map(|i| u8::try_from(i % 251).unwrap())
+        .collect::<Vec<_>>();
+    let mut server = Server::with_manifest(
+        "127.0.0.1:0".parse().unwrap(),
+        560,
+        MatchConfig {
+            players: humans,
+            ..MatchConfig::default()
+        },
+        &definition,
+        bytes.clone(),
+    )
+    .unwrap();
+    let upstream = server.local_addr().unwrap();
+    let proxy = UdpSocket::bind("127.0.0.1:0").unwrap();
+    proxy.set_nonblocking(true).unwrap();
+    let mut client = Client::join(proxy.local_addr().unwrap(), 42).unwrap();
+    let mut client_address = None;
+    let mut dropped_request = false;
+    let mut dropped_part = false;
+    let mut now = Instant::now();
+    let mut buffer = [0; MAX_PACKET + 1];
+    for _ in 0..100 {
+        client.poll_at(now).unwrap();
+        let mut replies = Vec::new();
+        while let Ok((len, source)) = proxy.recv_from(&mut buffer) {
+            let packet = Packet::decode(&buffer[..len]).unwrap();
+            if source == upstream {
+                if matches!(packet, Packet::ManifestPart { .. }) && !dropped_part {
+                    dropped_part = true;
+                    continue;
+                }
+                replies.push(buffer[..len].to_vec());
+            } else {
+                client_address = Some(source);
+                if matches!(packet, Packet::ManifestRequest { .. }) && !dropped_request {
+                    dropped_request = true;
+                    continue;
+                }
+                proxy.send_to(&buffer[..len], upstream).unwrap();
+            }
+        }
+        if let Some(address) = client_address {
+            for reply in replies.into_iter().rev() {
+                proxy.send_to(&reply, address).unwrap();
+                proxy.send_to(&reply, address).unwrap();
+            }
+        }
+        server.poll(now).unwrap();
+        if let Some(received) = client.manifest() {
+            assert_eq!(received, bytes);
+            assert!(dropped_request && dropped_part);
+            assert!(!server.started());
+            return;
+        }
+        now += Duration::from_millis(125);
+    }
+    panic!("manifest did not recover packet faults");
+}
+
+#[test]
+fn settings_join_rejects_hosts_without_a_manifest_instead_of_using_a_local_race() {
+    let mut server = Server::bind("127.0.0.1:0".parse().unwrap(), 561).unwrap();
+    let mut client = Client::join(server.local_addr().unwrap(), 42).unwrap();
+    client.poll().unwrap();
+    server.poll(Instant::now()).unwrap();
+    assert!(matches!(
+        client.poll(),
+        Err(nfm_net::Error::InvalidManifest)
+    ));
+    assert!(!server.started());
+    assert!(client.session().is_none());
+}

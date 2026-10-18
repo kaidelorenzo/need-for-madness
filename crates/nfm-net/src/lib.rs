@@ -10,6 +10,7 @@ pub mod server;
 mod authority;
 mod clock;
 mod inputs;
+mod manifest;
 pub mod session;
 mod transport;
 pub type Result<T> = std::result::Result<T, Error>;
@@ -27,6 +28,8 @@ pub enum Error {
     Ggrs(#[from] ggrs::GgrsError),
     #[error("server changed match identity, roster, or routing; reconnect")]
     MatchChanged,
+    #[error("server race settings are unavailable or invalid")]
+    InvalidManifest,
     #[error(
         "race content mismatch: use identical track, car roster, seed, tick rate, rules, and build"
     )]

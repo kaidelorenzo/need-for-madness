@@ -45,6 +45,9 @@ pub struct Client {
     last_inputs: Option<Instant>,
     remote_clock: Option<(u32, Instant)>,
     checkpoint: Option<(u32, u64)>,
+    expected_content: Option<[u8; 32]>,
+    manifest: Option<crate::manifest::Download>,
+    require_manifest: bool,
 }
 impl Client {
     /// # Errors
@@ -77,6 +80,9 @@ impl Client {
             last_inputs: None,
             remote_clock: None,
             checkpoint: None,
+            expected_content: None,
+            manifest: None,
+            require_manifest: false,
         })
     }
     /// # Errors
@@ -89,6 +95,49 @@ impl Client {
         let mut client = Self::connect(server, nonce)?;
         client.definition = Some(definition);
         Ok(client)
+    }
+    /// Connect without local race selections. The host must publish settings.
+    /// # Errors
+    /// Reports socket configuration failures.
+    pub fn join(server: SocketAddr, nonce: u64) -> Result<Self> {
+        let mut client = Self::connect(server, nonce)?;
+        client.require_manifest = true;
+        Ok(client)
+    }
+    #[must_use]
+    pub fn manifest(&self) -> Option<&[u8]> {
+        self.manifest
+            .as_ref()
+            .and_then(crate::manifest::Download::bytes)
+    }
+    /// Supply assets loaded from the host's settings; readiness follows hash agreement.
+    /// # Errors
+    /// Rejects a missing welcome, inconsistent roster or differing content.
+    pub fn provide_definition(&mut self, definition: Arc<RaceDefinition>) -> Result<()> {
+        let config = self.config.ok_or(Error::MatchChanged)?;
+        if definition.humans() != config.players
+            || Some(definition.fingerprint()) != self.expected_content
+        {
+            return Err(Error::ContentMismatch);
+        }
+        self.definition = Some(definition);
+        self.manifest = None;
+        self.send_ready()
+    }
+    fn send_ready(&self) -> Result<()> {
+        if let (Some(session), Some(content), Some(_)) =
+            (self.session_id, self.expected_content, &self.definition)
+        {
+            self.send(
+                &Packet::Ready {
+                    session,
+                    nonce: self.nonce,
+                    content,
+                },
+                self.server,
+            )?;
+        }
+        Ok(())
     }
     #[must_use]
     pub fn session(&self) -> Option<&Session> {
@@ -151,8 +200,21 @@ impl Client {
                 _ => {}
             }
         }
+        if let (Some(session), Some(download)) = (self.session_id, &mut self.manifest) {
+            let requests = download.requests(now);
+            for part in requests {
+                self.send(
+                    &Packet::ManifestRequest {
+                        session,
+                        nonce: self.nonce,
+                        part,
+                    },
+                    self.server,
+                )?;
+            }
+        }
         self.query_peers(now)?;
-        if self.session.is_none() && self.server_ready {
+        if self.session.is_none() && self.server_ready && self.definition.is_some() {
             let definition = self.definition.as_ref().ok_or(Error::MatchChanged)?;
             self.session = Some(Session::new(
                 definition,
@@ -176,41 +238,20 @@ impl Client {
                 config,
                 started,
                 content,
+                manifest,
             } if nonce == self.nonce => {
-                if self.session_id.is_some_and(|id| id != session)
-                    || self.player.is_some_and(|id| id != player)
-                    || self.config.is_some_and(|old| old != config)
-                {
-                    return Err(Error::MatchChanged);
+                self.welcome(session, player, config, started, content, manifest)?;
+            }
+            Packet::ManifestPart {
+                session,
+                nonce,
+                part,
+                parts,
+                ref payload,
+            } if self.session_id == Some(session) && nonce == self.nonce => {
+                if let Some(download) = &mut self.manifest {
+                    download.receive(part, parts, payload)?;
                 }
-                if let Some(definition) = &self.definition
-                    && definition.humans() != config.players
-                {
-                    self.definition = Some(Arc::new(definition.for_humans(config.players)?));
-                }
-                let definition = self
-                    .definition
-                    .get_or_insert_with(|| Arc::new(RaceDefinition::practice(config.players)));
-                if definition.fingerprint() != content {
-                    return Err(Error::ContentMismatch);
-                }
-                if self.config.is_none() {
-                    self.peers = vec![None; config.players.get()];
-                    self.assembler = Assembler::new(1);
-                    tracing::info!(session, player, players = config.players.get(), routing = ?config.routing, "joined race");
-                }
-                self.session_id = Some(session);
-                self.player = Some(player);
-                self.config = Some(config);
-                self.server_ready |= started;
-                self.send(
-                    &Packet::Ready {
-                        session,
-                        nonce: self.nonce,
-                        content,
-                    },
-                    self.server,
-                )?;
             }
             Packet::PeerInfo {
                 session,
@@ -253,6 +294,60 @@ impl Client {
             _ => {}
         }
         Ok(())
+    }
+    fn welcome(
+        &mut self,
+        session: u64,
+        player: u8,
+        config: MatchConfig,
+        started: bool,
+        content: [u8; 32],
+        manifest: bool,
+    ) -> Result<()> {
+        if self.session_id.is_some_and(|id| id != session)
+            || self.player.is_some_and(|id| id != player)
+            || self.config.is_some_and(|old| old != config)
+            || self.expected_content.is_some_and(|old| old != content)
+        {
+            return Err(Error::MatchChanged);
+        }
+        if self.config.is_none() {
+            self.peers = vec![None; config.players.get()];
+            self.assembler = Assembler::new(1);
+            if self.definition.is_none() {
+                if manifest {
+                    self.manifest = Some(crate::manifest::Download::default());
+                } else if self.require_manifest {
+                    return Err(Error::InvalidManifest);
+                } else {
+                    self.definition = Some(Arc::new(RaceDefinition::practice(config.players)));
+                }
+            }
+            tracing::info!(
+                session,
+                player,
+                players = config.players.get(),
+                "joined race"
+            );
+        }
+        if let Some(definition) = &self.definition {
+            if definition.humans() != config.players {
+                self.definition = Some(Arc::new(definition.for_humans(config.players)?));
+            }
+            if self
+                .definition
+                .as_ref()
+                .is_none_or(|definition| definition.fingerprint() != content)
+            {
+                return Err(Error::ContentMismatch);
+            }
+        }
+        self.session_id = Some(session);
+        self.player = Some(player);
+        self.config = Some(config);
+        self.expected_content = Some(content);
+        self.server_ready |= started;
+        self.send_ready()
     }
     fn receive_message(&mut self, packet: Packet, address: SocketAddr) {
         let Packet::Ggrs {

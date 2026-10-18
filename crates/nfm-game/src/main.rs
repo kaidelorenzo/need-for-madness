@@ -18,7 +18,8 @@ fn main() -> Result<AppExit, Box<dyn std::error::Error>> {
         .config
         .as_deref()
         .map(|path| {
-            nfm_config::Config::load(path).map_err(|error| format!("{}: {error}", path.display()))
+            nfm_config::Config::load_client(path)
+                .map_err(|error| format!("{}: {error}", path.display()))
         })
         .transpose()?
         .unwrap_or_else(default_game_config);
