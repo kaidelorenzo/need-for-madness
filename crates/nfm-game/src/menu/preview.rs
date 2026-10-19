@@ -138,6 +138,10 @@ pub(super) fn load(
         title: track.name.clone(),
         framing: framing(track, snapshot),
     });
+    commands.insert_resource(crate::audio::MenuMusic {
+        stage: (pending.selection.stage + 1).to_string(),
+        starting: false,
+    });
     commands.insert_resource(track.clone());
     commands.remove_resource::<Pending>();
     *status = PreviewStatus::Ready;
@@ -180,5 +184,6 @@ pub(super) fn retire(mut commands: Commands, scene: Option<Res<Scene>>) {
     if let Some(scene) = scene {
         commands.entity(scene.root).despawn();
         commands.remove_resource::<Scene>();
+        commands.remove_resource::<crate::audio::MenuMusic>();
     }
 }

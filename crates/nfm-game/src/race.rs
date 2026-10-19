@@ -39,19 +39,15 @@ impl Race {
             .label(self.definition.tick_hz())
             .or_else(|| self.start.label(self.definition.tick_hz()))
     }
-    pub(super) fn viewed_player(&self, spectate_on_waste: bool) -> usize {
+    pub(super) fn local_wasted(&self) -> bool {
         let local = self.mode.player().unwrap_or(0);
-        if !spectate_on_waste {
-            return local;
-        }
-        let result = match &self.mode {
-            Mode::Offline(_) => Some(&self.current),
-            Mode::Network(_) => self.mode.session().and_then(SessionView::official_snapshot),
-        };
-        if result
+        self.official_snapshot()
             .and_then(|snapshot| snapshot.cars.get(local))
             .is_some_and(|car| car.physics.is_destroyed())
-        {
+    }
+    pub(super) fn viewed_player(&self, spectating: bool) -> usize {
+        let local = self.mode.player().unwrap_or(0);
+        if spectating && self.local_wasted() {
             self.current
                 .race
                 .standings

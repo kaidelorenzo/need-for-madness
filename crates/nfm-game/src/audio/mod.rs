@@ -44,6 +44,12 @@ impl MusicPlugin {
         Self { settings }
     }
 }
+/// Local menu cue: prepare this stage while browsing, then play it on Start.
+#[derive(Resource)]
+pub(crate) struct MenuMusic {
+    pub stage: String,
+    pub starting: bool,
+}
 #[derive(Resource)]
 struct Soundtrack {
     track: Option<Track>,
@@ -53,6 +59,7 @@ struct Soundtrack {
     started: bool,
     failed: bool,
     stage_override: Option<u8>,
+    prepared: Option<(u8, Handle<TrackerAudio>)>,
 }
 /// The original interface module stays continuous while browsing maps/cars.
 /// [Java interface track](https://github.com/catb0t/need-for-madness-source/blob/f0874f99c6630085da1d57a51874f68a712a8908/xtGraphics.java#L652).
@@ -84,6 +91,7 @@ impl Plugin for MusicPlugin {
                 started: false,
                 failed: false,
                 stage_override: self.settings.stage,
+                prepared: None,
             })
             .add_systems(Update, (start, mute).chain());
         }
@@ -116,6 +124,7 @@ type MusicContext<'w> = (
     Option<Res<'w, Race>>,
     Option<Res<'w, RaceSettings>>,
     Option<Res<'w, State<RacePhase>>>,
+    Option<Res<'w, MenuMusic>>,
 );
 fn start(
     mut commands: Commands,
@@ -125,7 +134,17 @@ fn start(
     server: Res<AssetServer>,
     players: Query<Entity, With<MusicPlayer>>,
 ) {
-    let (race, settings, phase) = context;
+    let (race, settings, phase, menu) = context;
+    if let Some(menu) = &menu {
+        let stage = stage_for(&menu.stage, music.stage_override);
+        if music
+            .prepared
+            .as_ref()
+            .is_none_or(|(prepared, _)| *prepared != stage)
+        {
+            music.prepared = Some((stage, server.load(Track::Stage(stage).path())));
+        }
+    }
     let desired = if race.is_some() {
         Track::Stage(stage_for(
             settings
@@ -133,16 +152,28 @@ fn start(
                 .map_or("practice", |settings| settings.options.stage.as_str()),
             music.stage_override,
         ))
+    } else if let Some(menu) = menu.as_ref().filter(|menu| menu.starting) {
+        Track::Stage(stage_for(&menu.stage, music.stage_override))
     } else if phase.is_some_and(|phase| *phase.get() == RacePhase::Menu) {
         Track::Menu
     } else {
-        // Hold the menu loop through the grid descent and asynchronous loading.
-        // Configured launches have no existing voice to keep playing here.
+        // Configured launches wait for their selected stage to become known.
         return;
     };
-    if music.track != Some(desired) {
+    let changed = music.track != Some(desired);
+    if changed {
         music.track = Some(desired);
-        music.handle = Some(server.load(desired.path()));
+        music.handle = Some(match &music.prepared {
+            Some((stage, handle)) if desired == Track::Stage(*stage) => handle.clone(),
+            _ => server.load(desired.path()),
+        });
+        // Starting a race ends the menu theme immediately, even if the stage
+        // decoder is still finishing. Never carry it into the countdown.
+        if desired != Track::Menu {
+            for player in &players {
+                commands.entity(player).despawn();
+            }
+        }
         music.started = false;
         music.failed = false;
     }
@@ -153,7 +184,7 @@ fn start(
         return;
     };
     if let Some(bevy::asset::LoadState::Failed(error)) = server.get_load_state(handle.id()) {
-        warn!(%error, "soundtrack failed to load; retaining any current music");
+        warn!(%error, "soundtrack failed to load");
         music.failed = true;
         return;
     }
@@ -161,8 +192,10 @@ fn start(
         return;
     }
     // Replace only after decoding finishes; never overlap menu and race voices.
-    for player in &players {
-        commands.entity(player).despawn();
+    if !changed || desired == Track::Menu {
+        for player in &players {
+            commands.entity(player).despawn();
+        }
     }
     commands.spawn((
         MusicPlayer,
@@ -223,6 +256,7 @@ mod tests {
                 started: true,
                 failed: false,
                 stage_override: None,
+                prepared: None,
             })
             .add_systems(Update, mute);
         let player = app
@@ -241,8 +275,7 @@ mod tests {
         app.update();
         assert!(!app.world().get::<PlaybackSettings>(player).unwrap().muted);
     }
-    #[test]
-    fn menu_loop_survives_loading_and_is_replaced_by_one_muted_race_voice() {
+    fn menu_music_app() -> App {
         use std::time::{Duration, Instant};
         let mut app = App::new();
         app.add_plugins(MusicSourcesPlugin)
@@ -262,6 +295,7 @@ mod tests {
                 started: false,
                 failed: false,
                 stage_override: None,
+                prepared: None,
             })
             .add_systems(Update, start);
         app.finish();
@@ -272,35 +306,80 @@ mod tests {
             assert!(Instant::now() < deadline);
             std::thread::sleep(Duration::from_millis(1));
         }
+        app
+    }
+
+    #[test]
+    fn starting_from_menu_switches_to_preloaded_track_before_race_exists() {
+        use std::time::{Duration, Instant};
+        let mut app = menu_music_app();
+        let deadline = Instant::now() + Duration::from_secs(30);
         let menu = app
             .world_mut()
             .query_filtered::<Entity, With<MusicPlayer>>()
             .single(app.world())
             .unwrap();
-        for _ in 0..10 {
+        app.insert_resource(MenuMusic {
+            stage: "2".into(),
+            starting: false,
+        });
+        app.update();
+        let prepared = app
+            .world()
+            .resource::<Soundtrack>()
+            .prepared
+            .as_ref()
+            .unwrap()
+            .1
+            .clone();
+        while !app
+            .world()
+            .resource::<Assets<TrackerAudio>>()
+            .contains(&prepared)
+        {
             app.update();
+            assert!(Instant::now() < deadline);
+            std::thread::sleep(Duration::from_millis(1));
         }
-        assert_eq!(
-            app.world_mut()
-                .query_filtered::<Entity, With<MusicPlayer>>()
-                .single(app.world())
-                .unwrap(),
-            menu
+        assert!(
+            app.world().get_entity(menu).is_ok(),
+            "browsing keeps the interface theme"
         );
+        app.world_mut().resource_mut::<MenuMusic>().starting = true;
+        app.update();
+        assert!(!app.world().contains_resource::<Race>());
+        assert!(app.world().get_entity(menu).is_err());
+        assert_eq!(
+            app.world().resource::<Soundtrack>().track,
+            Some(Track::Stage(2))
+        );
+        assert_eq!(
+            app.world().resource::<Soundtrack>().handle.as_ref(),
+            Some(&prepared)
+        );
+        let track_player = app
+            .world_mut()
+            .query_filtered::<Entity, With<MusicPlayer>>()
+            .single(app.world())
+            .unwrap();
         app.world_mut()
             .resource_mut::<NextState<RacePhase>>()
             .set(RacePhase::Loading);
         app.update();
-        assert!(
-            app.world().get_entity(menu).is_ok(),
-            "menu song survives asset loading"
-        );
+        assert!(app.world().get_entity(track_player).is_ok());
         let definition = std::sync::Arc::new(nfm_sim::definition::RaceDefinition::practice(
             nfm_sim::roster::PlayerCount::default(),
         ));
         let simulation = nfm_sim::race::Simulation::from_definition(&definition);
         let snapshot = simulation.snapshot();
-        app.insert_resource(Race {
+        app.insert_resource(RaceSettings {
+            options: nfm_content::RaceOptions {
+                stage: "2".into(),
+                ..default()
+            },
+            humans: nfm_sim::roster::PlayerCount::default(),
+        })
+        .insert_resource(Race {
             mode: crate::race::Mode::Offline(Box::new(simulation)),
             current: snapshot.clone(),
             previous: snapshot,
@@ -308,13 +387,12 @@ mod tests {
             error: None,
             start: crate::race::StartSequence::Running,
         });
+        app.world_mut().remove_resource::<MenuMusic>();
         app.update();
-        while !app.world().resource::<Soundtrack>().started {
-            app.update();
-            assert!(Instant::now() < deadline);
-            std::thread::sleep(Duration::from_millis(1));
-        }
-        assert!(app.world().get_entity(menu).is_err());
+        assert!(
+            app.world().get_entity(track_player).is_ok(),
+            "countdown does not restart the song"
+        );
         let (race, playback) = app
             .world_mut()
             .query_filtered::<(Entity, &PlaybackSettings), With<MusicPlayer>>()
@@ -324,7 +402,7 @@ mod tests {
         assert!(playback.muted);
         assert_eq!(
             app.world().resource::<Soundtrack>().track,
-            Some(Track::Stage(1))
+            Some(Track::Stage(2))
         );
     }
 }

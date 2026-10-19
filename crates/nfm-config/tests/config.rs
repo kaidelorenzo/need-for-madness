@@ -362,15 +362,6 @@ fn sound_effects_are_local_configurable_presentation() {
 }
 
 #[test]
-fn spectating_is_a_local_display_preference() {
-    let defaults = Config::parse("").unwrap();
-    let custom = Config::parse("[client.display]\nspectate_on_waste = false").unwrap();
-    assert!(defaults.client.display.spectate_on_waste);
-    assert!(!custom.client.display.spectate_on_waste);
-    assert_eq!(defaults.race, custom.race);
-}
-
-#[test]
 fn display_settings_accept_arbitrary_positive_window_sizes() {
     let config = Config::parse(
         "[client.display]\nwidth = 320\nheight = 200\nfullscreen = true\ncamera_view = 'trackside'",

@@ -77,8 +77,6 @@ pub struct Display {
     pub height: u32,
     pub fullscreen: bool,
     pub camera_view: CameraView,
-    /// Follow first place after being wasted; otherwise keep viewing your car.
-    pub spectate_on_waste: bool,
 }
 impl Default for Display {
     fn default() -> Self {
@@ -87,7 +85,6 @@ impl Default for Display {
             height: 720,
             fullscreen: false,
             camera_view: CameraView::default(),
-            spectate_on_waste: true,
         }
     }
 }

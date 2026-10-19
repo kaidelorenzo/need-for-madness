@@ -136,6 +136,12 @@ fn browsing_loads_real_content_without_starting_physics_and_launch_waits_for_des
     let start_pose = app.world().resource::<preview::Scene>().framing.start;
     action(&mut app, Action::Confirm);
     assert_eq!(*app.world().resource::<Page>(), Page::Starting);
+    let music = app.world().resource::<crate::audio::MenuMusic>();
+    assert!(
+        music.starting,
+        "music changes when descent starts, before any Race exists"
+    );
+    assert_eq!(music.stage, "2");
     assert!(!app.world().contains_resource::<Race>());
     for _ in 0..30 {
         app.update();
@@ -180,6 +186,7 @@ fn browsing_loads_real_content_without_starting_physics_and_launch_waits_for_des
     assert!(camera.rotation.angle_between(start_pose.rotation) < 0.001);
     assert!(!app.world().contains_resource::<Selection>());
     assert!(!app.world().contains_resource::<preview::Scene>());
+    assert!(!app.world().contains_resource::<crate::audio::MenuMusic>());
     assert!(app.world().get_entity(stage_two_root).is_err());
 }
 

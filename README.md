@@ -185,10 +185,9 @@ use the mouse wheel to scroll larger rosters. Human opponents have fading
 nameplates with paint-color accents; bots only show them when another bot uses
 the same car model. Navigation, spectating and winner messages use the
 same shared names. After your car
-is confirmed wasted, the camera follows whoever is in first place, updating as
-the leader changes. **F4** toggles automatic spectating: turn it off to stay with
-your own car, or turn it back on to watch the leader. The preference persists
-across race restarts. Escape and fullscreen controls remain available.
+is confirmed wasted, the camera stays with your car. **F4** switches between your
+car and the race leader. Spectating is always opt-in after each wreck and resets
+on restart; it has no config setting. Escape and fullscreen remain available.
 
 Press `R` to request a restart during a race or after its result. Offline play
 restarts immediately; online, **every human player must press R**. Bots do not
@@ -261,7 +260,6 @@ width = 1280
 height = 720
 fullscreen = false
 camera_view = "chase" # "chase", "orbit", or "trackside"; V cycles at runtime.
-spectate_on_waste = true # F4 toggles; false keeps the camera on your wasted car.
 ```
 
 Below **960×540 logical pixels**, only a “Window too small” message appears;
@@ -337,8 +335,10 @@ counters, and a fixed trackside height instead of random camera placement.
 ## Audio
 
 The original `interface.mod` theme loops throughout the menu, including car
-selection and camera transitions. It hands off to the selected race song after
-decoding, without overlapping voices or resetting mute. Press M to mute either.
+selection. The selected stage song preloads while browsing and starts as soon as
+you press Enter to race, during the camera descent before the countdown. If it
+is still decoding, the menu theme stops immediately while the track finishes
+loading. Songs never overlap and mute is preserved. Press M to mute either.
 The matching original stage soundtrack plays automatically and loops independently
 of simulation and rollback. All 32 original MOD files are embedded unchanged;
 no reference checkout or external music downloads are needed at runtime.
@@ -594,7 +594,9 @@ made.
 
 ## Navigation and supercharge HUD
 
-`Tab` cycles **Checkpoint → Opponent → Off**. The camera-relative arrow points
+`Tab` cycles **Route → Nearest car → Off**; the label beside the arrow shows the
+mode and key reminder. The arrow keeps a constant size in logical pixels,
+independent of target visibility and bearing. The camera-relative arrow points
 along the authored race route toward the next required checkpoint, or at the
 closest surviving opponent (including bots), with a label and distance in world
 metres. Route guidance looks two waypoints ahead within the current checkpoint

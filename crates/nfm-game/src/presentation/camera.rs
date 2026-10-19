@@ -16,20 +16,11 @@ const FOLLOW_HEIGHT: f32 = 2.5;
 const FOLLOW_PITCH_DEGREES: f32 = 10.0;
 const TRANSITION_SECONDS: f32 = 0.3;
 
-#[derive(Resource)]
+#[derive(Resource, Default)]
 pub(crate) struct CameraSettings {
     pub view: CameraView,
-    pub spectate_on_waste: bool,
-}
-
-impl Default for CameraSettings {
-    fn default() -> Self {
-        let display = nfm_config::Display::default();
-        Self {
-            view: display.camera_view,
-            spectate_on_waste: display.spectate_on_waste,
-        }
-    }
+    pub spectating: bool,
+    round: Option<u32>,
 }
 
 pub(super) fn vertical_fov(scale_factor: f32) -> f32 {
@@ -39,6 +30,9 @@ pub(super) fn vertical_fov(scale_factor: f32) -> f32 {
 }
 
 impl CameraSettings {
+    pub(crate) fn new(view: CameraView) -> Self {
+        Self { view, ..default() }
+    }
     pub(super) fn label(&self) -> &'static str {
         match self.view {
             CameraView::Chase => "Chase",
@@ -72,11 +66,18 @@ pub(super) struct LookInput(f32);
 
 pub(super) fn controls(
     keys: Res<ButtonInput<KeyCode>>,
+    race: Option<Res<Race>>,
     mut settings: ResMut<CameraSettings>,
     mut look: ResMut<LookInput>,
 ) {
-    if keys.just_pressed(KeyCode::F4) {
-        settings.spectate_on_waste = !settings.spectate_on_waste;
+    let round = race.as_ref().map(|race| race.current.race.restart.round);
+    let wasted = race.as_ref().is_some_and(|race| race.local_wasted());
+    if round != settings.round || !wasted {
+        settings.spectating = false;
+        settings.round = round;
+    }
+    if wasted && keys.just_pressed(KeyCode::F4) {
+        settings.spectating = !settings.spectating;
     }
     if keys.just_pressed(KeyCode::KeyV) {
         settings.view = match settings.view {
@@ -226,7 +227,7 @@ pub(super) fn update(
     look: Res<LookInput>,
     mut cameras: Query<(&mut Transform, &mut RaceCamera, &mut ImpactShake)>,
 ) {
-    let id = race.viewed_player(settings.spectate_on_waste);
+    let id = race.viewed_player(settings.spectating);
     let Some(current) = race.current.cars.get(id) else {
         return;
     };
@@ -404,19 +405,6 @@ mod tests {
             .release(KeyCode::KeyX);
         app.update();
         assert_eq!(app.world().resource::<LookInput>().0, 1.0);
-        for expected in [false, true] {
-            let mut keys = app.world_mut().resource_mut::<ButtonInput<KeyCode>>();
-            keys.reset(KeyCode::F4);
-            keys.press(KeyCode::F4);
-            app.update();
-            assert_eq!(
-                app.world().resource::<CameraSettings>().spectate_on_waste,
-                expected
-            );
-        }
-        app.world_mut()
-            .resource_mut::<ButtonInput<KeyCode>>()
-            .clear_just_pressed(KeyCode::F4);
         for expected in [CameraView::Orbit, CameraView::Trackside, CameraView::Chase] {
             let mut keys = app.world_mut().resource_mut::<ButtonInput<KeyCode>>();
             keys.reset(KeyCode::KeyV);
@@ -424,6 +412,83 @@ mod tests {
             app.update();
             assert_eq!(app.world().resource::<CameraSettings>().view, expected);
         }
+    }
+
+    #[test]
+    fn spectating_requires_a_fresh_key_press_after_each_wreck() {
+        use crate::race::{Mode, StartSequence};
+        use nfm_sim::{
+            definition::RaceDefinition,
+            race::{PlayerId, Simulation},
+            roster::PlayerCount,
+        };
+        use std::sync::Arc;
+        let definition = Arc::new(RaceDefinition::practice(PlayerCount::new(2).unwrap()));
+        let simulation = Simulation::from_definition(&definition);
+        let mut snapshot = simulation.snapshot();
+        snapshot.race.standings = vec![PlayerId(1), PlayerId(0)];
+        let mut app = App::new();
+        app.init_resource::<ButtonInput<KeyCode>>()
+            .init_resource::<CameraSettings>()
+            .init_resource::<LookInput>()
+            .insert_resource(Race {
+                mode: Mode::Offline(Box::new(simulation)),
+                previous: snapshot.clone(),
+                current: snapshot,
+                definition,
+                start: StartSequence::Running,
+                error: None,
+            })
+            .add_systems(Update, controls);
+        let toggle = |app: &mut App| {
+            let mut keys = app.world_mut().resource_mut::<ButtonInput<KeyCode>>();
+            keys.reset_all();
+            keys.press(KeyCode::F4);
+            app.update();
+            app.world_mut()
+                .resource_mut::<ButtonInput<KeyCode>>()
+                .clear();
+        };
+        toggle(&mut app);
+        assert!(
+            !app.world().resource::<CameraSettings>().spectating,
+            "cannot enable ahead of a wreck"
+        );
+        app.world_mut().resource_mut::<Race>().current.cars[0]
+            .physics
+            .dest = true;
+        app.update();
+        assert!(!app.world().resource::<CameraSettings>().spectating);
+        toggle(&mut app);
+        assert!(app.world().resource::<CameraSettings>().spectating);
+        assert_eq!(app.world().resource::<Race>().viewed_player(true), 1);
+        toggle(&mut app);
+        assert!(!app.world().resource::<CameraSettings>().spectating);
+        toggle(&mut app);
+        app.world_mut().resource_mut::<Race>().current.cars[0]
+            .physics
+            .dest = false;
+        app.update();
+        app.world_mut().resource_mut::<Race>().current.cars[0]
+            .physics
+            .dest = true;
+        app.update();
+        assert!(
+            !app.world().resource::<CameraSettings>().spectating,
+            "a new wreck starts at your car"
+        );
+        toggle(&mut app);
+        app.world_mut()
+            .resource_mut::<Race>()
+            .current
+            .race
+            .restart
+            .round += 1;
+        app.update();
+        assert!(
+            !app.world().resource::<CameraSettings>().spectating,
+            "a restart clears the choice"
+        );
     }
 
     #[test]

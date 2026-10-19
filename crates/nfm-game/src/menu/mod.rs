@@ -138,6 +138,10 @@ fn apply(
                         .is_some_and(|scene| scene.selection == *selection) =>
             {
                 *page = Page::Starting;
+                commands.insert_resource(crate::audio::MenuMusic {
+                    stage: (selection.stage + 1).to_string(),
+                    starting: true,
+                });
             }
             Action::Launch if *page == Page::Starting => {
                 let nfm_config::LaunchMode::Offline { race } = &control.launch.launch else {

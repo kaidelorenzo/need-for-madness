@@ -176,13 +176,16 @@ subscriber in the game and a standalone subscriber in the server.
 The soundtrack has its own embedded asset source and Bevy audio plugin. A custom
 asset loader imports the original MOD on the async compute pool and renders one
 bounded PCM cycle. The audio source shares that allocation and loops it directly,
-without allocation or tracker work on the audio callback. Only the selected song
-is decoded. Music selection, gain, and mute are local presentation settings;
+without allocation or tracker work on the audio callback. While browsing, only
+the interface song and selected stage preview are retained. Music selection, gain, and mute are local presentation settings;
 rollback never creates, restarts, or advances audio. Music decoding tests use the
 actual 32 stage modules and original interface module without needing a device.
-The interface theme remains continuous across menu pages and race loading. A
-single music owner requests the desired track and replaces the previous voice
-only when decoding completes, retaining volume/mute; there are no competing
+The interface theme remains continuous across menu pages. Preview selection
+preloads the chosen stage soundtrack; Start sends a local music cue immediately,
+ending the interface theme and starting the prepared stage audio during descent.
+If decoding is still pending, the menu theme stops instead of continuing into
+the countdown. A single music owner requests the desired track and starts its
+voice when decoding completes, retaining volume/mute; there are no competing
 menu and race audio controllers. See README.md for playback settings
 and differences from Java's mixer.
 

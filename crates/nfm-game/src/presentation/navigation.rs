@@ -120,7 +120,7 @@ pub(super) fn update(
     track: Res<Track>,
     keys: Res<ButtonInput<KeyCode>>,
     settings: (ResMut<NavigationSettings>, Res<CameraSettings>),
-    camera: Query<(&Camera, &Transform), With<RaceCamera>>,
+    camera: Query<&Transform, With<RaceCamera>>,
     mut arrows: Query<(&mut UiTransform, &mut Visibility), With<Arrow>>,
     mut labels: Query<&mut Text, With<Label>>,
 ) {
@@ -132,7 +132,7 @@ pub(super) fn update(
             Navigation::Off => Navigation::Checkpoint,
         };
     }
-    let viewed = race.viewed_player(view.spectate_on_waste);
+    let viewed = race.viewed_player(view.spectating);
     let subject = (viewed, race.current.race.restart.round);
     if settings.subject != Some(subject) {
         settings.opponent = None;
@@ -177,28 +177,27 @@ pub(super) fn update(
         } else {
             Visibility::Hidden
         };
-        if let Some(((position, _), (camera, pose))) = &target {
-            let angle = bearing(pose, *position - origin);
-            transform.rotation = Rot2::radians(angle);
-            let on_screen = camera
-                .world_to_viewport(&GlobalTransform::from(**pose), *position)
-                .ok()
-                .zip(camera.logical_viewport_rect())
-                .is_some_and(|(point, viewport)| viewport.contains(point));
-            transform.scale = Vec2::splat(if !on_screen || angle.abs() > 0.6 {
-                1.15
-            } else {
-                0.8
-            });
+        if let Some(((position, _), pose)) = &target {
+            transform.rotation = Rot2::radians(bearing(pose, *position - origin));
         }
     }
     for mut label in &mut labels {
-        label.0 = target
-            .as_ref()
-            .map_or_else(String::new, |((position, name), _)| {
+        let mode = match settings.mode {
+            Navigation::Checkpoint => "Route",
+            Navigation::Opponent => "Nearest car",
+            Navigation::Off => "Navigation off",
+        };
+        let details = target.as_ref().map_or_else(
+            || match settings.mode {
+                Navigation::Opponent => "\nNo surviving opponents".to_owned(),
+                _ => String::new(),
+            },
+            |((position, name), _)| {
                 let delta = *position - origin;
-                format!("{name}\n{:.0} m", Vec2::new(delta.x, delta.z).length())
-            });
+                format!("\n{name}\n{:.0} m", Vec2::new(delta.x, delta.z).length())
+            },
+        );
+        label.0 = format!("{mode} · Tab{details}");
     }
 }
 
@@ -213,6 +212,59 @@ mod tests {
         let turned = Transform::from_rotation(Quat::from_rotation_y(std::f32::consts::FRAC_PI_2));
         assert!(bearing(&turned, Vec3::NEG_X).abs() < 0.001);
     }
+    #[test]
+    fn arrow_size_is_constant_and_tab_exposes_the_target_mode() {
+        use crate::race::{Mode, StartSequence};
+        use bevy::ecs::system::RunSystemOnce;
+        use nfm_sim::{definition::RaceDefinition, race::Simulation, roster::PlayerCount};
+        use std::sync::Arc;
+        let definition = Arc::new(RaceDefinition::practice(PlayerCount::new(2).unwrap()));
+        let simulation = Simulation::from_definition(&definition);
+        let snapshot = simulation.snapshot();
+        let mut world = World::new();
+        world.insert_resource(Race {
+            mode: Mode::Offline(Box::new(simulation)),
+            previous: snapshot.clone(),
+            current: snapshot,
+            definition,
+            error: None,
+            start: StartSequence::Running,
+        });
+        world.insert_resource(Track::default());
+        world.insert_resource(CameraSettings::default());
+        world.insert_resource(NavigationSettings::new(Navigation::Opponent));
+        world.init_resource::<ButtonInput<KeyCode>>();
+        let camera = world
+            .spawn((RaceCamera::default(), Transform::IDENTITY))
+            .id();
+        let arrow = world
+            .spawn((Arrow, UiTransform::default(), Visibility::Hidden))
+            .id();
+        let label = world.spawn((Label, Text::default())).id();
+        for yaw in [0.0, 1.0, 2.0, 3.0] {
+            world.get_mut::<Transform>(camera).unwrap().rotation = Quat::from_rotation_y(yaw);
+            world.run_system_once(update).unwrap();
+            assert_eq!(world.get::<UiTransform>(arrow).unwrap().scale, Vec2::ONE);
+            assert_eq!(
+                *world.get::<Visibility>(arrow).unwrap(),
+                Visibility::Inherited
+            );
+            assert!(
+                world
+                    .get::<Text>(label)
+                    .unwrap()
+                    .contains("Nearest car · Tab")
+            );
+        }
+        for mode in ["Navigation off · Tab", "Route · Tab", "Nearest car · Tab"] {
+            let mut keys = world.resource_mut::<ButtonInput<KeyCode>>();
+            keys.reset_all();
+            keys.press(KeyCode::Tab);
+            world.run_system_once(update).unwrap();
+            assert!(world.get::<Text>(label).unwrap().starts_with(mode));
+        }
+    }
+
     #[test]
     fn nearest_target_is_stable_and_excludes_wasted_cars() {
         let snapshot = nfm_sim::race::Simulation::new(Track::default()).snapshot();
