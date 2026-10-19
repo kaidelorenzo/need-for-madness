@@ -571,6 +571,13 @@ and release builds when checking cross-platform behavior.
 
 ## Development
 
+Development builds optimize workspace code at level 1 and dependencies at level 2,
+so ordinary `cargo run` is suitable for interactive development. For performance
+comparisons, use `cargo run --locked --release -p nfm-game`; the FPS counter measures
+render frames, independently of physics ticks. Test both menu and race at the
+same physical window resolution. At unchanged logical window size, 200% scaling
+means four times as many rendered pixels as 100% scaling.
+
 Rust and dependency versions are pinned. Run `just check` for formatting, strict
 workspace Clippy, and all Rust tests. For optimized tests, run
 `cargo test --locked --workspace --release`. The independent Java reference checks
