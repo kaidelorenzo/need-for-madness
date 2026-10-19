@@ -75,6 +75,7 @@ impl Plugin for PresentationPlugin {
                 effects::emit,
                 effects::animate,
                 repair::animate,
+                effects::sky::animate,
                 animate_finish_overlays,
                 result::animate,
                 camera::controls,
@@ -172,11 +173,13 @@ pub(super) fn setup(
     mut meshes: ResMut<Assets<Mesh>>,
     mut materials: ResMut<Assets<StandardMaterial>>,
     track: Res<Track>,
+    race: Res<Race>,
 ) {
     let sky = nfm_sim::scenery::snapped_color(track.sky, track.scenery.color_snap);
     commands.insert_resource(ClearColor(Color::srgb_u8(sky[0], sky[1], sky[2])));
-    effects::prepare(&mut commands, &mut meshes, &mut materials);
+    effects::prepare(&mut commands, &mut meshes, &mut materials, &race.definition);
     spawn_clouds(&mut commands, &mut meshes, &mut materials, &track);
+    effects::sky::spawn(&mut commands, &mut meshes, &mut materials, &track);
     spawn_track(&mut commands, &mut meshes, &mut materials, &track);
     spawn_mountains(&mut commands, &mut meshes, &mut materials, &track);
     repair::spawn(&mut commands, &mut meshes, &mut materials, &track);

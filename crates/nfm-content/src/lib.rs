@@ -106,7 +106,9 @@ impl Catalog {
                 .map_or_else(|| PathBuf::from(name), |root| root.join(name));
             read_source(&path)?
         };
-        Track::parse_stage(&source, |id| self.object(id)).map_err(Into::into)
+        let mut track = Track::parse_stage(&source, |id| self.object(id))?;
+        apply_stage_effects(&mut track, name);
+        Ok(track)
     }
     fn object(&mut self, id: usize) -> std::result::Result<Arc<Model>, ModelError> {
         let name = *id
@@ -129,6 +131,13 @@ impl Catalog {
         self.models.insert(name.into(), model.clone());
         Ok(model)
     }
+}
+
+fn apply_stage_effects(track: &mut Track, stage: &str) {
+    // Shared by catalog and Bevy asset assembly. GameSparker enables Medium.lightn
+    // for original stage 26 independently of its text; custom stages can use lightning().
+    // https://github.com/catb0t/need-for-madness-source/blob/f0874f99c6630085da1d57a51874f68a712a8908/GameSparker.java#L2704
+    track.atmosphere.sky_flash |= stage.parse::<u8>() == Ok(26);
 }
 /// Selection before joining. One car name repeats across the roster; a list specifies every slot.
 #[derive(Clone, Debug, PartialEq, Eq, serde::Deserialize, serde::Serialize)]
@@ -271,6 +280,7 @@ impl RaceOptions {
         cars: Vec<Arc<CarDefinition>>,
         players: PlayerCount,
     ) -> Result<Arc<RaceDefinition>> {
+        apply_stage_effects(&mut track, &self.stage);
         let players = PlayerCount::new(players.get() + usize::from(self.bots))?;
         if let Some(laps) = self.laps {
             if !(1..=15).contains(&laps) {

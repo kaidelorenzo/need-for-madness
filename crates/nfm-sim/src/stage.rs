@@ -184,7 +184,9 @@ impl Track {
                         .map_or("Untitled", |(s, _)| s)
                         .replace('|', ",");
                 }
-                "lightson" | "polys" | "soundtrack" | "stagemaker" | "publish" => {}
+                "lightson" => track.atmosphere.lights_on = true,
+                "lightning" => track.atmosphere.sky_flash = true,
+                "polys" | "soundtrack" | "stagemaker" | "publish" => {}
                 _ if !text.contains('(') => {}
                 _ => return Err(ModelError::new(number, "unknown stage command")),
             }

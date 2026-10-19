@@ -279,7 +279,7 @@ reconciliation).
 The stage-1 recording checks its human-only payload after every tick. AI tests
 compare complete state across GGRS replay and test race completion independently;
 they do not assert original-Java AI equivalence. Existing movement, RNG, damage,
-and collision fixtures remain unchanged. Wire protocol version 22 includes the
+and collision fixtures remain unchanged. Wire protocol version 23 includes the
 fixed tick rate and AI controller layout/version in pre-race content agreement
 and rejects earlier builds.
 

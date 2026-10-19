@@ -53,6 +53,8 @@ pub enum Axis {
 
 #[derive(Clone, Copy, Debug, PartialEq, Eq)]
 pub struct StageAtmosphere {
+    pub lights_on: bool,
+    pub sky_flash: bool,
     pub fog: [u8; 3],
     pub clouds: [u8; 3],
     pub cloud_coverage: u8,
@@ -63,6 +65,8 @@ pub struct StageAtmosphere {
 impl Default for StageAtmosphere {
     fn default() -> Self {
         Self {
+            lights_on: false,
+            sky_flash: false,
             fog: [143, 186, 212],
             clouds: [255; 3],
             cloud_coverage: 3,

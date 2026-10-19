@@ -303,10 +303,13 @@ controller voices phase transitions from the bundled countdown samples. This
 local flow state never enters rollback snapshots or legacy movement code.
 
 Short-lived particle entities are likewise presentation-only. A monotonic
-snapshot observer emits deterministic spark, dust, repair, fire, and smoke
-bursts from state transitions, then integrates and expires them using render
-time. The visual seed is derived from frame and player ID; it never reads or
-advances `PhysicsRandom`.
+snapshot observer emits one-shot impact/debris, landing, repair and destruction
+bursts. Continuous wheel/scrape effects and wreck fire use render time, including
+fire over frozen results. Particles share assets, expire by render time and have
+a global 2048-entity budget; restart clears them. The visual seed derives from
+frame, player ID and presentation time; it never advances `PhysicsRandom`. Night
+stars and the stage-26 sky pulse are separate presentation systems. See the
+[visual-effects baseline](visual-effects.md) for Java references and coverage.
 
 Finish, elimination, destruction, opponent victory, and draw states use a
 dedicated in-race overlay instead of being appended to the telemetry HUD. The
@@ -464,7 +467,7 @@ view.
 
 ## UDP protocol
 
-`NFMR`, protocol version 22, precedes a Serde/Postcard payload. Discovery establishes
+`NFMR`, protocol version 23, precedes a Serde/Postcard payload. Discovery establishes
 content agreement, stable player slots, peer nonces, and endpoints. `Ggrs` packets
 carry addressed opaque message fragments. Authoritative `Inputs` proposals,
 `Receipt` decisions and `Clock` reports surround the canonical server stream.

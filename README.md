@@ -186,8 +186,10 @@ eliminated later place higher. Same-tick finishes and eliminations use a seeded
 random draw to break ties, including choosing a winner when the last cars are
 wasted together. Every client and rollback replay reproduces the same draw.
 
-Race snapshots also drive disposable modern effects: impacts emit sparks, skids
-lift dust, repairs release a cyan pulse, and destroyed cars emit fire and smoke.
+Race snapshots also drive disposable modern effects: impact sparks and debris,
+wheel dust/tire smoke, scraping sparks, cyan repair flashes and destruction
+flashes followed by fire and smoke. Night stages have twinkling stars; stage 26
+has its pulsing sky. See the [Java visual-effects baseline](docs/visual-effects.md).
 Their directions are deterministically seeded presentation data and never consume
 simulation RNG or enter rollback state. Authored repair stations carry continuous
 emissive rings and visual-only lightning; their time-based rotation retains the

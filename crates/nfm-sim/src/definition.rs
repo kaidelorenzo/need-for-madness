@@ -273,6 +273,12 @@ impl RaceDefinition {
         hash.int(i64::from(track.atmosphere.cloud_coverage));
         hash.ints([track.atmosphere.cloud_height, track.atmosphere.fade_from]);
         hash.int(i64::from(track.atmosphere.density));
+        // Preserve hashes of stages without these optional presentation flags.
+        if track.atmosphere.lights_on || track.atmosphere.sky_flash {
+            hash.bytes(b"sky effects v1");
+            hash.int(i64::from(track.atmosphere.lights_on));
+            hash.int(i64::from(track.atmosphere.sky_flash));
+        }
         hash.ints(track.scenery.color_snap.map(i32::from));
         hash.bytes(&track.scenery.texture);
         hash.int(i64::from(track.scenery.texture_blend));

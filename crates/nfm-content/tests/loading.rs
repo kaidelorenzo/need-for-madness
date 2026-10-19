@@ -324,3 +324,29 @@ fn expanded_driver_finishes_stage_26() {
         );
     }
 }
+
+#[test]
+fn original_weather_effect_flags_are_loaded_and_agreed() {
+    let mut catalog = Catalog::embedded();
+    let day = catalog.stage("1").unwrap();
+    let night = catalog.stage("8").unwrap();
+    let storm = catalog.stage("26").unwrap();
+    assert!(!day.atmosphere.lights_on && !day.atmosphere.sky_flash);
+    assert!(night.atmosphere.lights_on);
+    assert!(storm.atmosphere.sky_flash);
+    let definition = RaceOptions {
+        stage: "26".into(),
+        ..Default::default()
+    }
+    .load(PlayerCount::new(1).unwrap())
+    .unwrap();
+    let mut changed = definition.track().clone();
+    changed.atmosphere.sky_flash = false;
+    let changed = nfm_sim::definition::RaceDefinition::new(
+        changed,
+        definition.cars().to_vec(),
+        definition.seed(),
+    )
+    .unwrap();
+    assert_ne!(definition.fingerprint(), changed.fingerprint());
+}
