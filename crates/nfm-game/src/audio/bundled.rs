@@ -33,3 +33,5 @@ pub(super) const TRACKS: &[&[u8]] = &[
     include_bytes!("../../../../assets/music/stage31.mod"),
     include_bytes!("../../../../assets/music/stage32.mod"),
 ];
+
+pub(super) const MENU: &[u8] = include_bytes!("../../../../assets/music/interface.mod");

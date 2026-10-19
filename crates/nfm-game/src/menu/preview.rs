@@ -1,0 +1,186 @@
+//! Asset loading and disposable scene ownership; no simulation is advanced here.
+// Renderer coordinates intentionally convert authored integer units to f32.
+#![allow(clippy::cast_precision_loss)]
+use super::{
+    PreviewStatus, Selection,
+    camera::{Framing, PreviewCamera},
+};
+use crate::{
+    content::{CarAsset, StageAsset},
+    presentation,
+};
+use bevy::{asset::LoadState, prelude::*};
+use nfm_sim::{
+    race::{Simulation, Track},
+    roster::PlayerCount,
+};
+
+#[derive(Resource)]
+pub(super) struct Pending {
+    selection: Selection,
+    stage: Handle<StageAsset>,
+    car: Handle<CarAsset>,
+}
+#[derive(Resource)]
+pub(super) struct Scene {
+    pub(super) selection: Selection,
+    pub(super) root: Entity,
+    pub(super) car: Entity,
+    pub(super) camera: Entity,
+    pub title: String,
+    pub framing: Framing,
+}
+pub(super) fn request(
+    mut commands: Commands,
+    selection: Res<Selection>,
+    server: Res<AssetServer>,
+    mut status: ResMut<PreviewStatus>,
+) {
+    if !selection.is_changed() {
+        return;
+    }
+    commands.insert_resource(Pending {
+        selection: *selection,
+        stage: server.load(format!("nfm://stages/{}.txt", selection.stage + 1)),
+        car: server.load(format!(
+            "nfm://models/{}.rad",
+            nfm_sim::catalog::CAR_NAMES[selection.car]
+        )),
+    });
+    *status = PreviewStatus::Loading;
+}
+pub(super) fn load(
+    mut commands: Commands,
+    pending: Option<Res<Pending>>,
+    existing: Option<Res<Scene>>,
+    server: Res<AssetServer>,
+    assets: (Res<Assets<StageAsset>>, Res<Assets<CarAsset>>),
+    render: (ResMut<Assets<Mesh>>, ResMut<Assets<StandardMaterial>>),
+    mut status: ResMut<PreviewStatus>,
+) {
+    let (mut meshes, mut materials) = render;
+    let Some(pending) = pending else {
+        return;
+    };
+    for id in [pending.stage.id().untyped(), pending.car.id().untyped()] {
+        if let Some(LoadState::Failed(error)) = server.get_load_state(id) {
+            *status = PreviewStatus::Failed(error.to_string());
+            commands.remove_resource::<Pending>();
+            return;
+        }
+        if !server.is_loaded_with_dependencies(id) {
+            return;
+        }
+    }
+    let (Some(stage), Some(car)) = (assets.0.get(&pending.stage), assets.1.get(&pending.car))
+    else {
+        return;
+    };
+    let options = nfm_content::RaceOptions {
+        stage: (pending.selection.stage + 1).to_string(),
+        ..default()
+    };
+    let definition = match options.assemble(
+        stage.track.clone(),
+        vec![car.0.clone()],
+        PlayerCount::default(),
+    ) {
+        Ok(definition) => definition,
+        Err(error) => {
+            *status = PreviewStatus::Failed(error.to_string());
+            commands.remove_resource::<Pending>();
+            return;
+        }
+    };
+    let track = definition.track();
+    // Construct only the initial grid pose. No ticks, AI decisions, or physics
+    // random draws occur while browsing, regardless of preview duration.
+    let initial = Simulation::from_definition(&definition).snapshot();
+    let snapshot = &initial.cars[0];
+    let (root, camera) = if let Some(scene) = existing
+        .as_deref()
+        .filter(|scene| scene.selection.stage == pending.selection.stage)
+    {
+        commands.entity(scene.car).despawn();
+        (scene.root, scene.camera)
+    } else {
+        if let Some(scene) = existing {
+            commands.entity(scene.root).despawn();
+        }
+        let root = presentation::spawn_world(&mut commands, &mut meshes, &mut materials, track);
+
+        let camera = presentation::spawn_camera(&mut commands, track);
+        // A whole-track overview needs a longer view than a driving camera;
+        // authored near-ground fog would obscure the entire preview.
+        commands
+            .entity(camera)
+            .remove::<bevy::pbr::DistanceFog>()
+            .insert((
+                ChildOf(root),
+                PreviewCamera,
+                Projection::Perspective(PerspectiveProjection {
+                    far: 20_000.0,
+                    ..default()
+                }),
+            ));
+        (root, camera)
+    };
+    let car_entity = presentation::spawn_car(
+        &mut commands,
+        &mut meshes,
+        &mut materials,
+        snapshot,
+        &car.0,
+        definition.paint(snapshot.id),
+    );
+    commands.entity(car_entity).insert(ChildOf(root));
+    commands.insert_resource(Scene {
+        selection: pending.selection,
+        root,
+        camera,
+        car: car_entity,
+        title: track.name.clone(),
+        framing: framing(track, snapshot, car.0.model().max_radius()),
+    });
+    commands.insert_resource(track.clone());
+    commands.remove_resource::<Pending>();
+    *status = PreviewStatus::Ready;
+}
+fn framing(track: &Track, car: &nfm_sim::race::CarSnapshot, radius: i32) -> Framing {
+    let points = track.route.iter().map(|point| {
+        let [x, y, z] = nfm_sim::world::position(point.position);
+        Vec3::new(x as f32, y as f32, z as f32) * 0.01
+    });
+    let (min, max) = points.fold(
+        (Vec3::splat(f32::INFINITY), Vec3::splat(f32::NEG_INFINITY)),
+        |(min, max), point| (min.min(point), max.max(point)),
+    );
+    let pose = car.world_pose();
+    let position = Vec3::from_array(pose.position) * 0.01;
+    let heading = Quat::from_rotation_y(pose.yaw.to_radians());
+    let distance = (radius as f32 * 0.03).max(6.0);
+    Framing {
+        center: if min.is_finite() {
+            (min + max) * 0.5
+        } else {
+            position
+        },
+        radius: if min.is_finite() {
+            ((max - min).length() * 0.85).max(35.0)
+        } else {
+            35.0
+        },
+        car_focus: position - Vec3::Y * 0.5,
+        start: presentation::follow_transform(position, car.world_motion_yaw().to_radians()),
+        car_offset: heading * Vec3::new(-distance * 0.65, distance * 0.4 + 0.5, -distance),
+    }
+}
+
+/// Hold the final grid view during asynchronous race loading, then dispose of
+/// it before the race renderer creates its scene. No blank frame or two cameras.
+pub(super) fn retire(mut commands: Commands, scene: Option<Res<Scene>>) {
+    if let Some(scene) = scene {
+        commands.entity(scene.root).despawn();
+        commands.remove_resource::<Scene>();
+    }
+}

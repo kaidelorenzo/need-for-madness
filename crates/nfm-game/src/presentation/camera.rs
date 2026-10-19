@@ -260,7 +260,7 @@ fn follow_motion_yaw(from: f32, to: f32, delta_seconds: f32) -> f32 {
     from + change
 }
 
-fn follow_transform(target: Vec3, yaw: f32) -> Transform {
+pub(crate) fn follow_transform(target: Vec3, yaw: f32) -> Transform {
     let forward = Quat::from_rotation_y(yaw) * -Vec3::Z;
     Transform::from_translation(target + Vec3::Y * FOLLOW_HEIGHT - forward * FOLLOW_DISTANCE)
         .with_rotation(

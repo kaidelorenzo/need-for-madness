@@ -1,0 +1,177 @@
+use super::*;
+use crate::{
+    content::{ContentPlugin, ContentSourcesPlugin},
+    race::Race,
+};
+use std::time::{Duration, Instant};
+
+fn app() -> App {
+    let nfm_config::GameConfig { launch, player, .. } =
+        crate::default_game_config().into_game().unwrap();
+    let sources = ContentSourcesPlugin::for_launch(&launch, None).unwrap();
+    let mut app = App::new();
+    app.add_plugins(sources)
+        .add_plugins((
+            MinimalPlugins,
+            bevy::asset::AssetPlugin::default(),
+            bevy::input::InputPlugin,
+        ))
+        .insert_resource(bevy::time::TimeUpdateStrategy::ManualDuration(
+            Duration::from_millis(16),
+        ))
+        .init_resource::<Assets<Mesh>>()
+        .init_resource::<Assets<StandardMaterial>>()
+        .insert_resource(LocalPlayer(player))
+        .add_plugins((
+            ContentPlugin,
+            RacePlugin {
+                launch,
+                assets: None,
+            },
+            MenuPlugin,
+            crate::presentation::PresentationPlugin,
+        ));
+    app.finish();
+    app.cleanup();
+    app
+}
+fn wait(app: &mut App, done: impl Fn(&World) -> bool) {
+    let deadline = Instant::now() + Duration::from_secs(20);
+    while !done(app.world()) {
+        app.update();
+        assert!(Instant::now() < deadline, "menu loading timed out");
+        std::thread::sleep(Duration::from_millis(1));
+    }
+}
+fn ready(world: &World) -> bool {
+    world
+        .get_resource::<PreviewStatus>()
+        .is_some_and(|status| matches!(status, PreviewStatus::Ready))
+}
+fn action(app: &mut App, action: Action) {
+    app.world_mut().write_message(action);
+    app.update();
+}
+#[test]
+fn choices_wrap_independently_and_preserve_bot_choices() {
+    let mut selection = Selection::default();
+    selection.cycle(Page::Tracks, false);
+    assert_eq!(selection.stage, 31);
+    selection.cycle(Page::Tracks, true);
+    assert_eq!(selection.stage, 0);
+    selection.cycle(Page::Cars, false);
+    assert_eq!(selection.car, 15);
+    let nfm_config::LaunchMode::Offline { race } =
+        crate::default_game_config().into_game().unwrap().launch
+    else {
+        panic!("offline default");
+    };
+    let options = selection.options(&race);
+    assert_eq!(options.cars[0], CAR_NAMES[15]);
+    assert_eq!(options.cars[1], race.cars[1]);
+    assert_eq!(options.bots, 1);
+}
+#[test]
+fn browsing_loads_real_content_without_starting_physics_and_launch_waits_for_descent() {
+    let mut app = app();
+    wait(&mut app, ready);
+    assert_eq!(
+        *app.world().resource::<State<RacePhase>>().get(),
+        RacePhase::Menu
+    );
+    assert!(!app.world().contains_resource::<Race>());
+    let first_root = app.world().resource::<preview::Scene>().root;
+    action(&mut app, Action::Next);
+    wait(&mut app, ready);
+    let stage_two_root = app.world().resource::<preview::Scene>().root;
+    assert_ne!(first_root, stage_two_root);
+    assert!(app.world().get_entity(first_root).is_err());
+    action(&mut app, Action::SelectCar);
+    for _ in 0..90 {
+        app.update();
+    }
+    let car_before = app.world().resource::<preview::Scene>().car;
+    action(&mut app, Action::Next);
+    wait(&mut app, ready);
+    let scene = app.world().resource::<preview::Scene>();
+    assert_eq!(
+        scene.root, stage_two_root,
+        "car changes retain track geometry"
+    );
+    assert_ne!(scene.car, car_before);
+    assert!(app.world().get_entity(car_before).is_err());
+    assert!(!app.world().contains_resource::<Race>());
+    action(&mut app, Action::Back);
+    for _ in 0..90 {
+        app.update();
+    }
+    let start_pose = app.world().resource::<preview::Scene>().framing.start;
+    action(&mut app, Action::Confirm);
+    assert_eq!(*app.world().resource::<Page>(), Page::Starting);
+    assert!(!app.world().contains_resource::<Race>());
+    for _ in 0..30 {
+        app.update();
+    }
+    assert!(
+        !app.world().contains_resource::<Race>(),
+        "descent must finish before countdown"
+    );
+    wait(&mut app, World::contains_resource::<Race>);
+    let race = app.world().resource::<Race>();
+    assert!(matches!(race.mode, crate::race::Mode::Offline(_)));
+    assert_eq!(race.current.frame, 0, "browsing never advances simulation");
+    assert_eq!(
+        race.definition.track().name,
+        nfm_content::Catalog::embedded().stage("2").unwrap().name
+    );
+    assert_eq!(
+        race.definition.cars()[0].spec(),
+        nfm_sim::car::BUILTIN_SPECS[1]
+    );
+    assert_eq!(
+        race.definition.cars()[1].spec(),
+        nfm_sim::car::BUILTIN_SPECS[0]
+    );
+    let camera = app
+        .world_mut()
+        .query_filtered::<&Transform, With<crate::presentation::RaceCamera>>()
+        .single(app.world())
+        .unwrap();
+    assert!(camera.translation.distance(start_pose.translation) < 0.001);
+    assert!(camera.rotation.angle_between(start_pose.rotation) < 0.001);
+    assert!(!app.world().contains_resource::<Selection>());
+    assert!(!app.world().contains_resource::<preview::Scene>());
+    assert!(app.world().get_entity(stage_two_root).is_err());
+}
+
+#[test]
+fn native_buttons_dispatch_selection_and_failed_previews_cannot_launch() {
+    let mut app = app();
+    wait(&mut app, ready);
+    let select = app
+        .world_mut()
+        .query::<(Entity, &ui::MenuButton)>()
+        .iter(app.world())
+        .find(|(_, button)| button.0 == Action::SelectCar)
+        .unwrap()
+        .0;
+    app.world_mut()
+        .trigger(bevy::ui_widgets::Activate { entity: select });
+    app.update();
+    assert_eq!(*app.world().resource::<Page>(), Page::Cars);
+    action(&mut app, Action::Back);
+    app.world_mut().resource_mut::<Selection>().stage = 99;
+    app.update();
+    wait(&mut app, |world| {
+        matches!(world.resource::<PreviewStatus>(), PreviewStatus::Failed(_))
+    });
+    action(&mut app, Action::Confirm);
+    assert_eq!(*app.world().resource::<Page>(), Page::Tracks);
+    assert!(!app.world().contains_resource::<Race>());
+    action(&mut app, Action::Next);
+    wait(&mut app, ready);
+    assert_eq!(
+        *app.world().resource::<State<RacePhase>>().get(),
+        RacePhase::Menu
+    );
+}

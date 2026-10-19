@@ -210,7 +210,12 @@ impl Plugin for RacePlugin {
         }
         app.insert_resource(self.clone())
             .init_state::<RacePhase>()
-            .add_systems(Startup, startup::begin)
+            .add_systems(
+                OnEnter(RacePhase::Connecting),
+                startup::begin
+                    .run_if(not(resource_exists::<startup::Startup>))
+                    .run_if(not(resource_exists::<Race>)),
+            )
             .add_systems(
                 PreUpdate,
                 startup::poll
@@ -262,7 +267,7 @@ fn update_phase(
         RacePhase::Synchronizing
     };
     if *phase.get() != target {
-        next.set(target);
+        next.set_if_different(target);
     }
 }
 fn tick(local: Res<LocalInput>, restart: Res<RestartRequest>, mut race: ResMut<Race>) {

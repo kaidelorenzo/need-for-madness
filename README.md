@@ -2,21 +2,23 @@
 
 A Rust/Bevy single race with original car and stage loading, legacy movement,
 stunts, power, collision damage, repairs, and GGRS input-only UDP rollback.
-There are no menus. The game starts on the first original stage.
+Launching without a config opens a single-player track and car selection menu.
 
 The runtime is entirely Rust. Bevy owns the loop; a contained `legacy_physics`
 module supplies the ported solver through ordinary Rust state and functions.
 Java is used only by the development reference checks.
 
 ```sh
-cargo run --locked -p nfm-game # built-in defaults; no config file needed
+cargo run --locked -p nfm-game # single-player menu; no config file needed
 cargo run --locked -p nfm-game -- examples/races/solo.toml # Offline, by yourself
 cargo run --locked -p nfm-game -- examples/races/offline.toml # Offline, four different bots
 ```
 
 The game and server accept only an optional TOML config path, plus clap's
 `--help` and `--version`. With no path, they use built-in defaults and read no
-configuration files. Copy a preset from [examples/races](examples/races/) to a
+configuration files. The game opens its single-player menu; the server starts
+with its built-in settings. An explicit config starts the selected race directly.
+Copy a preset from [examples/races](examples/races/) to a
 personal location, edit it, and pass its path to override settings. An explicit
 missing or invalid file is an error; it does not silently fall back to defaults.
 Both binaries accept the same file format: `[race]` contains simulation settings,
@@ -50,7 +52,17 @@ and follows authoritative progress without becoming simulation state.
 Lighting uses an HDR intermediate render target, AgX tone mapping, fixed outdoor
 exposure, and sky-tinted ambient fill. Output is tone mapped for standard displays;
 the pinned Bevy version does not support native HDR monitor output.
-The default game starts one human against one AI Tornado on stage 1 at 120 Hz, without networking. Dedicated
+The menu browses all 32 original tracks and 16 cars. Left/right arrows or the
+on-screen chevrons cycle selections immediately. **Select car** (or C) moves the
+camera down to the player on the starting grid, then slowly circles the car.
+**Done** or Escape returns to the track overview with an animated camera move.
+**Start race** descends to the driving camera before the countdown begins.
+Buttons support clicking and Tab/Enter/Space navigation; Escape on the home screen
+quits. Menu previews share the race renderer and follow system scaling and the
+minimum-window-size policy; browsing does not advance physics.
+
+Menu races use one human and one AI opponent at 120 Hz, without networking;
+changing the human car preserves the bot's Tornado. Dedicated
 [solo](examples/races/solo.toml) and [AI race](examples/races/offline.toml) configs also run locally;
 no server is needed. Offline play supports one keyboard player.
 
@@ -318,6 +330,9 @@ counters, and a fixed trackside height instead of random camera placement.
 
 ## Audio
 
+The original `interface.mod` theme loops throughout the menu, including car
+selection and camera transitions. It hands off to the selected race song after
+decoding, without overlapping voices or resetting mute. Press M to mute either.
 The matching original stage soundtrack plays automatically and loops independently
 of simulation and rollback. All 32 original MOD files are embedded unchanged;
 no reference checkout or external music downloads are needed at runtime.

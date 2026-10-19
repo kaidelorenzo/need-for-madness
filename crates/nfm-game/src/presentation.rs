@@ -4,7 +4,7 @@
 #![allow(clippy::needless_pass_by_value, clippy::cast_precision_loss)]
 mod camera;
 mod camera_shake;
-pub(super) use camera::{CameraSettings, RaceCamera};
+pub(super) use camera::{CameraSettings, RaceCamera, follow_transform};
 mod nameplates;
 mod navigation;
 mod power;
@@ -74,13 +74,10 @@ impl Plugin for PresentationPlugin {
                 present,
                 effects::emit,
                 effects::animate,
-                repair::animate,
-                effects::sky::animate,
                 animate_finish_overlays,
                 result::animate,
                 camera::controls,
                 camera::update,
-                follow_atmosphere,
                 standings::update,
                 power::update,
                 network::toggle,
@@ -91,6 +88,12 @@ impl Plugin for PresentationPlugin {
                 .chain()
                 .after(RaceSystems::Load)
                 .run_if(resource_exists::<Race>),
+        );
+        app.add_systems(
+            PostUpdate,
+            (repair::animate, effects::sky::animate, follow_atmosphere)
+                .run_if(any_with_component::<StageVisual>)
+                .before(bevy::transform::TransformSystems::Propagate),
         );
         // World-to-screen projection must use this frame's window size. Bevy
         // updates camera projection in PostUpdate, after our camera motion.
@@ -175,41 +178,9 @@ pub(super) fn setup(
     track: Res<Track>,
     race: Res<Race>,
 ) {
-    let sky = nfm_sim::scenery::snapped_color(track.sky, track.scenery.color_snap);
-    commands.insert_resource(ClearColor(Color::srgb_u8(sky[0], sky[1], sky[2])));
+    spawn_world(&mut commands, &mut meshes, &mut materials, &track);
+    spawn_camera(&mut commands, &track);
     effects::prepare(&mut commands, &mut meshes, &mut materials, &race.definition);
-    spawn_clouds(&mut commands, &mut meshes, &mut materials, &track);
-    effects::sky::spawn(&mut commands, &mut meshes, &mut materials, &track);
-    spawn_track(&mut commands, &mut meshes, &mut materials, &track);
-    spawn_mountains(&mut commands, &mut meshes, &mut materials, &track);
-    repair::spawn(&mut commands, &mut meshes, &mut materials, &track);
-    commands.spawn((
-        DirectionalLight {
-            illuminance: 12000.0,
-            shadow_maps_enabled: true,
-            ..default()
-        },
-        Transform::from_xyz(-40.0, 80.0, 30.0).looking_at(Vec3::ZERO, Vec3::Y),
-    ));
-    commands.spawn((
-        Camera3d::default(),
-        // Keep scene lighting in a floating-point target until the display transform.
-        Hdr,
-        Tonemapping::AgX,
-        Exposure::OVERCAST,
-        DebandDither::Enabled,
-        // Sky-tinted fill keeps shadow detail visible at the outdoor exposure.
-        AmbientLight {
-            color: Color::srgb_u8(sky[0], sky[1], sky[2]),
-            brightness: 3000.0,
-            ..default()
-        },
-        stage_fog(&track),
-        RaceCamera::default(),
-        bevy::audio::SpatialListener::new(0.4),
-        ImpactShake::default(),
-        Transform::from_xyz(-3.0, 6.0, -12.0).looking_at(Vec3::ZERO, Vec3::Y),
-    ));
     commands.spawn((
         Text::new(""),
         RaceHud,
@@ -251,8 +222,70 @@ pub(super) fn setup(
     result::prepare(&mut commands);
 }
 
-fn spawn_clouds(
+#[derive(Component)]
+struct StageVisual;
+
+/// One disposable hierarchy shared by race presentation and menu previews.
+pub(super) fn spawn_world(
     commands: &mut Commands,
+    meshes: &mut Assets<Mesh>,
+    materials: &mut Assets<StandardMaterial>,
+    track: &Track,
+) -> Entity {
+    let sky = nfm_sim::scenery::snapped_color(track.sky, track.scenery.color_snap);
+    commands.insert_resource(ClearColor(Color::srgb_u8(sky[0], sky[1], sky[2])));
+    commands
+        .spawn((
+            StageVisual,
+            Name::new("Stage"),
+            Transform::default(),
+            Visibility::default(),
+        ))
+        .with_children(|children| {
+            spawn_clouds(children, meshes, materials, track);
+            effects::sky::spawn(children, meshes, materials, track);
+            spawn_track(children, meshes, materials, track);
+            spawn_mountains(children, meshes, materials, track);
+            repair::spawn(children, meshes, materials, track);
+            children.spawn((
+                DirectionalLight {
+                    illuminance: 12000.0,
+                    shadow_maps_enabled: true,
+                    ..default()
+                },
+                Transform::from_xyz(-40.0, 80.0, 30.0).looking_at(Vec3::ZERO, Vec3::Y),
+            ));
+        })
+        .id()
+}
+
+pub(super) fn spawn_camera(commands: &mut Commands, track: &Track) -> Entity {
+    let sky = nfm_sim::scenery::snapped_color(track.sky, track.scenery.color_snap);
+    commands
+        .spawn((
+            Camera3d::default(),
+            // Keep scene lighting in a floating-point target until the display transform.
+            Hdr,
+            Tonemapping::AgX,
+            Exposure::OVERCAST,
+            DebandDither::Enabled,
+            // Sky-tinted fill keeps shadow detail visible at the outdoor exposure.
+            AmbientLight {
+                color: Color::srgb_u8(sky[0], sky[1], sky[2]),
+                brightness: 3000.0,
+                ..default()
+            },
+            stage_fog(track),
+            RaceCamera::default(),
+            bevy::audio::SpatialListener::new(0.4),
+            ImpactShake::default(),
+            Transform::from_xyz(-3.0, 6.0, -12.0).looking_at(Vec3::ZERO, Vec3::Y),
+        ))
+        .id()
+}
+
+fn spawn_clouds(
+    commands: &mut ChildSpawnerCommands,
     meshes: &mut Assets<Mesh>,
     materials: &mut Assets<StandardMaterial>,
     track: &Track,
@@ -332,7 +365,7 @@ fn stage_fog(track: &Track) -> bevy::pbr::DistanceFog {
     }
 }
 fn spawn_track(
-    commands: &mut Commands,
+    commands: &mut ChildSpawnerCommands,
     meshes: &mut Assets<Mesh>,
     materials: &mut Assets<StandardMaterial>,
     track: &Track,
@@ -440,15 +473,14 @@ pub(super) fn sync_cars(
         }
     }
 }
-fn spawn_car(
+pub(super) fn spawn_car(
     commands: &mut Commands,
     meshes: &mut Assets<Mesh>,
     materials: &mut Assets<StandardMaterial>,
     snapshot: &nfm_sim::race::CarSnapshot,
     definition: &nfm_sim::car::CarDefinition,
     paint: CarPaint,
-) {
-    let id = snapshot.id.0;
+) -> Entity {
     let rims = definition.model().rim_style();
     let semantics = definition.model().semantics();
     let maximum_damage = definition.maximum_damage();
@@ -461,13 +493,13 @@ fn spawn_car(
     let surface_meshes = car_surface_meshes(meshes, &polygons, Some(paint), wear);
     commands
         .spawn((
-            CarVisual(PlayerId(id)),
+            CarVisual(snapshot.id),
             VisualModel {
                 polygons,
                 meshes: surface_meshes.clone(),
                 damage,
             },
-            Transform::default(),
+            Transform::from_translation(position(snapshot)).with_rotation(rotation(snapshot)),
             Visibility::default(),
         ))
         .with_children(|car| {
@@ -508,7 +540,7 @@ fn spawn_car(
                 ));
                 let mut wheel_entity = car.spawn((
                     WheelVisual {
-                        car: PlayerId(id),
+                        car: snapshot.id,
                         steering: wheel.steering,
                         radius,
                         roll: 0.0,
@@ -547,7 +579,8 @@ fn spawn_car(
                     }
                 });
             }
-        });
+        })
+        .id()
 }
 
 fn car_surface_meshes(
@@ -1502,7 +1535,7 @@ fn animate_finish_overlays(
 // place; splitting it would force its mesh cache and material cache outward.
 #[allow(clippy::too_many_lines)]
 fn spawn_original_track(
-    commands: &mut Commands,
+    commands: &mut ChildSpawnerCommands,
     meshes: &mut Assets<Mesh>,
     materials: &mut Assets<StandardMaterial>,
     track: &Track,
@@ -1713,7 +1746,7 @@ fn scenery_ground_mesh(center: Vec2, size: Vec2, track: &Track) -> Mesh {
 }
 
 fn spawn_mountains(
-    commands: &mut Commands,
+    commands: &mut ChildSpawnerCommands,
     meshes: &mut Assets<Mesh>,
     materials: &mut Assets<StandardMaterial>,
     track: &Track,

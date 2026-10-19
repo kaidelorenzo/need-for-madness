@@ -90,6 +90,22 @@ a cached asset. Stage loaders resolve referenced object models through the same
 pure stage parser as the synchronous catalog. Explicit local custom files have
 readers rooted at their selected parent directories.
 
+Without a config, `MenuPlugin` starts in `RacePhase::Menu` and owns local track
+and human-car choices. Configured launches begin at `Connecting` and bypass it.
+Native Bevy widgets and UI picking provide activation, disabled state and focus;
+arrow shortcuts feed the same action messages. Preview assets load asynchronously
+through the ordinary content loaders. Track changes replace a disposable scene
+hierarchy; car changes replace only its car hierarchy. `spawn_world`, `spawn_car`
+and the camera factory are shared with the race renderer.
+
+Menu camera travel and orbit use presentation time. Its starting-grid snapshot
+is constructed once per loaded choice and never advanced. There is no `Race`
+resource, networking, driving input or physics while browsing. Start first
+animates to the exact initial chase-camera pose, then enters the ordinary offline
+startup path. The final preview stays visible while race assets load and is
+retired before race presentation spawns its camera. State-scoped UI is removed
+on menu exit; snapshots and the wire protocol are unaffected.
+
 `race::startup` owns explicit Bevy `RacePhase` states: connecting, receiving
 settings, loading, synchronizing, racing and failed. Its Rust `Startup` enum owns
 either a receiving connection or a pending session while loading. A transition
@@ -149,7 +165,11 @@ bounded PCM cycle. The audio source shares that allocation and loops it directly
 without allocation or tracker work on the audio callback. Only the selected song
 is decoded. Music selection, gain, and mute are local presentation settings;
 rollback never creates, restarts, or advances audio. Music decoding tests use the
-actual 32 modules without needing a device. See README.md for playback settings
+actual 32 stage modules and original interface module without needing a device.
+The interface theme remains continuous across menu pages and race loading. A
+single music owner requests the desired track and replaces the previous voice
+only when decoding completes, retaining volume/mute; there are no competing
+menu and race audio controllers. See README.md for playback settings
 and differences from Java's mixer.
 
 Sound effects use a separate embedded WAV source and Bevy's standard decoder.

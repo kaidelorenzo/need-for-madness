@@ -21,7 +21,7 @@ pub(super) struct RepairBeacon {
 }
 
 pub(super) fn spawn(
-    commands: &mut Commands,
+    commands: &mut ChildSpawnerCommands,
     meshes: &mut Assets<Mesh>,
     materials: &mut Assets<StandardMaterial>,
     track: &Track,

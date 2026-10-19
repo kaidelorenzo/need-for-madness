@@ -1,4 +1,4 @@
-# Original stage soundtrack inventory
+# Original soundtrack inventory
 
 Extracted unchanged from the pinned reference’s `OBJ/music/stageN.zip`.
 
@@ -36,3 +36,12 @@ Extracted unchanged from the pinned reference’s `OBJ/music/stageN.zip`.
 | 30 | `quake.mod` | `8a01a090661d07318ebb1e23d0d48828515f427503e4bf88e1e59cd107c67736` |
 | 31 | `love.mod` | `108ae63cb2f08e7b70040a90a35709be7f274b8df931c97b877d85353cc0b7dd` |
 | 32 | `ROZ_Shuffle.mod` | `cba2758b41d8b4e3c00ef33856d6708c866929ce6fb565ea7e9f253ecdb2b394` |
+
+## Menu music
+
+The original `xtGraphics.intertrack` uses `OBJ/music/interface.zip`. Its
+`interface.mod` entry is extracted unchanged and shared across track/car browsing.
+Embedded title: `arcane`. SHA-256: `506389936c54c9b1ecfa82702a8ad2d122a6db119afb39423f67afaa47179b8a`.
+
+The interface module retains its original silent opening pattern (about 6.4
+seconds at the module tempo); the decoder does not trim or rewrite it.

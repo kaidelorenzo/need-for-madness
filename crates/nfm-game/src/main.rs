@@ -6,10 +6,12 @@ mod cli;
 mod content;
 mod display;
 mod input;
+mod menu;
 mod presentation;
 mod race;
 fn main() -> Result<AppExit, Box<dyn std::error::Error>> {
     let args = cli::Arguments::parse();
+    let show_menu = args.config.is_none();
     let config = args
         .config
         .as_deref()
@@ -33,41 +35,40 @@ fn main() -> Result<AppExit, Box<dyn std::error::Error>> {
     } = local;
     let soundtrack = audio::MusicPlugin::new(music);
     let sources = content::ContentSourcesPlugin::for_launch(&launch, assets.clone())?;
-    let exit = App::new()
-        .add_plugins((
-            sources,
-            audio::MusicSourcesPlugin,
-            audio::EffectsSourcesPlugin,
-        ))
-        .add_plugins(DefaultPlugins.set(WindowPlugin {
-            primary_window: Some(Window {
-                title: "Need for Madness · Race prototype".into(),
-                resolution: (display.width, display.height).into(),
-                mode: display::window_mode(
-                    display.fullscreen,
-                    bevy::window::MonitorSelection::Primary,
-                ),
-                // Avoid a queue of old-size frames during fullscreen/resize changes.
-                desired_maximum_frame_latency: std::num::NonZero::new(1),
-                ..default()
-            }),
+    let mut app = App::new();
+    app.add_plugins((
+        sources,
+        audio::MusicSourcesPlugin,
+        audio::EffectsSourcesPlugin,
+    ))
+    .add_plugins(DefaultPlugins.set(WindowPlugin {
+        primary_window: Some(Window {
+            title: "Need for Madness".into(),
+            resolution: (display.width, display.height).into(),
+            mode: display::window_mode(display.fullscreen, bevy::window::MonitorSelection::Primary),
+            // Avoid a queue of old-size frames during fullscreen/resize changes.
+            desired_maximum_frame_latency: std::num::NonZero::new(1),
             ..default()
-        }))
-        .insert_resource(race::LocalPlayer(player))
-        .insert_resource(presentation::NavigationSettings::new(navigation))
-        .insert_resource(presentation::CameraSettings {
-            view: display.camera_view,
-        })
-        .add_plugins((
-            content::ContentPlugin,
-            race::RacePlugin { launch, assets },
-            presentation::PresentationPlugin,
-            display::DisplayPlugin,
-            soundtrack,
-            audio::EffectsPlugin(effects),
-        ))
-        .run();
-    Ok(exit)
+        }),
+        ..default()
+    }))
+    .insert_resource(race::LocalPlayer(player))
+    .insert_resource(presentation::NavigationSettings::new(navigation))
+    .insert_resource(presentation::CameraSettings {
+        view: display.camera_view,
+    })
+    .add_plugins((
+        content::ContentPlugin,
+        race::RacePlugin { launch, assets },
+        presentation::PresentationPlugin,
+        display::DisplayPlugin,
+        soundtrack,
+        audio::EffectsPlugin(effects),
+    ));
+    if show_menu {
+        app.add_plugins(menu::MenuPlugin);
+    }
+    Ok(app.run())
 }
 
 fn default_game_config() -> nfm_config::Config {

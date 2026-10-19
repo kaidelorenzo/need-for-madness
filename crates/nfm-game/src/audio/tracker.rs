@@ -104,4 +104,15 @@ mod tests {
         assert!(Arc::ptr_eq(&source.samples, &audio.samples));
         assert!(render(b"not a module").is_err());
     }
+    #[test]
+    fn original_menu_module_renders_audible_pcm_after_its_intro() {
+        let audio = render(super::super::bundled::MENU).unwrap();
+        let first = audio
+            .samples
+            .iter()
+            .position(|sample| sample.abs_diff(0) > 32)
+            .expect("menu theme must contain audible samples");
+        // The source theme opens with a silent pattern (~6.4 seconds).
+        assert!(first < RATE as usize * 2 * 8);
+    }
 }

@@ -1,8 +1,11 @@
 use clap::Parser;
 #[derive(Parser)]
-#[command(version, about = "Run a Need for Madness race from TOML configuration")]
+#[command(
+    version,
+    about = "Play Need for Madness; optionally launch a configured race"
+)]
 pub(super) struct Arguments {
-    /// Optional configuration file; omit for built-in defaults. Content paths are relative to it.
+    /// Optional configuration file; omit for the single-player menu. Content paths are relative to it.
     #[arg(value_name = "CONFIG")]
     pub(super) config: Option<std::path::PathBuf>,
 }

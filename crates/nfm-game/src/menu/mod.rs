@@ -1,0 +1,153 @@
+//! Local single-player selection. Previews never become a live rollback simulation.
+#![allow(clippy::needless_pass_by_value)]
+mod camera;
+mod preview;
+#[cfg(test)]
+mod tests;
+mod ui;
+
+use crate::race::{LocalPlayer, RacePhase, RacePlugin};
+use bevy::{ecs::system::SystemParam, prelude::*};
+use nfm_sim::catalog::CAR_NAMES;
+
+pub(super) struct MenuPlugin;
+impl Plugin for MenuPlugin {
+    fn build(&self, app: &mut App) {
+        app.insert_state(RacePhase::Menu)
+            .add_plugins(bevy::input_focus::tab_navigation::TabNavigationPlugin)
+            .init_resource::<bevy::input_focus::InputFocus>()
+            .init_resource::<Selection>()
+            .init_resource::<Page>()
+            .init_resource::<PreviewStatus>()
+            .init_resource::<camera::Journey>()
+            .add_message::<Action>()
+            .add_systems(OnEnter(RacePhase::Menu), ui::spawn)
+            .add_systems(
+                Update,
+                (
+                    ui::input,
+                    apply,
+                    preview::request,
+                    preview::load,
+                    camera::update,
+                    ui::update,
+                )
+                    .chain()
+                    .run_if(in_state(RacePhase::Menu)),
+            )
+            .add_systems(OnExit(RacePhase::Menu), cleanup)
+            .add_systems(
+                Update,
+                preview::retire
+                    .after(crate::race::RaceSystems::Load)
+                    .before(crate::presentation::setup)
+                    .run_if(resource_added::<crate::race::Race>),
+            );
+    }
+}
+
+#[derive(Resource, Clone, Copy, Debug, Default, PartialEq, Eq)]
+struct Selection {
+    stage: usize,
+    car: usize,
+}
+impl Selection {
+    fn cycle(&mut self, page: Page, next: bool) {
+        let (index, count) = match page {
+            Page::Tracks => (&mut self.stage, 32),
+            Page::Cars => (&mut self.car, CAR_NAMES.len()),
+            Page::Starting => return,
+        };
+        *index = (*index + if next { 1 } else { count - 1 }) % count;
+    }
+    fn options(self, defaults: &nfm_content::RaceOptions) -> nfm_content::RaceOptions {
+        let mut options = defaults.clone();
+        options.stage = (self.stage + 1).to_string();
+        // The menu changes the human slot only; bot choices remain independent.
+        options.cars[0] = CAR_NAMES[self.car].into();
+        options
+    }
+}
+#[derive(Resource, Clone, Copy, Debug, Default, PartialEq, Eq)]
+enum Page {
+    #[default]
+    Tracks,
+    Cars,
+    Starting,
+}
+#[derive(Resource, Default)]
+enum PreviewStatus {
+    #[default]
+    Loading,
+    Ready,
+    Failed(String),
+}
+#[derive(Message, Clone, Copy, Debug, PartialEq, Eq)]
+enum Action {
+    Previous,
+    Next,
+    SelectCar,
+    Confirm,
+    Back,
+    Launch,
+}
+#[derive(SystemParam)]
+struct LaunchControl<'w> {
+    launch: ResMut<'w, RacePlugin>,
+    player: ResMut<'w, LocalPlayer>,
+    phase: ResMut<'w, NextState<RacePhase>>,
+    exit: MessageWriter<'w, AppExit>,
+}
+fn apply(
+    mut actions: MessageReader<Action>,
+    mut selection: ResMut<Selection>,
+    mut page: ResMut<Page>,
+    status: Res<PreviewStatus>,
+    scene: Option<Res<preview::Scene>>,
+    mut commands: Commands,
+    mut control: LaunchControl,
+) {
+    for action in actions.read() {
+        if *page == Page::Starting && *action != Action::Launch {
+            continue;
+        }
+        match action {
+            Action::Previous | Action::Next => {
+                selection.cycle(*page, *action == Action::Next);
+            }
+            Action::SelectCar => *page = Page::Cars,
+            Action::Back | Action::Confirm if *page == Page::Cars => *page = Page::Tracks,
+            Action::Back => {
+                control.exit.write(AppExit::Success);
+            }
+            Action::Confirm
+                if matches!(*status, PreviewStatus::Ready)
+                    && scene
+                        .as_ref()
+                        .is_some_and(|scene| scene.selection == *selection) =>
+            {
+                *page = Page::Starting;
+            }
+            Action::Launch if *page == Page::Starting => {
+                let nfm_config::LaunchMode::Offline { race } = &control.launch.launch else {
+                    unreachable!("only unconfigured single-player launches have a menu");
+                };
+                let options = selection.options(race);
+                control.player.0.car = Some(CAR_NAMES[selection.car].into());
+                commands.insert_resource(crate::content::SelectionPaths::from_manifest(&options));
+                control.launch.launch = nfm_config::LaunchMode::Offline { race: options };
+                control.phase.set_if_different(RacePhase::Connecting);
+                break;
+            }
+            Action::Confirm | Action::Launch => {}
+        }
+    }
+}
+fn cleanup(mut commands: Commands, mut focus: ResMut<bevy::input_focus::InputFocus>) {
+    focus.clear();
+    commands.remove_resource::<Selection>();
+    commands.remove_resource::<Page>();
+    commands.remove_resource::<PreviewStatus>();
+    commands.remove_resource::<camera::Journey>();
+    commands.remove_resource::<preview::Pending>();
+}

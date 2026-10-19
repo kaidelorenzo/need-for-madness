@@ -11,7 +11,7 @@ pub(crate) struct Star {
     size: f32,
 }
 pub(crate) fn spawn(
-    commands: &mut Commands,
+    commands: &mut ChildSpawnerCommands,
     meshes: &mut Assets<Mesh>,
     materials: &mut Assets<StandardMaterial>,
     track: &Track,
@@ -99,7 +99,9 @@ mod tests {
                  mut meshes: ResMut<Assets<Mesh>>,
                  mut materials: ResMut<Assets<StandardMaterial>>,
                  track: Res<Track>| {
-                    spawn(&mut commands, &mut meshes, &mut materials, &track);
+                    commands.spawn_empty().with_children(|children| {
+                        spawn(children, &mut meshes, &mut materials, &track);
+                    });
                 },
             )
             .add_systems(Update, animate);

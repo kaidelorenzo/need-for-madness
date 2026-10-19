@@ -13,6 +13,7 @@ use nfm_sim::{
 use std::{error::Error, sync::Arc};
 #[derive(States, Default, Clone, Copy, Debug, PartialEq, Eq, Hash)]
 pub(crate) enum RacePhase {
+    Menu,
     #[default]
     Connecting,
     ReceivingSettings,
@@ -123,7 +124,7 @@ fn prepare(
     commands.insert_resource(RaceSettings { options, humans });
     commands.insert_resource(RaceAssets::request(assets, paths));
     commands.insert_resource(Startup::Loading(session));
-    phase.set(RacePhase::Loading);
+    phase.set_if_different(RacePhase::Loading);
     Ok(())
 }
 pub(super) fn poll(
@@ -173,11 +174,11 @@ fn receive(
     } else {
         let settings = match connection.agreement() {
             Agreement::Connecting => {
-                phase.set(RacePhase::Connecting);
+                phase.set_if_different(RacePhase::Connecting);
                 return Ok(());
             }
             Agreement::ReceivingSettings => {
-                phase.set(RacePhase::ReceivingSettings);
+                phase.set_if_different(RacePhase::ReceivingSettings);
                 return Ok(());
             }
             Agreement::Settings(settings) => settings,
@@ -205,7 +206,7 @@ fn receive(
         None => PendingSession::Join(connection),
     };
     *startup = Startup::Loading(pending);
-    phase.set(RacePhase::Loading);
+    phase.set_if_different(RacePhase::Loading);
     Ok(())
 }
 pub(super) fn finish_loading(
@@ -224,7 +225,7 @@ pub(super) fn finish_loading(
             match result {
                 Ok(race) => {
                     info!(humans = race.definition.humans().get(), bots = race.definition.bot_count(), stage = %race.definition.track().name, "race content ready");
-                    phase.set(if race.mode.ready() {
+                    phase.set_if_different(if race.mode.ready() {
                         RacePhase::Racing
                     } else {
                         RacePhase::Synchronizing
@@ -316,7 +317,7 @@ fn fail(
     error: &dyn std::fmt::Display,
 ) {
     error!(%error, "race startup failed");
-    phase.set(RacePhase::Failed);
+    phase.set_if_different(RacePhase::Failed);
     commands.remove_resource::<Startup>();
     commands.remove_resource::<LocalPlayer>();
     commands.remove_resource::<RacePlugin>();
