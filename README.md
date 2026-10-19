@@ -612,6 +612,49 @@ Compare the menu and race, and compare fullscreen with a smaller window to check
 whether pixel cost is the limiting factor before changing render quality.
 
 
+For a comparison without game assets, simulation, audio, or networking:
+
+```sh
+cargo run --locked --release -p nfm-game --example render_baseline
+```
+
+The scene uses the game's HDR/AgX, 4x MSAA, exposure, and directional-shadow
+settings. It displays mean FPS and mean/p95 frame intervals, also logged every
+two seconds. Keep the window focused. F10 maximizes, F11 switches fullscreen,
+and F6 cycles the **requested** presentation mode: FIFO, Mailbox, AutoNoVsync.
+Resizing, focus changes, and presentation changes discard prior samples and
+allow a one-second settling period. Allow shader compilation to finish before
+comparing results. Compare physical dimensions printed in the log; GNOME can
+make maximized windows slightly smaller than fullscreen, so they are not an
+exact equal-resolution comparison. Use the same dimensions, scale, and camera
+view when comparing runs.
+
+F6 is also available in the actual game **only when the CPU profiling log filter
+is enabled**. It changes presentation for that run without saving a preference.
+Compare the same race/camera before and after switching, letting the surface
+settle before collecting logs. Normal game launches retain FIFO VSync.
+
+Mailbox replaces queued frames without tearing. AutoNoVsync prefers Immediate,
+then Mailbox, then FIFO; it does **not** guarantee an uncapped frame rate, and the
+compositor can still pace presentation. Bevy logs explicit-mode fallbacks when
+available. A lack of improvement therefore does not alone rule out presentation
+pacing. To isolate render-thread coordination, repeat the baseline with:
+
+```sh
+cargo run --locked --release -p nfm-game --example render_baseline -- --no-pipelining
+```
+
+Wayland frame callbacks signal a suitable time to draw, rather than a precise
+GPU submission deadline. They differ from presentation feedback (when a frame
+was displayed) and swapchain acquisition (when a buffer can be reused). In the
+pinned Bevy 0.20 renderer, `ExtractedWindow::present` still has a TODO to call
+winit's `pre_present_notify`, which requests the Wayland callback. We cannot
+assume continuous Bevy rendering is paced by those callbacks. Calling the method
+from an arbitrary main-world update would not place it at the actual presentation
+boundary, especially with pipelined rendering; the baseline does not add such a
+workaround or impose a fixed frame limiter.
+
+
 Development builds optimize workspace code at level 1 and dependencies at level 2,
 so ordinary `cargo run` is suitable for interactive development. For performance
 comparisons, use `cargo run --locked --release -p nfm-game`; the FPS counter measures

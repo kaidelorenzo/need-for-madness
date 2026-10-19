@@ -53,6 +53,7 @@ pub(super) fn update(
 pub(super) fn configure_profiling(app: &mut App) {
     if tracing::enabled!(target: "nfm_game::display::performance::cpu", tracing::Level::DEBUG) {
         cpu::install(app);
+        app.add_systems(Update, probe_present_mode);
     }
     if tracing::enabled!(tracing::Level::DEBUG) {
         app.add_plugins(bevy::render::diagnostic::RenderDiagnosticsPlugin)
@@ -62,6 +63,23 @@ pub(super) fn configure_profiling(app: &mut App) {
                     std::time::Duration::from_secs(2),
                 )),
             );
+    }
+}
+
+/// Diagnostic-only control: compare presentation without changing saved preferences.
+fn probe_present_mode(
+    keys: Res<ButtonInput<KeyCode>>,
+    mut window: Single<&mut Window, With<bevy::window::PrimaryWindow>>,
+) {
+    if keys.just_pressed(KeyCode::F6) {
+        window.present_mode = match window.present_mode {
+            bevy::window::PresentMode::Fifo => bevy::window::PresentMode::Mailbox,
+            bevy::window::PresentMode::Mailbox => bevy::window::PresentMode::AutoNoVsync,
+            _ => bevy::window::PresentMode::Fifo,
+        };
+        info!(requested_present_mode = ?window.present_mode,
+            physical_size = ?window.physical_size(), mode = ?window.mode,
+            "Presentation probe changed; unsupported modes may fall back");
     }
 }
 
