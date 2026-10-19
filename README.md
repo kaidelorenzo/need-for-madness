@@ -584,7 +584,17 @@ render diagnostics:
 RUST_LOG=info,nfm_game::display::performance=debug cargo run --locked --release -p nfm-game
 ```
 
-This logs the six slowest recent render spans every two seconds, with CPU
+This also logs `Frame phase timing` summaries (mean, p95, maximum) every two
+seconds. `main_schedules` covers the main application schedules, including the
+nested `fixed_loop`, `update`, and `post_update` regions. `render_schedule` covers
+the render-world schedule, including `surface_prepare` (surface acquisition and
+preparation, which may block). `frame_interval` measures time between main frames,
+including time outside these regions such as event-loop and renderer coordination.
+These are wall-clock measurements, not CPU utilization; nested regions and the
+main/render threads must not be summed. Asset extraction between the main and
+render worlds is outside `render_schedule`. Ignore startup/shader warmup spikes.
+
+The six slowest recent render spans are logged separately, with CPU
 command-encoding and GPU times in milliseconds. GPU timings require backend
 support (Vulkan/DX12); other backends may supply only CPU timings. Spans can nest,
 so their times must not be added together. These are render-pass timings, not

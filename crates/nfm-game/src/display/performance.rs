@@ -1,4 +1,5 @@
 //! Render-frame diagnostics, independent of the fixed simulation rate.
+mod cpu;
 use bevy::{
     diagnostic::{DiagnosticsStore, FrameTimeDiagnosticsPlugin},
     log::tracing,
@@ -51,6 +52,7 @@ pub(super) fn update(
 /// play keeps the inexpensive FPS counter without render-profiling overhead.
 pub(super) fn configure_profiling(app: &mut App) {
     if tracing::enabled!(tracing::Level::DEBUG) {
+        cpu::install(app);
         app.add_plugins(bevy::render::diagnostic::RenderDiagnosticsPlugin)
             .add_systems(
                 Update,
