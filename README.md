@@ -185,9 +185,10 @@ use the mouse wheel to scroll larger rosters. Human opponents have fading
 nameplates with paint-color accents; bots only show them when another bot uses
 the same car model. Navigation, spectating and winner messages use the
 same shared names. After your car
-is confirmed wasted, the camera stays with your car. **F4** switches between your
-car and the race leader. Spectating is always opt-in after each wreck and resets
-on restart; it has no config setting. Escape and fullscreen remain available.
+is confirmed wasted, the camera stays with your car. **Tab** then cycles through
+all cars in player-slot order, including wrecks and back to your own. The selected
+car stays selected as standings change. Each wreck and restart resets to your
+car; spectating has no config setting. Escape and fullscreen remain available.
 
 Press `R` to request a restart during a race or after its result. Offline play
 restarts immediately; online, **every human player must press R**. Bots do not
@@ -594,8 +595,9 @@ made.
 
 ## Navigation and supercharge HUD
 
-`Tab` cycles **Route → Nearest car → Off**; the label beside the arrow shows the
-mode and key reminder. The arrow keeps a constant size in logical pixels,
+While your car is alive, `Tab` cycles **Route → Nearest car → Off**; the label
+beside the arrow shows the mode and key reminder. After you are wasted, Tab
+cycles camera subjects instead and leaves navigation in its current mode. The arrow keeps a constant size in logical pixels,
 independent of target visibility and bearing. The camera-relative arrow points
 along the authored race route toward the next required checkpoint, or at the
 closest surviving opponent (including bots), with a label and distance in world

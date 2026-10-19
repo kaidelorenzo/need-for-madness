@@ -18,7 +18,7 @@ use bevy::{
     prelude::*,
 };
 use nfm_config::Effects;
-use nfm_sim::race::CarSnapshot;
+use nfm_sim::race::{CarSnapshot, PlayerId};
 use std::{collections::BTreeMap, path::Path};
 
 pub(crate) struct EffectsSourcesPlugin;
@@ -159,7 +159,9 @@ fn continuous(
         .as_ref()
         .filter(|race| race.error.is_none())
         .zip(settings.as_deref())
-        .and_then(|(race, settings)| desired_loops(race, &settings.options.cars, camera.spectating))
+        .and_then(|(race, settings)| {
+            desired_loops(race, &settings.options.cars, camera.spectated_player)
+        })
         .unwrap_or_default();
     for (entity, voice, mut transform) in &mut voices {
         let wanted = desired.iter_mut().find(|wanted| {
@@ -204,7 +206,11 @@ struct DesiredLoop {
     retained: bool,
 }
 
-fn desired_loops(race: &Race, names: &[String], spectating: bool) -> Option<Vec<DesiredLoop>> {
+fn desired_loops(
+    race: &Race,
+    names: &[String],
+    selected: Option<PlayerId>,
+) -> Option<Vec<DesiredLoop>> {
     if race.is_finished() {
         return None;
     }
@@ -213,7 +219,7 @@ fn desired_loops(race: &Race, names: &[String], spectating: bool) -> Option<Vec<
     let local_position = audio_position(
         race.current
             .cars
-            .get(race.viewed_player(spectating))
+            .get(race.viewed_player(selected))
             .unwrap_or(local_car),
     );
     let mut desired = Vec::new();
@@ -451,7 +457,7 @@ fn events(
             ));
         }
         let local_position = audio_position(
-            cars.get(race.viewed_player(camera.spectating))
+            cars.get(race.viewed_player(camera.spectated_player))
                 .unwrap_or(car),
         );
         for impact in observer.observe_opponents(frame, cars, player, race.definition.tick_hz()) {

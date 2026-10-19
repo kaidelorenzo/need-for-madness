@@ -770,7 +770,7 @@ fn hud(
     mut text: Query<&mut Text, With<RaceHud>>,
 ) {
     let player = race.mode.player().unwrap_or(0);
-    let viewed = race.viewed_player(camera.spectating);
+    let viewed = race.viewed_player(camera.spectated_player);
     let car = &race.current.cars[viewed];
     let mut status = if let Some(error) = &race.error {
         format!("Connection stopped: {error}")
@@ -789,12 +789,11 @@ fn hud(
         status.push('\n');
         status.push_str(&network::status(&diagnostics, network.details));
     }
-    if race.viewed_player(camera.spectating) != player {
+    if viewed != player {
         let _ = write!(
             status,
-            "\nSpectating first place: {}",
-            race.definition
-                .label(race.current.cars[race.viewed_player(camera.spectating)].id)
+            "\nSpectating: {}",
+            race.definition.label(race.current.cars[viewed].id)
         );
     }
     let result = race
@@ -843,18 +842,16 @@ fn hud(
         .map_or(1, |n| n + 1);
     for mut text in &mut text {
         text.0 = format!(
-            "{} | Position {rank}/{} | Damage {damage:02.0}%\n{line}\nSpeed {:03.0}    Power {:02.0}\n{status}\n\nWASD / arrows | Drive\nSpace | Handbrake / air stunts    Esc | Quit\nM | Mute music    N | Mute effects    F11 | Fullscreen\nR | Restart (all players agree)    F3 | Network details    Tab | Navigation\nV | Camera: {}    Z / X (hold) | Look left / right\nF4 | {}",
+            "{} | Position {rank}/{} | Damage {damage:02.0}%\n{line}\nSpeed {:03.0}    Power {:02.0}\n{status}\n\nWASD / arrows | Drive\nSpace | Handbrake / air stunts    Esc | Quit\nM | Mute music    N | Mute effects    F11 | Fullscreen\nR | Restart (all players agree)    F3 | Network details\nV | Camera: {}    Z / X (hold) | Look left / right\nTab | {}",
             track.name,
             race.current.cars.len(),
             car.physics.speed.abs(),
             car.physics.power,
             camera.label(),
-            if camera.spectating {
-                "Return to your car"
-            } else if race.local_wasted() {
-                "Spectate first place"
+            if race.local_wasted() {
+                "View next car (cycles back to yours)"
             } else {
-                "Spectate after being wasted"
+                "Navigation: route / nearest car / off"
             }
         );
     }

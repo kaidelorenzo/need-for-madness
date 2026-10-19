@@ -109,7 +109,7 @@ pub(super) fn update(
     let Ok((camera, pose)) = camera.single() else {
         return;
     };
-    let viewed = race.current.cars[race.viewed_player(settings.spectating)].id;
+    let viewed = race.current.cars[race.viewed_player(settings.spectated_player)].id;
     for (plate, mut node, mut visibility, mut color, mut shadow, mut background, mut border) in
         &mut labels
     {

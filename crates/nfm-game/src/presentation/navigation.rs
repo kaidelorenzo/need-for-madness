@@ -125,14 +125,14 @@ pub(super) fn update(
     mut labels: Query<&mut Text, With<Label>>,
 ) {
     let (mut settings, view) = settings;
-    if keys.just_pressed(KeyCode::Tab) {
+    if !race.local_wasted() && keys.just_pressed(KeyCode::Tab) {
         settings.mode = match settings.mode {
             Navigation::Checkpoint => Navigation::Opponent,
             Navigation::Opponent => Navigation::Off,
             Navigation::Off => Navigation::Checkpoint,
         };
     }
-    let viewed = race.viewed_player(view.spectating);
+    let viewed = race.viewed_player(view.spectated_player);
     let subject = (viewed, race.current.race.restart.round);
     if settings.subject != Some(subject) {
         settings.opponent = None;
@@ -197,7 +197,8 @@ pub(super) fn update(
                 format!("\n{name}\n{:.0} m", Vec2::new(delta.x, delta.z).length())
             },
         );
-        label.0 = format!("{mode} · Tab{details}");
+        let hint = if race.local_wasted() { "" } else { " · Tab" };
+        label.0 = format!("{mode}{hint}{details}");
     }
 }
 
@@ -263,6 +264,17 @@ mod tests {
             world.run_system_once(update).unwrap();
             assert!(world.get::<Text>(label).unwrap().starts_with(mode));
         }
+        world.resource_mut::<Race>().current.cars[0].physics.dest = true;
+        let mut keys = world.resource_mut::<ButtonInput<KeyCode>>();
+        keys.reset_all();
+        keys.press(KeyCode::Tab);
+        world.run_system_once(update).unwrap();
+        assert_eq!(
+            world.resource::<NavigationSettings>().mode,
+            Navigation::Opponent,
+            "Tab after a wreck must not also change navigation"
+        );
+        assert!(!world.get::<Text>(label).unwrap().contains(" · Tab"));
     }
 
     #[test]

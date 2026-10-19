@@ -63,7 +63,7 @@ pub(super) fn update(
     mut fills: Query<&mut Node, With<Fill>>,
     mut labels: Query<&mut Text, With<Label>>,
 ) {
-    let car = &race.current.cars[race.viewed_player(camera.spectating)];
+    let car = &race.current.cars[race.viewed_player(camera.spectated_player)];
     let seconds = car.power_reserve_seconds();
     let active = seconds > 0.0 && !car.physics.is_destroyed() && !race.is_finished();
     for mut visibility in &mut roots {

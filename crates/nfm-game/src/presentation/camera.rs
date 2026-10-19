@@ -19,7 +19,7 @@ const TRANSITION_SECONDS: f32 = 0.3;
 #[derive(Resource, Default)]
 pub(crate) struct CameraSettings {
     pub view: CameraView,
-    pub spectating: bool,
+    pub spectated_player: Option<PlayerId>,
     round: Option<u32>,
 }
 
@@ -73,11 +73,15 @@ pub(super) fn controls(
     let round = race.as_ref().map(|race| race.current.race.restart.round);
     let wasted = race.as_ref().is_some_and(|race| race.local_wasted());
     if round != settings.round || !wasted {
-        settings.spectating = false;
+        settings.spectated_player = None;
         settings.round = round;
     }
-    if wasted && keys.just_pressed(KeyCode::F4) {
-        settings.spectating = !settings.spectating;
+    if let Some(race) = race.as_ref().filter(|_| wasted)
+        && keys.just_pressed(KeyCode::Tab)
+    {
+        let local = race.mode.player().unwrap_or(0);
+        let next = (race.viewed_player(settings.spectated_player) + 1) % race.current.cars.len();
+        settings.spectated_player = (next != local).then_some(race.current.cars[next].id);
     }
     if keys.just_pressed(KeyCode::KeyV) {
         settings.view = match settings.view {
@@ -227,7 +231,7 @@ pub(super) fn update(
     look: Res<LookInput>,
     mut cameras: Query<(&mut Transform, &mut RaceCamera, &mut ImpactShake)>,
 ) {
-    let id = race.viewed_player(settings.spectating);
+    let id = race.viewed_player(settings.spectated_player);
     let Some(current) = race.current.cars.get(id) else {
         return;
     };
@@ -415,18 +419,15 @@ mod tests {
     }
 
     #[test]
-    fn spectating_requires_a_fresh_key_press_after_each_wreck() {
+    fn tab_after_wasting_cycles_every_car_and_resets_each_round() {
         use crate::race::{Mode, StartSequence};
-        use nfm_sim::{
-            definition::RaceDefinition,
-            race::{PlayerId, Simulation},
-            roster::PlayerCount,
-        };
+        use nfm_sim::{definition::RaceDefinition, race::Simulation, roster::PlayerCount};
         use std::sync::Arc;
-        let definition = Arc::new(RaceDefinition::practice(PlayerCount::new(2).unwrap()));
+        let definition = Arc::new(RaceDefinition::practice(PlayerCount::new(3).unwrap()));
         let simulation = Simulation::from_definition(&definition);
         let mut snapshot = simulation.snapshot();
-        snapshot.race.standings = vec![PlayerId(1), PlayerId(0)];
+        snapshot.race.standings = vec![PlayerId(2), PlayerId(1), PlayerId(0)];
+        snapshot.cars[2].physics.dest = true;
         let mut app = App::new();
         app.init_resource::<ButtonInput<KeyCode>>()
             .init_resource::<CameraSettings>()
@@ -440,31 +441,44 @@ mod tests {
                 error: None,
             })
             .add_systems(Update, controls);
-        let toggle = |app: &mut App| {
+        let tab = |app: &mut App| {
             let mut keys = app.world_mut().resource_mut::<ButtonInput<KeyCode>>();
             keys.reset_all();
-            keys.press(KeyCode::F4);
+            keys.press(KeyCode::Tab);
             app.update();
             app.world_mut()
                 .resource_mut::<ButtonInput<KeyCode>>()
                 .clear();
         };
-        toggle(&mut app);
-        assert!(
-            !app.world().resource::<CameraSettings>().spectating,
-            "cannot enable ahead of a wreck"
+        let viewed = |app: &App| {
+            app.world()
+                .resource::<Race>()
+                .viewed_player(app.world().resource::<CameraSettings>().spectated_player)
+        };
+        tab(&mut app);
+        assert_eq!(
+            viewed(&app),
+            0,
+            "Tab cannot select a car before being wasted"
         );
         app.world_mut().resource_mut::<Race>().current.cars[0]
             .physics
             .dest = true;
         app.update();
-        assert!(!app.world().resource::<CameraSettings>().spectating);
-        toggle(&mut app);
-        assert!(app.world().resource::<CameraSettings>().spectating);
-        assert_eq!(app.world().resource::<Race>().viewed_player(true), 1);
-        toggle(&mut app);
-        assert!(!app.world().resource::<CameraSettings>().spectating);
-        toggle(&mut app);
+        assert_eq!(viewed(&app), 0, "a wreck stays at your car until Tab");
+        for next in [1, 2, 0] {
+            tab(&mut app);
+            assert_eq!(viewed(&app), next, "cycle includes wrecks and your own car");
+        }
+        tab(&mut app);
+        app.world_mut()
+            .resource_mut::<Race>()
+            .current
+            .race
+            .standings
+            .swap(0, 1);
+        app.update();
+        assert_eq!(viewed(&app), 1, "standings do not change the selected car");
         app.world_mut().resource_mut::<Race>().current.cars[0]
             .physics
             .dest = false;
@@ -473,11 +487,8 @@ mod tests {
             .physics
             .dest = true;
         app.update();
-        assert!(
-            !app.world().resource::<CameraSettings>().spectating,
-            "a new wreck starts at your car"
-        );
-        toggle(&mut app);
+        assert_eq!(viewed(&app), 0, "a new wreck requires another Tab press");
+        tab(&mut app);
         app.world_mut()
             .resource_mut::<Race>()
             .current
@@ -485,10 +496,7 @@ mod tests {
             .restart
             .round += 1;
         app.update();
-        assert!(
-            !app.world().resource::<CameraSettings>().spectating,
-            "a restart clears the choice"
-        );
+        assert_eq!(viewed(&app), 0, "restart clears the selection");
     }
 
     #[test]

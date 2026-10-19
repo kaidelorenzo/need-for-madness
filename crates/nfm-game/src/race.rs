@@ -45,17 +45,13 @@ impl Race {
             .and_then(|snapshot| snapshot.cars.get(local))
             .is_some_and(|car| car.physics.is_destroyed())
     }
-    pub(super) fn viewed_player(&self, spectating: bool) -> usize {
+    pub(super) fn viewed_player(&self, selected: Option<nfm_sim::race::PlayerId>) -> usize {
         let local = self.mode.player().unwrap_or(0);
-        if spectating && self.local_wasted() {
-            self.current
-                .race
-                .standings
-                .first()
-                .map_or(local, |id| usize::from(id.0))
-        } else {
-            local
-        }
+        selected
+            .filter(|_| self.local_wasted())
+            .map(|id| usize::from(id.0))
+            .filter(|&slot| slot < self.current.cars.len())
+            .unwrap_or(local)
     }
     pub(super) fn is_finished(&self) -> bool {
         match &self.mode {
@@ -518,7 +514,7 @@ mod tests {
     }
 
     #[test]
-    fn a_wasted_driver_follows_the_leader_as_first_place_changes() {
+    fn a_wasted_driver_keeps_the_selected_car_as_standings_change() {
         use super::*;
         use nfm_sim::{definition::RaceDefinition, race::PlayerId};
         let definition = Arc::new(RaceDefinition::practice(PlayerCount::new(3).unwrap()));
@@ -534,13 +530,14 @@ mod tests {
             error: None,
             start: StartSequence::Running,
         };
-        assert_eq!(race.viewed_player(true), 2);
-        assert_eq!(race.viewed_player(false), 0);
+        assert_eq!(race.viewed_player(Some(PlayerId(2))), 2);
+        assert_eq!(race.viewed_player(None), 0);
         race.current.race.standings.swap(0, 1);
-        assert_eq!(race.viewed_player(true), 1);
-        assert_eq!(race.viewed_player(false), 0);
+        assert_eq!(race.viewed_player(Some(PlayerId(2))), 2);
+        assert_eq!(race.viewed_player(None), 0);
+        assert_eq!(race.viewed_player(Some(PlayerId(255))), 0);
         race.current.cars[0].physics.dest = false;
-        assert_eq!(race.viewed_player(true), 0);
+        assert_eq!(race.viewed_player(Some(PlayerId(2))), 0);
     }
 
     #[test]
