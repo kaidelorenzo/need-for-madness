@@ -123,6 +123,18 @@ full support arms driving-speed reconciliation on renewed full support, even
 when some wheels remain in contact. Higher rates can observe more of these
 transitions. Changing that trigger requires separate handling evidence; cross-rate
 jump agreement alone does not justify suppressing partial-contact transitions.
+
+Follow-up: trace Java's driving-speed reconciliation on ramps before adapting
+this rule. Ground driving resolves scalar `speed` into horizontal and vertical
+wheel velocity using chassis pitch, but reconciliation derives `speed` from
+average horizontal wheel velocity projected along the car's heading. Investigate
+whether repeated partial-support transitions compound this asymmetry at higher
+rates. Record support flags, reconciliation events, pitch, scalar speed and wheel
+velocities through the stage-26 approach at 20 and 120 Hz, and compare with Java.
+Any proposed change should also check skid recovery, sideways/backward landings
+and uneven surfaces; preserve the existing trigger until that evidence justifies
+an adaptation.
+
 The four wheel points are local values reconstructed and discarded during every
 update, as in `Mad.drive`; the simulation does not retain a second hidden set of
 wheel positions beside the authoritative chassis pose. The original
