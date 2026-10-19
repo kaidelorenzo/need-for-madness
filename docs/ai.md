@@ -143,7 +143,10 @@ can override an attack when a wall blocks the local path.
 ### Recovery
 
 `recover` measures progress toward the current goal using chassis position,
-not indicated driving speed: wheel spin against a wall is not progress.
+not indicated driving speed: wheel spin against a wall is not progress. Brief airborne intervals pause measured ground-time stall history rather
+than erasing it; they still cancel reverse control so air controllers can act.
+Landing with real progress resets the anchor normally. This prevents repeated
+rough-road hops from indefinitely disabling recovery.
 Settings: `stalled_ms` 2000, `reverse_ms` 1000, `progress_distance` 150.
 After a stall, it reverses with steering for a bounded interval. Repeated failed
 attempts alternate steering; progress resets the retry history. It yields when
@@ -212,7 +215,7 @@ are rebuilt after restores. GGRS transports only human inputs; peers recompute
 bot decisions on prediction and replay. AI reads no wall clock and consumes no
 physics RNG. Integer-only typed Postcard configuration is BLAKE3-fingerprinted;
 profile order, planner order/settings and implementation version are agreed
-before racing. This implementation is AI driver v3 / network protocol 25.
+before racing. This implementation is AI driver v4 / network protocol 26.
 
 ## Verification and remaining work
 

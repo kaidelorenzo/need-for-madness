@@ -42,6 +42,12 @@ fn four_wheel_movement_matches_java_reference() {
         ("wall", include_str!("fixtures/wall.csv")),
         ("air", include_str!("fixtures/air.csv")),
         ("rear", include_str!("fixtures/rear_landing.csv")),
+        ("rough:3:0", include_str!("fixtures/rough3_tornado.csv")),
+        ("rough:4:0", include_str!("fixtures/rough4_tornado.csv")),
+        ("rough:3:8", include_str!("fixtures/rough3_slot8.csv")),
+        ("rough:4:8", include_str!("fixtures/rough4_slot8.csv")),
+        ("rough:3:11", include_str!("fixtures/rough3_slot11.csv")),
+        ("rough:4:11", include_str!("fixtures/rough4_slot11.csv")),
         ("drop:0:0", include_str!("fixtures/drop_upright.csv")),
         ("drop:0:20", include_str!("fixtures/drop_pitch20.csv")),
         ("drop:0:60", include_str!("fixtures/drop_pitch60.csv")),
@@ -81,7 +87,30 @@ fn four_wheel_movement_matches_java_reference() {
                 damage: 1,
                 notwall: false,
             }],
+            _ if scenario.starts_with("rough:") => vec![nfm_sim::legacy_physics::Tracker {
+                x: 0,
+                y: 250,
+                z: 0,
+                radx: 100_000,
+                rady: 0,
+                radz: 100_000,
+                xy: 0,
+                zy: 0,
+                skid: scenario.split(':').nth(1).unwrap().parse().unwrap(),
+                damage: 0,
+                notwall: false,
+            }],
             _ => vec![],
+        };
+        let spec = if scenario.starts_with("rough:") {
+            nfm_sim::car::BUILTIN_SPECS[scenario
+                .split(':')
+                .nth(2)
+                .unwrap()
+                .parse::<usize>()
+                .unwrap()]
+        } else {
+            TORNADO
         };
         let mut dynamics = VehicleDynamics::default();
         let mut rng = PhysicsRandom::default();
@@ -101,7 +130,7 @@ fn four_wheel_movement_matches_java_reference() {
                 grat: 44,
             },
         };
-        dynamics.forca = VehicleDynamics::for_geometry(body.geometry, TORNADO).forca;
+        dynamics.forca = VehicleDynamics::for_geometry(body.geometry, spec).forca;
         if scenario == "air" {
             body.y = -1000.0;
         }
@@ -130,7 +159,7 @@ fn four_wheel_movement_matches_java_reference() {
             dynamics.drive(
                 Input::from_bits(f[0].parse().unwrap()).unwrap(),
                 &mut body,
-                TORNADO,
+                spec,
                 &trackers,
                 &mut rng,
             );
@@ -162,6 +191,27 @@ fn four_wheel_movement_matches_java_reference() {
                 [num(10) != 0, num(11) != 0],
                 "{scenario} contact at frame {frame}"
             );
+            if f.len() > 14 {
+                // Java integer targets produce +0 while continuous float
+                // targets can produce -0. Compare their physical zero equally;
+                // every nonzero wheel velocity must match bit-for-bit.
+                let actual = [dynamics.scx, dynamics.scy, dynamics.scz]
+                    .into_iter()
+                    .flatten()
+                    .map(|value| if value == 0.0 { 0 } else { value.to_bits() })
+                    .collect::<Vec<_>>();
+                let expected = f[14..]
+                    .iter()
+                    .map(|value| {
+                        let bits = u32::from_str_radix(value, 16).unwrap();
+                        if f32::from_bits(bits) == 0.0 { 0 } else { bits }
+                    })
+                    .collect::<Vec<_>>();
+                assert_eq!(
+                    actual, expected,
+                    "{scenario} wheel velocities at frame {frame}"
+                );
+            }
         }
     }
 }

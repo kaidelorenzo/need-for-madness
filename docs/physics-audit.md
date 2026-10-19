@@ -8,7 +8,9 @@ comparisons, **not a qualification that every physics glitch is resolved**.
 
 The main remaining risks are combined-angle landings, ramp takeoff at different
 rates, the added rough-road model, and configured-step wall response. These are
-identified below rather than treated as necessary timestep conversions.
+identified below rather than treated as necessary timestep conversions. The follow-up
+[contact review](physics-contacts.md) documents the rough-road and wall changes,
+new comparisons, and the still-failing rough-road rate qualification.
 
 ## Corrections made during this review
 
@@ -30,7 +32,7 @@ identified below rather than treated as necessary timestep conversions.
 `stunts.rs` now contains the original post-repair stunt/power/recovery phase;
 `movement.rs` retains its drive order. This is an extraction, not a new physics
 framework. Java variable names and wheel order remain inside the solver.
-Network protocol 25 rejects older solver builds; content fingerprint v11
+Network protocol 26 rejects older solver builds; content fingerprint v11
 includes the new handling field. Saved Rust replay hashes are refreshed
 separately from Java fixtures.
 
@@ -113,8 +115,8 @@ that the change is required or sufficiently faithful.
 | Added rough-road support triangles, selected from every polygon with nonzero projected area on skid-3/4 zero-height-tracker models. | **Not a direct port; unqualified.** Java used impulses over its base plane. This can add a second source of bumps; polygon selection is not limited to authored top/road faces. Compare original rough-road traces before keeping both mechanisms or adding more geometry. |
 | Unilateral partial-contact support projection for that added mesh. | **Provisional.** It prevents intersection with the new geometry. It now runs only when that mesh actually supports a wheel, not on unrelated ordinary ground. |
 | Configured rough-road contacts release separating wheels within the skin. | **Provisional.** It allows adapted upward kicks to escape at high rates. Ordinary ground/trackers use Java acquisition again. Reassess alongside the rough-road impulse model rather than changing all horizontal contact rules. |
-| Rough-road wheel velocity assignment becomes `scy += (target-scy)*dt`, with four random wheel/target choices per tick. | **Unqualified.** Java directly assigns an impulse target four times per update. Interpolation changes an instantaneous response into relaxation, and random sampling frequency still changes with tick rate. It needs an explicit stochastic/impulse model comparison; passing “a bump happened” tests is insufficient. |
-| Configured wall impacts reflect every inward normal wheel velocity when the first wheel hits. Small normal velocities below one source acceleration are treated as resting contact, suppressing damage. | **Provisional, high priority.** This controls repeated high-rate damage but changes Java's per-wheel response and can suppress genuine small impacts. Check wall approach/escape, repeated grazing, simultaneous corners, capsized impacts and different cars. Source execution retains the per-wheel rule. |
+| Rough-road direct assignments run as whole bursts on an elapsed-time cooldown. | **Cadence justified; complete ride unqualified.** Replaces impulse relaxation and per-tick sampling with original-strength assignments at authored event frequency. Six full Java traces cover the source path; free-driving height and speed still differ strongly across rates. See the [contact review](physics-contacts.md). |
+| Configured wall impacts reflect every inward normal wheel velocity at first contact; only this tick's actual drive contribution can become resting contact. | **Partly qualified.** Removed the arbitrary speed cutoff. Incoming momentum independent of drive causes damage even at low speed. 84 Java branch cases and equal-time damage/escape tests cover the stated scope. Whole-chassis response remains a model difference; arbitrary corners/grazing remain unqualified. See the [contact review](physics-contacts.md). |
 | Continuous pose following/tilt and random surface rocking replace Java's integer display angles. | **Partly justified.** Those angles feed pair collision sampling and damage direction. Rocking's mean/variance and collision consequences have not been matched across rates. Small-error bounds on a display camera do not qualify this. |
 | Stunt travel integrates current unprojected control rates times elapsed time, whereas physical air rotation uses the growth half-step correction. | **Provisional.** Source narrowing and reward timing are independently tested. Configured reward totals may still drift with rate during changing controls; add cross-rate reward-boundary scenarios before claiming full stunt equivalence. |
 | Global unseeded `Math.random` becomes a seeded Java LCG; presentation cannot consume the physics stream. | **Required** for deterministic rollback. Physics-side dust/spark decision draws are retained, but arbitrary original rendering/recording draws and painter-driven geometry changes are excluded. This is a seeded headless reference, not an unmodified graphical Java replay. |
@@ -159,10 +161,10 @@ clean pinned checkout, compiles them, and compares output without rewriting
 fixtures. Java's movement and stunt bookkeeping are separate harness entry
 points, so movement fixtures continue to isolate damage/stunts as documented.
 
-The Rust reference tests now consume **3,120 movement frames**: all 240 frames
+The Rust reference tests now consume **4,560 movement frames**: all 240 frames
 of flat driving, ramp, wall, air controls and rear landing, plus eight angled
-drops. Pose/physical-angle values must agree within 0.001 source units, scalar
-speed bits and contact flags must match. This replaces the former frame-zero
+drops and six rough-road traces. Pose/physical-angle values must agree within
+0.001 source units, scalar speed bits and contact flags must match. This replaces the former frame-zero
 checks and broad movement tolerances. Six isolated branch cases also compare
 wheel velocity bits and the next random sample. Ten extracted Java stunt cases
 check power bits, rewards/reset boundaries, reserve, capsized recovery and surf

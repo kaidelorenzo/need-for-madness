@@ -31,7 +31,7 @@ impl Digest {
     }
 }
 impl Snapshot {
-    /// Fingerprint protocol v8: every mutable simulation field, in canonical order.
+    /// Fingerprint protocol v9: includes elapsed rough-road pulse phase.
     #[must_use]
     pub fn digest(&self) -> u64 {
         let mut d = Digest(0xcbf2_9ce4_8422_2325);
@@ -166,5 +166,6 @@ fn digest_integration(d: &mut Digest, integration: &crate::legacy_physics::Integ
     d.float(integration.capsized_time);
     d.float(integration.power_boost_remainder);
     d.float(integration.destruction_time);
+    d.float(integration.rough_cooldown);
     d.flag(integration.wall_contact);
 }

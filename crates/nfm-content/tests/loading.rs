@@ -172,7 +172,7 @@ fn recorded_original_inputs_replay_with_external_assets() {
     }
     let snapshot = original.snapshot();
     assert_eq!(snapshot.frame, 549);
-    assert_eq!(snapshot.digest(), 9_495_113_206_614_377_247);
+    assert_eq!(snapshot.digest(), 2_483_509_007_268_058_271);
 }
 
 #[test]

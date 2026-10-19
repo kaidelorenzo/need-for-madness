@@ -328,6 +328,133 @@ fn bump_road_surface_impulses_are_not_missed_at_arbitrary_rates() {
 }
 
 #[test]
+fn rough_road_pulse_phase_and_motion_replay_at_every_rate() {
+    for hz in [20, 30, 59, 60, 120, 144, 240] {
+        for skid in [3, 4] {
+            let mut track = Track {
+                trackers: vec![Tracker {
+                    x: 0,
+                    y: 250,
+                    z: 0,
+                    radx: 100_000,
+                    rady: 0,
+                    radz: 100_000,
+                    xy: 0,
+                    zy: 0,
+                    skid,
+                    damage: 1,
+                    notwall: false,
+                }],
+                ..Track::default()
+            };
+            track.checkpoints[0].z = 90_000;
+            let definition = RaceDefinition::new(track, vec![CarDefinition::tornado()], 17)
+                .unwrap()
+                .with_tick_hz(hz)
+                .unwrap();
+            let mut sim = Simulation::from_definition(&definition);
+            let checkpoint = (0..hz)
+                .find_map(|_| {
+                    sim.step([input(Input::UP)]);
+                    let state = sim.snapshot();
+                    (state.cars[0].integration.rough_cooldown != 0.0).then_some(state)
+                })
+                .expect("rough-road event should leave an active cooldown");
+            let mut changed = checkpoint.clone();
+            changed.cars[0].integration.rough_cooldown = 0.0;
+            assert_ne!(
+                checkpoint.digest(),
+                changed.digest(),
+                "pulse phase must affect rollback agreement"
+            );
+            let hashes = (0..hz * 2)
+                .map(|_| {
+                    sim.step([input(Input::UP)]);
+                    sim.snapshot().digest()
+                })
+                .collect::<Vec<_>>();
+            sim.restore(&checkpoint);
+            for (tick, expected) in hashes.into_iter().enumerate() {
+                sim.step([input(Input::UP)]);
+                assert_eq!(
+                    sim.snapshot().digest(),
+                    expected,
+                    "{hz} Hz skid {skid} replay tick {tick}"
+                );
+            }
+        }
+    }
+}
+
+#[test]
+#[ignore = "qualification remains open: docs/physics-contacts.md"]
+fn rough_road_rate_ensemble_stays_within_twofold_ride_envelope() {
+    let car = CarDefinition::tornado();
+    let mut qualified = true;
+    for skid in [3, 4] {
+        let mut reference = None;
+        for hz in [20, 30, 59, 60, 120, 144, 240] {
+            let mut squared_height = 0.0_f64;
+            let mut peak_lift = 0.0_f32;
+            let mut speed_sum = 0.0_f64;
+            for seed in 0..8 {
+                let mut track = Track {
+                    trackers: vec![Tracker {
+                        x: 0,
+                        y: 250,
+                        z: 0,
+                        radx: 100_000,
+                        rady: 0,
+                        radz: 100_000,
+                        xy: 0,
+                        zy: 0,
+                        skid,
+                        damage: 1,
+                        notwall: false,
+                    }],
+                    ..Track::default()
+                };
+                for checkpoint in &mut track.checkpoints {
+                    checkpoint.z = 90_000;
+                }
+                let definition = RaceDefinition::new(track, vec![car.clone()], seed)
+                    .unwrap()
+                    .with_tick_hz(hz)
+                    .unwrap();
+                let mut sim = Simulation::from_definition(&definition);
+                let entity = sim.entities[0];
+                for _ in 0..hz * 5 {
+                    sim.step([input(Input::UP)]);
+                    let body = sim.world.get::<VehicleBody>(entity).unwrap();
+                    let dynamics = sim.world.get::<VehiclePhysics>(entity).unwrap();
+                    speed_sum += f64::from(dynamics.speed.abs()) / f64::from(hz);
+                    let height = f64::from((206.0 - body.y).max(0.0));
+                    assert!(height.is_finite());
+                    squared_height += height * height / f64::from(hz);
+                    peak_lift = peak_lift.max(-dynamics.scy.iter().sum::<f32>() / 4.0);
+                }
+            }
+            let rms = (squared_height / 40.0).sqrt();
+            eprintln!(
+                "ROUGH_ENSEMBLE skid={skid} hz={hz} rms={rms:.3} peak_lift={peak_lift:.3} mean_speed={:.3}",
+                speed_sum / 40.0
+            );
+            if let Some((height, lift)) = reference {
+                // This is an anti-rate-artifact bound, not Java replay parity
+                // or proof that the stochastic distributions are identical.
+                qualified &= (0.5..2.0).contains(&(rms / height));
+                qualified &= (0.5..2.0).contains(&(peak_lift / lift));
+            } else {
+                reference = Some((rms, peak_lift));
+            }
+        }
+    }
+    // Deliberately fails until the coupled forward-speed/contact discrepancy
+    // is resolved. Keep the qualification separate from replay guarantees.
+    assert!(qualified, "rough-road ride envelope remains rate-dependent");
+}
+
+#[test]
 fn derived_drive_surface_supports_every_wheel_at_arbitrary_rates() {
     let surfaces = vec![
         crate::stage::DriveSurface {
@@ -523,25 +650,24 @@ fn steering_away_from_a_wall_works_across_tick_rates() {
             sim.step([input(Input::UP)]);
         }
         let contact = sim.snapshot().cars[0].clone();
+        let mut max_lateral = 0.0_f32;
+        let mut max_clearance = 0.0_f32;
         for _ in 0..hz * 3 {
             sim.step([input(Input::UP | Input::LEFT)]);
+            let state = sim.snapshot();
+            max_lateral = max_lateral.max((state.cars[0].body.x - contact.body.x).abs());
+            max_clearance = max_clearance.max(contact.body.z - state.cars[0].body.z);
         }
         let car = &sim.snapshot().cars[0];
-        results.push((
-            hz,
-            contact.body.x,
-            contact.body.z,
-            contact.body.xz,
-            car.body.x,
-            car.body.z,
-            car.body.xz,
-            car.physics.speed,
-        ));
+        results.push((hz, max_lateral, max_clearance, car.physics.speed));
     }
-    let baseline_speed = results[0].7;
-    for (hz, contact_x, contact_z, _, x, z, _, speed) in &results {
+    let baseline_speed = results[0].3;
+    for (hz, lateral, clearance, speed) in &results {
+        // A held turn can leave the wall and then return. Keep the original
+        // distance/time bounds, but test escape during the interval instead
+        // of requiring the final snapshot to be far from the wall.
         assert!(
-            (*x - *contact_x).abs() > 500.0 || *z < *contact_z - 100.0,
+            *lateral > 500.0 || *clearance > 100.0,
             "{hz} Hz car remained pinned to the wall: {results:?}"
         );
         assert!(

@@ -18,13 +18,21 @@ class Runner {
    java.util.Arrays.fill(mad.scy,80.0f);
   }
   CheckPoints cp=new CheckPoints();
+  if(scenario.startsWith("rough:")) {
+   String[] parts=scenario.split(":");mad.cn=Integer.parseInt(parts[2]);
+   t.nt=1;t.sect=new int[][][]{{{0}}};t.y[0]=250;t.radx[0]=100000;t.radz[0]=100000;t.rady[0]=0;
+   t.skd[0]=Integer.parseInt(parts[1]);
+   mad.forca=((float)Math.sqrt(body.keyz[0]*body.keyz[0]+body.keyx[0]*body.keyx[0])+(float)Math.sqrt(body.keyz[1]*body.keyz[1]+body.keyx[1]*body.keyx[1])+(float)Math.sqrt(body.keyz[2]*body.keyz[2]+body.keyx[2]*body.keyx[2])+(float)Math.sqrt(body.keyz[3]*body.keyz[3]+body.keyx[3]*body.keyx[3]))/10000.0f*(float)(mad.cd.bounce[mad.cn]-0.3);
+  }
   for(int frame=0;frame<240;frame++){
    int bits=scenario.equals("flat")?(frame<120?1:frame<180?5:frame<210?18:1):1;
    if(scenario.equals("air"))bits=frame<15?17:5;
    if(scenario.startsWith("drop:"))bits=0;
    Control c=new Control();c.up=(bits&1)!=0;c.down=(bits&2)!=0;c.left=(bits&4)!=0;c.right=(bits&8)!=0;c.handb=(bits&16)!=0;
    mad.power=98;mad.drive(c,body,t,cp);
-   System.out.printf("%d,%d,%d,%d,%d,%d,%d,%08x,%d,%d,%d,%d,%d,%d%n",bits,body.x,body.y,body.z,body.xz,body.xy,body.zy,Float.floatToRawIntBits(mad.speed),mad.pxy,mad.pzy,mad.mtouch?1:0,mad.wtouch?1:0,body.wxz,m.cntrn);
+   System.out.printf("%d,%d,%d,%d,%d,%d,%d,%08x,%d,%d,%d,%d,%d,%d",bits,body.x,body.y,body.z,body.xz,body.xy,body.zy,Float.floatToRawIntBits(mad.speed),mad.pxy,mad.pzy,mad.mtouch?1:0,mad.wtouch?1:0,body.wxz,m.cntrn);
+   if(scenario.startsWith("rough:"))for(float[] velocities:new float[][]{mad.scx,mad.scy,mad.scz})for(float value:velocities)System.out.printf(",%08x",Float.floatToRawIntBits(value));
+   System.out.println();
   }
  }
 }

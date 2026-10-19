@@ -87,12 +87,17 @@ fn generate(source: &Path, temp: &Path, root: &Path, write: bool) -> Result<()> 
         "        if (!this.mtouch) {",
         "        if (this.im == this.xt.im) {",
     )?;
+    let walls = between(
+        &mad,
+        "                    if (trackers.zy[n53] == -90",
+        "                    if (trackers.zy[n53] != 0 &&",
+    )?;
     // Movement uses no mesh; the damage runner supplies a controlled mesh fixture.
     let predicates = race_predicates(&mad)?;
     fs::write(
         temp.join("Mad.java"),
         format!(
-            "{header}{constructor}{drive}    }}\nvoid sourceStunts(Control control, ContO contO, CheckPoints checkPoints) {{\n{stunts}}}\n{predicates}{damage}{collision}{tail}"
+            "{header}{constructor}{drive}    }}\nvoid sourceStunts(Control control, ContO contO, CheckPoints checkPoints) {{\n{stunts}}}\nvoid sourceWall(Control control, ContO contO, Trackers trackers, int n56, float[] array, float[] array2, float[] array3, boolean b3) {{ int n53=0; boolean b2=false; boolean[] array7=new boolean[4];\n{walls}}}\n{predicates}{damage}{collision}{tail}"
         ),
     )?;
     fs::copy(source.join("Trackers.java"), temp.join("Trackers.java"))?;
@@ -117,6 +122,10 @@ fn generate(source: &Path, temp: &Path, root: &Path, write: bool) -> Result<()> 
         }
     }
     command(&mut javac)?;
+    verify_cases(temp, root, write)
+}
+
+fn verify_cases(temp: &Path, root: &Path, write: bool) -> Result<()> {
     let model_path = root.join("assets/models/2000tornados.rad");
     let model_path = model_path.to_str().ok_or("invalid model path")?;
     let cases = [
@@ -140,6 +149,13 @@ fn generate(source: &Path, temp: &Path, root: &Path, write: bool) -> Result<()> 
         ("BranchRunner", None, "branches"),
         ("BranchRunner", Some("distance"), "collision_distance"),
         ("StuntRunner", None, "stunts"),
+        ("WallRunner", None, "wall_contacts"),
+        ("Runner", Some("rough:3:0"), "rough3_tornado"),
+        ("Runner", Some("rough:4:0"), "rough4_tornado"),
+        ("Runner", Some("rough:3:8"), "rough3_slot8"),
+        ("Runner", Some("rough:4:8"), "rough4_slot8"),
+        ("Runner", Some("rough:3:11"), "rough3_slot11"),
+        ("Runner", Some("rough:4:11"), "rough4_slot11"),
         ("Runner", Some("drop:0:0"), "drop_upright"),
         ("Runner", Some("drop:0:20"), "drop_pitch20"),
         ("Runner", Some("drop:0:60"), "drop_pitch60"),
@@ -213,6 +229,7 @@ fn write_runners(temp: &Path) -> Result<()> {
         ("Runner", include_str!("../oracle/Runner.java")),
         ("BranchRunner", include_str!("../oracle/BranchRunner.java")),
         ("StuntRunner", include_str!("../oracle/StuntRunner.java")),
+        ("WallRunner", include_str!("../oracle/WallRunner.java")),
         ("DamageRunner", include_str!("../oracle/DamageRunner.java")),
         (
             "CollisionRunner",

@@ -243,7 +243,7 @@ The plain `Body`, `VehicleDynamics`, `Integration`, `Progress`, RNG, and
 Snapshots include repair-entry latches, remaining repairs, elimination/finish
 times, standings, and the declared outcome. Deformed polygon data uses
 copy-on-write and cannot alter a car definition or an earlier snapshot.
-`Integration` holds elapsed gameplay timers, heading history, and wall contact;
+`Integration` holds elapsed gameplay timers, heading history, rough-road event cooldown, and wall contact;
 the authoritative continuous pose, wheel motion, steering, and angles live on
 `Body` and `VehicleDynamics`.
 Those values affect future physics and are included in snapshots and digests.
@@ -467,7 +467,7 @@ view.
 
 ## UDP protocol
 
-`NFMR`, protocol version 25, precedes a Serde/Postcard payload. Discovery establishes
+`NFMR`, protocol version 26, precedes a Serde/Postcard payload. Discovery establishes
 content agreement, stable player slots, peer nonces, and endpoints. `Ggrs` packets
 carry addressed opaque message fragments. Authoritative `Inputs` proposals,
 `Receipt` decisions and `Clock` reports surround the canonical server stream.

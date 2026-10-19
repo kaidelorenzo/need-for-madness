@@ -87,9 +87,9 @@ fn canonical_replay_fingerprint() {
     }
     assert_eq!(
         simulation.snapshot().digest(),
-        // Reviewed protocol-25 baseline: restored Java airborne/compression
-        // rules, flat contact, handbrake latch and corrected event probabilities.
-        15_583_716_019_015_648_983,
+        // Reviewed protocol-26 baseline: fingerprint v9 adds rough-road
+        // cooldown; wall pressure uses the actual drive contribution.
+        4_375_686_118_536_203_399,
         "canonical replay changed"
     );
 }

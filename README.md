@@ -563,6 +563,7 @@ environment configuration, outside this repository.
 
 [Architecture](docs/architecture.md) describes ownership and rollback.
 [Physics provenance](docs/physics.md) records source mappings and adaptations.
+The [contact review](docs/physics-contacts.md) covers rough-road/wall timestep changes and remaining rate discrepancies.
 The [physics audit](docs/physics-audit.md) lists reviewed differences, corrections,
 and remaining handling discrepancies.
 The architecture document also records the manual presentation-validation

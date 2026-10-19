@@ -37,6 +37,7 @@ pub struct Integration {
     pub(crate) capsized_time: f32,
     pub(crate) power_boost_remainder: f32,
     pub(crate) destruction_time: f32,
+    pub(crate) rough_cooldown: f32,
 }
 
 /// Adapt one fixed step to the source solver's units and random cadence.
@@ -52,6 +53,23 @@ impl<'a> MotionStep<'a> {
 
     pub fn scale(&self) -> f32 {
         self.timing.scale
+    }
+
+    /// A ready rough surface kicks immediately on full support. Subsequent
+    /// four-kick bursts have an authored-time cooldown, including time airborne.
+    /// Inactive time cannot accumulate a backlog of impulses.
+    pub fn rough_bursts(&mut self, eligible: bool) -> u32 {
+        let mut count = 0;
+        if eligible {
+            while self.state.rough_cooldown <= 0.0 {
+                self.state.rough_cooldown += 1.0;
+                count += 1;
+            }
+            self.state.rough_cooldown -= self.timing.scale;
+        } else {
+            self.state.rough_cooldown = (self.state.rough_cooldown - self.timing.scale).max(0.0);
+        }
+        count
     }
 
     pub fn is_source_step(&self) -> bool {
@@ -181,6 +199,41 @@ fn source_probability_above(threshold: f64) -> f64 {
 #[cfg(test)]
 mod tests {
     use super::*;
+
+    #[test]
+    fn rough_burst_frequency_depends_on_elapsed_time_not_tick_rate() {
+        // 53 seconds contain exactly 1,100 authored updates, each with four
+        // kicks. Allow only floating-point boundary rounding.
+        for hz in [20, 30, 59, 60, 120, 144, 240] {
+            let mut integration = Integration::default();
+            let mut bursts = 0;
+            for _ in 0..hz * 53 {
+                let mut step = MotionStep::new(Step::at(hz), &mut integration);
+                bursts += step.rough_bursts(true);
+            }
+            assert!(
+                (i64::from(bursts) - 1100).abs() <= 1,
+                "{hz} Hz: {bursts} bursts"
+            );
+            assert!(
+                integration.rough_cooldown > -Step::at(hz).scale
+                    && integration.rough_cooldown <= 1.0
+            );
+        }
+    }
+
+    #[test]
+    fn rough_cooldown_expires_in_air_without_banking_impulses() {
+        for hz in [20, 30, 59, 60, 120, 144, 240] {
+            let mut integration = Integration::default();
+            let mut step = MotionStep::new(Step::at(hz), &mut integration);
+            assert_eq!(step.rough_bursts(true), 1, "first supported tick");
+            for _ in 0..hz * 10 {
+                assert_eq!(step.rough_bursts(false), 0, "airborne tick");
+            }
+            assert_eq!(step.rough_bursts(true), 1, "no airborne backlog");
+        }
+    }
 
     #[test]
     fn elapsed_probabilities_preserve_java_float_promotion() {

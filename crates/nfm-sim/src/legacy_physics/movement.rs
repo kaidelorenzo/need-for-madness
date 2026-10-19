@@ -671,6 +671,9 @@ impl Mad {
             }
         }
         let mut b3 = false;
+        let mut drive_delta_x = [0.0; 4];
+        let mut drive_delta_z = [0.0; 4];
+        let rough_bursts = step.rough_bursts(self.mtouch && matches!(n22, 3 | 4));
         if self.mtouch {
             let heading_rate = step.heading_change(self.txz, body.xz).abs() / dt;
             let mut n25 = cd.grip - heading_rate * self.speed / 250.0;
@@ -721,9 +724,13 @@ impl Mad {
             }
             n25 = n25.max(cd.minimum_grip);
             for k in 0..4 {
+                let before_x = self.scx[k];
+                let before_z = self.scz[k];
                 approach(&mut self.scx[k], n26, n25 * dt);
                 approach(&mut self.scz[k], n27, n25 * dt);
                 approach(&mut self.scy[k], n28, n25 * dt);
+                drive_delta_x[k] = self.scx[k] - before_x;
+                drive_delta_z[k] = self.scz[k] - before_z;
                 if n25 < cd.grip {
                     self.dcnt = step.skid_counter((self.txz - body.xz).abs() > f32::EPSILON);
                     if self.dcnt as f32 > 40.0 * n25 / cd.grip || self.capsized {
@@ -774,13 +781,18 @@ impl Mad {
                 } else if self.dcnt != 0 {
                     self.dcnt = step.decay_skid_counter();
                 }
+                // Keep Mad.drive's four assignments together: only the event
+                // frequency changes with dt, not the velocity impulse strength.
+                // https://github.com/catb0t/need-for-madness-source/blob/f0874f99c6630085da1d57a51874f68a712a8908/Mad.java#L836
                 if n22 == 3 || n22 == 4 {
-                    let wheel = (rng.random() * 4.0) as usize;
-                    let scale = if n22 == 3 { -100.0 } else { -150.0 };
-                    let target =
-                        (f64::from(scale * rng.random() * (self.speed / cd.swits[2] as f32))
-                            * (f64::from(cd.bounce) - 0.3)) as f32;
-                    self.scy[wheel] += (target - self.scy[wheel]) * dt;
+                    for _ in 0..rough_bursts {
+                        let wheel = (rng.random() * 4.0) as usize;
+                        let scale = if n22 == 3 { -100.0 } else { -150.0 };
+                        let target =
+                            (f64::from(scale * rng.random() * (self.speed / cd.swits[2] as f32))
+                                * (f64::from(cd.bounce) - 0.3)) as f32;
+                        self.scy[wheel] = target;
+                    }
                 }
             }
             self.txz = body.xz;
@@ -908,12 +920,34 @@ impl Mad {
                             self.scy[k] -= (self.scy[k] * n60).abs();
                         }
                     }
-                    if self.wall_collision(t, k, &mut z, body, cd, rng, b3, true, step) {
+                    if self.wall_collision(
+                        t,
+                        k,
+                        &mut z,
+                        body,
+                        cd,
+                        rng,
+                        b3,
+                        true,
+                        drive_delta_z[k],
+                        step,
+                    ) {
                         handled[k] = true;
                         wall_hit = true;
                         wall_contact |= !t.notwall;
                     }
-                    if self.wall_collision(t, k, &mut x, body, cd, rng, b3, false, step) {
+                    if self.wall_collision(
+                        t,
+                        k,
+                        &mut x,
+                        body,
+                        cd,
+                        rng,
+                        b3,
+                        false,
+                        drive_delta_x[k],
+                        step,
+                    ) {
                         handled[k] = true;
                         wall_hit = true;
                         wall_contact |= !t.notwall;
@@ -1207,6 +1241,10 @@ impl Mad {
     }
 }
 
+#[cfg(all(test, feature = "legacy-oracle"))]
+#[path = "contact_tests.rs"]
+mod contact_tests;
+
 fn approach(value: &mut f32, target: f32, step: f32) {
     if (*value - target).abs() > step {
         if *value < target {
@@ -1262,6 +1300,9 @@ fn consume_dust(rng: &mut PhysicsRandom, wheel: usize, x: f32, z: f32, tilt: f32
 
 impl Mad {
     #[allow(clippy::too_many_arguments)]
+    // Four cardinal branches extracted without changing their projection order.
+    // Configured-time response differences are explained at the impulse below.
+    // https://github.com/catb0t/need-for-madness-source/blob/f0874f99c6630085da1d57a51874f68a712a8908/Mad.java#L988
     fn wall_collision(
         &mut self,
         t: &Tracker,
@@ -1272,6 +1313,7 @@ impl Mad {
         rng: &mut PhysicsRandom,
         grounded: bool,
         z_axis: bool,
+        drive_delta: f32,
         step: &mut MotionStep<'_>,
     ) -> bool {
         let (angle, center, radius, speed) = if z_axis {
@@ -1305,22 +1347,24 @@ impl Mad {
             }
         }
         positions[k] = boundary;
-        // Motion below one source update's maximum acceleration could not
-        // leave and re-enter this contact in Java. Treat it as continuing
-        // resting contact instead of manufacturing a higher-rate impact.
-        let drive_step = cd.acelf.into_iter().fold(0.0_f32, f32::max);
-        let impact = step.is_source_step() || speed.abs() > drive_step;
         let mut n66 = ((cos(self.pxy).abs() + cos(self.pzy).abs()) / 4.0).min(0.3);
         if grounded {
             n66 = 0.0;
         }
         let n67 = ((f64::from(n66) + (f64::from(cd.bounce) - 0.2)) as f32).max(1.1);
+        // Grip contributes O(dt) normal velocity while the motor pushes into
+        // a supported wall. Cancel that velocity as a constraint. Restitution,
+        // impact damage and skid reconciliation require incoming momentum
+        // that existed independently of this tick's drive acceleration.
+        let impact =
+            step.is_source_step() || radius == 287 || (speed - drive_delta) * sign as f32 > 0.0;
         if impact {
             if t.skid == 5 {
                 let _ = rng.random() > rng.random();
             }
             let force = -(sign as f32) * (speed * n67 * t.damage as f32).abs();
             self.reg_horizontal(k, force, body, cd, rng, z_axis);
+
             if step.is_source_step() {
                 if z_axis {
                     self.scz[k] -= sign as f32 * (speed * n67).abs();
@@ -1328,17 +1372,14 @@ impl Mad {
                     self.scx[k] -= sign as f32 * (speed * n67).abs();
                 }
             } else {
-                // Resolve the rigid chassis's complete inward normal velocity.
-                // Otherwise its trailing wheel points manufacture additional
-                // impacts that the coarser source update observes together.
+                // Horizontal wheel positions advance with their mean velocity.
+                // At finer timesteps the leading wheel can reach the wall while
+                // the others are still far behind it. Resolve inward motion of
+                // the entire chassis, rather than continuing to translate into
+                // the wall after only one wheel's response.
                 let velocities = if z_axis { &mut self.scz } else { &mut self.scx };
                 for velocity in velocities {
-                    let inward = if sign < 0 {
-                        *velocity < 0.0
-                    } else {
-                        *velocity > 0.0
-                    };
-                    if inward {
+                    if *velocity * sign as f32 > 0.0 {
                         *velocity -= sign as f32 * (*velocity * n67).abs();
                     }
                 }

@@ -94,10 +94,11 @@ shallower penetration, then applies the same complete response as the source.
 This rule also applies to horizontal ground and sloped trackers; only forces and
 rates outside collision resolution use elapsed time. Configured-step wall
 contact resolves the complete rigid chassis normal velocity when its first wheel
-hits. Inward motion smaller than the acceleration possible during one source
-update remains resting contact, rather than becoming an impact Java could not
-have observed. The direct source-step path retains Java's per-wheel operation
-order for oracle comparison.
+hits. Only inward velocity contributed solely by the current tick's actual
+drive/grip increment becomes resting contact; independent incoming momentum
+remains an impact, including slow collisions. The [contact review](physics-contacts.md)
+explains this distinction and the remaining qualification limits. The direct
+source-step path retains Java's per-wheel operation order for oracle comparison.
 Grip uses continuous heading change per unit time rather than a difference
 between adjacent quantized snapshots.
 
@@ -166,7 +167,10 @@ on rough roads as well. The continuous vehicle state and elapsed-time
 history are rollback state.
 The protocol requires identical rates. GGRS prediction uses a rate-scaled window
 of 8–60 frames, about 250 ms, and waits for missing inputs at its limit.
-The supported range is 20–240 Hz.
+The supported range is 20–240 Hz. Rough-road kicks retain their original velocity
+assignment and four-choice grouping, scheduled by an elapsed-time cooldown.
+The [contact review](physics-contacts.md) records the cadence rationale and the
+still-unqualified rate dependence of rough-road driving.
 
 The cadence comes from pinned
 [`GameSparker.run`](https://github.com/catb0t/need-for-madness-source/blob/f0874f99c6630085da1d57a51874f68a712a8908/GameSparker.java#L1703):
@@ -275,18 +279,18 @@ the checkpoint/repair predicates extracted from `Mad.drive`. These cover the
 legacy integer divisions and float/double conversion points, including custom
 car boundary values and capsized mixed-car collisions.
 
-Fingerprint format v8 includes elapsed contact, stunt, destruction, and power
+Fingerprint format v9 includes elapsed contact, stunt, destruction, and power
 timers in addition to every AI behavior instance’s memory and the remaining
-elapsed-time integration state. Version 8 also fingerprints AI route initialization,
-recovery anchors/attempts and chained-stunt counts; human-only digests are unchanged.
+elapsed-time integration state. Version 9 adds the rough-road event cooldown;
+AI route initialization, recovery anchors/attempts and chained-stunt counts remain included.
 It no longer serializes a duplicate set of
 airborne wheel positions. The 2,000-tick practice regression fingerprint is updated
 only after review of intentional solver changes; it is currently
-`15583716019015648983` (protocol-25 physics audit corrections).
+`4375686118536203399` (protocol-26 contact timing/pressure review).
 The stage-1 recording checks its human-only payload after every tick. AI tests
 compare complete state across GGRS replay and test race completion independently;
 they do not assert original-Java AI equivalence. Existing movement, RNG, damage,
-and collision fixtures remain unchanged. Wire protocol version 25 includes the
+and collision fixtures remain unchanged. Wire protocol version 26 includes the
 fixed tick rate and AI controller layout/version in pre-race content agreement
 and rejects earlier builds.
 
@@ -295,8 +299,8 @@ recording/UI, stunt reward bookkeeping, and damage meshes. Its Java fixtures
 cover flat acceleration/turning/braking, a ramp, a wall, handbrake-enabled air
 controls, and a rear-first hard landing. The source-reference path retains Java's integer narrowing, while the live
 configured path retains fractions. Tests now compare all 240 updates of each
-movement fixture plus eight complete angled-drop fixtures (3,120 total frames),
-with pose/angle tolerance 0.001, exact scalar speed bits and contact flags. Six
+movement fixture plus eight complete angled-drop fixtures and six rough-road
+traces (4,560 total frames), with pose/angle tolerance 0.001, exact scalar speed bits and contact flags. Six
 isolated branch fixtures additionally check wheel velocity bits and the next RNG
 sample. Ten extracted Java stunt cases check power/reward, reserve, recovery and
 travel boundaries. Configured-rate tests separately measure continuous behavior.

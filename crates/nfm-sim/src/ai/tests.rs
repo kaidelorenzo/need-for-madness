@@ -357,6 +357,26 @@ fn recovery_uses_seconds_and_yields_to_air_control() {
             me: &airborne,
             ..ctx
         };
+        let mut interrupted = recovery::RecoveryMemory::default();
+        let ground = Context {
+            cars: std::slice::from_ref(&observation),
+            me: &observation,
+            ..ctx
+        };
+        for _ in 0..hz * 2 - 1 {
+            interrupted.observe(&ground, &config, goal);
+            let stalled = interrupted.stalled;
+            interrupted.observe(&ctx, &config, goal);
+            assert_eq!(interrupted.stalled, stalled, "a hop is not progress");
+            assert!(interrupted.control(&ctx, goal).is_none());
+        }
+        interrupted.observe(&ground, &config, goal);
+        assert!(
+            interrupted
+                .control(&ground, goal)
+                .unwrap()
+                .pressed(Input::DOWN)
+        );
         memory.reversing = 30;
         memory.observe(&ctx, &config, goal);
         assert!(memory.control(&ctx, goal).is_none());
