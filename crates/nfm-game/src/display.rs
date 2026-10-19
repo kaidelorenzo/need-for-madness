@@ -5,7 +5,10 @@ use crate::presentation::{AuxiliaryHud, CountdownHud, RaceCamera, RaceHud};
 use bevy::{
     camera::ClearColorConfig,
     prelude::*,
-    window::{MonitorSelection, PrimaryWindow, WindowMode, WindowResized},
+    window::{
+        MonitorSelection, PrimaryWindow, WindowBackendScaleFactorChanged, WindowMode,
+        WindowResized, WindowScaleFactorChanged,
+    },
 };
 const MIN_WIDTH: f32 = 960.0;
 const MIN_HEIGHT: f32 = 540.0;
@@ -128,15 +131,39 @@ fn toggle_fullscreen(
 
 fn log_resize(
     mut resized: MessageReader<WindowResized>,
+    mut backend_scaled: MessageReader<WindowBackendScaleFactorChanged>,
+    mut scaled: MessageReader<WindowScaleFactorChanged>,
     windows: Query<&Window, With<PrimaryWindow>>,
-    cameras: Query<&Camera, With<RaceCamera>>,
+    cameras: Query<(&Camera, &Projection), With<RaceCamera>>,
     time: Res<Time<Real>>,
 ) {
+    let mut changed = false;
+    for event in backend_scaled.read() {
+        if let Ok(window) = windows.get(event.window) {
+            changed = true;
+            debug!(elapsed_ms = time.elapsed_secs_f64() * 1000.0,
+                native_scale = event.scale_factor, effective_scale = window.scale_factor(),
+                physical_size = ?window.physical_size(), logical_size = ?window.size(),
+                "Native backend scale factor changed");
+        }
+    }
+    for event in scaled.read() {
+        if windows.get(event.window).is_ok() {
+            changed = true;
+            debug!(
+                elapsed_ms = time.elapsed_secs_f64() * 1000.0,
+                effective_scale = event.scale_factor,
+                "Effective game scale factor changed"
+            );
+        }
+    }
     for event in resized.read() {
         let Ok(window) = windows.get(event.window) else {
             continue;
         };
+        changed = true;
         debug!(
+            elapsed_ms = time.elapsed_secs_f64() * 1000.0,
             mode = ?window.mode,
             physical_size = ?window.physical_size(),
             logical_size = ?window.size(),
@@ -144,8 +171,15 @@ fn log_resize(
             previous_frame_ms = time.delta_secs_f64() * 1000.0,
             "Processed native window resize"
         );
-        for camera in &cameras {
+    }
+    if changed {
+        for (camera, projection) in &cameras {
+            let vertical_fov = match projection {
+                Projection::Perspective(projection) => Some(projection.fov.to_degrees()),
+                _ => None,
+            };
             debug!(
+                vertical_fov_degrees = ?vertical_fov,
                 physical_viewport = ?camera.physical_viewport_size(),
                 logical_viewport = ?camera.logical_viewport_size(),
                 "Camera dimensions after resize"

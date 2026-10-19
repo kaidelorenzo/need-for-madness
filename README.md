@@ -269,8 +269,9 @@ window/camera timing and render-surface logs:
 RUST_LOG=info,nfm_game::display=debug,bevy_render::view::window=debug cargo run --release -p nfm-game -- examples/races/offline.toml
 ```
 
-The logs distinguish the mode request, native resize, updated camera dimensions,
-and render-surface reconfiguration. The frame time reported at resize is the
+The logs distinguish the mode request, native resize, native/effective scale-factor
+changes, updated camera dimensions/FOV, and render-surface reconfiguration.
+The frame time reported at resize is the
 previous frame's interval, not a measurement of GPU presentation or compositor
 animation. Visual confirmation on the affected desktop is still needed.
 
