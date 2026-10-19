@@ -4,7 +4,11 @@ use bevy::{
     app::MainScheduleOrder,
     ecs::schedule::ScheduleLabel,
     prelude::*,
-    render::{Render, RenderApp, RenderSystems, view::window::prepare_windows},
+    render::{
+        Render, RenderApp, RenderSystems,
+        renderer::{RenderGraph, RenderGraphSystems},
+        view::window::prepare_windows,
+    },
 };
 use std::time::{Duration, Instant};
 
@@ -17,9 +21,12 @@ enum Phase {
     PostUpdate,
     Render,
     Surface,
+    GraphEncode,
+    GraphSubmit,
+    RenderFinalize,
 }
 impl Phase {
-    const ALL: [Self; 7] = [
+    const ALL: [Self; 10] = [
         Self::FrameInterval,
         Self::Main,
         Self::FixedLoop,
@@ -27,6 +34,9 @@ impl Phase {
         Self::PostUpdate,
         Self::Render,
         Self::Surface,
+        Self::GraphEncode,
+        Self::GraphSubmit,
+        Self::RenderFinalize,
     ];
     fn label(self) -> &'static str {
         match self {
@@ -37,6 +47,9 @@ impl Phase {
             Self::PostUpdate => "post_update",
             Self::Render => "render_schedule",
             Self::Surface => "surface_prepare",
+            Self::GraphEncode => "graph_encode",
+            Self::GraphSubmit => "graph_submit",
+            Self::RenderFinalize => "render_finalize",
         }
     }
 }
@@ -52,7 +65,7 @@ struct Samples {
 }
 #[derive(Resource)]
 struct Timings {
-    samples: [Samples; 7],
+    samples: [Samples; Phase::ALL.len()],
     previous_frame: Option<Instant>,
     report_at: Instant,
 }
@@ -146,6 +159,9 @@ pub(super) fn install(app: &mut App) {
             (
                 begin_render.before(RenderSystems::ExtractCommands),
                 end_render.after(RenderSystems::PostCleanup),
+                end_finalize
+                    .after(RenderSystems::Render)
+                    .before(RenderSystems::Cleanup),
                 begin_surface
                     .before(prepare_windows)
                     .in_set(RenderSystems::PrepareViews),
@@ -154,7 +170,38 @@ pub(super) fn install(app: &mut App) {
                     .in_set(RenderSystems::PrepareViews),
             ),
         );
+        render_app.add_systems(
+            RenderGraph,
+            (
+                begin_encoding.before(RenderGraphSystems::Begin),
+                begin_submit
+                    .after(RenderGraphSystems::Render)
+                    .before(RenderGraphSystems::Submit),
+                end_submit
+                    .after(RenderGraphSystems::Submit)
+                    .before(RenderGraphSystems::Finish),
+                begin_finalize.after(RenderGraphSystems::Finish),
+            ),
+        );
     }
+}
+fn begin_encoding(mut timings: ResMut<Timings>) {
+    timings.begin(Phase::GraphEncode);
+}
+fn begin_submit(mut timings: ResMut<Timings>) {
+    timings.end(Phase::GraphEncode);
+    timings.begin(Phase::GraphSubmit);
+}
+fn end_submit(mut timings: ResMut<Timings>) {
+    timings.end(Phase::GraphSubmit);
+}
+// render_system presents after running RenderGraph. Start at its final boundary,
+// then stop outside the system; no replacement or fork of Bevy's renderer needed.
+fn begin_finalize(mut timings: ResMut<Timings>) {
+    timings.begin(Phase::RenderFinalize);
+}
+fn end_finalize(mut timings: ResMut<Timings>) {
+    timings.end(Phase::RenderFinalize);
 }
 fn begin_render(mut timings: ResMut<Timings>) {
     timings.begin(Phase::Render);
@@ -179,6 +226,35 @@ mod tests {
         app.add_plugins(MinimalPlugins);
         let mut render = bevy::app::SubApp::new();
         render.add_schedule(Render::base_schedule());
+        render.add_schedule(RenderGraph::base_schedule());
+        render.add_systems(
+            RenderGraph,
+            (
+                (|timings: Res<Timings>| {
+                    assert!(timings.samples[Phase::GraphEncode as usize].begin.is_some());
+                    assert!(timings.samples[Phase::GraphSubmit as usize].begin.is_none());
+                })
+                .in_set(RenderGraphSystems::Render),
+                (|timings: Res<Timings>| {
+                    assert!(timings.samples[Phase::GraphEncode as usize].begin.is_none());
+                    assert!(timings.samples[Phase::GraphSubmit as usize].begin.is_some());
+                })
+                .in_set(RenderGraphSystems::Submit),
+                (|timings: Res<Timings>| {
+                    assert!(timings.samples[Phase::GraphSubmit as usize].begin.is_none());
+                    assert!(
+                        timings.samples[Phase::RenderFinalize as usize]
+                            .begin
+                            .is_none()
+                    );
+                })
+                .in_set(RenderGraphSystems::Finish),
+            ),
+        );
+        render.add_systems(
+            Render,
+            (|world: &mut World| world.run_schedule(RenderGraph)).in_set(RenderSystems::Render),
+        );
         // Retain the real system's ordering node without requiring a GPU/window.
         render.add_systems(
             Render,
@@ -191,7 +267,13 @@ mod tests {
         let render = app.sub_app_mut(RenderApp);
         render.world_mut().run_schedule(Render);
         let timings = render.world().resource::<Timings>();
-        for phase in [Phase::Render, Phase::Surface] {
+        for phase in [
+            Phase::Render,
+            Phase::Surface,
+            Phase::GraphEncode,
+            Phase::GraphSubmit,
+            Phase::RenderFinalize,
+        ] {
             assert_eq!(timings.samples[phase as usize].values.len(), 1);
             assert!(timings.samples[phase as usize].begin.is_none());
         }

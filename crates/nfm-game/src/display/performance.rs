@@ -51,8 +51,10 @@ pub(super) fn update(
 /// Use the normal log filter to opt into GPU queries and readbacks. Ordinary
 /// play keeps the inexpensive FPS counter without render-profiling overhead.
 pub(super) fn configure_profiling(app: &mut App) {
-    if tracing::enabled!(tracing::Level::DEBUG) {
+    if tracing::enabled!(target: "nfm_game::display::performance::cpu", tracing::Level::DEBUG) {
         cpu::install(app);
+    }
+    if tracing::enabled!(tracing::Level::DEBUG) {
         app.add_plugins(bevy::render::diagnostic::RenderDiagnosticsPlugin)
             .add_systems(
                 Update,

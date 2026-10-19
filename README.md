@@ -588,8 +588,14 @@ This also logs `Frame phase timing` summaries (mean, p95, maximum) every two
 seconds. `main_schedules` covers the main application schedules, including the
 nested `fixed_loop`, `update`, and `post_update` regions. `render_schedule` covers
 the render-world schedule, including `surface_prepare` (surface acquisition and
-preparation, which may block). `frame_interval` measures time between main frames,
-including time outside these regions such as event-loop and renderer coordination.
+preparation, which may block). `graph_encode` covers the root render graph up to
+submission, `graph_submit` brackets its command-buffer submission set, and
+`render_finalize` covers the tail after the graph's finish set through presentation
+and screenshot collection. These brackets include scheduling overhead; the submit
+bracket may include driver waits, and finalization also includes an extra
+readback/screenshot command submission. `frame_interval` measures time between
+main frames, including time outside these regions such as event-loop and renderer
+coordination.
 These are wall-clock measurements, not CPU utilization; nested regions and the
 main/render threads must not be summed. Asset extraction between the main and
 render worlds is outside `render_schedule`. Ignore startup/shader warmup spikes.
@@ -599,7 +605,9 @@ command-encoding and GPU times in milliseconds. GPU timings require backend
 support (Vulkan/DX12); other backends may supply only CPU timings. Spans can nest,
 so their times must not be added together. These are render-pass timings, not
 total CPU frame time. Profiling adds query/readback overhead and is disabled
-without that debug log filter. The ordinary FPS counter stays visible either way.
+without that debug log filter. To collect wall-clock phases without GPU queries
+and readbacks, use `RUST_LOG=info,nfm_game::display::performance::cpu=debug` instead.
+The ordinary FPS counter stays visible either way.
 Compare the menu and race, and compare fullscreen with a smaller window to check
 whether pixel cost is the limiting factor before changing render quality.
 
