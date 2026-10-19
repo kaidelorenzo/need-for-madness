@@ -181,8 +181,9 @@ surface loops stop while the result remains visible. Online races disable drivin
 only after the result is confirmed (and server-verified in authoritative mode);
 network delivery continues so all clients can finish reconciling. The end screen
 shows the confirmed final standings, including nicknames and finish/waste status;
-use the mouse wheel to scroll larger rosters. Opponents have fading nameplates
-with paint-color accents; navigation, spectating and winner messages use the
+use the mouse wheel to scroll larger rosters. Human opponents have fading
+nameplates with paint-color accents; bots only show them when another bot uses
+the same car model. Navigation, spectating and winner messages use the
 same shared names. After your car
 is confirmed wasted, the camera follows whoever is in first place, updating as
 the leader changes. Escape and fullscreen controls remain available.
