@@ -76,7 +76,7 @@ pub struct Display {
     pub width: u32,
     pub height: u32,
     pub fullscreen: bool,
-    /// Optical zoom independent of OS pixel density, 0.5..2.
+    /// Additional optical zoom multiplied by OS scaling, 0.5..2.
     pub camera_zoom: f32,
     pub camera_view: CameraView,
 }

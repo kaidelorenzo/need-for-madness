@@ -6,6 +6,7 @@
 use super::{camera_shake::ImpactShake, interpolated_position};
 use crate::race::Race;
 use bevy::prelude::*;
+use bevy::window::PrimaryWindow;
 use nfm_config::CameraView;
 use nfm_sim::race::{LEGACY_UPDATES_PER_SECOND, PlayerId};
 
@@ -30,14 +31,36 @@ impl Default for CameraSettings {
     }
 }
 impl CameraSettings {
-    pub(super) fn vertical_fov(&self) -> f32 {
-        2.0 * ((ORIGINAL_VIEWPORT_HEIGHT / 2.0) / (ORIGINAL_FOCAL_LENGTH * self.zoom)).atan()
+    pub(super) fn vertical_fov(&self, scale_factor: f32) -> f32 {
+        let zoom = self.zoom * scale_factor;
+        2.0 * ((ORIGINAL_VIEWPORT_HEIGHT / 2.0) / (ORIGINAL_FOCAL_LENGTH * zoom)).atan()
     }
     pub(super) fn label(&self) -> &'static str {
         match self.view {
             CameraView::Chase => "Chase",
             CameraView::Orbit => "Orbit",
             CameraView::Trackside => "Trackside",
+        }
+    }
+}
+
+/// Apply OS scaling before Bevy computes this frame's projection and UI positions.
+/// Keep camera distance/pose unchanged: scaling is optical, local to presentation.
+pub(super) fn scale_projection(
+    settings: Res<CameraSettings>,
+    windows: Query<&Window, With<PrimaryWindow>>,
+    mut projections: Query<&mut Projection, With<RaceCamera>>,
+) {
+    let scale_factor = windows.single().map_or(1.0, Window::scale_factor);
+    let fov = settings.vertical_fov(scale_factor);
+    for mut projection in &mut projections {
+        if let Projection::Perspective(current) = &*projection
+            && current.fov.to_bits() != fov.to_bits()
+        {
+            *projection = Projection::Perspective(PerspectiveProjection {
+                fov,
+                ..current.clone()
+            });
         }
     }
 }

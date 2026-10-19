@@ -238,7 +238,7 @@ each client:
 width = 1280
 height = 720
 fullscreen = false
-camera_zoom = 1.0 # 0.5..2; larger values zoom in.
+camera_zoom = 1.0 # 0.5..2; additional zoom on top of system scaling.
 camera_view = "chase" # "chase", "orbit", or "trackside"; V cycles at runtime.
 ```
 
@@ -270,13 +270,17 @@ and render-surface reconfiguration. The frame time reported at resize is the
 previous frame's interval, not a measurement of GPU presentation or compositor
 animation. Visual confirmation on the affected desktop is still needed.
 
-The 3D view already fills the window: car sizes scale with viewport height and
-the camera adapts its horizontal field of view to the aspect ratio. DPI scaling
-changes pixel density, not the portion of the world you can see. `camera_zoom`
-is a separate optical setting: 1.0 preserves the original camera's roughly
-59-degree vertical field of view, and 2.0 doubles projected object size. This
-affects neither camera chase motion nor physics, and has the same meaning on
-every platform.
+The 3D view fills the window and follows the operating system's scaling setting,
+like the UI. Effective optical zoom is **system scale × `camera_zoom`**: at 200%
+scaling, `camera_zoom = 1.0` makes objects twice as large at the same physical
+viewport size. Zoom narrows the field of view while preserving the camera pose.
+At 100% scaling, `camera_zoom = 1.0` preserves the original camera's roughly
+59-degree vertical field of view. Set `camera_zoom = 0.5` to offset 200% scaling,
+or increase it for additional magnification. Changes in system scale, including
+moving between monitors, update the projection before camera calculations and
+UI layout in the same frame. Window aspect ratio and pixel resolution still
+control viewport framing independently. This policy applies to every camera
+view and affects neither physics nor network state.
 
 ## Camera views
 

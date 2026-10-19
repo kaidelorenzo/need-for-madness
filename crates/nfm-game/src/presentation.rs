@@ -95,6 +95,10 @@ impl Plugin for PresentationPlugin {
         // updates camera projection in PostUpdate, after our camera motion.
         app.add_systems(
             PostUpdate,
+            camera::scale_projection.before(bevy::camera::CameraUpdateSystems),
+        );
+        app.add_systems(
+            PostUpdate,
             (navigation::update, nameplates::update)
                 .after(bevy::camera::CameraUpdateSystems)
                 .before(bevy::ui::UiSystems::Prepare)
@@ -168,7 +172,6 @@ pub(super) fn setup(
     mut meshes: ResMut<Assets<Mesh>>,
     mut materials: ResMut<Assets<StandardMaterial>>,
     track: Res<Track>,
-    camera_settings: Res<CameraSettings>,
 ) {
     let sky = nfm_sim::scenery::snapped_color(track.sky, track.scenery.color_snap);
     commands.insert_resource(ClearColor(Color::srgb_u8(sky[0], sky[1], sky[2])));
@@ -187,10 +190,6 @@ pub(super) fn setup(
     ));
     commands.spawn((
         Camera3d::default(),
-        Projection::Perspective(PerspectiveProjection {
-            fov: camera_settings.vertical_fov(),
-            ..default()
-        }),
         // Keep scene lighting in a floating-point target until the display transform.
         Hdr,
         Tonemapping::AgX,
@@ -2371,14 +2370,14 @@ mod tests {
     }
 
     #[test]
-    fn viewport_density_and_aspect_preserve_vertical_gameplay_framing() {
+    fn viewport_resolution_and_aspect_preserve_vertical_gameplay_framing() {
         use bevy::{camera::CameraProjection, prelude::*};
         let mut projection = PerspectiveProjection {
             fov: CameraSettings {
                 zoom: 1.0,
                 ..Default::default()
             }
-            .vertical_fov(),
+            .vertical_fov(1.0),
             ..default()
         };
         let point = Vec3::new(1.0, 1.0, -10.0);
@@ -2398,16 +2397,27 @@ mod tests {
             zoom: 1.0,
             ..Default::default()
         }
-        .vertical_fov();
+        .vertical_fov(1.0);
         let original = 2.0 * (225.0_f32 / 400.0).atan();
         assert!((base - original).abs() < 1e-6);
-        for zoom in [0.5, 1.0, 1.5, 2.0] {
+        for (zoom, scale) in [
+            (0.5, 1.0),
+            (1.0, 1.0),
+            (1.5, 1.0),
+            (2.0, 1.0),
+            (1.0, 1.25),
+            (1.0, 1.5),
+            (1.0, 2.0),
+            (1.0, 3.0),
+            (0.5, 2.0),
+            (1.5, 2.0),
+        ] {
             let fov = CameraSettings {
                 zoom,
                 ..Default::default()
             }
-            .vertical_fov();
-            assert!(((base / 2.0).tan() / (fov / 2.0).tan() - zoom).abs() < 1e-6);
+            .vertical_fov(scale);
+            assert!(((base / 2.0).tan() / (fov / 2.0).tan() - zoom * scale).abs() < 1e-6);
         }
     }
 }
