@@ -1,27 +1,8 @@
 //! Keyboard shortcuts and a passive menu overlay.
 use super::{Action, Page, PreviewStatus, Selection, preview::Scene};
-use crate::{presentation::AuxiliaryHud, race::RacePhase};
+use crate::{content::CAR_LABELS, presentation::AuxiliaryHud, race::RacePhase};
 use bevy::prelude::*;
 
-// Original CarDefine.names, in the built-in model slot order.
-const CAR_LABELS: [&str; 16] = [
-    "Tornado Shark",
-    "Formula 7",
-    "Wow Caninaro",
-    "La Vita Crab",
-    "Nimi",
-    "MAX Revenge",
-    "Lead Oxide",
-    "Kool Kat",
-    "Drifter X",
-    "Sword of Justice",
-    "High Rider",
-    "EL KING",
-    "Mighty Eight",
-    "M A S H E E N",
-    "Radical One",
-    "DR Monstaa",
-];
 const GOLD: Color = Color::srgb(1.0, 0.78, 0.23);
 #[derive(Component)]
 pub(super) enum Label {

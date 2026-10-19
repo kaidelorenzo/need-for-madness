@@ -1,8 +1,8 @@
 //! A local camera-relative compass. Target selection never affects driving.
 mod route;
 use super::{AuxiliaryHud, CameraSettings, RaceCamera, world_position};
-use crate::race::Race;
-use bevy::prelude::*;
+use crate::race::{Race, RaceSettings};
+use bevy::{ecs::system::SystemParam, prelude::*};
 use nfm_config::Navigation;
 use nfm_sim::race::{CarSnapshot, Track};
 
@@ -17,6 +17,16 @@ impl NavigationSettings {
     pub(crate) fn new(mode: Navigation) -> Self {
         Self { mode, ..default() }
     }
+}
+const ROUTE_COLOR: Color = Color::srgb(1.0, 0.82, 0.2);
+const CAR_COLOR: Color = Color::srgb(0.2, 0.6, 1.0);
+#[derive(Component)]
+struct ArrowPart;
+#[derive(SystemParam)]
+pub(super) struct Visuals<'w, 's> {
+    arrows: Query<'w, 's, (&'static mut UiTransform, &'static mut Visibility), With<Arrow>>,
+    labels: Query<'w, 's, &'static mut Text, With<Label>>,
+    colors: Query<'w, 's, &'static mut BackgroundColor, With<ArrowPart>>,
 }
 #[derive(Component)]
 pub(super) struct Arrow;
@@ -56,6 +66,7 @@ pub(super) fn spawn(commands: &mut Commands) {
                         (22, 4, 48, 0.0),
                     ] {
                         arrow.spawn((
+                            ArrowPart,
                             Node {
                                 position_type: PositionType::Absolute,
                                 left: px(left),
@@ -65,7 +76,7 @@ pub(super) fn spawn(commands: &mut Commands) {
                                 ..default()
                             },
                             UiTransform::from_rotation(Rot2::degrees(angle)),
-                            BackgroundColor(Color::srgb(1.0, 0.82, 0.2)),
+                            BackgroundColor(ROUTE_COLOR),
                         ));
                     }
                 });
@@ -121,8 +132,8 @@ pub(super) fn update(
     keys: Res<ButtonInput<KeyCode>>,
     settings: (ResMut<NavigationSettings>, Res<CameraSettings>),
     camera: Query<&Transform, With<RaceCamera>>,
-    mut arrows: Query<(&mut UiTransform, &mut Visibility), With<Arrow>>,
-    mut labels: Query<&mut Text, With<Label>>,
+    roster: Option<Res<RaceSettings>>,
+    mut visuals: Visuals,
 ) {
     let (mut settings, view) = settings;
     if !race.local_wasted() && keys.just_pressed(KeyCode::Tab) {
@@ -162,16 +173,31 @@ pub(super) fn update(
                 (
                     Vec3::from_array(race.current.cars[index].continuous_world_position())
                         * super::LEGACY_SCALE,
-                    race.definition
-                        .label(race.current.cars[index].id)
-                        .to_owned(),
+                    super::identity::target_label(
+                        &race.definition,
+                        index,
+                        roster.as_ref().and_then(|settings| {
+                            let cars = &settings.options.cars;
+                            cars.get(if cars.len() == 1 { 0 } else { index })
+                                .map(String::as_str)
+                        }),
+                    )
+                    .to_owned(),
                 )
             })
         }
         Navigation::Off => None,
     };
     let target = target.zip(camera.single().ok());
-    for (mut transform, mut visibility) in &mut arrows {
+    let color = if settings.mode == Navigation::Opponent {
+        CAR_COLOR
+    } else {
+        ROUTE_COLOR
+    };
+    for mut part in &mut visuals.colors {
+        part.set_if_neq(BackgroundColor(color));
+    }
+    for (mut transform, mut visibility) in &mut visuals.arrows {
         *visibility = if target.is_some() {
             Visibility::Inherited
         } else {
@@ -181,7 +207,7 @@ pub(super) fn update(
             transform.rotation = Rot2::radians(bearing(pose, *position - origin));
         }
     }
-    for mut label in &mut labels {
+    for mut label in &mut visuals.labels {
         let mode = match settings.mode {
             Navigation::Checkpoint => "Route",
             Navigation::Opponent => "Nearest car",
@@ -219,7 +245,11 @@ mod tests {
         use bevy::ecs::system::RunSystemOnce;
         use nfm_sim::{definition::RaceDefinition, race::Simulation, roster::PlayerCount};
         use std::sync::Arc;
-        let definition = Arc::new(RaceDefinition::practice(PlayerCount::new(2).unwrap()));
+        let definition = Arc::new(
+            RaceDefinition::practice(PlayerCount::new(2).unwrap())
+                .with_bots(1)
+                .unwrap(),
+        );
         let simulation = Simulation::from_definition(&definition);
         let snapshot = simulation.snapshot();
         let mut world = World::new();
@@ -230,6 +260,10 @@ mod tests {
             definition,
             error: None,
             start: StartSequence::Running,
+        });
+        world.insert_resource(RaceSettings {
+            options: nfm_content::RaceOptions::default(),
+            humans: PlayerCount::default(),
         });
         world.insert_resource(Track::default());
         world.insert_resource(CameraSettings::default());
@@ -242,6 +276,7 @@ mod tests {
             .spawn((Arrow, UiTransform::default(), Visibility::Hidden))
             .id();
         let label = world.spawn((Label, Text::default())).id();
+        let part = world.spawn((ArrowPart, BackgroundColor(ROUTE_COLOR))).id();
         for yaw in [0.0, 1.0, 2.0, 3.0] {
             world.get_mut::<Transform>(camera).unwrap().rotation = Quat::from_rotation_y(yaw);
             world.run_system_once(update).unwrap();
@@ -257,12 +292,20 @@ mod tests {
                     .contains("Nearest car · Tab")
             );
         }
+        assert!(world.get::<Text>(label).unwrap().contains("Tornado Shark"));
+        assert_eq!(world.get::<BackgroundColor>(part).unwrap().0, CAR_COLOR);
         for mode in ["Navigation off · Tab", "Route · Tab", "Nearest car · Tab"] {
             let mut keys = world.resource_mut::<ButtonInput<KeyCode>>();
             keys.reset_all();
             keys.press(KeyCode::Tab);
             world.run_system_once(update).unwrap();
             assert!(world.get::<Text>(label).unwrap().starts_with(mode));
+            let expected = if mode.starts_with("Nearest car") {
+                CAR_COLOR
+            } else {
+                ROUTE_COLOR
+            };
+            assert_eq!(world.get::<BackgroundColor>(part).unwrap().0, expected);
         }
         world.resource_mut::<Race>().current.cars[0].physics.dest = true;
         let mut keys = world.resource_mut::<ButtonInput<KeyCode>>();

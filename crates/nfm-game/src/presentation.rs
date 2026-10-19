@@ -5,6 +5,7 @@
 mod camera;
 mod camera_shake;
 pub(super) use camera::{CameraSettings, RaceCamera, follow_transform};
+mod identity;
 mod nameplates;
 mod navigation;
 mod power;

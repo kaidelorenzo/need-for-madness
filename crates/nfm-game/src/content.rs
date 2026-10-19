@@ -23,6 +23,38 @@ use std::{
     sync::Arc,
 };
 
+// Original CarDefine.names, in the built-in model slot order.
+pub(crate) const CAR_LABELS: [&str; 16] = [
+    "Tornado Shark",
+    "Formula 7",
+    "Wow Caninaro",
+    "La Vita Crab",
+    "Nimi",
+    "MAX Revenge",
+    "Lead Oxide",
+    "Kool Kat",
+    "Drifter X",
+    "Sword of Justice",
+    "High Rider",
+    "EL KING",
+    "Mighty Eight",
+    "M A S H E E N",
+    "Radical One",
+    "DR Monstaa",
+];
+/// Original display names, with a readable stem for custom model paths.
+pub(crate) fn car_label(key: &str) -> &str {
+    CAR_NAMES.iter().position(|&name| name == key).map_or_else(
+        || {
+            Path::new(key)
+                .file_stem()
+                .and_then(|stem| stem.to_str())
+                .unwrap_or(key)
+        },
+        |index| CAR_LABELS[index],
+    )
+}
+
 #[derive(Asset, TypePath)]
 pub(super) struct CarAsset(pub Arc<CarDefinition>);
 #[derive(Asset, TypePath)]

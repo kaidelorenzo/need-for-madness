@@ -598,7 +598,10 @@ made.
 While your car is alive, `Tab` cycles **Route → Nearest car → Off**; the label
 beside the arrow shows the mode and key reminder. After you are wasted, Tab
 cycles camera subjects instead and leaves navigation in its current mode. The arrow keeps a constant size in logical pixels,
-independent of target visibility and bearing. The camera-relative arrow points
+independent of target visibility and bearing. Route arrows are gold; car-targeting
+arrows are blue. Unique bot models are named directly (for example, “Tornado
+Shark”); duplicate bot models retain their bot names, and humans retain their
+nicknames. The camera-relative arrow points
 along the authored race route toward the next required checkpoint, or at the
 closest surviving opponent (including bots), with a label and distance in world
 metres. Route guidance looks two waypoints ahead within the current checkpoint

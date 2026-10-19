@@ -1,11 +1,9 @@
 //! Screen-space identities follow rendered cars; no names live in rollback state.
+use super::identity::needs_nameplate;
 use super::{AuxiliaryHud, CameraSettings, CarVisual, RaceCamera};
 use crate::race::Race;
 use bevy::prelude::*;
-use nfm_sim::{
-    definition::{Driver, RaceDefinition},
-    race::PlayerId,
-};
+use nfm_sim::race::PlayerId;
 
 #[derive(Component)]
 pub(super) struct Nameplate {
@@ -64,25 +62,6 @@ pub(super) fn spawn(mut commands: Commands, race: Res<Race>, cars: Query<(Entity
             Visibility::Hidden,
         ));
     }
-}
-
-// Human identities remain useful online. Bots only need a label when another
-// bot uses the same car artwork; paint overrides do not change model identity.
-fn needs_nameplate(race: &RaceDefinition, slot: usize) -> bool {
-    if race.drivers()[slot] == Driver::Human {
-        return true;
-    }
-    let model = race.cars()[slot].model();
-    race.cars()
-        .iter()
-        .zip(race.drivers())
-        .enumerate()
-        .any(|(other, (car, driver))| {
-            other != slot
-                && *driver == Driver::Ai
-                && car.model().polygons() == model.polygons()
-                && car.model().wheels() == model.wheels()
-        })
 }
 
 type Plates<'w, 's> = Query<
@@ -223,43 +202,6 @@ mod tests {
             ))
             .id();
         (app, window, camera, plate)
-    }
-
-    #[test]
-    fn bot_labels_only_disambiguate_duplicate_bot_models() {
-        let catalog = nfm_content::Catalog::embedded();
-        let tornado = catalog.car("2000tornados").unwrap();
-        let formula = catalog.car("formula7").unwrap();
-        let unique = RaceDefinition::new(
-            Track::default(),
-            vec![tornado.clone(), tornado.clone(), formula.clone()],
-            0,
-        )
-        .unwrap()
-        .with_bots(2)
-        .unwrap();
-        assert!(needs_nameplate(&unique, 0));
-        assert!(
-            !needs_nameplate(&unique, 1),
-            "matching the human car alone needs no bot label"
-        );
-        assert!(!needs_nameplate(&unique, 2));
-        let duplicates = RaceDefinition::new(
-            Track::default(),
-            vec![formula, tornado, catalog.car("2000tornados").unwrap()],
-            0,
-        )
-        .unwrap()
-        .with_bots(2)
-        .unwrap()
-        .with_paint(&[nfm_sim::definition::CarPaint {
-            primary: Some([255, 0, 0]),
-            secondary: None,
-        }])
-        .unwrap();
-        assert!(needs_nameplate(&duplicates, 0));
-        assert!(needs_nameplate(&duplicates, 1));
-        assert!(needs_nameplate(&duplicates, 2));
     }
 
     #[test]
