@@ -95,7 +95,7 @@ mod tests {
         }
     }
     #[test]
-    fn advanced_driver_keeps_throttle_at_speed_and_skids_instead_of_corner_braking() {
+    fn advanced_driver_keeps_throttle_and_uses_ordinary_steering_through_turns() {
         let me = observation();
         let track = Track {
             trackers: vec![],
@@ -105,16 +105,21 @@ mod tests {
         let straight = run(&me, &track, goal);
         assert!(straight.pressed(Input::UP));
         assert!(!straight.pressed(Input::DOWN | Input::HANDBRAKE));
-        let corner = run(
-            &me,
-            &track,
-            DriveGoal {
-                target: [-10_000, 0, -10_000],
-                ..goal
-            },
-        );
-        assert!(corner.pressed(Input::UP) && corner.pressed(Input::HANDBRAKE));
-        assert!(!corner.pressed(Input::DOWN));
+        for target in [
+            [-10_000, 0, -10_000],
+            [-10_000, 0, 0],
+            [-10_000, 0, 10_000],
+            [10_000, 0, 0],
+        ] {
+            let corner = run(&me, &track, DriveGoal { target, ..goal });
+            assert!(corner.pressed(Input::UP));
+            assert!(corner.pressed(if target[0] < 0 {
+                Input::LEFT
+            } else {
+                Input::RIGHT
+            }));
+            assert!(!corner.pressed(Input::DOWN | Input::HANDBRAKE));
+        }
     }
     #[test]
     fn blocked_lookahead_brakes_for_distance_instead_of_stopping_immediately() {

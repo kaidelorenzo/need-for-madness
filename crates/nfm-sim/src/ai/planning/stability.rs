@@ -3,7 +3,8 @@ use super::{Context, Plan};
 use crate::ai::{config::Stability, heading_error};
 pub(super) fn apply(ctx: &Context<'_>, config: &Stability, plan: &mut Plan) {
     let error = heading_error(ctx.me.pose, plan.target);
-    if ctx.me.speed.abs() >= f32::from(config.handbrake_min_speed)
+    if config.handbrake_turns
+        && ctx.me.speed.abs() >= f32::from(config.handbrake_min_speed)
         && error.unsigned_abs() >= u32::from(config.handbrake_angle)
     {
         plan.handbrake = true;

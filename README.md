@@ -86,7 +86,7 @@ advancing physics.
 Menu races use one human and six randomly selected, distinct AI cars at 120 Hz,
 with their original colors and no networking. All six use the advanced racing
 profile: repair seeking, full-throttle driving, traffic/wall planning,
-handbrake turns, recovery, and chained stunts whenever power is below the
+ordinary steering with slip countersteering, recovery, and chained stunts whenever power is below the
 maximum of 98. Traffic and imminent obstacles can still require braking. The finalized lineup persists on
 race restart. Dedicated
 [solo](examples/races/solo.toml) and [AI race](examples/races/offline.toml) configs also run locally;

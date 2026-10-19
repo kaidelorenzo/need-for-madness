@@ -259,6 +259,8 @@ impl Default for Obstacles {
 pub struct Stability {
     /// Percentage of sideways motion to countersteer, 0..100.
     pub countersteer: u8,
+    /// Allow ground handbrake turns independently of slip countersteering.
+    pub handbrake_turns: bool,
     pub handbrake_angle: u16,
     pub handbrake_min_speed: u16,
 }
@@ -266,6 +268,7 @@ impl Default for Stability {
     fn default() -> Self {
         Self {
             countersteer: 35,
+            handbrake_turns: true,
             handbrake_angle: 75,
             handbrake_min_speed: 80,
         }
@@ -337,7 +340,7 @@ impl Profile {
                             ..Traffic::default()
                         }),
                         DrivingPolicy::Stability(Stability {
-                            handbrake_angle: 35,
+                            handbrake_turns: false,
                             ..Stability::default()
                         }),
                         DrivingPolicy::Obstacles(Obstacles::default()),

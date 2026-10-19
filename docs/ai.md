@@ -32,8 +32,9 @@ uses ordinary controls and has no combat detours or physics bonuses. Explicit
 configs retain their chosen profiles and ordinary defaults.
 
 The advanced racer requests the car's full straight-line speed, keeps throttle
-applied at that speed, and uses handbrake turns above 35 degrees of heading
-error instead of a low corner-speed target. It attempts safe stunts whenever
+applied at that speed, and uses ordinary left/right steering with slip
+countersteering. Automatic ground handbrake turns are disabled for this preset.
+It attempts safe stunts whenever
 power is below the physics maximum of 98. Full power must still be earned by
 landing tricks; it is never granted by the controller. The optional `corners`
 planner remains available for profiles that deliberately brake for turns.
@@ -199,7 +200,7 @@ Nearby repair rings and sharply misaligned targets use corner speed.
 | `corners` | `braking` 4, `preview_angle` 25°. Looks beyond the immediate route target and computes a braking envelope before bends; `slow_distance` reserves approach room. The braking value is an estimate, not a change to the car's brakes. |
 | `traffic` | `horizon_ms` 750 (1–3000), `clearance` 240, `pass_offset` 600. Predicts closest approach from relative motion, chooses the nearest conflict, creates a bounded passing target and limits closing speed while entering the passing lane. Equal-side choices use stable roster slots. |
 | `obstacles` | `horizon_ms` 1000 (1–3000), `clearance` 180, `avoidance_angle` 35°. Sweeps a footprint-expanded segment against vertical track collision volumes. Tries turns of the configured angle and twice that angle (capped at 80°); stops when neither side is locally clear. Allows escape from an inflated safety skin. Ramps are not treated as walls. |
-| `stability` | `countersteer` 35% (0–100), `handbrake_angle` 75°, `handbrake_min_speed` 80. Optional sideways-velocity compensation and handbrake turns. Place before obstacles to check the corrected path. |
+| `stability` | `countersteer` 35% (0–100), `handbrake_turns` true (false in the advanced racer), `handbrake_angle` 75°, `handbrake_min_speed` 80. Optional sideways-velocity compensation and handbrake turns. Place before obstacles to check the corrected path. |
 
 ## Ownership and extension
 

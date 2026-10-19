@@ -19,7 +19,7 @@ controllers = [
     { kind = "stunts", power_below = 98, max_maneuvers = 2, maneuvers = ["roll_left", "back_flip"] },
     { kind = "drive", cruise_speed = 500, corner_speed = 500, slow_distance = 1200, steering_deadzone = 3, policies = [
         { kind = "traffic", horizon_ms = 1000 },
-        { kind = "stability", countersteer = 35, handbrake_angle = 35 },
+        { kind = "stability", countersteer = 35, handbrake_turns = false },
         { kind = "obstacles" },
     ] },
 ]
