@@ -279,6 +279,11 @@ monitor switching still need native verification.
 
 The resizable window defaults to **1280×720 logical pixels**, with no aspect-ratio
 lock or letterboxing. The perspective camera adapts to the current window size.
+A persistent top-right counter shows smoothed render FPS and frame time in
+milliseconds, refreshed ten times per second in the menu and during races.
+Rendering uses FIFO VSync with a requested maximum frame latency of one; physics
+retains its independently configured tick rate. FreeSync/variable refresh depends
+on monitor, driver, and desktop support and settings.
 `F11` toggles borderless fullscreen on the current monitor at its desktop
 resolution. Initial fullscreen uses the primary monitor. Settings are local to
 each client:

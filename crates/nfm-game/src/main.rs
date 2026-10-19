@@ -46,6 +46,8 @@ fn main() -> Result<AppExit, Box<dyn std::error::Error>> {
             title: "Need for Madness".into(),
             resolution: (display.width, display.height).into(),
             mode: display::window_mode(display.fullscreen, bevy::window::MonitorSelection::Primary),
+            // Tear-free presentation paced by the display, independent of physics.
+            present_mode: bevy::window::PresentMode::Fifo,
             // Avoid a queue of old-size frames during fullscreen/resize changes.
             desired_maximum_frame_latency: std::num::NonZero::new(1),
             ..default()

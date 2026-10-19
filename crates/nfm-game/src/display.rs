@@ -1,6 +1,7 @@
 //! Window policy is local presentation. Bevy/winit tracks the OS scale factor;
 //! UI dimensions and minimum size are logical pixels, never physical pixels.
 #![allow(clippy::needless_pass_by_value)]
+mod performance;
 use crate::presentation::{AuxiliaryHud, CountdownHud, RaceCamera, RaceHud};
 use bevy::{
     camera::ClearColorConfig,
@@ -22,7 +23,14 @@ pub(super) fn window_mode(fullscreen: bool, monitor: MonitorSelection) -> Window
 pub(super) struct DisplayPlugin;
 impl Plugin for DisplayPlugin {
     fn build(&self, app: &mut App) {
-        app.add_systems(Startup, setup)
+        app.add_plugins(bevy::diagnostic::FrameTimeDiagnosticsPlugin::default())
+            .add_systems(Startup, (setup, performance::setup))
+            .add_systems(
+                Update,
+                performance::update.run_if(bevy::time::common_conditions::on_real_timer(
+                    std::time::Duration::from_millis(100),
+                )),
+            )
             .add_systems(Update, toggle_fullscreen)
             .add_systems(
                 PostUpdate,
