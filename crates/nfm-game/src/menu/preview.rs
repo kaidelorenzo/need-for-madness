@@ -108,21 +108,17 @@ pub(super) fn load(
             commands.entity(scene.root).despawn();
         }
         let root = presentation::spawn_world(&mut commands, &mut meshes, &mut materials, track);
-
         let camera = presentation::spawn_camera(&mut commands, track);
-        // A whole-track overview needs a longer view than a driving camera;
-        // authored near-ground fog would obscure the entire preview.
-        commands
-            .entity(camera)
-            .remove::<bevy::pbr::DistanceFog>()
-            .insert((
-                ChildOf(root),
-                PreviewCamera,
-                Projection::Perspective(PerspectiveProjection {
-                    far: 20_000.0,
-                    ..default()
-                }),
-            ));
+        // The overview uses a longer far plane; camera travel also blends the
+        // fog range back to the authored driving atmosphere before handoff.
+        commands.entity(camera).insert((
+            ChildOf(root),
+            PreviewCamera,
+            Projection::Perspective(PerspectiveProjection {
+                far: 20_000.0,
+                ..default()
+            }),
+        ));
         (root, camera)
     };
     let car_entity = presentation::spawn_car(
@@ -140,13 +136,13 @@ pub(super) fn load(
         camera,
         car: car_entity,
         title: track.name.clone(),
-        framing: framing(track, snapshot, car.0.model().max_radius()),
+        framing: framing(track, snapshot),
     });
     commands.insert_resource(track.clone());
     commands.remove_resource::<Pending>();
     *status = PreviewStatus::Ready;
 }
-fn framing(track: &Track, car: &nfm_sim::race::CarSnapshot, radius: i32) -> Framing {
+fn framing(track: &Track, car: &nfm_sim::race::CarSnapshot) -> Framing {
     let points = track.route.iter().map(|point| {
         let [x, y, z] = nfm_sim::world::position(point.position);
         Vec3::new(x as f32, y as f32, z as f32) * 0.01
@@ -158,7 +154,9 @@ fn framing(track: &Track, car: &nfm_sim::race::CarSnapshot, radius: i32) -> Fram
     let pose = car.world_pose();
     let position = Vec3::from_array(pose.position) * 0.01;
     let heading = Quat::from_rotation_y(pose.yaw.to_radians());
-    let distance = (radius as f32 * 0.03).max(6.0);
+    // A fixed grid anchor and orbit fit all built-in cars. Model suspension
+    // heights and bounding radii must not move the selection camera.
+    let distance = 9.0;
     Framing {
         center: if min.is_finite() {
             (min + max) * 0.5
@@ -170,7 +168,7 @@ fn framing(track: &Track, car: &nfm_sim::race::CarSnapshot, radius: i32) -> Fram
         } else {
             35.0
         },
-        car_focus: position - Vec3::Y * 0.5,
+        car_focus: Vec3::new(position.x, 0.7, position.z),
         start: presentation::follow_transform(position, car.world_motion_yaw().to_radians()),
         car_offset: heading * Vec3::new(-distance * 0.65, distance * 0.4 + 0.5, -distance),
     }

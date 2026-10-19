@@ -3,6 +3,7 @@ use crate::{
     content::{ContentPlugin, ContentSourcesPlugin},
     race::Race,
 };
+use bevy::ecs::system::RunSystemOnce;
 use std::time::{Duration, Instant};
 
 fn app() -> App {
@@ -53,7 +54,7 @@ fn action(app: &mut App, action: Action) {
     app.update();
 }
 #[test]
-fn choices_wrap_independently_and_preserve_bot_choices() {
+fn choices_wrap_independently_and_launch_with_six_distinct_original_color_opponents() {
     let mut selection = Selection::default();
     selection.cycle(Page::Tracks, false);
     assert_eq!(selection.stage, 31);
@@ -68,8 +69,23 @@ fn choices_wrap_independently_and_preserve_bot_choices() {
     };
     let options = selection.options(&race);
     assert_eq!(options.cars[0], CAR_NAMES[15]);
-    assert_eq!(options.cars[1], race.cars[1]);
-    assert_eq!(options.bots, 1);
+    assert_eq!(options.bots, 6);
+    assert_eq!(options.cars.len(), 7);
+    assert_eq!(
+        options
+            .cars
+            .iter()
+            .collect::<std::collections::HashSet<_>>()
+            .len(),
+        7
+    );
+    assert!(
+        options
+            .cars
+            .iter()
+            .all(|car| CAR_NAMES.contains(&car.as_str()))
+    );
+    assert_eq!(options.paint.len(), 0);
 }
 #[test]
 fn browsing_loads_real_content_without_starting_physics_and_launch_waits_for_descent() {
@@ -80,6 +96,15 @@ fn browsing_loads_real_content_without_starting_physics_and_launch_waits_for_des
         RacePhase::Menu
     );
     assert!(!app.world().contains_resource::<Race>());
+    let mut scenery = app
+        .world_mut()
+        .query_filtered::<&Visibility, With<crate::presentation::OverviewScenery>>();
+    assert!(scenery.iter(app.world()).count() > 0);
+    assert!(
+        scenery
+            .iter(app.world())
+            .all(|visibility| *visibility == Visibility::Hidden)
+    );
     let first_root = app.world().resource::<preview::Scene>().root;
     action(&mut app, Action::Next);
     wait(&mut app, ready);
@@ -91,6 +116,7 @@ fn browsing_loads_real_content_without_starting_physics_and_launch_waits_for_des
         app.update();
     }
     let car_before = app.world().resource::<preview::Scene>().car;
+    let framing_before = app.world().resource::<preview::Scene>().framing;
     action(&mut app, Action::Next);
     wait(&mut app, ready);
     let scene = app.world().resource::<preview::Scene>();
@@ -99,6 +125,8 @@ fn browsing_loads_real_content_without_starting_physics_and_launch_waits_for_des
         "car changes retain track geometry"
     );
     assert_ne!(scene.car, car_before);
+    assert_eq!(scene.framing.car_focus, framing_before.car_focus);
+    assert_eq!(scene.framing.car_offset, framing_before.car_offset);
     assert!(app.world().get_entity(car_before).is_err());
     assert!(!app.world().contains_resource::<Race>());
     action(&mut app, Action::Back);
@@ -128,10 +156,8 @@ fn browsing_loads_real_content_without_starting_physics_and_launch_waits_for_des
         race.definition.cars()[0].spec(),
         nfm_sim::car::BUILTIN_SPECS[1]
     );
-    assert_eq!(
-        race.definition.cars()[1].spec(),
-        nfm_sim::car::BUILTIN_SPECS[0]
-    );
+    assert_eq!(race.definition.players().get(), 7);
+    assert_eq!(race.definition.bot_count(), 6);
     let camera = app
         .world_mut()
         .query_filtered::<&Transform, With<crate::presentation::RaceCamera>>()
@@ -139,27 +165,46 @@ fn browsing_loads_real_content_without_starting_physics_and_launch_waits_for_des
         .unwrap();
     assert!(camera.translation.distance(start_pose.translation) < 0.001);
     assert!(camera.rotation.angle_between(start_pose.rotation) < 0.001);
+    for _ in 0..30 {
+        app.update();
+    }
+    let camera = app
+        .world_mut()
+        .query_filtered::<&Transform, With<crate::presentation::RaceCamera>>()
+        .single(app.world())
+        .unwrap();
+    assert!(
+        camera.translation.distance(start_pose.translation) < 0.001,
+        "countdown must retain the final menu view"
+    );
+    assert!(camera.rotation.angle_between(start_pose.rotation) < 0.001);
     assert!(!app.world().contains_resource::<Selection>());
     assert!(!app.world().contains_resource::<preview::Scene>());
     assert!(app.world().get_entity(stage_two_root).is_err());
 }
 
 #[test]
-fn native_buttons_dispatch_selection_and_failed_previews_cannot_launch() {
+fn keyboard_shortcuts_work_without_focus_and_failed_previews_cannot_launch() {
     let mut app = app();
     wait(&mut app, ready);
-    let select = app
-        .world_mut()
-        .query::<(Entity, &ui::MenuButton)>()
-        .iter(app.world())
-        .find(|(_, button)| button.0 == Action::SelectCar)
-        .unwrap()
-        .0;
     app.world_mut()
-        .trigger(bevy::ui_widgets::Activate { entity: select });
+        .resource_mut::<ButtonInput<KeyCode>>()
+        .press(KeyCode::KeyC);
+    app.world_mut().run_system_once(ui::input).unwrap();
     app.update();
     assert_eq!(*app.world().resource::<Page>(), Page::Cars);
-    action(&mut app, Action::Back);
+    app.world_mut()
+        .resource_mut::<ButtonInput<KeyCode>>()
+        .press(KeyCode::Tab);
+    app.world_mut().run_system_once(ui::input).unwrap();
+    app.update();
+    assert_eq!(*app.world().resource::<Page>(), Page::Cars);
+    app.world_mut()
+        .resource_mut::<ButtonInput<KeyCode>>()
+        .press(KeyCode::Enter);
+    app.world_mut().run_system_once(ui::input).unwrap();
+    app.update();
+    assert_eq!(*app.world().resource::<Page>(), Page::Tracks);
     app.world_mut().resource_mut::<Selection>().stage = 99;
     app.update();
     wait(&mut app, |world| {

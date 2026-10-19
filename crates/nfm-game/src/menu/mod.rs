@@ -14,8 +14,6 @@ pub(super) struct MenuPlugin;
 impl Plugin for MenuPlugin {
     fn build(&self, app: &mut App) {
         app.insert_state(RacePhase::Menu)
-            .add_plugins(bevy::input_focus::tab_navigation::TabNavigationPlugin)
-            .init_resource::<bevy::input_focus::InputFocus>()
             .init_resource::<Selection>()
             .init_resource::<Page>()
             .init_resource::<PreviewStatus>()
@@ -30,6 +28,7 @@ impl Plugin for MenuPlugin {
                     preview::request,
                     preview::load,
                     camera::update,
+                    camera::atmosphere,
                     ui::update,
                 )
                     .chain()
@@ -63,8 +62,20 @@ impl Selection {
     fn options(self, defaults: &nfm_content::RaceOptions) -> nfm_content::RaceOptions {
         let mut options = defaults.clone();
         options.stage = (self.stage + 1).to_string();
-        // The menu changes the human slot only; bot choices remain independent.
-        options.cars[0] = CAR_NAMES[self.car].into();
+        // Choose the lineup once at launch, outside the simulation RNG. The
+        // finalized roster is ordinary race data, including for restart/replay.
+        let mut opponents: Vec<_> = CAR_NAMES
+            .iter()
+            .enumerate()
+            .filter(|(index, _)| *index != self.car)
+            .map(|(_, name)| (*name).to_owned())
+            .collect();
+        fastrand::shuffle(&mut opponents);
+        options.cars = std::iter::once(CAR_NAMES[self.car].into())
+            .chain(opponents.into_iter().take(6))
+            .collect();
+        options.bots = 6;
+        options.paint.clear();
         options
     }
 }
@@ -143,8 +154,7 @@ fn apply(
         }
     }
 }
-fn cleanup(mut commands: Commands, mut focus: ResMut<bevy::input_focus::InputFocus>) {
-    focus.clear();
+fn cleanup(mut commands: Commands) {
     commands.remove_resource::<Selection>();
     commands.remove_resource::<Page>();
     commands.remove_resource::<PreviewStatus>();

@@ -73,7 +73,7 @@ fn main() -> Result<AppExit, Box<dyn std::error::Error>> {
 
 fn default_game_config() -> nfm_config::Config {
     let mut config = nfm_config::Config::default();
-    config.race.bots = 1;
+    config.race.bots = 6;
     config.race.tick_hz = 120;
     config
 }
@@ -81,13 +81,13 @@ fn default_game_config() -> nfm_config::Config {
 #[cfg(test)]
 mod tests {
     #[test]
-    fn no_config_game_has_one_ai_opponent() {
+    fn no_config_game_has_six_ai_opponents() {
         let config = super::default_game_config();
-        assert_eq!(config.race.bots, 1);
+        assert_eq!(config.race.bots, 6);
         assert_eq!(config.race.tick_hz, 120);
         let definition = config.race.selection().unwrap();
         assert_eq!(definition.humans().get(), 1);
-        assert_eq!(definition.bot_count(), 1);
-        assert_eq!(definition.players().get(), 2);
+        assert_eq!(definition.bot_count(), 6);
+        assert_eq!(definition.players().get(), 7);
     }
 }

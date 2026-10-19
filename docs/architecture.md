@@ -92,14 +92,28 @@ readers rooted at their selected parent directories.
 
 Without a config, `MenuPlugin` starts in `RacePhase::Menu` and owns local track
 and human-car choices. Configured launches begin at `Connecting` and bypass it.
-Native Bevy widgets and UI picking provide activation, disabled state and focus;
-arrow shortcuts feed the same action messages. Preview assets load asynchronously
+Keyboard shortcuts feed menu action messages; the overlay is passive and has no
+pointer picking or tab focus. Preview assets load asynchronously
 through the ordinary content loaders. Track changes replace a disposable scene
 hierarchy; car changes replace only its car hierarchy. `spawn_world`, `spawn_car`
-and the camera factory are shared with the race renderer.
+and the camera factory are shared with the race renderer. Generated boundary
+placements carry presentation metadata; the overview hides those objects,
+decorative models and mountains. Ground meshes continue their outer tiles beyond
+the view distance, without a separate backdrop or a rectangular color seam.
+This leaves collision geometry untouched. Java also suppresses decorative
+objects during track selection (`ContO.d`, `trk == 1`), but retains mountains;
+our high overview deliberately omits them.
 
-Menu camera travel and orbit use presentation time. Its starting-grid snapshot
-is constructed once per loaded choice and never advanced. There is no `Race`
+Menu camera travel and orbit use presentation time. Selection uses a fixed grid
+anchor and orbit distance for every car. Travel interpolates the focus and polar
+camera offset rather than moving through the track along a straight chord. The
+stage fog returns during descent before the preview/race camera handoff. Six
+opponents are sampled without replacement at launch, excluding the player's
+model, using a presentation-only RNG; the resolved roster uses authored paint
+and is retained as ordinary race data. No random draws enter physics while
+browsing.
+
+The starting-grid snapshot is constructed once per loaded choice and never advanced. There is no `Race`
 resource, networking, driving input or physics while browsing. Start first
 animates to the exact initial chase-camera pose, then enters the ordinary offline
 startup path. The final preview stays visible while race assets load and is

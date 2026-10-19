@@ -13,6 +13,8 @@ use crate::{
 use std::sync::Arc;
 #[derive(Clone, Debug)]
 pub struct PlacedObject {
+    /// Generated perimeter artwork; presentation can hide it in previews.
+    pub boundary: bool,
     pub model: Arc<Model>,
     pub position: [i32; 3],
     pub yaw: i32,
@@ -144,6 +146,7 @@ impl Track {
                     let (model, trackers) =
                         crate::pile::generate(seed, width, height, [x, 250, z], track.ground);
                     track.objects.push(PlacedObject {
+                        boundary: false,
                         model,
                         position: [x, 250, z],
                         yaw: 0,
@@ -321,6 +324,7 @@ impl Track {
                 .map(|tracker| transformed_tracker(tracker, position, yaw)),
         );
         self.objects.push(PlacedObject {
+            boundary: false,
             model,
             position,
             yaw,
@@ -342,6 +346,7 @@ impl Track {
                 [index * 4800 + start, 250 - model.geometry().grat, edge]
             };
             self.place(model.clone(), position, yaw);
+            self.objects.last_mut().expect("placed boundary").boundary = true;
         }
         let center = count * 4800 / 2 + start - 2400;
         self.trackers.push(Tracker {
@@ -463,6 +468,12 @@ mod tests {
             track.boundary(key, 2, 10_000, -2_000, &model);
             let boundary = track.trackers.last().unwrap();
             assert_eq!(boundary.damage, 1, "{key}");
+            assert!(track.objects.iter().all(|object| object.boundary));
+            track.place(model.clone(), [0, 250, 0], 0);
+            assert!(
+                !track.objects.last().unwrap().boundary,
+                "an authored wall remains ordinary track artwork"
+            );
         }
     }
 

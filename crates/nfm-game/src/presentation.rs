@@ -225,6 +225,13 @@ pub(super) fn setup(
 #[derive(Component)]
 struct StageVisual;
 
+/// Perimeter and decorative scenery omitted from the high menu overview.
+/// Java also hides decorative objects for `trk == 1`:
+/// <https://github.com/catb0t/need-for-madness-source/blob/f0874f99c6630085da1d57a51874f68a712a8908/ContO.java#L1333>.
+/// Omitting mountains and generated perimeter artwork is a presentation choice.
+#[derive(Component)]
+pub(super) struct OverviewScenery;
+
 /// One disposable hierarchy shared by race presentation and menu previews.
 pub(super) fn spawn_world(
     commands: &mut Commands,
@@ -347,7 +354,7 @@ fn follow_atmosphere(
     }
 }
 
-fn stage_fog(track: &Track) -> bevy::pbr::DistanceFog {
+pub(super) fn stage_fog(track: &Track) -> bevy::pbr::DistanceFog {
     // `fadfrom(n)` creates Java fade bands at n, 1.5n, ... 4n.  Use the
     // authored first band for the start and the last band for the end, so the
     // modern fog covers the same spatial range instead of ending after only
@@ -1603,6 +1610,9 @@ fn spawn_original_track(
             Transform::from_translation(position).with_rotation(Quat::from_rotation_y(yaw)),
             Visibility::default(),
         ));
+        if object.boundary || object_model_semantics.decorative {
+            object_entity.insert(OverviewScenery);
+        }
         object_entity.with_children(|object| {
             for (surface, (mesh, material)) in ModelSurface::ALL
                 .into_iter()
@@ -1705,10 +1715,25 @@ fn scenery_ground_mesh(center: Vec2, size: Vec2, track: &Track) -> Mesh {
     let mut colors = Vec::with_capacity(positions.capacity());
     for z in 0..TILES {
         for x in 0..TILES {
-            let x0 = min.x + x as f32 * tile.x;
-            let x1 = x0 + tile.x;
-            let z0 = min.y + z as f32 * tile.y;
-            let z1 = z0 + tile.y;
+            let mut x0 = min.x + x as f32 * tile.x;
+            let mut x1 = x0 + tile.x;
+            let mut z0 = min.y + z as f32 * tile.y;
+            let mut z1 = z0 + tile.y;
+            // Continue the outer tiles beyond the camera's far plane. Keeping
+            // the same vertex colors avoids a visible rectangular seam between
+            // authored terrain and a differently shaded backdrop plane.
+            if x == 0 {
+                x0 -= 20_000.0;
+            }
+            if x == TILES - 1 {
+                x1 += 20_000.0;
+            }
+            if z == 0 {
+                z0 -= 20_000.0;
+            }
+            if z == TILES - 1 {
+                z1 += 20_000.0;
+            }
             let shade = 0.97
                 + scenery_noise(
                     track.scenery.mountain_seed,
@@ -1804,6 +1829,7 @@ fn spawn_mountains(
     .with_inserted_attribute(Mesh::ATTRIBUTE_COLOR, colors)
     .with_computed_normals();
     commands.spawn((
+        OverviewScenery,
         Mesh3d(meshes.add(mesh)),
         MeshMaterial3d(materials.add(StandardMaterial {
             base_color: Color::WHITE,

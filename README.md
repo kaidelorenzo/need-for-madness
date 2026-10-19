@@ -52,17 +52,19 @@ and follows authoritative progress without becoming simulation state.
 Lighting uses an HDR intermediate render target, AgX tone mapping, fixed outdoor
 exposure, and sky-tinted ambient fill. Output is tone mapped for standard displays;
 the pinned Bevy version does not support native HDR monitor output.
-The menu browses all 32 original tracks and 16 cars. Left/right arrows or the
-on-screen chevrons cycle selections immediately. **Select car** (or C) moves the
-camera down to the player on the starting grid, then slowly circles the car.
-**Done** or Escape returns to the track overview with an animated camera move.
-**Start race** descends to the driving camera before the countdown begins.
-Buttons support clicking and Tab/Enter/Space navigation; Escape on the home screen
-quits. Menu previews share the race renderer and follow system scaling and the
-minimum-window-size policy; browsing does not advance physics.
+The keyboard-only menu browses all 32 original tracks and 16 cars. Left/right
+arrows cycle selections immediately. **C** moves down to the starting grid to
+select a car; the camera circles a fixed point so switching cars keeps the view
+steady. **Enter** or **Escape** returns to the track overview. **Enter** from the
+overview descends to the driving camera before the countdown; **Escape** quits.
+**M** toggles music. There is no mouse or Tab navigation. The high overview hides
+perimeter walls, mountains and decorative scenery; driving views restore them.
+Previews follow system scaling and the minimum-window-size policy without
+advancing physics.
 
-Menu races use one human and one AI opponent at 120 Hz, without networking;
-changing the human car preserves the bot's Tornado. Dedicated
+Menu races use one human and six randomly selected, distinct AI cars at 120 Hz,
+with their original colors and no networking. The finalized lineup persists on
+race restart. Dedicated
 [solo](examples/races/solo.toml) and [AI race](examples/races/offline.toml) configs also run locally;
 no server is needed. Offline play supports one keyboard player.
 
