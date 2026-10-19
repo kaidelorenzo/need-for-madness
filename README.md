@@ -563,6 +563,8 @@ environment configuration, outside this repository.
 
 [Architecture](docs/architecture.md) describes ownership and rollback.
 [Physics provenance](docs/physics.md) records source mappings and adaptations.
+The [physics audit](docs/physics-audit.md) lists reviewed differences, corrections,
+and remaining handling discrepancies.
 The architecture document also records the manual presentation-validation
 checklist. Linux validation does not establish mixed-platform determinism; the
 same replay tests must pass on each target platform before that claim can be

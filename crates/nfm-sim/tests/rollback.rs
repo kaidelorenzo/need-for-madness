@@ -87,9 +87,9 @@ fn canonical_replay_fingerprint() {
     }
     assert_eq!(
         simulation.snapshot().digest(),
-        // Reviewed protocol-24 baseline: restore horizontal-impact chassis
-        // alignment. Java source-step fixtures remain separate.
-        8_509_764_252_995_126_616,
+        // Reviewed protocol-25 baseline: restored Java airborne/compression
+        // rules, flat contact, handbrake latch and corrected event probabilities.
+        15_583_716_019_015_648_983,
         "canonical replay changed"
     );
 }

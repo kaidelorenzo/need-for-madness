@@ -212,7 +212,7 @@ are rebuilt after restores. GGRS transports only human inputs; peers recompute
 bot decisions on prediction and replay. AI reads no wall clock and consumes no
 physics RNG. Integer-only typed Postcard configuration is BLAKE3-fingerprinted;
 profile order, planner order/settings and implementation version are agreed
-before racing. This implementation is AI driver v3 / network protocol 24.
+before racing. This implementation is AI driver v3 / network protocol 25.
 
 ## Verification and remaining work
 

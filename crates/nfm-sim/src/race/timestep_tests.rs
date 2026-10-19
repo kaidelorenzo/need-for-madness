@@ -168,16 +168,20 @@ fn airborne_chassis_motion_does_not_snap_between_configured_ticks() {
 }
 
 #[test]
-fn held_air_controls_start_after_ground_handbrake_without_repressing() {
+fn ground_handbrake_latch_requires_release_before_air_controls() {
     let mut sim = simulation(120, 1);
     let car = sim.entities[0];
     sim.world.get_mut::<VehicleBody>(car).unwrap().y = -12_000.0;
     sim.world.get_mut::<VehiclePhysics>(car).unwrap().scy = [-20.0; 4];
+    sim.world.get_mut::<VehiclePhysics>(car).unwrap().pushed = true;
 
     for _ in 0..120 {
         sim.step([input(Input::UP | Input::HANDBRAKE)]);
     }
 
+    assert_eq!(sim.snapshot().cars[0].physics.loop_state, 0);
+    sim.step([Input::NEUTRAL]);
+    sim.step([input(Input::UP | Input::HANDBRAKE)]);
     let physics = &sim.snapshot().cars[0].physics;
     assert_eq!(physics.loop_state, 2);
     assert!(

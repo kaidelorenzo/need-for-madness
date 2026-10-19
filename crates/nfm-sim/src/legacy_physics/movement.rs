@@ -34,6 +34,9 @@ pub struct CarSpec {
     pub airc: i32,
     pub turn: i32,
     pub grip: f32,
+    /// Mad.drive's slot-8 grip floor, made explicit handling data rather than
+    /// coupling the solver to a roster/model index. Other cars use 1.0.
+    pub minimum_grip: f32,
     pub bounce: f32,
     pub flipy: i32,
     pub powerloss: i32,
@@ -321,6 +324,14 @@ impl Mad {
         trackers: &[Tracker],
         rng: &mut PhysicsRandom,
     ) -> bool {
+        // The convenience reference entry point has no external Integration
+        // resource. Preserve Java's existing integer counters across calls.
+        let mut integration = crate::legacy_physics::Integration {
+            ground_contact_time: self.cntouch as f32,
+            skid_time: self.dcnt as f32,
+            destruction_time: self.cntdest as f32,
+            ..crate::legacy_physics::Integration::default()
+        };
         self.advance_motion(
             control,
             body,
@@ -328,10 +339,7 @@ impl Mad {
             trackers,
             &[],
             rng,
-            &mut MotionStep::new(
-                crate::legacy_physics::Step::SOURCE,
-                &mut crate::legacy_physics::Integration::default(),
-            ),
+            &mut MotionStep::new(crate::legacy_physics::Step::SOURCE, &mut integration),
         )
     }
 
@@ -346,15 +354,19 @@ impl Mad {
         // https://github.com/catb0t/need-for-madness-source/blob/f0874f99c6630085da1d57a51874f68a712a8908/Mad.java#L409
         let previous_pitch = previous.down - previous.up;
         let pitch = self.dcomp - self.ucomp;
-        self.pzy += step.control_angle(previous_pitch * cos(self.pxy), pitch * cos(self.pxy));
+        self.pzy += step.source_integer(
+            step.control_angle(previous_pitch * cos(self.pxy), pitch * cos(self.pxy)),
+        );
         let previous_yaw = previous_pitch * sin(self.pxy);
         let yaw = pitch * sin(self.pxy);
-        body.xz += if inverted {
+        body.xz += step.source_integer(if inverted {
             step.control_angle(previous_yaw, yaw)
         } else {
             step.control_angle(-previous_yaw, -yaw)
-        };
-        self.pxy += step.control_angle(previous.right - previous.left, self.rcomp - self.lcomp);
+        });
+        self.pxy += step.source_integer(
+            step.control_angle(previous.right - previous.left, self.rcomp - self.lcomp),
+        );
     }
 
     // Original branch ordering and formulas; adaptation supplies units/cadence.
@@ -439,16 +451,14 @@ impl Mad {
             self.rcomp = 0.0;
         }
         if handb {
-            if !self.wtouch {
-                // A held handbrake can carry from the ground into a jump. The
-                // ground skid latch must not require a release/re-press before
-                // airborne controls become active.
-                self.pushed = false;
-                if self.loop_state == 0 {
-                    self.loop_state = 1;
+            if !self.pushed {
+                if !self.wtouch {
+                    if self.loop_state == 0 {
+                        self.loop_state = 1;
+                    }
+                } else if self.gtouch {
+                    self.pushed = true;
                 }
-            } else if !self.pushed && self.gtouch {
-                self.pushed = true;
             }
         } else {
             self.pushed = false;
@@ -570,7 +580,9 @@ impl Mad {
         // Wheel steering is an authored rate, expressed by Java as degrees per
         // reference update. Keep fractional steering at arbitrary configured rates.
         body.wxz = step.steering(body.wxz, cd.turn, self.speed, left, right);
-        let mut n12 = (3600.0 / (self.speed * self.speed)).max(5.0);
+        let mut n12 = step
+            .source_integer(3600.0 / (self.speed * self.speed))
+            .max(5.0);
         if self.speed < 0.0 {
             n12 = -n12;
         }
@@ -578,12 +590,12 @@ impl Mad {
             if !self.capsized {
                 // Java i32 multiplication wraps at low speeds; widened denominator has
                 // the same quotient (zero) for the bounded steering numerator.
-                self.fxz = if handb {
+                self.fxz = step.source_integer(if handb {
                     body.wxz / n12
                 } else {
                     body.wxz / (n12 * 3.0)
-                };
-                body.xz += step.angle(body.wxz / n12);
+                });
+                body.xz += step.source_integer(step.angle(body.wxz / n12));
             }
             self.wtouch = false;
             self.gtouch = false;
@@ -599,7 +611,7 @@ impl Mad {
                 }
             }
             if (self.mxz - self.cxz).abs() < 30.0 {
-                self.cxz += step.angle((self.mxz - self.cxz) / 4.0);
+                self.cxz += step.source_integer(step.angle((self.mxz - self.cxz) / 4.0));
             } else {
                 self.cxz += step.angle(if self.cxz > self.mxz { -10.0 } else { 10.0 });
             }
@@ -640,7 +652,11 @@ impl Mad {
             // This is the exact continuous extension of Java's
             // `scy += 7; y += scy` recurrence. The half-step offset preserves
             // both the source-rate displacement and partition independence.
-            y[k] += vertical_velocity_before_gravity[k].midpoint(self.scy[k]) * dt + 3.5 * dt;
+            y[k] += if step.is_source_step() {
+                self.scy[k]
+            } else {
+                vertical_velocity_before_gravity[k].midpoint(self.scy[k]) * dt + 3.5 * dt
+            };
             x[k] += mean(self.scx) * dt;
             z[k] += mean(self.scz) * dt;
         }
@@ -680,9 +696,9 @@ impl Mad {
             if n22 == 2 {
                 n25 = (f64::from(n25) * 0.55) as f32;
             }
-            let mut n26 = -(self.speed * sin(body.xz) * cos(self.pzy));
-            let mut n27 = self.speed * cos(body.xz) * cos(self.pzy);
-            let mut n28 = -(self.speed * sin(self.pzy));
+            let mut n26 = -step.source_integer(self.speed * sin(body.xz) * cos(self.pzy));
+            let mut n27 = step.source_integer(self.speed * cos(body.xz) * cos(self.pzy));
+            let mut n28 = -step.source_integer(self.speed * sin(self.pzy));
             if self.capsized || self.dest {
                 n26 = 0.0;
                 n27 = 0.0;
@@ -703,9 +719,7 @@ impl Mad {
             } else {
                 self.speed = 0.0;
             }
-            if n25 < 1.0 {
-                n25 = 1.0;
-            }
+            n25 = n25.max(cd.minimum_grip);
             for k in 0..4 {
                 approach(&mut self.scx[k], n26, n25 * dt);
                 approach(&mut self.scz[k], n27, n25 * dt);
@@ -775,14 +789,14 @@ impl Mad {
             let mut n30 = self.scz.iter().copied().sum::<f32>();
             let n39 = if n29 > 0.0 { -1.0 } else { 1.0 };
             let horizontal = libm::sqrt(f64::from(n29 * n29 + n30 * n30));
-            self.mxz = if horizontal == 0.0 {
+            self.mxz = step.source_double_integer(if horizontal == 0.0 {
                 // Java narrows this NaN angle to zero. Keep the same stable
                 // no-motion heading without introducing NaN into live state.
                 0.0
             } else {
                 let cosine = (f64::from(n30) / horizontal).clamp(-1.0, 1.0);
-                (libm::acos(cosine) / 0.017_453_292_519_943_295 * n39) as f32
-            };
+                libm::acos(cosine) / 0.017_453_292_519_943_295 * n39
+            });
             if self.skid == 2 {
                 if !self.capsized {
                     n29 /= 4.0;
@@ -811,10 +825,17 @@ impl Mad {
             self.skid = 2;
         }
         let mut ground_count = 0;
+        let mut mesh_contact = false;
         for k in 0..4 {
             let ground = surface_height(surfaces, x[k], z[k]);
-            if touches_horizontal_surface(y[k], ground, self.scy[k], step.is_source_step()) {
+            if touches_horizontal_surface(
+                y[k],
+                ground,
+                self.scy[k],
+                step.is_source_step() || !matches!(n22, 3 | 4),
+            ) {
                 ground_count += 1;
+                mesh_contact |= ground < 250.0;
                 self.wtouch = true;
                 self.gtouch = true;
                 if !b3 && self.scy[k] != 7.0 * dt {
@@ -860,13 +881,25 @@ impl Mad {
                             y[k],
                             t.y as f32,
                             self.scy[k],
-                            step.is_source_step(),
+                            step.is_source_step() || !matches!(t.skid, 3 | 4),
                         )
                     {
                         handled[k] = true;
                         n55 += 1;
                         self.wtouch = true;
                         self.gtouch = true;
+                        // Mad.drive L954: elevated horizontal trackers consume
+                        // the same landing-dust draw as the ground plane.
+                        if !b3 && self.scy[k] != 7.0 * dt {
+                            consume_dust(
+                                rng,
+                                k,
+                                self.scx[k],
+                                self.scz[k],
+                                0.0,
+                                self.capsized && self.mtouch,
+                            );
+                        }
                         y[k] = t.y as f32;
                         let n59 = ((sin(self.pxy).abs() + sin(self.pzy).abs()) / 3.0).min(0.4);
                         let n60 = (n59 + cd.bounce).max(1.1);
@@ -981,7 +1014,7 @@ impl Mad {
             }
             self.nmlt = if a.abs() > 90.0 { 1 } else { -1 };
         }
-        body.xz += step.angle(
+        body.xz += step.source_integer(step.angle(
             self.forca
                 * (self.scz[0] * self.nmlt as f32 - self.scz[1] * self.pmlt as f32
                     + self.scz[2] * self.pmlt as f32
@@ -990,15 +1023,20 @@ impl Mad {
                     + self.scx[1] * self.nmlt as f32
                     - self.scx[2] * self.nmlt as f32
                     - self.scx[3] * self.pmlt as f32),
-        );
-        // Horizontal impacts retain Mad.drive's elastic wheel-compression
+        ));
+        // Flat contact and free flight retain Mad.drive's wheel-compression
         // response. Fitting a rigid plane through partially supported wheels
         // injected large chassis rotations and excessive rebound on angled landings.
         // Ramp support still uses geometric alignment without applying dt twice.
-        let (pitch, roll) = if ground_count != 0 || slope_count != 0 || wall_contact {
-            if step.is_source_step() || (ground_count != 0 && slope_count == 0 && !wall_contact) {
+        let (pitch, roll) = {
+            if step.is_source_step() || (slope_count == 0 && !wall_contact) {
+                // Java L1274 runs this even with no supporting wheels. Unequal
+                // vertical wheel velocities keep rotating an airborne chassis.
                 let (pitch, roll) = chassis::source_alignment(body.geometry, self.scy, [x, y, z]);
-                (step.angle(pitch), step.angle(roll))
+                (
+                    step.source_integer(step.angle(pitch)),
+                    step.source_integer(step.angle(roll)),
+                )
             } else {
                 let (pitch, roll) = chassis::support_correction(
                     Orientation {
@@ -1013,8 +1051,6 @@ impl Mad {
                     if n3 == 0 { roll } else { -roll },
                 )
             }
-        } else {
-            (0.0, 0.0)
         };
         if zyinv {
             self.pzy -= pitch;
@@ -1055,7 +1091,7 @@ impl Mad {
         }
         if !self.mtouch && self.wtouch {
             step.add_ground_contact_time(dt);
-            self.cntouch = step.ground_contact_time() as i32;
+            self.cntouch = step.ground_contact_time().min(10.0) as i32;
             if step.ground_contact_time() > 10.0 {
                 self.mtouch = true;
             }
@@ -1092,10 +1128,12 @@ impl Mad {
                 dt,
             )
         };
-        body.x = position[0] + drift_correction[0] + n4 * dt;
-        body.y = position[1] + drift_correction[1] + n6 * dt;
-        body.z = position[2] + drift_correction[2] + n5 * dt;
-        if !step.is_source_step() && ground_count != 0 && !self.mtouch {
+        body.x = step.source_integer(position[0] + drift_correction[0] + n4 * dt);
+        body.y = step.source_integer(position[1] + drift_correction[1] + n6 * dt);
+        body.z = step.source_integer(position[2] + drift_correction[2] + n5 * dt);
+        // Extra support belongs only to the added rough-road mesh. Applying
+        // this projection to ordinary flat ground changed Java's landing arc.
+        if !step.is_source_step() && mesh_contact && !self.mtouch {
             let penetration = rigid_wheel_points(body, grat, self.pxy, self.pzy)
                 .into_iter()
                 .map(|[x, y, z]| y - surface_height(surfaces, x, z))
@@ -1107,7 +1145,7 @@ impl Mad {
                 if (physical - *visual).abs() >= 4.0 {
                     let correction =
                         (2.0 + (physical - *visual).abs() / 2.0) * (physical - *visual).signum();
-                    *visual += step.angle(correction);
+                    *visual += step.source_integer(step.angle(correction));
                 } else {
                     *visual = physical;
                 }
@@ -1133,12 +1171,12 @@ impl Mad {
             // This visual roll is a rate, not a discrete legacy event. Retain
             // its fractional angle at arbitrary fixed rates just like the
             // chassis alignment above.
-            body.xy += step.angle(self.tilt);
+            body.xy += step.source_integer(step.angle(self.tilt));
             if self.gtouch {
                 // This source correction is per original update. Applying it
                 // unscaled after every modern fixed tick drove cars into the
                 // ground at high rates.
-                body.y -= self.tilt / 1.5 * dt;
+                body.y -= step.source_integer(self.tilt / 1.5 * dt);
             }
         } else if self.tilt != 0.0 {
             self.tilt = 0.0;
@@ -1153,8 +1191,8 @@ impl Mad {
                 rng.random() * scale * self.speed / cd.swits[2] as f32
                     - offset * self.speed / cd.swits[2] as f32,
             ) * (f64::from(cd.bounce) - 0.3)) as f32;
-            body.zy += rock_z * dt;
-            body.xy += rock_x * dt;
+            body.zy += step.source_integer(rock_z * dt);
+            body.xy += step.source_integer(rock_x * dt);
         }
         if self.hitmag >= cd.maxmag && !self.dest {
             let destruction_time = step.add_destruction_time(dt);
@@ -1166,161 +1204,6 @@ impl Mad {
             step.clear_destruction_time();
         }
         wall_contact
-    }
-
-    // Java Mad.drive stunt bookkeeping: https://github.com/catb0t/need-for-madness-source/blob/f0874f99c6630085da1d57a51874f68a712a8908/Mad.java#L1703
-    pub(crate) fn stunts(
-        &mut self,
-        body: &mut Body,
-        cd: CarSpec,
-        wall_contact: bool,
-        dt: f32,
-        integration: &mut crate::legacy_physics::Integration,
-    ) {
-        if !self.mtouch {
-            if self.trcnt != 1 {
-                self.trcnt = 1;
-                self.lxz = body.xz;
-                integration.stunt_landing_time = 0.0;
-            }
-            if self.loop_state == 2 || self.loop_state == -1 {
-                self.travxy += (self.rcomp - self.lcomp) * dt;
-                if self.travxy.abs() > 135.0 {
-                    self.rtab = true;
-                }
-                self.travzy += (self.ucomp - self.dcomp) * dt;
-                if self.travzy > 135.0 {
-                    self.ftab = true;
-                }
-                if self.travzy < -135.0 {
-                    self.btab = true;
-                }
-            }
-            if self.lxz != body.xz {
-                self.travxz += self.lxz - body.xz;
-                self.lxz = body.xz;
-            }
-            if integration.stunt_surface_time < 10.0 {
-                if wall_contact {
-                    self.surfer = true;
-                }
-                integration.stunt_surface_time += dt;
-                self.srfcnt = integration.stunt_surface_time.min(10.0) as i32;
-            }
-            integration.stunt_landing_time = 0.0;
-        } else if !self.dest {
-            if !self.capsized {
-                if self.capcnt != 0 {
-                    self.capcnt = 0;
-                    integration.capsized_time = 0.0;
-                }
-                if self.gtouch && self.trcnt != 0 {
-                    let previous_landing_phase = self.trcnt;
-                    integration.stunt_landing_time += dt;
-                    self.trcnt = (1 + integration.stunt_landing_time as i32).min(10);
-                    if integration.stunt_landing_time >= 9.0 && previous_landing_phase < 10 {
-                        let mut powerup = 0.0;
-                        if self.travxy.abs() > 90.0 {
-                            powerup += self.travxy.abs() / 24.0;
-                        } else if self.rtab {
-                            powerup += 30.0;
-                        }
-                        if self.travzy.abs() > 90.0 {
-                            powerup += self.travzy.abs() / 18.0;
-                        } else {
-                            if self.ftab {
-                                powerup += 40.0;
-                            }
-                            if self.btab {
-                                powerup += 40.0;
-                            }
-                        }
-                        if self.travxz.abs() > 90.0 {
-                            powerup += self.travxz.abs() / 18.0;
-                        }
-                        if self.surfer {
-                            powerup += 30.0;
-                        }
-                        self.power += powerup;
-                        if self.power > 98.0 {
-                            self.power = 98.0;
-                            self.xtpower = if powerup > 150.0 { 200 } else { 100 };
-                            integration.power_boost_remainder = 0.0;
-                        }
-                    }
-                    if integration.stunt_landing_time >= 10.0 {
-                        self.reset_stunt(integration);
-                    }
-                }
-            } else {
-                if self.trcnt != 0 {
-                    self.reset_stunt(integration);
-                }
-                // `capcnt` is the legacy integer display/state field. At a
-                // higher fixed rate its fractional elapsed time can still
-                // truncate to zero, so use the integration clock to tell a
-                // newly capsized car from one already waiting to self-right.
-                if integration.capsized_time == 0.0 {
-                    if (0..4).all(|k| self.scz[k].abs() < 70.0 && self.scx[k].abs() < 70.0) {
-                        self.capcnt = 1;
-                        integration.capsized_time = dt;
-                    }
-                } else {
-                    integration.capsized_time += dt;
-                    self.capcnt = integration.capsized_time as i32;
-                    if integration.capsized_time >= 30.0 {
-                        self.speed = 0.0;
-                        body.y += cd.flipy as f32;
-                        self.pxy += 180.0;
-                        body.xy += 180.0;
-                        self.capcnt = 0;
-                        integration.capsized_time = 0.0;
-                    }
-                }
-            }
-            if self.trcnt == 0 && self.speed != 0.0 {
-                if self.xtpower == 0 {
-                    if self.power > 0.0 {
-                        if dt == 1.0 {
-                            self.power -=
-                                self.power * self.power * self.power / cd.powerloss as f32;
-                        } else {
-                            // Continuous solution of dp/dt = -p^3 / powerloss.
-                            // Euler-applying the Java decrement at each configured
-                            // tick made power loss depend on tick size.
-                            let denominator = libm::sqrt(f64::from(
-                                1.0 + 2.0 * self.power * self.power * dt / cd.powerloss as f32,
-                            )) as f32;
-                            self.power /= denominator;
-                        }
-                    } else {
-                        self.power = 0.0;
-                    }
-                } else {
-                    let elapsed = integration.power_boost_remainder + dt;
-                    let whole = elapsed as i32;
-                    self.xtpower = (self.xtpower - whole).max(0);
-                    integration.power_boost_remainder = if self.xtpower == 0 {
-                        0.0
-                    } else {
-                        elapsed - whole as f32
-                    };
-                }
-            }
-        }
-    }
-    fn reset_stunt(&mut self, integration: &mut crate::legacy_physics::Integration) {
-        self.travxy = 0.0;
-        self.travzy = 0.0;
-        self.travxz = 0.0;
-        self.ftab = false;
-        self.rtab = false;
-        self.btab = false;
-        self.trcnt = 0;
-        self.srfcnt = 0;
-        self.surfer = false;
-        integration.stunt_surface_time = 0.0;
-        integration.stunt_landing_time = 0.0;
     }
 }
 
@@ -1336,11 +1219,16 @@ fn approach(value: &mut f32, target: f32, step: f32) {
     }
 }
 
-/// Java acquires its five-unit skin regardless of velocity. Configured steps
-/// deliberately release separating wheels; that adaptation is not source parity.
-fn touches_horizontal_surface(position: f32, surface: f32, velocity: f32, source: bool) -> bool {
+/// Java acquires its five-unit skin regardless of velocity. Only configured
+/// rough-road contact releases separating wheels to retain its adapted kicks.
+fn touches_horizontal_surface(
+    position: f32,
+    surface: f32,
+    velocity: f32,
+    source_skin: bool,
+) -> bool {
     let contact_edge = surface - 5.0;
-    position > surface || (position > contact_edge && (source || velocity >= 0.0))
+    position > surface || (position > contact_edge && (source_skin || velocity >= 0.0))
 }
 
 fn rigid_wheel_points(body: &Body, grat: i32, roll: f32, pitch: f32) -> [[f32; 3]; 4] {

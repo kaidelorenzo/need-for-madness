@@ -40,6 +40,7 @@ impl CarDefinition {
         let floats = spec.acelf.into_iter().chain([
             spec.airs,
             spec.grip,
+            spec.minimum_grip,
             spec.bounce,
             spec.dammult,
             spec.moment,
@@ -52,6 +53,7 @@ impl CarDefinition {
             || spec.clrad <= 0
             || spec.moment <= 0.0
             || spec.comprad <= 0.0
+            || spec.minimum_grip < 1.0
             || spec.swits.iter().any(|&n| n <= 0)
             || !spec.swits.windows(2).all(|pair| pair[0] < pair[1])
         {

@@ -42,6 +42,17 @@ fn four_wheel_movement_matches_java_reference() {
         ("wall", include_str!("fixtures/wall.csv")),
         ("air", include_str!("fixtures/air.csv")),
         ("rear", include_str!("fixtures/rear_landing.csv")),
+        ("drop:0:0", include_str!("fixtures/drop_upright.csv")),
+        ("drop:0:20", include_str!("fixtures/drop_pitch20.csv")),
+        ("drop:0:60", include_str!("fixtures/drop_pitch60.csv")),
+        ("drop:0:120", include_str!("fixtures/drop_pitch120.csv")),
+        ("drop:0:180", include_str!("fixtures/drop_inverted.csv")),
+        ("drop:40:20", include_str!("fixtures/drop_combined.csv")),
+        ("drop:90:0", include_str!("fixtures/drop_side.csv")),
+        (
+            "drop:150:20",
+            include_str!("fixtures/drop_inverted_combined.csv"),
+        ),
     ] {
         let trackers = match scenario {
             "ramp" => vec![nfm_sim::legacy_physics::Tracker {
@@ -99,14 +110,20 @@ fn four_wheel_movement_matches_java_reference() {
             dynamics.pzy = 45.0;
             dynamics.scy = [80.0; 4];
         }
+        if scenario.starts_with("drop:") {
+            let angles = scenario
+                .split(':')
+                .skip(1)
+                .map(|value| value.parse::<f32>().unwrap())
+                .collect::<Vec<_>>();
+            body.y = -800.0;
+            body.xy = angles[0];
+            body.zy = angles[1];
+            dynamics.pxy = angles[0];
+            dynamics.pzy = angles[1];
+            dynamics.scy = [80.0; 4];
+        }
         for (frame, line) in csv.lines().enumerate() {
-            // Continuous state intentionally diverges from Java's integer
-            // truncation over a long trajectory. Exercise every initial
-            // branch, and retain the complete hard-landing trajectory where
-            // sub-unit state remains directly comparable.
-            if scenario != "rear" && frame != 0 {
-                break;
-            }
             let f: Vec<_> = line.split(',').collect();
             let num = |i: usize| f[i].parse::<i32>().unwrap();
             dynamics.power = 98.0;
@@ -123,7 +140,7 @@ fn four_wheel_movement_matches_java_reference() {
                 actual_pose
                     .into_iter()
                     .zip(expected_pose)
-                    .all(|(actual, expected)| (actual - expected as f32).abs() < 5.0),
+                    .all(|(actual, expected)| (actual - expected as f32).abs() < 0.001),
                 "{scenario} frame {frame}: {actual_pose:?} != {expected_pose:?}"
             );
             assert_eq!(
@@ -137,7 +154,7 @@ fn four_wheel_movement_matches_java_reference() {
                 actual_physics
                     .into_iter()
                     .zip(expected_physics)
-                    .all(|(actual, expected)| (actual - expected as f32).abs() < 2.0),
+                    .all(|(actual, expected)| (actual - expected as f32).abs() < 0.001),
                 "{scenario} physics at frame {frame}: {actual_physics:?} != {expected_physics:?}"
             );
             assert_eq!(
@@ -160,4 +177,107 @@ fn random_stream_matches_seeded_java_across_reseeds() {
         );
     }
     assert_eq!(csv.lines().count(), 256);
+}
+
+#[test]
+#[allow(clippy::cast_precision_loss, clippy::too_many_lines)]
+fn isolated_movement_branches_match_java_including_random_consumption() {
+    use nfm_sim::{
+        car::BUILTIN_SPECS,
+        legacy_physics::{Body, Geometry, PhysicsRandom, Tracker},
+    };
+    for line in include_str!("fixtures/branches.csv").lines() {
+        let fields = line.split(',').collect::<Vec<_>>();
+        let number = |index: usize| fields[index].parse::<i32>().unwrap();
+        let scenario = number(0);
+        let mut body = Body {
+            x: -300.0,
+            y: -1000.0,
+            z: 0.0,
+            xz: 0.0,
+            xy: 0.0,
+            zy: 0.0,
+            wxz: 0.0,
+            geometry: Geometry {
+                keyx: [-65, 65, -65, 65],
+                keyz: [55, 55, -147, -147],
+                grat: 44,
+            },
+            polygons: Vec::new().into(),
+            max_radius: 220,
+        };
+        let mut dynamics = VehicleDynamics::default();
+        let mut random = PhysicsRandom::default();
+        let mut trackers = Vec::new();
+        let mut input = Input::NEUTRAL;
+        let mut spec = TORNADO;
+        match scenario {
+            0 => dynamics.scy = [0.0, 0.0, 20.0, 20.0],
+            1 => dynamics.scy = [0.0, 20.0, 0.0, 20.0],
+            2 => {
+                spec = BUILTIN_SPECS[8];
+                dynamics.speed = 100.0;
+                dynamics.mtouch = true;
+                body.xz = 45.0;
+            }
+            3 => {
+                body.y = 0.0;
+                dynamics.scy = [80.0; 4];
+                dynamics.scz = [200.0; 4];
+                trackers.push(Tracker {
+                    x: 0,
+                    y: 100,
+                    z: 0,
+                    radx: 1000,
+                    rady: 1000,
+                    radz: 1000,
+                    xy: 0,
+                    zy: 0,
+                    skid: 0,
+                    damage: 0,
+                    notwall: false,
+                });
+            }
+            4 => {
+                dynamics.pushed = true;
+                input = Input::from_bits(Input::HANDBRAKE | Input::UP).unwrap();
+            }
+            5 => {
+                body.y = 200.0;
+                dynamics.pzy = 45.0;
+                dynamics.cntouch = 10;
+            }
+            _ => unreachable!(),
+        }
+        dynamics.drive(input, &mut body, spec, &trackers, &mut random);
+        assert_eq!(
+            [body.x, body.y, body.z, dynamics.pxy, dynamics.pzy],
+            std::array::from_fn(|index| number(index + 1) as f32),
+            "scenario {scenario}"
+        );
+        assert_eq!(
+            [
+                dynamics.loop_state,
+                dynamics.cntouch,
+                i32::from(dynamics.mtouch),
+                i32::from(dynamics.wtouch)
+            ],
+            std::array::from_fn(|index| number(index + 6)),
+            "scenario {scenario}"
+        );
+        let actual = [dynamics.scx, dynamics.scy, dynamics.scz]
+            .into_iter()
+            .flatten()
+            .chain([random.random()])
+            .map(f32::to_bits)
+            .collect::<Vec<_>>();
+        let expected = fields[10..]
+            .iter()
+            .map(|value| u32::from_str_radix(value, 16).unwrap())
+            .collect::<Vec<_>>();
+        assert_eq!(
+            actual, expected,
+            "velocities and next RNG sample, scenario {scenario}"
+        );
+    }
 }

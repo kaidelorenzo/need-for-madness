@@ -12,10 +12,16 @@ class Runner {
   }
   if(scenario.equals("air"))body.y=-1000;
   if(scenario.equals("rear")){body.y=40;mad.pzy=45;for(int wheel=0;wheel<4;wheel++)mad.scy[wheel]=80.0f;}
+  if(scenario.startsWith("drop:")){
+   String[] angles=scenario.split(":");body.y=-800;
+   body.xy=mad.pxy=Integer.parseInt(angles[1]);body.zy=mad.pzy=Integer.parseInt(angles[2]);
+   java.util.Arrays.fill(mad.scy,80.0f);
+  }
   CheckPoints cp=new CheckPoints();
   for(int frame=0;frame<240;frame++){
    int bits=scenario.equals("flat")?(frame<120?1:frame<180?5:frame<210?18:1):1;
    if(scenario.equals("air"))bits=frame<15?17:5;
+   if(scenario.startsWith("drop:"))bits=0;
    Control c=new Control();c.up=(bits&1)!=0;c.down=(bits&2)!=0;c.left=(bits&4)!=0;c.right=(bits&8)!=0;c.handb=(bits&16)!=0;
    mad.power=98;mad.drive(c,body,t,cp);
    System.out.printf("%d,%d,%d,%d,%d,%d,%d,%08x,%d,%d,%d,%d,%d,%d%n",bits,body.x,body.y,body.z,body.xz,body.xy,body.zy,Float.floatToRawIntBits(mad.speed),mad.pxy,mad.pzy,mad.mtouch?1:0,mad.wtouch?1:0,body.wxz,m.cntrn);

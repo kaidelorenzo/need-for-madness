@@ -68,10 +68,7 @@ impl<'a> MotionStep<'a> {
         // derive the source event rate from those actual bins. At high tick
         // rates the adjusted chance can be below 0.1; adapted_random supplies
         // enough resolution for that event to remain possible.
-        let successful_bins = (0..10)
-            .filter(|digit| f64::from(*digit) / 10.0 > threshold)
-            .count();
-        let source_probability = successful_bins as f64 / 10.0;
+        let source_probability = source_probability_above(threshold);
         let probability = 1.0 - libm::pow(1.0 - source_probability, f64::from(self.timing.scale));
         rng.adapted_random() < probability
     }
@@ -129,6 +126,24 @@ impl<'a> MotionStep<'a> {
     pub fn angle(&self, value: f32) -> f32 {
         value * self.timing.scale
     }
+    /// Java narrows derived angles, target velocities and chassis coordinates
+    /// at these call sites. Keep that narrowing in reference execution; live
+    /// configured steps retain fractions rather than losing sub-tick motion.
+    pub fn source_integer(&self, value: f32) -> f32 {
+        if self.is_source_step() {
+            value as i32 as f32
+        } else {
+            value
+        }
+    }
+    /// Preserve Java's direct double-to-int conversion for inverse trig.
+    pub fn source_double_integer(&self, value: f64) -> f32 {
+        if self.is_source_step() {
+            value as i32 as f32
+        } else {
+            value as f32
+        }
+    }
     /// Continuous extension of Java's increment-then-rotate air controls.
     /// Like gravity, retain the source half-step offset while integrating the
     /// changing rate over the actual interval. Initial control engagement is
@@ -154,9 +169,33 @@ impl<'a> MotionStep<'a> {
     }
 }
 
+fn source_probability_above(threshold: f64) -> f64 {
+    // Medium.random returns binary32 tenths, promoted to double by Java's
+    // comparison. In particular 0.8_f32 > 0.8_f64 and 0.6_f32 > 0.6_f64.
+    let successful_bins = (0_u8..10)
+        .filter(|digit| f64::from(f32::from(*digit) / 10.0) > threshold)
+        .count();
+    successful_bins as f64 / 10.0
+}
+
 #[cfg(test)]
 mod tests {
     use super::*;
+
+    #[test]
+    fn elapsed_probabilities_preserve_java_float_promotion() {
+        assert!((source_probability_above(0.8) - 0.2).abs() < f64::EPSILON);
+        assert!((source_probability_above(0.6) - 0.4).abs() < f64::EPSILON);
+        assert!((source_probability_above(0.65) - 0.3).abs() < f64::EPSILON);
+    }
+
+    #[test]
+    fn inverse_trig_reference_narrows_double_before_float_rounding() {
+        let mut integration = Integration::default();
+        let step = MotionStep::new(Step::SOURCE, &mut integration);
+        assert!((step.source_double_integer(1.999_999_999) - 1.0).abs() < f32::EPSILON);
+        assert!((step.source_double_integer(-1.999_999_999) + 1.0).abs() < f32::EPSILON);
+    }
 
     #[test]
     fn growing_and_decaying_controls_match_a_source_update_when_partitioned() {

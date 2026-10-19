@@ -6,6 +6,7 @@ mod collision;
 mod damage;
 mod movement;
 mod random;
+mod stunts;
 mod trig;
 pub use adaptation::Integration;
 pub(crate) use adaptation::{MotionStep, Step};

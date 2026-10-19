@@ -1,5 +1,8 @@
 # Physics reference and fidelity
 
+See the [systematic physics audit](physics-audit.md) for a routine map,
+judgments on each deviation, fixes and measured unresolved cases.
+
 ## Contents
 
 - [Source](#source)
@@ -16,15 +19,16 @@ commit `f0874f99c6630085da1d57a51874f68a712a8908`, the public Java multiplayer
 decompilation. Original game and assets are by Omar Waly / Radicalplay.
 
 The upstream checkout is retained in `reference/multiplayer-java` and ignored by
-Git. The install script fetches the exact commit when it is missing. Do not edit
+Git. Reference checks require a clean checkout at that revision. Do not edit
 that reference to make a comparison pass.
 
 ## Port boundaries
 
-- `legacy_physics/movement.rs` follows `Mad.drive`, retaining frame-based acceleration, reverse
-  and braking order, integer steering, four wheel velocities, air-control
-  latches, ground/slope/wall projection, chassis rotation, stunt power, and
-  capsized recovery. The original `bumproad.rad` has zero-height trackers: its
+- `legacy_physics/movement.rs` follows `Mad.drive`, retaining acceleration/reverse
+  and braking order, steering formulas, four wheel velocities, air-control
+  latches, ground/slope/wall projection and chassis reconstruction.
+  `legacy_physics/stunts.rs` retains stunt power and capsized recovery as the
+  post-repair phase. The original `bumproad.rad` has zero-height trackers: its
   visible lumps were represented physically only by `skid(3)` wheel impulses in
   Java. Stage loading now derives immutable wheel-support triangles from those
   same rough-road polygons, so modern 3D presentation cannot expose the old
@@ -115,7 +119,7 @@ landing/capsize/destruction timers, power decay, contact stabilization, motion
 heading, and chassis alignment advance from elapsed time every tick.
 Configured-step ramp alignment fits the orientation of projected wheel geometry
 without multiplying the positional correction by tick duration again. Horizontal
-ground impacts instead retain Java's wheel-compression/velocity angular response,
+ground impacts and unsupported flight instead retain Java's wheel-compression/velocity angular response,
 scaled once by elapsed simulation time. Fitting a rigid plane through partially supported wheels changed elastic landing
 rotation and produced excessive rebound even near the reference cadence. The
 source-step oracle path retains Java's rule for all contact types. `legacy_physics/chassis.rs`
@@ -154,12 +158,11 @@ Contact projection remains immediate. During a
 partial landing, reconstruction also enforces the modern rough-road mesh's
 unilateral support constraint using physical wheel angles. Presentation angles
 never feed back into wheel contact or authoritative chassis position.
-The source's five-unit horizontal contact skin is preserved,
-but configured steps only acquire approaching wheels within it; separating wheels leave
-the skin immediately at every configured rate. This keeps short ticks from
-recapturing a rough-surface kick without introducing another authored-rate
-clock. Source-reference execution retains Java's unconditional contact-skin test,
-including separating wheels. The continuous vehicle state and elapsed-time
+The source's five-unit horizontal contact skin is preserved on ordinary ground
+and horizontal trackers. Only configured rough-road contact releases separating
+wheels within the skin, to retain its adapted upward kicks. This exception
+remains under review with the rough-road model. Source-reference execution retains Java's unconditional contact-skin test
+on rough roads as well. The continuous vehicle state and elapsed-time
 history are rollback state.
 The protocol requires identical rates. GGRS prediction uses a rate-scaled window
 of 8–60 frames, about 250 ms, and waits for missing inputs at its limit.
@@ -181,7 +184,8 @@ multiple and non-multiple rates.
 Stage 26 has a focused Tornado Shark test at full speed/power: a real 20-Hz
 ramp launch is restored into simulations at 30, 59, 60, 120, 144 and 240 Hz,
 then each holds Up in trick mode until landing. It bounds one-second pitch
-within half a degree, flight time within one 20-Hz tick, and range within 1%.
+within half a degree, flight time within one 20-Hz tick, and range within 1%
+plus one coarse tick's forward travel to account for first-contact sampling.
 Sharing the launch deliberately isolates airborne integration. A separate test
 starts Tornado Shark at full power and speed at z=16,000, approaches the ramp
 independently at each rate, and holds Up with trick control either immediately
@@ -243,7 +247,7 @@ The deterministic single-race runtime makes these explicit adaptations:
    and velocities are not replenished. Remaining uses and the entry latch roll
    back with the car.
 4. The original seven unique starts are retained, then extended for additional
-   peers. Race outcomes use stable player IDs to settle same-tick ties and can
+   peers. Race outcomes use rollback RNG coin flips to settle same-tick ties and can
    report racing, first finisher, last survivor, or no survivors.
 
 These are documented adaptations, not a claim that the original implementation
@@ -278,22 +282,24 @@ recovery anchors/attempts and chained-stunt counts; human-only digests are uncha
 It no longer serializes a duplicate set of
 airborne wheel positions. The 2,000-tick practice regression fingerprint is updated
 only after review of intentional solver changes; it is currently
-`8509764252995126616` (protocol-24 restoration of horizontal-impact chassis
-alignment).
+`15583716019015648983` (protocol-25 physics audit corrections).
 The stage-1 recording checks its human-only payload after every tick. AI tests
 compare complete state across GGRS replay and test race completion independently;
 they do not assert original-Java AI equivalence. Existing movement, RNG, damage,
-and collision fixtures remain unchanged. Wire protocol version 24 includes the
+and collision fixtures remain unchanged. Wire protocol version 25 includes the
 fixed tick rate and AI controller layout/version in pre-race content agreement
 and rejects earlier builds.
 
 The movement harness holds power at 98 each tick and isolates movement from
 recording/UI, stunt reward bookkeeping, and damage meshes. Its Java fixtures
 cover flat acceleration/turning/braking, a ramp, a wall, handbrake-enabled air
-controls, and a rear-first hard landing. Because the live Rust pose now retains
-fractions that Java truncated every update, tests compare the first update of
-each movement branch and the complete hard-landing sequence within the documented
-sub-unit tolerance; equal-time tests cover longer continuous trajectories.
+controls, and a rear-first hard landing. The source-reference path retains Java's integer narrowing, while the live
+configured path retains fractions. Tests now compare all 240 updates of each
+movement fixture plus eight complete angled-drop fixtures (3,120 total frames),
+with pose/angle tolerance 0.001, exact scalar speed bits and contact flags. Six
+isolated branch fixtures additionally check wheel velocity bits and the next RNG
+sample. Ten extracted Java stunt cases check power/reward, reserve, recovery and
+travel boundaries. Configured-rate tests separately measure continuous behavior.
 Collision impulses and damage/squash have separate Java harnesses. Damage uses a
 small controlled two-polygon mesh to expose vertex displacement and accumulation
 differences. It does not use a rewritten Rust formula as its expected result.
@@ -341,24 +347,21 @@ establish exhaustive original-game replay equivalence. Broad stunt combinations,
 all original race scenarios, mixed-architecture multiplayer qualification, and
 Internet NAT traversal remain outside that claim.
 
-## Angled ground-contact regression
+## Angled ground-contact regressions
 
-Flat-ground drops now compare upright, pitched, inverted, side-on and combined
-roll/pitch impacts against the Rust Java-reference step. A perturbation of just
-one part per million in timestep previously selected a different contact solver:
-a 60-degree pitched drop rose about 270 units after first contact versus 83 in
-the reference path. Horizontal impacts now retain the original elastic alignment;
-the same near-reference test stays within 20 units of rebound and 0.1 velocity
-units across the tested orientations. These are comparisons against the source
-path plus existing Java fixtures, not newly generated complete Java drop traces.
+The audit restored Java's airborne alignment and integer compression candidates,
+restored ordinary ground's contact skin and confined added partial support to the
+rough-road mesh. Six single-axis/upright/inverted drops near source cadence stay
+within 0.1 upward-velocity units and 5 cm of the Java-reference step. All eight
+source-path drop traces separately match the newly executed Java fixtures.
 
-The 20-Hz steep pitched cases also reject the former excessive rebound, and the
-120-Hz side landing must settle rather than remain balanced on its edge. This
-does not establish general cross-rate landing parity: impact sampling, the modern
-contact skin, drift correction and rough-road support still affect the response.
-Ramp alignment and partial-support speed reconciliation remain as documented.
+Combined-angle handling remains unqualified. The 40-degree roll / 20-degree
+pitch configured drop near source cadence rises about 110 cm after first contact
+versus 151 cm in Java. The test explicitly records this remaining discrepancy;
+it does not classify it as parity. Ramp takeoff, rough-road adaptations and wall
+response also remain under review. See the [audit](physics-audit.md) for evidence
+and the complete list of retained differences.
 
-The reviewed source-rate stage-1 replay checksum changes from input tick 103 after
-correcting source contact-skin acquisition. The recorded inputs are unchanged;
-the saved Rust state hashes are refreshed with the documented updater. Live
-stage-26 landing recordings are also reviewed after horizontal-alignment changes.
+The stage-1 input recording is unchanged; reviewed Rust source-path state hashes
+are regenerated after restoring integer arithmetic and reference bookkeeping.
+Those hashes establish replay repeatability, not independent Java race parity.

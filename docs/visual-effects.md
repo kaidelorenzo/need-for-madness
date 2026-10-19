@@ -19,7 +19,7 @@ art polish remain separate work.
 
 `GameSparker` enables the stage-26 sky effect independently of the stage text;
 the content loader preserves that mapping. Night/sky-effect flags participate in
-content agreement. The current wire version is 23; all multiplayer participants
+content agreement. The current wire version is 25; all multiplayer participants
 must use a matching build.
 
 ## Presentation ownership

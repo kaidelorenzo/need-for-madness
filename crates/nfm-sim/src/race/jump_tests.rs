@@ -105,16 +105,16 @@ fn stage_26_full_speed_approach_and_trick_jump_preserve_recorded_handling() {
     let definition = RaceDefinition::new(stage_26(), vec![CarDefinition::tornado()], 0).unwrap();
     // Java's support-transition rule is retained. These per-rate recordings
     // expose its remaining rate dependence rather than asserting equivalence.
-    // Protocol 24 restores horizontal-impact alignment. Takeoff metrics are unchanged.
+    // Protocol 25 restores airborne alignment and Java compression-angle narrowing.
     // Columns: Hz, landing z with trick at takeoff, landing z beyond the ramp.
     let recordings = [
-        (20, 42_540.53, 42_501.125),
-        (30, 42_763.645, 42_688.6),
-        (59, 42_157.41, 42_115.73),
-        (60, 42_027.816, 41_948.63),
-        (120, 39_774.043, 39_702.47),
-        (144, 39_302.51, 39_218.914),
-        (240, 39_902.367, 39_803.207),
+        (20, 42_572.34, 42_506.1),
+        (30, 42_787.08, 42_724.605),
+        (59, 42_159.93, 42_113.53),
+        (60, 42_030.125, 41_947.4),
+        (120, 39_773.215, 39_700.305),
+        (144, 39_302.16, 39_220.52),
+        (240, 39_869.313, 39_790.313),
     ];
     for (hz, takeoff, beyond_ramp) in recordings {
         for (entry, landing_z) in [
@@ -177,8 +177,13 @@ fn stage_26_trick_flight_from_the_same_full_speed_launch_stays_close_across_rate
             (time - reference_time).abs() <= 0.05,
             "{hz} Hz landing time: {time}, 20 Hz: {reference_time}"
         );
+        // Landing is sampled on ticks: allow one coarse reference tick of
+        // forward travel in addition to the 1% integration-error allowance.
+        let sampled_travel = launch.cars[0].physics.scz.iter().sum::<f32>().abs() / 4.0
+            * super::LEGACY_UPDATES_PER_SECOND
+            / 20.0;
         assert!(
-            (range / reference_range - 1.0).abs() < 0.01,
+            (range - reference_range).abs() < reference_range * 0.01 + sampled_travel,
             "{hz} Hz range: {range}, 20 Hz: {reference_range}"
         );
     }

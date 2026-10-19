@@ -47,8 +47,11 @@ fn collide_inner(
     let (ax, ay, az) = points(body, a, cd, a.capsized);
     // The source tests the attacking car's capsized flag for both cars.
     let (bx, by, bz) = points(other, b, target_spec, a.capsized);
-    let broadphase =
-        f64::from(body.max_radius * body.max_radius + other.max_radius * other.max_radius) * 1.5;
+    let broadphase = f64::from(
+        body.max_radius
+            .wrapping_mul(body.max_radius)
+            .wrapping_add(other.max_radius.wrapping_mul(other.max_radius)),
+    ) * 1.5;
     if f64::from(distance(body.x, other.x, body.y, other.y, body.z, other.z)) < broadphase {
         if !a.caught[other_id] && (a.speed != 0.0 || b.speed != 0.0) {
             let ours = (a.power * a.speed * cd.moment).abs();
@@ -74,7 +77,7 @@ fn collide_inner(
     let radius = n3.wrapping_add(28000) as f32 * (target_spec.comprad + cd.comprad);
     for j in 0..4 {
         for k in 0..4 {
-            if distance(ax[j], bx[k], ay[j], by[k], az[j], bz[k]) < radius {
+            if (distance(ax[j], bx[k], ay[j], by[k], az[j], bz[k]) as f32) < radius {
                 contact = true;
                 if (a.scx[j] * cd.moment).abs() > (b.scx[k] * target_spec.moment).abs() {
                     let n6 = (b.scx[k] * cd.revpush as f32).clamp(-300.0, 300.0);
@@ -123,14 +126,32 @@ fn relative(a: [f32; 4], b: [f32; 4]) -> f32 {
     a[0] - b[0] + a[1] - b[1] + a[2] - b[2] + a[3] - b[3]
 }
 #[allow(clippy::many_single_char_names)]
-fn distance(a: f32, b: f32, c: f32, d: f32, e: f32, f: f32) -> f32 {
-    (a - b) * (a - b) + (c - d) * (c - d) + (e - f) * (e - f)
+fn distance(a: f32, b: f32, c: f32, d: f32, e: f32, f: f32) -> i32 {
+    // Mad.rpy narrows before the envelope comparison, including Java's
+    // saturating conversion for distances beyond i32's range.
+    ((a - b) * (a - b) + (c - d) * (c - d) + (e - f) * (e - f)) as i32
 }
 
 #[cfg(all(test, feature = "legacy-oracle"))]
 mod tests {
     use super::*;
     use crate::legacy_physics::{Geometry, TORNADO};
+
+    #[test]
+    fn collision_distance_narrowing_matches_java() {
+        for line in include_str!("../../tests/fixtures/collision_distance.csv").lines() {
+            let fields = line.split(',').collect::<Vec<_>>();
+            let values: [f32; 6] = std::array::from_fn(|index| {
+                f32::from_bits(u32::from_str_radix(fields[index], 16).unwrap())
+            });
+            assert_eq!(
+                distance(
+                    values[0], values[1], values[2], values[3], values[4], values[5]
+                ),
+                fields[6].parse::<i32>().unwrap()
+            );
+        }
+    }
 
     #[test]
     #[allow(clippy::many_single_char_names)]

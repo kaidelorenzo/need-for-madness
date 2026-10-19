@@ -1,8 +1,8 @@
 class Control { boolean left,right,up,down,handb,zyinv;int wall=-1; }
-class CheckPoints {boolean haltall=false;int nsp=1;
+class CheckPoints {boolean haltall=false;int nsp=1,stage=0;
  int[] x=new int[140],y=new int[140],z=new int[140],fx=new int[5],fy=new int[5],fz=new int[5];}
-class Record {void recy(int a,float b,boolean c,int d){}void recx(int a,float b,int c){}void recz(int a,float b,int c){}}
-class xtGraphics {int[] dcrashes=new int[8];boolean lan=false;boolean[] isbot=new boolean[8];void crash(float a,int b){}int multion=0,im=0;void skid(int s,float v){} void gscrape(int a,int b,int c){} void scrape(int a,int b,int c){} }
+class Record {int powered=0,wasted=0;boolean hcaught=false;void recy(int a,float b,boolean c,int d){}void recx(int a,float b,int c){}void recz(int a,float b,int c){}}
+class xtGraphics {int[] dcrashes=new int[8];boolean lan=false;boolean[] isbot=new boolean[8];void crash(float a,int b){}int multion=0,im=0,beststunt=0;void skid(int s,float v){} void gscrape(int a,int b,int c){} void scrape(int a,int b,int c){} }
 class ContO {
  int x=-300,y=206,z=0,xz=0,xy=0,zy=0,wxz=0,wzy=0,grat=44;
  int maxR=220;int npl=0;Plane[] p=new Plane[0];

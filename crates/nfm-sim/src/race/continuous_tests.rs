@@ -160,7 +160,7 @@ fn source_contact_skin_retains_gently_separating_wheels() {
 }
 
 #[test]
-fn unsupported_wheels_do_not_project_the_chassis_rotation() {
+fn unsupported_wheels_retain_java_velocity_alignment() {
     let mut body = body();
     body.y = -12_000.0;
     let mut dynamics = VehicleDynamics::for_geometry(body.geometry, TORNADO);
@@ -180,7 +180,10 @@ fn unsupported_wheels_do_not_project_the_chassis_rotation() {
         &mut step,
     );
 
-    assert_eq!([dynamics.pxy, dynamics.pzy], [0.0, 0.0]);
+    // Java's uncompressed-wheel minimum response is one degree per authored
+    // update. It applies without contact when vertical velocities differ.
+    assert!((dynamics.pxy - Step::at(120).scale).abs() < 0.00001);
+    assert_eq!(dynamics.pzy, 0.0);
 }
 
 #[test]
@@ -282,8 +285,8 @@ fn fixed_speed_ramp_launch_preserves_recorded_handling() {
     // partial-contact transitions just to make the trajectories agree.
     assert_eq!(launches.len(), 2, "both simulations must leave the ramp");
     let recorded = [
-        [-690.9238, 9_824.028, 6.522_796_6, -38.92954, 179.1358],
-        [-670.26056, 9_640.917, 10.847_427, -44.186_573, 181.57497],
+        [-690.71063, 9_826.188, 1.334_102_2, -38.929_466, 179.13579],
+        [-669.74396, 9_639.068, 10.501_592, -44.186_607, 181.57494],
     ];
     for (actual, expected) in launches.into_iter().zip(recorded) {
         for (value, baseline) in actual.into_iter().zip(expected) {
@@ -560,32 +563,56 @@ fn ground_impact(step: Step, roll: f32, pitch: f32) -> (f32, f32, bool) {
 }
 
 #[test]
-fn angled_ground_response_stays_near_java_at_reference_cadence() {
+fn single_axis_ground_response_stays_near_java_at_reference_cadence() {
     for (roll, pitch) in [
         (0.0, 0.0),
         (0.0, 20.0),
         (0.0, 60.0),
         (0.0, 120.0),
         (0.0, 180.0),
-        (40.0, 20.0),
         (90.0, 0.0),
-        (150.0, 20.0),
     ] {
         let reference = ground_impact(Step::SOURCE, roll, pitch);
         for scale in [0.999_999, 1.000_001] {
             let actual = ground_impact(Step { scale }, roll, pitch);
             assert!(
                 (actual.0 - reference.0).abs() < 0.1,
-                "roll={roll} pitch={pitch} scale={scale}: impulse {actual:?}, Java step {reference:?}"
+                "{roll},{pitch}, {scale}: impulse {actual:?}, Java {reference:?}"
             );
-            // The remaining contact/reconstruction adaptations allow small pose
-            // differences, not the previous 1.8-metre excess rebound.
             assert!(
-                (actual.1 - reference.1).abs() < 20.0,
-                "roll={roll} pitch={pitch} scale={scale}: rebound {actual:?}, Java step {reference:?}"
+                (actual.1 - reference.1).abs() < 5.0,
+                "{roll},{pitch}, {scale}: rebound {actual:?}, Java {reference:?}"
             );
             assert!(actual.2);
         }
+    }
+}
+
+#[test]
+fn combined_ground_response_exposes_remaining_java_difference() {
+    // These are known discrepancies, not parity tolerances. Keep them visible
+    // until continuous-pose contact timing has been traced against Java.
+    // The independent Java drop traces separately check every source update.
+    for (roll, pitch, source, configured) in [
+        (40.0, 20.0, [65.257_69, 151.0], [56.121_14, 109.967_01]),
+        (150.0, 20.0, [56.672_554, 228.0], [56.868_6, 229.250_81]),
+    ] {
+        let reference = ground_impact(Step::SOURCE, roll, pitch);
+        let actual = ground_impact(Step { scale: 0.999_999 }, roll, pitch);
+        for (value, recorded) in [reference.0, reference.1]
+            .into_iter()
+            .zip(source)
+            .chain([actual.0, actual.1].into_iter().zip(configured))
+        {
+            assert!(
+                (value - recorded).abs() < 0.01,
+                "{roll},{pitch}: {reference:?}, {actual:?}"
+            );
+        }
+        let adjacent = ground_impact(Step { scale: 1.000_001 }, roll, pitch);
+        assert!((actual.0 - adjacent.0).abs() < 0.01);
+        assert!((actual.1 - adjacent.1).abs() < 0.01);
+        assert!(reference.2 && actual.2 && adjacent.2);
     }
 }
 

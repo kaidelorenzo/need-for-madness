@@ -224,7 +224,9 @@ fn all_builtin_handling_stats_match_independently_executed_java() {
         .iter()
         .zip(include_str!("fixtures/car_stats.csv").lines())
     {
-        let expected = spec_from_columns(line.split_once(',').unwrap().1);
+        let mut expected = spec_from_columns(line.split_once(',').unwrap().1);
+        let slot: usize = line.split_once(',').unwrap().0.parse().unwrap();
+        expected.minimum_grip = if slot == 8 { 5.0 } else { 1.0 };
         assert_eq!(*spec, expected);
     }
     assert_eq!(
@@ -297,6 +299,7 @@ fn spec_from_columns(line: &str) -> CarSpec {
         airc: integer(next()),
         turn: integer(next()),
         grip: float(next()),
+        minimum_grip: 1.0,
         bounce: float(next()),
         flipy: integer(next()),
         powerloss: integer(next()),

@@ -258,7 +258,7 @@ impl RaceDefinition {
     }
     fn hash(&self) -> [u8; 32] {
         let mut hash = ContentHash(blake3::Hasher::new());
-        hash.bytes(b"NFM race content v10");
+        hash.bytes(b"NFM race content v11");
         self.hash_drivers(&mut hash);
         hash.bytes(&self.seed.to_le_bytes());
         hash.bytes(&self.tick_hz.to_le_bytes());
@@ -330,6 +330,7 @@ impl RaceDefinition {
             for value in spec.acelf.into_iter().chain([
                 spec.airs,
                 spec.grip,
+                spec.minimum_grip,
                 spec.bounce,
                 spec.dammult,
                 spec.moment,

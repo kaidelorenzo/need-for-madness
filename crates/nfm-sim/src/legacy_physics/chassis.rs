@@ -256,7 +256,9 @@ fn wheel_angle(
     if ratio >= 0.9998 {
         sign as f32
     } else {
-        (libm::acos(ratio) / 0.017_453_292_519_943_295 * f64::from(sign)) as f32
+        // Java narrows the double candidate directly, before selecting the
+        // strongest pair. An intermediate float can round across an integer.
+        (libm::acos(ratio) / 0.017_453_292_519_943_295 * f64::from(sign)) as i32 as f32
     }
 }
 

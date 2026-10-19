@@ -82,11 +82,18 @@ fn generate(source: &Path, temp: &Path, root: &Path, write: bool) -> Result<()> 
     let tail = &mad[mad
         .find("    public void rot(")
         .ok_or("missing rotation methods")?..];
+    let stunts = between(
+        &mad,
+        "        if (!this.mtouch) {",
+        "        if (this.im == this.xt.im) {",
+    )?;
     // Movement uses no mesh; the damage runner supplies a controlled mesh fixture.
     let predicates = race_predicates(&mad)?;
     fs::write(
         temp.join("Mad.java"),
-        format!("{header}{constructor}{drive}    }}\n{predicates}{damage}{collision}{tail}"),
+        format!(
+            "{header}{constructor}{drive}    }}\nvoid sourceStunts(Control control, ContO contO, CheckPoints checkPoints) {{\n{stunts}}}\n{predicates}{damage}{collision}{tail}"
+        ),
     )?;
     fs::copy(source.join("Trackers.java"), temp.join("Trackers.java"))?;
     car_spec(source, temp)?;
@@ -130,6 +137,17 @@ fn generate(source: &Path, temp: &Path, root: &Path, write: bool) -> Result<()> 
         ("RulesRunner", None, "rules"),
         ("ModelRunner", Some(model_path), "model"),
         ("MixedCollisionRunner", None, "mixed_collision"),
+        ("BranchRunner", None, "branches"),
+        ("BranchRunner", Some("distance"), "collision_distance"),
+        ("StuntRunner", None, "stunts"),
+        ("Runner", Some("drop:0:0"), "drop_upright"),
+        ("Runner", Some("drop:0:20"), "drop_pitch20"),
+        ("Runner", Some("drop:0:60"), "drop_pitch60"),
+        ("Runner", Some("drop:0:120"), "drop_pitch120"),
+        ("Runner", Some("drop:0:180"), "drop_inverted"),
+        ("Runner", Some("drop:40:20"), "drop_combined"),
+        ("Runner", Some("drop:90:0"), "drop_side"),
+        ("Runner", Some("drop:150:20"), "drop_inverted_combined"),
     ];
     for (class, arg, name) in cases {
         let mut java = Command::new("java");
@@ -193,6 +211,8 @@ fn write_runners(temp: &Path) -> Result<()> {
         ("RulesRunner", include_str!("../oracle/RulesRunner.java")),
         ("Stubs", include_str!("../oracle/Stubs.java")),
         ("Runner", include_str!("../oracle/Runner.java")),
+        ("BranchRunner", include_str!("../oracle/BranchRunner.java")),
+        ("StuntRunner", include_str!("../oracle/StuntRunner.java")),
         ("DamageRunner", include_str!("../oracle/DamageRunner.java")),
         (
             "CollisionRunner",

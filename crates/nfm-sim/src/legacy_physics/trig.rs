@@ -759,13 +759,13 @@ mod tests {
         {
             let (s, c) = line.split_once(',').unwrap();
             let degrees = degrees as f32;
-            assert!(
-                (super::sin(degrees) - f32::from_bits(u32::from_str_radix(s, 16).unwrap())).abs()
-                    < 1e-6
+            assert_eq!(
+                super::sin(degrees).to_bits(),
+                u32::from_str_radix(s, 16).unwrap()
             );
-            assert!(
-                (super::cos(degrees) - f32::from_bits(u32::from_str_radix(c, 16).unwrap())).abs()
-                    < 1e-6
+            assert_eq!(
+                super::cos(degrees).to_bits(),
+                u32::from_str_radix(c, 16).unwrap()
             );
             assert!((super::sin(degrees - 720.0) - super::sin(degrees)).abs() < 1e-5);
         }
