@@ -630,7 +630,9 @@ exact equal-resolution comparison. Use the same dimensions, scale, and camera
 view when comparing runs.
 
 F6 is also available in the actual game **only when the CPU profiling log filter
-is enabled**. It changes presentation for that run without saving a preference.
+is enabled**. The FPS counter then shows `F6 | requested: Fifo` (or the selected
+mode), so a key press is visible even when FPS does not change. It changes
+presentation for that run without saving a preference.
 Compare the same race/camera before and after switching, letting the surface
 settle before collecting logs. Normal game launches retain FIFO VSync.
 

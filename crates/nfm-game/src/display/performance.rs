@@ -31,9 +31,14 @@ pub(super) fn setup(mut commands: Commands) {
 #[derive(Component)]
 pub(super) struct FrameRate;
 
+#[derive(Resource)]
+pub(super) struct PresentationProbe;
+
 pub(super) fn update(
     diagnostics: Res<DiagnosticsStore>,
     mut text: Query<&mut Text, With<FrameRate>>,
+    probe: Option<Res<PresentationProbe>>,
+    windows: Query<&Window, With<bevy::window::PrimaryWindow>>,
 ) {
     let fps = diagnostics
         .get(&FrameTimeDiagnosticsPlugin::FPS)
@@ -42,8 +47,16 @@ pub(super) fn update(
         .get(&FrameTimeDiagnosticsPlugin::FRAME_TIME)
         .and_then(bevy::diagnostic::Diagnostic::smoothed);
     if let (Some(fps), Some(frame_ms)) = (fps, frame_ms) {
+        let presentation = if probe.is_some() {
+            windows.single().map_or_else(
+                |_| String::new(),
+                |window| format!("\nF6 | requested: {:?}", window.present_mode),
+            )
+        } else {
+            String::new()
+        };
         for mut text in &mut text {
-            text.0 = format!("FPS: {fps:.0} | {frame_ms:.1} ms");
+            text.0 = format!("FPS: {fps:.0} | {frame_ms:.1} ms{presentation}");
         }
     }
 }
@@ -53,7 +66,8 @@ pub(super) fn update(
 pub(super) fn configure_profiling(app: &mut App) {
     if tracing::enabled!(target: "nfm_game::display::performance::cpu", tracing::Level::DEBUG) {
         cpu::install(app);
-        app.add_systems(Update, probe_present_mode);
+        app.insert_resource(PresentationProbe)
+            .add_systems(Update, probe_present_mode);
     }
     if tracing::enabled!(tracing::Level::DEBUG) {
         app.add_plugins(bevy::render::diagnostic::RenderDiagnosticsPlugin)
