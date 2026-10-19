@@ -285,7 +285,9 @@ its render layers hide world geometry while its UI pass shows the size warning.
 The scene retains 4x MSAA, native window resolution, and HDR lighting.
 A persistent top-right counter shows smoothed render FPS and frame time in
 milliseconds, refreshed ten times per second in the menu and during races.
-Rendering uses FIFO VSync with a requested maximum frame latency of one; physics
+Rendering uses FIFO VSync with Bevy/wgpu's default maximum frame latency of two,
+allowing CPU and GPU work to overlap. A limit of one can serialize them and miss
+refresh deadlines even when individual GPU passes are inexpensive. Physics
 retains its independently configured tick rate. FreeSync/variable refresh depends
 on monitor, driver, and desktop support and settings.
 `F11` toggles borderless fullscreen on the current monitor at its desktop

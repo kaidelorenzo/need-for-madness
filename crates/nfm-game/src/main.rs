@@ -48,8 +48,8 @@ fn main() -> Result<AppExit, Box<dyn std::error::Error>> {
             mode: display::window_mode(display.fullscreen, bevy::window::MonitorSelection::Primary),
             // Tear-free presentation paced by the display, independent of physics.
             present_mode: bevy::window::PresentMode::Fifo,
-            // Avoid a queue of old-size frames during fullscreen/resize changes.
-            desired_maximum_frame_latency: std::num::NonZero::new(1),
+            // Keep Bevy/wgpu's default frame latency of two so CPU and GPU
+            // work can overlap. A limit of one can serialize them.
             ..default()
         }),
         ..default()
