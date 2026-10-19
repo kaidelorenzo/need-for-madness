@@ -2398,8 +2398,7 @@ mod tests {
             ..Default::default()
         }
         .vertical_fov(1.0);
-        let original = 2.0 * (225.0_f32 / 400.0).atan();
-        assert!((base - original).abs() < 1e-6);
+        assert!((base.to_degrees() - 75.0).abs() < 1e-5);
         for (zoom, scale) in [
             (0.5, 1.0),
             (1.0, 1.0),
@@ -2417,7 +2416,7 @@ mod tests {
                 ..Default::default()
             }
             .vertical_fov(scale);
-            assert!(((base / 2.0).tan() / (fov / 2.0).tan() - zoom * scale).abs() < 1e-6);
+            assert!(((base / 2.0).tan() / (fov / 2.0).tan() - zoom * scale.sqrt()).abs() < 1e-6);
         }
     }
 }

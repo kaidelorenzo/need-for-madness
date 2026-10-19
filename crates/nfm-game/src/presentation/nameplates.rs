@@ -230,10 +230,12 @@ mod tests {
             });
             app.world_mut().run_schedule(PostUpdate);
             let logical_height = height as f32 / scale;
-            // The original 450-pixel reference view has focal length 400.
-            // OS scaling and manual zoom both magnify the projected car point;
+            // The base view has a 75-degree vertical field of view.
+            // Softened OS scaling and manual zoom magnify the projected car point;
             // text/node coordinates remain in logical pixels.
-            let offset = logical_height * (400.0 / 450.0) * scale * zoom / 10.0;
+            let offset =
+                logical_height / (2.0 * (75.0_f32.to_radians() / 2.0).tan()) * scale.sqrt() * zoom
+                    / 10.0;
             let node = app.world().get::<Node>(plate).unwrap();
             let Val::Px(x) = node.left else {
                 panic!("pixel position")

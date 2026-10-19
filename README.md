@@ -238,7 +238,7 @@ each client:
 width = 1280
 height = 720
 fullscreen = false
-camera_zoom = 1.0 # 0.5..2; additional zoom on top of system scaling.
+camera_zoom = 1.0 # 0.5..2; additional zoom on top of softened system scaling.
 camera_view = "chase" # "chase", "orbit", or "trackside"; V cycles at runtime.
 ```
 
@@ -271,12 +271,13 @@ previous frame's interval, not a measurement of GPU presentation or compositor
 animation. Visual confirmation on the affected desktop is still needed.
 
 The 3D view fills the window and follows the operating system's scaling setting,
-like the UI. Effective optical zoom is **system scale × `camera_zoom`**: at 200%
-scaling, `camera_zoom = 1.0` makes objects twice as large at the same physical
-viewport size. Zoom narrows the field of view while preserving the camera pose.
-At 100% scaling, `camera_zoom = 1.0` preserves the original camera's roughly
-59-degree vertical field of view. Set `camera_zoom = 0.5` to offset 200% scaling,
-or increase it for additional magnification. Changes in system scale, including
+with a softer response than the UI. Effective optical zoom is
+**√system scale × `camera_zoom`**: at 200% scaling, `camera_zoom = 1.0` makes
+objects about 1.41 times as large at the same physical viewport size.
+Zoom narrows the field of view while preserving the camera pose.
+The default vertical field of view is 75 degrees at 100% scaling and about
+57 degrees at 200% scaling. Lower `camera_zoom` for a wider view, or increase
+it for additional magnification. Changes in system scale, including
 moving between monitors, update the projection before camera calculations and
 UI layout in the same frame. Window aspect ratio and pixel resolution still
 control viewport framing independently. This policy applies to every camera

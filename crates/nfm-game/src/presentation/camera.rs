@@ -10,8 +10,7 @@ use bevy::window::PrimaryWindow;
 use nfm_config::CameraView;
 use nfm_sim::race::{LEGACY_UPDATES_PER_SECOND, PlayerId};
 
-const ORIGINAL_FOCAL_LENGTH: f32 = 400.0;
-const ORIGINAL_VIEWPORT_HEIGHT: f32 = 450.0;
+const DEFAULT_VERTICAL_FOV: f32 = 75.0_f32.to_radians();
 const FOLLOW_DISTANCE: f32 = 8.0;
 const FOLLOW_HEIGHT: f32 = 2.5;
 const FOLLOW_PITCH_DEGREES: f32 = 10.0;
@@ -32,8 +31,10 @@ impl Default for CameraSettings {
 }
 impl CameraSettings {
     pub(super) fn vertical_fov(&self, scale_factor: f32) -> f32 {
-        let zoom = self.zoom * scale_factor;
-        2.0 * ((ORIGINAL_VIEWPORT_HEIGHT / 2.0) / (ORIGINAL_FOCAL_LENGTH * zoom)).atan()
+        // Sublinear DPI response keeps high-scale displays from tightly
+        // cropping the track while still enlarging gameplay with system scaling.
+        let zoom = self.zoom * scale_factor.sqrt();
+        2.0 * ((DEFAULT_VERTICAL_FOV / 2.0).tan() / zoom).atan()
     }
     pub(super) fn label(&self) -> &'static str {
         match self.view {

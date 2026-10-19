@@ -172,9 +172,10 @@ inactive and the HUD is removed from layout. The warning is an opaque full-windo
 UI root. OS scaling comes from winit's window resolution without an override;
 UI sizes and the threshold share logical units. F11 uses Bevy's borderless
 fullscreen mode and current-monitor selection. Display changes never pause or
-modify the rollback simulation. Optical zoom multiplies the OS scale factor by
-the local `camera_zoom` preference and adjusts perspective FOV using the tangent
-ratio. The projection updates before Bevy's camera calculations and projected
+modify the rollback simulation. Optical zoom multiplies the square root of the
+OS scale factor by the local `camera_zoom` preference and adjusts the default
+75-degree vertical FOV using the tangent ratio. The sublinear scaling response
+limits cropping at high DPI. The projection updates before Bevy's camera calculations and projected
 HUD placement, so monitor/DPI changes apply in the same frame. The camera pose
 and simulation remain unchanged; viewport resolution alone does not change zoom.
 
