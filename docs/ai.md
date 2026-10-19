@@ -1,30 +1,31 @@
 # AI behavior composition
 
-AI runs in the deterministic simulation. The legacy physics module only receives
-ordinary controls, exactly as it does for a human. Java's
+AI runs inside the deterministic simulation and drives through ordinary player
+inputs. It gets no extra grip, speed, power, damage or teleportation. Java's
 [`Control.preform`](https://github.com/catb0t/need-for-madness-source/blob/f0874f99c6630085da1d57a51874f68a712a8908/Control.java#L291)
-informs the capabilities; its controller, stage-specific branches, and random
-personality state are not ported.
+is a behavioral reference: route tracking, turn anticipation, pursuit, skid
+management, repair seeking and flight/landing phases inform the capabilities.
+The implementation does not port its controller, stage-specific branches or
+random personality state.
 
-## Playing offline
+## Play and tune
 
 ```sh
 cargo run --locked -p nfm-game -- examples/races/solo.toml
 cargo run --locked -p nfm-game -- examples/races/offline.toml
+cargo run --locked -p nfm-game -- examples/races/challenge.toml
 ```
 
-The first launches one keyboard player alone; the second adds three different
-bots. Neither config connects to a coordinator or creates game UDP sockets.
-Omitting `client.connect` selects local simulation. Set `race.bots = 0` to drive
-alone, or increase it to add opponents. Offline supports one human; online
-`server.players` counts human peers. Humans and bots together must fit 256 cars.
-
-## Profiles
+`solo` has no bots. `offline` has four different bots on stage 26. `challenge`
+sets up a faster racer, an interceptor and a blocker targeting the human on
+stage 1. These are starting points for tuning, not a guarantee of expert play
+on every track. None opens game UDP sockets. Online hosts distribute exactly
+the same AI profiles; clients do not configure their own versions of the bots.
+Humans and bots together must fit 256 cars.
 
 `race.ai` is an array of profiles. Omit it for defaults, supply one profile to
 repeat across all bots, or supply one per bot slot. Car lists and profiles use
-human-first, then bot-slot order. Profiles survive online roster negotiation and
-are included in pre-race content agreement.
+human-first, then bot-slot order. Profiles are part of content agreement.
 
 ```toml
 [race]
@@ -32,93 +33,208 @@ bots = 2
 
 [[race.ai]] # One profile repeats for both bots.
 goals = [
-    { kind = "repair", damage_percent = 65 },
-    { kind = "combat", target = "leader", pursuit_ms = 1500 },
-    { kind = "race", waypoint_radius = 900 },
+    { kind = "repair", damage_percent = 60 },
+    { kind = "combat", tactic = "intercept", target = "leader", min_power = 40, pursuit_ms = 2500, lead_ms = 1200 },
+    { kind = "race", waypoint_radius = 700 },
 ]
 controllers = [
-    { kind = "recover", stalled_ms = 2000, reverse_ms = 1000 },
-    { kind = "stunts", power_below = 70, maneuvers = ["roll_left", "back_flip"] },
-    { kind = "drive", cruise_speed = 180, corner_speed = 70 },
+    { kind = "recover", stalled_ms = 1500, reverse_ms = 900 },
+    { kind = "stunts", power_below = 85, max_maneuvers = 2, maneuvers = ["roll_left", "back_flip"] },
+    { kind = "drive", cruise_speed = 250, corner_speed = 90, slow_distance = 1200, policies = [
+        { kind = "corners", braking = 4 },
+        { kind = "traffic", horizon_ms = 1000 },
+        { kind = "stability", countersteer = 35 },
+        { kind = "obstacles" },
+    ] },
 ]
 ```
 
-Each list is an ordered selector: the first applicable behavior wins. Put
-conditional behaviors before unconditional fallbacks. A race goal before combat
-always selects racing; a drive controller before stunts handles every available
-goal and prevents the stunt controller from taking control. Omit a behavior to
-disable it. Repeating one gives each instance its own settings and memory; for
-example, a short nearest-opponent attack can precede a longer weakest-opponent
-attack. Empty goal and controller lists make a passive bot.
+Difficulty comes from the policy mix, driving settings, tactics and selected
+car. Raise cruise speed cautiously: a higher requested speed can make a bot
+slower overall through missed turns or collisions. Reduce waypoint radius and
+steering deadzone for precision, and tune corner speed, braking estimate and
+safety horizons for each car/track. Low-power cars still obey their actual
+acceleration limits. Use repair thresholds and stunt budgets to trade survival
+against aggression. There is no hidden rubber band or difficulty multiplier.
 
-Omitted profile fields use defaults. Omitted `goals` selects repair seeking then
-racing; omitted `controllers` selects recovery, stunts, then driving. Combat is
-opt-in, so ordinary racing bots do not continually chase a parked human.
-Unknown fields, unknown kinds, invalid ranges, and mismatched profile counts are
-errors. Speeds use the physics engine's reference-tick units. Durations use
-milliseconds and convert to whole simulation ticks, rounding up.
+## Exclusive behaviors and composable planners
 
-| Goal | Behavior and settings |
+Goal and controller lists are ordered selectors: the first applicable behavior
+wins. Put conditional behaviors before unconditional fallbacks. `race` before
+`combat` always selects racing; `drive` before `stunts` prevents stunt control
+whenever a goal exists. Empty lists make a passive bot. Repeating a behavior
+creates independent memory, allowing short targeted attacks to precede longer
+opportunistic attacks.
+
+Driving's `policies` list works differently: **every listed planner runs**, in
+order, refining one shared steering target and speed cap. A later planner may
+lower the speed cap but cannot raise an earlier safety limit. Put `obstacles`
+last if its path check should account for passing and slip corrections. Omit a
+planner to disable it; `policies = []` provides basic point-to-target driving.
+No policy runs a second simulation or changes physics state.
+
+Omitted goals default to repair then race. Omitted controllers default to
+recovery, stunts, then driving. Driving defaults to corners, traffic, then
+obstacles; stability is opt-in. Combat is opt-in, so ordinary racing bots do not
+continually chase a parked player. Unknown fields/kinds and invalid ranges are
+errors. Speeds and world distances use simulation units, not metres/second;
+velocities use the physics engine's authored-update units. Durations use
+milliseconds and round up to whole simulation ticks.
+
+## Goals
+
+### Racing
+
+`race` follows route markers in the current checkpoint leg. On first use or a
+checkpoint/lap change, it reacquires a nearby marker only within that leg. It
+ignores `po` markers, passes intermediate markers either within
+`waypoint_radius` (default 900, range 1–2000) or by crossing their approach plane
+inside `corridor_width` (default 2000, at least the radius and at most 6000).
+Plane crossing prevents jumps from leaving the driver chasing a marker behind
+it. A required gate is held until the race rules clear it. Corner preview never
+authorizes skipping a checkpoint. Tracks without route markers use checkpoint
+guidance.
+
+### Repairs
+
+`repair` seeks a nearby usable ring at `damage_percent` (65). It retains the
+station until repaired or the detour times out. Settings: `max_distance` 12000,
+`timeout_ms` 6000, `cooldown_ms` 2000. It honors repair allowances and ring-entry
+latches. Repair goals use the same driving/avoidance planners as racing.
+
+### Combat
+
+`combat` selects `target = "nearest"`, `"leader"` or `"weakest"`. Leader compares
+checkpoint/lap progress then distance to the next gate. Equal scores choose the
+lowest roster slot. Set `target_player` to restrict attacks to a specific slot
+(slot 0 is the human in the offline challenge). Finished, eliminated and
+destroyed targets are excluded, as are opponents on substantially different
+levels. Target commitment avoids switching every tick.
+
+| Setting | Default | Meaning |
+| --- | --- | --- |
+| `tactic` | `pursue` | How to approach the selected opponent; see below. |
+| `max_distance` | 5000 | Maximum target acquisition/retention distance. |
+| `pursuit_ms` | 2000 | Maximum committed pursuit before yielding. |
+| `cooldown_ms` | 2000 | Racing/other goals can run during the cooldown. |
+| `lead_ms` | 200 | Prediction horizon, 0–3000 ms. |
+| `min_power` | 0 | Do not attack below this power (0–98). |
+| `max_damage` | 100 | Abandon attacks above this own damage percentage. |
+| `attack_angle` | 180 | Heading cone for starting an attack, 0–180 degrees. |
+
+Tactics share the target selector, timers, risk limits and driving planners:
+
+- `pursue` aims at the target's position plus fixed velocity lead.
+- `intercept` solves constant-velocity interception using the bot car's maximum
+  speed, bounded by the configured prediction horizon. It does not assume the
+  target's future inputs are known.
+- `rear_attack` approaches behind the predicted target along its heading. This
+  is an approach tactic, not a guaranteed ram or a full flanking planner.
+- `block` aims ahead of the predicted target, then brakes when near that point.
+  Normal recovery can eventually move a stalled blocker. It is local blocking,
+  not a global ambush/road-selection strategy.
+
+Traffic avoidance excludes the selected combat target so it does not evade the
+opponent it is trying to hit. Other cars still count as traffic. Safety planners
+can override an attack when a wall blocks the local path.
+
+## Controllers
+
+### Recovery
+
+`recover` measures progress toward the current goal using chassis position,
+not indicated driving speed: wheel spin against a wall is not progress.
+Settings: `stalled_ms` 2000, `reverse_ms` 1000, `progress_distance` 150.
+After a stall, it reverses with steering for a bounded interval. Repeated failed
+attempts alternate steering; progress resets the retry history. It yields when
+airborne or without a goal. It never teleports or directly rights a car.
+
+### Air control and stunts
+
+`stunts` levels the car in flight even at full power. Below `power_below` (70),
+it can cycle through `maneuvers`: `roll_left`, `roll_right`, `front_flip`,
+`back_flip`. It requires `min_height` (1000) and estimated flight time for
+`maneuver_ms` (1450) plus `landing_margin_ms` (500). Angular feedback guides the
+maneuver, then returns to landing stabilization.
+
+`max_maneuvers` (default 1, range 1–4) allows chaining. A new maneuver requires
+returning upright with low angular motion and having another complete time
+budget; the landing margin is never spent to squeeze in another stunt. These
+are conservative ballistic estimates, not a collision forecast for terrain
+under the future landing point.
+
+### Driving
+
+`drive` synthesizes one ordinary input after planning. It steers toward the
+refined target, brakes above the final speed limit and coasts in a small speed
+band to avoid throttle/brake chatter. It yields in flight, allowing independent
+air control. Settings: `cruise_speed` 180 (1–500), `corner_speed` 70 (at most
+cruise speed), `corner_angle` 35 degrees, `slow_distance` 1800,
+`steering_deadzone` 5 degrees. The requested speed is capped by the car's maximum.
+Nearby repair rings and sharply misaligned targets use corner speed.
+
+| Planner | Settings and behavior |
 | --- | --- |
-| `race` | Follow route markers while holding the next required checkpoint; `waypoint_radius` defaults to 900, range 1–2000. |
-| `repair` | Seek a reachable repair ring at `damage_percent` (65). Retain the target until repaired or the detour times out; `max_distance` 12000, `timeout_ms` 6000, `cooldown_ms` 2000. Honor exhausted repair allowances and ring-entry latches. |
-| `combat` | Pursue `nearest`, `leader`, or `weakest` opponents. Retain a target for `pursuit_ms` (2000), then yield during `cooldown_ms` (2000). `max_distance` 5000; `lead_ms` 200, at most 1000. Finished and destroyed cars are excluded; equal scores choose the lowest player slot. |
-
-| Controller | Behavior and settings |
-| --- | --- |
-| `recover` | Reverse after being stationary on the ground for `stalled_ms` (2000), for `reverse_ms` (1000). Retain the goal and invert steering while reversing. Yield when airborne. |
-| `stunts` | Below `power_below` (70), cycle through `maneuvers`: `roll_left`, `roll_right`, `front_flip`, `back_flip`. Begin only with sufficient `min_height` (1000) and estimated flight time for `maneuver_ms` (1450, about 30 original updates) plus `landing_margin_ms` (500). Use angular feedback, then level for landing. Airborne leveling also works without starting a maneuver. |
-| `drive` | Translate any goal into throttle and steering. `cruise_speed` 180, `corner_speed` 70, `corner_angle` 35 degrees, `slow_distance` 1800, `steering_deadzone` 5 degrees. |
+| `corners` | `braking` 4, `preview_angle` 25°. Looks beyond the immediate route target and computes a braking envelope before bends; `slow_distance` reserves approach room. The braking value is an estimate, not a change to the car's brakes. |
+| `traffic` | `horizon_ms` 750 (1–3000), `clearance` 240, `pass_offset` 600. Predicts closest approach from relative motion, chooses the nearest conflict, creates a bounded passing target and limits closing speed while entering the passing lane. Equal-side choices use stable roster slots. |
+| `obstacles` | `horizon_ms` 1000 (1–3000), `clearance` 180, `avoidance_angle` 35°. Sweeps a footprint-expanded segment against vertical track collision volumes. Tries turns of the configured angle and twice that angle (capped at 80°); stops when neither side is locally clear. Allows escape from an inflated safety skin. Ramps are not treated as walls. |
+| `stability` | `countersteer` 35% (0–100), `handbrake_angle` 75°, `handbrake_min_speed` 80. Optional sideways-velocity compensation and handbrake turns. Place before obstacles to check the corrected path. |
 
 ## Ownership and extension
 
-The deterministic tick runs three ordered ECS stages:
+Three ordered ECS stages run once per deterministic simulation tick:
 
-1. `AiSystems::Sense` builds one compact, slot-sorted view of cars. Bots see the
-   same pre-motion world; query iteration order cannot change target selection.
-2. `AiSystems::Think` updates all goal memories and selects a `DriveGoal` containing
-   a position and a typed reason (`Race`, `Repair`, or `Combat`). It never changes
-   physics or controls.
-3. `AiSystems::Act` updates all controller memories and selects controls for the
-   goal. Driving, recovery, and stunts are independent of the goal selector.
+1. `AiSystems::Sense` builds a compact, slot-sorted immutable view. Every bot
+   sees the same pre-motion world; ECS query order cannot affect target ties.
+2. `AiSystems::Think` updates goal memories and selects a `DriveGoal`: target,
+   optional following point for turn preview, optional speed cap, and typed reason.
+3. `AiSystems::Act` updates controller memories, chooses an exclusive controller,
+   and, for driving, composes planners before synthesizing inputs.
 
-The implementation lives in `crates/nfm-sim/src/ai/`. Navigation, combat, repair,
-recovery, stunts, and driving each have a small module. Immutable `Profile` data
-is shared through `Brain` components. Every behavior instance owns separate memory
-inside its car's `AiState`; timers observe simulation ticks even while another
-behavior has priority. `AiState::goal()` and `controller()` expose current choices
-for diagnostics without letting presentation mutate the controller.
+Modules under `crates/nfm-sim/src/ai/` own navigation, combat, repair, recovery
+and stunts. `planning/` owns independent driving refinements. Profiles are
+immutable data shared through `Brain`. Each behavior instance owns its memory
+inside `AiState`, including preempted behaviors' timers. `AiState::goal()` and
+`controller()` expose choices without letting presentation mutate decisions.
+Perception converts legacy physics into canonical right-handed coordinates.
 
-To add a capability, implement a module operating on the immutable tick context
-and its own memory, then add a typed variant to the goal or controller config
-and state enums. Update dispatch, validation, profile fingerprinting, and memory
-digests. Exhaustive Rust matches identify the required integration points. Extend
-the compact perception pass when the behavior needs new shared observations.
-There is no string registry, opaque callback state, or separate networking path
-for individual behaviors.
+To add a goal/controller, add its typed config and state variant, module,
+dispatch, validation, and canonical memory digest. To add a driving planner,
+add a `DrivingPolicy` variant and its refinement module; stateless planners need
+no rollback memory. If a future planner needs persistent state, explicitly add
+it to the behavior memory rather than putting hidden state in perception.
+Keep safety speed caps monotonic. There is no string registry, opaque callback
+state, physics mutation, or extra networking path per behavior.
 
-Snapshots include every instance's memory, including inactive instances. The
-transient perception and selected drive intent are rebuilt before motion after
-any restore. Incompatible behavior layouts are rejected before restoring state.
-GGRS transports only human inputs; every peer recomputes bot decisions during
-prediction and replay. No behavior reads wall time or consumes the physics RNG.
-Profiles use a typed integer-only Postcard encoding before BLAKE3 hashing.
-Profile order, settings, and the AI implementation version are fingerprinted;
-algorithm changes require updating that version and reviewing regression tests.
+Snapshots include all behavior memory: route acquisition, recovery anchors and
+attempts, target/cooldown timers and stunt sequence counts. Perception and intents
+are rebuilt after restores. GGRS transports only human inputs; peers recompute
+bot decisions on prediction and replay. AI reads no wall clock and consumes no
+physics RNG. Integer-only typed Postcard configuration is BLAKE3-fingerprinted;
+profile order, planner order/settings and implementation version are agreed
+before racing. This implementation is AI driver v3 / network protocol 22.
 
-## Verification and limits
+## Verification and remaining work
 
-Rust tests run actual motion, collision damage, repairs, stunt bookkeeping, and
-power rewards. They compare complete snapshots during GGRS replay. Coverage
-includes a three-lap practice race, original stage 1, repairs followed by resumed
-racing, combat collisions, four maneuver types, deterministic target ties,
-repeated behaviors, profile validation, and direct/relayed UDP convergence.
+Tests execute real vehicle motion and race rules, including:
 
-This supplies the same broad categories of behavior as Java's driver, rather
-than exhaustive Java AI equivalence. Combat uses bounded pursuit and velocity
-lead, not obstacle-aware interception. Repair seeking uses direct detours to
-nearby rings, not a reachability graph. Stunts use conservative flat-surface and
-ballistic estimates, not a future collision simulation. Difficult custom tracks,
-complex ramps, and aggressive combinations need playtesting and further policies.
-The composition boundaries allow those policies to be added without replacing
-the race, rollback, or physics architecture.
+- Practice race completion, faster versus conservative profile finish times,
+  stage-1 completion and a full stage-26 lap at 30 and 120 Hz.
+- Less collision damage with wall avoidance and parked-opponent passing than
+  with those planners disabled, while still passing the obstacle.
+- Better closest approach with interception than direct pursuit in a crossing
+  scenario; actual collision damage with combat pursuit.
+- Stunts, multi-maneuver rotation, upright landings and power rewards.
+- Repair detours followed by resumed racing, stable target ties, behavior order
+  and independent repeated instances.
+- Full-state GGRS equality for tactics, chained stunts and the existing driving,
+  repair and maneuver scenarios; direct/relayed networking convergence.
+
+These scenarios qualify those capabilities, not every combination or track.
+Local obstacle probes are not a navmesh or reachability graph. Passing considers
+the nearest predicted conflict rather than globally optimizing a crowded pack.
+Interception assumes constant target velocity and reachable maximum speed;
+sharp turns or low power can invalidate that estimate. Repair detours do not
+plan a global path. Landing estimates do not sample future terrain. Better racing
+lines, learned track-specific speed profiles, pack tactics and terrain-aware
+landing prediction can build on these boundaries after representative playtests.

@@ -35,11 +35,13 @@ pub enum Goal {
 #[serde(default, deny_unknown_fields)]
 pub struct Racing {
     pub waypoint_radius: u16,
+    pub corridor_width: u16,
 }
 impl Default for Racing {
     fn default() -> Self {
         Self {
             waypoint_radius: 900,
+            corridor_width: 2000,
         }
     }
 }
@@ -85,6 +87,13 @@ pub struct Combat {
     pub pursuit_ms: u16,
     pub cooldown_ms: u16,
     pub lead_ms: u16,
+    pub tactic: CombatTactic,
+    /// Restrict attacks to a particular roster slot; None considers every opponent.
+    pub target_player: Option<u8>,
+    pub min_power: u8,
+    pub max_damage: u8,
+    /// Maximum angle away from the current heading when starting an attack.
+    pub attack_angle: u16,
 }
 impl Default for Combat {
     fn default() -> Self {
@@ -94,20 +103,38 @@ impl Default for Combat {
             pursuit_ms: 2000,
             cooldown_ms: 2000,
             lead_ms: 200,
+            tactic: CombatTactic::Pursue,
+            target_player: None,
+            min_power: 0,
+            max_damage: 100,
+            attack_angle: 180,
         }
     }
+}
+/// Tactics share target selection, commitment and cooldown memory.
+#[derive(Clone, Copy, Debug, Default, PartialEq, Eq, Deserialize, Serialize)]
+#[serde(rename_all = "snake_case")]
+pub enum CombatTactic {
+    #[default]
+    Pursue,
+    Intercept,
+    RearAttack,
+    Block,
 }
 #[derive(Clone, Debug, PartialEq, Eq, Deserialize, Serialize)]
 #[serde(default, deny_unknown_fields)]
 pub struct Recovery {
     pub stalled_ms: u16,
     pub reverse_ms: u16,
+    /// Minimum progress toward the goal during the stall window, independent of wheel spin.
+    pub progress_distance: u16,
 }
 impl Default for Recovery {
     fn default() -> Self {
         Self {
             stalled_ms: 2000,
             reverse_ms: 1000,
+            progress_distance: 150,
         }
     }
 }
@@ -128,6 +155,8 @@ pub struct Stunts {
     pub maneuver_ms: u16,
     pub landing_margin_ms: u16,
     pub maneuvers: Vec<Maneuver>,
+    /// Additional maneuvers require another full flight-time budget after leveling.
+    pub max_maneuvers: u8,
 }
 impl Default for Stunts {
     fn default() -> Self {
@@ -138,6 +167,7 @@ impl Default for Stunts {
             maneuver_ms: 1450,
             landing_margin_ms: 500,
             maneuvers: vec![Maneuver::RollLeft, Maneuver::BackFlip],
+            max_maneuvers: 1,
         }
     }
 }
@@ -149,6 +179,8 @@ pub struct Driving {
     pub corner_angle: u16,
     pub slow_distance: u16,
     pub steering_deadzone: u16,
+    /// Ordered planners refine a shared steering target and may only lower its speed limit.
+    pub policies: Vec<DrivingPolicy>,
 }
 impl Default for Driving {
     fn default() -> Self {
@@ -158,6 +190,110 @@ impl Default for Driving {
             corner_angle: 35,
             slow_distance: 1800,
             steering_deadzone: 5,
+            policies: vec![
+                DrivingPolicy::Corners(Corners::default()),
+                DrivingPolicy::Traffic(Traffic::default()),
+                DrivingPolicy::Obstacles(Obstacles::default()),
+            ],
+        }
+    }
+}
+/// Driving refinements compose instead of competing for exclusive control.
+#[derive(Clone, Debug, PartialEq, Eq, Deserialize, Serialize)]
+#[serde(tag = "kind", rename_all = "snake_case", deny_unknown_fields)]
+pub enum DrivingPolicy {
+    Corners(Corners),
+    Traffic(Traffic),
+    Obstacles(Obstacles),
+    Stability(Stability),
+}
+#[derive(Clone, Debug, PartialEq, Eq, Deserialize, Serialize)]
+#[serde(default, deny_unknown_fields)]
+pub struct Corners {
+    /// Expected braking strength in legacy speed units per authored update.
+    pub braking: u16,
+    pub preview_angle: u16,
+}
+impl Default for Corners {
+    fn default() -> Self {
+        Self {
+            braking: 4,
+            preview_angle: 25,
+        }
+    }
+}
+#[derive(Clone, Debug, PartialEq, Eq, Deserialize, Serialize)]
+#[serde(default, deny_unknown_fields)]
+pub struct Traffic {
+    pub horizon_ms: u16,
+    pub clearance: u16,
+    pub pass_offset: u16,
+}
+impl Default for Traffic {
+    fn default() -> Self {
+        Self {
+            horizon_ms: 750,
+            clearance: 240,
+            pass_offset: 600,
+        }
+    }
+}
+#[derive(Clone, Debug, PartialEq, Eq, Deserialize, Serialize)]
+#[serde(default, deny_unknown_fields)]
+pub struct Obstacles {
+    pub horizon_ms: u16,
+    pub clearance: u16,
+    pub avoidance_angle: u16,
+}
+impl Default for Obstacles {
+    fn default() -> Self {
+        Self {
+            horizon_ms: 1000,
+            clearance: 180,
+            avoidance_angle: 35,
+        }
+    }
+}
+#[derive(Clone, Debug, PartialEq, Eq, Deserialize, Serialize)]
+#[serde(default, deny_unknown_fields)]
+pub struct Stability {
+    /// Percentage of sideways motion to countersteer, 0..100.
+    pub countersteer: u8,
+    pub handbrake_angle: u16,
+    pub handbrake_min_speed: u16,
+}
+impl Default for Stability {
+    fn default() -> Self {
+        Self {
+            countersteer: 35,
+            handbrake_angle: 75,
+            handbrake_min_speed: 80,
+        }
+    }
+}
+impl DrivingPolicy {
+    fn valid(&self) -> bool {
+        match self {
+            Self::Corners(c) => c.braking > 0 && c.braking <= 50 && c.preview_angle <= 180,
+            Self::Traffic(c) => {
+                c.horizon_ms > 0
+                    && c.horizon_ms <= 3000
+                    && c.clearance > 0
+                    && c.clearance <= 2000
+                    && c.pass_offset >= c.clearance
+                    && c.pass_offset <= 2000
+            }
+            Self::Obstacles(c) => {
+                c.horizon_ms > 0
+                    && c.horizon_ms <= 3000
+                    && c.clearance > 0
+                    && c.clearance <= 2000
+                    && c.avoidance_angle > 0
+                    && c.avoidance_angle <= 80
+            }
+            Self::Stability(c) => {
+                c.countersteer <= 100 && c.handbrake_angle <= 180 && c.handbrake_min_speed > 0
+            }
         }
     }
 }
@@ -168,14 +304,28 @@ impl Profile {
         let valid = self.goals.len() <= 16
             && self.controllers.len() <= 16
             && self.goals.iter().all(|goal| match goal {
-                Goal::Race(c) => c.waypoint_radius > 0 && c.waypoint_radius <= 2000,
+                Goal::Race(c) => {
+                    c.waypoint_radius > 0
+                        && c.waypoint_radius <= 2000
+                        && c.corridor_width >= c.waypoint_radius
+                        && c.corridor_width <= 6000
+                }
                 Goal::Repair(c) => {
                     c.damage_percent <= 100 && c.max_distance > 0 && c.timeout_ms > 0
                 }
-                Goal::Combat(c) => c.max_distance > 0 && c.pursuit_ms > 0 && c.lead_ms <= 1000,
+                Goal::Combat(c) => {
+                    c.max_distance > 0
+                        && c.pursuit_ms > 0
+                        && c.lead_ms <= 3000
+                        && c.min_power <= 98
+                        && c.max_damage <= 100
+                        && c.attack_angle <= 180
+                }
             })
             && self.controllers.iter().all(|control| match control {
-                Controller::Recover(c) => c.stalled_ms > 0 && c.reverse_ms > 0,
+                Controller::Recover(c) => {
+                    c.stalled_ms > 0 && c.reverse_ms > 0 && c.progress_distance > 0
+                }
                 Controller::Stunts(c) => {
                     c.power_below <= 98
                         && c.min_height > 0
@@ -183,6 +333,7 @@ impl Profile {
                         && c.landing_margin_ms > 0
                         && !c.maneuvers.is_empty()
                         && c.maneuvers.len() <= 8
+                        && (1..=4).contains(&c.max_maneuvers)
                 }
                 Controller::Drive(c) => {
                     c.cruise_speed > 0
@@ -191,6 +342,8 @@ impl Profile {
                         && c.corner_speed <= c.cruise_speed
                         && c.corner_angle <= 180
                         && c.steering_deadzone <= 45
+                        && c.policies.len() <= 16
+                        && c.policies.iter().all(DrivingPolicy::valid)
                 }
             });
         if valid {

@@ -65,6 +65,8 @@ impl RepairMemory {
         let index = self.target?;
         Some(DriveGoal {
             target: crate::world::position(ctx.track.repairs[index].position),
+            next: None,
+            speed_limit: None,
             kind: GoalKind::Repair(index),
         })
     }

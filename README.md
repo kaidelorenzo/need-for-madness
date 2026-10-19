@@ -11,7 +11,7 @@ Java is used only by the development reference checks.
 ```sh
 cargo run --locked -p nfm-game # built-in defaults; no config file needed
 cargo run --locked -p nfm-game -- examples/races/solo.toml # Offline, by yourself
-cargo run --locked -p nfm-game -- examples/races/offline.toml # Offline, three different bots
+cargo run --locked -p nfm-game -- examples/races/offline.toml # Offline, four different bots
 ```
 
 The game and server accept only an optional TOML config path, plus clap's
@@ -54,9 +54,12 @@ The default game starts one human against one AI Tornado on stage 1 at 120 Hz, w
 [solo](examples/races/solo.toml) and [AI race](examples/races/offline.toml) configs also run locally;
 no server is needed. Offline play supports one keyboard player.
 
-AI profiles compose route following, repair seeking, combat pursuit, recovery,
+AI profiles compose route following, corner braking, traffic/wall avoidance,
+repair seeking, pursuit/interception/blocking, recovery,
 and planned stunts with landing control. Profiles can differ per bot; see
-[AI configuration and extension](docs/ai.md). The physics port is unchanged.
+[AI configuration and extension](docs/ai.md). Try
+[the challenge setup](examples/races/challenge.toml) for a faster racer, interceptor
+and player-focused blocker. AI uses ordinary inputs; the physics port is unchanged.
 
 ## Content and selection
 

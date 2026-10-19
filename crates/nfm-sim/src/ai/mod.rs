@@ -15,8 +15,11 @@ mod combat;
 pub mod config;
 mod driving;
 mod navigation;
+mod planning;
 mod recovery;
 mod repair;
+#[cfg(all(test, feature = "legacy-oracle"))]
+mod scenario_tests;
 mod state;
 mod stunts;
 #[cfg(all(test, feature = "legacy-oracle"))]
@@ -41,6 +44,9 @@ pub enum GoalKind {
 #[derive(Clone, Copy, Debug, PartialEq, Eq)]
 pub struct DriveGoal {
     pub target: [i32; 3],
+    /// Preview for braking, never permission to skip the required target.
+    pub next: Option<[i32; 3]>,
+    pub speed_limit: Option<u16>,
     pub kind: GoalKind,
 }
 #[derive(Clone, Copy, Debug, PartialEq, Eq)]
@@ -61,6 +67,8 @@ struct Observation {
     pose: WorldPose,
     grounded: bool,
     speed: f32,
+    max_speed: f32,
+    radius: f32,
     power: f32,
     attitude: [f32; 2],
     angular_rate: [f32; 2],
@@ -68,6 +76,7 @@ struct Observation {
     active: bool,
     damage: u8,
     progress: usize,
+    checkpoint_distance: f64,
 }
 #[derive(Resource, Default)]
 pub(crate) struct Perception(Vec<Observation>);
@@ -111,6 +120,14 @@ pub(crate) fn sense(
             pose,
             grounded: physics.mtouch || physics.wtouch,
             speed: physics.speed,
+            max_speed: spec.swits[2] as f32,
+            radius: body
+                .geometry
+                .keyx
+                .iter()
+                .map(|x| x.abs())
+                .max()
+                .unwrap_or(100) as f32,
             power: physics.power,
             attitude: [-physics.pxy, physics.pzy],
             angular_rate: [physics.lcomp - physics.rcomp, physics.dcomp - physics.ucomp],
@@ -124,6 +141,10 @@ pub(crate) fn sense(
             .expect("clamped percentage"),
             progress: usize::from(progress.completed_laps) * track.checkpoints.len()
                 + progress.next_checkpoint,
+            checkpoint_distance: track.next_checkpoint(progress).map_or(0.0, |gate| {
+                let point = crate::world::position([gate.x, gate.y, gate.z]);
+                distance(pose.position, [point[0] as f32, point[2] as f32])
+            }),
         });
     }
     view.0.sort_unstable_by_key(|car| car.id);

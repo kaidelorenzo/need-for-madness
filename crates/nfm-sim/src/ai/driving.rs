@@ -1,22 +1,16 @@
-//! Translate any navigation/combat/repair intent into the same vehicle controls.
-use super::{Context, DriveGoal, config::Driving, distance, heading_error, input};
+//! Goal-independent control synthesis. Planners refine one intent before input arbitration.
+use super::{Context, DriveGoal, config::Driving, heading_error, input, planning};
 use crate::input::Input;
+
 pub(super) fn control(ctx: &Context<'_>, config: &Driving, goal: DriveGoal) -> Input {
-    let heading_target = [goal.target[0], goal.target[2]];
-    let target = heading_target.map(|value| value as f32);
-    let error = heading_error(ctx.me.pose, heading_target);
-    let limit = if error.unsigned_abs() > u32::from(config.corner_angle)
-        || distance(ctx.me.position, target) < f64::from(config.slow_distance)
-    {
-        config.corner_speed
-    } else {
-        config.cruise_speed
-    };
-    let throttle = if ctx.me.speed > f32::from(limit) {
-        Input::DOWN
-    } else {
-        Input::UP
-    };
+    if !ctx.grounded() {
+        return Input::NEUTRAL;
+    }
+    let mut plan = planning::Plan::new(ctx, config, goal);
+    for policy in &config.policies {
+        planning::apply(ctx, config, goal, policy, &mut plan);
+    }
+    let error = heading_error(ctx.me.pose, plan.target);
     let steering = if error > i32::from(config.steering_deadzone) {
         Input::LEFT
     } else if error < -i32::from(config.steering_deadzone) {
@@ -24,5 +18,12 @@ pub(super) fn control(ctx: &Context<'_>, config: &Driving, goal: DriveGoal) -> I
     } else {
         0
     };
-    input(throttle | steering)
+    let throttle = if ctx.me.speed > plan.speed + 3.0 {
+        Input::DOWN
+    } else if ctx.me.speed < plan.speed - 3.0 {
+        Input::UP
+    } else {
+        0
+    };
+    input(throttle | steering | if plan.handbrake { Input::HANDBRAKE } else { 0 })
 }

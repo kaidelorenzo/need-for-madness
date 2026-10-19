@@ -1,0 +1,72 @@
+//! Ordered, bounded refinements of driving intent. No planner writes vehicle state.
+mod corners;
+mod obstacles;
+mod stability;
+mod traffic;
+use super::{
+    Context, DriveGoal, GoalKind,
+    config::{Driving, DrivingPolicy},
+    distance, heading_error,
+};
+
+pub(super) struct Plan {
+    pub target: [i32; 2],
+    pub speed: f32,
+    pub handbrake: bool,
+}
+impl Plan {
+    pub fn new(ctx: &Context<'_>, config: &Driving, goal: DriveGoal) -> Self {
+        let target = [goal.target[0], goal.target[2]];
+        let sharp =
+            heading_error(ctx.me.pose, target).unsigned_abs() > u32::from(config.corner_angle);
+        let repair = matches!(goal.kind, GoalKind::Repair(_))
+            && distance(ctx.me.position, target.map(|v| v as f32))
+                < f64::from(config.slow_distance);
+        Self {
+            target,
+            speed: f32::from(if sharp || repair {
+                config.corner_speed
+            } else {
+                config.cruise_speed
+            })
+            .min(ctx.me.max_speed)
+            .min(goal.speed_limit.map_or(f32::INFINITY, f32::from)),
+            handbrake: false,
+        }
+    }
+    pub fn limit(&mut self, speed: f32) {
+        self.speed = self.speed.min(speed.max(0.0));
+    }
+}
+pub(super) fn apply(
+    ctx: &Context<'_>,
+    driving: &Driving,
+    goal: DriveGoal,
+    policy: &DrivingPolicy,
+    plan: &mut Plan,
+) {
+    match policy {
+        DrivingPolicy::Corners(config) => corners::apply(ctx, driving, goal, config, plan),
+        DrivingPolicy::Traffic(config) => traffic::apply(ctx, goal, config, plan),
+        DrivingPolicy::Obstacles(config) => obstacles::apply(ctx, config, plan),
+        DrivingPolicy::Stability(config) => stability::apply(ctx, config, plan),
+    }
+}
+fn direction(position: [f32; 3], target: [i32; 2]) -> ([f64; 2], f64) {
+    let delta = [
+        f64::from(target[0]) - f64::from(position[0]),
+        f64::from(target[1]) - f64::from(position[2]),
+    ];
+    let length = libm::sqrt(delta[0] * delta[0] + delta[1] * delta[1]);
+    if length < 1.0 {
+        ([0.0, -1.0], length)
+    } else {
+        ([delta[0] / length, delta[1] / length], length)
+    }
+}
+fn aim(position: [f32; 3], direction: [f64; 2], length: f64) -> [i32; 2] {
+    [
+        (f64::from(position[0]) + direction[0] * length) as i32,
+        (f64::from(position[2]) + direction[1] * length) as i32,
+    ]
+}

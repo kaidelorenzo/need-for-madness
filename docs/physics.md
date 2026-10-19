@@ -267,9 +267,11 @@ the checkpoint/repair predicates extracted from `Mad.drive`. These cover the
 legacy integer divisions and float/double conversion points, including custom
 car boundary values and capsized mixed-car collisions.
 
-Fingerprint format v7 includes elapsed contact, stunt, destruction, and power
+Fingerprint format v8 includes elapsed contact, stunt, destruction, and power
 timers in addition to every AI behavior instance’s memory and the remaining
-elapsed-time integration state; it no longer serializes a duplicate set of
+elapsed-time integration state. Version 8 also fingerprints AI route initialization,
+recovery anchors/attempts and chained-stunt counts; human-only digests are unchanged.
+It no longer serializes a duplicate set of
 airborne wheel positions. The 2,000-tick practice regression fingerprint is updated
 only after review of intentional solver changes; it is currently
 `5826454140322658795` (protocol-21 restoration of Java partial-support speed
@@ -277,7 +279,7 @@ reconciliation).
 The stage-1 recording checks its human-only payload after every tick. AI tests
 compare complete state across GGRS replay and test race completion independently;
 they do not assert original-Java AI equivalence. Existing movement, RNG, damage,
-and collision fixtures remain unchanged. Wire protocol version 21 includes the
+and collision fixtures remain unchanged. Wire protocol version 22 includes the
 fixed tick rate and AI controller layout/version in pre-race content agreement
 and rejects earlier builds.
 

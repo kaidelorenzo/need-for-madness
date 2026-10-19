@@ -1,0 +1,55 @@
+# Offline mixed opponents: fast racer, interceptor, and player-focused blocker.
+# Difficulty comes from decisions and ordinary inputs, with no physics bonuses.
+[race]
+stage = "1"
+bots = 3
+cars = ["2000tornados", "formula7", "king", "radicalone"]
+tick_hz = 120
+paint = [
+    {},
+    { primary = [220, 55, 55] },
+    { primary = [235, 170, 35] },
+    { primary = [130, 80, 220] },
+]
+
+[[race.ai]]
+goals = [{ kind = "repair", damage_percent = 55 }, { kind = "race", waypoint_radius = 700 }]
+controllers = [
+    { kind = "recover", stalled_ms = 1500, reverse_ms = 900 },
+    { kind = "stunts", power_below = 90, max_maneuvers = 2, maneuvers = ["roll_left", "back_flip"] },
+    { kind = "drive", cruise_speed = 260, corner_speed = 90, slow_distance = 1200, steering_deadzone = 3, policies = [
+        { kind = "corners", braking = 4 },
+        { kind = "traffic", horizon_ms = 1000 },
+        { kind = "stability", countersteer = 35 },
+        { kind = "obstacles" },
+    ] },
+]
+
+[[race.ai]]
+goals = [
+    { kind = "repair", damage_percent = 70 },
+    { kind = "combat", tactic = "intercept", target = "leader", min_power = 40, max_damage = 80, max_distance = 9000, pursuit_ms = 3500, cooldown_ms = 1200, lead_ms = 1500, attack_angle = 100 },
+    { kind = "race" },
+]
+controllers = [
+    { kind = "recover", stalled_ms = 1500 },
+    { kind = "stunts", power_below = 85 },
+    { kind = "drive", cruise_speed = 240, corner_speed = 100 },
+]
+
+[[race.ai]]
+goals = [
+    { kind = "repair", damage_percent = 75 },
+    # Slot 0 is the human in this offline example. Omit target_player to consider everyone.
+    { kind = "combat", tactic = "block", target_player = 0, max_distance = 10000, pursuit_ms = 4000, cooldown_ms = 1500, lead_ms = 2000 },
+    { kind = "combat", tactic = "rear_attack", target_player = 0, pursuit_ms = 2000, cooldown_ms = 4000, lead_ms = 600 },
+    { kind = "race" },
+]
+controllers = [
+    { kind = "recover", stalled_ms = 1500 },
+    { kind = "stunts", power_below = 80, maneuvers = ["roll_right"] },
+    { kind = "drive", cruise_speed = 230, corner_speed = 100 },
+]
+
+[client]
+players = 1

@@ -169,6 +169,7 @@ impl AiState {
                     d.u64(s.route as u64);
                     d.u64(s.checkpoint as u64);
                     d.byte(s.lap);
+                    d.flag(s.initialized);
                 }
                 GoalState::Repair(s) => {
                     d.byte(1);
@@ -185,8 +186,7 @@ impl AiState {
             match state {
                 ControlState::Recover(s) => {
                     d.byte(0);
-                    d.u32(s.stalled);
-                    d.u32(s.reversing);
+                    s.digest(d);
                 }
                 ControlState::Stunts(s) => {
                     d.byte(1);

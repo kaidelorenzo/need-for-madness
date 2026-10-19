@@ -306,9 +306,13 @@ fn recovery_uses_seconds_and_yields_to_air_control() {
         id: car.id,
         position: car.world_pose().position,
         velocity: [0.0; 3],
+        max_speed: 282.0,
+        radius: 65.0,
         pose: car.world_pose(),
         grounded: true,
-        speed: physics.speed,
+        // Wheel/driving speed can stay high against a wall. Recovery must use
+        // actual progress, rather than mistaking this for movement.
+        speed: 120.0,
         power: physics.power,
         attitude: [-physics.pxy, physics.pzy],
         angular_rate: [physics.lcomp - physics.rcomp, physics.dcomp - physics.ucomp],
@@ -316,11 +320,14 @@ fn recovery_uses_seconds_and_yields_to_air_control() {
         active: true,
         damage: 0,
         progress: 0,
+        checkpoint_distance: 0.0,
     };
     let config = config::Recovery::default();
     let goal = Some(DriveGoal {
         target: [300, 250, 14000],
         kind: GoalKind::Race,
+        next: None,
+        speed_limit: None,
     });
     for hz in [30, 60, 120, 240] {
         let mut memory = recovery::RecoveryMemory::default();

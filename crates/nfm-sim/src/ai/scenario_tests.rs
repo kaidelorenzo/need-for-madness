@@ -1,0 +1,312 @@
+//! Closed-loop scenarios: policies must improve actual driving, not just select a flag.
+use super::*;
+use crate::{
+    car::CarDefinition,
+    definition::RaceDefinition,
+    race::{Simulation, Snapshot},
+    rollback::SyncTest,
+};
+
+fn driver(policies: Vec<config::DrivingPolicy>) -> config::Profile {
+    config::Profile {
+        goals: vec![config::Goal::Race(config::Racing::default())],
+        controllers: vec![
+            config::Controller::Recover(config::Recovery::default()),
+            config::Controller::Drive(config::Driving {
+                policies,
+                ..Default::default()
+            }),
+        ],
+    }
+}
+fn scenario(profile: config::Profile, track: Track, hz: u32) -> RaceDefinition {
+    RaceDefinition::new(track, vec![CarDefinition::tornado(); 2], 0)
+        .unwrap()
+        .with_bots(1)
+        .unwrap()
+        .with_ai_profiles(&[profile])
+        .unwrap()
+        .with_tick_hz(hz)
+        .unwrap()
+}
+fn start(definition: &RaceDefinition, setup: impl FnOnce(&mut Snapshot)) -> Simulation {
+    let mut simulation = Simulation::from_definition(definition);
+    let mut state = simulation.snapshot();
+    state.cars[0].body.x = 10_000.0;
+    state.cars[1].body.x = 0.0;
+    state.cars[1].body.z = 0.0;
+    setup(&mut state);
+    simulation.restore(&state);
+    simulation
+}
+#[test]
+fn wall_avoidance_reduces_real_collision_damage() {
+    for hz in [30, 120] {
+        let track = Track {
+            trackers: vec![crate::legacy_physics::Tracker {
+                x: 0,
+                y: 0,
+                z: 4_000,
+                radx: 400,
+                rady: 1000,
+                radz: 100,
+                xy: 0,
+                zy: 90,
+                skid: 0,
+                damage: 3,
+                notwall: false,
+            }],
+            ..Track::default()
+        };
+        let mut damage = Vec::new();
+        for policies in [
+            vec![],
+            vec![config::DrivingPolicy::Obstacles(
+                config::Obstacles::default(),
+            )],
+        ] {
+            let definition = scenario(driver(policies), track.clone(), hz);
+            let mut simulation = start(&definition, |_| {});
+            let mut passed = false;
+            for _ in 0..hz * 8 {
+                simulation.step([Input::NEUTRAL]);
+                passed |= simulation.snapshot().cars[1].body.z > 5_000.0;
+            }
+            let car = &simulation.snapshot().cars[1];
+            damage.push(car.physics.hitmag);
+            if damage.len() == 2 {
+                assert!(passed, "{hz} Hz avoiding car never passed wall: {car:?}");
+            }
+        }
+        assert!(
+            damage[1] < damage[0],
+            "{hz} Hz wall damage baseline/avoidance: {damage:?}"
+        );
+    }
+}
+#[test]
+fn traffic_policy_passes_a_parked_opponent_with_less_damage() {
+    for hz in [30, 120] {
+        let mut damage = Vec::new();
+        for policies in [
+            vec![],
+            vec![config::DrivingPolicy::Traffic(config::Traffic::default())],
+        ] {
+            let definition = scenario(
+                driver(policies),
+                Track {
+                    trackers: vec![],
+                    ..Track::default()
+                },
+                hz,
+            );
+            let mut simulation = start(&definition, |state| {
+                state.cars[0].body.x = 0.0;
+                state.cars[0].body.z = 3_000.0;
+            });
+            let mut passed = false;
+            for _ in 0..hz * 6 {
+                simulation.step([Input::NEUTRAL]);
+                passed |= simulation.snapshot().cars[1].body.z > 4_000.0;
+            }
+            let car = &simulation.snapshot().cars[1];
+            damage.push(car.physics.hitmag);
+            if damage.len() == 2 {
+                assert!(passed, "{hz} Hz passing car stopped: {car:?}");
+            }
+        }
+        assert!(
+            damage[1] < damage[0],
+            "{hz} Hz traffic damage baseline/avoidance: {damage:?}"
+        );
+    }
+}
+#[test]
+fn expanded_tactics_replay_exactly() {
+    for tactic in [
+        config::CombatTactic::Intercept,
+        config::CombatTactic::RearAttack,
+        config::CombatTactic::Block,
+    ] {
+        let mut profile = config::Profile::default();
+        profile.goals.insert(
+            0,
+            config::Goal::Combat(config::Combat {
+                tactic,
+                target_player: Some(0),
+                lead_ms: 1000,
+                ..Default::default()
+            }),
+        );
+        for hz in [30, 120] {
+            let definition = scenario(
+                profile.clone(),
+                Track {
+                    trackers: vec![],
+                    ..Track::default()
+                },
+                hz,
+            );
+            let mut expected = start(&definition, |state| {
+                state.cars[0].body.x = 1000.0;
+                state.cars[0].body.z = 2500.0;
+                state.cars[0].body.xz = 90.0;
+            });
+            let mut actual = Simulation::from_definition(&definition);
+            actual.restore(&expected.snapshot());
+            let mut replay = SyncTest::new(actual).unwrap();
+            let mut pursued = false;
+            for _ in 0..hz * 4 {
+                expected.step([input(Input::UP)]);
+                replay.step([input(Input::UP)]).unwrap();
+                assert_eq!(expected.snapshot(), replay.snapshot(), "{tactic:?} {hz} Hz");
+                pursued |= expected.snapshot().cars[1].ai.as_ref().unwrap().goal()
+                    == Some(GoalKind::Combat(PlayerId(0)));
+            }
+            assert!(pursued);
+            assert!(replay.state.rollbacks > 0);
+        }
+    }
+}
+
+#[test]
+fn faster_racing_profile_finishes_before_conservative_driver() {
+    let mut finishes = Vec::new();
+    for cruise_speed in [140, 250] {
+        let profile = config::Profile {
+            controllers: vec![
+                config::Controller::Recover(config::Recovery::default()),
+                config::Controller::Stunts(config::Stunts::default()),
+                config::Controller::Drive(config::Driving {
+                    cruise_speed,
+                    ..Default::default()
+                }),
+            ],
+            ..Default::default()
+        };
+        let definition = scenario(profile, Track::default(), 60);
+        let mut simulation = start(&definition, |_| {});
+        for frame in 1..=12_000 {
+            simulation.step([Input::NEUTRAL]);
+            if simulation.snapshot().cars[1].progress.finished_at.is_some() {
+                finishes.push(frame);
+                break;
+            }
+        }
+    }
+    assert_eq!(finishes.len(), 2, "both profiles must finish");
+    assert!(
+        finishes[1] < finishes[0],
+        "conservative/fast finish ticks: {finishes:?}"
+    );
+}
+
+#[test]
+fn interception_closes_on_a_crossing_opponent_better_than_direct_pursuit() {
+    let mut closest = Vec::new();
+    for tactic in [
+        config::CombatTactic::Pursue,
+        config::CombatTactic::Intercept,
+    ] {
+        let profile = config::Profile {
+            goals: vec![config::Goal::Combat(config::Combat {
+                tactic,
+                lead_ms: if tactic == config::CombatTactic::Pursue {
+                    0
+                } else {
+                    1500
+                },
+                max_distance: 12_000,
+                pursuit_ms: 4000,
+                ..Default::default()
+            })],
+            controllers: vec![config::Controller::Drive(config::Driving {
+                cruise_speed: 250,
+                policies: vec![],
+                ..Default::default()
+            })],
+        };
+        let definition = scenario(
+            profile,
+            Track {
+                trackers: vec![],
+                ..Default::default()
+            },
+            60,
+        );
+        let mut simulation = start(&definition, |state| {
+            let target = &mut state.cars[0];
+            target.body.x = 3000.0;
+            target.body.z = 4000.0;
+            target.body.xz = 90.0;
+            target.physics.speed = 180.0;
+            target.physics.scx = [-180.0; 4];
+            let bot = &mut state.cars[1];
+            bot.physics.speed = 200.0;
+            bot.physics.scz = [200.0; 4];
+        });
+        let mut minimum = f32::INFINITY;
+        for _ in 0..120 {
+            simulation.step([input(Input::UP)]);
+            let state = simulation.snapshot();
+            let a = &state.cars[0].body;
+            let b = &state.cars[1].body;
+            let d = (a.x - b.x).powi(2) + (a.z - b.z).powi(2);
+            minimum = minimum.min(d);
+        }
+        closest.push(minimum.sqrt());
+    }
+    assert!(
+        closest[1] < closest[0] * 0.8,
+        "closest distances pursuit/interception: {closest:?}"
+    );
+}
+
+#[test]
+fn chained_stunts_complete_extra_rotation_and_land_upright() {
+    for hz in [30, 120] {
+        let mut profile = config::Profile::default();
+        for controller in &mut profile.controllers {
+            if let config::Controller::Stunts(config) = controller {
+                config.max_maneuvers = 2;
+                config.maneuvers = vec![config::Maneuver::RollLeft];
+            }
+        }
+        let definition = scenario(
+            profile,
+            Track {
+                trackers: vec![],
+                ..Default::default()
+            },
+            hz,
+        );
+        let mut simulation = start(&definition, |state| {
+            let car = &mut state.cars[1];
+            car.body.y = -50_000.0;
+            car.physics.power = 20.0;
+            car.physics.scy = [-20.0; 4];
+        });
+        let mut maximum_roll = 0.0_f32;
+        let mut power = 20.0_f32;
+        let mut landed = false;
+        let mut replay_simulation = Simulation::from_definition(&definition);
+        replay_simulation.restore(&simulation.snapshot());
+        let mut replay = SyncTest::new(replay_simulation).unwrap();
+        for _ in 0..hz * 12 {
+            simulation.step([Input::NEUTRAL]);
+            replay.step([Input::NEUTRAL]).unwrap();
+            assert_eq!(simulation.snapshot(), replay.snapshot());
+            let car = &simulation.snapshot().cars[1];
+            maximum_roll = maximum_roll.max(car.physics.travxy.abs());
+            power = power.max(car.physics.power);
+            if car.physics.mtouch && !car.physics.capsized {
+                landed = true;
+            }
+        }
+        assert!(
+            landed && maximum_roll > 540.0 && power > 25.0,
+            "{hz} Hz landed={landed}, roll={maximum_roll}, power={power}"
+        );
+        assert!(replay.state.rollbacks > 0);
+    }
+}

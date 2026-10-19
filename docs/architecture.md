@@ -396,8 +396,10 @@ included in content agreement and preserved when a repeated car selection expand
 AI has three ordered ECS stages: shared perception, goal selection, and control
 execution. Navigation, repair, combat, recovery, stunts, and steering live in
 separate modules. Typed, ordered profile lists compose those behaviors; each
-instance has independent rollback memory. Goals return position/reason intents,
-while control policies translate intents into ordinary inputs before motion.
+instance has independent rollback memory. Goals return target, corner preview,
+optional speed cap and reason intents. Driving planners compose braking, traffic,
+obstacle and slip refinements before one final input arbitration. Recovery and
+stunts remain exclusive controllers; none writes physics state directly.
 The perception stage translates solver state into canonical right-handed world
 observations. Think/act systems do not receive legacy `Body` or
 `VehicleDynamics`, keeping Java coordinate conventions out of AI behavior.
@@ -462,7 +464,7 @@ view.
 
 ## UDP protocol
 
-`NFMR`, protocol version 21, precedes a Serde/Postcard payload. Discovery establishes
+`NFMR`, protocol version 22, precedes a Serde/Postcard payload. Discovery establishes
 content agreement, stable player slots, peer nonces, and endpoints. `Ggrs` packets
 carry addressed opaque message fragments. Authoritative `Inputs` proposals,
 `Receipt` decisions and `Clock` reports surround the canonical server stream.

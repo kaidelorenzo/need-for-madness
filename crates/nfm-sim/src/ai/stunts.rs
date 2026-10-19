@@ -14,6 +14,7 @@ pub(super) struct StuntMemory {
     remaining: u32,
     landing: bool,
     attempted: bool,
+    started: u8,
 }
 impl StuntMemory {
     pub fn observe(&mut self, ctx: &Context<'_>) {
@@ -23,6 +24,7 @@ impl StuntMemory {
             self.remaining = 0;
             self.landing = false;
             self.attempted = false;
+            self.started = 0;
         }
     }
     pub fn control(&mut self, ctx: &Context<'_>, config: &Stunts) -> Option<Input> {
@@ -39,6 +41,22 @@ impl StuntMemory {
             / f64::from(LEGACY_UPDATES_PER_SECOND)
             * 1000.0)
             .max(0.0);
+        // Only chain after returning upright with little angular motion. A fresh
+        // maneuver must fit its own complete budget; never stretch the landing margin.
+        if self.landing
+            && self.started < config.max_maneuvers
+            && ctx
+                .me
+                .attitude
+                .iter()
+                .all(|angle| wrapped(*angle).abs() < 15.0)
+            && ctx.me.angular_rate.iter().all(|rate| rate.abs() < 3.0)
+            && airtime_ms > f64::from(config.maneuver_ms) + f64::from(config.landing_margin_ms)
+        {
+            self.maneuver = None;
+            self.attempted = false;
+            self.landing = false;
+        }
         if self.maneuver.is_none()
             && !self.attempted
             && ctx.me.power < f32::from(config.power_below)
@@ -49,6 +67,7 @@ impl StuntMemory {
             self.next = (self.next + 1) % config.maneuvers.len();
             self.maneuver = Some(maneuver);
             self.attempted = true;
+            self.started += 1;
             self.remaining = ticks(config.maneuver_ms, ctx.hz);
             let (angle, _, sign) = axis(ctx, maneuver);
             self.target_angle = (angle + (sign * 360) as f32) as i32;
@@ -83,8 +102,8 @@ impl StuntMemory {
             }
         }
         // Stabilization is available independently of initiating a stunt, even at full power.
-        let roll = (ctx.me.attitude[0].rem_euclid(360.0) + 180.0).rem_euclid(360.0) - 180.0;
-        let pitch = -(ctx.me.attitude[1].rem_euclid(360.0) + 180.0).rem_euclid(360.0) + 180.0;
+        let roll = wrapped(ctx.me.attitude[0]);
+        let pitch = -wrapped(ctx.me.attitude[1]);
         let roll_error = f64::from(roll) + f64::from(ctx.me.angular_rate[0]) * 6.0;
         let pitch_error = f64::from(pitch) - f64::from(ctx.me.angular_rate[1]) * 6.0;
         let mut bits = Input::HANDBRAKE;
@@ -107,7 +126,11 @@ impl StuntMemory {
         d.u32(self.remaining);
         d.flag(self.landing);
         d.flag(self.attempted);
+        d.byte(self.started);
     }
+}
+fn wrapped(angle: f32) -> f32 {
+    (angle.rem_euclid(360.0) + 180.0).rem_euclid(360.0) - 180.0
 }
 fn axis(ctx: &Context<'_>, maneuver: Maneuver) -> (f32, f32, i32) {
     match maneuver {
