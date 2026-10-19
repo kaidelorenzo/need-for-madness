@@ -456,13 +456,17 @@ view.
 
 ## UDP protocol
 
-`NFMR`, protocol version 18, precedes a Serde/Postcard payload. Discovery establishes
+`NFMR`, protocol version 19, precedes a Serde/Postcard payload. Discovery establishes
 content agreement, stable player slots, peer nonces, and endpoints. `Ggrs` packets
 carry addressed opaque message fragments. Authoritative `Inputs` proposals,
 `Receipt` decisions and `Clock` reports surround the canonical server stream.
 Casual peers first use bounded TCP host/join setup, then `CasualHello` mesh
 agreement and ordinary GGRS local/remote streams. Their public launch API cannot
 construct independently configured rosters.
+
+Version 19 also marks the corrected air-control integration. All peers and the
+authority must run this physics revision; earlier versions are rejected during
+setup to prevent input-only sessions from mixing different solver behavior.
 
 Authoritative clients first fetch server settings via `ManifestRequest` and
 `ManifestPart` (up to 2 MiB in 1,024-byte parts, with bounded retries). The transport

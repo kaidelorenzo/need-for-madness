@@ -689,6 +689,8 @@ fn grid_position(track: &Track, id: usize) -> crate::stage::GridPosition {
 #[cfg(test)]
 mod continuous_tests;
 #[cfg(test)]
+mod jump_tests;
+#[cfg(test)]
 mod tests;
 #[cfg(all(test, feature = "legacy-oracle"))]
 mod timestep_tests;

@@ -77,7 +77,12 @@ the tick duration. Continuous rates are scaled and proportional damping uses its
 equivalent exponential decay. Java gravity updates velocity before position;
 its exact continuous extension is `dv/dt = 7`, `dy/dt = v + 3.5`, which both
 matches one source update and remains independent of how that interval is
-partitioned. Constraints are projected on every configured tick. Car-to-car
+partitioned. Air-control rate growth uses the same increment-then-integrate
+extension: `angle = current_rate * dt + (current_rate - previous_rate) * (1 - dt) / 2`.
+This preserves the source update at `dt = 1` without making pitch accumulate
+faster at lower configured rates. Initial control engagement remains an immediate
+rate change; pitch/yaw/roll and the release-latched air-control branch share the
+same adapter. Constraints are projected on every configured tick. Car-to-car
 contact is tested every configured tick. Collision projection, restitution,
 push/lift transfer, and deformation are discrete responses and are never scaled
 by elapsed time. A higher-rate simulation observes the collision sooner and at
@@ -141,6 +146,17 @@ integration rates produce identical trajectories. Equal-time tests exercise 20,
 braking, gravity, steering, wall escape and impact damage while preserving exact
 single-update Java fixtures. Airborne stunt and rollback tests cover the same mix of
 multiple and non-multiple rates.
+
+Stage 26 has a focused Tornado Shark test at full speed/power: a real 20-Hz
+ramp launch is restored into simulations at 30, 59, 60, 120, 144 and 240 Hz,
+then each holds Up in trick mode until landing. It bounds one-second pitch
+within half a degree, flight time within one 20-Hz tick, and range within 1%.
+Sharing the launch deliberately isolates airborne integration. **The full ramp
+approach still has rate-dependent takeoff velocities**, and the source's
+off-center chassis reconstruction still produces phase-dependent translation
+when sampled at different rates. These remain open parity work; the matched
+launch test does not establish equal jump range when approaching the ramp
+independently at each frequency.
 
 After an intentional rollback-state encoding change, refresh the reviewed stage
 replay checksums with `cargo run -p nfm-content --example update-stage1-state`

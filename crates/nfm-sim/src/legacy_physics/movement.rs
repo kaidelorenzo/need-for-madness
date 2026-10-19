@@ -51,6 +51,15 @@ pub struct CarSpec {
 /// CarDefine.java, car 0: 2000tornados. These are frame-based values, not SI units.
 pub const TORNADO: CarSpec = crate::car_stats::BUILTIN_SPECS[0];
 
+/// Instantaneous air-control rates, sampled before their per-update growth.
+#[derive(Clone, Copy)]
+struct AirControlRates {
+    up: f32,
+    down: f32,
+    left: f32,
+    right: f32,
+}
+
 #[derive(Clone, Copy, Debug, PartialEq, Eq)]
 pub struct Geometry {
     pub keyx: [i32; 4],
@@ -325,6 +334,28 @@ impl Mad {
         )
     }
 
+    fn rotate_air_controls(
+        &mut self,
+        body: &mut Body,
+        previous: AirControlRates,
+        inverted: bool,
+        step: &MotionStep<'_>,
+    ) {
+        // Mad.drive: air-control pitch/yaw/roll immediately after comp growth.
+        // https://github.com/catb0t/need-for-madness-source/blob/f0874f99c6630085da1d57a51874f68a712a8908/Mad.java#L409
+        let previous_pitch = previous.down - previous.up;
+        let pitch = self.dcomp - self.ucomp;
+        self.pzy += step.control_angle(previous_pitch * cos(self.pxy), pitch * cos(self.pxy));
+        let previous_yaw = previous_pitch * sin(self.pxy);
+        let yaw = pitch * sin(self.pxy);
+        body.xz += if inverted {
+            step.control_angle(previous_yaw, yaw)
+        } else {
+            step.control_angle(-previous_yaw, -yaw)
+        };
+        self.pxy += step.control_angle(previous.right - previous.left, self.rcomp - self.lcomp);
+    }
+
     // Original branch ordering and formulas; adaptation supplies units/cadence.
     pub(crate) fn advance_motion(
         &mut self,
@@ -422,11 +453,18 @@ impl Mad {
             self.loop_state = 2;
         }
         if !self.dest {
+            let mut previous_controls = AirControlRates {
+                up: self.ucomp,
+                down: self.dcomp,
+                left: self.lcomp,
+                right: self.rcomp,
+            };
             if self.loop_state == 2 {
                 if up {
                     if self.ucomp == 0.0 {
                         self.ucomp = (10.0 + (self.scy[0] + 50.0) / 20.0).clamp(5.0, 10.0);
                         self.ucomp *= cd.airs;
+                        previous_controls.up = self.ucomp;
                     }
                     if self.ucomp < 20.0 {
                         self.ucomp += ((0.5 * f64::from(cd.airs)) as f32) * dt;
@@ -440,6 +478,7 @@ impl Mad {
                     if self.dcomp == 0.0 {
                         self.dcomp = (10.0 + (self.scy[0] + 50.0) / 20.0).clamp(5.0, 10.0);
                         self.dcomp *= cd.airs;
+                        previous_controls.down = self.dcomp;
                     }
                     if self.dcomp < 20.0 {
                         self.dcomp += ((0.5 * f64::from(cd.airs)) as f32) * dt;
@@ -452,6 +491,7 @@ impl Mad {
                 if left {
                     if self.lcomp == 0.0 {
                         self.lcomp = 5.0;
+                        previous_controls.left = self.lcomp;
                     }
                     if self.lcomp < 20.0 {
                         self.lcomp += (2.0 * cd.airs) * dt;
@@ -464,6 +504,7 @@ impl Mad {
                 if right {
                     if self.rcomp == 0.0 {
                         self.rcomp = 5.0;
+                        previous_controls.right = self.rcomp;
                     }
                     if self.rcomp < 20.0 {
                         self.rcomp += (2.0 * cd.airs) * dt;
@@ -473,24 +514,37 @@ impl Mad {
                 } else if self.rcomp > 0.0 {
                     self.rcomp -= (2.0 * cd.airs) * dt;
                 }
-                self.pzy += step.angle((self.dcomp - self.ucomp) * cos(self.pxy));
-                let yaw = (self.dcomp - self.ucomp) * sin(self.pxy);
-                body.xz += step.angle(if zyinv { yaw } else { -yaw });
-                self.pxy += step.angle(self.rcomp - self.lcomp);
+                self.rotate_air_controls(body, previous_controls, zyinv, step);
             } else {
                 self.accelerate_scaled(control, cd, dt);
                 if self.loop_state == -1 && body.y < 100.0 {
                     // Preserve the per-control release latch from Mad.drive.
-                    for (pressed, latch, comp) in [
-                        (left, &mut self.pl, &mut self.lcomp),
-                        (right, &mut self.pr, &mut self.rcomp),
-                        (up, &mut self.pu, &mut self.ucomp),
-                        (down, &mut self.pd, &mut self.dcomp),
+                    for (pressed, latch, comp, previous) in [
+                        (
+                            left,
+                            &mut self.pl,
+                            &mut self.lcomp,
+                            &mut previous_controls.left,
+                        ),
+                        (
+                            right,
+                            &mut self.pr,
+                            &mut self.rcomp,
+                            &mut previous_controls.right,
+                        ),
+                        (up, &mut self.pu, &mut self.ucomp, &mut previous_controls.up),
+                        (
+                            down,
+                            &mut self.pd,
+                            &mut self.dcomp,
+                            &mut previous_controls.down,
+                        ),
                     ] {
                         if pressed {
                             if !*latch {
                                 if *comp == 0.0 {
                                     *comp = 5.0 * cd.airs;
+                                    *previous = *comp;
                                 }
                                 if *comp < 20.0 {
                                     *comp += (2.0 * cd.airs) * dt;
@@ -503,10 +557,7 @@ impl Mad {
                             *latch = false;
                         }
                     }
-                    self.pzy += step.angle((self.dcomp - self.ucomp) * cos(self.pxy));
-                    let yaw = (self.dcomp - self.ucomp) * sin(self.pxy);
-                    body.xz += step.angle(if zyinv { yaw } else { -yaw });
-                    self.pxy += step.angle(self.rcomp - self.lcomp);
+                    self.rotate_air_controls(body, previous_controls, zyinv, step);
                 }
             }
         }

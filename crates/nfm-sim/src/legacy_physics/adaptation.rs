@@ -129,6 +129,16 @@ impl<'a> MotionStep<'a> {
     pub fn angle(&self, value: f32) -> f32 {
         value * self.timing.scale
     }
+    /// Continuous extension of Java's increment-then-rotate air controls.
+    /// Like gravity, retain the source half-step offset while integrating the
+    /// changing rate over the actual interval. Initial control engagement is
+    /// an immediate jump and belongs in `previous`, not in the rate change.
+    pub fn control_angle(&self, previous: f32, current: f32) -> f32 {
+        if self.is_source_step() {
+            return current;
+        }
+        current * self.timing.scale + (current - previous) * (1.0 - self.timing.scale) * 0.5
+    }
     pub fn heading_change(&mut self, previous: f32, heading: f32) -> f32 {
         if !self.state.heading_initialized {
             self.state.previous_heading = previous;
@@ -141,5 +151,32 @@ impl<'a> MotionStep<'a> {
     }
     pub fn record_wall_contact(&mut self, contact: bool) {
         self.state.wall_contact |= contact;
+    }
+}
+
+#[cfg(test)]
+mod tests {
+    use super::*;
+
+    #[test]
+    fn growing_and_decaying_controls_match_a_source_update_when_partitioned() {
+        for rate in [-2.0, -0.5, 0.5, 2.0] {
+            for partitions in [1, 2, 3, 6, 12] {
+                let mut integration = Integration::default();
+                let dt = 1.0 / partitions as f32;
+                let step = MotionStep::new(Step { scale: dt }, &mut integration);
+                let mut current = 7.0;
+                let mut angle = 0.0;
+                for _ in 0..partitions {
+                    let previous = current;
+                    current += rate * dt;
+                    angle += step.control_angle(previous, current);
+                }
+                assert!(
+                    (angle - (7.0 + rate)).abs() < 0.0001,
+                    "rate {rate}, {partitions} partitions: {angle}"
+                );
+            }
+        }
     }
 }
