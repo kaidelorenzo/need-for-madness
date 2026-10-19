@@ -1,6 +1,7 @@
 //! Render-frame diagnostics, independent of the fixed simulation rate.
 use bevy::{
     diagnostic::{DiagnosticsStore, FrameTimeDiagnosticsPlugin},
+    log::tracing,
     prelude::*,
 };
 
@@ -43,5 +44,58 @@ pub(super) fn update(
         for mut text in &mut text {
             text.0 = format!("FPS: {fps:.0} | {frame_ms:.1} ms");
         }
+    }
+}
+
+/// Use the normal log filter to opt into GPU queries and readbacks. Ordinary
+/// play keeps the inexpensive FPS counter without render-profiling overhead.
+pub(super) fn configure_profiling(app: &mut App) {
+    if tracing::enabled!(tracing::Level::DEBUG) {
+        app.add_plugins(bevy::render::diagnostic::RenderDiagnosticsPlugin)
+            .add_systems(
+                Update,
+                log_render_timings.run_if(bevy::time::common_conditions::on_real_timer(
+                    std::time::Duration::from_secs(2),
+                )),
+            );
+    }
+}
+
+fn log_render_timings(diagnostics: Res<DiagnosticsStore>) {
+    let mut passes = std::collections::BTreeMap::new();
+    for diagnostic in diagnostics.iter() {
+        let path = diagnostic.path().as_str();
+        if !path.starts_with("render/")
+            || diagnostic
+                .measurement()
+                .is_none_or(|sample| sample.time.elapsed().as_secs_f32() > 4.0)
+        {
+            continue;
+        }
+        let (pass, gpu) = if let Some(pass) = path.strip_suffix("/elapsed_gpu") {
+            (pass, true)
+        } else if let Some(pass) = path.strip_suffix("/elapsed_cpu") {
+            (pass, false)
+        } else {
+            continue;
+        };
+        let entry = passes.entry(pass).or_insert((None, None));
+        if gpu {
+            entry.1 = diagnostic.smoothed();
+        } else {
+            entry.0 = diagnostic.smoothed();
+        }
+    }
+    let mut passes: Vec<_> = passes.into_iter().collect();
+    passes.sort_by(|(_, (a_cpu, a_gpu)), (_, (b_cpu, b_gpu))| {
+        b_gpu
+            .or(*b_cpu)
+            .unwrap_or_default()
+            .total_cmp(&a_gpu.or(*a_cpu).unwrap_or_default())
+    });
+    for (pass, (cpu_ms, gpu_ms)) in passes.into_iter().take(6) {
+        // Bevy spans can nest. Report each independently; summing them would
+        // double-count work. CPU spans measure encoding, not the whole update.
+        debug!(pass, cpu_encode_ms = cpu_ms, gpu_ms, "Render pass timing");
     }
 }

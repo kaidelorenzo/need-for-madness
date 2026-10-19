@@ -571,6 +571,23 @@ and release builds when checking cross-platform behavior.
 
 ## Development
 
+To investigate rendering costs on the machine running the game, enable Bevy's
+render diagnostics:
+
+```sh
+RUST_LOG=info,nfm_game::display::performance=debug cargo run --locked --release -p nfm-game
+```
+
+This logs the six slowest recent render spans every two seconds, with CPU
+command-encoding and GPU times in milliseconds. GPU timings require backend
+support (Vulkan/DX12); other backends may supply only CPU timings. Spans can nest,
+so their times must not be added together. These are render-pass timings, not
+total CPU frame time. Profiling adds query/readback overhead and is disabled
+without that debug log filter. The ordinary FPS counter stays visible either way.
+Compare the menu and race, and compare fullscreen with a smaller window to check
+whether pixel cost is the limiting factor before changing render quality.
+
+
 Development builds optimize workspace code at level 1 and dependencies at level 2,
 so ordinary `cargo run` is suitable for interactive development. For performance
 comparisons, use `cargo run --locked --release -p nfm-game`; the FPS counter measures
