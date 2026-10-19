@@ -23,6 +23,14 @@ on every track. None opens game UDP sockets. Online hosts distribute exactly
 the same AI profiles; clients do not configure their own versions of the bots.
 Humans and bots together must fit 256 cars.
 
+Menu-launched races use `Profile::advanced_racer()` for all six bots, matching the
+fast-racer setup in `challenge.toml`: earlier repairs, tighter route/steering
+precision, higher target speeds, faster recovery, up to two stunts per flight,
+and all four driving planners including stability. This is the most complete
+racing preset, rather than a benchmark-proven best setup on every track. It
+uses ordinary controls and has no combat detours or physics bonuses. Explicit
+configs retain their chosen profiles and ordinary defaults.
+
 `race.ai` is an array of profiles. Omit it for defaults, supply one profile to
 repeat across all bots, or supply one per bot slot. Car lists and profiles use
 human-first, then bot-slot order. Profiles are part of content agreement.

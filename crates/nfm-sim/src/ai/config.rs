@@ -298,6 +298,52 @@ impl DrivingPolicy {
     }
 }
 impl Profile {
+    /// Full racing stack used by the offline challenge's fast racer. This
+    /// changes decisions only; cars receive no physics or resource bonuses.
+    #[must_use]
+    pub fn advanced_racer() -> Self {
+        Self {
+            goals: vec![
+                Goal::Repair(Repair {
+                    damage_percent: 55,
+                    ..Repair::default()
+                }),
+                Goal::Race(Racing {
+                    waypoint_radius: 700,
+                    ..Racing::default()
+                }),
+            ],
+            controllers: vec![
+                Controller::Recover(Recovery {
+                    stalled_ms: 1500,
+                    reverse_ms: 900,
+                    ..Recovery::default()
+                }),
+                Controller::Stunts(Stunts {
+                    power_below: 90,
+                    max_maneuvers: 2,
+                    ..Stunts::default()
+                }),
+                Controller::Drive(Driving {
+                    cruise_speed: 260,
+                    corner_speed: 90,
+                    slow_distance: 1200,
+                    steering_deadzone: 3,
+                    policies: vec![
+                        DrivingPolicy::Corners(Corners::default()),
+                        DrivingPolicy::Traffic(Traffic {
+                            horizon_ms: 1000,
+                            ..Traffic::default()
+                        }),
+                        DrivingPolicy::Stability(Stability::default()),
+                        DrivingPolicy::Obstacles(Obstacles::default()),
+                    ],
+                    ..Driving::default()
+                }),
+            ],
+        }
+    }
+
     /// # Errors
     /// Rejects unbounded stacks and settings outside the controller's supported ranges.
     pub fn validate(&self) -> Result<(), ModelError> {

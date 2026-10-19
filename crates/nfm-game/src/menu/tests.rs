@@ -86,6 +86,10 @@ fn choices_wrap_independently_and_launch_with_six_distinct_original_color_oppone
             .all(|car| CAR_NAMES.contains(&car.as_str()))
     );
     assert_eq!(options.paint.len(), 0);
+    assert_eq!(
+        options.ai,
+        vec![nfm_sim::ai::config::Profile::advanced_racer()]
+    );
 }
 #[test]
 fn browsing_loads_real_content_without_starting_physics_and_launch_waits_for_descent() {

@@ -82,7 +82,9 @@ Previews follow system scaling and the minimum-window-size policy without
 advancing physics.
 
 Menu races use one human and six randomly selected, distinct AI cars at 120 Hz,
-with their original colors and no networking. The finalized lineup persists on
+with their original colors and no networking. All six use the advanced racing
+profile: repair seeking, faster precise driving, corner/traffic/wall planning,
+stability control, recovery, and chained stunts. The finalized lineup persists on
 race restart. Dedicated
 [solo](examples/races/solo.toml) and [AI race](examples/races/offline.toml) configs also run locally;
 no server is needed. Offline play supports one local player using keyboard and/or controller.

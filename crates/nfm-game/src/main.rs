@@ -72,6 +72,7 @@ fn main() -> Result<AppExit, Box<dyn std::error::Error>> {
 fn default_game_config() -> nfm_config::Config {
     let mut config = nfm_config::Config::default();
     config.race.bots = 6;
+    config.race.ai = vec![nfm_sim::ai::config::Profile::advanced_racer()];
     config.race.tick_hz = 120;
     config
 }
@@ -87,5 +88,13 @@ mod tests {
         assert_eq!(definition.humans().get(), 1);
         assert_eq!(definition.bot_count(), 6);
         assert_eq!(definition.players().get(), 7);
+        let advanced = nfm_sim::ai::config::Profile::advanced_racer();
+        assert_eq!(definition.ai_profiles().len(), 6);
+        assert!(
+            definition
+                .ai_profiles()
+                .iter()
+                .all(|profile| **profile == advanced)
+        );
     }
 }

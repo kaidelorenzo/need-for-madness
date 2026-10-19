@@ -291,6 +291,32 @@ fn original_stage_bot_can_finish_a_lap() {
 }
 
 #[test]
+fn advanced_racer_finishes_the_original_intro_stage_at_menu_tick_rate() {
+    let definition = RaceOptions {
+        bots: 1,
+        laps: Some(1),
+        tick_hz: 120,
+        ai: vec![nfm_sim::ai::config::Profile::advanced_racer()],
+        ..RaceOptions::default()
+    }
+    .load(PlayerCount::new(1).unwrap())
+    .unwrap();
+    let mut simulation = Simulation::from_definition(&definition);
+    for _ in 0..120 * 200 {
+        simulation.step([nfm_sim::input::Input::NEUTRAL]);
+        let state = simulation.snapshot();
+        if state.cars[1].progress.finished_at.is_some() {
+            assert_eq!(state.cars[1].progress.completed_laps, 1);
+            return;
+        }
+    }
+    panic!(
+        "advanced racer did not finish: {:?}",
+        simulation.snapshot().cars[1]
+    );
+}
+
+#[test]
 fn expanded_driver_finishes_stage_26() {
     for hz in [30, 120] {
         let definition = RaceOptions {
