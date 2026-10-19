@@ -53,6 +53,14 @@ fn action(app: &mut App, action: Action) {
     app.world_mut().write_message(action);
     app.update();
 }
+fn assert_view(app: &App, camera: Entity, expected: Transform) {
+    let view = app.world().get::<Transform>(camera).unwrap();
+    assert!(
+        view.translation.distance(expected.translation) < 0.001,
+        "camera must retain the final menu view during countdown"
+    );
+    assert!(view.rotation.angle_between(expected.rotation) < 0.001);
+}
 #[test]
 fn choices_wrap_independently_and_launch_with_six_distinct_original_color_opponents() {
     let mut selection = Selection::default();
@@ -110,10 +118,16 @@ fn browsing_loads_real_content_without_starting_physics_and_launch_waits_for_des
             .all(|visibility| *visibility == Visibility::Hidden)
     );
     let first_root = app.world().resource::<preview::Scene>().root;
+    let persistent_camera = app.world().resource::<preview::Scene>().camera;
+    assert!(app.world().get::<ChildOf>(persistent_camera).is_none());
     action(&mut app, Action::Next);
     wait(&mut app, ready);
     let stage_two_root = app.world().resource::<preview::Scene>().root;
     assert_ne!(first_root, stage_two_root);
+    assert_eq!(
+        app.world().resource::<preview::Scene>().camera,
+        persistent_camera
+    );
     assert!(app.world().get_entity(first_root).is_err());
     action(&mut app, Action::SelectCar);
     for _ in 0..90 {
@@ -168,26 +182,16 @@ fn browsing_loads_real_content_without_starting_physics_and_launch_waits_for_des
     );
     assert_eq!(race.definition.players().get(), 7);
     assert_eq!(race.definition.bot_count(), 6);
-    let camera = app
-        .world_mut()
-        .query_filtered::<&Transform, With<crate::presentation::RaceCamera>>()
-        .single(app.world())
-        .unwrap();
-    assert!(camera.translation.distance(start_pose.translation) < 0.001);
-    assert!(camera.rotation.angle_between(start_pose.rotation) < 0.001);
+    assert_view(&app, persistent_camera, start_pose);
     for _ in 0..30 {
         app.update();
     }
-    let camera = app
-        .world_mut()
-        .query_filtered::<&Transform, With<crate::presentation::RaceCamera>>()
-        .single(app.world())
-        .unwrap();
-    assert!(
-        camera.translation.distance(start_pose.translation) < 0.001,
-        "countdown must retain the final menu view"
+    assert_view(&app, persistent_camera, start_pose);
+    assert!(app.world().get::<Camera3d>(persistent_camera).is_some());
+    assert_eq!(
+        app.world_mut().query::<&Camera>().iter(app.world()).count(),
+        1
     );
-    assert!(camera.rotation.angle_between(start_pose.rotation) < 0.001);
     assert!(!app.world().contains_resource::<Selection>());
     assert!(!app.world().contains_resource::<preview::Scene>());
     assert!(!app.world().contains_resource::<crate::audio::MenuMusic>());

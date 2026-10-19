@@ -69,6 +69,7 @@ impl Plugin for PresentationPlugin {
         app.init_resource::<effects::EffectObserver>();
         app.init_resource::<network::DisplayOptions>();
         app.init_resource::<NavigationSettings>();
+        app.add_systems(Startup, initialize_camera);
         app.add_systems(
             Update,
             (
@@ -183,9 +184,13 @@ pub(super) fn setup(
     mut materials: ResMut<Assets<StandardMaterial>>,
     track: Res<Track>,
     race: Res<Race>,
+    camera: Single<Entity, With<RaceCamera>>,
 ) {
     spawn_world(&mut commands, &mut meshes, &mut materials, &track);
-    spawn_camera(&mut commands, &track);
+    configure_camera(&mut commands, *camera, &track);
+    commands
+        .entity(*camera)
+        .insert((RaceCamera::default(), ImpactShake::default()));
     effects::prepare(&mut commands, &mut meshes, &mut materials, &race.definition);
     commands.spawn((
         Text::new(""),
@@ -282,11 +287,30 @@ pub(super) fn spawn_world_with_geometry(
         .id()
 }
 
-pub(super) fn spawn_camera(commands: &mut Commands, track: &Track) -> Entity {
+fn initialize_camera(mut commands: Commands) {
+    // Camera lifetime belongs to the application, not to any preview or race scene.
+    spawn_camera(&mut commands, &Track::default());
+}
+pub(super) fn configure_camera(commands: &mut Commands, camera: Entity, track: &Track) {
+    let sky = nfm_sim::scenery::snapped_color(track.sky, track.scenery.color_snap);
+    commands.entity(camera).insert((
+        stage_fog(track),
+        AmbientLight {
+            color: Color::srgb_u8(sky[0], sky[1], sky[2]),
+            brightness: 3000.0,
+            ..default()
+        },
+        Projection::Perspective(PerspectiveProjection::default()),
+    ));
+}
+fn spawn_camera(commands: &mut Commands, track: &Track) -> Entity {
     let sky = nfm_sim::scenery::snapped_color(track.sky, track.scenery.color_snap);
     commands
         .spawn((
             Camera3d::default(),
+            IsDefaultUiCamera,
+            bevy::camera::visibility::RenderLayers::default(),
+            Msaa::Sample4,
             // Keep scene lighting in a floating-point target until the display transform.
             Hdr,
             Tonemapping::AgX,
@@ -1804,6 +1828,13 @@ mod tests {
         let mut app = bevy::prelude::App::new();
         app.add_plugins((bevy::prelude::MinimalPlugins, super::PresentationPlugin));
         app.update();
+        let mut cameras = app.world_mut().query_filtered::<(
+            &bevy::prelude::Msaa,
+            bevy::prelude::Has<bevy::prelude::IsDefaultUiCamera>,
+        ), bevy::prelude::With<bevy::prelude::Camera3d>>();
+        let (msaa, default_ui) = cameras.single(app.world()).unwrap();
+        assert_eq!(*msaa, bevy::prelude::Msaa::Sample4);
+        assert!(default_ui);
     }
 
     #[test]

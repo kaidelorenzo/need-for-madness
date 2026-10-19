@@ -11,6 +11,7 @@ use crate::{
 };
 use bevy::{
     asset::LoadState,
+    ecs::system::SystemParam,
     prelude::*,
     tasks::{AsyncComputeTaskPool, Task, futures::check_ready},
 };
@@ -98,16 +99,26 @@ pub(super) fn request(
     });
     *status = PreviewStatus::Loading;
 }
+#[derive(SystemParam)]
+pub(super) struct PreviewRender<'w, 's> {
+    meshes: ResMut<'w, Assets<Mesh>>,
+    materials: ResMut<'w, Assets<StandardMaterial>>,
+    camera: Single<'w, 's, Entity, With<presentation::RaceCamera>>,
+}
 pub(super) fn load(
     mut commands: Commands,
     work: (Option<Res<Pending>>, Option<ResMut<Building>>),
     existing: Option<Res<Scene>>,
     server: Res<AssetServer>,
     assets: (Res<Assets<StageAsset>>, Res<Assets<CarAsset>>),
-    render: (ResMut<Assets<Mesh>>, ResMut<Assets<StandardMaterial>>),
+    render: PreviewRender,
     mut status: ResMut<PreviewStatus>,
 ) {
-    let (mut meshes, mut materials) = render;
+    let PreviewRender {
+        mut meshes,
+        mut materials,
+        camera,
+    } = render;
     let (pending, building) = work;
     let Some(pending) = pending else {
         return;
@@ -162,6 +173,7 @@ pub(super) fn load(
         &mut materials,
         existing.as_deref(),
         pending.selection,
+        *camera,
         prepared,
     );
     *status = PreviewStatus::Ready;
@@ -172,6 +184,7 @@ fn install(
     materials: &mut Assets<StandardMaterial>,
     existing: Option<&Scene>,
     selection: Selection,
+    camera: Entity,
     prepared: Prepared,
 ) {
     let Prepared {
@@ -182,30 +195,25 @@ fn install(
     } = prepared;
     let track = &track;
     let snapshot = &snapshot;
-    let (root, camera) = if let Some(scene) =
-        existing.filter(|scene| scene.selection.stage == selection.stage)
-    {
-        commands.entity(scene.car).despawn();
-        (scene.root, scene.camera)
-    } else {
-        if let Some(scene) = existing {
-            commands.entity(scene.root).despawn();
-        }
-        let root =
-            presentation::spawn_world_with_geometry(commands, meshes, materials, track, geometry);
-        let camera = presentation::spawn_camera(commands, track);
-        // The overview uses a longer far plane; camera travel also blends the
-        // fog range back to the authored driving atmosphere before handoff.
-        commands.entity(camera).insert((
-            ChildOf(root),
-            PreviewCamera,
-            Projection::Perspective(PerspectiveProjection {
-                far: 20_000.0,
-                ..default()
-            }),
-        ));
-        (root, camera)
-    };
+    let root =
+        if let Some(scene) = existing.filter(|scene| scene.selection.stage == selection.stage) {
+            commands.entity(scene.car).despawn();
+            scene.root
+        } else {
+            if let Some(scene) = existing {
+                commands.entity(scene.root).despawn();
+            }
+            presentation::spawn_world_with_geometry(commands, meshes, materials, track, geometry)
+        };
+    presentation::configure_camera(commands, camera, track);
+    // The same camera survives track changes and the transition into the race.
+    commands.entity(camera).insert((
+        PreviewCamera,
+        Projection::Perspective(PerspectiveProjection {
+            far: 20_000.0,
+            ..default()
+        }),
+    ));
     let car_entity = presentation::spawn_car(
         commands,
         meshes,
@@ -263,11 +271,12 @@ fn framing(track: &Track, car: &nfm_sim::race::CarSnapshot) -> Framing {
     }
 }
 
-/// Hold the final grid view during asynchronous race loading, then dispose of
-/// it before the race renderer creates its scene. No blank frame or two cameras.
+/// Hold the final grid view during loading, then retire preview geometry.
+/// The application camera survives and continues directly into the race.
 pub(super) fn retire(mut commands: Commands, scene: Option<Res<Scene>>) {
     if let Some(scene) = scene {
         commands.entity(scene.root).despawn();
+        commands.entity(scene.camera).remove::<PreviewCamera>();
         commands.remove_resource::<Scene>();
         commands.remove_resource::<crate::audio::MenuMusic>();
     }

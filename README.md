@@ -279,6 +279,10 @@ monitor switching still need native verification.
 
 The resizable window defaults to **1280×720 logical pixels**, with no aspect-ratio
 lock or letterboxing. The perspective camera adapts to the current window size.
+A single persistent 3D camera renders the menu, race, and UI, sharing the final
+output pass. It survives track changes and race startup. In undersized windows,
+its render layers hide world geometry while its UI pass shows the size warning.
+The scene retains 4x MSAA, native window resolution, and HDR lighting.
 A persistent top-right counter shows smoothed render FPS and frame time in
 milliseconds, refreshed ten times per second in the menu and during races.
 Rendering uses FIFO VSync with a requested maximum frame latency of one; physics
@@ -297,7 +301,7 @@ camera_view = "chase" # "chase", "orbit", or "trackside"; V cycles at runtime.
 ```
 
 Below **960×540 logical pixels**, only a “Window too small” message appears;
-the race camera and HUD are hidden. Resize or use F11 to restore the game view.
+the 3D scene and race HUD are hidden. Resize or use F11 to restore the game view.
 The simulation and networking continue while this message is visible. The HUD
 wraps within the available width. Window dimensions are not clamped, so even a
 small initial window can display the message.

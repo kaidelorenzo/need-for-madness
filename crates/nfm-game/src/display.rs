@@ -4,7 +4,7 @@
 mod performance;
 use crate::presentation::{AuxiliaryHud, CountdownHud, RaceCamera, RaceHud};
 use bevy::{
-    camera::ClearColorConfig,
+    camera::visibility::RenderLayers,
     prelude::*,
     window::{
         MonitorSelection, PrimaryWindow, WindowBackendScaleFactorChanged, WindowMode,
@@ -48,15 +48,6 @@ impl Plugin for DisplayPlugin {
 #[derive(Component)]
 struct TooSmall;
 fn setup(mut commands: Commands) {
-    commands.spawn((
-        Camera2d,
-        Camera {
-            order: 1,
-            clear_color: ClearColorConfig::None,
-            ..default()
-        },
-        IsDefaultUiCamera,
-    ));
     commands
         .spawn((
             TooSmall,
@@ -95,17 +86,23 @@ type SizeDependentUi = Or<(
 )>;
 fn adapt(
     windows: Query<&Window, With<PrimaryWindow>>,
-    mut cameras: Query<&mut Camera, With<RaceCamera>>,
+    mut cameras: Query<&mut RenderLayers, With<RaceCamera>>,
     mut nodes: Query<(&mut Node, Has<TooSmall>), SizeDependentUi>,
 ) {
     let Ok(window) = windows.single() else {
         return;
     };
     let small = too_small(window);
-    let active = !small;
-    for mut camera in &mut cameras {
-        if camera.is_active != active {
-            camera.is_active = active;
+    // Keep the single camera active for UI, but cull all world geometry when
+    // undersized. RenderLayers affect scene meshes, not Bevy's UI pass.
+    let desired = if small {
+        RenderLayers::none()
+    } else {
+        RenderLayers::default()
+    };
+    for mut layers in &mut cameras {
+        if *layers != desired {
+            *layers = desired.clone();
         }
     }
     for (mut node, message) in &mut nodes {
@@ -257,13 +254,21 @@ mod tests {
             .id();
         let camera = app
             .world_mut()
-            .spawn((Camera::default(), RaceCamera::default()))
+            .spawn((
+                Camera::default(),
+                RaceCamera::default(),
+                RenderLayers::default(),
+            ))
             .id();
         let hud = app.world_mut().spawn((Node::default(), RaceHud)).id();
         let auxiliary = app.world_mut().spawn((Node::default(), AuxiliaryHud)).id();
         let message = app.world_mut().spawn((Node::default(), TooSmall)).id();
         app.update();
-        assert!(!app.world().get::<Camera>(camera).unwrap().is_active);
+        assert!(app.world().get::<Camera>(camera).unwrap().is_active);
+        assert_eq!(
+            *app.world().get::<RenderLayers>(camera).unwrap(),
+            RenderLayers::none()
+        );
         assert_eq!(app.world().get::<Node>(hud).unwrap().display, Display::None);
         assert_eq!(
             app.world().get::<Node>(auxiliary).unwrap().display,
@@ -280,6 +285,10 @@ mod tests {
             .set_physical_resolution(1280, 720);
         app.update();
         assert!(app.world().get::<Camera>(camera).unwrap().is_active);
+        assert_eq!(
+            *app.world().get::<RenderLayers>(camera).unwrap(),
+            RenderLayers::default()
+        );
         assert_eq!(app.world().get::<Node>(hud).unwrap().display, Display::Flex);
         assert_eq!(
             app.world().get::<Node>(auxiliary).unwrap().display,
