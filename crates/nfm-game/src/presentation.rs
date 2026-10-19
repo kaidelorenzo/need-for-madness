@@ -3,6 +3,8 @@
 // convert to f32 here; all simulation arithmetic stays in nfm-sim.
 #![allow(clippy::needless_pass_by_value, clippy::cast_precision_loss)]
 mod camera;
+mod track_geometry;
+pub(super) use track_geometry::TrackGeometry;
 mod camera_shake;
 pub(super) use camera::{CameraSettings, RaceCamera, follow_transform};
 mod identity;
@@ -243,6 +245,16 @@ pub(super) fn spawn_world(
     materials: &mut Assets<StandardMaterial>,
     track: &Track,
 ) -> Entity {
+    spawn_world_with_geometry(commands, meshes, materials, track, None)
+}
+
+pub(super) fn spawn_world_with_geometry(
+    commands: &mut Commands,
+    meshes: &mut Assets<Mesh>,
+    materials: &mut Assets<StandardMaterial>,
+    track: &Track,
+    geometry: Option<TrackGeometry>,
+) -> Entity {
     let sky = nfm_sim::scenery::snapped_color(track.sky, track.scenery.color_snap);
     commands.insert_resource(ClearColor(Color::srgb_u8(sky[0], sky[1], sky[2])));
     commands
@@ -255,7 +267,7 @@ pub(super) fn spawn_world(
         .with_children(|children| {
             spawn_clouds(children, meshes, materials, track);
             effects::sky::spawn(children, meshes, materials, track);
-            spawn_track(children, meshes, materials, track);
+            spawn_track(children, meshes, materials, track, geometry);
             spawn_mountains(children, meshes, materials, track);
             repair::spawn(children, meshes, materials, track);
             children.spawn((
@@ -380,9 +392,12 @@ fn spawn_track(
     meshes: &mut Assets<Mesh>,
     materials: &mut Assets<StandardMaterial>,
     track: &Track,
+    geometry: Option<TrackGeometry>,
 ) {
     if !track.objects.is_empty() {
-        spawn_original_track(commands, meshes, materials, track);
+        geometry
+            .unwrap_or_else(|| TrackGeometry::prepare(track))
+            .spawn(commands, meshes, materials, track);
         return;
     }
     let ground = materials.add(Color::srgb(0.37, 0.43, 0.32));
@@ -1586,136 +1601,6 @@ fn animate_finish_overlays(
             Visibility::Hidden
         };
     }
-}
-
-// Stage-object construction keeps the complete model/surface ownership in one
-// place; splitting it would force its mesh cache and material cache outward.
-#[allow(clippy::too_many_lines)]
-fn spawn_original_track(
-    commands: &mut ChildSpawnerCommands,
-    meshes: &mut Assets<Mesh>,
-    materials: &mut Assets<StandardMaterial>,
-    track: &Track,
-) {
-    let mut cache = std::collections::HashMap::new();
-    let ground_shadow_color = stage_ground_shadow_color(track);
-    let surface_materials = [
-        materials.add(track_material()),
-        materials.add(glass_material()),
-        materials.add(light_material(nfm_sim::model::LightChannel::Front)),
-        materials.add(light_material(nfm_sim::model::LightChannel::Rear)),
-    ];
-    let track_ground_material = materials.add(track_material());
-    let checkpoint_art_material = materials.add(checkpoint_art_material());
-    let ground_offsets = stage_ground_offsets(track);
-    for (object_index, object) in track.objects.iter().enumerate() {
-        // Pointer identity is only a disposable render-cache key, never a simulation input.
-        let checkpoint_index = placed_checkpoint_index(track, object);
-        let key = std::sync::Arc::as_ptr(&object.model) as usize;
-        let surface_meshes = cache
-            .entry(key)
-            .or_insert_with(|| {
-                ModelSurface::ALL.map(|surface| {
-                    has_renderable_polygon(object.model.polygons(), |polygon| {
-                        is_track_surface_polygon(polygon, surface)
-                    })
-                    .then(|| {
-                        meshes.add(track_surface_mesh(
-                            object.model.polygons(),
-                            surface,
-                            ground_shadow_color,
-                        ))
-                    })
-                })
-            })
-            .clone();
-        let ground_mesh = has_renderable_polygon(object.model.polygons(), is_stage_ground_polygon)
-            .then(|| {
-                meshes.add(track_ground_mesh(
-                    object.model.polygons(),
-                    &ground_offsets[object_index],
-                    ground_shadow_color,
-                ))
-            });
-        let checkpoint_art_mesh = checkpoint_index
-            .filter(|_| has_renderable_polygon(object.model.polygons(), is_checkpoint_art))
-            .map(|_| {
-                meshes.add(checkpoint_art_mesh(
-                    object.model.polygons(),
-                    ground_shadow_color,
-                ))
-            });
-        let finish_mesh = checkpoint_index
-            .filter(|_| has_renderable_polygon(object.model.polygons(), is_finish_overlay))
-            .map(|_| {
-                meshes.add(finish_surface_mesh(
-                    object.model.polygons(),
-                    ground_shadow_color,
-                ))
-            });
-        let position = world_position(object.position);
-        let yaw = (object.yaw as f32).to_radians();
-        let object_model_semantics = object.model.semantics();
-        let mut object_entity = commands.spawn((
-            Transform::from_translation(position).with_rotation(Quat::from_rotation_y(yaw)),
-            Visibility::default(),
-        ));
-        if object.boundary || object_model_semantics.decorative {
-            object_entity.insert(OverviewScenery);
-        }
-        object_entity.with_children(|object| {
-            for (surface, (mesh, material)) in ModelSurface::ALL
-                .into_iter()
-                .zip(surface_meshes.into_iter().zip(surface_materials.clone()))
-            {
-                let Some(mesh) = mesh else { continue };
-                let mut surface_entity = object.spawn((Mesh3d(mesh), MeshMaterial3d(material)));
-                if !object_model_semantics.casts_shadow
-                    || matches!(surface, ModelSurface::FrontLight | ModelSurface::RearLight)
-                {
-                    surface_entity.insert(bevy::light::NotShadowCaster);
-                }
-            }
-            if let Some(mesh) = ground_mesh {
-                let mut ground_entity =
-                    object.spawn((Mesh3d(mesh), MeshMaterial3d(track_ground_material.clone())));
-                if !object_model_semantics.casts_shadow {
-                    ground_entity.insert(bevy::light::NotShadowCaster);
-                }
-            }
-            if let Some(mesh) = checkpoint_art_mesh {
-                for rotation in [Quat::IDENTITY, Quat::from_rotation_y(std::f32::consts::PI)] {
-                    object.spawn((
-                        Mesh3d(mesh.clone()),
-                        MeshMaterial3d(checkpoint_art_material.clone()),
-                        Transform::from_rotation(rotation),
-                        bevy::light::NotShadowCaster,
-                    ));
-                }
-            }
-            if let Some(mesh) = finish_mesh {
-                for rotation in [Quat::IDENTITY, Quat::from_rotation_y(std::f32::consts::PI)] {
-                    object.spawn((
-                        FinishOverlay {
-                            checkpoint: checkpoint_index.expect("checkpoint finish mesh"),
-                        },
-                        Mesh3d(mesh.clone()),
-                        MeshMaterial3d(checkpoint_art_material.clone()),
-                        Transform::from_rotation(rotation),
-                        bevy::light::NotShadowCaster,
-                        Visibility::Hidden,
-                    ));
-                }
-            }
-        });
-    }
-    let (min, max) = track_bounds(track);
-    let center = (min + max) / 2.0;
-    let size = max - min + Vec2::splat(200.0);
-    commands.spawn((
-        Mesh3d(meshes.add(scenery_ground_mesh(center, size, track))),
-        MeshMaterial3d(materials.add(ground_material([255; 3]))),
-    ));
 }
 
 fn track_bounds(track: &Track) -> (Vec2, Vec2) {

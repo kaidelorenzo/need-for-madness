@@ -9,7 +9,11 @@ use crate::{
     content::{CarAsset, StageAsset},
     presentation,
 };
-use bevy::{asset::LoadState, prelude::*};
+use bevy::{
+    asset::LoadState,
+    prelude::*,
+    tasks::{AsyncComputeTaskPool, Task, futures::check_ready},
+};
 use nfm_sim::{
     race::{Simulation, Track},
     roster::PlayerCount,
@@ -20,6 +24,45 @@ pub(super) struct Pending {
     selection: Selection,
     stage: Handle<StageAsset>,
     car: Handle<CarAsset>,
+}
+/// One worker at a time: rapid browsing coalesces to the newest Pending selection.
+#[derive(Resource)]
+pub(super) struct Building {
+    selection: Selection,
+    task: Task<Result<Prepared, String>>,
+}
+struct Prepared {
+    track: Track,
+    car: std::sync::Arc<nfm_sim::car::CarDefinition>,
+    snapshot: nfm_sim::race::CarSnapshot,
+    geometry: Option<presentation::TrackGeometry>,
+}
+fn prepare(
+    selection: Selection,
+    track: Track,
+    car: std::sync::Arc<nfm_sim::car::CarDefinition>,
+    reuse_track: bool,
+) -> Result<Prepared, String> {
+    let options = nfm_content::RaceOptions {
+        stage: (selection.stage + 1).to_string(),
+        ..default()
+    };
+    let definition = options
+        .assemble(track, vec![car.clone()], PlayerCount::default())
+        .map_err(|error| error.to_string())?;
+    // Construct the seeded grid pose only; browsing never steps physics.
+    let snapshot = Simulation::from_definition(&definition)
+        .snapshot()
+        .cars
+        .remove(0);
+    let track = definition.track().clone();
+    let geometry = (!reuse_track).then(|| presentation::TrackGeometry::prepare(&track));
+    Ok(Prepared {
+        track,
+        car,
+        snapshot,
+        geometry,
+    })
 }
 #[derive(Resource)]
 pub(super) struct Scene {
@@ -57,7 +100,7 @@ pub(super) fn request(
 }
 pub(super) fn load(
     mut commands: Commands,
-    pending: Option<Res<Pending>>,
+    work: (Option<Res<Pending>>, Option<ResMut<Building>>),
     existing: Option<Res<Scene>>,
     server: Res<AssetServer>,
     assets: (Res<Assets<StageAsset>>, Res<Assets<CarAsset>>),
@@ -65,47 +108,82 @@ pub(super) fn load(
     mut status: ResMut<PreviewStatus>,
 ) {
     let (mut meshes, mut materials) = render;
+    let (pending, building) = work;
     let Some(pending) = pending else {
         return;
     };
-    for id in [pending.stage.id().untyped(), pending.car.id().untyped()] {
-        if let Some(LoadState::Failed(error)) = server.get_load_state(id) {
-            *status = PreviewStatus::Failed(error.to_string());
-            commands.remove_resource::<Pending>();
-            return;
+    let Some(mut building) = building else {
+        for id in [pending.stage.id().untyped(), pending.car.id().untyped()] {
+            if let Some(LoadState::Failed(error)) = server.get_load_state(id) {
+                *status = PreviewStatus::Failed(error.to_string());
+                commands.remove_resource::<Pending>();
+                return;
+            }
+            if !server.is_loaded_with_dependencies(id) {
+                return;
+            }
         }
-        if !server.is_loaded_with_dependencies(id) {
+        let (Some(stage), Some(car)) = (assets.0.get(&pending.stage), assets.1.get(&pending.car))
+        else {
             return;
-        }
-    }
-    let (Some(stage), Some(car)) = (assets.0.get(&pending.stage), assets.1.get(&pending.car))
-    else {
+        };
+        let selection = pending.selection;
+        let track = stage.track.clone();
+        let car = car.0.clone();
+        let reuse_track = existing
+            .as_ref()
+            .is_some_and(|scene| scene.selection.stage == selection.stage);
+        commands.insert_resource(Building {
+            selection,
+            task: AsyncComputeTaskPool::get()
+                .spawn(async move { prepare(selection, track, car, reuse_track) }),
+        });
         return;
     };
-    let options = nfm_content::RaceOptions {
-        stage: (pending.selection.stage + 1).to_string(),
-        ..default()
+    let Some(result) = check_ready(&mut building.task) else {
+        return;
     };
-    let definition = match options.assemble(
-        stage.track.clone(),
-        vec![car.0.clone()],
-        PlayerCount::default(),
-    ) {
-        Ok(definition) => definition,
+    commands.remove_resource::<Building>();
+    if building.selection != pending.selection {
+        // A newer selection arrived while this worker ran. Never install stale geometry.
+        return;
+    }
+    let prepared = match result {
+        Ok(prepared) => prepared,
         Err(error) => {
-            *status = PreviewStatus::Failed(error.to_string());
+            *status = PreviewStatus::Failed(error);
             commands.remove_resource::<Pending>();
             return;
         }
     };
-    let track = definition.track();
-    // Construct only the initial grid pose. No ticks, AI decisions, or physics
-    // random draws occur while browsing, regardless of preview duration.
-    let initial = Simulation::from_definition(&definition).snapshot();
-    let snapshot = &initial.cars[0];
-    let (root, camera) = if let Some(scene) = existing
-        .as_deref()
-        .filter(|scene| scene.selection.stage == pending.selection.stage)
+    install(
+        &mut commands,
+        &mut meshes,
+        &mut materials,
+        existing.as_deref(),
+        pending.selection,
+        prepared,
+    );
+    *status = PreviewStatus::Ready;
+}
+fn install(
+    commands: &mut Commands,
+    meshes: &mut Assets<Mesh>,
+    materials: &mut Assets<StandardMaterial>,
+    existing: Option<&Scene>,
+    selection: Selection,
+    prepared: Prepared,
+) {
+    let Prepared {
+        track,
+        car,
+        snapshot,
+        geometry,
+    } = prepared;
+    let track = &track;
+    let snapshot = &snapshot;
+    let (root, camera) = if let Some(scene) =
+        existing.filter(|scene| scene.selection.stage == selection.stage)
     {
         commands.entity(scene.car).despawn();
         (scene.root, scene.camera)
@@ -113,8 +191,9 @@ pub(super) fn load(
         if let Some(scene) = existing {
             commands.entity(scene.root).despawn();
         }
-        let root = presentation::spawn_world(&mut commands, &mut meshes, &mut materials, track);
-        let camera = presentation::spawn_camera(&mut commands, track);
+        let root =
+            presentation::spawn_world_with_geometry(commands, meshes, materials, track, geometry);
+        let camera = presentation::spawn_camera(commands, track);
         // The overview uses a longer far plane; camera travel also blends the
         // fog range back to the authored driving atmosphere before handoff.
         commands.entity(camera).insert((
@@ -128,17 +207,17 @@ pub(super) fn load(
         (root, camera)
     };
     let car_entity = presentation::spawn_car(
-        &mut commands,
-        &mut meshes,
-        &mut materials,
+        commands,
+        meshes,
+        materials,
         snapshot,
-        &car.0,
-        definition.paint(snapshot.id),
+        &car,
+        nfm_sim::definition::CarPaint::default(),
     );
     commands.entity(car_entity).insert(ChildOf(root));
     commands.entity(root).insert(Visibility::Inherited);
     commands.insert_resource(Scene {
-        selection: pending.selection,
+        selection,
         root,
         camera,
         car: car_entity,
@@ -146,12 +225,11 @@ pub(super) fn load(
         framing: framing(track, snapshot),
     });
     commands.insert_resource(crate::audio::MenuMusic {
-        stage: (pending.selection.stage + 1).to_string(),
+        stage: (selection.stage + 1).to_string(),
         starting: false,
     });
     commands.insert_resource(track.clone());
     commands.remove_resource::<Pending>();
-    *status = PreviewStatus::Ready;
 }
 fn framing(track: &Track, car: &nfm_sim::race::CarSnapshot) -> Framing {
     let points = track.route.iter().map(|point| {

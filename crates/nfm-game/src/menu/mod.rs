@@ -165,4 +165,5 @@ fn cleanup(mut commands: Commands) {
     commands.remove_resource::<PreviewStatus>();
     commands.remove_resource::<camera::Journey>();
     commands.remove_resource::<preview::Pending>();
+    commands.remove_resource::<preview::Building>();
 }

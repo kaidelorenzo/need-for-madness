@@ -336,3 +336,35 @@ fn loading_hides_previous_geometry_but_keeps_the_sky_and_transparent_menu() {
         .query_filtered::<&BackgroundColor, With<ui::Overlay>>();
     assert_eq!(overlay.single(app.world()).unwrap().0, Color::NONE);
 }
+
+#[test]
+fn browsing_while_geometry_is_preparing_updates_labels_and_discards_the_old_job() {
+    let mut app = app();
+    wait(&mut app, ready);
+    let original_root = app.world().resource::<preview::Scene>().root;
+    action(&mut app, Action::Next);
+    wait(&mut app, World::contains_resource::<preview::Building>);
+    // Input and text update while a previous selection's real geometry task is
+    // pending, rather than waiting for that preview to become visible first.
+    for _ in 0..3 {
+        app.world_mut().write_message(Action::Next);
+    }
+    app.update();
+    assert_eq!(app.world().resource::<Selection>().stage, 4);
+    assert!(matches!(
+        app.world().resource::<PreviewStatus>(),
+        PreviewStatus::Loading
+    ));
+    assert_eq!(app.world().resource::<preview::Scene>().root, original_root);
+    let mut texts = app.world_mut().query::<(&ui::Label, &Text)>();
+    assert!(
+        texts
+            .iter(app.world())
+            .any(|(label, text)| matches!(label, ui::Label::Title)
+                && text.contains("Track 5 - Loading preview..."))
+    );
+    wait(&mut app, ready);
+    assert_eq!(app.world().resource::<preview::Scene>().selection.stage, 4);
+    assert!(!app.world().contains_resource::<preview::Building>());
+    assert!(app.world().get_entity(original_root).is_err());
+}
