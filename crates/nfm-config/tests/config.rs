@@ -197,9 +197,7 @@ route = "direct"
 fn rejects_typos_ranges_and_conflicting_rosters() {
     for source in [
         "typo = true",
-        "[client.display]\ncamera_zoom = 0.0",
-        "[client.display]\ncamera_zoom = 2.1",
-        "[client.display]\ncamera_zoom = nan",
+        "[client.display]\ncamera_zoom = 1.0",
         "[client.display]\nwidth = 0",
         "[client.display]\nheight = 0",
         "[client.display]\nfullscreen = 1",
@@ -355,7 +353,7 @@ fn sound_effects_are_local_configurable_presentation() {
 #[test]
 fn display_settings_accept_arbitrary_positive_window_sizes() {
     let config = Config::parse(
-        "[client.display]\nwidth = 320\nheight = 200\nfullscreen = true\ncamera_zoom = 1.5\ncamera_view = 'trackside'",
+        "[client.display]\nwidth = 320\nheight = 200\nfullscreen = true\ncamera_view = 'trackside'",
     )
     .unwrap();
     assert_eq!(config.client.display.width, 320);
@@ -364,10 +362,6 @@ fn display_settings_accept_arbitrary_positive_window_sizes() {
     assert_eq!(
         config.client.display.camera_view,
         nfm_config::CameraView::Trackside
-    );
-    assert_eq!(
-        config.client.display.camera_zoom.to_bits(),
-        1.5_f32.to_bits()
     );
 }
 

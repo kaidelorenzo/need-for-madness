@@ -201,24 +201,20 @@ mod tests {
     #[test]
     fn resized_and_rescaled_nameplates_use_the_current_frame_projection() {
         let (mut app, window, camera, plate) = scene();
-        for (width, height, scale, zoom) in [
-            (1280, 720, 1.0, 1.0),
-            (1600, 1000, 1.0, 1.0),
-            (1920, 1080, 1.0, 1.0),
-            (1920, 1080, 2.0, 1.0),
-            (1920, 1080, 2.0, 0.5),
-            (1920, 1080, 2.0, 1.5),
-            (1024, 768, 1.25, 1.0),
-            (1280, 720, 1.0, 1.0),
+        for (width, height, scale) in [
+            (1280, 720, 1.0),
+            (1600, 1000, 1.0),
+            (1920, 1080, 1.0),
+            (1920, 1080, 2.0),
+            (1920, 1080, 1.5),
+            (1024, 768, 1.25),
+            (1280, 720, 1.0),
         ] {
             {
                 let mut window = app.world_mut().get_mut::<Window>(window).unwrap();
                 window.resolution.set_physical_resolution(width, height);
                 window.resolution.set_scale_factor(scale);
             }
-            app.world_mut()
-                .resource_mut::<super::super::CameraSettings>()
-                .zoom = zoom;
             app.world_mut().write_message(WindowResized {
                 window,
                 width: width as f32 / scale,
@@ -231,11 +227,10 @@ mod tests {
             app.world_mut().run_schedule(PostUpdate);
             let logical_height = height as f32 / scale;
             // The base view has a 75-degree vertical field of view.
-            // Softened OS scaling and manual zoom magnify the projected car point;
+            // Softened OS scaling magnifies the projected car point;
             // text/node coordinates remain in logical pixels.
             let offset =
-                logical_height / (2.0 * (75.0_f32.to_radians() / 2.0).tan()) * scale.sqrt() * zoom
-                    / 10.0;
+                logical_height / (2.0 * (75.0_f32.to_radians() / 2.0).tan()) * scale.sqrt() / 10.0;
             let node = app.world().get::<Node>(plate).unwrap();
             let Val::Px(x) = node.left else {
                 panic!("pixel position")

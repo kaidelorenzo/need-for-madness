@@ -1792,8 +1792,8 @@ fn ground_material(color: [u8; 3]) -> StandardMaterial {
 #[cfg(test)]
 mod tests {
     use super::{
-        CAR_LIGHT_SURFACE_OFFSET, COPLANAR_LAYER_HEIGHT, CameraSettings, CarPaint, ModelSurface,
-        car_material, car_mesh, car_surface_offsets, checkpoint_art_material, checkpoint_art_mesh,
+        CAR_LIGHT_SURFACE_OFFSET, COPLANAR_LAYER_HEIGHT, CarPaint, ModelSurface, car_material,
+        car_mesh, car_surface_offsets, checkpoint_art_material, checkpoint_art_mesh,
         coplanar_layers, coplanar_offsets, coplanar_overlaps, damage_fraction, glass_material,
         ground_footprints_overlap, ground_material, has_surface, is_checkpoint_model,
         is_finish_overlay, is_stage_ground_polygon, light_material, model_center, painted_color,
@@ -2373,11 +2373,7 @@ mod tests {
     fn viewport_resolution_and_aspect_preserve_vertical_gameplay_framing() {
         use bevy::{camera::CameraProjection, prelude::*};
         let mut projection = PerspectiveProjection {
-            fov: CameraSettings {
-                zoom: 1.0,
-                ..Default::default()
-            }
-            .vertical_fov(1.0),
+            fov: super::camera::vertical_fov(1.0),
             ..default()
         };
         let point = Vec3::new(1.0, 1.0, -10.0);
@@ -2392,31 +2388,12 @@ mod tests {
         }
     }
     #[test]
-    fn optical_zoom_preserves_default_framing_and_scales_projected_size() {
-        let base = CameraSettings {
-            zoom: 1.0,
-            ..Default::default()
-        }
-        .vertical_fov(1.0);
+    fn system_scaling_preserves_default_framing_and_scales_projected_size() {
+        let base = super::camera::vertical_fov(1.0);
         assert!((base.to_degrees() - 75.0).abs() < 1e-5);
-        for (zoom, scale) in [
-            (0.5, 1.0),
-            (1.0, 1.0),
-            (1.5, 1.0),
-            (2.0, 1.0),
-            (1.0, 1.25),
-            (1.0, 1.5),
-            (1.0, 2.0),
-            (1.0, 3.0),
-            (0.5, 2.0),
-            (1.5, 2.0),
-        ] {
-            let fov = CameraSettings {
-                zoom,
-                ..Default::default()
-            }
-            .vertical_fov(scale);
-            assert!(((base / 2.0).tan() / (fov / 2.0).tan() - zoom * scale.sqrt()).abs() < 1e-6);
+        for scale in [1.0_f32, 1.25, 1.5, 2.0, 3.0] {
+            let fov = super::camera::vertical_fov(scale);
+            assert!(((base / 2.0).tan() / (fov / 2.0).tan() - scale.sqrt()).abs() < 1e-6);
         }
     }
 }

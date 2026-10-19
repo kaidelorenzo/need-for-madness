@@ -76,8 +76,6 @@ pub struct Display {
     pub width: u32,
     pub height: u32,
     pub fullscreen: bool,
-    /// Additional optical zoom multiplied by the square root of OS scaling, 0.5..2.
-    pub camera_zoom: f32,
     pub camera_view: CameraView,
 }
 impl Default for Display {
@@ -86,7 +84,6 @@ impl Default for Display {
             width: 1280,
             height: 720,
             fullscreen: false,
-            camera_zoom: 1.0,
             camera_view: CameraView::default(),
         }
     }
@@ -240,11 +237,6 @@ impl Config {
         }
         if self.client.display.width == 0 || self.client.display.height == 0 {
             return Err(Error::Invalid("client.display dimensions must be positive"));
-        }
-        if !self.client.display.camera_zoom.is_finite()
-            || !(0.5..=2.0).contains(&self.client.display.camera_zoom)
-        {
-            return Err(Error::Invalid("client.display.camera_zoom must be 0.5..2"));
         }
         Ok(())
     }

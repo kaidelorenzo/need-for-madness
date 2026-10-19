@@ -16,26 +16,18 @@ const FOLLOW_HEIGHT: f32 = 2.5;
 const FOLLOW_PITCH_DEGREES: f32 = 10.0;
 const TRANSITION_SECONDS: f32 = 0.3;
 
-#[derive(Resource)]
+#[derive(Resource, Default)]
 pub(crate) struct CameraSettings {
-    pub zoom: f32,
     pub view: CameraView,
 }
-impl Default for CameraSettings {
-    fn default() -> Self {
-        Self {
-            zoom: 1.0,
-            view: CameraView::default(),
-        }
-    }
+
+pub(super) fn vertical_fov(scale_factor: f32) -> f32 {
+    // Sublinear DPI response keeps high-scale displays from tightly
+    // cropping the track while still enlarging gameplay with system scaling.
+    2.0 * ((DEFAULT_VERTICAL_FOV / 2.0).tan() / scale_factor.sqrt()).atan()
 }
+
 impl CameraSettings {
-    pub(super) fn vertical_fov(&self, scale_factor: f32) -> f32 {
-        // Sublinear DPI response keeps high-scale displays from tightly
-        // cropping the track while still enlarging gameplay with system scaling.
-        let zoom = self.zoom * scale_factor.sqrt();
-        2.0 * ((DEFAULT_VERTICAL_FOV / 2.0).tan() / zoom).atan()
-    }
     pub(super) fn label(&self) -> &'static str {
         match self.view {
             CameraView::Chase => "Chase",
@@ -48,12 +40,11 @@ impl CameraSettings {
 /// Apply OS scaling before Bevy computes this frame's projection and UI positions.
 /// Keep camera distance/pose unchanged: scaling is optical, local to presentation.
 pub(super) fn scale_projection(
-    settings: Res<CameraSettings>,
     windows: Query<&Window, With<PrimaryWindow>>,
     mut projections: Query<&mut Projection, With<RaceCamera>>,
 ) {
     let scale_factor = windows.single().map_or(1.0, Window::scale_factor);
-    let fov = settings.vertical_fov(scale_factor);
+    let fov = vertical_fov(scale_factor);
     for mut projection in &mut projections {
         if let Projection::Perspective(current) = &*projection
             && current.fov.to_bits() != fov.to_bits()
