@@ -813,7 +813,7 @@ impl Mad {
         let mut ground_count = 0;
         for k in 0..4 {
             let ground = surface_height(surfaces, x[k], z[k]);
-            if touches_horizontal_surface(y[k], ground, self.scy[k]) {
+            if touches_horizontal_surface(y[k], ground, self.scy[k], step.is_source_step()) {
                 ground_count += 1;
                 self.wtouch = true;
                 self.gtouch = true;
@@ -856,7 +856,12 @@ impl Mad {
                     if t.xy == 0
                         && t.zy == 0
                         && t.y != 250
-                        && touches_horizontal_surface(y[k], t.y as f32, self.scy[k])
+                        && touches_horizontal_surface(
+                            y[k],
+                            t.y as f32,
+                            self.scy[k],
+                            step.is_source_step(),
+                        )
                     {
                         handled[k] = true;
                         n55 += 1;
@@ -986,11 +991,14 @@ impl Mad {
                     - self.scx[2] * self.nmlt as f32
                     - self.scx[3] * self.pmlt as f32),
         );
-        // Project supported wheel geometry without applying dt a second time.
-        // Source-step execution keeps Mad.drive's discrete acos/minimum rule.
+        // Horizontal impacts retain Mad.drive's elastic wheel-compression
+        // response. Fitting a rigid plane through partially supported wheels
+        // injected large chassis rotations and excessive rebound on angled landings.
+        // Ramp support still uses geometric alignment without applying dt twice.
         let (pitch, roll) = if ground_count != 0 || slope_count != 0 || wall_contact {
-            if step.is_source_step() {
-                chassis::source_alignment(body.geometry, self.scy, [x, y, z])
+            if step.is_source_step() || (ground_count != 0 && slope_count == 0 && !wall_contact) {
+                let (pitch, roll) = chassis::source_alignment(body.geometry, self.scy, [x, y, z]);
+                (step.angle(pitch), step.angle(roll))
             } else {
                 let (pitch, roll) = chassis::support_correction(
                     Orientation {
@@ -1328,11 +1336,11 @@ fn approach(value: &mut f32, target: f32, step: f32) {
     }
 }
 
-/// Use the source's five-unit skin to acquire approaching contact, while
-/// allowing separating wheels to leave it at any configured timestep.
-fn touches_horizontal_surface(position: f32, surface: f32, velocity: f32) -> bool {
+/// Java acquires its five-unit skin regardless of velocity. Configured steps
+/// deliberately release separating wheels; that adaptation is not source parity.
+fn touches_horizontal_surface(position: f32, surface: f32, velocity: f32, source: bool) -> bool {
     let contact_edge = surface - 5.0;
-    position > surface || (position > contact_edge && velocity >= 0.0)
+    position > surface || (position > contact_edge && (source || velocity >= 0.0))
 }
 
 fn rigid_wheel_points(body: &Body, grat: i32, roll: f32, pitch: f32) -> [[f32; 3]; 4] {

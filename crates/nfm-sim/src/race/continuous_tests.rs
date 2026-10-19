@@ -121,6 +121,45 @@ fn handbrake_turning_emits_skid_events_at_arbitrary_rates() {
 }
 
 #[test]
+fn ordinary_flat_ground_driving_does_not_generate_hops() {
+    for hz in [20, 30, 120] {
+        let mut sim = simulation(hz);
+        for _ in 0..hz * 10 {
+            sim.step([Input::from_bits(Input::UP).unwrap()]);
+            let state = sim.snapshot();
+            let car = &state.cars[0];
+            assert!(
+                (car.body.y - 206.0).abs() < 1.0,
+                "{hz} Hz flat-ground chassis height changed: {}",
+                car.body.y
+            );
+            assert!(car.physics.wtouch, "{hz} Hz lost flat-ground support");
+        }
+    }
+}
+
+#[test]
+fn source_contact_skin_retains_gently_separating_wheels() {
+    let mut body = body();
+    body.x = 0.0;
+    body.y = 203.0;
+    let mut dynamics = VehicleDynamics::for_geometry(body.geometry, TORNADO);
+    dynamics.scy = [-8.0; 4];
+    // Mad.drive adds gravity first: wheels finish at y=246, moving upward at
+    // -1. Java's unconditional y>245 contact test still snaps them to y=250.
+    dynamics.drive(
+        Input::NEUTRAL,
+        &mut body,
+        TORNADO,
+        &[],
+        &mut PhysicsRandom::default(),
+    );
+    assert!(dynamics.wtouch && dynamics.mtouch);
+    assert_eq!(body.y, 206.0);
+    assert_eq!(dynamics.scy, [-1.0; 4]);
+}
+
+#[test]
 fn unsupported_wheels_do_not_project_the_chassis_rotation() {
     let mut body = body();
     body.y = -12_000.0;
@@ -480,4 +519,89 @@ fn forward_flip_translation_is_consistent_across_tick_rates() {
             );
         }
     }
+}
+
+fn ground_impact(step: Step, roll: f32, pitch: f32) -> (f32, f32, bool) {
+    let mut body = body();
+    body.y = -800.0;
+    body.xy = roll;
+    body.zy = pitch;
+    let mut physics = VehicleDynamics::for_geometry(body.geometry, TORNADO);
+    physics.pxy = roll;
+    physics.pzy = pitch;
+    physics.scy = [80.0; 4];
+    let mut integration = Integration::default();
+    let mut rng = PhysicsRandom::default();
+    let mut touched = false;
+    let mut up = 0.0_f32;
+    let mut first_y = 0.0;
+    let mut min_y = f32::INFINITY;
+    for _ in 0..1000 {
+        legacy_physics::advance_motion(
+            &mut physics,
+            &mut body,
+            Input::NEUTRAL,
+            TORNADO,
+            &[],
+            &[],
+            &mut rng,
+            &mut legacy_physics::MotionStep::new(step, &mut integration),
+        );
+        if physics.wtouch && !touched {
+            first_y = body.y;
+            touched = true;
+        }
+        if touched {
+            up = up.max(-physics.scy.iter().sum::<f32>() / 4.0);
+            min_y = min_y.min(body.y);
+        }
+    }
+    (up, first_y - min_y, physics.mtouch)
+}
+
+#[test]
+fn angled_ground_response_stays_near_java_at_reference_cadence() {
+    for (roll, pitch) in [
+        (0.0, 0.0),
+        (0.0, 20.0),
+        (0.0, 60.0),
+        (0.0, 120.0),
+        (0.0, 180.0),
+        (40.0, 20.0),
+        (90.0, 0.0),
+        (150.0, 20.0),
+    ] {
+        let reference = ground_impact(Step::SOURCE, roll, pitch);
+        for scale in [0.999_999, 1.000_001] {
+            let actual = ground_impact(Step { scale }, roll, pitch);
+            assert!(
+                (actual.0 - reference.0).abs() < 0.1,
+                "roll={roll} pitch={pitch} scale={scale}: impulse {actual:?}, Java step {reference:?}"
+            );
+            // The remaining contact/reconstruction adaptations allow small pose
+            // differences, not the previous 1.8-metre excess rebound.
+            assert!(
+                (actual.1 - reference.1).abs() < 20.0,
+                "roll={roll} pitch={pitch} scale={scale}: rebound {actual:?}, Java step {reference:?}"
+            );
+            assert!(actual.2);
+        }
+    }
+}
+
+#[test]
+fn steep_ground_landings_do_not_gain_excess_rebound_at_20hz() {
+    for pitch in [60.0, 120.0] {
+        let reference = ground_impact(Step::SOURCE, 0.0, pitch);
+        let actual = ground_impact(Step::at(20), 0.0, pitch);
+        assert!(
+            actual.1 < reference.1 * 1.6,
+            "pitch={pitch}: 20 Hz {actual:?}, Java step {reference:?}"
+        );
+        assert!(actual.2);
+    }
+    assert!(
+        ground_impact(Step::at(120), 90.0, 0.0).2,
+        "a side landing must settle instead of remaining balanced on its edge"
+    );
 }

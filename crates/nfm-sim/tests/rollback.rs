@@ -87,9 +87,9 @@ fn canonical_replay_fingerprint() {
     }
     assert_eq!(
         simulation.snapshot().digest(),
-        // Reviewed protocol-21 baseline: restore Java partial-support speed
-        // reconciliation. Java source-step fixtures are unchanged.
-        5_826_454_140_322_658_795,
+        // Reviewed protocol-24 baseline: restore horizontal-impact chassis
+        // alignment. Java source-step fixtures remain separate.
+        8_509_764_252_995_126_616,
         "canonical replay changed"
     );
 }

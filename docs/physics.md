@@ -113,10 +113,12 @@ rate, while dependent random draws remain on the deterministic rollback stream.
 There is no separate legacy event clock. Stunt travel,
 landing/capsize/destruction timers, power decay, contact stabilization, motion
 heading, and chassis alignment advance from elapsed time every tick.
-Configured-step chassis alignment fits the orientation of the projected wheel
-geometry. This is a positional support constraint, so its correction is not
-multiplied by tick duration a second time. The source-step oracle path retains
-Java's length-compression/one-degree alignment rule. `legacy_physics/chassis.rs`
+Configured-step ramp alignment fits the orientation of projected wheel geometry
+without multiplying the positional correction by tick duration again. Horizontal
+ground impacts instead retain Java's wheel-compression/velocity angular response,
+scaled once by elapsed simulation time. Fitting a rigid plane through partially supported wheels changed elastic landing
+rotation and produced excessive rebound even near the reference cadence. The
+source-step oracle path retains Java's rule for all contact types. `legacy_physics/chassis.rs`
 contains these geometry operations beside the mapped Java reconstruction.
 Support bookkeeping retains Java's condition at every configured rate: losing
 full support arms driving-speed reconciliation on renewed full support, even
@@ -153,10 +155,12 @@ partial landing, reconstruction also enforces the modern rough-road mesh's
 unilateral support constraint using physical wheel angles. Presentation angles
 never feed back into wheel contact or authoritative chassis position.
 The source's five-unit horizontal contact skin is preserved,
-but only approaching wheels acquire contact within it; separating wheels leave
+but configured steps only acquire approaching wheels within it; separating wheels leave
 the skin immediately at every configured rate. This keeps short ticks from
 recapturing a rough-surface kick without introducing another authored-rate
-clock. The continuous vehicle state and elapsed-time history are rollback state.
+clock. Source-reference execution retains Java's unconditional contact-skin test,
+including separating wheels. The continuous vehicle state and elapsed-time
+history are rollback state.
 The protocol requires identical rates. GGRS prediction uses a rate-scaled window
 of 8–60 frames, about 250 ms, and waits for missing inputs at its limit.
 The supported range is 20–240 Hz.
@@ -274,12 +278,12 @@ recovery anchors/attempts and chained-stunt counts; human-only digests are uncha
 It no longer serializes a duplicate set of
 airborne wheel positions. The 2,000-tick practice regression fingerprint is updated
 only after review of intentional solver changes; it is currently
-`5826454140322658795` (protocol-21 restoration of Java partial-support speed
-reconciliation).
+`8509764252995126616` (protocol-24 restoration of horizontal-impact chassis
+alignment).
 The stage-1 recording checks its human-only payload after every tick. AI tests
 compare complete state across GGRS replay and test race completion independently;
 they do not assert original-Java AI equivalence. Existing movement, RNG, damage,
-and collision fixtures remain unchanged. Wire protocol version 23 includes the
+and collision fixtures remain unchanged. Wire protocol version 24 includes the
 fixed tick rate and AI controller layout/version in pre-race content agreement
 and rejects earlier builds.
 
@@ -336,3 +340,25 @@ Loading the complete asset corpus and passing focused Java fixtures does not
 establish exhaustive original-game replay equivalence. Broad stunt combinations,
 all original race scenarios, mixed-architecture multiplayer qualification, and
 Internet NAT traversal remain outside that claim.
+
+## Angled ground-contact regression
+
+Flat-ground drops now compare upright, pitched, inverted, side-on and combined
+roll/pitch impacts against the Rust Java-reference step. A perturbation of just
+one part per million in timestep previously selected a different contact solver:
+a 60-degree pitched drop rose about 270 units after first contact versus 83 in
+the reference path. Horizontal impacts now retain the original elastic alignment;
+the same near-reference test stays within 20 units of rebound and 0.1 velocity
+units across the tested orientations. These are comparisons against the source
+path plus existing Java fixtures, not newly generated complete Java drop traces.
+
+The 20-Hz steep pitched cases also reject the former excessive rebound, and the
+120-Hz side landing must settle rather than remain balanced on its edge. This
+does not establish general cross-rate landing parity: impact sampling, the modern
+contact skin, drift correction and rough-road support still affect the response.
+Ramp alignment and partial-support speed reconciliation remain as documented.
+
+The reviewed source-rate stage-1 replay checksum changes from input tick 103 after
+correcting source contact-skin acquisition. The recorded inputs are unchanged;
+the saved Rust state hashes are refreshed with the documented updater. Live
+stage-26 landing recordings are also reviewed after horizontal-alignment changes.
