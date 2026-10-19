@@ -41,6 +41,8 @@ pub(super) fn request(
         return;
     }
     if let Some(scene) = scene {
+        // Hide the old geometry while retaining its camera and sky clear color.
+        // The menu stays transparent instead of flashing a dark loading screen.
         commands.entity(scene.root).insert(Visibility::Hidden);
     }
     commands.insert_resource(Pending {

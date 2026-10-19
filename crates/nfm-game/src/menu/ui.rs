@@ -7,7 +7,7 @@ use bevy::{
 };
 
 #[derive(Component)]
-pub(super) struct Backdrop;
+pub(super) struct Overlay;
 const GOLD: Color = Color::srgb(1.0, 0.78, 0.23);
 #[derive(Component)]
 pub(super) enum Label {
@@ -29,8 +29,8 @@ pub(super) fn spawn(mut commands: Commands) {
     commands
         .spawn((
             AuxiliaryHud,
-            Backdrop,
-            BackgroundColor(Color::srgb(0.025, 0.035, 0.05)),
+            Overlay,
+            BackgroundColor(Color::NONE),
             DespawnOnExit(RacePhase::Menu),
             Node {
                 position_type: PositionType::Absolute,
@@ -181,18 +181,8 @@ pub(super) fn update(
     scene: Option<Res<Scene>>,
     controller: Res<crate::input::ControllerInput>,
     mut texts: Query<(&Label, &mut Text)>,
-    mut backdrop: Query<&mut BackgroundColor, With<Backdrop>>,
 ) {
     let (page, selection, status) = menu;
-    for mut color in &mut backdrop {
-        color.set_if_neq(BackgroundColor(
-            if matches!(*status, PreviewStatus::Ready) {
-                Color::NONE
-            } else {
-                Color::srgb(0.025, 0.035, 0.05)
-            },
-        ));
-    }
     for (label, mut value) in &mut texts {
         let content = match label {
             Label::Title if matches!(*status, PreviewStatus::Loading) => {

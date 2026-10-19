@@ -293,10 +293,12 @@ fn rapid_key_taps_are_not_coalesced_and_only_the_latest_selection_is_loaded() {
 }
 
 #[test]
-fn a_new_preview_request_immediately_covers_and_hides_the_previous_scene() {
+fn loading_hides_previous_geometry_but_keeps_the_sky_and_transparent_menu() {
     let mut app = app();
     wait(&mut app, ready);
     let root = app.world().resource::<preview::Scene>().root;
+    let camera = app.world().resource::<preview::Scene>().camera;
+    let sky = app.world().resource::<ClearColor>().0;
     app.world_mut().resource_mut::<Selection>().stage = 3;
     // Observe the request frame before any asynchronous completion can replace it.
     app.world_mut().run_system_once(preview::request).unwrap();
@@ -309,10 +311,12 @@ fn a_new_preview_request_immediately_covers_and_hides_the_previous_scene() {
         *app.world().get::<Visibility>(root).unwrap(),
         Visibility::Hidden
     );
-    let mut backdrop = app
+    assert!(app.world().get::<Camera3d>(camera).is_some());
+    assert_eq!(app.world().resource::<ClearColor>().0, sky);
+    let mut overlay = app
         .world_mut()
-        .query_filtered::<&BackgroundColor, With<ui::Backdrop>>();
-    assert_ne!(backdrop.single(app.world()).unwrap().0, Color::NONE);
+        .query_filtered::<&BackgroundColor, With<ui::Overlay>>();
+    assert_eq!(overlay.single(app.world()).unwrap().0, Color::NONE);
     let mut texts = app.world_mut().query::<(&ui::Label, &Text)>();
     assert!(
         texts
@@ -327,8 +331,8 @@ fn a_new_preview_request_immediately_covers_and_hides_the_previous_scene() {
             .unwrap(),
         Visibility::Inherited
     );
-    let mut backdrop = app
+    let mut overlay = app
         .world_mut()
-        .query_filtered::<&BackgroundColor, With<ui::Backdrop>>();
-    assert_eq!(backdrop.single(app.world()).unwrap().0, Color::NONE);
+        .query_filtered::<&BackgroundColor, With<ui::Overlay>>();
+    assert_eq!(overlay.single(app.world()).unwrap().0, Color::NONE);
 }

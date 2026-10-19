@@ -73,8 +73,9 @@ exposure, and sky-tinted ambient fill. Output is tone mapped for standard displa
 the pinned Bevy version does not support native HDR monitor output.
 The keyboard/controller menu browses all 32 original tracks and 16 cars. Left/right
 arrows cycle selections immediately; holding repeats after 350 ms, then every
-100 ms. Rapid taps are counted even within one rendered frame. A loading
-placeholder replaces the old scene as soon as the selection changes. **C** moves down to the starting grid to
+100 ms. Rapid taps are counted even within one rendered frame. While the next
+preview loads, the old track and car disappear against the sky color; the menu
+stays transparent and shows the new selection with a loading label. **C** moves down to the starting grid to
 select a car; the camera circles a fixed point so switching cars keeps the view
 steady. **Enter** or **Escape** returns to the track overview. **Enter** from the
 overview descends to the driving camera before the countdown; **Escape** quits.
