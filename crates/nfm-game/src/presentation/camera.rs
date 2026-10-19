@@ -16,9 +16,20 @@ const FOLLOW_HEIGHT: f32 = 2.5;
 const FOLLOW_PITCH_DEGREES: f32 = 10.0;
 const TRANSITION_SECONDS: f32 = 0.3;
 
-#[derive(Resource, Default)]
+#[derive(Resource)]
 pub(crate) struct CameraSettings {
     pub view: CameraView,
+    pub spectate_on_waste: bool,
+}
+
+impl Default for CameraSettings {
+    fn default() -> Self {
+        let display = nfm_config::Display::default();
+        Self {
+            view: display.camera_view,
+            spectate_on_waste: display.spectate_on_waste,
+        }
+    }
 }
 
 pub(super) fn vertical_fov(scale_factor: f32) -> f32 {
@@ -64,6 +75,9 @@ pub(super) fn controls(
     mut settings: ResMut<CameraSettings>,
     mut look: ResMut<LookInput>,
 ) {
+    if keys.just_pressed(KeyCode::F4) {
+        settings.spectate_on_waste = !settings.spectate_on_waste;
+    }
     if keys.just_pressed(KeyCode::KeyV) {
         settings.view = match settings.view {
             CameraView::Chase => CameraView::Orbit,
@@ -212,7 +226,7 @@ pub(super) fn update(
     look: Res<LookInput>,
     mut cameras: Query<(&mut Transform, &mut RaceCamera, &mut ImpactShake)>,
 ) {
-    let id = race.viewed_player();
+    let id = race.viewed_player(settings.spectate_on_waste);
     let Some(current) = race.current.cars.get(id) else {
         return;
     };
@@ -390,6 +404,19 @@ mod tests {
             .release(KeyCode::KeyX);
         app.update();
         assert_eq!(app.world().resource::<LookInput>().0, 1.0);
+        for expected in [false, true] {
+            let mut keys = app.world_mut().resource_mut::<ButtonInput<KeyCode>>();
+            keys.reset(KeyCode::F4);
+            keys.press(KeyCode::F4);
+            app.update();
+            assert_eq!(
+                app.world().resource::<CameraSettings>().spectate_on_waste,
+                expected
+            );
+        }
+        app.world_mut()
+            .resource_mut::<ButtonInput<KeyCode>>()
+            .clear_just_pressed(KeyCode::F4);
         for expected in [CameraView::Orbit, CameraView::Trackside, CameraView::Chase] {
             let mut keys = app.world_mut().resource_mut::<ButtonInput<KeyCode>>();
             keys.reset(KeyCode::KeyV);

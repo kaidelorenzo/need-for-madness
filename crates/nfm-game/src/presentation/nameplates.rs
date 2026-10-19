@@ -1,5 +1,5 @@
 //! Screen-space identities follow rendered cars; no names live in rollback state.
-use super::{AuxiliaryHud, CarVisual, RaceCamera};
+use super::{AuxiliaryHud, CameraSettings, CarVisual, RaceCamera};
 use crate::race::Race;
 use bevy::prelude::*;
 use nfm_sim::{
@@ -101,6 +101,7 @@ type Plates<'w, 's> = Query<
 
 pub(super) fn update(
     race: Res<Race>,
+    settings: Res<CameraSettings>,
     camera: Query<(&Camera, &Transform), With<RaceCamera>>,
     cars: Query<&Transform, With<CarVisual>>,
     mut labels: Plates,
@@ -108,7 +109,7 @@ pub(super) fn update(
     let Ok((camera, pose)) = camera.single() else {
         return;
     };
-    let viewed = race.current.cars[race.viewed_player()].id;
+    let viewed = race.current.cars[race.viewed_player(settings.spectate_on_waste)].id;
     for (plate, mut node, mut visibility, mut color, mut shadow, mut background, mut border) in
         &mut labels
     {

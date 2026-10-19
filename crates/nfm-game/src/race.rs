@@ -39,8 +39,11 @@ impl Race {
             .label(self.definition.tick_hz())
             .or_else(|| self.start.label(self.definition.tick_hz()))
     }
-    pub(super) fn viewed_player(&self) -> usize {
+    pub(super) fn viewed_player(&self, spectate_on_waste: bool) -> usize {
         let local = self.mode.player().unwrap_or(0);
+        if !spectate_on_waste {
+            return local;
+        }
         let result = match &self.mode {
             Mode::Offline(_) => Some(&self.current),
             Mode::Network(_) => self.mode.session().and_then(SessionView::official_snapshot),
@@ -535,11 +538,13 @@ mod tests {
             error: None,
             start: StartSequence::Running,
         };
-        assert_eq!(race.viewed_player(), 2);
+        assert_eq!(race.viewed_player(true), 2);
+        assert_eq!(race.viewed_player(false), 0);
         race.current.race.standings.swap(0, 1);
-        assert_eq!(race.viewed_player(), 1);
+        assert_eq!(race.viewed_player(true), 1);
+        assert_eq!(race.viewed_player(false), 0);
         race.current.cars[0].physics.dest = false;
-        assert_eq!(race.viewed_player(), 0);
+        assert_eq!(race.viewed_player(true), 0);
     }
 
     #[test]

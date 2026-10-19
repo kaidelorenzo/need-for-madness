@@ -5,7 +5,10 @@
 //! <https://github.com/catb0t/need-for-madness-source/blob/f0874f99c6630085da1d57a51874f68a712a8908/xtGraphics.java#L9265>
 #![allow(clippy::needless_pass_by_value)]
 use super::effects_bundled::SAMPLES;
-use crate::race::{Mode, Race, RaceSettings, RaceSystems};
+use crate::{
+    presentation::CameraSettings,
+    race::{Mode, Race, RaceSettings, RaceSystems},
+};
 use bevy::{
     asset::io::{
         AssetSourceBuilder,
@@ -48,6 +51,7 @@ impl Plugin for EffectsPlugin {
             muted: false,
         })
         .init_resource::<EventObserver>()
+        .init_resource::<CameraSettings>()
         .add_systems(FixedUpdate, events.after(RaceSystems::Step))
         .add_systems(Update, (continuous, mute).chain());
     }
@@ -146,6 +150,7 @@ fn loop_samples(car: &CarSnapshot, bank: u8, max_speed: f32) -> [Option<String>;
 fn continuous(
     mut commands: Commands,
     race: Option<Res<Race>>,
+    camera: Res<CameraSettings>,
     settings: Option<Res<RaceSettings>>,
     sounds: Res<Sounds>,
     mut voices: Query<(Entity, &ContinuousVoice, &mut Transform)>,
@@ -154,7 +159,9 @@ fn continuous(
         .as_ref()
         .filter(|race| race.error.is_none())
         .zip(settings.as_deref())
-        .and_then(|(race, settings)| desired_loops(race, &settings.options.cars))
+        .and_then(|(race, settings)| {
+            desired_loops(race, &settings.options.cars, camera.spectate_on_waste)
+        })
         .unwrap_or_default();
     for (entity, voice, mut transform) in &mut voices {
         let wanted = desired.iter_mut().find(|wanted| {
@@ -199,7 +206,11 @@ struct DesiredLoop {
     retained: bool,
 }
 
-fn desired_loops(race: &Race, names: &[String]) -> Option<Vec<DesiredLoop>> {
+fn desired_loops(
+    race: &Race,
+    names: &[String],
+    spectate_on_waste: bool,
+) -> Option<Vec<DesiredLoop>> {
     if race.is_finished() {
         return None;
     }
@@ -208,7 +219,7 @@ fn desired_loops(race: &Race, names: &[String]) -> Option<Vec<DesiredLoop>> {
     let local_position = audio_position(
         race.current
             .cars
-            .get(race.viewed_player())
+            .get(race.viewed_player(spectate_on_waste))
             .unwrap_or(local_car),
     );
     let mut desired = Vec::new();
@@ -384,6 +395,7 @@ struct SpatialImpact {
 fn events(
     mut commands: Commands,
     race: Option<Res<Race>>,
+    camera: Res<CameraSettings>,
     sounds: Res<Sounds>,
     mut observer: ResMut<EventObserver>,
     voices: Query<Entity, With<OneShot>>,
@@ -444,7 +456,10 @@ fn events(
                 sounds.settings(false),
             ));
         }
-        let local_position = audio_position(cars.get(race.viewed_player()).unwrap_or(car));
+        let local_position = audio_position(
+            cars.get(race.viewed_player(camera.spectate_on_waste))
+                .unwrap_or(car),
+        );
         for impact in observer.observe_opponents(frame, cars, player, race.definition.tick_hz()) {
             if *budget == 0 || local_position.distance(impact.position) > NEARBY_OPPONENT_DISTANCE {
                 continue;

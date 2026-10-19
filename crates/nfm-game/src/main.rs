@@ -56,6 +56,7 @@ fn main() -> Result<AppExit, Box<dyn std::error::Error>> {
     .insert_resource(presentation::NavigationSettings::new(navigation))
     .insert_resource(presentation::CameraSettings {
         view: display.camera_view,
+        spectate_on_waste: display.spectate_on_waste,
     })
     .add_plugins((
         content::ContentPlugin,

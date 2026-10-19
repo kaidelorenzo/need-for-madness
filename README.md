@@ -186,7 +186,9 @@ nameplates with paint-color accents; bots only show them when another bot uses
 the same car model. Navigation, spectating and winner messages use the
 same shared names. After your car
 is confirmed wasted, the camera follows whoever is in first place, updating as
-the leader changes. Escape and fullscreen controls remain available.
+the leader changes. **F4** toggles automatic spectating: turn it off to stay with
+your own car, or turn it back on to watch the leader. The preference persists
+across race restarts. Escape and fullscreen controls remain available.
 
 Press `R` to request a restart during a race or after its result. Offline play
 restarts immediately; online, **every human player must press R**. Bots do not
@@ -259,6 +261,7 @@ width = 1280
 height = 720
 fullscreen = false
 camera_view = "chase" # "chase", "orbit", or "trackside"; V cycles at runtime.
+spectate_on_waste = true # F4 toggles; false keeps the camera on your wasted car.
 ```
 
 Below **960×540 logical pixels**, only a “Window too small” message appears;

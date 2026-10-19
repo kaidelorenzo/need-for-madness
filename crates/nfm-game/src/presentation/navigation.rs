@@ -1,6 +1,6 @@
 //! A local camera-relative compass. Target selection never affects driving.
 mod route;
-use super::{AuxiliaryHud, RaceCamera, world_position};
+use super::{AuxiliaryHud, CameraSettings, RaceCamera, world_position};
 use crate::race::Race;
 use bevy::prelude::*;
 use nfm_config::Navigation;
@@ -119,11 +119,12 @@ pub(super) fn update(
     race: Res<Race>,
     track: Res<Track>,
     keys: Res<ButtonInput<KeyCode>>,
-    mut settings: ResMut<NavigationSettings>,
+    settings: (ResMut<NavigationSettings>, Res<CameraSettings>),
     camera: Query<(&Camera, &Transform), With<RaceCamera>>,
     mut arrows: Query<(&mut UiTransform, &mut Visibility), With<Arrow>>,
     mut labels: Query<&mut Text, With<Label>>,
 ) {
+    let (mut settings, view) = settings;
     if keys.just_pressed(KeyCode::Tab) {
         settings.mode = match settings.mode {
             Navigation::Checkpoint => Navigation::Opponent,
@@ -131,7 +132,7 @@ pub(super) fn update(
             Navigation::Off => Navigation::Checkpoint,
         };
     }
-    let viewed = race.viewed_player();
+    let viewed = race.viewed_player(view.spectate_on_waste);
     let subject = (viewed, race.current.race.restart.round);
     if settings.subject != Some(subject) {
         settings.opponent = None;

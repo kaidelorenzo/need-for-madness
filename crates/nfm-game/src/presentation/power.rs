@@ -1,5 +1,5 @@
 //! Read-only reserve display: the solver owns awards, pauses and countdown.
-use super::AuxiliaryHud;
+use super::{AuxiliaryHud, CameraSettings};
 use crate::race::Race;
 use bevy::prelude::*;
 
@@ -58,11 +58,12 @@ pub(super) fn spawn(commands: &mut Commands) {
 }
 pub(super) fn update(
     race: Res<Race>,
+    camera: Res<CameraSettings>,
     mut roots: Query<&mut Visibility, With<Reserve>>,
     mut fills: Query<&mut Node, With<Fill>>,
     mut labels: Query<&mut Text, With<Label>>,
 ) {
-    let car = &race.current.cars[race.viewed_player()];
+    let car = &race.current.cars[race.viewed_player(camera.spectate_on_waste)];
     let seconds = car.power_reserve_seconds();
     let active = seconds > 0.0 && !car.physics.is_destroyed() && !race.is_finished();
     for mut visibility in &mut roots {
