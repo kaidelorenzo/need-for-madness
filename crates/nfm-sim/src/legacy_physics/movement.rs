@@ -19,6 +19,7 @@
 )]
 
 use super::adaptation::MotionStep;
+use super::chassis::{self, Orientation, mean, rot};
 use super::random::PhysicsRandom;
 use super::trig::{cos, sin};
 use crate::input::Input;
@@ -368,6 +369,12 @@ impl Mad {
         step: &mut MotionStep<'_>,
     ) -> bool {
         let dt = step.scale();
+        let was_supported = self.wtouch;
+        let previous_orientation = Orientation {
+            heading: body.xz,
+            roll: self.pxy,
+            pitch: self.pzy,
+        };
         let up = control.pressed(Input::UP);
         let down = control.pressed(Input::DOWN);
         let left = control.pressed(Input::LEFT);
@@ -609,13 +616,11 @@ impl Mad {
         rot(&mut x, &mut y, body.x, body.y, self.pxy);
         rot(&mut y, &mut z, body.y, body.z, self.pzy);
         rot(&mut x, &mut z, body.x, body.z, body.xz);
-        let passive_position =
-            reconstructed_position(body, grat, self.pxy, self.pzy, zyinv, &x, &y, &z);
-        let pose_drift = [
-            passive_position[0] - body.x,
-            passive_position[1] - body.y,
-            passive_position[2] - body.z,
-        ];
+        let motion_orientation = Orientation {
+            heading: body.xz,
+            roll: self.pxy,
+            pitch: self.pzy,
+        };
         let n15 = mean(self.scx) as i32;
         let n16 = mean(self.scz) as i32;
         for k in 0..4 {
@@ -800,7 +805,10 @@ impl Mad {
             }
             self.mtouch = false;
             b3 = true;
-        } else if self.skid != 2 {
+        } else if self.skid != 2 && (step.is_source_step() || !was_supported) {
+            // Partial ramp support is not a new flight. Marking it as skid=2
+            // repeatedly rebased speed from horizontal velocity on reacquisition,
+            // discarding uphill speed more often at higher configured tick rates.
             self.skid = 2;
         }
         let mut ground_count = 0;
@@ -957,56 +965,6 @@ impl Mad {
         if slope_count == 4 {
             self.mtouch = true;
         }
-        let pitch_a = wheel_angle(
-            self.scy[2],
-            self.scy[0],
-            &x,
-            &y,
-            &z,
-            0,
-            2,
-            body.geometry.keyz,
-        );
-        let pitch_b = wheel_angle(
-            self.scy[3],
-            self.scy[1],
-            &x,
-            &y,
-            &z,
-            1,
-            3,
-            body.geometry.keyz,
-        );
-        let roll_a = wheel_angle(
-            self.scy[1],
-            self.scy[0],
-            &x,
-            &y,
-            &z,
-            0,
-            1,
-            body.geometry.keyx,
-        );
-        let roll_b = wheel_angle(
-            self.scy[3],
-            self.scy[2],
-            &x,
-            &y,
-            &z,
-            2,
-            3,
-            body.geometry.keyx,
-        );
-        let pitch = if pitch_b.abs() > pitch_a.abs() {
-            pitch_b
-        } else {
-            pitch_a
-        };
-        let roll = if roll_b.abs() > roll_a.abs() {
-            roll_b
-        } else {
-            roll_a
-        };
         if wall_hit {
             let mut a = (body.xz + 45.0).abs();
             while a > 180.0 {
@@ -1029,9 +987,25 @@ impl Mad {
                     - self.scx[2] * self.nmlt as f32
                     - self.scx[3] * self.pmlt as f32),
         );
-        // Wheel alignment is a supported response, not airborne torque.
+        // Project supported wheel geometry without applying dt a second time.
+        // Source-step execution keeps Mad.drive's discrete acos/minimum rule.
         let (pitch, roll) = if ground_count != 0 || slope_count != 0 || wall_contact {
-            (step.angle(pitch), step.angle(roll))
+            if step.is_source_step() {
+                chassis::source_alignment(body.geometry, self.scy, [x, y, z])
+            } else {
+                let (pitch, roll) = chassis::support_correction(
+                    Orientation {
+                        heading: body.xz,
+                        roll: self.pxy,
+                        pitch: self.pzy,
+                    },
+                    [x, y, z],
+                );
+                (
+                    if zyinv { -pitch } else { pitch },
+                    if n3 == 0 { roll } else { -roll },
+                )
+            }
         } else {
             (0.0, 0.0)
         };
@@ -1082,14 +1056,38 @@ impl Mad {
             self.cntouch = 0;
             step.clear_ground_contact_time();
         }
-        let position = reconstructed_position(body, grat, self.pxy, self.pzy, zyinv, &x, &y, &z);
+        let position = chassis::reconstruct(
+            body.geometry,
+            grat,
+            Orientation {
+                heading: body.xz,
+                roll: self.pxy,
+                pitch: self.pzy,
+            },
+            zyinv,
+            &x,
+            &y,
+            &z,
+        );
         // The source reconstruction produces a small per-update translation
         // from the model's off-center wheel anchors even without velocity or
         // contact. It is an authored motion rate, unlike the contact projection
         // already contained in `position`.
-        body.x = position[0] - pose_drift[0] * (1.0 - dt) + n4 * dt;
-        body.y = position[1] - pose_drift[1] * (1.0 - dt) + n6 * dt;
-        body.z = position[2] - pose_drift[2] * (1.0 - dt) + n5 * dt;
+        let drift_correction: [f32; 3] = if step.is_source_step() {
+            [0.0; 3]
+        } else {
+            chassis::drift_correction(
+                body.geometry,
+                grat,
+                zyinv,
+                previous_orientation,
+                motion_orientation,
+                dt,
+            )
+        };
+        body.x = position[0] + drift_correction[0] + n4 * dt;
+        body.y = position[1] + drift_correction[1] + n6 * dt;
+        body.z = position[2] + drift_correction[2] + n5 * dt;
         if !step.is_source_step() && ground_count != 0 && !self.mtouch {
             let penetration = rigid_wheel_points(body, grat, self.pxy, self.pzy)
                 .into_iter()
@@ -1331,39 +1329,6 @@ fn approach(value: &mut f32, target: f32, step: f32) {
     }
 }
 
-fn reconstructed_position(
-    body: &Body,
-    grat: i32,
-    roll: f32,
-    pitch: f32,
-    zyinv: bool,
-    x: &[f32; 4],
-    y: &[f32; 4],
-    z: &[f32; 4],
-) -> [f32; 3] {
-    let reconstructed_y = mean(*y) - grat as f32 * cos(pitch) * cos(roll);
-    let n115 = if zyinv { -1 } else { 1 };
-    let mut xs = [0.0; 4];
-    let mut zs = [0.0; 4];
-    for k in 0..4 {
-        xs[k] = body.geometry.keyx[k] as f32 * cos(body.xz);
-        zs[k] = (n115 * body.geometry.keyz[k]) as f32 * sin(body.xz);
-    }
-    let bx =
-        x[0] - xs[0] + zs[0] + x[1] - xs[1] + zs[1] + x[2] - xs[2] + zs[2] + x[3] - xs[3] + zs[3];
-    let reconstructed_x =
-        bx / 4.0 + grat as f32 * sin(roll) * cos(body.xz) - grat as f32 * sin(pitch) * sin(body.xz);
-    for k in 0..4 {
-        xs[k] = (n115 * body.geometry.keyz[k]) as f32 * cos(body.xz);
-        zs[k] = body.geometry.keyx[k] as f32 * sin(body.xz);
-    }
-    let bz =
-        z[0] - xs[0] - zs[0] + z[1] - xs[1] - zs[1] + z[2] - xs[2] - zs[2] + z[3] - xs[3] - zs[3];
-    let reconstructed_z =
-        bz / 4.0 + grat as f32 * sin(roll) * sin(body.xz) - grat as f32 * sin(pitch) * cos(body.xz);
-    [reconstructed_x, reconstructed_y, reconstructed_z]
-}
-
 /// Use the source's five-unit skin to acquire approaching contact, while
 /// allowing separating wheels to leave it at any configured timestep.
 fn touches_horizontal_surface(position: f32, surface: f32, velocity: f32) -> bool {
@@ -1385,49 +1350,6 @@ fn rigid_wheel_points(body: &Body, grat: i32, roll: f32, pitch: f32) -> [[f32; 3
             body.z + rolled_x * sin(body.xz) + pitched_z * cos(body.xz),
         ]
     })
-}
-
-#[must_use]
-pub fn mean(a: [f32; 4]) -> f32 {
-    (a[0] + a[1] + a[2] + a[3]) / 4.0
-}
-
-pub(super) fn rot(a: &mut [f32; 4], b: &mut [f32; 4], x: f32, y: f32, angle: f32) {
-    if angle != 0.0 {
-        for k in 0..4 {
-            let n5 = a[k];
-            let n6 = b[k];
-            a[k] = x + ((n5 - x) * cos(angle) - (n6 - y) * sin(angle));
-            b[k] = y + ((n5 - x) * sin(angle) + (n6 - y) * cos(angle));
-        }
-    }
-}
-
-#[allow(clippy::too_many_arguments)]
-fn wheel_angle(
-    a: f32,
-    b: f32,
-    x: &[f32; 4],
-    y: &[f32; 4],
-    z: &[f32; 4],
-    i: usize,
-    j: usize,
-    key: [i32; 4],
-) -> f32 {
-    if a == b {
-        return 0.0;
-    }
-    let sign = if a < b { -1 } else { 1 };
-    let dx = x[i] - x[j];
-    let dy = y[i] - y[j];
-    let dz = z[i] - z[j];
-    let ratio =
-        libm::sqrt(f64::from(dz * dz + dy * dy + dx * dx)) / f64::from(key[i].abs() + key[j].abs());
-    if ratio >= 0.9998 {
-        sign as f32
-    } else {
-        (libm::acos(ratio) / 0.017_453_292_519_943_295 * f64::from(sign)) as f32
-    }
 }
 
 // Preserve the shared-stream draw made by ContO.dust without storing particles in physics.

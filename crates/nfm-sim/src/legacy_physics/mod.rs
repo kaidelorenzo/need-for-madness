@@ -1,6 +1,7 @@
 //! Rust port of the original vehicle solver. No game loop, I/O or networking.
 //! Java names stay inside this boundary; ECS orchestration lives in `race`.
 mod adaptation;
+mod chassis;
 mod collision;
 mod damage;
 mod movement;

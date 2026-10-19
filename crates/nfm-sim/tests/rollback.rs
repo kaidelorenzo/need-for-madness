@@ -87,7 +87,9 @@ fn canonical_replay_fingerprint() {
     }
     assert_eq!(
         simulation.snapshot().digest(),
-        4_959_065_601_238_224_594,
+        // Reviewed protocol-20 baseline: supported chassis constraints and
+        // orientation-integrated drift. Java source-step fixtures are separate.
+        298_502_770_975_232_621,
         "canonical replay changed"
     );
 }

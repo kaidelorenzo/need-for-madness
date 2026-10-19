@@ -13,7 +13,8 @@
 )]
 
 use super::{
-    movement::{Body, CarSpec, Mad, rot},
+    chassis::rot,
+    movement::{Body, CarSpec, Mad},
     random::PhysicsRandom,
 };
 

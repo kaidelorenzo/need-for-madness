@@ -432,3 +432,18 @@ fn forward_air_control_rotation_stays_close_across_tick_rates() {
         );
     }
 }
+
+#[test]
+fn forward_flip_translation_is_consistent_across_tick_rates() {
+    let (reference, _) = airborne_maneuver(20, Input::UP);
+    for hz in [30, 59, 60, 120, 144, 240] {
+        let (position, _) = airborne_maneuver(hz, Input::UP);
+        for (actual, expected) in position.into_iter().zip(reference) {
+            // One simulation unit is one centimetre in presentation.
+            assert!(
+                (actual - expected).abs() < 1.0,
+                "{hz} Hz flip position: {position:?}, 20 Hz: {reference:?}"
+            );
+        }
+    }
+}

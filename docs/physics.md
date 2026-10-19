@@ -113,15 +113,28 @@ rate, while dependent random draws remain on the deterministic rollback stream.
 There is no separate legacy event clock. Stunt travel,
 landing/capsize/destruction timers, power decay, contact stabilization, motion
 heading, and chassis alignment advance from elapsed time every tick.
-Contact-derived angular response aligns the chassis over elapsed time, while
-airborne displacement remains continuous at arbitrary update rates.
+Configured-step chassis alignment fits the orientation of the projected wheel
+geometry. This is a positional support constraint, so its correction is not
+multiplied by tick duration a second time. The source-step oracle path retains
+Java's length-compression/one-degree alignment rule. `legacy_physics/chassis.rs`
+contains these geometry operations beside the mapped Java reconstruction.
+Partial ramp support does not start a fresh airborne skid episode: otherwise
+reacquiring four-wheel support repeatedly resets driving speed to horizontal
+velocity, discarding uphill momentum more often at higher tick rates.
 The four wheel points are local values reconstructed and discarded during every
 update, as in `Mad.drive`; the simulation does not retain a second hidden set of
 wheel positions beside the authoritative chassis pose. The original
 reconstruction creates a small translation from the model's off-center wheel
 anchors even without velocity or contact. That per-update translation is an
-authored motion rate, so the adapter applies it over elapsed time rather than
-once per configured tick. Contact projection remains immediate. During a
+authored motion rate, so the adapter integrates it along the angular path rather
+than sampling only the tick's final orientation. Deterministic Simpson integration
+uses intervals of at most ten angular degrees, split at inversion boundaries;
+one-sided boundary samples avoid assigning a discontinuity an arbitrary weight.
+The source half-step endpoint bias is retained for increment-then-integrate
+semantics. These are numerical integration subdivisions, not additional physics
+ticks or an event clock. Constant orientations take a direct scaled path, and
+the source-step execution retains Java's original reconstruction arithmetic.
+Contact projection remains immediate. During a
 partial landing, reconstruction also enforces the modern rough-road mesh's
 unilateral support constraint using physical wheel angles. Presentation angles
 never feed back into wheel contact or authoritative chassis position.
@@ -151,12 +164,18 @@ Stage 26 has a focused Tornado Shark test at full speed/power: a real 20-Hz
 ramp launch is restored into simulations at 30, 59, 60, 120, 144 and 240 Hz,
 then each holds Up in trick mode until landing. It bounds one-second pitch
 within half a degree, flight time within one 20-Hz tick, and range within 1%.
-Sharing the launch deliberately isolates airborne integration. **The full ramp
-approach still has rate-dependent takeoff velocities**, and the source's
-off-center chassis reconstruction still produces phase-dependent translation
-when sampled at different rates. These remain open parity work; the matched
-launch test does not establish equal jump range when approaching the ramp
-independently at each frequency.
+Sharing the launch deliberately isolates airborne integration. A separate test
+starts Tornado Shark at full power and speed at z=16,000, approaches the ramp
+independently at each rate, and holds Up with trick control either immediately
+at takeoff or after z=25,000 until landing. It bounds full-jump range within 2%,
+forward takeoff velocity within 4%,
+vertical takeoff velocity within eight simulation units per authored update, and
+landing time within 80 ms. A GGRS test replays that real approach and jump at 20
+and 120 Hz and compares the full state every tick. A one-second forward-flip
+test bounds cross-rate position error to one simulation unit (one centimetre).
+Geometry tests also exercise translated ramps, rotated headings and both
+directions through inversion boundaries. These qualify the tested cases, not
+complete-race or all-car equivalence to Java.
 
 After an intentional rollback-state encoding change, refresh the reviewed stage
 replay checksums with `cargo run -p nfm-content --example update-stage1-state`
@@ -238,11 +257,11 @@ timers in addition to every AI behavior instance’s memory and the remaining
 elapsed-time integration state; it no longer serializes a duplicate set of
 airborne wheel positions. The 2,000-tick practice regression fingerprint is updated
 only after review of intentional solver changes; it is currently
-`4959065601238224594`.
+`298502770975232621` (protocol-20 chassis-support and drift-integration revision).
 The stage-1 recording checks its human-only payload after every tick. AI tests
 compare complete state across GGRS replay and test race completion independently;
 they do not assert original-Java AI equivalence. Existing movement, RNG, damage,
-and collision fixtures remain unchanged. Wire protocol version 11 includes the
+and collision fixtures remain unchanged. Wire protocol version 20 includes the
 fixed tick rate and AI controller layout/version in pre-race content agreement
 and rejects earlier builds.
 
