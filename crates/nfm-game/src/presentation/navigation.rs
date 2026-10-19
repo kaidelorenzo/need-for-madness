@@ -236,7 +236,7 @@ pub(super) fn update(
         } else {
             " | Tab"
         };
-        label.0 = format!("{mode}{hint}{details}");
+        label.set_if_neq(Text::new(format!("{mode}{hint}{details}")));
     }
 }
 

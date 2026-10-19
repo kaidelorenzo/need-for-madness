@@ -67,18 +67,21 @@ pub(super) fn update(
     let seconds = car.power_reserve_seconds();
     let active = seconds > 0.0 && !car.physics.is_destroyed() && !race.is_finished();
     for mut visibility in &mut roots {
-        *visibility = if active {
+        visibility.set_if_neq(if active {
             Visibility::Inherited
         } else {
             Visibility::Hidden
-        };
+        });
     }
     for mut node in &mut fills {
-        node.width = percent(
+        let width = percent(
             (seconds * nfm_sim::race::LEGACY_UPDATES_PER_SECOND / 200.0).clamp(0.0, 1.0) * 100.0,
         );
+        if node.width != width {
+            node.width = width;
+        }
     }
     for mut text in &mut labels {
-        text.0 = format!("SUPERCHARGED  {seconds:.1}s");
+        text.set_if_neq(Text::new(format!("SUPERCHARGED  {seconds:.1}s")));
     }
 }

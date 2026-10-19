@@ -56,7 +56,9 @@ pub(super) fn update(
             String::new()
         };
         for mut text in &mut text {
-            text.0 = format!("FPS: {fps:.0} | {frame_ms:.1} ms{presentation}");
+            text.set_if_neq(Text::new(format!(
+                "FPS: {fps:.0} | {frame_ms:.1} ms{presentation}"
+            )));
         }
     }
 }

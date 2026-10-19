@@ -283,6 +283,11 @@ A single persistent 3D camera renders the menu, race, and UI, sharing the final
 output pass. It survives track changes and race startup. In undersized windows,
 its render layers hide world geometry while its UI pass shows the size warning.
 The scene retains 4x MSAA, native window resolution, and HDR lighting.
+Immutable wheel geometry and car materials are shared across cars and previews.
+Each wheel uses a tire mesh and a combined cap/spoke mesh; enclosed hub geometry
+is omitted. Body meshes remain per car so damage and repair stay independent.
+HUD components are updated only when their displayed values change, avoiding
+unnecessary text layout and visibility updates.
 A persistent top-right counter shows smoothed render FPS and frame time in
 milliseconds, refreshed ten times per second in the menu and during races.
 Rendering uses FIFO VSync with Bevy/wgpu's default maximum frame latency of two,

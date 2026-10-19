@@ -103,6 +103,7 @@ pub(super) fn request(
 pub(super) struct PreviewRender<'w, 's> {
     meshes: ResMut<'w, Assets<Mesh>>,
     materials: ResMut<'w, Assets<StandardMaterial>>,
+    car_assets: ResMut<'w, presentation::CarRenderAssets>,
     camera: Single<'w, 's, Entity, With<presentation::RaceCamera>>,
 }
 pub(super) fn load(
@@ -111,14 +112,9 @@ pub(super) fn load(
     existing: Option<Res<Scene>>,
     server: Res<AssetServer>,
     assets: (Res<Assets<StageAsset>>, Res<Assets<CarAsset>>),
-    render: PreviewRender,
+    mut render: PreviewRender,
     mut status: ResMut<PreviewStatus>,
 ) {
-    let PreviewRender {
-        mut meshes,
-        mut materials,
-        camera,
-    } = render;
     let (pending, building) = work;
     let Some(pending) = pending else {
         return;
@@ -169,24 +165,27 @@ pub(super) fn load(
     };
     install(
         &mut commands,
-        &mut meshes,
-        &mut materials,
+        &mut render,
         existing.as_deref(),
         pending.selection,
-        *camera,
         prepared,
     );
     *status = PreviewStatus::Ready;
 }
 fn install(
     commands: &mut Commands,
-    meshes: &mut Assets<Mesh>,
-    materials: &mut Assets<StandardMaterial>,
+    render: &mut PreviewRender,
     existing: Option<&Scene>,
     selection: Selection,
-    camera: Entity,
     prepared: Prepared,
 ) {
+    let PreviewRender {
+        meshes,
+        materials,
+        car_assets,
+        camera,
+    } = render;
+    let camera = **camera;
     let Prepared {
         track,
         car,
@@ -221,6 +220,7 @@ fn install(
         snapshot,
         &car,
         nfm_sim::definition::CarPaint::default(),
+        car_assets,
     );
     commands.entity(car_entity).insert(ChildOf(root));
     commands.entity(root).insert(Visibility::Inherited);

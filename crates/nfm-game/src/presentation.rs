@@ -3,6 +3,8 @@
 // convert to f32 here; all simulation arithmetic stays in nfm-sim.
 #![allow(clippy::needless_pass_by_value, clippy::cast_precision_loss)]
 mod camera;
+mod car_assets;
+pub(super) use car_assets::CarRenderAssets;
 mod track_geometry;
 pub(super) use track_geometry::TrackGeometry;
 mod camera_shake;
@@ -65,6 +67,7 @@ impl Plugin for PresentationPlugin {
     fn build(&self, app: &mut App) {
         app.init_resource::<crate::input::ControllerInput>();
         app.init_resource::<CameraSettings>();
+        app.init_resource::<CarRenderAssets>();
         app.init_resource::<camera::LookInput>();
         app.init_resource::<effects::EffectObserver>();
         app.init_resource::<network::DisplayOptions>();
@@ -497,6 +500,7 @@ fn spawn_track(
 }
 pub(super) fn sync_cars(
     race: Res<Race>,
+    mut car_assets: ResMut<CarRenderAssets>,
     known: Query<(Entity, &CarVisual)>,
     mut commands: Commands,
     mut meshes: ResMut<Assets<Mesh>>,
@@ -519,6 +523,7 @@ pub(super) fn sync_cars(
                 car,
                 &race.definition.cars()[usize::from(car.id.0)],
                 race.definition.paint(car.id),
+                &mut car_assets,
             );
         }
     }
@@ -530,13 +535,16 @@ pub(super) fn spawn_car(
     snapshot: &nfm_sim::race::CarSnapshot,
     definition: &nfm_sim::car::CarDefinition,
     paint: CarPaint,
+    assets: &mut CarRenderAssets,
 ) -> Entity {
     let rims = definition.model().rim_style();
     let semantics = definition.model().semantics();
     let maximum_damage = definition.maximum_damage();
-    let surface_materials = car_surface_materials(materials);
-    let tire = materials.add(Color::srgb(0.035, 0.035, 0.035));
-    let rim = materials.add(rim_material(rims.color));
+    let car_assets::CarMaterials {
+        surfaces: surface_materials,
+        tire,
+        rim,
+    } = assets.materials(materials, rims);
     let polygons = snapshot.body.polygons.clone();
     let damage = snapshot.physics.damage_magnitude();
     let wear = damage_fraction(damage, maximum_damage);
@@ -560,21 +568,8 @@ pub(super) fn spawn_car(
                 semantics.casts_shadow,
             );
             for wheel in snapshot.wheels.iter() {
-                let radius = (wheel.height as f32 * 1.3 / 100.0).max(0.01);
-                let width = (wheel.width.abs() as f32 * 0.8 / 100.0).max(0.01);
-                let rim_radius =
-                    (rims.radius as f32 * LEGACY_SCALE).clamp(radius * 0.35, radius * 0.86);
-                let dish = (rims.depth as f32 / 160.0).clamp(-1.0, 1.0);
-                let face_width = (width * (0.3 + dish.abs() * 0.7)).max(0.005);
-                let cap_radius = rim_radius * (0.22 - dish * 0.05);
-                let mesh = meshes.add(Cylinder::new(radius, width));
-                let hub = meshes.add(Cylinder::new(rim_radius, face_width));
-                let cap = meshes.add(Cylinder::new(cap_radius, width * 1.09));
-                let spoke = meshes.add(Cuboid::new(
-                    rim_radius * 1.55,
-                    width * 1.06,
-                    rim_radius * 0.14,
-                ));
+                let parts = assets.wheel(meshes, wheel, rims);
+                let radius = parts.radius;
                 let mut wheel_entity = car.spawn((
                     WheelVisual {
                         car: snapshot.id,
@@ -582,7 +577,7 @@ pub(super) fn spawn_car(
                         radius,
                         roll: 0.0,
                     },
-                    Mesh3d(mesh),
+                    Mesh3d(parts.tire),
                     MeshMaterial3d(tire.clone()),
                     Transform::from_translation(model_position(wheel.center))
                         .with_rotation(wheel_rotation(0.0, 0.0, wheel.steering)),
@@ -591,28 +586,10 @@ pub(super) fn spawn_car(
                     wheel_entity.insert(bevy::light::NotShadowCaster);
                 }
                 wheel_entity.with_children(|assembly| {
-                    let mut hub_entity =
-                        assembly.spawn((Mesh3d(hub), MeshMaterial3d(tire.clone())));
+                    let mut rim_entity =
+                        assembly.spawn((Mesh3d(parts.rim), MeshMaterial3d(rim.clone())));
                     if !semantics.casts_shadow {
-                        hub_entity.insert(bevy::light::NotShadowCaster);
-                    }
-                    for angle in [
-                        0.0,
-                        std::f32::consts::FRAC_PI_3,
-                        2.0 * std::f32::consts::FRAC_PI_3,
-                    ] {
-                        let mut spoke_entity = assembly.spawn((
-                            Mesh3d(spoke.clone()),
-                            MeshMaterial3d(rim.clone()),
-                            Transform::from_rotation(Quat::from_rotation_y(angle)),
-                        ));
-                        if !semantics.casts_shadow {
-                            spoke_entity.insert(bevy::light::NotShadowCaster);
-                        }
-                    }
-                    let mut cap_entity = assembly.spawn((Mesh3d(cap), MeshMaterial3d(rim.clone())));
-                    if !semantics.casts_shadow {
-                        cap_entity.insert(bevy::light::NotShadowCaster);
+                        rim_entity.insert(bevy::light::NotShadowCaster);
                     }
                 });
             }
@@ -932,13 +909,13 @@ fn hud(
         )
     };
     for mut text in &mut text {
-        text.0 = format!(
+        text.set_if_neq(Text::new(format!(
             "{} | Position {rank}/{} | Damage {damage:02.0}%\n{line}\nSpeed {:03.0}    Power {:02.0}\n{status}\n\n{controls}",
             track.name,
             race.current.cars.len(),
             car.physics.speed.abs(),
             car.physics.power,
-        );
+        )));
     }
 }
 
@@ -948,7 +925,9 @@ fn countdown_hud(
 ) {
     let label = race.start_label().unwrap_or_default();
     for mut text in &mut text {
-        text.0.clone_from(&label);
+        if text.0 != label {
+            text.0.clone_from(&label);
+        }
     }
 }
 fn painted_color(polygon: &nfm_sim::model::Polygon, paint: Option<CarPaint>) -> [u8; 3] {
@@ -1959,13 +1938,15 @@ mod tests {
         world.init_resource::<Time<Fixed>>();
         world.init_resource::<Assets<Mesh>>();
         world.init_resource::<Assets<StandardMaterial>>();
+        world.init_resource::<super::CarRenderAssets>();
         let car = snapshot.cars[0].clone();
         let model = definition.cars()[0].clone();
         world
             .run_system_once(
                 move |mut commands: Commands,
                       mut meshes: ResMut<Assets<Mesh>>,
-                      mut materials: ResMut<Assets<StandardMaterial>>| {
+                      mut materials: ResMut<Assets<StandardMaterial>>,
+                      mut car_assets: ResMut<super::CarRenderAssets>| {
                     super::spawn_car(
                         &mut commands,
                         &mut meshes,
@@ -1973,6 +1954,7 @@ mod tests {
                         &car,
                         &model,
                         CarPaint::default(),
+                        &mut car_assets,
                     );
                 },
             )

@@ -89,38 +89,50 @@ pub(super) fn update(
         return;
     };
     let viewed = race.current.cars[race.viewed_player(settings.spectated_player)].id;
-    for (plate, mut node, mut visibility, mut color, mut shadow, mut background, mut border) in
-        &mut labels
+    for (plate, mut node, mut visibility, mut color, shadow, mut background, border) in &mut labels
     {
-        *visibility = Visibility::Hidden;
-        if plate.player == viewed {
-            continue;
-        }
-        let Ok(car) = cars.get(plate.car) else {
+        let projected = (|| {
+            if plate.player == viewed {
+                return None;
+            }
+            let car = cars.get(plate.car).ok()?;
+            let position = car.translation + Vec3::Y * plate.height;
+            let distance = pose.translation.distance(position);
+            let alpha = ((180.0 - distance) / 80.0).clamp(0.0, 1.0);
+            if alpha == 0.0 {
+                return None;
+            }
+            let point = camera
+                .world_to_viewport(&GlobalTransform::from(*pose), position)
+                .ok()?;
+            camera
+                .logical_viewport_rect()?
+                .contains(point)
+                .then_some((point, alpha))
+        })();
+        let Some((point, alpha)) = projected else {
+            visibility.set_if_neq(Visibility::Hidden);
             continue;
         };
-        let position = car.translation + Vec3::Y * plate.height;
-        let distance = pose.translation.distance(position);
-        let alpha = ((180.0 - distance) / 80.0).clamp(0.0, 1.0);
-        if alpha == 0.0 {
-            continue;
+        if node.left != px(point.x) {
+            node.left = px(point.x);
         }
-        let Ok(point) = camera.world_to_viewport(&GlobalTransform::from(*pose), position) else {
-            continue;
-        };
-        if camera
-            .logical_viewport_rect()
-            .is_none_or(|viewport| !viewport.contains(point))
-        {
-            continue;
+        if node.top != px(point.y) {
+            node.top = px(point.y);
         }
-        node.left = px(point.x);
-        node.top = px(point.y);
-        color.0.set_alpha(alpha);
-        shadow.color.set_alpha(alpha);
-        background.0.set_alpha(alpha * 0.65);
-        border.bottom.set_alpha(alpha);
-        *visibility = Visibility::Inherited;
+        let desired = color.0.with_alpha(alpha);
+        color.set_if_neq(TextColor(desired));
+        let desired = shadow.color.with_alpha(alpha);
+        shadow
+            .map_unchanged(|shadow| &mut shadow.color)
+            .set_if_neq(desired);
+        let desired = background.0.with_alpha(alpha * 0.65);
+        background.set_if_neq(BackgroundColor(desired));
+        let desired = border.bottom.with_alpha(alpha);
+        border
+            .map_unchanged(|border| &mut border.bottom)
+            .set_if_neq(desired);
+        visibility.set_if_neq(Visibility::Inherited);
     }
 }
 
