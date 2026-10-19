@@ -369,7 +369,6 @@ impl Mad {
         step: &mut MotionStep<'_>,
     ) -> bool {
         let dt = step.scale();
-        let was_supported = self.wtouch;
         let previous_orientation = Orientation {
             heading: body.xz,
             roll: self.pxy,
@@ -805,10 +804,10 @@ impl Mad {
             }
             self.mtouch = false;
             b3 = true;
-        } else if self.skid != 2 && (step.is_source_step() || !was_supported) {
-            // Partial ramp support is not a new flight. Marking it as skid=2
-            // repeatedly rebased speed from horizontal velocity on reacquisition,
-            // discarding uphill speed more often at higher configured tick rates.
+        } else if self.skid != 2 {
+            // Preserve Mad.drive's trigger at every configured rate: losing
+            // full support arms speed reconciliation, including partial contact.
+            // https://github.com/catb0t/need-for-madness-source/blob/f0874f99c6630085da1d57a51874f68a712a8908/Mad.java#L873
             self.skid = 2;
         }
         let mut ground_count = 0;

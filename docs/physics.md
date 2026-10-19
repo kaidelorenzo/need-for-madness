@@ -118,9 +118,11 @@ geometry. This is a positional support constraint, so its correction is not
 multiplied by tick duration a second time. The source-step oracle path retains
 Java's length-compression/one-degree alignment rule. `legacy_physics/chassis.rs`
 contains these geometry operations beside the mapped Java reconstruction.
-Partial ramp support does not start a fresh airborne skid episode: otherwise
-reacquiring four-wheel support repeatedly resets driving speed to horizontal
-velocity, discarding uphill momentum more often at higher tick rates.
+Support bookkeeping retains Java's condition at every configured rate: losing
+full support arms driving-speed reconciliation on renewed full support, even
+when some wheels remain in contact. Higher rates can observe more of these
+transitions. Changing that trigger requires separate handling evidence; cross-rate
+jump agreement alone does not justify suppressing partial-contact transitions.
 The four wheel points are local values reconstructed and discarded during every
 update, as in `Mad.drive`; the simulation does not retain a second hidden set of
 wheel positions beside the authoritative chassis pose. The original
@@ -167,11 +169,12 @@ within half a degree, flight time within one 20-Hz tick, and range within 1%.
 Sharing the launch deliberately isolates airborne integration. A separate test
 starts Tornado Shark at full power and speed at z=16,000, approaches the ramp
 independently at each rate, and holds Up with trick control either immediately
-at takeoff or after z=25,000 until landing. It bounds full-jump range within 2%,
-forward takeoff velocity within 4%,
-vertical takeoff velocity within eight simulation units per authored update, and
-landing time within 80 ms. A GGRS test replays that real approach and jump at 20
-and 120 Hz and compares the full state every tick. A one-second forward-flip
+at takeoff or after z=25,000 until landing. This test records per-rate handling
+rather than promising cross-rate equivalence. With Java's partial-support speed
+reconciliation retained, approach-to-landing range differs by up to about 13%
+from the 20-Hz case across the tested rates (about 10.5% at 120 Hz). Ramp takeoff
+rate dependence remains unresolved. A GGRS test replays that real approach and
+jump at 20 and 120 Hz and compares the full state every tick. A one-second forward-flip
 test bounds cross-rate position error to one simulation unit (one centimetre).
 Geometry tests also exercise translated ramps, rotated headings and both
 directions through inversion boundaries. These qualify the tested cases, not
@@ -257,11 +260,12 @@ timers in addition to every AI behavior instance’s memory and the remaining
 elapsed-time integration state; it no longer serializes a duplicate set of
 airborne wheel positions. The 2,000-tick practice regression fingerprint is updated
 only after review of intentional solver changes; it is currently
-`298502770975232621` (protocol-20 chassis-support and drift-integration revision).
+`5826454140322658795` (protocol-21 restoration of Java partial-support speed
+reconciliation).
 The stage-1 recording checks its human-only payload after every tick. AI tests
 compare complete state across GGRS replay and test race completion independently;
 they do not assert original-Java AI equivalence. Existing movement, RNG, damage,
-and collision fixtures remain unchanged. Wire protocol version 20 includes the
+and collision fixtures remain unchanged. Wire protocol version 21 includes the
 fixed tick rate and AI controller layout/version in pre-race content agreement
 and rejects earlier builds.
 
