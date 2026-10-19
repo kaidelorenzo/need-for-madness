@@ -80,7 +80,8 @@ impl Track {
 struct MusicPlayer;
 impl Plugin for MusicPlugin {
     fn build(&self, app: &mut App) {
-        app.add_audio_source::<TrackerAudio>()
+        app.init_resource::<crate::input::ControllerInput>()
+            .add_audio_source::<TrackerAudio>()
             .init_asset_loader::<TrackerLoader>();
         if self.settings.enabled {
             app.insert_resource(Soundtrack {
@@ -216,10 +217,11 @@ fn stage_for(stage: &str, stage_override: Option<u8>) -> u8 {
 }
 fn mute(
     keys: Res<ButtonInput<KeyCode>>,
+    controller: Res<crate::input::ControllerInput>,
     mut music: ResMut<Soundtrack>,
     mut players: Query<(Option<&mut AudioSink>, &mut PlaybackSettings), With<MusicPlayer>>,
 ) {
-    if keys.just_pressed(KeyCode::KeyM) {
+    if keys.just_pressed(KeyCode::KeyM) || controller.just_pressed(GamepadButton::LeftThumb) {
         music.muted = !music.muted;
         for (sink, mut settings) in &mut players {
             // Also cover the frame before Bevy attaches an AudioSink.
@@ -248,6 +250,7 @@ mod tests {
     fn mute_before_the_audio_sink_exists_is_retained() {
         let mut app = App::new();
         app.init_resource::<ButtonInput<KeyCode>>()
+            .init_resource::<crate::input::ControllerInput>()
             .insert_resource(Soundtrack {
                 track: None,
                 handle: None,

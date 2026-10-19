@@ -74,21 +74,29 @@ pub(super) fn spawn(mut commands: Commands) {
 }
 pub(super) fn input(
     keys: Res<ButtonInput<KeyCode>>,
+    controller: Res<crate::input::ControllerInput>,
     page: Res<Page>,
     mut actions: MessageWriter<Action>,
 ) {
     if *page == Page::Starting {
         return;
     }
-    let action = if keys.just_pressed(KeyCode::ArrowLeft) {
+    let action = if keys.just_pressed(KeyCode::ArrowLeft)
+        || controller.just_pressed(GamepadButton::DPadLeft)
+    {
         Some(Action::Previous)
-    } else if keys.just_pressed(KeyCode::ArrowRight) {
+    } else if keys.just_pressed(KeyCode::ArrowRight)
+        || controller.just_pressed(GamepadButton::DPadRight)
+    {
         Some(Action::Next)
-    } else if keys.just_pressed(KeyCode::KeyC) {
+    } else if keys.just_pressed(KeyCode::KeyC) || controller.just_pressed(GamepadButton::West) {
         Some(Action::SelectCar)
-    } else if keys.just_pressed(KeyCode::Escape) {
+    } else if keys.just_pressed(KeyCode::Escape) || controller.just_pressed(GamepadButton::East) {
         Some(Action::Back)
-    } else if keys.just_pressed(KeyCode::Enter) {
+    } else if keys.just_pressed(KeyCode::Enter)
+        || controller.just_pressed(GamepadButton::South)
+        || controller.just_pressed(GamepadButton::Start)
+    {
         Some(Action::Confirm)
     } else {
         None
@@ -100,6 +108,7 @@ pub(super) fn input(
 pub(super) fn update(
     menu: (Res<Page>, Res<Selection>, Res<PreviewStatus>),
     scene: Option<Res<Scene>>,
+    controller: Res<crate::input::ControllerInput>,
     mut texts: Query<(&Label, &mut Text)>,
 ) {
     let (page, selection, status) = menu;
@@ -123,6 +132,12 @@ pub(super) fn update(
                     unreachable!()
                 };
                 format!("{error} — choose another selection to retry")
+            }
+            Label::Hint if controller.connected && *page == Page::Cars => {
+                "D-pad: car | Bottom/Right: done | Stick clicks: music/effects mute".into()
+            }
+            Label::Hint if controller.connected => {
+                "D-pad: track | Left button: car | Bottom/Start: race | Right: quit".into()
             }
             Label::Hint if *page == Page::Cars => {
                 "Left/Right: car | Automatic orbit | Enter/Esc: done | M: music".into()

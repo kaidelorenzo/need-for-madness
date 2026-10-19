@@ -227,3 +227,36 @@ fn keyboard_shortcuts_work_without_focus_and_failed_previews_cannot_launch() {
         RacePhase::Menu
     );
 }
+
+#[test]
+fn controller_can_browse_choose_a_car_and_start_without_keyboard_input() {
+    use bevy::input::gamepad::{RawGamepadButtonChangedEvent, RawGamepadEvent};
+    let mut app = app();
+    wait(&mut app, ready);
+    let pad = app.world_mut().spawn(Gamepad::default()).id();
+    let tap =
+        |app: &mut App, button| {
+            app.world_mut().write_message(RawGamepadEvent::Button(
+                RawGamepadButtonChangedEvent::new(pad, button, 1.0),
+            ));
+            app.update();
+            app.world_mut().write_message(RawGamepadEvent::Button(
+                RawGamepadButtonChangedEvent::new(pad, button, 0.0),
+            ));
+            app.update();
+        };
+    tap(&mut app, GamepadButton::DPadRight);
+    wait(&mut app, ready);
+    assert_eq!(app.world().resource::<Selection>().stage, 1);
+    tap(&mut app, GamepadButton::West);
+    assert_eq!(*app.world().resource::<Page>(), Page::Cars);
+    tap(&mut app, GamepadButton::DPadRight);
+    wait(&mut app, ready);
+    assert_eq!(app.world().resource::<Selection>().car, 1);
+    tap(&mut app, GamepadButton::East);
+    assert_eq!(*app.world().resource::<Page>(), Page::Tracks);
+    tap(&mut app, GamepadButton::South);
+    assert_eq!(*app.world().resource::<Page>(), Page::Starting);
+    assert!(app.world().resource::<crate::audio::MenuMusic>().starting);
+    assert!(!app.world().contains_resource::<Race>());
+}

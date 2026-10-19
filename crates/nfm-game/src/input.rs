@@ -2,6 +2,35 @@
 #![allow(clippy::needless_pass_by_value)]
 use bevy::{input::InputSystems, prelude::*};
 use nfm_sim::input::Input;
+/// Merged native gamepad state for the one local player. No synthetic keyboard
+/// events: keyboard and gamepad actions meet at the existing input boundary.
+#[derive(Resource, Default)]
+pub(super) struct ControllerInput {
+    buttons: ButtonInput<GamepadButton>,
+    pub connected: bool,
+}
+impl ControllerInput {
+    pub fn pressed(&self, button: GamepadButton) -> bool {
+        self.buttons.pressed(button)
+    }
+    pub fn just_pressed(&self, button: GamepadButton) -> bool {
+        self.buttons.just_pressed(button)
+    }
+}
+fn read_controllers(gamepads: Query<&Gamepad>, mut controller: ResMut<ControllerInput>) {
+    controller.connected = !gamepads.is_empty();
+    controller.buttons.clear();
+    for button in GamepadButton::all() {
+        let held = gamepads.iter().any(|pad| pad.pressed(button));
+        let tapped = gamepads.iter().any(|pad| pad.just_pressed(button));
+        if held || tapped {
+            controller.buttons.press(button);
+        }
+        if !held {
+            controller.buttons.release(button);
+        }
+    }
+}
 #[derive(Resource, Default)]
 pub(super) struct LocalInput(pub Input);
 #[derive(Resource, Default)]
@@ -9,11 +38,14 @@ pub(super) struct RestartRequest(pub Option<u32>);
 pub(super) struct InputPlugin;
 impl Plugin for InputPlugin {
     fn build(&self, app: &mut App) {
-        app.init_resource::<RestartRequest>()
+        app.init_resource::<ControllerInput>()
+            .add_systems(PreUpdate, read_controllers.after(InputSystems))
+            .init_resource::<RestartRequest>()
             .add_systems(
                 PreUpdate,
                 request_restart
                     .after(crate::race::RaceSystems::Network)
+                    .after(read_controllers)
                     .run_if(resource_exists::<crate::race::Race>),
             )
             .init_resource::<LocalInput>()
@@ -21,12 +53,14 @@ impl Plugin for InputPlugin {
                 PreUpdate,
                 (sample.run_if(driving), clear.run_if(not(driving)))
                     .after(InputSystems)
+                    .after(read_controllers)
                     .after(crate::race::RaceSystems::Network),
             );
     }
 }
 fn request_restart(
     keys: Res<ButtonInput<KeyCode>>,
+    controller: Res<ControllerInput>,
     race: Res<crate::race::Race>,
     mut request: ResMut<RestartRequest>,
 ) {
@@ -34,7 +68,10 @@ fn request_restart(
     if request.0.is_some_and(|requested| requested != round) {
         request.0 = None;
     }
-    if race.error.is_none() && race.mode.ready() && keys.just_pressed(KeyCode::KeyR) {
+    if race.error.is_none()
+        && race.mode.ready()
+        && (keys.just_pressed(KeyCode::KeyR) || controller.just_pressed(GamepadButton::Start))
+    {
         request.0 = Some(round);
     }
 }
@@ -44,8 +81,24 @@ fn driving(race: Option<Res<crate::race::Race>>) -> bool {
 fn clear(mut local: ResMut<LocalInput>) {
     local.0 = Input::NEUTRAL;
 }
-fn sample(keys: Res<ButtonInput<KeyCode>>, mut local: ResMut<LocalInput>) {
-    local.0 = sampled_input(&keys);
+fn sample(
+    keys: Res<ButtonInput<KeyCode>>,
+    controller: Res<ControllerInput>,
+    mut local: ResMut<LocalInput>,
+) {
+    let mut bits = sampled_input(&keys).bits();
+    for (button, bit) in [
+        (GamepadButton::DPadLeft, Input::LEFT),
+        (GamepadButton::DPadRight, Input::RIGHT),
+        (GamepadButton::LeftTrigger2, Input::DOWN),
+        (GamepadButton::RightTrigger2, Input::UP),
+        (GamepadButton::South, Input::HANDBRAKE),
+    ] {
+        if controller.pressed(button) {
+            bits |= bit;
+        }
+    }
+    local.0 = Input::from_bits(bits).expect("known controls");
 }
 
 fn sampled_input(keys: &ButtonInput<KeyCode>) -> Input {
@@ -135,6 +188,69 @@ mod tests {
         assert_eq!(app.world().resource::<RestartRequest>().0, None);
         app.update();
         assert_eq!(app.world().resource::<LocalInput>().0, Input::NEUTRAL);
+    }
+
+    #[test]
+    fn native_gamepad_events_merge_with_keys_and_release_on_disconnect() {
+        use bevy::{
+            ecs::system::RunSystemOnce,
+            input::gamepad::{RawGamepadButtonChangedEvent, RawGamepadEvent},
+        };
+        let mut app = App::new();
+        app.add_plugins(bevy::input::InputPlugin)
+            .init_resource::<ControllerInput>()
+            .init_resource::<LocalInput>()
+            .add_systems(
+                PreUpdate,
+                (read_controllers.after(InputSystems), sample).chain(),
+            );
+        let pad = app.world_mut().spawn(Gamepad::default()).id();
+        for (button, expected) in [
+            (GamepadButton::DPadLeft, Input::LEFT),
+            (GamepadButton::DPadRight, Input::RIGHT),
+            (GamepadButton::LeftTrigger2, Input::DOWN),
+            (GamepadButton::RightTrigger2, Input::UP),
+            (GamepadButton::South, Input::HANDBRAKE),
+        ] {
+            app.world_mut().write_message(RawGamepadEvent::Button(
+                RawGamepadButtonChangedEvent::new(pad, button, 1.0),
+            ));
+            app.update();
+            assert_eq!(app.world().resource::<LocalInput>().0.bits(), expected);
+            assert!(
+                app.world()
+                    .resource::<ControllerInput>()
+                    .just_pressed(button)
+            );
+            app.update();
+            assert!(
+                !app.world()
+                    .resource::<ControllerInput>()
+                    .just_pressed(button)
+            );
+            app.world_mut().write_message(RawGamepadEvent::Button(
+                RawGamepadButtonChangedEvent::new(pad, button, 0.0),
+            ));
+            app.update();
+            assert_eq!(app.world().resource::<LocalInput>().0, Input::NEUTRAL);
+        }
+        app.world_mut()
+            .get_mut::<Gamepad>(pad)
+            .unwrap()
+            .digital_mut()
+            .press(GamepadButton::RightTrigger2);
+        app.update();
+        app.world_mut()
+            .resource_mut::<ButtonInput<KeyCode>>()
+            .press(KeyCode::ArrowLeft);
+        // Sampling preserves held keyboard input alongside the controller.
+        app.world_mut().run_system_once(sample).unwrap();
+        let bits = app.world().resource::<LocalInput>().0.bits();
+        assert_eq!(bits, Input::LEFT | Input::UP);
+        app.world_mut().entity_mut(pad).despawn();
+        app.update();
+        assert!(!app.world().resource::<ControllerInput>().connected);
+        assert!(!app.world().resource::<LocalInput>().0.pressed(Input::UP));
     }
 
     #[test]

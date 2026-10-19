@@ -92,7 +92,7 @@ readers rooted at their selected parent directories.
 
 Without a config, `MenuPlugin` starts in `RacePhase::Menu` and owns local track
 and human-car choices. Configured launches begin at `Connecting` and bypass it.
-Keyboard shortcuts feed menu action messages; the overlay is passive and has no
+Keyboard and controller shortcuts feed menu action messages; the overlay is passive and has no
 pointer picking or tab focus. Preview assets load asynchronously
 through the ordinary content loaders. Track changes replace a disposable scene
 hierarchy; car changes replace only its car hierarchy. `spawn_world`, `spawn_car`
@@ -148,6 +148,16 @@ validation, constructs the immutable definition, then begins the fixed schedule.
 Load failures log their cause and exit with an error status. It also owns UDP
 polling and race advancement. `InputPlugin` samples hardware in `PreUpdate`, after
 Bevy input processing, so each fixed tick consumes the latest sampled controls.
+
+Controller input uses Bevy's native `bevy_gilrs` backend on Windows, Wayland/Linux,
+and macOS. `ControllerInput` merges connected gamepad button state once per display
+frame after Bevy's input systems. Driving combines it with keyboard state before
+fixed simulation ticks and uses the same digital `nfm_sim::Input` bits; UI actions
+consume the same pressed/just-pressed state without synthesizing keyboard events.
+Disconnecting removes held controller actions on the next sampled frame. Native
+Bevy trigger press/release thresholds provide hysteresis; analog throttle is not
+part of the physics or network protocol.
+
 Restart requests are sampled separately so R works even after driving stops.
 Round-tagged votes travel through the same input streams; unanimous human votes
 restore the immutable initial snapshot and start a deterministic countdown while

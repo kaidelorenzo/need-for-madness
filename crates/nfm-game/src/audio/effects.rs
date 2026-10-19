@@ -52,6 +52,7 @@ impl Plugin for EffectsPlugin {
         })
         .init_resource::<EventObserver>()
         .init_resource::<CameraSettings>()
+        .init_resource::<crate::input::ControllerInput>()
         .add_systems(FixedUpdate, events.after(RaceSystems::Step))
         .add_systems(Update, (continuous, mute).chain());
     }
@@ -508,12 +509,13 @@ fn countdown_sample(label: Option<&str>) -> Option<&'static str> {
 }
 fn mute(
     keys: Res<ButtonInput<KeyCode>>,
+    controller: Res<crate::input::ControllerInput>,
     mut sounds: ResMut<Sounds>,
     mut settings: Query<&mut PlaybackSettings, With<EffectVoice>>,
     mut regular: Query<&mut AudioSink, With<EffectVoice>>,
     mut spatial: Query<&mut SpatialAudioSink, With<EffectVoice>>,
 ) {
-    if !keys.just_pressed(KeyCode::KeyN) {
+    if !keys.just_pressed(KeyCode::KeyN) && !controller.just_pressed(GamepadButton::RightThumb) {
         return;
     }
     sounds.muted = !sounds.muted;

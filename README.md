@@ -36,6 +36,25 @@ The runtime uses a typed launch plan and separate local preferences; see
 WASD or arrows drive; Space is handbrake/air stunt control; M mutes/unmutes
 the soundtrack; N mutes/unmutes effects; Escape quits. `V` cycles camera views;
 hold `Z` / `X` to look left / right toward the rear in chase view.
+Native controllers work alongside the keyboard, with hot-plug support. Any
+connected controller drives the single local player; triggers act as digital
+Up/Down controls, preserving the existing physics and network input format.
+
+| Controller | Action |
+| --- | --- |
+| D-pad left/right | Steer; switch tracks/cars in the menu |
+| Right / left trigger (RT/LT, R2/L2) | Accelerate / brake-reverse; Up/Down during tricks |
+| Bottom face button | Handbrake/tricks; confirm in menus |
+| Right / left face button | Back / select car in menus |
+| Top face button | Cycle camera view |
+| View/Select | Cycle navigation while alive; cycle cars after being wasted |
+| Menu/Start | Request race restart; start/confirm in menus |
+| Left / right shoulder (LB/RB, L1/R1) | Hold to look left/right |
+| Left / right stick click | Toggle music / effects mute |
+
+The menu and race HUD show controller hints when a controller is connected.
+Keyboard controls remain available.
+
 A graphical session and Vulkan-capable driver are required for the game.
 The HUD shows power, damage, progress, standings, and the race result. Online
 races also show server RTT or per-peer RTT in casual mode, plus dropped input
@@ -52,12 +71,12 @@ and follows authoritative progress without becoming simulation state.
 Lighting uses an HDR intermediate render target, AgX tone mapping, fixed outdoor
 exposure, and sky-tinted ambient fill. Output is tone mapped for standard displays;
 the pinned Bevy version does not support native HDR monitor output.
-The keyboard-only menu browses all 32 original tracks and 16 cars. Left/right
+The keyboard/controller menu browses all 32 original tracks and 16 cars. Left/right
 arrows cycle selections immediately. **C** moves down to the starting grid to
 select a car; the camera circles a fixed point so switching cars keeps the view
 steady. **Enter** or **Escape** returns to the track overview. **Enter** from the
 overview descends to the driving camera before the countdown; **Escape** quits.
-**M** toggles music. There is no mouse or Tab navigation. The high overview hides
+**M** toggles music. There is no mouse or Tab navigation between menu controls. The high overview hides
 perimeter walls, mountains and decorative scenery; driving views restore them.
 Previews follow system scaling and the minimum-window-size policy without
 advancing physics.
@@ -66,7 +85,7 @@ Menu races use one human and six randomly selected, distinct AI cars at 120 Hz,
 with their original colors and no networking. The finalized lineup persists on
 race restart. Dedicated
 [solo](examples/races/solo.toml) and [AI race](examples/races/offline.toml) configs also run locally;
-no server is needed. Offline play supports one keyboard player.
+no server is needed. Offline play supports one local player using keyboard and/or controller.
 
 AI profiles compose route following, corner braking, traffic/wall avoidance,
 repair seeking, pursuit/interception/blocking, recovery,
@@ -96,7 +115,7 @@ laps = 2 # 1..15; omit for the stage default.
 repairs = "unlimited" # Or an integer 0..255.
 
 [client]
-players = 1 # Offline has one keyboard player; use bots for opponents.
+players = 1 # Offline has one local player; use bots for opponents.
 ```
 
 Built-in names: `2000tornados`, `formula7`, `canyenaro`, `lescrab`, `nimi`,
@@ -241,7 +260,7 @@ wgpu's native backends (Direct3D 12, Vulkan, and Metal). Linux windowing uses
 native Wayland; an X11-only session is not supported. Web/mobile targets are not
 currently configured.
 
-On Debian/Ubuntu, building needs `libasound2-dev libwayland-dev libxkbcommon-dev`
+On Debian/Ubuntu, building needs `libasound2-dev libwayland-dev libxkbcommon-dev libudev-dev`
 and a suitable graphics driver. Windows/macOS use their native platform libraries.
 The test suite and application can be built locally on each target. Automated CI
 workflows are currently disabled. Interactive Windows/macOS display, audio, and

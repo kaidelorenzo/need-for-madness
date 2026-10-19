@@ -66,6 +66,7 @@ pub(super) struct LookInput(f32);
 
 pub(super) fn controls(
     keys: Res<ButtonInput<KeyCode>>,
+    controller: Res<crate::input::ControllerInput>,
     race: Option<Res<Race>>,
     mut settings: ResMut<CameraSettings>,
     mut look: ResMut<LookInput>,
@@ -77,20 +78,23 @@ pub(super) fn controls(
         settings.round = round;
     }
     if let Some(race) = race.as_ref().filter(|_| wasted)
-        && keys.just_pressed(KeyCode::Tab)
+        && (keys.just_pressed(KeyCode::Tab) || controller.just_pressed(GamepadButton::Select))
     {
         let local = race.mode.player().unwrap_or(0);
         let next = (race.viewed_player(settings.spectated_player) + 1) % race.current.cars.len();
         settings.spectated_player = (next != local).then_some(race.current.cars[next].id);
     }
-    if keys.just_pressed(KeyCode::KeyV) {
+    if keys.just_pressed(KeyCode::KeyV) || controller.just_pressed(GamepadButton::North) {
         settings.view = match settings.view {
             CameraView::Chase => CameraView::Orbit,
             CameraView::Orbit => CameraView::Trackside,
             CameraView::Trackside => CameraView::Chase,
         };
     }
-    look.0 = match (keys.pressed(KeyCode::KeyZ), keys.pressed(KeyCode::KeyX)) {
+    look.0 = match (
+        keys.pressed(KeyCode::KeyZ) || controller.pressed(GamepadButton::LeftTrigger),
+        keys.pressed(KeyCode::KeyX) || controller.pressed(GamepadButton::RightTrigger),
+    ) {
         (true, false) => 1.0,
         (false, true) => -1.0,
         _ => 0.0,
@@ -396,6 +400,7 @@ mod tests {
         app.init_resource::<ButtonInput<KeyCode>>()
             .init_resource::<CameraSettings>()
             .init_resource::<LookInput>()
+            .init_resource::<crate::input::ControllerInput>()
             .add_systems(Update, controls);
         {
             let mut keys = app.world_mut().resource_mut::<ButtonInput<KeyCode>>();
@@ -432,6 +437,7 @@ mod tests {
         app.init_resource::<ButtonInput<KeyCode>>()
             .init_resource::<CameraSettings>()
             .init_resource::<LookInput>()
+            .init_resource::<crate::input::ControllerInput>()
             .insert_resource(Race {
                 mode: Mode::Offline(Box::new(simulation)),
                 previous: snapshot.clone(),

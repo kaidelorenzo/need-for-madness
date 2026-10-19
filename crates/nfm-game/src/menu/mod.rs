@@ -13,7 +13,8 @@ use nfm_sim::catalog::CAR_NAMES;
 pub(super) struct MenuPlugin;
 impl Plugin for MenuPlugin {
     fn build(&self, app: &mut App) {
-        app.insert_state(RacePhase::Menu)
+        app.init_resource::<crate::input::ControllerInput>()
+            .insert_state(RacePhase::Menu)
             .init_resource::<Selection>()
             .init_resource::<Page>()
             .init_resource::<PreviewStatus>()

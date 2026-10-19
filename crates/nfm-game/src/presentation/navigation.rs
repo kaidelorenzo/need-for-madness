@@ -130,13 +130,19 @@ pub(super) fn update(
     race: Res<Race>,
     track: Res<Track>,
     keys: Res<ButtonInput<KeyCode>>,
-    settings: (ResMut<NavigationSettings>, Res<CameraSettings>),
+    settings: (
+        ResMut<NavigationSettings>,
+        Res<CameraSettings>,
+        Res<crate::input::ControllerInput>,
+    ),
     camera: Query<&Transform, With<RaceCamera>>,
     roster: Option<Res<RaceSettings>>,
     mut visuals: Visuals,
 ) {
-    let (mut settings, view) = settings;
-    if !race.local_wasted() && keys.just_pressed(KeyCode::Tab) {
+    let (mut settings, view, controller) = settings;
+    if !race.local_wasted()
+        && (keys.just_pressed(KeyCode::Tab) || controller.just_pressed(GamepadButton::Select))
+    {
         settings.mode = match settings.mode {
             Navigation::Checkpoint => Navigation::Opponent,
             Navigation::Opponent => Navigation::Off,
@@ -223,7 +229,13 @@ pub(super) fn update(
                 format!("\n{name}\n{:.0} m", Vec2::new(delta.x, delta.z).length())
             },
         );
-        let hint = if race.local_wasted() { "" } else { " · Tab" };
+        let hint = if race.local_wasted() {
+            ""
+        } else if controller.connected {
+            " · View/Select"
+        } else {
+            " · Tab"
+        };
         label.0 = format!("{mode}{hint}{details}");
     }
 }
@@ -269,6 +281,7 @@ mod tests {
         world.insert_resource(CameraSettings::default());
         world.insert_resource(NavigationSettings::new(Navigation::Opponent));
         world.init_resource::<ButtonInput<KeyCode>>();
+        world.init_resource::<crate::input::ControllerInput>();
         let camera = world
             .spawn((RaceCamera::default(), Transform::IDENTITY))
             .id();

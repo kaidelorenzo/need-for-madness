@@ -61,6 +61,7 @@ fn pose_rotation(pose: nfm_sim::world::WorldPose) -> Quat {
 pub(super) struct PresentationPlugin;
 impl Plugin for PresentationPlugin {
     fn build(&self, app: &mut App) {
+        app.init_resource::<crate::input::ControllerInput>();
         app.init_resource::<CameraSettings>();
         app.init_resource::<camera::LookInput>();
         app.init_resource::<effects::EffectObserver>();
@@ -768,6 +769,7 @@ fn hud(
     restart: Res<crate::input::RestartRequest>,
     network: Res<network::DisplayOptions>,
     camera: Res<CameraSettings>,
+    controller: Res<crate::input::ControllerInput>,
     mut text: Query<&mut Text, With<RaceHud>>,
 ) {
     let player = race.mode.player().unwrap_or(0);
@@ -841,19 +843,29 @@ fn hud(
         .iter()
         .position(|id| *id == car.id)
         .map_or(1, |n| n + 1);
+    let selection = if race.local_wasted() {
+        "Next car (cycles back to yours)"
+    } else {
+        "Navigation: route / nearest car / off"
+    };
+    let controls = if controller.connected {
+        format!(
+            "D-pad left/right | Steer    RT/LT | Accelerate / brake\nBottom | Handbrake / tricks    Top | Camera: {}\nView/Select | {selection}    Menu/Start | Restart\nLB/RB (hold) | Look left/right    Stick clicks | Music/effects mute\nEsc | Quit    F11 | Fullscreen",
+            camera.label()
+        )
+    } else {
+        format!(
+            "WASD / arrows | Drive\nSpace | Handbrake / air stunts    Esc | Quit\nM | Mute music    N | Mute effects    F11 | Fullscreen\nR | Restart (all players agree)    F3 | Network details\nV | Camera: {}    Z / X (hold) | Look left / right\nTab | {selection}",
+            camera.label()
+        )
+    };
     for mut text in &mut text {
         text.0 = format!(
-            "{} | Position {rank}/{} | Damage {damage:02.0}%\n{line}\nSpeed {:03.0}    Power {:02.0}\n{status}\n\nWASD / arrows | Drive\nSpace | Handbrake / air stunts    Esc | Quit\nM | Mute music    N | Mute effects    F11 | Fullscreen\nR | Restart (all players agree)    F3 | Network details\nV | Camera: {}    Z / X (hold) | Look left / right\nTab | {}",
+            "{} | Position {rank}/{} | Damage {damage:02.0}%\n{line}\nSpeed {:03.0}    Power {:02.0}\n{status}\n\n{controls}",
             track.name,
             race.current.cars.len(),
             car.physics.speed.abs(),
             car.physics.power,
-            camera.label(),
-            if race.local_wasted() {
-                "View next car (cycles back to yours)"
-            } else {
-                "Navigation: route / nearest car / off"
-            }
         );
     }
 }
