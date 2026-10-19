@@ -307,6 +307,7 @@ fn recovery_uses_seconds_and_yields_to_air_control() {
         position: car.world_pose().position,
         velocity: [0.0; 3],
         max_speed: 282.0,
+        braking: 8.0,
         radius: 65.0,
         pose: car.world_pose(),
         grounded: true,

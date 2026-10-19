@@ -320,22 +320,26 @@ impl Profile {
                     ..Recovery::default()
                 }),
                 Controller::Stunts(Stunts {
-                    power_below: 90,
+                    power_below: 98,
                     max_maneuvers: 2,
                     ..Stunts::default()
                 }),
                 Controller::Drive(Driving {
-                    cruise_speed: 260,
-                    corner_speed: 90,
+                    // The car limits its own straight-line speed. Policies brake only
+                    // when the route, traffic, or nearby obstacles require it.
+                    cruise_speed: 500,
+                    corner_speed: 500,
                     slow_distance: 1200,
                     steering_deadzone: 3,
                     policies: vec![
-                        DrivingPolicy::Corners(Corners::default()),
                         DrivingPolicy::Traffic(Traffic {
                             horizon_ms: 1000,
                             ..Traffic::default()
                         }),
-                        DrivingPolicy::Stability(Stability::default()),
+                        DrivingPolicy::Stability(Stability {
+                            handbrake_angle: 35,
+                            ..Stability::default()
+                        }),
                         DrivingPolicy::Obstacles(Obstacles::default()),
                     ],
                     ..Driving::default()

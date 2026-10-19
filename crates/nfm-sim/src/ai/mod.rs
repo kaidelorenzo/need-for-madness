@@ -68,6 +68,7 @@ struct Observation {
     grounded: bool,
     speed: f32,
     max_speed: f32,
+    braking: f32,
     radius: f32,
     power: f32,
     attitude: [f32; 2],
@@ -121,6 +122,7 @@ pub(crate) fn sense(
             grounded: physics.mtouch || physics.wtouch,
             speed: physics.speed,
             max_speed: spec.swits[2] as f32,
+            braking: (spec.handb / 2) as f32,
             radius: body
                 .geometry
                 .keyx

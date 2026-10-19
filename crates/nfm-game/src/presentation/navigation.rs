@@ -168,7 +168,7 @@ pub(super) fn update(
                     world_position(target.position),
                     format!(
                         "{}Checkpoint {}",
-                        if target.checkpoint { "" } else { "Route · " },
+                        if target.checkpoint { "" } else { "Route | " },
                         car.progress.next_checkpoint + 1
                     ),
                 )
@@ -232,9 +232,9 @@ pub(super) fn update(
         let hint = if race.local_wasted() {
             ""
         } else if controller.connected {
-            " · View/Select"
+            " | View/Select"
         } else {
-            " · Tab"
+            " | Tab"
         };
         label.0 = format!("{mode}{hint}{details}");
     }
@@ -302,12 +302,12 @@ mod tests {
                 world
                     .get::<Text>(label)
                     .unwrap()
-                    .contains("Nearest car · Tab")
+                    .contains("Nearest car | Tab")
             );
         }
         assert!(world.get::<Text>(label).unwrap().contains("Tornado Shark"));
         assert_eq!(world.get::<BackgroundColor>(part).unwrap().0, CAR_COLOR);
-        for mode in ["Navigation off · Tab", "Route · Tab", "Nearest car · Tab"] {
+        for mode in ["Navigation off | Tab", "Route | Tab", "Nearest car | Tab"] {
             let mut keys = world.resource_mut::<ButtonInput<KeyCode>>();
             keys.reset_all();
             keys.press(KeyCode::Tab);
@@ -330,7 +330,7 @@ mod tests {
             Navigation::Opponent,
             "Tab after a wreck must not also change navigation"
         );
-        assert!(!world.get::<Text>(label).unwrap().contains(" · Tab"));
+        assert!(!world.get::<Text>(label).unwrap().contains(" | Tab"));
     }
 
     #[test]

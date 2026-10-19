@@ -34,10 +34,14 @@ pub(super) fn request(
     mut commands: Commands,
     selection: Res<Selection>,
     server: Res<AssetServer>,
+    scene: Option<Res<Scene>>,
     mut status: ResMut<PreviewStatus>,
 ) {
     if !selection.is_changed() {
         return;
+    }
+    if let Some(scene) = scene {
+        commands.entity(scene.root).insert(Visibility::Hidden);
     }
     commands.insert_resource(Pending {
         selection: *selection,
@@ -130,6 +134,7 @@ pub(super) fn load(
         definition.paint(snapshot.id),
     );
     commands.entity(car_entity).insert(ChildOf(root));
+    commands.entity(root).insert(Visibility::Inherited);
     commands.insert_resource(Scene {
         selection: pending.selection,
         root,

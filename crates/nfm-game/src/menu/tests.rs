@@ -264,3 +264,71 @@ fn controller_can_browse_choose_a_car_and_start_without_keyboard_input() {
     assert!(app.world().resource::<crate::audio::MenuMusic>().starting);
     assert!(!app.world().contains_resource::<Race>());
 }
+
+#[test]
+fn rapid_key_taps_are_not_coalesced_and_only_the_latest_selection_is_loaded() {
+    use bevy::input::{
+        ButtonState,
+        keyboard::{Key, KeyboardInput},
+    };
+    let mut app = app();
+    wait(&mut app, ready);
+    for _ in 0..3 {
+        for state in [ButtonState::Pressed, ButtonState::Released] {
+            app.world_mut().write_message(KeyboardInput {
+                key_code: KeyCode::ArrowRight,
+                logical_key: Key::ArrowRight,
+                state,
+                text: None,
+                repeat: false,
+                window: Entity::PLACEHOLDER,
+            });
+        }
+    }
+    app.update();
+    assert_eq!(app.world().resource::<Selection>().stage, 3);
+
+    wait(&mut app, ready);
+    assert_eq!(app.world().resource::<preview::Scene>().selection.stage, 3);
+}
+
+#[test]
+fn a_new_preview_request_immediately_covers_and_hides_the_previous_scene() {
+    let mut app = app();
+    wait(&mut app, ready);
+    let root = app.world().resource::<preview::Scene>().root;
+    app.world_mut().resource_mut::<Selection>().stage = 3;
+    // Observe the request frame before any asynchronous completion can replace it.
+    app.world_mut().run_system_once(preview::request).unwrap();
+    app.world_mut().run_system_once(ui::update).unwrap();
+    assert!(matches!(
+        app.world().resource::<PreviewStatus>(),
+        PreviewStatus::Loading
+    ));
+    assert_eq!(
+        *app.world().get::<Visibility>(root).unwrap(),
+        Visibility::Hidden
+    );
+    let mut backdrop = app
+        .world_mut()
+        .query_filtered::<&BackgroundColor, With<ui::Backdrop>>();
+    assert_ne!(backdrop.single(app.world()).unwrap().0, Color::NONE);
+    let mut texts = app.world_mut().query::<(&ui::Label, &Text)>();
+    assert!(
+        texts
+            .iter(app.world())
+            .any(|(label, text)| matches!(label, ui::Label::Title)
+                && text.contains("Track 4 - Loading preview..."))
+    );
+    wait(&mut app, ready);
+    assert_eq!(
+        *app.world()
+            .get::<Visibility>(app.world().resource::<preview::Scene>().root)
+            .unwrap(),
+        Visibility::Inherited
+    );
+    let mut backdrop = app
+        .world_mut()
+        .query_filtered::<&BackgroundColor, With<ui::Backdrop>>();
+    assert_eq!(backdrop.single(app.world()).unwrap().0, Color::NONE);
+}

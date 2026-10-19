@@ -127,6 +127,8 @@ pub(super) struct WheelVisual {
     roll: f32,
 }
 #[derive(Component)]
+pub(super) struct CarSurface;
+#[derive(Component)]
 pub(super) struct VisualModel {
     polygons: std::sync::Arc<[nfm_sim::model::Polygon]>,
     meshes: [Option<Handle<Mesh>>; ModelSurface::COUNT],
@@ -512,25 +514,12 @@ pub(super) fn spawn_car(
             Visibility::default(),
         ))
         .with_children(|car| {
-            for ((mesh, material), surface) in surface_meshes
-                .into_iter()
-                .zip(surface_materials)
-                .zip(ModelSurface::ALL)
-            {
-                let Some(mesh) = mesh else {
-                    continue;
-                };
-                let mut surface_entity = car.spawn((
-                    Mesh3d(mesh),
-                    MeshMaterial3d(material),
-                    Name::new(format!("{surface:?}")),
-                ));
-                if !semantics.casts_shadow
-                    || matches!(surface, ModelSurface::FrontLight | ModelSurface::RearLight)
-                {
-                    surface_entity.insert(bevy::light::NotShadowCaster);
-                }
-            }
+            spawn_car_surfaces(
+                car,
+                surface_meshes,
+                surface_materials,
+                semantics.casts_shadow,
+            );
             for wheel in snapshot.wheels.iter() {
                 let radius = (wheel.height as f32 * 1.3 / 100.0).max(0.01);
                 let width = (wheel.width.abs() as f32 * 0.8 / 100.0).max(0.01);
@@ -590,6 +579,33 @@ pub(super) fn spawn_car(
             }
         })
         .id()
+}
+
+fn spawn_car_surfaces(
+    car: &mut ChildSpawnerCommands,
+    surface_meshes: [Option<Handle<Mesh>>; ModelSurface::COUNT],
+    surface_materials: [Handle<StandardMaterial>; ModelSurface::COUNT],
+    casts_shadow: bool,
+) {
+    for ((mesh, material), surface) in surface_meshes
+        .into_iter()
+        .zip(surface_materials)
+        .zip(ModelSurface::ALL)
+    {
+        let Some(mesh) = mesh else {
+            continue;
+        };
+        let mut surface_entity = car.spawn((
+            CarSurface,
+            Visibility::Inherited,
+            Mesh3d(mesh),
+            MeshMaterial3d(material),
+            Name::new(format!("{surface:?}")),
+        ));
+        if !casts_shadow || matches!(surface, ModelSurface::FrontLight | ModelSurface::RearLight) {
+            surface_entity.insert(bevy::light::NotShadowCaster);
+        }
+    }
 }
 
 fn car_surface_meshes(
@@ -707,6 +723,7 @@ pub(super) fn present(
     mut cars: Query<(&CarVisual, &mut Transform, &mut VisualModel), Without<WheelVisual>>,
     mut wheels: Query<(&mut WheelVisual, &mut Transform), Without<CarVisual>>,
     mut meshes: ResMut<Assets<Mesh>>,
+    mut surfaces: Query<(&Mesh3d, &mut Visibility), With<CarSurface>>,
 ) {
     for (visual, mut transform, mut model) in &mut cars {
         let id = usize::from(visual.0.0);
@@ -725,12 +742,28 @@ pub(super) fn present(
                 if let Some(handle) = &model.meshes[surface as usize]
                     && let Some(mut asset) = meshes.get_mut(handle)
                 {
-                    *asset = car_mesh(
+                    let replacement = car_mesh(
                         &new.body.polygons,
                         Some(race.definition.paint(visual.0)),
                         surface,
                         wear,
                     );
+                    let visible = replacement.count_vertices() > 0;
+                    for (mesh, mut visibility) in &mut surfaces {
+                        if mesh.0 == *handle {
+                            visibility.set_if_neq(if visible {
+                                Visibility::Inherited
+                            } else {
+                                Visibility::Hidden
+                            });
+                        }
+                    }
+                    // Damage can collapse every triangle in a material group.
+                    // Keep its allocation while hidden so repair can restore it;
+                    // never send a zero-vertex replacement to the GPU allocator.
+                    if visible {
+                        *asset = replacement;
+                    }
                 }
             }
             model.polygons.clone_from(&new.body.polygons);
@@ -811,9 +844,9 @@ fn hud(
             "\nRestart: {votes}/{} agreed{}",
             race.definition.humans().get(),
             if restart.0.is_some() {
-                " — requested"
+                " - requested"
             } else {
-                " — press R to agree"
+                " - press R to agree"
             }
         );
     }
@@ -1994,6 +2027,81 @@ mod tests {
             assert!((actual - expected).abs() < 1e-6);
         }
         assert!((before[0][0] - after[0][0]).abs() > 0.5);
+    }
+
+    #[test]
+    fn collapsed_damage_surfaces_hide_without_uploading_empty_meshes_and_repair_restores_them() {
+        use crate::race::{Mode, Race, StartSequence};
+        use bevy::{ecs::system::RunSystemOnce, prelude::*};
+        use nfm_sim::{definition::RaceDefinition, race::Simulation, roster::PlayerCount};
+        let definition = RaceDefinition::practice(PlayerCount::default());
+        let simulation = Simulation::from_definition(&definition);
+        let snapshot = simulation.snapshot();
+        let pristine = snapshot.cars[0].body.polygons.clone();
+        let mut world = World::new();
+        world.init_resource::<Time>();
+        world.init_resource::<Time<Fixed>>();
+        world.init_resource::<Assets<Mesh>>();
+        world.init_resource::<Assets<StandardMaterial>>();
+        let car = snapshot.cars[0].clone();
+        let model = definition.cars()[0].clone();
+        world
+            .run_system_once(
+                move |mut commands: Commands,
+                      mut meshes: ResMut<Assets<Mesh>>,
+                      mut materials: ResMut<Assets<StandardMaterial>>| {
+                    super::spawn_car(
+                        &mut commands,
+                        &mut meshes,
+                        &mut materials,
+                        &car,
+                        &model,
+                        CarPaint::default(),
+                    );
+                },
+            )
+            .unwrap();
+        world.insert_resource(Race {
+            mode: Mode::Offline(Box::new(simulation)),
+            previous: snapshot.clone(),
+            current: snapshot,
+            definition: definition.into(),
+            error: None,
+            start: StartSequence::Running,
+        });
+        for polygon in std::sync::Arc::make_mut(
+            &mut world.resource_mut::<Race>().current.cars[0].body.polygons,
+        ) {
+            polygon.vertices.fill([0; 3]);
+        }
+        world.run_system_once(super::present).unwrap();
+        let mut surfaces =
+            world.query_filtered::<(&Mesh3d, &Visibility), With<super::CarSurface>>();
+        assert!(surfaces.iter(&world).count() > 0);
+        for (mesh, visibility) in surfaces.iter(&world) {
+            assert_eq!(*visibility, Visibility::Hidden);
+            assert!(
+                world
+                    .resource::<Assets<Mesh>>()
+                    .get(&mesh.0)
+                    .unwrap()
+                    .count_vertices()
+                    > 0
+            );
+        }
+        world.resource_mut::<Race>().current.cars[0].body.polygons = pristine;
+        world.run_system_once(super::present).unwrap();
+        for (mesh, visibility) in surfaces.iter(&world) {
+            assert_eq!(*visibility, Visibility::Inherited);
+            assert!(
+                world
+                    .resource::<Assets<Mesh>>()
+                    .get(&mesh.0)
+                    .unwrap()
+                    .count_vertices()
+                    > 0
+            );
+        }
     }
 
     #[test]

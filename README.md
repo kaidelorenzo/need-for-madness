@@ -72,7 +72,9 @@ Lighting uses an HDR intermediate render target, AgX tone mapping, fixed outdoor
 exposure, and sky-tinted ambient fill. Output is tone mapped for standard displays;
 the pinned Bevy version does not support native HDR monitor output.
 The keyboard/controller menu browses all 32 original tracks and 16 cars. Left/right
-arrows cycle selections immediately. **C** moves down to the starting grid to
+arrows cycle selections immediately; holding repeats after 350 ms, then every
+100 ms. Rapid taps are counted even within one rendered frame. A loading
+placeholder replaces the old scene as soon as the selection changes. **C** moves down to the starting grid to
 select a car; the camera circles a fixed point so switching cars keeps the view
 steady. **Enter** or **Escape** returns to the track overview. **Enter** from the
 overview descends to the driving camera before the countdown; **Escape** quits.
@@ -83,8 +85,9 @@ advancing physics.
 
 Menu races use one human and six randomly selected, distinct AI cars at 120 Hz,
 with their original colors and no networking. All six use the advanced racing
-profile: repair seeking, faster precise driving, corner/traffic/wall planning,
-stability control, recovery, and chained stunts. The finalized lineup persists on
+profile: repair seeking, full-throttle driving, traffic/wall planning,
+handbrake turns, recovery, and chained stunts whenever power is below the
+maximum of 98. Traffic and imminent obstacles can still require braking. The finalized lineup persists on
 race restart. Dedicated
 [solo](examples/races/solo.toml) and [AI race](examples/races/offline.toml) configs also run locally;
 no server is needed. Offline play supports one local player using keyboard and/or controller.

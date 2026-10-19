@@ -16,11 +16,10 @@ paint = [
 goals = [{ kind = "repair", damage_percent = 55 }, { kind = "race", waypoint_radius = 700 }]
 controllers = [
     { kind = "recover", stalled_ms = 1500, reverse_ms = 900 },
-    { kind = "stunts", power_below = 90, max_maneuvers = 2, maneuvers = ["roll_left", "back_flip"] },
-    { kind = "drive", cruise_speed = 260, corner_speed = 90, slow_distance = 1200, steering_deadzone = 3, policies = [
-        { kind = "corners", braking = 4 },
+    { kind = "stunts", power_below = 98, max_maneuvers = 2, maneuvers = ["roll_left", "back_flip"] },
+    { kind = "drive", cruise_speed = 500, corner_speed = 500, slow_distance = 1200, steering_deadzone = 3, policies = [
         { kind = "traffic", horizon_ms = 1000 },
-        { kind = "stability", countersteer = 35 },
+        { kind = "stability", countersteer = 35, handbrake_angle = 35 },
         { kind = "obstacles" },
     ] },
 ]

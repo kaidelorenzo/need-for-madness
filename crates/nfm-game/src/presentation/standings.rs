@@ -62,9 +62,9 @@ pub(super) fn classification(snapshot: &Snapshot, definition: &RaceDefinition) -
         } else {
             "Did not finish"
         };
-        let _ = writeln!(text, "{:>3}. {} — {state}", rank + 1, definition.label(*id));
+        let _ = writeln!(text, "{:>3}. {} - {state}", rank + 1, definition.label(*id));
     }
-    text.push_str("R · Request restart (everyone must agree)\nScroll · More drivers");
+    text.push_str("R | Request restart (everyone must agree)\nScroll | More drivers");
     text
 }
 pub(super) fn update(
@@ -131,7 +131,7 @@ mod tests {
         let text = classification(&snapshot, &definition);
         assert!(
             text.contains(
-                "1. Racer (P2) — Winner\n  2. Third — Finished\n  3. Racer (P1) — Wasted"
+                "1. Racer (P2) - Winner\n  2. Third - Finished\n  3. Racer (P1) - Wasted"
             )
         );
     }

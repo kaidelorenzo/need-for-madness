@@ -25,7 +25,7 @@ pub(super) fn status(diagnostics: &Diagnostics, details: bool) -> String {
             );
             let ping = connection
                 .ping_ms
-                .map_or_else(|| "measuring…".into(), |ms| format!("{ms} ms"));
+                .map_or_else(|| "measuring...".into(), |ms| format!("{ms} ms"));
             if connection.interrupted {
                 format!("{name}: interrupted")
             } else {
@@ -39,7 +39,7 @@ pub(super) fn status(diagnostics: &Diagnostics, details: bool) -> String {
         let _ = write!(status, " | Dropped ticks: {dropped}");
     }
     if diagnostics.waiting {
-        status.push_str("\nWaiting for network inputs…");
+        status.push_str("\nWaiting for network inputs...");
     }
     if details {
         let _ = write!(

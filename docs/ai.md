@@ -26,10 +26,20 @@ Humans and bots together must fit 256 cars.
 Menu-launched races use `Profile::advanced_racer()` for all six bots, matching the
 fast-racer setup in `challenge.toml`: earlier repairs, tighter route/steering
 precision, higher target speeds, faster recovery, up to two stunts per flight,
-and all four driving planners including stability. This is the most complete
-racing preset, rather than a benchmark-proven best setup on every track. It
+and traffic, stability and wall planners. This racing preset has not been
+benchmarked as the best setup on every track. It
 uses ordinary controls and has no combat detours or physics bonuses. Explicit
 configs retain their chosen profiles and ordinary defaults.
+
+The advanced racer requests the car's full straight-line speed, keeps throttle
+applied at that speed, and uses handbrake turns above 35 degrees of heading
+error instead of a low corner-speed target. It attempts safe stunts whenever
+power is below the physics maximum of 98. Full power must still be earned by
+landing tricks; it is never granted by the controller. The optional `corners`
+planner remains available for profiles that deliberately brake for turns.
+Wall avoidance uses the nearest hit distance and the car's actual braking
+strength when all candidate paths are obstructed, allowing approach through a
+clear corridor rather than stopping as soon as its end enters the lookahead.
 
 `race.ai` is an array of profiles. Omit it for defaults, supply one profile to
 repeat across all bots, or supply one per bot slot. Car lists and profiles use
