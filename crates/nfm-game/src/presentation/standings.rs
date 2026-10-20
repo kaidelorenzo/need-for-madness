@@ -48,7 +48,11 @@ pub(super) fn spawn(panel: &mut ChildSpawnerCommands) {
             ));
         });
 }
-pub(super) fn classification(snapshot: &Snapshot, definition: &RaceDefinition) -> String {
+pub(super) fn classification(
+    snapshot: &Snapshot,
+    definition: &RaceDefinition,
+    cars: &[String],
+) -> String {
     let mut text = String::from("FINAL STANDINGS\n");
     for (rank, id) in snapshot.race.standings.iter().enumerate() {
         let car = &snapshot.cars[usize::from(id.0)];
@@ -62,7 +66,12 @@ pub(super) fn classification(snapshot: &Snapshot, definition: &RaceDefinition) -
         } else {
             "Did not finish"
         };
-        let _ = writeln!(text, "{:>3}. {} - {state}", rank + 1, definition.label(*id));
+        let _ = writeln!(
+            text,
+            "{:>3}. {} - {state}",
+            rank + 1,
+            super::identity::roster_label(definition, usize::from(id.0), cars)
+        );
     }
     text.push_str("R | Request restart (everyone must agree)\nScroll | More drivers");
     text
@@ -128,11 +137,50 @@ mod tests {
         };
         snapshot.cars[2].progress.finished_at = Some(100);
         snapshot.cars[0].progress.eliminated_at = Some(80);
-        let text = classification(&snapshot, &definition);
+        let text = classification(&snapshot, &definition, &[]);
         assert!(
             text.contains(
                 "1. Racer (P2) - Winner\n  2. Third - Finished\n  3. Racer (P1) - Wasted"
             )
         );
+    }
+    #[test]
+    fn unique_bots_use_car_names_while_duplicate_bots_keep_their_identity() {
+        let catalog = nfm_content::Catalog::embedded();
+        let tornado = catalog.car("2000tornados").unwrap();
+        let formula = catalog.car("formula7").unwrap();
+        let definition = RaceDefinition::new(
+            Track::default(),
+            vec![tornado.clone(), tornado.clone(), formula.clone()],
+            0,
+        )
+        .unwrap()
+        .with_bots(2)
+        .unwrap();
+        let keys = vec![
+            "2000tornados".into(),
+            "2000tornados".into(),
+            "formula7".into(),
+        ];
+        let mut snapshot = Simulation::from_definition(&definition).snapshot();
+        snapshot.race.standings = vec![PlayerId(0), PlayerId(1), PlayerId(2)];
+        let text = classification(&snapshot, &definition, &keys);
+        assert!(text.contains("Player 1"));
+        assert!(text.contains("Tornado Shark"));
+        assert!(text.contains("Formula 7"));
+        assert!(!text.contains("Bot "));
+        let duplicates =
+            RaceDefinition::new(Track::default(), vec![formula, tornado.clone(), tornado], 0)
+                .unwrap()
+                .with_bots(2)
+                .unwrap();
+        let keys = vec![
+            "formula7".into(),
+            "2000tornados".into(),
+            "2000tornados".into(),
+        ];
+        let text = classification(&snapshot, &duplicates, &keys);
+        assert!(text.contains("Bot 1"));
+        assert!(text.contains("Bot 2"));
     }
 }

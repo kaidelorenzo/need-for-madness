@@ -179,6 +179,16 @@ it can cycle through `maneuvers`: `roll_left`, `roll_right`, `front_flip`,
 `maneuver_ms` (1450) plus `landing_margin_ms` (500). Angular feedback guides the
 maneuver, then returns to landing stabilization.
 
+`reserve_below_ms` (default 0, disabled) also requests a stunt while power is
+still full but its decay-protection reserve has less than the configured time
+remaining. This uses simulation time, including the solver's fractional reserve
+counter. Airborne power does not decay, so checking only `power_below` misses
+opportunities to replenish a nearly empty reserve. The advanced racer enables
+this at 2000 ms, uses `min_height = 300`, `maneuver_ms = 1000`, and
+`landing_margin_ms = 350` to use ordinary jumps. Height remains in legacy world
+units (100 units per rendered metre). A short jump still yields to landing
+stabilization; the reserve threshold never overrides the flight-time budget.
+
 `max_maneuvers` (default 1, range 1–4) allows chaining. A new maneuver requires
 returning upright with low angular motion and having another complete time
 budget; the landing margin is never spent to squeeze in another stunt. These

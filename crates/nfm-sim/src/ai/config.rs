@@ -151,6 +151,8 @@ pub enum Maneuver {
 #[serde(default, deny_unknown_fields)]
 pub struct Stunts {
     pub power_below: u8,
+    /// Also seek a stunt before full-power protection expires; zero disables this trigger.
+    pub reserve_below_ms: u16,
     pub min_height: u16,
     pub maneuver_ms: u16,
     pub landing_margin_ms: u16,
@@ -162,6 +164,7 @@ impl Default for Stunts {
     fn default() -> Self {
         Self {
             power_below: 70,
+            reserve_below_ms: 0,
             min_height: 1000,
             // Roughly 30 authored updates at the original racing-loop cadence.
             maneuver_ms: 1450,
@@ -324,6 +327,10 @@ impl Profile {
                 }),
                 Controller::Stunts(Stunts {
                     power_below: 98,
+                    reserve_below_ms: 2000,
+                    min_height: 300,
+                    maneuver_ms: 1000,
+                    landing_margin_ms: 350,
                     max_maneuvers: 2,
                     ..Stunts::default()
                 }),

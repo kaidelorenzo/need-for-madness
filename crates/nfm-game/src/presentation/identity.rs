@@ -36,6 +36,20 @@ pub(super) fn target_label<'a>(
     }
 }
 
+/// Use the agreed roster's car key for unique bots, preserving human nicknames.
+pub(super) fn roster_label<'a>(
+    race: &'a RaceDefinition,
+    slot: usize,
+    cars: &'a [String],
+) -> &'a str {
+    target_label(
+        race,
+        slot,
+        cars.get(if cars.len() == 1 { 0 } else { slot })
+            .map(String::as_str),
+    )
+}
+
 #[cfg(test)]
 mod tests {
     use super::*;

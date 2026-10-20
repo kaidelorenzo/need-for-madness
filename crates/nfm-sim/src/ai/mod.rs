@@ -21,11 +21,13 @@ mod repair;
 #[cfg(all(test, feature = "legacy-oracle"))]
 mod scenario_tests;
 mod state;
+#[cfg(test)]
+mod stunt_tests;
 mod stunts;
 #[cfg(all(test, feature = "legacy-oracle"))]
 mod tests;
 use crate::{
-    components::{VehicleBody, VehiclePhysics},
+    components::{IntegrationState, VehicleBody, VehiclePhysics},
     input::Input,
     race::{CarRoster, Controls, PlayerId, Progress, TickRate, Track},
     world::WorldPose,
@@ -71,6 +73,7 @@ struct Observation {
     braking: f32,
     radius: f32,
     power: f32,
+    power_reserve_seconds: f32,
     attitude: [f32; 2],
     angular_rate: [f32; 2],
     clearance: f64,
@@ -108,10 +111,16 @@ pub(crate) fn sense(
     track: Res<Track>,
     roster: Res<CarRoster>,
     mut view: ResMut<Perception>,
-    cars: Query<(&PlayerId, &VehicleBody, &VehiclePhysics, &Progress)>,
+    cars: Query<(
+        &PlayerId,
+        &VehicleBody,
+        &VehiclePhysics,
+        &IntegrationState,
+        &Progress,
+    )>,
 ) {
     view.0.clear();
-    for (id, body, physics, progress) in &cars {
+    for (id, body, physics, integration, progress) in &cars {
         let spec = roster.0[usize::from(id.0)].spec();
         let pose = body.world_pose();
         view.0.push(Observation {
@@ -131,6 +140,9 @@ pub(crate) fn sense(
                 .max()
                 .unwrap_or(100) as f32,
             power: physics.power,
+            power_reserve_seconds: (physics.xtpower as f32 - integration.power_boost_remainder)
+                .max(0.0)
+                / crate::race::LEGACY_UPDATES_PER_SECOND,
             attitude: [-physics.pxy, physics.pzy],
             angular_rate: [physics.lcomp - physics.rcomp, physics.dcomp - physics.ucomp],
             clearance: clearance(body, &track),

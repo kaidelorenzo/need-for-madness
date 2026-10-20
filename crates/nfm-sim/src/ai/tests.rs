@@ -315,6 +315,7 @@ fn recovery_uses_seconds_and_yields_to_air_control() {
         // actual progress, rather than mistaking this for movement.
         speed: 120.0,
         power: physics.power,
+        power_reserve_seconds: 0.0,
         attitude: [-physics.pxy, physics.pzy],
         angular_rate: [physics.lcomp - physics.rcomp, physics.dcomp - physics.ucomp],
         clearance: 0.0,

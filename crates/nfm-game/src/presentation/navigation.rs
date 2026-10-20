@@ -179,14 +179,12 @@ pub(super) fn update(
                 (
                     Vec3::from_array(race.current.cars[index].continuous_world_position())
                         * super::LEGACY_SCALE,
-                    super::identity::target_label(
+                    super::identity::roster_label(
                         &race.definition,
                         index,
-                        roster.as_ref().and_then(|settings| {
-                            let cars = &settings.options.cars;
-                            cars.get(if cars.len() == 1 { 0 } else { index })
-                                .map(String::as_str)
-                        }),
+                        roster
+                            .as_ref()
+                            .map_or(&[], |settings| settings.options.cars.as_slice()),
                     )
                     .to_owned(),
                 )

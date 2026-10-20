@@ -58,6 +58,7 @@ mod tests {
             braking: 8.,
             radius: 65.,
             power: 98.,
+            power_reserve_seconds: 0.0,
             attitude: [0.; 2],
             angular_rate: [0.; 2],
             clearance: 0.,

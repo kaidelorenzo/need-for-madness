@@ -90,8 +90,9 @@ advancing physics.
 Menu races use one human and six randomly selected, distinct AI cars at 120 Hz,
 with their original colors and no networking. All six use the advanced racing
 profile: repair seeking, full-throttle driving, traffic/wall planning,
-ordinary steering with slip countersteering, recovery, and chained stunts whenever power is below the
-maximum of 98. Traffic and imminent obstacles can still require braking. The finalized lineup persists on
+ordinary steering with slip countersteering, recovery, and chained stunts when
+power is below 98 or its protection reserve has less than two seconds remaining.
+Tricks require enough estimated flight time to finish and prepare for landing. Traffic and imminent obstacles can still require braking. The finalized lineup persists on
 race restart. Dedicated
 [solo](examples/races/solo.toml) and [AI race](examples/races/offline.toml) configs also run locally;
 no server is needed. Offline play supports one local player using keyboard and/or controller.
@@ -208,8 +209,9 @@ A winner or draw freezes cars, AI, and race state. Driving controls and engine/
 surface loops stop while the result remains visible. Online races disable driving
 only after the result is confirmed (and server-verified in authoritative mode);
 network delivery continues so all clients can finish reconciling. The end screen
-shows the confirmed final standings, including nicknames and finish/waste status;
-use the mouse wheel to scroll larger rosters. Human opponents have fading
+shows the confirmed final standings, including human nicknames and finish/waste
+status. Unique bot models use their car name; bots sharing a model keep their
+distinct labels. Use the mouse wheel to scroll larger rosters. Human opponents have fading
 nameplates with paint-color accents; bots only show them when another bot uses
 the same car model. Navigation, spectating and winner messages use the
 same shared names. After your car

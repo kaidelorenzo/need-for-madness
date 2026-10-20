@@ -59,7 +59,9 @@ impl StuntMemory {
         }
         if self.maneuver.is_none()
             && !self.attempted
-            && ctx.me.power < f32::from(config.power_below)
+            && (ctx.me.power < f32::from(config.power_below)
+                || (config.reserve_below_ms > 0
+                    && ctx.me.power_reserve_seconds * 1000.0 < f32::from(config.reserve_below_ms)))
             && height >= f64::from(config.min_height)
             && airtime_ms > f64::from(config.maneuver_ms) + f64::from(config.landing_margin_ms)
         {

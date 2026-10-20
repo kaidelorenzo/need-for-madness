@@ -1,5 +1,5 @@
 //! Disposable in-race result presentation derived from authoritative snapshots.
-use crate::race::Race;
+use crate::race::{Race, RaceSettings};
 use bevy::{color::Alpha, prelude::*};
 use nfm_sim::{
     definition::RaceDefinition,
@@ -44,7 +44,13 @@ enum ResultState {
     },
 }
 impl ResultState {
-    fn update(&mut self, key: ResultKey, snapshot: &Snapshot, definition: &RaceDefinition) -> bool {
+    fn update(
+        &mut self,
+        key: ResultKey,
+        snapshot: &Snapshot,
+        definition: &RaceDefinition,
+        cars: &[String],
+    ) -> bool {
         let finished = snapshot.race.outcome.is_finished();
         let round = snapshot.race.restart.round;
         let unchanged = match self {
@@ -63,13 +69,13 @@ impl ResultState {
         if unchanged {
             return false;
         }
-        let message = message(key, snapshot.cars.len(), definition);
+        let message = message(key, snapshot.cars.len(), definition, cars);
         *self = if finished {
             Self::GameOver {
                 round,
                 key,
                 message,
-                standings: super::standings::classification(snapshot, definition),
+                standings: super::standings::classification(snapshot, definition, cars),
             }
         } else {
             Self::Active {
@@ -171,6 +177,7 @@ pub(super) fn prepare(commands: &mut Commands) {
 
 pub(super) fn animate(
     race: Res<Race>,
+    roster: Option<Res<RaceSettings>>,
     time: Res<Time>,
     mut overlays: OverlayQuery,
     mut titles: TitleQuery,
@@ -191,7 +198,14 @@ pub(super) fn animate(
     let Ok((mut detail, mut detail_color)) = details.single_mut() else {
         return;
     };
-    if overlay.state.update(key, snapshot, &race.definition) {
+    if overlay.state.update(
+        key,
+        snapshot,
+        &race.definition,
+        roster
+            .as_ref()
+            .map_or(&[], |settings| settings.options.cars.as_slice()),
+    ) {
         overlay.elapsed = 0.0;
         let message = overlay
             .state
@@ -274,6 +288,7 @@ fn message(
     key: ResultKey,
     cars: usize,
     definition: &nfm_sim::definition::RaceDefinition,
+    car_keys: &[String],
 ) -> ResultMessage {
     let (title, detail, accent) = match key {
         ResultKey::Victory(Victory::Race) => (
@@ -293,7 +308,10 @@ fn message(
         ),
         ResultKey::Wasted(Outcome::Won { player, by }) => (
             "WASTED",
-            winner_detail(definition.label(player), by),
+            winner_detail(
+                super::identity::roster_label(definition, usize::from(player.0), car_keys),
+                by,
+            ),
             Color::srgb(1.0, 0.16, 0.08),
         ),
         ResultKey::Wasted(Outcome::Racing) => (
@@ -308,7 +326,10 @@ fn message(
         ),
         ResultKey::OpponentWon(player, by) => (
             "RACE OVER",
-            winner_detail(definition.label(player), by),
+            winner_detail(
+                super::identity::roster_label(definition, usize::from(player.0), car_keys),
+                by,
+            ),
             Color::srgb(1.0, 0.48, 0.12),
         ),
         ResultKey::Draw => (
@@ -346,10 +367,10 @@ mod tests {
         let mut snapshot = nfm_sim::race::Simulation::from_definition(&definition).snapshot();
         let key = ResultKey::Wasted(Outcome::Racing);
         let mut state = ResultState::default();
-        assert!(state.update(key, &snapshot, &definition));
-        assert!(!state.update(key, &snapshot, &definition));
+        assert!(state.update(key, &snapshot, &definition, &[]));
+        assert!(!state.update(key, &snapshot, &definition, &[]));
         snapshot.race.restart.round += 1;
-        assert!(state.update(key, &snapshot, &definition));
+        assert!(state.update(key, &snapshot, &definition, &[]));
     }
 
     #[test]
@@ -362,13 +383,13 @@ mod tests {
         };
         let key = ResultKey::Victory(Victory::Race);
         let mut result = ResultOverlay::default();
-        assert!(result.state.update(key, &snapshot, &definition));
+        assert!(result.state.update(key, &snapshot, &definition, &[]));
         let text = result.standings().unwrap().1.as_ptr();
         snapshot.frame += 1;
-        assert!(!result.state.update(key, &snapshot, &definition));
+        assert!(!result.state.update(key, &snapshot, &definition, &[]));
         assert_eq!(result.standings().unwrap().1.as_ptr(), text);
         snapshot.race.restart.round += 1;
-        assert!(result.state.update(key, &snapshot, &definition));
+        assert!(result.state.update(key, &snapshot, &definition, &[]));
         assert_eq!(result.standings().unwrap().0, 1);
         result.state = ResultState::Racing;
         assert!(result.standings().is_none());
@@ -407,7 +428,8 @@ mod tests {
                 2,
                 &nfm_sim::definition::RaceDefinition::practice(
                     nfm_sim::roster::PlayerCount::new(2).unwrap()
-                )
+                ),
+                &[],
             )
             .detail,
             "Player 2 is the last car running."
