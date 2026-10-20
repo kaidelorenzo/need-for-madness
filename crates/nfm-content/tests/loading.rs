@@ -40,9 +40,9 @@ fn stage_26_ramp_launch_without_tricks_preserves_recorded_velocities() {
         "ramp launch vertical velocity: 20 Hz {coarse_vertical}, 120 Hz {high_vertical}"
     );
     // Java's partial-support speed reconciliation remains intentionally intact.
-    // Protocol 32 corrects the reconstruction endpoint; record the resulting
+    // Protocol 33 applies compression directly; record the resulting
     // rate-dependent launch without promising cross-rate parity.
-    for (actual, recorded) in [(coarse_forward, 176.79991), (high_forward, 203.50241)] {
+    for (actual, recorded) in [(coarse_forward, 165.68068), (high_forward, 162.79083)] {
         assert!(
             (actual - recorded).abs() < 0.01,
             "ramp launch forward velocity: {actual}, recorded {recorded}"

@@ -87,9 +87,9 @@ fn canonical_replay_fingerprint() {
     }
     assert_eq!(
         simulation.snapshot().digest(),
-        // Protocol 32 includes final contact alignment in the reconstruction offset.
+        // Protocol 33 applies compression directly and time-scales only minimum drift.
         // Fingerprint v10 encoding is unchanged.
-        17_686_789_429_235_285_815,
+        13_296_761_986_790_415_178,
         "canonical replay changed"
     );
 }

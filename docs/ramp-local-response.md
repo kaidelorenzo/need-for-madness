@@ -344,7 +344,7 @@ stays level on the floor. The report samples every actual update for two authore
 intervals (96.364 ms), clipping only the final measurement step. `source` is the
 original-rule Rust path, not a new Java fixture.
 
-At the end of this short window, the production solver gives:
+At the end of this short window, the protocol 32 solver gave:
 
 | Clock | Pitch | Front/rear vertical velocity difference |
 | --- | ---: | ---: |
@@ -410,3 +410,34 @@ rate conversions. A further model needs to account for the wheel-pair deformatio
 and its velocity/reconstruction feedback together, while retaining the source's
 non-geometric angular response. Neither immediate geometric alignment nor a
 multiplier fitted to the final pitch is justified by these checks.
+
+
+## Protocol 33 playtesting baseline
+
+The agreed baseline keeps Java's compression calculation, integer narrowing,
+strongest-pair selection, velocity-derived signs and inversion handling.
+Compression-derived rotation is applied directly on every simulation tick.
+Only the fixed one-degree fallback is scaled by elapsed time. Candidates retain
+which branch produced them: a compression candidate narrowed to one degree must
+not accidentally receive the fallback's time scaling. Pair selection uses the
+original magnitudes before that conversion.
+
+No slope-force, grip, restitution, ground-snap, support-transition or
+reconstruction rules change here. The exact source-step behavior and all 35 Java
+reference groups remain unchanged. Protocol 33 prevents mixing this simulation
+with the previous network version; the fingerprint encoding stays at v10.
+Trajectory recordings and the canonical replay digest are updated deliberately.
+The full-jump test now allows landing anywhere within its existing eight-second
+simulation window, rather than requiring the previous baseline's 4.5–5.5-second
+landing times at every rate.
+
+The small incline report now reaches 29.96 degrees at 20 Hz and 29.62 degrees
+at 120 Hz after 96 ms, versus the source's 30 degrees. This is an observation,
+not a new acceptance target or proof of equivalent contact response. Position,
+wheel velocities and full-jump behavior still vary. Further tuning should follow
+playtesting for meaningful handling problems, while simulation tests continue
+to check settling, finite state, source behavior and deterministic rollback.
+
+One existing gameplay regression is left visible: `expanded_driver_finishes_stage_26`
+does not finish at 120 Hz within its ten-minute limit under the new handling.
+The assertion remains enabled; AI tuning is not bundled into this physics baseline.

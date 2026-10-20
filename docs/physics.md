@@ -117,13 +117,17 @@ is converted from the source's per-update probability to an equal elapsed-time
 rate, while dependent random draws remain on the deterministic rollback stream.
 There is no separate legacy event clock. Stunt travel,
 landing/capsize/destruction timers, power decay, contact stabilization, motion
-heading, and chassis alignment advance from elapsed time every tick.
+heading, and minimum chassis drift advance from elapsed time every tick.
 Chassis alignment uses Java's wheel-compression/velocity rule for every contact
 kind, including ramps, walls, flat ground, and unsupported flight. Candidate
 angles retain Java's narrowing before strongest-pair selection. The separate
-configured-step adapter scales the selected increment by elapsed time; the
-source-step path retains the original arithmetic. This angular time conversion
-still needs qualification because the candidate depends on projected geometry.
+configured-step adapter applies the compression-derived correction directly;
+only the fixed one-degree fallback is scaled by elapsed time. Selection still
+uses the original candidate magnitudes, before adapting the selected fallback.
+The source-step path retains the original arithmetic. This is the protocol 33
+playtesting baseline: different trajectories across rates do not by themselves
+justify additional contact laws or compensation. Gameplay evidence will guide
+further adjustments.
 The former geometric ramp/wall fitting branch has been removed rather than
 retuned. `legacy_physics/chassis.rs` keeps the mapped Java calculations beside
 reconstruction.

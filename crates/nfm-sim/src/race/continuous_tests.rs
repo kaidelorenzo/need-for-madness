@@ -285,8 +285,8 @@ fn fixed_speed_ramp_launch_preserves_recorded_handling() {
     // partial-contact transitions just to make the trajectories agree.
     assert_eq!(launches.len(), 2, "both simulations must leave the ramp");
     let recorded = [
-        [-654.16156, 9_702.632, 4.150_944_7, -19.661_427, 190.04631],
-        [-675.7781, 9_644.707, 13.144_644, -47.345_486, 183.9162],
+        [-665.0329, 9_701.765, 7.962_264, -39.243, 185.529_68],
+        [-668.798_65, 9_644.382, 5.729_555, -44.807_58, 182.651_23],
     ];
     for (actual, expected) in launches.into_iter().zip(recorded) {
         for (value, baseline) in actual.into_iter().zip(expected) {

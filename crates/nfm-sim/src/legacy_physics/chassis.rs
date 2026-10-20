@@ -83,14 +83,37 @@ fn drift(geometry: Geometry, orientation: Orientation, grat: i32, inverted: bool
     reconstruct(geometry, grat, orientation, inverted, &x, &y, &z)
 }
 
+/// Keep a deformation correction distinct from Java's fixed per-update drift.
+/// Selection uses the original candidate before adapting only the drift by time.
+#[derive(Clone, Copy)]
+pub(super) enum Alignment {
+    Compression(f32),
+    Drift(f32),
+}
+
+impl Alignment {
+    fn degrees(self) -> f32 {
+        match self {
+            Self::Compression(angle) | Self::Drift(angle) => angle,
+        }
+    }
+
+    pub(super) fn increment(self, dt: f32) -> f32 {
+        match self {
+            Self::Compression(angle) => angle,
+            Self::Drift(angle) => angle * dt,
+        }
+    }
+}
+
 /// Original Mad.drive compression/minimum-degree candidates, shared by gameplay
-/// and source checks. The caller scales the selected angular increment by time.
+/// and source checks. Only the fixed minimum drift is scaled by elapsed time.
 /// [Java calculation](https://github.com/catb0t/need-for-madness-source/blob/f0874f99c6630085da1d57a51874f68a712a8908/Mad.java#L1270).
 pub(super) fn source_alignment(
     geometry: Geometry,
     vertical_velocity: [f32; 4],
     points: [[f32; 4]; 3],
-) -> (f32, f32) {
+) -> (Alignment, Alignment) {
     let [x, y, z] = points;
     let pitch_a = wheel_angle(
         vertical_velocity[2],
@@ -132,12 +155,12 @@ pub(super) fn source_alignment(
         3,
         geometry.keyx,
     );
-    let pitch = if pitch_b.abs() > pitch_a.abs() {
+    let pitch = if pitch_b.degrees().abs() > pitch_a.degrees().abs() {
         pitch_b
     } else {
         pitch_a
     };
-    let roll = if roll_b.abs() > roll_a.abs() {
+    let roll = if roll_b.degrees().abs() > roll_a.degrees().abs() {
         roll_b
     } else {
         roll_a
@@ -160,9 +183,9 @@ fn wheel_angle(
     i: usize,
     j: usize,
     key: [i32; 4],
-) -> f32 {
+) -> Alignment {
     if a == b {
-        return 0.0;
+        return Alignment::Drift(0.0);
     }
     let sign = if a < b { -1 } else { 1 };
     let dx = x[i] - x[j];
@@ -171,11 +194,13 @@ fn wheel_angle(
     let ratio =
         libm::sqrt(f64::from(dz * dz + dy * dy + dx * dx)) / f64::from(key[i].abs() + key[j].abs());
     if ratio >= 0.9998 {
-        sign as f32
+        Alignment::Drift(sign as f32)
     } else {
         // Java narrows the double candidate directly, before selecting the
         // strongest pair. An intermediate float can round across an integer.
-        (libm::acos(ratio) / 0.017_453_292_519_943_295 * f64::from(sign)) as i32 as f32
+        Alignment::Compression(
+            (libm::acos(ratio) / 0.017_453_292_519_943_295 * f64::from(sign)) as i32 as f32,
+        )
     }
 }
 
@@ -192,5 +217,31 @@ pub(super) fn rot(a: &mut [f32; 4], b: &mut [f32; 4], x: f32, y: f32, angle: f32
             a[k] = x + ((n5 - x) * cos(angle) - (n6 - y) * sin(angle));
             b[k] = y + ((n5 - x) * sin(angle) + (n6 - y) * cos(angle));
         }
+    }
+}
+
+#[cfg(test)]
+mod tests {
+    use super::*;
+
+    #[test]
+    fn compression_and_minimum_drift_remain_distinct_even_at_one_degree() {
+        let x = [0.0; 4];
+        let y = [0.0; 4];
+        let compressed = [99.965_73, 0.0, -99.965_73, 0.0];
+        let rigid = [100.0, 0.0, -100.0, 0.0];
+        let key = [100, 100, -100, -100];
+        for (a, b, sign) in [(1.0, 0.0, 1.0), (0.0, 1.0, -1.0)] {
+            let correction = wheel_angle(a, b, &x, &y, &compressed, 0, 2, key);
+            let drift = wheel_angle(a, b, &x, &y, &rigid, 0, 2, key);
+            for dt in [0.1, 0.5, 1.0, 1.1] {
+                assert!((correction.increment(dt) - sign).abs() < f32::EPSILON);
+                assert!((drift.increment(dt) - sign * dt).abs() < f32::EPSILON);
+            }
+        }
+        assert_eq!(
+            wheel_angle(1.0, 1.0, &x, &y, &compressed, 0, 2, key).increment(0.1),
+            0.0
+        );
     }
 }
