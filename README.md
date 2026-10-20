@@ -284,19 +284,31 @@ lock or letterboxing. The perspective camera adapts to the current window size.
 A single persistent 3D camera renders the menu, race, and UI, sharing the final
 output pass. It survives track changes and race startup. In undersized windows,
 its render layers hide world geometry while its UI pass shows the size warning.
-The scene retains 4x MSAA, native window resolution, and HDR lighting.
+The scene retains 4x MSAA and native window resolution. Floating-point HDR
+lighting with AgX tonemapping is enabled by default; set
+`client.display.hdr = false` to use the faster LDR target while retaining PBR,
+shadows, fog, and MSAA. This controls the internal render target independently
+of whether the monitor supports HDR output.
 Immutable wheel geometry and car materials are shared across cars and previews.
 Each wheel uses a tire mesh and a combined cap/spoke mesh; enclosed hub geometry
 is omitted. Body meshes remain per car so damage and repair stay independent.
+Opaque static track geometry is baked into 64-meter material chunks, reducing
+render-item preparation while retaining useful frustum culling. Transparent and
+animated surfaces stay separate for correct sorting and visibility changes.
+Only cars submit useful directional-shadow caster draws. Static track geometry,
+synthetic ground, effects, and the distant mountain backdrop still receive
+lighting and shadows without being redrawn into the two nearby car-shadow
+cascades.
+The Wayland client uses tear-free mailbox presentation so a newly completed
+frame replaces stale queued work instead of blocking behind FIFO presentation.
 HUD components are updated only when their displayed values change, avoiding
 unnecessary text layout and visibility updates.
 A persistent top-right counter shows smoothed render FPS and frame time in
 milliseconds, refreshed ten times per second in the menu and during races.
-Rendering uses FIFO VSync with Bevy/wgpu's default maximum frame latency of two,
-allowing CPU and GPU work to overlap. A limit of one can serialize them and miss
-refresh deadlines even when individual GPU passes are inexpensive. Physics
-retains its independently configured tick rate. FreeSync/variable refresh depends
-on monitor, driver, and desktop support and settings.
+Rendering uses Mailbox presentation with Bevy/wgpu's default maximum frame
+latency of two, allowing CPU and GPU work to overlap. Physics retains its
+independently configured tick rate. FreeSync/variable refresh depends on monitor,
+driver, and desktop support and settings.
 `F11` toggles borderless fullscreen on the current monitor at its desktop
 resolution. Initial fullscreen uses the primary monitor. Settings are local to
 each client:
@@ -306,6 +318,7 @@ each client:
 width = 1280
 height = 720
 fullscreen = false
+hdr = true # Set false for the faster LDR target.
 camera_view = "chase" # "chase", "orbit", or "trackside"; V cycles at runtime.
 ```
 
@@ -583,86 +596,6 @@ and asserts its final result. Run the same suite on each target platform in debu
 and release builds when checking cross-platform behavior.
 
 ## Development
-
-To investigate rendering costs on the machine running the game, enable Bevy's
-render diagnostics:
-
-```sh
-RUST_LOG=info,nfm_game::display::performance=debug cargo run --locked --release -p nfm-game
-```
-
-This also logs `Frame phase timing` summaries (mean, p95, maximum) every two
-seconds. `main_schedules` covers the main application schedules, including the
-nested `fixed_loop`, `update`, and `post_update` regions. `render_schedule` covers
-the render-world schedule, including `surface_prepare` (surface acquisition and
-preparation, which may block). `graph_encode` covers the root render graph up to
-submission, `graph_submit` brackets its command-buffer submission set, and
-`render_finalize` covers the tail after the graph's finish set through presentation
-and screenshot collection. These brackets include scheduling overhead; the submit
-bracket may include driver waits, and finalization also includes an extra
-readback/screenshot command submission. `frame_interval` measures time between
-main frames, including time outside these regions such as event-loop and renderer
-coordination.
-These are wall-clock measurements, not CPU utilization; nested regions and the
-main/render threads must not be summed. Asset extraction between the main and
-render worlds is outside `render_schedule`. Ignore startup/shader warmup spikes.
-
-The six slowest recent render spans are logged separately, with CPU
-command-encoding and GPU times in milliseconds. GPU timings require backend
-support (Vulkan/DX12); other backends may supply only CPU timings. Spans can nest,
-so their times must not be added together. These are render-pass timings, not
-total CPU frame time. Profiling adds query/readback overhead and is disabled
-without that debug log filter. To collect wall-clock phases without GPU queries
-and readbacks, use `RUST_LOG=info,nfm_game::display::performance::cpu=debug` instead.
-The ordinary FPS counter stays visible either way.
-Compare the menu and race, and compare fullscreen with a smaller window to check
-whether pixel cost is the limiting factor before changing render quality.
-
-
-For a comparison without game assets, simulation, audio, or networking:
-
-```sh
-cargo run --locked --release -p nfm-game --example render_baseline
-```
-
-The scene uses the game's HDR/AgX, 4x MSAA, exposure, and directional-shadow
-settings. It displays mean FPS and mean/p95 frame intervals, also logged every
-two seconds. Keep the window focused. F10 maximizes, F11 switches fullscreen,
-and F6 cycles the **requested** presentation mode: FIFO, Mailbox, AutoNoVsync.
-Resizing, focus changes, and presentation changes discard prior samples and
-allow a one-second settling period. Allow shader compilation to finish before
-comparing results. Compare physical dimensions printed in the log; GNOME can
-make maximized windows slightly smaller than fullscreen, so they are not an
-exact equal-resolution comparison. Use the same dimensions, scale, and camera
-view when comparing runs.
-
-F6 is also available in the actual game **only when the CPU profiling log filter
-is enabled**. The FPS counter then shows `F6 | requested: Fifo` (or the selected
-mode), so a key press is visible even when FPS does not change. It changes
-presentation for that run without saving a preference.
-Compare the same race/camera before and after switching, letting the surface
-settle before collecting logs. Normal game launches retain FIFO VSync.
-
-Mailbox replaces queued frames without tearing. AutoNoVsync prefers Immediate,
-then Mailbox, then FIFO; it does **not** guarantee an uncapped frame rate, and the
-compositor can still pace presentation. Bevy logs explicit-mode fallbacks when
-available. A lack of improvement therefore does not alone rule out presentation
-pacing. To isolate render-thread coordination, repeat the baseline with:
-
-```sh
-cargo run --locked --release -p nfm-game --example render_baseline -- --no-pipelining
-```
-
-Wayland frame callbacks signal a suitable time to draw, rather than a precise
-GPU submission deadline. They differ from presentation feedback (when a frame
-was displayed) and swapchain acquisition (when a buffer can be reused). In the
-pinned Bevy 0.20 renderer, `ExtractedWindow::present` still has a TODO to call
-winit's `pre_present_notify`, which requests the Wayland callback. We cannot
-assume continuous Bevy rendering is paced by those callbacks. Calling the method
-from an arbitrary main-world update would not place it at the actual presentation
-boundary, especially with pipelined rendering; the baseline does not add such a
-workaround or impose a fixed frame limiter.
-
 
 Development builds optimize workspace code at level 1 and dependencies at level 2,
 so ordinary `cargo run` is suitable for interactive development. For performance

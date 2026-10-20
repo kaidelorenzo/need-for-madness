@@ -23,7 +23,6 @@ pub(super) fn window_mode(fullscreen: bool, monitor: MonitorSelection) -> Window
 pub(super) struct DisplayPlugin;
 impl Plugin for DisplayPlugin {
     fn build(&self, app: &mut App) {
-        performance::configure_profiling(app);
         app.add_plugins(bevy::diagnostic::FrameTimeDiagnosticsPlugin::default())
             .add_systems(Startup, (setup, performance::setup))
             .add_systems(

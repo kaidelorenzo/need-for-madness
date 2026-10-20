@@ -76,6 +76,8 @@ pub struct Display {
     pub width: u32,
     pub height: u32,
     pub fullscreen: bool,
+    /// Use a floating-point scene target with a display tonemapping pass.
+    pub hdr: bool,
     pub camera_view: CameraView,
 }
 impl Default for Display {
@@ -84,6 +86,7 @@ impl Default for Display {
             width: 1280,
             height: 720,
             fullscreen: false,
+            hdr: true,
             camera_view: CameraView::default(),
         }
     }

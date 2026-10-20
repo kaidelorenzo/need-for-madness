@@ -58,13 +58,22 @@ pub(super) fn spawn(
                 Visibility::default(),
             ))
             .with_children(|beacon| {
-                beacon.spawn((Mesh3d(ring_mesh.clone()), MeshMaterial3d(material.clone())));
-                beacon.spawn((Mesh3d(arc_mesh), MeshMaterial3d(material.clone())));
+                beacon.spawn((
+                    Mesh3d(ring_mesh.clone()),
+                    MeshMaterial3d(material.clone()),
+                    bevy::light::NotShadowCaster,
+                ));
+                beacon.spawn((
+                    Mesh3d(arc_mesh),
+                    MeshMaterial3d(material.clone()),
+                    bevy::light::NotShadowCaster,
+                ));
                 for quarter in 0..4 {
                     let angle = quarter as f32 * std::f32::consts::FRAC_PI_2;
                     beacon.spawn((
                         Mesh3d(node_mesh.clone()),
                         MeshMaterial3d(material.clone()),
+                        bevy::light::NotShadowCaster,
                         Transform::from_xyz(angle.cos() * 6.0, 0.0, angle.sin() * 6.0),
                     ));
                 }

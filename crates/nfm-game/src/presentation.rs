@@ -63,6 +63,24 @@ fn pose_rotation(pose: nfm_sim::world::WorldPose) -> Quat {
 }
 
 pub(super) struct PresentationPlugin;
+
+#[derive(Resource)]
+pub(super) struct RenderingSettings {
+    hdr: bool,
+}
+
+impl RenderingSettings {
+    pub(super) const fn new(hdr: bool) -> Self {
+        Self { hdr }
+    }
+}
+
+impl Default for RenderingSettings {
+    fn default() -> Self {
+        Self::new(true)
+    }
+}
+
 impl Plugin for PresentationPlugin {
     fn build(&self, app: &mut App) {
         app.init_resource::<crate::input::ControllerInput>();
@@ -72,20 +90,27 @@ impl Plugin for PresentationPlugin {
         app.init_resource::<effects::EffectObserver>();
         app.init_resource::<network::DisplayOptions>();
         app.init_resource::<NavigationSettings>();
+        app.init_resource::<RenderingSettings>();
         app.add_systems(Startup, initialize_camera);
         app.add_systems(
             Update,
+            setup
+                .run_if(resource_added::<Race>)
+                .after(RaceSystems::Load),
+        );
+        app.add_systems(
+            Update,
             (
-                setup.run_if(resource_added::<Race>),
-                sync_cars,
-                nameplates::spawn.run_if(resource_added::<Race>),
-                present,
-                effects::emit,
-                effects::animate,
+                (
+                    sync_cars,
+                    nameplates::spawn.run_if(resource_added::<Race>),
+                    present,
+                )
+                    .chain(),
+                (effects::emit, effects::animate).chain(),
                 animate_finish_overlays,
                 result::animate,
-                camera::controls,
-                camera::update,
+                (camera::controls, camera::update).chain().after(present),
                 standings::update,
                 power::update,
                 network::toggle,
@@ -93,7 +118,7 @@ impl Plugin for PresentationPlugin {
                 countdown_hud,
                 exit,
             )
-                .chain()
+                .after(setup)
                 .after(RaceSystems::Load)
                 .run_if(resource_exists::<Race>),
         );
@@ -284,15 +309,24 @@ pub(super) fn spawn_world_with_geometry(
                     shadow_maps_enabled: true,
                     ..default()
                 },
+                // Only nearby cars cast dynamic shadows. Two cascades retain
+                // crisp road contact without rendering four mostly empty maps.
+                bevy::light::CascadeShadowConfigBuilder {
+                    num_cascades: 2,
+                    maximum_distance: 80.0,
+                    first_cascade_far_bound: 16.0,
+                    ..default()
+                }
+                .build(),
                 Transform::from_xyz(-40.0, 80.0, 30.0).looking_at(Vec3::ZERO, Vec3::Y),
             ));
         })
         .id()
 }
 
-fn initialize_camera(mut commands: Commands) {
+fn initialize_camera(mut commands: Commands, rendering: Res<RenderingSettings>) {
     // Camera lifetime belongs to the application, not to any preview or race scene.
-    spawn_camera(&mut commands, &Track::default());
+    spawn_camera(&mut commands, &Track::default(), rendering.hdr);
 }
 pub(super) fn configure_camera(commands: &mut Commands, camera: Entity, track: &Track) {
     let sky = nfm_sim::scenery::snapped_color(track.sky, track.scenery.color_snap);
@@ -306,32 +340,37 @@ pub(super) fn configure_camera(commands: &mut Commands, camera: Entity, track: &
         Projection::Perspective(PerspectiveProjection::default()),
     ));
 }
-fn spawn_camera(commands: &mut Commands, track: &Track) -> Entity {
+fn spawn_camera(commands: &mut Commands, track: &Track, hdr: bool) -> Entity {
     let sky = nfm_sim::scenery::snapped_color(track.sky, track.scenery.color_snap);
-    commands
-        .spawn((
-            Camera3d::default(),
-            IsDefaultUiCamera,
-            bevy::camera::visibility::RenderLayers::default(),
-            Msaa::Sample4,
+    let mut camera = commands.spawn((
+        Camera3d::default(),
+        IsDefaultUiCamera,
+        bevy::camera::visibility::RenderLayers::default(),
+        Msaa::Sample4,
+        // Apply the same photographic exposure in both paths. LDR clips only
+        // highlights outside its target range instead of changing all lighting.
+        Exposure::OVERCAST,
+        // Sky-tinted fill keeps shadow detail visible at the outdoor exposure.
+        AmbientLight {
+            color: Color::srgb_u8(sky[0], sky[1], sky[2]),
+            brightness: 3000.0,
+            ..default()
+        },
+        stage_fog(track),
+        RaceCamera::default(),
+        bevy::audio::SpatialListener::new(0.4),
+        ImpactShake::default(),
+        Transform::from_xyz(-3.0, 6.0, -12.0).looking_at(Vec3::ZERO, Vec3::Y),
+    ));
+    if hdr {
+        camera.insert((
             // Keep scene lighting in a floating-point target until the display transform.
             Hdr,
             Tonemapping::AgX,
-            Exposure::OVERCAST,
             DebandDither::Enabled,
-            // Sky-tinted fill keeps shadow detail visible at the outdoor exposure.
-            AmbientLight {
-                color: Color::srgb_u8(sky[0], sky[1], sky[2]),
-                brightness: 3000.0,
-                ..default()
-            },
-            stage_fog(track),
-            RaceCamera::default(),
-            bevy::audio::SpatialListener::new(0.4),
-            ImpactShake::default(),
-            Transform::from_xyz(-3.0, 6.0, -12.0).looking_at(Vec3::ZERO, Vec3::Y),
-        ))
-        .id()
+        ));
+    }
+    camera.id()
 }
 
 fn spawn_clouds(
@@ -435,6 +474,9 @@ fn spawn_track(
     commands.spawn((
         Mesh3d(cube.clone()),
         MeshMaterial3d(ground),
+        // The enclosing ground receives shadows but never contributes a
+        // visible one from the above-ground gameplay camera.
+        bevy::light::NotShadowCaster,
         Transform::from_xyz(-40.0, -0.5, -80.0).with_scale(Vec3::new(800.0, 1.0, 800.0)),
     ));
     for (x, z, w, l) in [
@@ -446,6 +488,7 @@ fn spawn_track(
         commands.spawn((
             Mesh3d(cube.clone()),
             MeshMaterial3d(road.clone()),
+            bevy::light::NotShadowCaster,
             Transform::from_xyz(x, 0.01, z).with_scale(Vec3::new(w, 0.02, l)),
         ));
     }
@@ -459,6 +502,7 @@ fn spawn_track(
                 } else {
                     red.clone()
                 }),
+                bevy::light::NotShadowCaster,
                 Transform::from_xyz(x, 0.04, z).with_scale(Vec3::new(0.45, 0.06, 2.5)),
             ));
         }
@@ -468,6 +512,7 @@ fn spawn_track(
     commands.spawn((
         Mesh3d(cube.clone()),
         MeshMaterial3d(paint.clone()),
+        bevy::light::NotShadowCaster,
         Transform::from_xyz(0.0, 4.5, -80.0)
             .with_rotation(Quat::from_rotation_x(ramp_angle))
             .with_scale(Vec3::new(20.0, 0.25, 30.0)),
@@ -1769,6 +1814,9 @@ fn spawn_mountains(
     commands.spawn((
         OverviewScenery,
         Mesh3d(meshes.add(mesh)),
+        // The ridge backdrop is outside gameplay and should not enter every
+        // moving-camera shadow cascade.
+        bevy::light::NotShadowCaster,
         MeshMaterial3d(materials.add(StandardMaterial {
             base_color: Color::WHITE,
             perceptual_roughness: 1.0,
@@ -1814,6 +1862,23 @@ mod tests {
         let (msaa, default_ui) = cameras.single(app.world()).unwrap();
         assert_eq!(*msaa, bevy::prelude::Msaa::Sample4);
         assert!(default_ui);
+    }
+
+    #[test]
+    fn ldr_camera_keeps_pbr_exposure_without_hdr_postprocessing() {
+        let mut app = bevy::prelude::App::new();
+        app.insert_resource(super::RenderingSettings::new(false));
+        app.add_plugins((bevy::prelude::MinimalPlugins, super::PresentationPlugin));
+        app.update();
+        let mut cameras = app.world_mut().query_filtered::<(
+            bevy::prelude::Has<bevy::camera::Hdr>,
+            bevy::prelude::Has<bevy::camera::Exposure>,
+            bevy::prelude::Has<bevy::core_pipeline::tonemapping::Tonemapping>,
+        ), bevy::prelude::With<bevy::prelude::Camera3d>>();
+        let (hdr, exposure, tonemapping) = cameras.single(app.world()).unwrap();
+        assert!(!hdr);
+        assert!(exposure);
+        assert!(!tonemapping);
     }
 
     #[test]

@@ -46,8 +46,9 @@ fn main() -> Result<AppExit, Box<dyn std::error::Error>> {
             title: "Need for Madness".into(),
             resolution: (display.width, display.height).into(),
             mode: display::window_mode(display.fullscreen, bevy::window::MonitorSelection::Primary),
-            // Tear-free presentation paced by the display, independent of physics.
-            present_mode: bevy::window::PresentMode::Fifo,
+            // Tear-free latest-frame presentation avoids FIFO queue stalls on
+            // the Wayland/Vulkan renderer while remaining independent of physics.
+            present_mode: bevy::window::PresentMode::Mailbox,
             // Keep Bevy/wgpu's default frame latency of two so CPU and GPU
             // work can overlap. A limit of one can serialize them.
             ..default()
@@ -57,6 +58,7 @@ fn main() -> Result<AppExit, Box<dyn std::error::Error>> {
     .insert_resource(race::LocalPlayer(player))
     .insert_resource(presentation::NavigationSettings::new(navigation))
     .insert_resource(presentation::CameraSettings::new(display.camera_view))
+    .insert_resource(presentation::RenderingSettings::new(display.hdr))
     .add_plugins((
         content::ContentPlugin,
         race::RacePlugin { launch, assets },

@@ -22,6 +22,81 @@ struct ObjectGeometry {
     finish: Option<usize>,
     checkpoint_index: Option<usize>,
 }
+
+/// Keep static draw preparation bounded without turning the entire stage into
+/// one mesh that remains visible whenever any small part enters the frustum.
+const CHUNK_SIZE: f32 = 64.0;
+
+#[derive(Clone, Copy, Debug, PartialEq, Eq, PartialOrd, Ord)]
+struct BatchKey {
+    cell: [i32; 2],
+    material: usize,
+    overview_scenery: bool,
+}
+
+impl BatchKey {
+    #[allow(clippy::cast_possible_truncation)] // Authored stages are far inside i32 world cells.
+    fn new(position: Vec3, material: usize, overview_scenery: bool) -> Self {
+        Self {
+            cell: [
+                (position.x / CHUNK_SIZE).floor() as i32,
+                (position.z / CHUNK_SIZE).floor() as i32,
+            ],
+            material,
+            overview_scenery,
+        }
+    }
+}
+
+fn add_to_batch(
+    batches: &mut std::collections::BTreeMap<BatchKey, Mesh>,
+    key: BatchKey,
+    mesh: &Mesh,
+    transform: Transform,
+) {
+    let mesh = mesh.clone().transformed_by(transform);
+    if let Some(batch) = batches.get_mut(&key) {
+        batch
+            .merge(&mesh)
+            .expect("track batch meshes use one compatible vertex layout");
+    } else {
+        batches.insert(key, mesh);
+    }
+}
+
+fn spawn_batches(
+    commands: &mut ChildSpawnerCommands,
+    meshes: &mut Assets<Mesh>,
+    materials: &[Handle<StandardMaterial>; ModelSurface::COUNT],
+    batches: std::collections::BTreeMap<BatchKey, Mesh>,
+    overview_root: Entity,
+) {
+    for (key, mesh) in batches {
+        let mut entity = commands.spawn((
+            Mesh3d(meshes.add(mesh)),
+            MeshMaterial3d(materials[key.material].clone()),
+            bevy::light::NotShadowCaster,
+        ));
+        if key.overview_scenery {
+            entity.insert(ChildOf(overview_root));
+        }
+    }
+}
+
+fn spawn_ground(
+    commands: &mut ChildSpawnerCommands,
+    meshes: &mut Assets<Mesh>,
+    materials: &mut Assets<StandardMaterial>,
+    ground: Mesh,
+) {
+    commands.spawn((
+        Mesh3d(meshes.add(ground)),
+        MeshMaterial3d(materials.add(ground_material([255; 3]))),
+        // The terrain surrounds the course and is only viewed from above.
+        bevy::light::NotShadowCaster,
+    ));
+}
+
 impl TrackGeometry {
     pub fn prepare(track: &Track) -> Self {
         let mut mesh_data = Vec::new();
@@ -102,87 +177,104 @@ impl TrackGeometry {
         materials: &mut Assets<StandardMaterial>,
         track: &Track,
     ) {
-        let handles: Vec<_> = self
-            .meshes
-            .into_iter()
-            .map(|mesh| meshes.add(mesh))
-            .collect();
+        let TrackGeometry {
+            meshes: prepared_meshes,
+            objects,
+            ground,
+        } = self;
         let surface_materials = [
             materials.add(track_material()),
             materials.add(glass_material()),
             materials.add(light_material(nfm_sim::model::LightChannel::Front)),
             materials.add(light_material(nfm_sim::model::LightChannel::Rear)),
         ];
-        let track_ground_material = materials.add(track_material());
         let checkpoint_art_material = materials.add(checkpoint_art_material());
-        for (object, geometry) in track.objects.iter().zip(self.objects) {
+        // One visibility owner keeps the menu's overview transition cheap and
+        // makes every decorative chunk inherit the same state.
+        let overview_root = commands
+            .spawn((OverviewScenery, Transform::default(), Visibility::default()))
+            .id();
+        let mut batches = std::collections::BTreeMap::new();
+        let mut loose_handles = std::collections::HashMap::new();
+        for (object, geometry) in track.objects.iter().zip(objects) {
             let position = world_position(object.position);
             let yaw = (object.yaw as f32).to_radians();
-            let object_model_semantics = object.model.semantics();
-            let mut object_entity = commands.spawn((
-                Transform::from_translation(position).with_rotation(Quat::from_rotation_y(yaw)),
-                Visibility::default(),
-            ));
-            if object.boundary || object_model_semantics.decorative {
-                object_entity.insert(OverviewScenery);
+            let transform =
+                Transform::from_translation(position).with_rotation(Quat::from_rotation_y(yaw));
+            let overview_scenery = object.boundary || object.model.semantics().decorative;
+            for (surface_index, mesh) in geometry.surfaces.into_iter().enumerate() {
+                let Some(mesh) = mesh else { continue };
+                if surface_index == ModelSurface::Glass as usize {
+                    let handle = loose_handles
+                        .entry(mesh)
+                        .or_insert_with(|| meshes.add(prepared_meshes[mesh].clone()))
+                        .clone();
+                    let mut entity = commands.spawn((
+                        Mesh3d(handle),
+                        MeshMaterial3d(surface_materials[surface_index].clone()),
+                        transform,
+                        bevy::light::NotShadowCaster,
+                    ));
+                    if overview_scenery {
+                        entity.insert(ChildOf(overview_root));
+                    }
+                } else {
+                    add_to_batch(
+                        &mut batches,
+                        BatchKey::new(position, surface_index, overview_scenery),
+                        &prepared_meshes[mesh],
+                        transform,
+                    );
+                }
             }
-            object_entity.with_children(|object| {
-                for (surface, (mesh, material)) in ModelSurface::ALL.into_iter().zip(
-                    geometry
-                        .surfaces
-                        .map(|id| id.map(|id| handles[id].clone()))
-                        .into_iter()
-                        .zip(surface_materials.clone()),
-                ) {
-                    let Some(mesh) = mesh else { continue };
-                    let mut surface_entity = object.spawn((Mesh3d(mesh), MeshMaterial3d(material)));
-                    if !object_model_semantics.casts_shadow
-                        || matches!(surface, ModelSurface::FrontLight | ModelSurface::RearLight)
-                    {
-                        surface_entity.insert(bevy::light::NotShadowCaster);
+            if let Some(mesh) = geometry.ground {
+                add_to_batch(
+                    &mut batches,
+                    BatchKey::new(position, ModelSurface::Opaque as usize, overview_scenery),
+                    &prepared_meshes[mesh],
+                    transform,
+                );
+            }
+            if let Some(mesh) = geometry.checkpoint_art {
+                let handle = loose_handles
+                    .entry(mesh)
+                    .or_insert_with(|| meshes.add(prepared_meshes[mesh].clone()))
+                    .clone();
+                for rotation in [Quat::IDENTITY, Quat::from_rotation_y(std::f32::consts::PI)] {
+                    let mut entity = commands.spawn((
+                        Mesh3d(handle.clone()),
+                        MeshMaterial3d(checkpoint_art_material.clone()),
+                        transform.mul_transform(Transform::from_rotation(rotation)),
+                        bevy::light::NotShadowCaster,
+                    ));
+                    if overview_scenery {
+                        entity.insert(ChildOf(overview_root));
                     }
                 }
-                if let Some(id) = geometry.ground {
-                    let mesh = handles[id].clone();
-                    let mut ground_entity =
-                        object.spawn((Mesh3d(mesh), MeshMaterial3d(track_ground_material.clone())));
-                    if !object_model_semantics.casts_shadow {
-                        ground_entity.insert(bevy::light::NotShadowCaster);
+            }
+            if let Some(mesh) = geometry.finish {
+                let handle = loose_handles
+                    .entry(mesh)
+                    .or_insert_with(|| meshes.add(prepared_meshes[mesh].clone()))
+                    .clone();
+                for rotation in [Quat::IDENTITY, Quat::from_rotation_y(std::f32::consts::PI)] {
+                    let mut entity = commands.spawn((
+                        FinishOverlay {
+                            checkpoint: geometry.checkpoint_index.expect("checkpoint finish mesh"),
+                        },
+                        Mesh3d(handle.clone()),
+                        MeshMaterial3d(checkpoint_art_material.clone()),
+                        transform.mul_transform(Transform::from_rotation(rotation)),
+                        bevy::light::NotShadowCaster,
+                        Visibility::Hidden,
+                    ));
+                    if overview_scenery {
+                        entity.insert(ChildOf(overview_root));
                     }
                 }
-                if let Some(id) = geometry.checkpoint_art {
-                    let mesh = handles[id].clone();
-                    for rotation in [Quat::IDENTITY, Quat::from_rotation_y(std::f32::consts::PI)] {
-                        object.spawn((
-                            Mesh3d(mesh.clone()),
-                            MeshMaterial3d(checkpoint_art_material.clone()),
-                            Transform::from_rotation(rotation),
-                            bevy::light::NotShadowCaster,
-                        ));
-                    }
-                }
-                if let Some(id) = geometry.finish {
-                    let mesh = handles[id].clone();
-                    for rotation in [Quat::IDENTITY, Quat::from_rotation_y(std::f32::consts::PI)] {
-                        object.spawn((
-                            FinishOverlay {
-                                checkpoint: geometry
-                                    .checkpoint_index
-                                    .expect("checkpoint finish mesh"),
-                            },
-                            Mesh3d(mesh.clone()),
-                            MeshMaterial3d(checkpoint_art_material.clone()),
-                            Transform::from_rotation(rotation),
-                            bevy::light::NotShadowCaster,
-                            Visibility::Hidden,
-                        ));
-                    }
-                }
-            });
+            }
         }
-        commands.spawn((
-            Mesh3d(meshes.add(self.ground)),
-            MeshMaterial3d(materials.add(ground_material([255; 3]))),
-        ));
+        spawn_batches(commands, meshes, &surface_materials, batches, overview_root);
+        spawn_ground(commands, meshes, materials, ground);
     }
 }

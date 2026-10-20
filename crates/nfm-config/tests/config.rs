@@ -364,12 +364,14 @@ fn sound_effects_are_local_configurable_presentation() {
 #[test]
 fn display_settings_accept_arbitrary_positive_window_sizes() {
     let config = Config::parse(
-        "[client.display]\nwidth = 320\nheight = 200\nfullscreen = true\ncamera_view = 'trackside'",
+        "[client.display]\nwidth = 320\nheight = 200\nfullscreen = true\nhdr = false\ncamera_view = 'trackside'",
     )
     .unwrap();
     assert_eq!(config.client.display.width, 320);
     assert_eq!(config.client.display.height, 200);
     assert!(config.client.display.fullscreen);
+    assert!(!config.client.display.hdr);
+    assert!(Config::parse("").unwrap().client.display.hdr);
     assert_eq!(
         config.client.display.camera_view,
         nfm_config::CameraView::Trackside
