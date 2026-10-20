@@ -122,6 +122,7 @@ fn report_short_ramp_rates() {
         .unwrap()
         .with_tick_hz(120)
         .unwrap();
+    report_approach_contacts(&definition);
     let windows = windows(&definition);
     println!(
         "LOCAL phase window updates hz position_error wheel_velocity_rms_error pitch_error speed_error support_diff"
@@ -152,4 +153,66 @@ fn report_short_ramp_rates() {
             println!("MEAN {updates} {hz} {position:.6} {velocity:.6} {pitch:.6} {speed:.6}");
         }
     }
+}
+
+/// Trace independent approaches as well as the shared-snapshot windows above.
+/// This exposes accumulated contact/alignment feedback which restarting from a
+/// source snapshot can hide. Samples are the first tick beyond each position;
+/// their times and positions are printed so sampling error stays visible.
+fn report_approach_contacts(definition: &RaceDefinition) {
+    println!(
+        "APPROACH clock event location seconds z pitch speed forward upward vertical_spread full_support wheel_support"
+    );
+    for hz in [None, Some(20), Some(120), Some(240)] {
+        let definition = hz.map_or_else(
+            || definition.clone(),
+            |hz| definition.clone().with_tick_hz(hz).unwrap(),
+        );
+        let mut simulation = approach(&definition);
+        let mut locations = LOCATIONS
+            .into_iter()
+            .chain([("beyond", 25_000.0)])
+            .peekable();
+        let clock = hz.map_or_else(|| "source".to_owned(), |hz| hz.to_string());
+        let rate = hz.map_or(LEGACY_UPDATES_PER_SECOND, |hz| hz as f32);
+        for tick in 1..=definition.tick_hz() * 5 {
+            let before = simulation.snapshot();
+            let before = &before.cars[0].physics;
+            let reconciling = before.mtouch && before.skid == 2;
+            let input = [Input::from_bits(Input::UP).unwrap()];
+            if hz.is_some() {
+                simulation.step(input);
+            } else {
+                simulation.step_legacy_reference(input);
+            }
+            let state = simulation.snapshot();
+            let car = &state.cars[0];
+            let seconds = tick as f32 / rate;
+            if reconciling {
+                print_contact(&clock, "reset", "-", seconds, car);
+            }
+            while let Some(&(name, z)) = locations.peek()
+                && car.body.z >= z
+            {
+                print_contact(&clock, "sample", name, seconds, car);
+                locations.next();
+            }
+            if locations.peek().is_none() {
+                break;
+            }
+        }
+        assert!(locations.peek().is_none(), "{clock} approach did not exit");
+    }
+}
+
+fn print_contact(clock: &str, event: &str, name: &str, seconds: f32, car: &CarSnapshot) {
+    let physics = &car.physics;
+    let forward = physics.scz.iter().sum::<f32>() / 4.0;
+    let upward = -physics.scy.iter().sum::<f32>() / 4.0;
+    let vertical_spread = physics.scy.into_iter().fold(f32::NEG_INFINITY, f32::max)
+        - physics.scy.into_iter().fold(f32::INFINITY, f32::min);
+    println!(
+        "APPROACH {clock} {event} {name} {seconds:.6} {:.6} {:.6} {:.6} {forward:.6} {upward:.6} {vertical_spread:.6} {} {}",
+        car.body.z, physics.pzy, physics.speed, physics.mtouch, physics.wtouch
+    );
 }

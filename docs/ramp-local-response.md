@@ -126,3 +126,82 @@ applying geometric candidate angles immediately increased short-window rotation
 errors. Reconstruction uses a small average of the tick's two orientations,
 without angular-path integration or extra inversion events. Short-window reports
 remain available for investigating the unresolved takeoff differences.
+
+## Follow-up: compression falls back to minimum rotation
+
+The protocol-31 investigation identifies a specific feedback problem on the
+steeper sections, rather than a uniform takeoff-speed multiplier. Reproduce it
+with the command above: the report now begins with `APPROACH` rows from independent
+source, 20, 120 and 240 Hz approaches. These use ordinary power decay and no trick
+input. The existing `LOCAL` rows still use protected power and identical starting
+snapshots. Position samples are the first tick beyond each landmark; the report
+prints their actual position and time. `reset` rows identify updates entered with
+full support and `skid == 2`, before Java's horizontal speed reconciliation.
+
+At 1.5 seconds into the unprotected approach, the two configured runs are almost
+at the same position, so this comparison is not an arbitrary post-ramp sample:
+
+| Observation | 20 Hz | 120 Hz |
+| --- | ---: | ---: |
+| Forward position | 24,209.30 cm | 24,207.66 cm |
+| Chassis pitch | 66.42° | 22.83° |
+| Largest minus smallest vertical wheel velocity | 23.46 | 226.09 |
+| Full support | yes | no |
+
+The source-step path also makes large pitch corrections on this section. It is
+not smooth rotation that the higher rate should reproduce point for point; the
+problem is that high-rate alignment falls behind while wheel velocities separate.
+
+Temporary instrumentation of the actual projected wheel points confirmed why.
+At 120 Hz, around z=22,938, the front/rear length ratio is 0.94268 and Java selects
+19 degrees, which the port scales to 3.29 degrees. After a few such updates, near
+z=23,081, the ratio exceeds one: the wheel pair is stretched rather than
+compressed. Java's [candidate rule](https://github.com/catb0t/need-for-madness-source/blob/f0874f99c6630085da1d57a51874f68a712a8908/Mad.java#L1274)
+then selects its signed one-degree minimum instead of an `acos` correction.
+The one-degree response accounts for 36 of the 41 instrumented ticks between
+z=22,900 and 24,500. At 120 Hz that contributes about 0.173 degrees each tick, or
+20.75 degrees per second, while the front wheel's vertical velocity becomes much
+more negative than the rear's. In the 20 Hz trace, compressed geometry continues
+to produce large corrections of both signs, including +18, -20 and +34 degrees.
+The diagnostic instrumentation was removed; the retained report exposes the
+resulting pitch, wheel-velocity spread, support and reconciliation history.
+
+This establishes a mechanism, not a complete causal proof or a new response law.
+In particular, the minimum response also operates without contact in Java; it
+must not be multiplied globally to make the ramp look right. Speed resets are
+consequences of the changed support history and remain unchanged.
+
+### Small conversion experiments
+
+All temporary runtime changes were removed after measuring the short windows,
+nine-scenario ramp report and simulation tests. No expectations were changed to
+accept them. Results below use mean 120 Hz position error over the 21 shared
+starting states; distances are centimetres.
+
+| Temporary change | After one authored update | After four authored updates |
+| --- | ---: | ---: |
+| Unchanged solver | 28.11 | 47.12 |
+| Multiply slope velocity correction by elapsed time | 25.30 | 58.32 |
+| Scale only the existing-penetration contribution by time | 25.11 | 58.56 |
+| Multiply selected rotation by square root of elapsed time | 28.86 | 52.12 |
+| Apply compressed rotation immediately; time-scale the minimum | 34.62 | 83.98 |
+| Immediate compressed rotation plus time-scaled slope correction | 32.39 | 79.05 |
+
+The plain time-scaled slope response reduces the unprotected 20/120 Hz forward
+velocity gap from about 11% to about 2%, but changes 120 Hz upward launch velocity
+from 240.85 to 167.07, versus 236.57 at 20 Hz. Its complete travel difference grows
+to roughly 16%. That is not a sound improvement. Immediate compression alone
+looks close in the single 120 Hz jump but overturns the car at 240 Hz. Combining
+it with either simple slope conversion does not resolve the local rotation
+errors; the existing-penetration combination also overturns at 120 Hz.
+
+Keeping fractional compression candidates had almost no effect on the 120 Hz
+short-window error and changed the 20 Hz approach/contact history substantially.
+It does not address the stretched-wheel fallback. Candidate narrowing therefore
+remains as in Java.
+
+The next useful change needs to address the coupling of projected wheel geometry,
+vertical response and the angular increment. A larger minimum, suppressed speed
+reset, or a multiplier chosen for one landing distance would conceal that issue.
+Qualify a simple interpretation of that coupling first; these measurements do
+not justify enabling any of the attempted replacements.
