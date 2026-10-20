@@ -299,14 +299,14 @@ Only cars submit useful directional-shadow caster draws. Static track geometry,
 synthetic ground, effects, and the distant mountain backdrop still receive
 lighting and shadows without being redrawn into the two nearby car-shadow
 cascades.
-The Wayland client uses tear-free mailbox presentation so a newly completed
-frame replaces stale queued work instead of blocking behind FIFO presentation.
+The client uses strict FIFO presentation for tear-free VSync and swapchain
+backpressure, avoiding work on frames that the display cannot show.
 HUD components are updated only when their displayed values change, avoiding
 unnecessary text layout and visibility updates.
 A persistent top-right counter shows smoothed render FPS and frame time in
 milliseconds, refreshed ten times per second in the menu and during races.
-Rendering uses Mailbox presentation with Bevy/wgpu's default maximum frame
-latency of two, allowing CPU and GPU work to overlap. Physics retains its
+Rendering uses FIFO presentation with Bevy/wgpu's default maximum frame latency
+of two, allowing CPU and GPU work to overlap. Physics retains its
 independently configured tick rate. FreeSync/variable refresh depends on monitor,
 driver, and desktop support and settings.
 `F11` toggles borderless fullscreen on the current monitor at its desktop
@@ -334,8 +334,8 @@ when moving between monitors. UI pixels are logical pixels: at 200% scaling,
 scale override or second application zoom multiplier. Larger resolutions and
 arbitrary aspect ratios depend on the display/GPU and rendering cost. VSync
 targets the display refresh rate; `race.tick_hz` remains independent.
-The renderer requests a maximum of one queued GPU frame to reduce presentation
-latency during resizing and fullscreen changes. Projected HUD elements update
+The renderer retains Bevy/wgpu's default maximum frame latency of two so CPU and
+GPU work can overlap. Projected HUD elements update
 after the camera's new dimensions and before UI layout in the same frame.
 
 To investigate fullscreen or resize delays on a particular desktop, enable

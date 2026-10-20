@@ -46,9 +46,9 @@ fn main() -> Result<AppExit, Box<dyn std::error::Error>> {
             title: "Need for Madness".into(),
             resolution: (display.width, display.height).into(),
             mode: display::window_mode(display.fullscreen, bevy::window::MonitorSelection::Primary),
-            // Tear-free latest-frame presentation avoids FIFO queue stalls on
-            // the Wayland/Vulkan renderer while remaining independent of physics.
-            present_mode: bevy::window::PresentMode::Mailbox,
+            // Use strict VSync so rendering is capped by display backpressure
+            // without tearing or wasting work on frames that cannot be shown.
+            present_mode: bevy::window::PresentMode::Fifo,
             // Keep Bevy/wgpu's default frame latency of two so CPU and GPU
             // work can overlap. A limit of one can serialize them.
             ..default()
