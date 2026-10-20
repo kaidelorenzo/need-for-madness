@@ -22,6 +22,7 @@ impl Plugin for MenuPlugin {
             .init_resource::<Selection>()
             .init_resource::<network::NetworkMenu>()
             .init_resource::<Page>()
+            .init_resource::<crate::audio::MenuTheme>()
             .init_resource::<PreviewStatus>()
             .init_resource::<camera::Journey>()
             .add_message::<Action>()
@@ -32,6 +33,7 @@ impl Plugin for MenuPlugin {
                     ui::input,
                     network::poll,
                     actions::apply,
+                    music.in_set(MusicCue),
                     preview::request,
                     preview::load,
                     preview::spawn_lineup,
@@ -171,6 +173,7 @@ enum Action {
 }
 
 fn cleanup(mut commands: Commands) {
+    commands.remove_resource::<crate::audio::MenuTheme>();
     commands.remove_resource::<Selection>();
     commands.remove_resource::<network::NetworkMenu>();
     commands.remove_resource::<Page>();
@@ -180,4 +183,28 @@ fn cleanup(mut commands: Commands) {
     commands.remove_resource::<preview::PreloadedCars>();
     commands.remove_resource::<preview::Pending>();
     commands.remove_resource::<preview::Building>();
+}
+
+#[derive(SystemSet, Clone, Copy, Debug, PartialEq, Eq, Hash)]
+pub(crate) struct MusicCue;
+
+/// Keep modal screens on their parent theme; preview loading never gates music.
+fn music(
+    page: Res<Page>,
+    network: Res<network::NetworkMenu>,
+    mut theme: ResMut<crate::audio::MenuTheme>,
+) {
+    use crate::audio::MenuTheme;
+    let page = if *page == Page::Nickname {
+        network.nickname_parent
+    } else {
+        *page
+    };
+    let desired = match page {
+        Page::Cars => MenuTheme::Cars,
+        Page::Tracks | Page::Lobby => MenuTheme::Tracks,
+        Page::Home | Page::Address => MenuTheme::Home,
+        Page::Starting | Page::Nickname => return,
+    };
+    theme.set_if_neq(desired);
 }

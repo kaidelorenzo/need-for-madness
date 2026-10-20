@@ -638,3 +638,30 @@ fn car_identity_editor_returns_to_the_car_and_applies_to_single_player() {
         Some([220, 55, 45])
     );
 }
+
+#[test]
+fn soundtrack_follows_screen_and_keeps_the_nickname_parent_theme() {
+    use crate::audio::MenuTheme;
+    let mut app = App::new();
+    app.init_resource::<Page>()
+        .init_resource::<network::NetworkMenu>()
+        .init_resource::<MenuTheme>()
+        .add_systems(Update, music);
+    for (page, parent, expected) in [
+        (Page::Home, Page::Home, MenuTheme::Home),
+        (Page::Address, Page::Home, MenuTheme::Home),
+        (Page::Tracks, Page::Home, MenuTheme::Tracks),
+        (Page::Lobby, Page::Home, MenuTheme::Tracks),
+        (Page::Cars, Page::Home, MenuTheme::Cars),
+        (Page::Nickname, Page::Cars, MenuTheme::Cars),
+        (Page::Nickname, Page::Lobby, MenuTheme::Tracks),
+        (Page::Starting, Page::Lobby, MenuTheme::Tracks),
+    ] {
+        *app.world_mut().resource_mut::<Page>() = page;
+        app.world_mut()
+            .resource_mut::<network::NetworkMenu>()
+            .nickname_parent = parent;
+        app.update();
+        assert_eq!(*app.world().resource::<MenuTheme>(), expected);
+    }
+}

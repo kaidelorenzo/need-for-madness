@@ -425,8 +425,10 @@ counters, and a fixed trackside height instead of random camera placement.
 
 ## Audio
 
-The original `interface.mod` theme loops throughout the menu, including car
-selection. The selected stage song preloads while browsing and starts as soon as
+The play-type screen loops the original `interface.mod` theme. Track selection
+and lobbies use `stages.mod`; car selection uses `cars.mod`. Nickname entry
+keeps the parent screen’s theme, and browsing cars or tracks does not restart it.
+The selected stage song preloads while browsing and starts as soon as
 you press Enter to race, during the camera descent before the countdown. If it
 is still decoding, the menu theme stops immediately while the track finishes
 loading. Songs never overlap and mute is preserved. Press M to mute either.

@@ -30,6 +30,8 @@ impl Plugin for MusicSourcesPlugin {
             root.insert_asset(Path::new(&format!("stage{}.mod", index + 1)), bytes);
         }
         root.insert_asset(Path::new("interface.mod"), bundled::MENU);
+        root.insert_asset(Path::new("cars.mod"), bundled::CARS);
+        root.insert_asset(Path::new("stages.mod"), bundled::STAGES);
         app.register_asset_source(
             "soundtrack",
             AssetSourceBuilder::new(move || Box::new(MemoryAssetReader { root: root.clone() })),
@@ -61,17 +63,27 @@ struct Soundtrack {
     stage_override: Option<u8>,
     prepared: Option<(u8, Handle<TrackerAudio>)>,
 }
-/// The original interface module stays continuous while browsing maps/cars.
+/// Local screen context, independent of preview loading and race simulation.
+#[derive(Resource, Clone, Copy, Debug, Default, PartialEq, Eq)]
+pub(crate) enum MenuTheme {
+    #[default]
+    Home,
+    Tracks,
+    Cars,
+}
+/// Original menu modules, selected by the active screen.
 /// [Java interface track](https://github.com/catb0t/need-for-madness-source/blob/f0874f99c6630085da1d57a51874f68a712a8908/xtGraphics.java#L652).
 #[derive(Clone, Copy, Debug, PartialEq, Eq)]
 enum Track {
-    Menu,
+    Menu(MenuTheme),
     Stage(u8),
 }
 impl Track {
     fn path(self) -> String {
         match self {
-            Self::Menu => "soundtrack://interface.mod".into(),
+            Self::Menu(MenuTheme::Home) => "soundtrack://interface.mod".into(),
+            Self::Menu(MenuTheme::Tracks) => "soundtrack://stages.mod".into(),
+            Self::Menu(MenuTheme::Cars) => "soundtrack://cars.mod".into(),
             Self::Stage(stage) => format!("soundtrack://stage{stage}.mod"),
         }
     }
@@ -94,7 +106,7 @@ impl Plugin for MusicPlugin {
                 stage_override: self.settings.stage,
                 prepared: None,
             })
-            .add_systems(Update, (start, mute).chain());
+            .add_systems(Update, (start.after(crate::menu::MusicCue), mute).chain());
         }
     }
 }
@@ -126,6 +138,7 @@ type MusicContext<'w> = (
     Option<Res<'w, RaceSettings>>,
     Option<Res<'w, State<RacePhase>>>,
     Option<Res<'w, MenuMusic>>,
+    Option<Res<'w, MenuTheme>>,
 );
 fn start(
     mut commands: Commands,
@@ -135,7 +148,7 @@ fn start(
     server: Res<AssetServer>,
     players: Query<Entity, With<MusicPlayer>>,
 ) {
-    let (race, settings, phase, menu) = context;
+    let (race, settings, phase, menu, theme) = context;
     if let Some(menu) = &menu {
         let stage = stage_for(&menu.stage, music.stage_override);
         if music
@@ -156,7 +169,7 @@ fn start(
     } else if let Some(menu) = menu.as_ref().filter(|menu| menu.starting) {
         Track::Stage(stage_for(&menu.stage, music.stage_override))
     } else if phase.is_some_and(|phase| *phase.get() == RacePhase::Menu) {
-        Track::Menu
+        Track::Menu(theme.map_or(MenuTheme::Home, |theme| *theme))
     } else {
         // Configured launches wait for their selected stage to become known.
         return;
@@ -170,7 +183,7 @@ fn start(
         });
         // Starting a race ends the menu theme immediately, even if the stage
         // decoder is still finishing. Never carry it into the countdown.
-        if desired != Track::Menu {
+        if matches!(desired, Track::Stage(_)) {
             for player in &players {
                 commands.entity(player).despawn();
             }
@@ -193,7 +206,7 @@ fn start(
         return;
     }
     // Replace only after decoding finishes; never overlap menu and race voices.
-    if !changed || desired == Track::Menu {
+    if !changed || matches!(desired, Track::Menu(_)) {
         for player in &players {
             commands.entity(player).despawn();
         }
@@ -313,6 +326,34 @@ mod tests {
             std::thread::sleep(Duration::from_millis(1));
         }
         app
+    }
+
+    #[test]
+    fn selection_screens_replace_music_without_overlap_or_restarting_on_every_frame() {
+        use std::time::{Duration, Instant};
+        let mut app = menu_music_app();
+        for theme in [MenuTheme::Tracks, MenuTheme::Cars, MenuTheme::Home] {
+            app.insert_resource(theme);
+            app.update();
+            assert_eq!(
+                app.world().resource::<Soundtrack>().track,
+                Some(Track::Menu(theme))
+            );
+            let deadline = Instant::now() + Duration::from_secs(30);
+            while !app.world().resource::<Soundtrack>().started {
+                app.update();
+                assert!(Instant::now() < deadline, "{theme:?} did not load");
+                std::thread::sleep(Duration::from_millis(1));
+            }
+            let player = app
+                .world_mut()
+                .query_filtered::<Entity, With<MusicPlayer>>()
+                .single(app.world())
+                .unwrap();
+            assert!(app.world().get::<PlaybackSettings>(player).unwrap().muted);
+            app.update();
+            assert!(app.world().get_entity(player).is_ok());
+        }
     }
 
     #[test]

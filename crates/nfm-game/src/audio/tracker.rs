@@ -105,14 +105,20 @@ mod tests {
         assert!(render(b"not a module").is_err());
     }
     #[test]
-    fn original_menu_module_renders_audible_pcm_after_its_intro() {
-        let audio = render(super::super::bundled::MENU).unwrap();
-        let first = audio
-            .samples
-            .iter()
-            .position(|sample| sample.abs_diff(0) > 32)
-            .expect("menu theme must contain audible samples");
-        // The source theme opens with a silent pattern (~6.4 seconds).
-        assert!(first < RATE as usize * 2 * 8);
+    fn original_menu_modules_render_audible_pcm_after_their_intros() {
+        for bytes in [
+            super::super::bundled::MENU,
+            super::super::bundled::CARS,
+            super::super::bundled::STAGES,
+        ] {
+            let audio = render(bytes).unwrap();
+            let first = audio
+                .samples
+                .iter()
+                .position(|sample| sample.abs_diff(0) > 32)
+                .expect("menu theme must contain audible samples");
+            // The source theme opens with a silent pattern (~6.4 seconds).
+            assert!(first < RATE as usize * 2 * 8);
+        }
     }
 }

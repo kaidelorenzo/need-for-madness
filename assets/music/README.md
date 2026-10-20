@@ -40,8 +40,21 @@ Extracted unchanged from the pinned reference’s `OBJ/music/stageN.zip`.
 ## Menu music
 
 The original `xtGraphics.intertrack` uses `OBJ/music/interface.zip`. Its
-`interface.mod` entry is extracted unchanged and shared across track/car browsing.
+`interface.mod` entry is extracted unchanged and used on the play-type screen.
 Embedded title: `arcane`. SHA-256: `506389936c54c9b1ecfa82702a8ad2d122a6db119afb39423f67afaa47179b8a`.
 
 The interface module retains its original silent opening pattern (about 6.4
 seconds at the module tempo); the decoder does not trim or rewrite it.
+
+The separate original selection themes are extracted unchanged from
+[`edisontrent1337/need-for-madness`](https://github.com/edisontrent1337/need-for-madness/tree/411e14edf83db5fe876f78578d355041cc2e9212/src/resources/music).
+That older game archive supplies the themes absent from the multiplayer archive;
+its `GraphicsPanel.java` loads `cars.zipo` and `stages.zipo` for these screens.
+
+| Screen | Source archive / entry | Embedded title | SHA-256 |
+| --- | --- | --- | --- |
+| Car selection | `cars.zipo` / `cars.mod` | `Select YO Caar` | `c25dc4b0c56d11e0dd60e434ae6cfed4d9e13ff79cf548e630c2237439da0040` |
+| Track selection / lobby | `stages.zipo` / `stages.mod` | `Track Select` | `7e73ac49c429a849cc88426ec97945d7a542d981f046be001cf3d317f7985fd0` |
+
+Address entry keeps the main-menu theme. Nickname entry keeps its parent screen's
+theme. Changing the selected car or stage does not restart the selection music.
