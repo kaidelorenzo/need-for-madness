@@ -62,3 +62,97 @@ The independently added wall-response adaptation remains separate and is not
 qualified by this investigation. Takeoff pitch, vertical velocity, and landing
 range still differ across rates. Do not treat a matching endpoint as proof that
 the intermediate dynamics are correct.
+
+## Follow-up experiments
+
+These experiments used the reproduction above with the full-power protection
+reserve, unchanged speed-reset rules, and rates 20, 30, 60, 120, and 240 Hz.
+Each altered one mechanism temporarily; none is installed in production.
+
+An important distinction: configured 20 Hz is not the reference execution path.
+The authored interval is 530/11 milliseconds (about 20.75 Hz). The reference
+path also preserves Java integer narrowing and wheel-compression alignment;
+configured execution uses fractional state and geometric ramp alignment.
+
+Running `Simulation::step_legacy_reference` from the same initial snapshot
+encountered one support-reacquisition reset near the steep-ramp transition.
+At the first tick beyond z=25,000 it recorded scalar speed 224 and forward
+velocity 173. Configured 20 Hz recorded no resets, scalar speed 282, and forward
+velocity 195.35. Thus absence of resets at configured 20 Hz is not an original
+Java invariant. This is the Rust reference path, not a new complete-race Java
+oracle qualification. Endpoint pitch is especially phase-sensitive in flight.
+
+At configured 20 Hz the port aligns to the first incline in one update, jumping
+to 10 degrees. The original-rule trace instead starts at 6 degrees and approaches
+the incline with smaller corrections. That is evidence to investigate the
+existing alignment adaptation before changing support bookkeeping.
+
+### Candidate results
+
+Values below are mean wheel velocities in authored units at the first tick
+beyond z=25,000. Upward velocity is shown as a positive magnitude. Sampling
+position differs by up to one tick; these are diagnostic observations, not
+acceptance targets.
+
+| Temporary variant | 20 Hz forward / upward | 120 Hz forward / upward | 240 Hz forward / upward |
+| --- | ---: | ---: | ---: |
+| Current configured solver | 195.35 / 237.03 | 175.04 / 206.47 | 170.04 / 200.87 |
+| Ramp velocity correction multiplied by authored-step fraction | 194.88 / 238.08 | 176.05 / 178.66 | 164.94 / 164.64 |
+| Ramp velocity correction divided by authored-step fraction | 195.82 / 235.75 | 228.59 / 297.06 | 269.28 / 265.22 |
+| Original compression alignment, all angles scaled by time | 179.95 / 261.00 | 232.98 / 247.57 | 257.32 / 257.48 |
+| Original compression alignment without time scaling on ramps | 210.13 / 250.00 | 211.79 / 257.37 | 196.56 / 129.89 |
+| Compression angle applied directly, only minimum rotation time-scaled | 185.10 / 230.04 | 260.42 / 232.39 | 167.22 / 209.06 |
+| Derived normal-velocity retention | 195.49 / 236.48 | 175.17 / 218.51 | 173.49 / 216.64 |
+
+The unscaled-compression variant overturned the car at 240 Hz. Separating the
+one-degree minimum from the geometric compression angle was also insufficient:
+120 Hz spent about 0.33 seconds in partial support, versus 0.058 in the baseline.
+A single endpoint improvement would conceal those changes in contact behavior.
+
+### Most defensible direction
+
+For a fixed plane and a wheel initially on its surface, temporarily ignore
+gravity, grip, chassis reconstruction, and contact-boundary crossings. Let `h`
+be elapsed time in authored updates, `c = cos(slope)`, `D` the original
+angle-dependent divisor, and `v_n` incoming normal velocity. Predicted normal
+penetration is then approximately `v_n * h`. Java changes vertical velocity by
+`-penetration / D`; vertical velocity contributes `c` times that amount to
+normal velocity. At one authored update, this gives the scalar recurrence:
+
+```text
+r = 1 - c / D
+v_n_next = r * v_n
+```
+
+Under these restricted assumptions, the partition-independent extension is:
+
+```text
+v_n_after_h = r^h * v_n
+vertical_velocity_correction = -(v_n / c) * (1 - r^h)
+```
+
+The experimental retention variant estimated `v_n` from penetration divided by
+`h`, preserving the one-update coefficient. It reduced the upward-velocity gap
+but did not resolve forward speed or support transitions. Existing penetration,
+gravity, and wheel reconstruction violate that simple estimate; this is a
+candidate time model, not a proven replacement for the full ramp solver.
+
+The next useful derivation should include forcing rather than scaling damping
+alone. For example, an isolated authored affine recurrence `v_next = r*v + b`
+has extension `r^h*v + b*(1-r^h)/(1-r)` for `0 < r < 1`, with the `r = 1`
+limit `v + b*h`. That illustrates how gravity and damping must be extended
+together; the full solver's `b` has not been derived and must not be assumed.
+
+Before choosing a production tweak:
+
+1. Qualify the fixed-plane response at several angles, speeds, initial normal
+   velocities, and partial-step contact-entry phases against original-rule
+   updates. Measure support duration, wheel velocities, and angular response.
+2. Derive the coupled velocity and chassis-alignment behavior. The original
+   `acos(length/rest_length)` response is nonlinear; multiplying the resulting
+   angle by `h` does not generally extend the same positional correction.
+3. Validate repeated subdivision of a stable contact interval, then incline
+   seams, ramp exit, and landings. Contact events may occur at different sample
+   times; they must retain their original meaning.
+4. Use the complete stage-26 jump as an integration check after the local laws
+   are justified, without compensating its endpoint or suppressing resets.
