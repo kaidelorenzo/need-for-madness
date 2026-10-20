@@ -213,9 +213,58 @@ fn source_probability_above(threshold: f64) -> f64 {
     successful_bins as f64 / 10.0
 }
 
+/// Inverse of the configured drive target, including its vertical component.
+/// Repeated support acquisition must not turn slope pitch into repeated drag.
+/// Source execution retains [Mad.drive's horizontal-only reconstruction](https://github.com/catb0t/need-for-madness-source/blob/f0874f99c6630085da1d57a51874f68a712a8908/Mad.java#L854).
+/// See `docs/ramp-speed.md` for the sampling-frequency justification.
+pub(super) fn supported_speed(velocity: [f32; 3], heading: f32, pitch: f32) -> f32 {
+    use super::trig::{cos, sin};
+    let forward = [
+        -sin(heading) * cos(pitch),
+        -sin(pitch),
+        cos(heading) * cos(pitch),
+    ];
+    let numerator = velocity
+        .into_iter()
+        .zip(forward)
+        .map(|(v, axis)| v * axis)
+        .sum::<f32>();
+    // Interpolated sine/cosine pairs need not have exactly unit length.
+    let denominator = forward.into_iter().map(|axis| axis * axis).sum::<f32>();
+    numerator / denominator
+}
+
 #[cfg(test)]
 mod tests {
     use super::*;
+
+    #[test]
+    fn support_reconciliation_is_stable_under_repeated_acquisition_on_a_slope() {
+        use super::super::trig::{cos, sin};
+        for heading in [-180.0, -47.25, 0.0, 73.7, 180.0] {
+            for pitch in [-180.0, -85.0, -35.5, 0.0, 35.5, 85.0, 180.0] {
+                for expected in [-282.0_f32, -30.0, 0.0, 30.0, 282.0] {
+                    let forward = [
+                        -sin(heading) * cos(pitch),
+                        -sin(pitch),
+                        cos(heading) * cos(pitch),
+                    ];
+                    let mut speed = expected;
+                    for _ in 0..100 {
+                        speed = supported_speed(forward.map(|axis| speed * axis), heading, pitch);
+                    }
+                    assert!(
+                        (speed - expected).abs() < 0.02,
+                        "heading={heading}, pitch={pitch}: {speed} vs {expected}"
+                    );
+                }
+            }
+        }
+        // Flat-road sideways motion and vertical landing impact must not be
+        // converted to forward drive speed; backward motion retains its sign.
+        assert!(supported_speed([200.0, -300.0, 0.0], 0.0, 0.0).abs() < 0.001);
+        assert!((supported_speed([200.0, 300.0, -150.0], 0.0, 0.0) + 150.0).abs() < 0.001);
+    }
 
     #[test]
     fn rough_burst_frequency_depends_on_elapsed_time_not_tick_rate() {

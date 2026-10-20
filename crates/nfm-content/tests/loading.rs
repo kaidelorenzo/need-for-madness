@@ -39,9 +39,10 @@ fn stage_26_ramp_launch_without_tricks_preserves_recorded_velocities() {
         source_vertical < -150.0 && high_vertical < -150.0,
         "ramp launch vertical velocity: 20 Hz {source_vertical}, 120 Hz {high_vertical}"
     );
-    // Java's partial-support speed reconciliation remains intentionally intact.
-    // Record its rate-dependent launch rather than promising cross-rate parity.
-    for (actual, recorded) in [(source_forward, 170.8804), (high_forward, 144.70903)] {
+    // Preserve the configured grid launch after correcting pitched speed
+    // reconciliation. Vertical impulses still depend on contact sampling.
+    assert!((high_forward - source_forward).abs() < source_forward * 0.02);
+    for (actual, recorded) in [(source_forward, 172.1072), (high_forward, 169.02939)] {
         assert!(
             (actual - recorded).abs() < 0.01,
             "ramp launch forward velocity: {actual}, recorded {recorded}"

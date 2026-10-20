@@ -87,9 +87,9 @@ fn canonical_replay_fingerprint() {
     }
     assert_eq!(
         simulation.snapshot().digest(),
-        // Reviewed protocol-27 baseline: fingerprint v10 distinguishes pending
-        // wall-speed reconciliation from other skid reconciliation.
-        8_954_028_937_269_862_791,
+        // Protocol 28 retains fingerprint v10's wall-pressure state and makes
+        // non-wall support reconciliation invert the pitched drive target.
+        18_303_777_723_334_820_610,
         "canonical replay changed"
     );
 }

@@ -132,14 +132,13 @@ Ordinary event-clock, source-reference, and rollback tests remain enabled.
 
 Because kick strength depends on scalar speed, the height comparison does not
 isolate the kick response: high-rate cars are also moving substantially slower.
-Partial/full support transitions repeatedly trigger Java's scalar-speed
-reconciliation; its horizontal-speed calculation and pitched drive targets
-are already implicated in the [ramp discrepancy](physics.md#timestep-and-units).
-This review does not prove that they explain the entire rough-road difference.
-A next experiment should hold launch/drive conditions equal and measure the
-speed changes at individual reconciliation events before proposing an adjustment.
-The source partial-contact trigger has not been suppressed to improve these
-numbers. Contact-skin release, compression/reconstruction, the added support
+Partial/full support transitions repeatedly trigger scalar-speed
+reconciliation. The [ramp investigation](ramp-speed.md) subsequently isolated
+its horizontal-only speed measurement as a source of repeated slope-speed loss.
+Protocol 28 corrects that measurement in configured execution without changing
+the source support trigger. The rough-road measurements above predate this
+change and need rerunning before qualifying the current response. They do not
+isolate the impulse model from speed or support geometry. Contact-skin release, compression/reconstruction, the added support
 mesh, and arbitrary combined wall/corner behavior remain provisional.
 
 The rejected experiments changed mesh support, contact-skin geometry or angular
