@@ -41,6 +41,10 @@ planner remains available for profiles that deliberately brake for turns.
 Wall avoidance uses the nearest hit distance and the car's actual braking
 strength when all candidate paths are obstructed, allowing approach through a
 clear corridor rather than stopping as soon as its end enters the lookahead.
+Traffic prediction includes the speed the driver is about to request, not only
+its current velocity. A stopped racer therefore preserves or chooses a lane
+before accelerating into a converging grid car. It uses a bounded passing
+offset and braking envelope rather than changing vehicle collision physics.
 
 `race.ai` is an array of profiles. Omit it for defaults, supply one profile to
 repeat across all bots, or supply one per bot slot. Car lists and profiles use

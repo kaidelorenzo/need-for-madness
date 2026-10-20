@@ -69,6 +69,14 @@ mod tests {
         }
     }
     fn run(me: &Observation, track: &Track, goal: DriveGoal) -> Input {
+        run_with_cars(me, std::slice::from_ref(me), track, goal)
+    }
+    fn run_with_cars(
+        me: &Observation,
+        cars: &[Observation],
+        track: &Track,
+        goal: DriveGoal,
+    ) -> Input {
         let simulation = Simulation::new(Track::default());
         let state = simulation.snapshot();
         let profile = Profile::advanced_racer();
@@ -80,7 +88,7 @@ mod tests {
                 progress: &state.cars[0].progress,
                 track,
                 hz: 120,
-                cars: std::slice::from_ref(me),
+                cars,
                 me,
             },
             driving,
@@ -121,6 +129,31 @@ mod tests {
             }));
             assert!(!corner.pressed(Input::DOWN | Input::HANDBRAKE));
         }
+    }
+    #[test]
+    fn stopped_driver_anticipates_accelerating_into_grid_traffic() {
+        let mut me = observation();
+        me.position = [0.0, 0.0, 760.0];
+        me.pose.position = me.position;
+        me.velocity = [0.0; 3];
+        me.speed = 0.0;
+        let mut other = observation();
+        other.id = PlayerId(2);
+        other.position = [350.0, 0.0, 380.0];
+        other.pose.position = other.position;
+        other.velocity = [0.0; 3];
+        other.speed = 0.0;
+        let cars = [me, other];
+        let track = Track {
+            trackers: vec![],
+            ..Track::default()
+        };
+
+        let input = run_with_cars(&cars[0], &cars, &track, race_goal());
+
+        assert!(input.pressed(Input::UP));
+        assert!(input.pressed(Input::LEFT));
+        assert!(!input.pressed(Input::RIGHT | Input::HANDBRAKE));
     }
     #[test]
     fn blocked_lookahead_brakes_for_distance_instead_of_stopping_immediately() {

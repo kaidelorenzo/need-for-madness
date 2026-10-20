@@ -1,10 +1,20 @@
-//! Constant-velocity conflict prediction and bounded passing offsets.
+//! Conflict prediction and bounded passing offsets.
 use super::{Context, DriveGoal, GoalKind, Plan, aim, direction};
 use crate::{ai::config::Traffic, race::LEGACY_UPDATES_PER_SECOND};
 pub(super) fn apply(ctx: &Context<'_>, goal: DriveGoal, config: &Traffic, plan: &mut Plan) {
     let (forward, target_distance) = direction(ctx.me.position, plan.target);
     let right = [-forward[1], forward[0]];
     let horizon = f64::from(config.horizon_ms) * f64::from(LEGACY_UPDATES_PER_SECOND) / 1000.0;
+    // Current velocity alone says that a stopped grid is safe. Replace its
+    // forward component with the requested speed so the driver anticipates
+    // accelerating into cars before their shared racing line converges.
+    let current_forward =
+        f64::from(ctx.me.velocity[0]) * forward[0] + f64::from(ctx.me.velocity[2]) * forward[1];
+    let anticipated_forward = current_forward.max(f64::from(plan.speed));
+    let anticipated_velocity = [
+        f64::from(ctx.me.velocity[0]) + forward[0] * (anticipated_forward - current_forward),
+        f64::from(ctx.me.velocity[2]) + forward[1] * (anticipated_forward - current_forward),
+    ];
     let mut conflict = None;
     for car in ctx.cars {
         if car.id == ctx.me.id
@@ -23,8 +33,8 @@ pub(super) fn apply(ctx: &Context<'_>, goal: DriveGoal, config: &Traffic, plan: 
             continue;
         }
         let relative = [
-            f64::from(car.velocity[0] - ctx.me.velocity[0]),
-            f64::from(car.velocity[2] - ctx.me.velocity[2]),
+            f64::from(car.velocity[0]) - anticipated_velocity[0],
+            f64::from(car.velocity[2]) - anticipated_velocity[1],
         ];
         let speed2 = relative[0] * relative[0] + relative[1] * relative[1];
         let time = if speed2 > 1.0 {
