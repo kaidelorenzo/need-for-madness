@@ -28,6 +28,7 @@ impl Step {
 #[derive(Clone, Debug, Default, PartialEq)]
 pub struct Integration {
     pub(crate) wall_contact: bool,
+    pub(crate) wall_speed_reconciliation: bool,
     pub(crate) previous_heading: f32,
     pub(crate) heading_initialized: bool,
     pub(crate) ground_contact_time: f32,
@@ -144,6 +145,16 @@ impl<'a> MotionStep<'a> {
     pub fn angle(&self, value: f32) -> f32 {
         value * self.timing.scale
     }
+    /// Extend Mad.drive's instantaneous wall-speed reconciliation over elapsed
+    /// time. Repeating the full assignment at finer tick rates otherwise
+    /// suppresses acceleration once per configured tick during wall contact.
+    pub fn reconcile_wall_speed(&self, current: f32, projected: f32) -> f32 {
+        if self.is_source_step() {
+            projected
+        } else {
+            current + (projected - current) * self.timing.scale.min(1.0)
+        }
+    }
     /// Java narrows derived angles, target velocities and chassis coordinates
     /// at these call sites. Keep that narrowing in reference execution; live
     /// configured steps retain fractions rather than losing sub-tick motion.
@@ -184,6 +195,12 @@ impl<'a> MotionStep<'a> {
     }
     pub fn record_wall_contact(&mut self, contact: bool) {
         self.state.wall_contact |= contact;
+    }
+    pub fn arm_wall_speed_reconciliation(&mut self) {
+        self.state.wall_speed_reconciliation = true;
+    }
+    pub fn take_wall_speed_reconciliation(&mut self) -> bool {
+        std::mem::take(&mut self.state.wall_speed_reconciliation)
     }
 }
 

@@ -810,14 +810,20 @@ impl Mad {
                 libm::acos(cosine) / 0.017_453_292_519_943_295 * n39
             });
             if self.skid == 2 {
+                let wall_reconciliation = step.take_wall_speed_reconciliation();
                 if !self.capsized {
                     n29 /= 4.0;
                     n30 /= 4.0;
-                    self.speed = libm::sqrt(f64::from(n29 * n29 + n30 * n30)) as f32
+                    let mut projected_speed = libm::sqrt(f64::from(n29 * n29 + n30 * n30)) as f32
                         * cos(self.mxz - body.xz);
                     if b {
-                        self.speed = -self.speed;
+                        projected_speed = -projected_speed;
                     }
+                    self.speed = if wall_reconciliation {
+                        step.reconcile_wall_speed(self.speed, projected_speed)
+                    } else {
+                        projected_speed
+                    };
                 }
                 self.skid = 0;
             }
@@ -1385,6 +1391,7 @@ impl Mad {
                 }
             }
             self.skid = 2;
+            step.arm_wall_speed_reconciliation();
         } else if inward {
             if z_axis {
                 self.scz[k] = 0.0;

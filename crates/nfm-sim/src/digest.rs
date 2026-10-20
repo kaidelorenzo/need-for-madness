@@ -157,6 +157,7 @@ fn digest_race(d: &mut Digest, race: &crate::race::RaceState) {
 }
 
 fn digest_integration(d: &mut Digest, integration: &crate::legacy_physics::Integration) {
+    d.flag(integration.wall_speed_reconciliation);
     d.float(integration.previous_heading);
     d.flag(integration.heading_initialized);
     d.float(integration.ground_contact_time);

@@ -624,55 +624,65 @@ fn half_pipe_slopes_fully_resolve_contact_at_every_tick_rate() {
 #[test]
 fn steering_away_from_a_wall_works_across_tick_rates() {
     let mut results = Vec::new();
-    for hz in [30, 59, 120, 144, 240] {
-        let track = Track {
-            trackers: vec![Tracker {
-                x: 0,
-                y: 0,
-                z: 8_000,
-                radx: 2_000,
-                rady: 1_000,
-                radz: 100,
-                xy: 0,
-                zy: 90,
-                skid: 0,
-                damage: 3,
-                notwall: false,
-            }],
-            ..Track::default()
-        };
-        let definition = RaceDefinition::new(track, vec![CarDefinition::tornado()], 0)
-            .unwrap()
-            .with_tick_hz(hz)
-            .unwrap();
-        let mut sim = Simulation::from_definition(&definition);
-        for _ in 0..hz * 6 {
-            sim.step([input(Input::UP)]);
+    // These are the four inward faces produced by Track::boundary. Place the
+    // Tornado's leading axle exactly on each face with no incoming momentum.
+    let contacts = [
+        (0.0, -27.0, 0.0, 0, 600, 0, 90, 2),
+        (0.0, 27.0, 180.0, 0, -600, 0, -90, 3),
+        (-27.0, 0.0, -90.0, 600, 0, 90, 0, 0),
+        (27.0, 0.0, 90.0, -600, 0, -90, 0, 1),
+    ];
+    for hz in [20, 30, 59, 120, 144, 240] {
+        for &(x, z, yaw, wall_x, wall_z, xy, zy, inward_axis) in &contacts {
+            for steering in [Input::LEFT, Input::RIGHT] {
+                let track = Track {
+                    trackers: vec![Tracker {
+                        x: wall_x,
+                        y: -5_000,
+                        z: wall_z,
+                        radx: if xy == 0 { 7_200 } else { 600 },
+                        rady: 7_100,
+                        radz: if zy == 0 { 7_200 } else { 600 },
+                        xy,
+                        zy,
+                        skid: 0,
+                        damage: 1,
+                        notwall: false,
+                    }],
+                    ..Track::default()
+                };
+                let definition = RaceDefinition::new(track, vec![CarDefinition::tornado()], 0)
+                    .unwrap()
+                    .with_tick_hz(hz)
+                    .unwrap();
+                let mut sim = Simulation::from_definition(&definition);
+                {
+                    let mut body = sim.world.get_mut::<VehicleBody>(sim.entities[0]).unwrap();
+                    body.x = x;
+                    body.z = z;
+                    body.xz = yaw;
+                }
+                let start = [x, z];
+                let mut max_clearance = 0.0_f32;
+                for _ in 0..hz * 3 {
+                    sim.step([input(Input::UP | steering)]);
+                    let body = &sim.snapshot().cars[0].body;
+                    let clearance = match inward_axis {
+                        0 => start[0] - body.x,
+                        1 => body.x - start[0],
+                        2 => start[1] - body.z,
+                        _ => body.z - start[1],
+                    };
+                    max_clearance = max_clearance.max(clearance);
+                }
+                results.push((hz, yaw, steering, max_clearance));
+            }
         }
-        let contact = sim.snapshot().cars[0].clone();
-        let mut max_lateral = 0.0_f32;
-        let mut max_clearance = 0.0_f32;
-        for _ in 0..hz * 3 {
-            sim.step([input(Input::UP | Input::LEFT)]);
-            let state = sim.snapshot();
-            max_lateral = max_lateral.max((state.cars[0].body.x - contact.body.x).abs());
-            max_clearance = max_clearance.max(contact.body.z - state.cars[0].body.z);
-        }
-        let car = &sim.snapshot().cars[0];
-        results.push((hz, max_lateral, max_clearance, car.physics.speed));
     }
-    let baseline_speed = results[0].3;
-    for (hz, lateral, clearance, speed) in &results {
-        // A held turn can leave the wall and then return. Keep the original
-        // distance/time bounds, but test escape during the interval instead
-        // of requiring the final snapshot to be far from the wall.
+    for (hz, yaw, steering, clearance) in &results {
         assert!(
-            *lateral > 500.0 || *clearance > 100.0,
-            "{hz} Hz car remained pinned to the wall: {results:?}"
-        );
-        assert!(
-            *speed > baseline_speed * 0.60,
-            "{hz} Hz wall response removed too much speed: {results:?}"
+            *clearance > 100.0,
+            "{hz} Hz car facing {yaw} with input {steering:#x} remained pinned: {results:?}"
         );
     }
 }

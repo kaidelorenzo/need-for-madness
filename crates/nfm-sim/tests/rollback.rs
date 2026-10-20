@@ -87,9 +87,9 @@ fn canonical_replay_fingerprint() {
     }
     assert_eq!(
         simulation.snapshot().digest(),
-        // Reviewed protocol-26 baseline: fingerprint v9 adds rough-road
-        // cooldown; wall pressure uses the actual drive contribution.
-        4_375_686_118_536_203_399,
+        // Reviewed protocol-27 baseline: fingerprint v10 distinguishes pending
+        // wall-speed reconciliation from other skid reconciliation.
+        8_954_028_937_269_862_791,
         "canonical replay changed"
     );
 }
