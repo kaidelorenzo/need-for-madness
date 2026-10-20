@@ -107,16 +107,17 @@ our high overview deliberately omits them.
 Menu camera travel and orbit use presentation time. Selection uses a fixed grid
 anchor and orbit distance for every car. Travel interpolates the focus and polar
 camera offset rather than moving through the track along a straight chord. The
-stage fog returns during descent before the preview/race camera handoff. Six
-opponents are sampled without replacement at launch, excluding the player's
-model, using a presentation-only RNG; the resolved roster uses authored paint
-and is retained as ordinary race data. No random draws enter physics while
-browsing.
+stage fog returns during descent before the preview/race camera handoff. All
+built-in car assets are prefetched while browsing. Six opponents are sampled
+without replacement when descent begins, excluding the player's model, using a
+presentation-only RNG. The finalized roster's initial snapshot replaces the
+single-car preview immediately, uses authored paint, and is retained as ordinary
+race data. No random draws enter physics while browsing.
 
-The starting-grid snapshot is constructed once per loaded choice and never advanced. There is no `Race`
-resource, networking, driving input or physics while browsing. Start first
-animates to the exact initial chase-camera pose, then enters the ordinary offline
-startup path. The final preview stays visible while race assets load and is
+Preview and finalized-grid snapshots are constructed without advancing them.
+There is no `Race` resource, networking, driving input or physics while browsing
+or descending. Start first animates to the exact initial chase-camera pose, then
+enters the ordinary offline startup path. The final grid stays visible while race assets load and is
 retired before race presentation spawns its camera. State-scoped UI is removed
 on menu exit; snapshots and the wire protocol are unaffected.
 

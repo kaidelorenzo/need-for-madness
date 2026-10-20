@@ -20,7 +20,7 @@ impl Plugin for MenuPlugin {
             .init_resource::<PreviewStatus>()
             .init_resource::<camera::Journey>()
             .add_message::<Action>()
-            .add_systems(OnEnter(RacePhase::Menu), ui::spawn)
+            .add_systems(OnEnter(RacePhase::Menu), (ui::spawn, preview::preload_cars))
             .add_systems(
                 Update,
                 (
@@ -28,6 +28,7 @@ impl Plugin for MenuPlugin {
                     apply,
                     preview::request,
                     preview::load,
+                    preview::spawn_lineup,
                     camera::update,
                     camera::atmosphere,
                     ui::update,
@@ -94,6 +95,8 @@ enum PreviewStatus {
     Ready,
     Failed(String),
 }
+#[derive(Resource)]
+struct LaunchPlan(nfm_content::RaceOptions);
 #[derive(Message, Clone, Copy, Debug, PartialEq, Eq)]
 enum Action {
     Previous,
@@ -108,6 +111,7 @@ struct LaunchControl<'w> {
     launch: ResMut<'w, RacePlugin>,
     player: ResMut<'w, LocalPlayer>,
     phase: ResMut<'w, NextState<RacePhase>>,
+    plan: Option<Res<'w, LaunchPlan>>,
     exit: MessageWriter<'w, AppExit>,
 }
 fn apply(
@@ -139,16 +143,22 @@ fn apply(
                         .is_some_and(|scene| scene.selection == *selection) =>
             {
                 *page = Page::Starting;
+                let nfm_config::LaunchMode::Offline { race } = &control.launch.launch else {
+                    unreachable!("only unconfigured single-player launches have a menu");
+                };
+                commands.insert_resource(LaunchPlan(selection.options(race)));
                 commands.insert_resource(crate::audio::MenuMusic {
                     stage: (selection.stage + 1).to_string(),
                     starting: true,
                 });
             }
             Action::Launch if *page == Page::Starting => {
-                let nfm_config::LaunchMode::Offline { race } = &control.launch.launch else {
-                    unreachable!("only unconfigured single-player launches have a menu");
-                };
-                let options = selection.options(race);
+                let options = control
+                    .plan
+                    .as_ref()
+                    .expect("starting page owns a finalized launch plan")
+                    .0
+                    .clone();
                 control.player.0.car = Some(CAR_NAMES[selection.car].into());
                 commands.insert_resource(crate::content::SelectionPaths::from_manifest(&options));
                 control.launch.launch = nfm_config::LaunchMode::Offline { race: options };
@@ -164,6 +174,8 @@ fn cleanup(mut commands: Commands) {
     commands.remove_resource::<Page>();
     commands.remove_resource::<PreviewStatus>();
     commands.remove_resource::<camera::Journey>();
+    commands.remove_resource::<LaunchPlan>();
+    commands.remove_resource::<preview::PreloadedCars>();
     commands.remove_resource::<preview::Pending>();
     commands.remove_resource::<preview::Building>();
 }

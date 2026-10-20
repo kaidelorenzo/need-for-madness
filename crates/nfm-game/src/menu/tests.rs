@@ -161,6 +161,9 @@ fn browsing_loads_real_content_without_starting_physics_and_launch_waits_for_des
     );
     assert_eq!(music.stage, "2");
     assert!(!app.world().contains_resource::<Race>());
+    assert!(app.world().resource::<preview::Scene>().lineup);
+    let mut cars = app.world_mut().query::<&crate::presentation::CarVisual>();
+    assert_eq!(cars.iter(app.world()).count(), 7);
     for _ in 0..30 {
         app.update();
     }

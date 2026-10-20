@@ -16,9 +16,22 @@ use bevy::{
     tasks::{AsyncComputeTaskPool, Task, futures::check_ready},
 };
 use nfm_sim::{
+    catalog::CAR_NAMES,
     race::{Simulation, Track},
     roster::PlayerCount,
 };
+
+#[derive(Resource)]
+pub(super) struct PreloadedCars(Vec<Handle<CarAsset>>);
+
+pub(super) fn preload_cars(mut commands: Commands, server: Res<AssetServer>) {
+    commands.insert_resource(PreloadedCars(
+        CAR_NAMES
+            .iter()
+            .map(|name| server.load(format!("nfm://models/{name}.rad")))
+            .collect(),
+    ));
+}
 
 #[derive(Resource)]
 pub(super) struct Pending {
@@ -73,6 +86,7 @@ pub(super) struct Scene {
     pub(super) camera: Entity,
     pub title: String,
     pub framing: Framing,
+    pub(super) lineup: bool,
 }
 pub(super) fn request(
     mut commands: Commands,
@@ -231,6 +245,7 @@ fn install(
         car: car_entity,
         title: track.name.clone(),
         framing: framing(track, snapshot),
+        lineup: false,
     });
     commands.insert_resource(crate::audio::MenuMusic {
         stage: (selection.stage + 1).to_string(),
@@ -238,6 +253,80 @@ fn install(
     });
     commands.insert_resource(track.clone());
     commands.remove_resource::<Pending>();
+}
+
+#[derive(SystemParam)]
+pub(super) struct LineupWork<'w> {
+    plan: Option<Res<'w, super::LaunchPlan>>,
+    preloaded: Option<Res<'w, PreloadedCars>>,
+    track: Option<Res<'w, Track>>,
+    scene: Option<ResMut<'w, Scene>>,
+}
+#[derive(SystemParam)]
+pub(super) struct LineupRender<'w> {
+    meshes: ResMut<'w, Assets<Mesh>>,
+    materials: ResMut<'w, Assets<StandardMaterial>>,
+    car_assets: ResMut<'w, presentation::CarRenderAssets>,
+}
+pub(super) fn spawn_lineup(
+    page: Res<super::Page>,
+    mut work: LineupWork,
+    cars: Res<Assets<CarAsset>>,
+    mut commands: Commands,
+    mut render: LineupRender,
+) {
+    let (Some(plan), Some(preloaded), Some(track), Some(scene)) = (
+        work.plan.as_deref(),
+        work.preloaded.as_deref(),
+        work.track.as_deref(),
+        work.scene.as_deref_mut(),
+    ) else {
+        return;
+    };
+    if *page != super::Page::Starting || scene.lineup {
+        return;
+    }
+    let definitions = plan
+        .0
+        .cars
+        .iter()
+        .map(|key| {
+            CAR_NAMES
+                .iter()
+                .position(|name| *name == key)
+                .and_then(|index| cars.get(&preloaded.0[index]))
+                .map(|car| car.0.clone())
+        })
+        .collect::<Option<Vec<_>>>();
+    let Some(definitions) = definitions else {
+        return;
+    };
+    let definition = plan
+        .0
+        .assemble(
+            track.clone(),
+            definitions,
+            PlayerCount::new(1).expect("single-player menu"),
+        )
+        .expect("validated menu launch plan");
+    let snapshot = Simulation::from_definition(&definition).snapshot();
+    commands.entity(scene.car).despawn();
+    for car in &snapshot.cars {
+        let entity = presentation::spawn_car(
+            &mut commands,
+            &mut render.meshes,
+            &mut render.materials,
+            car,
+            &definition.cars()[usize::from(car.id.0)],
+            definition.paint(car.id),
+            &mut render.car_assets,
+        );
+        commands.entity(entity).insert(ChildOf(scene.root));
+        if car.id.0 == 0 {
+            scene.car = entity;
+        }
+    }
+    scene.lineup = true;
 }
 fn framing(track: &Track, car: &nfm_sim::race::CarSnapshot) -> Framing {
     let points = track.route.iter().map(|point| {

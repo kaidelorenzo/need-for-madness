@@ -81,11 +81,13 @@ selection labels keep updating while those tasks run. Only the latest requested
 preview is installed, with at most one geometry task running at a time. **C** moves down to the starting grid to
 select a car; the camera circles a fixed point so switching cars keeps the view
 steady. **Enter** or **Escape** returns to the track overview. **Enter** from the
-overview descends to the driving camera before the countdown; **Escape** quits.
+overview finalizes and displays the full starting grid while descending to the
+driving camera before the countdown; **Escape** quits.
 **M** toggles music. There is no mouse or Tab navigation between menu controls. The high overview hides
 perimeter walls, mountains and decorative scenery; driving views restore them.
 Previews follow system scaling and the minimum-window-size policy without
-advancing physics.
+advancing physics. Car assets are prefetched while browsing so the six opponents
+can appear as soon as the launch descent begins.
 
 Menu races use one human and six randomly selected, distinct AI cars at 120 Hz,
 with their original colors and no networking. All six use the advanced racing
