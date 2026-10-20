@@ -109,8 +109,8 @@ that the change is required or sufficiently faithful.
 | --- | --- |
 | Continuous chassis coordinates, physical/display angles, heading and target wheel velocities replace repeated Java narrowing. | **Partly justified.** Accumulated pose must retain small updates at high rates. Removing narrowing from every *derived* target/steering denominator is not automatically necessary. Keep the genuine integer reference path; compare individual derived quantities before deciding which further source casts to restore. |
 | Fractional trigonometry interpolates between original table entries. | **Justified** for continuous angles; integer entries now compare bit-for-bit against Java. Fractional interpolation itself is new behavior. |
-| Flat/free-flight compression increments scale by time. | **Reasonable but not fully qualified.** The candidate angle is derived from wheel geometry as well as velocity signs. Preserving its source integer narrowing helps; it does not prove correct behavior across arbitrary impact sampling rates. |
-| Configured slope and qualifying wall contact use geometric orientation fitting instead of Java's velocity-sign/compressed-length response. | **Provisional, high priority.** Useful ramp behavior was the motivation, but this is a different constraint rule, not merely a time conversion. Skid-2 tracker support and `notwall` affect which branch is selected. Compare ramp/half-pipe/side-wall traces before generalizing it. |
+| Compression increments scale by time for every contact type. | **Reasonable but not fully qualified.** The candidate angle is derived from wheel geometry as well as velocity signs. Preserving its source integer narrowing helps; it does not prove correct behavior across arbitrary impact sampling rates. |
+| Geometric ramp/wall orientation fitting formerly replaced Java compression alignment. | **Removed in protocol 29.** All contact types now use the original candidate calculation, narrowing, pair selection and signs. Only the selected angular increment passes through the elapsed-time adapter; its nonlinear timestep behavior remains unqualified. |
 | Configured reconstruction integrates the off-center anchor translation along the angular path, with Simpson subdivisions and an endpoint bias. | **Provisional.** It bounds observed airborne rate drift, but treating every geometric reconstruction offset as an authored velocity is a modeling choice. Inversion, contact and combined rotations need broader Java comparisons. Source execution skips it. |
 | Added rough-road support triangles, selected from every polygon with nonzero projected area on skid-3/4 zero-height-tracker models. | **Not a direct port; unqualified.** Java used impulses over its base plane. This can add a second source of bumps; polygon selection is not limited to authored top/road faces. Compare original rough-road traces before keeping both mechanisms or adding more geometry. |
 | Unilateral partial-contact support projection for that added mesh. | **Provisional.** It prevents intersection with the new geometry. It now runs only when that mesh actually supports a wheel, not on unrelated ordinary ground. |
@@ -143,12 +143,12 @@ that the change is required or sufficiently faithful.
 - Six tested single-axis/upright/inverted drops near source cadence stay
   within 0.1 upward-velocity units and 5 cm of Java rebound. Those bounds do
   not apply to every combined rotation, car or configured rate.
-- Stage 26's independent full-speed approach still produces about **10.5% less
-  approach-to-landing travel at 120 Hz than at 20 Hz**. The retained partial-
-  support speed reconciliation projects horizontal movement back into scalar
-  speed while driving targets include pitch. Trace this asymmetry and the
-  geometric ramp fit together; do not suppress the source support trigger
-  merely to make jump ranges agree.
+- After removing geometric ramp/wall fitting, stage 26's independent full-speed
+  approach produces about **5.9% more approach-to-landing travel at 120 Hz than
+  at 20 Hz**. Configured 20 Hz is itself adapted; it is not a source oracle.
+  The exact source-step path also observes a support-reacquisition reset on
+  this ramp. See the [ramp investigation](ramp-speed.md) before changing the
+  reset or qualifying a new timestep model.
 - Restoring the same stage-26 launch at every rate isolates flight. Pitch at
   one second remains within 0.5 degrees and sampled landing time within one
   20-Hz tick. The range check allows 1% plus that coarse tick's forward travel;

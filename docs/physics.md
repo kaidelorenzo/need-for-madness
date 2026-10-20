@@ -118,13 +118,15 @@ rate, while dependent random draws remain on the deterministic rollback stream.
 There is no separate legacy event clock. Stunt travel,
 landing/capsize/destruction timers, power decay, contact stabilization, motion
 heading, and chassis alignment advance from elapsed time every tick.
-Configured-step ramp alignment fits the orientation of projected wheel geometry
-without multiplying the positional correction by tick duration again. Horizontal
-ground impacts and unsupported flight instead retain Java's wheel-compression/velocity angular response,
-scaled once by elapsed simulation time. Fitting a rigid plane through partially supported wheels changed elastic landing
-rotation and produced excessive rebound even near the reference cadence. The
-source-step oracle path retains Java's rule for all contact types. `legacy_physics/chassis.rs`
-contains these geometry operations beside the mapped Java reconstruction.
+Chassis alignment uses Java's wheel-compression/velocity rule for every contact
+kind, including ramps, walls, flat ground, and unsupported flight. Candidate
+angles retain Java's narrowing before strongest-pair selection. The separate
+configured-step adapter scales the selected increment by elapsed time; the
+source-step path retains the original arithmetic. This angular time conversion
+still needs qualification because the candidate depends on projected geometry.
+The former geometric ramp/wall fitting branch has been removed rather than
+retuned. `legacy_physics/chassis.rs` keeps the mapped Java calculations beside
+reconstruction.
 Support bookkeeping retains Java's condition at every configured rate: losing
 full support arms driving-speed reconciliation on renewed full support, even
 when some wheels remain in contact. Higher rates can observe more of these
@@ -195,13 +197,16 @@ starts Tornado Shark at full power and speed at z=16,000, approaches the ramp
 independently at each rate, and holds Up with trick control either immediately
 at takeoff or after z=25,000 until landing. This test records per-rate handling
 rather than promising cross-rate equivalence. With Java's partial-support speed
-reconciliation retained, approach-to-landing range differs by up to about 13%
-from the 20-Hz case across the tested rates (about 10.5% at 120 Hz). Ramp takeoff
-rate dependence remains unresolved. A GGRS test replays that real approach and
+reconciliation and compression alignment retained, these configured-rate
+recordings still differ substantially: approach-to-landing travel at 120 Hz is
+about 5.9% greater than at 20 Hz, and the tested rate range spans about 30% from
+minimum to maximum. These are recorded observations, not parity qualifications.
+A GGRS test replays that real approach and
 jump at 20 and 120 Hz and compares the full state every tick. A one-second forward-flip
 test bounds cross-rate position error to one simulation unit (one centimetre).
-Geometry tests also exercise translated ramps, rotated headings and both
-directions through inversion boundaries. These qualify the tested cases, not
+Reconstruction tests exercise both directions through inversion boundaries.
+A near-source-step regression checks Java compression alignment on both tracker
+rotation axes, including partial support. These qualify the tested cases, not
 complete-race or all-car equivalence to Java.
 
 After an intentional rollback-state encoding change, refresh the reviewed stage
@@ -287,11 +292,11 @@ AI route initialization, recovery anchors/attempts and chained-stunt counts rema
 It no longer serializes a duplicate set of
 airborne wheel positions. The 2,000-tick practice regression fingerprint is updated
 only after review of intentional solver changes; it is currently
-`8954028937269862791` (protocol-27 wall-reconciliation review).
+`5652204874598321903` (protocol-29 Java compression-alignment restoration).
 The stage-1 recording checks its human-only payload after every tick. AI tests
 compare complete state across GGRS replay and test race completion independently;
 they do not assert original-Java AI equivalence. Existing movement, RNG, damage,
-and collision fixtures remain unchanged. Wire protocol version 27 includes the
+and collision fixtures remain unchanged. Wire protocol version 29 includes the
 fixed tick rate and AI controller layout/version in pre-race content agreement
 and rejects earlier builds.
 

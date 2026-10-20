@@ -1,6 +1,7 @@
 # Ramp speed investigation
 
-Status: unresolved. The pitched-speed reconstruction introduced in `c09a4bb`
+Status: cross-rate equivalence unresolved. Geometric ramp/wall alignment has
+now been removed; every contact kind uses Java compression alignment. The pitched-speed reconstruction introduced in `c09a4bb`
 was reverted because it changed the physical rule rather than establishing a
 justified timestep conversion. Its improved jump-distance measurements are not
 proof of correctness.
@@ -67,12 +68,15 @@ the intermediate dynamics are correct.
 
 These experiments used the reproduction above with the full-power protection
 reserve, unchanged speed-reset rules, and rates 20, 30, 60, 120, and 240 Hz.
-Each altered one mechanism temporarily; none is installed in production.
+Each altered one mechanism temporarily. The measurements below predate the
+subsequent baseline restoration and are retained as historical experiments,
+not current production recordings.
 
 An important distinction: configured 20 Hz is not the reference execution path.
 The authored interval is 530/11 milliseconds (about 20.75 Hz). The reference
 path also preserves Java integer narrowing and wheel-compression alignment;
-configured execution uses fractional state and geometric ramp alignment.
+the pre-restoration configured execution used fractional state and geometric
+ramp alignment.
 
 Running `Simulation::step_legacy_reference` from the same initial snapshot
 encountered one support-reacquisition reset near the steep-ramp transition.
@@ -156,3 +160,24 @@ Before choosing a production tweak:
    times; they must retain their original meaning.
 4. Use the complete stage-26 jump as an integration check after the local laws
    are justified, without compensating its endpoint or suppressing resets.
+
+## Java alignment baseline restored (protocol 29)
+
+The production solver no longer selects geometric fitting for ramp/wall contact.
+It uses Java's compression candidates, integer narrowing, stronger-pair selection,
+and signs in all cases. The existing elapsed-time conversion of the chosen
+increment remains visibly separate. The unused fitting helper and its tests were
+removed. A new test compares source and nearly-source intervals on both tracker
+rotation axes so that a different constraint solver cannot silently reappear.
+
+This restores that part of the Java algorithm, not complete unmodified Java
+behavior in configured execution. The remaining time/numeric adaptations are
+listed in [the audit](physics-audit.md). The exact reference path and its Java
+fixtures remain unchanged. Protocol 29 avoids connecting incompatible builds,
+including the short-lived protocol-28 projection experiment.
+
+The restored full-speed unprotected approach/trick jump lands at z=46,125.25 at
+20 Hz and z=47,898.12 at 120 Hz; their travel from z=16,000 differs by about 5.9%.
+That difference is unresolved. The stage-26 advanced-driver completion test now
+fails at 30 Hz; its assertion remains intact. Its previous success depended on
+the former physics behavior, so it must not be used to retune the restored solver.

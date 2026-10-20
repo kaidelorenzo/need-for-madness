@@ -87,9 +87,9 @@ fn canonical_replay_fingerprint() {
     }
     assert_eq!(
         simulation.snapshot().digest(),
-        // Reviewed protocol-27 baseline: fingerprint v10 distinguishes pending
-        // wall-speed reconciliation from other skid reconciliation.
-        8_954_028_937_269_862_791,
+        // Protocol 29 restores Java compression alignment for ramps and walls.
+        // Fingerprint v10 encoding is unchanged.
+        5_652_204_874_598_321_903,
         "canonical replay changed"
     );
 }

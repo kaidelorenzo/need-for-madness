@@ -125,33 +125,6 @@ pub(super) fn reconstruct(
     [reconstructed_x, reconstructed_y, reconstructed_z]
 }
 
-/// Fit the projected wheel geometry directly. These are positional constraints,
-/// already based on this tick's displacement, rather than angular rates.
-pub(super) fn support_correction(orientation: Orientation, points: [[f32; 4]; 3]) -> (f32, f32) {
-    let Orientation {
-        heading,
-        roll,
-        pitch,
-    } = orientation;
-    let [x, y, z] = points;
-    let forward: [f32; 3] = [x, y, z].map(|axis| (axis[0] - axis[2] + axis[1] - axis[3]) * 0.5);
-    let right: [f32; 3] = [x, y, z].map(|axis| (axis[1] - axis[0] + axis[3] - axis[2]) * 0.5);
-    let forward_z = forward[2] * cos(heading) - forward[0] * sin(heading);
-    let target_pitch =
-        libm::atan2(f64::from(-forward[1]), f64::from(forward_z)).to_degrees() as f32;
-    let right_x = right[0] * cos(heading) + right[2] * sin(heading);
-    let right_z = right[2] * cos(heading) - right[0] * sin(heading);
-    let target_roll = libm::atan2(
-        f64::from(right[1] * cos(target_pitch) + right_z * sin(target_pitch)),
-        f64::from(right_x),
-    )
-    .to_degrees() as f32;
-    (
-        (target_pitch - pitch + 180.0).rem_euclid(360.0) - 180.0,
-        (target_roll - roll + 180.0).rem_euclid(360.0) - 180.0,
-    )
-}
-
 fn drift(geometry: Geometry, orientation: Orientation, grat: i32, inverted: bool) -> [f32; 3] {
     let Orientation {
         heading,
@@ -334,29 +307,5 @@ mod tests {
             }
         }
         sum
-    }
-
-    #[test]
-    fn support_alignment_follows_the_plane_at_arbitrary_headings() {
-        for heading in [0.0, 45.0, 90.0, -135.0] {
-            let mut x = GEOMETRY.keyx.map(|value| value as f32);
-            let mut z = GEOMETRY.keyz.map(|value| value as f32);
-            let y = z.map(|value| -value * sin(30.0) / cos(30.0));
-            rot(&mut x, &mut z, 0.0, 0.0, heading);
-            // A large world offset must not alter the measured support angle.
-            for offset in [0.0, 50_000.0] {
-                let points = [x.map(|v| v + offset), y, z.map(|v| v + offset)];
-                let (pitch, roll) = support_correction(
-                    Orientation {
-                        heading,
-                        pitch: 0.0,
-                        roll: 0.0,
-                    },
-                    points,
-                );
-                assert!((pitch - 30.0).abs() < 0.01, "{heading}: {pitch}");
-                assert!(roll.abs() < 0.01, "{heading}: {roll}");
-            }
-        }
     }
 }

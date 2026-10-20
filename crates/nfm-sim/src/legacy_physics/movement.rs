@@ -1064,34 +1064,13 @@ impl Mad {
                     - self.scx[2] * self.nmlt as f32
                     - self.scx[3] * self.pmlt as f32),
         ));
-        // Flat contact and free flight retain Mad.drive's wheel-compression
-        // response. Fitting a rigid plane through partially supported wheels
-        // injected large chassis rotations and excessive rebound on angled landings.
-        // Ramp support still uses geometric alignment without applying dt twice.
-        let (pitch, roll) = {
-            if step.is_source_step() || (slope_count == 0 && !wall_contact) {
-                // Java L1274 runs this even with no supporting wheels. Unequal
-                // vertical wheel velocities keep rotating an airborne chassis.
-                let (pitch, roll) = chassis::source_alignment(body.geometry, self.scy, [x, y, z]);
-                (
-                    step.source_integer(step.angle(pitch)),
-                    step.source_integer(step.angle(roll)),
-                )
-            } else {
-                let (pitch, roll) = chassis::support_correction(
-                    Orientation {
-                        heading: body.xz,
-                        roll: self.pxy,
-                        pitch: self.pzy,
-                    },
-                    [x, y, z],
-                );
-                (
-                    if zyinv { -pitch } else { pitch },
-                    if n3 == 0 { roll } else { -roll },
-                )
-            }
-        };
+        // Mad.drive L1274-L1368 uses the same compression candidates for
+        // ramps, walls, flat ground, and flight. Preserve its narrowing and
+        // strongest-pair selection before the separate elapsed-time conversion.
+        // https://github.com/catb0t/need-for-madness-source/blob/f0874f99c6630085da1d57a51874f68a712a8908/Mad.java#L1274
+        let (pitch, roll) = chassis::source_alignment(body.geometry, self.scy, [x, y, z]);
+        let pitch = step.source_integer(step.angle(pitch));
+        let roll = step.source_integer(step.angle(roll));
         if zyinv {
             self.pzy -= pitch;
         } else {

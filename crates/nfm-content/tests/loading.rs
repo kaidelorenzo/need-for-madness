@@ -41,7 +41,7 @@ fn stage_26_ramp_launch_without_tricks_preserves_recorded_velocities() {
     );
     // Java's partial-support speed reconciliation remains intentionally intact.
     // Record its rate-dependent launch rather than promising cross-rate parity.
-    for (actual, recorded) in [(source_forward, 170.8804), (high_forward, 144.70903)] {
+    for (actual, recorded) in [(source_forward, 176.79991), (high_forward, 207.00003)] {
         assert!(
             (actual - recorded).abs() < 0.01,
             "ramp launch forward velocity: {actual}, recorded {recorded}"

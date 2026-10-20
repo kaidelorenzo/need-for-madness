@@ -285,8 +285,8 @@ fn fixed_speed_ramp_launch_preserves_recorded_handling() {
     // partial-contact transitions just to make the trajectories agree.
     assert_eq!(launches.len(), 2, "both simulations must leave the ramp");
     let recorded = [
-        [-690.71063, 9_826.188, 1.334_102_2, -38.929_466, 179.13579],
-        [-669.74396, 9_639.068, 10.501_592, -44.186_607, 181.57494],
+        [-653.8122, 9_702.703, 4.150_944_7, -19.642_159, 190.04631],
+        [-675.83746, 9_643.553, 13.144_643, -47.244_186, 183.86046],
     ];
     for (actual, expected) in launches.into_iter().zip(recorded) {
         for (value, baseline) in actual.into_iter().zip(expected) {
@@ -631,4 +631,57 @@ fn steep_ground_landings_do_not_gain_excess_rebound_at_20hz() {
         ground_impact(Step::at(120), 90.0, 0.0).2,
         "a side landing must settle instead of remaining balanced on its edge"
     );
+}
+
+#[test]
+fn ramp_compression_alignment_stays_continuous_at_the_source_timestep() {
+    // A nearly identical elapsed interval must not select a different ramp
+    // constraint solver. Exercise both tracker rotation axes with partial support.
+    for (xy, zy) in [(0, -15), (15, 0), (0, -30), (30, 0)] {
+        let tracker = legacy_physics::Tracker {
+            x: 0,
+            y: -200,
+            z: 8_000,
+            radx: 1_000,
+            rady: 600,
+            radz: 1_500,
+            xy,
+            zy,
+            skid: 0,
+            damage: 0,
+            notwall: false,
+        };
+        let mut angles = Vec::new();
+        for scale in [1.0, 0.999_999] {
+            let mut body = body();
+            body.x = 0.0;
+            body.y = -244.0;
+            body.z = 8_000.0;
+            let mut dynamics = VehicleDynamics::for_geometry(body.geometry, TORNADO);
+            dynamics.mtouch = true;
+            dynamics.wtouch = true;
+            let mut integration = Integration::default();
+            let mut random = PhysicsRandom::default();
+            legacy_physics::advance_motion(
+                &mut dynamics,
+                &mut body,
+                Input::NEUTRAL,
+                TORNADO,
+                std::slice::from_ref(&tracker),
+                &[],
+                &mut random,
+                &mut legacy_physics::MotionStep::new(Step { scale }, &mut integration),
+            );
+            angles.push([dynamics.pxy, dynamics.pzy]);
+        }
+        assert!(angles[0].iter().any(|angle| angle.abs() > 1.0));
+        for axis in 0..2 {
+            assert!(
+                (angles[0][axis] - angles[1][axis]).abs() < 0.001,
+                "tracker {xy}/{zy}: source {:?}, adapted {:?}",
+                angles[0],
+                angles[1]
+            );
+        }
+    }
 }
