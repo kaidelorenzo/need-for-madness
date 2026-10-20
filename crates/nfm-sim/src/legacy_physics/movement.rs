@@ -1131,10 +1131,10 @@ impl Mad {
             &y,
             &z,
         );
-        // The source reconstruction produces a small per-update translation
-        // from the model's off-center wheel anchors even without velocity or
-        // contact. It is an authored motion rate, unlike the contact projection
-        // already contained in `position`.
+        // Java's off-center anchors add a translation on every reconstruction.
+        // Scale that rate using the average of this tick's orientations. The
+        // projected wheel positions and Java's discrete inversion flag stay
+        // immediate; they do not receive another timestep multiplier.
         let drift_correction: [f32; 3] = if step.is_source_step() {
             [0.0; 3]
         } else {

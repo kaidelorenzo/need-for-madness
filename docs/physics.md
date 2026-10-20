@@ -149,14 +149,11 @@ update, as in `Mad.drive`; the simulation does not retain a second hidden set of
 wheel positions beside the authoritative chassis pose. The original
 reconstruction creates a small translation from the model's off-center wheel
 anchors even without velocity or contact. That per-update translation is an
-authored motion rate, so the adapter integrates it along the angular path rather
-than sampling only the tick's final orientation. Deterministic Simpson integration
-uses intervals of at most ten angular degrees, split at inversion boundaries;
-one-sided boundary samples avoid assigning a discontinuity an arbitrary weight.
-The source half-step endpoint bias is retained for increment-then-integrate
-semantics. These are numerical integration subdivisions, not additional physics
-ticks or an event clock. Constant orientations take a direct scaled path, and
-the source-step execution retains Java's original reconstruction arithmetic.
+authored motion rate. The adapter averages the offset at the start and end
+orientations using Java's inversion flag for the current tick, then scales that
+average by elapsed time. There are no angular subdivisions, quadrature rules,
+inversion-boundary splits, or separate endpoint-bias corrections. The source-step path
+retains Java's original reconstruction arithmetic.
 Contact projection remains immediate. During a
 partial landing, reconstruction also enforces the modern rough-road mesh's
 unilateral support constraint using physical wheel angles. Presentation angles
@@ -203,8 +200,10 @@ about 5.9% greater than at 20 Hz, and the tested rate range spans about 30% from
 minimum to maximum. These are recorded observations, not parity qualifications.
 A GGRS test replays that real approach and
 jump at 20 and 120 Hz and compares the full state every tick. A one-second forward-flip
-test bounds cross-rate position error to one simulation unit (one centimetre).
-Reconstruction tests exercise both directions through inversion boundaries.
+test keeps vertical error within one centimetre and bounds total origin drift
+by one coarser tick of Java's inversion-dependent anchor offset. It also compares
+60/120 and 120/240 Hz, tightening the sampling budget as the tick shrinks. Exact
+path-partition equality is not a gameplay requirement.
 A near-source-step regression checks Java compression alignment on both tracker
 rotation axes, including partial support. These qualify the tested cases, not
 complete-race or all-car equivalence to Java.
@@ -292,11 +291,11 @@ AI route initialization, recovery anchors/attempts and chained-stunt counts rema
 It no longer serializes a duplicate set of
 airborne wheel positions. The 2,000-tick practice regression fingerprint is updated
 only after review of intentional solver changes; it is currently
-`5652204874598321903` (protocol-29 Java compression-alignment restoration).
+`17622222344126602559` (protocol-31 reconstruction simplification).
 The stage-1 recording checks its human-only payload after every tick. AI tests
 compare complete state across GGRS replay and test race completion independently;
 they do not assert original-Java AI equivalence. Existing movement, RNG, damage,
-and collision fixtures remain unchanged. Wire protocol version 29 includes the
+and collision fixtures remain unchanged. Wire protocol version 31 includes the
 fixed tick rate and AI controller layout/version in pre-race content agreement
 and rejects earlier builds.
 

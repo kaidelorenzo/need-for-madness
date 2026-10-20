@@ -87,9 +87,9 @@ fn canonical_replay_fingerprint() {
     }
     assert_eq!(
         simulation.snapshot().digest(),
-        // Protocol 29 restores Java compression alignment for ramps and walls.
+        // Protocol 31 averages the per-tick reconstruction offset.
         // Fingerprint v10 encoding is unchanged.
-        5_652_204_874_598_321_903,
+        17_622_222_344_126_602_559,
         "canonical replay changed"
     );
 }

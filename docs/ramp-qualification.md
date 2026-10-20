@@ -5,8 +5,10 @@ restored Java-alignment baseline using complete jumps. No candidate was enabled
 in production. That screen was too broad to decide whether each component was
 correct: several interacting errors can cancel or conceal one another. See the
 [short-window and component tests](ramp-local-response.md) for the revised method
-and a contact law that qualifies locally but still needs chassis integration.
-The production solver and protocol remain unchanged from protocol 29.
+and an experimental contact law that matched prescribed geometry but did not
+qualify the complete solver. That unused prototype has since been removed.
+Protocol 31 keeps the original contact rules and simplifies reconstruction to a
+small averaged rate correction; the historical table below predates that change.
 
 ## Reproduce the baseline
 
@@ -94,8 +96,9 @@ None used a target jump distance, a stage-specific correction, or a separate
   `q_ref = max(0, 1 - (1-q)/h)`, then use Java's threshold, `acos`, candidate
   narrowing, selection, signs, and elapsed increment. This models compression
   deficit as a rate. Its derivation is provisional, and its steep-ramp regression
-  needs isolation rather than an endpoint-only rejection. The clamp merely bounds the hypothetical length; it is another
-  assumption, not proof of fidelity.
+  needs isolation rather than an endpoint-only rejection. The clamp merely
+  bounds the hypothetical length; it is another assumption, not proof of
+  fidelity.
 - **Logarithmic compression:** use `q_ref = q^(1/h)` for compressed pairs,
   corresponding to proportional length retention instead of linear deficit.
   This changes the modeling assumption but does not remove the regressions.

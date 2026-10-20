@@ -190,3 +190,12 @@ candidates were not enabled because their complete-jump results remained mixed.
 That is not a component-level rejection: the [local response work](ramp-local-response.md)
 now separates contact-law qualification from chassis and landing integration.
 The restored production physics is unchanged.
+
+## Reconstruction simplification (protocol 31)
+
+Chassis reconstruction now scales its original anchor offset using the average
+of the tick's two orientations. The angular integration/subdivision machinery
+and unused experimental contact solver were removed. Java's compression
+candidates, support/speed-reset rules, slope projection and restitution are
+unchanged. Gameplay verification favors similar handling and bounded sampling
+error rather than exact trajectory equality; see [physics](physics.md).

@@ -5,8 +5,11 @@ make the final landing look worse until another operation is corrected. We now
 separate component qualification, short coupled response, and complete-jump
 integration instead of rejecting every candidate from landing distance alone.
 
-Production physics and protocol remain unchanged. The contact conversion below
-is retained as a tested experimental model; it is not yet enabled in the game.
+The contact conversion below records an earlier experiment and is not enabled
+in the game. Protocol 31 subsequently simplified reconstruction to an averaged
+per-tick offset; see [the current physics description](physics.md). The unused
+experimental contact solver and its model-only tests were removed. These
+historical results remain useful context, not current runtime qualification.
 
 ## Short complete-solver windows
 
@@ -34,24 +37,22 @@ The optional report checks finite results but does not assert physics parity.
 
 ## Isolating the velocity law
 
-```sh
-cargo test --locked -p nfm-sim slope_tests
-```
-
-The fixed-plane fixture prescribes body geometry and clears full support before
-each step to remove grip and chassis-reconstruction feedback. Wheel velocities
-remain live. The original solver still performs wheel construction, gravity,
-tracker detection, and ramp projection. The fixture measures the resulting
-contact impulse from gravity-adjusted before/after wheel velocities and replaces
-only that impulse with the experimental conversion. Prescribed geometry is an
+The historical fixed-plane experiment prescribed body geometry and cleared full
+support before each step to remove grip and chassis-reconstruction feedback. Wheel velocities
+remained live. The original solver performed wheel construction, gravity,
+tracker detection, and ramp projection. The fixture measured the resulting
+contact impulse from gravity-adjusted before/after wheel velocities and replaced
+only that impulse with the experimental conversion. Prescribed geometry was an
 explicit test boundary, not how the game runs.
 
-An independent source-step run supplies the expected final normal velocity.
-The test covers six slopes (10–75 degrees), three incoming normal velocities,
-three existing compressions, and four subdivision counts: 216 comparisons.
-Error must stay below 0.002 authored velocity units. Additional tests check that
-the model cannot attract a separating wheel and has a finite vertical-plane
-limit. These tests run by default; they do not alter the production adapter.
+An independent source-step run supplied the expected final normal velocity.
+The experiment covered six slopes (10–75 degrees), three incoming normal
+velocities, three existing compressions, and four subdivision counts: 216
+comparisons.
+The model passed a 0.002 authored-velocity-unit bound. Additional checks covered
+separating wheels and the vertical-plane limit. This demonstrated the model's
+internal consistency, not sufficient evidence to replace Java's contact rule;
+the model-only test code is no longer maintained as part of the runtime suite.
 
 The initial zero-compression study across four slopes found worst subdivision
 error about 12.03 units with the current response, 0.228 with damping alone, and
@@ -115,11 +116,13 @@ same initial height it rises about 5.04 m on the original-rule path, 4.76 m with
 the current 120 Hz solver, and only 3.53 m with the experimental conversion.
 Adding the compression-rate candidate does not resolve that case. The half-pipe
 assertion remains intact; no expected values or bounds were changed to admit it.
-The runtime experiment was reverted, while the locally validated model remains
-in tests.
+The runtime experiment was reverted. The candidate remains documented here;
+its unused prototype and tests were removed during the simplification.
 
-Next, isolate the compression-angle and chassis-reconstruction response with
-contact forces already controlled. Release one constraint at a time—first pitch,
-then body translation—before testing full ramps and landings again. Keep locally
-qualified changes available for combinations, and use the complete-jump report
-to identify integration errors rather than judge every component in isolation.
+The current direction is to keep Java's contact/compression rules and scale
+clear motion rates, rather than build a fractional solver around the old update.
+The source compression candidates and angular-rate conversion remain unchanged:
+applying geometric candidate angles immediately increased short-window rotation
+errors. Reconstruction uses a small average of the tick's two orientations,
+without angular-path integration or extra inversion events. Short-window reports
+remain available for investigating the unresolved takeoff differences.
