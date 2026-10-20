@@ -201,7 +201,7 @@ fn finalized_synthetic_inputs_replace_rejected_local_predictions() {
 }
 
 #[test]
-fn winner_freezes_the_world_and_only_verified_results_stop_proposals() {
+fn winner_keeps_the_world_simulating_neutrally_and_only_verified_results_stop_proposals() {
     use nfm_net::config::Routing;
     use nfm_sim::{
         definition::RaceDefinition,
@@ -259,12 +259,23 @@ fn winner_freezes_the_world_and_only_verified_results_stop_proposals() {
         }
     }
     let server_state = server.snapshot().unwrap();
-    assert_eq!(server_state.cars, finished.cars);
-    assert_eq!(server_state.random, finished.random);
+    assert!(server_state.frame > finished.frame);
+    while reference.frame() < server_state.frame {
+        reference.step([Input::NEUTRAL; 2]);
+    }
+    assert_eq!(server_state, reference.snapshot());
     for client in &clients {
         let session = client.session().unwrap();
         assert!(session.is_finished());
-        assert_eq!(session.snapshot().cars, finished.cars);
-        assert_eq!(session.official_snapshot().unwrap().cars, finished.cars);
+        for snapshot in [
+            session.snapshot(),
+            session.official_snapshot().unwrap().clone(),
+        ] {
+            let mut expected = Simulation::from_definition(&definition);
+            while expected.frame() < snapshot.frame {
+                expected.step([Input::NEUTRAL; 2]);
+            }
+            assert_eq!(snapshot, expected.snapshot());
+        }
     }
 }

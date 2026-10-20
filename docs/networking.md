@@ -227,14 +227,14 @@ server clock reports also carry a **state digest**, not a physics snapshot.
 digest; mismatches stop the race. Online result overlays use this verified state,
 so speculative wins and eliminations do not become official results.
 
-Wins by racing or elimination, and draws, freeze physics, AI, RNG, damage,
-power, and race progress. Offline play stops stepping entirely. Online clients
-stop capturing driving controls and submitting proposals only once the terminal
-result is server-verified; a predicted finish can still be rolled back. The
-server closes new driving proposals but still accepts restart commands, while
-acknowledgements and canonical replay keep working. Online frame numbers continue without advancing
-gameplay. The result overlay remains visible, engine/surface loops stop, and
-Escape and fullscreen controls remain available.
+Wins by racing or elimination, and draws, neutralize every human and AI driving
+input while physics, RNG, damage, power, and race progress continue advancing.
+Online clients stop capturing driving controls and submitting proposals only once
+the terminal result is server-verified; a predicted finish can still be rolled
+back. The server closes new driving proposals but still accepts restart commands,
+while acknowledgements and canonical replay keep working. The result overlay
+remains visible, engine/surface loops stop, and Escape and fullscreen controls
+remain available.
 
 ## Restart agreement and diagnostics
 
@@ -250,7 +250,7 @@ that round, the simulation restores its immutable initial snapshot, increments
 the round, and holds gameplay for the countdown. Network frame numbers continue;
 neither GGRS nor the UDP sockets are recreated. Commands from old rounds are
 ignored, and ordinary driving proposals reopen after an authoritative restart.
-Votes work while physics is frozen at a terminal result. Bots never vote.
+Votes work while terminal physics continues under neutral controls. Bots never vote.
 
 `SessionView::diagnostics` exposes GGRS RTT estimates, connection interruptions,
 prediction stalls, applied confirmation lag and replay counters. These are local

@@ -96,7 +96,7 @@ fn impact_landing_skid_repair_and_destruction_have_baseline_effects() {
     app.update();
     assert_eq!(count(&mut app, Kind::Flash), 1);
     let before = count(&mut app, Kind::Smoke);
-    // Rendering continues with a frozen race snapshot, including an end screen.
+    // Rendering continues over a terminal race snapshot, including an end screen.
     app.world_mut()
         .resource_mut::<Time>()
         .advance_by(Duration::from_millis(100));

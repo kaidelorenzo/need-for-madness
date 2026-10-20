@@ -353,7 +353,7 @@ local flow state never enters rollback snapshots or legacy movement code.
 Short-lived particle entities are likewise presentation-only. A monotonic
 snapshot observer emits one-shot impact/debris, landing, repair and destruction
 bursts. Continuous wheel/scrape effects and wreck fire use render time, including
-fire over frozen results. Particles share assets, expire by render time and have
+fire over terminal results. Particles share assets, expire by render time and have
 a global 2048-entity budget; restart clears them. The visual seed derives from
 frame, player ID and presentation time; it never advances `PhysicsRandom`. Night
 stars and the stage-26 sky pulse are separate presentation systems. See the

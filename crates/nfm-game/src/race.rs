@@ -272,10 +272,6 @@ fn tick(local: Res<LocalInput>, restart: Res<RestartRequest>, mut race: ResMut<R
     let finished = race.is_finished();
     if finished {
         race.start = StartSequence::Running;
-        if matches!(race.mode, Mode::Offline(_)) && restart.0.is_none() {
-            race.previous = race.current.clone();
-            return;
-        }
     }
     let ready = race.mode.ready();
     let tick_hz = race.definition.tick_hz();
@@ -283,7 +279,7 @@ fn tick(local: Res<LocalInput>, restart: Res<RestartRequest>, mut race: ResMut<R
         race.previous = race.current.clone();
         return;
     }
-    // Online transport/reconciliation keeps ticking after the world has stopped.
+    // Terminal races keep simulating, but no longer accept driving controls.
     let mut input = if finished {
         nfm_sim::input::Input::NEUTRAL
     } else {

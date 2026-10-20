@@ -379,7 +379,7 @@ fn casual_content_mismatches_cannot_start() {
 }
 
 #[test]
-fn a_peer_win_is_final_only_after_inputs_are_confirmed_and_then_freezes_gameplay() {
+fn a_peer_win_is_final_only_after_confirmation_then_simulates_without_controls() {
     use nfm_sim::race::{Axis, Checkpoint};
     let base = RaceDefinition::practice(PlayerCount::default());
     let mut track = base.track().clone();
@@ -406,7 +406,7 @@ fn a_peer_win_is_final_only_after_inputs_are_confirmed_and_then_freezes_gameplay
         assert!(Instant::now() < deadline);
     }
     let result = peers[0].official_snapshot().unwrap().race.clone();
-    let final_cars = peers[0].snapshot().cars;
+    let finished_frame = peers[0].snapshot().frame;
     for _ in 0..12 {
         for peer in &mut peers {
             peer.advance(Input::from_bits(31).unwrap()).unwrap();
@@ -415,7 +415,7 @@ fn a_peer_win_is_final_only_after_inputs_are_confirmed_and_then_freezes_gameplay
         now += Duration::from_millis(20);
     }
     for peer in &peers {
-        assert_eq!(peer.snapshot().cars, final_cars);
+        assert!(peer.snapshot().frame > finished_frame);
         assert_eq!(peer.official_snapshot().unwrap().race, result);
     }
     // Terminal races retain their input streams so a unanimous vote can restart.

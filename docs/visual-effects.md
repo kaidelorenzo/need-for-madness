@@ -34,7 +34,7 @@ One-shot events use a monotonic frame observer to avoid replaying the same impac
 on every rendered frame. Predicted events can be lost or survive a correction;
 these are disposable cosmetics, not a guaranteed simulation event stream.
 Continuous dust, scraping and wreck fire use render time, independent of physics
-Hz. Fire/smoke continues over a frozen end screen; driving dust stops when the
+Hz. Fire/smoke continues over the end screen; driving dust stops when the
 race ends. Smoke rises instead of sharing the sparks' falling acceleration.
 
 Particles share geometry/materials, expire by elapsed render time, and are capped

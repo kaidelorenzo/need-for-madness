@@ -207,10 +207,11 @@ The game holds cars and AI on the grid for a three-second local start sequence,
 then displays and voices `GO!` while simulation begins. Network races wait until
 the rollback session is running before starting that countdown.
 
-A winner or draw freezes cars, AI, and race state. Driving controls and engine/
-surface loops stop while the result remains visible. Online races disable driving
-only after the result is confirmed (and server-verified in authoritative mode);
-network delivery continues so all clients can finish reconciling. The end screen
+A winner or draw disables human and AI driving controls while physics continues,
+letting cars coast and settle naturally under neutral input. Engine/surface loops
+stop while the result remains visible. Online races disable driving only after the
+result is confirmed (and server-verified in authoritative mode); network delivery
+continues so all clients can finish reconciling. The end screen
 shows the confirmed final standings, including human nicknames and finish/waste
 status. Unique bot models use their car name; bots sharing a model keep their
 distinct labels. Use the mouse wheel to scroll larger rosters. Human opponents have fading

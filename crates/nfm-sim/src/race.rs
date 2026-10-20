@@ -385,6 +385,7 @@ impl Simulation {
                 crate::ai::sense.in_set(crate::ai::AiSystems::Sense),
                 crate::ai::think.in_set(crate::ai::AiSystems::Think),
                 crate::ai::act.in_set(crate::ai::AiSystems::Act),
+                neutralize_controls_after_finish,
                 collide,
                 drive,
                 advance_race,
@@ -404,9 +405,8 @@ impl Simulation {
         simulation.initial = Some(Box::new(simulation.snapshot()));
         Ok(simulation)
     }
-    /// Run one fixed tick. Terminal races retain all gameplay state while frame
-    /// numbers continue advancing for rollback delivery. Offline controllers can
-    /// stop calling this once `is_finished()` is true.
+    /// Run one fixed tick. Terminal races continue simulating with neutral driving
+    /// controls while still accepting restart votes.
     /// # Panics
     /// Panics before advancing if inputs do not match the frozen human roster.
     /// AI inputs are generated inside the tick schedule.
@@ -428,12 +428,6 @@ impl Simulation {
             "human input roster mismatch"
         );
         if self.manage_round(inputs) {
-            return;
-        }
-        if self.is_finished() {
-            // GGRS still needs consecutive frame numbers for delivery and replay.
-            // A terminal race never runs physics, rules, RNG, or AI again.
-            self.world.resource_mut::<Frame>().0 += 1;
             return;
         }
         self.world.resource_mut::<Controls>().0[..inputs.len()].clone_from_slice(inputs);
@@ -572,6 +566,12 @@ impl Simulation {
         *self.world.resource_mut::<RaceState>() = state.race.clone();
         self.world.resource_mut::<Frame>().0 = state.frame;
         *self.world.resource_mut::<SimulationRandom>() = SimulationRandom(state.random.clone());
+    }
+}
+
+fn neutralize_controls_after_finish(state: Res<RaceState>, mut controls: ResMut<Controls>) {
+    if state.outcome.is_finished() {
+        controls.0.fill(Input::NEUTRAL);
     }
 }
 

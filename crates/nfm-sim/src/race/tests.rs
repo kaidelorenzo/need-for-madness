@@ -107,8 +107,12 @@ fn restart_votes_and_countdown_replay_through_ggrs() {
     assert!(replay.state.rollbacks > 0);
 }
 #[test]
-fn terminal_races_freeze_all_gameplay_and_restore_can_resume_a_speculative_finish() {
+fn terminal_races_keep_simulating_but_ignore_driving_inputs() {
     let mut simulation = Simulation::default();
+    let up = Input::from_bits(Input::UP).unwrap();
+    for _ in 0..10 {
+        simulation.step([up; 2]);
+    }
     let racing = simulation.snapshot();
     for outcome in [
         Outcome::Won {
@@ -124,11 +128,15 @@ fn terminal_races_freeze_all_gameplay_and_restore_can_resume_a_speculative_finis
         let mut finished = racing.clone();
         finished.race.outcome = outcome;
         simulation.restore(&finished);
+        let mut neutral = Simulation::default();
+        neutral.restore(&finished);
         for _ in 0..10 {
             simulation.step([Input::from_bits(31).unwrap(); 2]);
-            finished.frame += 1;
-            assert_eq!(simulation.snapshot(), finished);
+            neutral.step([Input::NEUTRAL; 2]);
+            assert_eq!(simulation.snapshot(), neutral.snapshot());
         }
+        assert_eq!(simulation.frame(), finished.frame + 10);
+        assert_ne!(simulation.snapshot().cars, finished.cars);
     }
     simulation.restore(&racing);
     simulation.step([Input::from_bits(Input::UP).unwrap(); 2]);

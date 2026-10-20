@@ -12,6 +12,8 @@ use std::fmt::Write as _;
 #[derive(Component)]
 pub(super) struct Standings;
 #[derive(Component)]
+pub(super) struct StandingsFooter;
+#[derive(Component)]
 pub(super) struct Rows {
     round: Option<u32>,
 }
@@ -47,6 +49,23 @@ pub(super) fn spawn(panel: &mut ChildSpawnerCommands) {
                 TextColor(Color::WHITE),
             ));
         });
+    panel.spawn((
+        StandingsFooter,
+        Node {
+            display: Display::None,
+            width: percent(90),
+            max_width: px(700),
+            flex_shrink: 0.0,
+            margin: UiRect::top(px(8)),
+            ..default()
+        },
+        Text::new("R | Request restart (everyone must agree)\nScroll | More drivers"),
+        TextFont {
+            font_size: bevy::text::FontSize::Px(18.0),
+            ..default()
+        },
+        TextColor(Color::WHITE),
+    ));
 }
 pub(super) fn classification(
     snapshot: &Snapshot,
@@ -73,13 +92,13 @@ pub(super) fn classification(
             super::identity::roster_label(definition, usize::from(id.0), cars)
         );
     }
-    text.push_str("R | Request restart (everyone must agree)\nScroll | More drivers");
     text
 }
 pub(super) fn update(
     results: Query<&ResultOverlay>,
     mut wheel: MessageReader<MouseWheel>,
     mut lists: Query<(&mut Node, &ComputedNode, &mut ScrollPosition), With<Standings>>,
+    mut footers: Query<&mut Node, (With<StandingsFooter>, Without<Standings>)>,
     mut rows: Query<(&mut Text, &mut Rows)>,
 ) {
     let standings = results.single().ok().and_then(ResultOverlay::standings);
@@ -113,6 +132,13 @@ pub(super) fn update(
             text.0 = standings.map_or_else(String::new, |(_, text)| text.to_owned());
             rows.round = round;
         }
+    }
+    for mut node in &mut footers {
+        node.display = if standings.is_some() {
+            Display::Flex
+        } else {
+            Display::None
+        };
     }
 }
 
