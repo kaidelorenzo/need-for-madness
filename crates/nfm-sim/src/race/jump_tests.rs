@@ -214,3 +214,5 @@ fn stage_26_trick_jump_replays_exactly_through_ggrs() {
         assert!(replay.state.replayed_frames > 0);
     }
 }
+
+mod qualification;

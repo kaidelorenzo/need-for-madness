@@ -181,3 +181,11 @@ The restored full-speed unprotected approach/trick jump lands at z=46,125.25 at
 That difference is unresolved. The stage-26 advanced-driver completion test now
 fails at 30 Hz; its assertion remains intact. Its previous success depended on
 the former physics behavior, so it must not be used to retune the restored solver.
+
+## Multi-scenario qualification
+
+The [follow-up qualification](ramp-qualification.md) compares nine scenarios at
+five configured rates with the exact source-step path. All eight new timestep
+candidates were rejected because they worsened important cases or the overall
+response. It includes the repeatable Rust report command and measured results.
+The restored production physics is unchanged.
