@@ -372,6 +372,7 @@ fn display_settings_accept_arbitrary_positive_window_sizes() {
     assert!(config.client.display.fullscreen);
     assert!(!config.client.display.hdr);
     assert!(Config::parse("").unwrap().client.display.hdr);
+    assert!(Config::parse("").unwrap().client.display.fullscreen);
     assert_eq!(
         config.client.display.camera_view,
         nfm_config::CameraView::Trackside

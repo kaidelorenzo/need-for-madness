@@ -85,7 +85,7 @@ impl Default for Display {
         Self {
             width: 1280,
             height: 720,
-            fullscreen: false,
+            fullscreen: true,
             hdr: true,
             camera_view: CameraView::default(),
         }

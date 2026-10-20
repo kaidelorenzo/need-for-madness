@@ -317,7 +317,7 @@ each client:
 [client.display]
 width = 1280
 height = 720
-fullscreen = false
+fullscreen = true
 hdr = true # Set false for the faster LDR target.
 camera_view = "chase" # "chase", "orbit", or "trackside"; V cycles at runtime.
 ```

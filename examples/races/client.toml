@@ -4,7 +4,7 @@ connect = "127.0.0.1:3456"
 
 # Display and audio preferences stay local.
 # [client.display]
-# fullscreen = true
+# fullscreen = false # Override the default to launch in a window.
 # hdr = false # Faster LDR path; 4x MSAA and PBR remain enabled.
 
 # For preinstalled custom content or replacement assets only:
