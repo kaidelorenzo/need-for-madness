@@ -11,7 +11,7 @@ const LOCATIONS: [(&str, f32); 7] = [
     ("steady47", 24_200.0),
     ("exit", 24_500.0),
 ];
-const RATES: [u32; 4] = [30, 60, 120, 240];
+const RATES: [u32; 6] = [30, 60, 120, 240, 480, 960];
 
 struct Window {
     phase: u32,
@@ -129,11 +129,22 @@ fn report_short_ramp_rates() {
     );
     for updates in [1, 2, 4] {
         let mut sums = [[0.0; 4]; RATES.len()];
+        let mut refinements = [[0.0; 4]; RATES.len() - 1];
         for window in &windows {
             let reference = run_window(&definition, &window.state, updates, None);
+            let mut coarser = None;
             for (index, hz) in RATES.into_iter().enumerate() {
                 let actual = run_window(&definition, &window.state, updates, Some(hz));
                 let actual = &actual.cars[0];
+                if let Some(coarser) = &coarser {
+                    for (sum, error) in refinements[index - 1]
+                        .iter_mut()
+                        .zip(errors(actual, coarser))
+                    {
+                        *sum += error;
+                    }
+                }
+                coarser = Some(actual.clone());
                 let reference = &reference.cars[0];
                 let error = errors(actual, reference);
                 assert!(error.into_iter().all(f32::is_finite));
@@ -151,6 +162,15 @@ fn report_short_ramp_rates() {
         for (hz, sums) in RATES.into_iter().zip(sums) {
             let [position, velocity, pitch, speed] = sums.map(|sum| sum / windows.len() as f32);
             println!("MEAN {updates} {hz} {position:.6} {velocity:.6} {pitch:.6} {speed:.6}");
+        }
+        // Compare equal-duration runs to progressively finer configured runs,
+        // independently of their agreement with the authored coarse update.
+        for (rates, sums) in RATES.windows(2).zip(refinements) {
+            let [position, velocity, pitch, speed] = sums.map(|sum| sum / windows.len() as f32);
+            println!(
+                "REFINEMENT {updates} {} {} {position:.6} {velocity:.6} {pitch:.6} {speed:.6}",
+                rates[0], rates[1]
+            );
         }
     }
 }

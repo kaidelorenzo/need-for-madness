@@ -87,9 +87,9 @@ fn canonical_replay_fingerprint() {
     }
     assert_eq!(
         simulation.snapshot().digest(),
-        // Protocol 31 averages the per-tick reconstruction offset.
+        // Protocol 32 includes final contact alignment in the reconstruction offset.
         // Fingerprint v10 encoding is unchanged.
-        17_622_222_344_126_602_559,
+        17_686_789_429_235_285_815,
         "canonical replay changed"
     );
 }

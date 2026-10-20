@@ -105,16 +105,16 @@ fn stage_26_full_speed_approach_and_trick_jump_preserve_recorded_handling() {
     let definition = RaceDefinition::new(stage_26(), vec![CarDefinition::tornado()], 0).unwrap();
     // Java's support-transition rule is retained. These per-rate recordings
     // expose its remaining rate dependence rather than asserting equivalence.
-    // Protocol 31 simplifies reconstruction rates; compression logic is unchanged.
+    // Protocol 32 samples reconstruction after contact alignment; compression logic is unchanged.
     // Columns: Hz, landing z with trick at takeoff, landing z beyond the ramp.
     let recordings = [
-        (20, 46_159.51, 46_139.332),
-        (30, 42_470.03, 42_502.55),
-        (59, 48_383.875, 48_380.91),
-        (60, 49_540.914, 49_494.28),
-        (120, 47_949.125, 47_974.434),
-        (144, 49_244.715, 49_234.61),
-        (240, 50_557.68, 50_510.44),
+        (20, 46_160.04, 46_139.55),
+        (30, 42_470.39, 42_501.88),
+        (59, 48_287.574, 48_380.242),
+        (60, 49_327.492, 49_311.938),
+        (120, 47_702.19, 47_677.758),
+        (144, 49_240.98, 49_192.95),
+        (240, 50_549.473, 50_476.836),
     ];
     for (hz, takeoff, beyond_ramp) in recordings {
         for (entry, landing_z) in [

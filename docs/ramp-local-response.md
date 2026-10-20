@@ -24,15 +24,21 @@ flags, adapter state, power, and RNG. Full-power protection removes power-histor
 differences from these short comparisons.
 
 Each state runs for exactly one, two, or four authored updates: approximately
-48, 96, or 193 ms. Configured steps target 30, 60, 120, and 240 Hz; only the last
-measurement step is shortened to reach the identical end time. This avoids
-confusing a different sampling time with a physics error. The report runs 252
+48, 96, or 193 ms. Configured steps target 30, 60, 120, 240, 480, and 960 Hz; only the last
+measurement step is shortened to reach the identical end time. The 480/960 Hz
+steps are diagnostic-only refinements; launch configuration still supports
+20–240 Hz. This avoids
+confusing a different sampling time with a physics error. The report runs 378
 configured windows and 63 original-rule reference windows. It exercises the
 real simulation schedule, not a second movement implementation.
 
 It reports absolute position error (legacy units, presented as centimetres),
 RMS error over all 12 wheel-velocity components (authored velocity units), circular
 pitch error (degrees), scalar speed error, and whether full-support flags differ.
+`REFINEMENT` rows compare each pair of successive configured rates over the same
+duration and initial state. This measures timestep convergence separately from
+agreement with a coarse Java update. A justified conversion may worsen that
+coarse comparison while converging more consistently as resolution increases.
 The optional report checks finite results but does not assert physics parity.
 
 ## Isolating the velocity law
@@ -205,3 +211,42 @@ vertical response and the angular increment. A larger minimum, suppressed speed
 reset, or a multiplier chosen for one landing distance would conceal that issue.
 Qualify a simple interpretation of that coupling first; these measurements do
 not justify enabling any of the attempted replacements.
+
+
+## Coupled scaling review and reconstruction endpoint (protocol 32)
+
+The earlier table is not a list of individually disproven conversions. It records
+incomplete configurations. In particular, source-rate agreement alone cannot
+identify the correct continuous model: the Java solver itself takes large,
+oscillating orientation steps. Short component behavior, progressively refined
+timesteps, contact history and integrated gameplay all matter.
+
+The follow-up tested changes together: immediate compression geometry with
+spring-rate or affine contact response; wheel-pair direction deflection with
+those responses; and both families with revised reconstruction and gravity
+integration. The review also tested compensating the position-before-grip
+ordering alongside geometric rotation and spring response. Gravity's isolated
+recurrence extension does not, by itself, qualify the timing of all combined
+forces. Direction deflection improves local pitch and wheel-velocity errors
+in several configurations but changes source-like landing rebound significantly.
+A contact force and angular response evaluated in authored units improves several
+combined error averages but still fails landing/half-pipe behavior. These remain
+unqualified interpretations, rather than evidence that every component is wrong.
+No experimental response implementation or alternative solver is retained.
+
+One concrete mismatch in the existing adapter has been corrected. Chassis
+reconstruction used the final pitch/roll, but its translation-offset correction
+averaged the starting orientation with an intermediate pose **before** contact
+alignment and ground snapping. Both now use the final physical orientation.
+The original Java reconstruction, offset formula, integration factor, discrete
+inversion flag, source compression and contact response are unchanged. This is a
+correction to the adapter's endpoint, not a new contact law or fitted coefficient.
+
+Mean 120 Hz position error over the 21 source snapshots changes from 28.11,
+37.07 and 47.12 cm to 27.56, 36.25 and 43.12 cm after one, two and four authored
+updates. Pitch and velocity errors remain mixed; the stretched-wheel problem is
+not solved. The unprotected approach with trick input beyond the ramp changes
+its 20/120 Hz travel difference from about 18.35 m (6.1%) to 15.38 m (5.1%).
+The pure-flight, inversion, angled-landing and half-pipe checks retain their
+acceptance bounds. Rust trajectory recordings and replay checksum change;
+Java fixtures do not. Protocol 32 separates incompatible simulations.

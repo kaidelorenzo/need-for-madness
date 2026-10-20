@@ -627,11 +627,6 @@ impl Mad {
         rot(&mut x, &mut y, body.x, body.y, self.pxy);
         rot(&mut y, &mut z, body.y, body.z, self.pzy);
         rot(&mut x, &mut z, body.x, body.z, body.xz);
-        let motion_orientation = Orientation {
-            heading: body.xz,
-            roll: self.pxy,
-            pitch: self.pzy,
-        };
         let n15 = mean(self.scx) as i32;
         let n16 = mean(self.scz) as i32;
         for k in 0..4 {
@@ -1118,21 +1113,16 @@ impl Mad {
             self.cntouch = 0;
             step.clear_ground_contact_time();
         }
-        let position = chassis::reconstruct(
-            body.geometry,
-            grat,
-            Orientation {
-                heading: body.xz,
-                roll: self.pxy,
-                pitch: self.pzy,
-            },
-            zyinv,
-            &x,
-            &y,
-            &z,
-        );
+        let final_orientation = Orientation {
+            heading: body.xz,
+            roll: self.pxy,
+            pitch: self.pzy,
+        };
+        let position =
+            chassis::reconstruct(body.geometry, grat, final_orientation, zyinv, &x, &y, &z);
         // Java's off-center anchors add a translation on every reconstruction.
-        // Scale that rate using the average of this tick's orientations. The
+        // Scale that rate using the starting and final physical orientations,
+        // including contact alignment and ground snapping. The
         // projected wheel positions and Java's discrete inversion flag stay
         // immediate; they do not receive another timestep multiplier.
         let drift_correction: [f32; 3] = if step.is_source_step() {
@@ -1143,7 +1133,7 @@ impl Mad {
                 grat,
                 zyinv,
                 previous_orientation,
-                motion_orientation,
+                final_orientation,
                 dt,
             )
         };

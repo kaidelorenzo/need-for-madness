@@ -29,19 +29,20 @@ fn stage_26_ramp_launch_without_tricks_preserves_recorded_velocities() {
     }
     assert_eq!(launches.len(), 2);
     let [
-        (source_vertical, source_forward),
+        (coarse_vertical, coarse_forward),
         (high_vertical, high_forward),
     ] = launches[..]
     else {
         unreachable!()
     };
     assert!(
-        source_vertical < -150.0 && high_vertical < -150.0,
-        "ramp launch vertical velocity: 20 Hz {source_vertical}, 120 Hz {high_vertical}"
+        coarse_vertical < -150.0 && high_vertical < -150.0,
+        "ramp launch vertical velocity: 20 Hz {coarse_vertical}, 120 Hz {high_vertical}"
     );
     // Java's partial-support speed reconciliation remains intentionally intact.
-    // Record its rate-dependent launch rather than promising cross-rate parity.
-    for (actual, recorded) in [(source_forward, 176.79991), (high_forward, 207.00003)] {
+    // Protocol 32 corrects the reconstruction endpoint; record the resulting
+    // rate-dependent launch without promising cross-rate parity.
+    for (actual, recorded) in [(coarse_forward, 176.79991), (high_forward, 203.50241)] {
         assert!(
             (actual - recorded).abs() < 0.01,
             "ramp launch forward velocity: {actual}, recorded {recorded}"

@@ -150,8 +150,10 @@ wheel positions beside the authoritative chassis pose. The original
 reconstruction creates a small translation from the model's off-center wheel
 anchors even without velocity or contact. That per-update translation is an
 authored motion rate. The adapter averages the offset at the start and end
-orientations using Java's inversion flag for the current tick, then scales that
-average by elapsed time. There are no angular subdivisions, quadrature rules,
+physical orientations using Java's inversion flag for the current tick, then
+scales that average by elapsed time. The ending orientation includes contact
+alignment and ground snapping, matching the pose used for reconstruction; sampling
+before contact omitted part of this tick's rotation (corrected in protocol 32). There are no angular subdivisions, quadrature rules,
 inversion-boundary splits, or separate endpoint-bias corrections. The source-step path
 retains Java's original reconstruction arithmetic.
 Contact projection remains immediate. During a
@@ -291,7 +293,7 @@ AI route initialization, recovery anchors/attempts and chained-stunt counts rema
 It no longer serializes a duplicate set of
 airborne wheel positions. The 2,000-tick practice regression fingerprint is updated
 only after review of intentional solver changes; it is currently
-`17622222344126602559` (protocol-31 reconstruction simplification).
+`17686789429235285815` (protocol-32 final-orientation reconstruction correction).
 The stage-1 recording checks its human-only payload after every tick. AI tests
 compare complete state across GGRS replay and test race completion independently;
 they do not assert original-Java AI equivalence. Existing movement, RNG, damage,
