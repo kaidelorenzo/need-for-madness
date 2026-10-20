@@ -185,7 +185,8 @@ the former physics behavior, so it must not be used to retune the restored solve
 ## Multi-scenario qualification
 
 The [follow-up qualification](ramp-qualification.md) compares nine scenarios at
-five configured rates with the exact source-step path. All eight new timestep
-candidates were rejected because they worsened important cases or the overall
-response. It includes the repeatable Rust report command and measured results.
+five configured rates with the exact source-step path. The eight initial
+candidates were not enabled because their complete-jump results remained mixed.
+That is not a component-level rejection: the [local response work](ramp-local-response.md)
+now separates contact-law qualification from chassis and landing integration.
 The restored production physics is unchanged.

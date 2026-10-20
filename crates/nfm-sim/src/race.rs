@@ -698,3 +698,6 @@ mod jump_tests;
 mod tests;
 #[cfg(all(test, feature = "legacy-oracle"))]
 mod timestep_tests;
+
+#[cfg(test)]
+mod slope_tests;

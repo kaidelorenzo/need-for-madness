@@ -215,4 +215,5 @@ fn stage_26_trick_jump_replays_exactly_through_ggrs() {
     }
 }
 
+mod local;
 mod qualification;

@@ -1,9 +1,12 @@
 # Qualifying ramp timestep changes
 
-No new physics adaptation was accepted in this investigation. Eight candidate
-conversions were tested against the restored Java-alignment baseline. None
-improved the measurements without important regressions in another scenario.
-The production solver and protocol are unchanged from protocol 29.
+The initial screen below compared eight candidate conversions against the
+restored Java-alignment baseline using complete jumps. No candidate was enabled
+in production. That screen was too broad to decide whether each component was
+correct: several interacting errors can cancel or conceal one another. See the
+[short-window and component tests](ramp-local-response.md) for the revised method
+and a contact law that qualifies locally but still needs chassis integration.
+The production solver and protocol remain unchanged from protocol 29.
 
 ## Reproduce the baseline
 
@@ -45,7 +48,9 @@ rollback tests, and independent Java fixtures retain their existing assertions.
 Errors are mean absolute relative differences from each scenario's own reference
 measurement, across the nine scenarios. Travel is measured from each starting
 position, not as the final absolute z coordinate. These are descriptive metrics;
-an improved average does not authorize a change with a worse individual case.
+an improved average is not sufficient evidence, and a worse landing endpoint
+does not by itself disprove a local correction. Locate the changed component
+response with short tests before accepting or rejecting its time model.
 
 | 120 Hz variant | Forward velocity error | Upward velocity error | Travel error |
 | --- | ---: | ---: | ---: |
@@ -65,7 +70,9 @@ about 17.3% to 35.7%. Its forward velocity improves in eight of nine scenarios
 but worsens in that steep-ramp case. On the 30-degree incline its travel error
 increases from about 19.5% to 29.7%, despite improved takeoff velocities. Adding
 the affine gravity conversion raises the steep-ramp travel error to 44.9%.
-Those tradeoffs reject these candidates; the averages alone would hide them.
+Those tradeoffs prevent treating these as finished runtime fixes. They do not
+prove that each conversion is wrong; the local tests now separate that question
+from whether the combined solver is ready to ship.
 
 At 240 Hz, baseline mean errors are 33.29%, 38.60%, and 29.25% for forward,
 upward, and travel. Compression normalization lowers those averages to 20.79%,
@@ -86,8 +93,8 @@ None used a target jump distance, a stage-specific correction, or a separate
   rest length and `h` elapsed authored updates. Estimate an authored compression
   `q_ref = max(0, 1 - (1-q)/h)`, then use Java's threshold, `acos`, candidate
   narrowing, selection, signs, and elapsed increment. This models compression
-  deficit as a rate. Its derivation is provisional and its steep-ramp regression
-  rejects it. The clamp merely bounds the hypothetical length; it is another
+  deficit as a rate. Its derivation is provisional, and its steep-ramp regression
+  needs isolation rather than an endpoint-only rejection. The clamp merely bounds the hypothetical length; it is another
   assumption, not proof of fidelity.
 - **Logarithmic compression:** use `q_ref = q^(1/h)` for compressed pairs,
   corresponding to proportional length retention instead of linear deficit.
@@ -109,9 +116,10 @@ None used a target jump distance, a stage-specific correction, or a separate
 
 Keep source formulas mapped and unchanged at one original update. Derive a
 conversion from what the operation represents, then measure it before adopting
-it. Require improvement in both reference fidelity and cross-rate consistency,
-with individual-case inspection of support, angular response, and landing
-behavior. Add contact-entry phases and combined-angle landing checks before
+it. Qualify the operation under controlled conditions first, then add the
+interacting operations and inspect support, angular response, and landing
+behavior. Several justified conversions may be needed together. Whole-jump
+results are integration evidence, not the sole acceptance gate for a component. Add contact-entry phases and combined-angle landing checks before
 broadening a candidate beyond inclines. An average or one successful jump is
 insufficient, as is a replay hash that only proves repeatability.
 

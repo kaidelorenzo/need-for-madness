@@ -1,0 +1,155 @@
+//! Short, equal-duration comparisons that isolate local error from a full jump.
+use super::*;
+use crate::legacy_physics::Step;
+
+const LOCATIONS: [(&str, f32); 7] = [
+    ("entry", 19_300.0),
+    ("steady10", 21_000.0),
+    ("change30", 22_500.0),
+    ("steady30", 23_200.0),
+    ("change47", 23_750.0),
+    ("steady47", 24_200.0),
+    ("exit", 24_500.0),
+];
+const RATES: [u32; 4] = [30, 60, 120, 240];
+
+struct Window {
+    phase: u32,
+    name: &'static str,
+    state: Snapshot,
+}
+
+fn windows(definition: &RaceDefinition) -> Vec<Window> {
+    let mut windows = Vec::new();
+    for phase in [0, 70, 140] {
+        let mut simulation = approach(definition);
+        let entity = simulation.entities[0];
+        simulation.world.get_mut::<VehicleBody>(entity).unwrap().z += phase as f32;
+        simulation
+            .world
+            .get_mut::<VehiclePhysics>(entity)
+            .unwrap()
+            .xtpower = 200;
+        for (name, z) in LOCATIONS {
+            while simulation.snapshot().cars[0].body.z < z {
+                simulation.step_legacy_reference([Input::from_bits(Input::UP).unwrap()]);
+                assert!(simulation.frame() < 100, "reference did not reach {name}");
+            }
+            windows.push(Window {
+                phase,
+                name,
+                state: simulation.snapshot(),
+            });
+        }
+    }
+    windows
+}
+
+fn run_window(
+    definition: &RaceDefinition,
+    state: &Snapshot,
+    updates: u32,
+    hz: Option<u32>,
+) -> Snapshot {
+    let mut simulation = Simulation::from_definition(definition);
+    simulation.restore(state);
+    let input = [Input::from_bits(Input::UP).unwrap()];
+    if let Some(hz) = hz {
+        let step = f64::from(LEGACY_UPDATES_PER_SECOND) / f64::from(hz);
+        let end = f64::from(updates);
+        let mut elapsed = 0.0;
+        while elapsed < end {
+            // Clip only the final measurement step: every comparison ends at
+            // the same physical time, rather than rounding to a nearby tick.
+            let scale = step.min(end - elapsed);
+            #[allow(clippy::cast_possible_truncation)]
+            simulation.step_with_timing(
+                &input,
+                Step {
+                    scale: scale as f32,
+                },
+            );
+            elapsed += scale;
+        }
+    } else {
+        for _ in 0..updates {
+            simulation.step_legacy_reference(input);
+        }
+    }
+    simulation.snapshot()
+}
+
+fn errors(actual: &CarSnapshot, reference: &CarSnapshot) -> [f32; 4] {
+    let position = [
+        actual.body.x - reference.body.x,
+        actual.body.y - reference.body.y,
+        actual.body.z - reference.body.z,
+    ]
+    .into_iter()
+    .map(|v| v * v)
+    .sum::<f32>()
+    .sqrt();
+    let velocity = actual
+        .physics
+        .scx
+        .into_iter()
+        .chain(actual.physics.scy)
+        .chain(actual.physics.scz)
+        .zip(
+            reference
+                .physics
+                .scx
+                .into_iter()
+                .chain(reference.physics.scy)
+                .chain(reference.physics.scz),
+        )
+        .map(|(a, b)| (a - b) * (a - b))
+        .sum::<f32>()
+        / 12.0;
+    let pitch = (actual.physics.pzy - reference.physics.pzy + 180.0).rem_euclid(360.0) - 180.0;
+    [
+        position,
+        velocity.sqrt(),
+        pitch.abs(),
+        (actual.physics.speed - reference.physics.speed).abs(),
+    ]
+}
+
+#[test]
+#[ignore = "local diagnostic report; does not assert cross-rate parity"]
+fn report_short_ramp_rates() {
+    let definition = RaceDefinition::new(stage_26(), vec![CarDefinition::tornado()], 0)
+        .unwrap()
+        .with_tick_hz(120)
+        .unwrap();
+    let windows = windows(&definition);
+    println!(
+        "LOCAL phase window updates hz position_error wheel_velocity_rms_error pitch_error speed_error support_diff"
+    );
+    for updates in [1, 2, 4] {
+        let mut sums = [[0.0; 4]; RATES.len()];
+        for window in &windows {
+            let reference = run_window(&definition, &window.state, updates, None);
+            for (index, hz) in RATES.into_iter().enumerate() {
+                let actual = run_window(&definition, &window.state, updates, Some(hz));
+                let actual = &actual.cars[0];
+                let reference = &reference.cars[0];
+                let error = errors(actual, reference);
+                assert!(error.into_iter().all(f32::is_finite));
+                for (sum, value) in sums[index].iter_mut().zip(error) {
+                    *sum += value;
+                }
+                let [position, velocity, pitch, speed] = error;
+                let support = actual.physics.mtouch != reference.physics.mtouch;
+                println!(
+                    "LOCAL {} {} {updates} {hz} {position:.6} {velocity:.6} {pitch:.6} {speed:.6} {support}",
+                    window.phase, window.name
+                );
+            }
+        }
+        for (hz, sums) in RATES.into_iter().zip(sums) {
+            let [position, velocity, pitch, speed] = sums.map(|sum| sum / windows.len() as f32);
+            println!("MEAN {updates} {hz} {position:.6} {velocity:.6} {pitch:.6} {speed:.6}");
+        }
+    }
+}
