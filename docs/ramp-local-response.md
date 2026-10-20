@@ -327,3 +327,86 @@ the same position/velocity timing. Changing just the compression multiplier,
 restitution, or speed reset is not supported by these results. The source's
 integer candidate selection, minimum drift and inversion signs remain the
 production baseline while that interpretation is qualified.
+
+
+## Flat-to-incline transition: isolate the first 96 ms
+
+```sh
+cargo test --locked -p nfm-sim report_incline_transition -- --ignored --nocapture
+```
+
+This smaller reproducer starts Tornado Shark level on the global floor, with its
+front axle 10 cm before a 30-degree incline meets that floor. All wheel forward
+velocities and scalar speed start at 200 legacy units; steering and throttle are
+neutral, power is protected, and heading is zero. Each clock restores the same
+complete initial state. A second track without the incline checks that the fixture
+stays level on the floor. The report samples every actual update for two authored
+intervals (96.364 ms), clipping only the final measurement step. `source` is the
+original-rule Rust path, not a new Java fixture.
+
+At the end of this short window, the production solver gives:
+
+| Clock | Pitch | Front/rear vertical velocity difference |
+| --- | ---: | ---: |
+| Source interval | 30.00 degrees | 48.59 |
+| 20 Hz | 31.06 degrees | 49.17 |
+| 60 Hz | 14.11 degrees | 90.38 |
+| 120 Hz | 14.47 degrees | 122.88 |
+| 240 Hz | 12.89 degrees | 161.00 |
+| 960 Hz (diagnostic only) | 8.28 degrees | 165.34 |
+
+Velocity differences use Java's centimetres per authored interval. This exposes
+an early contact problem without including the rest of the ramp, air controls,
+power loss, or landing distance.
+
+### What the short trace establishes
+
+Java's first source update shortens the front/rear wheel-pair span from 202 to
+175.04 cm. Its compression formula produces 29 degrees, close to the actual
+projected pair tilt of about 28 degrees. In the first 120 Hz update, the span is
+196.14 cm: the same formula produces 13 degrees, while the pair itself tilts only
+about 3 degrees. The current adapter multiplies the 13-degree candidate by the
+0.173 timestep fraction. Flat-ground snapping then clears that first small turn.
+Later, the front/rear velocity difference stretches the pair beyond its authored
+length, causing the compression calculation to select its one-degree fallback.
+
+The compression formula is nonlinear: `acos(1 - epsilon)` behaves approximately
+as `sqrt(2 * epsilon)` for small compression. Measuring a different amount of
+wheel deformation at a shorter interval and then scaling the resulting angle
+linearly does not simply reproduce the same response more frequently. This does
+**not** establish a universal square-root timestep multiplier: deformation also
+contains projection, relative wheel motion and previous reconstruction feedback.
+
+Removing flat snapping while slope contact is present changes the final 120 Hz
+pitch from 14.47 to only 15.17 degrees. It is a secondary effect, not the main fix.
+That diagnostic ablation is not enabled.
+
+### Focused conversion checks
+
+A temporary geometric-direction model rotates the chassis by the actual change
+in wheel-pair direction. Every tested rate reaches 30 degrees in the simple
+incline window. At 120 Hz, the vertical velocity difference falls from 122.88 to
+33.93 units, closer to the source's 48.59. Body-position disagreement remains
+about 19 cm. This is useful evidence that orientation feedback is involved.
+
+However, replacing compression with geometric alignment changes the contact law,
+including Java's exaggerated rebound. Checking roll in the final pitch frame
+rather than the initial frame does not cure this: the steep rear-first landing
+still violates the existing rebound bound, and the adapted response no longer
+approaches the source response near a timestep fraction of one. It is not a
+qualified replacement merely because this incline's pitch becomes correct.
+
+A second temporary model extrapolates the deformed wheel points to one authored
+interval before calling the unchanged Java compression calculation. It retains
+the source calculation but makes the 120 Hz result worse: only 2.86 degrees after
+96 ms, and several landing-settling checks fail. Extrapolating an already
+projected pair also magnifies stretching; it is not a consistent way to normalize
+the measurement.
+
+No production physics, source rules, acceptance bounds, protocol version or
+trajectory recordings changed in this investigation. The narrower result is
+that the orientation adapter's input and output cannot be treated as independent
+rate conversions. A further model needs to account for the wheel-pair deformation
+and its velocity/reconstruction feedback together, while retaining the source's
+non-geometric angular response. Neither immediate geometric alignment nor a
+multiplier fitted to the final pitch is justified by these checks.

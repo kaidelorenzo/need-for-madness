@@ -1063,6 +1063,10 @@ impl Mad {
         // ramps, walls, flat ground, and flight. Preserve its narrowing and
         // strongest-pair selection before the separate elapsed-time conversion.
         // https://github.com/catb0t/need-for-madness-source/blob/f0874f99c6630085da1d57a51874f68a712a8908/Mad.java#L1274
+        // This conversion remains provisional: compression angles are not
+        // stored angular velocities. Smaller steps also change the deformation
+        // fed into acos, so scaling its output alone is not rate independent.
+        // See docs/ramp-local-response.md, "Flat-to-incline transition".
         let (pitch, roll) = chassis::source_alignment(body.geometry, self.scy, [x, y, z]);
         let pitch = step.source_integer(step.angle(pitch));
         let roll = step.source_integer(step.angle(roll));
