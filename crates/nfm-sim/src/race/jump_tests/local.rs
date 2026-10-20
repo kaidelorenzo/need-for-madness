@@ -45,15 +45,16 @@ fn windows(definition: &RaceDefinition) -> Vec<Window> {
     windows
 }
 
-fn run_window(
+pub(super) fn run_window(
     definition: &RaceDefinition,
     state: &Snapshot,
     updates: u32,
     hz: Option<u32>,
+    input: Input,
 ) -> Snapshot {
     let mut simulation = Simulation::from_definition(definition);
     simulation.restore(state);
-    let input = [Input::from_bits(Input::UP).unwrap()];
+    let input = [input];
     if let Some(hz) = hz {
         let step = f64::from(LEGACY_UPDATES_PER_SECOND) / f64::from(hz);
         let end = f64::from(updates);
@@ -79,7 +80,7 @@ fn run_window(
     simulation.snapshot()
 }
 
-fn errors(actual: &CarSnapshot, reference: &CarSnapshot) -> [f32; 4] {
+pub(super) fn errors(actual: &CarSnapshot, reference: &CarSnapshot) -> [f32; 4] {
     let position = [
         actual.body.x - reference.body.x,
         actual.body.y - reference.body.y,
@@ -124,6 +125,7 @@ fn report_short_ramp_rates() {
         .unwrap();
     report_approach_contacts(&definition);
     let windows = windows(&definition);
+    let input = Input::from_bits(Input::UP).unwrap();
     println!(
         "LOCAL phase window updates hz position_error wheel_velocity_rms_error pitch_error speed_error support_diff"
     );
@@ -131,10 +133,10 @@ fn report_short_ramp_rates() {
         let mut sums = [[0.0; 4]; RATES.len()];
         let mut refinements = [[0.0; 4]; RATES.len() - 1];
         for window in &windows {
-            let reference = run_window(&definition, &window.state, updates, None);
+            let reference = run_window(&definition, &window.state, updates, None, input);
             let mut coarser = None;
             for (index, hz) in RATES.into_iter().enumerate() {
-                let actual = run_window(&definition, &window.state, updates, Some(hz));
+                let actual = run_window(&definition, &window.state, updates, Some(hz), input);
                 let actual = &actual.cars[0];
                 if let Some(coarser) = &coarser {
                     for (sum, error) in refinements[index - 1]

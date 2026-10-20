@@ -250,3 +250,80 @@ its 20/120 Hz travel difference from about 18.35 m (6.1%) to 15.38 m (5.1%).
 The pure-flight, inversion, angled-landing and half-pipe checks retain their
 acceptance bounds. Rust trajectory recordings and replay checksum change;
 Java fixtures do not. Protocol 32 separates incompatible simulations.
+
+## Shared-state landing qualification
+
+```sh
+cargo test --locked -p nfm-sim shared_state_landings_settle_across_tick_rates
+cargo test --locked -p nfm-sim report_short_landing_rates -- --ignored --nocapture
+```
+
+The landing cases run the real ECS simulation, with no renderer or replacement
+contact implementation. Nine initial poses cover level, front/rear-first,
+side-first and combined-angle drops. The Rust source-step path captures the last
+state before first contact. Every configured run restores that complete state,
+including wheel velocities, controls, geometry and RNG, rather than independently
+arriving at a different impact state. All use neutral input.
+
+The ordinary test exercises 20, 30, 59, 60, 120, 144 and 240 Hz: 63 equal-state
+landings. After approximately four seconds, every case must have full and wheel
+support, both orientation axes within ten degrees of a flat orientation, and
+vertical wheel velocities below one authored gravity increment. Finite-state
+checks accompany those physical conditions. These assertions check settling;
+they do not claim matching rebound or trajectory.
+
+The optional report measures one, two, four and eight authored updates after
+the common pre-impact state, clipping only the last measurement step. It prints
+position, wheel-velocity RMS, pitch, roll, speed and full-support differences:
+
+- `LANDING`: configured run versus the original-rule Rust reference path.
+- `LANDING_COARSE`: configured run versus configured 20 Hz.
+- `LANDING_REFINEMENT`: configured run versus the preceding rate in
+  20, 30, 60, 120, 240, 480, 960 Hz order. The final two are diagnostic-only.
+
+This separates source fidelity, the actual 20/120 Hz symptom, and convergence.
+It also exposes roll errors which a pitch-only ramp report cannot detect.
+The reference states are not newly collected Java fixtures; the existing Java
+oracle remains a separate check of the source-step implementation.
+
+### Coupled model results
+
+The investigation compared relative-wheel-velocity angular rates, signed geometric
+deflection, compliant position/velocity response, penetration-derived constraint
+velocity, and retained angular response. Each was tested with related contact
+conversions where appropriate. The response-memory experiment also checked
+physical angle coordinates across inversion and retained the original coarse
+response; neither extra state nor experimental solver code is enabled.
+
+For example, after four authored updates (about 193 ms), these are mean absolute
+differences between configured 20 and 120 Hz over the nine shared landing states:
+
+| Temporary model | Position (cm) | Wheel velocity RMS | Pitch (degrees) | Roll (degrees) |
+| --- | ---: | ---: | ---: | ---: |
+| Current solver | 37.09 | 10.34 | 6.42 | 4.65 |
+| Relative-wheel-velocity angular rate | 68.00 | 9.17 | 6.40 | 16.81 |
+| Signed wheel-pair deflection | 38.98 | 9.22 | 5.32 | 11.37 |
+| Angular response with memory | 33.35 | 6.10 | 4.41 | 11.07 |
+
+These are incomplete models, not individually disproven components. The response-memory
+model improves three measurements but needs a consistent roll response and
+fine-step behavior before activation. The velocity model reduces several source
+errors as well, yet does not reduce the actual configured-rate position gap.
+Adding spring-rate or constraint-velocity conversions did not complete those
+models; some combinations fail half-pipe climbing or overturn on the ramp.
+
+A separate hard-impact interpretation applies compression rotation immediately
+when a wheel newly crosses a horizontal contact skin with incoming velocity,
+while retaining rate scaling elsewhere. It improves several landing measurements
+and preserves the ramp takeoff velocities. However, the steep combined landing's
+20/120 Hz roll difference at 193 ms grows from 22.23 to 75.96 degrees. That is a
+specific coupled-response problem that aggregate position improvement conceals.
+The prototype was removed; no impact thresholds, source rules, acceptance bounds
+or trajectory recordings were changed to admit it.
+
+The remaining work is still the coupled model: distinguish angular motion carried
+by wheel velocities from geometric contact correction, and integrate both with
+the same position/velocity timing. Changing just the compression multiplier,
+restitution, or speed reset is not supported by these results. The source's
+integer candidate selection, minimum drift and inversion signs remain the
+production baseline while that interpretation is qualified.
