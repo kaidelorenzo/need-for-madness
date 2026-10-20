@@ -5,8 +5,7 @@ use serde::{
     de::{Error as _, SeqAccess, Visitor},
 };
 use std::{fmt, net::SocketAddr};
-// Configured slope-speed reconciliation changed; older simulations must not join.
-pub const VERSION: u8 = 28;
+pub const VERSION: u8 = 27;
 pub const MAX_MANIFEST_PARTS: u16 = 2048;
 pub const MAX_MANIFEST_BYTES: usize = PAYLOAD_BYTES * MAX_MANIFEST_PARTS as usize;
 pub const MAX_PACKET: usize = 1200;
@@ -391,7 +390,7 @@ mod tests {
             }
             .encode()
             .unwrap(),
-            b"NFMR\x1c\x0b\x09\x00\x00\x00"
+            b"NFMR\x1b\x0b\x09\x00\x00\x00"
         );
     }
     #[test]

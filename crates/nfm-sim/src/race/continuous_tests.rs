@@ -280,13 +280,13 @@ fn fixed_speed_ramp_launch_preserves_recorded_handling() {
             }
         }
     }
-    // Preserve the configured launch after making reconciliation consistent
-    // with the pitched drive target. Contact/angle sampling still differs;
-    // these recordings do not assert full cross-rate takeoff equivalence.
+    // Preserve the observed per-rate behavior of Java's support bookkeeping.
+    // Cross-rate takeoff equivalence remains unresolved; do not suppress
+    // partial-contact transitions just to make the trajectories agree.
     assert_eq!(launches.len(), 2, "both simulations must leave the ramp");
     let recorded = [
-        [-674.0689, 9_726.622, 4.996_791, -45.562_115, 185.6673],
-        [-671.18036, 9_644.43, 10.501_637, -44.827_99, 183.96884],
+        [-690.71063, 9_826.188, 1.334_102_2, -38.929_466, 179.13579],
+        [-669.74396, 9_639.068, 10.501_592, -44.186_607, 181.57494],
     ];
     for (actual, expected) in launches.into_iter().zip(recorded) {
         for (value, baseline) in actual.into_iter().zip(expected) {

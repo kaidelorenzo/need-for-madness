@@ -819,22 +819,6 @@ impl Mad {
                     if b {
                         projected_speed = -projected_speed;
                     }
-                    if !step.is_source_step()
-                        && !wall_reconciliation
-                        && self.pzy.rem_euclid(180.0) != 0.0
-                    {
-                        // Mad.java L854 measures horizontal speed, but the drive
-                        // target L722-L724 includes pitch. Reacquiring support
-                        // more often must not repeatedly discard the slope part.
-                        // Preserve source, level-road rounding, and the separate
-                        // wall-pressure response; only non-level support needs
-                        // the drive target's vertical component.
-                        projected_speed = super::adaptation::supported_speed(
-                            [n29, mean(self.scy), n30],
-                            body.xz,
-                            self.pzy,
-                        );
-                    }
                     self.speed = if wall_reconciliation {
                         step.reconcile_wall_speed(self.speed, projected_speed)
                     } else {

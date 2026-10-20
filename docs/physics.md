@@ -131,19 +131,16 @@ when some wheels remain in contact. Higher rates can observe more of these
 transitions. Changing that trigger requires separate handling evidence; cross-rate
 jump agreement alone does not justify suppressing partial-contact transitions.
 
-Configured speed reconciliation now inverts that same pitched drive target,
-using all three mean wheel-velocity components. Java reconstructs speed from
-horizontal velocity alone. Repeating that approximation on a slope can discard
-part of the same velocity repeatedly as finer ticks observe additional support
-transitions. The source-step path retains Java's horizontal formula; configured
-execution on non-level support projects onto the drive vector and divides by
-its squared length (the interpolated trig vector is not exactly unit length). No contact trigger,
-constraint strength, or elapsed-time multiplier changes. The separate wall-speed
-reconciliation path retains its existing horizontal projection and elapsed-time
-blend. Exactly level forward axes retain the existing horizontal arithmetic,
-including its heading rounding, so unrelated flat-road trajectories are not
-perturbed. See the [ramp investigation](ramp-speed.md) for the isolated event trace, before/after
-measurements, and remaining takeoff differences.
+Follow-up: trace Java's driving-speed reconciliation on ramps before adapting
+this rule. Ground driving resolves scalar `speed` into horizontal and vertical
+wheel velocity using chassis pitch, but reconciliation derives `speed` from
+average horizontal wheel velocity projected along the car's heading. Investigate
+whether repeated partial-support transitions compound this asymmetry at higher
+rates. Record support flags, reconciliation events, pitch, scalar speed and wheel
+velocities through the stage-26 approach at 20 and 120 Hz, and compare with Java.
+Any proposed change should also check skid recovery, sideways/backward landings
+and uneven surfaces; preserve the existing trigger until that evidence justifies
+an adaptation.
 
 The four wheel points are local values reconstructed and discarded during every
 update, as in `Mad.drive`; the simulation does not retain a second hidden set of
@@ -197,12 +194,10 @@ Sharing the launch deliberately isolates airborne integration. A separate test
 starts Tornado Shark at full power and speed at z=16,000, approaches the ramp
 independently at each rate, and holds Up with trick control either immediately
 at takeoff or after z=25,000 until landing. This test records per-rate handling
-rather than promising cross-rate equivalence. Correcting pitched speed
-reconciliation reduces the 120-Hz approach-to-landing distance deficit from
-about 10.5% to about 1.0% for the takeoff trick case. Across the recorded rates,
-that case differs by up to about 1.6% from 20 Hz. Takeoff pitch and vertical
-velocity still vary with contact/alignment sampling; full ramp equivalence
-remains unqualified. A GGRS test replays that real approach and
+rather than promising cross-rate equivalence. With Java's partial-support speed
+reconciliation retained, approach-to-landing range differs by up to about 13%
+from the 20-Hz case across the tested rates (about 10.5% at 120 Hz). Ramp takeoff
+rate dependence remains unresolved. A GGRS test replays that real approach and
 jump at 20 and 120 Hz and compares the full state every tick. A one-second forward-flip
 test bounds cross-rate position error to one simulation unit (one centimetre).
 Geometry tests also exercise translated ramps, rotated headings and both
@@ -292,13 +287,13 @@ AI route initialization, recovery anchors/attempts and chained-stunt counts rema
 It no longer serializes a duplicate set of
 airborne wheel positions. The 2,000-tick practice regression fingerprint is updated
 only after review of intentional solver changes; it is currently
-`18303777723334820610` (protocol-28 pitched support-speed reconciliation).
+`8954028937269862791` (protocol-27 wall-reconciliation review).
 The stage-1 recording checks its human-only payload after every tick. AI tests
 compare complete state across GGRS replay and test race completion independently;
 they do not assert original-Java AI equivalence. Existing movement, RNG, damage,
-and collision fixtures remain unchanged. Wire protocol version 28 rejects
-builds predating pitched support-speed reconciliation. The fixed tick rate and
-AI controller layout/version remain part of pre-race content agreement.
+and collision fixtures remain unchanged. Wire protocol version 27 includes the
+fixed tick rate and AI controller layout/version in pre-race content agreement
+and rejects earlier builds.
 
 The movement harness holds power at 98 each tick and isolates movement from
 recording/UI, stunt reward bookkeeping, and damage meshes. Its Java fixtures
