@@ -38,3 +38,6 @@ pub(super) const MENU: &[u8] = include_bytes!("../../../../assets/music/interfac
 
 pub(super) const CARS: &[u8] = include_bytes!("../../../../assets/music/cars.mod");
 pub(super) const STAGES: &[u8] = include_bytes!("../../../../assets/music/stages.mod");
+
+pub(super) const NFM2_CARS: &[u8] = include_bytes!("../../../../assets/music/nfm2-cars.mod");
+pub(super) const NFM2_STAGES: &[u8] = include_bytes!("../../../../assets/music/nfm2-stages.mod");

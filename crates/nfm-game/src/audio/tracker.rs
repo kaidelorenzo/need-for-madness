@@ -110,6 +110,8 @@ mod tests {
             super::super::bundled::MENU,
             super::super::bundled::CARS,
             super::super::bundled::STAGES,
+            super::super::bundled::NFM2_CARS,
+            super::super::bundled::NFM2_STAGES,
         ] {
             let audio = render(bytes).unwrap();
             let first = audio

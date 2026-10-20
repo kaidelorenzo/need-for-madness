@@ -53,8 +53,25 @@ its `GraphicsPanel.java` loads `cars.zipo` and `stages.zipo` for these screens.
 
 | Screen | Source archive / entry | Embedded title | SHA-256 |
 | --- | --- | --- | --- |
-| Car selection | `cars.zipo` / `cars.mod` | `Select YO Caar` | `c25dc4b0c56d11e0dd60e434ae6cfed4d9e13ff79cf548e630c2237439da0040` |
-| Track selection / lobby | `stages.zipo` / `stages.mod` | `Track Select` | `7e73ac49c429a849cc88426ec97945d7a542d981f046be001cf3d317f7985fd0` |
+| NFM1 car selection | `cars.zipo` / `cars.mod` | `Select YO Caar` | `c25dc4b0c56d11e0dd60e434ae6cfed4d9e13ff79cf548e630c2237439da0040` |
+| NFM1 track selection | `stages.zipo` / `stages.mod` | `Track Select` | `7e73ac49c429a849cc88426ec97945d7a542d981f046be001cf3d317f7985fd0` |
 
 Address entry keeps the main-menu theme. Nickname entry keeps its parent screen's
 theme. Changing the selected car or stage does not restart the selection music.
+
+### NFM2 selection themes (defaults)
+
+Extracted unchanged from the NFM2 modules retained in the Extended archive's
+[`classicmusic`](https://github.com/HopeAero/nfm/tree/ff68e42fe48bf542d0a86531dca435ceb5364685/ext/data/Files/classicmusic).
+This directory contains the original 17-stage soundtrack, separate from Extended's
+career music. The NFM2 stage module also matches the copy in the S7 v1 archive.
+
+| Bundled file | Source archive / entry | Embedded title | SHA-256 |
+| --- | --- | --- | --- |
+| `nfm2-cars.mod` | `cars.radq` / `cars_nfmMix.mod` | `Select YO Caar` | `8d96b2238e3d2e6a253e945dc3ea8529fa97597152744234a4643e839d8b7328` |
+| `nfm2-stages.mod` | `stages.radq` / `red_dream_nfmMix.mod` | `red dream` | `51e1faff0b40e58afe2f1b171117d40c37fe281ad944bfc94680468bcd0c5ef1` |
+
+The original NFM2 source initializes car and stage themes, with no distinct
+main-menu module. The play-type screen therefore retains multiplayer's interface
+theme by default. All five bundled menu modules can be assigned independently to
+any menu screen through `client.music` (see the project README).

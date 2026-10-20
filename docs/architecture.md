@@ -197,12 +197,13 @@ bounded PCM cycle. The audio source shares that allocation and loops it directly
 without allocation or tracker work on the audio callback. While browsing, only
 the current menu song and selected stage preview are retained. Music selection, gain, and mute are local presentation settings;
 rollback never creates, restarts, or advances audio. Music decoding tests use the
-actual 32 stage modules and three original menu modules without needing a device.
+actual 32 stage modules and five original menu modules without needing a device.
 A menu system supplies the screen theme (home, tracks/lobby, or cars), preserving
 the parent theme during nickname entry. Browsing selections keeps that theme
-continuous; changing screens replaces it after async decoding. Preview selection
+continuous; changing screens resolves the locally configured module and replaces
+it after async decoding. Screens assigned the same module retain their voice. Preview selection
 preloads the chosen stage soundtrack; Start sends a local music cue immediately,
-ending the interface theme and starting the prepared stage audio during descent.
+ending the menu theme and starting the prepared stage audio during descent.
 If decoding is still pending, the menu theme stops instead of continuing into
 the countdown. A single music owner requests the desired track and starts its
 voice when decoding completes, retaining volume/mute; there are no competing

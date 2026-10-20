@@ -3,7 +3,8 @@
 These are optional TOML launch configurations, not application internals or a
 second configuration layer. A launch with no arguments uses built-in defaults
 and does not read any configuration file. The game opens the single-player menu;
-passing a preset skips that menu and starts its race directly. Copy a preset outside the checkout for
+passing a preset skips that menu and starts its race directly unless
+`[client] menu = true` is set (useful for local music/display preferences). Copy a preset outside the checkout for
 personal settings, or use a preset directly.
 Pass one file to the game or server to choose a preset:
 

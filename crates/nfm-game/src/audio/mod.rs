@@ -17,7 +17,7 @@ use bevy::{
     audio::{AddAudioSource, AudioSinkPlayback, Volume},
     prelude::*,
 };
-use nfm_config::Music;
+use nfm_config::{MenuTrack, Music};
 use std::path::Path;
 use tracker::TrackerAudio;
 
@@ -32,6 +32,8 @@ impl Plugin for MusicSourcesPlugin {
         root.insert_asset(Path::new("interface.mod"), bundled::MENU);
         root.insert_asset(Path::new("cars.mod"), bundled::CARS);
         root.insert_asset(Path::new("stages.mod"), bundled::STAGES);
+        root.insert_asset(Path::new("nfm2-cars.mod"), bundled::NFM2_CARS);
+        root.insert_asset(Path::new("nfm2-stages.mod"), bundled::NFM2_STAGES);
         app.register_asset_source(
             "soundtrack",
             AssetSourceBuilder::new(move || Box::new(MemoryAssetReader { root: root.clone() })),
@@ -62,6 +64,7 @@ struct Soundtrack {
     failed: bool,
     stage_override: Option<u8>,
     prepared: Option<(u8, Handle<TrackerAudio>)>,
+    menu_tracks: [MenuTrack; 3],
 }
 /// Local screen context, independent of preview loading and race simulation.
 #[derive(Resource, Clone, Copy, Debug, Default, PartialEq, Eq)]
@@ -75,15 +78,17 @@ pub(crate) enum MenuTheme {
 /// [Java interface track](https://github.com/catb0t/need-for-madness-source/blob/f0874f99c6630085da1d57a51874f68a712a8908/xtGraphics.java#L652).
 #[derive(Clone, Copy, Debug, PartialEq, Eq)]
 enum Track {
-    Menu(MenuTheme),
+    Menu(MenuTrack),
     Stage(u8),
 }
 impl Track {
     fn path(self) -> String {
         match self {
-            Self::Menu(MenuTheme::Home) => "soundtrack://interface.mod".into(),
-            Self::Menu(MenuTheme::Tracks) => "soundtrack://stages.mod".into(),
-            Self::Menu(MenuTheme::Cars) => "soundtrack://cars.mod".into(),
+            Self::Menu(MenuTrack::Interface) => "soundtrack://interface.mod".into(),
+            Self::Menu(MenuTrack::Nfm1Stages) => "soundtrack://stages.mod".into(),
+            Self::Menu(MenuTrack::Nfm1Cars) => "soundtrack://cars.mod".into(),
+            Self::Menu(MenuTrack::Nfm2Stages) => "soundtrack://nfm2-stages.mod".into(),
+            Self::Menu(MenuTrack::Nfm2Cars) => "soundtrack://nfm2-cars.mod".into(),
             Self::Stage(stage) => format!("soundtrack://stage{stage}.mod"),
         }
     }
@@ -105,6 +110,11 @@ impl Plugin for MusicPlugin {
                 failed: false,
                 stage_override: self.settings.stage,
                 prepared: None,
+                menu_tracks: [
+                    self.settings.main_menu,
+                    self.settings.stage_selection,
+                    self.settings.car_selection,
+                ],
             })
             .add_systems(Update, (start.after(crate::menu::MusicCue), mute).chain());
         }
@@ -169,7 +179,12 @@ fn start(
     } else if let Some(menu) = menu.as_ref().filter(|menu| menu.starting) {
         Track::Stage(stage_for(&menu.stage, music.stage_override))
     } else if phase.is_some_and(|phase| *phase.get() == RacePhase::Menu) {
-        Track::Menu(theme.map_or(MenuTheme::Home, |theme| *theme))
+        let index = match theme.map_or(MenuTheme::Home, |theme| *theme) {
+            MenuTheme::Home => 0,
+            MenuTheme::Tracks => 1,
+            MenuTheme::Cars => 2,
+        };
+        Track::Menu(music.menu_tracks[index])
     } else {
         // Configured launches wait for their selected stage to become known.
         return;
@@ -276,6 +291,11 @@ mod tests {
                 failed: false,
                 stage_override: None,
                 prepared: None,
+                menu_tracks: [
+                    MenuTrack::Interface,
+                    MenuTrack::Nfm2Stages,
+                    MenuTrack::Nfm2Cars,
+                ],
             })
             .add_systems(Update, mute);
         let player = app
@@ -315,6 +335,11 @@ mod tests {
                 failed: false,
                 stage_override: None,
                 prepared: None,
+                menu_tracks: [
+                    MenuTrack::Interface,
+                    MenuTrack::Nfm2Stages,
+                    MenuTrack::Nfm2Cars,
+                ],
             })
             .add_systems(Update, start);
         app.finish();
@@ -332,12 +357,16 @@ mod tests {
     fn selection_screens_replace_music_without_overlap_or_restarting_on_every_frame() {
         use std::time::{Duration, Instant};
         let mut app = menu_music_app();
-        for theme in [MenuTheme::Tracks, MenuTheme::Cars, MenuTheme::Home] {
+        for (theme, track) in [
+            (MenuTheme::Tracks, MenuTrack::Nfm2Stages),
+            (MenuTheme::Cars, MenuTrack::Nfm2Cars),
+            (MenuTheme::Home, MenuTrack::Interface),
+        ] {
             app.insert_resource(theme);
             app.update();
             assert_eq!(
                 app.world().resource::<Soundtrack>().track,
-                Some(Track::Menu(theme))
+                Some(Track::Menu(track))
             );
             let deadline = Instant::now() + Duration::from_secs(30);
             while !app.world().resource::<Soundtrack>().started {
@@ -354,6 +383,33 @@ mod tests {
             app.update();
             assert!(app.world().get_entity(player).is_ok());
         }
+    }
+
+    #[test]
+    fn screens_using_the_same_configured_song_keep_the_existing_voice() {
+        let mut app = menu_music_app();
+        let player = app
+            .world_mut()
+            .query_filtered::<Entity, With<MusicPlayer>>()
+            .single(app.world())
+            .unwrap();
+        app.world_mut().resource_mut::<Soundtrack>().menu_tracks = [MenuTrack::Interface; 3];
+        for theme in [MenuTheme::Tracks, MenuTheme::Cars, MenuTheme::Home] {
+            app.insert_resource(theme);
+            app.update();
+            assert_eq!(
+                app.world().resource::<Soundtrack>().track,
+                Some(Track::Menu(MenuTrack::Interface))
+            );
+            assert!(app.world().get_entity(player).is_ok());
+        }
+        app.world_mut().resource_mut::<Soundtrack>().menu_tracks[2] = MenuTrack::Nfm1Cars;
+        app.insert_resource(MenuTheme::Cars);
+        app.update();
+        assert_eq!(
+            app.world().resource::<Soundtrack>().track,
+            Some(Track::Menu(MenuTrack::Nfm1Cars))
+        );
     }
 
     #[test]

@@ -11,7 +11,7 @@ mod presentation;
 mod race;
 fn main() -> Result<AppExit, Box<dyn std::error::Error>> {
     let args = cli::Arguments::parse();
-    let show_menu = args.config.is_none();
+    let no_config = args.config.is_none();
     let config = args
         .config
         .as_deref()
@@ -21,6 +21,7 @@ fn main() -> Result<AppExit, Box<dyn std::error::Error>> {
         })
         .transpose()?
         .unwrap_or_else(default_game_config);
+    let show_menu = no_config || config.client.menu;
     let nfm_config::GameConfig {
         launch,
         local,

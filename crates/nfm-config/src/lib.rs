@@ -30,6 +30,8 @@ pub struct Config {
 #[derive(Debug, Default, Deserialize)]
 #[serde(default, deny_unknown_fields)]
 pub struct Client {
+    /// Open the interactive menu even when a config file was provided.
+    pub menu: bool,
     pub connect: Option<SocketAddr>,
     pub casual: Option<nfm_net::config::Casual>,
     pub players: Option<PlayerCount>,
@@ -118,6 +120,20 @@ pub struct Music {
     pub volume: f32,
     /// Override the soundtrack stage for practice/custom courses, 1..32.
     pub stage: Option<u8>,
+    pub main_menu: MenuTrack,
+    pub stage_selection: MenuTrack,
+    pub car_selection: MenuTrack,
+}
+
+/// Bundled menu modules; any screen can use any of these tracks.
+#[derive(Clone, Copy, Debug, Deserialize, PartialEq, Eq)]
+#[serde(rename_all = "snake_case")]
+pub enum MenuTrack {
+    Interface,
+    Nfm1Stages,
+    Nfm1Cars,
+    Nfm2Stages,
+    Nfm2Cars,
 }
 impl Default for Music {
     fn default() -> Self {
@@ -125,6 +141,9 @@ impl Default for Music {
             enabled: true,
             volume: 0.6,
             stage: None,
+            main_menu: MenuTrack::Interface,
+            stage_selection: MenuTrack::Nfm2Stages,
+            car_selection: MenuTrack::Nfm2Cars,
         }
     }
 }
@@ -292,6 +311,11 @@ impl Config {
         Ok(())
     }
     fn validate_connection(&self) -> Result<(), Error> {
+        if self.client.menu && (self.client.connect.is_some() || self.client.casual.is_some()) {
+            return Err(Error::Invalid(
+                "client.menu cannot be combined with a configured network session",
+            ));
+        }
         if self.client.connect.is_some() && self.client.players.is_some() {
             return Err(Error::Invalid(
                 "client.players is offline only; online rosters are negotiated",

@@ -426,7 +426,8 @@ counters, and a fixed trackside height instead of random camera placement.
 ## Audio
 
 The play-type screen loops the original `interface.mod` theme. Track selection
-and lobbies use `stages.mod`; car selection uses `cars.mod`. Nickname entry
+and lobbies use the NFM2 stage theme (`red dream`); car selection uses the
+NFM2 car theme. Nickname entry
 keeps the parent screen’s theme, and browsing cars or tracks does not restart it.
 The selected stage song preloads while browsing and starts as soon as
 you press Enter to race, during the camera descent before the countdown. If it
@@ -443,6 +444,26 @@ enabled = true
 volume = 0.6 # Linear gain, 0..1.
 # stage = 8 # Original soundtrack override, 1..32.
 ```
+
+To customize the menu music, save a config like this and pass its path to the game.
+`client.menu = true` opens the menu instead of immediately launching a race:
+
+```toml
+[client]
+menu = true
+
+[client.music]
+main_menu = "interface"
+stage_selection = "nfm2_stages"
+car_selection = "nfm2_cars"
+```
+
+Each screen accepts any of `interface`, `nfm1_stages`, `nfm1_cars`, `nfm2_stages`,
+or `nfm2_cars`. Omitted selections use the defaults above. The interface song
+comes from multiplayer; the original NFM2 source has car and stage themes but
+no distinct main-menu module. These are local preferences, independent of the
+host's multiplayer settings. `client.menu` cannot be combined with a configured
+network session; choose that session in the menu instead.
 
 Music is decoded by `xmrs`/`xmrsplayer` and played through Bevy audio. It uses
 native tracker timing and stereo mixing rather than reproducing Java's custom

@@ -491,3 +491,37 @@ fn local_player_choices_apply_offline_and_remain_available_to_joiners() {
         );
     }
 }
+
+#[test]
+fn menu_music_defaults_to_nfm2_selections_and_accepts_independent_overrides() {
+    use nfm_config::MenuTrack;
+    let defaults = Config::parse("").unwrap();
+    assert!(!defaults.client.menu);
+    assert_eq!(defaults.client.music.main_menu, MenuTrack::Interface);
+    assert_eq!(defaults.client.music.stage_selection, MenuTrack::Nfm2Stages);
+    assert_eq!(defaults.client.music.car_selection, MenuTrack::Nfm2Cars);
+    let source = r#"
+[client]
+menu = true
+[client.music]
+main_menu = "nfm2_cars"
+stage_selection = "nfm1_stages"
+car_selection = "interface"
+"#;
+    let config = Config::parse(source).unwrap();
+    assert!(config.client.menu);
+    let game = config.into_game().unwrap();
+    assert_eq!(game.local.music.main_menu, MenuTrack::Nfm2Cars);
+    assert_eq!(game.local.music.stage_selection, MenuTrack::Nfm1Stages);
+    assert_eq!(game.local.music.car_selection, MenuTrack::Interface);
+    assert!(Config::parse(&source.replace("nfm1_stages", "nfm3_stages")).is_err());
+    for connection in [
+        "connect = '127.0.0.1:7000'",
+        "casual = { mode = 'join', host = '127.0.0.1:7000' }",
+    ] {
+        assert!(
+            Config::parse(&source.replace("menu = true", &format!("menu = true\n{connection}")))
+                .is_err()
+        );
+    }
+}
