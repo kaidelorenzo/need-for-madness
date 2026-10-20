@@ -1,12 +1,12 @@
 use super::*;
 use crate::{
     content::{ContentPlugin, ContentSourcesPlugin},
-    race::Race,
+    race::{LocalPlayer, Race, RacePlugin},
 };
 use bevy::ecs::system::RunSystemOnce;
 use std::time::{Duration, Instant};
 
-fn app() -> App {
+fn home_app() -> App {
     let nfm_config::GameConfig { launch, player, .. } =
         crate::default_game_config().into_game().unwrap();
     let sources = ContentSourcesPlugin::for_launch(&launch, None).unwrap();
@@ -36,6 +36,12 @@ fn app() -> App {
     app.cleanup();
     app
 }
+fn app() -> App {
+    let mut app = home_app();
+    action(&mut app, Action::Confirm);
+    app
+}
+
 fn wait(app: &mut App, done: impl Fn(&World) -> bool) {
     let deadline = Instant::now() + Duration::from_secs(20);
     while !done(app.world()) {
@@ -374,4 +380,261 @@ fn browsing_while_geometry_is_preparing_updates_labels_and_discards_the_old_job(
     assert_eq!(app.world().resource::<preview::Scene>().selection.stage, 4);
     assert!(!app.world().contains_resource::<preview::Building>());
     assert!(app.world().get_entity(original_root).is_err());
+}
+
+#[test]
+fn home_offers_each_mode_and_invalid_addresses_stay_editable() {
+    let mut app = home_app();
+    assert_eq!(*app.world().resource::<Page>(), Page::Home);
+    for choice in network::Choice::ALL {
+        assert_eq!(
+            app.world().resource::<network::NetworkMenu>().choice,
+            choice
+        );
+        action(&mut app, Action::Next);
+    }
+    action(&mut app, Action::Next); // Join normal lobby.
+    action(&mut app, Action::Confirm);
+    assert_eq!(*app.world().resource::<Page>(), Page::Address);
+    app.world_mut()
+        .resource_mut::<network::NetworkMenu>()
+        .address = "invalid".into();
+    action(&mut app, Action::Confirm);
+    assert_eq!(*app.world().resource::<Page>(), Page::Address);
+    assert!(
+        app.world()
+            .resource::<network::NetworkMenu>()
+            .error
+            .is_some()
+    );
+    action(&mut app, Action::Back);
+    assert_eq!(*app.world().resource::<Page>(), Page::Home);
+}
+
+#[test]
+#[allow(clippy::too_many_lines)]
+fn menu_lobbies_reach_real_network_races_in_both_modes() {
+    for casual in [false, true] {
+        let mut host = home_app();
+        let mut guest = home_app();
+        host.world_mut()
+            .resource_mut::<network::NetworkMenu>()
+            .choice = if casual {
+            network::Choice::HostCasual
+        } else {
+            network::Choice::HostNormal
+        };
+        action(&mut host, Action::Confirm);
+        host.world_mut()
+            .resource_mut::<network::NetworkMenu>()
+            .address = "127.0.0.1:0".into();
+        action(&mut host, Action::Confirm);
+        assert_eq!(*host.world().resource::<Page>(), Page::Lobby);
+        let address = host
+            .world()
+            .resource::<network::NetworkMenu>()
+            .lobby
+            .as_ref()
+            .unwrap()
+            .local_addr()
+            .unwrap();
+        guest
+            .world_mut()
+            .resource_mut::<network::NetworkMenu>()
+            .choice = if casual {
+            network::Choice::JoinCasual
+        } else {
+            network::Choice::JoinNormal
+        };
+        action(&mut guest, Action::Confirm);
+        guest
+            .world_mut()
+            .resource_mut::<network::NetworkMenu>()
+            .address = address.to_string();
+        action(&mut guest, Action::Confirm);
+        let deadline = Instant::now() + Duration::from_secs(30);
+        loop {
+            host.update();
+            guest.update();
+            let joined = host
+                .world()
+                .resource::<network::NetworkMenu>()
+                .lobby
+                .as_ref()
+                .and_then(|l| l.view())
+                .is_some_and(|v| v.members.len() == 2)
+                && guest
+                    .world()
+                    .resource::<network::NetworkMenu>()
+                    .lobby
+                    .as_ref()
+                    .and_then(|l| l.view())
+                    .is_some_and(|v| v.members.len() == 2);
+            if joined && ready(host.world()) && ready(guest.world()) {
+                break;
+            }
+            assert!(Instant::now() < deadline, "join failed");
+            std::thread::sleep(Duration::from_millis(1));
+        }
+        action(&mut host, Action::Next); // Host-owned stage two.
+        if !casual {
+            action(&mut host, Action::Bots);
+        }
+        action(&mut guest, Action::SelectCar);
+        action(&mut guest, Action::Next);
+        action(&mut guest, Action::Paint);
+        action(&mut guest, Action::Confirm);
+        // Wait for the host to observe the selection before explicit readiness.
+        loop {
+            host.update();
+            guest.update();
+            let changed = host
+                .world()
+                .resource::<network::NetworkMenu>()
+                .lobby
+                .as_ref()
+                .unwrap()
+                .view()
+                .unwrap()
+                .members[1]
+                .selection
+                .car
+                .as_deref()
+                == Some(CAR_NAMES[1]);
+            if changed
+                && ready(guest.world())
+                && ready(host.world())
+                && guest.world().resource::<Selection>().stage == 1
+            {
+                break;
+            }
+            assert!(Instant::now() < deadline);
+            std::thread::sleep(Duration::from_millis(1));
+        }
+        action(&mut host, Action::Ready);
+        action(&mut guest, Action::Ready);
+        loop {
+            host.update();
+            guest.update();
+            if host
+                .world()
+                .resource::<network::NetworkMenu>()
+                .lobby
+                .as_ref()
+                .unwrap()
+                .view()
+                .unwrap()
+                .can_start()
+            {
+                break;
+            }
+            assert!(Instant::now() < deadline);
+            std::thread::sleep(Duration::from_millis(1));
+        }
+        action(&mut host, Action::Confirm);
+        assert!(
+            host.world()
+                .resource::<network::NetworkMenu>()
+                .error
+                .is_none(),
+            "{:?}",
+            host.world().resource::<network::NetworkMenu>().error
+        );
+        loop {
+            host.update();
+            guest.update();
+            if [&host, &guest].iter().all(|a| {
+                a.world()
+                    .get_resource::<Race>()
+                    .is_some_and(|r| r.mode.ready())
+            }) {
+                break;
+            }
+            assert!(
+                Instant::now() < deadline,
+                "race handoff failed: host {:?}, guest {:?}",
+                host.world().resource::<State<RacePhase>>().get(),
+                guest.world().resource::<State<RacePhase>>().get()
+            );
+            std::thread::sleep(Duration::from_millis(1));
+        }
+        let a = host.world().resource::<Race>();
+        let b = guest.world().resource::<Race>();
+        assert_eq!(a.definition.fingerprint(), b.definition.fingerprint());
+        assert_eq!(a.definition.humans().get(), 2);
+        assert_eq!(a.definition.bot_count(), usize::from(!casual));
+        assert_eq!(
+            a.definition.track().name,
+            nfm_content::Catalog::embedded().stage("2").unwrap().name
+        );
+        assert_ne!(a.mode.player(), b.mode.player());
+        let slot = b.mode.player().unwrap();
+        assert_eq!(
+            b.definition.cars()[slot].spec(),
+            nfm_sim::car::BUILTIN_SPECS[1]
+        );
+        assert_eq!(
+            b.definition
+                .paint(nfm_sim::race::PlayerId(u8::try_from(slot).unwrap()))
+                .primary,
+            Some([220, 55, 45])
+        );
+    }
+}
+
+#[test]
+fn address_entry_uses_keyboard_text_and_backspace() {
+    use bevy::input::{
+        ButtonState,
+        keyboard::{Key, KeyboardInput},
+    };
+    let mut app = home_app();
+    action(&mut app, Action::Next);
+    action(&mut app, Action::Confirm);
+    let send = |app: &mut App, key_code, text: Option<&str>, repeat| {
+        app.world_mut().write_message(KeyboardInput {
+            key_code,
+            logical_key: Key::Character(text.unwrap_or("").into()),
+            state: ButtonState::Pressed,
+            text: text.map(Into::into),
+            repeat,
+            window: Entity::PLACEHOLDER,
+        });
+        app.update();
+    };
+    send(&mut app, KeyCode::Digit1, Some("127.0.0.19"), false);
+    assert_eq!(
+        app.world().resource::<network::NetworkMenu>().address,
+        "127.0.0.19"
+    );
+    send(&mut app, KeyCode::Backspace, None, true);
+    assert_eq!(
+        app.world().resource::<network::NetworkMenu>().address,
+        "127.0.0.1"
+    );
+    assert_eq!(*app.world().resource::<Page>(), Page::Address);
+}
+
+#[test]
+fn car_identity_editor_returns_to_the_car_and_applies_to_single_player() {
+    let mut app = app();
+    wait(&mut app, ready);
+    action(&mut app, Action::SelectCar);
+    action(&mut app, Action::Nickname);
+    app.world_mut()
+        .resource_mut::<network::NetworkMenu>()
+        .nickname = "Shark".into();
+    action(&mut app, Action::Confirm);
+    assert_eq!(*app.world().resource::<Page>(), Page::Cars);
+    action(&mut app, Action::Paint);
+    action(&mut app, Action::Confirm);
+    wait(&mut app, ready);
+    action(&mut app, Action::Confirm);
+    wait(&mut app, World::contains_resource::<Race>);
+    let race = app.world().resource::<Race>();
+    assert_eq!(race.definition.name(nfm_sim::race::PlayerId(0)), "Shark");
+    assert_eq!(
+        race.definition.paint(nfm_sim::race::PlayerId(0)).primary,
+        Some([220, 55, 45])
+    );
 }

@@ -6,12 +6,14 @@ pub mod config;
 pub mod connection;
 pub mod diagnostics;
 pub mod identity;
+pub mod lobby;
 mod peer;
 pub mod protocol;
 pub mod server;
 
 mod authority;
 mod clock;
+mod control;
 mod inputs;
 mod manifest;
 pub mod session;
@@ -41,7 +43,7 @@ pub enum Error {
     InvalidPeerSlot,
     #[error("invalid casual match configuration: {0}")]
     InvalidCasual(&'static str),
-    #[error("casual session setup failed: {0}")]
+    #[error("session setup failed: {0}")]
     Setup(&'static str),
     #[error("GGRS message exceeds the transport budget")]
     MessageTooLarge,

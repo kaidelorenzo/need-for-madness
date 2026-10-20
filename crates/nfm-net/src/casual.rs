@@ -33,11 +33,11 @@ struct Remote {
     ready: bool,
 }
 
-struct MeshConfig {
-    bind: std::net::SocketAddr,
-    player: u8,
-    peers: Vec<crate::peer::Endpoint>,
-    match_id: u64,
+pub(crate) struct MeshConfig {
+    pub(crate) bind: std::net::SocketAddr,
+    pub(crate) player: u8,
+    pub(crate) peers: Vec<crate::peer::Endpoint>,
+    pub(crate) match_id: u64,
 }
 
 pub struct Peer {
@@ -62,8 +62,8 @@ pub struct Peer {
 }
 
 impl Peer {
-    // Only setup can construct a mesh: callers cannot launch with independent rosters.
-    fn with_socket(
+    // Only an agreed setup/lobby roster can construct a gameplay mesh.
+    pub(crate) fn with_socket(
         config: MeshConfig,
         definition: &RaceDefinition,
         nonce: u64,

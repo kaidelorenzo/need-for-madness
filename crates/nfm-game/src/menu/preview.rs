@@ -233,7 +233,7 @@ fn install(
         materials,
         snapshot,
         &car,
-        nfm_sim::definition::CarPaint::default(),
+        selection.paint.unwrap_or_default(),
         car_assets,
     );
     commands.entity(car_entity).insert(ChildOf(root));
@@ -303,11 +303,7 @@ pub(super) fn spawn_lineup(
     };
     let definition = plan
         .0
-        .assemble(
-            track.clone(),
-            definitions,
-            PlayerCount::new(1).expect("single-player menu"),
-        )
+        .assemble(track.clone(), definitions, plan.1)
         .expect("validated menu launch plan");
     let snapshot = Simulation::from_definition(&definition).snapshot();
     commands.entity(scene.car).despawn();
@@ -322,7 +318,8 @@ pub(super) fn spawn_lineup(
             &mut render.car_assets,
         );
         commands.entity(entity).insert(ChildOf(scene.root));
-        if car.id.0 == 0 {
+        if usize::from(car.id.0) == plan.2 {
+            scene.framing = framing(track, car);
             scene.car = entity;
         }
     }

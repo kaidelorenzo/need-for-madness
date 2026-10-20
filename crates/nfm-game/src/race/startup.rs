@@ -41,6 +41,7 @@ pub(super) enum PendingSession {
         manifest: Vec<u8>,
     },
     Join(Connection),
+    Lobby(Box<nfm_net::lobby::Launch>),
 }
 impl PendingSession {
     fn finish(self, definition: Arc<RaceDefinition>) -> Result<Mode, Box<dyn Error>> {
@@ -54,6 +55,7 @@ impl PendingSession {
                 Mode::Network(connection.accept_content(definition)?)
             }
             Self::Join(connection) => Mode::Network(connection.accept_content(definition)?),
+            Self::Lobby(launch) => Mode::Network(launch.into_casual(&definition)?),
         })
     }
 }
@@ -63,9 +65,28 @@ pub(super) fn begin(
     paths: Res<SelectionPaths>,
     launch: Res<RacePlugin>,
     player: Res<LocalPlayer>,
-    mut phase: ResMut<NextState<RacePhase>>,
-    mut exit: MessageWriter<AppExit>,
+    mut prepared: Option<ResMut<crate::menu::PreparedCasual>>,
+    control: (ResMut<NextState<RacePhase>>, MessageWriter<AppExit>),
 ) {
+    let (mut phase, mut exit) = control;
+    if let Some(lobby) = prepared.as_mut().and_then(|p| p.0.take()) {
+        let result = (|| -> Result<(), Box<dyn Error>> {
+            let humans = lobby.view.players()?;
+            let options = nfm_content::manifest::Manifest::decode(&lobby.manifest, humans)?
+                .local_options(launch.assets.clone())?;
+            let paths = SelectionPaths::from_manifest(&options);
+            commands.insert_resource(RaceAssets::request(&assets, &paths));
+            commands.insert_resource(RaceSettings { options, humans });
+            commands.insert_resource(Startup::Loading(PendingSession::Lobby(Box::new(lobby))));
+            commands.remove_resource::<crate::menu::PreparedCasual>();
+            phase.set_if_different(RacePhase::Loading);
+            Ok(())
+        })();
+        if let Err(error) = result {
+            fail(&mut commands, &mut phase, &mut exit, &*error);
+        }
+        return;
+    }
     if let Err(error) = prepare(
         &launch,
         &player.0,

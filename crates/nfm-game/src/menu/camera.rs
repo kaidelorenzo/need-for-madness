@@ -100,6 +100,7 @@ pub(super) fn update(
     mut journey: ResMut<Journey>,
     mut actions: MessageWriter<Action>,
     mut cameras: Query<&mut Transform, With<PreviewCamera>>,
+    network: Res<super::network::NetworkMenu>,
 ) {
     let Some(scene) = scene else {
         return;
@@ -120,7 +121,12 @@ pub(super) fn update(
                 actions.write(Action::Launch);
             }
         } else {
-            journey.advance(*page, time.delta_secs());
+            let view = if *page == Page::Nickname {
+                network.nickname_parent
+            } else {
+                *page
+            };
+            journey.advance(view, time.delta_secs());
             *camera = scene.framing.pose(&journey);
         }
     }

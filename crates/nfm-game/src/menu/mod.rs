@@ -1,13 +1,17 @@
-//! Local single-player selection. Previews never become a live rollback simulation.
+//! Shared keyboard menu and lobby flow. Previews never advance race simulation.
 #![allow(clippy::needless_pass_by_value)]
+mod actions;
 mod camera;
+mod input;
+mod network;
+pub(crate) use network::PreparedCasual;
 mod preview;
 #[cfg(test)]
 mod tests;
 mod ui;
 
-use crate::race::{LocalPlayer, RacePhase, RacePlugin};
-use bevy::{ecs::system::SystemParam, prelude::*};
+use crate::race::RacePhase;
+use bevy::prelude::*;
 use nfm_sim::catalog::CAR_NAMES;
 
 pub(super) struct MenuPlugin;
@@ -16,6 +20,7 @@ impl Plugin for MenuPlugin {
         app.init_resource::<crate::input::ControllerInput>()
             .insert_state(RacePhase::Menu)
             .init_resource::<Selection>()
+            .init_resource::<network::NetworkMenu>()
             .init_resource::<Page>()
             .init_resource::<PreviewStatus>()
             .init_resource::<camera::Journey>()
@@ -25,7 +30,8 @@ impl Plugin for MenuPlugin {
                 Update,
                 (
                     ui::input,
-                    apply,
+                    network::poll,
+                    actions::apply,
                     preview::request,
                     preview::load,
                     preview::spawn_lineup,
@@ -51,15 +57,47 @@ impl Plugin for MenuPlugin {
 struct Selection {
     stage: usize,
     car: usize,
+    paint: Option<nfm_sim::definition::CarPaint>,
 }
 impl Selection {
     fn cycle(&mut self, page: Page, next: bool) {
         let (index, count) = match page {
             Page::Tracks => (&mut self.stage, 32),
             Page::Cars => (&mut self.car, CAR_NAMES.len()),
-            Page::Starting => return,
+            _ => return,
         };
         *index = (*index + if next { 1 } else { count - 1 }) % count;
+    }
+    fn player(
+        self,
+        defaults: &nfm_sim::player::PlayerSelection,
+    ) -> nfm_sim::player::PlayerSelection {
+        nfm_sim::player::PlayerSelection {
+            car: Some(CAR_NAMES[self.car].into()),
+            paint: self.paint,
+            ..defaults.clone()
+        }
+    }
+    fn cycle_paint(&mut self) {
+        let paints = [
+            None,
+            Some([220, 55, 45]),
+            Some([45, 110, 230]),
+            Some([245, 190, 40]),
+            Some([55, 185, 100]),
+            Some([180, 70, 210]),
+            Some([235, 235, 235]),
+            Some([45, 45, 50]),
+        ];
+        let current = paints
+            .iter()
+            .position(|p| *p == self.paint.and_then(|p| p.primary))
+            .unwrap_or(0);
+        self.paint =
+            paints[(current + 1) % paints.len()].map(|primary| nfm_sim::definition::CarPaint {
+                primary: Some(primary),
+                secondary: None,
+            });
     }
     fn options(self, defaults: &nfm_content::RaceOptions) -> nfm_content::RaceOptions {
         let mut options = defaults.clone();
@@ -78,16 +116,30 @@ impl Selection {
             .collect();
         options.bots = 6;
         options.paint.clear();
+        if let Some(paint) = self.paint {
+            options.paint = vec![nfm_sim::definition::CarPaint::default(); 7];
+            options.paint[0] = paint;
+        }
         options
     }
 }
 #[derive(Resource, Clone, Copy, Debug, Default, PartialEq, Eq)]
-enum Page {
+pub(crate) enum Page {
     #[default]
+    Home,
     Tracks,
+    Address,
+    Nickname,
+    Lobby,
     Cars,
     Starting,
 }
+impl Page {
+    pub(crate) fn accepts_text(self) -> bool {
+        matches!(self, Self::Address | Self::Nickname)
+    }
+}
+
 #[derive(Resource, Default)]
 enum PreviewStatus {
     #[default]
@@ -96,7 +148,11 @@ enum PreviewStatus {
     Failed(String),
 }
 #[derive(Resource)]
-struct LaunchPlan(nfm_content::RaceOptions);
+struct LaunchPlan(
+    nfm_content::RaceOptions,
+    nfm_sim::roster::PlayerCount,
+    usize,
+);
 #[derive(Message, Clone, Copy, Debug, PartialEq, Eq)]
 enum Action {
     Previous,
@@ -105,72 +161,18 @@ enum Action {
     Confirm,
     Back,
     Launch,
+    Ready,
+    Bots,
+    Laps,
+    Capacity,
+    Nickname,
+    Paint,
+    NetworkStart,
 }
-#[derive(SystemParam)]
-struct LaunchControl<'w> {
-    launch: ResMut<'w, RacePlugin>,
-    player: ResMut<'w, LocalPlayer>,
-    phase: ResMut<'w, NextState<RacePhase>>,
-    plan: Option<Res<'w, LaunchPlan>>,
-    exit: MessageWriter<'w, AppExit>,
-}
-fn apply(
-    mut actions: MessageReader<Action>,
-    mut selection: ResMut<Selection>,
-    mut page: ResMut<Page>,
-    status: Res<PreviewStatus>,
-    scene: Option<Res<preview::Scene>>,
-    mut commands: Commands,
-    mut control: LaunchControl,
-) {
-    for action in actions.read() {
-        if *page == Page::Starting && *action != Action::Launch {
-            continue;
-        }
-        match action {
-            Action::Previous | Action::Next => {
-                selection.cycle(*page, *action == Action::Next);
-            }
-            Action::SelectCar => *page = Page::Cars,
-            Action::Back | Action::Confirm if *page == Page::Cars => *page = Page::Tracks,
-            Action::Back => {
-                control.exit.write(AppExit::Success);
-            }
-            Action::Confirm
-                if matches!(*status, PreviewStatus::Ready)
-                    && scene
-                        .as_ref()
-                        .is_some_and(|scene| scene.selection == *selection) =>
-            {
-                *page = Page::Starting;
-                let nfm_config::LaunchMode::Offline { race } = &control.launch.launch else {
-                    unreachable!("only unconfigured single-player launches have a menu");
-                };
-                commands.insert_resource(LaunchPlan(selection.options(race)));
-                commands.insert_resource(crate::audio::MenuMusic {
-                    stage: (selection.stage + 1).to_string(),
-                    starting: true,
-                });
-            }
-            Action::Launch if *page == Page::Starting => {
-                let options = control
-                    .plan
-                    .as_ref()
-                    .expect("starting page owns a finalized launch plan")
-                    .0
-                    .clone();
-                control.player.0.car = Some(CAR_NAMES[selection.car].into());
-                commands.insert_resource(crate::content::SelectionPaths::from_manifest(&options));
-                control.launch.launch = nfm_config::LaunchMode::Offline { race: options };
-                control.phase.set_if_different(RacePhase::Connecting);
-                break;
-            }
-            Action::Confirm | Action::Launch => {}
-        }
-    }
-}
+
 fn cleanup(mut commands: Commands) {
     commands.remove_resource::<Selection>();
+    commands.remove_resource::<network::NetworkMenu>();
     commands.remove_resource::<Page>();
     commands.remove_resource::<PreviewStatus>();
     commands.remove_resource::<camera::Journey>();

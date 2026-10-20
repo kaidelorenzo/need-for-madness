@@ -68,6 +68,12 @@ impl Server {
     /// Returns socket bind or nonblocking configuration failures.
     pub fn bind(address: SocketAddr, session: u64, config: MatchConfig) -> Result<Self> {
         let socket = UdpSocket::bind(address)?;
+        Self::with_socket(socket, session, config)
+    }
+    /// Retain the UDP endpoint reserved by an interactive lobby.
+    /// # Errors
+    /// Reports nonblocking configuration failures.
+    pub fn with_socket(socket: UdpSocket, session: u64, config: MatchConfig) -> Result<Self> {
         socket.set_nonblocking(true)?;
         Ok(Self {
             socket,

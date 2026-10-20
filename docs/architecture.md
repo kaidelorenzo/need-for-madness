@@ -91,7 +91,7 @@ pure stage parser as the synchronous catalog. Explicit local custom files have
 readers rooted at their selected parent directories.
 
 Without a config, `MenuPlugin` starts in `RacePhase::Menu` and owns local track
-and human-car choices. Configured launches begin at `Connecting` and bypass it.
+and human-car choices, plus normal/casual host and join intent. Configured launches begin at `Connecting` and bypass it.
 Keyboard and controller shortcuts feed menu action messages; the overlay is passive and has no
 pointer picking or tab focus. Preview assets load asynchronously
 through the ordinary content loaders. Track changes replace a disposable scene
@@ -108,16 +108,23 @@ Menu camera travel and orbit use presentation time. Selection uses a fixed grid
 anchor and orbit distance for every car. Travel interpolates the focus and polar
 camera offset rather than moving through the track along a straight chord. The
 stage fog returns during descent before the preview/race camera handoff. All
-built-in car assets are prefetched while browsing. Six opponents are sampled
+built-in car assets are prefetched while browsing. For single player, six opponents are sampled
 without replacement when descent begins, excluding the player's model, using a
 presentation-only RNG. The finalized roster's initial snapshot replaces the
 single-car preview immediately, uses authored paint, and is retained as ordinary
-race data. No random draws enter physics while browsing.
+race data. Lobby hosts likewise finalize their bot cars once before publishing
+the manifest. No random draws enter physics while browsing.
 
 Preview and finalized-grid snapshots are constructed without advancing them.
-There is no `Race` resource, networking, driving input or physics while browsing
-or descending. Start first animates to the exact initial chase-camera pose, then
-enters the ordinary offline startup path. The final grid stays visible while race assets load and is
+There is no `Race` resource, driving input or physics while browsing or descending.
+Multiplayer menus poll a separate reliable lobby connection, with host-owned
+settings and player-owned selections; no networking runs for single-player browsing.
+Menu input, navigation/launch actions, lobby coordination and preview rendering live
+in separate modules. A committed lobby provides an owned launch/socket, rather
+than encoding a partially initialized session in configuration. Normal hosts own
+a listen-server worker using the existing authority implementation. Casual handoff
+uses the existing GGRS peer with the agreed full roster. Start first animates to
+the initial chase-camera pose, then enters the ordinary race startup path. The final grid stays visible while race assets load and is
 retired before race presentation spawns its camera. State-scoped UI is removed
 on menu exit; snapshots and the wire protocol are unaffected.
 

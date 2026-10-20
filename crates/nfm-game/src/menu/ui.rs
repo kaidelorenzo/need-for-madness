@@ -1,10 +1,7 @@
 //! Keyboard shortcuts and a passive menu overlay.
-use super::{Action, Page, PreviewStatus, Selection, preview::Scene};
+use super::{Page, PreviewStatus, Selection, preview::Scene};
 use crate::{content::CAR_LABELS, presentation::AuxiliaryHud, race::RacePhase};
-use bevy::{
-    input::{ButtonState, keyboard::KeyboardInput},
-    prelude::*,
-};
+use bevy::prelude::*;
 
 #[derive(Component)]
 pub(super) struct Overlay;
@@ -14,6 +11,7 @@ pub(super) enum Label {
     Title,
     Context,
     Hint,
+    Mode,
 }
 fn text(value: &str, size: f32, color: Color) -> impl Bundle {
     (
@@ -53,7 +51,7 @@ pub(super) fn spawn(mut commands: Commands) {
             ))
             .with_children(|header| {
                 header.spawn(text("NEED FOR MADNESS", 34.0, GOLD));
-                header.spawn(text("SINGLE PLAYER", 14.0, Color::WHITE));
+                header.spawn((Label::Mode, text("MAIN MENU", 14.0, Color::WHITE)));
             });
             root.spawn((
                 Node {
@@ -79,112 +77,37 @@ pub(super) fn spawn(mut commands: Commands) {
             });
         });
 }
-#[derive(Default)]
-pub(super) struct SelectionRepeat {
-    direction: i8,
-    elapsed: f32,
-    next: f32,
-}
-impl SelectionRepeat {
-    fn advance(&mut self, direction: i8, tapped: bool, dt: f32) -> usize {
-        if direction == 0 || direction != self.direction || tapped {
-            self.direction = direction;
-            self.elapsed = 0.0;
-            self.next = 0.35;
-            return usize::from(direction != 0 && !tapped);
-        }
-        self.elapsed += dt;
-        let mut count = 0;
-        while self.elapsed >= self.next {
-            self.next += 0.10;
-            count += 1;
-        }
-        count
-    }
-}
-pub(super) fn input(
-    keys: Res<ButtonInput<KeyCode>>,
-    controller: Res<crate::input::ControllerInput>,
-    page: Res<Page>,
-    mut actions: MessageWriter<Action>,
-    mut events: MessageReader<KeyboardInput>,
-    time: Res<Time>,
-    mut repeat: Local<SelectionRepeat>,
-) {
-    let mut taps = [0_usize; 2];
-    for event in events
-        .read()
-        .filter(|event| event.state == ButtonState::Pressed && !event.repeat)
-    {
-        match event.key_code {
-            KeyCode::ArrowLeft => taps[0] += 1,
-            KeyCode::ArrowRight => taps[1] += 1,
-            _ => {}
-        }
-    }
-    if *page == Page::Starting {
-        return;
-    }
-    for (index, key, button, action) in [
-        (
-            0,
-            KeyCode::ArrowLeft,
-            GamepadButton::DPadLeft,
-            Action::Previous,
-        ),
-        (
-            1,
-            KeyCode::ArrowRight,
-            GamepadButton::DPadRight,
-            Action::Next,
-        ),
-    ] {
-        if taps[index] == 0 && keys.just_pressed(key) {
-            taps[index] += 1;
-        }
-        if controller.just_pressed(button) {
-            taps[index] += 1;
-        }
-        for _ in 0..taps[index] {
-            actions.write(action);
-        }
-    }
-    let left = keys.pressed(KeyCode::ArrowLeft) || controller.pressed(GamepadButton::DPadLeft);
-    let right = keys.pressed(KeyCode::ArrowRight) || controller.pressed(GamepadButton::DPadRight);
-    let direction = i8::from(right) - i8::from(left);
-    for _ in 0..repeat.advance(direction, taps != [0, 0], time.delta_secs()) {
-        actions.write(if direction < 0 {
-            Action::Previous
-        } else {
-            Action::Next
-        });
-    }
-    let action = if keys.just_pressed(KeyCode::KeyC) || controller.just_pressed(GamepadButton::West)
-    {
-        Some(Action::SelectCar)
-    } else if keys.just_pressed(KeyCode::Escape) || controller.just_pressed(GamepadButton::East) {
-        Some(Action::Back)
-    } else if keys.just_pressed(KeyCode::Enter)
-        || controller.just_pressed(GamepadButton::South)
-        || controller.just_pressed(GamepadButton::Start)
-    {
-        Some(Action::Confirm)
-    } else {
-        None
-    };
-    if let Some(action) = action {
-        actions.write(action);
-    }
-}
+pub(super) use super::input::read as input;
 pub(super) fn update(
     menu: (Res<Page>, Res<Selection>, Res<PreviewStatus>),
     scene: Option<Res<Scene>>,
     controller: Res<crate::input::ControllerInput>,
-    mut texts: Query<(&Label, &mut Text)>,
+    mut texts: Query<(&Label, &mut Text, &mut TextFont)>,
+    network: Res<super::network::NetworkMenu>,
 ) {
     let (page, selection, status) = menu;
-    for (label, mut value) in &mut texts {
+    for (label, mut value, mut font) in &mut texts {
+        if matches!(label, Label::Title) {
+            let size = bevy::text::FontSize::Px(if *page == Page::Lobby { 18.0 } else { 30.0 });
+            if font.font_size != size {
+                font.font_size = size;
+            }
+        }
+        if let Some(content) = lobby_text(*page, label, &network, scene.as_deref()) {
+            if **value != content {
+                **value = content;
+            }
+            continue;
+        }
         let content = match label {
+            Label::Mode => {
+                if network.lobby.is_some() {
+                    network.choice.label().into()
+                } else {
+                    "SINGLE PLAYER".into()
+                }
+            }
+            Label::Hint if network.error.is_some() => network.error.clone().unwrap(),
             Label::Title if matches!(*status, PreviewStatus::Loading) => {
                 if *page == Page::Cars {
                     format!("{} - Loading preview...", CAR_LABELS[selection.car])
@@ -211,16 +134,16 @@ pub(super) fn update(
                 format!("{error} - choose another selection to retry")
             }
             Label::Hint if controller.connected && *page == Page::Cars => {
-                "D-pad: car | Bottom/Right: done | Stick clicks: music/effects mute".into()
+                "D-pad: car | R bumper: paint | Bottom/Right: done | F2: nickname".into()
             }
             Label::Hint if controller.connected => {
                 "D-pad: track | Left button: car | Bottom/Start: race | Right: quit".into()
             }
             Label::Hint if *page == Page::Cars => {
-                "Left/Right: car | Automatic orbit | Enter/Esc: done | M: music".into()
+                "Left/Right: car | P: paint | F2: nickname | Enter/Esc: done".into()
             }
             Label::Hint => {
-                "Left/Right: track | C: car | Enter: start | M: music | Esc: quit".into()
+                "Left/Right: track | C: car | Enter: start | M: music | Esc: menu".into()
             }
         };
         if **value != content {
@@ -229,24 +152,155 @@ pub(super) fn update(
     }
 }
 
-#[cfg(test)]
-mod tests {
-    use super::*;
-    #[test]
-    fn held_selection_repeats_by_elapsed_time_and_taps_reset_the_delay() {
-        for hz in [30_u16, 60, 120, 240] {
-            let mut repeat = SelectionRepeat::default();
-            assert_eq!(repeat.advance(1, true, 0.0), 0);
-            let count: usize = (0..hz)
-                .map(|_| repeat.advance(1, false, 1.0 / f32::from(hz)))
-                .sum();
-            assert_eq!(count, 7, "{hz} Hz");
-            assert_eq!(repeat.advance(1, true, 0.1), 0);
-            assert_eq!(repeat.advance(1, false, 0.2), 0);
-            assert_eq!(repeat.advance(1, false, 0.16), 1);
-            assert_eq!(repeat.advance(-1, true, 0.0), 0);
-            assert_eq!(repeat.advance(-1, false, 0.2), 0);
-            assert_eq!(repeat.advance(0, false, 0.5), 0);
+fn lobby_text(
+    page: Page,
+    label: &Label,
+    network: &super::network::NetworkMenu,
+    scene: Option<&Scene>,
+) -> Option<String> {
+    use super::network::Choice;
+    let content = match page {
+        Page::Home => match label {
+            Label::Mode => "MAIN MENU".into(),
+            Label::Context => "CHOOSE HOW TO PLAY".into(),
+            Label::Title => Choice::ALL
+                .iter()
+                .map(|choice| {
+                    format!(
+                        "{} {}",
+                        if *choice == network.choice { ">" } else { " " },
+                        choice.label()
+                    )
+                })
+                .collect::<Vec<_>>()
+                .join("\n"),
+            Label::Hint => "Up/Down: choose | Enter: continue | Esc: quit".into(),
+        },
+        Page::Address => match label {
+            Label::Mode => network.choice.label().into(),
+            Label::Context => {
+                if network.choice.hosting() {
+                    "HOST ADDRESS - EMPTY USES PORT 7000".into()
+                } else {
+                    "HOST IP ADDRESS - OPTIONAL :PORT".into()
+                }
+            }
+            Label::Title => format!("{}|", network.address),
+            Label::Hint => network
+                .error
+                .clone()
+                .unwrap_or_else(|| "Type an address | Enter: connect | Esc: back".into()),
+        },
+        Page::Nickname => match label {
+            Label::Mode => "PLAYER IDENTITY".into(),
+            Label::Context => "NICKNAME - EMPTY USES AN AUTOMATIC PLAYER NAME".into(),
+            Label::Title => format!("{}|", network.nickname),
+            Label::Hint => network
+                .error
+                .clone()
+                .unwrap_or_else(|| "Up to 24 characters | Enter: save | Esc: cancel".into()),
+        },
+        Page::Lobby => room_text(label, network, scene),
+        _ => return None,
+    };
+    Some(content)
+}
+
+fn room_text(
+    label: &Label,
+    network: &super::network::NetworkMenu,
+    scene: Option<&Scene>,
+) -> String {
+    match label {
+        Label::Mode => network.choice.label().into(),
+        Label::Context => network.lobby.as_ref().and_then(|l| l.view()).map_or_else(
+            || {
+                if network.launch.is_some() {
+                    "PREPARING RACE".into()
+                } else {
+                    "CONNECTING".into()
+                }
+            },
+            |v| {
+                format!(
+                    "{} | {}/{} players | {} bots | Laps: {}",
+                    scene
+                        .filter(|s| s.selection.stage + 1 == usize::from(v.settings.stage))
+                        .map_or("Loading preview...", |s| s.title.as_str()),
+                    v.members.len(),
+                    v.settings.capacity.get(),
+                    v.settings.bots,
+                    v.settings
+                        .laps
+                        .map_or_else(|| "track default".into(), |n| n.to_string())
+                )
+            },
+        ),
+        Label::Title => network.lobby.as_ref().and_then(|l| l.view()).map_or_else(
+            || {
+                network.error.clone().unwrap_or_else(|| {
+                    if network.launch.is_some() {
+                        "Loading race preview...".into()
+                    } else {
+                        "Connecting to host...".into()
+                    }
+                })
+            },
+            |view| {
+                view.members
+                    .iter()
+                    .enumerate()
+                    .map(|(index, m)| {
+                        let car = m
+                            .selection
+                            .car
+                            .as_deref()
+                            .and_then(|key| {
+                                nfm_sim::catalog::CAR_NAMES
+                                    .iter()
+                                    .position(|name| *name == key)
+                            })
+                            .map_or("Car", |i| CAR_LABELS[i]);
+                        let fallback = format!("Player {}", index + 1);
+                        let name = m.selection.nickname.as_deref().unwrap_or(&fallback);
+                        let local = network.lobby.as_ref().is_some_and(|l| l.local_id() == m.id);
+                        format!(
+                            "{}{}{} - {} - {}",
+                            name,
+                            if local { " (you)" } else { "" },
+                            if index == 0 { " [host]" } else { "" },
+                            car,
+                            if m.ready { "READY" } else { "not ready" }
+                        )
+                    })
+                    .collect::<Vec<_>>()
+                    .join("\n")
+            },
+        ),
+        Label::Hint => {
+            let host = network
+                .lobby
+                .as_ref()
+                .is_some_and(nfm_net::lobby::Lobby::is_host);
+            let address = network
+                .lobby
+                .as_ref()
+                .and_then(|l| l.local_addr().ok())
+                .map_or_else(String::new, |a| format!("Local port {} | ", a.port()));
+            let controls = if host {
+                "Left/Right: track | B: bots | L: laps | H: capacity | C: car | R: ready | Enter: start | Esc: leave"
+            } else {
+                "C: car | F2: nickname | R/Enter: ready | Esc: leave"
+            };
+            format!(
+                "{}{}{}",
+                network
+                    .error
+                    .as_ref()
+                    .map_or_else(String::new, |e| format!("{e}\n")),
+                address,
+                controls
+            )
         }
     }
 }

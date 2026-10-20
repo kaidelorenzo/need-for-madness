@@ -1,0 +1,110 @@
+use super::{Channel, Endpoint, Error, Frame, Kind, Result, View};
+use nfm_sim::player::PlayerSelection;
+use std::{net::SocketAddr, time::Instant};
+use std::{thread::JoinHandle, time::Duration};
+pub(super) struct Guest {
+    connecting: Option<JoinHandle<Result<Channel>>>,
+    channel: Option<Channel>,
+    endpoint: Endpoint,
+    selection: PlayerSelection,
+    pub view: Option<View>,
+    pending: Option<(PlayerSelection, bool, u64)>,
+    commit: Option<(View, Vec<u8>)>,
+    heard: Instant,
+    sent: Instant,
+    consumed: bool,
+}
+impl Guest {
+    pub fn new(host: SocketAddr, endpoint: Endpoint, selection: PlayerSelection) -> Result<Self> {
+        Ok(Self {
+            connecting: Some(Channel::connect(host)?),
+            channel: None,
+            endpoint,
+            selection,
+            view: None,
+            pending: None,
+            commit: None,
+            heard: Instant::now(),
+            sent: Instant::now(),
+            consumed: false,
+        })
+    }
+    pub fn select(&mut self, selection: PlayerSelection, ready: bool) -> Result<()> {
+        if self.commit.is_some() {
+            return Err(Error::MatchChanged);
+        }
+        let view = self
+            .view
+            .as_ref()
+            .ok_or(Error::Setup("still connecting to lobby"))?;
+        self.pending = Some((selection, ready, view.generation));
+        Ok(())
+    }
+    pub fn poll(&mut self, now: Instant) -> Result<()> {
+        if self
+            .connecting
+            .as_ref()
+            .is_some_and(JoinHandle::is_finished)
+        {
+            let mut channel = self
+                .connecting
+                .take()
+                .ok_or(Error::MatchChanged)?
+                .join()
+                .map_err(|_| Error::Setup("lobby connection worker failed"))??;
+            channel.queue(&Frame::Hello {
+                endpoint: self.endpoint,
+                selection: self.selection.clone(),
+            })?;
+            self.channel = Some(channel);
+        }
+        let Some(channel) = &mut self.channel else {
+            return Ok(());
+        };
+        for frame in channel.receive()? {
+            self.heard = now;
+            match frame {
+                Frame::View(view) if self.commit.is_none() => {
+                    view.validate(self.endpoint.nonce)?;
+                    self.view = Some(view);
+                }
+                Frame::Start { view, manifest } if self.commit.is_none() => {
+                    view.validate(self.endpoint.nonce)?;
+                    if !view.can_start() || (view.kind == Kind::Casual && manifest.is_empty()) {
+                        return Err(Error::MatchChanged);
+                    }
+                    channel.queue(&Frame::Ack(view.generation))?;
+                    self.view = Some(view.clone());
+                    self.commit = Some((view, manifest));
+                    self.pending = None;
+                }
+                _ => return Err(Error::Setup("unexpected lobby response")),
+            }
+        }
+        if channel.closed || now.saturating_duration_since(self.heard) > Duration::from_secs(15) {
+            return Err(Error::Setup("lobby host disconnected or timed out"));
+        }
+        if channel.flushed() && self.commit.is_none() {
+            if let Some((selection, ready, generation)) = self.pending.take() {
+                channel.queue(&Frame::Change {
+                    selection,
+                    ready,
+                    generation,
+                })?;
+                self.sent = now;
+            } else if now.saturating_duration_since(self.sent) >= Duration::from_secs(2) {
+                channel.queue(&Frame::Heartbeat)?;
+                self.sent = now;
+            }
+        }
+        channel.flush()
+    }
+    pub fn take_commit(&mut self) -> Option<(View, Vec<u8>)> {
+        if self.consumed || !self.channel.as_ref()?.flushed() {
+            return None;
+        }
+        let commit = self.commit.take()?;
+        self.consumed = true;
+        Some(commit)
+    }
+}

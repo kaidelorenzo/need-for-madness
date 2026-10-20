@@ -2,21 +2,22 @@
 
 A Rust/Bevy single race with original car and stage loading, legacy movement,
 stunts, power, collision damage, repairs, and GGRS input-only UDP rollback.
-Launching without a config opens a single-player track and car selection menu.
+Launching without a config opens a keyboard/controller menu for single player,
+normal multiplayer lobbies, and casual P2P lobbies.
 
 The runtime is entirely Rust. Bevy owns the loop; a contained `legacy_physics`
 module supplies the ported solver through ordinary Rust state and functions.
 Java is used only by the development reference checks.
 
 ```sh
-cargo run --locked -p nfm-game # single-player menu; no config file needed
+cargo run --locked -p nfm-game # main menu; no config file needed
 cargo run --locked -p nfm-game -- examples/races/solo.toml # Offline, by yourself
 cargo run --locked -p nfm-game -- examples/races/offline.toml # Offline, four different bots
 ```
 
 The game and server accept only an optional TOML config path, plus clap's
 `--help` and `--version`. With no path, they use built-in defaults and read no
-configuration files. The game opens its single-player menu; the server starts
+configuration files. The game opens its main menu; the server starts
 with its built-in settings. An explicit config starts the selected race directly.
 Copy a preset from [examples/races](examples/races/) to a
 personal location, edit it, and pass its path to override settings. An explicit
@@ -33,6 +34,32 @@ omit `client.players` because the roster comes from the server or host.
 The runtime uses a typed launch plan and separate local preferences; see
 [application ownership](docs/architecture.md#application-plugins).
 
+The main menu offers **Single player**, **Join normal lobby**, **Create normal
+lobby**, **Join casual P2P lobby**, and **Create casual P2P lobby**. Use Up/Down
+and Enter (D-pad and bottom face button on a controller). Joining requires only
+the host's IP, optionally with a port: `192.168.1.20`, `192.168.1.20:7000`, or
+`[::1]:7000`. Hosting with an empty address listens on all interfaces, port 7000.
+A normal host runs the authority locally; a casual host distributes the peer
+addresses and participates in the direct UDP mesh.
+
+Lobbies reuse the existing track preview and animated car-selection camera.
+The host changes tracks with Left/Right, bot count with B, laps with L, and
+maximum human capacity with H. Capacity defaults to seven; it is a maximum,
+not a required player count. C opens car selection, P cycles paint presets,
+and F2 edits your nickname. R toggles readiness; the host presses Enter to start
+once at least two humans are ready. Top face button toggles readiness and the
+right shoulder cycles paint in car selection. Track, rules, and membership
+changes clear readiness. Escape leaves the lobby or returns to the previous menu.
+
+Internet hosts need a reachable TCP/UDP port. Normal mode requires reaching the
+host; casual mode additionally requires UDP connectivity between every pair of
+players. Sharing peer IPs does not provide automatic NAT traversal or a relay.
+LANs, routed networks and VPNs are the straightforward casual setup. Config-based
+launches remain available; existing configured headless servers use their direct
+race-joining path rather than the new interactive lobby protocol. This first
+lobby flow commits into a race; returning the group to a lobby after a race is
+not implemented yet.
+
 WASD or arrows drive; Space is handbrake/air stunt control; M mutes/unmutes
 the soundtrack; N mutes/unmutes effects; Escape quits. `V` cycles camera views;
 hold `Z` / `X` to look left / right toward the rear in chase view.
@@ -46,10 +73,10 @@ Up/Down controls, preserving the existing physics and network input format.
 | Right / left trigger (RT/LT, R2/L2) | Accelerate / brake-reverse; Up/Down during tricks |
 | Bottom face button | Handbrake/tricks; confirm in menus |
 | Right / left face button | Back / select car in menus |
-| Top face button | Cycle camera view |
+| Top face button | Cycle camera view; toggle readiness in a lobby |
 | View/Select | Cycle navigation while alive; cycle cars after being wasted |
 | Menu/Start | Request race restart; start/confirm in menus |
-| Left / right shoulder (LB/RB, L1/R1) | Hold to look left/right |
+| Left / right shoulder (LB/RB, L1/R1) | Hold to look left/right; right cycles paint in car selection |
 | Left / right stick click | Toggle music / effects mute |
 
 The menu and race HUD show controller hints when a controller is connected.
@@ -80,9 +107,10 @@ and expensive preview geometry preparation run in background tasks; input and
 selection labels keep updating while those tasks run. Only the latest requested
 preview is installed, with at most one geometry task running at a time. **C** moves down to the starting grid to
 select a car; the camera circles a fixed point so switching cars keeps the view
-steady. **Enter** or **Escape** returns to the track overview. **Enter** from the
-overview finalizes and displays the full starting grid while descending to the
-driving camera before the countdown; **Escape** quits.
+steady. **Enter** or **Escape** returns to the track overview or multiplayer lobby.
+In single player, **Enter** from the overview finalizes and displays the full
+starting grid while descending to the driving camera before the countdown;
+**Escape** returns to the main menu.
 **M** toggles music. There is no mouse or Tab navigation between menu controls. The high overview hides
 perimeter walls, mountains and decorative scenery; driving views restore them.
 Previews follow system scaling and the minimum-window-size policy without

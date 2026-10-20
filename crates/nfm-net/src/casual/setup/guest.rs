@@ -5,7 +5,7 @@ use super::{
 use crate::{Error, Result};
 use nfm_sim::{definition::RaceDefinition, roster::PlayerCount};
 use std::{
-    net::{SocketAddr, TcpStream},
+    net::SocketAddr,
     thread::JoinHandle,
     time::{Duration, Instant},
 };
@@ -36,11 +36,7 @@ impl Guest {
         selection: nfm_sim::player::PlayerSelection,
     ) -> Result<Self> {
         // Only the bounded connect call blocks; no socket I/O blocks the game loop.
-        let connecting = std::thread::Builder::new()
-            .name("nfm-casual-connect".into())
-            .spawn(move || {
-                Channel::new(TcpStream::connect_timeout(&host, Duration::from_secs(3))?)
-            })?;
+        let connecting = Channel::connect(host)?;
         Ok(Self {
             connecting: Some(connecting),
             channel: None,

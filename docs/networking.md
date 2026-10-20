@@ -43,6 +43,58 @@ players; duplicate nicknames are display metadata and cannot merge identities.
 Custom player car keys must be portable relative paths in a preinstalled shared
 asset tree; asset files are not uploaded during joining.
 
+## Interactive lobbies
+
+`lobby::Lobby` supplies one pre-race control flow for menu-created normal and
+casual rooms. The host binds TCP and reserves UDP on the same port. Guests enter
+only the host's IP/port, connect in a bounded worker, and report their own player
+selection and UDP endpoint. The host observes each TCP source IP and distributes
+the complete roster, including UDP ports and process nonces, to every participant.
+No guest configures the other peers manually. Endpoint sharing does not discover
+NAT mappings; casual participants still need mutually reachable UDP endpoints.
+
+The host owns the track, lap policy, bot count, simulation rate and maximum human
+capacity. Each participant owns their nickname, car and paint. The menu defaults
+to seven human slots and no bots; capacity is not a required roster size. Changing
+settings or membership increments a generation and clears readiness. Ready updates
+for an older generation cannot approve new settings. Changing a player's own
+selection clears their readiness. Guests can leave and the host can remove peers
+through the lobby API without tearing down an open room. The current menu exposes
+leaving; a UI for selecting and removing another participant is still future work.
+
+The host explicitly commits a ready roster of at least two humans and its portable
+race manifest. Membership and selections then freeze; guests acknowledge that
+same committed roster before handoff. Casual handoff retains every participant's
+bound UDP socket and constructs the existing GGRS peer directly. UDP hellos verify
+nonces, content and the complete mesh before gameplay starts. This is the same
+simulation/runtime used by configured casual sessions, without another setup
+connection or a new gameplay transport.
+
+For normal rooms, an owned listen-server worker takes the host's reserved UDP
+socket and runs the existing `Server` independently of rendering. The host joins
+as an ordinary authoritative client. UDP discovery assigns the actual race slots;
+the server reapplies each owner's selection in that order and preserves the
+host-chosen bots. All clients load the server's finalized manifest. No new physics
+or authority implementation is introduced. The worker stops when its owning game
+application is dropped.
+
+TCP framing lives in `control`, shared with configured casual setup. Lobby and
+configured-setup channels have distinct magic tags and the common network version
+(34), bounded frames, per-poll I/O budgets and coalesced state updates. Heartbeats
+keep waiting rooms alive; an unresponsive established connection times out after
+15 seconds. Failed or disconnected guests are removed from open rooms; a host
+failure is shown locally so the player can leave and retry. Control sockets close
+at race handoff; persistent post-race rooms, host migration, matchmaking, NAT
+traversal and relays are not part of this first menu lobby flow. Existing
+config-based direct launches and the headless server's automatic setup remain
+supported separately.
+
+Headless Bevy tests drive two actual game applications from the home menu through
+both network modes, including shared track selection, individual car/paint choices,
+bots, readiness, real socket handoff and agreed race content. Three-peer TCP tests
+check full roster distribution, settings invalidation, disconnects and explicit
+commit acknowledgements.
+
 ## Casual serverless sessions
 
 `casual::setup::Setup` coordinates a host-selected match before handing its UDP
@@ -66,7 +118,7 @@ roster endpoints and nonces must be unique. Source address families must match.
 
 A bounded worker performs the three-second TCP connect; other setup I/O is
 nonblocking and capped at 64 KiB per direction per connection per poll. Frames have a five-byte
-magic/version and a big-endian u32 length, capped at 2 MiB plus 16 KiB of metadata.
+magic/version and a big-endian u32 length, capped at 2 MiB plus 256 KiB of bounded roster metadata.
 Serde visitors bound manifest bytes and endpoint lists before allocation.
 Connected participants have two minutes to load and acknowledge; partial frames,
 unexpected messages, changed identities, invalid rosters and disconnects fail setup.
