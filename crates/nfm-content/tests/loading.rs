@@ -424,3 +424,61 @@ fn mixed_stage_one_racers_keep_pace_in_traffic() {
         }
     }
 }
+
+#[test]
+fn default_racers_keep_a_competitive_front_pack_across_the_full_car_pool() {
+    const HZ: u32 = 120;
+    let mut within_25_seconds = 0;
+    let mut within_35_seconds = 0;
+    // Cover every default opponent model in different grid positions. The
+    // second set changes both the lineup spacing and simulation seeds.
+    for seed in 0..6 {
+        for offset in [0, 5, 10] {
+            let spacing = if seed < 3 { 7 } else { 4 };
+            let cars = std::iter::once(CAR_NAMES[0].to_owned())
+                .chain((0..6).map(|i| CAR_NAMES[1 + (offset + i * spacing) % 15].to_owned()))
+                .collect();
+            let definition = RaceOptions {
+                stage: "1".into(),
+                tick_hz: HZ,
+                bots: 6,
+                seed,
+                cars,
+                ai: vec![nfm_sim::ai::config::Profile::advanced_racer()],
+                ..RaceOptions::default()
+            }
+            .load(PlayerCount::new(1).unwrap())
+            .unwrap();
+            let mut simulation = Simulation::from_definition(&definition);
+            for _ in 0..HZ * 25 {
+                simulation.step([nfm_sim::input::Input::NEUTRAL]);
+            }
+            within_25_seconds += simulation
+                .snapshot()
+                .cars
+                .iter()
+                .skip(1)
+                .filter(|car| car.progress.completed_laps > 0)
+                .count();
+            for _ in 0..HZ * 10 {
+                simulation.step([nfm_sim::input::Input::NEUTRAL]);
+            }
+            within_35_seconds += simulation
+                .snapshot()
+                .cars
+                .iter()
+                .skip(1)
+                .filter(|car| car.progress.completed_laps > 0)
+                .count();
+        }
+    }
+    // Check the whole pack, not just the fastest car or an isolated model.
+    assert!(
+        within_25_seconds >= 36,
+        "only {within_25_seconds}/108 default opponents completed a lap within 25 seconds"
+    );
+    assert!(
+        within_35_seconds >= 80,
+        "only {within_35_seconds}/108 default opponents completed a lap within 35 seconds"
+    );
+}

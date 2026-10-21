@@ -128,7 +128,7 @@ can appear as soon as the launch descent begins.
 
 Menu races use one human and six randomly selected, distinct AI cars at 120 Hz,
 with their original colors and no networking. All six use the advanced racing
-profile: repair seeking, full-throttle driving, bend anticipation, traffic/wall planning,
+profile: repair seeking, full-throttle driving, bend anticipation, traffic planning,
 ordinary steering with slip countersteering, recovery, and chained stunts when
 power is below 98 or its protection reserve has less than two seconds remaining.
 Tricks require enough estimated flight time to finish and prepare for landing. Traffic and imminent obstacles can still require braking. The finalized lineup persists on

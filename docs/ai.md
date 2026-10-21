@@ -26,7 +26,7 @@ Humans and bots together must fit 256 cars.
 Menu-launched races use `Profile::advanced_racer()` for all six bots, matching the
 fast-racer setup in `challenge.toml`: earlier repairs, tighter route/steering
 precision, speed-based bend anticipation, higher target speeds, faster recovery,
-up to two stunts per flight, and traffic, stability and wall planners. This racing preset has not been
+up to two stunts per flight, and traffic and stability planners. This racing preset has not been
 benchmarked as the best setup on every track. It
 uses ordinary controls and has no combat detours or physics bonuses. Explicit
 configs retain their chosen profiles and ordinary defaults.
@@ -38,6 +38,10 @@ It attempts safe stunts whenever
 power is below the physics maximum of 98. Full power must still be earned by
 landing tricks; it is never granted by the controller. The optional `corners`
 planner remains available for profiles that deliberately brake for turns.
+The advanced racing presets follow the authored route without the generic wall
+detour planner. That planner can fight valid full-speed racing lines; adding more
+planners did not make this preset faster. Wall avoidance remains available in
+basic/custom profiles, including repair/combat configurations that need it.
 Wall avoidance uses the nearest hit distance and the car's actual braking
 strength when all candidate paths are obstructed, allowing approach through a
 clear corridor rather than stopping as soon as its end enters the lookahead.
@@ -312,6 +316,22 @@ This improves pace without physics bonuses, but does not reach a skilled human's
 reported 20-second lap. Mixed-car traffic and other tracks still need playtesting.
 The pre-existing `expanded_driver_finishes_stage_26` test still fails at 120 Hz;
 these changes do not qualify stage-26 completion at that rate.
+
+Default-pack qualification also covers the full opponent pool rather than only
+the first seven catalog models. In 90 fixed stage-1 races at 120 Hz (six bots,
+three seeds and 15 lineups in each of two independently chosen lineup sets),
+removing generic wall detours from the racing preset changed these totals:
+
+| First-lap result, out of 540 bot entries | With wall detours | Racing preset |
+| --- | ---: | ---: |
+| Completed within 25 seconds | 190 | 240 |
+| Completed within 35 seconds | 436 | 442 |
+
+An 18-race regression samples both sets and checks front-pack pace and overall
+completion. The improvement is uneven: some individual lineups get worse, some
+cars are destroyed, and this is not a guarantee of 20-second laps or expert play
+across all stages. Better racing lines and landing/power management remain work.
+Only preset composition changes; the physics and individual planners are unchanged.
 
 These scenarios qualify those capabilities, not every combination or track.
 Local obstacle probes are not a navmesh or reachability graph. Passing considers

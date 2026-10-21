@@ -925,3 +925,40 @@ fn escape_cancels_configured_startup_before_a_race_exists() {
     assert_eq!(app.world().resource::<Messages<AppExit>>().len(), 0);
     wait(&mut app, ready);
 }
+
+#[test]
+fn default_race_keeps_advanced_ai_and_held_escape_returns_home() {
+    let mut app = app();
+    wait(&mut app, ready);
+    action(&mut app, Action::Confirm);
+    wait(&mut app, World::contains_resource::<Race>);
+    let race = app.world().resource::<Race>();
+    assert!(
+        race.definition
+            .ai_profiles()
+            .iter()
+            .all(|profile| **profile == nfm_sim::ai::config::Profile::advanced_racer())
+    );
+    app.world_mut()
+        .resource_mut::<ButtonInput<KeyCode>>()
+        .press(KeyCode::Escape);
+    app.world_mut()
+        .run_system_once(crate::race::handle_controls)
+        .unwrap();
+    assert!(app.world().resource::<crate::race::RaceUi>().details);
+    app.world_mut()
+        .resource_mut::<ButtonInput<KeyCode>>()
+        .clear();
+    for _ in 0..100 {
+        app.update();
+        assert!(
+            app.world().resource::<Messages<AppExit>>().is_empty(),
+            "holding Escape through the menu transition must not quit"
+        );
+    }
+    assert_eq!(
+        *app.world().resource::<State<RacePhase>>().get(),
+        RacePhase::Menu
+    );
+    assert!(!app.world().contains_resource::<Race>());
+}

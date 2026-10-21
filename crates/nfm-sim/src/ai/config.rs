@@ -381,8 +381,9 @@ impl Profile {
                     ..Stunts::default()
                 }),
                 Controller::Drive(Driving {
-                    // The car limits its own straight-line speed. Policies brake only
-                    // when the route, traffic, or nearby obstacles require it.
+                    // The car limits its own speed. Follow the authored route;
+                    // generic wall detours fight its full-speed cornering line.
+                    // Obstacle avoidance remains available for custom profiles.
                     cruise_speed: 500,
                     corner_speed: 500,
                     slow_distance: 1200,
@@ -396,7 +397,6 @@ impl Profile {
                             handbrake_turns: false,
                             ..Stability::default()
                         }),
-                        DrivingPolicy::Obstacles(Obstacles::default()),
                     ],
                     ..Driving::default()
                 }),

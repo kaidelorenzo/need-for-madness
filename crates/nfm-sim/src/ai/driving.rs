@@ -77,9 +77,17 @@ mod tests {
         track: &Track,
         goal: DriveGoal,
     ) -> Input {
+        run_with_profile(me, cars, track, goal, &Profile::advanced_racer())
+    }
+    fn run_with_profile(
+        me: &Observation,
+        cars: &[Observation],
+        track: &Track,
+        goal: DriveGoal,
+        profile: &Profile,
+    ) -> Input {
         let simulation = Simulation::new(Track::default());
         let state = simulation.snapshot();
-        let profile = Profile::advanced_racer();
         let Controller::Drive(driving) = profile.controllers.last().unwrap() else {
             panic!("driver");
         };
@@ -159,6 +167,18 @@ mod tests {
     fn blocked_lookahead_brakes_for_distance_instead_of_stopping_immediately() {
         let mut me = observation();
         let goal = race_goal();
+        let mut profile = Profile::advanced_racer();
+        let Controller::Drive(driving) = profile.controllers.last_mut().unwrap() else {
+            panic!("driver");
+        };
+        driving
+            .policies
+            .push(crate::ai::config::DrivingPolicy::Obstacles(
+                crate::ai::config::Obstacles::default(),
+            ));
+        let avoid = |me: &Observation, track: &Track| {
+            run_with_profile(me, std::slice::from_ref(me), track, goal, &profile)
+        };
         // Every probe is blocked by this corridor, but its end is still farther
         // away than our stopping distance. Do not stop on seeing a distant wall.
         let corridor = Track {
@@ -205,14 +225,14 @@ mod tests {
             ],
             ..Track::default()
         };
-        let approaching = run(&me, &corridor, goal);
+        let approaching = avoid(&me, &corridor);
         assert!(
             approaching.pressed(Input::UP),
             "distant corridor wall: {approaching:?}"
         );
         me.position[2] = -4500.;
         me.pose.position = me.position;
-        let imminent = run(&me, &corridor, goal);
+        let imminent = avoid(&me, &corridor);
         assert!(
             imminent.pressed(Input::DOWN),
             "must still brake for an imminent wall: {imminent:?}"
