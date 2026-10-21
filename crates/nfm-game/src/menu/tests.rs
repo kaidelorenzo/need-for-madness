@@ -13,6 +13,13 @@ fn launch_app(initially_open: bool) -> App {
     app_with_config(crate::default_game_config(), initially_open)
 }
 fn app_with_config(config: nfm_config::Config, initially_open: bool) -> App {
+    app_with_browser(config, initially_open, browse::Browser::memory())
+}
+fn app_with_browser(
+    config: nfm_config::Config,
+    initially_open: bool,
+    browser: browse::Browser,
+) -> App {
     let nfm_config::GameConfig {
         launch,
         player,
@@ -20,6 +27,7 @@ fn app_with_config(config: nfm_config::Config, initially_open: bool) -> App {
     } = config.into_game().unwrap();
     let sources = ContentSourcesPlugin::for_launch(&launch, local.assets.clone()).unwrap();
     let mut app = App::new();
+    app.insert_resource(browser);
     app.add_plugins(sources)
         .add_plugins((
             MinimalPlugins,
@@ -93,11 +101,32 @@ fn assert_view(app: &App, camera: Entity, expected: Transform) {
 #[test]
 fn choices_wrap_independently_and_launch_with_six_distinct_original_color_opponents() {
     let mut selection = Selection::default();
-    library::Library::default().cycle(&mut selection, Page::Tracks, false);
-    assert_eq!(selection.stage, 31);
-    library::Library::default().cycle(&mut selection, Page::Tracks, true);
+    browse::Browser::memory().cycle(
+        &mut selection,
+        Page::Tracks,
+        false,
+        &library::Library::default(),
+        &campaign::Campaigns::default(),
+        network::Choice::Freeplay,
+    );
+    assert_eq!(selection.stage, 26);
+    browse::Browser::memory().cycle(
+        &mut selection,
+        Page::Tracks,
+        true,
+        &library::Library::default(),
+        &campaign::Campaigns::default(),
+        network::Choice::Freeplay,
+    );
     assert_eq!(selection.stage, 0);
-    library::Library::default().cycle(&mut selection, Page::Cars, false);
+    browse::Browser::memory().cycle(
+        &mut selection,
+        Page::Cars,
+        false,
+        &library::Library::default(),
+        &campaign::Campaigns::default(),
+        network::Choice::Freeplay,
+    );
     assert_eq!(selection.car, 15);
     let nfm_config::LaunchMode::Offline { race } =
         crate::default_game_config().into_game().unwrap().launch
@@ -257,7 +286,7 @@ fn keyboard_shortcuts_work_without_focus_and_failed_previews_cannot_launch() {
     action(&mut app, Action::Confirm);
     assert_eq!(*app.world().resource::<Page>(), Page::Tracks);
     assert!(!app.world().contains_resource::<Race>());
-    action(&mut app, Action::Next);
+    action(&mut app, Action::PreviousCategory);
     wait(&mut app, ready);
     assert_eq!(
         *app.world().resource::<State<RacePhase>>().get(),
@@ -285,9 +314,22 @@ fn controller_can_browse_choose_a_car_and_start_without_keyboard_input() {
     tap(&mut app, GamepadButton::DPadRight);
     wait(&mut app, ready);
     assert_eq!(app.world().resource::<Selection>().stage, 1);
+    tap(&mut app, GamepadButton::DPadDown);
+    assert_eq!(app.world().resource::<Selection>().stage, 10);
+    tap(&mut app, GamepadButton::DPadUp);
+    wait(&mut app, ready);
+    assert_eq!(app.world().resource::<Selection>().stage, 1);
     tap(&mut app, GamepadButton::West);
     assert_eq!(*app.world().resource::<Page>(), Page::Cars);
     tap(&mut app, GamepadButton::DPadRight);
+    wait(&mut app, ready);
+    assert_eq!(app.world().resource::<Selection>().car, 1);
+    tap(&mut app, GamepadButton::DPadDown);
+    assert!(matches!(
+        *app.world().resource::<PreviewStatus>(),
+        PreviewStatus::Failed(_)
+    ));
+    tap(&mut app, GamepadButton::DPadUp);
     wait(&mut app, ready);
     assert_eq!(app.world().resource::<Selection>().car, 1);
     tap(&mut app, GamepadButton::East);
@@ -539,20 +581,23 @@ fn menu_lobbies_reach_real_network_races_in_both_modes() {
             assert!(Instant::now() < deadline, "join failed");
             std::thread::sleep(Duration::from_millis(1));
         }
-        action(
-            &mut host,
-            if custom {
-                Action::Previous
-            } else {
-                Action::Next
-            },
-        ); // Host-owned stage.
+        if custom {
+            action(&mut host, Action::NextCategory);
+            action(&mut host, Action::NextCategory);
+        } else {
+            action(&mut host, Action::Next);
+        }
         action(&mut host, Action::Bots);
         action(&mut host, Action::Bots);
         action(&mut guest, Action::SelectCar);
-        for _ in 0..if custom { 16 } else { 1 } {
-            action(&mut guest, Action::Next);
-        }
+        action(
+            &mut guest,
+            if custom {
+                Action::NextCategory
+            } else {
+                Action::Next
+            },
+        );
         action(&mut guest, Action::Paint);
         action(&mut guest, Action::Back);
         // Wait for the host to observe the selection before explicit readiness.
@@ -1321,5 +1366,73 @@ fn bundled_stage_music_can_be_overridden_by_the_same_file_metadata() {
     assert_eq!(
         app.world().resource::<crate::audio::StageSong>().0,
         crate::content::StageMusic::File("custom://music/song.wav".into())
+    );
+}
+
+#[test]
+fn empty_categories_hide_the_previous_preview_and_cannot_start_a_race() {
+    let mut app = app();
+    wait(&mut app, ready);
+    action(&mut app, Action::NextCategory);
+    wait(&mut app, ready);
+    assert_eq!(app.world().resource::<Selection>().stage, 10);
+    action(&mut app, Action::NextCategory);
+    assert!(matches!(
+        *app.world().resource::<PreviewStatus>(),
+        PreviewStatus::Failed(_)
+    ));
+    let root = app.world().resource::<preview::Scene>().root;
+    assert_eq!(
+        app.world().get::<Visibility>(root),
+        Some(&Visibility::Hidden)
+    );
+    action(&mut app, Action::Confirm);
+    assert_eq!(*app.world().resource::<Page>(), Page::Tracks);
+    action(&mut app, Action::SelectCar);
+    action(&mut app, Action::Confirm);
+    assert!(!app.world().contains_resource::<LaunchPlan>());
+    assert_eq!(*app.world().resource::<Page>(), Page::Tracks);
+    action(&mut app, Action::PreviousCategory);
+    wait(&mut app, ready);
+    action(&mut app, Action::SelectCar);
+    action(&mut app, Action::NextCategory);
+    action(&mut app, Action::Confirm);
+    assert_eq!(*app.world().resource::<Page>(), Page::Cars);
+    action(&mut app, Action::Back);
+    wait(&mut app, ready);
+}
+
+#[test]
+fn a_fresh_menu_restores_the_last_track_car_and_paint() {
+    let directory = tempfile::tempdir().unwrap();
+    let path = directory.path().join("menu.toml");
+    let mut first = app_with_browser(
+        crate::default_game_config(),
+        true,
+        browse::Browser::open(path.clone()),
+    );
+    action(&mut first, Action::Confirm);
+    action(&mut first, Action::NextCategory);
+    action(&mut first, Action::Next);
+    action(&mut first, Action::SelectCar);
+    action(&mut first, Action::Next);
+    action(&mut first, Action::Paint);
+    let expected = *first.world().resource::<Selection>();
+    action(&mut first, Action::Back);
+    action(&mut first, Action::Back);
+    action(&mut first, Action::Back);
+    assert!(path.exists(), "quitting must flush pending choices");
+    drop(first);
+    let mut second = app_with_browser(
+        crate::default_game_config(),
+        true,
+        browse::Browser::open(path),
+    );
+    assert_eq!(*second.world().resource::<Selection>(), expected);
+    action(&mut second, Action::Confirm);
+    wait(&mut second, ready);
+    assert_eq!(
+        second.world().resource::<preview::Scene>().selection,
+        expected
     );
 }

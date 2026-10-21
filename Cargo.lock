@@ -3541,8 +3541,10 @@ dependencies = [
  "nfm-net",
  "nfm-sim",
  "rodio",
+ "serde",
  "tempfile",
  "thiserror 2.0.21",
+ "toml",
  "xmrs",
  "xmrsplayer",
 ]

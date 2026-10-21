@@ -49,6 +49,24 @@ pub(super) fn read(
     if !page.accepts_text() {
         navigate(&devices, *page, taps, &mut repeat, &mut actions);
     }
+    if matches!(*page, Page::Tracks | Page::Cars | Page::Lobby) {
+        for (key, pad, action) in [
+            (
+                KeyCode::ArrowUp,
+                GamepadButton::DPadUp,
+                Action::PreviousCategory,
+            ),
+            (
+                KeyCode::ArrowDown,
+                GamepadButton::DPadDown,
+                Action::NextCategory,
+            ),
+        ] {
+            if devices.keys.just_pressed(key) || devices.controller.just_pressed(pad) {
+                actions.write(action);
+            }
+        }
+    }
     if let Some(action) = shortcut(&devices, page.accepts_text()) {
         actions.write(action);
     }

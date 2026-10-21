@@ -14,49 +14,107 @@ pub(super) struct Control<'w> {
     network: ResMut<'w, network::NetworkMenu>,
     campaigns: ResMut<'w, super::campaign::Campaigns>,
     library: Res<'w, super::library::Library>,
+    browser: ResMut<'w, super::browse::Browser>,
 }
 impl Control<'_> {
     fn cycle(&mut self, page: Page, selection: &mut Selection, next: bool) -> Result<()> {
+        if self
+            .browser
+            .empty(page, &self.library, &self.campaigns, self.network.choice)
+        {
+            return Ok(());
+        }
         match page {
             Page::Home => self.network.cycle(next),
             Page::Tracks | Page::Cars => {
-                self.campaigns
-                    .cycle(self.network.choice, selection, page, next, &self.library);
+                self.browser.cycle(
+                    selection,
+                    page,
+                    next,
+                    &self.library,
+                    &self.campaigns,
+                    self.network.choice,
+                );
                 if page == Page::Cars {
                     self.network
                         .select(selection, &self.player.0, false, &self.library)?;
                 }
             }
-            Page::Lobby => {
-                self.network.edit_settings(
-                    if next { Action::Next } else { Action::Previous },
-                    &self.library,
-                )?;
-                if let Some(view) = self
+            Page::Lobby
+                if self
                     .network
                     .lobby
                     .as_ref()
-                    .and_then(nfm_net::lobby::Lobby::view)
-                {
-                    let stage = view
-                        .settings
-                        .custom_stage
-                        .as_ref()
-                        .and_then(|key| {
-                            self.library
-                                .stages
-                                .iter()
-                                .position(|entry| &entry.key == key)
-                        })
-                        .unwrap_or_else(|| usize::from(view.settings.stage - 1));
-                    if selection.stage != stage {
-                        selection.stage = stage;
-                    }
-                }
+                    .is_some_and(nfm_net::lobby::Lobby::is_host) =>
+            {
+                self.browser.cycle(
+                    selection,
+                    page,
+                    next,
+                    &self.library,
+                    &self.campaigns,
+                    self.network.choice,
+                );
+                self.network.select_stage(selection.stage, &self.library)?;
             }
             _ => {}
         }
         Ok(())
+    }
+    fn empty(&self, page: Page) -> bool {
+        self.browser
+            .empty(page, &self.library, &self.campaigns, self.network.choice)
+    }
+    fn selectable(&self, page: Page) -> bool {
+        [page, Page::Tracks, Page::Cars].into_iter().all(|page| {
+            !self
+                .browser
+                .empty(page, &self.library, &self.campaigns, self.network.choice)
+        })
+    }
+    fn category(&mut self, page: Page, selection: &mut Selection, next: bool) -> Result<()> {
+        if page == Page::Lobby
+            && !self
+                .network
+                .lobby
+                .as_ref()
+                .is_some_and(nfm_net::lobby::Lobby::is_host)
+        {
+            return Ok(());
+        }
+        self.browser.category(
+            selection,
+            page,
+            next,
+            &self.library,
+            &mut self.campaigns,
+            self.network.choice,
+        );
+        if self
+            .browser
+            .empty(page, &self.library, &self.campaigns, self.network.choice)
+        {
+            return Ok(());
+        }
+        match page {
+            Page::Lobby => self.network.select_stage(selection.stage, &self.library)?,
+            Page::Cars => self
+                .network
+                .select(selection, &self.player.0, false, &self.library)?,
+            _ => {}
+        }
+        Ok(())
+    }
+    fn preset(&mut self, selection: &mut Selection) {
+        use nfm_content::campaign::Edition;
+        self.campaigns.preset = match self.campaigns.preset {
+            None => Some(Edition::Nfm1),
+            Some(Edition::Nfm1) => Some(Edition::Nfm2),
+            Some(Edition::Nfm2) => None,
+        };
+        if let Some(edition) = self.campaigns.preset {
+            selection.stage = edition.stage(0).unwrap() - 1;
+        }
     }
     fn car_parent(&self) -> Page {
         if self.network.lobby.is_some() {
@@ -243,7 +301,8 @@ pub(super) fn apply(
         }
         control.network.error = None;
         let preview_ready = matches!(*status, PreviewStatus::Ready)
-            && scene.as_ref().is_some_and(|s| s.selection == *selection);
+            && scene.as_ref().is_some_and(|s| s.selection == *selection)
+            && control.selectable(*page);
         let result = (|| -> Result<()> {
             match action {
                 Action::Previous | Action::Next => {
@@ -252,9 +311,17 @@ pub(super) fn apply(
                     selection.set_if_neq(next);
                     result?;
                 }
+                Action::PreviousCategory | Action::NextCategory
+                    if matches!(*page, Page::Tracks | Page::Cars | Page::Lobby) =>
+                {
+                    let mut next = *selection;
+                    control.category(*page, &mut next, action == Action::NextCategory)?;
+                    selection.set_if_neq(next);
+                }
                 Action::Back => {
                     if control.campaigns.reset.take().is_none() {
                         control.back(&mut page);
+                        control.browser.align(*selection);
                     }
                 }
                 Action::Confirm => {
@@ -267,7 +334,9 @@ pub(super) fn apply(
                         control.confirm(&mut page, &mut selection, preview_ready, &mut commands)?;
                     }
                 }
-                Action::SelectCar if matches!(*page, Page::Tracks | Page::Lobby) => {
+                Action::SelectCar
+                    if matches!(*page, Page::Tracks | Page::Lobby) && !control.empty(*page) =>
+                {
                     *page = Page::Cars;
                 }
                 Action::Nickname if matches!(*page, Page::Cars | Page::Lobby) => {
@@ -276,7 +345,7 @@ pub(super) fn apply(
                     control.network.nickname_parent = *page;
                     *page = Page::Nickname;
                 }
-                Action::Paint if *page == Page::Cars => {
+                Action::Paint if *page == Page::Cars && !control.empty(*page) => {
                     selection.cycle_paint();
                     control.network.select(
                         &selection,
@@ -286,7 +355,7 @@ pub(super) fn apply(
                     )?;
                 }
                 Action::Bots | Action::Laps | Action::Capacity if *page == Page::Lobby => {
-                    control.network.edit_settings(action, &control.library)?;
+                    control.network.edit_settings(action)?;
                 }
                 Action::Ready if *page == Page::Lobby => control.toggle_ready(&selection)?,
                 Action::ResetProgress if matches!(*page, Page::Tracks | Page::Cars) => {
@@ -296,15 +365,7 @@ pub(super) fn apply(
                     if *page == Page::Tracks
                         && control.network.choice == network::Choice::Freeplay =>
                 {
-                    use nfm_content::campaign::Edition;
-                    control.campaigns.preset = match control.campaigns.preset {
-                        None => Some(Edition::Nfm1),
-                        Some(Edition::Nfm1) => Some(Edition::Nfm2),
-                        Some(Edition::Nfm2) => None,
-                    };
-                    if let Some(edition) = control.campaigns.preset {
-                        selection.stage = edition.stage(0).unwrap() - 1;
-                    }
+                    control.preset(&mut selection);
                 }
                 Action::NetworkStart => control.network_start(&mut page, &mut commands)?,
                 Action::Launch if *page == Page::Starting => {

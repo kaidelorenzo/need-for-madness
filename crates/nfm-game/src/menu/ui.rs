@@ -93,12 +93,14 @@ pub(super) fn update(
     information: (
         Res<super::campaign::Campaigns>,
         Res<super::library::Library>,
+        Res<super::browse::Browser>,
     ),
 ) {
     let (page, selection, status) = menu;
-    let (campaigns, library) = information;
+    let (campaigns, library, browser) = information;
+    let empty = browser.empty(*page, &library, &campaigns, network.choice);
     for mut tip in &mut tips {
-        tip.set_if_neq(Text::new(if *page == Page::Tracks {
+        tip.set_if_neq(Text::new(if *page == Page::Tracks && !empty {
             super::tips::stage_tip(selection.stage)
         } else {
             ""
@@ -106,12 +108,7 @@ pub(super) fn update(
     }
     for (label, mut value, mut font) in &mut texts {
         if let Some(edition) = campaigns.reset {
-            let content = match label {
-                Label::Title => format!("Reset {} progress?", edition.label()),
-                Label::Hint => "Enter: reset this campaign | Esc: cancel".into(),
-                _ => String::new(),
-            };
-            value.set_if_neq(Text::new(content));
+            value.set_if_neq(Text::new(reset_text(edition, label)));
             continue;
         }
         if matches!(label, Label::Title) {
@@ -120,6 +117,22 @@ pub(super) fn update(
                 font.font_size = size;
             }
         }
+        if *page == Page::Lobby && matches!(label, Label::Mode) {
+            value.set_if_neq(Text::new(format!(
+                "{} / {}",
+                network.choice.label(),
+                browser.label(*page, network.choice)
+            )));
+            continue;
+        }
+        if *page == Page::Lobby && empty && matches!(label, Label::Context | Label::Hint) {
+            value.set_if_neq(Text::new(if matches!(label, Label::Context) {
+                "No custom tracks found"
+            } else {
+                "Up/Down: category | Esc: leave"
+            }));
+            continue;
+        }
         if let Some(content) = lobby_text(*page, label, &network, scene.as_deref()) {
             if **value != content {
                 **value = content;
@@ -127,6 +140,17 @@ pub(super) fn update(
             continue;
         }
         let content = match label {
+            Label::Stats if empty => String::new(),
+            Label::Title if empty => if *page == Page::Cars {
+                "No custom cars found"
+            } else {
+                "No custom tracks found"
+            }
+            .into(),
+            Label::Hint if empty => "Up/Down: category | Esc: back".into(),
+            Label::Hint if browser.error.is_some() => {
+                format!("Selection save: {}", browser.error.as_deref().unwrap())
+            }
             Label::Stats if *page == Page::Cars => ratings(&library, selection.car),
             Label::Stats => String::new(),
             Label::Mode => mode_label(&campaigns, &network),
@@ -148,18 +172,9 @@ pub(super) fn update(
             Label::Title => scene
                 .as_ref()
                 .map_or_else(String::new, |scene| scene.title.clone()),
-            Label::Context if *page == Page::Cars => {
-                format!(
-                    "CHOOSE YOUR CAR   /   {} OF {}",
-                    selection.car + 1,
-                    library.cars.len()
-                )
+            Label::Context => {
+                browser.context(*page, *selection, &library, &campaigns, network.choice)
             }
-            Label::Context => format!(
-                "CHOOSE A TRACK   /   {} OF {}",
-                selection.stage + 1,
-                library.stages.len()
-            ),
             Label::Hint if *page == Page::Starting => "Heading to the starting grid...".into(),
             Label::Hint if matches!(*status, PreviewStatus::Failed(_)) => {
                 let PreviewStatus::Failed(error) = &*status else {
@@ -167,30 +182,48 @@ pub(super) fn update(
                 };
                 format!("{error} - choose another selection to retry")
             }
-            Label::Hint if controller.connected && *page == Page::Cars => {
-                if network.lobby.is_some() {
-                    "D-pad: car | R bumper: paint | Bottom/Start: ready/start | Right: back".into()
-                } else {
-                    "D-pad: car | R bumper: paint | Bottom/Start: race | Right: back".into()
-                }
-            }
-            Label::Hint if controller.connected => {
-                "D-pad: track | Left button: car | Bottom/Start: race | Right: quit".into()
-            }
-            Label::Hint if *page == Page::Cars => {
-                if network.lobby.is_some() {
-                    "Left/Right: car | P: paint | F2: nickname | Enter: ready/start | Esc: back"
-                        .into()
-                } else {
-                    "Left/Right: car | P: paint | F2: nickname | Enter: start | Esc: back".into()
-                }
-            }
             Label::Hint => {
-                "Left/Right: track | C: car | Enter: start | M: music | Esc: menu".into()
+                navigation_hint(*page, controller.connected, network.lobby.is_some()).into()
             }
+        };
+        let content = if network.choice.edition().is_some() && matches!(label, Label::Hint) {
+            content.replace("Up/Down: category | ", "")
+        } else {
+            content
         };
         if **value != content {
             **value = content;
+        }
+    }
+}
+
+fn reset_text(edition: nfm_content::campaign::Edition, label: &Label) -> String {
+    match label {
+        Label::Title => format!("Reset {} progress?", edition.label()),
+        Label::Hint => "Enter: reset this campaign | Esc: cancel".into(),
+        _ => String::new(),
+    }
+}
+
+fn navigation_hint(page: Page, controller: bool, lobby: bool) -> &'static str {
+    match (page == Page::Cars, controller, lobby) {
+        (true, true, true) => {
+            "D-pad L/R: car | Up/Down: category | R bumper: paint | Bottom/Start: ready/start | Right: back"
+        }
+        (true, true, false) => {
+            "D-pad L/R: car | Up/Down: category | R bumper: paint | Bottom/Start: race | Right: back"
+        }
+        (false, true, _) => {
+            "D-pad L/R: track | Up/Down: category | Left button: car | Bottom/Start: race | Right: back"
+        }
+        (true, false, true) => {
+            "Left/Right: car | Up/Down: category | P: paint | F2: nickname | Enter: ready/start | Esc: back"
+        }
+        (true, false, false) => {
+            "Left/Right: car | Up/Down: category | P: paint | F2: nickname | Enter: start | Esc: back"
+        }
+        (false, false, _) => {
+            "Left/Right: track | Up/Down: category | C: car | Enter: start | M: music | Esc: menu"
         }
     }
 }
@@ -382,7 +415,7 @@ fn room_text(
                 .and_then(|l| l.local_addr().ok())
                 .map_or_else(String::new, |a| format!("Local port {} | ", a.port()));
             let controls = if host {
-                "Left/Right: track | B: bots | L: laps | H: capacity | C: car | R: ready | Enter: start | Esc: leave"
+                "Left/Right: track | Up/Down: category | B: bots | L: laps | H: capacity | C: car | R: ready | Enter: start | Esc: leave"
             } else {
                 "C: car | F2: nickname | R/Enter: ready | Esc: leave"
             };

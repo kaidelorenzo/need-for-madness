@@ -1,6 +1,7 @@
 //! Shared keyboard menu and lobby flow. Previews never advance race simulation.
 #![allow(clippy::needless_pass_by_value)]
 mod actions;
+mod browse;
 mod camera;
 mod campaign;
 mod input;
@@ -50,6 +51,7 @@ impl Plugin for MenuPlugin {
         }
         app.insert_resource(library::Library::new(defaults.assets.as_deref()));
         campaign::install(app);
+        app.init_resource::<browse::Browser>();
         app.insert_resource(defaults)
             .init_resource::<crate::input::ControllerInput>()
             .configure_sets(
@@ -72,6 +74,7 @@ impl Plugin for MenuPlugin {
                     network::poll,
                     preview::preload_cars.run_if(resource_changed::<library::Library>),
                     actions::apply,
+                    browse::remember,
                     music.in_set(MusicCue),
                     preview::request,
                     preview::load,
@@ -83,7 +86,7 @@ impl Plugin for MenuPlugin {
                     .chain()
                     .run_if(in_state(RacePhase::Menu)),
             )
-            .add_systems(OnExit(RacePhase::Menu), cleanup)
+            .add_systems(OnExit(RacePhase::Menu), (browse::flush, cleanup).chain())
             .add_systems(
                 Update,
                 preview::retire
@@ -181,6 +184,8 @@ struct LaunchPlan(
 enum Action {
     Previous,
     Next,
+    PreviousCategory,
+    NextCategory,
     SelectCar,
     Confirm,
     Back,
@@ -239,12 +244,13 @@ fn enter(
     settings: Option<Res<crate::race::RaceSettings>>,
     player: Res<crate::race::LocalPlayer>,
     mut library: ResMut<library::Library>,
+    mut browser: ResMut<browse::Browser>,
 ) {
     *library = library::Library::new(defaults.assets.as_deref());
     let options = settings
         .as_ref()
         .map_or(&defaults.race, |settings| &settings.options);
-    commands.insert_resource(Selection {
+    let mut selection = Selection {
         stage: library
             .stages
             .iter()
@@ -257,7 +263,11 @@ fn enter(
             .and_then(|key| library.local_car_index(key))
             .unwrap_or(0),
         paint: player.0.paint,
-    });
+    };
+    if settings.is_none() {
+        browser.restore(&mut selection, &library);
+    }
+    commands.insert_resource(selection);
     commands.insert_resource(crate::race::RacePlugin {
         launch: nfm_config::LaunchMode::Offline {
             race: defaults.race.clone(),

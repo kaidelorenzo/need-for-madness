@@ -76,35 +76,6 @@ impl Campaigns {
             }
         }
     }
-    pub fn cycle(
-        &self,
-        choice: Choice,
-        selection: &mut Selection,
-        page: super::Page,
-        next: bool,
-        library: &super::library::Library,
-    ) {
-        for _ in 0..library.stages.len().max(library.cars.len()) {
-            library.cycle(selection, page, next);
-            if let Some(edition) = self.edition(choice) {
-                if page == super::Page::Tracks {
-                    if let Some(index) = edition.index(selection.stage + 1)
-                        && (choice.edition().is_none()
-                            || self.progress.stage_available(edition, index))
-                    {
-                        break;
-                    }
-                } else if page != super::Page::Cars
-                    || choice.edition().is_none()
-                    || edition.car_available(selection.car, self.progress.completed(edition))
-                {
-                    break;
-                }
-            } else {
-                break;
-            }
-        }
-    }
     pub fn options(
         &self,
         choice: Choice,
@@ -124,7 +95,11 @@ impl Campaigns {
         {
             return Err("stage or car is locked");
         }
-        edition.race(index, &library.cars[selection.car].key, defaults)
+        let mut options = edition.race(index, &library.cars[selection.car].key, defaults)?;
+        if selection.car >= 16 {
+            options.directory = Some(library.root.clone());
+        }
+        Ok(options)
     }
     pub fn save(&mut self) {
         if !self.writable {

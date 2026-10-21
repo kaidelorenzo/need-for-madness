@@ -92,6 +92,22 @@ pub(super) struct Scene {
     pub framing: Framing,
     pub(super) lineup: bool,
 }
+#[derive(SystemParam)]
+pub(super) struct RequestContext<'w, 's> {
+    library: Res<'w, super::library::Library>,
+    browser: Res<'w, super::browse::Browser>,
+    campaigns: Res<'w, super::campaign::Campaigns>,
+    network: Res<'w, super::network::NetworkMenu>,
+    page: Res<'w, super::Page>,
+    previous: Local<
+        's,
+        Option<(
+            super::Page,
+            super::browse::TrackGroup,
+            super::browse::CarGroup,
+        )>,
+    >,
+}
 pub(super) fn request(
     mut commands: Commands,
     selection: Res<Selection>,
@@ -99,9 +115,37 @@ pub(super) fn request(
     scene: Option<Res<Scene>>,
     pending: Option<Res<Pending>>,
     mut status: ResMut<PreviewStatus>,
-    library: Res<super::library::Library>,
+    context: RequestContext,
 ) {
-    if !selection.is_changed() {
+    let RequestContext {
+        library,
+        browser,
+        campaigns,
+        network,
+        page,
+        mut previous,
+    } = context;
+    let (track, car) = browser.groups();
+    let key = (*page, track, car);
+    let changed = *previous != Some(key);
+    *previous = Some(key);
+    if browser.empty(*page, &library, &campaigns, network.choice) {
+        if let Some(scene) = &scene {
+            commands.entity(scene.root).insert(Visibility::Hidden);
+        }
+        commands.remove_resource::<Pending>();
+        commands.remove_resource::<Building>();
+        *status = PreviewStatus::Failed(
+            if *page == super::Page::Cars {
+                "No custom cars found"
+            } else {
+                "No custom tracks found"
+            }
+            .into(),
+        );
+        return;
+    }
+    if !selection.is_changed() && !changed {
         return;
     }
     if selection.stage >= library.stages.len() || selection.car >= library.cars.len() {

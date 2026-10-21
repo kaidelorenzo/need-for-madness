@@ -50,3 +50,26 @@ built-in value in each category, capped at 100. They derive respectively from
 top-gear threshold, summed acceleration coefficients, grip times steering,
 air-control coefficients, collision moment and maximum damage. They summarize
 handling data; they are not measured lap-time predictions or physical units.
+
+## Browsing and remembered selections
+
+In Freeplay and host lobbies, **Up/Down** switches track categories: **NFM1**,
+**NFM2**, **Custom**. **Left/Right** cycles only within the selected category,
+including held-key repeat. Car selection has **NFM** and **Custom** categories
+with the same controls. The D-pad mirrors these keys. The NFM1 final party also
+appears in NFM2, and the NFM2 category includes the extra multiplayer tracks.
+Campaigns retain their own stage lists and car unlock restrictions.
+
+Each category remembers its last selected item. The active categories, track,
+car and paint are saved locally in `menu.toml` alongside `progress.toml` in the
+platform's application-data directory (normally
+`~/.local/share/need-for-madness/` on Linux). Saves use content keys rather than
+list positions, so adding files does not shift a remembered selection. Missing
+custom files fall back to an available built-in selection. An empty category
+shows a message and cannot start the previous selection. Saves are debounced
+while browsing and flushed when starting a race or quitting the menu. Deleting
+`menu.toml` resets preferences without changing campaign progress.
+
+Original race presets selected with F3 remain available. Switching to an
+incompatible track category clears the preset so custom courses can use the
+ordinary Freeplay lineup.

@@ -230,28 +230,27 @@ impl NetworkMenu {
         lobby.start(manifest)?;
         Ok(())
     }
-    pub fn edit_settings(
+    pub fn select_stage(
         &mut self,
-        action: Action,
+        index: usize,
         library: &super::library::Library,
     ) -> Result<(), Box<dyn std::error::Error>> {
+        let Some(lobby) = self.lobby.as_mut().filter(|lobby| lobby.is_host()) else {
+            return Ok(());
+        };
+        let mut settings = lobby.view().ok_or("missing lobby view")?.settings.clone();
+        settings.stage = u8::try_from(index.min(31) + 1)?;
+        settings.custom_stage = (index >= 32).then(|| library.stages[index].key.clone());
+        lobby.settings(settings)?;
+        Ok(())
+    }
+    pub fn edit_settings(&mut self, action: Action) -> Result<(), Box<dyn std::error::Error>> {
         let Some(lobby) = self.lobby.as_mut().filter(|l| l.is_host()) else {
             return Ok(());
         };
         let view = lobby.view().unwrap();
         let mut settings = view.settings.clone();
         match action {
-            Action::Previous | Action::Next => {
-                let current = settings
-                    .custom_stage
-                    .as_ref()
-                    .and_then(|key| library.stages.iter().position(|entry| &entry.key == key))
-                    .unwrap_or_else(|| usize::from(settings.stage - 1));
-                let count = library.stages.len();
-                let next = (current + if action == Action::Next { 1 } else { count - 1 }) % count;
-                settings.stage = u8::try_from(next.min(31) + 1)?;
-                settings.custom_stage = (next >= 32).then(|| library.stages[next].key.clone());
-            }
             Action::Bots => settings.bots = (settings.bots + 1) % 7,
             Action::Laps => {
                 settings.laps = match settings.laps {

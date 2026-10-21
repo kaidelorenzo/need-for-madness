@@ -43,7 +43,10 @@ A normal host runs the authority locally; a casual host distributes the peer
 addresses and participates in the direct UDP mesh.
 
 Lobbies reuse the existing track preview and animated car-selection camera.
-The host changes tracks with Left/Right, bot count with B, laps with L, and
+Up/Down switches track categories (NFM1, NFM2, Custom); Left/Right browses within
+the selected category. Cars use NFM and Custom categories with the same controls.
+The last track, car, paint and category choices are remembered between launches.
+The host changes bot count with B, laps with L, and
 maximum human capacity with H. Capacity defaults to seven; it is a maximum,
 not a required player count. C opens car selection, P cycles paint presets,
 and F2 edits your nickname. R toggles readiness; the host presses Enter to start
@@ -73,7 +76,8 @@ Up/Down controls, preserving the existing physics and network input format.
 
 | Controller | Action |
 | --- | --- |
-| D-pad left/right | Steer; switch tracks/cars in the menu |
+| D-pad left/right | Steer; switch tracks/cars within the selected menu category |
+| D-pad up/down | Switch menu categories; choose play type on the main menu |
 | Right / left trigger (RT/LT, R2/L2) | Accelerate / brake-reverse; Up/Down during tricks |
 | Bottom face button | Handbrake/tricks; confirm in menus |
 | Right / left face button | Back / select car in menus; in races, right opens/backs out of the race menu, left toggles race and network details |

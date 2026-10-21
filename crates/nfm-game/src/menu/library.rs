@@ -235,12 +235,4 @@ impl Library {
         }
         options
     }
-    pub fn cycle(&self, selection: &mut Selection, page: super::Page, next: bool) {
-        let (index, count) = match page {
-            super::Page::Tracks => (&mut selection.stage, self.stages.len()),
-            super::Page::Cars => (&mut selection.car, self.cars.len()),
-            _ => return,
-        };
-        *index = (*index + if next { 1 } else { count - 1 }) % count;
-    }
 }
