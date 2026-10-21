@@ -107,8 +107,11 @@ and expensive preview geometry preparation run in background tasks; input and
 selection labels keep updating while those tasks run. Only the latest requested
 preview is installed, with at most one geometry task running at a time. **C** moves down to the starting grid to
 select a car; the camera circles a fixed point so switching cars keeps the view
-steady. **Enter** or **Escape** returns to the track overview or multiplayer lobby.
-In single player, **Enter** from the overview finalizes and displays the full
+steady. **Escape** returns to the track overview or multiplayer lobby.
+**Enter** starts a single-player race directly from either selection screen; in a
+multiplayer car screen it performs the lobby's ready/start action and returns to
+the lobby. The controller bottom button or Start does the same.
+In single player, starting finalizes and displays the full
 starting grid while descending to the driving camera before the countdown;
 **Escape** returns to the main menu.
 **M** toggles music. There is no mouse or Tab navigation between menu controls. The high overview hides

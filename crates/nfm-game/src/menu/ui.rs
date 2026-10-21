@@ -134,13 +134,22 @@ pub(super) fn update(
                 format!("{error} - choose another selection to retry")
             }
             Label::Hint if controller.connected && *page == Page::Cars => {
-                "D-pad: car | R bumper: paint | Bottom/Right: done | F2: nickname".into()
+                if network.lobby.is_some() {
+                    "D-pad: car | R bumper: paint | Bottom/Start: ready/start | Right: back".into()
+                } else {
+                    "D-pad: car | R bumper: paint | Bottom/Start: race | Right: back".into()
+                }
             }
             Label::Hint if controller.connected => {
                 "D-pad: track | Left button: car | Bottom/Start: race | Right: quit".into()
             }
             Label::Hint if *page == Page::Cars => {
-                "Left/Right: car | P: paint | F2: nickname | Enter/Esc: done".into()
+                if network.lobby.is_some() {
+                    "Left/Right: car | P: paint | F2: nickname | Enter: ready/start | Esc: back"
+                        .into()
+                } else {
+                    "Left/Right: car | P: paint | F2: nickname | Enter: start | Esc: back".into()
+                }
             }
             Label::Hint => {
                 "Left/Right: track | C: car | Enter: start | M: music | Esc: menu".into()

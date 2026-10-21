@@ -225,7 +225,7 @@ fn keyboard_shortcuts_work_without_focus_and_failed_previews_cannot_launch() {
     assert_eq!(*app.world().resource::<Page>(), Page::Cars);
     app.world_mut()
         .resource_mut::<ButtonInput<KeyCode>>()
-        .press(KeyCode::Enter);
+        .press(KeyCode::Escape);
     app.world_mut().run_system_once(ui::input).unwrap();
     app.update();
     assert_eq!(*app.world().resource::<Page>(), Page::Tracks);
@@ -272,6 +272,8 @@ fn controller_can_browse_choose_a_car_and_start_without_keyboard_input() {
     assert_eq!(app.world().resource::<Selection>().car, 1);
     tap(&mut app, GamepadButton::East);
     assert_eq!(*app.world().resource::<Page>(), Page::Tracks);
+    tap(&mut app, GamepadButton::West);
+    assert_eq!(*app.world().resource::<Page>(), Page::Cars);
     tap(&mut app, GamepadButton::South);
     assert_eq!(*app.world().resource::<Page>(), Page::Starting);
     assert!(app.world().resource::<crate::audio::MenuMusic>().starting);
@@ -483,7 +485,7 @@ fn menu_lobbies_reach_real_network_races_in_both_modes() {
         action(&mut guest, Action::SelectCar);
         action(&mut guest, Action::Next);
         action(&mut guest, Action::Paint);
-        action(&mut guest, Action::Confirm);
+        action(&mut guest, Action::Back);
         // Wait for the host to observe the selection before explicit readiness.
         loop {
             host.update();
@@ -512,7 +514,9 @@ fn menu_lobbies_reach_real_network_races_in_both_modes() {
             std::thread::sleep(Duration::from_millis(1));
         }
         action(&mut host, Action::Ready);
-        action(&mut guest, Action::Ready);
+        action(&mut guest, Action::SelectCar);
+        action(&mut guest, Action::Confirm);
+        assert_eq!(*guest.world().resource::<Page>(), Page::Lobby);
         loop {
             host.update();
             guest.update();
@@ -531,6 +535,8 @@ fn menu_lobbies_reach_real_network_races_in_both_modes() {
             assert!(Instant::now() < deadline);
             std::thread::sleep(Duration::from_millis(1));
         }
+        action(&mut host, Action::SelectCar);
+        assert_eq!(*host.world().resource::<Page>(), Page::Cars);
         action(&mut host, Action::Confirm);
         assert!(
             host.world()
@@ -627,9 +633,14 @@ fn car_identity_editor_returns_to_the_car_and_applies_to_single_player() {
     action(&mut app, Action::Confirm);
     assert_eq!(*app.world().resource::<Page>(), Page::Cars);
     action(&mut app, Action::Paint);
-    action(&mut app, Action::Confirm);
     wait(&mut app, ready);
-    action(&mut app, Action::Confirm);
+    app.world_mut()
+        .resource_mut::<ButtonInput<KeyCode>>()
+        .press(KeyCode::Enter);
+    app.world_mut().run_system_once(ui::input).unwrap();
+    app.update();
+    assert_eq!(*app.world().resource::<Page>(), Page::Starting);
+    assert!(app.world().resource::<crate::audio::MenuMusic>().starting);
     wait(&mut app, World::contains_resource::<Race>);
     let race = app.world().resource::<Race>();
     assert_eq!(race.definition.name(nfm_sim::race::PlayerId(0)), "Shark");

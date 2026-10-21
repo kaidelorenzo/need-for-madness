@@ -89,10 +89,13 @@ impl Control<'_> {
                 self.network.connect(selection, &self.player.0, defaults)?;
                 *page = Page::Lobby;
             }
-            Page::Cars => *page = self.car_parent(),
+            Page::Cars if self.network.lobby.is_some() => {
+                self.ready_or_start(selection, preview_ready)?;
+                *page = Page::Lobby;
+            }
             Page::Nickname => self.save_nickname(page, selection)?,
             Page::Lobby => self.ready_or_start(selection, preview_ready)?,
-            Page::Tracks if preview_ready => {
+            Page::Tracks | Page::Cars if preview_ready => {
                 let defaults = self
                     .launch
                     .launch
