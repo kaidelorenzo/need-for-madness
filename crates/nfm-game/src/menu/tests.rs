@@ -591,8 +591,8 @@ fn menu_lobbies_reach_real_network_races_in_both_modes() {
                 .primary,
             Some([220, 55, 45])
         );
-        press_escape(&mut host);
-        press_escape(&mut guest);
+        return_to_menu(&mut host);
+        return_to_menu(&mut guest);
         for app in [&host, &guest] {
             assert_eq!(*app.world().resource::<Page>(), Page::Home);
             assert!(!app.world().contains_resource::<Race>());
@@ -797,12 +797,26 @@ fn returning_to_the_installed_selection_restores_it_and_cancels_pending_preview(
     assert_eq!(app.world().resource::<preview::Scene>().car, car);
 }
 
-fn press_escape(app: &mut App) {
+fn return_to_menu(app: &mut App) {
     app.world_mut()
         .resource_mut::<ButtonInput<KeyCode>>()
         .press(KeyCode::Escape);
-    // Exercise the same escape action without depending on a physical keyboard.
-    app.world_mut().run_system_once(crate::race::exit).unwrap();
+    // Exercise race details without depending on a physical keyboard.
+    app.world_mut()
+        .run_system_once(crate::race::handle_controls)
+        .unwrap();
+    if app.world().contains_resource::<Race>() {
+        assert!(app.world().resource::<crate::race::RaceUi>().details);
+        app.world_mut()
+            .resource_mut::<ButtonInput<KeyCode>>()
+            .clear();
+        app.world_mut()
+            .resource_mut::<ButtonInput<KeyCode>>()
+            .press(KeyCode::Backspace);
+        app.world_mut()
+            .run_system_once(crate::race::handle_controls)
+            .unwrap();
+    }
     app.world_mut()
         .resource_mut::<ButtonInput<KeyCode>>()
         .reset_all();
@@ -810,7 +824,7 @@ fn press_escape(app: &mut App) {
 }
 
 #[test]
-fn escape_returns_to_a_reusable_menu_and_only_home_escape_quits() {
+fn race_details_return_to_a_reusable_menu_and_home_escape_quits() {
     let mut app = app();
     wait(&mut app, ready);
     action(&mut app, Action::Confirm);
@@ -833,7 +847,7 @@ fn escape_returns_to_a_reusable_menu_and_only_home_escape_quits() {
     app.world_mut()
         .resource_mut::<crate::input::RestartRequest>()
         .0 = Some(0);
-    press_escape(&mut app);
+    return_to_menu(&mut app);
     assert_eq!(*app.world().resource::<Page>(), Page::Home);
     assert_eq!(
         *app.world().resource::<State<RacePhase>>().get(),
@@ -864,7 +878,7 @@ fn escape_returns_to_a_reusable_menu_and_only_home_escape_quits() {
             .count(),
         1
     );
-    press_escape(&mut app);
+    return_to_menu(&mut app);
     action(&mut app, Action::Back);
     let exits = app.world().resource::<Messages<AppExit>>();
     assert!(
@@ -879,7 +893,7 @@ fn configured_races_also_return_to_the_menu_and_can_launch_again() {
     let mut app = launch_app(false);
     wait(&mut app, World::contains_resource::<Race>);
     assert!(!app.world().contains_resource::<Page>());
-    press_escape(&mut app);
+    return_to_menu(&mut app);
     assert_eq!(*app.world().resource::<Page>(), Page::Home);
     wait(&mut app, ready);
     action(&mut app, Action::Confirm);
@@ -901,7 +915,7 @@ fn escape_cancels_configured_startup_before_a_race_exists() {
         RacePhase::Connecting
     );
     assert!(!app.world().contains_resource::<Race>());
-    press_escape(&mut app);
+    return_to_menu(&mut app);
     assert_eq!(*app.world().resource::<Page>(), Page::Home);
     assert_eq!(
         *app.world().resource::<State<RacePhase>>().get(),

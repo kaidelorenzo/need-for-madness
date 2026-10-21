@@ -131,9 +131,11 @@ uses the existing GGRS peer with the agreed full roster. Start first animates to
 the initial chase-camera pose, then enters the ordinary race startup path. The final grid stays visible while race assets load and is
 retired before race presentation spawns its camera. State-scoped UI is removed
 on menu exit; snapshots and the wire protocol are unaffected.
-Escape leaves an active race or cancels startup and enters the home menu; only
-Escape on home exits the application. Menu entry first restores local selection
-and launch defaults, then drops race/setup sockets and any owned authority,
+During a race, Escape toggles local details without pausing; holding it for
+1.25 seconds exits the application. The right controller face button provides
+the same action. Backspace (or the left face button) from details returns home.
+Escape cancels startup and enters the home menu; Escape on home exits. Menu entry
+first restores local selection and launch defaults, then drops race/setup sockets and any owned authority,
 removes disposable `RacePresentation` roots and effect voices, and resets input
 and presentation history before spawning the menu. The camera, FPS overlay,
 local identity and presentation preferences persist. Menu systems are installed

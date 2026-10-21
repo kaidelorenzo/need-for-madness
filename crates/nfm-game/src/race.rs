@@ -1,10 +1,13 @@
 //! Application lifecycle, hardware input, and simulation scheduling.
 // Bevy system parameters are supplied by the scheduler.
 #![allow(clippy::needless_pass_by_value)]
+mod controls;
 mod startup;
 use crate::content::{CarAsset, SelectionPaths, StageAsset};
 use crate::input::{LocalInput, RestartRequest};
 use bevy::prelude::*;
+pub(super) use controls::RaceUi;
+pub(super) use controls::update as handle_controls;
 use nfm_net::{connection::Connection, session::SessionView};
 use nfm_sim::race::{Simulation, Snapshot};
 pub(super) use startup::{RacePhase, RaceSettings};
@@ -199,7 +202,9 @@ impl RaceAssets {
 }
 impl Plugin for RacePlugin {
     fn build(&self, app: &mut App) {
-        app.init_resource::<LocalPlayer>();
+        app.init_resource::<LocalPlayer>()
+            .init_resource::<RaceUi>()
+            .init_resource::<crate::input::ControllerInput>();
         if !app.is_plugin_added::<bevy::state::app::StatesPlugin>() {
             app.add_plugins(bevy::state::app::StatesPlugin);
         }
@@ -211,7 +216,8 @@ impl Plugin for RacePlugin {
             .init_state::<RacePhase>()
             .add_systems(
                 Update,
-                exit.after(RaceSystems::Load)
+                handle_controls
+                    .after(RaceSystems::Load)
                     .run_if(not(in_state(RacePhase::Menu))),
             )
             .add_systems(
@@ -316,11 +322,6 @@ fn tick(local: Res<LocalInput>, restart: Res<RestartRequest>, mut race: ResMut<R
         race.current = next;
     }
 }
-pub(super) fn exit(keys: Res<ButtonInput<KeyCode>>, mut phase: ResMut<NextState<RacePhase>>) {
-    if keys.just_pressed(KeyCode::Escape) {
-        phase.set(RacePhase::Menu);
-    }
-}
 fn cleanup(mut commands: Commands) {
     commands.remove_resource::<Race>();
     commands.remove_resource::<RaceSettings>();
@@ -329,6 +330,7 @@ fn cleanup(mut commands: Commands) {
     commands.remove_resource::<nfm_sim::race::Track>();
     commands.remove_resource::<SelectionPaths>();
     commands.remove_resource::<crate::audio::MenuMusic>();
+    commands.insert_resource(RaceUi::default());
     commands.insert_resource(LocalInput::default());
     commands.insert_resource(RestartRequest::default());
 }

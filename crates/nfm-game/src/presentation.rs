@@ -9,6 +9,7 @@ mod track_geometry;
 pub(super) use track_geometry::TrackGeometry;
 mod camera_shake;
 pub(super) use camera::{CameraSettings, RaceCamera, follow_transform};
+mod hud;
 mod identity;
 mod nameplates;
 mod navigation;
@@ -20,7 +21,7 @@ mod network;
 mod repair;
 mod result;
 
-use crate::race::{Mode, Race, RaceSystems};
+use crate::race::{Race, RaceSystems};
 use bevy::prelude::*;
 use bevy::{asset::RenderAssetUsages, mesh::PrimitiveTopology};
 use bevy::{
@@ -32,7 +33,6 @@ use nfm_sim::{
     definition::CarPaint,
     race::{PlayerId, Track},
 };
-use std::fmt::Write as _;
 
 const LEGACY_SCALE: f32 = 0.01;
 // Painter-authored surfaces can differ by a few legacy coordinate units even
@@ -91,6 +91,7 @@ impl Plugin for PresentationPlugin {
         app.init_resource::<network::DisplayOptions>();
         app.init_resource::<NavigationSettings>();
         app.init_resource::<RenderingSettings>();
+        app.init_resource::<crate::race::RaceUi>();
         app.add_systems(Startup, initialize_camera);
         app.add_systems(
             OnEnter(crate::race::RacePhase::Menu),
@@ -118,7 +119,7 @@ impl Plugin for PresentationPlugin {
                 standings::update,
                 power::update,
                 network::toggle,
-                hud,
+                hud::update.after(crate::race::handle_controls),
                 countdown_hud,
             )
                 .after(setup)
@@ -264,6 +265,7 @@ pub(super) fn setup(
             ..default()
         },
     ));
+    hud::spawn(&mut commands);
     navigation::spawn(&mut commands);
     power::spawn(&mut commands);
     result::prepare(&mut commands);
@@ -867,113 +869,6 @@ fn wheel_rotation(steering_degrees: f32, roll_radians: f32, steering: bool) -> Q
         * Quat::from_rotation_z(std::f32::consts::FRAC_PI_2)
         * Quat::from_rotation_y(roll_radians)
 }
-fn hud(
-    race: Res<Race>,
-    track: Res<Track>,
-    restart: Res<crate::input::RestartRequest>,
-    network: Res<network::DisplayOptions>,
-    camera: Res<CameraSettings>,
-    controller: Res<crate::input::ControllerInput>,
-    mut text: Query<&mut Text, With<RaceHud>>,
-) {
-    let player = race.mode.player().unwrap_or(0);
-    let viewed = race.viewed_player(camera.spectated_player);
-    let car = &race.current.cars[viewed];
-    let mut status = if let Some(error) = &race.error {
-        format!("Connection stopped: {error}")
-    } else if !matches!(race.mode, Mode::Offline(_)) {
-        if race.mode.ready() {
-            race.definition
-                .label(race.current.cars[player].id)
-                .to_owned()
-        } else {
-            "Waiting for all drivers...".into()
-        }
-    } else {
-        "Local race".into()
-    };
-    if let Some(diagnostics) = race.mode.diagnostics() {
-        status.push('\n');
-        status.push_str(&network::status(&diagnostics, network.details));
-    }
-    if viewed != player {
-        let _ = write!(
-            status,
-            "\nSpectating: {}",
-            race.definition.label(race.current.cars[viewed].id)
-        );
-    }
-    let result = race
-        .mode
-        .session()
-        .and_then(|session| session.official_snapshot())
-        .unwrap_or(&race.current);
-    let votes = result.race.restart.votes.len();
-    if votes > 0 || restart.0 == Some(race.current.race.restart.round) {
-        let _ = write!(
-            status,
-            "\nRestart: {votes}/{} agreed{}",
-            race.definition.humans().get(),
-            if restart.0.is_some() {
-                " - requested"
-            } else {
-                " - press R to agree"
-            }
-        );
-    }
-    let line = if car.physics.is_destroyed() || car.progress.finished_at.is_some() {
-        String::new()
-    } else {
-        format!(
-            "LAP {} / {}    CHECKPOINT {} / {}",
-            (car.progress.completed_laps + 1).min(track.laps),
-            track.laps,
-            car.progress.next_checkpoint + 1,
-            track.checkpoints.len()
-        )
-    };
-    let max_damage = race
-        .definition
-        .cars()
-        .get(viewed)
-        .unwrap_or(&race.definition.cars()[0])
-        .maximum_damage();
-    let damage =
-        (car.physics.damage_magnitude() as f32 / max_damage as f32 * 100.0).clamp(0.0, 100.0);
-    let rank = race
-        .current
-        .race
-        .standings
-        .iter()
-        .position(|id| *id == car.id)
-        .map_or(1, |n| n + 1);
-    let selection = if race.local_wasted() {
-        "Next car (cycles back to yours)"
-    } else {
-        "Navigation: route / nearest car / off"
-    };
-    let controls = if controller.connected {
-        format!(
-            "D-pad left/right | Steer    RT/LT | Accelerate / brake\nBottom | Handbrake / tricks    Top | Camera: {}\nView/Select | {selection}    Menu/Start | Restart\nLB/RB (hold) | Look left/right    Stick clicks | Music/effects mute\nEsc | Quit    F11 | Fullscreen",
-            camera.label()
-        )
-    } else {
-        format!(
-            "WASD / arrows | Drive\nSpace | Handbrake / air stunts    Esc | Quit\nM | Mute music    N | Mute effects    F11 | Fullscreen\nR | Restart (all players agree)    F3 | Network details\nV | Camera: {}    Z / X (hold) | Look left / right\nTab | {selection}",
-            camera.label()
-        )
-    };
-    for mut text in &mut text {
-        text.set_if_neq(Text::new(format!(
-            "{} | Position {rank}/{} | Damage {damage:02.0}%\n{line}\nSpeed {:03.0}    Power {:02.0}\n{status}\n\n{controls}",
-            track.name,
-            race.current.cars.len(),
-            car.physics.speed.abs(),
-            car.physics.power,
-        )));
-    }
-}
-
 fn countdown_hud(
     race: Res<Race>,
     mut text: Query<&mut Text, (With<CountdownHud>, Without<RaceHud>)>,

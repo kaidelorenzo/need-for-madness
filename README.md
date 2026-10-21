@@ -61,8 +61,10 @@ lobby flow commits into a race; returning the group to a lobby after a race is
 not implemented yet.
 
 WASD or arrows drive; Space is handbrake/air stunt control; M mutes/unmutes
-the soundtrack; N mutes/unmutes effects; Escape leaves the race and returns to
-the main menu. Escape on the main menu quits. `V` cycles camera views;
+the soundtrack; N mutes/unmutes effects. Tap Escape during a race to toggle the
+extra information and controls; hold it for 1.25 seconds to quit the application.
+Backspace while details are open returns to the main menu. Escape cancels race
+startup; Escape on the main menu quits. `V` cycles camera views;
 hold `Z` / `X` to look left / right toward the rear in chase view.
 Native controllers work alongside the keyboard, with hot-plug support. Any
 connected controller drives the single local player; triggers act as digital
@@ -73,19 +75,22 @@ Up/Down controls, preserving the existing physics and network input format.
 | D-pad left/right | Steer; switch tracks/cars in the menu |
 | Right / left trigger (RT/LT, R2/L2) | Accelerate / brake-reverse; Up/Down during tricks |
 | Bottom face button | Handbrake/tricks; confirm in menus |
-| Right / left face button | Back / select car in menus |
+| Right / left face button | Back / select car in menus; in races, right toggles details (hold to quit), left returns to the main menu while details are open |
 | Top face button | Cycle camera view; toggle readiness in a lobby |
 | View/Select | Cycle navigation while alive; cycle cars after being wasted |
 | Menu/Start | Request race restart; start/confirm in menus |
 | Left / right shoulder (LB/RB, L1/R1) | Hold to look left/right; right cycles paint in car selection |
 | Left / right stick click | Toggle music / effects mute |
 
-The menu and race HUD show controller hints when a controller is connected.
+The menu and race details panel show controller hints when a controller is connected.
 Keyboard controls remain available.
 
 A graphical session and Vulkan-capable driver are required for the game.
-The HUD shows power, damage, progress, standings, and the race result. Online
-races also show server RTT or per-peer RTT in casual mode, plus dropped input
+The race HUD shows power and damage bars, the supercharge timer, navigation,
+position and lap. FPS remains visible. Race results and final standings appear
+when appropriate. Tap Escape for speed, checkpoint progress, controls, restart
+votes and network information; this panel does not pause the race. Online
+race details show server RTT or per-peer RTT in casual mode, plus dropped input
 ticks. This cumulative connection total counts server-rejected local proposals
 (late or conflicting) and persists across race restarts. The counter is hidden
 in casual mode, which waits for inputs. It does not count dropped UDP packets or render
@@ -260,8 +265,8 @@ car; spectating has no config setting. Escape and fullscreen remain available.
 
 Press `R` to request a restart during a race or after its result. Offline play
 restarts immediately; online, **every human player must press R**. Bots do not
-vote. The HUD shows how many have agreed while the current race continues. Votes
-remain active until the restart. Agreement restores the original grid, cars,
+vote. The Escape details panel shows how many have agreed while the current race
+continues. Votes remain active until the restart. Agreement restores the original grid, cars,
 power, damage, repairs, AI and random seed, then runs a fresh three-second
 countdown. Connections, player slots, track, car selection, and paint stay the
 same. Old votes cannot restart the next race.
@@ -746,9 +751,9 @@ Set the initial navigation mode locally:
 navigation = "checkpoint" # "opponent" or "off" also supported
 ```
 
-Stunt power awards activate a **SUPERCHARGED** reserve bar and seconds readout.
-The bar shows remaining protection against power decay, relative to the maximum
-200 legacy updates. It reads the simulation's fractional reserve directly;
+Stunt power awards activate a **SUPERCHARGED** seconds readout above the power
+and damage bars. It shows remaining protection against power decay and reads
+the simulation's fractional reserve directly;
 when the original solver pauses that timer (for example at rest), the display
 pauses too. This is active reserve time rather than a wall-clock expiry.
 Navigation settings and HUD state are local and do not affect network inputs or
