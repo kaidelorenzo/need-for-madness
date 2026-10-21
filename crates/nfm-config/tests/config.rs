@@ -525,3 +525,54 @@ car_selection = "interface"
         );
     }
 }
+
+#[test]
+fn ai_presets_share_fast_controllers_and_allow_independent_goal_overrides() {
+    use nfm_sim::ai::config::{Controller, Goal, Profile};
+    let config = Config::parse(
+        r#"
+[race]
+bots=2
+[[race.ai]]
+preset="racer"
+[[race.ai]]
+preset="aggressive"
+"#,
+    )
+    .unwrap();
+    assert_eq!(config.race.ai[0], Profile::advanced_racer());
+    assert_eq!(config.race.ai[1], Profile::advanced_aggressor());
+    assert_eq!(config.race.ai[0].controllers, config.race.ai[1].controllers);
+    assert!(
+        config.race.ai[1]
+            .goals
+            .iter()
+            .any(|goal| matches!(goal, Goal::Combat(_)))
+    );
+    let overridden = Config::parse(
+        r#"
+[race]
+bots=1
+[[race.ai]]
+preset="aggressive"
+goals=[{kind="race",lookahead_ms=450}]
+"#,
+    )
+    .unwrap();
+    assert_eq!(
+        overridden.race.ai[0].controllers,
+        Profile::advanced_racer().controllers
+    );
+    assert!(
+        overridden.race.ai[0]
+            .controllers
+            .iter()
+            .any(|controller| matches!(controller,Controller::Stunts(c) if c.power_below==98))
+    );
+    for source in [
+        "[race]\nbots=1\n[[race.ai]]\npreset='typo'",
+        "[race]\nbots=1\n[[race.ai]]\npreset='racer'\nunknown=true",
+    ] {
+        assert!(Config::parse(source).is_err());
+    }
+}

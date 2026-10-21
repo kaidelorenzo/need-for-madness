@@ -75,27 +75,29 @@ fn combat_pursuit_causes_real_collision_damage_and_replays() {
         ],
         ..config::Profile::default()
     };
-    for hz in [30, 59, 60, 120, 144, 240] {
-        let definition = definition(profile.clone(), hz);
-        let (mut expected, mut replay) = replay_fixture(&definition, |state| {
-            state.cars[0].body.x = 2000.0;
-            state.cars[0].body.z = 3000.0;
-        });
-        let mut pursuing = false;
-        let mut damaged = false;
-        let mut raced = false;
-        for _ in 0..hz * 8 {
-            let state = step(&mut expected, &mut replay);
-            pursuing |=
-                state.cars[1].ai.as_ref().unwrap().goal() == Some(GoalKind::Combat(PlayerId(0)));
-            raced |= state.cars[1].ai.as_ref().unwrap().goal() == Some(GoalKind::Race);
-            damaged |= state.cars.iter().any(|car| car.physics.hitmag > 0);
+    for profile in [profile, config::Profile::advanced_aggressor()] {
+        for hz in [30, 59, 60, 120, 144, 240] {
+            let definition = definition(profile.clone(), hz);
+            let (mut expected, mut replay) = replay_fixture(&definition, |state| {
+                state.cars[0].body.x = 2000.0;
+                state.cars[0].body.z = 3000.0;
+            });
+            let mut pursuing = false;
+            let mut damaged = false;
+            let mut raced = false;
+            for _ in 0..hz * 8 {
+                let state = step(&mut expected, &mut replay);
+                pursuing |= state.cars[1].ai.as_ref().unwrap().goal()
+                    == Some(GoalKind::Combat(PlayerId(0)));
+                raced |= state.cars[1].ai.as_ref().unwrap().goal() == Some(GoalKind::Race);
+                damaged |= state.cars.iter().any(|car| car.physics.hitmag > 0);
+            }
+            assert!(
+                pursuing && damaged && raced,
+                "Hz={hz}: pursuing={pursuing}, damage={damaged}, raced={raced}"
+            );
+            assert!(replay.state.rollbacks > 0);
         }
-        assert!(
-            pursuing && damaged && raced,
-            "Hz={hz}: pursuing={pursuing}, damage={damaged}, raced={raced}"
-        );
-        assert!(replay.state.rollbacks > 0);
     }
 }
 #[test]
@@ -359,6 +361,19 @@ fn recovery_uses_seconds_and_yields_to_air_control() {
             me: &airborne,
             ..ctx
         };
+        let mut cornering = recovery::RecoveryMemory::default();
+        for tick in 0..hz * 3 {
+            let moving = Observation {
+                position: [400.0 * tick as f32 / hz as f32, 0.0, 0.0],
+                ..observation.clone()
+            };
+            let ctx = Context { me: &moving, ..ctx };
+            cornering.observe(&ctx, &config, goal);
+            assert!(
+                cornering.control(&ctx, goal).is_none(),
+                "normal chassis movement must not trigger reverse just because the target recedes"
+            );
+        }
         let mut interrupted = recovery::RecoveryMemory::default();
         let ground = Context {
             cars: std::slice::from_ref(&observation),

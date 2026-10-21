@@ -80,7 +80,7 @@ application is dropped.
 
 TCP framing lives in `control`, shared with configured casual setup. Lobby and
 configured-setup channels have distinct magic tags and the common network version
-(34), bounded frames, per-poll I/O budgets and coalesced state updates. Heartbeats
+(35), bounded frames, per-poll I/O budgets and coalesced state updates. Heartbeats
 keep waiting rooms alive; an unresponsive established connection times out after
 15 seconds. Failed or disconnected guests are removed from open rooms; a host
 failure is shown locally so the player can leave and retry. Control sockets close

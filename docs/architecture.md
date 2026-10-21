@@ -467,6 +467,7 @@ frequency cannot decide which car consumes a random value first.
 `RaceDefinition` assigns human slots followed by AI slots. Human slots map to
 GGRS peers; bots do not require network peers. Profiles and their settings are
 included in content agreement and preserved when a repeated car selection expands.
+Config presets resolve into explicit goal and controller lists before agreement.
 
 AI has three ordered ECS stages: shared perception, goal selection, and control
 execution. Navigation, repair, combat, recovery, stunts, and steering live in
@@ -475,6 +476,10 @@ instance has independent rollback memory. Goals return target, corner preview,
 optional speed cap and reason intents. Driving planners compose braking, traffic,
 obstacle and slip refinements before one final input arbitration. Recovery and
 stunts remain exclusive controllers; none writes physics state directly.
+Navigation uses a pure geometry helper to anticipate bends over a configurable
+time horizon, bounded by required checkpoints. Its corner preview follows the
+resulting target. Recovery measures actual chassis displacement so ordinary
+cornering does not trigger reversing.
 The perception stage translates solver state into canonical right-handed world
 observations. Think/act systems do not receive legacy `Body` or
 `VehicleDynamics`, keeping Java coordinate conventions out of AI behavior.
@@ -539,7 +544,7 @@ view.
 
 ## UDP protocol
 
-`NFMR`, protocol version 27, precedes a Serde/Postcard payload. Discovery establishes
+`NFMR`, protocol version 35, precedes a Serde/Postcard payload. Discovery establishes
 content agreement, stable player slots, peer nonces, and endpoints. `Ggrs` packets
 carry addressed opaque message fragments. Authoritative `Inputs` proposals,
 `Receipt` decisions and `Clock` reports surround the canonical server stream.

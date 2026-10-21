@@ -1,4 +1,5 @@
 //! Checkpoint-bounded route tracking with corner preview; no stage-specific shortcuts.
+mod pursuit;
 use super::{Context, DriveGoal, GoalKind, distance};
 use crate::{
     race::{Progress, Track},
@@ -118,13 +119,17 @@ impl Navigation {
             config.waypoint_radius,
             config.corridor_width,
         );
-        let next = if self.initialized {
-            (1..ctx.track.route.len())
-                .map(|offset| (self.route + offset) % ctx.track.route.len())
-                .find(|&index| ctx.track.route[index].kind != -3)
-                .map(|index| crate::world::position(ctx.track.route[index].position))
+        let ([x, z], next) = if self.initialized {
+            pursuit::target(
+                ctx.track,
+                self.route,
+                ctx.me.position,
+                ctx.me.speed,
+                config.lookahead_ms,
+                [x, z],
+            )
         } else {
-            None
+            ([x, z], None)
         };
         DriveGoal {
             target: [x, ctx.me.position[1] as i32, z],

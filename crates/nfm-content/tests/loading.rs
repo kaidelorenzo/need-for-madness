@@ -292,29 +292,39 @@ fn original_stage_bot_can_finish_a_lap() {
 }
 
 #[test]
-fn advanced_racer_finishes_the_original_intro_stage_at_menu_tick_rate() {
-    let definition = RaceOptions {
-        bots: 1,
-        laps: Some(1),
-        tick_hz: 120,
-        ai: vec![nfm_sim::ai::config::Profile::advanced_racer()],
-        ..RaceOptions::default()
-    }
-    .load(PlayerCount::new(1).unwrap())
-    .unwrap();
-    let mut simulation = Simulation::from_definition(&definition);
-    for _ in 0..120 * 200 {
-        simulation.step([nfm_sim::input::Input::NEUTRAL]);
-        let state = simulation.snapshot();
-        if state.cars[1].progress.finished_at.is_some() {
-            assert_eq!(state.cars[1].progress.completed_laps, 1);
-            return;
+fn advanced_racer_finishes_stage_one_at_race_pace_and_replays() {
+    for hz in [21, 60, 120] {
+        let definition = RaceOptions {
+            bots: 1,
+            laps: Some(1),
+            tick_hz: hz,
+            ai: vec![nfm_sim::ai::config::Profile::advanced_racer()],
+            ..RaceOptions::default()
         }
+        .load(PlayerCount::new(1).unwrap())
+        .unwrap();
+        let mut simulation = Simulation::from_definition(&definition);
+        let mut replay =
+            nfm_sim::rollback::SyncTest::new(Simulation::from_definition(&definition)).unwrap();
+        let mut finished = false;
+        for _ in 0..hz * 28 {
+            simulation.step([nfm_sim::input::Input::NEUTRAL]);
+            replay.step([nfm_sim::input::Input::NEUTRAL]).unwrap();
+            let state = simulation.snapshot();
+            assert_eq!(state.digest(), replay.snapshot().digest());
+            if state.cars[1].progress.finished_at.is_some() {
+                assert_eq!(state.cars[1].progress.completed_laps, 1);
+                finished = true;
+                break;
+            }
+        }
+        assert!(
+            finished,
+            "{hz} Hz racer exceeded the 28-second stage-one lap budget: {:?}",
+            simulation.snapshot().cars[1]
+        );
+        assert!(replay.state.rollbacks > 0);
     }
-    panic!(
-        "advanced racer did not finish: {:?}",
-        simulation.snapshot().cars[1]
-    );
 }
 
 #[test]
@@ -376,4 +386,41 @@ fn original_weather_effect_flags_are_loaded_and_agreed() {
     )
     .unwrap();
     assert_ne!(definition.fingerprint(), changed.fingerprint());
+}
+
+#[test]
+fn mixed_stage_one_racers_keep_pace_in_traffic() {
+    for hz in [21, 120] {
+        for seed in [0, 1, 2] {
+            let definition = RaceOptions {
+                stage: "1".into(),
+                tick_hz: hz,
+                bots: 6,
+                seed,
+                cars: CAR_NAMES[..7]
+                    .iter()
+                    .map(|name| (*name).to_owned())
+                    .collect(),
+                ai: vec![nfm_sim::ai::config::Profile::advanced_racer()],
+                ..RaceOptions::default()
+            }
+            .load(PlayerCount::new(1).unwrap())
+            .unwrap();
+            let mut simulation = Simulation::from_definition(&definition);
+            for _ in 0..hz * 35 {
+                simulation.step([nfm_sim::input::Input::NEUTRAL]);
+            }
+            let finished_lap = simulation
+                .snapshot()
+                .cars
+                .iter()
+                .skip(1)
+                .filter(|car| car.progress.completed_laps > 0)
+                .count();
+            assert!(
+                finished_lap >= 5,
+                "{hz} Hz seed {seed}: only {finished_lap}/6 cars completed a lap within 35 seconds"
+            );
+        }
+    }
 }

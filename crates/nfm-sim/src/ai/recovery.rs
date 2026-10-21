@@ -1,4 +1,4 @@
-//! Measure progress toward the goal, not wheel spin, before a bounded reverse escape.
+//! Detect a stationary body, not wheel spin or a temporarily receding corner target.
 use super::{Context, DriveGoal, config::Recovery, distance, heading_error, input, ticks};
 use crate::{digest::Digest, input::Input};
 #[derive(Clone, Debug, Default, PartialEq, Eq)]
@@ -11,12 +11,12 @@ pub(super) struct RecoveryMemory {
 impl RecoveryMemory {
     pub fn observe(&mut self, ctx: &Context<'_>, config: &Recovery, goal: Option<DriveGoal>) {
         let position = [ctx.me.position[0] as i32, ctx.me.position[2] as i32];
-        let Some(goal) = goal else {
+        if goal.is_none() {
             self.stalled = 0;
             self.reversing = 0;
             self.anchor = None;
             return;
-        };
+        }
         if !ctx.grounded() {
             // A brief rough-road hop is not progress out of a trap. Preserve
             // measured ground-time stall history, but yield control in flight.
@@ -28,13 +28,11 @@ impl RecoveryMemory {
             self.stalled = 0;
             self.anchor = Some(position);
         } else {
-            let target = [goal.target[0] as f32, goal.target[2] as f32];
             let anchor = *self.anchor.get_or_insert(position);
             if distance(
                 [anchor[0] as f32, ctx.me.position[1], anchor[1] as f32],
-                target,
-            ) - distance(ctx.me.position, target)
-                >= f64::from(config.progress_distance)
+                [ctx.me.position[0], ctx.me.position[2]],
+            ) >= f64::from(config.progress_distance)
             {
                 self.anchor = Some(position);
                 self.stalled = 0;

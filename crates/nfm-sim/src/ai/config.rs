@@ -2,11 +2,52 @@
 use crate::model::ModelError;
 use serde::{Deserialize, Serialize};
 
-#[derive(Clone, Debug, PartialEq, Eq, Deserialize, Serialize)]
-#[serde(default, deny_unknown_fields)]
+#[derive(Clone, Debug, PartialEq, Eq, Serialize)]
 pub struct Profile {
     pub goals: Vec<Goal>,
     pub controllers: Vec<Controller>,
+}
+/// Presets resolve into ordinary behavior lists before content agreement.
+#[derive(Default, Deserialize)]
+#[serde(default, deny_unknown_fields)]
+struct ProfileSettings {
+    preset: Preset,
+    goals: Option<Vec<Goal>>,
+    controllers: Option<Vec<Controller>>,
+}
+#[derive(Default, Deserialize)]
+#[serde(rename_all = "snake_case")]
+enum Preset {
+    #[default]
+    Basic,
+    Racer,
+    Aggressive,
+}
+impl<'de> Deserialize<'de> for Profile {
+    fn deserialize<D: serde::Deserializer<'de>>(deserializer: D) -> Result<Self, D::Error> {
+        if !deserializer.is_human_readable() {
+            #[derive(Deserialize)]
+            struct Resolved {
+                goals: Vec<Goal>,
+                controllers: Vec<Controller>,
+            }
+            let Resolved { goals, controllers } = Resolved::deserialize(deserializer)?;
+            return Ok(Self { goals, controllers });
+        }
+        let settings = ProfileSettings::deserialize(deserializer)?;
+        let mut profile = match settings.preset {
+            Preset::Basic => Self::default(),
+            Preset::Racer => Self::advanced_racer(),
+            Preset::Aggressive => Self::advanced_aggressor(),
+        };
+        if let Some(goals) = settings.goals {
+            profile.goals = goals;
+        }
+        if let Some(controllers) = settings.controllers {
+            profile.controllers = controllers;
+        }
+        Ok(profile)
+    }
 }
 impl Default for Profile {
     fn default() -> Self {
@@ -36,12 +77,16 @@ pub enum Goal {
 pub struct Racing {
     pub waypoint_radius: u16,
     pub corridor_width: u16,
+    /// Follow the route this far ahead in time, bounded by the required checkpoint.
+    /// Zero keeps direct waypoint aiming for simpler/custom drivers.
+    pub lookahead_ms: u16,
 }
 impl Default for Racing {
     fn default() -> Self {
         Self {
             waypoint_radius: 900,
             corridor_width: 2000,
+            lookahead_ms: 0,
         }
     }
 }
@@ -126,7 +171,7 @@ pub enum CombatTactic {
 pub struct Recovery {
     pub stalled_ms: u16,
     pub reverse_ms: u16,
-    /// Minimum progress toward the goal during the stall window, independent of wheel spin.
+    /// Minimum actual body displacement during the stall window, independent of wheel spin.
     pub progress_distance: u16,
 }
 impl Default for Recovery {
@@ -316,6 +361,7 @@ impl Profile {
                 }),
                 Goal::Race(Racing {
                     waypoint_radius: 700,
+                    lookahead_ms: 450,
                     ..Racing::default()
                 }),
             ],
@@ -358,6 +404,28 @@ impl Profile {
         }
     }
 
+    /// The same driving and stunt skills as the racing preset, with opponent
+    /// interception prioritized ahead of checkpoint progress.
+    #[must_use]
+    pub fn advanced_aggressor() -> Self {
+        let mut profile = Self::advanced_racer();
+        profile.goals.insert(
+            1,
+            Goal::Combat(Combat {
+                tactic: CombatTactic::Intercept,
+                max_distance: 9000,
+                pursuit_ms: 4000,
+                cooldown_ms: 700,
+                lead_ms: 1000,
+                min_power: 55,
+                max_damage: 85,
+                attack_angle: 140,
+                ..Combat::default()
+            }),
+        );
+        profile
+    }
+
     /// # Errors
     /// Rejects unbounded stacks and settings outside the controller's supported ranges.
     pub fn validate(&self) -> Result<(), ModelError> {
@@ -369,6 +437,7 @@ impl Profile {
                         && c.waypoint_radius <= 2000
                         && c.corridor_width >= c.waypoint_radius
                         && c.corridor_width <= 6000
+                        && c.lookahead_ms <= 2000
                 }
                 Goal::Repair(c) => {
                     c.damage_percent <= 100 && c.max_distance > 0 && c.timeout_ms > 0

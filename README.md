@@ -123,7 +123,7 @@ can appear as soon as the launch descent begins.
 
 Menu races use one human and six randomly selected, distinct AI cars at 120 Hz,
 with their original colors and no networking. All six use the advanced racing
-profile: repair seeking, full-throttle driving, traffic/wall planning,
+profile: repair seeking, full-throttle driving, bend anticipation, traffic/wall planning,
 ordinary steering with slip countersteering, recovery, and chained stunts when
 power is below 98 or its protection reserve has less than two seconds remaining.
 Tricks require enough estimated flight time to finish and prepare for landing. Traffic and imminent obstacles can still require braking. The finalized lineup persists on
@@ -133,7 +133,10 @@ no server is needed. Offline play supports one local player using keyboard and/o
 
 AI profiles compose route following, corner braking, traffic/wall avoidance,
 repair seeking, pursuit/interception/blocking, recovery,
-and planned stunts with landing control. Profiles can differ per bot; see
+and planned stunts with landing control. Use `preset = "racer"` or
+`preset = "aggressive"` in a `[[race.ai]]` table for the advanced skills; the latter
+prioritizes attacking opponents while retaining the same driving and stunt
+controllers. Profiles can differ per bot; see
 [AI configuration and extension](docs/ai.md). Try
 [the challenge setup](examples/races/challenge.toml) for a faster racer, interceptor
 and player-focused blocker. AI uses ordinary inputs; the physics port is unchanged.

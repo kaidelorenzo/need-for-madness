@@ -1,4 +1,4 @@
-# One keyboard player against three bots. No coordinator or network connection.
+# One keyboard player against four bots. No coordinator or network connection.
 [race]
 stage = "26"
 cars = ["2000tornados", "nimi", "formula7", "king", "radicalone"]
@@ -14,33 +14,21 @@ paint = [
     { primary = [245, 128, 48] },
 ]
 
-# Profiles apply in bot-slot order. A single profile would repeat for all bots.
-# First applicable goal/controller wins. Omit a capability to disable it.
+# Presets share the same full-throttle driving and high-power stunt controllers.
+# Aggressive changes goal priorities rather than downgrading driving skill.
 [[race.ai]]
-goals = [{ kind = "repair" }, { kind = "race" }]
-controllers = [{ kind = "recover" }, { kind = "stunts" }, { kind = "drive" }]
+preset = "racer"
 
 [[race.ai]]
-goals = [{ kind = "repair" }, { kind = "race" }]
-controllers = [{ kind = "recover" }, { kind = "stunts" }, { kind = "drive" }]
+preset = "racer"
 
-# Aggressive pursuer, with repair seeking taking priority when heavily damaged.
 [[race.ai]]
-goals = [
-    { kind = "repair", damage_percent = 75 },
-    { kind = "combat", target = "weakest", max_distance = 6000, pursuit_ms = 2500 },
-    { kind = "race" },
-]
-controllers = [{ kind = "recover" }, { kind = "stunts" }, { kind = "drive" }]
+preset = "aggressive"
 
-# A faster racer with a different stunt repertoire and no combat behavior.
+# Goal overrides preserve the racer's controller stack.
 [[race.ai]]
-goals = [{ kind = "repair", damage_percent = 50 }, { kind = "race" }]
-controllers = [
-    { kind = "recover" },
-    { kind = "stunts", power_below = 85, maneuvers = ["roll_right", "front_flip"] },
-    { kind = "drive", cruise_speed = 200, corner_speed = 65 },
-]
+preset = "racer"
+goals = [{ kind = "repair", damage_percent = 50 }, { kind = "race", lookahead_ms = 450 }]
 
 [client]
 players = 1

@@ -25,8 +25,8 @@ Humans and bots together must fit 256 cars.
 
 Menu-launched races use `Profile::advanced_racer()` for all six bots, matching the
 fast-racer setup in `challenge.toml`: earlier repairs, tighter route/steering
-precision, higher target speeds, faster recovery, up to two stunts per flight,
-and traffic, stability and wall planners. This racing preset has not been
+precision, speed-based bend anticipation, higher target speeds, faster recovery,
+up to two stunts per flight, and traffic, stability and wall planners. This racing preset has not been
 benchmarked as the best setup on every track. It
 uses ordinary controls and has no combat detours or physics bonuses. Explicit
 configs retain their chosen profiles and ordinary defaults.
@@ -45,6 +45,27 @@ Traffic prediction includes the speed the driver is about to request, not only
 its current velocity. A stopped racer therefore preserves or chooses a lane
 before accelerating into a converging grid car. It uses a bounded passing
 offset and braking envelope rather than changing vehicle collision physics.
+
+`Profile::advanced_aggressor()` uses the same driving, recovery and power-seeking
+stunt controllers. Its goals prioritize repairs, then intercepting an opponent,
+then racing. It deliberately collides with its selected target; traffic avoidance
+still considers other cars. Blocking remains an optional tactic that can
+intentionally stop a car.
+
+Select these skills without repeating their settings:
+
+```toml
+[[race.ai]]
+preset = "racer"
+
+[[race.ai]]
+preset = "aggressive"
+```
+
+`preset = "basic"` is the default for explicit profiles. Optional `goals` and
+`controllers` each replace that preset's corresponding list; omitted lists keep
+the preset's skills. Presets resolve into ordinary profiles before content
+agreement, so peers agree on the actual behavior settings.
 
 `race.ai` is an array of profiles. Omit it for defaults, supply one profile to
 repeat across all bots, or supply one per bot slot. Car lists and profiles use
@@ -96,8 +117,8 @@ last if its path check should account for passing and slip corrections. Omit a
 planner to disable it; `policies = []` provides basic point-to-target driving.
 No policy runs a second simulation or changes physics state.
 
-Omitted goals default to repair then race. Omitted controllers default to
-recovery, stunts, then driving. Driving defaults to corners, traffic, then
+Without a preset, omitted goals default to repair then race. Omitted controllers
+default to recovery, stunts, then driving. Driving defaults to corners, traffic, then
 obstacles; stability is opt-in. Combat is opt-in, so ordinary racing bots do not
 continually chase a parked player. Unknown fields/kinds and invalid ranges are
 errors. Speeds and world distances use simulation units, not metres/second;
@@ -117,6 +138,13 @@ Plane crossing prevents jumps from leaving the driver chasing a marker behind
 it. A required gate is held until the race rules clear it. Corner preview never
 authorizes skipping a checkpoint. Tracks without route markers use checkpoint
 guidance.
+
+`lookahead_ms` (0–2000, default 0; 450 in the advanced presets) anticipates bends
+using current speed and a time horizon. It blends the steering target into the
+outgoing route, stopping at the required checkpoint. Straight sections retain
+direct alignment with their markers, including ramp approaches. The matching
+corner preview follows the blended target. Zero keeps direct waypoint aiming.
+This is steering geometry, not an increase in grip or simulation speed.
 
 ### Repairs
 
@@ -165,9 +193,11 @@ can override an attack when a wall blocks the local path.
 
 ### Recovery
 
-`recover` measures progress toward the current goal using chassis position,
-not indicated driving speed: wheel spin against a wall is not progress. Brief airborne intervals pause measured ground-time stall history rather
-than erasing it; they still cancel reverse control so air controllers can act.
+`recover` measures actual chassis displacement, not indicated driving speed or
+distance toward the current target. Wheel spin against a wall is not progress;
+fast cornering away from a target is not a stall. Route following handles driving
+in the right direction. Brief airborne intervals pause measured ground-time stall
+history rather than erasing it; they still cancel reverse control so air controllers can act.
 Landing with real progress resets the anchor normally. This prevents repeated
 rough-road hops from indefinitely disabling recovery.
 Settings: `stalled_ms` 2000, `reverse_ms` 1000, `progress_distance` 150.
@@ -248,14 +278,16 @@ are rebuilt after restores. GGRS transports only human inputs; peers recompute
 bot decisions on prediction and replay. AI reads no wall clock and consumes no
 physics RNG. Integer-only typed Postcard configuration is BLAKE3-fingerprinted;
 profile order, planner order/settings and implementation version are agreed
-before racing. This implementation is AI driver v4 / network protocol 26.
+before racing. This implementation is AI driver v5 / network protocol 35.
 
 ## Verification and remaining work
 
 Tests execute real vehicle motion and race rules, including:
 
 - Practice race completion, faster versus conservative profile finish times,
-  stage-1 completion and a full stage-26 lap at 30 and 120 Hz.
+  stage-1 first laps within 28 seconds at 21, 60 and 120 Hz, with rollback equality.
+- Six mixed-model racers on stage 1 at 21 and 120 Hz: at least five finish their
+  first lap within 35 seconds for each of three fixed seeds.
 - Less collision damage with wall avoidance and parked-opponent passing than
   with those planners disabled, while still passing the obstacle.
 - Better closest approach with interception than direct pursuit in a crossing
@@ -265,6 +297,21 @@ Tests execute real vehicle motion and race rules, including:
   and independent repeated instances.
 - Full-state GGRS equality for tactics, chained stunts and the existing driving,
   repair and maneuver scenarios; direct/relayed networking convergence.
+
+A controlled stage-1 Tornado Shark run (one bot, neutral human, seed 0, no start
+countdown) measured these first-lap times before and after bend anticipation and
+chassis-based recovery:
+
+| Simulation rate | Before | After |
+| --- | ---: | ---: |
+| 21 Hz | 32.0 s | 25.9 s |
+| 60 Hz | 34.0 s | 24.5 s |
+| 120 Hz | 37.0 s | 23.5 s |
+
+This improves pace without physics bonuses, but does not reach a skilled human's
+reported 20-second lap. Mixed-car traffic and other tracks still need playtesting.
+The pre-existing `expanded_driver_finishes_stage_26` test still fails at 120 Hz;
+these changes do not qualify stage-26 completion at that rate.
 
 These scenarios qualify those capabilities, not every combination or track.
 Local obstacle probes are not a navmesh or reachability graph. Passing considers
