@@ -14,6 +14,9 @@ pub(crate) struct NavigationSettings {
     route: route::Guide,
 }
 impl NavigationSettings {
+    pub(super) fn reset(&mut self) {
+        *self = Self::new(self.mode);
+    }
     pub(crate) fn new(mode: Navigation) -> Self {
         Self { mode, ..default() }
     }
@@ -37,6 +40,7 @@ pub(super) fn spawn(commands: &mut Commands) {
     commands
         .spawn((
             AuxiliaryHud,
+            super::RacePresentation,
             Node {
                 position_type: PositionType::Absolute,
                 right: px(30),

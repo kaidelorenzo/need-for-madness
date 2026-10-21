@@ -61,7 +61,8 @@ lobby flow commits into a race; returning the group to a lobby after a race is
 not implemented yet.
 
 WASD or arrows drive; Space is handbrake/air stunt control; M mutes/unmutes
-the soundtrack; N mutes/unmutes effects; Escape quits. `V` cycles camera views;
+the soundtrack; N mutes/unmutes effects; Escape leaves the race and returns to
+the main menu. Escape on the main menu quits. `V` cycles camera views;
 hold `Z` / `X` to look left / right toward the rear in chase view.
 Native controllers work alongside the keyboard, with hot-plug support. Any
 connected controller drives the single local player; triggers act as digital

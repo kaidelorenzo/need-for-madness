@@ -131,6 +131,14 @@ uses the existing GGRS peer with the agreed full roster. Start first animates to
 the initial chase-camera pose, then enters the ordinary race startup path. The final grid stays visible while race assets load and is
 retired before race presentation spawns its camera. State-scoped UI is removed
 on menu exit; snapshots and the wire protocol are unaffected.
+Escape leaves an active race or cancels startup and enters the home menu; only
+Escape on home exits the application. Menu entry first restores local selection
+and launch defaults, then drops race/setup sockets and any owned authority,
+removes disposable `RacePresentation` roots and effect voices, and resets input
+and presentation history before spawning the menu. The camera, FPS overlay,
+local identity and presentation preferences persist. Menu systems are installed
+for configured launches too; those launches simply start outside the menu.
+
 
 `race::startup` owns explicit Bevy `RacePhase` states: connecting, receiving
 settings, loading, synchronizing, racing and failed. Its Rust `Startup` enum owns
@@ -148,7 +156,7 @@ adapter requests assets under the client's own source roots.
 After selection, the immutable `RaceSettings` resource owns gameplay choices and
 the agreed human count; it contains no local asset root. Audio reads its stage
 and car names directly. Startup does not overwrite launch configuration, and the
-startup launch resource is removed once the race is constructed. A matching
+launch resource and local player identity persist so another race can be launched. A matching
 content hash consumes the connection's joining state and begins synchronization.
 The runtime has just `Mode::Offline` and `Mode::Network`. Polling, input advancement,
 readiness, snapshots and diagnostics dispatch through their respective methods;
@@ -294,8 +302,8 @@ The result overlay owns `ResultState`: racing, an active finish/waste message, o
 game over. Game over stores its confirmed round, message and computed standings.
 Animation and scrolling read that cached presentation; they neither reformat the
 classification every frame nor add strings to simulation snapshots. A restart
-drops the completed result. The startup-only `LocalPlayer` resource is removed
-after its choices become agreed content.
+drops the completed result. The local `LocalPlayer` preferences persist between races; agreed identity
+remains immutable in the active race definition.
 
 The private `CarRoster` resource supplies each car's own stats to driving and
 directed collision pairs. An attacker's stats determine its impulse; the

@@ -28,6 +28,7 @@ pub(super) fn spawn(mut commands: Commands, race: Res<Race>, cars: Query<(Entity
             .unwrap_or([230; 3]);
         commands.spawn((
             AuxiliaryHud,
+            super::RacePresentation,
             Nameplate {
                 player: car.id,
                 car: entity,

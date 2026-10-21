@@ -68,9 +68,9 @@ fn main() -> Result<AppExit, Box<dyn std::error::Error>> {
         soundtrack,
         audio::EffectsPlugin(effects),
     ));
-    if show_menu {
-        app.add_plugins(menu::MenuPlugin);
-    }
+    app.add_plugins(menu::MenuPlugin {
+        initially_open: show_menu,
+    });
     Ok(app.run())
 }
 

@@ -7,6 +7,9 @@ use bevy::ecs::system::RunSystemOnce;
 use std::time::{Duration, Instant};
 
 fn home_app() -> App {
+    launch_app(true)
+}
+fn launch_app(initially_open: bool) -> App {
     let nfm_config::GameConfig { launch, player, .. } =
         crate::default_game_config().into_game().unwrap();
     let sources = ContentSourcesPlugin::for_launch(&launch, None).unwrap();
@@ -29,11 +32,14 @@ fn home_app() -> App {
                 launch,
                 assets: None,
             },
-            MenuPlugin,
+            MenuPlugin { initially_open },
             crate::presentation::PresentationPlugin,
         ));
     app.finish();
     app.cleanup();
+    if initially_open {
+        app.update();
+    }
     app
 }
 fn app() -> App {
@@ -585,6 +591,16 @@ fn menu_lobbies_reach_real_network_races_in_both_modes() {
                 .primary,
             Some([220, 55, 45])
         );
+        press_escape(&mut host);
+        press_escape(&mut guest);
+        for app in [&host, &guest] {
+            assert_eq!(*app.world().resource::<Page>(), Page::Home);
+            assert!(!app.world().contains_resource::<Race>());
+            assert_eq!(app.world().resource::<Messages<AppExit>>().len(), 0);
+        }
+        // Neither a P2P socket nor an in-process authority may retain the host port.
+        let rebound = std::net::UdpSocket::bind(address).expect("leaving releases the game socket");
+        drop(rebound);
     }
 }
 
@@ -779,4 +795,119 @@ fn returning_to_the_installed_selection_restores_it_and_cancels_pending_preview(
     assert!(!app.world().contains_resource::<preview::Pending>());
     assert!(!app.world().contains_resource::<preview::Building>());
     assert_eq!(app.world().resource::<preview::Scene>().car, car);
+}
+
+fn press_escape(app: &mut App) {
+    app.world_mut()
+        .resource_mut::<ButtonInput<KeyCode>>()
+        .press(KeyCode::Escape);
+    // Exercise the same escape action without depending on a physical keyboard.
+    app.world_mut().run_system_once(crate::race::exit).unwrap();
+    app.world_mut()
+        .resource_mut::<ButtonInput<KeyCode>>()
+        .reset_all();
+    app.update();
+}
+
+#[test]
+fn escape_returns_to_a_reusable_menu_and_only_home_escape_quits() {
+    let mut app = app();
+    wait(&mut app, ready);
+    action(&mut app, Action::Confirm);
+    wait(&mut app, World::contains_resource::<Race>);
+    let camera = app
+        .world_mut()
+        .query_filtered::<Entity, With<crate::presentation::RaceCamera>>()
+        .single(app.world())
+        .unwrap();
+    let persistent = app
+        .world_mut()
+        .spawn(crate::presentation::AuxiliaryHud)
+        .id();
+    let race_entities: Vec<_> = app
+        .world_mut()
+        .query_filtered::<Entity, With<crate::presentation::RacePresentation>>()
+        .iter(app.world())
+        .collect();
+    assert_ne!(race_entities, Vec::new());
+    app.world_mut()
+        .resource_mut::<crate::input::RestartRequest>()
+        .0 = Some(0);
+    press_escape(&mut app);
+    assert_eq!(*app.world().resource::<Page>(), Page::Home);
+    assert_eq!(
+        *app.world().resource::<State<RacePhase>>().get(),
+        RacePhase::Menu
+    );
+    assert!(!app.world().contains_resource::<Race>());
+    assert!(!app.world().contains_resource::<crate::race::RaceSettings>());
+    assert_eq!(
+        app.world().resource::<crate::input::RestartRequest>().0,
+        None
+    );
+    assert!(
+        race_entities
+            .iter()
+            .all(|&e| app.world().get_entity(e).is_err())
+    );
+    assert!(app.world().get_entity(camera).is_ok());
+    assert!(app.world().get_entity(persistent).is_ok());
+    assert_eq!(app.world().resource::<Messages<AppExit>>().len(), 0);
+    wait(&mut app, ready);
+    action(&mut app, Action::Confirm);
+    action(&mut app, Action::Confirm);
+    wait(&mut app, World::contains_resource::<Race>);
+    assert_eq!(
+        app.world_mut()
+            .query_filtered::<Entity, With<crate::presentation::RaceCamera>>()
+            .iter(app.world())
+            .count(),
+        1
+    );
+    press_escape(&mut app);
+    action(&mut app, Action::Back);
+    let exits = app.world().resource::<Messages<AppExit>>();
+    assert!(
+        exits
+            .iter_current_update_messages()
+            .any(|exit| matches!(exit, AppExit::Success))
+    );
+}
+
+#[test]
+fn configured_races_also_return_to_the_menu_and_can_launch_again() {
+    let mut app = launch_app(false);
+    wait(&mut app, World::contains_resource::<Race>);
+    assert!(!app.world().contains_resource::<Page>());
+    press_escape(&mut app);
+    assert_eq!(*app.world().resource::<Page>(), Page::Home);
+    wait(&mut app, ready);
+    action(&mut app, Action::Confirm);
+    action(&mut app, Action::Confirm);
+    wait(&mut app, World::contains_resource::<Race>);
+}
+
+#[test]
+fn escape_cancels_configured_startup_before_a_race_exists() {
+    let mut app = launch_app(false);
+    let server = std::net::UdpSocket::bind("127.0.0.1:0").unwrap();
+    app.world_mut().resource_mut::<RacePlugin>().launch =
+        nfm_config::LaunchMode::AuthoritativeJoin {
+            server: server.local_addr().unwrap(),
+        };
+    app.update();
+    assert_eq!(
+        *app.world().resource::<State<RacePhase>>().get(),
+        RacePhase::Connecting
+    );
+    assert!(!app.world().contains_resource::<Race>());
+    press_escape(&mut app);
+    assert_eq!(*app.world().resource::<Page>(), Page::Home);
+    assert_eq!(
+        *app.world().resource::<State<RacePhase>>().get(),
+        RacePhase::Menu
+    );
+    assert!(!app.world().contains_resource::<Race>());
+    assert_eq!(app.world().resource::<Messages<AppExit>>().len(), 0);
+    wait(&mut app, ready);
 }

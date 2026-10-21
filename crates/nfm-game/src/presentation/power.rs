@@ -13,6 +13,7 @@ pub(super) fn spawn(commands: &mut Commands) {
     commands
         .spawn((
             AuxiliaryHud,
+            super::RacePresentation,
             Reserve,
             Visibility::Hidden,
             Node {

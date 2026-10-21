@@ -20,7 +20,7 @@ mod network;
 mod repair;
 mod result;
 
-use crate::race::{Mode, Race, RaceSystems, exit};
+use crate::race::{Mode, Race, RaceSystems};
 use bevy::prelude::*;
 use bevy::{asset::RenderAssetUsages, mesh::PrimitiveTopology};
 use bevy::{
@@ -93,6 +93,10 @@ impl Plugin for PresentationPlugin {
         app.init_resource::<RenderingSettings>();
         app.add_systems(Startup, initialize_camera);
         app.add_systems(
+            OnEnter(crate::race::RacePhase::Menu),
+            cleanup.in_set(crate::menu::MenuSetup::Cleanup),
+        );
+        app.add_systems(
             Update,
             setup
                 .run_if(resource_added::<Race>)
@@ -116,7 +120,6 @@ impl Plugin for PresentationPlugin {
                 network::toggle,
                 hud,
                 countdown_hud,
-                exit,
             )
                 .after(setup)
                 .after(RaceSystems::Load)
@@ -144,6 +147,9 @@ impl Plugin for PresentationPlugin {
         );
     }
 }
+/// Disposable scene/UI root. The application camera and display overlays persist.
+#[derive(Component)]
+pub(super) struct RacePresentation;
 #[derive(Component)]
 pub(super) struct CarVisual(PlayerId);
 #[derive(Component)]
@@ -223,6 +229,7 @@ pub(super) fn setup(
     commands.spawn((
         Text::new(""),
         RaceHud,
+        RacePresentation,
         TextFont {
             font_size: bevy::text::FontSize::Px(24.0),
             ..default()
@@ -239,6 +246,7 @@ pub(super) fn setup(
     commands.spawn((
         Text::new(""),
         CountdownHud,
+        RacePresentation,
         TextFont {
             font_size: bevy::text::FontSize::Px(96.0),
             ..default()
@@ -293,6 +301,7 @@ pub(super) fn spawn_world_with_geometry(
     commands
         .spawn((
             StageVisual,
+            RacePresentation,
             Name::new("Stage"),
             Transform::default(),
             Visibility::default(),
@@ -597,6 +606,7 @@ pub(super) fn spawn_car(
     commands
         .spawn((
             CarVisual(snapshot.id),
+            RacePresentation,
             VisualModel {
                 polygons,
                 meshes: surface_meshes.clone(),
@@ -1835,6 +1845,22 @@ fn ground_material(color: [u8; 3]) -> StandardMaterial {
         depth_bias: -4.0,
         ..default()
     }
+}
+
+fn cleanup(
+    mut commands: Commands,
+    roots: Query<Entity, (With<RacePresentation>, Without<ChildOf>)>,
+    mut camera: ResMut<CameraSettings>,
+    mut navigation: ResMut<NavigationSettings>,
+) {
+    for entity in &roots {
+        commands.entity(entity).despawn();
+    }
+    *camera = CameraSettings::new(camera.view);
+    navigation.reset();
+    commands.insert_resource(camera::LookInput::default());
+    commands.insert_resource(effects::EffectObserver::default());
+    commands.remove_resource::<effects::EffectAssets>();
 }
 
 #[cfg(test)]

@@ -157,6 +157,7 @@ impl Emitter<'_, '_, '_> {
                 ),
             };
             self.commands.spawn((
+                super::super::RacePresentation,
                 RaceParticle {
                     kind,
                     velocity,

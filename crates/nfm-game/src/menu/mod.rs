@@ -14,19 +14,51 @@ use crate::race::RacePhase;
 use bevy::prelude::*;
 use nfm_sim::catalog::CAR_NAMES;
 
-pub(super) struct MenuPlugin;
+pub(super) struct MenuPlugin {
+    pub initially_open: bool,
+}
+
+#[derive(Resource)]
+struct Defaults {
+    race: nfm_content::RaceOptions,
+    assets: Option<std::path::PathBuf>,
+}
+#[derive(SystemSet, Clone, Copy, Debug, PartialEq, Eq, Hash)]
+pub(crate) enum MenuSetup {
+    Prepare,
+    Cleanup,
+    Spawn,
+}
+
 impl Plugin for MenuPlugin {
     fn build(&self, app: &mut App) {
-        app.init_resource::<crate::input::ControllerInput>()
-            .insert_state(RacePhase::Menu)
-            .init_resource::<Selection>()
-            .init_resource::<network::NetworkMenu>()
-            .init_resource::<Page>()
-            .init_resource::<crate::audio::MenuTheme>()
-            .init_resource::<PreviewStatus>()
-            .init_resource::<camera::Journey>()
+        let launch = app.world().resource::<crate::race::RacePlugin>();
+        let defaults = Defaults {
+            race: launch
+                .launch
+                .selection()
+                .cloned()
+                .unwrap_or_else(|| crate::default_game_config().race),
+            assets: launch.assets.clone(),
+        };
+        if self.initially_open {
+            app.insert_state(RacePhase::Menu);
+        }
+        app.insert_resource(defaults)
+            .init_resource::<crate::input::ControllerInput>()
+            .configure_sets(
+                OnEnter(RacePhase::Menu),
+                (MenuSetup::Prepare, MenuSetup::Cleanup, MenuSetup::Spawn).chain(),
+            )
             .add_message::<Action>()
-            .add_systems(OnEnter(RacePhase::Menu), (ui::spawn, preview::preload_cars))
+            .add_systems(
+                OnEnter(RacePhase::Menu),
+                (
+                    enter.in_set(MenuSetup::Prepare),
+                    network::cleanup.in_set(MenuSetup::Cleanup),
+                    (ui::spawn, preview::preload_cars).in_set(MenuSetup::Spawn),
+                ),
+            )
             .add_systems(
                 Update,
                 (
@@ -207,4 +239,42 @@ fn music(
         Page::Starting | Page::Nickname => return,
     };
     theme.set_if_neq(desired);
+}
+
+fn enter(
+    mut commands: Commands,
+    defaults: Res<Defaults>,
+    settings: Option<Res<crate::race::RaceSettings>>,
+    player: Res<crate::race::LocalPlayer>,
+) {
+    let options = settings
+        .as_ref()
+        .map_or(&defaults.race, |settings| &settings.options);
+    commands.insert_resource(Selection {
+        stage: options
+            .stage
+            .parse::<usize>()
+            .ok()
+            .filter(|stage| (1..=32).contains(stage))
+            .map_or(0, |stage| stage - 1),
+        car: player
+            .0
+            .car
+            .as_deref()
+            .and_then(|car| CAR_NAMES.iter().position(|name| *name == car))
+            .unwrap_or(0),
+        paint: player.0.paint,
+    });
+    commands.insert_resource(crate::race::RacePlugin {
+        launch: nfm_config::LaunchMode::Offline {
+            race: defaults.race.clone(),
+        },
+        assets: defaults.assets.clone(),
+    });
+    commands.insert_resource(Page::Home);
+    commands.insert_resource(network::NetworkMenu::default());
+    commands.insert_resource(PreviewStatus::default());
+    commands.insert_resource(camera::Journey::default());
+    commands.insert_resource(crate::audio::MenuTheme::default());
+    commands.remove_resource::<preview::Scene>();
 }

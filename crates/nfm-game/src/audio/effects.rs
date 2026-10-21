@@ -54,7 +54,11 @@ impl Plugin for EffectsPlugin {
         .init_resource::<CameraSettings>()
         .init_resource::<crate::input::ControllerInput>()
         .add_systems(FixedUpdate, events.after(RaceSystems::Step))
-        .add_systems(Update, (continuous, mute).chain());
+        .add_systems(Update, (continuous, mute).chain())
+        .add_systems(
+            OnEnter(crate::race::RacePhase::Menu),
+            cleanup.in_set(crate::menu::MenuSetup::Cleanup),
+        );
     }
 }
 #[derive(Resource)]
@@ -688,5 +692,34 @@ mod tests {
         assert_eq!(loop_samples(&car, 3, 200.0), [None, None]);
         assert_eq!(engine_bank(&["masheen".into()], 5), 4);
         assert_eq!(engine_bank(&["custom.rad".into()], 0), 0);
+    }
+}
+
+fn cleanup(mut commands: Commands, voices: Query<Entity, With<EffectVoice>>) {
+    for voice in &voices {
+        commands.entity(voice).despawn();
+    }
+    commands.insert_resource(EventObserver::default());
+}
+
+#[cfg(test)]
+mod lifecycle_tests {
+    use super::*;
+    #[test]
+    fn menu_entry_stops_all_effect_voices_and_clears_event_history() {
+        let mut app = App::new();
+        app.add_plugins((MinimalPlugins, bevy::state::app::StatesPlugin))
+            .insert_state(crate::race::RacePhase::Racing)
+            .init_resource::<EventObserver>()
+            .add_systems(OnEnter(crate::race::RacePhase::Menu), cleanup);
+        app.update();
+        let voice = app.world_mut().spawn(EffectVoice).id();
+        app.world_mut().resource_mut::<EventObserver>().frame = Some(80);
+        app.world_mut()
+            .resource_mut::<NextState<crate::race::RacePhase>>()
+            .set(crate::race::RacePhase::Menu);
+        app.update();
+        assert!(app.world().get_entity(voice).is_err());
+        assert_eq!(app.world().resource::<EventObserver>().frame, None);
     }
 }

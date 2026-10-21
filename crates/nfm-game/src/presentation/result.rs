@@ -132,6 +132,7 @@ pub(super) fn prepare(commands: &mut Commands) {
     commands
         .spawn((
             ResultOverlay::default(),
+            super::RacePresentation,
             Node {
                 display: Display::None,
                 position_type: PositionType::Absolute,

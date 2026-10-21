@@ -203,8 +203,17 @@ impl Plugin for RacePlugin {
         if !app.is_plugin_added::<bevy::state::app::StatesPlugin>() {
             app.add_plugins(bevy::state::app::StatesPlugin);
         }
+        app.add_systems(
+            OnEnter(RacePhase::Menu),
+            cleanup.in_set(crate::menu::MenuSetup::Cleanup),
+        );
         app.insert_resource(self.clone())
             .init_state::<RacePhase>()
+            .add_systems(
+                Update,
+                exit.after(RaceSystems::Load)
+                    .run_if(not(in_state(RacePhase::Menu))),
+            )
             .add_systems(
                 OnEnter(RacePhase::Connecting),
                 startup::begin
@@ -254,6 +263,9 @@ fn update_phase(
     phase: Res<State<RacePhase>>,
     mut next: ResMut<NextState<RacePhase>>,
 ) {
+    if matches!(*next, NextState::Pending(RacePhase::Menu)) {
+        return;
+    }
     let target = if race.error.is_some() {
         RacePhase::Failed
     } else if race.mode.ready() {
@@ -304,10 +316,21 @@ fn tick(local: Res<LocalInput>, restart: Res<RestartRequest>, mut race: ResMut<R
         race.current = next;
     }
 }
-pub(super) fn exit(keys: Res<ButtonInput<KeyCode>>, mut app_exit: MessageWriter<AppExit>) {
+pub(super) fn exit(keys: Res<ButtonInput<KeyCode>>, mut phase: ResMut<NextState<RacePhase>>) {
     if keys.just_pressed(KeyCode::Escape) {
-        app_exit.write(AppExit::Success);
+        phase.set(RacePhase::Menu);
     }
+}
+fn cleanup(mut commands: Commands) {
+    commands.remove_resource::<Race>();
+    commands.remove_resource::<RaceSettings>();
+    commands.remove_resource::<startup::Startup>();
+    commands.remove_resource::<RaceAssets>();
+    commands.remove_resource::<nfm_sim::race::Track>();
+    commands.remove_resource::<SelectionPaths>();
+    commands.remove_resource::<crate::audio::MenuMusic>();
+    commands.insert_resource(LocalInput::default());
+    commands.insert_resource(RestartRequest::default());
 }
 
 #[cfg(test)]

@@ -320,3 +320,9 @@ pub(super) fn launch(
     }
     Ok(())
 }
+
+/// Drop sockets and stop any in-process authority before another menu session.
+pub(super) fn cleanup(mut commands: Commands) {
+    commands.remove_resource::<PreparedCasual>();
+    commands.remove_resource::<authority::LocalAuthority>();
+}
