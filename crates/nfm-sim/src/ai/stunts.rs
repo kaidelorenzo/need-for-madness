@@ -1,11 +1,13 @@
 //! Plan one airborne maneuver, then use angular feedback to prepare for landing.
 //! Clearance/flight-time estimates are conservative flat-surface heuristics, not collision prediction.
+mod attitude;
 use super::{
     Context,
     config::{Maneuver, Stunts},
     input, ticks,
 };
 use crate::{digest::Digest, input::Input, race::LEGACY_UPDATES_PER_SECOND};
+use attitude::{pitch_control, pitch_projection, upright_errors};
 #[derive(Clone, Debug, Default, PartialEq, Eq)]
 pub(super) struct StuntMemory {
     maneuver: Option<Maneuver>,
@@ -15,6 +17,7 @@ pub(super) struct StuntMemory {
     landing: bool,
     attempted: bool,
     started: u8,
+    landing_pose: Option<attitude::Upright>,
 }
 impl StuntMemory {
     pub fn observe(&mut self, ctx: &Context<'_>) {
@@ -25,6 +28,7 @@ impl StuntMemory {
             self.landing = false;
             self.attempted = false;
             self.started = 0;
+            self.landing_pose = None;
         }
     }
     pub fn control(&mut self, ctx: &Context<'_>, config: &Stunts) -> Option<Input> {
@@ -32,7 +36,13 @@ impl StuntMemory {
             return None;
         }
         let height = clearance(ctx);
-        if height < 150.0 && self.maneuver.is_none() {
+        if height < 150.0
+            && self.maneuver.is_none()
+            && upright_errors(ctx.me.attitude)
+                .iter()
+                .all(|angle| angle.abs() < 5.0)
+            && ctx.me.angular_rate.iter().all(|rate| rate.abs() < 0.5)
+        {
             return None;
         }
         let v = f64::from(ctx.me.velocity[1]);
@@ -45,20 +55,23 @@ impl StuntMemory {
         // maneuver must fit its own complete budget; never stretch the landing margin.
         if self.landing
             && self.started < config.max_maneuvers
-            && ctx
-                .me
-                .attitude
+            && upright_errors(ctx.me.attitude)
                 .iter()
-                .all(|angle| wrapped(*angle).abs() < 15.0)
+                .all(|angle| angle.abs() < 15.0)
             && ctx.me.angular_rate.iter().all(|rate| rate.abs() < 3.0)
             && airtime_ms > f64::from(config.maneuver_ms) + f64::from(config.landing_margin_ms)
         {
             self.maneuver = None;
+            self.landing_pose = None;
             self.attempted = false;
             self.landing = false;
         }
         if self.maneuver.is_none()
             && !self.attempted
+            && upright_errors(ctx.me.attitude)
+                .iter()
+                .all(|angle| angle.abs() < 45.0)
+            && ctx.me.angular_rate.iter().all(|rate| rate.abs() < 3.0)
             && (ctx.me.power < f32::from(config.power_below)
                 || (config.reserve_below_ms > 0
                     && ctx.me.power_reserve_seconds * 1000.0 < f32::from(config.reserve_below_ms)))
@@ -72,7 +85,12 @@ impl StuntMemory {
             self.started += 1;
             self.remaining = ticks(config.maneuver_ms, ctx.hz);
             let (angle, _, sign) = axis(ctx, maneuver);
-            self.target_angle = (angle + (sign * 360) as f32) as i32;
+            let errors = upright_errors(ctx.me.attitude);
+            let correction = match maneuver {
+                Maneuver::RollLeft | Maneuver::RollRight => errors[0],
+                Maneuver::FrontFlip | Maneuver::BackFlip => errors[1],
+            };
+            self.target_angle = (angle + correction + (sign * 360) as f32) as i32;
         }
         if let Some(maneuver) = self.maneuver {
             let (angle, rate, _) = axis(ctx, maneuver);
@@ -83,7 +101,7 @@ impl StuntMemory {
                 self.landing = true;
             }
             if !self.landing {
-                let error = f64::from(self.target_angle) - f64::from(angle) - f64::from(rate) * 6.0;
+                let error = self.target_angle as f32 - angle - rate * 6.0;
                 let control = match maneuver {
                     Maneuver::RollLeft | Maneuver::RollRight => {
                         if error > 0.0 {
@@ -93,34 +111,19 @@ impl StuntMemory {
                         }
                     }
                     Maneuver::FrontFlip | Maneuver::BackFlip => {
-                        if error > 0.0 {
-                            Input::DOWN
-                        } else {
-                            Input::UP
-                        }
+                        pitch_control(error, ctx.me.attitude[0], 5.0)
                     }
                 };
                 return Some(input(Input::HANDBRAKE | control));
             }
         }
-        // Stabilization is available independently of initiating a stunt, even at full power.
-        let roll = wrapped(ctx.me.attitude[0]);
-        let pitch = -wrapped(ctx.me.attitude[1]);
-        let roll_error = f64::from(roll) + f64::from(ctx.me.angular_rate[0]) * 6.0;
-        let pitch_error = f64::from(pitch) - f64::from(ctx.me.angular_rate[1]) * 6.0;
-        let mut bits = Input::HANDBRAKE;
-        if roll_error > 5.0 {
-            bits |= Input::RIGHT;
-        } else if roll_error < -5.0 {
-            bits |= Input::LEFT;
-        }
-        if pitch_error > 5.0 {
-            bits |= Input::DOWN;
-        } else if pitch_error < -5.0 {
-            bits |= Input::UP;
-        }
-        Some(input(bits))
+        // Landing recovery also runs when power is full and no trick was begun.
+        let pose = *self
+            .landing_pose
+            .get_or_insert_with(|| attitude::nearest(ctx.me.attitude));
+        Some(attitude::recover(ctx.me, pose, airtime_ms))
     }
+
     pub fn digest(&self, d: &mut Digest) {
         d.byte(self.maneuver.map_or(255, |m| m as u8));
         d.u64(self.next as u64);
@@ -129,17 +132,23 @@ impl StuntMemory {
         d.flag(self.landing);
         d.flag(self.attempted);
         d.byte(self.started);
+        d.byte(self.landing_pose.map_or(2, |pose| pose as u8));
     }
-}
-fn wrapped(angle: f32) -> f32 {
-    (angle.rem_euclid(360.0) + 180.0).rem_euclid(360.0) - 180.0
 }
 fn axis(ctx: &Context<'_>, maneuver: Maneuver) -> (f32, f32, i32) {
     match maneuver {
         Maneuver::RollLeft => (ctx.me.attitude[0], ctx.me.angular_rate[0], 1),
         Maneuver::RollRight => (ctx.me.attitude[0], ctx.me.angular_rate[0], -1),
-        Maneuver::FrontFlip => (ctx.me.attitude[1], ctx.me.angular_rate[1], -1),
-        Maneuver::BackFlip => (ctx.me.attitude[1], ctx.me.angular_rate[1], 1),
+        Maneuver::FrontFlip => (
+            ctx.me.attitude[1],
+            ctx.me.angular_rate[1] * pitch_projection(ctx.me.attitude[0]),
+            -1,
+        ),
+        Maneuver::BackFlip => (
+            ctx.me.attitude[1],
+            ctx.me.angular_rate[1] * pitch_projection(ctx.me.attitude[0]),
+            1,
+        ),
     }
 }
 fn clearance(ctx: &Context<'_>) -> f64 {

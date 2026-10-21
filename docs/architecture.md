@@ -485,8 +485,14 @@ obstacle and slip refinements before one final input arbitration. Recovery and
 stunts remain exclusive controllers; none writes physics state directly.
 Navigation uses a pure geometry helper to anticipate bends over a configurable
 time horizon, bounded by required checkpoints. Its corner preview follows the
-resulting target. Recovery measures actual chassis displacement so ordinary
-cornering does not trigger reversing.
+resulting target. If a wide turn has already carried a car past a marker onto
+the outgoing road, navigation can rejoin that leg without turning back; gates
+remain mandatory. Recovery measures actual chassis displacement so ordinary
+cornering does not trigger reversing. The stunt controller remembers its chosen
+equivalent upright landing pose, accounts for bank-dependent pitch control, and
+tightens correction as estimated contact approaches. New tricks wait until the
+car has recovered from a tumble; these are ordinary input decisions, not solver
+or resource changes.
 The perception stage translates solver state into canonical right-handed world
 observations. Think/act systems do not receive legacy `Body` or
 `VehicleDynamics`, keeping Java coordinate conventions out of AI behavior.
@@ -551,7 +557,7 @@ view.
 
 ## UDP protocol
 
-`NFMR`, protocol version 36, precedes a Serde/Postcard payload. Discovery establishes
+`NFMR`, protocol version 37, precedes a Serde/Postcard payload. Discovery establishes
 content agreement, stable player slots, peer nonces, and endpoints. `Ggrs` packets
 carry addressed opaque message fragments. Authoritative `Inputs` proposals,
 `Receipt` decisions and `Clock` reports surround the canonical server stream.

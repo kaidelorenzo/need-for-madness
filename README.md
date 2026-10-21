@@ -134,7 +134,8 @@ a random mix of advanced racers and aggressive wasters when `race.ai` is omitted
 With two or more bots, both roles are present. Explicit profiles still override
 that choice. Both roles share repair seeking, full-throttle
 driving, bend anticipation, traffic planning,
-ordinary steering with slip countersteering, recovery, and chained stunts when
+ordinary steering with slip countersteering, wide-corner route recovery, bank-aware
+landing control, and chained stunts when
 power is below 98 or its protection reserve has less than two seconds remaining.
 Tricks require enough estimated flight time to finish and prepare for landing.
 Wasters pursue nearby opponents, then return to racing between attacks or when

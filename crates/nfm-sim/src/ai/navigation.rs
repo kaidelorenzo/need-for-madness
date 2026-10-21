@@ -1,5 +1,6 @@
 //! Checkpoint-bounded route tracking with corner preview; no stage-specific shortcuts.
 mod pursuit;
+mod reacquire;
 use super::{Context, DriveGoal, GoalKind, distance};
 use crate::{
     race::{Progress, Track},
@@ -79,9 +80,11 @@ impl Navigation {
         for _ in 0..track.route.len() {
             let point = &track.route[self.route];
             let target = crate::world::position(point.position);
-            let previous = crate::world::position(
-                track.route[(self.route + track.route.len() - 1) % track.route.len()].position,
-            );
+            let previous = (1..=track.route.len())
+                .map(|offset| (self.route + track.route.len() - offset) % track.route.len())
+                .find(|&index| track.route[index].kind != -3)
+                .unwrap_or(self.route);
+            let previous = crate::world::position(track.route[previous].position);
             let segment = [
                 f64::from(target[0] - previous[0]),
                 f64::from(target[2] - previous[2]),
@@ -94,10 +97,23 @@ impl Navigation {
             let cross = delta[0] * segment[1] - delta[1] * segment[0];
             // A jump can carry us over a marker without ever entering its
             // proximity radius. Crossing its approach plane still advances the
-            // route, provided we remain in the corridor. Gates are never skipped.
+            // route while in the corridor. After a wide corner we can also
+            // reacquire its outgoing leg if already past the approach plane
+            // and facing along that road. Gates are never skipped.
             let passed = length2 > 1.0
                 && delta[0] * segment[0] + delta[1] * segment[1] >= 0.0
-                && cross * cross <= f64::from(corridor).powi(2) * length2;
+                && (cross * cross <= f64::from(corridor).powi(2) * length2
+                    || (1..track.route.len())
+                        .map(|offset| (self.route + offset) % track.route.len())
+                        .find(|&index| track.route[index].kind != -3)
+                        .is_some_and(|next| {
+                            reacquire::outgoing(
+                                pose,
+                                target,
+                                crate::world::position(track.route[next].position),
+                                corridor,
+                            )
+                        }));
             if self.route == gate
                 || (point.kind != -3
                     && distance(pose.position, [target[0] as f32, target[2] as f32])
@@ -137,5 +153,58 @@ impl Navigation {
             speed_limit: None,
             kind: GoalKind::Race,
         }
+    }
+}
+
+#[cfg(test)]
+mod tests {
+    use super::*;
+    use crate::stage::RoutePoint;
+    fn wide_corner(yaw: f32, z: f32, gate: bool) -> [i32; 2] {
+        let track = Track {
+            route: vec![
+                RoutePoint {
+                    position: [0, 250, 0],
+                    kind: 1,
+                },
+                RoutePoint {
+                    position: [0, 250, 10000],
+                    kind: i8::from(gate),
+                },
+                RoutePoint {
+                    position: [-10000, 250, 10000],
+                    kind: 1,
+                },
+            ],
+            ..Track::default()
+        };
+        let mut navigation = Navigation {
+            route: 1,
+            checkpoint: 1,
+            initialized: true,
+            ..Navigation::default()
+        };
+        navigation.target(
+            WorldPose {
+                position: [-3000., 0., z],
+                yaw,
+                pitch: 0.,
+                roll: 0.,
+            },
+            &Progress {
+                next_checkpoint: 1,
+                ..Progress::default()
+            },
+            &track,
+            700,
+            2000,
+        )
+    }
+    #[test]
+    fn rejoins_the_outgoing_leg_after_a_wide_corner_but_cannot_skip_a_gate() {
+        assert_eq!(wide_corner(90., -11000., false), [-10000, -10000]);
+        assert_eq!(wide_corner(270., -11000., false), [0, -10000]);
+        assert_eq!(wide_corner(90., -9000., false), [0, -10000]);
+        assert_eq!(wide_corner(90., -11000., true), [0, -10000]);
     }
 }

@@ -342,6 +342,9 @@ fn driver_tracks_its_effective_heading_after_a_tumbling_landing() {
                 simulation.step([Input::NEUTRAL]);
                 replay.step([Input::NEUTRAL]).unwrap();
                 assert_eq!(simulation.snapshot().digest(), replay.snapshot().digest());
+                if simulation.snapshot().cars[1].progress.next_checkpoint > 0 {
+                    break; // Inspect the straight before the legitimate next turn.
+                }
             }
             let car = &simulation.snapshot().cars[1];
             assert!(
@@ -354,5 +357,81 @@ fn driver_tracks_its_effective_heading_after_a_tumbling_landing() {
             );
             assert!(replay.state.rollbacks > 0);
         }
+    }
+}
+
+#[test]
+fn racer_rejoins_the_next_road_after_being_knocked_wide_past_a_corner() {
+    use crate::{
+        race::{Axis, Checkpoint},
+        stage::RoutePoint,
+    };
+    for hz in [21, 120] {
+        let track = Track {
+            trackers: vec![],
+            checkpoints: vec![
+                Checkpoint {
+                    x: -10000,
+                    z: 10000,
+                    y: 250,
+                    axis: Axis::X,
+                },
+                Checkpoint {
+                    x: 0,
+                    z: 0,
+                    y: 250,
+                    axis: Axis::Z,
+                },
+            ],
+            route: vec![
+                RoutePoint {
+                    position: [0, 250, 10000],
+                    kind: 0,
+                },
+                RoutePoint {
+                    position: [-10000, 250, 10000],
+                    kind: 1,
+                },
+                RoutePoint {
+                    position: [0, 250, 0],
+                    kind: 1,
+                },
+            ],
+            ..Track::default()
+        };
+        let definition = scenario(driver(vec![]), track, hz);
+        let mut simulation = start(&definition, |_| {});
+        simulation.step([Input::NEUTRAL]); // Acquire the approach before impact.
+        let mut collision = simulation.snapshot();
+        collision.frame = 0;
+        let car = &mut collision.cars[1];
+        car.body.x = -3000.;
+        car.body.z = 11000.;
+        car.body.xz = 90.;
+        car.body.wxz = 0.;
+        car.physics.speed = 180.;
+        car.physics.scx.fill(-180.);
+        car.physics.scz.fill(0.);
+        car.physics.txz = 90.;
+        simulation.restore(&collision);
+        let mut replay_simulation = Simulation::from_definition(&definition);
+        replay_simulation.restore(&collision);
+        let mut replay = SyncTest::new(replay_simulation).unwrap();
+        let mut crossed = false;
+        for _ in 0..hz * 3 {
+            simulation.step([Input::NEUTRAL]);
+            replay.step([Input::NEUTRAL]).unwrap();
+            let state = simulation.snapshot();
+            assert_eq!(state.digest(), replay.snapshot().digest());
+            if state.cars[1].progress.next_checkpoint > 0 {
+                crossed = true;
+                break;
+            }
+        }
+        assert!(
+            crossed,
+            "{hz} Hz driver turned back toward the obsolete corner"
+        );
+        assert!(replay.state.rollbacks > 0);
     }
 }

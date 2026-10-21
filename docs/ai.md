@@ -216,13 +216,30 @@ After a stall, it reverses with steering for a bounded interval. Repeated failed
 attempts alternate steering; progress resets the retry history. It yields when
 airborne or without a goal. It never teleports or directly rights a car.
 
+After a wide corner, route tracking can reacquire the immediate outgoing leg
+instead of turning back to the obsolete marker. The car must already be past
+the incoming approach plane, inside the outgoing corridor, and facing along
+that road. Required checkpoint gates remain mandatory. Decorative markers do
+not define approach planes. This is local recovery, not a global shortcut search.
+
 ### Air control and stunts
 
 `stunts` levels the car in flight even at full power. Below `power_below` (70),
 it can cycle through `maneuvers`: `roll_left`, `roll_right`, `front_flip`,
 `back_flip`. It requires `min_height` (1000) and estimated flight time for
 `maneuver_ms` (1450) plus `landing_margin_ms` (500). Angular feedback guides the
-maneuver, then returns to landing stabilization.
+maneuver, then returns to landing stabilization. A new trick also requires being
+within 45 degrees of an upright pose with low angular motion; a tumbling car
+first recovers instead of immediately starting another maneuver.
+
+Maneuvers end at the next upright orientation rather than one revolution from
+the launch tilt. Pitch control accounts for bank angle: it reverses when rolled
+over and yields to bank correction when it would mostly change yaw. The landing
+controller chooses and remembers the nearer equivalent upright pose, including
+pitch/roll of 180 degrees. Its damping horizon and angular tolerance tighten as
+estimated contact approaches, and it keeps correcting a disturbed car near the
+ground. Stable shallow hops still yield to ordinary driving. These controls live
+in `ai/stunts/attitude.rs`; physics and resources remain exclusively solver-owned.
 
 `reserve_below_ms` (default 0, disabled) also requests a stunt while power is
 still full but its decay-protection reserve has less than the configured time
@@ -284,12 +301,12 @@ Keep safety speed caps monotonic. There is no string registry, opaque callback
 state, physics mutation, or extra networking path per behavior.
 
 Snapshots include all behavior memory: route acquisition, recovery anchors and
-attempts, target/cooldown timers and stunt sequence counts. Perception and intents
+attempts, target/cooldown timers, stunt sequence counts and the chosen landing pose. Perception and intents
 are rebuilt after restores. GGRS transports only human inputs; peers recompute
 bot decisions on prediction and replay. AI reads no wall clock and consumes no
 physics RNG. Integer-only typed Postcard configuration is BLAKE3-fingerprinted;
 profile order, planner order/settings and implementation version are agreed
-before racing. This implementation is AI driver v6 / network protocol 36.
+before racing. This implementation is AI driver v7 / network protocol 37.
 
 ## Verification and remaining work
 
@@ -304,6 +321,10 @@ Tests execute real vehicle motion and race rules, including:
 - Better closest approach with interception than direct pursuit in a crossing
   scenario; actual collision damage with combat pursuit.
 - Stunts, multi-maneuver rotation, upright landings and power rewards.
+- Seven disturbed/equivalent upright landing poses at 21/60/120/240 Hz, requiring
+  an upright first full contact and at least 95% of launch speed, with rollback.
+- Rejoining an outgoing road after a simulated wide-corner impact, checkpoint
+  preservation, wrong-way rejection and rollback at 21/120 Hz.
 - Repair detours followed by resumed racing, stable target ties, behavior order
   and independent repeated instances.
 - Full-state GGRS equality for tactics, chained stunts and the existing driving,
@@ -338,7 +359,7 @@ An 18-race regression samples both sets and checks front-pack pace and overall
 completion. The improvement is uneven: some individual lineups get worse, some
 cars are destroyed, and this is not a guarantee of 20-second laps or expert play
 across all stages. Better racing lines and landing/power management remain work.
-Only preset composition changes; the physics and individual planners are unchanged.
+That comparison changes only preset composition; physics and individual planners are unchanged.
 
 AI perception now accounts for Java's pitch-inverted heading representation.
 A car with pitch and roll both at 180 degrees can be upright while facing
@@ -364,6 +385,28 @@ does not solve the remaining pace gap. King and DR Monstaa still fail the
 upright poses after tumbling, including multiple accumulated revolutions, at
 21/60/120/240 Hz. Real-stage regression tests require Drifter, Lead Oxide and
 Formula 7 to complete four laps at 21 and 120 Hz.
+
+The subsequent landing/route changes were also evaluated against AI v6 with the
+same deterministic inputs. Six-model packs use seeds 0–2 at 21/120 Hz; model slots
+are `1 + (seed*4 + slot*7) % 15` in catalog order, excluding the human's catalog-0
+car. All six bots use the racing preset so combat detours do not obscure driving.
+Each row below contains 36 bot entries. An unfinished lap counts as 90 seconds
+in the bounded mean; these are reproducible scenarios, not a statistical claim
+about all lineups.
+
+| Stage | First-lap completions before / after | Bounded mean lap before / after |
+| --- | ---: | ---: |
+| 1 | 34 / 35 | 30.6 / 26.8 s |
+| 3 | 33 / 31 | 53.5 / 54.9 s |
+| 17 | 33 / 33 | 60.3 / 60.7 s |
+
+In the separate four-lap solo-model test, all 16 models now finish within 140
+seconds at both rates (previously 14/16 at 120 Hz). The bounded mean race time
+at 120 Hz improves from 103.9 to 98.2 seconds; at 21 Hz it changes from 99.6 to
+100.5 seconds. This improves landing/route reliability, but stage 3 still regresses
+in this sample and consistent expert pace is unqualified. Broader steering
+prediction and racing-line replacements were not retained because their gains
+on stage 1 did not survive the other track and focused tracking checks.
 
 These scenarios qualify those capabilities, not every combination or track.
 Local obstacle probes are not a navmesh or reachability graph. Passing considers
