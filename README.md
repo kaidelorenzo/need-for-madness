@@ -425,7 +425,7 @@ counters, and a fixed trackside height instead of random camera placement.
 
 ## Audio
 
-The play-type screen loops the NFM2 Extended main-menu theme (`start`). Track selection
+The play-type screen loops the multiplayer main-menu theme (`interface`). Track selection
 and lobbies use the NFM2 stage theme (`red dream`); car selection uses the
 NFM2 car theme. Nickname entry
 keeps the parent screen’s theme, and browsing cars or tracks does not restart it.
@@ -453,7 +453,7 @@ To customize the menu music, save a config like this and pass its path to the ga
 menu = true
 
 [client.music]
-main_menu = "nfm2_menu"
+main_menu = "interface"
 stage_selection = "nfm2_stages"
 car_selection = "nfm2_cars"
 ```

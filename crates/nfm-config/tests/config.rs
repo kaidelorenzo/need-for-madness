@@ -497,7 +497,7 @@ fn menu_music_defaults_to_nfm2_selections_and_accepts_independent_overrides() {
     use nfm_config::MenuTrack;
     let defaults = Config::parse("").unwrap();
     assert!(!defaults.client.menu);
-    assert_eq!(defaults.client.music.main_menu, MenuTrack::Nfm2Menu);
+    assert_eq!(defaults.client.music.main_menu, MenuTrack::Interface);
     assert_eq!(defaults.client.music.stage_selection, MenuTrack::Nfm2Stages);
     assert_eq!(defaults.client.music.car_selection, MenuTrack::Nfm2Cars);
     let source = r#"

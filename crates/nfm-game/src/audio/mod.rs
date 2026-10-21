@@ -294,7 +294,7 @@ mod tests {
                 stage_override: None,
                 prepared: None,
                 menu_tracks: [
-                    MenuTrack::Nfm2Menu,
+                    MenuTrack::Interface,
                     MenuTrack::Nfm2Stages,
                     MenuTrack::Nfm2Cars,
                 ],
@@ -338,7 +338,7 @@ mod tests {
                 stage_override: None,
                 prepared: None,
                 menu_tracks: [
-                    MenuTrack::Nfm2Menu,
+                    MenuTrack::Interface,
                     MenuTrack::Nfm2Stages,
                     MenuTrack::Nfm2Cars,
                 ],
@@ -362,7 +362,7 @@ mod tests {
         for (theme, track) in [
             (MenuTheme::Tracks, MenuTrack::Nfm2Stages),
             (MenuTheme::Cars, MenuTrack::Nfm2Cars),
-            (MenuTheme::Home, MenuTrack::Nfm2Menu),
+            (MenuTheme::Home, MenuTrack::Interface),
         ] {
             app.insert_resource(theme);
             app.update();
@@ -395,13 +395,13 @@ mod tests {
             .query_filtered::<Entity, With<MusicPlayer>>()
             .single(app.world())
             .unwrap();
-        app.world_mut().resource_mut::<Soundtrack>().menu_tracks = [MenuTrack::Nfm2Menu; 3];
+        app.world_mut().resource_mut::<Soundtrack>().menu_tracks = [MenuTrack::Interface; 3];
         for theme in [MenuTheme::Tracks, MenuTheme::Cars, MenuTheme::Home] {
             app.insert_resource(theme);
             app.update();
             assert_eq!(
                 app.world().resource::<Soundtrack>().track,
-                Some(Track::Menu(MenuTrack::Nfm2Menu))
+                Some(Track::Menu(MenuTrack::Interface))
             );
             assert!(app.world().get_entity(player).is_ok());
         }

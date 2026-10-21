@@ -142,7 +142,7 @@ impl Default for Music {
             enabled: true,
             volume: 0.6,
             stage: None,
-            main_menu: MenuTrack::Nfm2Menu,
+            main_menu: MenuTrack::Interface,
             stage_selection: MenuTrack::Nfm2Stages,
             car_selection: MenuTrack::Nfm2Cars,
         }
