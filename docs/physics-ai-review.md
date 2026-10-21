@@ -31,6 +31,10 @@ The oracle needs Java and a Java compiler. If this environment supplies the
 
 ## Physics findings
 
+The subsequent [rough-road investigation](rough-road-feedback.md) traces the
+contact/grip feedback. Its reset exclusion improves scalar speed without fixing
+actual travel; use those newer causal results alongside this baseline survey.
+
 ### Rough-road behavior remains meaningfully rate-dependent
 
 The existing ensemble uses Tornado handling, eight seeds, five seconds of held

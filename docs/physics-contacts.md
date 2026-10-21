@@ -8,7 +8,9 @@ constraint resolution. Agreement at one rate is insufficient.
 
 The numeric tables below describe that review's earlier baseline. See the
 [2026-10-21 follow-up](physics-ai-review.md) for current post-protocol-33
-measurements; rough-road qualification still fails.
+measurements; rough-road qualification still fails. The subsequent
+[rough-road feedback investigation](rough-road-feedback.md) separates physical
+traction from scalar speed and tests the contact-skin exception.
 
 ## Rough-road kicks
 

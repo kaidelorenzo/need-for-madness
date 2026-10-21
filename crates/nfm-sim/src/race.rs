@@ -748,6 +748,8 @@ mod continuous_tests;
 #[cfg(test)]
 mod jump_tests;
 #[cfg(test)]
+mod rough_diagnostics;
+#[cfg(test)]
 mod tests;
 #[cfg(all(test, feature = "legacy-oracle"))]
 mod timestep_tests;
