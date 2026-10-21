@@ -5,7 +5,7 @@ use crate::{definition::CarPaint, model::ModelError};
 #[serde(default, deny_unknown_fields)]
 pub struct PlayerSelection {
     pub nickname: Option<String>,
-    /// Built-in car name or a portable asset key relative to each machine's asset root.
+    /// Built-in car name or a portable asset key resolved from agreed host content.
     pub car: Option<String>,
     pub paint: Option<CarPaint>,
 }

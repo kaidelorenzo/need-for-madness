@@ -13,8 +13,12 @@ fn launch_app(initially_open: bool) -> App {
     app_with_config(crate::default_game_config(), initially_open)
 }
 fn app_with_config(config: nfm_config::Config, initially_open: bool) -> App {
-    let nfm_config::GameConfig { launch, player, .. } = config.into_game().unwrap();
-    let sources = ContentSourcesPlugin::for_launch(&launch, None).unwrap();
+    let nfm_config::GameConfig {
+        launch,
+        player,
+        local,
+    } = config.into_game().unwrap();
+    let sources = ContentSourcesPlugin::for_launch(&launch, local.assets.clone()).unwrap();
     let mut app = App::new();
     app.add_plugins(sources)
         .add_plugins((
@@ -32,7 +36,7 @@ fn app_with_config(config: nfm_config::Config, initially_open: bool) -> App {
             ContentPlugin,
             RacePlugin {
                 launch,
-                assets: None,
+                assets: local.assets,
             },
             MenuPlugin { initially_open },
             crate::presentation::PresentationPlugin,
@@ -89,11 +93,11 @@ fn assert_view(app: &App, camera: Entity, expected: Transform) {
 #[test]
 fn choices_wrap_independently_and_launch_with_six_distinct_original_color_opponents() {
     let mut selection = Selection::default();
-    selection.cycle(Page::Tracks, false);
+    library::Library::default().cycle(&mut selection, Page::Tracks, false);
     assert_eq!(selection.stage, 31);
-    selection.cycle(Page::Tracks, true);
+    library::Library::default().cycle(&mut selection, Page::Tracks, true);
     assert_eq!(selection.stage, 0);
-    selection.cycle(Page::Cars, false);
+    library::Library::default().cycle(&mut selection, Page::Cars, false);
     assert_eq!(selection.car, 15);
     let nfm_config::LaunchMode::Offline { race } =
         crate::default_game_config().into_game().unwrap().launch
@@ -411,7 +415,9 @@ fn home_offers_each_mode_and_invalid_addresses_stay_editable() {
         );
         action(&mut app, Action::Next);
     }
-    action(&mut app, Action::Next); // Join normal lobby.
+    app.world_mut()
+        .resource_mut::<network::NetworkMenu>()
+        .choice = network::Choice::JoinNormal;
     action(&mut app, Action::Confirm);
     assert_eq!(*app.world().resource::<Page>(), Page::Address);
     app.world_mut()
@@ -432,9 +438,37 @@ fn home_offers_each_mode_and_invalid_addresses_stay_editable() {
 #[test]
 #[allow(clippy::too_many_lines)]
 fn menu_lobbies_reach_real_network_races_in_both_modes() {
-    for casual in [false, true] {
-        let mut host = home_app();
-        let mut guest = home_app();
+    for (casual, custom) in [(false, false), (true, false), (false, true), (true, true)] {
+        let host_root = tempfile::tempdir().unwrap();
+        let guest_root = tempfile::tempdir().unwrap();
+        std::fs::create_dir(host_root.path().join("tracks")).unwrap();
+        std::fs::create_dir(guest_root.path().join("cars")).unwrap();
+        let track = include_str!("../../../../assets/stages/1.txt")
+            .replace("name(The Introductory Stage)", "name(Custom lobby course)");
+        std::fs::write(host_root.path().join("tracks/shared.txt"), track).unwrap();
+        let row = include_str!("../../../nfm-sim/tests/fixtures/custom_car.csv")
+            .lines()
+            .next()
+            .unwrap()
+            .split(',')
+            .collect::<Vec<_>>();
+        let source = format!(
+            "{}\nstat({})\nphysics({})",
+            include_str!("../../../../assets/models/2000tornados.rad"),
+            row[..5].join(","),
+            row[5..21].join(",")
+        );
+        let custom_spec = nfm_sim::car::CarDefinition::custom(&source).unwrap().spec();
+        std::fs::write(guest_root.path().join("cars/shared.rad"), source).unwrap();
+        let make_app = |path: &std::path::Path| {
+            let mut config = crate::default_game_config();
+            if custom {
+                config.race.directory = Some(path.to_owned());
+            }
+            app_with_config(config, true)
+        };
+        let mut host = make_app(host_root.path());
+        let mut guest = make_app(guest_root.path());
         host.world_mut()
             .resource_mut::<network::NetworkMenu>()
             .choice = if casual {
@@ -494,11 +528,20 @@ fn menu_lobbies_reach_real_network_races_in_both_modes() {
             assert!(Instant::now() < deadline, "join failed");
             std::thread::sleep(Duration::from_millis(1));
         }
-        action(&mut host, Action::Next); // Host-owned stage two.
+        action(
+            &mut host,
+            if custom {
+                Action::Previous
+            } else {
+                Action::Next
+            },
+        ); // Host-owned stage.
         action(&mut host, Action::Bots);
         action(&mut host, Action::Bots);
         action(&mut guest, Action::SelectCar);
-        action(&mut guest, Action::Next);
+        for _ in 0..if custom { 16 } else { 1 } {
+            action(&mut guest, Action::Next);
+        }
         action(&mut guest, Action::Paint);
         action(&mut guest, Action::Back);
         // Wait for the host to observe the selection before explicit readiness.
@@ -517,11 +560,17 @@ fn menu_lobbies_reach_real_network_races_in_both_modes() {
                 .selection
                 .car
                 .as_deref()
-                == Some(CAR_NAMES[1]);
+                .is_some_and(|key| {
+                    if custom {
+                        key.starts_with("cars/shared-")
+                    } else {
+                        key == CAR_NAMES[1]
+                    }
+                });
             if changed
                 && ready(guest.world())
                 && ready(host.world())
-                && guest.world().resource::<Selection>().stage == 1
+                && guest.world().resource::<Selection>().stage == if custom { 31 } else { 1 }
             {
                 break;
             }
@@ -594,13 +643,21 @@ fn menu_lobbies_reach_real_network_races_in_both_modes() {
         assert_eq!(a.definition.ai_profiles(), b.definition.ai_profiles());
         assert_eq!(
             a.definition.track().name,
-            nfm_content::Catalog::embedded().stage("2").unwrap().name
+            if custom {
+                "Custom lobby course".into()
+            } else {
+                nfm_content::Catalog::embedded().stage("2").unwrap().name
+            }
         );
         assert_ne!(a.mode.player(), b.mode.player());
         let slot = b.mode.player().unwrap();
         assert_eq!(
             b.definition.cars()[slot].spec(),
-            nfm_sim::car::BUILTIN_SPECS[1]
+            if custom {
+                custom_spec
+            } else {
+                nfm_sim::car::BUILTIN_SPECS[1]
+            }
         );
         assert_eq!(
             b.definition
@@ -610,6 +667,9 @@ fn menu_lobbies_reach_real_network_races_in_both_modes() {
         );
         return_to_menu(&mut host);
         return_to_menu(&mut guest);
+        if custom {
+            assert_eq!(guest.world().resource::<Selection>().car, 16);
+        }
         for app in [&host, &guest] {
             assert_eq!(*app.world().resource::<Page>(), Page::Home);
             assert!(!app.world().contains_resource::<Race>());
@@ -628,7 +688,9 @@ fn address_entry_uses_keyboard_text_and_backspace() {
         keyboard::{Key, KeyboardInput},
     };
     let mut app = home_app();
-    action(&mut app, Action::Next);
+    app.world_mut()
+        .resource_mut::<network::NetworkMenu>()
+        .choice = network::Choice::JoinNormal;
     action(&mut app, Action::Confirm);
     let send = |app: &mut App, key_code, text: Option<&str>, repeat| {
         app.world_mut().write_message(KeyboardInput {
@@ -1083,4 +1145,101 @@ fn stage_advice_tracks_the_selection_immediately_and_hides_on_other_pages() {
     assert_eq!(tip(&mut app), "");
     action(&mut app, Action::Back);
     assert!(tip(&mut app).contains("wasting"));
+}
+
+#[test]
+fn campaign_selection_enforces_unlocks_but_freeplay_can_launch_any_boss_preset() {
+    use nfm_content::campaign::Edition;
+    let directory = tempfile::tempdir().unwrap();
+    let path = directory.path().join("progress.toml");
+    let mut app = home_app();
+    app.insert_resource(campaign::Campaigns::at_path(path));
+    app.world_mut()
+        .resource_mut::<network::NetworkMenu>()
+        .choice = network::Choice::Nfm1;
+    action(&mut app, Action::Confirm);
+    action(&mut app, Action::Next);
+    assert_eq!(app.world().resource::<Selection>().stage, 0);
+    action(&mut app, Action::ResetProgress);
+    assert_eq!(
+        app.world().resource::<campaign::Campaigns>().reset,
+        Some(Edition::Nfm1)
+    );
+    action(&mut app, Action::Back);
+    assert_eq!(app.world().resource::<campaign::Campaigns>().reset, None);
+    action(&mut app, Action::Back);
+    app.world_mut()
+        .resource_mut::<network::NetworkMenu>()
+        .choice = network::Choice::Freeplay;
+    action(&mut app, Action::Confirm);
+    action(&mut app, Action::Preset); // NFM1 preset without progression.
+    app.world_mut().resource_mut::<Selection>().stage = 9;
+    app.update();
+    wait(&mut app, ready);
+    action(&mut app, Action::Confirm);
+    wait(&mut app, World::contains_resource::<Race>);
+    let race = app.world().resource::<Race>();
+    assert_eq!(race.definition.bot_count(), 4);
+    assert_eq!(
+        race.definition.cars()[4].spec(),
+        nfm_sim::car::BUILTIN_SPECS[15]
+    );
+    assert!(!app.world().contains_resource::<campaign::Active>());
+    assert_eq!(
+        app.world()
+            .resource::<campaign::Campaigns>()
+            .progress
+            .completed(Edition::Nfm1),
+        0
+    );
+}
+
+#[test]
+fn custom_tracks_and_cars_are_browsable_and_launch_with_their_handling() {
+    let directory = tempfile::tempdir().unwrap();
+    std::fs::create_dir(directory.path().join("tracks")).unwrap();
+    std::fs::create_dir(directory.path().join("cars")).unwrap();
+    std::fs::write(
+        directory.path().join("tracks/test.txt"),
+        include_str!("../../../../assets/stages/1.txt"),
+    )
+    .unwrap();
+    let row = include_str!("../../../nfm-sim/tests/fixtures/custom_car.csv")
+        .lines()
+        .next()
+        .unwrap()
+        .split(',')
+        .collect::<Vec<_>>();
+    let source = format!(
+        "{}\nstat({})\nphysics({})",
+        include_str!("../../../../assets/models/2000tornados.rad"),
+        row[..5].join(","),
+        row[5..21].join(",")
+    );
+    let expected = nfm_sim::car::CarDefinition::custom(&source).unwrap().spec();
+    std::fs::write(directory.path().join("cars/test.rad"), source).unwrap();
+    let mut config = crate::default_game_config();
+    config.race.directory = Some(directory.path().to_owned());
+    let mut app = app_with_config(config, true);
+    action(&mut app, Action::Confirm);
+    {
+        let mut selected = app.world_mut().resource_mut::<Selection>();
+        selected.stage = 32;
+        selected.car = 16;
+    }
+    app.update();
+    wait(&mut app, ready);
+    action(&mut app, Action::SelectCar);
+    let mut labels = app.world_mut().query::<(&ui::Label, &Text)>();
+    assert!(
+        labels
+            .iter(app.world())
+            .any(|(label, text)| matches!(label, ui::Label::Stats) && text.contains("ENDURANCE"))
+    );
+    action(&mut app, Action::Confirm);
+    wait(&mut app, World::contains_resource::<Race>);
+    assert_eq!(
+        app.world().resource::<Race>().definition.cars()[0].spec(),
+        expected
+    );
 }

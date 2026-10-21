@@ -13,6 +13,8 @@ pub(super) struct Guest {
     heard: Instant,
     sent: Instant,
     consumed: bool,
+    assets: std::collections::BTreeMap<String, String>,
+    shared: std::collections::BTreeSet<String>,
 }
 impl Guest {
     pub fn new(host: SocketAddr, endpoint: Endpoint, selection: PlayerSelection) -> Result<Self> {
@@ -27,7 +29,18 @@ impl Guest {
             heard: Instant::now(),
             sent: Instant::now(),
             consumed: false,
+            assets: std::collections::BTreeMap::default(),
+            shared: std::collections::BTreeSet::default(),
         })
+    }
+    pub fn share_car(&mut self, key: String, source: String) -> Result<()> {
+        if self.commit.is_some() || self.assets.len() >= 16 {
+            return Err(Error::MatchChanged);
+        }
+        if self.shared.insert(key.clone()) {
+            self.assets.insert(key, source);
+        }
+        Ok(())
     }
     pub fn select(&mut self, selection: PlayerSelection, ready: bool) -> Result<()> {
         if self.commit.is_some() {
@@ -85,7 +98,10 @@ impl Guest {
             return Err(Error::Setup("lobby host disconnected or timed out"));
         }
         if channel.flushed() && self.commit.is_none() {
-            if let Some((selection, ready, generation)) = self.pending.take() {
+            if let Some((key, source)) = self.assets.pop_first() {
+                channel.queue(&Frame::Asset { key, source })?;
+                self.sent = now;
+            } else if let Some((selection, ready, generation)) = self.pending.take() {
                 channel.queue(&Frame::Change {
                     selection,
                     ready,

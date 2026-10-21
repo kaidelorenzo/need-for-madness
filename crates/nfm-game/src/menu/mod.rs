@@ -2,7 +2,9 @@
 #![allow(clippy::needless_pass_by_value)]
 mod actions;
 mod camera;
+mod campaign;
 mod input;
+mod library;
 mod network;
 mod opponents;
 pub(crate) use network::PreparedCasual;
@@ -46,6 +48,8 @@ impl Plugin for MenuPlugin {
         if self.initially_open {
             app.insert_state(RacePhase::Menu);
         }
+        app.insert_resource(library::Library::new(defaults.assets.as_deref()));
+        campaign::install(app);
         app.insert_resource(defaults)
             .init_resource::<crate::input::ControllerInput>()
             .configure_sets(
@@ -66,6 +70,7 @@ impl Plugin for MenuPlugin {
                 (
                     ui::input,
                     network::poll,
+                    preview::preload_cars.run_if(resource_changed::<library::Library>),
                     actions::apply,
                     music.in_set(MusicCue),
                     preview::request,
@@ -96,24 +101,6 @@ struct Selection {
     paint: Option<nfm_sim::definition::CarPaint>,
 }
 impl Selection {
-    fn cycle(&mut self, page: Page, next: bool) {
-        let (index, count) = match page {
-            Page::Tracks => (&mut self.stage, 32),
-            Page::Cars => (&mut self.car, CAR_NAMES.len()),
-            _ => return,
-        };
-        *index = (*index + if next { 1 } else { count - 1 }) % count;
-    }
-    fn player(
-        self,
-        defaults: &nfm_sim::player::PlayerSelection,
-    ) -> nfm_sim::player::PlayerSelection {
-        nfm_sim::player::PlayerSelection {
-            car: Some(CAR_NAMES[self.car].into()),
-            paint: self.paint,
-            ..defaults.clone()
-        }
-    }
     fn cycle_paint(&mut self) {
         let paints = [
             None,
@@ -205,6 +192,8 @@ enum Action {
     Nickname,
     Paint,
     NetworkStart,
+    ResetProgress,
+    Preset,
 }
 
 fn cleanup(mut commands: Commands) {
@@ -249,22 +238,23 @@ fn enter(
     defaults: Res<Defaults>,
     settings: Option<Res<crate::race::RaceSettings>>,
     player: Res<crate::race::LocalPlayer>,
+    mut library: ResMut<library::Library>,
 ) {
+    *library = library::Library::new(defaults.assets.as_deref());
     let options = settings
         .as_ref()
         .map_or(&defaults.race, |settings| &settings.options);
     commands.insert_resource(Selection {
-        stage: options
-            .stage
-            .parse::<usize>()
-            .ok()
-            .filter(|stage| (1..=32).contains(stage))
-            .map_or(0, |stage| stage - 1),
+        stage: library
+            .stages
+            .iter()
+            .position(|entry| entry.key == options.stage)
+            .unwrap_or(0),
         car: player
             .0
             .car
-            .as_deref()
-            .and_then(|car| CAR_NAMES.iter().position(|name| *name == car))
+            .as_ref()
+            .and_then(|key| library.local_car_index(key))
             .unwrap_or(0),
         paint: player.0.paint,
     });

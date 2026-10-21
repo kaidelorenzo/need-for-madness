@@ -19,9 +19,10 @@ pub enum Kind {
     Authoritative,
     Casual,
 }
-#[derive(Clone, Copy, Debug, PartialEq, Eq, Serialize, Deserialize)]
+#[derive(Clone, Debug, PartialEq, Eq, Serialize, Deserialize)]
 pub struct Settings {
     pub stage: u8,
+    pub custom_stage: Option<String>,
     pub bots: u16,
     pub laps: Option<u8>,
     pub tick_hz: u32,
@@ -31,6 +32,7 @@ impl Default for Settings {
     fn default() -> Self {
         Self {
             stage: 1,
+            custom_stage: None,
             bots: 0,
             laps: None,
             tick_hz: 120,
@@ -39,7 +41,21 @@ impl Default for Settings {
     }
 }
 impl Settings {
-    fn validate(self, humans: usize) -> Result<()> {
+    fn validate(&self, humans: usize) -> Result<()> {
+        if let Some(key) = &self.custom_stage {
+            PlayerSelection {
+                car: Some(key.clone()),
+                ..Default::default()
+            }
+            .validate()
+            .map_err(|_| Error::InvalidManifest)?;
+            if std::path::Path::new(key)
+                .extension()
+                .is_none_or(|extension| extension != "txt")
+            {
+                return Err(Error::InvalidManifest);
+            }
+        }
         if !(1..=32).contains(&self.stage)
             || !(20..=240).contains(&self.tick_hz)
             || self.laps.is_some_and(|laps| !(1..=15).contains(&laps))
@@ -119,6 +135,10 @@ pub(crate) enum Frame {
         view: View,
         #[serde(deserialize_with = "manifest")]
         manifest: Vec<u8>,
+    },
+    Asset {
+        key: String,
+        source: String,
     },
     Ack(u64),
     Heartbeat,
@@ -273,6 +293,27 @@ impl Lobby {
             Role::Guest(_) => Err(Error::MatchChanged),
         }
     }
+    /// Upload one validated custom car to the host before declaring readiness.
+    /// # Errors
+    /// Rejects invalid/oversized models, inconsistent hashes or committed lobbies.
+    pub fn share_car(&mut self, source: String) -> Result<String> {
+        let key = shared_car_key(&source)?;
+        match &mut self.role {
+            Role::Host(host) => {
+                host.share_car(key.clone(), source)?;
+            }
+            Role::Guest(guest) => guest.share_car(key.clone(), source)?,
+        }
+        Ok(key)
+    }
+    /// Host-received custom models to include in the final content bundle.
+    #[must_use]
+    pub fn shared_cars(&self) -> std::collections::BTreeMap<String, String> {
+        match &self.role {
+            Role::Host(host) => host.assets.clone(),
+            Role::Guest(_) => std::collections::BTreeMap::default(),
+        }
+    }
     /// # Errors
     /// Rejects non-host requests, incomplete readiness or oversized content.
     pub fn start(&mut self, manifest: Vec<u8>) -> Result<()> {
@@ -337,4 +378,18 @@ pub fn parse_address(value: &str) -> Result<SocketAddr> {
         ));
     }
     Ok(address)
+}
+
+/// Content-addressed custom car key. Geometry and handling are validated together.
+/// # Errors
+/// Rejects oversized, malformed, or nonphysical car definitions.
+pub fn shared_car_key(source: &str) -> Result<String> {
+    if source.len() > 512 * 1024 {
+        return Err(Error::InvalidManifest);
+    }
+    nfm_sim::car::CarDefinition::custom(source).map_err(|_| Error::InvalidManifest)?;
+    Ok(format!(
+        "cars/shared-{}.rad",
+        blake3::hash(source.as_bytes()).to_hex()
+    ))
 }

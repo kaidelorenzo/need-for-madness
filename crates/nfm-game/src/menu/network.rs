@@ -8,15 +8,19 @@ use std::net::{IpAddr, SocketAddr};
 #[derive(Clone, Copy, Debug, Default, PartialEq, Eq)]
 pub(super) enum Choice {
     #[default]
-    SinglePlayer,
+    Freeplay,
+    Nfm1,
+    Nfm2,
     JoinNormal,
     HostNormal,
     JoinCasual,
     HostCasual,
 }
 impl Choice {
-    pub const ALL: [Self; 5] = [
-        Self::SinglePlayer,
+    pub const ALL: [Self; 7] = [
+        Self::Freeplay,
+        Self::Nfm1,
+        Self::Nfm2,
         Self::JoinNormal,
         Self::HostNormal,
         Self::JoinCasual,
@@ -24,12 +28,24 @@ impl Choice {
     ];
     pub fn label(self) -> &'static str {
         match self {
-            Self::SinglePlayer => "Single player",
+            Self::Freeplay => "Freeplay",
+            Self::Nfm1 => "Single player - NFM1",
+            Self::Nfm2 => "Single player - NFM2",
             Self::JoinNormal => "Join normal lobby",
             Self::HostNormal => "Create normal lobby",
             Self::JoinCasual => "Join casual P2P lobby",
             Self::HostCasual => "Create casual P2P lobby",
         }
+    }
+    pub fn edition(self) -> Option<nfm_content::campaign::Edition> {
+        match self {
+            Self::Nfm1 => Some(nfm_content::campaign::Edition::Nfm1),
+            Self::Nfm2 => Some(nfm_content::campaign::Edition::Nfm2),
+            _ => None,
+        }
+    }
+    pub fn single_player(self) -> bool {
+        self == Self::Freeplay || self.edition().is_some()
     }
     pub fn hosting(self) -> bool {
         matches!(self, Self::HostNormal | Self::HostCasual)
@@ -51,20 +67,24 @@ pub(super) struct NetworkMenu {
     pub error: Option<String>,
     pub lobby: Option<Lobby>,
     pub launch: Option<Launch>,
+    installed: bool,
+    content_root: Option<std::path::PathBuf>,
 }
 impl NetworkMenu {
     pub fn cycle(&mut self, next: bool) {
         let index = Choice::ALL.iter().position(|c| *c == self.choice).unwrap();
-        self.choice = Choice::ALL[(index + if next { 1 } else { 4 }) % 5];
+        self.choice =
+            Choice::ALL[(index + if next { 1 } else { Choice::ALL.len() - 1 }) % Choice::ALL.len()];
     }
     pub fn connect(
         &mut self,
         selection: &Selection,
         player: &PlayerSelection,
         defaults: &nfm_content::RaceOptions,
+        library: &super::library::Library,
     ) -> Result<(), Box<dyn std::error::Error>> {
-        let player = selection.player(player);
-        let lobby = if self.choice.hosting() {
+        let (player, source) = library.network_player(*selection, player)?;
+        let mut lobby = if self.choice.hosting() {
             let bind = if self.address.trim().is_empty() {
                 "0.0.0.0:7000".parse()?
             } else {
@@ -79,7 +99,9 @@ impl NetworkMenu {
                 bind,
                 self.choice.kind(),
                 Settings {
-                    stage: u8::try_from(selection.stage + 1)?,
+                    stage: u8::try_from(selection.stage.min(31) + 1)?,
+                    custom_stage: (selection.stage >= 32)
+                        .then(|| library.stages[selection.stage].key.clone()),
                     tick_hz: defaults.tick_hz,
                     laps: defaults.laps,
                     ..Default::default()
@@ -89,6 +111,11 @@ impl NetworkMenu {
         } else {
             Lobby::join(nfm_net::lobby::parse_address(&self.address)?, player)?
         };
+        if let Some(source) = source {
+            lobby.share_car(source)?;
+        }
+        self.content_root = Some(library.root.clone());
+        self.installed = false;
         self.lobby = Some(lobby);
         self.error = None;
         Ok(())
@@ -98,11 +125,15 @@ impl NetworkMenu {
         selection: &Selection,
         player: &PlayerSelection,
         ready: bool,
+        library: &super::library::Library,
     ) -> Result<(), Box<dyn std::error::Error>> {
         let Some(lobby) = self.lobby.as_mut() else {
             return Ok(());
         };
-        let player = selection.player(player);
+        let (player, source) = library.network_player(*selection, player)?;
+        if let Some(source) = source {
+            lobby.share_car(source)?;
+        }
         lobby.select(player, ready)?;
         Ok(())
     }
@@ -125,7 +156,22 @@ impl NetworkMenu {
             .and_then(Lobby::view)
             .ok_or("lobby is still connecting")?;
         let mut options = defaults.clone();
-        options.stage = view.settings.stage.to_string();
+        options.stage = view
+            .settings
+            .custom_stage
+            .clone()
+            .unwrap_or_else(|| view.settings.stage.to_string());
+        if view.settings.custom_stage.is_some()
+            || view.members.iter().any(|member| {
+                member
+                    .selection
+                    .car
+                    .as_ref()
+                    .is_some_and(|key| !nfm_sim::catalog::CAR_NAMES.contains(&key.as_str()))
+            })
+        {
+            options.directory.clone_from(&self.content_root);
+        }
         options.bots = view.settings.bots;
         options.laps = view.settings.laps;
         options.tick_hz = view.settings.tick_hz;
@@ -174,29 +220,38 @@ impl NetworkMenu {
     ) -> Result<(), Box<dyn std::error::Error>> {
         let options = self.options(defaults)?;
         let lobby = self.lobby.as_mut().ok_or("lobby is not connected")?;
-        let manifest = nfm_content::manifest::Manifest::from_options(
+        let manifest = nfm_content::manifest::Manifest::pack_with_cars(
             &options,
             lobby.view().unwrap().players()?,
+            options.directory.as_deref(),
+            &lobby.shared_cars(),
         )?
         .encode()?;
         lobby.start(manifest)?;
         Ok(())
     }
-    pub fn edit_settings(&mut self, action: Action) -> Result<(), Box<dyn std::error::Error>> {
+    pub fn edit_settings(
+        &mut self,
+        action: Action,
+        library: &super::library::Library,
+    ) -> Result<(), Box<dyn std::error::Error>> {
         let Some(lobby) = self.lobby.as_mut().filter(|l| l.is_host()) else {
             return Ok(());
         };
         let view = lobby.view().unwrap();
-        let mut settings = view.settings;
+        let mut settings = view.settings.clone();
         match action {
-            Action::Previous => {
-                settings.stage = if settings.stage == 1 {
-                    32
-                } else {
-                    settings.stage - 1
-                }
+            Action::Previous | Action::Next => {
+                let current = settings
+                    .custom_stage
+                    .as_ref()
+                    .and_then(|key| library.stages.iter().position(|entry| &entry.key == key))
+                    .unwrap_or_else(|| usize::from(settings.stage - 1));
+                let count = library.stages.len();
+                let next = (current + if action == Action::Next { 1 } else { count - 1 }) % count;
+                settings.stage = u8::try_from(next.min(31) + 1)?;
+                settings.custom_stage = (next >= 32).then(|| library.stages[next].key.clone());
             }
-            Action::Next => settings.stage = settings.stage % 32 + 1,
             Action::Bots => settings.bots = (settings.bots + 1) % 7,
             Action::Laps => {
                 settings.laps = match settings.laps {
@@ -239,8 +294,45 @@ pub(super) fn poll(
     mut page: ResMut<Page>,
     status: Res<PreviewStatus>,
     scene: Option<Res<Scene>>,
+    mut library: ResMut<super::library::Library>,
 ) {
     if network.launch.is_some() {
+        if !network.installed {
+            let result = (|| -> Result<(), Box<dyn std::error::Error>> {
+                let launch = network.launch.as_ref().unwrap();
+                let options = nfm_content::manifest::Manifest::decode(
+                    &launch.manifest,
+                    launch.view.players()?,
+                )?
+                .local_options(None)?;
+                library.install_received(&options)?;
+                selection.stage = library
+                    .stages
+                    .iter()
+                    .position(|entry| entry.key == options.stage)
+                    .unwrap_or(0);
+                let slot = launch
+                    .view
+                    .members
+                    .iter()
+                    .position(|member| member.id == launch.local)
+                    .ok_or("missing lobby member")?;
+                let key = &options.cars[if options.cars.len() == 1 { 0 } else { slot }];
+                selection.car = library
+                    .cars
+                    .iter()
+                    .position(|entry| &entry.key == key)
+                    .unwrap_or(0);
+                Ok(())
+            })();
+            match result {
+                Ok(()) => network.installed = true,
+                Err(error) => {
+                    network.error = Some(error.to_string());
+                    return;
+                }
+            }
+        }
         if *page != Page::Starting
             && matches!(*status, PreviewStatus::Ready)
             && scene
@@ -257,7 +349,12 @@ pub(super) fn poll(
     let result = (|| {
         lobby.poll()?;
         if let Some(view) = lobby.view() {
-            let stage = usize::from(view.settings.stage - 1);
+            let stage = view
+                .settings
+                .custom_stage
+                .as_ref()
+                .and_then(|key| library.stages.iter().position(|entry| &entry.key == key))
+                .unwrap_or_else(|| usize::from(view.settings.stage - 1));
             if selection.stage != stage {
                 selection.stage = stage;
             }

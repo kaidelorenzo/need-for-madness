@@ -50,8 +50,12 @@ fn main() -> Result<(), Box<dyn Error>> {
         if let Some(selections) = server.selections() {
             let selected = options.with_players(&selections)?;
             let definition = selected.load(players)?;
-            let manifest =
-                nfm_content::manifest::Manifest::from_options(&selected, players)?.encode()?;
+            let manifest = nfm_content::manifest::Manifest::pack(
+                &selected,
+                players,
+                selected.directory.as_deref(),
+            )?
+            .encode()?;
             let mut fingerprint = String::with_capacity(64);
             for byte in definition.fingerprint() {
                 write!(&mut fingerprint, "{byte:02x}")?;

@@ -53,9 +53,12 @@ impl LocalAuthority {
                         if let Some(selections) = server.selections() {
                             let selected = options.with_players(&selections)?;
                             let definition = selected.load(players)?;
-                            let manifest =
-                                nfm_content::manifest::Manifest::from_options(&selected, players)?
-                                    .encode()?;
+                            let manifest = nfm_content::manifest::Manifest::pack(
+                                &selected,
+                                players,
+                                selected.directory.as_deref(),
+                            )?
+                            .encode()?;
                             server.publish_content((*definition).clone(), manifest)?;
                         }
                         std::thread::sleep(SERVER_POLL_INTERVAL);

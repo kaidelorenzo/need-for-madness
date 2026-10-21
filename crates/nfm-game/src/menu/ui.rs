@@ -14,6 +14,7 @@ pub(super) enum Label {
     Context,
     Hint,
     Mode,
+    Stats,
 }
 fn text(value: &str, size: f32, color: Color) -> impl Bundle {
     (
@@ -68,6 +69,7 @@ pub(super) fn spawn(mut commands: Commands) {
             .with_children(|panel| {
                 panel.spawn((Label::Context, text("CHOOSE A TRACK", 14.0, GOLD)));
                 panel.spawn((Label::Title, text("Loading preview...", 30.0, Color::WHITE)));
+                panel.spawn((Label::Stats, text("", 16.0, Color::WHITE)));
                 panel.spawn((StageTip, text("", 18.0, Color::srgb(0.9, 0.85, 0.65))));
                 panel.spawn((
                     Label::Hint,
@@ -88,8 +90,13 @@ pub(super) fn update(
     mut texts: Query<(&Label, &mut Text, &mut TextFont)>,
     network: Res<super::network::NetworkMenu>,
     mut tips: Query<&mut Text, (With<StageTip>, Without<Label>)>,
+    information: (
+        Res<super::campaign::Campaigns>,
+        Res<super::library::Library>,
+    ),
 ) {
     let (page, selection, status) = menu;
+    let (campaigns, library) = information;
     for mut tip in &mut tips {
         tip.set_if_neq(Text::new(if *page == Page::Tracks {
             super::tips::stage_tip(selection.stage)
@@ -98,6 +105,15 @@ pub(super) fn update(
         }));
     }
     for (label, mut value, mut font) in &mut texts {
+        if let Some(edition) = campaigns.reset {
+            let content = match label {
+                Label::Title => format!("Reset {} progress?", edition.label()),
+                Label::Hint => "Enter: reset this campaign | Esc: cancel".into(),
+                _ => String::new(),
+            };
+            value.set_if_neq(Text::new(content));
+            continue;
+        }
         if matches!(label, Label::Title) {
             let size = bevy::text::FontSize::Px(if *page == Page::Lobby { 18.0 } else { 30.0 });
             if font.font_size != size {
@@ -111,17 +127,16 @@ pub(super) fn update(
             continue;
         }
         let content = match label {
-            Label::Mode => {
-                if network.lobby.is_some() {
-                    network.choice.label().into()
-                } else {
-                    "SINGLE PLAYER".into()
-                }
+            Label::Stats if *page == Page::Cars => ratings(&library, selection.car),
+            Label::Stats => String::new(),
+            Label::Mode => mode_label(&campaigns, &network),
+            Label::Hint if campaigns.error.is_some() => {
+                format!("Progress save: {}", campaigns.error.as_deref().unwrap())
             }
             Label::Hint if network.error.is_some() => network.error.clone().unwrap(),
             Label::Title if matches!(*status, PreviewStatus::Loading) => {
                 if *page == Page::Cars {
-                    format!("{} - Loading preview...", CAR_LABELS[selection.car])
+                    format!("{} - Loading preview...", library.cars[selection.car].label)
                 } else {
                     format!("Track {} - Loading preview...", selection.stage + 1)
                 }
@@ -129,14 +144,22 @@ pub(super) fn update(
             Label::Title if matches!(*status, PreviewStatus::Failed(_)) => {
                 "Preview unavailable".into()
             }
-            Label::Title if *page == Page::Cars => CAR_LABELS[selection.car].into(),
+            Label::Title if *page == Page::Cars => library.cars[selection.car].label.clone(),
             Label::Title => scene
                 .as_ref()
                 .map_or_else(String::new, |scene| scene.title.clone()),
             Label::Context if *page == Page::Cars => {
-                format!("CHOOSE YOUR CAR   /   {} OF 16", selection.car + 1)
+                format!(
+                    "CHOOSE YOUR CAR   /   {} OF {}",
+                    selection.car + 1,
+                    library.cars.len()
+                )
             }
-            Label::Context => format!("CHOOSE A TRACK   /   {} OF 32", selection.stage + 1),
+            Label::Context => format!(
+                "CHOOSE A TRACK   /   {} OF {}",
+                selection.stage + 1,
+                library.stages.len()
+            ),
             Label::Hint if *page == Page::Starting => "Heading to the starting grid...".into(),
             Label::Hint if matches!(*status, PreviewStatus::Failed(_)) => {
                 let PreviewStatus::Failed(error) = &*status else {
@@ -172,6 +195,46 @@ pub(super) fn update(
     }
 }
 
+fn ratings(library: &super::library::Library, car: usize) -> String {
+    let r = nfm_content::ratings::Ratings::from_spec(
+        library.cars[car].spec.expect("validated car entry"),
+    );
+    format!(
+        "SPEED {:.0}   ACCELERATION {:.0}   HANDLING {:.0}\nSTUNTS {:.0}   STRENGTH {:.0}   ENDURANCE {:.0}  (ratings / 100)",
+        r.speed, r.acceleration, r.handling, r.stunts, r.strength, r.endurance
+    )
+}
+
+fn mode_label(
+    campaigns: &super::campaign::Campaigns,
+    network: &super::network::NetworkMenu,
+) -> String {
+    if network.lobby.is_some() {
+        return network.choice.label().into();
+    }
+    if let Some(edition) = campaigns.edition(network.choice) {
+        let campaign = network.choice.edition().is_some();
+        format!(
+            "{} {} | {}/{} stages cleared | {}",
+            if campaign {
+                "CAMPAIGN"
+            } else {
+                "FREEPLAY PRESET"
+            },
+            edition.label(),
+            campaigns.progress.completed(edition),
+            edition.len(),
+            if campaign {
+                "Delete: reset progress"
+            } else {
+                "F3: change preset"
+            }
+        )
+    } else {
+        "FREEPLAY | F3: random / NFM1 / NFM2 race presets".into()
+    }
+}
+
 fn lobby_text(
     page: Page,
     label: &Label,
@@ -179,8 +242,16 @@ fn lobby_text(
     scene: Option<&Scene>,
 ) -> Option<String> {
     use super::network::Choice;
+    if matches!(label, Label::Stats) {
+        return matches!(
+            page,
+            Page::Home | Page::Address | Page::Nickname | Page::Lobby
+        )
+        .then(String::new);
+    }
     let content = match page {
         Page::Home => match label {
+            Label::Stats => String::new(),
             Label::Mode => "MAIN MENU".into(),
             Label::Context => "CHOOSE HOW TO PLAY".into(),
             Label::Title => Choice::ALL
@@ -197,6 +268,7 @@ fn lobby_text(
             Label::Hint => "Up/Down: choose | Enter: continue | Esc: quit".into(),
         },
         Page::Address => match label {
+            Label::Stats => String::new(),
             Label::Mode => network.choice.label().into(),
             Label::Context => {
                 if network.choice.hosting() {
@@ -212,6 +284,7 @@ fn lobby_text(
                 .unwrap_or_else(|| "Type an address | Enter: connect | Esc: back".into()),
         },
         Page::Nickname => match label {
+            Label::Stats => String::new(),
             Label::Mode => "PLAYER IDENTITY".into(),
             Label::Context => "NICKNAME - EMPTY USES AN AUTOMATIC PLAYER NAME".into(),
             Label::Title => format!("{}|", network.nickname),
@@ -232,6 +305,7 @@ fn room_text(
     scene: Option<&Scene>,
 ) -> String {
     match label {
+        Label::Stats => String::new(),
         Label::Mode => network.choice.label().into(),
         Label::Context => network.lobby.as_ref().and_then(|l| l.view()).map_or_else(
             || {

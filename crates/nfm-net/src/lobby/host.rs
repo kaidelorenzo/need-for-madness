@@ -17,6 +17,7 @@ pub(super) struct Host {
     guests: Vec<Guest>,
     manifest: Option<Vec<u8>>,
     consumed: bool,
+    pub assets: std::collections::BTreeMap<String, String>,
 }
 impl Host {
     pub fn new(
@@ -44,6 +45,7 @@ impl Host {
             guests: Vec::new(),
             manifest: None,
             consumed: false,
+            assets: std::collections::BTreeMap::default(),
         })
     }
     fn changed(&mut self, invalidate: bool) {
@@ -57,12 +59,30 @@ impl Host {
             guest.dirty = true;
         }
     }
+    pub fn share_car(&mut self, key: String, source: String) -> Result<()> {
+        if self.manifest.is_some() {
+            return Err(Error::MatchChanged);
+        }
+        if !self.assets.contains_key(&key)
+            && (self.assets.len() >= 256
+                || self.assets.values().map(String::len).sum::<usize>() + source.len()
+                    > crate::protocol::MAX_MANIFEST_BYTES)
+        {
+            return Err(Error::InvalidManifest);
+        }
+        self.assets.insert(key, source);
+        Ok(())
+    }
     pub fn select(&mut self, selection: PlayerSelection, ready: bool) -> Result<()> {
         if self.manifest.is_some() {
             return Err(Error::MatchChanged);
         }
         let member = &mut self.view.members[0];
-        member.ready = ready && member.selection == selection;
+        member.ready = ready
+            && member.selection == selection
+            && selection.car.as_ref().is_none_or(|key| {
+                nfm_sim::catalog::CAR_NAMES.contains(&key.as_str()) || self.assets.contains_key(key)
+            });
         member.selection = selection;
         self.changed(false);
         Ok(())
@@ -176,6 +196,12 @@ impl Host {
                     });
                     self.changed(true);
                 }
+                Frame::Asset { key, source } if self.manifest.is_none() => {
+                    if super::shared_car_key(&source)? != key {
+                        return Err(Error::InvalidManifest);
+                    }
+                    self.share_car(key, source)?;
+                }
                 Frame::Change {
                     selection,
                     ready,
@@ -191,7 +217,11 @@ impl Host {
                         .ok_or(Error::MatchChanged)?;
                     member.ready = ready
                         && generation == self.view.generation
-                        && member.selection == selection;
+                        && member.selection == selection
+                        && selection.car.as_ref().is_none_or(|key| {
+                            nfm_sim::catalog::CAR_NAMES.contains(&key.as_str())
+                                || self.assets.contains_key(key)
+                        });
                     member.selection = selection;
                     self.changed(false);
                 }
@@ -204,7 +234,7 @@ impl Host {
                 }
                 Frame::Heartbeat => self.guests[index].dirty = true,
                 // Input sent before the commit may arrive after the host froze the roster.
-                Frame::Change { .. } if self.manifest.is_some() => {}
+                Frame::Change { .. } | Frame::Asset { .. } if self.manifest.is_some() => {}
                 _ => return Err(Error::Setup("unexpected lobby request")),
             }
         }

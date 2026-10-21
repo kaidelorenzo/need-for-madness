@@ -158,7 +158,22 @@ and opaque settings; it never decodes assets. The casual host loads the finalize
 content through Bevy before publishing it, then acknowledges that same definition
 through the join path. Both policies use
 `nfm-net::connection::Connection::agreement` to receive the final host settings. `nfm-content::manifest` validates portable keys before the Bevy
-adapter requests assets under the client's own source roots.
+adapter requests assets under the client's own source/cache roots.
+
+Campaign definitions, unlock rules, reproducible boss/rival presets and relative
+car ratings live in `nfm-content`. `menu::campaign` owns local progress persistence
+and the optional active campaign ticket; freeplay presets never create a ticket.
+`menu::library` discovers validated custom cars and track files and provides stable
+selection entries and asset paths. Stage strategies resolve to ordinary shared AI
+profiles before simulation, keeping physics free of campaign/menu logic.
+
+Content manifests optionally include bounded, hashed text sources. Lobby guests
+upload custom cars separately from input/player identity metadata; the host freezes
+and distributes the final package before race handoff. `nfm-content::manifest`
+validates sources and materializes them atomically in a content-addressed cache.
+Bevy registers cache readers before startup and resolves immutable per-package
+asset paths, including object model dependencies and built-in car handling.
+[Custom content](custom-content.md) documents the limits and supported formats.
 
 After selection, the immutable `RaceSettings` resource owns gameplay choices and
 the agreed human count; it contains no local asset root. Audio reads its stage
@@ -243,7 +258,11 @@ The observer does not change simulation state or consume its RNG. It derives
 impact sounds from damage changes rather than copying Java's render/audio
 callbacks. Available GGRS history is bounded; skipped intermediate boundaries
 can lose transient presentation events. Music and effects have independent local
-gain/mute settings and do not affect content fingerprints.
+gain/mute settings and do not affect content fingerprints. Engine/air recording changes
+crossfade over 80 ms and reuse a fading voice if the requested sample returns.
+Opponent engine loops have reduced gain for mix headroom. The stunt reward sound
+observes the settled landing award, including full-power stunts, and has a
+separate two-voice budget so ordinary impacts cannot consume its slots.
 
 `presentation::announcements` independently observes the same confirmed boundaries
 for local landed-trick names and opponent eliminations. It reads the solver's
@@ -571,7 +590,7 @@ view.
 
 ## UDP protocol
 
-`NFMR`, protocol version 39, precedes a Serde/Postcard payload. Discovery establishes
+`NFMR`, protocol version 40, precedes a Serde/Postcard payload. Discovery establishes
 content agreement, stable player slots, peer nonces, and endpoints. `Ggrs` packets
 carry addressed opaque message fragments. Authoritative `Inputs` proposals,
 `Receipt` decisions and `Clock` reports surround the canonical server stream.

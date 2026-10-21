@@ -49,7 +49,7 @@ fn shares_all_peers_invalidates_readiness_and_commits_the_same_roster() {
         pump(&mut host, &mut [&mut a, &mut b], |h, g| {
             g.iter().all(|g| g.view() == h.view()) && h.view().unwrap().members.len() == 3
         });
-        let mut settings = host.view().unwrap().settings;
+        let mut settings = host.view().unwrap().settings.clone();
         settings.stage = 26;
         host.settings(settings).unwrap();
         pump(&mut host, &mut [&mut a, &mut b], |h, g| {
@@ -84,7 +84,7 @@ fn shares_all_peers_invalidates_readiness_and_commits_the_same_roster() {
         );
         ready_all(&mut host, &mut [&mut a, &mut b]);
         // A ready roster must explicitly accept changed rules.
-        let mut settings = host.view().unwrap().settings;
+        let mut settings = host.view().unwrap().settings.clone();
         settings.bots = 1;
         host.settings(settings).unwrap();
         pump(&mut host, &mut [&mut a, &mut b], |h, g| {
@@ -162,5 +162,96 @@ fn parses_ipv4_ipv6_and_explicit_ports() {
     assert_eq!(parse_address("[::1]:7001").unwrap().port(), 7001);
     for bad in ["", "localhost", "127.0.0.1:0", "0.0.0.0"] {
         assert!(parse_address(bad).is_err());
+    }
+}
+
+#[test]
+fn guest_custom_cars_and_host_tracks_are_available_to_every_committed_peer() {
+    use nfm_content::{RaceOptions, manifest::Manifest};
+    for kind in [Kind::Authoritative, Kind::Casual] {
+        let root = tempfile::tempdir().unwrap();
+        std::fs::create_dir(root.path().join("tracks")).unwrap();
+        std::fs::write(
+            root.path().join("tracks/custom.txt"),
+            include_str!("../../../../assets/stages/3.txt"),
+        )
+        .unwrap();
+        let mut host = Lobby::host(
+            "127.0.0.1:0".parse().unwrap(),
+            kind,
+            Settings {
+                custom_stage: Some("tracks/custom.txt".into()),
+                ..Settings::default()
+            },
+            PlayerSelection::default(),
+        )
+        .unwrap();
+        let row = include_str!("../../../nfm-sim/tests/fixtures/custom_car.csv")
+            .lines()
+            .next()
+            .unwrap()
+            .split(',')
+            .collect::<Vec<_>>();
+        let source = format!(
+            "{}\nstat({})\nphysics({})",
+            include_str!("../../../../assets/models/2000tornados.rad"),
+            row[..5].join(","),
+            row[5..21].join(",")
+        );
+        let key = shared_car_key(&source).unwrap();
+        let mut guest = Lobby::join(
+            host.local_addr().unwrap(),
+            PlayerSelection {
+                car: Some(key.clone()),
+                ..Default::default()
+            },
+        )
+        .unwrap();
+        guest.share_car(source).unwrap();
+        pump(&mut host, &mut [&mut guest], |h, g| {
+            h.shared_cars().contains_key(&key) && g[0].view() == h.view()
+        });
+        ready_all(&mut host, &mut [&mut guest]);
+        let humans = PlayerCount::new(2).unwrap();
+        let options = RaceOptions {
+            stage: "tracks/custom.txt".into(),
+            directory: Some(root.path().to_owned()),
+            cars: vec!["2000tornados".into(), key],
+            ..Default::default()
+        };
+        let bundle =
+            Manifest::pack_with_cars(&options, humans, Some(root.path()), &host.shared_cars())
+                .unwrap()
+                .encode()
+                .unwrap();
+        host.start(bundle).unwrap();
+        let deadline = Instant::now() + Duration::from_secs(5);
+        let mut launches = Vec::new();
+        while launches.len() < 2 {
+            host.poll().unwrap();
+            guest.poll().unwrap();
+            for lobby in [&mut host, &mut guest] {
+                if let Some(launch) = lobby.take_launch().unwrap() {
+                    launches.push(launch);
+                }
+            }
+            assert!(Instant::now() < deadline);
+            thread::sleep(Duration::from_millis(1));
+        }
+        drop(root);
+        let cache = tempfile::tempdir().unwrap();
+        let hashes: Vec<_> = launches
+            .iter()
+            .map(|launch| {
+                Manifest::decode(&launch.manifest, humans)
+                    .unwrap()
+                    .materialize_in(cache.path())
+                    .unwrap()
+                    .load(humans)
+                    .unwrap()
+                    .fingerprint()
+            })
+            .collect();
+        assert_eq!(hashes[0], hashes[1]);
     }
 }

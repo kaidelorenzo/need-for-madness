@@ -1,0 +1,230 @@
+//! Stable menu entries for bundled content and a user-owned custom-content root.
+use super::Selection;
+use bevy::{asset::AssetPath, prelude::*};
+use nfm_sim::{catalog::CAR_NAMES, legacy_physics::CarSpec, player::PlayerSelection};
+use std::path::{Path, PathBuf};
+#[derive(Clone)]
+pub(super) struct Entry {
+    pub key: String,
+    pub label: String,
+    pub spec: Option<CarSpec>,
+    pub path: Option<AssetPath<'static>>,
+}
+#[derive(Resource)]
+pub(super) struct Library {
+    pub stages: Vec<Entry>,
+    pub cars: Vec<Entry>,
+    pub root: PathBuf,
+}
+impl Default for Library {
+    fn default() -> Self {
+        Self::new(None)
+    }
+}
+impl Library {
+    pub fn new(root: Option<&Path>) -> Self {
+        let root = root.map_or_else(
+            || {
+                nfm_content::user_data::data_dir()
+                    .unwrap_or_else(|_| std::env::temp_dir().join("need-for-madness"))
+                    .join("content")
+            },
+            Path::to_owned,
+        );
+        let mut result = Self {
+            stages: (1..=32)
+                .map(|stage| Entry {
+                    key: stage.to_string(),
+                    label: format!("Track {stage}"),
+                    spec: None,
+                    path: None,
+                })
+                .collect(),
+            cars: CAR_NAMES
+                .iter()
+                .enumerate()
+                .map(|(slot, &key)| Entry {
+                    key: key.into(),
+                    label: crate::content::CAR_LABELS[slot].into(),
+                    spec: Some(nfm_sim::car::BUILTIN_SPECS[slot]),
+                    path: None,
+                })
+                .collect(),
+            root,
+        };
+        for (folder, extension) in [("tracks", "txt"), ("cars", "rad")] {
+            let Ok(files) = std::fs::read_dir(result.root.join(folder)) else {
+                continue;
+            };
+            let mut paths: Vec<_> = files
+                .filter_map(Result::ok)
+                .filter(|file| file.file_type().is_ok_and(|kind| kind.is_file()))
+                .map(|file| file.path())
+                .filter(|path| path.extension().is_some_and(|ext| ext == extension))
+                .collect();
+            paths.sort();
+            for path in paths.into_iter().take(128) {
+                let Some(name) = path.file_name().and_then(|name| name.to_str()) else {
+                    continue;
+                };
+                let key = format!("{folder}/{name}");
+                let label = path.file_stem().unwrap().to_string_lossy().into_owned();
+                let spec = if extension == "rad" {
+                    match std::fs::read_to_string(&path)
+                        .map_err(|e| e.to_string())
+                        .and_then(|text| {
+                            nfm_sim::car::CarDefinition::custom(&text).map_err(|e| e.to_string())
+                        }) {
+                        Ok(car) => Some(car.spec()),
+                        Err(error) => {
+                            warn!(%error, file=%path.display(), "custom car skipped");
+                            continue;
+                        }
+                    }
+                } else {
+                    None
+                };
+                let entry = Entry {
+                    key,
+                    label,
+                    spec,
+                    path: None,
+                };
+                if extension == "rad" {
+                    result.cars.push(entry);
+                } else {
+                    result.stages.push(entry);
+                }
+            }
+        }
+        result
+    }
+    pub fn local_car_index(&self, key: &str) -> Option<usize> {
+        self.cars
+            .iter()
+            .position(|entry| entry.key == key)
+            .or_else(|| {
+                // Multiplayer uses a content-addressed key; restore the owner's
+                // original menu entry when returning to their local library.
+                self.cars
+                    .iter()
+                    .enumerate()
+                    .skip(16)
+                    .find_map(|(slot, entry)| {
+                        let source = std::fs::read_to_string(self.root.join(&entry.key)).ok()?;
+                        (nfm_net::lobby::shared_car_key(&source).ok()?.as_str() == key)
+                            .then_some(slot)
+                    })
+            })
+    }
+    pub fn stage_path(&self, index: usize) -> AssetPath<'static> {
+        if let Some(path) = &self.stages[index].path {
+            return path.clone();
+        }
+        let key = &self.stages[index].key;
+        if index < 32 {
+            format!("nfm://stages/{key}.txt").into()
+        } else {
+            AssetPath::from_path_buf(PathBuf::from(key)).with_source("custom")
+        }
+    }
+    pub fn car_path(&self, index: usize) -> AssetPath<'static> {
+        if let Some(path) = &self.cars[index].path {
+            return path.clone();
+        }
+        let key = &self.cars[index].key;
+        if index < 16 {
+            format!("nfm://models/{key}.rad").into()
+        } else {
+            AssetPath::from_path_buf(PathBuf::from(key)).with_source("custom")
+        }
+    }
+    pub fn player(&self, selection: Selection, defaults: &PlayerSelection) -> PlayerSelection {
+        PlayerSelection {
+            car: Some(self.cars[selection.car].key.clone()),
+            paint: selection.paint,
+            ..defaults.clone()
+        }
+    }
+    pub fn network_player(
+        &self,
+        selection: Selection,
+        defaults: &PlayerSelection,
+    ) -> Result<(PlayerSelection, Option<String>), Box<dyn std::error::Error>> {
+        let mut player = self.player(selection, defaults);
+        let source = if selection.car >= 16 {
+            let source = std::fs::read_to_string(self.root.join(&self.cars[selection.car].key))?;
+            player.car = Some(nfm_net::lobby::shared_car_key(&source)?);
+            Some(source)
+        } else {
+            None
+        };
+        Ok((player, source))
+    }
+    pub fn install_received(
+        &mut self,
+        options: &nfm_content::RaceOptions,
+    ) -> Result<(), Box<dyn std::error::Error>> {
+        let paths = crate::content::SelectionPaths::from_manifest(options);
+        if options.stage.parse::<u8>().is_err() && options.stage != "practice" {
+            let path = paths.stage.clone();
+            if let Some(entry) = self
+                .stages
+                .iter_mut()
+                .find(|entry| entry.key == options.stage)
+            {
+                entry.path = path;
+            } else {
+                self.stages.push(Entry {
+                    key: options.stage.clone(),
+                    label: "Shared track".into(),
+                    spec: None,
+                    path,
+                });
+            }
+        }
+        let catalog = options.directory.as_ref().map_or_else(
+            nfm_content::Catalog::embedded,
+            nfm_content::Catalog::directory,
+        );
+        for (slot, key) in options.cars.iter().enumerate() {
+            if !CAR_NAMES.contains(&key.as_str())
+                && !self.cars.iter().any(|entry| &entry.key == key)
+            {
+                self.cars.push(Entry {
+                    key: key.clone(),
+                    label: "Shared car".into(),
+                    spec: Some(catalog.car(key)?.spec()),
+                    path: paths.cars.get(slot).cloned(),
+                });
+            }
+        }
+        Ok(())
+    }
+    pub fn options(
+        &self,
+        selection: Selection,
+        defaults: &nfm_content::RaceOptions,
+    ) -> nfm_content::RaceOptions {
+        let mut options = Selection {
+            car: selection.car.min(15),
+            stage: 0,
+            ..selection
+        }
+        .options(defaults);
+        options.stage.clone_from(&self.stages[selection.stage].key);
+        options.cars[0].clone_from(&self.cars[selection.car].key);
+        if selection.car >= 16 || selection.stage >= 32 {
+            options.directory = Some(self.root.clone());
+        }
+        options
+    }
+    pub fn cycle(&self, selection: &mut Selection, page: super::Page, next: bool) {
+        let (index, count) = match page {
+            super::Page::Tracks => (&mut selection.stage, self.stages.len()),
+            super::Page::Cars => (&mut selection.car, self.cars.len()),
+            _ => return,
+        };
+        *index = (*index + if next { 1 } else { count - 1 }) % count;
+    }
+}

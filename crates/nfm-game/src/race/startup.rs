@@ -72,9 +72,10 @@ pub(super) fn begin(
     if let Some(lobby) = prepared.as_mut().and_then(|p| p.0.take()) {
         let result = (|| -> Result<(), Box<dyn Error>> {
             let humans = lobby.view.players()?;
-            let options = nfm_content::manifest::Manifest::decode(&lobby.manifest, humans)?
+            let mut options = nfm_content::manifest::Manifest::decode(&lobby.manifest, humans)?
                 .local_options(launch.assets.clone())?;
             let paths = SelectionPaths::from_manifest(&options);
+            options.directory = None;
             commands.insert_resource(RaceAssets::request(&assets, &paths));
             commands.insert_resource(RaceSettings { options, humans });
             commands.insert_resource(Startup::Loading(PendingSession::Lobby(Box::new(lobby))));
@@ -188,11 +189,8 @@ fn receive(
             .ok_or("only a host collects player selections")?
             .with_players(&players)?;
         let humans = PlayerCount::new(players.len())?;
-        let manifest = nfm_content::manifest::Manifest::from_selection(
-            &options,
-            humans,
-            launch.assets.as_deref(),
-        )?;
+        let manifest =
+            nfm_content::manifest::Manifest::pack(&options, humans, launch.assets.as_deref())?;
         let bytes = manifest.encode()?;
         (manifest, humans, Some(bytes))
     } else {
@@ -215,8 +213,8 @@ fn receive(
         )
     };
     let mut options = manifest.local_options(launch.assets.clone())?;
-    options.directory = None;
     let paths = SelectionPaths::from_manifest(&options);
+    options.directory = None;
     commands.insert_resource(RaceSettings { options, humans });
     commands.insert_resource(RaceAssets::request(assets, &paths));
     let Startup::Receiving(connection) = std::mem::replace(startup, Startup::Complete) else {

@@ -16,7 +16,6 @@ use bevy::{
     tasks::{AsyncComputeTaskPool, Task, futures::check_ready},
 };
 use nfm_sim::{
-    catalog::CAR_NAMES,
     race::{CarSnapshot, PlayerId, Simulation, Track},
     roster::PlayerCount,
 };
@@ -24,11 +23,14 @@ use nfm_sim::{
 #[derive(Resource)]
 pub(super) struct PreloadedCars(Vec<Handle<CarAsset>>);
 
-pub(super) fn preload_cars(mut commands: Commands, server: Res<AssetServer>) {
+pub(super) fn preload_cars(
+    mut commands: Commands,
+    server: Res<AssetServer>,
+    library: Res<super::library::Library>,
+) {
     commands.insert_resource(PreloadedCars(
-        CAR_NAMES
-            .iter()
-            .map(|name| server.load(format!("nfm://models/{name}.rad")))
+        (0..library.cars.len())
+            .map(|index| server.load(library.car_path(index)))
             .collect(),
     ));
 }
@@ -97,8 +99,13 @@ pub(super) fn request(
     scene: Option<Res<Scene>>,
     pending: Option<Res<Pending>>,
     mut status: ResMut<PreviewStatus>,
+    library: Res<super::library::Library>,
 ) {
     if !selection.is_changed() {
+        return;
+    }
+    if selection.stage >= library.stages.len() || selection.car >= library.cars.len() {
+        *status = PreviewStatus::Failed("Unknown track or car".into());
         return;
     }
     if let Some(scene) = &scene {
@@ -129,13 +136,10 @@ pub(super) fn request(
             .as_ref()
             .filter(|scene| scene.selection.stage == selection.stage)
             .map_or_else(
-                || server.load(format!("nfm://stages/{}.txt", selection.stage + 1)),
+                || server.load(library.stage_path(selection.stage)),
                 |scene| scene.stage_asset.clone(),
             ),
-        car: server.load(format!(
-            "nfm://models/{}.rad",
-            nfm_sim::catalog::CAR_NAMES[selection.car]
-        )),
+        car: server.load(library.car_path(selection.car)),
     });
     *status = PreviewStatus::Loading;
 }
@@ -321,6 +325,7 @@ pub(super) struct LineupRender<'w> {
     meshes: ResMut<'w, Assets<Mesh>>,
     materials: ResMut<'w, Assets<StandardMaterial>>,
     car_assets: ResMut<'w, presentation::CarRenderAssets>,
+    library: Res<'w, super::library::Library>,
 }
 pub(super) fn spawn_lineup(
     page: Res<super::Page>,
@@ -345,10 +350,13 @@ pub(super) fn spawn_lineup(
         .cars
         .iter()
         .map(|key| {
-            CAR_NAMES
+            render
+                .library
+                .cars
                 .iter()
-                .position(|name| *name == key)
-                .and_then(|index| cars.get(&preloaded.0[index]))
+                .position(|entry| &entry.key == key)
+                .and_then(|index| preloaded.0.get(index))
+                .and_then(|handle| cars.get(handle))
                 .map(|car| car.0.clone())
         })
         .collect::<Option<Vec<_>>>();

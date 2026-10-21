@@ -95,6 +95,7 @@ struct ContinuousVoice {
     player: u8,
     sample: String,
     spatial: bool,
+    gain: f32,
 }
 #[derive(Clone, Copy, PartialEq, Eq)]
 enum Layer {
@@ -109,6 +110,8 @@ fn audio_position(car: &CarSnapshot) -> Vec3 {
 }
 #[derive(Component)]
 struct OneShot;
+#[derive(Component)]
+struct ImportantVoice;
 
 fn local_player(race: &Race) -> Option<usize> {
     race.mode.player()
@@ -152,13 +155,26 @@ fn loop_samples(car: &CarSnapshot, bank: u8, max_speed: f32) -> [Option<String>;
     let surface = (!car.physics.wtouch && speed > 20.0).then(|| "air0.wav".to_owned());
     [Some(format!("{bank}{rev}.wav")), surface]
 }
+type ContinuousVoices<'w, 's> = Query<
+    'w,
+    's,
+    (
+        Entity,
+        &'static mut ContinuousVoice,
+        &'static mut Transform,
+        Option<&'static mut AudioSink>,
+        Option<&'static mut SpatialAudioSink>,
+    ),
+>;
+
 fn continuous(
     mut commands: Commands,
     race: Option<Res<Race>>,
     camera: Res<CameraSettings>,
     settings: Option<Res<RaceSettings>>,
     sounds: Res<Sounds>,
-    mut voices: Query<(Entity, &ContinuousVoice, &mut Transform)>,
+    time: Res<Time>,
+    mut voices: ContinuousVoices,
 ) {
     let mut desired = race
         .as_ref()
@@ -168,25 +184,45 @@ fn continuous(
             desired_loops(race, &settings.options.cars, camera.spectated_player)
         })
         .unwrap_or_default();
-    for (entity, voice, mut transform) in &mut voices {
+    // Crossfade original rev recordings instead of repeatedly cutting a loop at
+    // speed-band boundaries. A returning sample reuses its still-fading voice.
+    let fade = (time.delta_secs() / 0.08).min(1.0);
+    for (entity, mut voice, mut transform, regular, spatial) in &mut voices {
         let wanted = desired.iter_mut().find(|wanted| {
-            wanted.player == voice.player && wanted.layer == voice.layer && !wanted.retained
+            wanted.player == voice.player
+                && wanted.layer == voice.layer
+                && wanted.sample == voice.sample
+                && wanted.spatial == voice.spatial
+                && !wanted.retained
         });
-        if let Some(wanted) =
-            wanted.filter(|wanted| wanted.sample == voice.sample && wanted.spatial == voice.spatial)
-        {
+        let target = if let Some(wanted) = wanted {
             wanted.retained = true;
             transform.translation = wanted.position;
+            1.0
         } else {
+            0.0
+        };
+        voice.gain = approach_gain(voice.gain, target, fade);
+        if target == 0.0 && voice.gain == 0.0 {
             commands.entity(entity).despawn();
+            continue;
+        }
+        let volume =
+            Volume::Linear(sounds.volume * voice.gain * if voice.spatial { 0.25 } else { 1.0 });
+        if let Some(mut sink) = regular {
+            sink.set_volume(volume);
+        }
+        if let Some(mut sink) = spatial {
+            sink.set_volume(volume);
         }
     }
     for wanted in desired.into_iter().filter(|wanted| !wanted.retained) {
-        let settings = if wanted.spatial {
+        let mut settings = if wanted.spatial {
             sounds.spatial_settings(true)
         } else {
             sounds.settings(true)
         };
+        settings.volume = Volume::Linear(0.0);
         commands.spawn((
             EffectVoice,
             ContinuousVoice {
@@ -194,11 +230,20 @@ fn continuous(
                 player: wanted.player,
                 sample: wanted.sample.clone(),
                 spatial: wanted.spatial,
+                gain: 0.0,
             },
             AudioPlayer(sounds.handles[&wanted.sample].clone()),
             settings,
             Transform::from_translation(wanted.position),
         ));
+    }
+}
+
+fn approach_gain(current: f32, target: f32, step: f32) -> f32 {
+    if target > current {
+        (current + step).min(target)
+    } else {
+        (current - step).max(target)
     }
 }
 
@@ -307,7 +352,18 @@ impl EventObserver {
             if car.progress.repair.repairs > old.progress.repair.repairs {
                 samples.push("carfixed.wav");
             }
-            if car.physics.power - old.physics.power > 1.0 {
+            // A landed stunt can earn a reserve at maximum power, so a power
+            // delta misses valid rewards. Observe the settled award boundary.
+            if car.physics.trcnt == 10
+                && old.physics.trcnt != 10
+                && (car.physics.travxy.abs() > 90.0
+                    || car.physics.travzy.abs() > 90.0
+                    || car.physics.travxz.abs() > 90.0
+                    || car.physics.rtab
+                    || car.physics.ftab
+                    || car.physics.btab
+                    || car.physics.surfer)
+            {
                 samples.push("powerup.wav");
             }
             if car.physics.dest && !old.physics.dest {
@@ -403,12 +459,15 @@ fn events(
     camera: Res<CameraSettings>,
     sounds: Res<Sounds>,
     mut observer: ResMut<EventObserver>,
-    voices: Query<Entity, With<OneShot>>,
+    voices: Query<(Entity, Has<ImportantVoice>), With<OneShot>>,
 ) {
     let Some(race) = race.filter(|race| race.error.is_none()) else {
         return;
     };
-    let mut budget = 8_usize.saturating_sub(voices.iter().count());
+    let mut budget =
+        8_usize.saturating_sub(voices.iter().filter(|(_, important)| !important).count());
+    let mut important_budget =
+        2_usize.saturating_sub(voices.iter().filter(|(_, important)| *important).count());
     let start_label = race.start_label();
     if observer.start_label != start_label {
         observer.start_label.clone_from(&start_label);
@@ -416,12 +475,7 @@ fn events(
             && budget > 0
         {
             budget -= 1;
-            commands.spawn((
-                EffectVoice,
-                OneShot,
-                AudioPlayer(sounds.handles[sample].clone()),
-                sounds.settings(false),
-            ));
+            spawn_local(&mut commands, &sounds, sample, false);
         }
     }
     let Some(player) = local_player(&race) else {
@@ -441,25 +495,27 @@ fn events(
         let frame = snapshot.frame;
         let cars = &snapshot.cars;
         if observer.begin_round(snapshot.race.restart.round) {
-            for voice in &voices {
+            for (voice, _) in &voices {
                 commands.entity(voice).despawn();
             }
             *budget = 8;
+            important_budget = 2;
         }
         let Some(car) = cars.get(player) else {
             return;
         };
         for sample in observer.observe(frame, car, race.definition.tick_hz()) {
-            if *budget == 0 {
-                break;
+            let important = sample == "powerup.wav";
+            let available = if important {
+                &mut important_budget
+            } else {
+                &mut *budget
+            };
+            if *available == 0 {
+                continue;
             }
-            *budget -= 1;
-            commands.spawn((
-                EffectVoice,
-                OneShot,
-                AudioPlayer(sounds.handles[sample].clone()),
-                sounds.settings(false),
-            ));
+            *available -= 1;
+            spawn_local(&mut commands, &sounds, sample, important);
         }
         let local_position = audio_position(
             cars.get(race.viewed_player(camera.spectated_player))
@@ -499,6 +555,18 @@ fn events(
                 emit(&snapshot, &mut budget);
             }
         }
+    }
+}
+
+fn spawn_local(commands: &mut Commands, sounds: &Sounds, sample: &str, important: bool) {
+    let mut voice = commands.spawn((
+        EffectVoice,
+        OneShot,
+        AudioPlayer(sounds.handles[sample].clone()),
+        sounds.settings(false),
+    ));
+    if important {
+        voice.insert(ImportantVoice);
     }
 }
 
@@ -649,6 +717,8 @@ mod tests {
         car.progress.next_checkpoint += 1;
         car.progress.repair.repairs += 1;
         car.physics.power += 10.0;
+        car.physics.trcnt = 10;
+        car.physics.travzy = 360.0;
         car.physics.hitmag += 200;
         car.physics.dest = true;
         assert_eq!(
@@ -664,6 +734,77 @@ mod tests {
         assert_eq!(observer.observe(1, &car, 60), [] as [&str; 0]);
         assert_eq!(observer.observe(0, &car, 60), [] as [&str; 0]);
         assert_eq!(observer.observe(2, &car, 60), [] as [&str; 0]);
+    }
+    #[test]
+    fn full_power_stunts_play_the_reward_once_and_engine_fades_are_time_based() {
+        let mut observer = EventObserver::default();
+        let mut car = car();
+        car.physics.power = 98.0;
+        observer.observe(0, &car, 120);
+        car.physics.trcnt = 10;
+        car.physics.travzy = 360.0;
+        assert_eq!(observer.observe(1, &car, 120), ["powerup.wav"]);
+        assert_eq!(observer.observe(2, &car, 120), [] as [&str; 0]);
+        for hz in [30_u16, 60, 120, 240] {
+            let mut gain = 0.0;
+            for _ in 0..hz {
+                gain = approach_gain(gain, 1.0, 1.0 / (f32::from(hz) * 0.08));
+            }
+            assert_eq!(gain, 1.0);
+            for _ in 0..hz {
+                gain = approach_gain(gain, 0.0, 1.0 / (f32::from(hz) * 0.08));
+            }
+            assert_eq!(gain, 0.0);
+        }
+    }
+    #[test]
+    fn busy_impact_voices_do_not_suppress_the_full_power_stunt_sound() {
+        use bevy::ecs::system::RunSystemOnce;
+        let definition = nfm_sim::definition::RaceDefinition::practice(
+            nfm_sim::roster::PlayerCount::new(1).unwrap(),
+        );
+        let simulation = Simulation::from_definition(&definition);
+        let mut before = simulation.snapshot();
+        before.cars[0].physics.power = 98.0;
+        let mut after = before.clone();
+        after.frame = 1;
+        after.cars[0].physics.trcnt = 10;
+        after.cars[0].physics.travzy = 360.0;
+        let mut world = World::new();
+        world.insert_resource(Race {
+            mode: Mode::Offline(Box::new(simulation)),
+            previous: before,
+            current: after,
+            definition: definition.into(),
+            error: None,
+            start: crate::race::StartSequence::Running,
+        });
+        world.init_resource::<CameraSettings>();
+        world.init_resource::<EventObserver>();
+        world.insert_resource(Sounds {
+            handles: BTreeMap::from([("powerup.wav".into(), Handle::default())]),
+            volume: 0.7,
+            muted: false,
+        });
+        for _ in 0..8 {
+            world.spawn((EffectVoice, OneShot));
+        }
+        world.run_system_once(events).unwrap();
+        world.run_system_once(events).unwrap();
+        assert_eq!(
+            world
+                .query_filtered::<Entity, With<ImportantVoice>>()
+                .iter(&world)
+                .count(),
+            1
+        );
+        assert_eq!(
+            world
+                .query_filtered::<Entity, With<OneShot>>()
+                .iter(&world)
+                .count(),
+            9
+        );
     }
     #[test]
     fn collision_cooldown_uses_simulation_time() {

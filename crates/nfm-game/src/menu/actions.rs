@@ -12,27 +12,43 @@ pub(super) struct Control<'w> {
     plan: Option<Res<'w, LaunchPlan>>,
     exit: MessageWriter<'w, AppExit>,
     network: ResMut<'w, network::NetworkMenu>,
+    campaigns: ResMut<'w, super::campaign::Campaigns>,
+    library: Res<'w, super::library::Library>,
 }
 impl Control<'_> {
     fn cycle(&mut self, page: Page, selection: &mut Selection, next: bool) -> Result<()> {
         match page {
             Page::Home => self.network.cycle(next),
             Page::Tracks | Page::Cars => {
-                selection.cycle(page, next);
+                self.campaigns
+                    .cycle(self.network.choice, selection, page, next, &self.library);
                 if page == Page::Cars {
-                    self.network.select(selection, &self.player.0, false)?;
+                    self.network
+                        .select(selection, &self.player.0, false, &self.library)?;
                 }
             }
             Page::Lobby => {
-                self.network
-                    .edit_settings(if next { Action::Next } else { Action::Previous })?;
+                self.network.edit_settings(
+                    if next { Action::Next } else { Action::Previous },
+                    &self.library,
+                )?;
                 if let Some(view) = self
                     .network
                     .lobby
                     .as_ref()
                     .and_then(nfm_net::lobby::Lobby::view)
                 {
-                    let stage = usize::from(view.settings.stage - 1);
+                    let stage = view
+                        .settings
+                        .custom_stage
+                        .as_ref()
+                        .and_then(|key| {
+                            self.library
+                                .stages
+                                .iter()
+                                .position(|entry| &entry.key == key)
+                        })
+                        .unwrap_or_else(|| usize::from(view.settings.stage - 1));
                     if selection.stage != stage {
                         selection.stage = stage;
                     }
@@ -67,13 +83,14 @@ impl Control<'_> {
     fn confirm(
         &mut self,
         page: &mut Page,
-        selection: &Selection,
+        selection: &mut Selection,
         preview_ready: bool,
         commands: &mut Commands,
     ) -> Result<()> {
         match *page {
             Page::Home => {
-                if self.network.choice == network::Choice::SinglePlayer {
+                if self.network.choice.single_player() {
+                    self.campaigns.begin(self.network.choice, selection);
                     *page = Page::Tracks;
                 } else {
                     self.network.address.clear();
@@ -86,7 +103,8 @@ impl Control<'_> {
                     .launch
                     .selection()
                     .ok_or("missing menu defaults")?;
-                self.network.connect(selection, &self.player.0, defaults)?;
+                self.network
+                    .connect(selection, &self.player.0, defaults, &self.library)?;
                 *page = Page::Lobby;
             }
             Page::Cars if self.network.lobby.is_some() => {
@@ -105,9 +123,9 @@ impl Control<'_> {
                     page,
                     commands,
                     LaunchPlan(
-                        selection
-                            .options(defaults)
-                            .with_players(&[selection.player(&self.player.0)])?,
+                        self.campaigns
+                            .options(self.network.choice, selection, defaults, &self.library)?
+                            .with_players(&[self.library.player(*selection, &self.player.0)])?,
                         PlayerCount::new(1)?,
                         0,
                     ),
@@ -149,7 +167,8 @@ impl Control<'_> {
     }
     fn toggle_ready(&mut self, selection: &Selection) -> Result<()> {
         let ready = !self.network.ready();
-        self.network.select(selection, &self.player.0, ready)
+        self.network
+            .select(selection, &self.player.0, ready, &self.library)
     }
     fn save_nickname(&mut self, page: &mut Page, selection: &Selection) -> Result<()> {
         let nickname = self.network.nickname.trim();
@@ -157,7 +176,8 @@ impl Control<'_> {
             return Err("Nickname must be at most 24 characters".into());
         }
         self.player.0.nickname = (!nickname.is_empty()).then(|| nickname.to_owned());
-        self.network.select(selection, &self.player.0, false)?;
+        self.network
+            .select(selection, &self.player.0, false, &self.library)?;
         *page = self.network.nickname_parent;
         Ok(())
     }
@@ -189,7 +209,12 @@ impl Control<'_> {
     }
     fn finish_launch(&mut self, selection: &Selection, commands: &mut Commands) -> Result<()> {
         let options = self.plan.as_ref().ok_or("missing launch plan")?.0.clone();
-        self.player.0 = selection.player(&self.player.0);
+        self.player.0 = self.library.player(*selection, &self.player.0);
+        if let Some(edition) = self.network.choice.edition() {
+            commands.insert_resource(super::campaign::active(edition, selection.stage + 1));
+        } else {
+            commands.remove_resource::<super::campaign::Active>();
+        }
         commands.insert_resource(crate::content::SelectionPaths::from_manifest(&options));
         if let Some(launch) = self.network.launch.take() {
             network::launch(launch, options, commands, &mut self.launch)?;
@@ -213,6 +238,9 @@ pub(super) fn apply(
         if *page == Page::Starting && action != Action::Launch {
             continue;
         }
+        if control.campaigns.reset.is_some() && !matches!(action, Action::Confirm | Action::Back) {
+            continue;
+        }
         control.network.error = None;
         let preview_ready = matches!(*status, PreviewStatus::Ready)
             && scene.as_ref().is_some_and(|s| s.selection == *selection);
@@ -224,9 +252,20 @@ pub(super) fn apply(
                     selection.set_if_neq(next);
                     result?;
                 }
-                Action::Back => control.back(&mut page),
+                Action::Back => {
+                    if control.campaigns.reset.take().is_none() {
+                        control.back(&mut page);
+                    }
+                }
                 Action::Confirm => {
-                    control.confirm(&mut page, &selection, preview_ready, &mut commands)?;
+                    if control.campaigns.reset.is_some() {
+                        control.campaigns.reset_confirmed();
+                        control
+                            .campaigns
+                            .begin(control.network.choice, &mut selection);
+                    } else {
+                        control.confirm(&mut page, &mut selection, preview_ready, &mut commands)?;
+                    }
                 }
                 Action::SelectCar if matches!(*page, Page::Tracks | Page::Lobby) => {
                     *page = Page::Cars;
@@ -239,14 +278,34 @@ pub(super) fn apply(
                 }
                 Action::Paint if *page == Page::Cars => {
                     selection.cycle_paint();
-                    control
-                        .network
-                        .select(&selection, &control.player.0, false)?;
+                    control.network.select(
+                        &selection,
+                        &control.player.0,
+                        false,
+                        &control.library,
+                    )?;
                 }
                 Action::Bots | Action::Laps | Action::Capacity if *page == Page::Lobby => {
-                    control.network.edit_settings(action)?;
+                    control.network.edit_settings(action, &control.library)?;
                 }
                 Action::Ready if *page == Page::Lobby => control.toggle_ready(&selection)?,
+                Action::ResetProgress if matches!(*page, Page::Tracks | Page::Cars) => {
+                    control.campaigns.reset = control.network.choice.edition();
+                }
+                Action::Preset
+                    if *page == Page::Tracks
+                        && control.network.choice == network::Choice::Freeplay =>
+                {
+                    use nfm_content::campaign::Edition;
+                    control.campaigns.preset = match control.campaigns.preset {
+                        None => Some(Edition::Nfm1),
+                        Some(Edition::Nfm1) => Some(Edition::Nfm2),
+                        Some(Edition::Nfm2) => None,
+                    };
+                    if let Some(edition) = control.campaigns.preset {
+                        selection.stage = edition.stage(0).unwrap() - 1;
+                    }
+                }
                 Action::NetworkStart => control.network_start(&mut page, &mut commands)?,
                 Action::Launch if *page == Page::Starting => {
                     control.finish_launch(&selection, &mut commands)?;

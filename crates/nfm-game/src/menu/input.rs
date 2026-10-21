@@ -170,6 +170,12 @@ fn shortcut(devices: &Devices, editing: bool) -> Option<Action> {
         return None;
     }
     [
+        (
+            KeyCode::Delete,
+            Some(GamepadButton::LeftThumb),
+            Action::ResetProgress,
+        ),
+        (KeyCode::F3, Some(GamepadButton::Select), Action::Preset),
         (KeyCode::KeyC, Some(GamepadButton::West), Action::SelectCar),
         (KeyCode::KeyR, Some(GamepadButton::North), Action::Ready),
         (KeyCode::KeyB, None, Action::Bots),

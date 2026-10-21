@@ -95,10 +95,12 @@ impl AssetLoader for CarLoader {
         reader.read_to_end(&mut bytes).await?;
         let source = String::from_utf8(bytes)?;
         let path = context.path();
-        let builtin = (path.source() == &bevy::asset::io::AssetSourceId::from("nfm"))
-            .then(|| path.path().file_stem().and_then(|name| name.to_str()))
-            .flatten()
-            .and_then(|name| CAR_NAMES.iter().position(|&car| car == name));
+        let builtin = (["nfm", "received-builtins"]
+            .iter()
+            .any(|source| path.source() == &bevy::asset::io::AssetSourceId::from(*source)))
+        .then(|| path.path().file_stem().and_then(|name| name.to_str()))
+        .flatten()
+        .and_then(|name| CAR_NAMES.iter().position(|&car| car == name));
         let car = if let Some(index) = builtin {
             CarDefinition::from_rad(&source, BUILTIN_SPECS[index])?
         } else {
@@ -135,9 +137,21 @@ impl AssetLoader for StageLoader {
                     line: 0,
                     message: "stage object ID outside 10..77",
                 })?;
-            let bytes = context
-                .read_asset_bytes(format!("nfm://models/{name}.rad"))
-                .await?;
+            let dependency =
+                if context.path().source() == &bevy::asset::io::AssetSourceId::from("received") {
+                    let namespace = context
+                        .path()
+                        .path()
+                        .components()
+                        .next()
+                        .ok_or_else(|| std::io::Error::other("missing content namespace"))?
+                        .as_os_str()
+                        .to_string_lossy();
+                    format!("received://{namespace}/models/{name}.rad")
+                } else {
+                    format!("nfm://models/{name}.rad")
+                };
+            let bytes = context.read_asset_bytes(dependency).await?;
             let model = Arc::new(Model::parse_object(&String::from_utf8(bytes)?)?);
             let object = ObjectAsset { model };
             models.insert(id, object.model.clone());
@@ -171,7 +185,46 @@ pub(super) struct SelectionPaths {
 impl SelectionPaths {
     /// Settings have already been validated by the content manifest boundary.
     pub fn from_manifest(options: &RaceOptions) -> Self {
-        let shared = |key: &str| AssetPath::from_path_buf(PathBuf::from(key)).with_source("shared");
+        if let Some(namespace) = options.directory.as_ref().and_then(|directory| {
+            directory
+                .strip_prefix(nfm_content::user_data::cache_dir().ok()?)
+                .ok()
+                .map(Path::to_owned)
+        }) {
+            let path = |key: &str, builtin| {
+                AssetPath::from_path_buf(namespace.join(key)).with_source(if builtin {
+                    "received-builtins"
+                } else {
+                    "received"
+                })
+            };
+            return Self {
+                stage: if options.stage == "practice" {
+                    None
+                } else {
+                    Some(path(
+                        &if options.stage.parse::<u8>().is_ok() {
+                            format!("stages/{}.txt", options.stage)
+                        } else {
+                            options.stage.clone()
+                        },
+                        false,
+                    ))
+                },
+                cars: options
+                    .cars
+                    .iter()
+                    .map(|key| {
+                        if CAR_NAMES.contains(&key.as_str()) {
+                            path(&format!("models/{key}.rad"), true)
+                        } else {
+                            path(key, false)
+                        }
+                    })
+                    .collect(),
+            };
+        }
+        let shared = |key: &str| AssetPath::from_path_buf(PathBuf::from(key)).with_source("custom");
         let stage = if options.stage == "practice" {
             None
         } else if options.stage.parse::<u8>().is_ok() {
@@ -288,20 +341,39 @@ impl Plugin for ContentSourcesPlugin {
                 "shared",
                 AssetSourceBuilder::new(move || Box::new(FileAssetReader::new(shared.clone()))),
             );
-            let directory = directory.clone();
+        }
+        let root = Dir::default();
+        for (path, embedded) in nfm_content::bundled_sources() {
+            let text = self
+                .directory
+                .as_ref()
+                .and_then(|directory| std::fs::read_to_string(directory.join(path)).ok())
+                .unwrap_or_else(|| embedded.to_owned());
+            root.insert_asset_text(Path::new(path), &text);
+        }
+        app.register_asset_source(
+            "nfm",
+            AssetSourceBuilder::new(move || Box::new(MemoryAssetReader { root: root.clone() })),
+        );
+        let custom = self.directory.clone().or_else(|| {
+            nfm_content::user_data::data_dir()
+                .ok()
+                .map(|root| root.join("content"))
+        });
+        if let Some(custom) = custom {
             app.register_asset_source(
-                "nfm",
-                AssetSourceBuilder::new(move || Box::new(FileAssetReader::new(directory.clone()))),
+                "custom",
+                AssetSourceBuilder::new(move || Box::new(FileAssetReader::new(custom.clone()))),
             );
-        } else {
-            let root = Dir::default();
-            for (path, source) in nfm_content::bundled_sources() {
-                root.insert_asset_text(Path::new(path), source);
+        }
+        if let Ok(cache) = nfm_content::user_data::cache_dir() {
+            for source in ["received", "received-builtins"] {
+                let cache = cache.clone();
+                app.register_asset_source(
+                    source,
+                    AssetSourceBuilder::new(move || Box::new(FileAssetReader::new(cache.clone()))),
+                );
             }
-            app.register_asset_source(
-                "nfm",
-                AssetSourceBuilder::new(move || Box::new(MemoryAssetReader { root: root.clone() })),
-            );
         }
         for (name, directory) in &self.files {
             let directory = directory.clone();

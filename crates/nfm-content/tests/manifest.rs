@@ -96,3 +96,86 @@ fn invalid_remote_settings_are_rejected_before_content_io() {
     assert!(Manifest::decode(&vec![b' '; nfm_content::manifest::MAX_BYTES + 1], humans).is_err());
     assert!(Manifest::decode(&[255], humans).is_err());
 }
+
+#[test]
+fn custom_bundle_loads_identically_without_the_hosts_files() {
+    let host = tempfile::tempdir().unwrap();
+    std::fs::create_dir_all(host.path().join("cars")).unwrap();
+    std::fs::create_dir_all(host.path().join("tracks")).unwrap();
+    let row = include_str!("../../nfm-sim/tests/fixtures/custom_car.csv")
+        .lines()
+        .next()
+        .unwrap()
+        .split(',')
+        .collect::<Vec<_>>();
+    let car = format!(
+        "{}\nstat({})\nphysics({})",
+        include_str!("../../../assets/models/2000tornados.rad"),
+        row[..5].join(","),
+        row[5..21].join(",")
+    );
+    std::fs::write(host.path().join("cars/custom.rad"), car).unwrap();
+    std::fs::write(
+        host.path().join("tracks/custom.txt"),
+        include_str!("../../../assets/stages/3.txt"),
+    )
+    .unwrap();
+    let options = RaceOptions {
+        stage: "tracks/custom.txt".into(),
+        cars: vec!["cars/custom.rad".into()],
+        directory: Some(host.path().to_owned()),
+        ..Default::default()
+    };
+    let humans = PlayerCount::new(1).unwrap();
+    let expected = options.load(humans).unwrap().fingerprint();
+    let bytes = Manifest::pack(&options, humans, options.directory.as_deref())
+        .unwrap()
+        .encode()
+        .unwrap();
+    assert!(bytes.len() < nfm_content::manifest::MAX_BYTES);
+    drop(host);
+    let cache = tempfile::tempdir().unwrap();
+    let remote = Manifest::decode(&bytes, humans)
+        .unwrap()
+        .materialize_in(cache.path())
+        .unwrap();
+    assert_eq!(remote.load(humans).unwrap().fingerprint(), expected);
+    let text = String::from_utf8(bytes).unwrap();
+    let mut value: toml::Value = toml::from_str(&text).unwrap();
+    let source = value
+        .get_mut("sources")
+        .unwrap()
+        .as_table_mut()
+        .unwrap()
+        .iter_mut()
+        .next()
+        .unwrap()
+        .1;
+    source["text"] = toml::Value::String("corrupted".into());
+    assert!(Manifest::decode(toml::to_string(&value).unwrap().as_bytes(), humans).is_err());
+}
+
+#[test]
+fn saved_campaign_progress_is_atomic_and_reset_is_per_edition() {
+    use nfm_content::{
+        campaign::{Edition, Progress},
+        user_data,
+    };
+    let directory = tempfile::tempdir().unwrap();
+    let path = directory.path().join("progress.toml");
+    assert_eq!(
+        user_data::load_progress(&path).unwrap(),
+        Progress::default()
+    );
+    let mut progress = Progress::default();
+    progress.win(Edition::Nfm1, 0);
+    progress.win(Edition::Nfm2, 0);
+    user_data::save_progress(&path, &progress).unwrap();
+    progress.reset(Edition::Nfm1);
+    user_data::save_progress(&path, &progress).unwrap();
+    let saved = user_data::load_progress(&path).unwrap();
+    assert_eq!(saved.completed(Edition::Nfm1), 0);
+    assert_eq!(saved.completed(Edition::Nfm2), 1);
+    std::fs::write(&path, "broken = [").unwrap();
+    assert!(user_data::load_progress(&path).is_err());
+}

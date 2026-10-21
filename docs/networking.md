@@ -40,8 +40,9 @@ resolved paint are agreed before any gameplay input is accepted.
 Both network modes retain these selections across a race restart. They do not
 support changing cars or nicknames mid-session. Player IDs and nonces identify
 players; duplicate nicknames are display metadata and cannot merge identities.
-Custom player car keys must be portable relative paths in a preinstalled shared
-asset tree; asset files are not uploaded during joining.
+Lobby custom cars are uploaded before readiness under content-addressed portable
+keys. Host content bundles supply custom tracks and cars to receiving clients;
+see [custom content](custom-content.md).
 
 ## Interactive lobbies
 
@@ -80,7 +81,7 @@ application is dropped.
 
 TCP framing lives in `control`, shared with configured casual setup. Lobby and
 configured-setup channels have distinct magic tags and the common network version
-(39), bounded frames, per-poll I/O budgets and coalesced state updates. Heartbeats
+(40), bounded frames, per-poll I/O budgets and coalesced state updates. Heartbeats
 keep waiting rooms alive; an unresponsive established connection times out after
 15 seconds. Failed or disconnected guests are removed from open rooms; a host
 failure is shown locally so the player can leave and retry. Control sockets close
@@ -110,7 +111,8 @@ The host binds TCP and UDP on the same port. TCP reliably carries length-delimit
 guest’s player choices; the host contributes its own choices to slot zero. Only
 after all expected humans joined does the application resolve and load the final
 car roster. `Settings` then carries that complete selection. Settings reuse the typed
-portable manifest in `nfm-content`; neither asset files nor local asset roots are
+portable manifest in `nfm-content`, including a bounded text asset package when
+custom content or directory overrides are selected. Local asset roots are never
 transferred. Local content fingerprints must match before the host publishes the
 roster. Each guest's UDP endpoint defaults to its observed TCP source IP and bound
 UDP port; an explicit `advertise` supports forwarded/multihomed endpoints. All
@@ -175,9 +177,11 @@ Settings are immutable for a match, limited to 2 MiB, and transferred in at most
 of at most 32. Endpoint, session and nonce checks apply; changed part counts or
 conflicting duplicate data fail the join. Server replies share the bounded
 per-poll discovery budget. No host asset roots are sent: custom paths become
-relative keys under the client's own explicit `race.assets` root. Absolute paths,
-traversal, invalid roster/rules and unknown fields are rejected before asset I/O.
-Assets themselves must already be installed locally.
+portable keys materialized in the client's own content-addressed cache. Absolute
+paths, traversal, invalid hashes, unsupported file types, invalid roster/rules and
+unknown fields are rejected before asset I/O. Receiving clients need no matching
+local asset installation. Legacy settings-only manifests can still resolve keys
+against an explicitly configured local asset root.
 
 Receiving settings is not readiness. Only after loading the selected content and
 matching its fingerprint does the client send `Ready`; all configured humans must

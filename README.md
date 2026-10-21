@@ -34,8 +34,8 @@ omit `client.players` because the roster comes from the server or host.
 The runtime uses a typed launch plan and separate local preferences; see
 [application ownership](docs/architecture.md#application-plugins).
 
-The main menu offers **Single player**, **Join normal lobby**, **Create normal
-lobby**, **Join casual P2P lobby**, and **Create casual P2P lobby**. Use Up/Down
+The main menu offers **Freeplay**, **Single player - NFM1**, **Single player - NFM2**,
+**Join normal lobby**, **Create normal lobby**, **Join casual P2P lobby**, and **Create casual P2P lobby**. Use Up/Down
 and Enter (D-pad and bottom face button on a controller). Joining requires only
 the host's IP, optionally with a port: `192.168.1.20`, `192.168.1.20:7000`, or
 `[::1]:7000`. Hosting with an empty address listens on all interfaces, port 7000.
@@ -160,11 +160,23 @@ and player-focused blocker. AI uses ordinary inputs; the physics port is unchang
 
 ## Content and selection
 
+Single-player now offers NFM1 and NFM2 campaigns with separate saves, stage/car
+unlocks and original boss/rival placements, plus unrestricted freeplay. **Delete**
+on campaign selection resets that campaign after confirmation. In freeplay,
+**F3** cycles random lineups and either campaign's race presets, allowing any boss
+race without progress. Car selection shows six handling-derived ratings.
+See [campaigns and controls](docs/campaigns.md).
+
+Custom tracks and cars are discoverable in the menu and shared with joining
+clients through lobby setup, including guest-owned cars. See
+[custom content and transfer limits](docs/custom-content.md).
+
 The repository bundles all 16 original car models, 68 reusable stage-object
 models, 32 original stages, and an example custom car, attributed in [NOTICE.md](NOTICE.md).
 Content is embedded in the binaries; installed games do not depend on the working
-directory. Set `race.assets` for a replacement tree with `models/` and
-`stages/`, or use custom stage/car paths. Race file paths are relative to the
+directory. Set `race.assets` for an override tree with `models/` and
+`stages/`, or use custom stage/car paths. Missing bundled files fall back to the
+embedded library. Race file paths are relative to the
 config file, including when launched from another directory. Player car keys
 are relative to the local asset root, as described below.
 
@@ -549,7 +561,8 @@ the full human-plus-AI roster. You can still give both binaries the same file,
 but clients do not need a copy of its race settings.
 Peers acknowledge a BLAKE3 fingerprint of the decoded track, models, car roster,
 rules, grid, and seed before starting; mismatches stop startup with an error.
-Assets are loaded locally, not transferred over UDP. The graphical client loads
+Setup settings can include a bounded custom-content package; gameplay UDP carries
+inputs. The graphical client loads
 RAD cars and stage files asynchronously through Bevy asset loaders and retains
 their handles for the race. Simulation starts only after loading and validation
 complete. The server and simulation tests use the same parsers synchronously.

@@ -42,8 +42,11 @@ fn read_source(path: &Path) -> Result<String> {
 pub fn bundled_sources() -> impl Iterator<Item = (&'static str, &'static str)> {
     embedded::CONTENT.iter().copied()
 }
+pub mod campaign;
 mod embedded;
 pub mod manifest;
+pub mod ratings;
+pub mod user_data;
 pub struct Catalog {
     directory: Option<PathBuf>,
     models: BTreeMap<String, Arc<Model>>,
@@ -65,7 +68,16 @@ impl Catalog {
     }
     fn source(&self, path: &str) -> Result<String> {
         if let Some(directory) = &self.directory {
-            read_source(&directory.join(path))
+            match read_source(&directory.join(path)) {
+                Err(ContentError::Read { source, .. })
+                    if source.kind() == std::io::ErrorKind::NotFound =>
+                {
+                    embedded::source(path)
+                        .map(str::to_owned)
+                        .ok_or_else(|| ContentError::UnknownEmbedded(path.into()))
+                }
+                result => result,
+            }
         } else {
             embedded::source(path)
                 .map(str::to_owned)
