@@ -484,7 +484,10 @@ optional speed cap and reason intents. Driving planners compose braking, traffic
 obstacle and slip refinements before one final input arbitration. Recovery and
 stunts remain exclusive controllers; none writes physics state directly.
 Navigation uses a pure geometry helper to anticipate bends over a configurable
-time horizon, bounded by required checkpoints. Its corner preview follows the
+time horizon, bounded by required checkpoints. AI targeting and the player route
+arrow share the immutable `Track::racing_route()` view, which wraps before
+trailing auxiliary roads while retaining all required gates. Original route data
+stays available for deliberate repair routing. Its corner preview follows the
 resulting target. If a wide turn has already carried a car past a marker onto
 the outgoing road, navigation can rejoin that leg without turning back; gates
 remain mandatory. Recovery measures actual chassis displacement so ordinary
@@ -557,7 +560,7 @@ view.
 
 ## UDP protocol
 
-`NFMR`, protocol version 37, precedes a Serde/Postcard payload. Discovery establishes
+`NFMR`, protocol version 38, precedes a Serde/Postcard payload. Discovery establishes
 content agreement, stable player slots, peer nonces, and endpoints. `Ggrs` packets
 carry addressed opaque message fragments. Authoritative `Inputs` proposals,
 `Receipt` decisions and `Clock` reports surround the canonical server stream.

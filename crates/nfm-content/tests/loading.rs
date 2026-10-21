@@ -512,3 +512,84 @@ fn default_racers_keep_a_competitive_front_pack_across_the_full_car_pool() {
         "only {within_35_seconds}/108 default opponents completed a lap within 35 seconds"
     );
 }
+
+#[test]
+fn stage_three_racers_and_replays_stay_on_the_circuit_when_returning_to_the_grid() {
+    use nfm_sim::{
+        ai::config::Profile, definition::RaceDefinition, input::Input, rollback::SyncTest,
+    };
+    for hz in [21, 120] {
+        let loaded = RaceOptions {
+            stage: "3".into(),
+            bots: 1,
+            tick_hz: hz,
+            ai: vec![Profile::advanced_racer()],
+            ..Default::default()
+        }
+        .load(PlayerCount::new(1).unwrap())
+        .unwrap();
+        let mut track = loaded.track().clone();
+        track.grid[0].x = 100_000;
+        track.grid[1] = nfm_sim::stage::GridPosition {
+            x: -3000,
+            z: -4550,
+            yaw: 270,
+        };
+        let definition = RaceDefinition::new(track, loaded.cars().to_vec(), 0)
+            .unwrap()
+            .with_bots(1)
+            .unwrap()
+            .with_ai_profiles(&[Profile::advanced_racer()])
+            .unwrap()
+            .with_tick_hz(hz)
+            .unwrap();
+        let mut simulation = Simulation::from_definition(&definition);
+        let mut replay = SyncTest::new(Simulation::from_definition(&definition)).unwrap();
+        let mut crossed = false;
+        for _ in 0..hz * 12 {
+            simulation.step([Input::NEUTRAL]);
+            replay.step([Input::NEUTRAL]).unwrap();
+            let state = simulation.snapshot();
+            assert_eq!(state.digest(), replay.snapshot().digest());
+            let car = &state.cars[1];
+            assert!(
+                car.body.x > -6500.,
+                "{hz} Hz racer left the circuit for the repair road at {:?}",
+                [car.body.x, car.body.z]
+            );
+            if car.progress.next_checkpoint > 0 {
+                crossed = true;
+                break;
+            }
+        }
+        assert!(
+            crossed,
+            "{hz} Hz racer did not return to the first checkpoint"
+        );
+        assert!(replay.state.rollbacks > 0);
+    }
+}
+
+#[test]
+fn racing_route_keeps_every_original_required_gate_including_stage_twenty_six() {
+    let mut catalog = Catalog::embedded();
+    for stage in 1..=32 {
+        let track = catalog.stage(&stage.to_string()).unwrap();
+        assert_eq!(
+            track
+                .racing_route()
+                .iter()
+                .filter(|point| point.kind > 0)
+                .count(),
+            track.checkpoints.len(),
+            "stage {stage}"
+        );
+        if stage == 3 {
+            assert_eq!(track.route.len(), 42);
+            assert_eq!(track.racing_route().len(), 35);
+        }
+        if stage == 26 {
+            assert_eq!(track.racing_route().len(), track.route.len());
+        }
+    }
+}

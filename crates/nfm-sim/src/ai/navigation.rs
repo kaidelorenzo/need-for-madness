@@ -23,11 +23,11 @@ impl Navigation {
         radius: u16,
         corridor: u16,
     ) -> [i32; 2] {
+        let route = track.racing_route();
         let cp = track
             .next_checkpoint(progress)
             .expect("validated checkpoint progress");
-        let Some(gate) = track
-            .route
+        let Some(gate) = route
             .iter()
             .enumerate()
             .filter(|(_, point)| point.kind > 0)
@@ -42,23 +42,22 @@ impl Navigation {
             || self.lap != progress.completed_laps
         {
             let previous = if progress.next_checkpoint == 0 {
-                track.route.iter().rposition(|point| point.kind > 0)
+                route.iter().rposition(|point| point.kind > 0)
             } else {
-                track
-                    .route
+                route
                     .iter()
                     .enumerate()
                     .filter(|(_, point)| point.kind > 0)
                     .nth(progress.next_checkpoint - 1)
                     .map(|(index, _)| index)
             };
-            self.route = previous.map_or(0, |index| (index + 1) % track.route.len());
+            self.route = previous.map_or(0, |index| (index + 1) % route.len());
             // Reacquire only within the current checkpoint leg. Finished gates
             // and decorative/off-route markers must never attract navigation.
             let mut index = self.route;
             let mut nearest = f64::INFINITY;
-            for _ in 0..track.route.len() {
-                let point = &track.route[index];
+            for _ in 0..route.len() {
+                let point = &route[index];
                 if point.kind != -3 {
                     let target = crate::world::position(point.position);
                     let d = distance(pose.position, [target[0] as f32, target[2] as f32]);
@@ -70,21 +69,21 @@ impl Navigation {
                 if index == gate {
                     break;
                 }
-                index = (index + 1) % track.route.len();
+                index = (index + 1) % route.len();
             }
             self.checkpoint = progress.next_checkpoint;
             self.lap = progress.completed_laps;
             self.initialized = true;
         }
-        self.route %= track.route.len();
-        for _ in 0..track.route.len() {
-            let point = &track.route[self.route];
+        self.route %= route.len();
+        for _ in 0..route.len() {
+            let point = &route[self.route];
             let target = crate::world::position(point.position);
-            let previous = (1..=track.route.len())
-                .map(|offset| (self.route + track.route.len() - offset) % track.route.len())
-                .find(|&index| track.route[index].kind != -3)
+            let previous = (1..=route.len())
+                .map(|offset| (self.route + route.len() - offset) % route.len())
+                .find(|&index| route[index].kind != -3)
                 .unwrap_or(self.route);
-            let previous = crate::world::position(track.route[previous].position);
+            let previous = crate::world::position(route[previous].position);
             let segment = [
                 f64::from(target[0] - previous[0]),
                 f64::from(target[2] - previous[2]),
@@ -103,14 +102,14 @@ impl Navigation {
             let passed = length2 > 1.0
                 && delta[0] * segment[0] + delta[1] * segment[1] >= 0.0
                 && (cross * cross <= f64::from(corridor).powi(2) * length2
-                    || (1..track.route.len())
-                        .map(|offset| (self.route + offset) % track.route.len())
-                        .find(|&index| track.route[index].kind != -3)
+                    || (1..route.len())
+                        .map(|offset| (self.route + offset) % route.len())
+                        .find(|&index| route[index].kind != -3)
                         .is_some_and(|next| {
                             reacquire::outgoing(
                                 pose,
                                 target,
-                                crate::world::position(track.route[next].position),
+                                crate::world::position(route[next].position),
                                 corridor,
                             )
                         }));
@@ -122,9 +121,9 @@ impl Navigation {
             {
                 break;
             }
-            self.route = (self.route + 1) % track.route.len();
+            self.route = (self.route + 1) % route.len();
         }
-        let point = crate::world::position(track.route[self.route].position);
+        let point = crate::world::position(route[self.route].position);
         [point[0], point[2]]
     }
     pub fn goal(&mut self, ctx: &Context<'_>, config: &super::config::Racing) -> DriveGoal {

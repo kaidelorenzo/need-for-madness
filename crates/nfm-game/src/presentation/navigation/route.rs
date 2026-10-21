@@ -28,6 +28,7 @@ impl Guide {
         progress: &Progress,
         origin: [f32; 3],
     ) -> Option<Target> {
+        let route = track.racing_route();
         let checkpoint = track.next_checkpoint(progress)?;
         let gate_target = || Target {
             position: [checkpoint.x, checkpoint.y, checkpoint.z],
@@ -41,8 +42,7 @@ impl Guide {
         if self.focused {
             return Some(gate_target());
         }
-        let Some(gate) = track
-            .route
+        let Some(gate) = route
             .iter()
             .enumerate()
             .filter(|(_, point)| point.kind > 0)
@@ -51,14 +51,14 @@ impl Guide {
         else {
             return Some(gate_target());
         };
-        let count = track.route.len();
+        let count = route.len();
         let previous = (1..=count)
             .map(|offset| (gate + count - offset) % count)
-            .find(|&index| track.route[index].kind > 0)
+            .find(|&index| route[index].kind > 0)
             .unwrap_or(gate);
         let start = (previous + 1) % count;
         let length = (gate + count - start) % count + 1;
-        let point_at = |offset: usize| &track.route[(start + offset) % count];
+        let point_at = |offset: usize| &route[(start + offset) % count];
         let distance = |offset: usize| {
             let [x, _, z] = world::position(point_at(offset).position);
             (f64::from(x) - f64::from(origin[0])).powi(2)
@@ -208,5 +208,28 @@ mod tests {
                 )
                 .is_none()
         );
+    }
+    #[test]
+    fn lap_wrap_guidance_does_not_follow_the_auxiliary_repair_road() {
+        let mut track = track();
+        track.route.push(RoutePoint {
+            position: [0; 3],
+            kind: 0,
+        });
+        track.route.push(RoutePoint {
+            position: [-10000, 0, -10000],
+            kind: -3,
+        });
+        for offset in 0..4 {
+            track.route.push(RoutePoint {
+                position: [-10000, 0, -10000 + offset * 500],
+                kind: 0,
+            });
+        }
+        let target = Guide::default()
+            .target(&track, &Progress::default(), [-10000., 250., 10000.])
+            .unwrap();
+        assert_eq!(target.position, [0, 0, 1000]);
+        assert!(!target.checkpoint);
     }
 }

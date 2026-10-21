@@ -9,21 +9,22 @@ pub(super) fn target(
     milliseconds: u16,
     target: [i32; 2],
 ) -> ([i32; 2], Option<[i32; 3]>) {
+    let points = track.racing_route();
     if milliseconds == 0 {
         return (target, continuation(track, route));
     }
     // Keep direct cross-track correction on straight sections, including
     // ramp approaches. Only blend toward the outgoing leg at a bend.
-    let previous = (1..=track.route.len())
-        .map(|offset| (route + track.route.len() - offset) % track.route.len())
-        .find(|&index| track.route[index].kind != -3)
+    let previous = (1..=points.len())
+        .map(|offset| (route + points.len() - offset) % points.len())
+        .find(|&index| points[index].kind != -3)
         .unwrap_or(route);
-    let next = (1..track.route.len())
-        .map(|offset| (route + offset) % track.route.len())
-        .find(|&index| track.route[index].kind != -3)
+    let next = (1..points.len())
+        .map(|offset| (route + offset) % points.len())
+        .find(|&index| points[index].kind != -3)
         .unwrap_or(route);
-    let previous = crate::world::position(track.route[previous].position);
-    let next = crate::world::position(track.route[next].position);
+    let previous = crate::world::position(points[previous].position);
+    let next = crate::world::position(points[next].position);
     let incoming = [
         f64::from(target[0]) - f64::from(previous[0]),
         f64::from(target[1]) - f64::from(previous[2]),
@@ -43,12 +44,12 @@ pub(super) fn target(
             - distance(position, target.map(|v| v as f32));
     let mut target = target;
     let mut index = route;
-    for _ in 0..track.route.len() {
-        if remaining <= 0.0 || track.route[index].kind > 0 {
+    for _ in 0..points.len() {
+        if remaining <= 0.0 || points[index].kind > 0 {
             break;
         }
-        index = (index + 1) % track.route.len();
-        let point = &track.route[index];
+        index = (index + 1) % points.len();
+        let point = &points[index];
         if point.kind == -3 {
             continue;
         }
@@ -73,10 +74,11 @@ pub(super) fn target(
     (target, continuation(track, index))
 }
 fn continuation(track: &Track, route: usize) -> Option<[i32; 3]> {
-    (1..track.route.len())
-        .map(|offset| (route + offset) % track.route.len())
-        .find(|&index| track.route[index].kind != -3)
-        .map(|index| crate::world::position(track.route[index].position))
+    let points = track.racing_route();
+    (1..points.len())
+        .map(|offset| (route + offset) % points.len())
+        .find(|&index| points[index].kind != -3)
+        .map(|index| crate::world::position(points[index].position))
 }
 
 #[cfg(test)]

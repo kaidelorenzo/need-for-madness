@@ -497,4 +497,32 @@ mod tests {
                 .any(|vertex| vertex[1] == 249)
         );
     }
+    #[test]
+    fn circuit_boundary_excludes_auxiliary_roads_without_removing_required_gates() {
+        let points = |kinds: &[i8]| {
+            kinds
+                .iter()
+                .map(|&kind| RoutePoint {
+                    position: [0; 3],
+                    kind,
+                })
+                .collect()
+        };
+        let mut track = Track {
+            route: points(&[0, 1, 0, 1, 0, -3, 0, 0, -3]),
+            ..Track::default()
+        };
+        assert_eq!(track.racing_route().len(), 5);
+        assert_eq!(
+            track.route.len(),
+            9,
+            "keep authored auxiliary roads available"
+        );
+        // Stage 26 also has an off-route marker before required gates. It
+        // cannot define the end of the circuit or truncate those checkpoints.
+        track.route = points(&[0, 1, -3, 0, 1, 0]);
+        assert_eq!(track.racing_route().len(), 6);
+        track.route.extend(points(&[-3, 0, 0]));
+        assert_eq!(track.racing_route().len(), 6);
+    }
 }

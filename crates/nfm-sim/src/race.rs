@@ -115,6 +115,29 @@ pub struct Track {
 }
 
 impl Track {
+    /// Circuit guidance, excluding auxiliary roads after its trailing `po` marker.
+    /// Java wraps focus to zero at an off-route marker. Preserve markers before
+    /// the final gate (as in stage 26), so this view can never remove a checkpoint.
+    /// All authored points remain available in `route` for other navigation.
+    /// Reference: <https://github.com/catb0t/need-for-madness-source/blob/f0874f99c6630085da1d57a51874f68a712a8908/Mad.java#L1613>.
+    #[must_use]
+    pub fn racing_route(&self) -> &[crate::stage::RoutePoint] {
+        let end = self
+            .route
+            .iter()
+            .rposition(|point| point.kind > 0)
+            .and_then(|last_gate| {
+                self.route
+                    .iter()
+                    .enumerate()
+                    .skip(last_gate + 1)
+                    .find(|(_, point)| point.kind == -3)
+                    .map(|(index, _)| index)
+            })
+            .unwrap_or(self.route.len());
+        &self.route[..end]
+    }
+
     /// Required gate, independent of any AI route or local presentation.
     #[must_use]
     pub fn next_checkpoint(&self, progress: &Progress) -> Option<&Checkpoint> {

@@ -216,6 +216,13 @@ After a stall, it reverses with steering for a bounded interval. Repeated failed
 attempts alternate steering; progress resets the retry history. It yields when
 airborne or without a goal. It never teleports or directly rights a car.
 
+AI and player guidance use `Track::racing_route()`: the circuit wraps before a
+trailing `po` marker after the last required gate. Ordinary points beyond that
+boundary belong to auxiliary roads and remain in the original `Track::route`.
+Earlier off-route markers cannot truncate required gates, including stage 26.
+See [stage-3 diagnosis and qualification](ai-stage3.md) for the repair-road detour
+bug, repeated-lap measurements and remaining traffic/repair planning work.
+
 After a wide corner, route tracking can reacquire the immediate outgoing leg
 instead of turning back to the obsolete marker. The car must already be past
 the incoming approach plane, inside the outgoing corridor, and facing along
@@ -306,7 +313,7 @@ are rebuilt after restores. GGRS transports only human inputs; peers recompute
 bot decisions on prediction and replay. AI reads no wall clock and consumes no
 physics RNG. Integer-only typed Postcard configuration is BLAKE3-fingerprinted;
 profile order, planner order/settings and implementation version are agreed
-before racing. This implementation is AI driver v7 / network protocol 37.
+before racing. This implementation is AI driver v8 / network protocol 38.
 
 ## Verification and remaining work
 
