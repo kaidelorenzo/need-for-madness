@@ -12,14 +12,16 @@ const MAX_SAMPLES: usize = 44_100 * 2 * 600;
 pub(super) enum Error {
     #[error(transparent)]
     Io(#[from] std::io::Error),
-    #[error("invalid tracker module: {0}")]
+    #[error("invalid music file: {0}")]
     Module(String),
-    #[error("soundtrack is empty or exceeds ten minutes")]
+    #[error("soundtrack is empty or exceeds ten minutes / 128 MiB decoded PCM")]
     Duration,
 }
 #[derive(Asset, TypePath)]
 pub(super) struct TrackerAudio {
     samples: Arc<[i16]>,
+    channels: ChannelCount,
+    sample_rate: SampleRate,
 }
 pub(super) fn render(bytes: &[u8]) -> Result<TrackerAudio, Error> {
     let module = Module::load_mod(bytes).map_err(|e| Error::Module(e.to_string()))?;
@@ -31,6 +33,46 @@ pub(super) fn render(bytes: &[u8]) -> Result<TrackerAudio, Error> {
     }
     Ok(TrackerAudio {
         samples: samples.into(),
+        channels: ChannelCount::new(2).expect("stereo"),
+        sample_rate: SampleRate::new(RATE).expect("positive sample rate"),
+    })
+}
+/// Decode recordings at their native rate; the audio mixer handles playback resampling.
+/// Quantization clamps decoder samples to i16; the mixer converts back to f32.
+#[allow(clippy::cast_possible_truncation)]
+pub(super) fn decode(bytes: Vec<u8>, is_mod: bool) -> Result<TrackerAudio, Error> {
+    if is_mod {
+        return render(&bytes);
+    }
+    let decoder = rodio::Decoder::try_from(std::io::Cursor::new(bytes))
+        .map_err(|error| Error::Module(error.to_string()))?;
+    if decoder
+        .total_duration()
+        .is_some_and(|duration| duration > Duration::from_secs(600))
+    {
+        return Err(Error::Duration);
+    }
+    let channels = decoder.channels();
+    let sample_rate = decoder.sample_rate();
+    let duration_samples = u64::from(sample_rate.get()) * u64::from(channels.get()) * 600;
+    let limit =
+        usize::try_from(duration_samples.min(64 * 1024 * 1024)).expect("bounded PCM samples");
+    // Iterate the decoder directly: codecs may report an empty initial span
+    // while their first packet only primes the decoder (notably Ogg Vorbis).
+    let samples: Vec<_> = decoder
+        .take(limit + 1)
+        .map(|sample| (sample.clamp(-1.0, 1.0) * f32::from(i16::MAX)) as i16)
+        .collect();
+    if samples.is_empty()
+        || samples.len() > limit
+        || !samples.len().is_multiple_of(usize::from(channels.get()))
+    {
+        return Err(Error::Duration);
+    }
+    Ok(TrackerAudio {
+        samples: samples.into(),
+        channels,
+        sample_rate,
     })
 }
 impl Decodable for TrackerAudio {
@@ -39,6 +81,8 @@ impl Decodable for TrackerAudio {
         LoopingPcm {
             samples: self.samples.clone(),
             cursor: 0,
+            channels: self.channels,
+            sample_rate: self.sample_rate,
         }
     }
 }
@@ -46,6 +90,8 @@ impl Decodable for TrackerAudio {
 pub(super) struct LoopingPcm {
     samples: Arc<[i16]>,
     cursor: usize,
+    channels: ChannelCount,
+    sample_rate: SampleRate,
 }
 impl Iterator for LoopingPcm {
     type Item = f32;
@@ -60,10 +106,10 @@ impl Source for LoopingPcm {
         None
     }
     fn channels(&self) -> ChannelCount {
-        ChannelCount::new(2).expect("stereo")
+        self.channels
     }
     fn sample_rate(&self) -> SampleRate {
-        SampleRate::new(RATE).expect("positive sample rate")
+        self.sample_rate
     }
     fn total_duration(&self) -> Option<Duration> {
         None
@@ -72,6 +118,25 @@ impl Source for LoopingPcm {
 #[cfg(test)]
 mod tests {
     use super::*;
+    #[test]
+    fn custom_recordings_decode_at_native_rate_and_loop() {
+        // The Ogg/MP3 fixtures are 0.1 seconds of mono 440 Hz at 22,050 Hz.
+        for bytes in [
+            include_bytes!("../../../../assets/sounds/powerup.wav").as_slice(),
+            include_bytes!("../../tests/fixtures/music/tone.ogg").as_slice(),
+            include_bytes!("../../tests/fixtures/music/tone.mp3").as_slice(),
+        ] {
+            let audio = decode(bytes.to_vec(), false).unwrap();
+            assert!(!audio.samples.is_empty());
+            assert!(audio.samples.iter().any(|sample| *sample != 0));
+            let source = audio.decoder();
+            assert_eq!(source.channels().get(), 1);
+            assert_eq!(source.sample_rate().get(), 22050);
+            assert!(source.total_duration().is_none());
+        }
+        assert!(decode(b"invalid audio".to_vec(), false).is_err());
+    }
+
     #[test]
     fn every_original_module_renders_audible_samples() {
         for (index, bytes) in super::super::bundled::TRACKS.iter().enumerate() {

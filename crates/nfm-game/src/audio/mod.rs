@@ -49,6 +49,9 @@ impl MusicPlugin {
         Self { settings }
     }
 }
+#[derive(Resource)]
+pub(crate) struct StageSong(pub crate::content::StageMusic);
+
 /// Local menu cue: prepare this stage while browsing, then play it on Start.
 #[derive(Resource)]
 pub(crate) struct MenuMusic {
@@ -64,7 +67,7 @@ struct Soundtrack {
     started: bool,
     failed: bool,
     stage_override: Option<u8>,
-    prepared: Option<(u8, Handle<TrackerAudio>)>,
+    prepared: Option<(Track, Handle<TrackerAudio>)>,
     menu_tracks: [MenuTrack; 3],
     menu_handles: Vec<(MenuTrack, Handle<TrackerAudio>)>,
 }
@@ -78,13 +81,14 @@ pub(crate) enum MenuTheme {
 }
 /// Original menu modules, selected by the active screen.
 /// [Java interface track](https://github.com/catb0t/need-for-madness-source/blob/f0874f99c6630085da1d57a51874f68a712a8908/xtGraphics.java#L652).
-#[derive(Clone, Copy, Debug, PartialEq, Eq)]
+#[derive(Clone, Debug, PartialEq, Eq)]
 enum Track {
     Menu(MenuTrack),
     Stage(u8),
+    File(bevy::asset::AssetPath<'static>),
 }
 impl Track {
-    fn path(self) -> String {
+    fn path(&self) -> bevy::asset::AssetPath<'static> {
         match self {
             Self::Menu(MenuTrack::Interface) => "soundtrack://interface.mod".into(),
             Self::Menu(MenuTrack::Nfm1Stages) => "soundtrack://stages.mod".into(),
@@ -92,7 +96,8 @@ impl Track {
             Self::Menu(MenuTrack::Nfm2Menu) => "soundtrack://nfm2-menu.mod".into(),
             Self::Menu(MenuTrack::Nfm2Stages) => "soundtrack://nfm2-stages.mod".into(),
             Self::Menu(MenuTrack::Nfm2Cars) => "soundtrack://nfm2-cars.mod".into(),
-            Self::Stage(stage) => format!("soundtrack://stage{stage}.mod"),
+            Self::Stage(stage) => format!("soundtrack://stage{stage}.mod").into(),
+            Self::File(path) => path.clone(),
         }
     }
 }
@@ -134,17 +139,29 @@ impl AssetLoader for TrackerLoader {
         &self,
         reader: &mut dyn Reader,
         (): &(),
-        _: &mut LoadContext<'_>,
+        context: &mut LoadContext<'_>,
     ) -> Result<TrackerAudio, Self::Error> {
         let mut bytes = Vec::new();
-        reader.read_to_end(&mut bytes).await?;
+        let mut limited = bevy::asset::AsyncReadExt::take(
+            reader,
+            (nfm_content::stage_metadata::MAX_AUDIO_BYTES + 1) as u64,
+        );
+        bevy::asset::AsyncReadExt::read_to_end(&mut limited, &mut bytes).await?;
+        if bytes.len() > nfm_content::stage_metadata::MAX_AUDIO_BYTES {
+            return Err(std::io::Error::other("music exceeds 16 MiB").into());
+        }
+        let is_mod = context
+            .path()
+            .path()
+            .extension()
+            .is_some_and(|extension| extension == "mod");
         // CPU work stays off both the asset I/O executor and the game frame loop.
         bevy::tasks::AsyncComputeTaskPool::get()
-            .spawn(async move { tracker::render(&bytes) })
+            .spawn(async move { tracker::decode(bytes, is_mod) })
             .await
     }
     fn extensions(&self) -> &[&str] {
-        &["mod"]
+        &["mod", "wav", "ogg", "mp3"]
     }
 }
 type MusicContext<'w> = (
@@ -153,6 +170,7 @@ type MusicContext<'w> = (
     Option<Res<'w, State<RacePhase>>>,
     Option<Res<'w, MenuMusic>>,
     Option<Res<'w, MenuTheme>>,
+    Option<Res<'w, StageSong>>,
 );
 fn start(
     mut commands: Commands,
@@ -162,7 +180,7 @@ fn start(
     server: Res<AssetServer>,
     players: Query<Entity, With<MusicPlayer>>,
 ) {
-    let (race, settings, phase, menu, theme) = context;
+    let (race, settings, phase, menu, theme, song) = context;
     let in_menu = phase
         .as_ref()
         .is_some_and(|phase| *phase.get() == RacePhase::Menu);
@@ -184,25 +202,34 @@ fn start(
         // Menu PCM is no longer needed once the race launch leaves the menu.
         music.menu_handles.clear();
     }
-    if let Some(menu) = &menu {
-        let stage = stage_for(&menu.stage, music.stage_override);
-        if music
+    let menu_track = menu
+        .as_ref()
+        .and_then(|menu| stage_track(&menu.stage, music.stage_override, song.as_deref()));
+    let race_track = stage_track(
+        settings
+            .as_ref()
+            .map_or("practice", |settings| settings.options.stage.as_str()),
+        music.stage_override,
+        song.as_deref(),
+    );
+    if let Some(track) = menu_track.as_ref()
+        && music
             .prepared
             .as_ref()
-            .is_none_or(|(prepared, _)| *prepared != stage)
-        {
-            music.prepared = Some((stage, server.load(Track::Stage(stage).path())));
-        }
+            .is_none_or(|(prepared, _)| prepared != track)
+    {
+        music.prepared = Some((track.clone(), server.load(track.path())));
     }
     let desired = if race.is_some() {
-        Track::Stage(stage_for(
-            settings
-                .as_ref()
-                .map_or("practice", |settings| settings.options.stage.as_str()),
-            music.stage_override,
-        ))
-    } else if let Some(menu) = menu.as_ref().filter(|menu| menu.starting) {
-        Track::Stage(stage_for(&menu.stage, music.stage_override))
+        let Some(track) = race_track else {
+            return;
+        };
+        track
+    } else if menu.as_ref().is_some_and(|menu| menu.starting) {
+        let Some(track) = menu_track else {
+            return;
+        };
+        track
     } else if in_menu {
         let index = match theme.map_or(MenuTheme::Home, |theme| *theme) {
             MenuTheme::Home => 0,
@@ -214,11 +241,11 @@ fn start(
         // Configured launches wait for their selected stage to become known.
         return;
     };
-    let changed = music.track != Some(desired);
+    let changed = music.track.as_ref() != Some(&desired);
     if changed {
-        music.track = Some(desired);
+        music.track = Some(desired.clone());
         music.handle = Some(match &music.prepared {
-            Some((stage, handle)) if desired == Track::Stage(*stage) => handle.clone(),
+            Some((track, handle)) if desired == *track => handle.clone(),
             _ => music
                 .menu_handles
                 .iter()
@@ -258,12 +285,37 @@ fn start(
         },
     ));
     music.started = true;
-    info!(track = ?music.track, "original soundtrack started");
+    info!(track = ?music.track, "soundtrack started");
 }
-fn stage_for(stage: &str, stage_override: Option<u8>) -> u8 {
-    stage_override
-        .or_else(|| stage.parse().ok().filter(|n| (1..=32).contains(n)))
-        .unwrap_or(1)
+fn stage_track(stage: &str, stage_override: Option<u8>, song: Option<&StageSong>) -> Option<Track> {
+    if let Some(song) = stage_override {
+        return Some(Track::Stage(song));
+    }
+    song.map(|song| match &song.0 {
+        crate::content::StageMusic::Bundled(song) => Track::Stage(*song),
+        crate::content::StageMusic::File(path) => Track::File(path.clone()),
+    })
+    .or_else(|| stage_for(stage, None).map(Track::Stage))
+}
+fn stage_for(stage: &str, stage_override: Option<u8>) -> Option<u8> {
+    stage_override.or_else(|| {
+        if stage == "practice" {
+            return nfm_content::stage_metadata::bundled(1).and_then(|metadata| {
+                match metadata.music {
+                    nfm_content::stage_metadata::Music::Bundled(song) => Some(song),
+                    nfm_content::stage_metadata::Music::File(_) => None,
+                }
+            });
+        }
+        stage
+            .parse()
+            .ok()
+            .and_then(nfm_content::stage_metadata::bundled)
+            .and_then(|metadata| match metadata.music {
+                nfm_content::stage_metadata::Music::Bundled(song) => Some(song),
+                nfm_content::stage_metadata::Music::File(_) => None,
+            })
+    })
 }
 fn mute(
     keys: Res<ButtonInput<KeyCode>>,
@@ -294,9 +346,10 @@ mod tests {
     use super::*;
     #[test]
     fn selection_defaults_and_custom_stage_override() {
-        assert_eq!(stage_for("8", None), 8);
-        assert_eq!(stage_for("practice", None), 1);
-        assert_eq!(stage_for("custom.txt", Some(12)), 12);
+        assert_eq!(stage_for("custom.txt", None), None);
+        assert_eq!(stage_for("8", None), Some(8));
+        assert_eq!(stage_for("practice", None), Some(1));
+        assert_eq!(stage_for("custom.txt", Some(12)), Some(12));
     }
 
     #[test]
@@ -340,6 +393,20 @@ mod tests {
     fn menu_music_app() -> App {
         use std::time::{Duration, Instant};
         let mut app = App::new();
+        let recordings = Dir::default();
+        recordings.insert_asset(
+            Path::new("song.wav"),
+            include_bytes!("../../../../assets/sounds/powerup.wav").as_slice(),
+        );
+        recordings.insert_asset(Path::new("song.mod"), bundled::TRACKS[0]);
+        app.register_asset_source(
+            "test-music",
+            AssetSourceBuilder::new(move || {
+                Box::new(MemoryAssetReader {
+                    root: recordings.clone(),
+                })
+            }),
+        );
         app.add_plugins(MusicSourcesPlugin)
             .add_plugins((
                 MinimalPlugins,
@@ -348,6 +415,8 @@ mod tests {
             ))
             .init_asset::<TrackerAudio>()
             .init_asset_loader::<TrackerLoader>()
+            .init_asset::<bevy::audio::AudioSource>()
+            .init_asset_loader::<bevy::audio::AudioLoader>()
             .insert_state(RacePhase::Menu)
             .insert_resource(Soundtrack {
                 track: None,
@@ -510,6 +579,58 @@ mod tests {
         assert_eq!(
             app.world().resource::<Soundtrack>().track,
             Some(Track::Menu(MenuTrack::Nfm1Cars))
+        );
+    }
+
+    #[test]
+    fn custom_file_music_loads_and_starts_through_the_typed_asset_loader() {
+        use std::time::{Duration, Instant};
+        let mut app = menu_music_app();
+        for path in ["test-music://song.wav", "test-music://song.mod"] {
+            app.insert_resource(MenuMusic {
+                stage: "tracks/custom.txt".into(),
+                starting: true,
+            });
+            app.insert_resource(StageSong(crate::content::StageMusic::File(path.into())));
+            let deadline = Instant::now() + Duration::from_secs(30);
+            loop {
+                app.update();
+                let music = app.world().resource::<Soundtrack>();
+                assert!(!music.failed, "custom track failed: {path}");
+                if music.started {
+                    break;
+                }
+                assert!(
+                    Instant::now() < deadline,
+                    "custom track did not start: {path}"
+                );
+                std::thread::sleep(Duration::from_millis(1));
+            }
+            assert_eq!(
+                app.world().resource::<Soundtrack>().track,
+                Some(Track::File(path.into()))
+            );
+        }
+    }
+
+    #[test]
+    fn custom_stage_uses_metadata_song_and_honors_local_override() {
+        let mut app = menu_music_app();
+        app.insert_resource(MenuMusic {
+            stage: "tracks/custom.txt".into(),
+            starting: true,
+        });
+        app.insert_resource(StageSong(crate::content::StageMusic::Bundled(8)));
+        app.update();
+        assert_eq!(
+            app.world().resource::<Soundtrack>().track,
+            Some(Track::Stage(8))
+        );
+        app.world_mut().resource_mut::<Soundtrack>().stage_override = Some(12);
+        app.update();
+        assert_eq!(
+            app.world().resource::<Soundtrack>().track,
+            Some(Track::Stage(12))
         );
     }
 

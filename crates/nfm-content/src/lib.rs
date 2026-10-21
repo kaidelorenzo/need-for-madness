@@ -23,6 +23,8 @@ pub enum ContentError {
     },
     #[error("unknown built-in content {0}")]
     UnknownEmbedded(String),
+    #[error("invalid stage metadata: {0}")]
+    StageMetadata(String),
     #[error(transparent)]
     Model(#[from] ModelError),
     #[error(transparent)]
@@ -46,6 +48,7 @@ pub mod campaign;
 mod embedded;
 pub mod manifest;
 pub mod ratings;
+pub mod stage_metadata;
 pub mod user_data;
 pub struct Catalog {
     directory: Option<PathBuf>,
@@ -118,6 +121,29 @@ impl Catalog {
                 .map_or_else(|| PathBuf::from(name), |root| root.join(name));
             read_source(&path)?
         };
+        let metadata = if name.parse::<u8>().is_ok() {
+            self.source(&format!("stages/{name}.toml"))?
+        } else {
+            let path = self
+                .directory
+                .as_ref()
+                .map_or_else(|| PathBuf::from(name), |root| root.join(name));
+            read_source(&path.with_extension("toml"))?
+        };
+        let metadata =
+            stage_metadata::StageMetadata::parse(&metadata).map_err(ContentError::StageMetadata)?;
+        if let stage_metadata::Music::File(key) = metadata.music {
+            let root = self.directory.clone().unwrap_or_else(|| {
+                Path::new(name)
+                    .parent()
+                    .unwrap_or(Path::new("."))
+                    .to_owned()
+            });
+            stage_metadata::read_audio(&root.join(&key)).map_err(|source| ContentError::Read {
+                path: root.join(key),
+                source,
+            })?;
+        }
         let mut track = Track::parse_stage(&source, |id| self.object(id))?;
         apply_stage_effects(&mut track, name);
         Ok(track)
@@ -380,4 +406,13 @@ impl<'de> serde::Deserialize<'de> for RepairLimit {
             Value::Keyword(Keyword::Unlimited) => Self::Unlimited,
         })
     }
+}
+
+pub(crate) fn safe_asset_key(key: &str) -> bool {
+    !key.is_empty()
+        && key.len() <= 512
+        && !key.contains(['\\', ':', '\0'])
+        && std::path::Path::new(key)
+            .components()
+            .all(|part| matches!(part, std::path::Component::Normal(_)))
 }

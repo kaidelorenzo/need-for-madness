@@ -15,6 +15,54 @@ library supplies missing object files; an asset directory can override matching
 files in `models/` and original stages in `stages/`. Configured explicit custom
 paths remain supported too.
 
+## Track music
+
+Every track has a neighboring TOML metadata file. For example:
+
+```text
+content/tracks/my-track.txt
+content/tracks/my-track.toml
+```
+
+`my-track.toml` must explicitly select an original stage soundtrack:
+
+```toml
+music = 8
+```
+
+Or provide your own song in the content root and reference its portable key:
+
+```text
+content/music/my-song.ogg
+```
+
+```toml
+music = "music/my-song.ogg"
+```
+
+Paths are relative to the content root (`race.assets`, or the default `content/`
+folder), including when the track is under `tracks/`. A standalone configured
+track outside an asset root resolves music next to its stage file. MOD, WAV,
+Ogg Vorbis and MP3 are supported. Absolute paths and `..` are rejected. Menu
+discovery checks existence and file size; audio decoding happens on a worker
+when preparing playback, with a ten-minute / 128 MiB decoded-PCM limit. Native
+sample rates are retained and Bevy's mixer resamples during playback. Malformed
+audio is logged as a playback error rather than replaced by another song.
+
+The number selects a bundled soundtrack from 1 through 32; it need not match
+any stage number. Missing or invalid metadata makes a custom track unavailable
+in the menu and causes configured launches to fail. There is no silent song-1
+fallback for custom tracks. This requirement also applies when configuring an
+explicit stage path outside `tracks/`.
+
+Bundled tracks use the identical format in `assets/stages/1.toml` through
+`32.toml`; soundtrack assignments are data rather than a Rust mapping. An asset
+root can override those sidecars in `stages/`. Track metadata travels with the
+track through lobby sharing. Each client can still mute music, adjust volume,
+or explicitly override the soundtrack with `client.music.stage`.
+
+Original `soundtrack(...)` stage commands are not used for music selection.
+
 ## Lobby transfer
 
 A guest's custom car is uploaded over the lobby's existing reliable TCP channel
@@ -30,13 +78,19 @@ clients. They store validated text files in a content-addressed cache under the
 platform's cache directory. Identical cached files are verified and reused across
 matches. Received data never chooses filesystem roots; absolute/traversal keys,
 unsupported file types, invalid hashes and oversized packages are rejected.
-Files are written atomically. The package is bounded at 2 MiB and 256 text files;
+Files are written atomically. The package is bounded at 32 MiB, 256 text files
+and the selected track's one music file (at most 16 MiB before transfer encoding);
 a single uploaded car is bounded at 512 KiB. Oversized content produces a setup
 error rather than silently truncating it. Cached downloads may be deleted while
 the game is closed; the host sends them again when needed.
 
-Only geometry, handling and stage text are shared. Custom executables, scripts,
-textures and sound files are not supported. The ordinary simulation fingerprint
+Geometry, handling, stage text, music metadata and the selected custom song are
+shared before the race. Transfers count partial-frame receive activity toward
+lobby liveness, so slow, progressing downloads do not hit the idle timeout.
+Binary music uses Base64 in the transfer manifest and a BLAKE3 hash of
+the original bytes; cached audio is verified and reused just like text assets.
+Receiving clients need no local music file. Custom executables, scripts, textures
+and replacement effect sounds are not supported. The ordinary simulation fingerprint
 still checks the decoded track, cars, rules and AI on every client before racing.
 Configured server/host setup also packages its custom content; lobby uploads are
 the mechanism for supplying a guest-owned custom car that the host lacks.

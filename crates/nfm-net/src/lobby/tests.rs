@@ -171,6 +171,7 @@ fn guest_custom_cars_and_host_tracks_are_available_to_every_committed_peer() {
     for kind in [Kind::Authoritative, Kind::Casual] {
         let root = tempfile::tempdir().unwrap();
         std::fs::create_dir(root.path().join("tracks")).unwrap();
+        std::fs::write(root.path().join("tracks/custom.toml"), "music = 8").unwrap();
         std::fs::write(
             root.path().join("tracks/custom.txt"),
             include_str!("../../../../assets/stages/3.txt"),
@@ -254,4 +255,42 @@ fn guest_custom_cars_and_host_tracks_are_available_to_every_committed_peer() {
             .collect();
         assert_eq!(hashes[0], hashes[1]);
     }
+}
+
+#[test]
+fn large_music_transfer_stays_alive_while_its_start_frame_is_incomplete() {
+    let mut host = Lobby::host(
+        "127.0.0.1:0".parse().unwrap(),
+        Kind::Casual,
+        Settings::default(),
+        PlayerSelection::default(),
+    )
+    .unwrap();
+    let mut guest = Lobby::join(host.local_addr().unwrap(), PlayerSelection::default()).unwrap();
+    pump(&mut host, &mut [&mut guest], |h, g| g[0].view() == h.view());
+    ready_all(&mut host, &mut [&mut guest]);
+    // Larger than the old package limit; each poll transfers at most 64 KiB.
+    let manifest = vec![7; 3 * 1024 * 1024];
+    host.start(manifest.clone()).unwrap();
+    let began = Instant::now();
+    let mut launches = Vec::new();
+    for tick in 0..512 {
+        let now = began + Duration::from_secs(tick);
+        for lobby in [&mut host, &mut guest] {
+            match &mut lobby.role {
+                Role::Host(host) => host.poll(now).unwrap(),
+                Role::Guest(guest) => guest.poll(now).unwrap(),
+            }
+            if let Some(launch) = lobby.take_launch().unwrap() {
+                assert_eq!(launch.manifest, manifest);
+                launches.push(launch);
+            }
+        }
+        if launches.len() == 2 {
+            assert!(tick > 15, "transfer must span the former idle timeout");
+            return;
+        }
+        thread::sleep(Duration::from_millis(1));
+    }
+    panic!("large lobby transfer never completed");
 }

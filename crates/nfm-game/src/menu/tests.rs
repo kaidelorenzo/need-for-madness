@@ -446,6 +446,17 @@ fn menu_lobbies_reach_real_network_races_in_both_modes() {
         let track = include_str!("../../../../assets/stages/1.txt")
             .replace("name(The Introductory Stage)", "name(Custom lobby course)");
         std::fs::write(host_root.path().join("tracks/shared.txt"), track).unwrap();
+        std::fs::create_dir(host_root.path().join("music")).unwrap();
+        std::fs::write(
+            host_root.path().join("music/shared.wav"),
+            include_bytes!("../../../../assets/sounds/powerup.wav"),
+        )
+        .unwrap();
+        std::fs::write(
+            host_root.path().join("tracks/shared.toml"),
+            "music = 'music/shared.wav'",
+        )
+        .unwrap();
         let row = include_str!("../../../nfm-sim/tests/fixtures/custom_car.csv")
             .lines()
             .next()
@@ -631,6 +642,19 @@ fn menu_lobbies_reach_real_network_races_in_both_modes() {
         let a = host.world().resource::<Race>();
         let b = guest.world().resource::<Race>();
         assert_eq!(a.definition.fingerprint(), b.definition.fingerprint());
+        for app in [&host, &guest] {
+            match &app.world().resource::<crate::audio::StageSong>().0 {
+                crate::content::StageMusic::File(path) if custom => {
+                    assert_eq!(
+                        path.source(),
+                        &bevy::asset::io::AssetSourceId::from("received")
+                    );
+                    assert!(path.path().ends_with("music/shared.wav"));
+                }
+                crate::content::StageMusic::Bundled(2) if !custom => {}
+                song => panic!("incorrect lobby soundtrack: {song:?}"),
+            }
+        }
         assert_eq!(a.definition.humans().get(), 2);
         assert_eq!(a.definition.bot_count(), 2);
         assert_mixed_ai(
@@ -1198,6 +1222,7 @@ fn campaign_selection_enforces_unlocks_but_freeplay_can_launch_any_boss_preset()
 fn custom_tracks_and_cars_are_browsable_and_launch_with_their_handling() {
     let directory = tempfile::tempdir().unwrap();
     std::fs::create_dir(directory.path().join("tracks")).unwrap();
+    std::fs::write(directory.path().join("tracks/test.toml"), "music = 8").unwrap();
     std::fs::create_dir(directory.path().join("cars")).unwrap();
     std::fs::write(
         directory.path().join("tracks/test.txt"),
@@ -1229,6 +1254,10 @@ fn custom_tracks_and_cars_are_browsable_and_launch_with_their_handling() {
     }
     app.update();
     wait(&mut app, ready);
+    assert_eq!(
+        app.world().resource::<crate::audio::StageSong>().0,
+        crate::content::StageMusic::Bundled(8)
+    );
     action(&mut app, Action::SelectCar);
     let mut labels = app.world_mut().query::<(&ui::Label, &Text)>();
     assert!(
@@ -1239,7 +1268,58 @@ fn custom_tracks_and_cars_are_browsable_and_launch_with_their_handling() {
     action(&mut app, Action::Confirm);
     wait(&mut app, World::contains_resource::<Race>);
     assert_eq!(
+        app.world().resource::<crate::audio::StageSong>().0,
+        crate::content::StageMusic::Bundled(8)
+    );
+    assert_eq!(
         app.world().resource::<Race>().definition.cars()[0].spec(),
         expected
+    );
+}
+
+#[test]
+fn custom_tracks_without_valid_music_are_not_offered() {
+    let root = tempfile::tempdir().unwrap();
+    std::fs::create_dir(root.path().join("tracks")).unwrap();
+    std::fs::write(root.path().join("tracks/test.txt"), "name(Test)").unwrap();
+    for text in [None, Some("music = 0"), Some("music = 33")] {
+        if let Some(text) = text {
+            std::fs::write(root.path().join("tracks/test.toml"), text).unwrap();
+        }
+        assert_eq!(library::Library::new(Some(root.path())).stages.len(), 32);
+    }
+    std::fs::write(root.path().join("tracks/test.toml"), "music = 8").unwrap();
+    assert_eq!(library::Library::new(Some(root.path())).stages.len(), 33);
+}
+
+#[test]
+fn bundled_stage_music_can_be_overridden_by_the_same_file_metadata() {
+    let root = tempfile::tempdir().unwrap();
+    std::fs::create_dir(root.path().join("stages")).unwrap();
+    std::fs::create_dir(root.path().join("music")).unwrap();
+    std::fs::write(
+        root.path().join("stages/1.toml"),
+        "music = 'music/song.wav'",
+    )
+    .unwrap();
+    std::fs::write(
+        root.path().join("music/song.wav"),
+        include_bytes!("../../../../assets/sounds/powerup.wav"),
+    )
+    .unwrap();
+    let mut config = crate::default_game_config();
+    config.race.directory = Some(root.path().to_owned());
+    let mut app = app_with_config(config, true);
+    wait(&mut app, ready);
+    assert_eq!(
+        app.world().resource::<crate::audio::StageSong>().0,
+        crate::content::StageMusic::File("custom://music/song.wav".into())
+    );
+    action(&mut app, Action::Confirm);
+    action(&mut app, Action::Confirm);
+    wait(&mut app, World::contains_resource::<Race>);
+    assert_eq!(
+        app.world().resource::<crate::audio::StageSong>().0,
+        crate::content::StageMusic::File("custom://music/song.wav".into())
     );
 }

@@ -168,7 +168,10 @@ race without progress. Car selection shows six handling-derived ratings.
 See [campaigns and controls](docs/campaigns.md).
 
 Custom tracks and cars are discoverable in the menu and shared with joining
-clients through lobby setup, including guest-owned cars. See
+clients through lobby setup, including guest-owned cars. Every custom track
+requires a neighboring `.toml` file selecting its music (`music = 1` through `32`,
+or a custom file such as `music = "music/my-song.ogg"`);
+bundled tracks use the same metadata format in `assets/stages/`. See
 [custom content and transfer limits](docs/custom-content.md).
 
 The repository bundles all 16 original car models, 68 reusable stage-object
@@ -566,11 +569,12 @@ inputs. The graphical client loads
 RAD cars and stage files asynchronously through Bevy asset loaders and retains
 their handles for the race. Simulation starts only after loading and validation
 complete. The server and simulation tests use the same parsers synchronously.
-Custom content must already exist on each client under its local `race.assets`
-root. Custom files inside the host's asset root keep their relative keys; files
-outside it use their filename. The server never sends filesystem roots or asset
-files, and clients reject absolute paths and traversal in received selections.
-Missing or different content stops startup before any player begins racing.
+The host packages selected custom content and track music metadata for receiving
+clients; they validate and cache it before racing. Custom files inside the host's
+asset root keep their relative keys; files outside it use their filename. The
+server never chooses client filesystem roots, and clients reject absolute paths
+and traversal in received selections. Invalid or different content stops startup
+before any player begins racing.
 
 Set `server.route = "direct"` for peer-to-peer prediction hints or
 `server.route = "relay"` to forward them through the server. Both modes send

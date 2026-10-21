@@ -590,7 +590,7 @@ view.
 
 ## UDP protocol
 
-`NFMR`, protocol version 40, precedes a Serde/Postcard payload. Discovery establishes
+`NFMR`, protocol version 42, precedes a Serde/Postcard payload. Discovery establishes
 content agreement, stable player slots, peer nonces, and endpoints. `Ggrs` packets
 carry addressed opaque message fragments. Authoritative `Inputs` proposals,
 `Receipt` decisions and `Clock` reports surround the canonical server stream.
@@ -603,7 +603,7 @@ authority must run this physics revision; earlier versions are rejected during
 setup to prevent input-only sessions from mixing different solver behavior.
 
 Authoritative clients first fetch server settings via `ManifestRequest` and
-`ManifestPart` (up to 2 MiB in 1,024-byte parts, with bounded retries). The transport
+`ManifestPart` (up to 32 MiB in 1,024-byte parts, with bounded retries). The transport
 handles opaque bytes; TOML/schema validation and portable asset keys belong to
 `nfm-content`. Every configured slot must acknowledge the same decoded content
 fingerprint before GGRS synchronizes endpoints. Assets load locally; missing or

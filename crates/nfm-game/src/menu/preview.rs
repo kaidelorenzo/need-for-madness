@@ -163,6 +163,9 @@ pub(super) fn load(
     let Some(pending) = pending else {
         return;
     };
+    if let Some(stage) = assets.0.get(&pending.stage) {
+        commands.insert_resource(crate::audio::StageSong(stage.music.clone()));
+    }
     // Cars are preloaded on menu entry. A same-stage selection needs only a
     // fresh grid pose and the regular renderer spawn, never a track worker.
     if existing

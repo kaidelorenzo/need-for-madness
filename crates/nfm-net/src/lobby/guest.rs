@@ -74,8 +74,12 @@ impl Guest {
         let Some(channel) = &mut self.channel else {
             return Ok(());
         };
-        for frame in channel.receive()? {
+        let received = channel.received_bytes();
+        let frames = channel.receive()?;
+        if channel.received_bytes() != received {
             self.heard = now;
+        }
+        for frame in frames {
             match frame {
                 Frame::View(view) if self.commit.is_none() => {
                     view.validate(self.endpoint.nonce)?;

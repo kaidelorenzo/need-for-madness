@@ -243,6 +243,15 @@ pub(super) fn finish_loading(
     let (mut phase, mut exit) = control;
     match loaded(&server, &loading, &assets.0, &assets.1) {
         Ok(Some((track, cars))) => {
+            let song = loading
+                .stage
+                .as_ref()
+                .and_then(|handle| assets.0.get(handle))
+                .map_or_else(
+                    || crate::content::StageMusic::Bundled(1),
+                    |stage| stage.music.clone(),
+                );
+            commands.insert_resource(crate::audio::StageSong(song));
             let result = build(&settings, &mut startup, track, cars);
             match result {
                 Ok(race) => {

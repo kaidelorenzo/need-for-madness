@@ -480,3 +480,11 @@ fn settings_loading_requires_explicit_content_agreement() {
     assert!(!server.started());
     assert!(clients.iter().all(|client| client.session().is_none()));
 }
+
+#[test]
+fn music_package_limit_matches_every_network_transport() {
+    assert_eq!(
+        nfm_content::manifest::MAX_BYTES,
+        nfm_net::protocol::MAX_MANIFEST_BYTES
+    );
+}

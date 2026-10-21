@@ -166,8 +166,12 @@ impl Host {
         Ok(())
     }
     fn poll_guest(&mut self, index: usize, now: Instant) -> Result<()> {
-        for frame in self.guests[index].channel.receive()? {
+        let received = self.guests[index].channel.received_bytes();
+        let frames = self.guests[index].channel.receive()?;
+        if self.guests[index].channel.received_bytes() != received {
             self.guests[index].heard = now;
+        }
+        for frame in frames {
             match frame {
                 Frame::Hello {
                     mut endpoint,

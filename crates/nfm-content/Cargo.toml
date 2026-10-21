@@ -6,6 +6,7 @@ rust-version.workspace = true
 license.workspace = true
 
 [dependencies]
+base64 = "=0.22.1"
 directories = "=6.0.0"
 tempfile = "=3.23.0"
 blake3 = "=1.8.7"

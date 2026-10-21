@@ -6,6 +6,7 @@ rust-version.workspace = true
 license.workspace = true
 
 [dependencies]
+rodio = { version = "=0.22.2", default-features = false, features = ["wav", "vorbis", "mp3"] }
 fastrand = "=2.5.0"
 nfm-config.workspace = true
 xmrs = { version = "=0.15.2", default-features = false, features = ["std", "import_mod"] }

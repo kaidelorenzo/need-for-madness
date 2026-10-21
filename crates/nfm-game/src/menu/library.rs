@@ -82,6 +82,22 @@ impl Library {
                         }
                     }
                 } else {
+                    if let Err(error) = std::fs::read_to_string(path.with_extension("toml"))
+                        .map_err(|error| error.to_string())
+                        .and_then(|text| nfm_content::stage_metadata::StageMetadata::parse(&text))
+                        .and_then(|metadata| {
+                            if let nfm_content::stage_metadata::Music::File(key) = metadata.music {
+                                nfm_content::stage_metadata::check_audio_file(
+                                    &result.root.join(key),
+                                )
+                                .map_err(|error| error.to_string())?;
+                            }
+                            Ok(())
+                        })
+                    {
+                        warn!(%error, file=%path.display(), "custom track skipped: music metadata required");
+                        continue;
+                    }
                     None
                 };
                 let entry = Entry {

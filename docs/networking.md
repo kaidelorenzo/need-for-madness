@@ -120,7 +120,7 @@ roster endpoints and nonces must be unique. Source address families must match.
 
 A bounded worker performs the three-second TCP connect; other setup I/O is
 nonblocking and capped at 64 KiB per direction per connection per poll. Frames have a five-byte
-magic/version and a big-endian u32 length, capped at 2 MiB plus 256 KiB of bounded roster metadata.
+magic/version and a big-endian u32 length, capped at 32 MiB plus 256 KiB of bounded roster metadata.
 Serde visitors bound manifest bytes and endpoint lists before allocation.
 Connected participants have two minutes to load and acknowledge; partial frames,
 unexpected messages, changed identities, invalid rosters and disconnects fail setup.
@@ -172,8 +172,8 @@ stage, seed, simulation rate, laps and repairs. Local display/audio settings sta
 local. `nfm-net` transfers opaque bytes; `nfm-content` validates and decodes them,
 and the Bevy adapter requests the selected assets asynchronously.
 
-Settings are immutable for a match, limited to 2 MiB, and transferred in at most
-2,048 parts of 1,024 bytes. Requests retry missing parts every 125 ms in batches
+Settings are immutable for a match, limited to 32 MiB, and transferred in at most
+32,768 parts of 1,024 bytes. Requests retry missing parts every 125 ms in batches
 of at most 32. Endpoint, session and nonce checks apply; changed part counts or
 conflicting duplicate data fail the join. Server replies share the bounded
 per-poll discovery budget. No host asset roots are sent: custom paths become
@@ -332,7 +332,7 @@ match authoritative after the server disappears. Direct endpoints must be
 reachable; ICE/STUN/TURN and automatic relay fallback are not implemented.
 Nonces correlate cooperative peers; they are not cryptographic authentication.
 
-Protocol **16** uses an `NFMR`/version envelope and Serde/Postcard packets.
+Protocol **42** uses an `NFMR`/version envelope and Serde/Postcard packets.
 Discovery uses `Hello`, `Welcome`, `Ready`, `PeerQuery`, and `PeerInfo`;
 `ManifestRequest` and `ManifestPart` transfer server settings before readiness.
 `Inputs` carries at most 32 samples; `Receipt` acknowledges an individual record;

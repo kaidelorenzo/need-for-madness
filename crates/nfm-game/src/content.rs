@@ -62,8 +62,14 @@ pub(super) struct ObjectAsset {
     // Own the immutable model for the lifetime of the labeled subasset.
     pub model: Arc<Model>,
 }
+#[derive(Clone, Debug, PartialEq, Eq)]
+pub(crate) enum StageMusic {
+    Bundled(u8),
+    File(AssetPath<'static>),
+}
 #[derive(Asset, TypePath)]
 pub(super) struct StageAsset {
+    pub music: StageMusic,
     pub track: Track,
     #[dependency]
     pub objects: Vec<Handle<ObjectAsset>>,
@@ -127,6 +133,43 @@ impl AssetLoader for StageLoader {
         let mut bytes = Vec::new();
         reader.read_to_end(&mut bytes).await?;
         let source = String::from_utf8(bytes)?;
+        let metadata_path =
+            bevy::asset::AssetPath::from_path_buf(context.path().path().with_extension("toml"))
+                .with_source(context.path().source().clone_owned());
+        let metadata = context.read_asset_bytes(metadata_path).await?;
+        let metadata =
+            nfm_content::stage_metadata::StageMetadata::parse(&String::from_utf8(metadata)?)
+                .map_err(std::io::Error::other)?;
+        let music = match metadata.music {
+            nfm_content::stage_metadata::Music::Bundled(song) => StageMusic::Bundled(song),
+            nfm_content::stage_metadata::Music::File(key) => {
+                let path = if context.path().source()
+                    == &bevy::asset::io::AssetSourceId::from("received")
+                {
+                    let namespace = context
+                        .path()
+                        .path()
+                        .components()
+                        .next()
+                        .ok_or_else(|| std::io::Error::other("missing content namespace"))?
+                        .as_os_str();
+                    PathBuf::from(namespace).join(&key)
+                } else {
+                    PathBuf::from(&key)
+                };
+                let source =
+                    if context.path().source() == &bevy::asset::io::AssetSourceId::from("nfm") {
+                        bevy::asset::io::AssetSourceId::from("custom")
+                    } else {
+                        context.path().source().clone_owned()
+                    };
+                let path = AssetPath::from_path_buf(path).with_source(source);
+                let bytes = context.read_asset_bytes(path.clone()).await?;
+                nfm_content::stage_metadata::validate_audio(&key, &bytes)
+                    .map_err(std::io::Error::other)?;
+                StageMusic::File(path)
+            }
+        };
         let mut models = BTreeMap::new();
         let mut objects = Vec::new();
         for id in nfm_sim::stage::object_ids(&source)? {
@@ -163,7 +206,11 @@ impl AssetLoader for StageLoader {
                 message: "stage dependency was not loaded",
             })
         })?;
-        Ok(StageAsset { track, objects })
+        Ok(StageAsset {
+            music,
+            track,
+            objects,
+        })
     }
     fn extensions(&self) -> &[&str] {
         &["txt"]

@@ -1,14 +1,18 @@
 //! Portable host-published settings, including finalized player choices. Bounded text asset bundles use portable keys and verified content hashes.
-use crate::RaceOptions;
+use crate::{RaceOptions, safe_asset_key as safe_key};
+use base64::Engine as _;
 use nfm_sim::{catalog::CAR_NAMES, roster::PlayerCount};
 use std::path::{Component, Path, PathBuf};
 
-pub const MAX_BYTES: usize = 2 * 1024 * 1024;
+pub const MAX_BYTES: usize = 32 * 1024 * 1024;
+const MAX_TEXT_BYTES: usize = 2 * 1024 * 1024;
 
 #[derive(Debug, thiserror::Error)]
 pub enum Error {
     #[error("invalid server race settings: {0}")]
     Invalid(&'static str),
+    #[error("invalid stage metadata: {0}")]
+    StageMetadata(String),
     #[error("content I/O: {0}")]
     Io(#[from] std::io::Error),
     #[error("could not encode race settings: {0}")]
@@ -22,12 +26,36 @@ pub enum Error {
 pub struct Manifest {
     race: RaceOptions,
     sources: std::collections::BTreeMap<String, Source>,
+    #[serde(default, skip_serializing_if = "std::collections::BTreeMap::is_empty")]
+    audio: std::collections::BTreeMap<String, AudioSource>,
 }
 #[derive(Clone, Debug, serde::Serialize, serde::Deserialize)]
 #[serde(deny_unknown_fields)]
 struct Source {
     text: String,
     hash: String,
+}
+
+#[derive(Clone, Debug, serde::Serialize, serde::Deserialize)]
+#[serde(deny_unknown_fields)]
+struct AudioSource {
+    base64: String,
+    hash: String,
+}
+impl AudioSource {
+    fn bytes(&self, key: &str) -> Result<Vec<u8>, Error> {
+        if self.base64.len() > crate::stage_metadata::MAX_AUDIO_BYTES.div_ceil(3) * 4 {
+            return Err(Error::Invalid("music exceeds 16 MiB"));
+        }
+        let bytes = base64::engine::general_purpose::STANDARD
+            .decode(&self.base64)
+            .map_err(|_| Error::Invalid("invalid music encoding"))?;
+        crate::stage_metadata::validate_audio(key, &bytes).map_err(Error::StageMetadata)?;
+        if blake3::hash(&bytes).to_hex().as_str() != self.hash {
+            return Err(Error::Invalid("music content hash mismatch"));
+        }
+        Ok(bytes)
+    }
 }
 
 // Keep deserialization private: public constructors validate before a manifest
@@ -37,6 +65,8 @@ struct Source {
 struct Package {
     race: RaceOptions,
     sources: std::collections::BTreeMap<String, Source>,
+    #[serde(default, skip_serializing_if = "std::collections::BTreeMap::is_empty")]
+    audio: std::collections::BTreeMap<String, AudioSource>,
 }
 
 impl Manifest {
@@ -66,6 +96,7 @@ impl Manifest {
         let manifest = Self {
             race: portable,
             sources: std::collections::BTreeMap::default(),
+            audio: std::collections::BTreeMap::default(),
         };
         manifest.validate(humans)?;
         Ok(manifest)
@@ -80,7 +111,7 @@ impl Manifest {
         }
         .into_bytes();
         if bytes.len() > MAX_BYTES {
-            return Err(Error::Invalid("manifest exceeds 2 MiB"));
+            return Err(Error::Invalid("manifest exceeds 32 MiB"));
         }
         Ok(bytes)
     }
@@ -88,7 +119,7 @@ impl Manifest {
     /// Rejects malformed, oversized or invalid server settings before loading assets.
     pub fn decode(bytes: &[u8], humans: PlayerCount) -> Result<Self, Error> {
         if bytes.len() > MAX_BYTES {
-            return Err(Error::Invalid("manifest exceeds 2 MiB"));
+            return Err(Error::Invalid("manifest exceeds 32 MiB"));
         }
         let text =
             std::str::from_utf8(bytes).map_err(|_| Error::Invalid("manifest must be UTF-8"))?;
@@ -96,10 +127,12 @@ impl Manifest {
             Ok(package) => Self {
                 race: package.race,
                 sources: package.sources,
+                audio: package.audio,
             },
             Err(_) => Self {
                 race: toml::from_str(text)?,
                 sources: std::collections::BTreeMap::default(),
+                audio: std::collections::BTreeMap::default(),
             },
         };
         manifest.validate(humans)?;
@@ -137,6 +170,11 @@ impl Manifest {
             digest.update(&[0]);
             digest.update(source.hash.as_bytes());
         }
+        for (key, source) in &self.audio {
+            digest.update(key.as_bytes());
+            digest.update(&[0]);
+            digest.update(source.hash.as_bytes());
+        }
         let root = cache.join(digest.finalize().to_hex().as_str());
         for (key, source) in &self.sources {
             let path = root.join(key);
@@ -146,6 +184,15 @@ impl Manifest {
                 continue;
             }
             crate::user_data::atomic_write(&path, source.text.as_bytes())?;
+        }
+        for (key, source) in &self.audio {
+            let path = root.join(key);
+            if crate::stage_metadata::read_audio(&path)
+                .is_ok_and(|bytes| blake3::hash(&bytes).to_hex().as_str() == source.hash)
+            {
+                continue;
+            }
+            crate::user_data::atomic_write(&path, &source.bytes(key)?)?;
         }
         let mut options = self.race.clone();
         options.directory = Some(root);
@@ -202,6 +249,13 @@ impl Manifest {
                 |root| root.join(&options.stage),
             );
             let key = manifest.race.stage.clone();
+            let metadata = std::fs::read_to_string(path.with_extension("toml"))?;
+            crate::stage_metadata::StageMetadata::parse(&metadata).map_err(Error::StageMetadata)?;
+            let metadata_key = Path::new(&key)
+                .with_extension("toml")
+                .to_string_lossy()
+                .into_owned();
+            manifest.insert_source(&metadata_key, metadata);
             manifest.insert_source(&key, std::fs::read_to_string(path)?);
         }
         for (name, key) in options.cars.iter().zip(manifest.race.cars.clone()) {
@@ -216,9 +270,47 @@ impl Manifest {
                 );
             }
         }
+        if options.stage != "practice" {
+            let metadata_key = manifest.stage_metadata_key();
+            let source = manifest
+                .sources
+                .get(&metadata_key)
+                .ok_or(Error::Invalid("missing track metadata"))?;
+            let metadata = crate::stage_metadata::StageMetadata::parse(&source.text)
+                .map_err(Error::StageMetadata)?;
+            if let crate::stage_metadata::Music::File(key) = metadata.music {
+                let root = assets.map_or_else(
+                    || {
+                        Path::new(&options.stage)
+                            .parent()
+                            .unwrap_or(Path::new("."))
+                            .to_owned()
+                    },
+                    Path::to_owned,
+                );
+                let bytes = crate::stage_metadata::read_audio(&root.join(&key))?;
+                manifest.audio.insert(
+                    key,
+                    AudioSource {
+                        base64: base64::engine::general_purpose::STANDARD.encode(&bytes),
+                        hash: blake3::hash(&bytes).to_hex().to_string(),
+                    },
+                );
+            }
+        }
         manifest.validate(humans)?;
         manifest.encode()?;
         Ok(manifest)
+    }
+    fn stage_metadata_key(&self) -> String {
+        if self.race.stage.parse::<u8>().is_ok() {
+            format!("stages/{}.toml", self.race.stage)
+        } else {
+            Path::new(&self.race.stage)
+                .with_extension("toml")
+                .to_string_lossy()
+                .into_owned()
+        }
     }
     fn insert_source(&mut self, key: &str, text: String) {
         let hash = blake3::hash(text.as_bytes()).to_hex().to_string();
@@ -232,9 +324,9 @@ impl Manifest {
                         Path::new(key)
                             .extension()
                             .and_then(|extension| extension.to_str()),
-                        Some("rad" | "txt")
+                        Some("rad" | "txt" | "toml")
                     )
-                    || source.text.len() > MAX_BYTES
+                    || source.text.len() > MAX_TEXT_BYTES
                     || blake3::hash(source.text.as_bytes()).to_hex().as_str() != source.hash
             })
         {
@@ -242,7 +334,49 @@ impl Manifest {
                 "invalid content bundle key, type, size or hash",
             ));
         }
+        for (key, source) in &self.sources {
+            if Path::new(key)
+                .extension()
+                .is_some_and(|extension| extension == "toml")
+            {
+                crate::stage_metadata::StageMetadata::parse(&source.text)
+                    .map_err(Error::StageMetadata)?;
+            }
+        }
+        if self.sources.is_empty() && !self.audio.is_empty() {
+            return Err(Error::Invalid("music needs a track metadata bundle"));
+        }
         let options = &self.race;
+        if !self.sources.is_empty() && options.stage != "practice" {
+            let key = self.stage_metadata_key();
+            let source = self.sources.get(&key).ok_or(Error::Invalid(
+                "track is missing its music metadata sidecar",
+            ))?;
+            let metadata = crate::stage_metadata::StageMetadata::parse(&source.text)
+                .map_err(Error::StageMetadata)?;
+            match metadata.music {
+                crate::stage_metadata::Music::File(key) if !self.audio.contains_key(&key) => {
+                    return Err(Error::Invalid(
+                        "track music file is missing from the bundle",
+                    ));
+                }
+                crate::stage_metadata::Music::Bundled(_) if !self.audio.is_empty() => {
+                    return Err(Error::Invalid("unreferenced music in bundle"));
+                }
+                _ => {}
+            }
+        }
+        if self.audio.len() > 1 || (options.stage == "practice" && !self.audio.is_empty()) {
+            return Err(Error::Invalid(
+                "only the selected track's music may be bundled",
+            ));
+        }
+        for (key, source) in &self.audio {
+            if !safe_key(key) || self.sources.contains_key(key) {
+                return Err(Error::Invalid("invalid music key"));
+            }
+            source.bytes(key)?;
+        }
         let total = humans.get() + usize::from(options.bots);
         if total > 256
             || options.directory.is_some()
@@ -282,14 +416,7 @@ impl Manifest {
         Ok(())
     }
 }
-fn safe_key(key: &str) -> bool {
-    !key.is_empty()
-        && key.len() <= 512
-        && !key.contains(['\\', ':', '\0'])
-        && Path::new(key)
-            .components()
-            .all(|part| matches!(part, Component::Normal(_)))
-}
+
 fn portable_key(name: &str, root: Option<&Path>) -> Result<String, Error> {
     let path = Path::new(name);
     let path = if path.is_absolute() {

@@ -13,6 +13,7 @@ pub(crate) struct Channel<M, const TAG: u8> {
     header: Vec<u8>,
     body: Vec<u8>,
     expected: Option<usize>,
+    received: u64,
     outgoing: VecDeque<Vec<u8>>,
     written: usize,
     pub closed: bool,
@@ -43,6 +44,7 @@ impl<M: serde::Serialize + serde::de::DeserializeOwned + Send + 'static, const T
             header: Vec::new(),
             body: Vec::new(),
             expected: None,
+            received: 0,
             outgoing: VecDeque::new(),
             written: 0,
             closed: false,
@@ -62,6 +64,9 @@ impl<M: serde::Serialize + serde::de::DeserializeOwned + Send + 'static, const T
         frame.extend(body);
         self.outgoing.push_back(frame);
         Ok(())
+    }
+    pub fn received_bytes(&self) -> u64 {
+        self.received
     }
     pub fn flushed(&self) -> bool {
         self.outgoing.is_empty()
@@ -110,6 +115,7 @@ impl<M: serde::Serialize + serde::de::DeserializeOwned + Send + 'static, const T
                 Err(error) => return Err(error.into()),
             };
             budget -= count;
+            self.received = self.received.saturating_add(count as u64);
             if self.expected.is_some() {
                 self.body.extend_from_slice(&buffer[..count]);
             } else {
@@ -181,6 +187,7 @@ mod tests {
         for (index, byte) in frame.iter().enumerate() {
             stream.write_all(&[*byte]).unwrap();
             let messages = channel.receive().unwrap();
+            assert_eq!(channel.received_bytes(), (index + 1) as u64);
             if index + 1 == frame.len() {
                 assert!(matches!(
                     messages.as_slice(),
