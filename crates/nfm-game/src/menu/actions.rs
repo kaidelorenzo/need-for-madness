@@ -216,7 +216,10 @@ pub(super) fn apply(
         let result = (|| -> Result<()> {
             match action {
                 Action::Previous | Action::Next => {
-                    control.cycle(*page, &mut selection, action == Action::Next)?;
+                    let mut next = *selection;
+                    let result = control.cycle(*page, &mut next, action == Action::Next);
+                    selection.set_if_neq(next);
+                    result?;
                 }
                 Action::Back => control.back(&mut page),
                 Action::Confirm => {

@@ -665,3 +665,102 @@ fn soundtrack_follows_screen_and_keeps_the_nickname_parent_theme() {
         assert_eq!(*app.world().resource::<MenuTheme>(), expected);
     }
 }
+
+#[test]
+fn cycling_play_types_keeps_the_installed_preview_ready_and_visible() {
+    let mut app = home_app();
+    wait(&mut app, ready);
+    let root = app.world().resource::<preview::Scene>().root;
+    let car = app.world().resource::<preview::Scene>().car;
+    let selection = *app.world().resource::<Selection>();
+    for action_kind in [
+        Action::Next,
+        Action::Next,
+        Action::Next,
+        Action::Next,
+        Action::Next,
+        Action::Previous,
+    ] {
+        action(&mut app, action_kind);
+        assert!(ready(app.world()));
+        assert_eq!(*app.world().resource::<Selection>(), selection);
+        assert_eq!(app.world().resource::<preview::Scene>().root, root);
+        assert_eq!(app.world().resource::<preview::Scene>().car, car);
+        assert_eq!(
+            *app.world().get::<Visibility>(root).unwrap(),
+            Visibility::Inherited
+        );
+        assert!(!app.world().contains_resource::<preview::Pending>());
+        assert!(!app.world().contains_resource::<preview::Building>());
+    }
+}
+
+#[test]
+fn car_and_paint_changes_keep_the_stage_visible_and_preserve_camera_settings() {
+    let mut app = app();
+    wait(&mut app, ready);
+    action(&mut app, Action::SelectCar);
+    let root = app.world().resource::<preview::Scene>().root;
+    let camera = app.world().resource::<preview::Scene>().camera;
+    let Projection::Perspective(mut projection) =
+        app.world().get::<Projection>(camera).unwrap().clone()
+    else {
+        panic!("preview uses a perspective camera");
+    };
+    projection.far = 12_345.0;
+    app.world_mut()
+        .entity_mut(camera)
+        .insert(Projection::Perspective(projection));
+    for change in [Action::Next, Action::Paint, Action::Previous] {
+        let old_car = app.world().resource::<preview::Scene>().car;
+        action(&mut app, change);
+        assert_eq!(
+            *app.world().get::<Visibility>(root).unwrap(),
+            Visibility::Inherited
+        );
+        assert!(
+            app.world().get_entity(old_car).is_ok(),
+            "keep the old car until replacement is ready"
+        );
+        wait(&mut app, |world| {
+            assert_eq!(
+                *world.get::<Visibility>(root).unwrap(),
+                Visibility::Inherited
+            );
+            ready(world)
+        });
+        assert_eq!(app.world().resource::<preview::Scene>().root, root);
+        assert_ne!(app.world().resource::<preview::Scene>().car, old_car);
+        assert!(app.world().get_entity(old_car).is_err());
+        let Projection::Perspective(projection) = app.world().get::<Projection>(camera).unwrap()
+        else {
+            panic!("preview uses a perspective camera");
+        };
+        assert_eq!(projection.far, 12_345.0);
+    }
+}
+
+#[test]
+fn returning_to_the_installed_selection_restores_it_and_cancels_pending_preview() {
+    let mut app = app();
+    wait(&mut app, ready);
+    let selection = *app.world().resource::<Selection>();
+    let root = app.world().resource::<preview::Scene>().root;
+    let car = app.world().resource::<preview::Scene>().car;
+    app.world_mut().resource_mut::<Selection>().stage = 3;
+    app.world_mut().run_system_once(preview::request).unwrap();
+    assert_eq!(
+        *app.world().get::<Visibility>(root).unwrap(),
+        Visibility::Hidden
+    );
+    *app.world_mut().resource_mut::<Selection>() = selection;
+    app.world_mut().run_system_once(preview::request).unwrap();
+    assert!(ready(app.world()));
+    assert_eq!(
+        *app.world().get::<Visibility>(root).unwrap(),
+        Visibility::Inherited
+    );
+    assert!(!app.world().contains_resource::<preview::Pending>());
+    assert!(!app.world().contains_resource::<preview::Building>());
+    assert_eq!(app.world().resource::<preview::Scene>().car, car);
+}

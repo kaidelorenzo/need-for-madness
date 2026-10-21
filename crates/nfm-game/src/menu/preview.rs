@@ -93,15 +93,33 @@ pub(super) fn request(
     selection: Res<Selection>,
     server: Res<AssetServer>,
     scene: Option<Res<Scene>>,
+    pending: Option<Res<Pending>>,
     mut status: ResMut<PreviewStatus>,
 ) {
     if !selection.is_changed() {
         return;
     }
     if let Some(scene) = scene {
-        // Hide the old geometry while retaining its camera and sky clear color.
-        // The menu stays transparent instead of flashing a dark loading screen.
-        commands.entity(scene.root).insert(Visibility::Hidden);
+        if scene.selection == *selection {
+            // Returning to the installed preview cancels obsolete background work.
+            commands.entity(scene.root).insert(Visibility::Inherited);
+            commands.remove_resource::<Pending>();
+            commands.remove_resource::<Building>();
+            *status = PreviewStatus::Ready;
+            return;
+        }
+        // A new track needs a placeholder. Car/paint changes retain the stage
+        // and old car until their replacement is ready to install atomically.
+        commands
+            .entity(scene.root)
+            .insert(if scene.selection.stage == selection.stage {
+                Visibility::Inherited
+            } else {
+                Visibility::Hidden
+            });
+    }
+    if pending.is_some_and(|pending| pending.selection == *selection) {
+        return;
     }
     commands.insert_resource(Pending {
         selection: *selection,
@@ -208,6 +226,7 @@ fn install(
     } = prepared;
     let track = &track;
     let snapshot = &snapshot;
+    let reuse_track = existing.is_some_and(|scene| scene.selection.stage == selection.stage);
     let root =
         if let Some(scene) = existing.filter(|scene| scene.selection.stage == selection.stage) {
             commands.entity(scene.car).despawn();
@@ -218,15 +237,18 @@ fn install(
             }
             presentation::spawn_world_with_geometry(commands, meshes, materials, track, geometry)
         };
-    presentation::configure_camera(commands, camera, track);
-    // The same camera survives track changes and the transition into the race.
-    commands.entity(camera).insert((
-        PreviewCamera,
-        Projection::Perspective(PerspectiveProjection {
-            far: 20_000.0,
-            ..default()
-        }),
-    ));
+    if !reuse_track {
+        presentation::configure_camera(commands, camera, track);
+        // The same camera survives track changes and the transition into the race.
+        commands.entity(camera).insert((
+            PreviewCamera,
+            Projection::Perspective(PerspectiveProjection {
+                far: 20_000.0,
+                ..default()
+            }),
+        ));
+        commands.insert_resource(track.clone());
+    }
     let car_entity = presentation::spawn_car(
         commands,
         meshes,
@@ -251,7 +273,6 @@ fn install(
         stage: (selection.stage + 1).to_string(),
         starting: false,
     });
-    commands.insert_resource(track.clone());
     commands.remove_resource::<Pending>();
 }
 
