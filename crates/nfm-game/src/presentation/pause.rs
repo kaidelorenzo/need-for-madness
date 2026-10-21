@@ -119,8 +119,17 @@ pub(super) fn spawn(commands: &mut Commands) {
 #[derive(SystemParam)]
 pub(super) struct Visuals<'w, 's> {
     roots: Query<'w, 's, &'static mut Visibility, With<Root>>,
-    sections: Query<'w, 's, (&'static Section, &'static mut Node)>,
-    items: Query<'w, 's, (&'static Item, &'static mut BackgroundColor)>,
+    sections: Query<'w, 's, (&'static Section, &'static mut Node), Without<Item>>,
+    items: Query<
+        'w,
+        's,
+        (
+            &'static Item,
+            &'static mut BackgroundColor,
+            &'static mut Node,
+        ),
+        Without<Section>,
+    >,
     labels: Query<'w, 's, (&'static Label, &'static mut Text)>,
 }
 
@@ -130,13 +139,17 @@ pub(super) fn update(
     controller: Res<ControllerInput>,
     camera: Res<CameraSettings>,
     mut visuals: Visuals,
+    lobby: Option<Res<crate::menu::LobbySession>>,
+    settings: Option<Res<crate::menu::settings::Panel>>,
 ) {
     for mut visibility in &mut visuals.roots {
-        visibility.set_if_neq(if ui.is_open() {
-            Visibility::Inherited
-        } else {
-            Visibility::Hidden
-        });
+        visibility.set_if_neq(
+            if ui.is_open() && !settings.as_ref().is_some_and(|s| s.open) {
+                Visibility::Inherited
+            } else {
+                Visibility::Hidden
+            },
+        );
     }
     if !ui.is_open() {
         return;
@@ -155,7 +168,14 @@ pub(super) fn update(
             node.display = display;
         }
     }
-    for (item, mut background) in &mut visuals.items {
+    for (item, mut background, mut node) in &mut visuals.items {
+        node.display = if item.0 == PauseChoice::Lobby
+            && !lobby.as_ref().is_some_and(|lobby| lobby.is_host())
+        {
+            Display::None
+        } else {
+            Display::Flex
+        };
         background.set_if_neq(BackgroundColor(if item.0 == ui.selected {
             Color::srgb(0.12, 0.35, 0.55)
         } else {
@@ -172,6 +192,10 @@ pub(super) fn update(
                 "RACE MENU"
             }
             .into(),
+            Label::Status if lobby.as_ref().and_then(|l| l.error()).is_some() => format!(
+                "Lobby connection lost: {}. Return to the main menu to reconnect.",
+                lobby.as_ref().and_then(|l| l.error()).unwrap()
+            ),
             Label::Status => if matches!(race.mode, Mode::Offline(_)) {
                 "Race paused"
             } else {

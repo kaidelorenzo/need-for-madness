@@ -108,25 +108,30 @@ impl Plugin for MusicPlugin {
         app.init_resource::<crate::input::ControllerInput>()
             .add_audio_source::<TrackerAudio>()
             .init_asset_loader::<TrackerLoader>();
-        if self.settings.enabled {
-            app.insert_resource(Soundtrack {
-                track: None,
-                handle: None,
-                volume: self.settings.volume,
-                muted: false,
-                started: false,
-                failed: false,
-                stage_override: self.settings.stage,
-                prepared: None,
-                menu_handles: Vec::new(),
-                menu_tracks: [
-                    self.settings.main_menu,
-                    self.settings.stage_selection,
-                    self.settings.car_selection,
-                ],
-            })
-            .add_systems(Update, (start.after(crate::menu::MusicCue), mute).chain());
-        }
+        app.insert_resource(Soundtrack {
+            track: None,
+            handle: None,
+            volume: if self.settings.enabled {
+                self.settings.volume
+            } else {
+                0.0
+            },
+            muted: false,
+            started: false,
+            failed: false,
+            stage_override: self.settings.stage,
+            prepared: None,
+            menu_handles: Vec::new(),
+            menu_tracks: [
+                self.settings.main_menu,
+                self.settings.stage_selection,
+                self.settings.car_selection,
+            ],
+        })
+        .add_systems(
+            Update,
+            (levels, start.after(crate::menu::MusicCue), mute).chain(),
+        );
     }
 }
 #[derive(Default, TypePath)]
@@ -316,6 +321,25 @@ fn stage_for(stage: &str, stage_override: Option<u8>) -> Option<u8> {
                 nfm_content::stage_metadata::Music::File(_) => None,
             })
     })
+}
+fn levels(
+    values: Option<Res<crate::menu::settings::Values>>,
+    mut music: ResMut<Soundtrack>,
+    mut players: Query<(Option<&mut AudioSink>, &mut PlaybackSettings), With<MusicPlayer>>,
+) {
+    let Some(values) = values else {
+        return;
+    };
+    if music.volume.to_bits() == values.music_volume.to_bits() {
+        return;
+    }
+    music.volume = values.music_volume;
+    for (sink, mut settings) in &mut players {
+        settings.volume = Volume::Linear(music.volume);
+        if let Some(mut sink) = sink {
+            sink.set_volume(settings.volume);
+        }
+    }
 }
 fn mute(
     keys: Res<ButtonInput<KeyCode>>,

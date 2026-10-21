@@ -16,15 +16,26 @@ pub(crate) enum PauseChoice {
     Resume,
     Restart,
     Controls,
+    Settings,
+    Lobby,
     MainMenu,
 }
 impl PauseChoice {
-    pub const ALL: [Self; 4] = [Self::Resume, Self::Restart, Self::Controls, Self::MainMenu];
+    pub const ALL: [Self; 6] = [
+        Self::Resume,
+        Self::Restart,
+        Self::Controls,
+        Self::Settings,
+        Self::Lobby,
+        Self::MainMenu,
+    ];
     pub fn label(self) -> &'static str {
         match self {
             Self::Resume => "Resume",
             Self::Restart => "Request restart",
             Self::Controls => "Controls",
+            Self::Settings => "Settings",
+            Self::Lobby => "Return group to lobby",
             Self::MainMenu => "Return to main menu",
         }
     }
@@ -48,14 +59,21 @@ impl RaceUi {
 }
 
 pub(crate) fn update(
-    keys: Res<ButtonInput<KeyCode>>,
-    controller: Res<ControllerInput>,
+    (keys, controller): (Res<ButtonInput<KeyCode>>, Res<ControllerInput>),
     race: Option<Res<Race>>,
     mut ui: ResMut<RaceUi>,
     mut phase: ResMut<NextState<RacePhase>>,
     mut restart: ResMut<RestartRequest>,
     mut time: ResMut<Time<Virtual>>,
+    (mut lobby, mut settings): (
+        Option<ResMut<crate::menu::LobbySession>>,
+        Option<ResMut<crate::menu::settings::Panel>>,
+    ),
 ) {
+    if settings.as_ref().is_some_and(|s| s.open) {
+        return;
+    }
+    let host = lobby.as_ref().is_some_and(|lobby| lobby.is_host());
     let back = keys.just_pressed(KeyCode::Escape)
         || keys.just_pressed(KeyCode::Backspace)
         || controller.just_pressed(GamepadButton::East);
@@ -85,10 +103,16 @@ pub(crate) fn update(
     } else if ui.page == PausePage::Menu {
         if keys.just_pressed(KeyCode::ArrowUp) || controller.just_pressed(GamepadButton::DPadUp) {
             ui.selected = ui.selected.cycle(false);
+            if ui.selected == PauseChoice::Lobby && !host {
+                ui.selected = ui.selected.cycle(false);
+            }
         }
         if keys.just_pressed(KeyCode::ArrowDown) || controller.just_pressed(GamepadButton::DPadDown)
         {
             ui.selected = ui.selected.cycle(true);
+            if ui.selected == PauseChoice::Lobby && !host {
+                ui.selected = ui.selected.cycle(true);
+            }
         }
         if keys.just_pressed(KeyCode::Enter) || controller.just_pressed(GamepadButton::South) {
             match ui.selected {
@@ -100,6 +124,16 @@ pub(crate) fn update(
                     }
                 }
                 PauseChoice::Controls => ui.page = PausePage::Controls,
+                PauseChoice::Settings => {
+                    if let Some(settings) = settings.as_deref_mut() {
+                        settings.show();
+                    }
+                }
+                PauseChoice::Lobby => {
+                    if let Some(lobby) = lobby.as_deref_mut() {
+                        lobby.request_return();
+                    }
+                }
                 PauseChoice::MainMenu => phase.set(RacePhase::Menu),
             }
         }

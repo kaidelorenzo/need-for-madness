@@ -590,7 +590,7 @@ view.
 
 ## UDP protocol
 
-`NFMR`, protocol version 42, precedes a Serde/Postcard payload. Discovery establishes
+`NFMR`, protocol version 43, precedes a Serde/Postcard payload. Discovery establishes
 content agreement, stable player slots, peer nonces, and endpoints. `Ggrs` packets
 carry addressed opaque message fragments. Authoritative `Inputs` proposals,
 `Receipt` decisions and `Clock` reports surround the canonical server stream.
@@ -684,3 +684,23 @@ should be run on each target platform. These tests do not establish cross-rate
 trajectory equivalence on jump-heavy tracks; higher-rate handling remains
 experimental. A rate change can alter physical event order, rather than merely
 changing rendered frames.
+
+## Local settings and multiplayer session lifetime
+
+`menu::settings::Values` owns local display/audio preferences and the default
+pre-race simulation rate. Its modal page blocks menu/game navigation while open;
+offline races remain paused and online races continue. Display changes update the
+existing window/camera; audio changes update existing voices. No simulation state
+or frame pacing is derived from these presentation preferences. Simulation-rate
+edits go through the solo launch defaults or the host lobby's validated settings
+API and are disabled during races and for guests.
+
+`settings.toml` persists validated preferences atomically. Main initializes these
+from the launch config, then optionally restores saved preferences for no-config
+launches. Runtime settings do not modify supplied launch files or campaign saves.
+
+`menu::network::Session` owns the reliable lobby while gameplay owns the UDP socket.
+The race menu requests a group return on the host; lobby polling coordinates that
+return through `NextState<RacePhase>`. Menu setup then runs race/authority cleanup
+before rebinding the lobby sockets and restoring its content library and selections.
+No presentation system reconstructs a roster or creates a parallel networking loop.

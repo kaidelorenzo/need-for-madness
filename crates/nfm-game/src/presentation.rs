@@ -69,7 +69,7 @@ pub(super) struct PresentationPlugin;
 
 #[derive(Resource)]
 pub(super) struct RenderingSettings {
-    hdr: bool,
+    pub(crate) hdr: bool,
 }
 
 impl RenderingSettings {

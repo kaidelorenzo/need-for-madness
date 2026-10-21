@@ -276,6 +276,8 @@ impl Control<'_> {
         commands.insert_resource(crate::content::SelectionPaths::from_manifest(&options));
         if let Some(launch) = self.network.launch.take() {
             network::launch(launch, options, commands, &mut self.launch)?;
+            self.network
+                .retain_session(commands, &self.library, *selection);
         } else {
             self.launch.launch = nfm_config::LaunchMode::Offline { race: options };
         }

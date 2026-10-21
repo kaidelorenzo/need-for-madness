@@ -81,18 +81,33 @@ application is dropped.
 
 TCP framing lives in `control`, shared with configured casual setup. Lobby and
 configured-setup channels have distinct magic tags and the common network version
-(40), bounded frames, per-poll I/O budgets and coalesced state updates. Heartbeats
+(43), bounded frames, per-poll I/O budgets and coalesced state updates. Heartbeats
 keep waiting rooms alive; an unresponsive established connection times out after
 15 seconds. Failed or disconnected guests are removed from open rooms; a host
-failure is shown locally so the player can leave and retry. Control sockets close
-at race handoff; persistent post-race rooms, host migration, matchmaking, NAT
-traversal and relays are not part of this first menu lobby flow. Existing
-config-based direct launches and the headless server's automatic setup remain
-supported separately.
+failure is shown locally so the player can leave and retry.
+
+Interactive sessions retain the TCP lobby during racing and exchange heartbeats.
+The host's race-menu action sends a generation-bound `Return` to each connected
+guest before returning locally. Race cleanup drops gameplay sockets and stops the
+listen server; then `Lobby::resume` reacquires UDP, clears readiness, and advances
+the lobby generation. Returning guests report their new UDP endpoint with the same
+member nonce. Player selections and uploaded cars remain owned by the lobby;
+verified preview content remains available locally. The next casual race derives
+a fresh match identity from the host nonce and generation, isolating old UDP traffic.
+Guests who left during the race are removed from the reopened roster. A failed
+control connection is reported in the race menu; gameplay does not depend on TCP
+polling succeeding.
+
+This returns an existing group, rather than recovering disconnected clients.
+Host migration, matchmaking, NAT traversal and relays remain unimplemented.
+Config-based direct launches and the headless server's automatic setup remain
+supported separately; they do not retain an interactive lobby.
 
 Headless Bevy tests drive two actual game applications from the home menu through
 both network modes, including shared track selection, individual car/paint choices,
-bots, readiness, real socket handoff and agreed race content. Three-peer TCP tests
+bots, readiness, real socket handoff, host-only settings edits and agreed race content.
+They return to the same lobby and start another race with changed rules, including
+custom cars, tracks and music. Three-peer TCP tests
 check full roster distribution, settings invalidation, disconnects and explicit
 commit acknowledgements.
 
@@ -332,7 +347,7 @@ match authoritative after the server disappears. Direct endpoints must be
 reachable; ICE/STUN/TURN and automatic relay fallback are not implemented.
 Nonces correlate cooperative peers; they are not cryptographic authentication.
 
-Protocol **42** uses an `NFMR`/version envelope and Serde/Postcard packets.
+Protocol **43** uses an `NFMR`/version envelope and Serde/Postcard packets.
 Discovery uses `Hello`, `Welcome`, `Ready`, `PeerQuery`, and `PeerInfo`;
 `ManifestRequest` and `ManifestPart` transfer server settings before readiness.
 `Inputs` carries at most 32 samples; `Receipt` acknowledges an individual record;

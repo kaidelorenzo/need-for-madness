@@ -734,6 +734,7 @@ fn menu_lobbies_reach_real_network_races_in_both_modes() {
                 .primary,
             Some([220, 55, 45])
         );
+        return_group_and_race_again(&mut host, &mut guest);
         return_to_menu(&mut host);
         return_to_menu(&mut guest);
         if custom {
@@ -1434,5 +1435,223 @@ fn a_fresh_menu_restores_the_last_track_car_and_paint() {
     assert_eq!(
         second.world().resource::<preview::Scene>().selection,
         expected
+    );
+}
+
+// Exercise the actual game/menu lifecycle, including releasing and rebinding
+// gameplay UDP sockets while the reliable lobby session remains connected.
+fn return_group_and_race_again(host: &mut App, guest: &mut App) {
+    let fingerprint = host.world().resource::<Race>().definition.fingerprint();
+    host.world_mut()
+        .resource_mut::<network::Session>()
+        .request_return();
+    let deadline = Instant::now() + Duration::from_secs(30);
+    loop {
+        host.update();
+        guest.update();
+        let returned = [&*host, &*guest].iter().all(|app| {
+            app.world()
+                .get_resource::<Page>()
+                .is_some_and(|p| *p == Page::Lobby)
+                && !app.world().contains_resource::<Race>()
+                && ready(app.world())
+        });
+        if returned && lobby_view(host) == lobby_view(guest) {
+            break;
+        }
+        assert!(
+            Instant::now() < deadline,
+            "group did not return to a ready lobby"
+        );
+        std::thread::sleep(Duration::from_millis(1));
+    }
+    for app in [&*host, &*guest] {
+        let lobby = app
+            .world()
+            .resource::<network::NetworkMenu>()
+            .lobby
+            .as_ref()
+            .unwrap();
+        assert_eq!(lobby.view().unwrap().members.len(), 2);
+        assert!(lobby.view().unwrap().members.iter().all(|m| !m.ready));
+        assert!(!app.world().resource::<Time<Virtual>>().is_paused());
+    }
+    edit_lobby_rate(host, guest);
+    action(host, Action::Laps);
+    loop {
+        host.update();
+        guest.update();
+        if lobby_view(host) == lobby_view(guest) {
+            break;
+        }
+        assert!(Instant::now() < deadline);
+        std::thread::sleep(Duration::from_millis(1));
+    }
+    action(host, Action::Ready);
+    action(guest, Action::Ready);
+    loop {
+        host.update();
+        guest.update();
+        if host
+            .world()
+            .resource::<network::NetworkMenu>()
+            .lobby
+            .as_ref()
+            .unwrap()
+            .view()
+            .unwrap()
+            .can_start()
+        {
+            break;
+        }
+        assert!(Instant::now() < deadline);
+        std::thread::sleep(Duration::from_millis(1));
+    }
+    action(host, Action::Confirm);
+    loop {
+        host.update();
+        guest.update();
+        if [&*host, &*guest].iter().all(|app| {
+            app.world()
+                .get_resource::<Race>()
+                .is_some_and(|r| r.mode.ready())
+        }) {
+            break;
+        }
+        assert!(Instant::now() < deadline, "second race did not start");
+        std::thread::sleep(Duration::from_millis(1));
+    }
+    let a = host.world().resource::<Race>();
+    let b = guest.world().resource::<Race>();
+    assert_eq!(a.definition.fingerprint(), b.definition.fingerprint());
+    assert_eq!(
+        a.definition.tick_hz(),
+        host.world().resource::<settings::Values>().tick_hz
+    );
+    assert_ne!(
+        a.definition.fingerprint(),
+        fingerprint,
+        "new lap rules must be committed"
+    );
+}
+
+fn settings_key(app: &mut App, key_code: KeyCode) {
+    use bevy::input::{
+        ButtonState,
+        keyboard::{Key, KeyboardInput},
+    };
+    for state in [ButtonState::Pressed, ButtonState::Released] {
+        app.world_mut().write_message(KeyboardInput {
+            key_code,
+            logical_key: Key::Unidentified(bevy::input::keyboard::NativeKey::Unidentified),
+            state,
+            text: None,
+            repeat: false,
+            window: Entity::PLACEHOLDER,
+        });
+        app.update();
+    }
+}
+#[test]
+fn settings_modal_preserves_preview_and_changes_only_local_preferences_and_future_rules() {
+    use bevy::camera::Hdr;
+    let mut config = crate::default_game_config();
+    config.race.tick_hz = 21;
+    let mut app = app_with_config(config, true);
+    wait(&mut app, ready);
+    let selection = *app.world().resource::<Selection>();
+    let root = app.world().resource::<preview::Scene>().root;
+    settings_key(&mut app, KeyCode::F4);
+    assert!(app.world().resource::<settings::Panel>().open);
+    settings_key(&mut app, KeyCode::ArrowRight); // Fullscreen.
+    settings_key(&mut app, KeyCode::ArrowDown);
+    settings_key(&mut app, KeyCode::ArrowRight); // HDR.
+    let camera = app
+        .world_mut()
+        .query_filtered::<Entity, With<crate::presentation::RaceCamera>>()
+        .single(app.world())
+        .unwrap();
+    assert!(!app.world().entity(camera).contains::<Hdr>());
+    for _ in 0..3 {
+        settings_key(&mut app, KeyCode::ArrowDown);
+    }
+    settings_key(&mut app, KeyCode::ArrowRight); // Future simulation rate.
+    assert_eq!(app.world().resource::<Defaults>().race.tick_hz, 22);
+    assert_eq!(
+        app.world()
+            .resource::<RacePlugin>()
+            .launch
+            .selection()
+            .unwrap()
+            .tick_hz,
+        22
+    );
+    settings_key(&mut app, KeyCode::Escape);
+    assert!(!app.world().resource::<settings::Panel>().open);
+    assert_eq!(*app.world().resource::<Page>(), Page::Home);
+    assert_eq!(*app.world().resource::<Selection>(), selection);
+    assert_eq!(app.world().resource::<preview::Scene>().root, root);
+    assert_eq!(app.world().resource::<Messages<AppExit>>().len(), 0);
+    action(&mut app, Action::Confirm);
+    wait(&mut app, ready);
+    action(&mut app, Action::Confirm);
+    wait(&mut app, World::contains_resource::<Race>);
+    assert_eq!(app.world().resource::<Race>().definition.tick_hz(), 22);
+    app.world_mut().resource_mut::<crate::race::RaceUi>().page = crate::race::PausePage::Menu;
+    app.world_mut()
+        .resource_mut::<crate::race::RaceUi>()
+        .selected = crate::race::PauseChoice::Settings;
+    settings_key(&mut app, KeyCode::Enter);
+    assert!(app.world().resource::<settings::Panel>().open);
+    for _ in 0..4 {
+        settings_key(&mut app, KeyCode::ArrowDown);
+    }
+    settings_key(&mut app, KeyCode::ArrowRight); // Locked while racing.
+    assert_eq!(app.world().resource::<settings::Values>().tick_hz, 22);
+    assert_eq!(app.world().resource::<Race>().definition.tick_hz(), 22);
+    assert!(app.world().resource::<Time<Virtual>>().is_paused());
+    settings_key(&mut app, KeyCode::Escape);
+    assert_eq!(
+        app.world().resource::<crate::race::RaceUi>().page,
+        crate::race::PausePage::Menu
+    );
+}
+
+fn lobby_view(app: &App) -> Option<nfm_net::lobby::View> {
+    app.world()
+        .resource::<network::NetworkMenu>()
+        .lobby
+        .as_ref()
+        .and_then(|l| l.view())
+        .cloned()
+}
+
+fn edit_lobby_rate(host: &mut App, guest: &mut App) {
+    let rate = lobby_view(host).unwrap().settings.tick_hz;
+    settings_key(host, KeyCode::F4);
+    for _ in 0..4 {
+        settings_key(host, KeyCode::ArrowDown);
+    }
+    settings_key(host, KeyCode::ArrowRight);
+    settings_key(host, KeyCode::Escape);
+    let deadline = Instant::now() + Duration::from_secs(5);
+    while lobby_view(guest).unwrap().settings.tick_hz != rate + 1 {
+        host.update();
+        guest.update();
+        assert!(Instant::now() < deadline);
+        std::thread::sleep(Duration::from_millis(1));
+    }
+    settings_key(guest, KeyCode::F4);
+    for _ in 0..4 {
+        settings_key(guest, KeyCode::ArrowDown);
+    }
+    settings_key(guest, KeyCode::ArrowRight);
+    settings_key(guest, KeyCode::Escape);
+    assert_eq!(lobby_view(guest).unwrap().settings.tick_hz, rate + 1);
+    assert_eq!(lobby_view(host).unwrap().settings.tick_hz, rate + 1);
+    assert_eq!(
+        guest.world().resource::<Defaults>().race.tick_hz,
+        rate,
+        "guest cannot change host rules or their own solo defaults here"
     );
 }

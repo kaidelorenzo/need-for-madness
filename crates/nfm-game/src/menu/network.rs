@@ -70,7 +70,49 @@ pub(super) struct NetworkMenu {
     installed: bool,
     content_root: Option<std::path::PathBuf>,
 }
+/// The reliable lobby channel outlives individual gameplay sessions.
+#[derive(Resource)]
+pub(crate) struct Session {
+    lobby: Option<Lobby>,
+    choice: Choice,
+    content_root: Option<std::path::PathBuf>,
+    library: super::library::Library,
+    selection: Selection,
+    request: bool,
+    error: Option<String>,
+}
+impl Session {
+    pub fn error(&self) -> Option<&str> {
+        self.error.as_deref()
+    }
+    pub fn is_host(&self) -> bool {
+        self.lobby.as_ref().is_some_and(Lobby::is_host)
+    }
+    pub fn request_return(&mut self) {
+        if self.is_host() {
+            self.request = true;
+        }
+    }
+}
 impl NetworkMenu {
+    pub fn retain_session(
+        &mut self,
+        commands: &mut Commands,
+        library: &super::library::Library,
+        selection: Selection,
+    ) {
+        if let Some(lobby) = self.lobby.take() {
+            commands.insert_resource(Session {
+                lobby: Some(lobby),
+                choice: self.choice,
+                content_root: self.content_root.clone(),
+                library: library.clone(),
+                selection,
+                request: false,
+                error: None,
+            });
+        }
+    }
     pub fn cycle(&mut self, next: bool) {
         let index = Choice::ALL.iter().position(|c| *c == self.choice).unwrap();
         self.choice =
@@ -363,7 +405,6 @@ pub(super) fn poll(
     match result {
         Ok(Some(launch)) => {
             network.launch = Some(launch);
-            network.lobby = None;
         }
         Ok(None) => {}
         Err(error) => {
@@ -419,4 +460,68 @@ pub(super) fn launch(
 pub(super) fn cleanup(mut commands: Commands) {
     commands.remove_resource::<PreparedCasual>();
     commands.remove_resource::<authority::LocalAuthority>();
+}
+
+/// Poll control traffic even when GGRS owns the gameplay UDP socket.
+pub(super) fn poll_session(
+    mut session: Option<ResMut<Session>>,
+    mut phase: ResMut<NextState<crate::race::RacePhase>>,
+) {
+    let Some(session) = session.as_deref_mut() else {
+        return;
+    };
+    if session.error.is_some() {
+        return;
+    }
+    let result = (|| -> Result<(), Box<dyn std::error::Error>> {
+        let lobby = session.lobby.as_mut().ok_or("missing session lobby")?;
+        if session.request {
+            lobby.return_to_lobby()?;
+            session.request = false;
+        }
+        lobby.poll()?;
+        if lobby.returning() {
+            phase.set_if_different(crate::race::RacePhase::Menu);
+        }
+        Ok(())
+    })();
+    if let Err(error) = result {
+        warn!(%error, "lobby control channel stopped");
+        session.error = Some(error.to_string());
+    }
+}
+/// Race and authority cleanup release UDP ports before the lobby reacquires them.
+pub(super) fn resume_session(
+    mut commands: Commands,
+    mut session: Option<ResMut<Session>>,
+    mut network: ResMut<NetworkMenu>,
+    mut page: ResMut<Page>,
+    mut library: ResMut<super::library::Library>,
+    mut selection: ResMut<Selection>,
+    mut browser: ResMut<super::browse::Browser>,
+) {
+    let Some(session) = session.as_deref_mut() else {
+        return;
+    };
+    commands.remove_resource::<Session>();
+    let Some(mut lobby) = session.lobby.take().filter(Lobby::returning) else {
+        return;
+    };
+    match lobby.resume() {
+        Ok(()) => {
+            *library = session.library.clone();
+            *selection = session.selection;
+            browser.align(*selection);
+            *network = NetworkMenu {
+                choice: session.choice,
+                content_root: session.content_root.clone(),
+                lobby: Some(lobby),
+                ..Default::default()
+            };
+        }
+        Err(error) => {
+            network.error = Some(error.to_string());
+        }
+    }
+    *page = Page::Lobby;
 }

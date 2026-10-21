@@ -142,6 +142,8 @@ pub(crate) enum Frame {
     },
     Ack(u64),
     Heartbeat,
+    Return(u64),
+    Endpoint(Endpoint),
 }
 fn manifest<'de, D: serde::Deserializer<'de>>(d: D) -> std::result::Result<Vec<u8>, D::Error> {
     crate::protocol::Bounded::<_, { crate::protocol::MAX_MANIFEST_BYTES }>::deserialize(d)
@@ -192,7 +194,9 @@ impl Launch {
         let config = crate::casual::MeshConfig {
             bind: self.socket.local_addr()?,
             player: u8::try_from(player).map_err(|_| Error::InvalidPeerSlot)?,
-            match_id: self.view.members[0].id,
+            match_id: self.view.members[0]
+                .id
+                .wrapping_add(self.view.generation.rotate_left(32)),
             peers: self
                 .view
                 .members
@@ -329,6 +333,48 @@ impl Lobby {
             Role::Host(h) => h.remove(id),
             Role::Guest(_) => Err(Error::MatchChanged),
         }
+    }
+    /// Ask the host to bring the whole interactive session back to its lobby.
+    /// # Errors
+    /// Only the committed host may end the race this way.
+    pub fn return_to_lobby(&mut self) -> Result<()> {
+        match &mut self.role {
+            Role::Host(host) => host.return_to_lobby(),
+            Role::Guest(_) => Err(Error::Setup(
+                "only the host can return the group to the lobby",
+            )),
+        }
+    }
+    #[must_use]
+    pub fn returning(&self) -> bool {
+        match &self.role {
+            Role::Host(host) => host.returning(),
+            Role::Guest(guest) => guest.returning,
+        }
+    }
+    /// Reacquire gameplay sockets only after the previous race has released them.
+    /// TCP lobby membership and uploaded content remain owned by this lobby.
+    /// # Errors
+    /// Reports socket failures or resuming a session that has not returned.
+    pub fn resume(&mut self) -> Result<()> {
+        if !self.returning() || self.socket.is_some() {
+            return Err(Error::MatchChanged);
+        }
+        let socket = UdpSocket::bind(if self.is_host() {
+            self.host
+        } else {
+            crate::config::unspecified(self.host)
+        })?;
+        let endpoint = Endpoint {
+            address: socket.local_addr()?,
+            nonce: self.local,
+        };
+        match &mut self.role {
+            Role::Host(host) => host.resume(endpoint),
+            Role::Guest(guest) => guest.resume(endpoint)?,
+        }
+        self.socket = Some(socket);
+        Ok(())
     }
     /// # Errors
     /// Reports host disconnect, timeout, malformed messages or I/O failures.

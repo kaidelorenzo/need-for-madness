@@ -294,3 +294,128 @@ fn large_music_transfer_stays_alive_while_its_start_frame_is_incomplete() {
     }
     panic!("large lobby transfer never completed");
 }
+
+#[test]
+fn persistent_lobby_can_keep_alive_return_and_commit_multiple_races() {
+    for kind in [Kind::Casual, Kind::Authoritative] {
+        let mut host = Lobby::host(
+            "127.0.0.1:0".parse().unwrap(),
+            kind,
+            Settings::default(),
+            PlayerSelection::default(),
+        )
+        .unwrap();
+        let mut guest =
+            Lobby::join(host.local_addr().unwrap(), PlayerSelection::default()).unwrap();
+        pump(&mut host, &mut [&mut guest], |h, g| g[0].view() == h.view());
+        let ids: Vec<_> = host
+            .view()
+            .unwrap()
+            .members
+            .iter()
+            .map(|member| member.id)
+            .collect();
+        for round in 0..2_u8 {
+            ready_all(&mut host, &mut [&mut guest]);
+            host.start(vec![round + 1]).unwrap();
+            let deadline = Instant::now() + Duration::from_secs(5);
+            let mut launches = Vec::new();
+            while launches.len() < 2 {
+                for lobby in [&mut host, &mut guest] {
+                    lobby.poll().unwrap();
+                    if let Some(launch) = lobby.take_launch().unwrap() {
+                        launches.push(launch);
+                    }
+                }
+                assert!(Instant::now() < deadline);
+                thread::sleep(Duration::from_millis(1));
+            }
+            assert_eq!(launches[0].manifest, [round + 1]);
+            assert_eq!(launches[0].view, launches[1].view);
+            let generation = launches[0].view.generation;
+            // Keep TCP control alive while gameplay owns its UDP sockets.
+            let began = Instant::now();
+            for tick in 1..=20 {
+                let now = began + Duration::from_secs(tick * 2);
+                for lobby in [&mut host, &mut guest] {
+                    match &mut lobby.role {
+                        Role::Host(h) => h.poll(now).unwrap(),
+                        Role::Guest(g) => g.poll(now).unwrap(),
+                    }
+                }
+                thread::sleep(Duration::from_millis(1));
+            }
+            assert!(guest.return_to_lobby().is_err());
+            host.return_to_lobby().unwrap();
+            pump(&mut host, &mut [&mut guest], |h, g| {
+                h.returning() && g[0].returning()
+            });
+            drop(launches); // The game drops the previous race before resuming.
+            host.resume().unwrap();
+            guest.resume().unwrap();
+            pump(&mut host, &mut [&mut guest], |h, g| g[0].view() == h.view());
+            let view = host.view().unwrap();
+            assert!(view.generation > generation);
+            assert!(view.members.iter().all(|member| !member.ready));
+            assert_eq!(
+                view.members
+                    .iter()
+                    .map(|member| member.id)
+                    .collect::<Vec<_>>(),
+                ids
+            );
+            let mut settings = view.settings.clone();
+            settings.stage += 1;
+            host.settings(settings).unwrap();
+            pump(&mut host, &mut [&mut guest], |h, g| g[0].view() == h.view());
+        }
+    }
+}
+
+#[test]
+fn a_departed_race_guest_does_not_prevent_the_remaining_group_returning() {
+    let mut host = Lobby::host(
+        "127.0.0.1:0".parse().unwrap(),
+        Kind::Casual,
+        Settings::default(),
+        PlayerSelection::default(),
+    )
+    .unwrap();
+    let mut a = Lobby::join(host.local_addr().unwrap(), PlayerSelection::default()).unwrap();
+    let mut b = Lobby::join(host.local_addr().unwrap(), PlayerSelection::default()).unwrap();
+    pump(&mut host, &mut [&mut a, &mut b], |h, g| {
+        h.view().unwrap().members.len() == 3 && g.iter().all(|g| g.view() == h.view())
+    });
+    ready_all(&mut host, &mut [&mut a, &mut b]);
+    host.start(vec![1]).unwrap();
+    let mut launches = Vec::new();
+    let deadline = Instant::now() + Duration::from_secs(5);
+    while launches.len() < 3 {
+        for lobby in [&mut host, &mut a, &mut b] {
+            lobby.poll().unwrap();
+            if let Some(launch) = lobby.take_launch().unwrap() {
+                launches.push(launch);
+            }
+        }
+        assert!(Instant::now() < deadline);
+        thread::sleep(Duration::from_millis(1));
+    }
+    let departed = b.local_id();
+    drop(b);
+    host.return_to_lobby().unwrap();
+    pump(&mut host, &mut [&mut a], |h, g| {
+        h.returning() && g[0].returning()
+    });
+    drop(launches);
+    host.resume().unwrap();
+    a.resume().unwrap();
+    pump(&mut host, &mut [&mut a], |h, g| h.view() == g[0].view());
+    assert_eq!(host.view().unwrap().members.len(), 2);
+    assert!(
+        host.view()
+            .unwrap()
+            .members
+            .iter()
+            .all(|m| m.id != departed && !m.ready)
+    );
+}

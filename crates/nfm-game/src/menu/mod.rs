@@ -8,8 +8,9 @@ mod input;
 mod library;
 mod network;
 mod opponents;
-pub(crate) use network::PreparedCasual;
+pub(crate) use network::{PreparedCasual, Session as LobbySession};
 mod preview;
+pub(crate) mod settings;
 #[cfg(test)]
 mod tests;
 mod tips;
@@ -49,6 +50,7 @@ impl Plugin for MenuPlugin {
         if self.initially_open {
             app.insert_state(RacePhase::Menu);
         }
+        settings::install(app, defaults.race.tick_hz);
         app.insert_resource(library::Library::new(defaults.assets.as_deref()));
         campaign::install(app);
         app.init_resource::<browse::Browser>();
@@ -64,7 +66,9 @@ impl Plugin for MenuPlugin {
                 (
                     enter.in_set(MenuSetup::Prepare),
                     network::cleanup.in_set(MenuSetup::Cleanup),
-                    (ui::spawn, preview::preload_cars).in_set(MenuSetup::Spawn),
+                    (network::resume_session, ui::spawn, preview::preload_cars)
+                        .chain()
+                        .in_set(MenuSetup::Spawn),
                 ),
             )
             .add_systems(
@@ -85,6 +89,10 @@ impl Plugin for MenuPlugin {
                 )
                     .chain()
                     .run_if(in_state(RacePhase::Menu)),
+            )
+            .add_systems(
+                Update,
+                network::poll_session.run_if(not(in_state(RacePhase::Menu))),
             )
             .add_systems(OnExit(RacePhase::Menu), (browse::flush, cleanup).chain())
             .add_systems(

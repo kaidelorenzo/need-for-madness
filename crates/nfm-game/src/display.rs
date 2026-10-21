@@ -117,6 +117,7 @@ fn adapt(
 }
 fn toggle_fullscreen(
     keys: Res<ButtonInput<KeyCode>>,
+    mut preferences: Option<ResMut<crate::menu::settings::Values>>,
     mut windows: Query<&mut Window, With<PrimaryWindow>>,
 ) {
     if keys.just_pressed(KeyCode::F11)
@@ -126,6 +127,9 @@ fn toggle_fullscreen(
             matches!(window.mode, WindowMode::Windowed),
             MonitorSelection::Current,
         );
+        if let Some(preferences) = preferences.as_deref_mut() {
+            preferences.fullscreen = !matches!(window.mode, WindowMode::Windowed);
+        }
         debug!(
             mode = ?window.mode,
             physical_size = ?window.physical_size(),

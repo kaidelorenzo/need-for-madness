@@ -41,7 +41,12 @@ pub(super) fn read(
     mut events: MessageReader<KeyboardInput>,
     mut repeat: Local<SelectionRepeat>,
     mut network: ResMut<NetworkMenu>,
+    settings: Res<super::settings::Panel>,
 ) {
+    if settings.open {
+        events.clear();
+        return;
+    }
     let taps = read_events(&mut events, *page, &devices.keys, &mut network);
     if *page == Page::Starting {
         return;

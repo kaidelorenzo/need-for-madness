@@ -13,6 +13,7 @@ pub(super) struct Guest {
     heard: Instant,
     sent: Instant,
     consumed: bool,
+    pub returning: bool,
     assets: std::collections::BTreeMap<String, String>,
     shared: std::collections::BTreeSet<String>,
 }
@@ -29,9 +30,24 @@ impl Guest {
             heard: Instant::now(),
             sent: Instant::now(),
             consumed: false,
+            returning: false,
             assets: std::collections::BTreeMap::default(),
             shared: std::collections::BTreeSet::default(),
         })
+    }
+    pub fn resume(&mut self, endpoint: Endpoint) -> Result<()> {
+        self.endpoint = endpoint;
+        self.consumed = false;
+        self.commit = None;
+        self.pending = None;
+        self.returning = false;
+        self.heard = Instant::now();
+        self.sent = self.heard;
+        self.channel
+            .as_mut()
+            .ok_or(Error::MatchChanged)?
+            .queue(&Frame::Endpoint(endpoint))?;
+        Ok(())
     }
     pub fn share_car(&mut self, key: String, source: String) -> Result<()> {
         if self.commit.is_some() || self.assets.len() >= 16 {
@@ -94,6 +110,16 @@ impl Guest {
                     self.view = Some(view.clone());
                     self.commit = Some((view, manifest));
                     self.pending = None;
+                }
+                Frame::Heartbeat => {}
+                Frame::Return(generation)
+                    if self.consumed
+                        && self
+                            .view
+                            .as_ref()
+                            .is_some_and(|view| view.generation == generation) =>
+                {
+                    self.returning = true;
                 }
                 _ => return Err(Error::Setup("unexpected lobby response")),
             }

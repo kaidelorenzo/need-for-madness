@@ -223,7 +223,7 @@ fn navigation_hint(page: Page, controller: bool, lobby: bool) -> &'static str {
             "Left/Right: car | Up/Down: category | P: paint | F2: nickname | Enter: start | Esc: back"
         }
         (false, false, _) => {
-            "Left/Right: track | Up/Down: category | C: car | Enter: start | M: music | Esc: menu"
+            "Left/Right: track | Up/Down: category | C: car | Enter: start | F4: settings | Esc: menu"
         }
     }
 }
@@ -298,7 +298,9 @@ fn lobby_text(
                 })
                 .collect::<Vec<_>>()
                 .join("\n"),
-            Label::Hint => "Up/Down: choose | Enter: continue | Esc: quit".into(),
+            Label::Hint => {
+                "Up/Down: choose | Enter: continue | F4 / L bumper: settings | Esc: quit".into()
+            }
         },
         Page::Address => match label {
             Label::Stats => String::new(),
@@ -415,9 +417,9 @@ fn room_text(
                 .and_then(|l| l.local_addr().ok())
                 .map_or_else(String::new, |a| format!("Local port {} | ", a.port()));
             let controls = if host {
-                "Left/Right: track | Up/Down: category | B: bots | L: laps | H: capacity | C: car | R: ready | Enter: start | Esc: leave"
+                "Left/Right: track | Up/Down: category | B: bots | L: laps | H: capacity | C: car | F4: settings | R: ready | Enter: start | Esc: leave"
             } else {
-                "C: car | F2: nickname | R/Enter: ready | Esc: leave"
+                "C: car | F2: nickname | F4: settings | R/Enter: ready | Esc: leave"
             };
             format!(
                 "{}{}{}",

@@ -37,9 +37,6 @@ impl Plugin for EffectsSourcesPlugin {
 pub(crate) struct EffectsPlugin(pub Effects);
 impl Plugin for EffectsPlugin {
     fn build(&self, app: &mut App) {
-        if !self.0.enabled {
-            return;
-        }
         let server = app.world().resource::<AssetServer>();
         let handles = SAMPLES
             .iter()
@@ -47,14 +44,14 @@ impl Plugin for EffectsPlugin {
             .collect();
         app.insert_resource(Sounds {
             handles,
-            volume: self.0.volume,
+            volume: if self.0.enabled { self.0.volume } else { 0.0 },
             muted: false,
         })
         .init_resource::<EventObserver>()
         .init_resource::<CameraSettings>()
         .init_resource::<crate::input::ControllerInput>()
         .add_systems(FixedUpdate, events.after(RaceSystems::Step))
-        .add_systems(Update, (continuous, mute, pause).chain())
+        .add_systems(Update, (levels, continuous, mute, pause).chain())
         .add_systems(
             OnEnter(crate::race::RacePhase::Menu),
             cleanup.in_set(crate::menu::MenuSetup::Cleanup),
@@ -577,6 +574,40 @@ fn countdown_sample(label: Option<&str>) -> Option<&'static str> {
         Some("1") => Some("one.wav"),
         Some("GO!") => Some("go.wav"),
         _ => None,
+    }
+}
+type VolumeVoices<'w, 's> = Query<
+    'w,
+    's,
+    (
+        Option<&'static ContinuousVoice>,
+        &'static mut PlaybackSettings,
+        Option<&'static mut AudioSink>,
+        Option<&'static mut SpatialAudioSink>,
+    ),
+    With<EffectVoice>,
+>;
+fn levels(
+    values: Option<Res<crate::menu::settings::Values>>,
+    mut sounds: ResMut<Sounds>,
+    mut voices: VolumeVoices,
+) {
+    let Some(values) = values else {
+        return;
+    };
+    if sounds.volume.to_bits() == values.effects_volume.to_bits() {
+        return;
+    }
+    sounds.volume = values.effects_volume;
+    for (voice, mut settings, regular, spatial) in &mut voices {
+        let gain = voice.map_or(1.0, |v| v.gain * if v.spatial { 0.25 } else { 1.0 });
+        settings.volume = Volume::Linear(sounds.volume * gain);
+        if let Some(mut sink) = regular {
+            sink.set_volume(settings.volume);
+        }
+        if let Some(mut sink) = spatial {
+            sink.set_volume(settings.volume);
+        }
     }
 }
 fn mute(

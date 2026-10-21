@@ -23,17 +23,31 @@ fn main() -> Result<AppExit, Box<dyn std::error::Error>> {
         .unwrap_or_else(default_game_config);
     let show_menu = no_config || config.client.menu;
     let nfm_config::GameConfig {
-        launch,
+        mut launch,
         local,
         player,
     } = config.into_game()?;
     let nfm_config::LocalPreferences {
         assets,
-        music,
-        effects,
-        display,
+        mut music,
+        mut effects,
+        mut display,
         navigation,
     } = local;
+    let mut preferences = menu::settings::Values::new(
+        &display,
+        &music,
+        &effects,
+        launch.selection().map_or(120, |r| r.tick_hz),
+    );
+    let preference_store = menu::settings::Store::load(&mut preferences, no_config);
+    display.fullscreen = preferences.fullscreen;
+    display.hdr = preferences.hdr;
+    music.volume = preferences.music_volume;
+    effects.volume = preferences.effects_volume;
+    if no_config && let nfm_config::LaunchMode::Offline { race } = &mut launch {
+        race.tick_hz = preferences.tick_hz;
+    }
     let soundtrack = audio::MusicPlugin::new(music);
     let sources = content::ContentSourcesPlugin::for_launch(&launch, assets.clone())?;
     let mut app = App::new();
@@ -56,6 +70,8 @@ fn main() -> Result<AppExit, Box<dyn std::error::Error>> {
         }),
         ..default()
     }))
+    .insert_resource(preferences)
+    .insert_resource(preference_store)
     .insert_resource(race::LocalPlayer(player))
     .insert_resource(presentation::NavigationSettings::new(navigation))
     .insert_resource(presentation::CameraSettings::new(display.camera_view))

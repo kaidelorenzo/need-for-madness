@@ -10,7 +10,7 @@ pub(super) struct Entry {
     pub spec: Option<CarSpec>,
     pub path: Option<AssetPath<'static>>,
 }
-#[derive(Resource)]
+#[derive(Resource, Clone)]
 pub(super) struct Library {
     pub stages: Vec<Entry>,
     pub cars: Vec<Entry>,
@@ -169,7 +169,16 @@ impl Library {
     ) -> Result<(PlayerSelection, Option<String>), Box<dyn std::error::Error>> {
         let mut player = self.player(selection, defaults);
         let source = if selection.car >= 16 {
-            let source = std::fs::read_to_string(self.root.join(&self.cars[selection.car].key))?;
+            let entry = &self.cars[selection.car];
+            let path =
+                if let Some(path) = entry.path.as_ref().filter(|path| {
+                    path.source() == &bevy::asset::io::AssetSourceId::from("received")
+                }) {
+                    nfm_content::user_data::cache_dir()?.join(path.path())
+                } else {
+                    self.root.join(&entry.key)
+                };
+            let source = std::fs::read_to_string(path)?;
             player.car = Some(nfm_net::lobby::shared_car_key(&source)?);
             Some(source)
         } else {

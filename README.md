@@ -59,13 +59,32 @@ host; casual mode additionally requires UDP connectivity between every pair of
 players. Sharing peer IPs does not provide automatic NAT traversal or a relay.
 LANs, routed networks and VPNs are the straightforward casual setup. Config-based
 launches remain available; existing configured headless servers use their direct
-race-joining path rather than the new interactive lobby protocol. This first
-lobby flow commits into a race; returning the group to a lobby after a race is
-not implemented yet.
+race-joining path rather than the interactive lobby protocol.
+
+In a menu-created multiplayer race, the host can choose **Return group to lobby**
+from the Escape menu, during or after the race. Connected players return together
+with their nicknames, cars, colors and shared content retained. Readiness clears;
+the host can change the track/rules and start another race after everyone readies
+again. **Return to main menu** leaves the group individually. This uses the existing
+connection; recovering a disconnected client or migrating the host is not supported.
+
+Open **Settings** with **F4** (controller left bumper) while browsing the menu,
+or through the race's Escape menu. Up/Down chooses an option; Left/Right adjusts
+fullscreen, HDR rendering, music volume, effects volume, or simulation rate
+(20–240 Hz). Display/audio changes apply immediately and stay local. Only the solo
+player or lobby host can change simulation rate before a race; the host sends it
+to guests. The rate is locked during racing and remains independent of VSync.
+HDR here controls the rendering pipeline, rather than the monitor's HDR mode.
+
+Preferences are saved in the platform's game data directory as `settings.toml`
+(next to `menu.toml` and `progress.toml`). Launching without a config restores them.
+An explicitly supplied launch config takes precedence on that launch. Invalid saved
+preferences are reported in Settings and preserved for repair.
 
 WASD or arrows drive; Space is handbrake/air stunt control; M mutes/unmutes
 the soundtrack; N mutes/unmutes effects. Escape opens the race menu: Resume,
-Request restart, Controls, or Return to main menu. Up/Down select and Enter confirms;
+Request restart, Controls, Settings, or Return to main menu (plus Return group to
+lobby for hosts). Up/Down select and Enter confirms;
 Escape backs out or resumes. Offline races pause simulation, countdown and sound
 effects; online races continue with your driving input released. Escape cancels race
 startup; Escape on the main menu quits. `V` cycles camera views;
