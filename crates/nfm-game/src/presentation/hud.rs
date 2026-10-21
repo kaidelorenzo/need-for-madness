@@ -21,7 +21,7 @@ pub(super) fn spawn(commands: &mut Commands) {
         TextColor(Color::WHITE),
         BackgroundColor(Color::srgba(0.02, 0.025, 0.04, 0.92)),
         Visibility::Hidden,
-        // Details and quit feedback remain usable over the end-of-race panel.
+        // Details and menu-return feedback remain usable over the end-of-race panel.
         GlobalZIndex(30),
         Node {
             position_type: PositionType::Absolute,
@@ -77,8 +77,8 @@ pub(super) fn update(
         )));
     }
     for (mut text, mut visibility) in &mut details {
-        // Keep quit feedback visible even when a second press closes details.
-        let visible = ui.details || ui.quit_progress().is_some();
+        // Keep menu-return feedback visible even when a second press closes details.
+        let visible = ui.details || ui.menu_progress().is_some();
         visibility.set_if_neq(if visible {
             Visibility::Inherited
         } else {
@@ -128,12 +128,12 @@ pub(super) fn update(
         };
         let controls = if controller.connected {
             format!(
-                "D-pad | Steer    RT/LT | Accelerate / brake\nBottom | Handbrake / tricks    Top | Camera: {}\nView/Select | {selection}    Menu/Start | Restart\nLB/RB (hold) | Look left/right    Stick clicks | Music/effects mute\nRight face button / Esc | Details (hold to quit)",
+                "D-pad | Steer    RT/LT | Accelerate / brake\nBottom | Handbrake / tricks    Top | Camera: {}\nView/Select | {selection}    Menu/Start | Restart\nLB/RB (hold) | Look left/right    Stick clicks | Music/effects mute\nRight face button / Esc | Details (hold for main menu)",
                 camera.label()
             )
         } else {
             format!(
-                "WASD / arrows | Drive    Space | Handbrake / tricks\nV | Camera: {}    Z / X (hold) | Look left / right\nTab | {selection}\nM / N | Music / effects mute    F11 | Fullscreen\nR | Restart (all players agree)    F3 | Network details\nEsc | Close details (hold to quit)",
+                "WASD / arrows | Drive    Space | Handbrake / tricks\nV | Camera: {}    Z / X (hold) | Look left / right\nTab | {selection}\nM / N | Music / effects mute    F11 | Fullscreen\nR | Restart (all players agree)    F3 | Network details\nEsc | Close details (hold for main menu)",
                 camera.label()
             )
         };
@@ -142,11 +142,11 @@ pub(super) fn update(
         } else {
             "Backspace"
         };
-        let quitting = ui.quit_progress().map_or_else(String::new, |progress| {
-            format!("\nHold to quit: {:.0}%", progress * 100.0)
+        let returning = ui.menu_progress().map_or_else(String::new, |progress| {
+            format!("\nReturning to main menu: {:.0}%", progress * 100.0)
         });
         text.set_if_neq(Text::new(format!(
-            "{}\nSpeed {:.0}    Checkpoint {} / {}\n{status}\n\n{controls}\n{menu_key} | Main menu    Race continues while details are open{quitting}",
+            "{}\nSpeed {:.0}    Checkpoint {} / {}\n{status}\n\n{controls}\n{menu_key} | Main menu    Race continues while details are open{returning}",
             track.name, car.physics.speed.abs(),
             car.progress.next_checkpoint + 1, track.checkpoints.len(),
         )));

@@ -132,7 +132,7 @@ the initial chase-camera pose, then enters the ordinary race startup path. The f
 retired before race presentation spawns its camera. State-scoped UI is removed
 on menu exit; snapshots and the wire protocol are unaffected.
 During a race, Escape toggles local details without pausing; holding it for
-1.25 seconds exits the application. The right controller face button provides
+1.25 seconds returns to the main menu. The right controller face button provides
 the same action. Backspace (or the left face button) from details returns home.
 Escape cancels startup and enters the home menu; Escape on home exits. Menu entry
 first restores local selection and launch defaults, then drops race/setup sockets and any owned authority,

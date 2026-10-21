@@ -62,7 +62,7 @@ not implemented yet.
 
 WASD or arrows drive; Space is handbrake/air stunt control; M mutes/unmutes
 the soundtrack; N mutes/unmutes effects. Tap Escape during a race to toggle the
-extra information and controls; hold it for 1.25 seconds to quit the application.
+extra information and controls; hold it for 1.25 seconds to return to the main menu.
 Backspace while details are open returns to the main menu. Escape cancels race
 startup; Escape on the main menu quits. `V` cycles camera views;
 hold `Z` / `X` to look left / right toward the rear in chase view.
@@ -75,7 +75,7 @@ Up/Down controls, preserving the existing physics and network input format.
 | D-pad left/right | Steer; switch tracks/cars in the menu |
 | Right / left trigger (RT/LT, R2/L2) | Accelerate / brake-reverse; Up/Down during tricks |
 | Bottom face button | Handbrake/tricks; confirm in menus |
-| Right / left face button | Back / select car in menus; in races, right toggles details (hold to quit), left returns to the main menu while details are open |
+| Right / left face button | Back / select car in menus; in races, right toggles details (hold for main menu), left returns to the main menu while details are open |
 | Top face button | Cycle camera view; toggle readiness in a lobby |
 | View/Select | Cycle navigation while alive; cycle cars after being wasted |
 | Menu/Start | Request race restart; start/confirm in menus |

@@ -4,19 +4,19 @@ use crate::input::ControllerInput;
 use bevy::prelude::*;
 use std::time::Duration;
 
-const QUIT_HOLD: Duration = Duration::from_millis(1250);
+const MENU_HOLD: Duration = Duration::from_millis(1250);
 
 #[derive(Resource, Default)]
 pub(crate) struct RaceUi {
     pub details: bool,
     held: Duration,
-    quit_sent: bool,
+    menu_requested: bool,
 }
 impl RaceUi {
-    pub fn quit_progress(&self) -> Option<f32> {
+    pub fn menu_progress(&self) -> Option<f32> {
         // A normal close tap must not reopen the panel on the following frame.
         (self.held >= Duration::from_millis(250))
-            .then(|| (self.held.as_secs_f32() / QUIT_HOLD.as_secs_f32()).min(1.0))
+            .then(|| (self.held.as_secs_f32() / MENU_HOLD.as_secs_f32()).min(1.0))
     }
 }
 
@@ -27,7 +27,6 @@ pub(crate) fn update(
     race: Option<Res<Race>>,
     mut ui: ResMut<RaceUi>,
     mut phase: ResMut<NextState<RacePhase>>,
-    mut exit: MessageWriter<AppExit>,
 ) {
     let pressed =
         keys.just_pressed(KeyCode::Escape) || controller.just_pressed(GamepadButton::East);
@@ -41,16 +40,16 @@ pub(crate) fn update(
     if pressed {
         ui.details = !ui.details;
         ui.held = Duration::ZERO;
-        ui.quit_sent = false;
+        ui.menu_requested = false;
     } else if held {
         ui.held = ui.held.saturating_add(time.delta());
-        if ui.held >= QUIT_HOLD && !ui.quit_sent {
-            exit.write(AppExit::Success);
-            ui.quit_sent = true;
+        if ui.held >= MENU_HOLD && !ui.menu_requested {
+            phase.set(RacePhase::Menu);
+            ui.menu_requested = true;
         }
     } else {
         ui.held = Duration::ZERO;
-        ui.quit_sent = false;
+        ui.menu_requested = false;
     }
     if ui.details
         && (keys.just_pressed(KeyCode::Backspace) || controller.just_pressed(GamepadButton::West))
@@ -95,7 +94,7 @@ mod tests {
     }
 
     #[test]
-    fn tap_toggles_details_while_a_continuous_hold_quits_once() {
+    fn tap_toggles_details_while_a_continuous_hold_returns_home() {
         let mut world = world();
         world
             .resource_mut::<ButtonInput<KeyCode>>()
@@ -109,34 +108,42 @@ mod tests {
         assert!(world.resource::<Messages<AppExit>>().is_empty());
         step(
             &mut world,
-            QUIT_HOLD.checked_sub(Duration::from_millis(1)).unwrap(),
+            MENU_HOLD.checked_sub(Duration::from_millis(1)).unwrap(),
         );
         assert!(world.resource::<Messages<AppExit>>().is_empty());
         step(&mut world, Duration::from_millis(1));
-        assert_eq!(world.resource::<Messages<AppExit>>().len(), 1);
-        step(&mut world, QUIT_HOLD);
-        assert_eq!(world.resource::<Messages<AppExit>>().len(), 1);
+        assert!(matches!(
+            world.resource::<NextState<RacePhase>>(),
+            NextState::Pending(RacePhase::Menu)
+        ));
+        assert!(world.resource::<Messages<AppExit>>().is_empty());
+        step(&mut world, MENU_HOLD);
+        assert!(matches!(
+            world.resource::<NextState<RacePhase>>(),
+            NextState::Pending(RacePhase::Menu)
+        ));
+        assert!(world.resource::<Messages<AppExit>>().is_empty());
     }
 
     #[test]
-    fn releasing_cancels_the_quit_hold_and_details_offer_menu_navigation() {
+    fn releasing_cancels_the_menu_hold_and_details_offer_menu_navigation() {
         let mut world = world();
         world
             .resource_mut::<ButtonInput<KeyCode>>()
             .press(KeyCode::Escape);
         step(&mut world, Duration::ZERO);
-        step(&mut world, QUIT_HOLD / 2);
+        step(&mut world, MENU_HOLD / 2);
         world
             .resource_mut::<ButtonInput<KeyCode>>()
             .release(KeyCode::Escape);
         step(&mut world, Duration::ZERO);
-        assert!(world.resource::<RaceUi>().quit_progress().is_none());
+        assert!(world.resource::<RaceUi>().menu_progress().is_none());
         world
             .resource_mut::<ButtonInput<KeyCode>>()
             .press(KeyCode::Escape);
         step(&mut world, Duration::ZERO);
         assert!(!world.resource::<RaceUi>().details);
-        step(&mut world, QUIT_HOLD / 2);
+        step(&mut world, MENU_HOLD / 2);
         assert!(world.resource::<Messages<AppExit>>().is_empty());
         world
             .resource_mut::<ButtonInput<KeyCode>>()
