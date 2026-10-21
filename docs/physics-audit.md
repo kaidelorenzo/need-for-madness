@@ -2,7 +2,8 @@
 
 Review against multiplayer Java commit
 [`f0874f9`](https://github.com/catb0t/need-for-madness-source/tree/f0874f99c6630085da1d57a51874f68a712a8908),
-2026-10-19. This inventory covers the solver and the content/race boundaries
+2026-10-19. The [2026-10-21 follow-up](physics-ai-review.md) records current
+measurements and corrects stale completion status. This inventory covers the solver and the content/race boundaries
 that can change its inputs. It is a source review with focused executable
 comparisons, **not a qualification that every physics glitch is resolved**.
 
@@ -17,7 +18,7 @@ new comparisons, and the still-failing rough-road rate qualification.
 | Difference found | Correction and evidence |
 | --- | --- |
 | Wheel-velocity alignment ran only during contact. Java runs it unconditionally. | Restored free-flight alignment. Unequal wheel velocities after a jump/collision can rotate a car even without input. New isolated Java pitch/roll cases and complete drop traces cover this. |
-| Compression angles retained fractional `acos` results, including before choosing the stronger wheel pair. | Restored Java's integer candidate angles **before** magnitude comparison at every rate. The resulting authored angular increment is scaled by elapsed time; the accumulated angle remains continuous. |
+| Compression angles retained fractional `acos` results, including before choosing the stronger wheel pair. | Restored Java's integer candidate angles **before** magnitude comparison at every rate. The protocol-33 baseline applies compression-derived increments directly; only the fixed fallback is time-scaled. The accumulated angle remains continuous. |
 | `Mad.drive`'s `cn == 8` minimum grip of 5 was absent. | Added validated `CarSpec.minimum_grip`: 5 for built-in slot 8, 1 for other built-ins/custom cars. It participates in content agreement. An extracted Java drive case checks the actual wheel velocities. |
 | Elevated horizontal trackers omitted landing-dust random consumption. | Restored the draw at the original point before restitution. A Java case compares all wheel velocities and the next RNG sample. |
 | A held ground handbrake automatically rearmed trick control in flight. Java's `pushed` latch requires release. | Restored the original branch and latch. Both a Java fixture and a configured-rate release/repress test cover it. This removes a convenience change rather than a timestep conversion. |
@@ -85,8 +86,8 @@ These run every tick and are **not forces to multiply by time**:
 - Ground restitution, force/damage thresholds, slope-local projection and its
   angle-dependent softness, tracker bounds and tracker/wheel handling order.
 - Compression candidate narrowing, maximum-magnitude selection, minimum
-  one-degree response and rotation signs. The chosen increment scales with
-  elapsed time, not its candidate geometry or threshold.
+  one-degree response and rotation signs. Compression-derived increments apply
+  directly; only the fixed one-degree fallback scales with elapsed time.
 - Four-wheel flat-contact angle snapping near 0/180 degrees.
 - Pair collision detection, push/reverse-push caps, lift/reverse lift, directed
   dominance/caught state, and deformation. Repeated overlap still invokes the
@@ -109,7 +110,7 @@ that the change is required or sufficiently faithful.
 | --- | --- |
 | Continuous chassis coordinates, physical/display angles, heading and target wheel velocities replace repeated Java narrowing. | **Partly justified.** Accumulated pose must retain small updates at high rates. Removing narrowing from every *derived* target/steering denominator is not automatically necessary. Keep the genuine integer reference path; compare individual derived quantities before deciding which further source casts to restore. |
 | Fractional trigonometry interpolates between original table entries. | **Justified** for continuous angles; integer entries now compare bit-for-bit against Java. Fractional interpolation itself is new behavior. |
-| Compression increments scale by time for every contact type. | **Reasonable but not fully qualified.** The candidate angle is derived from wheel geometry as well as velocity signs. Preserving its source integer narrowing helps; it does not prove correct behavior across arbitrary impact sampling rates. |
+| Compression-derived angular response is applied directly at every rate; only the fixed fallback is time-scaled. | **Current protocol-33 baseline.** The candidate already responds to wheel deformation at the sampled timestep. This retains the source calculation rather than applying another blanket `dt` multiplier. Whole-contact cross-rate behavior remains unqualified. |
 | Geometric ramp/wall orientation fitting formerly replaced Java compression alignment. | **Removed in protocol 29.** All contact types now use the original candidate calculation, narrowing, pair selection and signs. **Protocol 33 baseline:** compression-derived increments apply directly; only the fixed one-degree fallback is time-scaled, after original strongest-pair selection. This preserves the original response for playtesting without requiring cross-rate trajectory equality. |
 | Configured reconstruction time-scales the off-center anchor offset using the average of the previous/current orientations. | **Simplified in protocol 31; endpoint corrected in protocol 32.** The ending sample now includes contact alignment and ground snapping. Removed angular quadrature, inversion-boundary subdivision, and endpoint compensation. Original projection, inversion decisions and source reconstruction remain unchanged. Gameplay checks cover pitched flight, flips, angled landings, half-pipe climbing and AI completion; whole-race equivalence is not claimed. |
 | Added rough-road support triangles, selected from every polygon with nonzero projected area on skid-3/4 zero-height-tracker models. | **Not a direct port; unqualified.** Java used impulses over its base plane. This can add a second source of bumps; polygon selection is not limited to authored top/road faces. Compare original rough-road traces before keeping both mechanisms or adding more geometry. |

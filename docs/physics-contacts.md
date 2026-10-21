@@ -6,6 +6,10 @@ Java is a behavior reference, not a trajectory to fit with empirical constants.
 An adaptation needs an explanation in terms of timestep, event cadence, or
 constraint resolution. Agreement at one rate is insufficient.
 
+The numeric tables below describe that review's earlier baseline. See the
+[2026-10-21 follow-up](physics-ai-review.md) for current post-protocol-33
+measurements; rough-road qualification still fails.
+
 ## Rough-road kicks
 
 [Mad.drive's grip loop](https://github.com/catb0t/need-for-madness-source/blob/f0874f99c6630085da1d57a51874f68a712a8908/Mad.java#L836)

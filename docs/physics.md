@@ -1,7 +1,9 @@
 # Physics reference and fidelity
 
 See the [systematic physics audit](physics-audit.md) for a routine map,
-judgments on each deviation, fixes and measured unresolved cases.
+judgments on each deviation, fixes and measured unresolved cases. The
+[physics and AI follow-up](physics-ai-review.md) records current research and
+recommended experiments without changing the handling baseline.
 
 ## Contents
 

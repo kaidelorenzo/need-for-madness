@@ -1,5 +1,8 @@
 # AI behavior composition
 
+See the [physics and AI review](physics-ai-review.md) for the current measured
+pace, trick-selection tradeoffs and recommended work.
+
 AI runs inside the deterministic simulation and drives through ordinary player
 inputs. It gets no extra grip, speed, power, damage or teleportation. Java's
 [`Control.preform`](https://github.com/catb0t/need-for-madness-source/blob/f0874f99c6630085da1d57a51874f68a712a8908/Control.java#L291)

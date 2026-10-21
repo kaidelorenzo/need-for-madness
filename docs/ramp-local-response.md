@@ -438,6 +438,8 @@ wheel velocities and full-jump behavior still vary. Further tuning should follow
 playtesting for meaningful handling problems, while simulation tests continue
 to check settling, finite state, source behavior and deterministic rollback.
 
-One existing gameplay regression is left visible: `expanded_driver_finishes_stage_26`
-does not finish at 120 Hz within its ten-minute limit under the new handling.
-The assertion remains enabled; AI tuning is not bundled into this physics baseline.
+At the time of this baseline experiment, `expanded_driver_finishes_stage_26`
+did not finish at 120 Hz within its ten-minute limit. Subsequent AI changes have
+resolved that completion regression: it passes at 30/120 Hz on `b631226`.
+The [2026-10-21 review](physics-ai-review.md) records current measurements;
+the values above describe the historical physics experiment.

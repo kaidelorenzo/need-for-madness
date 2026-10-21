@@ -1,0 +1,184 @@
+//! Optional real-simulation measurements. No pace/physics acceptance thresholds.
+//! `cargo test -p nfm-content --test ai_diagnostics -- --ignored --nocapture`
+use nfm_content::RaceOptions;
+use nfm_sim::{
+    ai::{
+        ControllerKind, GoalKind,
+        config::{Controller, Profile},
+    },
+    catalog::CAR_NAMES,
+    definition::RaceDefinition,
+    input::Input,
+    race::{CarSnapshot, Simulation},
+    roster::PlayerCount,
+};
+const SECONDS: u32 = 90;
+#[derive(Default)]
+struct Sample {
+    first_lap: Option<f64>,
+    active: u32,
+    power: f64,
+    speed: f64,
+    low_power: u32,
+    recovery: u32,
+    stunts: u32,
+    repair: u32,
+    partial: u32,
+}
+impl Sample {
+    fn observe(&mut self, car: &CarSnapshot, frame: u32, hz: u32) {
+        if car.progress.completed_laps > 0 && self.first_lap.is_none() {
+            self.first_lap = Some(f64::from(frame) / f64::from(hz));
+        }
+        if car.progress.eliminated_at.is_some() {
+            return;
+        }
+        self.active += 1;
+        self.power += f64::from(car.physics.power);
+        self.speed += f64::from(car.physics.speed.abs());
+        self.low_power += u32::from(car.physics.power < 60.0);
+        self.partial += u32::from(car.physics.wtouch && !car.physics.mtouch);
+        if let Some(ai) = &car.ai {
+            self.recovery += u32::from(ai.controller() == Some(ControllerKind::Recovery));
+            self.stunts += u32::from(ai.controller() == Some(ControllerKind::Stunts));
+            self.repair += u32::from(matches!(ai.goal(), Some(GoalKind::Repair(_))));
+        }
+    }
+}
+fn definition(stage: u8, hz: u32, seed: u64, bots: u16, tricks: bool) -> RaceDefinition {
+    let mut profile = Profile::advanced_racer();
+    if !tricks {
+        for controller in &mut profile.controllers {
+            if let Controller::Stunts(stunts) = controller {
+                // Disable new tricks, retaining the same airborne landing controller.
+                stunts.power_below = 0;
+                stunts.reserve_below_ms = 0;
+            }
+        }
+    }
+    let base = RaceOptions {
+        stage: stage.to_string(),
+        tick_hz: hz,
+        seed,
+        bots,
+        laps: Some(15),
+        cars: CAR_NAMES[..=usize::from(bots)]
+            .iter()
+            .map(|name| (*name).to_owned())
+            .collect(),
+        ..Default::default()
+    }
+    .load(PlayerCount::new(1).unwrap())
+    .unwrap();
+    let mut track = base.track().clone();
+    track.grid[0].x = 100_000; // Isolate bots from a stationary human on the grid.
+    RaceDefinition::new(track, base.cars().to_vec(), seed)
+        .unwrap()
+        .with_bots(usize::from(bots))
+        .unwrap()
+        .with_ai_profiles(&[profile])
+        .unwrap()
+        .with_tick_hz(hz)
+        .unwrap()
+}
+fn report(stage: u8, hz: u32, seed: u64, bots: u16, tricks: bool) {
+    let definition = definition(stage, hz, seed, bots, tricks);
+    let mut simulation = Simulation::from_definition(&definition);
+    let mut samples: Vec<_> = (0..bots).map(|_| Sample::default()).collect();
+    for frame in 1..=hz * SECONDS {
+        simulation.step([Input::NEUTRAL]);
+        for (sample, car) in samples
+            .iter_mut()
+            .zip(simulation.snapshot().cars.iter().skip(1))
+        {
+            sample.observe(car, frame, hz);
+        }
+    }
+    let final_snapshot = simulation.snapshot();
+    let finishers = samples.iter().filter(|s| s.first_lap.is_some()).count();
+    let bounded_mean = samples
+        .iter()
+        .map(|s| s.first_lap.unwrap_or(f64::from(SECONDS)))
+        .sum::<f64>()
+        / f64::from(bots);
+    let active = f64::from(samples.iter().map(|s| s.active).sum::<u32>().max(1));
+    let mean = |field: fn(&Sample) -> f64| samples.iter().map(field).sum::<f64>() / active;
+    let laps: u32 = final_snapshot
+        .cars
+        .iter()
+        .skip(1)
+        .map(|c| u32::from(c.progress.completed_laps))
+        .sum();
+    let wasted = final_snapshot
+        .cars
+        .iter()
+        .skip(1)
+        .filter(|c| c.progress.eliminated_at.is_some())
+        .count();
+    println!(
+        "AI,{stage},{hz},{seed},{bots},{tricks},{finishers},{bounded_mean:.3},{laps},{wasted},{:.3},{:.3},{:.3},{:.3},{:.3},{:.3},{:.3}",
+        mean(|s| s.speed),
+        mean(|s| s.power),
+        mean(|s| f64::from(s.low_power)),
+        mean(|s| f64::from(s.recovery)),
+        mean(|s| f64::from(s.stunts)),
+        mean(|s| f64::from(s.repair)),
+        mean(|s| f64::from(s.partial))
+    );
+}
+#[test]
+#[ignore = "90-second solo/pack AI research matrix; reports behavior, not expert pace qualification"]
+fn report_racer_decisions() {
+    println!(
+        "kind,stage,hz,seed,bots,tricks,first_lap_cars,bounded_first_lap_seconds,laps,wasted,mean_abs_scalar_speed,mean_power,low_power_fraction,recovery_fraction,stunt_controller_fraction,repair_goal_fraction,partial_support_fraction"
+    );
+    for stage in [1, 3, 17, 26] {
+        for hz in [21, 120] {
+            for seed in 0..3 {
+                for bots in [1, 6] {
+                    for tricks in [true, false] {
+                        report(stage, hz, seed, bots, tricks);
+                    }
+                }
+            }
+        }
+    }
+}
+
+#[test]
+#[ignore = "route progress trace for investigating moving cars that do not complete laps"]
+fn report_route_stalls() {
+    println!(
+        "TRACE,stage,hz,seconds,checkpoint,x,y,z,yaw,pitch,roll,speed,power,controller,goal,memory"
+    );
+    for stage in [17, 26] {
+        for hz in [21, 120] {
+            let definition = definition(stage, hz, 0, 1, true);
+            let mut simulation = Simulation::from_definition(&definition);
+            for frame in 1..=hz * 120 {
+                simulation.step([Input::NEUTRAL]);
+                if frame % hz != 0 {
+                    continue;
+                }
+                let state = simulation.snapshot();
+                let c = &state.cars[1];
+                let ai = c.ai.as_ref().unwrap();
+                println!(
+                    "TRACE,{stage},{hz},{},{},{:.1},{:.1},{:.1},{:.1},{:.1},{:.1},{:.1},{:.1},{:?},{:?},{ai:?}",
+                    frame / hz,
+                    c.progress.next_checkpoint,
+                    c.body.x,
+                    c.body.y,
+                    c.body.z,
+                    c.body.xz,
+                    c.physics.pzy,
+                    c.physics.pxy,
+                    c.physics.speed,
+                    c.physics.power,
+                    ai.controller(),
+                    ai.goal()
+                );
+            }
+        }
+    }
+}
