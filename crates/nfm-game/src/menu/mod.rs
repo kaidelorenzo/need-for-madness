@@ -33,7 +33,7 @@ pub(crate) enum MenuSetup {
 impl Plugin for MenuPlugin {
     fn build(&self, app: &mut App) {
         let launch = app.world().resource::<crate::race::RacePlugin>();
-        let defaults = Defaults {
+        let mut defaults = Defaults {
             race: launch
                 .launch
                 .selection()
@@ -41,6 +41,11 @@ impl Plugin for MenuPlugin {
                 .unwrap_or_else(|| crate::default_game_config().race),
             assets: launch.assets.clone(),
         };
+        // A config may only customize the display or tick rate. Omitted AI
+        // should use the same menu opponents as launching without a config.
+        if defaults.race.ai.is_empty() {
+            defaults.race.ai = vec![nfm_sim::ai::config::Profile::advanced_racer()];
+        }
         if self.initially_open {
             app.insert_state(RacePhase::Menu);
         }

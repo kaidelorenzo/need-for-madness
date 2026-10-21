@@ -10,8 +10,10 @@ fn home_app() -> App {
     launch_app(true)
 }
 fn launch_app(initially_open: bool) -> App {
-    let nfm_config::GameConfig { launch, player, .. } =
-        crate::default_game_config().into_game().unwrap();
+    app_with_config(crate::default_game_config(), initially_open)
+}
+fn app_with_config(config: nfm_config::Config, initially_open: bool) -> App {
+    let nfm_config::GameConfig { launch, player, .. } = config.into_game().unwrap();
     let sources = ContentSourcesPlugin::for_launch(&launch, None).unwrap();
     let mut app = App::new();
     app.add_plugins(sources)
@@ -961,4 +963,46 @@ fn default_race_keeps_advanced_ai_and_held_escape_returns_home() {
         RacePhase::Menu
     );
     assert!(!app.world().contains_resource::<Race>());
+}
+
+#[test]
+fn configured_menu_uses_advanced_opponents_unless_profiles_are_explicit() {
+    use nfm_sim::ai::config::Profile;
+    for profile in [
+        None,
+        Some(Profile::default()),
+        Some(Profile::advanced_aggressor()),
+    ] {
+        let mut config = nfm_config::Config::parse(
+            r"
+[client]
+menu = true
+[race]
+tick_hz = 21
+[client.display]
+hdr = false
+fullscreen = true
+",
+        )
+        .unwrap();
+        let expected = profile.clone().unwrap_or_else(Profile::advanced_racer);
+        if let Some(profile) = profile {
+            config.race.bots = 6;
+            config.race.ai = vec![profile];
+        }
+        let mut app = app_with_config(config, true);
+        action(&mut app, Action::Confirm);
+        wait(&mut app, ready);
+        action(&mut app, Action::Confirm);
+        wait(&mut app, World::contains_resource::<Race>);
+        let race = app.world().resource::<Race>();
+        assert_eq!(race.definition.tick_hz(), 21);
+        assert_eq!(race.definition.bot_count(), 6);
+        assert!(
+            race.definition
+                .ai_profiles()
+                .iter()
+                .all(|profile| **profile == expected)
+        );
+    }
 }

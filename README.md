@@ -126,12 +126,15 @@ Previews follow system scaling and the minimum-window-size policy without
 advancing physics. Car assets are prefetched while browsing so the six opponents
 can appear as soon as the launch descent begins.
 
-Menu races use one human and six randomly selected, distinct AI cars at 120 Hz,
-with their original colors and no networking. All six use the advanced racing
-profile: repair seeking, full-throttle driving, bend anticipation, traffic planning,
+Single-player menu races use one human and six randomly selected, distinct AI
+cars with their original colors. The no-config launch runs at 120 Hz; a config
+with `client.menu = true` retains its chosen `race.tick_hz`. Both menu paths use
+the advanced racing profile when `race.ai` is omitted. Explicit profiles still
+override that choice. The advanced profile provides repair seeking, full-throttle
+driving, bend anticipation, traffic planning,
 ordinary steering with slip countersteering, recovery, and chained stunts when
 power is below 98 or its protection reserve has less than two seconds remaining.
-Tricks require enough estimated flight time to finish and prepare for landing. Traffic and imminent obstacles can still require braking. The finalized lineup persists on
+Tricks require enough estimated flight time to finish and prepare for landing. Traffic can still require braking. The finalized lineup persists on
 race restart. Dedicated
 [solo](examples/races/solo.toml) and [AI race](examples/races/offline.toml) configs also run locally;
 no server is needed. Offline play supports one local player using keyboard and/or controller.

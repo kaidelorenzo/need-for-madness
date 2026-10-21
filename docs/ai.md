@@ -28,8 +28,10 @@ fast-racer setup in `challenge.toml`: earlier repairs, tighter route/steering
 precision, speed-based bend anticipation, higher target speeds, faster recovery,
 up to two stunts per flight, and traffic and stability planners. This racing preset has not been
 benchmarked as the best setup on every track. It
-uses ordinary controls and has no combat detours or physics bonuses. Explicit
-configs retain their chosen profiles and ordinary defaults.
+uses ordinary controls and has no combat detours or physics bonuses. Configured
+menus retain any explicitly chosen profiles. Omitting `race.ai` in a menu
+config uses the advanced racer, including when the file only changes display
+settings or tick rate. Direct config-driven races retain their ordinary defaults.
 
 The advanced racer requests the car's full straight-line speed, keeps throttle
 applied at that speed, and uses ordinary left/right steering with slip
