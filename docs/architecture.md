@@ -195,13 +195,15 @@ The soundtrack has its own embedded asset source and Bevy audio plugin. A custom
 asset loader imports the original MOD on the async compute pool and renders one
 bounded PCM cycle. The audio source shares that allocation and loops it directly,
 without allocation or tracker work on the audio callback. While browsing, only
-the current menu song and selected stage preview are retained. Music selection, gain, and mute are local presentation settings;
+the configured menu songs (deduplicated) and selected stage preview are retained. Music selection, gain, and mute are local presentation settings;
 rollback never creates, restarts, or advances audio. Music decoding tests use the
 actual 32 stage modules and six original menu modules without needing a device.
 A menu system supplies the screen theme (home, tracks/lobby, or cars), preserving
 the parent theme during nickname entry. Browsing selections keeps that theme
-continuous; changing screens resolves the locally configured module and replaces
-it after async decoding. Screens assigned the same module retain their voice. Preview selection
+continuous; changing screens switches the locally configured module immediately.
+Destination menu songs decode in advance on the compute pool. If a song is not
+ready, the old voice stops immediately and the destination starts when ready.
+Menu handles are released when leaving the menu for the race. Screens assigned the same module retain their voice. Preview selection
 preloads the chosen stage soundtrack; Start sends a local music cue immediately,
 ending the menu theme and starting the prepared stage audio during descent.
 If decoding is still pending, the menu theme stops instead of continuing into

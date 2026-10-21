@@ -429,6 +429,9 @@ The play-type screen loops the multiplayer main-menu theme (`interface`). Track 
 and lobbies use the NFM2 stage theme (`red dream`); car selection uses the
 NFM2 car theme. Nickname entry
 keeps the parent screen’s theme, and browsing cars or tracks does not restart it.
+Screen changes switch music on the button press, before the camera animation.
+Menu songs preload in the background; if one is still loading, the previous
+song stops immediately.
 The selected stage song preloads while browsing and starts as soon as
 you press Enter to race, during the camera descent before the countdown. If it
 is still decoding, the menu theme stops immediately while the track finishes
