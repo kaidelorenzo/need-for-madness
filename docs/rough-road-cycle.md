@@ -142,6 +142,10 @@ and position, not just the scalar speed counter.
 
 ## Implications for an eventual adaptation
 
+Follow-up: [the timestep-scaled margin experiment](rough-road-margin.md) preserves
+strong kicks but does not resolve their contact/traction discrepancy. No production
+change was adopted; the separating-wheel exception also remains provisional.
+
 The narrow investigation now identifies an actual mechanism:
 
 1. Java's kick, previous-support grip, capture skin and projection were coupled
