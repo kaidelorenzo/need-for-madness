@@ -245,6 +245,17 @@ callbacks. Available GGRS history is bounded; skipped intermediate boundaries
 can lose transient presentation events. Music and effects have independent local
 gain/mute settings and do not affect content fingerprints.
 
+`presentation::announcements` independently observes the same confirmed boundaries
+for local landed-trick names and opponent eliminations. It reads the solver's
+settled landing award (`trcnt == 10`) and accumulated rotations without changing
+physics. Per-car transition baselines and a monotonic frame cursor prevent replay
+and duplicate notifications. Three bounded elimination notices and one trick
+notice expire after four virtual-time seconds; restart/menu entry clears history.
+A grounded, live local car below Java's 45-power threshold receives a stunt
+reminder outside countdowns and completed races. Stage selection shows advice
+adapted from Java's stage-specific loading hints, omitting scripted-opponent and
+disabled-guidance claims that do not apply to our random lineup.
+
 Display policy lives outside the simulation. A separate UI camera renders the
 HUD and size warning; below the logical 960×540 minimum the race camera is
 inactive and the HUD is removed from layout. The warning is an opaque full-window

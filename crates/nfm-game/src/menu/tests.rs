@@ -1058,3 +1058,29 @@ fullscreen = true
         }
     }
 }
+
+#[test]
+fn stage_advice_tracks_the_selection_immediately_and_hides_on_other_pages() {
+    fn tip(app: &mut App) -> String {
+        app.world_mut()
+            .query_filtered::<&Text, With<ui::StageTip>>()
+            .single(app.world())
+            .unwrap()
+            .0
+            .clone()
+    }
+    let mut app = home_app();
+    assert_eq!(tip(&mut app), "");
+    action(&mut app, Action::Confirm);
+    assert!(tip(&mut app).contains("every checkpoint"));
+    app.world_mut().write_message(Action::Next);
+    app.world_mut().write_message(Action::Next);
+    app.update();
+    assert_eq!(app.world().resource::<Selection>().stage, 2);
+    assert!(tip(&mut app).contains("wasting"));
+    wait(&mut app, ready);
+    action(&mut app, Action::SelectCar);
+    assert_eq!(tip(&mut app), "");
+    action(&mut app, Action::Back);
+    assert!(tip(&mut app).contains("wasting"));
+}

@@ -9,6 +9,7 @@ mod track_geometry;
 pub(super) use track_geometry::TrackGeometry;
 mod camera_shake;
 pub(super) use camera::{CameraSettings, RaceCamera, follow_transform};
+mod announcements;
 mod hud;
 mod identity;
 mod nameplates;
@@ -93,6 +94,7 @@ impl Plugin for PresentationPlugin {
         app.init_resource::<NavigationSettings>();
         app.init_resource::<RenderingSettings>();
         app.init_resource::<crate::race::RaceUi>();
+        announcements::install(app);
         app.add_systems(Startup, initialize_camera);
         app.add_systems(
             OnEnter(crate::race::RacePhase::Menu),
@@ -119,6 +121,7 @@ impl Plugin for PresentationPlugin {
                 (camera::controls, camera::update).chain().after(present),
                 standings::update,
                 power::update,
+                announcements::update,
                 network::toggle,
                 hud::update.after(network::toggle),
                 pause::update,
@@ -268,6 +271,7 @@ pub(super) fn setup(
         },
     ));
     hud::spawn(&mut commands);
+    announcements::spawn(&mut commands);
     pause::spawn(&mut commands);
     navigation::spawn(&mut commands);
     power::spawn(&mut commands);
@@ -1759,6 +1763,7 @@ fn cleanup(
     commands.insert_resource(camera::LookInput::default());
     commands.insert_resource(effects::EffectObserver::default());
     commands.remove_resource::<effects::EffectAssets>();
+    commands.remove_resource::<announcements::Announcements>();
 }
 
 #[cfg(test)]

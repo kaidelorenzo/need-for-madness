@@ -88,7 +88,9 @@ Keyboard controls remain available.
 
 A graphical session and Vulkan-capable driver are required for the game.
 The race HUD shows power and damage bars, the supercharge timer, navigation,
-position and lap. FPS remains visible. Race results and final standings appear
+position and lap. Landed stunts show their trick names, and brief announcements
+identify wasted opponents. Below 45 power, a grounded car receives a reminder to
+perform a stunt. FPS remains visible. Race results and final standings appear
 when appropriate. F3 (controller left face button) toggles speed, checkpoint
 progress, restart votes, network information and camera mode. Online
 race details show server RTT or per-peer RTT in casual mode, plus dropped input
@@ -121,6 +123,7 @@ the lobby. The controller bottom button or Start does the same.
 In single player, starting finalizes and displays the full
 starting grid while descending to the driving camera before the countdown;
 **Escape** returns to the main menu.
+Track selection includes stage-specific racing and wasting advice adapted from Java.
 **M** toggles music. There is no mouse or Tab navigation between menu controls. The high overview hides
 perimeter walls, mountains and decorative scenery; driving views restore them.
 Previews follow system scaling and the minimum-window-size policy without

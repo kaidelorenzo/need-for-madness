@@ -5,6 +5,8 @@ use bevy::prelude::*;
 
 #[derive(Component)]
 pub(super) struct Overlay;
+#[derive(Component)]
+pub(super) struct StageTip;
 const GOLD: Color = Color::srgb(1.0, 0.78, 0.23);
 #[derive(Component)]
 pub(super) enum Label {
@@ -66,6 +68,7 @@ pub(super) fn spawn(mut commands: Commands) {
             .with_children(|panel| {
                 panel.spawn((Label::Context, text("CHOOSE A TRACK", 14.0, GOLD)));
                 panel.spawn((Label::Title, text("Loading preview...", 30.0, Color::WHITE)));
+                panel.spawn((StageTip, text("", 18.0, Color::srgb(0.9, 0.85, 0.65))));
                 panel.spawn((
                     Label::Hint,
                     text(
@@ -84,8 +87,16 @@ pub(super) fn update(
     controller: Res<crate::input::ControllerInput>,
     mut texts: Query<(&Label, &mut Text, &mut TextFont)>,
     network: Res<super::network::NetworkMenu>,
+    mut tips: Query<&mut Text, (With<StageTip>, Without<Label>)>,
 ) {
     let (page, selection, status) = menu;
+    for mut tip in &mut tips {
+        tip.set_if_neq(Text::new(if *page == Page::Tracks {
+            super::tips::stage_tip(selection.stage)
+        } else {
+            ""
+        }));
+    }
     for (label, mut value, mut font) in &mut texts {
         if matches!(label, Label::Title) {
             let size = bevy::text::FontSize::Px(if *page == Page::Lobby { 18.0 } else { 30.0 });

@@ -9,6 +9,7 @@ pub(crate) use network::PreparedCasual;
 mod preview;
 #[cfg(test)]
 mod tests;
+mod tips;
 mod ui;
 
 use crate::race::RacePhase;
