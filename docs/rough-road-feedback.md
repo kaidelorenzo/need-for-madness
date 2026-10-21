@@ -3,6 +3,9 @@
 Baseline: `6402203`, protocol 43. No production physics or acceptance bounds were
 changed. The experiment restoring Java's contact skin was temporary and reverted.
 
+The subsequent [single-burst cycle trace](rough-road-cycle.md) identifies the
+first contact fork and follows its traction deficit through reacquisition.
+
 ## What the new probes distinguish
 
 The [previous review](physics-ai-review.md) established a large rough-road rate

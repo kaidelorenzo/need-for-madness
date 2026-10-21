@@ -1,5 +1,6 @@
 //! Optional causal probes of the real movement solver. Interventions are test-only
 //! exclusions, never proposed runtime rules or cross-rate acceptance thresholds.
+mod cycle;
 use super::*;
 use crate::legacy_physics::{
     Integration, MotionStep, PhysicsRandom, Step, TORNADO, advance_motion,
