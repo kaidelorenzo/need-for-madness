@@ -132,6 +132,7 @@ pub enum MenuTrack {
     Interface,
     Nfm1Stages,
     Nfm1Cars,
+    Nfm2Menu,
     Nfm2Stages,
     Nfm2Cars,
 }
@@ -141,7 +142,7 @@ impl Default for Music {
             enabled: true,
             volume: 0.6,
             stage: None,
-            main_menu: MenuTrack::Interface,
+            main_menu: MenuTrack::Nfm2Menu,
             stage_selection: MenuTrack::Nfm2Stages,
             car_selection: MenuTrack::Nfm2Cars,
         }

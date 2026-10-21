@@ -32,6 +32,7 @@ impl Plugin for MusicSourcesPlugin {
         root.insert_asset(Path::new("interface.mod"), bundled::MENU);
         root.insert_asset(Path::new("cars.mod"), bundled::CARS);
         root.insert_asset(Path::new("stages.mod"), bundled::STAGES);
+        root.insert_asset(Path::new("nfm2-menu.mod"), bundled::NFM2_MENU);
         root.insert_asset(Path::new("nfm2-cars.mod"), bundled::NFM2_CARS);
         root.insert_asset(Path::new("nfm2-stages.mod"), bundled::NFM2_STAGES);
         app.register_asset_source(
@@ -87,6 +88,7 @@ impl Track {
             Self::Menu(MenuTrack::Interface) => "soundtrack://interface.mod".into(),
             Self::Menu(MenuTrack::Nfm1Stages) => "soundtrack://stages.mod".into(),
             Self::Menu(MenuTrack::Nfm1Cars) => "soundtrack://cars.mod".into(),
+            Self::Menu(MenuTrack::Nfm2Menu) => "soundtrack://nfm2-menu.mod".into(),
             Self::Menu(MenuTrack::Nfm2Stages) => "soundtrack://nfm2-stages.mod".into(),
             Self::Menu(MenuTrack::Nfm2Cars) => "soundtrack://nfm2-cars.mod".into(),
             Self::Stage(stage) => format!("soundtrack://stage{stage}.mod"),
@@ -292,7 +294,7 @@ mod tests {
                 stage_override: None,
                 prepared: None,
                 menu_tracks: [
-                    MenuTrack::Interface,
+                    MenuTrack::Nfm2Menu,
                     MenuTrack::Nfm2Stages,
                     MenuTrack::Nfm2Cars,
                 ],
@@ -336,7 +338,7 @@ mod tests {
                 stage_override: None,
                 prepared: None,
                 menu_tracks: [
-                    MenuTrack::Interface,
+                    MenuTrack::Nfm2Menu,
                     MenuTrack::Nfm2Stages,
                     MenuTrack::Nfm2Cars,
                 ],
@@ -360,7 +362,7 @@ mod tests {
         for (theme, track) in [
             (MenuTheme::Tracks, MenuTrack::Nfm2Stages),
             (MenuTheme::Cars, MenuTrack::Nfm2Cars),
-            (MenuTheme::Home, MenuTrack::Interface),
+            (MenuTheme::Home, MenuTrack::Nfm2Menu),
         ] {
             app.insert_resource(theme);
             app.update();
@@ -393,13 +395,13 @@ mod tests {
             .query_filtered::<Entity, With<MusicPlayer>>()
             .single(app.world())
             .unwrap();
-        app.world_mut().resource_mut::<Soundtrack>().menu_tracks = [MenuTrack::Interface; 3];
+        app.world_mut().resource_mut::<Soundtrack>().menu_tracks = [MenuTrack::Nfm2Menu; 3];
         for theme in [MenuTheme::Tracks, MenuTheme::Cars, MenuTheme::Home] {
             app.insert_resource(theme);
             app.update();
             assert_eq!(
                 app.world().resource::<Soundtrack>().track,
-                Some(Track::Menu(MenuTrack::Interface))
+                Some(Track::Menu(MenuTrack::Nfm2Menu))
             );
             assert!(app.world().get_entity(player).is_ok());
         }
@@ -446,7 +448,7 @@ mod tests {
         }
         assert!(
             app.world().get_entity(menu).is_ok(),
-            "browsing keeps the interface theme"
+            "browsing keeps the current menu theme"
         );
         app.world_mut().resource_mut::<MenuMusic>().starting = true;
         app.update();

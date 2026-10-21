@@ -40,7 +40,7 @@ Extracted unchanged from the pinned reference’s `OBJ/music/stageN.zip`.
 ## Menu music
 
 The original `xtGraphics.intertrack` uses `OBJ/music/interface.zip`. Its
-`interface.mod` entry is extracted unchanged and used on the play-type screen.
+`interface.mod` entry is extracted unchanged and available as the `interface` option.
 Embedded title: `arcane`. SHA-256: `506389936c54c9b1ecfa82702a8ad2d122a6db119afb39423f67afaa47179b8a`.
 
 The interface module retains its original silent opening pattern (about 6.4
@@ -71,7 +71,12 @@ career music. The NFM2 stage module also matches the copy in the S7 v1 archive.
 | `nfm2-cars.mod` | `cars.radq` / `cars_nfmMix.mod` | `Select YO Caar` | `8d96b2238e3d2e6a253e945dc3ea8529fa97597152744234a4643e839d8b7328` |
 | `nfm2-stages.mod` | `stages.radq` / `red_dream_nfmMix.mod` | `red dream` | `51e1faff0b40e58afe2f1b171117d40c37fe281ad944bfc94680468bcd0c5ef1` |
 
-The original NFM2 source initializes car and stage themes, with no distinct
-main-menu module. The play-type screen therefore retains multiplayer's interface
-theme by default. All five bundled menu modules can be assigned independently to
-any menu screen through `client.music` (see the project README).
+The default main-menu theme is extracted unchanged from the same pinned archive's
+[`music/menu.radq`](https://github.com/HopeAero/nfm/blob/ff68e42fe48bf542d0a86531dca435ceb5364685/ext/data/Files/music/menu.radq).
+Its entry is `rallychamp-start.mod`, embedded title `start`, bundled as
+`nfm2-menu.mod` (config key `nfm2_menu`). SHA-256:
+`98c3416c9244f9f3ee93bbe5eb2a119f54540366a053b334bd84e802cb4795cd`.
+This is the NFM2 Extended main-menu theme; it is separate from multiplayer's
+`interface.mod` and the original NFM2 car/stage modules.
+All six bundled menu modules can be assigned independently to any menu screen
+through `client.music` (see the project README).
