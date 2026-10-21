@@ -4,6 +4,7 @@
 #![allow(clippy::needless_pass_by_value, clippy::cast_precision_loss)]
 mod camera;
 mod car_assets;
+mod lights;
 pub(super) use car_assets::CarRenderAssets;
 mod track_geometry;
 pub(super) use track_geometry::TrackGeometry;
@@ -133,7 +134,12 @@ impl Plugin for PresentationPlugin {
         );
         app.add_systems(
             PostUpdate,
-            (repair::animate, effects::sky::animate, follow_atmosphere)
+            (
+                repair::animate,
+                effects::sky::animate,
+                follow_atmosphere,
+                lights::update,
+            )
                 .run_if(any_with_component::<StageVisual>)
                 .before(bevy::transform::TransformSystems::Propagate),
         );
@@ -631,6 +637,7 @@ pub(super) fn spawn_car(
                 surface_materials,
                 semantics.casts_shadow,
             );
+            lights::spawn(car, definition.model().polygons());
             for wheel in snapshot.wheels.iter() {
                 let parts = assets.wheel(meshes, wheel, rims);
                 let radius = parts.radius;
@@ -771,9 +778,12 @@ fn light_material(channel: nfm_sim::model::LightChannel) -> StandardMaterial {
     StandardMaterial {
         base_color: Color::WHITE,
         emissive,
-        // Light polygons receive a real outward mesh offset; avoid screen-space
-        // depth bias, which can pull their color through neighboring body faces.
-        unlit: true,
+        // Bevy's unlit path returns base_color directly and skips emissive.
+        // Keep lamps on the PBR path, with exposure-independent emission so
+        // their faces read as light sources in both HDR and LDR rendering.
+        emissive_exposure_weight: 0.0,
+        unlit: false,
+        // Real outward mesh offsets keep lamp faces clear of bodywork.
         cull_mode: None,
         double_sided: true,
         ..default()
@@ -2026,6 +2036,10 @@ mod tests {
         let rear = light_material(nfm_sim::model::LightChannel::Rear);
         assert_ne!(front.emissive, bevy::color::LinearRgba::BLACK);
         assert_ne!(front.emissive, rear.emissive);
+        assert!(
+            !front.unlit && !rear.unlit,
+            "unlit shaders bypass emissive lighting"
+        );
         assert!(front.depth_bias.abs() < f32::EPSILON);
         assert!(rear.depth_bias.abs() < f32::EPSILON);
     }
