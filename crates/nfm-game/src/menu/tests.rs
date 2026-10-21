@@ -699,6 +699,9 @@ fn cycling_play_types_keeps_the_installed_preview_ready_and_visible() {
 fn car_and_paint_changes_keep_the_stage_visible_and_preserve_camera_settings() {
     let mut app = app();
     wait(&mut app, ready);
+    wait(&mut app, |world| {
+        world.resource::<Assets<crate::content::CarAsset>>().len() >= CAR_NAMES.len()
+    });
     action(&mut app, Action::SelectCar);
     let root = app.world().resource::<preview::Scene>().root;
     let camera = app.world().resource::<preview::Scene>().camera;
@@ -719,9 +722,11 @@ fn car_and_paint_changes_keep_the_stage_visible_and_preserve_camera_settings() {
             Visibility::Inherited
         );
         assert!(
-            app.world().get_entity(old_car).is_ok(),
-            "keep the old car until replacement is ready"
+            ready(app.world()),
+            "loaded cars swap in the navigation frame"
         );
+        assert!(!app.world().contains_resource::<preview::Pending>());
+        assert!(!app.world().contains_resource::<preview::Building>());
         wait(&mut app, |world| {
             assert_eq!(
                 *world.get::<Visibility>(root).unwrap(),

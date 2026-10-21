@@ -17,7 +17,7 @@ use bevy::{
 };
 use nfm_sim::{
     catalog::CAR_NAMES,
-    race::{Simulation, Track},
+    race::{CarSnapshot, PlayerId, Simulation, Track},
     roster::PlayerCount,
 };
 
@@ -55,7 +55,6 @@ fn prepare(
     selection: Selection,
     track: Track,
     car: std::sync::Arc<nfm_sim::car::CarDefinition>,
-    reuse_track: bool,
 ) -> Result<Prepared, String> {
     let options = nfm_content::RaceOptions {
         stage: (selection.stage + 1).to_string(),
@@ -65,12 +64,14 @@ fn prepare(
         .assemble(track, vec![car.clone()], PlayerCount::default())
         .map_err(|error| error.to_string())?;
     // Construct the seeded grid pose only; browsing never steps physics.
-    let snapshot = Simulation::from_definition(&definition)
-        .snapshot()
-        .cars
-        .remove(0);
+    let snapshot = CarSnapshot::on_grid(
+        definition.track(),
+        &car,
+        PlayerId(0),
+        PlayerCount::default(),
+    );
     let track = definition.track().clone();
-    let geometry = (!reuse_track).then(|| presentation::TrackGeometry::prepare(&track));
+    let geometry = Some(presentation::TrackGeometry::prepare(&track));
     Ok(Prepared {
         track,
         car,
@@ -81,6 +82,7 @@ fn prepare(
 #[derive(Resource)]
 pub(super) struct Scene {
     pub(super) selection: Selection,
+    stage_asset: Handle<StageAsset>,
     pub(super) root: Entity,
     pub(super) car: Entity,
     pub(super) camera: Entity,
@@ -99,7 +101,7 @@ pub(super) fn request(
     if !selection.is_changed() {
         return;
     }
-    if let Some(scene) = scene {
+    if let Some(scene) = &scene {
         if scene.selection == *selection {
             // Returning to the installed preview cancels obsolete background work.
             commands.entity(scene.root).insert(Visibility::Inherited);
@@ -123,7 +125,13 @@ pub(super) fn request(
     }
     commands.insert_resource(Pending {
         selection: *selection,
-        stage: server.load(format!("nfm://stages/{}.txt", selection.stage + 1)),
+        stage: scene
+            .as_ref()
+            .filter(|scene| scene.selection.stage == selection.stage)
+            .map_or_else(
+                || server.load(format!("nfm://stages/{}.txt", selection.stage + 1)),
+                |scene| scene.stage_asset.clone(),
+            ),
         car: server.load(format!(
             "nfm://models/{}.rad",
             nfm_sim::catalog::CAR_NAMES[selection.car]
@@ -151,6 +159,32 @@ pub(super) fn load(
     let Some(pending) = pending else {
         return;
     };
+    // Cars are preloaded on menu entry. A same-stage selection needs only a
+    // fresh grid pose and the regular renderer spawn, never a track worker.
+    if existing
+        .as_ref()
+        .is_some_and(|scene| scene.selection.stage == pending.selection.stage)
+        && let (Some(stage), Some(car)) = (assets.0.get(&pending.stage), assets.1.get(&pending.car))
+    {
+        let snapshot =
+            CarSnapshot::on_grid(&stage.track, &car.0, PlayerId(0), PlayerCount::default());
+        install(
+            &mut commands,
+            &mut render,
+            existing.as_deref(),
+            pending.selection,
+            pending.stage.clone(),
+            Prepared {
+                track: stage.track.clone(),
+                car: car.0.clone(),
+                snapshot,
+                geometry: None,
+            },
+        );
+        commands.remove_resource::<Building>();
+        *status = PreviewStatus::Ready;
+        return;
+    }
     let Some(mut building) = building else {
         for id in [pending.stage.id().untyped(), pending.car.id().untyped()] {
             if let Some(LoadState::Failed(error)) = server.get_load_state(id) {
@@ -169,13 +203,9 @@ pub(super) fn load(
         let selection = pending.selection;
         let track = stage.track.clone();
         let car = car.0.clone();
-        let reuse_track = existing
-            .as_ref()
-            .is_some_and(|scene| scene.selection.stage == selection.stage);
         commands.insert_resource(Building {
             selection,
-            task: AsyncComputeTaskPool::get()
-                .spawn(async move { prepare(selection, track, car, reuse_track) }),
+            task: AsyncComputeTaskPool::get().spawn(async move { prepare(selection, track, car) }),
         });
         return;
     };
@@ -200,6 +230,7 @@ pub(super) fn load(
         &mut render,
         existing.as_deref(),
         pending.selection,
+        pending.stage.clone(),
         prepared,
     );
     *status = PreviewStatus::Ready;
@@ -209,6 +240,7 @@ fn install(
     render: &mut PreviewRender,
     existing: Option<&Scene>,
     selection: Selection,
+    stage_asset: Handle<StageAsset>,
     prepared: Prepared,
 ) {
     let PreviewRender {
@@ -262,6 +294,7 @@ fn install(
     commands.entity(root).insert(Visibility::Inherited);
     commands.insert_resource(Scene {
         selection,
+        stage_asset,
         root,
         camera,
         car: car_entity,

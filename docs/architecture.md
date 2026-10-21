@@ -115,6 +115,10 @@ single-car preview immediately, uses authored paint, and is retained as ordinary
 race data. Lobby hosts likewise finalize their bot cars once before publishing
 the manifest. No random draws enter physics while browsing.
 
+Race entities and preview cars share `CarSnapshot::on_grid` initialization.
+The installed preview retains its stage asset; switching a loaded car or paint
+spawns the new visual directly in the input frame, without track assembly or a
+background worker. Track changes retain the asynchronous geometry path.
 Preview and finalized-grid snapshots are constructed without advancing them.
 There is no `Race` resource, driving input or physics while browsing or descending.
 Multiplayer menus poll a separate reliable lobby connection, with host-owned

@@ -201,6 +201,54 @@ pub struct CarSnapshot {
 }
 
 impl CarSnapshot {
+    /// Construct the unchanged starting-grid state without creating a simulation world.
+    /// Used both for race entities and stationary menu cars.
+    /// # Panics
+    /// Panics if `id` is outside the roster.
+    #[must_use]
+    pub fn on_grid(
+        track: &Track,
+        definition: &CarDefinition,
+        id: PlayerId,
+        players: PlayerCount,
+    ) -> Self {
+        assert!(
+            usize::from(id.0) < players.get(),
+            "grid slot must belong to the roster"
+        );
+        let position = grid_position(track, usize::from(id.0));
+        let geometry = definition.geometry();
+        let mut physics = VehicleDynamics::for_geometry(geometry, definition.spec());
+        physics.dominate.resize(players.get(), false);
+        physics.caught.resize(players.get(), false);
+        Self {
+            id,
+            body: Body {
+                x: position.x as f32,
+                y: (250 - geometry.grat) as f32,
+                z: position.z as f32,
+                xz: position.yaw as f32,
+                xy: 0.0,
+                zy: 0.0,
+                wxz: 0.0,
+                geometry,
+                polygons: definition.model().polygons().clone(),
+                max_radius: definition.model().max_radius(),
+            },
+            physics,
+            progress: Progress {
+                repair: RepairState {
+                    remaining: track.repair_limit,
+                    ..RepairState::default()
+                },
+                ..Progress::default()
+            },
+            wheels: definition.model().wheels().clone(),
+            integration: crate::legacy_physics::Integration::default(),
+            ai: None,
+        }
+    }
+
     /// Remaining protection from power decay, in active simulation seconds.
     /// The legacy solver can pause this reserve during stunts or at rest.
     #[must_use]
@@ -330,38 +378,20 @@ impl Simulation {
         world.insert_resource(Controls(vec![Input::NEUTRAL; players.get()]));
         let entities = (0..players.get())
             .map(|id| {
-                let definition = &cars[id];
-                let geometry = definition.geometry();
+                let id = PlayerId(u8::try_from(id).expect("validated roster"));
+                let car = CarSnapshot::on_grid(
+                    world.resource::<Track>(),
+                    &cars[usize::from(id.0)],
+                    id,
+                    players,
+                );
                 world
                     .spawn((
-                        PlayerId(u8::try_from(id).expect("validated roster")),
-                        VehicleBody(Body {
-                            x: grid_position(world.resource::<Track>(), id).x as f32,
-                            y: (250 - geometry.grat) as f32,
-                            z: grid_position(world.resource::<Track>(), id).z as f32,
-                            xz: grid_position(world.resource::<Track>(), id).yaw as f32,
-                            xy: 0.0,
-                            zy: 0.0,
-                            wxz: 0.0,
-                            geometry,
-                            polygons: definition.model().polygons().clone(),
-                            max_radius: definition.model().max_radius(),
-                        }),
-                        VehiclePhysics({
-                            let mut dynamics =
-                                VehicleDynamics::for_geometry(geometry, definition.spec());
-                            dynamics.dominate.resize(players.get(), false);
-                            dynamics.caught.resize(players.get(), false);
-                            dynamics
-                        }),
-                        Progress {
-                            repair: RepairState {
-                                remaining: world.resource::<Track>().repair_limit,
-                                ..RepairState::default()
-                            },
-                            ..Progress::default()
-                        },
-                        IntegrationState(crate::legacy_physics::Integration::default()),
+                        id,
+                        VehicleBody(car.body),
+                        VehiclePhysics(car.physics),
+                        car.progress,
+                        IntegrationState(car.integration),
                     ))
                     .id()
             })
