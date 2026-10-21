@@ -85,7 +85,7 @@ fn wall_avoidance_reduces_real_collision_damage() {
     }
 }
 #[test]
-fn traffic_policy_passes_a_parked_opponent_with_less_damage() {
+fn traffic_policy_dodges_an_oncoming_opponent_with_less_damage() {
     for hz in [30, 120] {
         let mut damage = Vec::new();
         for policies in [
@@ -102,11 +102,17 @@ fn traffic_policy_passes_a_parked_opponent_with_less_damage() {
             );
             let mut simulation = start(&definition, |state| {
                 state.cars[0].body.x = 0.0;
-                state.cars[0].body.z = 3_000.0;
+                state.cars[0].body.z = 6_000.0;
+                state.cars[0].body.xz = 180.0;
             });
+            let mut replay_simulation = Simulation::from_definition(&definition);
+            replay_simulation.restore(&simulation.snapshot());
+            let mut replay = SyncTest::new(replay_simulation).unwrap();
             let mut passed = false;
             for _ in 0..hz * 6 {
-                simulation.step([Input::NEUTRAL]);
+                simulation.step([input(Input::UP)]);
+                replay.step([input(Input::UP)]).unwrap();
+                assert_eq!(simulation.snapshot(), replay.snapshot(), "{hz} Hz");
                 passed |= simulation.snapshot().cars[1].body.z > 4_000.0;
             }
             let car = &simulation.snapshot().cars[1];

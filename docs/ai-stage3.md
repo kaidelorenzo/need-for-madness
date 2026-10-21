@@ -52,12 +52,36 @@ pack regression remains unresolved; correct circuit boundaries do not establish
 expert driving on every track. Older measurements with a stationary human on the
 starting grid are different scenarios and should not be combined with this table.
 
+## Contact-friendly traffic policy
+
+A subsequent change removes general passing offsets and traffic braking. Racers
+hold their line through parked, slower and crossing cars, and dodge predicted
+oncoming collisions without lifting. This changes AI decisions only, not vehicle
+physics. The same six-bot qualification above, comparing the route fix with the
+new traffic policy, measures the cost of that more confrontational style:
+
+| Stage | First-lap completions before / after | Bounded mean first lap before / after | Total laps before / after | Wasted before / after |
+| --- | ---: | ---: | ---: | ---: |
+| 1 | 35 / 33 | 26.83 / 33.68 s | 107 / 92 | 1 / 6 |
+| 3 | 34 / 28 | 49.50 / 60.55 s | 45 / 35 | 4 / 8 |
+| 17 | 26 / 25 | 64.92 / 65.23 s | 31 / 29 | 4 / 11 |
+
+This is an intentional contact-policy change, not a pace improvement. More
+collisions mean more eliminations and slower packs. Separate stage-1 regression
+scenarios retain four of six finishers within 35 seconds for each tested
+seed/rate. The 108-opponent model/grid sweep yields 28 laps within 25 seconds and
+65 within 35 seconds, with the inactive human off-track. Its regression bounds
+require a quarter and a majority respectively; the older conservative policy's
+36/80 targets are no longer claimed. Head-on tests still require less damage
+than disabling dodging, plus exact rollback replay at 30/120 Hz.
+
 Further work should focus on:
 
-- Passing and following through successive bends: account for road boundaries,
-  available space, other cars' trajectories, and commitment to a passing lane.
-  Trials of wall-vetoed passing and checkpoint look-through did not consistently
-  improve survival, so they are not enabled.
+- Traffic intentionally permits ordinary contact: racers keep their line and
+  throttle around stopped or slower cars, dodging only impending oncoming
+  collisions. Conservative passing/following is not the intended driving style.
+  Qualify oncoming dodges through bends without turning this into general car
+  avoidance. Trials of wall-vetoed passing did not consistently improve survival.
 - Deliberate access to elevated repair rings via auxiliary approach roads. Current
   repair seeking uses a direct target and height filter; the repair-road points
   retained in `Track::route` can support a separate route plan.

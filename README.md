@@ -139,8 +139,8 @@ landing control, and chained stunts when
 power is below 98 or its protection reserve has less than two seconds remaining.
 Tricks require enough estimated flight time to finish and prepare for landing.
 Wasters pursue nearby opponents, then return to racing between attacks or when
-no suitable target is available. Traffic can still require braking. The host
-finalizes roles before distributing the race configuration. The lineup persists on
+no suitable target is available. Traffic only dodges impending oncoming collisions;
+ordinary contact keeps full throttle. The host finalizes roles before distributing the race configuration. The lineup persists on
 race restart. Dedicated
 [solo](examples/races/solo.toml) and [AI race](examples/races/offline.toml) configs also run locally;
 no server is needed. Offline play supports one local player using keyboard and/or controller.

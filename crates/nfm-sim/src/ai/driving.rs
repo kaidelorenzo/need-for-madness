@@ -139,7 +139,7 @@ mod tests {
         }
     }
     #[test]
-    fn stopped_driver_anticipates_accelerating_into_grid_traffic() {
+    fn stopped_driver_keeps_its_line_into_grid_traffic() {
         let mut me = observation();
         me.position = [0.0, 0.0, 760.0];
         me.pose.position = me.position;
@@ -160,8 +160,72 @@ mod tests {
         let input = run_with_cars(&cars[0], &cars, &track, race_goal());
 
         assert!(input.pressed(Input::UP));
-        assert!(input.pressed(Input::LEFT));
-        assert!(!input.pressed(Input::RIGHT | Input::HANDBRAKE));
+        assert!(!input.pressed(Input::LEFT | Input::RIGHT | Input::DOWN | Input::HANDBRAKE));
+    }
+    #[test]
+    fn traffic_dodges_only_oncoming_conflicts_without_lifting() {
+        let me = observation();
+        let track = Track {
+            trackers: vec![],
+            ..Track::default()
+        };
+        let baseline = run(&me, &track, race_goal());
+        for velocity in [
+            [0., 0., 0.],
+            [0., 0., -100.],
+            [0., 0., -300.],
+            [250., 0., 0.],
+        ] {
+            let mut other = observation();
+            other.id = PlayerId(2);
+            other.position = [0., 0., -1000.];
+            other.velocity = velocity;
+            assert_eq!(
+                run_with_cars(&me, &[me.clone(), other.clone()], &track, race_goal()),
+                baseline
+            );
+        }
+        let mut other = observation();
+        other.id = PlayerId(2);
+        other.position = [0., 0., -1000.];
+        other.velocity = [0., 0., 250.];
+        let dodge = run_with_cars(&me, &[me.clone(), other.clone()], &track, race_goal());
+        assert!(dodge.pressed(Input::UP));
+        assert!(dodge.pressed(Input::RIGHT));
+        assert!(!dodge.pressed(Input::LEFT | Input::DOWN | Input::HANDBRAKE));
+        // The opposing driver also chooses its own right, which is the other
+        // side of the road in world coordinates.
+        other.pose.yaw = 180.;
+        let reciprocal = run_with_cars(
+            &other,
+            &[me.clone(), other.clone()],
+            &track,
+            DriveGoal {
+                target: [0, 0, 10_000],
+                ..race_goal()
+            },
+        );
+        assert!(reciprocal.pressed(Input::RIGHT));
+        assert!(reciprocal.pressed(Input::UP));
+        let attack = DriveGoal {
+            kind: GoalKind::Combat(other.id),
+            ..race_goal()
+        };
+        assert_eq!(
+            run_with_cars(&me, &[me.clone(), other.clone()], &track, attack),
+            baseline
+        );
+        for position in [
+            [2000., 0., -1000.],
+            [0., 1000., -1000.],
+            [0., 0., -100_000.],
+        ] {
+            other.position = position;
+            assert_eq!(
+                run_with_cars(&me, &[me.clone(), other.clone()], &track, race_goal()),
+                baseline
+            );
+        }
     }
     #[test]
     fn blocked_lookahead_brakes_for_distance_instead_of_stopping_immediately() {

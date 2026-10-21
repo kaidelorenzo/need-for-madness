@@ -52,15 +52,17 @@ basic/custom profiles, including repair/combat configurations that need it.
 Wall avoidance uses the nearest hit distance and the car's actual braking
 strength when all candidate paths are obstructed, allowing approach through a
 clear corridor rather than stopping as soon as its end enters the lookahead.
-Traffic prediction includes the speed the driver is about to request, not only
-its current velocity. A stopped racer therefore preserves or chooses a lane
-before accelerating into a converging grid car. It uses a bounded passing
-offset and braking envelope rather than changing vehicle collision physics.
+Traffic planning keeps the racing line through stopped, slower and crossing cars.
+Only cars moving predominantly against the intended direction (within 45 degrees
+of head-on) trigger a dodge, and only when actual relative motion predicts a
+collision within the configured horizon. The bounded steering offset does not
+reduce throttle. Centered head-on encounters choose each driver’s own right.
+Deliberately selected combat targets remain exempt.
 
 `Profile::advanced_aggressor()` uses the same driving, recovery and power-seeking
 stunt controllers. Its goals prioritize repairs, then intercepting an opponent,
 then racing. It deliberately collides with its selected target; traffic avoidance
-still considers other cars. Blocking remains an optional tactic that can
+still dodges other oncoming cars. Blocking remains an optional tactic that can
 intentionally stop a car.
 
 Select these skills without repeating their settings:
@@ -197,8 +199,8 @@ Tactics share the target selector, timers, risk limits and driving planners:
   not a global ambush/road-selection strategy.
 
 Traffic avoidance excludes the selected combat target so it does not evade the
-opponent it is trying to hit. Other cars still count as traffic. Safety planners
-can override an attack when a wall blocks the local path.
+opponent it is trying to hit. Other oncoming cars still count as traffic. Safety
+planners can override an attack when a wall blocks the local path.
 
 ## Controllers
 
@@ -267,8 +269,8 @@ under the future landing point.
 ### Driving
 
 `drive` synthesizes one ordinary input after planning. It steers toward the
-refined target, brakes above the final speed limit and coasts in a small speed
-band to avoid throttle/brake chatter. It yields in flight, allowing independent
+refined target, brakes above the final speed limit plus a small tolerance, and
+otherwise holds throttle. It yields in flight, allowing independent
 air control. Settings: `cruise_speed` 180 (1–500), `corner_speed` 70 (at most
 cruise speed), `corner_angle` 35 degrees, `slow_distance` 1800,
 `steering_deadzone` 5 degrees. The requested speed is capped by the car's maximum.
@@ -277,7 +279,7 @@ Nearby repair rings and sharply misaligned targets use corner speed.
 | Planner | Settings and behavior |
 | --- | --- |
 | `corners` | `braking` 4, `preview_angle` 25°. Looks beyond the immediate route target and computes a braking envelope before bends; `slow_distance` reserves approach room. The braking value is an estimate, not a change to the car's brakes. |
-| `traffic` | `horizon_ms` 750 (1–3000), `clearance` 240, `pass_offset` 600. Predicts closest approach from relative motion, chooses the nearest conflict, creates a bounded passing target and limits closing speed while entering the passing lane. Equal-side choices use stable roster slots. |
+| `traffic` | `horizon_ms` 750 (1–3000), `clearance` 240, `pass_offset` 600. Predicts closest approach from actual relative motion for oncoming cars only, chooses the nearest conflict and creates a bounded steering dodge without reducing speed. Centered encounters choose the driver’s own right. |
 | `obstacles` | `horizon_ms` 1000 (1–3000), `clearance` 180, `avoidance_angle` 35°. Sweeps a footprint-expanded segment against vertical track collision volumes. Tries turns of the configured angle and twice that angle (capped at 80°); stops when neither side is locally clear. Allows escape from an inflated safety skin. Ramps are not treated as walls. |
 | `stability` | `countersteer` 35% (0–100), `handbrake_turns` true (false in the advanced racer), `handbrake_angle` 75°, `handbrake_min_speed` 80. Optional sideways-velocity compensation and handbrake turns. Place before obstacles to check the corrected path. |
 
@@ -313,7 +315,7 @@ are rebuilt after restores. GGRS transports only human inputs; peers recompute
 bot decisions on prediction and replay. AI reads no wall clock and consumes no
 physics RNG. Integer-only typed Postcard configuration is BLAKE3-fingerprinted;
 profile order, planner order/settings and implementation version are agreed
-before racing. This implementation is AI driver v8 / network protocol 38.
+before racing. This implementation is AI driver v9 / network protocol 39.
 
 ## Verification and remaining work
 
@@ -321,9 +323,10 @@ Tests execute real vehicle motion and race rules, including:
 
 - Practice race completion, faster versus conservative profile finish times,
   stage-1 first laps within 28 seconds at 21, 60 and 120 Hz, with rollback equality.
-- Six mixed-model racers on stage 1 at 21 and 120 Hz: at least five finish their
-  first lap within 35 seconds for each of three fixed seeds.
-- Less collision damage with wall avoidance and parked-opponent passing than
+- Six mixed-model racers (with the inactive human off-track) on stage 1 at
+  21 and 120 Hz: at least four finish their first lap within 35 seconds for each
+  of three fixed seeds.
+- Less collision damage with wall avoidance and oncoming-car dodging than
   with those planners disabled, while still passing the obstacle.
 - Better closest approach with interception than direct pursuit in a crossing
   scenario; actual collision damage with combat pursuit.
