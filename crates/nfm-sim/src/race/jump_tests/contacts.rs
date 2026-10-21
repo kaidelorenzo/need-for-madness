@@ -2,7 +2,7 @@
 //! configured rate runs the real simulation from that state for the same time.
 use super::{local::run_window, *};
 
-const POSES: [(&str, f32, f32); 9] = [
+const POSES: [(&str, f32, f32); 15] = [
     ("level", 0.0, 0.0),
     ("rear20", 0.0, 20.0),
     ("front20", 0.0, -20.0),
@@ -12,6 +12,12 @@ const POSES: [(&str, f32, f32); 9] = [
     ("side60", 60.0, 0.0),
     ("combined", 40.0, 20.0),
     ("steep_combined", 75.0, 65.0),
+    ("before_side", 89.9, 0.0),
+    ("side", 90.0, 0.0),
+    ("past_side", 90.1, 0.0),
+    ("roof", 180.0, 0.0),
+    ("roof_pitch", 180.0, 20.0),
+    ("inverted_pitch", 0.0, 180.0),
 ];
 
 fn definition() -> RaceDefinition {
@@ -56,7 +62,7 @@ fn shared_state_landings_settle_across_tick_rates() {
     let definition = definition();
     for (name, roll, pitch) in POSES {
         let state = before_contact(&definition, roll, pitch);
-        for hz in [20, 30, 59, 60, 120, 144, 240] {
+        for hz in [20, 21, 30, 59, 60, 120, 144, 240] {
             // About four seconds after the shared pre-impact state. This checks
             // settling, not agreement with the source's rebound trajectory.
             let actual = run_window(&definition, &state, 83, Some(hz), Input::NEUTRAL);
@@ -87,6 +93,27 @@ fn shared_state_landings_settle_across_tick_rates() {
                     .all(f32::is_finite),
                 "{name} at {hz} Hz produced non-finite state"
             );
+            // An endpoint can conceal repeated contact/release. Once settled,
+            // a neutral car on a flat plane must remain supported and at rest
+            // in height, including roof and near-edge starting orientations.
+            let definition = definition.clone().with_tick_hz(hz).unwrap();
+            let mut simulation = Simulation::from_definition(&definition);
+            simulation.restore(&actual);
+            for _ in 0..hz {
+                simulation.step([Input::NEUTRAL]);
+                let next = simulation.snapshot();
+                let next = &next.cars[0];
+                assert!(
+                    next.physics.mtouch && next.physics.wtouch,
+                    "{name} at {hz} Hz lost support after settling"
+                );
+                assert!(
+                    (next.body.y - car.body.y).abs() < 1.0,
+                    "{name} at {hz} Hz resumed vertical motion after settling: {} -> {}",
+                    car.body.y,
+                    next.body.y
+                );
+            }
         }
     }
 }

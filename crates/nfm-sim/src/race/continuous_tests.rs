@@ -122,7 +122,7 @@ fn handbrake_turning_emits_skid_events_at_arbitrary_rates() {
 
 #[test]
 fn ordinary_flat_ground_driving_does_not_generate_hops() {
-    for hz in [20, 30, 120] {
+    for hz in [20, 21, 30, 59, 60, 120, 144, 240] {
         let mut sim = simulation(hz);
         for _ in 0..hz * 10 {
             sim.step([Input::from_bits(Input::UP).unwrap()]);

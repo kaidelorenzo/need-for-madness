@@ -124,6 +124,9 @@ failing a recorded endpoint does not automatically refute it.
 
 ## Interpretation
 
+Follow-up: [grip and support purposes](grip-and-support.md) separates the controller's
+traction and vertical-settling roles and checks contact stability at edge poses.
+
 Scaling this margin is **not established as a justified time conversion**.
 It replaces the fixed-margin escape threshold
 `5 / d + 3.5 * (d + 1)` with `5 + 3.5 * (d + 1)`. The high-rate divergence is

@@ -33,6 +33,9 @@ pub struct CarSpec {
     pub airs: f32,
     pub airc: i32,
     pub turn: i32,
+    /// Base per-axis wheel-velocity correction per authored update, toward
+    /// the speed/heading/pitch target. Also damps vertical disturbances while
+    /// the previous contact pass grants driving support; not a friction ratio.
     pub grip: f32,
     /// Mad.drive's slot-8 grip floor, made explicit handling data rather than
     /// coupling the solver to a roster/model index. Other cars use 1.0.
@@ -96,7 +99,12 @@ pub struct Mad {
     pub scz: [f32; 4],
     pub pxy: f32,
     pub pzy: f32,
+    /// Driving support from the previous contact pass: normally full support,
+    /// also granted after sustained partial contact. This is a delayed latch,
+    /// not a query of the current wheel positions.
     pub mtouch: bool,
+    /// Any wheel support acquired by the previous contact pass. Cleared before
+    /// detecting this update's contacts; separate from driving eligibility.
     pub wtouch: bool,
     pub gtouch: bool,
     pub capsized: bool,
@@ -670,6 +678,12 @@ impl Mad {
         let mut drive_delta_z = [0.0; 4];
         let rough_bursts = step.rough_bursts(self.mtouch && matches!(n22, 3 | 4));
         if self.mtouch {
+            // Mad.drive L701-L752: n25 is a bounded velocity correction, adjusted
+            // by turning demand and surface class. Its vertical use below also
+            // damps bumps; the previous-support latch grants one final update
+            // after takeoff. Scaling the rate alone does not preserve that
+            // takeoff impulse because the latch lasts one *configured* update.
+            // https://github.com/catb0t/need-for-madness-source/blob/f0874f99c6630085da1d57a51874f68a712a8908/Mad.java#L701
             let heading_rate = step.heading_change(self.txz, body.xz).abs() / dt;
             let mut n25 = cd.grip - heading_rate * self.speed / 250.0;
             if handb {
@@ -723,6 +737,9 @@ impl Mad {
                 let before_z = self.scz[k];
                 approach(&mut self.scx[k], n26, n25 * dt);
                 approach(&mut self.scz[k], n27, n25 * dt);
+                // The pitch target supplies slope-following motion as well as
+                // vertical settling. Removing this correction to retain kicks
+                // would also change ordinary ramp/landing behavior.
                 approach(&mut self.scy[k], n28, n25 * dt);
                 drive_delta_x[k] = self.scx[k] - before_x;
                 drive_delta_z[k] = self.scz[k] - before_z;
