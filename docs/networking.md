@@ -80,7 +80,7 @@ application is dropped.
 
 TCP framing lives in `control`, shared with configured casual setup. Lobby and
 configured-setup channels have distinct magic tags and the common network version
-(35), bounded frames, per-poll I/O budgets and coalesced state updates. Heartbeats
+(36), bounded frames, per-poll I/O budgets and coalesced state updates. Heartbeats
 keep waiting rooms alive; an unresponsive established connection times out after
 15 seconds. Failed or disconnected guests are removed from open rooms; a host
 failure is shown locally so the player can leave and retry. Control sockets close
@@ -308,9 +308,9 @@ Votes work while terminal physics continues under neutral controls. Bots never v
 prediction stalls, applied confirmation lag and replay counters. These are local
 presentation data, never rollback state. Unavailable RTT measurements remain
 unknown rather than displaying zero. The HUD shows ping and waiting status;
-F3 adds confirmation lag and replay details.
+F3 toggles the extra race telemetry, confirmation lag and replay details.
 `Client::diagnostics` also includes its cumulative server-rejected input tick
-count, shown in the normal HUD. Repeated receipts do not count a proposal twice;
+count, shown in the F3 details. Repeated receipts do not count a proposal twice;
 race restarts retain the counter. Casual sessions wait rather than reject inputs
 and leave the counter absent; the HUD hides it in that mode. Dropped ticks are
 distinct from UDP packet loss and replay work.

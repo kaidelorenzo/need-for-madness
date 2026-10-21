@@ -6,8 +6,8 @@ mod startup;
 use crate::content::{CarAsset, SelectionPaths, StageAsset};
 use crate::input::{LocalInput, RestartRequest};
 use bevy::prelude::*;
-pub(super) use controls::RaceUi;
 pub(super) use controls::update as handle_controls;
+pub(super) use controls::{PauseChoice, PausePage, RaceUi};
 use nfm_net::{connection::Connection, session::SessionView};
 use nfm_sim::race::{Simulation, Snapshot};
 pub(super) use startup::{RacePhase, RaceSettings};
@@ -181,6 +181,7 @@ pub(super) struct RacePlugin {
 pub(super) enum RaceSystems {
     Load,
     Network,
+    Controls,
     Step,
 }
 #[derive(Resource)]
@@ -215,9 +216,10 @@ impl Plugin for RacePlugin {
         app.insert_resource(self.clone())
             .init_state::<RacePhase>()
             .add_systems(
-                Update,
+                PreUpdate,
                 handle_controls
-                    .after(RaceSystems::Load)
+                    .in_set(RaceSystems::Controls)
+                    .after(RaceSystems::Network)
                     .run_if(not(in_state(RacePhase::Menu))),
             )
             .add_systems(
@@ -283,8 +285,13 @@ fn update_phase(
         next.set_if_different(target);
     }
 }
-fn tick(local: Res<LocalInput>, restart: Res<RestartRequest>, mut race: ResMut<Race>) {
-    if race.error.is_some() {
+fn tick(
+    local: Res<LocalInput>,
+    restart: Res<RestartRequest>,
+    ui: Res<RaceUi>,
+    mut race: ResMut<Race>,
+) {
+    if race.error.is_some() || ui.pauses(&race) {
         return;
     }
     let finished = race.is_finished();
@@ -322,7 +329,8 @@ fn tick(local: Res<LocalInput>, restart: Res<RestartRequest>, mut race: ResMut<R
         race.current = next;
     }
 }
-fn cleanup(mut commands: Commands) {
+fn cleanup(mut commands: Commands, mut time: ResMut<Time<Virtual>>) {
+    time.unpause();
     commands.remove_resource::<Race>();
     commands.remove_resource::<RaceSettings>();
     commands.remove_resource::<startup::Startup>();
@@ -429,6 +437,7 @@ mod tests {
                 let mut app = App::new();
                 app.insert_resource(race)
                     .init_resource::<RestartRequest>()
+                    .init_resource::<RaceUi>()
                     .insert_resource(LocalInput(Input::from_bits(Input::UP).unwrap()))
                     .add_systems(PreUpdate, poll_network)
                     .add_systems(FixedUpdate, tick);
@@ -492,6 +501,45 @@ mod tests {
             })
             .collect::<Vec<_>>();
         assert_eq!(snapshots[0], snapshots[1]);
+    }
+
+    #[test]
+    fn casual_race_keeps_advancing_and_agrees_while_one_menu_is_open() {
+        use super::*;
+        use std::time::{Duration, Instant};
+        let mut apps = running_casual_apps();
+        apps[0].world_mut().resource_mut::<RaceUi>().page = PausePage::Menu;
+        apps[0].world_mut().resource_mut::<LocalInput>().0 = nfm_sim::input::Input::NEUTRAL;
+        let target = apps
+            .iter()
+            .map(|app| app.world().resource::<Race>().current.frame)
+            .max()
+            .unwrap()
+            + 10;
+        let deadline = Instant::now() + Duration::from_secs(10);
+        loop {
+            for app in &mut apps {
+                app.world_mut().run_schedule(PreUpdate);
+                app.world_mut().run_schedule(FixedUpdate);
+                assert!(app.world().resource::<Race>().error.is_none());
+            }
+            let snapshots = apps
+                .iter()
+                .map(|app| {
+                    app.world()
+                        .resource::<Race>()
+                        .mode
+                        .session()
+                        .unwrap()
+                        .confirmed_snapshot(target)
+                })
+                .collect::<Vec<_>>();
+            if snapshots.iter().all(Option::is_some) {
+                assert_eq!(snapshots[0], snapshots[1]);
+                break;
+            }
+            assert!(Instant::now() < deadline);
+        }
     }
 
     #[test]

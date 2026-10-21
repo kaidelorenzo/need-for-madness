@@ -67,6 +67,17 @@ fn action(app: &mut App, action: Action) {
     app.world_mut().write_message(action);
     app.update();
 }
+fn assert_mixed_ai(profiles: &[nfm_sim::ai::config::Profile]) {
+    use nfm_sim::ai::config::Profile;
+    assert!(profiles.contains(&Profile::advanced_racer()));
+    assert!(profiles.contains(&Profile::advanced_aggressor()));
+    assert!(
+        profiles
+            .iter()
+            .all(|profile| *profile == Profile::advanced_racer()
+                || *profile == Profile::advanced_aggressor())
+    );
+}
 fn assert_view(app: &App, camera: Entity, expected: Transform) {
     let view = app.world().get::<Transform>(camera).unwrap();
     assert!(
@@ -108,10 +119,7 @@ fn choices_wrap_independently_and_launch_with_six_distinct_original_color_oppone
             .all(|car| CAR_NAMES.contains(&car.as_str()))
     );
     assert_eq!(options.paint.len(), 0);
-    assert_eq!(
-        options.ai,
-        vec![nfm_sim::ai::config::Profile::advanced_racer()]
-    );
+    assert_mixed_ai(&options.ai);
 }
 #[test]
 fn browsing_loads_real_content_without_starting_physics_and_launch_waits_for_descent() {
@@ -487,9 +495,8 @@ fn menu_lobbies_reach_real_network_races_in_both_modes() {
             std::thread::sleep(Duration::from_millis(1));
         }
         action(&mut host, Action::Next); // Host-owned stage two.
-        if !casual {
-            action(&mut host, Action::Bots);
-        }
+        action(&mut host, Action::Bots);
+        action(&mut host, Action::Bots);
         action(&mut guest, Action::SelectCar);
         action(&mut guest, Action::Next);
         action(&mut guest, Action::Paint);
@@ -576,7 +583,15 @@ fn menu_lobbies_reach_real_network_races_in_both_modes() {
         let b = guest.world().resource::<Race>();
         assert_eq!(a.definition.fingerprint(), b.definition.fingerprint());
         assert_eq!(a.definition.humans().get(), 2);
-        assert_eq!(a.definition.bot_count(), usize::from(!casual));
+        assert_eq!(a.definition.bot_count(), 2);
+        assert_mixed_ai(
+            &a.definition
+                .ai_profiles()
+                .iter()
+                .map(|p| (**p).clone())
+                .collect::<Vec<_>>(),
+        );
+        assert_eq!(a.definition.ai_profiles(), b.definition.ai_profiles());
         assert_eq!(
             a.definition.track().name,
             nfm_content::Catalog::embedded().stage("2").unwrap().name
@@ -803,18 +818,27 @@ fn return_to_menu(app: &mut App) {
     app.world_mut()
         .resource_mut::<ButtonInput<KeyCode>>()
         .press(KeyCode::Escape);
-    // Exercise race details without depending on a physical keyboard.
+    // Exercise pause menu without depending on a physical keyboard.
     app.world_mut()
         .run_system_once(crate::race::handle_controls)
         .unwrap();
     if app.world().contains_resource::<Race>() {
-        assert!(app.world().resource::<crate::race::RaceUi>().details);
+        assert!(app.world().resource::<crate::race::RaceUi>().is_open());
         app.world_mut()
             .resource_mut::<ButtonInput<KeyCode>>()
             .clear();
         app.world_mut()
             .resource_mut::<ButtonInput<KeyCode>>()
-            .press(KeyCode::Backspace);
+            .press(KeyCode::ArrowUp); // Resume wraps to Return to main menu.
+        app.world_mut()
+            .run_system_once(crate::race::handle_controls)
+            .unwrap();
+        app.world_mut()
+            .resource_mut::<ButtonInput<KeyCode>>()
+            .reset_all();
+        app.world_mut()
+            .resource_mut::<ButtonInput<KeyCode>>()
+            .press(KeyCode::Enter);
         app.world_mut()
             .run_system_once(crate::race::handle_controls)
             .unwrap();
@@ -929,17 +953,40 @@ fn escape_cancels_configured_startup_before_a_race_exists() {
 }
 
 #[test]
-fn default_race_keeps_advanced_ai_and_held_escape_returns_home() {
+fn default_race_has_mixed_ai_and_pauses_offline_until_resumed() {
     let mut app = app();
     wait(&mut app, ready);
     action(&mut app, Action::Confirm);
     wait(&mut app, World::contains_resource::<Race>);
     let race = app.world().resource::<Race>();
-    assert!(
-        race.definition
+    assert_mixed_ai(
+        &race
+            .definition
             .ai_profiles()
             .iter()
-            .all(|profile| **profile == nfm_sim::ai::config::Profile::advanced_racer())
+            .map(|p| (**p).clone())
+            .collect::<Vec<_>>(),
+    );
+    let before = race.current.clone();
+    let countdown = race.start_label();
+    app.world_mut()
+        .resource_mut::<ButtonInput<KeyCode>>()
+        .press(KeyCode::Escape);
+    app.world_mut()
+        .run_system_once(crate::race::handle_controls)
+        .unwrap();
+    app.world_mut()
+        .resource_mut::<ButtonInput<KeyCode>>()
+        .reset_all();
+    for _ in 0..100 {
+        app.update();
+    }
+    assert_eq!(app.world().resource::<Race>().current, before);
+    assert_eq!(app.world().resource::<Race>().start_label(), countdown);
+    assert!(app.world().resource::<Time<Virtual>>().is_paused());
+    assert_eq!(
+        *app.world().resource::<State<RacePhase>>().get(),
+        RacePhase::Racing
     );
     app.world_mut()
         .resource_mut::<ButtonInput<KeyCode>>()
@@ -947,22 +994,16 @@ fn default_race_keeps_advanced_ai_and_held_escape_returns_home() {
     app.world_mut()
         .run_system_once(crate::race::handle_controls)
         .unwrap();
-    assert!(app.world().resource::<crate::race::RaceUi>().details);
     app.world_mut()
         .resource_mut::<ButtonInput<KeyCode>>()
-        .clear();
-    for _ in 0..100 {
-        app.update();
-        assert!(
-            app.world().resource::<Messages<AppExit>>().is_empty(),
-            "holding Escape through the menu transition must not quit"
-        );
-    }
-    assert_eq!(
-        *app.world().resource::<State<RacePhase>>().get(),
-        RacePhase::Menu
-    );
-    assert!(!app.world().contains_resource::<Race>());
+        .reset_all();
+    wait(&mut app, |world| {
+        world.resource::<Race>().current.frame > before.frame
+    });
+    assert!(!app.world().resource::<Time<Virtual>>().is_paused());
+    return_to_menu(&mut app);
+    assert!(!app.world().resource::<Time<Virtual>>().is_paused());
+    assert!(app.world().resource::<Messages<AppExit>>().is_empty());
 }
 
 #[test]
@@ -985,7 +1026,7 @@ fullscreen = true
 ",
         )
         .unwrap();
-        let expected = profile.clone().unwrap_or_else(Profile::advanced_racer);
+        let expected = profile.clone();
         if let Some(profile) = profile {
             config.race.bots = 6;
             config.race.ai = vec![profile];
@@ -998,11 +1039,22 @@ fullscreen = true
         let race = app.world().resource::<Race>();
         assert_eq!(race.definition.tick_hz(), 21);
         assert_eq!(race.definition.bot_count(), 6);
-        assert!(
-            race.definition
-                .ai_profiles()
-                .iter()
-                .all(|profile| **profile == expected)
-        );
+        if let Some(expected) = expected {
+            assert!(
+                race.definition
+                    .ai_profiles()
+                    .iter()
+                    .all(|profile| **profile == expected)
+            );
+        } else {
+            assert_mixed_ai(
+                &race
+                    .definition
+                    .ai_profiles()
+                    .iter()
+                    .map(|p| (**p).clone())
+                    .collect::<Vec<_>>(),
+            );
+        }
     }
 }

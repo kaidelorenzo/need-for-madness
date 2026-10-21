@@ -328,6 +328,36 @@ fn advanced_racer_finishes_stage_one_at_race_pace_and_replays() {
 }
 
 #[test]
+fn racers_complete_stage_one_after_stunts_that_invert_the_stored_heading() {
+    for hz in [21, 120] {
+        for model in ["drifter", "leadoxide", "formula7"] {
+            let definition = RaceOptions {
+                bots: 1,
+                laps: Some(4),
+                tick_hz: hz,
+                cars: vec!["2000tornados".into(), model.into()],
+                ai: vec![nfm_sim::ai::config::Profile::advanced_racer()],
+                ..Default::default()
+            }
+            .load(PlayerCount::new(1).unwrap())
+            .unwrap();
+            let mut simulation = Simulation::from_definition(&definition);
+            for _ in 0..hz * 125 {
+                simulation.step([nfm_sim::input::Input::NEUTRAL]);
+                if simulation.snapshot().cars[1].progress.finished_at.is_some() {
+                    break;
+                }
+            }
+            let car = &simulation.snapshot().cars[1];
+            assert_eq!(
+                car.progress.completed_laps, 4,
+                "{model} at {hz} Hz: {car:?}"
+            );
+        }
+    }
+}
+
+#[test]
 fn expanded_driver_finishes_stage_26() {
     for hz in [30, 120] {
         let definition = RaceOptions {

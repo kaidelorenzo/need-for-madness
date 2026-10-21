@@ -138,13 +138,15 @@ pub(super) fn update(
         ResMut<NavigationSettings>,
         Res<CameraSettings>,
         Res<crate::input::ControllerInput>,
+        Res<crate::race::RaceUi>,
     ),
     camera: Query<&Transform, With<RaceCamera>>,
     roster: Option<Res<RaceSettings>>,
     mut visuals: Visuals,
 ) {
-    let (mut settings, view, controller) = settings;
-    if !race.local_wasted()
+    let (mut settings, view, controller, ui) = settings;
+    if !ui.is_open()
+        && !race.local_wasted()
         && (keys.just_pressed(KeyCode::Tab) || controller.just_pressed(GamepadButton::Select))
     {
         settings.mode = match settings.mode {
@@ -284,6 +286,7 @@ mod tests {
         world.insert_resource(NavigationSettings::new(Navigation::Opponent));
         world.init_resource::<ButtonInput<KeyCode>>();
         world.init_resource::<crate::input::ControllerInput>();
+        world.init_resource::<crate::race::RaceUi>();
         let camera = world
             .spawn((RaceCamera::default(), Transform::IDENTITY))
             .id();

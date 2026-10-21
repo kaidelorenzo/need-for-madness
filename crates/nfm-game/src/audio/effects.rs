@@ -54,7 +54,7 @@ impl Plugin for EffectsPlugin {
         .init_resource::<CameraSettings>()
         .init_resource::<crate::input::ControllerInput>()
         .add_systems(FixedUpdate, events.after(RaceSystems::Step))
-        .add_systems(Update, (continuous, mute).chain())
+        .add_systems(Update, (continuous, mute, pause).chain())
         .add_systems(
             OnEnter(crate::race::RacePhase::Menu),
             cleanup.in_set(crate::menu::MenuSetup::Cleanup),
@@ -545,11 +545,64 @@ fn mute(
     }
 }
 
+// Virtual time freezes offline simulation, but audio sinks run independently.
+// Pending voices need the same state so creation cannot leak a playing sound.
+fn pause(
+    time: Option<Res<Time<Virtual>>>,
+    mut settings: Query<&mut PlaybackSettings, With<EffectVoice>>,
+    regular: Query<&AudioSink, With<EffectVoice>>,
+    spatial: Query<&SpatialAudioSink, With<EffectVoice>>,
+) {
+    let paused = time.is_some_and(|time| time.is_paused());
+    for mut settings in &mut settings {
+        if settings.paused != paused {
+            settings.paused = paused;
+        }
+    }
+    for sink in &regular {
+        if sink.is_paused() != paused {
+            if paused {
+                sink.pause();
+            } else {
+                sink.play();
+            }
+        }
+    }
+    for sink in &spatial {
+        if sink.is_paused() != paused {
+            if paused {
+                sink.pause();
+            } else {
+                sink.play();
+            }
+        }
+    }
+}
+
 #[cfg(test)]
 mod tests {
     use super::*;
     use bevy::audio::Decodable;
     use nfm_sim::race::{Simulation, Track};
+
+    #[test]
+    fn pending_effects_follow_offline_pause_without_affecting_music() {
+        let mut app = App::new();
+        app.init_resource::<Time<Virtual>>()
+            .add_systems(Update, pause);
+        let effect = app
+            .world_mut()
+            .spawn((EffectVoice, PlaybackSettings::LOOP))
+            .id();
+        let music = app.world_mut().spawn(PlaybackSettings::LOOP).id();
+        app.world_mut().resource_mut::<Time<Virtual>>().pause();
+        app.update();
+        assert!(app.world().get::<PlaybackSettings>(effect).unwrap().paused);
+        assert!(!app.world().get::<PlaybackSettings>(music).unwrap().paused);
+        app.world_mut().resource_mut::<Time<Virtual>>().unpause();
+        app.update();
+        assert!(!app.world().get::<PlaybackSettings>(effect).unwrap().paused);
+    }
 
     fn car() -> CarSnapshot {
         Simulation::new(Track::default()).snapshot().cars.remove(0)

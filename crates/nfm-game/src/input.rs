@@ -39,13 +39,20 @@ pub(super) struct InputPlugin;
 impl Plugin for InputPlugin {
     fn build(&self, app: &mut App) {
         app.init_resource::<ControllerInput>()
-            .add_systems(PreUpdate, read_controllers.after(InputSystems))
+            .init_resource::<crate::race::RaceUi>()
+            .add_systems(
+                PreUpdate,
+                read_controllers
+                    .after(InputSystems)
+                    .before(crate::race::RaceSystems::Controls),
+            )
             .init_resource::<RestartRequest>()
             .add_systems(
                 PreUpdate,
                 request_restart
                     .after(crate::race::RaceSystems::Network)
                     .after(read_controllers)
+                    .after(crate::race::RaceSystems::Controls)
                     .run_if(resource_exists::<crate::race::Race>),
             )
             .init_resource::<LocalInput>()
@@ -54,13 +61,14 @@ impl Plugin for InputPlugin {
                 (sample.run_if(driving), clear.run_if(not(driving)))
                     .after(InputSystems)
                     .after(read_controllers)
-                    .after(crate::race::RaceSystems::Network),
+                    .after(crate::race::RaceSystems::Network)
+                    .after(crate::race::RaceSystems::Controls),
             );
     }
 }
 fn request_restart(
     keys: Res<ButtonInput<KeyCode>>,
-    controller: Res<ControllerInput>,
+    ui: Res<crate::race::RaceUi>,
     race: Res<crate::race::Race>,
     mut request: ResMut<RestartRequest>,
 ) {
@@ -70,13 +78,14 @@ fn request_restart(
     }
     if race.error.is_none()
         && race.mode.ready()
-        && (keys.just_pressed(KeyCode::KeyR) || controller.just_pressed(GamepadButton::Start))
+        && !ui.is_open()
+        && keys.just_pressed(KeyCode::KeyR)
     {
         request.0 = Some(round);
     }
 }
-fn driving(race: Option<Res<crate::race::Race>>) -> bool {
-    race.is_some_and(|race| race.error.is_none() && !race.is_finished())
+fn driving(race: Option<Res<crate::race::Race>>, ui: Res<crate::race::RaceUi>) -> bool {
+    !ui.is_open() && race.is_some_and(|race| race.error.is_none() && !race.is_finished())
 }
 fn clear(mut local: ResMut<LocalInput>) {
     local.0 = Input::NEUTRAL;
@@ -135,7 +144,7 @@ mod tests {
 
     #[test]
     fn held_driving_keys_are_cleared_and_ignored_after_the_race_ends() {
-        use crate::race::{Mode, Race, StartSequence};
+        use crate::race::{Mode, Race, RaceUi, StartSequence};
         use nfm_sim::{
             definition::RaceDefinition,
             race::{Outcome, PlayerId, Simulation, Victory},
@@ -158,6 +167,12 @@ mod tests {
         app.world_mut()
             .resource_mut::<ButtonInput<KeyCode>>()
             .press(KeyCode::KeyW);
+        app.update();
+        assert!(app.world().resource::<LocalInput>().0.pressed(Input::UP));
+        app.world_mut().resource_mut::<RaceUi>().page = crate::race::PausePage::Menu;
+        app.update();
+        assert_eq!(app.world().resource::<LocalInput>().0, Input::NEUTRAL);
+        app.world_mut().resource_mut::<RaceUi>().page = crate::race::PausePage::Closed;
         app.update();
         assert!(app.world().resource::<LocalInput>().0.pressed(Input::UP));
         app.world_mut().resource_mut::<Race>().current.race.outcome = Outcome::Won {

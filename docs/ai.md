@@ -23,15 +23,20 @@ on every track. None opens game UDP sockets. Online hosts distribute exactly
 the same AI profiles; clients do not configure their own versions of the bots.
 Humans and bots together must fit 256 cars.
 
-Menu-launched races use `Profile::advanced_racer()` for all six bots, matching the
-fast-racer setup in `challenge.toml`: earlier repairs, tighter route/steering
-precision, speed-based bend anticipation, higher target speeds, faster recovery,
-up to two stunts per flight, and traffic and stability planners. This racing preset has not been
-benchmarked as the best setup on every track. It
-uses ordinary controls and has no combat detours or physics bonuses. Configured
-menus retain any explicitly chosen profiles. Omitting `race.ai` in a menu
-config uses the advanced racer, including when the file only changes display
-settings or tick rate. Direct config-driven races retain their ordinary defaults.
+Menu-launched races randomly mix `Profile::advanced_racer()` and
+`Profile::advanced_aggressor()` when `race.ai` is omitted. Both roles share
+full-throttle driving, bend anticipation, recovery, repair seeking and stunt
+controllers. Aggressors additionally intercept nearby opponents, returning to
+the route between pursuits or when no suitable target is available. With at
+least two bots, the lineup always includes both roles. The roles are shuffled
+once before launch, included in the host's shared configuration, and preserved
+on restart. This randomness is outside the deterministic simulation.
+
+Configured menus retain explicitly chosen profiles, including basic/custom ones.
+Omitted profiles produce the same mixed defaults even if the config only changes
+display settings or tick rate. Direct config-driven races retain their ordinary
+defaults. These presets have no physics bonuses and are not yet expert drivers;
+full-race route reliability and efficient stunt landings still need improvement.
 
 The advanced racer requests the car's full straight-line speed, keeps throttle
 applied at that speed, and uses ordinary left/right steering with slip
@@ -284,7 +289,7 @@ are rebuilt after restores. GGRS transports only human inputs; peers recompute
 bot decisions on prediction and replay. AI reads no wall clock and consumes no
 physics RNG. Integer-only typed Postcard configuration is BLAKE3-fingerprinted;
 profile order, planner order/settings and implementation version are agreed
-before racing. This implementation is AI driver v5 / network protocol 35.
+before racing. This implementation is AI driver v6 / network protocol 36.
 
 ## Verification and remaining work
 
@@ -316,8 +321,8 @@ chassis-based recovery:
 
 This improves pace without physics bonuses, but does not reach a skilled human's
 reported 20-second lap. Mixed-car traffic and other tracks still need playtesting.
-The pre-existing `expanded_driver_finishes_stage_26` test still fails at 120 Hz;
-these changes do not qualify stage-26 completion at that rate.
+The heading correction described below also restores the existing stage-26
+completion test at both 30 and 120 Hz.
 
 Default-pack qualification also covers the full opponent pool rather than only
 the first seven catalog models. In 90 fixed stage-1 races at 120 Hz (six bots,
@@ -334,6 +339,31 @@ completion. The improvement is uneven: some individual lineups get worse, some
 cars are destroyed, and this is not a guarantee of 20-second laps or expert play
 across all stages. Better racing lines and landing/power management remain work.
 Only preset composition changes; the physics and individual planners are unchanged.
+
+AI perception now accounts for Java's pitch-inverted heading representation.
+A car with pitch and roll both at 180 degrees can be upright while facing
+opposite its stored yaw. Java sends `zyinv` from `Mad.drive` to
+[`Control.preform`](https://github.com/catb0t/need-for-madness-source/blob/f0874f99c6630085da1d57a51874f68a712a8908/Control.java#L1861)
+and offsets the steering heading by 180 degrees. Our AI previously used raw yaw,
+so a successful stunt could leave a bot steering away from its route and becoming
+trapped. Perception now supplies the effective heading to driving, recovery,
+combat and stability policies. The solver and rendered pose are unchanged.
+
+A separate qualification runs each of the 16 models alone against a neutral
+human on stage 1 (seed 0, four laps, 140-second budget):
+
+| Rate | Models completing before | After heading correction |
+| --- | ---: | ---: |
+| 21 Hz | 15/16 | 16/16 |
+| 120 Hz | 6/16 | 14/16 |
+
+This measures completion reliability, not competitive pace or traffic behavior.
+At 21 Hz the mean first lap stays 22.75 seconds: avoiding the post-stunt failure
+does not solve the remaining pace gap. King and DR Monstaa still fail the
+120 Hz full-race budget. A focused motion/rollback test covers equivalent
+upright poses after tumbling, including multiple accumulated revolutions, at
+21/60/120/240 Hz. Real-stage regression tests require Drifter, Lead Oxide and
+Formula 7 to complete four laps at 21 and 120 Hz.
 
 These scenarios qualify those capabilities, not every combination or track.
 Local obstacle probes are not a navmesh or reachability graph. Passing considers

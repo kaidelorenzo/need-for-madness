@@ -4,6 +4,7 @@ mod actions;
 mod camera;
 mod input;
 mod network;
+mod opponents;
 pub(crate) use network::PreparedCasual;
 mod preview;
 #[cfg(test)]
@@ -33,7 +34,7 @@ pub(crate) enum MenuSetup {
 impl Plugin for MenuPlugin {
     fn build(&self, app: &mut App) {
         let launch = app.world().resource::<crate::race::RacePlugin>();
-        let mut defaults = Defaults {
+        let defaults = Defaults {
             race: launch
                 .launch
                 .selection()
@@ -41,11 +42,6 @@ impl Plugin for MenuPlugin {
                 .unwrap_or_else(|| crate::default_game_config().race),
             assets: launch.assets.clone(),
         };
-        // A config may only customize the display or tick rate. Omitted AI
-        // should use the same menu opponents as launching without a config.
-        if defaults.race.ai.is_empty() {
-            defaults.race.ai = vec![nfm_sim::ai::config::Profile::advanced_racer()];
-        }
         if self.initially_open {
             app.insert_state(RacePhase::Menu);
         }
@@ -154,6 +150,7 @@ impl Selection {
             .chain(opponents.into_iter().take(6))
             .collect();
         options.bots = 6;
+        opponents::finalize(&mut options);
         options.paint.clear();
         if let Some(paint) = self.paint {
             options.paint = vec![nfm_sim::definition::CarPaint::default(); 7];

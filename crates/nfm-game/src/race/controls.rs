@@ -1,81 +1,133 @@
-//! Local race UI controls; opening details never pauses simulation or networking.
-use super::{Race, RacePhase};
-use crate::input::ControllerInput;
+//! Local pause navigation. Online sessions always continue exchanging inputs.
+use super::{Mode, Race, RacePhase};
+use crate::input::{ControllerInput, RestartRequest};
 use bevy::prelude::*;
-use std::time::Duration;
 
-const MENU_HOLD: Duration = Duration::from_millis(1250);
-
+#[derive(Clone, Copy, Debug, Default, PartialEq, Eq)]
+pub(crate) enum PausePage {
+    #[default]
+    Closed,
+    Menu,
+    Controls,
+}
+#[derive(Clone, Copy, Debug, Default, PartialEq, Eq)]
+pub(crate) enum PauseChoice {
+    #[default]
+    Resume,
+    Restart,
+    Controls,
+    MainMenu,
+}
+impl PauseChoice {
+    pub const ALL: [Self; 4] = [Self::Resume, Self::Restart, Self::Controls, Self::MainMenu];
+    pub fn label(self) -> &'static str {
+        match self {
+            Self::Resume => "Resume",
+            Self::Restart => "Request restart",
+            Self::Controls => "Controls",
+            Self::MainMenu => "Return to main menu",
+        }
+    }
+    fn cycle(self, next: bool) -> Self {
+        let index = Self::ALL.iter().position(|choice| *choice == self).unwrap();
+        Self::ALL[(index + if next { 1 } else { Self::ALL.len() - 1 }) % Self::ALL.len()]
+    }
+}
 #[derive(Resource, Default)]
 pub(crate) struct RaceUi {
-    pub details: bool,
-    held: Duration,
-    menu_requested: bool,
+    pub page: PausePage,
+    pub selected: PauseChoice,
 }
 impl RaceUi {
-    pub fn menu_progress(&self) -> Option<f32> {
-        // A normal close tap must not reopen the panel on the following frame.
-        (self.held >= Duration::from_millis(250))
-            .then(|| (self.held.as_secs_f32() / MENU_HOLD.as_secs_f32()).min(1.0))
+    pub fn is_open(&self) -> bool {
+        self.page != PausePage::Closed
+    }
+    pub fn pauses(&self, race: &Race) -> bool {
+        self.is_open() && matches!(race.mode, Mode::Offline(_))
     }
 }
 
 pub(crate) fn update(
     keys: Res<ButtonInput<KeyCode>>,
     controller: Res<ControllerInput>,
-    time: Res<Time<Real>>,
     race: Option<Res<Race>>,
     mut ui: ResMut<RaceUi>,
     mut phase: ResMut<NextState<RacePhase>>,
+    mut restart: ResMut<RestartRequest>,
+    mut time: ResMut<Time<Virtual>>,
 ) {
-    let pressed =
-        keys.just_pressed(KeyCode::Escape) || controller.just_pressed(GamepadButton::East);
-    let held = keys.pressed(KeyCode::Escape) || controller.pressed(GamepadButton::East);
-    if race.is_none() {
-        if pressed {
+    let back = keys.just_pressed(KeyCode::Escape)
+        || keys.just_pressed(KeyCode::Backspace)
+        || controller.just_pressed(GamepadButton::East);
+    let toggle = controller.just_pressed(GamepadButton::Start);
+    let Some(race) = race else {
+        if back {
             phase.set(RacePhase::Menu);
         }
         return;
-    }
-    if pressed {
-        ui.details = !ui.details;
-        ui.held = Duration::ZERO;
-        ui.menu_requested = false;
-    } else if held {
-        ui.held = ui.held.saturating_add(time.delta());
-        if ui.held >= MENU_HOLD && !ui.menu_requested {
-            phase.set(RacePhase::Menu);
-            ui.menu_requested = true;
+    };
+    if toggle {
+        ui.page = if ui.is_open() {
+            PausePage::Closed
+        } else {
+            PausePage::Menu
+        };
+        ui.selected = PauseChoice::Resume;
+    } else if back {
+        ui.page = match ui.page {
+            PausePage::Closed => {
+                ui.selected = PauseChoice::Resume;
+                PausePage::Menu
+            }
+            PausePage::Menu => PausePage::Closed,
+            PausePage::Controls => PausePage::Menu,
+        };
+    } else if ui.page == PausePage::Menu {
+        if keys.just_pressed(KeyCode::ArrowUp) || controller.just_pressed(GamepadButton::DPadUp) {
+            ui.selected = ui.selected.cycle(false);
         }
-    } else {
-        ui.held = Duration::ZERO;
-        ui.menu_requested = false;
+        if keys.just_pressed(KeyCode::ArrowDown) || controller.just_pressed(GamepadButton::DPadDown)
+        {
+            ui.selected = ui.selected.cycle(true);
+        }
+        if keys.just_pressed(KeyCode::Enter) || controller.just_pressed(GamepadButton::South) {
+            match ui.selected {
+                PauseChoice::Resume => ui.page = PausePage::Closed,
+                PauseChoice::Restart => {
+                    if race.error.is_none() && race.mode.ready() {
+                        restart.0 = Some(race.current.race.restart.round);
+                        ui.page = PausePage::Closed;
+                    }
+                }
+                PauseChoice::Controls => ui.page = PausePage::Controls,
+                PauseChoice::MainMenu => phase.set(RacePhase::Menu),
+            }
+        }
     }
-    if ui.details
-        && (keys.just_pressed(KeyCode::Backspace) || controller.just_pressed(GamepadButton::West))
-    {
-        phase.set(RacePhase::Menu);
+    if ui.pauses(&race) {
+        time.pause();
+    } else {
+        time.unpause();
     }
 }
 
 #[cfg(test)]
 mod tests {
     use super::*;
-    use crate::race::{Mode, StartSequence};
+    use crate::race::StartSequence;
     use bevy::ecs::system::RunSystemOnce;
     use nfm_sim::{definition::RaceDefinition, race::Simulation, roster::PlayerCount};
-
     fn world() -> World {
-        let definition = RaceDefinition::practice(PlayerCount::default());
+        let definition = RaceDefinition::practice(PlayerCount::new(1).unwrap());
         let simulation = Simulation::from_definition(&definition);
         let snapshot = simulation.snapshot();
         let mut world = World::new();
         world.init_resource::<ButtonInput<KeyCode>>();
         world.init_resource::<ControllerInput>();
-        world.init_resource::<Time<Real>>();
+        world.init_resource::<Time<Virtual>>();
         world.init_resource::<RaceUi>();
+        world.init_resource::<RestartRequest>();
         world.init_resource::<NextState<RacePhase>>();
-        world.init_resource::<Messages<AppExit>>();
         world.insert_resource(Race {
             mode: Mode::Offline(Box::new(simulation)),
             previous: snapshot.clone(),
@@ -86,78 +138,45 @@ mod tests {
         });
         world
     }
-
-    fn step(world: &mut World, elapsed: Duration) {
-        world.resource_mut::<Time<Real>>().advance_by(elapsed);
+    fn press(world: &mut World, key: KeyCode) {
+        world.resource_mut::<ButtonInput<KeyCode>>().reset_all();
+        world.resource_mut::<ButtonInput<KeyCode>>().press(key);
         world.run_system_once(update).unwrap();
         world.resource_mut::<ButtonInput<KeyCode>>().clear();
     }
-
     #[test]
-    fn tap_toggles_details_while_a_continuous_hold_returns_home() {
+    fn controls_are_a_subpage_and_escape_resumes_without_leaving_the_race() {
         let mut world = world();
-        world
-            .resource_mut::<ButtonInput<KeyCode>>()
-            .press(KeyCode::Escape);
-        step(&mut world, Duration::ZERO);
-        assert!(world.resource::<RaceUi>().details);
+        press(&mut world, KeyCode::Escape);
+        assert!(world.resource::<Time<Virtual>>().is_paused());
+        press(&mut world, KeyCode::ArrowDown);
+        press(&mut world, KeyCode::ArrowDown);
+        press(&mut world, KeyCode::Enter);
+        assert_eq!(world.resource::<RaceUi>().page, PausePage::Controls);
+        press(&mut world, KeyCode::Escape);
+        assert_eq!(world.resource::<RaceUi>().page, PausePage::Menu);
+        press(&mut world, KeyCode::Escape);
+        assert!(!world.resource::<RaceUi>().is_open());
+        assert!(!world.resource::<Time<Virtual>>().is_paused());
         assert!(matches!(
             world.resource::<NextState<RacePhase>>(),
             NextState::Unchanged
         ));
-        assert!(world.resource::<Messages<AppExit>>().is_empty());
-        step(
-            &mut world,
-            MENU_HOLD.checked_sub(Duration::from_millis(1)).unwrap(),
-        );
-        assert!(world.resource::<Messages<AppExit>>().is_empty());
-        step(&mut world, Duration::from_millis(1));
-        assert!(matches!(
-            world.resource::<NextState<RacePhase>>(),
-            NextState::Pending(RacePhase::Menu)
-        ));
-        assert!(world.resource::<Messages<AppExit>>().is_empty());
-        step(&mut world, MENU_HOLD);
-        assert!(matches!(
-            world.resource::<NextState<RacePhase>>(),
-            NextState::Pending(RacePhase::Menu)
-        ));
-        assert!(world.resource::<Messages<AppExit>>().is_empty());
     }
-
     #[test]
-    fn releasing_cancels_the_menu_hold_and_details_offer_menu_navigation() {
+    fn restart_and_return_to_menu_are_explicit_choices() {
         let mut world = world();
-        world
-            .resource_mut::<ButtonInput<KeyCode>>()
-            .press(KeyCode::Escape);
-        step(&mut world, Duration::ZERO);
-        step(&mut world, MENU_HOLD / 2);
-        world
-            .resource_mut::<ButtonInput<KeyCode>>()
-            .release(KeyCode::Escape);
-        step(&mut world, Duration::ZERO);
-        assert!(world.resource::<RaceUi>().menu_progress().is_none());
-        world
-            .resource_mut::<ButtonInput<KeyCode>>()
-            .press(KeyCode::Escape);
-        step(&mut world, Duration::ZERO);
-        assert!(!world.resource::<RaceUi>().details);
-        step(&mut world, MENU_HOLD / 2);
-        assert!(world.resource::<Messages<AppExit>>().is_empty());
-        world
-            .resource_mut::<ButtonInput<KeyCode>>()
-            .release(KeyCode::Escape);
-        step(&mut world, Duration::ZERO);
-        world.resource_mut::<RaceUi>().details = true;
-        world
-            .resource_mut::<ButtonInput<KeyCode>>()
-            .press(KeyCode::Backspace);
-        step(&mut world, Duration::ZERO);
+        press(&mut world, KeyCode::Escape);
+        press(&mut world, KeyCode::ArrowDown);
+        press(&mut world, KeyCode::Enter);
+        assert_eq!(world.resource::<RestartRequest>().0, Some(0));
+        assert!(!world.resource::<Time<Virtual>>().is_paused());
+        press(&mut world, KeyCode::Escape);
+        press(&mut world, KeyCode::ArrowUp);
+        press(&mut world, KeyCode::Enter);
         assert!(matches!(
             world.resource::<NextState<RacePhase>>(),
             NextState::Pending(RacePhase::Menu)
         ));
-        assert!(world.resource::<Messages<AppExit>>().is_empty());
     }
 }

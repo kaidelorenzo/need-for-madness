@@ -8,8 +8,15 @@ pub(super) struct DisplayOptions {
     pub details: bool,
 }
 
-pub(super) fn toggle(keys: Res<ButtonInput<KeyCode>>, mut options: ResMut<DisplayOptions>) {
-    if keys.just_pressed(KeyCode::F3) {
+pub(super) fn toggle(
+    keys: Res<ButtonInput<KeyCode>>,
+    controller: Res<crate::input::ControllerInput>,
+    ui: Res<crate::race::RaceUi>,
+    mut options: ResMut<DisplayOptions>,
+) {
+    if keys.just_pressed(KeyCode::F3)
+        || (!ui.is_open() && controller.just_pressed(GamepadButton::West))
+    {
         options.details = !options.details;
     }
 }

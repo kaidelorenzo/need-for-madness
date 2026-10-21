@@ -61,9 +61,10 @@ lobby flow commits into a race; returning the group to a lobby after a race is
 not implemented yet.
 
 WASD or arrows drive; Space is handbrake/air stunt control; M mutes/unmutes
-the soundtrack; N mutes/unmutes effects. Tap Escape during a race to toggle the
-extra information and controls; hold it for 1.25 seconds to return to the main menu.
-Backspace while details are open returns to the main menu. Escape cancels race
+the soundtrack; N mutes/unmutes effects. Escape opens the race menu: Resume,
+Request restart, Controls, or Return to main menu. Up/Down select and Enter confirms;
+Escape backs out or resumes. Offline races pause simulation, countdown and sound
+effects; online races continue with your driving input released. Escape cancels race
 startup; Escape on the main menu quits. `V` cycles camera views;
 hold `Z` / `X` to look left / right toward the rear in chase view.
 Native controllers work alongside the keyboard, with hot-plug support. Any
@@ -75,28 +76,28 @@ Up/Down controls, preserving the existing physics and network input format.
 | D-pad left/right | Steer; switch tracks/cars in the menu |
 | Right / left trigger (RT/LT, R2/L2) | Accelerate / brake-reverse; Up/Down during tricks |
 | Bottom face button | Handbrake/tricks; confirm in menus |
-| Right / left face button | Back / select car in menus; in races, right toggles details (hold for main menu), left returns to the main menu while details are open |
+| Right / left face button | Back / select car in menus; in races, right opens/backs out of the race menu, left toggles race and network details |
 | Top face button | Cycle camera view; toggle readiness in a lobby |
 | View/Select | Cycle navigation while alive; cycle cars after being wasted |
-| Menu/Start | Request race restart; start/confirm in menus |
+| Menu/Start | Open/resume race menu; start/confirm in other menus |
 | Left / right shoulder (LB/RB, L1/R1) | Hold to look left/right; right cycles paint in car selection |
 | Left / right stick click | Toggle music / effects mute |
 
-The menu and race details panel show controller hints when a controller is connected.
+The menu and controls page show controller hints when a controller is connected.
 Keyboard controls remain available.
 
 A graphical session and Vulkan-capable driver are required for the game.
 The race HUD shows power and damage bars, the supercharge timer, navigation,
 position and lap. FPS remains visible. Race results and final standings appear
-when appropriate. Tap Escape for speed, checkpoint progress, controls, restart
-votes and network information; this panel does not pause the race. Online
+when appropriate. F3 (controller left face button) toggles speed, checkpoint
+progress, restart votes, network information and camera mode. Online
 race details show server RTT or per-peer RTT in casual mode, plus dropped input
 ticks. This cumulative connection total counts server-rejected local proposals
 (late or conflicting) and persists across race restarts. The counter is hidden
 in casual mode, which waits for inputs. It does not count dropped UDP packets or render
 frames. RTT measurements initially
 read `measuring…`; a stalled prediction window shows `Waiting for network inputs…`.
-`F3` expands confirmation lag, rollback count, and replayed ticks. RTT measures a
+The details also include confirmation lag, rollback count, and replayed ticks. RTT measures a
 network round trip; confirmation lag measures how far predicted simulation leads
 confirmed inputs, so the two values have different meanings.
 An emissive world-space guide marks the local player's next required checkpoint
@@ -129,12 +130,16 @@ can appear as soon as the launch descent begins.
 Single-player menu races use one human and six randomly selected, distinct AI
 cars with their original colors. The no-config launch runs at 120 Hz; a config
 with `client.menu = true` retains its chosen `race.tick_hz`. Both menu paths use
-the advanced racing profile when `race.ai` is omitted. Explicit profiles still
-override that choice. The advanced profile provides repair seeking, full-throttle
+a random mix of advanced racers and aggressive wasters when `race.ai` is omitted.
+With two or more bots, both roles are present. Explicit profiles still override
+that choice. Both roles share repair seeking, full-throttle
 driving, bend anticipation, traffic planning,
 ordinary steering with slip countersteering, recovery, and chained stunts when
 power is below 98 or its protection reserve has less than two seconds remaining.
-Tricks require enough estimated flight time to finish and prepare for landing. Traffic can still require braking. The finalized lineup persists on
+Tricks require enough estimated flight time to finish and prepare for landing.
+Wasters pursue nearby opponents, then return to racing between attacks or when
+no suitable target is available. Traffic can still require braking. The host
+finalizes roles before distributing the race configuration. The lineup persists on
 race restart. Dedicated
 [solo](examples/races/solo.toml) and [AI race](examples/races/offline.toml) configs also run locally;
 no server is needed. Offline play supports one local player using keyboard and/or controller.
@@ -267,9 +272,9 @@ car stays selected as standings change. Each wreck and restart resets to your
 car; spectating has no config setting. Escape and fullscreen remain available.
 
 Press `R` to request a restart during a race or after its result. Offline play
-restarts immediately; online, **every human player must press R**. Bots do not
-vote. The Escape details panel shows how many have agreed while the current race
-continues. Votes remain active until the restart. Agreement restores the original grid, cars,
+restarts immediately; online, **every human player must agree** using R or
+Request restart in the race menu. Bots do not vote. F3 details show how many have
+agreed while the current race continues. Votes remain active until the restart. Agreement restores the original grid, cars,
 power, damage, repairs, AI and random seed, then runs a fresh three-second
 countdown. Connections, player slots, track, car selection, and paint stay the
 same. Old votes cannot restart the next race.

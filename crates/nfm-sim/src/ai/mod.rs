@@ -122,7 +122,15 @@ pub(crate) fn sense(
     view.0.clear();
     for (id, body, physics, integration, progress) in &cars {
         let spec = roster.0[usize::from(id.0)].spec();
-        let pose = body.world_pose();
+        let mut pose = body.world_pose();
+        // Mad.drive reports pitch inversion to Control.preform as zyinv.
+        // After a somersault the equivalent upright pose can have pitch and
+        // roll at 180 degrees: its ground heading is opposite the raw yaw.
+        // https://github.com/catb0t/need-for-madness-source/blob/f0874f99c6630085da1d57a51874f68a712a8908/Control.java#L1861
+        let pitch = (physics.pzy + 180.0).rem_euclid(360.0) - 180.0;
+        if pitch.abs() > 90.0 {
+            pose.yaw += 180.0;
+        }
         view.0.push(Observation {
             id: *id,
             position: pose.position,

@@ -13,6 +13,7 @@ mod hud;
 mod identity;
 mod nameplates;
 mod navigation;
+mod pause;
 mod power;
 mod standings;
 pub(super) use navigation::NavigationSettings;
@@ -119,7 +120,8 @@ impl Plugin for PresentationPlugin {
                 standings::update,
                 power::update,
                 network::toggle,
-                hud::update.after(crate::race::handle_controls),
+                hud::update.after(network::toggle),
+                pause::update,
                 countdown_hud,
             )
                 .after(setup)
@@ -266,6 +268,7 @@ pub(super) fn setup(
         },
     ));
     hud::spawn(&mut commands);
+    pause::spawn(&mut commands);
     navigation::spawn(&mut commands);
     power::spawn(&mut commands);
     result::prepare(&mut commands);

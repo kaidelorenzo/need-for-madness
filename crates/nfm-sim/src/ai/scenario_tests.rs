@@ -310,3 +310,49 @@ fn chained_stunts_complete_extra_rotation_and_land_upright() {
         assert!(replay.state.rollbacks > 0);
     }
 }
+
+#[test]
+fn driver_tracks_its_effective_heading_after_a_tumbling_landing() {
+    for hz in [21, 60, 120, 240] {
+        let definition = scenario(
+            driver(vec![]),
+            Track {
+                trackers: vec![],
+                ..Track::default()
+            },
+            hz,
+        );
+        for turns in [-2, 0, 3] {
+            let mut simulation = start(&definition, |state| {
+                let car = &mut state.cars[1];
+                // Pitch + roll of 180 degrees represents an upright car whose
+                // nose points opposite the stored yaw. Do not rewrite the
+                // solver pose: AI perception must understand it.
+                car.body.xz = 180.0;
+                car.body.xy = 180.0;
+                car.body.zy = 180.0;
+                car.physics.pxy = 180.0;
+                car.physics.pzy = 180.0 + turns as f32 * 360.0;
+            });
+            let initial = simulation.snapshot();
+            let mut replay_simulation = Simulation::from_definition(&definition);
+            replay_simulation.restore(&initial);
+            let mut replay = SyncTest::new(replay_simulation).unwrap();
+            for _ in 0..hz * 5 {
+                simulation.step([Input::NEUTRAL]);
+                replay.step([Input::NEUTRAL]).unwrap();
+                assert_eq!(simulation.snapshot().digest(), replay.snapshot().digest());
+            }
+            let car = &simulation.snapshot().cars[1];
+            assert!(
+                car.progress.next_checkpoint > 0,
+                "{hz} Hz turns={turns}: {car:?}"
+            );
+            assert!(
+                car.body.x.abs() < 500.0,
+                "bot steered off the straight: {car:?}"
+            );
+            assert!(replay.state.rollbacks > 0);
+        }
+    }
+}

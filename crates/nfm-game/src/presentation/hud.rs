@@ -1,6 +1,6 @@
 //! Essential race progress stays visible; controls and diagnostics are opt-in.
 use super::{AuxiliaryHud, CameraSettings, RaceHud, RacePresentation, network};
-use crate::race::{Mode, Race, RaceUi};
+use crate::race::{Mode, Race};
 use bevy::{ecs::system::SystemParam, prelude::*};
 use nfm_sim::race::Track;
 use std::fmt::Write as _;
@@ -21,7 +21,7 @@ pub(super) fn spawn(commands: &mut Commands) {
         TextColor(Color::WHITE),
         BackgroundColor(Color::srgba(0.02, 0.025, 0.04, 0.92)),
         Visibility::Hidden,
-        // Details and menu-return feedback remain usable over the end-of-race panel.
+        // Diagnostics remain usable over the end-of-race panel.
         GlobalZIndex(30),
         Node {
             position_type: PositionType::Absolute,
@@ -39,8 +39,6 @@ pub(super) fn spawn(commands: &mut Commands) {
 pub(super) struct Settings<'w> {
     network: Res<'w, network::DisplayOptions>,
     camera: Res<'w, CameraSettings>,
-    controller: Res<'w, crate::input::ControllerInput>,
-    ui: Res<'w, RaceUi>,
 }
 type DetailsFilter = (With<Details>, Without<RaceHud>);
 
@@ -52,12 +50,7 @@ pub(super) fn update(
     mut progress: Query<&mut Text, With<RaceHud>>,
     mut details: Query<(&mut Text, &mut Visibility), DetailsFilter>,
 ) {
-    let Settings {
-        network,
-        camera,
-        controller,
-        ui,
-    } = settings;
+    let Settings { network, camera } = settings;
     let player = race.mode.player().unwrap_or(0);
     let viewed = race.viewed_player(camera.spectated_player);
     let car = &race.current.cars[viewed];
@@ -77,8 +70,7 @@ pub(super) fn update(
         )));
     }
     for (mut text, mut visibility) in &mut details {
-        // Keep menu-return feedback visible even when a second press closes details.
-        let visible = ui.details || ui.menu_progress().is_some();
+        let visible = network.details;
         visibility.set_if_neq(if visible {
             Visibility::Inherited
         } else {
@@ -121,34 +113,12 @@ pub(super) fn update(
                 }
             );
         }
-        let selection = if race.local_wasted() {
-            "Next car (cycles back to yours)"
-        } else {
-            "Navigation: route / nearest car / off"
-        };
-        let controls = if controller.connected {
-            format!(
-                "D-pad | Steer    RT/LT | Accelerate / brake\nBottom | Handbrake / tricks    Top | Camera: {}\nView/Select | {selection}    Menu/Start | Restart\nLB/RB (hold) | Look left/right    Stick clicks | Music/effects mute\nRight face button / Esc | Details (hold for main menu)",
-                camera.label()
-            )
-        } else {
-            format!(
-                "WASD / arrows | Drive    Space | Handbrake / tricks\nV | Camera: {}    Z / X (hold) | Look left / right\nTab | {selection}\nM / N | Music / effects mute    F11 | Fullscreen\nR | Restart (all players agree)    F3 | Network details\nEsc | Close details (hold for main menu)",
-                camera.label()
-            )
-        };
-        let menu_key = if controller.connected {
-            "Left face button / Backspace"
-        } else {
-            "Backspace"
-        };
-        let returning = ui.menu_progress().map_or_else(String::new, |progress| {
-            format!("\nReturning to main menu: {:.0}%", progress * 100.0)
-        });
         text.set_if_neq(Text::new(format!(
-            "{}\nSpeed {:.0}    Checkpoint {} / {}\n{status}\n\n{controls}\n{menu_key} | Main menu    Race continues while details are open{returning}",
-            track.name, car.physics.speed.abs(),
-            car.progress.next_checkpoint + 1, track.checkpoints.len(),
+            "{}\nSpeed {:.0}    Checkpoint {} / {}\n{status}\n\nF3 | Hide race and network details",
+            track.name,
+            car.physics.speed.abs(),
+            car.progress.next_checkpoint + 1,
+            track.checkpoints.len(),
         )));
     }
 }
@@ -178,7 +148,6 @@ mod tests {
         world.init_resource::<network::DisplayOptions>();
         world.init_resource::<CameraSettings>();
         world.init_resource::<crate::input::ControllerInput>();
-        world.init_resource::<RaceUi>();
         let progress = world.spawn((RaceHud, Text::new(""))).id();
         world
             .run_system_once(|mut commands: Commands| spawn(&mut commands))
@@ -192,16 +161,16 @@ mod tests {
             .single(&world)
             .unwrap();
         assert_eq!(*world.get::<Visibility>(panel).unwrap(), Visibility::Hidden);
-        world.resource_mut::<RaceUi>().details = true;
+        world.resource_mut::<network::DisplayOptions>().details = true;
         world.run_system_once(update).unwrap();
         assert_eq!(
             *world.get::<Visibility>(panel).unwrap(),
             Visibility::Inherited
         );
         let text = &world.get::<Text>(panel).unwrap().0;
-        assert!(text.contains("Speed") && text.contains("WASD"));
-        assert!(text.contains("Backspace | Main menu"));
-        world.resource_mut::<RaceUi>().details = false;
+        assert!(text.contains("Speed") && text.contains("Checkpoint"));
+        assert!(!text.contains("WASD"));
+        world.resource_mut::<network::DisplayOptions>().details = false;
         world.run_system_once(update).unwrap();
         assert_eq!(*world.get::<Visibility>(panel).unwrap(), Visibility::Hidden);
     }

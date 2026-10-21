@@ -131,12 +131,17 @@ uses the existing GGRS peer with the agreed full roster. Start first animates to
 the initial chase-camera pose, then enters the ordinary race startup path. The final grid stays visible while race assets load and is
 retired before race presentation spawns its camera. State-scoped UI is removed
 on menu exit; snapshots and the wire protocol are unaffected.
-During a race, Escape toggles local details without pausing; holding it for
-1.25 seconds returns to the main menu. The right controller face button provides
-the same action. Backspace (or the left face button) from details returns home.
+During a race, Escape opens a local menu with resume, restart, controls and
+return-home choices. `RaceUi` owns the page and selection; controls run in
+`PreUpdate` before local input sampling. Open menus suppress driving, camera and
+navigation actions. Offline menus pause virtual time and gate the fixed race
+step immediately; effects pause independently while music continues. Online
+menus leave simulation and network polling running under neutral local driving.
+F3 (or controller left face button) toggles the extra race/network telemetry.
+Controller Start opens/resumes the menu and the right face button goes back.
 Escape cancels startup and enters the home menu; Escape on home exits. Menu entry
 first restores local selection and launch defaults, then drops race/setup sockets and any owned authority,
-removes disposable `RacePresentation` roots and effect voices, and resets input
+unpauses virtual time, removes disposable `RacePresentation` roots and effect voices, and resets input
 and presentation history before spawning the menu. The camera, FPS overlay,
 local identity and presentation preferences persist. Menu systems are installed
 for configured launches too; those launches simply start outside the menu.
@@ -546,7 +551,7 @@ view.
 
 ## UDP protocol
 
-`NFMR`, protocol version 35, precedes a Serde/Postcard payload. Discovery establishes
+`NFMR`, protocol version 36, precedes a Serde/Postcard payload. Discovery establishes
 content agreement, stable player slots, peer nonces, and endpoints. `Ggrs` packets
 carry addressed opaque message fragments. Authoritative `Inputs` proposals,
 `Receipt` decisions and `Clock` reports surround the canonical server stream.

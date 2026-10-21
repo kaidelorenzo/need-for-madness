@@ -70,7 +70,12 @@ pub(super) fn controls(
     race: Option<Res<Race>>,
     mut settings: ResMut<CameraSettings>,
     mut look: ResMut<LookInput>,
+    ui: Res<crate::race::RaceUi>,
 ) {
+    if ui.is_open() {
+        look.0 = 0.0;
+        return;
+    }
     let round = race.as_ref().map(|race| race.current.race.restart.round);
     let wasted = race.as_ref().is_some_and(|race| race.local_wasted());
     if round != settings.round || !wasted {
@@ -401,6 +406,7 @@ mod tests {
             .init_resource::<CameraSettings>()
             .init_resource::<LookInput>()
             .init_resource::<crate::input::ControllerInput>()
+            .init_resource::<crate::race::RaceUi>()
             .add_systems(Update, controls);
         {
             let mut keys = app.world_mut().resource_mut::<ButtonInput<KeyCode>>();
@@ -438,6 +444,7 @@ mod tests {
             .init_resource::<CameraSettings>()
             .init_resource::<LookInput>()
             .init_resource::<crate::input::ControllerInput>()
+            .init_resource::<crate::race::RaceUi>()
             .insert_resource(Race {
                 mode: Mode::Offline(Box::new(simulation)),
                 previous: snapshot.clone(),
