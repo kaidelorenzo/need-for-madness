@@ -2,7 +2,11 @@
 //! Ramps remain navigation surfaces; this planner does not classify them as walls.
 use super::{Context, Plan, aim, direction};
 use crate::{ai::config::Obstacles, race::LEGACY_UPDATES_PER_SECOND};
-pub(super) fn apply(ctx: &Context<'_>, config: &Obstacles, plan: &mut Plan) {
+pub(super) fn apply(ctx: &Context<'_>, config: &Obstacles, blocked: &mut bool, plan: &mut Plan) {
+    *blocked |= ctx.me.contact.wall;
+    if config.contact_only && !*blocked {
+        return;
+    }
     let (forward, distance) = direction(ctx.me.position, plan.target);
     let probe = (f64::from(ctx.me.speed.abs())
         * f64::from(LEGACY_UPDATES_PER_SECOND)
@@ -23,6 +27,19 @@ pub(super) fn apply(ctx: &Context<'_>, config: &Obstacles, plan: &mut Plan) {
     };
     let forward_clearance = clearance(forward);
     if forward_clearance >= probe {
+        *blocked = false;
+        return;
+    }
+    let end = [
+        plan.target[0] as f32,
+        ctx.me.position[1],
+        plan.target[1] as f32,
+    ];
+    if let Some(waypoint) = ctx
+        .geometry()
+        .wall_detour(ctx.me.position, end, margin as f32)
+    {
+        plan.target = [waypoint[0] as i32, waypoint[2] as i32];
         return;
     }
     let angle = f64::from(config.avoidance_angle).to_radians();

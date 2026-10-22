@@ -9,6 +9,7 @@ use crate::{
     world::WorldPose,
 };
 use bevy_ecs::prelude::*;
+pub use flight::FlightApproach;
 pub use route::{RoadAhead, RoutePosition};
 pub use terrain::{Landing, Surface, SurfaceKind, WallHit};
 
@@ -57,6 +58,18 @@ pub struct Observation {
     pub route: Option<RoutePosition>,
 }
 impl Observation {
+    /// Predict a point interception during a bounded trick-input hold, then
+    /// neutral flight. Assumes fixed attitude and excludes future contacts.
+    #[must_use]
+    pub fn flight_approach(
+        &self,
+        target: [f32; 3],
+        input: Input,
+        hold_seconds: f32,
+        horizon_seconds: f32,
+    ) -> Option<FlightApproach> {
+        flight::approach(self, target, input, hold_seconds, horizon_seconds)
+    }
     #[must_use]
     pub fn max_speed(&self) -> f32 {
         self.handling.swits[2] as f32
@@ -144,6 +157,12 @@ impl TrackView<'_> {
     #[must_use]
     pub fn wall_clearance(self, origin: [f32; 3], end: [f32; 3], radius: f32) -> Option<WallHit> {
         terrain::wall_clearance(self.track, origin, end, radius)
+    }
+    /// First waypoint of a clear local path around a blocking solid collider.
+    /// Tests every segment against nearby solids; does not predict other cars.
+    #[must_use]
+    pub fn wall_detour(self, origin: [f32; 3], end: [f32; 3], margin: f32) -> Option<[f32; 3]> {
+        terrain::detour(self.track, origin, end, margin)
     }
     /// Ballistic forecast with current horizontal velocity, no future inputs or car collisions.
     #[must_use]

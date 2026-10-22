@@ -3,6 +3,7 @@ use super::{
     ambush::AmbushMemory,
     combat::CombatMemory,
     config::{self, Controller, Goal},
+    driving::DrivingMemory,
     navigation::Navigation,
     recovery::RecoveryMemory,
     repair::RepairMemory,
@@ -21,7 +22,7 @@ enum GoalState {
 enum ControlState {
     Recover(RecoveryMemory),
     Stunts(StuntMemory),
-    Drive,
+    Drive(DrivingMemory),
 }
 /// Per-behavior memory, including inactive behaviors. No transient intent or perception is saved.
 #[derive(Component, Clone, Debug, PartialEq, Eq)]
@@ -50,7 +51,7 @@ impl AiState {
                 .map(|controller| match controller {
                     Controller::Recover(_) => ControlState::Recover(RecoveryMemory::default()),
                     Controller::Stunts(_) => ControlState::Stunts(StuntMemory::default()),
-                    Controller::Drive(_) => ControlState::Drive,
+                    Controller::Drive(config) => ControlState::Drive(DrivingMemory::new(config)),
                 })
                 .collect(),
             goal: None,
@@ -124,9 +125,9 @@ impl AiState {
                 (Controller::Stunts(config), ControlState::Stunts(state)) => {
                     (ControllerKind::Stunts, state.control(ctx, config, goal))
                 }
-                (Controller::Drive(config), ControlState::Drive) => (
+                (Controller::Drive(config), ControlState::Drive(state)) => (
                     ControllerKind::Driving,
-                    goal.map(|goal| super::driving::control(ctx, config, goal)),
+                    goal.map(|goal| super::driving::control(ctx, config, state, goal)),
                 ),
                 _ => unreachable!("validated behavior layout"),
             };
@@ -157,13 +158,13 @@ impl AiState {
                 .controllers
                 .iter()
                 .zip(&profile.controllers)
-                .all(|(state, config)| {
-                    matches!(
-                        (state, config),
-                        (ControlState::Recover(_), Controller::Recover(_))
-                            | (ControlState::Stunts(_), Controller::Stunts(_))
-                            | (ControlState::Drive, Controller::Drive(_))
-                    )
+                .all(|(state, config)| match (state, config) {
+                    (ControlState::Drive(state), Controller::Drive(config)) => {
+                        state.compatible(config)
+                    }
+                    (ControlState::Recover(_), Controller::Recover(_))
+                    | (ControlState::Stunts(_), Controller::Stunts(_)) => true,
+                    _ => false,
                 })
     }
     pub(crate) fn digest(&self, d: &mut Digest) {
@@ -202,7 +203,10 @@ impl AiState {
                     d.byte(1);
                     s.digest(d);
                 }
-                ControlState::Drive => d.byte(2),
+                ControlState::Drive(state) => {
+                    d.byte(2);
+                    state.digest(d);
+                }
             }
         }
         match self.goal {

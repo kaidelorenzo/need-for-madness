@@ -2,13 +2,50 @@
 use super::{Context, DriveGoal, config::Driving, heading_error, input, planning};
 use crate::input::Input;
 
-pub(super) fn control(ctx: &Context<'_>, config: &Driving, goal: DriveGoal) -> Input {
+#[derive(Clone, Debug, PartialEq, Eq)]
+pub(super) struct DrivingMemory(Vec<planning::PolicyMemory>);
+impl DrivingMemory {
+    pub fn new(config: &Driving) -> Self {
+        Self(
+            config
+                .policies
+                .iter()
+                .map(planning::PolicyMemory::new)
+                .collect(),
+        )
+    }
+    pub fn compatible(&self, config: &Driving) -> bool {
+        self.0.len() == config.policies.len()
+            && self.0.iter().zip(&config.policies).all(|(memory, policy)| {
+                std::mem::discriminant(memory)
+                    == std::mem::discriminant(&planning::PolicyMemory::new(policy))
+            })
+    }
+    pub fn digest(&self, d: &mut crate::digest::Digest) {
+        d.u64(self.0.len() as u64);
+        for memory in &self.0 {
+            match memory {
+                planning::PolicyMemory::Stateless => d.byte(0),
+                planning::PolicyMemory::Obstacles { blocked } => {
+                    d.byte(1);
+                    d.flag(*blocked);
+                }
+            }
+        }
+    }
+}
+pub(super) fn control(
+    ctx: &Context<'_>,
+    config: &Driving,
+    memory: &mut DrivingMemory,
+    goal: DriveGoal,
+) -> Input {
     if !ctx.grounded() {
         return Input::NEUTRAL;
     }
     let mut plan = planning::Plan::new(ctx, config, goal);
-    for policy in &config.policies {
-        planning::apply(ctx, config, goal, policy, &mut plan);
+    for (policy, state) in config.policies.iter().zip(&mut memory.0) {
+        planning::apply(ctx, config, goal, policy, state, &mut plan);
     }
     let error = heading_error(ctx.me.pose, plan.target);
     let steering = if error > i32::from(config.steering_deadzone) {
@@ -115,6 +152,7 @@ mod tests {
                 me,
             },
             driving,
+            &mut DrivingMemory::new(driving),
             goal,
         )
     }

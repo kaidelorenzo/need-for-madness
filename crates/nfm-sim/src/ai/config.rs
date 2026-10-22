@@ -115,6 +115,8 @@ pub struct Repair {
     pub max_distance: u16,
     pub timeout_ms: u16,
     pub cooldown_ms: u16,
+    /// Yield to other goals when an attempt stops making spatial progress.
+    pub no_progress_ms: u16,
 }
 impl Default for Repair {
     fn default() -> Self {
@@ -123,6 +125,7 @@ impl Default for Repair {
             max_distance: 12000,
             timeout_ms: 6000,
             cooldown_ms: 2000,
+            no_progress_ms: 2000,
         }
     }
 }
@@ -249,6 +252,8 @@ impl Default for Traffic {
 #[derive(Clone, Debug, PartialEq, Eq, Deserialize, Serialize)]
 #[serde(default, deny_unknown_fields)]
 pub struct Obstacles {
+    /// Begin detouring only after a solid-wall contact.
+    pub contact_only: bool,
     pub horizon_ms: u16,
     pub clearance: u16,
     pub avoidance_angle: u16,
@@ -256,6 +261,7 @@ pub struct Obstacles {
 impl Default for Obstacles {
     fn default() -> Self {
         Self {
+            contact_only: false,
             horizon_ms: 1000,
             clearance: 180,
             avoidance_angle: 35,
@@ -323,7 +329,10 @@ impl Profile {
                         && c.lookahead_ms <= 2000
                 }
                 Goal::Repair(c) => {
-                    c.damage_percent <= 100 && c.max_distance > 0 && c.timeout_ms > 0
+                    c.damage_percent <= 100
+                        && c.max_distance > 0
+                        && c.timeout_ms > 0
+                        && c.no_progress_ms > 0
                 }
                 Goal::Combat(c) => c.valid(),
                 Goal::Ambush(c) => {

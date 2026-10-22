@@ -410,3 +410,91 @@ fn recovery_uses_seconds_and_yields_to_air_control() {
         assert!(memory.control(&ctx, goal).is_none());
     }
 }
+
+#[test]
+fn a_failed_repair_attempt_yields_until_power_or_progress_improves() {
+    for hz in [21, 120] {
+        let profile = config::Profile {
+            controllers: vec![],
+            ..config::Profile::default()
+        };
+        let definition = definition(profile, hz);
+        let (mut expected, mut replay) = replay_fixture(&definition, |state| {
+            state.cars[0].body.x = 20_000.0;
+            state.cars[1].physics.hitmag = definition.cars()[1].spec().maxmag * 7 / 10;
+            state.cars[1].physics.power = 30.0;
+        });
+        let mut sought = false;
+        for _ in 0..hz * 5 {
+            let state = step(&mut expected, &mut replay);
+            sought |= state.cars[1].ai.as_ref().unwrap().goal() == Some(GoalKind::Repair(0));
+        }
+        assert!(sought);
+        assert_eq!(
+            expected.snapshot().cars[1].ai.as_ref().unwrap().goal(),
+            Some(GoalKind::Race)
+        );
+        let mut state = expected.snapshot();
+        state.cars[1].physics.power = 98.0;
+        expected.restore(&state);
+        let mut replay_sim = Simulation::from_definition(&definition);
+        replay_sim.restore(&state);
+        expected.step([Input::NEUTRAL]);
+        replay_sim.step([Input::NEUTRAL]);
+        let state = expected.snapshot();
+        assert_eq!(state, replay_sim.snapshot());
+        assert_eq!(
+            state.cars[1].ai.as_ref().unwrap().goal(),
+            Some(GoalKind::Repair(0))
+        );
+    }
+}
+
+#[test]
+fn airborne_repair_uses_lift_to_intercept_an_elevated_ring_and_replays() {
+    for hz in [21, 120] {
+        let mut profile = config::Profile::advanced_racer();
+        profile.goals = vec![config::Goal::Repair(config::Repair::default())];
+        profile
+            .controllers
+            .retain(|c| matches!(c, config::Controller::Stunts(_)));
+        let mut track = definition(profile.clone(), hz).track().clone();
+        track.repairs[0].position = [0, -2300, 3500];
+        let definition =
+            RaceDefinition::new(track, vec![crate::car::CarDefinition::tornado(); 2], 0)
+                .unwrap()
+                .with_bots(1)
+                .unwrap()
+                .with_ai_profiles(&[profile])
+                .unwrap()
+                .with_tick_hz(hz)
+                .unwrap();
+        let (mut sim, mut replay) = replay_fixture(&definition, |state| {
+            state.cars[0].body.x = 20_000.0;
+            let car = &mut state.cars[1];
+            car.body.x = 0.0;
+            car.body.y = -900.0;
+            car.body.z = 0.0;
+            car.physics.mtouch = false;
+            car.physics.wtouch = false;
+            car.physics.gtouch = false;
+            car.physics.scz = [200.0; 4];
+            car.physics.scy = [-100.0; 4];
+            car.physics.speed = 200.0;
+            car.physics.power = 98.0;
+            car.physics.xtpower = 200;
+            car.physics.hitmag = definition.cars()[1].spec().maxmag * 7 / 10;
+        });
+        let mut repaired = false;
+        for _ in 0..hz * 3 {
+            let state = step(&mut sim, &mut replay);
+            repaired |= state.cars[1].progress.repair.repairs == 1;
+        }
+        assert!(
+            repaired,
+            "{hz} Hz missed elevated ring: {:?}",
+            sim.snapshot().cars[1].body
+        );
+        assert!(replay.state.rollbacks > 0);
+    }
+}

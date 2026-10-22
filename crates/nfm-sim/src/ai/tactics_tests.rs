@@ -462,3 +462,97 @@ fn track_spots_can_be_used_by_different_car_models_and_replay() {
         }
     }
 }
+
+#[test]
+fn default_racer_routes_around_a_solid_blocker_and_replays() {
+    for hz in [21, 120] {
+        let mut track = definition(Profile::advanced_racer(), 1, hz).track().clone();
+        track.trackers.push(crate::legacy_physics::Tracker {
+            x: 0,
+            y: 0,
+            z: 6000,
+            radx: 500,
+            rady: 1000,
+            radz: 200,
+            xy: 0,
+            zy: 90,
+            skid: 0,
+            damage: 1,
+            notwall: false,
+        });
+        let definition = RaceDefinition::new(track, vec![CarDefinition::tornado(); 2], 0)
+            .unwrap()
+            .with_bots(1)
+            .unwrap()
+            .with_ai_profiles(&[Profile::advanced_racer()])
+            .unwrap()
+            .with_tick_hz(hz)
+            .unwrap();
+        let mut sim = Simulation::from_definition(&definition);
+        let mut state = sim.snapshot();
+        place(&mut state, 0, 20_000.0, 0.0, 0.0);
+        place(&mut state, 1, 0.0, 0.0, 200.0);
+        sim.restore(&state);
+        let mut replay = replay(&sim, &definition);
+        let mut passed = false;
+        for _ in 0..hz * 10 {
+            sim.step([Input::NEUTRAL]);
+            replay.step([Input::NEUTRAL]).unwrap();
+            let state = sim.snapshot();
+            assert_eq!(state, replay.snapshot());
+            let car = &state.cars[1];
+            // Contact-based avoidance may touch the near face first. It must
+            // exit past the far face around a side, rather than through the wall.
+            if (6300.0..6800.0).contains(&car.body.z) {
+                assert!(
+                    car.body.x.abs() > 600.0,
+                    "{hz} Hz drove through blocker: x={} z={}",
+                    car.body.x,
+                    car.body.z
+                );
+            }
+            if car.body.z > 9000.0 {
+                passed = true;
+                break;
+            }
+        }
+        assert!(
+            passed,
+            "{hz} Hz remained stuck: x={} z={}",
+            sim.snapshot().cars[1].body.x,
+            sim.snapshot().cars[1].body.z
+        );
+        assert!(replay.state.rollbacks > 0);
+    }
+}
+
+#[test]
+fn displaced_racer_merges_forward_and_clears_the_checkpoint_with_rollback() {
+    for hz in [21, 120] {
+        let definition = definition(Profile::advanced_racer(), 1, hz);
+        let mut sim = Simulation::from_definition(&definition);
+        let mut state = sim.snapshot();
+        place(&mut state, 0, -20000., 0., 0.);
+        place(&mut state, 1, 4000., 3000., 200.);
+        // A side impact leaves both lateral displacement and lateral velocity.
+        state.cars[1].physics.scx.fill(60.);
+        sim.restore(&state);
+        let mut replay = replay(&sim, &definition);
+        let mut cleared = false;
+        for _ in 0..hz * 12 {
+            sim.step([Input::NEUTRAL]);
+            replay.step([Input::NEUTRAL]).unwrap();
+            let state = sim.snapshot();
+            assert_eq!(state, replay.snapshot());
+            if state.cars[1].progress.next_checkpoint == 1 {
+                cleared = true;
+                break;
+            }
+        }
+        assert!(
+            cleared,
+            "{hz} Hz displaced racer did not reach the next gate"
+        );
+        assert!(replay.state.rollbacks > 0);
+    }
+}

@@ -14,6 +14,10 @@ pub(super) fn maneuver(
     landing: Landing,
 ) -> Option<Maneuver> {
     let goal = goal?;
+    if matches!(goal.kind, GoalKind::Repair(_)) {
+        // A ring is a point interception, not a reason to begin a full roll.
+        return None;
+    }
     let target = if goal.kind == GoalKind::Race {
         ctx.geometry()
             .project(landing.surface.position, ctx.me.pose.yaw, ctx.progress)?
@@ -75,6 +79,9 @@ pub(super) fn assist(
     if hold <= 0.0 {
         return control;
     }
+    if matches!(goal.kind, GoalKind::Repair(_)) {
+        return intercept(ctx, goal, control, hold.min(0.1), landing.seconds);
+    }
     let candidate = super::input(control.bits() | Input::UP | Input::DOWN);
     let view = ctx.geometry();
     let Some(baseline) = view.landing_with_air_input(ctx.me, control, hold) else {
@@ -88,6 +95,28 @@ pub(super) fn assist(
     } else {
         control
     }
+}
+
+fn intercept(ctx: &Context<'_>, goal: DriveGoal, control: Input, hold: f32, horizon: f32) -> Input {
+    let target = goal.target.map(|v| v as f32);
+    let Some(baseline) = ctx.me.flight_approach(target, control, hold, horizon) else {
+        return control;
+    };
+    let mut best = (control, baseline.distance);
+    for buttons in [
+        Input::UP | Input::DOWN,
+        Input::DOWN,
+        Input::UP | Input::DOWN | Input::LEFT,
+        Input::UP | Input::DOWN | Input::RIGHT,
+    ] {
+        let candidate = super::input(control.bits() | buttons);
+        if let Some(approach) = ctx.me.flight_approach(target, candidate, hold, horizon)
+            && approach.distance + 1.0 < best.1
+        {
+            best = (candidate, approach.distance);
+        }
+    }
+    best.0
 }
 
 fn improves(ctx: &Context<'_>, goal: DriveGoal, baseline: Landing, candidate: Landing) -> bool {

@@ -605,7 +605,7 @@ view.
 
 ## UDP protocol
 
-`NFMR`, protocol version 50, precedes a Serde/Postcard payload. Discovery establishes
+`NFMR`, protocol version 51, precedes a Serde/Postcard payload. Discovery establishes
 content agreement, stable player slots, peer nonces, and endpoints. `Ggrs` packets
 carry addressed opaque message fragments. Authoritative `Inputs` proposals,
 `Receipt` decisions and `Clock` reports surround the canonical server stream.

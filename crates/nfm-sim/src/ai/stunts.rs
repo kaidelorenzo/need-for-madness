@@ -41,14 +41,10 @@ impl StuntMemory {
         if ctx.grounded() {
             return None;
         }
+        let point_intercept =
+            goal.is_some_and(|goal| matches!(goal.kind, super::GoalKind::Repair(_)));
         let height = clearance(ctx);
-        if height < 150.0
-            && self.maneuver.is_none()
-            && upright_errors(ctx.me.attitude)
-                .iter()
-                .all(|angle| angle.abs() < 5.0)
-            && ctx.me.angular_rate.iter().all(|rate| rate.abs() < 0.5)
-        {
+        if height < 150.0 && self.maneuver.is_none() && stable_flight(ctx, 5.0, 0.5) {
             return None;
         }
         let forecast = ctx.geometry().landing(ctx.me);
@@ -59,10 +55,7 @@ impl StuntMemory {
         // maneuver must fit its own complete budget; never stretch the landing margin.
         if self.landing
             && self.started < config.max_maneuvers
-            && upright_errors(ctx.me.attitude)
-                .iter()
-                .all(|angle| angle.abs() < 15.0)
-            && ctx.me.angular_rate.iter().all(|rate| rate.abs() < 3.0)
+            && stable_flight(ctx, 15.0, 3.0)
             && airtime_ms > f64::from(config.maneuver_ms) + f64::from(config.landing_margin_ms)
         {
             self.maneuver = None;
@@ -72,10 +65,8 @@ impl StuntMemory {
         }
         if self.maneuver.is_none()
             && !self.attempted
-            && upright_errors(ctx.me.attitude)
-                .iter()
-                .all(|angle| angle.abs() < 45.0)
-            && ctx.me.angular_rate.iter().all(|rate| rate.abs() < 3.0)
+            && !point_intercept
+            && stable_flight(ctx, 45.0, 3.0)
             && (navigation.is_some()
                 || ctx.me.power < f32::from(config.power_below)
                 || (config.reserve_below_ms > 0
@@ -100,7 +91,8 @@ impl StuntMemory {
         }
         if let Some(maneuver) = self.maneuver {
             let (angle, rate, _) = axis(ctx, maneuver);
-            if self.remaining == 0
+            if point_intercept
+                || self.remaining == 0
                 || airtime_ms <= f64::from(config.landing_margin_ms)
                 || ((self.target_angle as f32 - angle).abs() < 15.0 && rate.abs() < 3.0)
             {
@@ -153,6 +145,13 @@ impl StuntMemory {
         d.byte(self.landing_pose.map_or(2, |pose| pose as u8));
     }
 }
+fn stable_flight(ctx: &Context<'_>, angle: f32, rate: f32) -> bool {
+    upright_errors(ctx.me.attitude)
+        .iter()
+        .all(|v| v.abs() < angle)
+        && ctx.me.angular_rate.iter().all(|v| v.abs() < rate)
+}
+
 fn axis(ctx: &Context<'_>, maneuver: Maneuver) -> (f32, f32, i32) {
     match maneuver {
         Maneuver::RollLeft => (ctx.me.attitude[0], ctx.me.angular_rate[0], 1),

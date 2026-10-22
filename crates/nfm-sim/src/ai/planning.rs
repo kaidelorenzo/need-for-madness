@@ -9,6 +9,20 @@ use super::{
     distance, heading_error,
 };
 
+#[derive(Clone, Debug, PartialEq, Eq)]
+pub(super) enum PolicyMemory {
+    Stateless,
+    Obstacles { blocked: bool },
+}
+impl PolicyMemory {
+    pub fn new(policy: &DrivingPolicy) -> Self {
+        match policy {
+            DrivingPolicy::Obstacles(_) => Self::Obstacles { blocked: false },
+            _ => Self::Stateless,
+        }
+    }
+}
+
 pub(super) struct Plan {
     pub target: [i32; 2],
     pub speed: f32,
@@ -43,12 +57,18 @@ pub(super) fn apply(
     driving: &Driving,
     goal: DriveGoal,
     policy: &DrivingPolicy,
+    memory: &mut PolicyMemory,
     plan: &mut Plan,
 ) {
     match policy {
         DrivingPolicy::Corners(config) => corners::apply(ctx, driving, goal, config, plan),
         DrivingPolicy::Traffic(config) => traffic::apply(ctx, goal, config, plan),
-        DrivingPolicy::Obstacles(config) => obstacles::apply(ctx, config, plan),
+        DrivingPolicy::Obstacles(config) => {
+            let PolicyMemory::Obstacles { blocked } = memory else {
+                unreachable!("validated policy layout");
+            };
+            obstacles::apply(ctx, config, blocked, plan);
+        }
         DrivingPolicy::Stability(config) => stability::apply(ctx, config, plan),
     }
 }

@@ -51,10 +51,18 @@ It attempts safe stunts whenever
 power is below the physics maximum of 98. Full power must still be earned by
 landing tricks; it is never granted by the controller. The optional `corners`
 planner remains available for profiles that deliberately brake for turns.
-The advanced racing presets follow the authored route without the generic wall
-detour planner. That planner can fight valid full-speed racing lines; adding more
-planners did not make this preset faster. Wall avoidance remains available in
-basic/custom profiles, including repair/combat configurations that need it.
+The advanced presets follow the authored route and activate solid-obstacle
+planning after wall contact (`contact_only = true`). This avoids speculative
+detours around racing boundaries while still escaping actual blockages. Each
+obstacle policy retains a rollback-saved blocked flag until its forward path
+clears. Custom profiles can use predictive avoidance (`contact_only = false`,
+the policy default).
+When a segment is blocked, a six-node visibility graph finds a clear local path
+around the first blocking collider's inflated corners. All edges are checked
+against solid colliders; ramps remain support surfaces and cars remain traffic.
+The planner recomputes a stable shortest path as the car moves; it adds no timers
+or mutable waypoint queue. If no clear local path exists, the bounded steering
+probes and distance-based braking remain available.
 Wall avoidance uses the nearest hit distance and the car's actual braking
 strength when all candidate paths are obstructed, allowing approach through a
 clear corridor rather than stopping as soon as its end enters the lookahead.
@@ -175,17 +183,35 @@ guidance.
 
 `lookahead_ms` (0–2000, default 0; 450 in the advanced presets) anticipates bends
 using current speed and a time horizon. It blends the steering target into the
-outgoing route, stopping at the required checkpoint. Straight sections retain
-direct alignment with their markers, including ramp approaches. The matching
+outgoing route, stopping at the required checkpoint. After a wide turn, or a
+collision that throws the car off-road, it aims forward along the current leg
+with a lateral-distance-sized merge horizon. This avoids snapping sideways
+toward the nearest marker. Nearby straight sections retain direct alignment
+with their markers, including ramp approaches. A car past an intermediate bend
+and facing along the outgoing segment can rejoin even outside the corridor;
+this never skips a required gate. The matching
 corner preview follows the blended target. Zero keeps direct waypoint aiming.
 This is steering geometry, not an increase in grip or simulation speed.
 
 ### Repairs
 
 `repair` seeks a nearby usable ring at `damage_percent` (65). It retains the
-station until repaired or the detour times out. Settings: `max_distance` 12000,
-`timeout_ms` 6000, `cooldown_ms` 2000. It honors repair allowances and ring-entry
-latches. Repair goals use the same driving/avoidance planners as racing.
+station until repaired, unreachable, timed out, or stalled. Settings:
+`max_distance` 12000, `timeout_ms` 6000, `cooldown_ms` 2000, `no_progress_ms` 2000.
+A failed attempt yields to the remaining goals and cannot retry that station
+until power improves by five points or the required checkpoint/lap changes.
+This lets ordinary racing and stunt controllers rebuild resources instead of
+circling the same failed ring. Failure context and progress timers roll back.
+
+Grounded cars do not chase ring centers above their capture height. Racing
+continues to find ramps and earn power; airborne eligibility uses a bounded
+3D ballistic approach and the car's available trick translation. Ring control
+scores interception in flight, rather than landing near its horizontal position.
+It prioritizes leveling over new scoring rolls, and compares short actual input
+holds (including balanced Up+Down lift/boost and lateral assistance). Forecasts
+assume fixed attitude, stop at predicted landing and never bypass the real
+repair-ring envelope or grant power/repairs. Repair allowances and entry latches
+remain authoritative. Ground approaches use the ordinary driving planners.
 
 ### Combat
 
@@ -379,7 +405,7 @@ Nearby repair rings and sharply misaligned targets use corner speed.
 | --- | --- |
 | `corners` | `braking` 4, `preview_angle` 25°. Looks beyond the immediate route target and computes a braking envelope before bends; `slow_distance` reserves approach room. The braking value is an estimate, not a change to the car's brakes. |
 | `traffic` | `horizon_ms` 750 (1–3000), `clearance` 240, `pass_offset` 600. Predicts closest approach from actual relative motion for oncoming cars only, chooses the nearest conflict and creates a bounded steering dodge without reducing speed. Centered encounters choose the driver’s own right. |
-| `obstacles` | `horizon_ms` 1000 (1–3000), `clearance` 180, `avoidance_angle` 35°. Sweeps a footprint-expanded segment against vertical track collision volumes. Tries turns of the configured angle and twice that angle (capped at 80°); stops when neither side is locally clear. Allows escape from an inflated safety skin. Ramps are not treated as walls. |
+| `obstacles` | `contact_only` false (true in advanced presets); `horizon_ms` 1000 (1–3000), `clearance` 180, `avoidance_angle` 35°. Sweeps a footprint-expanded segment against vertical track collision volumes. A bounded visibility graph finds a local detour around the first blocking solid. If unavailable, tries turns of the configured angle and twice that angle (capped at 80°); stops when neither side is locally clear. Allows escape from an inflated safety skin. Ramps are not treated as walls. |
 | `stability` | `countersteer` 35% (0–100), `handbrake_turns` true (false in the advanced racer), `handbrake_angle` 75°, `handbrake_min_speed` 80. Optional sideways-velocity compensation and handbrake turns. Place before obstacles to check the corrected path. |
 
 ## Ownership and extension
@@ -462,9 +488,10 @@ is unchanged by this AI work.
 
 To add a goal/controller, add its typed config and state variant, module,
 dispatch, validation, and canonical memory digest. To add a driving planner,
-add a `DrivingPolicy` variant and its refinement module; stateless planners need
-no rollback memory. If a future planner needs persistent state, explicitly add
-it to the behavior memory rather than putting hidden state in perception.
+add a `DrivingPolicy` variant and its refinement module. `DrivingMemory` holds
+one typed `PolicyMemory` per ordered policy; obstacle blockages are saved there,
+while stateless policies store no decision history. Extend that explicit memory
+and its digest for stateful planners, keeping perception read-only.
 Keep safety speed caps monotonic. There is no string registry, opaque callback
 state, physics mutation, or extra networking path per behavior.
 
@@ -474,7 +501,7 @@ are rebuilt after restores. GGRS transports only human inputs; peers recompute
 bot decisions on prediction and replay. AI reads no wall clock and consumes no
 physics RNG. Integer-only typed Postcard configuration is BLAKE3-fingerprinted;
 profile order, planner order/settings and implementation version are agreed
-before racing. This implementation is AI driver v13 / network protocol 50.
+before racing. This implementation is AI driver v14 / network protocol 51.
 
 ## Verification and remaining work
 
@@ -485,6 +512,9 @@ Tests execute real vehicle motion and race rules, including:
 - Six mixed-model racers (with the inactive human off-track) on stage 1 at
   21 and 120 Hz: at least four finish their first lap within 35 seconds for each
   of three fixed seeds.
+- Displaced racers merge forward, clear their next checkpoint, and replay
+  exactly at 21/120 Hz; required gates remain mandatory after wide turns.
+- Contact-activated racers escape solid blockers with exact rollback replay.
 - Less collision damage with wall avoidance and oncoming-car dodging than
   with those planners disabled, while still passing the obstacle.
 - Better closest approach with interception than direct pursuit in a crossing
@@ -529,7 +559,7 @@ The heading correction described below also restores the existing stage-26
 completion test at both 30 and 120 Hz.
 
 Default-pack qualification also covers the full opponent pool rather than only
-the first seven catalog models. In 90 fixed stage-1 races at 120 Hz (six bots,
+the first seven catalog models. Historical qualification in 90 fixed stage-1 races at 120 Hz (six bots,
 three seeds and 15 lineups in each of two independently chosen lineup sets),
 removing generic wall detours from the racing preset changed these totals:
 
@@ -542,7 +572,8 @@ An 18-race regression samples both sets and checks front-pack pace and overall
 completion. The improvement is uneven: some individual lineups get worse, some
 cars are destroyed, and this is not a guarantee of 20-second laps or expert play
 across all stages. Better racing lines and landing/power management remain work.
-That comparison changes only preset composition; physics and individual planners are unchanged.
+That historical comparison changed only preset composition. Current advanced
+presets use contact-activated detours, and retain the same 18-race pace regression.
 
 AI perception now accounts for Java's pitch-inverted heading representation.
 A car with pitch and roll both at 180 degrees can be upright while facing
@@ -592,7 +623,7 @@ prediction and racing-line replacements were not retained because their gains
 on stage 1 did not survive the other track and focused tracking checks.
 
 These scenarios qualify those capabilities, not every combination or track.
-Local obstacle probes are not a navmesh or reachability graph. Passing considers
+The local obstacle graph is not a global navmesh. Passing considers
 the nearest predicted conflict rather than globally optimizing a crowded pack.
 Interception assumes constant target velocity and reachable maximum speed;
 sharp turns or low power can invalidate that estimate. Repair detours do not

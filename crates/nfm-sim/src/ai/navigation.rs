@@ -98,7 +98,8 @@ impl Navigation {
             // proximity radius. Crossing its approach plane still advances the
             // route while in the corridor. After a wide corner we can also
             // reacquire its outgoing leg if already past the approach plane
-            // and facing along that road. Gates are never skipped.
+            // and facing along that road, even after being knocked outside
+            // the corridor. Gates are never skipped.
             let passed = length2 > 1.0
                 && delta[0] * segment[0] + delta[1] * segment[1] >= 0.0
                 && (cross * cross <= f64::from(corridor).powi(2) * length2
@@ -110,7 +111,6 @@ impl Navigation {
                                 pose,
                                 target,
                                 crate::world::position(route[next].position),
-                                corridor,
                             )
                         }));
             if self.route == gate
@@ -141,6 +141,7 @@ impl Navigation {
                 ctx.me.position,
                 ctx.me.speed,
                 config.lookahead_ms,
+                config.corridor_width,
                 [x, z],
             )
         } else {
@@ -205,5 +206,9 @@ mod tests {
         assert_eq!(wide_corner(270., -11000., false), [0, -10000]);
         assert_eq!(wide_corner(90., -9000., false), [0, -10000]);
         assert_eq!(wide_corner(90., -11000., true), [0, -10000]);
+        // A collision can throw us much wider than the authored corridor.
+        // Continue along the outgoing leg instead of returning to the corner.
+        assert_eq!(wide_corner(90., -15000., false), [-10000, -10000]);
+        assert_eq!(wide_corner(90., -15000., true), [0, -10000]);
     }
 }

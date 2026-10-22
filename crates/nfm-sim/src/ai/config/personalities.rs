@@ -1,7 +1,8 @@
 //! Presets compose ordinary goals. No controller knows car IDs or stage numbers.
 use super::{
-    Ambush, Combat, CombatTactic, Controller, Driving, DrivingPolicy, Goal, Maneuver, Profile,
-    Racing, Recovery, Repair, RouteGap, Stability, Stunts, TargetGroup, TargetRule, Traffic,
+    Ambush, Combat, CombatTactic, Controller, Driving, DrivingPolicy, Goal, Maneuver, Obstacles,
+    Profile, Racing, Recovery, Repair, RouteGap, Stability, Stunts, TargetGroup, TargetRule,
+    Traffic,
 };
 impl Profile {
     /// Full racing stack used by the offline challenge's fast racer. This
@@ -36,14 +37,17 @@ impl Profile {
                     maneuvers: vec![Maneuver::RollLeft, Maneuver::RollRight, Maneuver::BackFlip],
                 }),
                 Controller::Drive(Driving {
-                    // The car limits its own speed. Follow the authored route;
-                    // generic wall detours fight its full-speed cornering line.
-                    // Obstacle avoidance remains available for custom profiles.
+                    // Follow the authored route at speed; static solids refine
+                    // blocked segments without treating other cars as walls.
                     cruise_speed: 500,
                     corner_speed: 500,
                     slow_distance: 1200,
                     steering_deadzone: 3,
                     policies: vec![
+                        DrivingPolicy::Obstacles(Obstacles {
+                            contact_only: true,
+                            ..Obstacles::default()
+                        }),
                         DrivingPolicy::Traffic(Traffic {
                             horizon_ms: 1000,
                             ..Traffic::default()

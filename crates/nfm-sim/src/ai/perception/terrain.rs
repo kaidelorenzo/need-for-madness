@@ -1,6 +1,8 @@
 //! Read-only support geometry for AI estimates; never resolves or modifies collisions.
 use crate::race::{LEGACY_UPDATES_PER_SECOND, Track};
 use std::collections::BTreeMap;
+mod path;
+pub(super) use path::detour;
 const CELL: f32 = 2_000.0;
 #[derive(Clone, Copy, Debug, PartialEq, Eq)]
 pub enum SurfaceKind {
