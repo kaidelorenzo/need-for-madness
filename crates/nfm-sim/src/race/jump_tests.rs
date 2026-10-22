@@ -172,3 +172,5 @@ mod contacts;
 mod local;
 mod qualification;
 mod transition;
+
+mod ramp_entry;

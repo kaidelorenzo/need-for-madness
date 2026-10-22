@@ -298,7 +298,7 @@ fn message(
             Color::srgb(1.0, 0.78, 0.12),
         ),
         ResultKey::Victory(Victory::Elimination) => (
-            "VICTORY",
+            "YOU WASTED 'EM!",
             "You are the last car running.".into(),
             Color::srgb(1.0, 0.78, 0.12),
         ),

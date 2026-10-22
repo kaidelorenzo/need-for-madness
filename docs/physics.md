@@ -135,14 +135,14 @@ landing/capsize/destruction timers, power decay, contact stabilization, motion
 heading, and minimum chassis drift advance from elapsed time every tick.
 Chassis alignment uses Java's wheel-compression/velocity rule for every contact
 kind, including ramps, walls, flat ground, and unsupported flight. Candidate
-angles retain Java's narrowing before strongest-pair selection. The separate
-configured-step adapter applies the compression-derived correction directly;
-only the fixed one-degree fallback is scaled by elapsed time. Selection still
-uses the original candidate magnitudes, before adapting the selected fallback.
-The source-step path retains the original arithmetic. This is the protocol 33
-playtesting baseline: different trajectories across rates do not by themselves
-justify additional contact laws or compensation. Gameplay evidence will guide
-further adjustments.
+angles retain Java's narrowing before strongest-pair selection. The configured-step adapter scales both the compression-derived command and
+one-degree fallback by elapsed authored time, after selecting the strongest
+source candidate. Neither command is an exact geometric constraint: Java uses
+wheel compression to request an angular step, without rotating the projected
+wheel points to match it. Applying that complete step six times as often caused
+ordinary ramp entries to overturn at 120 Hz. The source-step path retains its
+original arithmetic. See the [ramp-entry investigation](ramp-entry.md) for the
+reported gameplay failure, the change, and remaining cases.
 The former geometric ramp/wall fitting branch has been removed rather than
 retuned. `legacy_physics/chassis.rs` keeps the mapped Java calculations beside
 reconstruction.
@@ -308,7 +308,7 @@ AI route initialization, recovery anchors/attempts and chained-stunt counts rema
 It no longer serializes a duplicate set of
 airborne wheel positions. The 2,000-tick practice regression fingerprint is updated
 only after review of intentional solver changes; it is currently
-`8730837831342142091` (protocol-44 partial-contact traction and heading sampling).
+`7331219634065885741` (protocol-50 chassis angular-rate conversion).
 The stage-1 recording checks its human-only payload after every tick. AI tests
 compare complete state across GGRS replay and test race completion independently;
 they do not assert original-Java AI equivalence. Existing movement, RNG, damage,

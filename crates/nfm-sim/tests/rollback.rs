@@ -87,10 +87,9 @@ fn canonical_replay_fingerprint() {
     }
     assert_eq!(
         simulation.snapshot().digest(),
-        // Protocol 44 permits horizontal traction during partial support and
-        // samples configured turning demand during flight as well as contact.
-        // Fingerprint v10 encoding is unchanged.
-        8_730_837_831_342_142_091,
+        // Protocol 50 time-scales the complete chassis angular response.
+        // Snapshot encoding is unchanged; the reviewed simulation result changes.
+        7_331_219_634_065_885_741,
         "canonical replay changed"
     );
 }

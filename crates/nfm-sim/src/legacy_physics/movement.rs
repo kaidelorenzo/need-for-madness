@@ -1103,11 +1103,13 @@ impl Mad {
         // ramps, walls, flat ground, and flight. Preserve its narrowing and
         // strongest-pair selection before the separate elapsed-time conversion.
         // https://github.com/catb0t/need-for-madness-source/blob/f0874f99c6630085da1d57a51874f68a712a8908/Mad.java#L1274
-        // Compression corrects this tick's wheel deformation directly. Only
-        // Java's fixed one-degree fallback is a rate; scale that by elapsed time.
+        // Both candidates steer the chassis by an angle per authored update.
+        // The compression heuristic is not an exact positional constraint:
+        // applying its full angle on every short tick over-rotates ramp entries.
+        // Keep Java's candidate calculation and scale the selected angular rate.
         let (pitch, roll) = chassis::source_alignment(body.geometry, self.scy, [x, y, z]);
-        let pitch = step.source_integer(pitch.increment(dt));
-        let roll = step.source_integer(roll.increment(dt));
+        let pitch = step.source_integer(step.angle(pitch));
+        let roll = step.source_integer(step.angle(roll));
         if zyinv {
             self.pzy -= pitch;
         } else {
