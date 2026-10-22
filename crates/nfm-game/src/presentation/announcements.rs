@@ -11,18 +11,21 @@ pub(super) struct Announcements {
     frame: Option<u32>,
     previous: Vec<CarStatus>,
     trick: Option<Notice>,
+    checkpoint: Option<Notice>,
     wasted: VecDeque<Notice>,
 }
 #[derive(Clone, Copy)]
 struct CarStatus {
     wasted: bool,
     awarded: bool,
+    progress: (u8, usize),
 }
 impl CarStatus {
     fn from_car(car: &nfm_sim::race::CarSnapshot) -> Self {
         Self {
             wasted: car.physics.is_destroyed() || car.progress.eliminated_at.is_some(),
             awarded: car.physics.trcnt == 10,
+            progress: (car.progress.completed_laps, car.progress.next_checkpoint),
         }
     }
 }
@@ -40,6 +43,7 @@ impl Notice {
 }
 #[derive(Component)]
 pub(super) enum Line {
+    Checkpoint,
     Trick,
     Wasted,
     LowPower,
@@ -73,6 +77,7 @@ pub(super) fn spawn(commands: &mut Commands) {
         ))
         .with_children(|parent| {
             for (line, color) in [
+                (Line::Checkpoint, Color::srgb(0.4, 1.0, 0.6)),
                 (Line::Trick, Color::srgb(0.4, 0.8, 1.0)),
                 (Line::Wasted, Color::srgb(1.0, 0.5, 0.3)),
                 (Line::LowPower, Color::srgb(1.0, 0.82, 0.2)),
@@ -111,6 +116,17 @@ impl Announcements {
             let status = CarStatus::from_car(car);
             if let Some(old) = self.previous.get(slot) {
                 if slot == local
+                    && status.progress != old.progress
+                    && !status.wasted
+                    && car.progress.finished_at.is_none()
+                    && !snapshot.race.outcome.is_finished()
+                {
+                    self.checkpoint = Some(Notice {
+                        text: "Checkpoint!".into(),
+                        remaining: 2.0,
+                    });
+                }
+                if slot == local
                     && status.awarded
                     && !old.awarded
                     && !status.wasted
@@ -131,10 +147,12 @@ impl Announcements {
         self.frame = Some(snapshot.frame);
     }
     fn elapse(&mut self, seconds: f32) {
-        if let Some(trick) = &mut self.trick {
-            trick.remaining -= seconds;
-            if trick.remaining <= 0.0 {
-                self.trick = None;
+        for notice in [&mut self.trick, &mut self.checkpoint] {
+            if let Some(active) = notice {
+                active.remaining -= seconds;
+                if active.remaining <= 0.0 {
+                    *notice = None;
+                }
             }
         }
         self.wasted.retain_mut(|notice| {
@@ -186,6 +204,10 @@ pub(super) fn update(
         && race.error.is_none();
     for (line, mut text) in &mut lines {
         let value = match line {
+            Line::Checkpoint if !race.is_finished() => notices
+                .checkpoint
+                .as_ref()
+                .map_or_else(String::new, |notice| notice.text.clone()),
             Line::Trick => notices
                 .trick
                 .as_ref()
@@ -199,7 +221,7 @@ pub(super) fn update(
             Line::LowPower if prompt && notices.trick.is_none() => {
                 "Power low, perform a stunt!".into()
             }
-            Line::LowPower => String::new(),
+            Line::Checkpoint | Line::LowPower => String::new(),
         };
         text.set_if_neq(Text::new(value));
     }
@@ -269,6 +291,44 @@ mod tests {
     fn snapshot() -> Snapshot {
         Simulation::from_definition(&RaceDefinition::practice(PlayerCount::new(4).unwrap()))
             .snapshot()
+    }
+
+    #[test]
+    fn checkpoints_announce_once_for_the_local_car_except_the_race_finish() {
+        let mut state = snapshot();
+        let mut notices = Announcements::default();
+        let label = |slot| format!("Driver {slot}");
+        notices.observe(&state, 0, label);
+        state.frame = 1;
+        state.cars[1].progress.next_checkpoint += 1;
+        notices.observe(&state, 0, label);
+        assert!(notices.checkpoint.is_none());
+        state.frame = 2;
+        state.cars[0].progress.next_checkpoint += 1;
+        notices.observe(&state, 0, label);
+        assert_eq!(notices.checkpoint.as_ref().unwrap().text, "Checkpoint!");
+        notices.elapse(1.0);
+        notices.observe(&state, 0, label);
+        assert_eq!(notices.checkpoint.as_ref().unwrap().remaining, 1.0);
+        notices.elapse(1.1);
+        assert!(notices.checkpoint.is_none());
+        state.frame = 1; // Older rollback boundary must not re-announce.
+        notices.observe(&state, 0, label);
+        assert!(notices.checkpoint.is_none());
+        state.frame = 3;
+        state.cars[0].progress.completed_laps += 1;
+        state.cars[0].progress.next_checkpoint = 0;
+        notices.observe(&state, 0, label);
+        assert!(notices.checkpoint.is_some());
+        state.frame = 4;
+        state.race.restart.round += 1;
+        notices.observe(&state, 0, label);
+        assert!(notices.checkpoint.is_none());
+        state.frame = 5;
+        state.cars[0].progress.next_checkpoint += 1;
+        state.cars[0].progress.finished_at = Some(state.frame);
+        notices.observe(&state, 0, label);
+        assert!(notices.checkpoint.is_none());
     }
 
     #[test]

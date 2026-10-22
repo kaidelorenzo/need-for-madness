@@ -120,9 +120,10 @@ controller. Idle stick drift does not switch hints. Both devices remain availabl
 
 A graphical session and Vulkan-capable driver are required for the game.
 The race HUD shows power, damage, and full-power duration bars, navigation,
-position and lap. Landed stunts show their trick names, and brief announcements
-identify wasted opponents. Below 45 power, a grounded car receives a reminder to
-perform a stunt. FPS remains visible. Race results and final standings appear
+position and lap. Cleared checkpoints show a brief “Checkpoint!” announcement
+(except the race finish). Landed stunts show their trick names, and brief
+announcements identify wasted opponents. Below 45 power, a grounded car receives
+a reminder to perform a stunt. FPS remains visible. Race results and final standings appear
 when appropriate. F3 (controller left face button) toggles speed, checkpoint
 progress, restart votes, network information and camera mode. Online
 race details show server RTT or per-peer RTT in casual mode, plus dropped input
