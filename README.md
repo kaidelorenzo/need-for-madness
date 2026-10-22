@@ -89,7 +89,8 @@ the soundtrack; N mutes/unmutes effects. Escape opens the race menu: Resume,
 Request restart, Controls, Settings, or Return to main menu (plus Return group to
 lobby for hosts). Arrows, D-pad or left stick select buttons; Enter, Space,
 the bottom face button or a mouse click confirms;
-Escape backs out or resumes. Offline races pause simulation, countdown and sound
+After the race finishes, Enter or the bottom face button returns directly to
+the main menu. Escape backs out or resumes. Offline races pause simulation, countdown and sound
 effects; online races continue with your driving input released. Escape cancels race
 startup; Escape on the main menu quits. `V` cycles camera views;
 hold `Z` / `X` to look left / right toward the rear in chase view.

@@ -84,6 +84,14 @@ pub(crate) fn update(
         }
         return;
     };
+    if race.is_finished()
+        && !ui.is_open()
+        && (keys.just_pressed(KeyCode::Enter) || controller.just_pressed(GamepadButton::South))
+    {
+        time.unpause();
+        phase.set(RacePhase::Menu);
+        return;
+    }
     if toggle {
         ui.page = if ui.is_open() {
             PausePage::Closed
@@ -194,6 +202,26 @@ mod tests {
             NextState::Unchanged
         ));
     }
+    #[test]
+    fn enter_returns_to_the_menu_only_after_the_race_finishes() {
+        let mut world = world();
+        press(&mut world, KeyCode::Enter);
+        assert!(matches!(
+            world.resource::<NextState<RacePhase>>(),
+            NextState::Unchanged
+        ));
+        world.resource_mut::<Race>().current.race.outcome = nfm_sim::race::Outcome::Won {
+            player: nfm_sim::race::PlayerId(0),
+            by: nfm_sim::race::Victory::Race,
+        };
+        press(&mut world, KeyCode::Enter);
+        assert!(matches!(
+            world.resource::<NextState<RacePhase>>(),
+            NextState::Pending(RacePhase::Menu)
+        ));
+        assert!(!world.resource::<RaceUi>().is_open());
+    }
+
     #[test]
     fn restart_and_return_to_menu_are_explicit_choices() {
         let mut world = world();

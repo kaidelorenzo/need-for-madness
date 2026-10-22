@@ -180,6 +180,7 @@ pub(super) fn animate(
     race: Res<Race>,
     roster: Option<Res<RaceSettings>>,
     time: Res<Time>,
+    prompts: Res<crate::input::Prompts>,
     mut overlays: OverlayQuery,
     mut titles: TitleQuery,
     mut details: DetailQuery,
@@ -213,8 +214,20 @@ pub(super) fn animate(
             .message()
             .expect("visible result has a message");
         title.0 = message.title.into();
-        detail.0.clone_from(&message.detail);
     }
+    let message = overlay
+        .state
+        .message()
+        .expect("visible result has a message");
+    detail.set_if_neq(Text::new(if snapshot.race.outcome.is_finished() {
+        format!(
+            "{}\n{}: return to main menu",
+            message.detail,
+            prompts.select()
+        )
+    } else {
+        message.detail.clone()
+    }));
     overlay.elapsed += time.delta_secs().min(0.05);
     let fade = smoothstep((overlay.elapsed / 0.35).clamp(0.0, 1.0));
     let accent = overlay

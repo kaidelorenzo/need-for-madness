@@ -9,7 +9,9 @@ use super::{
 use bevy::{
     ecs::system::SystemParam,
     input::{ButtonState, keyboard::KeyboardInput},
-    input_focus::directional_navigation::DirectionalNavigation,
+    input_focus::{
+        FocusCause, directional_navigation::DirectionalNavigation, tab_navigation::TabIndex,
+    },
     math::CompassOctant,
     prelude::*,
 };
@@ -58,7 +60,7 @@ pub(super) fn read(
         Res<crate::race::RaceUi>,
     ),
     mut network: Option<ResMut<NetworkMenu>>,
-    mut widgets: (Query<(Entity, &Control)>, DirectionalNavigation),
+    mut widgets: (Query<(Entity, &Control, &TabIndex)>, DirectionalNavigation),
     mut writers: (MessageWriter<Action>, MessageWriter<Press>),
     mut events: MessageReader<KeyboardInput>,
     mut repeat: Local<Repeats>,
@@ -78,7 +80,7 @@ pub(super) fn read(
             .focus
             .get()
             .and_then(|e| widgets.0.get(e).ok())
-            .is_some_and(|(_, control)| control.intent == Intent::Entry);
+            .is_some_and(|(_, control, _)| control.intent == Intent::Entry);
     let browsing = !panel.open
         && campaigns.reset.is_none()
         && page
@@ -136,6 +138,7 @@ pub(super) fn read(
         focus_taps,
         &mut repeat.focus,
         &mut widgets.1,
+        focus_endpoints(&widgets.0),
     );
     browse(
         &devices,
@@ -149,7 +152,7 @@ pub(super) fn read(
     if keys.just_pressed(KeyCode::Escape) || pad.just_pressed(GamepadButton::East) {
         // Race controls already handle Escape before Update.
         if (page.is_some() || panel.open)
-            && let Some((entity, _)) = widgets.0.iter().find(|(_, control)| control.back)
+            && let Some((entity, _, _)) = widgets.0.iter().find(|(_, control, _)| control.back)
         {
             writers.1.write(Press(entity));
         }
@@ -161,12 +164,24 @@ pub(super) fn read(
         writers.1.write(Press(entity));
     }
 }
+fn focus_endpoints(controls: &Query<(Entity, &Control, &TabIndex)>) -> [Option<Entity>; 2] {
+    let enabled = || controls.iter().filter(|(_, control, _)| control.enabled);
+    [
+        enabled()
+            .max_by_key(|(_, _, index)| index.0)
+            .map(|(entity, _, _)| entity),
+        enabled()
+            .min_by_key(|(_, _, index)| index.0)
+            .map(|(entity, _, _)| entity),
+    ]
+}
 fn navigate(
     devices: &Devices,
     editing: bool,
     mut focus_taps: [usize; 2],
     repeat: &mut SelectionRepeat,
     navigation: &mut DirectionalNavigation,
+    endpoints: [Option<Entity>; 2],
 ) {
     let keys = &devices.keys;
     let pad = &devices.controller;
@@ -207,19 +222,29 @@ fn navigate(
     let count = repeat.advance(direction, focus_taps != [0, 0], devices.time.delta_secs());
     for (i, taps) in focus_taps.into_iter().enumerate() {
         for _ in 0..taps {
-            let _ = navigation.navigate(if i == 0 {
-                CompassOctant::North
-            } else {
-                CompassOctant::South
-            });
+            move_focus(navigation, i, endpoints);
         }
     }
     for _ in 0..count {
-        let _ = navigation.navigate(if direction < 0 {
-            CompassOctant::North
-        } else {
-            CompassOctant::South
-        });
+        move_focus(navigation, usize::from(direction >= 0), endpoints);
+    }
+}
+fn move_focus(
+    navigation: &mut DirectionalNavigation,
+    direction: usize,
+    endpoints: [Option<Entity>; 2],
+) {
+    let octant = if direction == 0 {
+        CompassOctant::North
+    } else {
+        CompassOctant::South
+    };
+    // Clicking the background clears Bevy's focus. Directional navigation needs
+    // a starting node again; a stationary pointer must not prevent reacquisition.
+    if navigation.navigate(octant).is_err()
+        && let Some(entity) = endpoints[direction]
+    {
+        navigation.focus.set(entity, FocusCause::Navigated);
     }
 }
 fn browse(

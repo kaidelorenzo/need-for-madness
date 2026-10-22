@@ -401,6 +401,33 @@ fn controller_can_browse_choose_a_car_and_start_without_keyboard_input() {
 }
 
 #[test]
+fn keyboard_navigation_reacquires_focus_after_clicking_the_background() {
+    use bevy::input_focus::{AcquireFocus, InputFocus};
+    let mut app = home_app();
+    let window = app.world_mut().spawn(Window::default()).id();
+    let background = app.world_mut().spawn(ChildOf(window)).id();
+    app.world_mut().trigger(AcquireFocus {
+        focused_entity: background,
+        window,
+    });
+    app.update();
+    assert_eq!(app.world().resource::<InputFocus>().get(), None);
+    settings_key(&mut app, KeyCode::ArrowDown);
+    let first = app.world().resource::<InputFocus>().get().unwrap();
+    assert!(
+        app.world()
+            .get::<navigation::Control>(first)
+            .unwrap()
+            .enabled
+    );
+    settings_key(&mut app, KeyCode::ArrowDown);
+    let next = app.world().resource::<InputFocus>().get().unwrap();
+    assert_ne!(first, next);
+    settings_key(&mut app, KeyCode::Enter);
+    assert_eq!(*app.world().resource::<Page>(), Page::Multiplayer);
+}
+
+#[test]
 fn device_hints_change_in_place_without_replacing_buttons_or_focus() {
     use bevy::input::gamepad::{RawGamepadButtonChangedEvent, RawGamepadEvent};
     use navigation::Intent;

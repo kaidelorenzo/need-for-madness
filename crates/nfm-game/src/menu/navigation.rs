@@ -66,7 +66,7 @@ struct Root;
 pub(super) struct Control {
     pub intent: Intent,
     view: View,
-    enabled: bool,
+    pub enabled: bool,
     pub back: bool,
 }
 #[derive(Message)]
