@@ -117,7 +117,8 @@ fn spawn(mut commands: Commands) {
             right: px(28),
             top: px(72),
             bottom: px(16),
-            width: px(280),
+            // Leave room for activation hints without wrapping the focused label.
+            width: px(340),
             flex_direction: FlexDirection::Column,
             row_gap: px(4),
             ..default()
