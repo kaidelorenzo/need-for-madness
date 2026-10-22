@@ -16,7 +16,7 @@ fn host_distributes_all_settings_and_waits_for_loaded_guests_before_udp_handoff(
     let humans = PlayerCount::new(3).unwrap();
     let options = options();
     let definition = options.load(humans).unwrap();
-    let bytes = Manifest::from_options(&options, humans)
+    let bytes = Manifest::pack(&options, humans, options.directory.as_deref())
         .unwrap()
         .encode()
         .unwrap();
@@ -49,7 +49,7 @@ fn host_distributes_all_settings_and_waits_for_loaded_guests_before_udp_handoff(
     for guest in &setups[1..] {
         let received = Manifest::decode(guest.manifest().unwrap(), guest.players().unwrap())
             .unwrap()
-            .local_options(None)
+            .local_options()
             .unwrap();
         assert_eq!(received, options);
         assert_eq!(

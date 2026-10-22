@@ -273,8 +273,8 @@ impl Control<'_> {
             .iter()
             .position(|m| m.id == launch.local)
             .ok_or("missing local player")?;
-        let options = nfm_content::manifest::Manifest::decode(&launch.manifest, humans)?
-            .local_options(self.launch.assets.clone())?;
+        let options =
+            nfm_content::manifest::Manifest::decode(&launch.manifest, humans)?.local_options()?;
         Self::start_preview(page, commands, LaunchPlan(options, humans, local));
         Ok(())
     }

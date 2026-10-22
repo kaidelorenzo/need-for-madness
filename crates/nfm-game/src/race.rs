@@ -370,10 +370,11 @@ mod tests {
         };
         let players = PlayerCount::new(2).unwrap();
         let definition = options.load(players).unwrap();
-        let manifest = nfm_content::manifest::Manifest::from_options(&options, players)
-            .unwrap()
-            .encode()
-            .unwrap();
+        let manifest =
+            nfm_content::manifest::Manifest::pack(&options, players, options.directory.as_deref())
+                .unwrap()
+                .encode()
+                .unwrap();
         let [host_socket, guest_socket] = sockets;
         let host = Setup::host_with_socket(
             host_socket,

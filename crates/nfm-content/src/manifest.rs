@@ -70,15 +70,10 @@ struct Package {
 }
 
 impl Manifest {
-    /// # Errors
-    /// Rejects nonportable selections and invalid settings for the human roster.
-    pub fn from_options(options: &RaceOptions, humans: PlayerCount) -> Result<Self, Error> {
-        Self::from_selection(options, humans, options.directory.as_deref())
-    }
     /// Encode a selection whose local asset root is owned separately by the application.
     /// # Errors
     /// Rejects invalid settings or nonportable asset paths.
-    pub fn from_selection(
+    fn from_selection(
         options: &RaceOptions,
         humans: PlayerCount,
         assets: Option<&Path>,
@@ -104,12 +99,7 @@ impl Manifest {
     /// # Errors
     /// Rejects settings larger than the bounded transfer budget or invalid TOML values.
     pub fn encode(&self) -> Result<Vec<u8>, Error> {
-        let bytes = if self.sources.is_empty() {
-            toml::to_string(&self.race)?
-        } else {
-            toml::to_string(self)?
-        }
-        .into_bytes();
+        let bytes = toml::to_string(self)?.into_bytes();
         if bytes.len() > MAX_BYTES {
             return Err(Error::Invalid("manifest exceeds 32 MiB"));
         }
@@ -123,42 +113,34 @@ impl Manifest {
         }
         let text =
             std::str::from_utf8(bytes).map_err(|_| Error::Invalid("manifest must be UTF-8"))?;
-        let manifest = match toml::from_str::<Package>(text) {
-            Ok(package) => Self {
-                race: package.race,
-                sources: package.sources,
-                audio: package.audio,
-            },
-            Err(_) => Self {
-                race: toml::from_str(text)?,
-                sources: std::collections::BTreeMap::default(),
-                audio: std::collections::BTreeMap::default(),
-            },
+        let package: Package = toml::from_str(text)?;
+        let manifest = Self {
+            race: package.race,
+            sources: package.sources,
+            audio: package.audio,
         };
         manifest.validate(humans)?;
+        if manifest.custom() && manifest.sources.is_empty() {
+            return Err(Error::Invalid("custom content must be bundled"));
+        }
         Ok(manifest)
     }
-    /// Apply the client's own asset root; a server never chooses a local filesystem root.
+    /// Resolve bundled selections in the application-owned content cache.
     /// # Errors
-    /// Reports cache I/O failures for bundles; metadata-only custom keys need an asset root.
-    pub fn local_options(&self, assets: Option<PathBuf>) -> Result<RaceOptions, Error> {
-        let custom = (self.race.stage != "practice" && self.race.stage.parse::<u8>().is_err())
+    /// Reports cache I/O failures. Custom content is always supplied by the host.
+    pub fn local_options(&self) -> Result<RaceOptions, Error> {
+        if !self.sources.is_empty() {
+            return self.materialize_in(&crate::user_data::cache_dir()?);
+        }
+        Ok(self.race.clone())
+    }
+    fn custom(&self) -> bool {
+        (self.race.stage != "practice" && self.race.stage.parse::<u8>().is_err())
             || self
                 .race
                 .cars
                 .iter()
-                .any(|car| !CAR_NAMES.contains(&car.as_str()));
-        if !self.sources.is_empty() {
-            return self.materialize_in(&crate::user_data::cache_dir()?);
-        }
-        if custom && assets.is_none() {
-            return Err(Error::Invalid(
-                "custom content requires a local race.assets directory",
-            ));
-        }
-        let mut options = self.race.clone();
-        options.directory = assets;
-        Ok(options)
+                .any(|car| !CAR_NAMES.contains(&car.as_str()))
     }
     /// Materialize a received package in an application-owned cache root.
     /// # Errors
@@ -223,12 +205,7 @@ impl Manifest {
         cars: &std::collections::BTreeMap<String, String>,
     ) -> Result<Self, Error> {
         let mut manifest = Self::from_selection(options, humans, assets)?;
-        let custom = options.stage != "practice" && options.stage.parse::<u8>().is_err()
-            || options
-                .cars
-                .iter()
-                .any(|name| !CAR_NAMES.contains(&name.as_str()));
-        if assets.is_none() && !custom {
+        if assets.is_none() && !manifest.custom() {
             return Ok(manifest);
         }
         // Include the model library: custom stages may reference any original

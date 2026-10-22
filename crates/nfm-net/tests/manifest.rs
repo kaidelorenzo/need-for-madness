@@ -317,7 +317,7 @@ fn joining_clients_load_server_settings_before_ready_and_converge_on_both_routes
             ..RaceOptions::default()
         };
         let expected = options.load(humans).unwrap();
-        let bytes = Manifest::from_options(&options, humans)
+        let bytes = Manifest::pack(&options, humans, options.directory.as_deref())
             .unwrap()
             .encode()
             .unwrap();
@@ -358,7 +358,7 @@ fn joining_clients_load_server_settings_before_ready_and_converge_on_both_routes
             let selected =
                 Manifest::decode(client.manifest().unwrap(), client.config().unwrap().players)
                     .unwrap()
-                    .local_options(None)
+                    .local_options()
                     .unwrap();
             assert_eq!(selected, options);
             client

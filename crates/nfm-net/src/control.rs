@@ -206,6 +206,7 @@ mod tests {
         for (version, size) in [
             (crate::protocol::VERSION, MAX_FRAME + 1),
             (crate::protocol::VERSION - 1, 100),
+            (crate::protocol::VERSION + 1, 100),
         ] {
             let (mut stream, mut channel) = pair();
             let mut header = MAGIC.to_vec();

@@ -72,7 +72,7 @@ fn authoritative_roster_collects_choices_before_loading_and_runs_both_routes() {
         server
             .publish_content(
                 (*expected).clone(),
-                Manifest::from_options(&selected, humans)
+                Manifest::pack(&selected, humans, selected.directory.as_deref())
                     .unwrap()
                     .encode()
                     .unwrap(),
@@ -85,7 +85,7 @@ fn authoritative_roster_collects_choices_before_loading_and_runs_both_routes() {
         for (client, choice) in clients.iter_mut().zip(&choices) {
             let received = Manifest::decode(client.manifest().unwrap(), humans)
                 .unwrap()
-                .local_options(None)
+                .local_options()
                 .unwrap();
             let slot = usize::from(client.player().unwrap());
             assert_eq!(
@@ -142,7 +142,7 @@ fn casual_host_collects_three_players_and_hands_off_the_final_roster() {
     assert!(setups.iter().all(|setup| setup.manifest().is_none()));
     let selected = options().with_players(&players).unwrap();
     let definition = selected.load(humans).unwrap();
-    let bytes = Manifest::from_options(&selected, humans)
+    let bytes = Manifest::pack(&selected, humans, selected.directory.as_deref())
         .unwrap()
         .encode()
         .unwrap();
@@ -163,7 +163,7 @@ fn casual_host_collects_three_players_and_hands_off_the_final_roster() {
             {
                 let received = Manifest::decode(bytes, humans)
                     .unwrap()
-                    .local_options(None)
+                    .local_options()
                     .unwrap();
                 let player = setup.player().unwrap();
                 assert_eq!(

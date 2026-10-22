@@ -371,7 +371,7 @@ pub(super) fn poll(
                     &launch.manifest,
                     launch.view.players()?,
                 )?
-                .local_options(None)?;
+                .local_options()?;
                 library.install_received(&options)?;
                 selection.stage = library
                     .stages

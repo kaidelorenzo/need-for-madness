@@ -30,13 +30,13 @@ fn portable_settings_preserve_all_race_choices_and_content_hash() {
         repair_limit: RepairLimit::Limited(2),
         directory: None,
     };
-    let encoded = Manifest::from_options(&options, humans)
+    let encoded = Manifest::pack(&options, humans, options.directory.as_deref())
         .unwrap()
         .encode()
         .unwrap();
     let received = Manifest::decode(&encoded, humans)
         .unwrap()
-        .local_options(None)
+        .local_options()
         .unwrap();
     assert_eq!(received, options);
     assert_eq!(
@@ -45,35 +45,29 @@ fn portable_settings_preserve_all_race_choices_and_content_hash() {
     );
     let mut invalid = options;
     invalid.grid.pop();
-    assert!(Manifest::from_options(&invalid, humans).is_err());
+    assert!(Manifest::pack(&invalid, humans, invalid.directory.as_deref()).is_err());
     assert!(invalid.load(humans).is_err());
 }
 #[test]
-fn host_paths_are_replaced_with_portable_keys_and_client_owned_roots() {
+fn manifests_require_the_current_package_shape_and_bundle_custom_content() {
     let humans = PlayerCount::new(1).unwrap();
-    let root = std::env::temp_dir().join("nfm-manifest-host");
-    let local_root = std::env::temp_dir().join("nfm-manifest-client");
-    let options = RaceOptions {
-        directory: Some(root.clone()),
-        stage: root.join("custom/track.txt").to_str().unwrap().into(),
-        cars: vec![root.join("custom/car.rad").to_str().unwrap().into()],
-        ..RaceOptions::default()
-    };
-    let bytes = Manifest::from_options(&options, humans)
+    let options = RaceOptions::default();
+    let encoded = Manifest::pack(&options, humans, None)
         .unwrap()
         .encode()
         .unwrap();
-    assert!(
-        !std::str::from_utf8(&bytes)
-            .unwrap()
-            .contains("nfm-manifest-host")
-    );
-    let decoded = Manifest::decode(&bytes, humans).unwrap();
-    assert!(decoded.local_options(None).is_err());
-    let local = decoded.local_options(Some(local_root.clone())).unwrap();
-    assert_eq!(local.stage, "custom/track.txt");
-    assert_eq!(local.cars, ["custom/car.rad"]);
-    assert_eq!(local.directory, Some(local_root));
+    let package: toml::Value = toml::from_str(std::str::from_utf8(&encoded).unwrap()).unwrap();
+    assert!(package.get("race").is_some());
+    assert!(package["sources"].as_table().unwrap().is_empty());
+    for text in [
+        toml::to_string(&options).unwrap(),
+        "[race]\nstage = '1'".into(),
+        "[race]\nstage = 'tracks/custom.txt'\n[sources]".into(),
+        "[race]\ncars = ['cars/custom.rad']\n[sources]".into(),
+        "old_format = true\n[race]\n[sources]".into(),
+    ] {
+        assert!(Manifest::decode(text.as_bytes(), humans).is_err(), "{text}");
+    }
 }
 #[test]
 fn invalid_remote_settings_are_rejected_before_content_io() {
@@ -97,7 +91,7 @@ fn invalid_remote_settings_are_rejected_before_content_io() {
         "unknown = true",
     ] {
         assert!(
-            Manifest::decode(source.as_bytes(), humans).is_err(),
+            Manifest::decode(format!("[race]\n{source}\n[sources]").as_bytes(), humans).is_err(),
             "{source}"
         );
     }
@@ -152,6 +146,11 @@ fn custom_bundle_loads_identically_without_the_hosts_files() {
         .encode()
         .unwrap();
     assert!(bytes.len() < nfm_content::manifest::MAX_BYTES);
+    assert!(
+        !std::str::from_utf8(&bytes)
+            .unwrap()
+            .contains(host.path().to_str().unwrap())
+    );
     drop(host);
     let cache = tempfile::tempdir().unwrap();
     let remote = Manifest::decode(&bytes, humans)

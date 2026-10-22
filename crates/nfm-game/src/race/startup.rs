@@ -73,7 +73,7 @@ pub(super) fn begin(
         let result = (|| -> Result<(), Box<dyn Error>> {
             let humans = lobby.view.players()?;
             let mut options = nfm_content::manifest::Manifest::decode(&lobby.manifest, humans)?
-                .local_options(launch.assets.clone())?;
+                .local_options()?;
             let paths = SelectionPaths::from_manifest(&options);
             options.directory = None;
             commands.insert_resource(RaceAssets::request(&assets, &paths));
@@ -212,7 +212,7 @@ fn receive(
             None,
         )
     };
-    let mut options = manifest.local_options(launch.assets.clone())?;
+    let mut options = manifest.local_options()?;
     let paths = SelectionPaths::from_manifest(&options);
     options.directory = None;
     commands.insert_resource(RaceSettings { options, humans });

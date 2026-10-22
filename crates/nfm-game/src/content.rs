@@ -688,13 +688,13 @@ mod tests {
         use nfm_net::{config::MatchConfig, server::Server};
         let humans = PlayerCount::new(1).unwrap();
         let expected = host.load(humans).unwrap();
-        let bytes = Manifest::from_options(host, humans)
+        let bytes = Manifest::pack(host, humans, host.directory.as_deref())
             .unwrap()
             .encode()
             .unwrap();
         let mut adopted = Manifest::decode(&bytes, humans)
             .unwrap()
-            .local_options(host.directory.clone())
+            .local_options()
             .unwrap();
         adopted.directory = None;
         let mut server = Server::bind(
@@ -853,10 +853,14 @@ mod tests {
         let definition = options
             .load(nfm_sim::roster::PlayerCount::new(2).unwrap())
             .unwrap();
-        let bytes = nfm_content::manifest::Manifest::from_options(&options, definition.humans())
-            .unwrap()
-            .encode()
-            .unwrap();
+        let bytes = nfm_content::manifest::Manifest::pack(
+            &options,
+            definition.humans(),
+            options.directory.as_deref(),
+        )
+        .unwrap()
+        .encode()
+        .unwrap();
         let mut server = nfm_net::server::Server::bind(
             "127.0.0.1:0".parse().unwrap(),
             900,

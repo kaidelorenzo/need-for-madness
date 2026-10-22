@@ -175,6 +175,13 @@ Bevy registers cache readers before startup and resolves immutable per-package
 asset paths, including object model dependencies and built-in car handling.
 [Custom content](custom-content.md) documents the limits and supported formats.
 
+During development, only the current wire protocol and file schemas are supported.
+There are no old-version decoders, schema migrations or deprecated field aliases.
+UDP and TCP require the exact current protocol version. Every manifest uses the
+same package envelope; custom selections include their sources and use the
+receiver's content cache. Config defaults remain conveniences for optional settings,
+not a promise to support older schemas.
+
 After selection, the immutable `RaceSettings` resource owns gameplay choices and
 the agreed human count; it contains no local asset root. Audio reads its stage
 and car names directly. Startup does not overwrite launch configuration, and the
@@ -590,7 +597,7 @@ view.
 
 ## UDP protocol
 
-`NFMR`, protocol version 43, precedes a Serde/Postcard payload. Discovery establishes
+`NFMR`, protocol version 46, precedes a Serde/Postcard payload. Discovery establishes
 content agreement, stable player slots, peer nonces, and endpoints. `Ggrs` packets
 carry addressed opaque message fragments. Authoritative `Inputs` proposals,
 `Receipt` decisions and `Clock` reports surround the canonical server stream.

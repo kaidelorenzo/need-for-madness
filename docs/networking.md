@@ -81,7 +81,7 @@ application is dropped.
 
 TCP framing lives in `control`, shared with configured casual setup. Lobby and
 configured-setup channels have distinct magic tags and the common network version
-(45), bounded frames, per-poll I/O budgets and coalesced state updates. Heartbeats
+(46), bounded frames, per-poll I/O budgets and coalesced state updates. Heartbeats
 keep waiting rooms alive; an unresponsive established connection times out after
 15 seconds. Failed or disconnected guests are removed from open rooms; a host
 failure is shown locally so the player can leave and retry.
@@ -195,8 +195,10 @@ per-poll discovery budget. No host asset roots are sent: custom paths become
 portable keys materialized in the client's own content-addressed cache. Absolute
 paths, traversal, invalid hashes, unsupported file types, invalid roster/rules and
 unknown fields are rejected before asset I/O. Receiving clients need no matching
-local asset installation. Legacy settings-only manifests can still resolve keys
-against an explicitly configured local asset root.
+local asset installation. Manifests always use one package shape: a `race`
+section, a `sources` map (empty for embedded content), and optional bundled audio.
+Bare settings manifests and custom selections without bundled sources are rejected;
+receivers never resolve host selections against a separate local asset root.
 
 Receiving settings is not readiness. Only after loading the selected content and
 matching its fingerprint does the client send `Ready`; all configured humans must
@@ -347,7 +349,7 @@ match authoritative after the server disappears. Direct endpoints must be
 reachable; ICE/STUN/TURN and automatic relay fallback are not implemented.
 Nonces correlate cooperative peers; they are not cryptographic authentication.
 
-Protocol **45** uses an `NFMR`/version envelope and Serde/Postcard packets.
+Protocol **46** uses an `NFMR`/version envelope and Serde/Postcard packets.
 Discovery uses `Hello`, `Welcome`, `Ready`, `PeerQuery`, and `PeerInfo`;
 `ManifestRequest` and `ManifestPart` transfer server settings before readiness.
 `Inputs` carries at most 32 samples; `Receipt` acknowledges an individual record;
