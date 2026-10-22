@@ -101,3 +101,43 @@ update path: Java latches aerial trick mode, and the held up input then rotates
 the car even after the trick button is released. This must be distinguished from
 uncommanded ramp overrotation; a flip following a trick press alone does not
 establish a port defect. The throttle-only reproduction above needs no trick input.
+
+
+## Full-landing and instantaneous-rotation investigation
+
+The original diagnostics stopped at z=14000. Some full-speed jumps had not
+landed there. The broad and trick-transition reports now continue to z=20000
+(or six seconds), recording sign-invariant quaternion rotation between ticks.
+They distinguish the source's explicit 180-degree self-righting action from
+ordinary chassis rotation, and do not confuse Euler angle wraps with a snap.
+
+With the unchanged contact/alignment solver, the expanded 18,432-approach
+matrix records 155 overturns, including 147 whose 21 Hz and source-step
+comparisons remain upright. There are no non-recovery single-tick rotations
+above 90 degrees; the largest rendered orientation change is about 40.6 degrees.
+Sixty explicit self-righting events occur after capsizing. Trick-transition
+reports likewise show no unexplained single-tick 180-degree rotation. These
+results identify a fast landing instability, not proof that the separately
+reported instantaneous takeoff/trick-button failure has been reproduced.
+
+The known Tornado case is stable through takeoff and flight. On landing, three
+wheels rebound while the fourth retains downward velocity. Compression-driven
+pitch/roll grows rapidly as that corner remains unsupported. The eventual
+literal 180-degree recovery must not be mistaken for the initiating failure.
+The interaction of contact projection, wheel velocity signs and reconstructed
+chassis orientation still needs isolation before changing its response.
+
+Disposable experiments were rejected: source-only horizontal traction, a
+starting-orientation reconstruction offset, and releasing separating wheels
+from the flat contact skin moved failures between cases without resolving the
+instability. Scaling the slope penetration kick by elapsed time made the matrix
+worse. Separating pre-contact angular commands from the contact delta also made
+stability substantially worse. None of these changes is in the gameplay solver.
+No phase-specific multiplier, rotation clamp or fitted endpoint is introduced.
+
+One independent timer defect is fixed in protocol 52 / content namespace v14:
+returning upright now clears fractional `capsized_time` even when its integer
+`capcnt` mirror is zero. A regression fails with the old guard at 60 Hz and
+checks reset and continuous self-righting delay at 20–240 Hz. The error retained
+less than one authored update; it does **not** explain the principal ramp flip.
+The broader landing/roll instability remains unresolved.

@@ -20,6 +20,8 @@ struct Entry {
     overturned: bool,
     backwards: bool,
     exit_z: f32,
+    max_rotation_step: f64,
+    self_rights: u32,
 }
 
 fn drive(definition: &RaceDefinition, speed: f32, phase: f32, x: f32, source: bool) -> Entry {
@@ -34,9 +36,30 @@ fn drive_heading(
     yaw: f32,
     source: bool,
 ) -> Entry {
-    drive_controlled(definition, speed, phase, x, yaw, source, None)
+    drive_controlled(
+        definition,
+        speed,
+        phase,
+        x,
+        yaw,
+        source,
+        EntryControls::default(),
+    )
 }
 
+#[derive(Clone, Copy)]
+struct EntryControls {
+    trick: Option<(f32, f32)>,
+    finish_z: f32,
+}
+impl Default for EntryControls {
+    fn default() -> Self {
+        Self {
+            trick: None,
+            finish_z: 14000.0,
+        }
+    }
+}
 fn drive_controlled(
     definition: &RaceDefinition,
     speed: f32,
@@ -44,7 +67,7 @@ fn drive_controlled(
     x: f32,
     yaw: f32,
     source: bool,
-    trick: Option<(f32, f32)>,
+    controls: EntryControls,
 ) -> Entry {
     let mut simulation = Simulation::from_definition(definition);
     let entity = simulation.entities[0];
@@ -73,11 +96,17 @@ fn drive_controlled(
         overturned: false,
         backwards: false,
         exit_z: 5000.0 + phase,
+        max_rotation_step: 0.0,
+        self_rights: 0,
     };
     let mut started = None;
+    let mut previous_roll = 0.0;
+    let mut previous_recovery_time = 0.0;
+    let mut previous_rotation =
+        orientation(simulation.snapshot().cars[0].continuous_world_angles());
     for tick in 0..definition.tick_hz() * 6 {
         let mut bits = Input::UP;
-        if let Some((z, seconds)) = trick {
+        if let Some((z, seconds)) = controls.trick {
             if result.exit_z >= z && started.is_none() {
                 started = Some(tick);
             }
@@ -95,8 +124,31 @@ fn drive_controlled(
         }
         let state = simulation.snapshot();
         let car = &state.cars[0];
+        let rotation = orientation(car.continuous_world_angles());
+        let dot = rotation
+            .iter()
+            .zip(previous_rotation)
+            .map(|(a, b)| a * b)
+            .sum::<f64>()
+            .abs()
+            .clamp(0.0, 1.0);
+        let roll_change = (car.physics.pxy - previous_roll + 180.0).rem_euclid(360.0) - 180.0;
+        let self_righted = previous_recovery_time > 0.0
+            && car.integration.capsized_time == 0.0
+            && roll_change.abs() > 150.0
+            && car.physics.speed == 0.0;
+        if self_righted {
+            result.self_rights += 1;
+        } else {
+            result.max_rotation_step = result
+                .max_rotation_step
+                .max((2.0 * libm::acos(dot)).to_degrees());
+        }
+        previous_roll = car.physics.pxy;
+        previous_recovery_time = car.integration.capsized_time;
+        previous_rotation = rotation;
         let pitch = (car.physics.pzy + 180.0).rem_euclid(360.0) - 180.0;
-        if car.body.z > 6500.0 && car.body.z < 14_000.0 {
+        if car.body.z > 6500.0 && car.body.z < controls.finish_z {
             let roll = (car.physics.pxy + 180.0).rem_euclid(360.0) - 180.0;
             result.roll = result.roll.max(roll.abs());
             result.pitch = result.pitch.max(pitch.abs());
@@ -104,7 +156,7 @@ fn drive_controlled(
             result.backwards |= car.body.z < result.exit_z;
         }
         result.exit_z = car.body.z;
-        if result.exit_z > 14_000.0 {
+        if result.exit_z > controls.finish_z {
             break;
         }
     }
@@ -294,6 +346,9 @@ fn report_oblique_ramp_entries() {
     let mut failures = 0;
     let mut high_rate_only = 0;
     let mut approaches = 0;
+    let mut snaps = 0;
+    let mut self_rights = 0;
+    let mut max_rotation_step = 0.0_f64;
     for id in [26, 27, 28, 29, 32, 34, 35, 52] {
         let track = ramp_track(id);
         for slot in 0..16 {
@@ -312,17 +367,40 @@ fn report_oblique_ramp_entries() {
                     for yaw in [-6.0, 0.0, 6.0] {
                         for speed in [0.0, 100.0, 200.0, car.spec().swits[2] as f32] {
                             approaches += 1;
-                            let entry = drive_heading(&definition, speed, phase, x, yaw, false);
+                            let controls = EntryControls {
+                                finish_z: 20000.0,
+                                ..EntryControls::default()
+                            };
+                            let entry = drive_controlled(
+                                &definition,
+                                speed,
+                                phase,
+                                x,
+                                yaw,
+                                false,
+                                controls,
+                            );
+                            self_rights += entry.self_rights;
+                            max_rotation_step = max_rotation_step.max(entry.max_rotation_step);
+                            if entry.max_rotation_step > 90.0 {
+                                snaps += 1;
+                                if snaps <= 8 {
+                                    println!(
+                                        "SNAP id={id} car={name} x={x} phase={phase} yaw={yaw} speed={speed} {entry:?}"
+                                    );
+                                }
+                            }
                             if entry.overturned {
                                 failures += 1;
-                                let low = drive_heading(&low, speed, phase, x, yaw, false);
+                                let low_result =
+                                    drive_controlled(&low, speed, phase, x, yaw, false, controls);
                                 let original =
-                                    drive_heading(&definition, speed, phase, x, yaw, true);
-                                if !low.overturned && !original.overturned {
+                                    drive_controlled(&low, speed, phase, x, yaw, true, controls);
+                                if !low_result.overturned && !original.overturned {
                                     high_rate_only += 1;
                                     if high_rate_only <= 24 {
                                         println!(
-                                            "HIGH_ONLY id={id} car={name} x={x} phase={phase} yaw={yaw} speed={speed} {entry:?}; low {low:?}; source {original:?}"
+                                            "HIGH_ONLY id={id} car={name} x={x} phase={phase} yaw={yaw} speed={speed} {entry:?}; low {low_result:?}; source {original:?}"
                                         );
                                     }
                                 }
@@ -334,7 +412,7 @@ fn report_oblique_ramp_entries() {
         }
     }
     println!(
-        "SUMMARY approaches={approaches} overturns={failures} high_rate_only={high_rate_only}"
+        "SUMMARY approaches={approaches} overturns={failures} high_rate_only={high_rate_only} snaps={snaps} self_rights={self_rights} max_rotation_step={max_rotation_step}"
     );
 }
 
@@ -349,7 +427,10 @@ fn report_ramp_trick_transitions() {
         let low = definition.clone().with_tick_hz(21).unwrap();
         for speed in [100.0, 200.0, 282.0] {
             for trigger_z in (6500..11000).step_by(150) {
-                let trick = Some((trigger_z as f32, 0.1));
+                let trick = EntryControls {
+                    trick: Some((trigger_z as f32, 0.1)),
+                    finish_z: 20000.0,
+                };
                 let entry = drive_controlled(&definition, speed, 0.0, 0.0, 0.0, false, trick);
                 if entry.overturned {
                     let low_result = drive_controlled(&low, speed, 0.0, 0.0, 0.0, false, trick);
@@ -361,4 +442,28 @@ fn report_ramp_trick_transitions() {
             }
         }
     }
+}
+
+// The same Y-X-Z composition used by presentation, with sign-invariant quaternion
+// distance so equivalent +/- quaternions and full angle wraps are not false snaps.
+fn orientation([yaw, pitch, roll]: [f32; 3]) -> [f64; 4] {
+    let (y, x, z) = (
+        f64::from(yaw).to_radians() * 0.5,
+        f64::from(pitch).to_radians() * 0.5,
+        f64::from(roll).to_radians() * 0.5,
+    );
+    let (sy, cy, sx, cx, sz, cz) = (
+        libm::sin(y),
+        libm::cos(y),
+        libm::sin(x),
+        libm::cos(x),
+        libm::sin(z),
+        libm::cos(z),
+    );
+    [
+        cy * sx * cz + sy * cx * sz,
+        sy * cx * cz - cy * sx * sz,
+        cy * cx * sz - sy * sx * cz,
+        cy * cx * cz + sy * sx * sz,
+    ]
 }

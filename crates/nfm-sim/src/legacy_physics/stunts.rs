@@ -61,7 +61,10 @@ impl Mad {
             integration.stunt_landing_time = 0.0;
         } else if !self.dest {
             if !self.capsized {
-                if self.capcnt != 0 {
+                // At high rates the elapsed clock can be positive while its
+                // legacy integer mirror truncates to zero. Clear both when
+                // upright so separate capsized episodes cannot share a timer.
+                if self.capcnt != 0 || integration.capsized_time != 0.0 {
                     self.capcnt = 0;
                     integration.capsized_time = 0.0;
                 }
@@ -272,6 +275,56 @@ mod tests {
             let expected: [f32; 14] =
                 std::array::from_fn(|index| fields[index + 2].parse().unwrap());
             assert_eq!(actual, expected, "stunt scenario {scenario}");
+        }
+    }
+}
+
+#[cfg(test)]
+mod recovery_tests {
+    use super::*;
+    use crate::legacy_physics::{Integration, TORNADO};
+    #[test]
+    fn upright_contact_clears_fractional_self_righting_time() {
+        for hz in [20, 21, 60, 120, 144, 240] {
+            let dt = crate::race::LEGACY_UPDATES_PER_SECOND / hz as f32;
+            let mut physics = Mad {
+                mtouch: true,
+                capsized: true,
+                ..Mad::default()
+            };
+            let mut body = crate::race::Simulation::new(crate::race::Track::default())
+                .snapshot()
+                .cars[0]
+                .body
+                .clone();
+            let mut integration = Integration::default();
+            for _ in 0..100 {
+                // Briefly capsized, then upright again before one authored
+                // update elapses. Each episode must start its own timer.
+                physics.capsized = true;
+                physics.stunts(&mut body, TORNADO, false, dt, &mut integration);
+                physics.stunts(&mut body, TORNADO, false, dt, &mut integration);
+                physics.capsized = false;
+                physics.stunts(&mut body, TORNADO, false, dt, &mut integration);
+                assert_eq!(
+                    integration.capsized_time, 0.0,
+                    "{hz} Hz retained a stale clock"
+                );
+                assert_eq!(physics.capcnt, 0);
+                assert_eq!(body.xy, 0.0, "{hz} Hz flipped across separate episodes");
+            }
+            // A continuous episode still retains the original recovery delay.
+            physics.capsized = true;
+            let mut elapsed = 0.0;
+            while elapsed + dt < 30.0 {
+                physics.stunts(&mut body, TORNADO, false, dt, &mut integration);
+                elapsed += dt;
+                assert_eq!(body.xy, 0.0, "{hz} Hz self-righted too early");
+            }
+            for _ in 0..2 {
+                physics.stunts(&mut body, TORNADO, false, dt, &mut integration);
+            }
+            assert_eq!(body.xy, 180.0, "{hz} Hz did not self-right after the delay");
         }
     }
 }
