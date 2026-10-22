@@ -100,7 +100,7 @@ pub(super) fn install(app: &mut App) {
         )
         .add_systems(
             Update,
-            (sync, style)
+            (sync, style, captions)
                 .chain()
                 .after(super::actions::apply)
                 .after(settings::input)
@@ -229,11 +229,11 @@ impl Context<'_> {
         if matches!(page, Page::Tracks | Page::Cars) || (page == Page::Lobby && host) {
             let noun = if page == Page::Cars { "car" } else { "track" };
             specs.push(Spec::new(
-                format!("Previous {noun} (Q / LB)"),
+                format!("Previous {noun}"),
                 Intent::Menu(Action::Previous),
             ));
             specs.push(Spec::new(
-                format!("Next {noun} (E / RB)"),
+                format!("Next {noun}"),
                 Intent::Menu(Action::Next),
             ));
             if network.choice.edition().is_none() {
@@ -438,6 +438,12 @@ fn sync(
                 button.insert(InteractionDisabled);
             }
             button.with_child((
+                Caption {
+                    label: spec.label.clone(),
+                    intent: spec.intent,
+                    back: spec.back,
+                    button: button.id(),
+                },
                 Text::new(&spec.label),
                 TextFont {
                     font_size: bevy::text::FontSize::Px(15.0),
@@ -531,6 +537,32 @@ fn dispatch(
                 actions.write(Action::Confirm);
             }
         }
+    }
+}
+#[derive(Component)]
+struct Caption {
+    label: String,
+    intent: Intent,
+    back: bool,
+    button: Entity,
+}
+fn captions(
+    prompts: Res<crate::input::Prompts>,
+    focus: Res<InputFocus>,
+    mut labels: Query<(&Caption, &mut Text)>,
+) {
+    for (caption, mut text) in &mut labels {
+        let hint = match caption.intent {
+            Intent::Menu(Action::Previous) => Some(prompts.previous()),
+            Intent::Menu(Action::Next) => Some(prompts.next()),
+            _ if caption.back => Some(prompts.back()),
+            _ if focus.get() == Some(caption.button) => Some(prompts.select()),
+            _ => None,
+        };
+        text.set_if_neq(Text::new(hint.map_or_else(
+            || caption.label.clone(),
+            |key| format!("{} [{key}]", caption.label),
+        )));
     }
 }
 fn style(

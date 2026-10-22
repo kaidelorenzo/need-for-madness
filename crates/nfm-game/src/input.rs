@@ -2,12 +2,13 @@
 #![allow(clippy::needless_pass_by_value)]
 use bevy::{input::InputSystems, prelude::*};
 use nfm_sim::input::Input;
+mod prompts;
+pub(crate) use prompts::Prompts;
 /// Merged native gamepad state for the one local player. No synthetic keyboard
 /// events: keyboard and gamepad actions meet at the existing input boundary.
 #[derive(Resource, Default)]
 pub(super) struct ControllerInput {
     buttons: ButtonInput<GamepadButton>,
-    pub connected: bool,
     pub navigation: Vec2,
 }
 impl ControllerInput {
@@ -19,7 +20,6 @@ impl ControllerInput {
     }
 }
 fn read_controllers(gamepads: Query<&Gamepad>, mut controller: ResMut<ControllerInput>) {
-    controller.connected = !gamepads.is_empty();
     controller.navigation = gamepads
         .iter()
         .map(Gamepad::left_stick)
@@ -44,6 +44,7 @@ pub(super) struct RestartRequest(pub Option<u32>);
 pub(super) struct InputPlugin;
 impl Plugin for InputPlugin {
     fn build(&self, app: &mut App) {
+        prompts::install(app);
         app.init_resource::<ControllerInput>()
             .init_resource::<crate::race::RaceUi>()
             .add_systems(
@@ -270,7 +271,11 @@ mod tests {
         assert_eq!(bits, Input::LEFT | Input::UP);
         app.world_mut().entity_mut(pad).despawn();
         app.update();
-        assert!(!app.world().resource::<ControllerInput>().connected);
+        assert!(
+            !app.world()
+                .resource::<ControllerInput>()
+                .pressed(GamepadButton::RightTrigger2)
+        );
         assert!(!app.world().resource::<LocalInput>().0.pressed(Input::UP));
     }
 

@@ -133,7 +133,7 @@ fn bearing(camera: &Transform, delta: Vec3) -> f32 {
 pub(super) fn update(
     race: Res<Race>,
     track: Res<Track>,
-    keys: Res<ButtonInput<KeyCode>>,
+    input: (Res<ButtonInput<KeyCode>>, Res<crate::input::Prompts>),
     settings: (
         ResMut<NavigationSettings>,
         Res<CameraSettings>,
@@ -145,6 +145,7 @@ pub(super) fn update(
     mut visuals: Visuals,
 ) {
     let (mut settings, view, controller, ui) = settings;
+    let (keys, prompts) = input;
     if !ui.is_open()
         && !race.local_wasted()
         && (keys.just_pressed(KeyCode::Tab) || controller.just_pressed(GamepadButton::Select))
@@ -235,7 +236,7 @@ pub(super) fn update(
         );
         let hint = if race.local_wasted() {
             ""
-        } else if controller.connected {
+        } else if prompts.controller() {
             " | View/Select"
         } else {
             " | Tab"
@@ -286,6 +287,7 @@ mod tests {
         world.insert_resource(NavigationSettings::new(Navigation::Opponent));
         world.init_resource::<ButtonInput<KeyCode>>();
         world.init_resource::<crate::input::ControllerInput>();
+        world.init_resource::<crate::input::Prompts>();
         world.init_resource::<crate::race::RaceUi>();
         let camera = world
             .spawn((RaceCamera::default(), Transform::IDENTITY))

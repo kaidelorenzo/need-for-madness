@@ -96,10 +96,11 @@ pub(super) fn update(
         Res<super::campaign::Campaigns>,
         Res<super::library::Library>,
         Res<super::browse::Browser>,
+        Res<crate::input::Prompts>,
     ),
 ) {
     let (page, selection, status) = menu;
-    let (campaigns, library, browser) = information;
+    let (campaigns, library, browser, prompts) = information;
     let empty = browser.empty(*page, &library, &campaigns, network.choice);
     for mut tip in &mut tips {
         tip.set_if_neq(Text::new(if *page == Page::Tracks && !empty {
@@ -110,7 +111,7 @@ pub(super) fn update(
     }
     for (label, mut value, mut font) in &mut texts {
         if let Some(edition) = campaigns.reset {
-            value.set_if_neq(Text::new(reset_text(edition, label)));
+            value.set_if_neq(Text::new(reset_text(edition, label, *prompts)));
             continue;
         }
         if matches!(label, Label::Title) {
@@ -137,11 +138,11 @@ pub(super) fn update(
             value.set_if_neq(Text::new(if matches!(label, Label::Context) {
                 "No custom tracks found"
             } else {
-                "Choose a category with the menu buttons | Esc: leave"
+                "Choose a category with the menu buttons"
             }));
             continue;
         }
-        if let Some(content) = lobby_text(*page, label, &network, scene.as_deref()) {
+        if let Some(content) = lobby_text(*page, label, &network, scene.as_deref(), *prompts) {
             if **value != content {
                 **value = content;
             }
@@ -154,11 +155,11 @@ pub(super) fn update(
                 "No custom tracks found"
             }
             .into(),
-            Label::Hint if empty => "Choose a category with the menu buttons | Esc: back".into(),
+            Label::Hint if empty => "Choose a category with the menu buttons".into(),
             Label::Hint if browser.error.is_some() => {
                 format!("Selection save: {}", browser.error.as_deref().unwrap())
             }
-            Label::Title if *page == Page::Controls => controls_text().into(),
+            Label::Title if *page == Page::Controls => controls_text(prompts.controller()).into(),
             Label::Context if *page == Page::Controls => "CONTROLS".into(),
             Label::Mode => mode_label(&campaigns, &network),
             Label::Hint if campaigns.error.is_some() => {
@@ -189,7 +190,7 @@ pub(super) fn update(
                 };
                 format!("{error} - choose another selection to retry")
             }
-            Label::Hint => navigation_hint(*page).into(),
+            Label::Hint => navigation_hint(*page, *prompts),
         };
         if **value != content {
             **value = content;
@@ -197,23 +198,33 @@ pub(super) fn update(
     }
 }
 
-fn reset_text(edition: nfm_content::campaign::Edition, label: &Label) -> String {
+fn reset_text(
+    edition: nfm_content::campaign::Edition,
+    label: &Label,
+    prompts: crate::input::Prompts,
+) -> String {
     match label {
         Label::Title => format!("Reset {} progress?", edition.label()),
-        Label::Hint => "Choose Reset campaign to confirm | Esc: cancel".into(),
+        Label::Hint => format!(
+            "Choose Reset campaign to confirm | {}: cancel",
+            prompts.back()
+        ),
         _ => String::new(),
     }
 }
 
-fn navigation_hint(page: Page) -> &'static str {
-    if matches!(page, Page::Cars | Page::Tracks | Page::Lobby) {
-        "Q/E or LB/RB: browse | Arrows / D-pad: choose button | Enter / A: select | Esc / B: back"
-    } else {
-        "Arrows / D-pad: choose button | Enter / A: select | Esc / B: back"
-    }
+fn navigation_hint(page: Page, prompts: crate::input::Prompts) -> String {
+    prompts.navigation(
+        matches!(page, Page::Cars | Page::Tracks | Page::Lobby),
+        "back",
+    )
 }
-fn controls_text() -> &'static str {
-    "MENUS\nArrows, D-pad or left stick: focus buttons\nEnter / Space / bottom button or click: select\nEscape / right button: Back\nQ / E or LB / RB: previous / next car or track\n\nDRIVING\nWASD / arrows or D-pad: steer and drive\nRT / LT: accelerate / brake\nSpace / bottom button: handbrake and tricks\nV / top button: camera\nZ / X or LB / RB: look left / right\nTab / View: navigation target; cycle cars when wasted\nF3 / left button: race details\nEsc / Start: pause menu\nM / N or stick clicks: music / effects mute\nF11: fullscreen; R: request restart"
+fn controls_text(controller: bool) -> &'static str {
+    if controller {
+        "MENUS\nD-pad / left stick: focus buttons\nA: select | B: back\nLB / RB: previous / next car or track\n\nDRIVING\nD-pad: steer | RT / LT: accelerate / brake\nA: handbrake and tricks\nY: camera | LB / RB: look left / right\nView: navigation target; cycle cars when wasted\nX: race details | Start / B: pause menu\nStick clicks: music / effects mute\nChoose Request restart in the race menu"
+    } else {
+        "MENUS\nArrows: focus buttons\nEnter / Space or click: select | Esc: back\nQ / E: previous / next car or track\n\nDRIVING\nWASD / arrows: steer and drive\nSpace: handbrake and tricks\nV: camera | Z / X: look left / right\nTab: navigation target; cycle cars when wasted\nF3: race details | Esc: pause menu\nM / N: music / effects mute\nF11: fullscreen | R: request restart"
+    }
 }
 
 fn mode_label(
@@ -251,6 +262,7 @@ fn lobby_text(
     label: &Label,
     network: &super::network::NetworkMenu,
     scene: Option<&Scene>,
+    prompts: crate::input::Prompts,
 ) -> Option<String> {
     let content = match page {
         page if page.is_navigation() => match label {
@@ -279,10 +291,7 @@ fn lobby_text(
             }
             .into(),
             Label::Hint => {
-                format!(
-                    "Arrows / D-pad: choose | Enter / A: select | Esc / B: {}",
-                    if page == Page::Home { "quit" } else { "back" }
-                )
+                prompts.navigation(false, if page == Page::Home { "quit" } else { "back" })
             }
         },
         Page::Address => match label {
@@ -295,21 +304,22 @@ fn lobby_text(
                 }
             }
             Label::Title => "Enter the host address".into(),
-            Label::Hint => network
-                .error
-                .clone()
-                .unwrap_or_else(|| "Type an address | Enter: connect | Esc: back".into()),
+            Label::Hint => network.error.clone().unwrap_or_else(|| {
+                format!("Type an address | {}", prompts.navigation(false, "cancel"))
+            }),
         },
         Page::Nickname => match label {
             Label::Mode => "PLAYER IDENTITY".into(),
             Label::Context => "NICKNAME - EMPTY USES AN AUTOMATIC PLAYER NAME".into(),
             Label::Title => "Choose a nickname".into(),
-            Label::Hint => network
-                .error
-                .clone()
-                .unwrap_or_else(|| "Up to 24 characters | Enter: save | Esc: cancel".into()),
+            Label::Hint => network.error.clone().unwrap_or_else(|| {
+                format!(
+                    "Up to 24 characters | {}",
+                    prompts.navigation(false, "cancel")
+                )
+            }),
         },
-        Page::Lobby => room_text(label, network, scene),
+        Page::Lobby => room_text(label, network, scene, prompts),
         _ => return None,
     };
     Some(content)
@@ -319,6 +329,7 @@ fn room_text(
     label: &Label,
     network: &super::network::NetworkMenu,
     scene: Option<&Scene>,
+    prompts: crate::input::Prompts,
 ) -> String {
     match label {
         Label::Mode => network.choice.label().into(),
@@ -392,7 +403,7 @@ fn room_text(
                 .as_ref()
                 .and_then(|l| l.local_addr().ok())
                 .map_or_else(String::new, |a| format!("Local port {} | ", a.port()));
-            let controls = "Choose a button | Esc / B: leave";
+            let controls = prompts.navigation(false, "leave");
             format!(
                 "{}{}{}",
                 network

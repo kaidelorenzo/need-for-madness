@@ -1,7 +1,7 @@
 //! Pause backdrop and race information. Interactive buttons live in menu navigation.
 use super::{AuxiliaryHud, CameraSettings, RacePresentation};
 use crate::{
-    input::ControllerInput,
+    input::Prompts,
     race::{Mode, PausePage, Race, RaceUi},
 };
 use bevy::{ecs::system::SystemParam, prelude::*};
@@ -89,7 +89,7 @@ pub(super) struct Visuals<'w, 's> {
 pub(super) fn update(
     race: Res<Race>,
     ui: Res<RaceUi>,
-    controller: Res<ControllerInput>,
+    prompts: Res<Prompts>,
     camera: Res<CameraSettings>,
     mut visuals: Visuals,
     lobby: Option<Res<crate::menu::LobbySession>>,
@@ -137,13 +137,11 @@ pub(super) fn update(
                 "Online race continues while this menu is open"
             }
             .into(),
-            Label::Controls => controls(&race, &camera, controller.connected),
-            Label::Hint => match (ui.page, controller.connected) {
-                (PausePage::Controls, true) => "Right face button | Back",
+            Label::Controls => controls(&race, &camera, prompts.controller()),
+            Label::Hint => match (ui.page, prompts.controller()) {
+                (PausePage::Controls, true) => "B | Back",
                 (PausePage::Controls, false) => "Esc | Back",
-                (_, true) => {
-                    "D-pad / left stick | Choose    Bottom / click | Select    Menu/Start | Resume"
-                }
+                (_, true) => "D-pad / left stick | Choose    A | Select    Start / B | Resume",
                 (_, false) => "Arrows | Choose    Enter / click | Select    Esc | Resume",
             }
             .into(),
@@ -159,7 +157,7 @@ fn controls(race: &Race, camera: &CameraSettings, controller: bool) -> String {
     };
     if controller {
         format!(
-            "D-pad: steer | RT/LT: accelerate / brake\nBottom: handbrake / tricks\nTop: camera ({})\nView/Select: {selection}\nLeft button: race and network details\nStart / right button: pause menu\nLB/RB: look left / right\nStick clicks: music / effects mute\nChoose Request restart in the race menu\nF11: fullscreen",
+            "D-pad: steer | RT/LT: accelerate / brake\nA: handbrake / tricks\nY: camera ({})\nView/Select: {selection}\nX: race and network details\nStart / B: pause menu\nLB/RB: look left / right\nStick clicks: music / effects mute\nChoose Request restart in the race menu",
             camera.label()
         )
     } else {

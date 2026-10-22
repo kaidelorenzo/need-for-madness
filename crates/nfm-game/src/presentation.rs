@@ -87,7 +87,8 @@ impl Default for RenderingSettings {
 impl Plugin for PresentationPlugin {
     fn build(&self, app: &mut App) {
         app.init_resource::<crate::input::ControllerInput>();
-        app.init_resource::<CameraSettings>();
+        app.init_resource::<crate::input::Prompts>()
+            .init_resource::<CameraSettings>();
         app.init_resource::<CarRenderAssets>();
         app.init_resource::<camera::LookInput>();
         app.init_resource::<effects::EffectObserver>();

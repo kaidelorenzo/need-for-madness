@@ -361,6 +361,59 @@ fn controller_can_browse_choose_a_car_and_start_without_keyboard_input() {
 }
 
 #[test]
+fn device_hints_change_in_place_without_replacing_buttons_or_focus() {
+    use bevy::input::gamepad::{RawGamepadButtonChangedEvent, RawGamepadEvent};
+    use navigation::Intent;
+    fn caption(app: &App, entity: Entity) -> String {
+        app.world()
+            .get::<Children>(entity)
+            .unwrap()
+            .iter()
+            .find_map(|child| app.world().get::<Text>(child))
+            .unwrap()
+            .0
+            .clone()
+    }
+    let mut app = app();
+    wait(&mut app, ready);
+    let previous = button(&mut app, Intent::Menu(Action::Previous));
+    let back = button(&mut app, Intent::Menu(Action::Back));
+    let start = button(&mut app, Intent::Menu(Action::Confirm));
+    focus(&mut app, Intent::Menu(Action::Confirm));
+    app.update();
+    assert!(caption(&app, previous).ends_with("[Q]"));
+    assert!(caption(&app, back).ends_with("[Esc]"));
+    assert!(caption(&app, start).ends_with("[Enter]"));
+    let pad = app.world_mut().spawn(Gamepad::default()).id();
+    // An otherwise unassigned menu button changes the prompt device, not the menu.
+    app.world_mut()
+        .write_message(RawGamepadEvent::Button(RawGamepadButtonChangedEvent::new(
+            pad,
+            GamepadButton::West,
+            1.0,
+        )));
+    app.update();
+    assert_eq!(button(&mut app, Intent::Menu(Action::Previous)), previous);
+    assert_eq!(
+        app.world()
+            .resource::<bevy::input_focus::InputFocus>()
+            .get(),
+        Some(start)
+    );
+    assert!(caption(&app, previous).ends_with("[LB]"));
+    assert!(caption(&app, back).ends_with("[B]"));
+    assert!(caption(&app, start).ends_with("[A]"));
+    app.world_mut()
+        .write_message(bevy::input::mouse::MouseMotion {
+            delta: Vec2::new(4.0, 0.0),
+        });
+    app.update();
+    assert_eq!(button(&mut app, Intent::Menu(Action::Back)), back);
+    assert!(caption(&app, previous).ends_with("[Q]"));
+    assert!(caption(&app, back).ends_with("[Esc]"));
+}
+
+#[test]
 fn pause_buttons_support_focus_controls_back_and_resume() {
     use crate::race::{PauseChoice, PausePage, RaceUi};
     use navigation::Intent;

@@ -108,8 +108,8 @@ Up/Down controls, preserving the existing physics and network input format.
 | Left / right shoulder (LB/RB, L1/R1) | Hold to look left/right in races; browse previous/next track or car in menus |
 | Left / right stick click | Toggle music / effects mute in races |
 
-The menu and controls page show controller hints when a controller is connected.
-Keyboard controls remain available.
+Button labels and controls hints follow the last-used input: keyboard/mouse or
+controller. Idle stick drift does not switch hints. Both devices remain available.
 
 A graphical session and Vulkan-capable driver are required for the game.
 The race HUD shows power and damage bars, the supercharge timer, navigation,
