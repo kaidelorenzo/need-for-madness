@@ -16,17 +16,42 @@ fn ramp_track(id: usize) -> Track {
 #[derive(Debug)]
 struct Entry {
     pitch: f32,
+    roll: f32,
     overturned: bool,
     backwards: bool,
     exit_z: f32,
 }
 
 fn drive(definition: &RaceDefinition, speed: f32, phase: f32, x: f32, source: bool) -> Entry {
+    drive_heading(definition, speed, phase, x, 0.0, source)
+}
+
+fn drive_heading(
+    definition: &RaceDefinition,
+    speed: f32,
+    phase: f32,
+    x: f32,
+    yaw: f32,
+    source: bool,
+) -> Entry {
+    drive_controlled(definition, speed, phase, x, yaw, source, None)
+}
+
+fn drive_controlled(
+    definition: &RaceDefinition,
+    speed: f32,
+    phase: f32,
+    x: f32,
+    yaw: f32,
+    source: bool,
+    trick: Option<(f32, f32)>,
+) -> Entry {
     let mut simulation = Simulation::from_definition(definition);
     let entity = simulation.entities[0];
     {
         let mut body = simulation.world.get_mut::<VehicleBody>(entity).unwrap();
         body.x = x;
+        body.xz = yaw;
         body.z = 5000.0 + phase;
     }
     {
@@ -34,18 +59,35 @@ fn drive(definition: &RaceDefinition, speed: f32, phase: f32, x: f32, source: bo
         physics.power = 98.0;
         physics.xtpower = 200;
         physics.speed = speed;
-        physics.scz = [speed; 4];
+        physics.scz = [speed * crate::legacy_physics::cos(yaw); 4];
+        physics.scx = [-speed * crate::legacy_physics::sin(yaw); 4];
+        physics.mxz = yaw;
+        physics.cxz = yaw;
+        physics.txz = yaw;
         physics.mtouch = true;
         physics.wtouch = true;
     }
     let mut result = Entry {
         pitch: 0.0,
+        roll: 0.0,
         overturned: false,
         backwards: false,
         exit_z: 5000.0 + phase,
     };
-    for _ in 0..definition.tick_hz() * 6 {
-        let input = [Input::from_bits(Input::UP).unwrap()];
+    let mut started = None;
+    for tick in 0..definition.tick_hz() * 6 {
+        let mut bits = Input::UP;
+        if let Some((z, seconds)) = trick {
+            if result.exit_z >= z && started.is_none() {
+                started = Some(tick);
+            }
+            if started.is_some_and(|start| {
+                (tick - start) as f32 / (definition.tick_hz() as f32) < seconds
+            }) {
+                bits |= Input::HANDBRAKE;
+            }
+        }
+        let input = [Input::from_bits(bits).unwrap()];
         if source {
             simulation.step_legacy_reference(input);
         } else {
@@ -55,8 +97,10 @@ fn drive(definition: &RaceDefinition, speed: f32, phase: f32, x: f32, source: bo
         let car = &state.cars[0];
         let pitch = (car.physics.pzy + 180.0).rem_euclid(360.0) - 180.0;
         if car.body.z > 6500.0 && car.body.z < 14_000.0 {
+            let roll = (car.physics.pxy + 180.0).rem_euclid(360.0) - 180.0;
+            result.roll = result.roll.max(roll.abs());
             result.pitch = result.pitch.max(pitch.abs());
-            result.overturned |= car.physics.capsized || pitch.abs() >= 90.0;
+            result.overturned |= car.physics.capsized || pitch.abs() >= 90.0 || roll.abs() >= 90.0;
             result.backwards |= car.body.z < result.exit_z;
         }
         result.exit_z = car.body.z;
@@ -237,6 +281,82 @@ fn report_stage_2_table_ramp() {
                             );
                         }
                     }
+                }
+            }
+        }
+    }
+}
+
+#[test]
+#[ignore = "investigate intermittent ramp flips across cars and oblique approaches"]
+fn report_oblique_ramp_entries() {
+    let root = std::path::Path::new(env!("CARGO_MANIFEST_DIR")).join("../../assets/models");
+    let mut failures = 0;
+    let mut high_rate_only = 0;
+    let mut approaches = 0;
+    for id in [26, 27, 28, 29, 32, 34, 35, 52] {
+        let track = ramp_track(id);
+        for slot in 0..16 {
+            let name = crate::catalog::CAR_NAMES[slot];
+            let source = std::fs::read_to_string(root.join(format!("{name}.rad"))).unwrap();
+            let car = Arc::new(
+                CarDefinition::from_rad(&source, crate::car::BUILTIN_SPECS[slot]).unwrap(),
+            );
+            let definition = RaceDefinition::new(track.clone(), vec![car.clone()], 0)
+                .unwrap()
+                .with_tick_hz(120)
+                .unwrap();
+            let low = definition.clone().with_tick_hz(21).unwrap();
+            for x in [-300.0, 0.0, 300.0] {
+                for phase in [0.0, 47.0, 94.0, 141.0] {
+                    for yaw in [-6.0, 0.0, 6.0] {
+                        for speed in [0.0, 100.0, 200.0, car.spec().swits[2] as f32] {
+                            approaches += 1;
+                            let entry = drive_heading(&definition, speed, phase, x, yaw, false);
+                            if entry.overturned {
+                                failures += 1;
+                                let low = drive_heading(&low, speed, phase, x, yaw, false);
+                                let original =
+                                    drive_heading(&definition, speed, phase, x, yaw, true);
+                                if !low.overturned && !original.overturned {
+                                    high_rate_only += 1;
+                                    if high_rate_only <= 24 {
+                                        println!(
+                                            "HIGH_ONLY id={id} car={name} x={x} phase={phase} yaw={yaw} speed={speed} {entry:?}; low {low:?}; source {original:?}"
+                                        );
+                                    }
+                                }
+                            }
+                        }
+                    }
+                }
+            }
+        }
+    }
+    println!(
+        "SUMMARY approaches={approaches} overturns={failures} high_rate_only={high_rate_only}"
+    );
+}
+
+#[test]
+#[ignore = "investigate trick-button transitions while entering and leaving ramps"]
+fn report_ramp_trick_transitions() {
+    for id in [26, 27, 28, 29, 32, 34, 35, 52] {
+        let definition = RaceDefinition::new(ramp_track(id), vec![CarDefinition::tornado()], 0)
+            .unwrap()
+            .with_tick_hz(120)
+            .unwrap();
+        let low = definition.clone().with_tick_hz(21).unwrap();
+        for speed in [100.0, 200.0, 282.0] {
+            for trigger_z in (6500..11000).step_by(150) {
+                let trick = Some((trigger_z as f32, 0.1));
+                let entry = drive_controlled(&definition, speed, 0.0, 0.0, 0.0, false, trick);
+                if entry.overturned {
+                    let low_result = drive_controlled(&low, speed, 0.0, 0.0, 0.0, false, trick);
+                    let original = drive_controlled(&low, speed, 0.0, 0.0, 0.0, true, trick);
+                    println!(
+                        "TRICK id={id} speed={speed} z={trigger_z} {entry:?}; low {low_result:?}; source {original:?}"
+                    );
                 }
             }
         }

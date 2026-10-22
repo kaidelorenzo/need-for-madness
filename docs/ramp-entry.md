@@ -71,3 +71,33 @@ The canonical 2,000-tick replay changes intentionally to
 `7331219634065885741`; deterministic replay remains exact at each configured
 rate. Content fingerprint namespace v13 and protocol 50 reject older simulation
 builds. No snapshot state or format change is needed.
+
+## Remaining intermittent high-rate flips
+
+The centered, full-speed regression above does **not** qualify intermittent ramp
+flips. A broader throttle-only diagnostic varies all 16 cars over eight authored
+ramps, four initial speeds, three lanes, four phases and three headings (18,432
+approaches at 120 Hz). It finds 59 overturns whose corresponding configured
+21 Hz and source-step approaches stay upright. These counts describe the tested
+matrix, not a general probability of flipping during play.
+
+One reproducible Tornado Shark case uses `dramp15` (object 28) at z=9000:
+initial x=300, z=5141, yaw=-6 degrees, speed=200, power=98, holding throttle only.
+The 120 Hz run reaches about 85 degrees pitch and 94 degrees roll, versus about
+21/35 degrees at 21 Hz and 21/20 in the source-step execution. The previous
+regression checked centered entries; its report also omitted peak roll. The
+broader diagnostic records both axes and initializes heading and wheel velocity
+together. The cause of this remaining failure is not yet isolated, and this
+investigation adds no new gameplay adaptation.
+
+```sh
+cargo test -p nfm-sim --features legacy-oracle report_oblique_ramp_entries -- --ignored --nocapture
+cargo test -p nfm-sim --features legacy-oracle report_ramp_trick_transitions -- --ignored --nocapture
+```
+
+The second report presses trick for 100 ms at different points on a ramp while
+continuing to hold throttle. Many resulting rotations also occur in the original
+update path: Java latches aerial trick mode, and the held up input then rotates
+the car even after the trick button is released. This must be distinguished from
+uncommanded ramp overrotation; a flip following a trick press alone does not
+establish a port defect. The throttle-only reproduction above needs no trick input.
