@@ -62,10 +62,10 @@ fn route_queries_are_gate_bounded_preserve_hints_and_measure_lateral_error() {
     assert!(route.heading_error.abs() < 0.01);
     assert!((route.distance - 2000.0).abs() < 0.01);
     assert!((route.distance_to_gate - 8000.0).abs() < 0.01);
-    let ramp = view.ahead(route, 2000.0, &progress).unwrap();
+    let ramp = view.ahead(route, 2000.0).unwrap();
     assert_eq!(ramp.kind, -2);
     assert_eq!(ramp.position, [0., 0., -4000.]);
-    let gate = view.ahead(route, 50_000.0, &progress).unwrap();
+    let gate = view.ahead(route, 50_000.0).unwrap();
     assert!(gate.checkpoint);
     assert_eq!(gate.position, [0., 0., -10_000.]);
     let next_lap = Progress {

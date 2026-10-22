@@ -1,5 +1,6 @@
 use super::{
     Context, ControllerKind, DriveGoal, GoalKind,
+    ambush::AmbushMemory,
     combat::CombatMemory,
     config::{self, Controller, Goal},
     navigation::Navigation,
@@ -14,6 +15,7 @@ enum GoalState {
     Race(Navigation),
     Repair(RepairMemory),
     Combat(CombatMemory),
+    Ambush(AmbushMemory),
 }
 #[derive(Clone, Debug, PartialEq, Eq)]
 enum ControlState {
@@ -39,6 +41,7 @@ impl AiState {
                     Goal::Race(_) => GoalState::Race(Navigation::default()),
                     Goal::Repair(_) => GoalState::Repair(RepairMemory::default()),
                     Goal::Combat(_) => GoalState::Combat(CombatMemory::default()),
+                    Goal::Ambush(_) => GoalState::Ambush(AmbushMemory::default()),
                 })
                 .collect(),
             controllers: profile
@@ -72,6 +75,7 @@ impl AiState {
             match (config, state) {
                 (Goal::Repair(config), GoalState::Repair(state)) => state.observe(ctx, config),
                 (Goal::Combat(_), GoalState::Combat(state)) => state.observe(),
+                (Goal::Ambush(_), GoalState::Ambush(state)) => state.observe(),
                 _ => {}
             }
         }
@@ -83,6 +87,7 @@ impl AiState {
                 (Goal::Race(config), GoalState::Race(state)) => Some(state.goal(ctx, config)),
                 (Goal::Repair(config), GoalState::Repair(state)) => state.goal(ctx, config),
                 (Goal::Combat(config), GoalState::Combat(state)) => state.goal(ctx, config),
+                (Goal::Ambush(config), GoalState::Ambush(state)) => state.goal(ctx, config),
                 _ => unreachable!("validated behavior layout"),
             };
             if let Some(goal) = goal {
@@ -145,6 +150,7 @@ impl AiState {
                         (GoalState::Race(_), Goal::Race(_))
                             | (GoalState::Repair(_), Goal::Repair(_))
                             | (GoalState::Combat(_), Goal::Combat(_))
+                            | (GoalState::Ambush(_), Goal::Ambush(_))
                     )
                 })
             && self
@@ -179,6 +185,10 @@ impl AiState {
                     d.byte(2);
                     s.digest(d);
                 }
+                GoalState::Ambush(s) => {
+                    d.byte(3);
+                    s.digest(d);
+                }
             }
         }
         d.u64(self.controllers.len() as u64);
@@ -204,6 +214,10 @@ impl AiState {
             }
             Some(GoalKind::Combat(id)) => {
                 d.byte(3);
+                d.byte(id.0);
+            }
+            Some(GoalKind::Ambush(id)) => {
+                d.byte(4);
                 d.byte(id.0);
             }
         }

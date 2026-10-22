@@ -135,6 +135,7 @@ fn defaults_and_repository_examples_load() {
         "examples/races/solo.toml",
         "examples/races/offline.toml",
         "examples/races/challenge.toml",
+        "examples/races/hunters.toml",
         "examples/races/casual-host.toml",
         "examples/races/casual-join.toml",
         "examples/races/casual-seven.toml",
@@ -574,5 +575,37 @@ goals=[{kind="race",lookahead_ms=450}]
         "[race]\nbots=1\n[[race.ai]]\npreset='racer'\nunknown=true",
     ] {
         assert!(Config::parse(source).is_err());
+    }
+}
+
+#[test]
+fn tactical_profiles_and_authored_ambushes_validate_without_car_specific_logic() {
+    use nfm_sim::ai::config::{AmbushSite, Goal, Profile};
+    for (preset, expected) in [
+        ("hunter", Profile::advanced_hunter()),
+        ("ambusher", Profile::advanced_ambusher()),
+    ] {
+        let config =
+            Config::parse(&format!("[race]\nbots=1\n[[race.ai]]\npreset='{preset}'")).unwrap();
+        assert_eq!(config.race.ai, [expected]);
+    }
+    let source = "[race]\nbots=1\n[[race.ai]]\npreset='ambusher'\ngoals=[{kind='ambush',site={kind='position',position=[100,0,-4000]},attack={target='opportunity',max_intercept_ms=4000,start_gap={max=-2000}}},{kind='race'}]";
+    let config = Config::parse(source).unwrap();
+    assert!(
+        matches!(&config.race.ai[0].goals[0],Goal::Ambush(c) if c.site==AmbushSite::Position {position:[100,0,-4000]})
+    );
+    for invalid in [
+        source.replace("max_intercept_ms=4000", "max_intercept_ms=0"),
+        source.replace("max=-2000", "min=1000,max=-2000"),
+        source.replace("max=-2000", ""),
+        source.replace("kind='ambush',site", "kind='ambush',radius=0,site"),
+        source.replace("kind='ambush',site", "kind='ambush',trigger_ms=4000,site"),
+        source.replace(
+            "kind='position',position=[100,0,-4000]",
+            "kind='route_ahead',distance=0,offset=500",
+        ),
+        source.replace("kind='ambush',site", "kind='ambush',unknown=true,site"),
+    ] {
+        assert!(Config::parse(&invalid).is_err(), "{invalid}");
     }
 }

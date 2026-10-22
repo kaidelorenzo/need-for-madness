@@ -31,7 +31,7 @@ impl Digest {
     }
 }
 impl Snapshot {
-    /// Fingerprint protocol v9: includes elapsed rough-road pulse phase.
+    /// Canonical fingerprint of current physics, rules and behavior memory.
     #[must_use]
     pub fn digest(&self) -> u64 {
         let mut d = Digest(0xcbf2_9ce4_8422_2325);

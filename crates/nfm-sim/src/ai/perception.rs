@@ -121,13 +121,8 @@ impl TrackView<'_> {
     }
     /// Lookahead stops at the required checkpoint. Marker metadata is advisory only.
     #[must_use]
-    pub fn ahead(
-        self,
-        route: RoutePosition,
-        distance: f32,
-        progress: &Progress,
-    ) -> Option<RoadAhead> {
-        self.index.route.ahead(route, distance, progress)
+    pub fn ahead(self, route: RoutePosition, distance: f32) -> Option<RoadAhead> {
+        self.index.route.ahead(route, distance)
     }
     #[must_use]
     pub fn surface_below(self, position: [f32; 3]) -> Option<Surface> {

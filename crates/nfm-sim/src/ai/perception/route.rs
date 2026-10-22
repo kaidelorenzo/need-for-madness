@@ -6,6 +6,7 @@ use crate::{
 
 #[derive(Clone, Copy, Debug)]
 pub struct RoutePosition {
+    next: usize,
     /// Index into the authored circuit; `None` for checkpoint-only tracks.
     pub marker: Option<usize>,
     /// Authored route position; its elevation is advisory, not a support surface.
@@ -121,6 +122,7 @@ impl RouteMap {
                     to_first = 0.0;
                 }
                 let projected = RoutePosition {
+                    next,
                     marker: self.points[next].2,
                     center,
                     tangent,
@@ -144,16 +146,8 @@ impl RouteMap {
         }
         best.map(|(_, p)| p)
     }
-    pub fn ahead(
-        &self,
-        route: RoutePosition,
-        distance: f32,
-        progress: &Progress,
-    ) -> Option<RoadAhead> {
-        let mut index = route
-            .marker
-            .and_then(|marker| self.points.iter().position(|p| p.2 == Some(marker)))
-            .unwrap_or(*self.gates.get(progress.next_checkpoint)?);
+    pub fn ahead(&self, route: RoutePosition, distance: f32) -> Option<RoadAhead> {
+        let mut index = route.next;
         let mut position = route.center;
         let mut remaining = distance.max(0.0);
         for _ in 0..self.points.len() {

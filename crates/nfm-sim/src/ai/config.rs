@@ -1,5 +1,8 @@
 //! Ordered, data-driven behavior composition. One profile can be shared or assigned per bot.
+mod combat;
+mod personalities;
 use crate::model::ModelError;
+pub use combat::{Ambush, AmbushSite, Combat, CombatTactic, RouteGap, TargetRule};
 use serde::{Deserialize, Serialize};
 
 #[derive(Clone, Debug, PartialEq, Eq, Serialize)]
@@ -22,6 +25,8 @@ enum Preset {
     Basic,
     Racer,
     Aggressive,
+    Hunter,
+    Ambusher,
 }
 impl<'de> Deserialize<'de> for Profile {
     fn deserialize<D: serde::Deserializer<'de>>(deserializer: D) -> Result<Self, D::Error> {
@@ -39,6 +44,8 @@ impl<'de> Deserialize<'de> for Profile {
             Preset::Basic => Self::default(),
             Preset::Racer => Self::advanced_racer(),
             Preset::Aggressive => Self::advanced_aggressor(),
+            Preset::Hunter => Self::advanced_hunter(),
+            Preset::Ambusher => Self::advanced_ambusher(),
         };
         if let Some(goals) = settings.goals {
             profile.goals = goals;
@@ -71,6 +78,7 @@ pub enum Goal {
     Race(Racing),
     Repair(Repair),
     Combat(Combat),
+    Ambush(Ambush),
 }
 #[derive(Clone, Debug, PartialEq, Eq, Deserialize, Serialize)]
 #[serde(default, deny_unknown_fields)]
@@ -115,56 +123,6 @@ impl Default for Repair {
             cooldown_ms: 2000,
         }
     }
-}
-#[derive(Clone, Copy, Debug, Default, PartialEq, Eq, Deserialize, Serialize)]
-#[serde(rename_all = "snake_case")]
-pub enum TargetRule {
-    #[default]
-    Nearest,
-    Leader,
-    Weakest,
-}
-#[derive(Clone, Debug, PartialEq, Eq, Deserialize, Serialize)]
-#[serde(default, deny_unknown_fields)]
-pub struct Combat {
-    pub target: TargetRule,
-    pub max_distance: u16,
-    pub pursuit_ms: u16,
-    pub cooldown_ms: u16,
-    pub lead_ms: u16,
-    pub tactic: CombatTactic,
-    /// Restrict attacks to a particular roster slot; None considers every opponent.
-    pub target_player: Option<u8>,
-    pub min_power: u8,
-    pub max_damage: u8,
-    /// Maximum angle away from the current heading when starting an attack.
-    pub attack_angle: u16,
-}
-impl Default for Combat {
-    fn default() -> Self {
-        Self {
-            target: TargetRule::Nearest,
-            max_distance: 5000,
-            pursuit_ms: 2000,
-            cooldown_ms: 2000,
-            lead_ms: 200,
-            tactic: CombatTactic::Pursue,
-            target_player: None,
-            min_power: 0,
-            max_damage: 100,
-            attack_angle: 180,
-        }
-    }
-}
-/// Tactics share target selection, commitment and cooldown memory.
-#[derive(Clone, Copy, Debug, Default, PartialEq, Eq, Deserialize, Serialize)]
-#[serde(rename_all = "snake_case")]
-pub enum CombatTactic {
-    #[default]
-    Pursue,
-    Intercept,
-    RearAttack,
-    Block,
 }
 #[derive(Clone, Debug, PartialEq, Eq, Deserialize, Serialize)]
 #[serde(default, deny_unknown_fields)]
@@ -349,83 +307,6 @@ impl DrivingPolicy {
     }
 }
 impl Profile {
-    /// Full racing stack used by the offline challenge's fast racer. This
-    /// changes decisions only; cars receive no physics or resource bonuses.
-    #[must_use]
-    pub fn advanced_racer() -> Self {
-        Self {
-            goals: vec![
-                Goal::Repair(Repair {
-                    damage_percent: 55,
-                    ..Repair::default()
-                }),
-                Goal::Race(Racing {
-                    waypoint_radius: 700,
-                    lookahead_ms: 450,
-                    ..Racing::default()
-                }),
-            ],
-            controllers: vec![
-                Controller::Recover(Recovery {
-                    stalled_ms: 1500,
-                    reverse_ms: 900,
-                    ..Recovery::default()
-                }),
-                Controller::Stunts(Stunts {
-                    power_below: 98,
-                    reserve_below_ms: 2000,
-                    min_height: 300,
-                    maneuver_ms: 1000,
-                    landing_margin_ms: 350,
-                    max_maneuvers: 2,
-                    maneuvers: vec![Maneuver::RollLeft, Maneuver::RollRight, Maneuver::BackFlip],
-                }),
-                Controller::Drive(Driving {
-                    // The car limits its own speed. Follow the authored route;
-                    // generic wall detours fight its full-speed cornering line.
-                    // Obstacle avoidance remains available for custom profiles.
-                    cruise_speed: 500,
-                    corner_speed: 500,
-                    slow_distance: 1200,
-                    steering_deadzone: 3,
-                    policies: vec![
-                        DrivingPolicy::Traffic(Traffic {
-                            horizon_ms: 1000,
-                            ..Traffic::default()
-                        }),
-                        DrivingPolicy::Stability(Stability {
-                            handbrake_turns: false,
-                            ..Stability::default()
-                        }),
-                    ],
-                    ..Driving::default()
-                }),
-            ],
-        }
-    }
-
-    /// The same driving and stunt skills as the racing preset, with opponent
-    /// interception prioritized ahead of checkpoint progress.
-    #[must_use]
-    pub fn advanced_aggressor() -> Self {
-        let mut profile = Self::advanced_racer();
-        profile.goals.insert(
-            1,
-            Goal::Combat(Combat {
-                tactic: CombatTactic::Intercept,
-                max_distance: 9000,
-                pursuit_ms: 4000,
-                cooldown_ms: 700,
-                lead_ms: 1000,
-                min_power: 55,
-                max_damage: 85,
-                attack_angle: 140,
-                ..Combat::default()
-            }),
-        );
-        profile
-    }
-
     /// # Errors
     /// Rejects unbounded stacks and settings outside the controller's supported ranges.
     pub fn validate(&self) -> Result<(), ModelError> {
@@ -442,13 +323,19 @@ impl Profile {
                 Goal::Repair(c) => {
                     c.damage_percent <= 100 && c.max_distance > 0 && c.timeout_ms > 0
                 }
-                Goal::Combat(c) => {
-                    c.max_distance > 0
-                        && c.pursuit_ms > 0
-                        && c.lead_ms <= 3000
-                        && c.min_power <= 98
-                        && c.max_damage <= 100
-                        && c.attack_angle <= 180
+                Goal::Combat(c) => c.valid(),
+                Goal::Ambush(c) => {
+                    c.attack.valid()
+                        && c.setup_ms > 0
+                        && c.wait_ms > 0
+                        && (1..=3000).contains(&c.trigger_ms)
+                        && (100..=1500).contains(&c.radius)
+                        && match c.site {
+                            AmbushSite::RouteAhead { distance, offset } => {
+                                (1000..=15000).contains(&distance) && offset.unsigned_abs() <= 2000
+                            }
+                            AmbushSite::Position { .. } => true,
+                        }
                 }
             })
             && self.controllers.iter().all(|control| match control {

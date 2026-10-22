@@ -39,13 +39,7 @@ pub(super) fn apply(ctx: &Context<'_>, goal: DriveGoal, config: &Traffic, plan: 
         if delta[0] * relative[0] + delta[1] * relative[1] >= 0.0 {
             continue;
         }
-        let speed2 = relative[0] * relative[0] + relative[1] * relative[1];
-        let time = if speed2 > 1.0 {
-            (-(delta[0] * relative[0] + delta[1] * relative[1]) / speed2).clamp(0.0, horizon)
-        } else {
-            0.0
-        };
-        let separation = [delta[0] + relative[0] * time, delta[1] + relative[1] * time];
+        let (_, separation) = super::super::prediction::closest_approach(delta, relative, horizon);
         let clearance = f64::from(config.clearance) + f64::from(ctx.me.radius + car.radius);
         if separation[0] * separation[0] + separation[1] * separation[1] >= clearance * clearance {
             continue;

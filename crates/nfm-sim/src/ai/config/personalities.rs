@@ -1,0 +1,115 @@
+//! Presets compose ordinary goals. No controller knows car IDs or stage numbers.
+use super::{
+    Ambush, Combat, CombatTactic, Controller, Driving, DrivingPolicy, Goal, Maneuver, Profile,
+    Racing, Recovery, Repair, RouteGap, Stability, Stunts, TargetRule, Traffic,
+};
+impl Profile {
+    /// Full racing stack used by the offline challenge's fast racer. This
+    /// changes decisions only; cars receive no physics or resource bonuses.
+    #[must_use]
+    pub fn advanced_racer() -> Self {
+        Self {
+            goals: vec![
+                Goal::Repair(Repair {
+                    damage_percent: 55,
+                    ..Repair::default()
+                }),
+                Goal::Race(Racing {
+                    waypoint_radius: 700,
+                    lookahead_ms: 450,
+                    ..Racing::default()
+                }),
+            ],
+            controllers: vec![
+                Controller::Recover(Recovery {
+                    stalled_ms: 1500,
+                    reverse_ms: 900,
+                    ..Recovery::default()
+                }),
+                Controller::Stunts(Stunts {
+                    power_below: 98,
+                    reserve_below_ms: 2000,
+                    min_height: 300,
+                    maneuver_ms: 1000,
+                    landing_margin_ms: 350,
+                    max_maneuvers: 2,
+                    maneuvers: vec![Maneuver::RollLeft, Maneuver::RollRight, Maneuver::BackFlip],
+                }),
+                Controller::Drive(Driving {
+                    // The car limits its own speed. Follow the authored route;
+                    // generic wall detours fight its full-speed cornering line.
+                    // Obstacle avoidance remains available for custom profiles.
+                    cruise_speed: 500,
+                    corner_speed: 500,
+                    slow_distance: 1200,
+                    steering_deadzone: 3,
+                    policies: vec![
+                        DrivingPolicy::Traffic(Traffic {
+                            horizon_ms: 1000,
+                            ..Traffic::default()
+                        }),
+                        DrivingPolicy::Stability(Stability {
+                            handbrake_turns: false,
+                            ..Stability::default()
+                        }),
+                    ],
+                    ..Driving::default()
+                }),
+            ],
+        }
+    }
+
+    /// The same driving and stunt skills as the racing preset, with opponent
+    /// interception prioritized ahead of checkpoint progress.
+    #[must_use]
+    pub fn advanced_aggressor() -> Self {
+        let mut profile = Self::advanced_racer();
+        profile.goals.insert(
+            1,
+            Goal::Combat(Combat {
+                tactic: CombatTactic::Intercept,
+                max_distance: 9000,
+                pursuit_ms: 4000,
+                cooldown_ms: 700,
+                lead_ms: 1000,
+                min_power: 55,
+                max_damage: 85,
+                attack_angle: 140,
+                target: TargetRule::Opportunity,
+                max_intercept_ms: Some(5000),
+                no_progress_ms: 1500,
+                ..Combat::default()
+            }),
+        );
+        profile
+    }
+
+    /// Opportunistic hunting while not comfortably ahead; repairs and power
+    /// management retain the same ordinary driving/controller stack.
+    #[must_use]
+    pub fn advanced_hunter() -> Self {
+        let mut profile = Self::advanced_aggressor();
+        for goal in &mut profile.goals {
+            if let Goal::Combat(combat) = goal {
+                combat.max_distance = 14000;
+                combat.pursuit_ms = 6000;
+                combat.lead_ms = 1500;
+                combat.attack_angle = 180;
+                combat.min_power = 60;
+                combat.start_gap = Some(RouteGap {
+                    min: Some(-1500),
+                    max: None,
+                });
+                combat.max_intercept_ms = Some(6000);
+            }
+        }
+        profile
+    }
+    /// Set up an ambush while ahead; otherwise use the same hunting/racing skills.
+    #[must_use]
+    pub fn advanced_ambusher() -> Self {
+        let mut profile = Self::advanced_hunter();
+        profile.goals.insert(1, Goal::Ambush(Ambush::default()));
+        profile
+    }
+}

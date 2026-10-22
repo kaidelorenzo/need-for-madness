@@ -156,15 +156,19 @@ impl Edition {
 }
 fn profile(stage: usize, boss: bool, car: usize) -> Profile {
     let wasting = matches!(stage, 3 | 14 | 23) || (boss && matches!(car, 9 | 11 | 13 | 15));
-    let mut profile = if wasting {
-        Profile::advanced_aggressor()
-    } else {
-        Profile::advanced_racer()
+    // Campaign personality selection stays outside the reusable AI policies.
+    let mut profile = match car {
+        13 => Profile::advanced_ambusher(),
+        11 => Profile::advanced_hunter(),
+        _ if wasting => Profile::advanced_aggressor(),
+        _ => Profile::advanced_racer(),
     };
-    if boss {
+    if boss || matches!(car, 11 | 13) {
         for goal in &mut profile.goals {
-            if let Goal::Combat(combat) = goal {
-                combat.target_player = Some(0);
+            match goal {
+                Goal::Combat(combat) => combat.target_player = Some(0),
+                Goal::Ambush(ambush) => ambush.attack.target_player = Some(0),
+                _ => {}
             }
         }
     }
@@ -220,6 +224,22 @@ impl Progress {
 #[cfg(test)]
 mod tests {
     use super::*;
+    #[test]
+    fn heavy_rivals_use_distinct_composable_personalities() {
+        for car in [11, 13] {
+            let actual = profile(26, false, car);
+            assert!(actual.validate().is_ok());
+            assert!(actual.goals.iter().any(|goal| matches!(goal,Goal::Combat(c) if c.target_player==Some(0) && c.start_gap.is_some())));
+            assert_eq!(
+                actual
+                    .goals
+                    .iter()
+                    .any(|goal| matches!(goal,Goal::Ambush(c) if c.attack.target_player==Some(0))),
+                car == 13
+            );
+            assert_eq!(actual.controllers, profile(26, false, 0).controllers);
+        }
+    }
     #[test]
     #[allow(clippy::float_cmp)] // Authored grid coordinates are exactly representable.
     fn nfm1_boss_uses_the_front_center_grid_in_campaign_and_freeplay_presets() {

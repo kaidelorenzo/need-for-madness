@@ -191,6 +191,9 @@ controllers. Profiles can differ per bot; see
 [AI configuration and extension](docs/ai.md). Try
 [the challenge setup](examples/races/challenge.toml) for a faster racer, interceptor
 and player-focused blocker. AI uses ordinary inputs; the physics port is unchanged.
+`preset = "hunter"` and `preset = "ambusher"` add opportunity-based pursuit and
+approach/wait/intercept tactics; try [the hunters setup](examples/races/hunters.toml).
+Campaigns assign these personalities to EL KING and M A S H E E N.
 
 ## Content and selection
 

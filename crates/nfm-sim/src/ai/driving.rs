@@ -18,6 +18,10 @@ pub(super) fn control(ctx: &Context<'_>, config: &Driving, goal: DriveGoal) -> I
     } else {
         0
     };
+    // Explicit stop goals hold position once braking completes.
+    if goal.speed_limit == Some(0) && ctx.me.speed.abs() <= 3.0 {
+        return input(Input::HANDBRAKE);
+    }
     let throttle = if ctx.me.speed > plan.speed + 3.0 {
         Input::DOWN
     } else {

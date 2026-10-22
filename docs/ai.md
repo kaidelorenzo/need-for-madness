@@ -17,6 +17,7 @@ random personality state.
 cargo run --locked -p nfm-game -- examples/races/solo.toml
 cargo run --locked -p nfm-game -- examples/races/offline.toml
 cargo run --locked -p nfm-game -- examples/races/challenge.toml
+cargo run --locked -p nfm-game -- examples/races/hunters.toml
 ```
 
 `solo` has no bots. `offline` has four different bots on stage 26. `challenge`
@@ -67,6 +68,14 @@ stunt controllers. Its goals prioritize repairs, then intercepting an opponent,
 then racing. It deliberately collides with its selected target; traffic avoidance
 still dodges other oncoming cars. Blocking remains an optional tactic that can
 intentionally stop a car.
+
+`preset = "hunter"` extends these skills with wider acquisition and a longer
+interception budget. It hunts while no more than 1500 cm ahead of its target,
+then returns to racing between commitments. `preset = "ambusher"` first tries
+to set up ahead of an approaching opponent, otherwise using the hunter/racer
+stack. Both keep repairs and power-seeking stunts. Campaign presets assign
+these personalities to EL KING and M A S H E E N respectively and focus them on
+the human. Any car can use either preset; the policies contain no model IDs.
 
 Select these skills without repeating their settings:
 
@@ -171,8 +180,11 @@ latches. Repair goals use the same driving/avoidance planners as racing.
 
 ### Combat
 
-`combat` selects `target = "nearest"`, `"leader"` or `"weakest"`. Leader compares
-checkpoint/lap progress then distance to the next gate. Equal scores choose the
+`combat` selects `target = "nearest"`, `"leader"`, `"weakest"` or `"opportunity"`.
+Leader uses actual race standings, falling back to progress if a rank is unavailable.
+Opportunity ranks reachable constant-velocity interceptions by arrival time and
+a heading-change penalty. This assumes immediate top speed; it is an optimistic
+ranking estimate, not a vehicle rollout. Equal scores choose the
 lowest roster slot. Set `target_player` to restrict attacks to a specific slot
 (slot 0 is the human in the offline challenge). Finished, eliminated and
 destroyed targets are excluded, as are opponents on substantially different
@@ -188,6 +200,16 @@ levels. Target commitment avoids switching every tick.
 | `min_power` | 0 | Do not attack below this power (0–98). |
 | `max_damage` | 100 | Abandon attacks above this own damage percentage. |
 | `attack_angle` | 180 | Heading cone for starting an attack, 0–180 degrees. |
+| `start_gap` | omitted | Optional `{ min, max }` range for target-minus-self route distance in cm; positive means the target is ahead. At least one bound is required. |
+| `max_intercept_ms` | omitted | Reject interceptions beyond this time, including geometrically unreachable chases. |
+| `no_progress_ms` | 0 | Release a pursuit if separation fails to improve by one chassis radius within this time; zero disables it. |
+
+Gap limits apply when acquiring a target; existing commitments keep their bounded
+lease as cars pass each other. Unknown route gaps cannot satisfy a range.
+Power/damage, target activity, range and interception limits remain live checks.
+Advanced aggressors enable opportunity selection and a 1500 ms progress timeout;
+cooldowns let the next ordered goal resume racing. Repair-first profiles still
+preempt combat without a separate strategy framework or repair-event history.
 
 Tactics share the target selector, timers, risk limits and driving planners:
 
@@ -198,12 +220,39 @@ Tactics share the target selector, timers, risk limits and driving planners:
 - `rear_attack` approaches behind the predicted target along its heading. This
   is an approach tactic, not a guaranteed ram or a full flanking planner.
 - `block` aims ahead of the predicted target, then brakes when near that point.
-  Normal recovery can eventually move a stalled blocker. It is local blocking,
-  not a global ambush/road-selection strategy.
+  Explicit stop goals hold the handbrake at rest and suspend stuck recovery.
 
 Traffic avoidance excludes the selected combat target so it does not evade the
 opponent it is trying to hit. Other oncoming cars still count as traffic. Safety
 planners can override an attack when a wall blocks the local path.
+
+### Ambushes
+
+`ambush` has approach, wait and attack phases with snapshotted memory. Its nested
+`attack` table is an ordinary `combat` configuration: admission, ranking,
+interception, commitment, progress timeout and cooldown use the same modules.
+It requires a reachable setup opportunity before taking priority over racing.
+
+The default site is `{ kind = "route_ahead", distance = 6000, offset = 500 }`:
+look ahead along the victim's checkpoint-bounded route and offset to its right
+in canonical centimetres. `{ kind = "position", position = [x, y, z] }` selects
+an authored spot instead. Support queries resolve the local road height;
+spots behind a direct wall or on a substantially different level are rejected.
+Route projections retain their segment index, so other-car lookahead needs no
+invented progress state and cannot skip a required gate.
+
+Defaults are `setup_ms = 5000`, `wait_ms = 4000`, `trigger_ms = 1200`,
+`radius = 300`. The default attack admits targets at least 2000 cm behind.
+The bot brakes into its site and launches when the victim's short linear forecast
+enters estimated interception reach. Reach includes the bot's throttle distance,
+using its existing acceleration tiers and current power over at most three
+seconds. This excludes turning, traction and future inputs, so it is an estimate.
+Timeouts, lost targets and resource limits release the ambush into cooldown.
+
+This is local setup and interception. It does not search a road graph, predict
+collisions, guarantee a successful attack or reproduce Java's scripted stage-26
+sequence. Custom encounters can supply positions and conditions without changing
+the controller or physics.
 
 ## Controllers
 
@@ -396,7 +445,7 @@ are rebuilt after restores. GGRS transports only human inputs; peers recompute
 bot decisions on prediction and replay. AI reads no wall clock and consumes no
 physics RNG. Integer-only typed Postcard configuration is BLAKE3-fingerprinted;
 profile order, planner order/settings and implementation version are agreed
-before racing. This implementation is AI driver v11 / network protocol 47.
+before racing. This implementation is AI driver v12 / network protocol 48.
 
 ## Verification and remaining work
 
@@ -411,6 +460,10 @@ Tests execute real vehicle motion and race rules, including:
   with those planners disabled, while still passing the obstacle.
 - Better closest approach with interception than direct pursuit in a crossing
   scenario; actual collision damage with combat pursuit.
+- Reachable opportunity selection with stable ties, gap/resource admission,
+  and early abandonment of blocked chases.
+- Authored and computed ambush sites, intentional waiting without creep or stuck
+  recovery, actual attack damage and timeout release, with exact replay at 21/120 Hz.
 - Stunts, multi-maneuver rotation, upright landings and power rewards.
 - Full-power left/right airborne route correction at 21/120 Hz, reduced actual
   first-contact lateral error, upright landing and exact rollback equality.

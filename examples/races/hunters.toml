@@ -1,0 +1,12 @@
+# Campaigns assign these personalities to EL KING and M A S H E E N.
+# Presets also work with any other car; these are ordinary composable goals.
+[race]
+stage = "1"
+cars = ["2000tornados", "king", "masheen"]
+bots = 2
+
+[[race.ai]]
+preset = "hunter"
+
+[[race.ai]]
+preset = "ambusher"

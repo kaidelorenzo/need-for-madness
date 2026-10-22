@@ -1,0 +1,359 @@
+//! Real simulation tests for tactical decisions and their rollback memory.
+use super::{GoalKind, config::*};
+use crate::{
+    car::CarDefinition,
+    definition::RaceDefinition,
+    input::Input,
+    race::{Axis, Checkpoint, PlayerId, Simulation, Snapshot, Track},
+    rollback::SyncTest,
+};
+fn definition(profile: Profile, humans: usize, hz: u32) -> RaceDefinition {
+    RaceDefinition::new(
+        Track {
+            trackers: vec![],
+            route: vec![],
+            checkpoints: vec![
+                Checkpoint {
+                    x: 0,
+                    y: 250,
+                    z: 20000,
+                    axis: Axis::Z,
+                },
+                Checkpoint {
+                    x: 0,
+                    y: 250,
+                    z: -20000,
+                    axis: Axis::Z,
+                },
+            ],
+            ..Track::default()
+        },
+        vec![CarDefinition::tornado(); humans + 1],
+        0,
+    )
+    .unwrap()
+    .with_bots(1)
+    .unwrap()
+    .with_ai_profiles(&[profile])
+    .unwrap()
+    .with_tick_hz(hz)
+    .unwrap()
+}
+fn combat_profile(combat: Combat) -> Profile {
+    Profile {
+        goals: vec![Goal::Combat(combat), Goal::Race(Racing::default())],
+        ..Profile::default()
+    }
+}
+fn goal(sim: &Simulation) -> Option<GoalKind> {
+    sim.snapshot()
+        .cars
+        .last()
+        .unwrap()
+        .ai
+        .as_ref()
+        .unwrap()
+        .goal()
+}
+fn place(state: &mut Snapshot, slot: usize, x: f32, z: f32, speed: f32) {
+    let car = &mut state.cars[slot];
+    car.body.x = x;
+    car.body.y = (250 - car.body.geometry.grat) as f32;
+    car.physics.mtouch = true;
+    car.physics.wtouch = true;
+    car.physics.gtouch = true;
+    car.body.z = z;
+    car.body.xz = 0.;
+    car.physics.speed = speed;
+    car.physics.scx.fill(0.);
+    car.physics.scz.fill(speed);
+    car.physics.power = 98.;
+    car.physics.xtpower = 200;
+}
+fn replay(sim: &Simulation, definition: &RaceDefinition) -> SyncTest {
+    let mut actual = Simulation::from_definition(definition);
+    actual.restore(&sim.snapshot());
+    SyncTest::new(actual).unwrap()
+}
+#[test]
+fn opportunity_targeting_rejects_unreachable_chases_and_breaks_ties_stably() {
+    for hz in [21, 120] {
+        let profile = combat_profile(Combat {
+            target: TargetRule::Opportunity,
+            max_intercept_ms: Some(5000),
+            ..Combat::default()
+        });
+        let definition = definition(profile, 3, hz);
+        let mut sim = Simulation::from_definition(&definition);
+        let mut state = sim.snapshot();
+        place(&mut state, 0, 0., 1000., 500.);
+        place(&mut state, 1, -1000., 2500., 0.);
+        place(&mut state, 2, 1000., 2500., 0.);
+        place(&mut state, 3, 0., 0., 0.);
+        sim.restore(&state);
+        let mut replay = replay(&sim, &definition);
+        sim.step([Input::NEUTRAL; 3]);
+        replay.step([Input::NEUTRAL; 3]).unwrap();
+        assert_eq!(sim.snapshot(), replay.snapshot());
+        assert_eq!(goal(&sim), Some(GoalKind::Combat(PlayerId(1))));
+    }
+}
+#[test]
+fn route_gap_and_resource_admission_switch_between_racing_and_hunting() {
+    for (bot_z, power, damage, expected) in [
+        (0., 98., 0, GoalKind::Combat(PlayerId(0))),
+        (8000., 98., 0, GoalKind::Race),
+        (0., 30., 0, GoalKind::Race),
+        (0., 98., 90, GoalKind::Race),
+    ] {
+        let combat = Combat {
+            min_power: 60,
+            max_damage: 80,
+            max_distance: 15000,
+            start_gap: Some(RouteGap {
+                min: Some(-1500),
+                max: None,
+            }),
+            ..Combat::default()
+        };
+        let definition = definition(combat_profile(combat), 1, 21);
+        let mut sim = Simulation::from_definition(&definition);
+        let mut state = sim.snapshot();
+        place(&mut state, 0, 0., 4000., 0.);
+        place(&mut state, 1, 0., bot_z, 0.);
+        state.cars[1].physics.power = power;
+        state.cars[1].physics.hitmag = definition.cars()[1].spec().maxmag * damage / 100;
+        sim.restore(&state);
+        sim.step([Input::NEUTRAL]);
+        assert_eq!(goal(&sim), Some(expected));
+    }
+}
+#[test]
+fn stalled_pursuits_expire_before_their_lease_and_replay_exactly() {
+    for hz in [21, 120] {
+        let mut definition = definition(
+            combat_profile(Combat {
+                pursuit_ms: 10000,
+                no_progress_ms: 500,
+                cooldown_ms: 5000,
+                max_distance: 12000,
+                ..Combat::default()
+            }),
+            1,
+            hz,
+        );
+        let mut track = definition.track().clone();
+        track.trackers.push(crate::legacy_physics::Tracker {
+            x: 0,
+            y: 0,
+            z: 1000,
+            radx: 5000,
+            rady: 5000,
+            radz: 100,
+            xy: 0,
+            zy: 90,
+            skid: 0,
+            damage: 1,
+            notwall: false,
+        });
+        definition = RaceDefinition::new(track, definition.cars().to_vec(), 0)
+            .unwrap()
+            .with_bots(1)
+            .unwrap()
+            .with_ai_profiles(std::slice::from_ref(definition.ai_profiles()[0].as_ref()))
+            .unwrap()
+            .with_tick_hz(hz)
+            .unwrap();
+        let mut sim = Simulation::from_definition(&definition);
+        let mut state = sim.snapshot();
+        place(&mut state, 0, 0., 6000., 0.);
+        place(&mut state, 1, 0., 0., 0.);
+        sim.restore(&state);
+        let mut replay = replay(&sim, &definition);
+        let mut attacked = false;
+        let mut resumed = false;
+        for _ in 0..hz * 3 {
+            sim.step([Input::NEUTRAL]);
+            replay.step([Input::NEUTRAL]).unwrap();
+            assert_eq!(sim.snapshot(), replay.snapshot());
+            attacked |= goal(&sim) == Some(GoalKind::Combat(PlayerId(0)));
+            resumed |= goal(&sim) == Some(GoalKind::Race);
+        }
+        assert!(attacked && resumed, "{hz} Hz");
+        assert!(replay.state.rollbacks > 0);
+    }
+}
+fn ambush_config(wait_ms: u16) -> Ambush {
+    Ambush {
+        site: AmbushSite::Position {
+            position: [0, 0, -3000],
+        },
+        wait_ms,
+        trigger_ms: 600,
+        attack: Combat {
+            max_distance: 20000,
+            min_power: 50,
+            start_gap: None,
+            cooldown_ms: 4000,
+            tactic: CombatTactic::Intercept,
+            lead_ms: 1000,
+            ..Combat::default()
+        },
+        ..Ambush::default()
+    }
+}
+fn ambush_profile(config: Ambush) -> Profile {
+    let mut profile = Profile::advanced_racer();
+    profile.goals.insert(1, Goal::Ambush(config));
+    profile
+}
+#[test]
+fn ambusher_waits_without_creeping_or_recovery_then_launches_an_actual_attack() {
+    for hz in [21, 120] {
+        let definition = definition(ambush_profile(ambush_config(8000)), 1, hz);
+        let mut sim = Simulation::from_definition(&definition);
+        let mut state = sim.snapshot();
+        place(&mut state, 0, 0., -14000., 100.);
+        place(&mut state, 1, 0., 3000., 0.);
+        state.cars[1].body.xz = 180.0;
+        sim.restore(&state);
+        let mut replay = replay(&sim, &definition);
+        let mut waited = 0;
+        let mut attacked = false;
+        let mut damage = 0;
+        for _ in 0..hz * 8 {
+            let inputs = [Input::from_bits(Input::UP).unwrap()];
+            sim.step(inputs);
+            replay.step(inputs).unwrap();
+            let state = sim.snapshot();
+            assert_eq!(state, replay.snapshot());
+            let bot = &state.cars[1];
+            if goal(&sim) == Some(GoalKind::Ambush(PlayerId(0))) {
+                waited += 1;
+                assert!(
+                    bot.physics.speed.abs() < 4.0,
+                    "{hz} Hz wait speed={}",
+                    bot.physics.speed
+                );
+                assert!((bot.body.z - 3000.).abs() < 300.0);
+                assert_ne!(
+                    bot.ai.as_ref().unwrap().controller(),
+                    Some(super::ControllerKind::Recovery)
+                );
+            }
+            attacked |= goal(&sim) == Some(GoalKind::Combat(PlayerId(0)));
+            damage = damage.max(state.cars.iter().map(|car| car.physics.hitmag).sum::<i32>());
+        }
+        assert!(
+            waited > hz * 2 && attacked && damage > 0,
+            "{hz} Hz waited={waited} attacked={attacked} damage={damage}"
+        );
+        assert!(replay.state.rollbacks > 0);
+    }
+}
+#[test]
+fn an_ambush_times_out_when_its_target_stops_approaching() {
+    for hz in [21, 120] {
+        let definition = definition(ambush_profile(ambush_config(500)), 1, hz);
+        let mut sim = Simulation::from_definition(&definition);
+        let mut state = sim.snapshot();
+        place(&mut state, 0, 0., -5000., 100.);
+        place(&mut state, 1, 0., 3000., 0.);
+        state.cars[1].body.xz = 180.0;
+        sim.restore(&state);
+        sim.step([Input::NEUTRAL]);
+        assert_eq!(goal(&sim), Some(GoalKind::Ambush(PlayerId(0))));
+        let mut state = sim.snapshot();
+        place(&mut state, 0, 0., -5000., 0.);
+        // Start a fresh replay session from this mid-ambush scenario.
+        state.frame = 0;
+        sim.restore(&state);
+        let mut replay = replay(&sim, &definition);
+        for _ in 0..hz {
+            sim.step([Input::NEUTRAL]);
+            replay.step([Input::NEUTRAL]).unwrap();
+            assert_eq!(sim.snapshot(), replay.snapshot());
+        }
+        assert_eq!(goal(&sim), Some(GoalKind::Race));
+    }
+}
+
+#[test]
+fn route_ambush_approaches_a_computed_spot_then_intercepts() {
+    for hz in [21, 120] {
+        let definition = definition(ambush_profile(Ambush::default()), 1, hz);
+        let mut sim = Simulation::from_definition(&definition);
+        let mut state = sim.snapshot();
+        place(&mut state, 0, 0., 0., 240.);
+        place(&mut state, 1, 0., 5000., 0.);
+        sim.restore(&state);
+        let mut replay = replay(&sim, &definition);
+        let mut trace = Vec::new();
+        let mut approached = false;
+        let mut waited = false;
+        let mut attacked = false;
+        for tick in 0..hz * 6 {
+            let inputs = [Input::from_bits(Input::UP).unwrap()];
+            sim.step(inputs);
+            replay.step(inputs).unwrap();
+            assert_eq!(sim.snapshot(), replay.snapshot());
+            let state = sim.snapshot();
+            let bot = &state.cars[1];
+            if tick % (hz / 2) == 0 {
+                trace.push((tick, goal(&sim), bot.body.x, bot.body.z, bot.physics.speed));
+            }
+            if goal(&sim) == Some(GoalKind::Ambush(PlayerId(0))) {
+                approached |= bot.body.z > 5200.;
+                waited |= (bot.body.z - 6000.).abs() < 400. && bot.physics.speed.abs() < 4.;
+            }
+            attacked |= goal(&sim) == Some(GoalKind::Combat(PlayerId(0)));
+        }
+        assert!(
+            approached && attacked,
+            "{hz} Hz approach={approached} wait={waited} attack={attacked} trace={trace:?}"
+        );
+    }
+}
+
+#[test]
+fn authored_ambushes_reject_unsupported_levels_and_obstructed_approaches() {
+    for blocked in [false, true] {
+        let mut config = ambush_config(4000);
+        if !blocked {
+            config.site = AmbushSite::Position {
+                position: [0, 5000, -3000],
+            };
+        }
+        let profile = ambush_profile(config);
+        let base = definition(profile.clone(), 1, 21);
+        let mut track = base.track().clone();
+        if blocked {
+            track.trackers.push(crate::legacy_physics::Tracker {
+                x: 0,
+                y: 0,
+                z: 1500,
+                radx: 5000,
+                rady: 5000,
+                radz: 100,
+                xy: 0,
+                zy: 90,
+                skid: 0,
+                damage: 1,
+                notwall: false,
+            });
+        }
+        let definition = RaceDefinition::new(track, base.cars().to_vec(), 0)
+            .unwrap()
+            .with_bots(1)
+            .unwrap()
+            .with_ai_profiles(&[profile])
+            .unwrap();
+        let mut sim = Simulation::from_definition(&definition);
+        let mut state = sim.snapshot();
+        place(&mut state, 0, 0., -5000., 100.);
+        place(&mut state, 1, 0., 0., 0.);
+        sim.restore(&state);
+        sim.step([Input::NEUTRAL]);
+        assert_eq!(goal(&sim), Some(GoalKind::Race));
+    }
+}

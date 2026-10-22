@@ -11,12 +11,17 @@
     clippy::cast_possible_truncation,
     clippy::cast_precision_loss
 )]
+mod ambush;
 mod combat;
 pub mod config;
 mod driving;
 mod navigation;
 pub mod perception;
 mod planning;
+mod prediction;
+#[cfg(test)]
+mod tactics_tests;
+mod targeting;
 pub use perception::Observation;
 use perception::{Contact, TrackIndex};
 mod recovery;
@@ -44,6 +49,7 @@ pub enum GoalKind {
     Race,
     Repair(usize),
     Combat(PlayerId),
+    Ambush(PlayerId),
 }
 /// Goal selection specifies intent; it never directly changes a car or its input.
 #[derive(Clone, Copy, Debug, PartialEq, Eq)]

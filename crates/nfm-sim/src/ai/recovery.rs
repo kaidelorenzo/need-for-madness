@@ -11,7 +11,7 @@ pub(super) struct RecoveryMemory {
 impl RecoveryMemory {
     pub fn observe(&mut self, ctx: &Context<'_>, config: &Recovery, goal: Option<DriveGoal>) {
         let position = [ctx.me.position[0] as i32, ctx.me.position[2] as i32];
-        if goal.is_none() {
+        if goal.is_none_or(|goal| goal.speed_limit == Some(0)) {
             self.stalled = 0;
             self.reversing = 0;
             self.anchor = None;

@@ -1,0 +1,83 @@
+//! Shared engagement admission and deterministic opportunity ranking. These are
+//! policy estimates, not collision forecasts or permission to skip checkpoints.
+use super::{
+    Context, Observation,
+    config::{Combat, TargetRule},
+    distance, heading_error, prediction,
+};
+use crate::race::LEGACY_UPDATES_PER_SECOND;
+
+pub(super) const MAX_HEIGHT_GAP: f32 = 600.0;
+
+pub(super) fn available(ctx: &Context<'_>, config: &Combat) -> bool {
+    ctx.me.power >= f32::from(config.min_power) && ctx.me.damage <= config.max_damage
+}
+pub(super) fn eligible(ctx: &Context<'_>, config: &Combat, car: &Observation) -> bool {
+    car.id != ctx.me.id
+        && car.active
+        && config.target_player.is_none_or(|id| car.id.0 == id)
+        && (car.position[1] - ctx.me.position[1]).abs() < MAX_HEIGHT_GAP
+        && distance(ctx.me.position, [car.position[0], car.position[2]])
+            <= f64::from(config.max_distance)
+        && match prediction::intercept_time(ctx.me, car) {
+            Some(time) => config.max_intercept_ms.is_none_or(|limit| {
+                time / f64::from(LEGACY_UPDATES_PER_SECOND) * 1000.0 <= f64::from(limit)
+            }),
+            None => config.max_intercept_ms.is_none() && config.target != TargetRule::Opportunity,
+        }
+}
+pub(super) fn acquire(ctx: &Context<'_>, config: &Combat, car: &Observation) -> bool {
+    eligible(ctx, config, car)
+        && heading_error(
+            ctx.me.pose,
+            [car.position[0] as i32, car.position[2] as i32],
+        )
+        .unsigned_abs()
+            <= u32::from(config.attack_angle)
+        && config.start_gap.as_ref().is_none_or(|range| {
+            ctx.route_gap(car.id).is_some_and(|gap| {
+                range.min.is_none_or(|min| gap >= min as f32)
+                    && range.max.is_none_or(|max| gap <= max as f32)
+            })
+        })
+}
+pub(super) fn rank(
+    ctx: &Context<'_>,
+    config: &Combat,
+    a: &Observation,
+    b: &Observation,
+) -> std::cmp::Ordering {
+    let score = match config.target {
+        TargetRule::Nearest => distance(ctx.me.position, [a.position[0], a.position[2]])
+            .total_cmp(&distance(ctx.me.position, [b.position[0], b.position[2]])),
+        TargetRule::Leader => leader_order(ctx, a, b),
+        TargetRule::Weakest => b.damage.cmp(&a.damage),
+        TargetRule::Opportunity => opportunity(ctx, a).total_cmp(&opportunity(ctx, b)),
+    };
+    score.then(a.id.cmp(&b.id))
+}
+fn opportunity(ctx: &Context<'_>, car: &Observation) -> f64 {
+    let travel = prediction::intercept_time(ctx.me, car).unwrap_or(f64::INFINITY)
+        / f64::from(LEGACY_UPDATES_PER_SECOND);
+    let turn = heading_error(
+        ctx.me.pose,
+        [car.position[0] as i32, car.position[2] as i32],
+    )
+    .unsigned_abs();
+    // One second for a half-turn is a ranking penalty, not a steering simulation.
+    travel + f64::from(turn) / 180.0
+}
+
+fn leader_order(ctx: &Context<'_>, a: &Observation, b: &Observation) -> std::cmp::Ordering {
+    let rank = |id| {
+        ctx.standings()
+            .iter()
+            .position(|player| *player == id)
+            .unwrap_or(usize::MAX)
+    };
+    rank(a.id).cmp(&rank(b.id)).then_with(|| {
+        b.progress
+            .cmp(&a.progress)
+            .then(a.checkpoint_distance.total_cmp(&b.checkpoint_distance))
+    })
+}
