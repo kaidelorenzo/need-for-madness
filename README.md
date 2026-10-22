@@ -137,8 +137,8 @@ network round trip; confirmation lag measures how far predicted simulation leads
 confirmed inputs, so the two values have different meanings.
 An emissive world-space guide marks the local player's next required checkpoint
 and follows authoritative progress without becoming simulation state.
-Lighting uses an HDR intermediate render target, AgX tone mapping, fixed outdoor
-exposure, and sky-tinted ambient fill. Output is tone mapped for standard displays;
+Lighting uses an HDR intermediate render target, Tony McMapface tone mapping,
+fixed outdoor exposure, and sky-tinted ambient fill. Output is tone mapped for standard displays;
 the pinned Bevy version does not support native HDR monitor output.
 The keyboard/controller menu browses all 32 original tracks and 16 cars. Left/right
 arrows cycle selections immediately; holding repeats after 350 ms, then every
@@ -400,9 +400,9 @@ A single persistent 3D camera renders the menu, race, and UI, sharing the final
 output pass. It survives track changes and race startup. In undersized windows,
 its render layers hide world geometry while its UI pass shows the size warning.
 The scene retains 4x MSAA and native window resolution. Floating-point HDR
-lighting with AgX tonemapping is enabled by default; set
+lighting with Tony McMapface tonemapping is enabled by default; set
 `client.display.hdr = false` to use the faster LDR target while retaining PBR,
-shadows, fog, MSAA, and AgX (applied in material shaders instead of a separate
+shadows, fog, MSAA, and the same tone mapping (applied in material shaders instead of a separate
 HDR postprocess pass). This controls the internal render target independently
 of whether the monitor supports HDR output.
 Wheel geometry and car materials are shared across cars and previews; lamp

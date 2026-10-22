@@ -375,7 +375,9 @@ fn spawn_camera(commands: &mut Commands, track: &Track, hdr: bool) -> Entity {
         // LDR applies the same display transform inside material shaders;
         // HDR applies it after rendering to its floating-point target.
         Exposure::OVERCAST,
-        Tonemapping::AgX,
+        // Bevy's game-oriented default preserves input colors where highlight
+        // compression is unnecessary. AgX washed out the authored car palette.
+        Tonemapping::TonyMcMapface,
         DebandDither::Enabled,
         // Sky-tinted fill keeps shadow detail visible at the outdoor exposure.
         AmbientLight {
