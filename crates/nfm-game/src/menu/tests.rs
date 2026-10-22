@@ -102,7 +102,7 @@ fn assert_view(app: &App, camera: Entity, expected: Transform) {
     assert!(view.rotation.angle_between(expected.rotation) < 0.001);
 }
 #[test]
-fn choices_wrap_independently_and_launch_with_six_distinct_original_color_opponents() {
+fn track_bounds_and_car_wrapping_launch_with_six_distinct_original_color_opponents() {
     let mut selection = Selection::default();
     browse::Browser::memory().cycle(
         &mut selection,
@@ -112,7 +112,8 @@ fn choices_wrap_independently_and_launch_with_six_distinct_original_color_oppone
         &campaign::Campaigns::default(),
         network::Choice::Freeplay,
     );
-    assert_eq!(selection.stage, 26);
+    assert_eq!(selection.stage, 0);
+    selection.stage = 26;
     browse::Browser::memory().cycle(
         &mut selection,
         Page::Tracks,
@@ -121,7 +122,7 @@ fn choices_wrap_independently_and_launch_with_six_distinct_original_color_oppone
         &campaign::Campaigns::default(),
         network::Choice::Freeplay,
     );
-    assert_eq!(selection.stage, 0);
+    assert_eq!(selection.stage, 26);
     browse::Browser::memory().cycle(
         &mut selection,
         Page::Cars,
@@ -158,6 +159,41 @@ fn choices_wrap_independently_and_launch_with_six_distinct_original_color_oppone
     assert_eq!(options.paint.len(), 0);
     assert_mixed_ai(&options.ai);
 }
+#[test]
+fn stage_one_restores_daylight_after_a_night_preview() {
+    let mut app = app();
+    app.world_mut().resource_mut::<Selection>().stage = 7;
+    app.update();
+    wait(&mut app, ready);
+    assert!(
+        app.world()
+            .resource::<nfm_sim::race::Track>()
+            .atmosphere
+            .lights_on
+    );
+    app.world_mut().resource_mut::<Selection>().stage = 0;
+    app.update();
+    wait(&mut app, ready);
+    let track = app.world().resource::<nfm_sim::race::Track>();
+    assert_eq!(track.name, "The Introductory Stage");
+    assert_eq!(track.sky, [207, 232, 255]);
+    assert!(!track.atmosphere.lights_on);
+    assert!(!track.atmosphere.sky_flash);
+    let sky = nfm_sim::scenery::snapped_color(track.sky, track.scenery.color_snap);
+    let expected = Color::srgb_u8(sky[0], sky[1], sky[2]);
+    assert_eq!(app.world().resource::<ClearColor>().0, expected);
+    let camera = app.world().resource::<preview::Scene>().camera;
+    let ambient = app.world().get::<AmbientLight>(camera).unwrap();
+    assert_eq!(ambient.color, expected);
+    assert_eq!(ambient.brightness, 3000.0);
+    let sun = app
+        .world_mut()
+        .query::<&DirectionalLight>()
+        .single(app.world())
+        .unwrap();
+    assert_eq!(sun.illuminance, 12000.0);
+}
+
 #[test]
 fn browsing_loads_real_content_without_starting_physics_and_launch_waits_for_descent() {
     let mut app = app();
@@ -1345,8 +1381,54 @@ fn campaign_selection_enforces_unlocks_but_freeplay_can_launch_any_boss_preset()
         .resource_mut::<network::NetworkMenu>()
         .choice = network::Choice::Nfm1;
     open_mode(&mut app);
+    let previous = button(&mut app, navigation::Intent::Menu(Action::Previous));
+    assert!(
+        app.world()
+            .entity(previous)
+            .contains::<bevy::ui::InteractionDisabled>()
+    );
     action(&mut app, Action::Next);
-    assert_eq!(app.world().resource::<Selection>().stage, 0);
+    assert_eq!(app.world().resource::<Selection>().stage, 1);
+    wait(&mut app, ready);
+    let start = button(&mut app, navigation::Intent::Menu(Action::Confirm));
+    assert!(
+        app.world()
+            .entity(start)
+            .contains::<bevy::ui::InteractionDisabled>()
+    );
+    assert!(
+        app.world_mut()
+            .query::<&Text>()
+            .iter(app.world())
+            .any(|text| text.contains("win stage 1"))
+    );
+    action(&mut app, Action::Confirm);
+    assert_eq!(*app.world().resource::<Page>(), Page::Tracks);
+    assert!(!app.world().contains_resource::<LaunchPlan>());
+    action(&mut app, Action::Previous);
+    let start = button(&mut app, navigation::Intent::Menu(Action::Confirm));
+    assert!(
+        !app.world()
+            .entity(start)
+            .contains::<bevy::ui::InteractionDisabled>()
+    );
+    let last = Edition::Nfm1.stage(Edition::Nfm1.len() - 1).unwrap() - 1;
+    app.world_mut().resource_mut::<Selection>().stage = last;
+    app.update();
+    let next = button(&mut app, navigation::Intent::Menu(Action::Next));
+    assert!(
+        app.world()
+            .entity(next)
+            .contains::<bevy::ui::InteractionDisabled>()
+    );
+    action(&mut app, Action::Next);
+    assert_eq!(app.world().resource::<Selection>().stage, last);
+    assert!(
+        !app.world_mut()
+            .query::<&navigation::Control>()
+            .iter(app.world())
+            .any(|control| control.intent == navigation::Intent::Settings)
+    );
     action(&mut app, Action::ResetProgress);
     assert_eq!(
         app.world().resource::<campaign::Campaigns>().reset,

@@ -190,9 +190,7 @@ impl Browser {
             _ => (0..library.stages.len())
                 .filter(|&stage| {
                     if let Some(edition) = campaigns.edition(choice) {
-                        edition.index(stage + 1).is_some_and(|index| {
-                            campaign.is_none() || campaigns.progress.stage_available(edition, index)
-                        })
+                        edition.index(stage + 1).is_some()
                     } else {
                         self.saved.track_group.contains(stage)
                     }
@@ -219,20 +217,43 @@ impl Browser {
         campaigns: &Campaigns,
         choice: Choice,
     ) {
+        if let Some(target) = self.adjacent(*selection, page, next, library, campaigns, choice) {
+            if page == Page::Cars {
+                selection.car = target;
+            } else {
+                selection.stage = target;
+            }
+        }
+    }
+    pub fn adjacent(
+        &self,
+        selection: Selection,
+        page: Page,
+        next: bool,
+        library: &Library,
+        campaigns: &Campaigns,
+        choice: Choice,
+    ) -> Option<usize> {
         let items = self.items(page, library, campaigns, choice);
         if items.is_empty() {
-            return;
+            return None;
         }
         let current = if page == Page::Cars {
-            &mut selection.car
+            selection.car
         } else {
-            &mut selection.stage
+            selection.stage
         };
-        let slot = items.iter().position(|index| index == current);
-        let target = slot.map_or(0, |slot| {
+        let Some(slot) = items.iter().position(|index| *index == current) else {
+            return items.first().copied();
+        };
+        let target = if page == Page::Cars {
             (slot + if next { 1 } else { items.len() - 1 }) % items.len()
-        });
-        *current = items[target];
+        } else if next {
+            slot + 1
+        } else {
+            slot.checked_sub(1)?
+        };
+        items.get(target).copied().filter(|index| *index != current)
     }
     pub fn category(
         &mut self,
@@ -402,7 +423,8 @@ mod tests {
             &campaigns,
             Choice::Freeplay,
         );
-        assert_eq!(selection.stage, 26); // The shared final party belongs to both editions.
+        assert_eq!(selection.stage, 0); // Track navigation stops at the boundary.
+        selection.stage = 26; // The shared final party belongs to both editions.
         browser.category(
             &mut selection,
             Page::Tracks,
@@ -420,7 +442,8 @@ mod tests {
             &campaigns,
             Choice::Freeplay,
         );
-        assert_eq!(selection.stage, 31); // Multiplayer bonus tracks remain accessible.
+        assert_eq!(selection.stage, 10);
+        selection.stage = 31; // Multiplayer bonus tracks remain accessible.
         browser.category(
             &mut selection,
             Page::Tracks,
@@ -546,7 +569,9 @@ mod tests {
         assert_eq!(browser.groups(), (TrackGroup::Nfm1, CarGroup::Nfm));
         assert_eq!(
             browser.items(Page::Tracks, &library, &campaigns, Choice::Nfm1),
-            vec![0]
+            (0..Edition::Nfm1.len())
+                .map(|index| Edition::Nfm1.stage(index).unwrap() - 1)
+                .collect::<Vec<_>>()
         );
         assert_eq!(
             browser.items(Page::Cars, &library, &campaigns, Choice::Nfm1),

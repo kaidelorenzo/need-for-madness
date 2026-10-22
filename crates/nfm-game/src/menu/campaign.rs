@@ -45,6 +45,17 @@ pub(super) struct Active {
     recorded: bool,
 }
 impl Campaigns {
+    pub fn lock_reason(&self, choice: Choice, selection: Selection) -> Option<String> {
+        let edition = choice.edition()?;
+        let index = edition.index(selection.stage + 1)?;
+        if !self.progress.stage_available(edition, index) {
+            Some(format!("Locked — win stage {index} to unlock this track"))
+        } else if !edition.car_available(selection.car, self.progress.completed(edition)) {
+            Some("Locked — choose an unlocked car to race".into())
+        } else {
+            None
+        }
+    }
     #[cfg(test)]
     pub(super) fn at_path(path: std::path::PathBuf) -> Self {
         Self {
@@ -89,11 +100,8 @@ impl Campaigns {
         let index = edition
             .index(selection.stage + 1)
             .ok_or("stage is not part of this campaign")?;
-        if choice.edition().is_some()
-            && (!self.progress.stage_available(edition, index)
-                || !edition.car_available(selection.car, self.progress.completed(edition)))
-        {
-            return Err("stage or car is locked".into());
+        if let Some(reason) = self.lock_reason(choice, *selection) {
+            return Err(reason.into());
         }
         let mut options = edition.race(index, &library.cars[selection.car].key, defaults)?;
         if selection.car >= 16 {

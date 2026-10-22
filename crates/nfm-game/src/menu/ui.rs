@@ -101,6 +101,7 @@ pub(super) fn update(
     let (page, selection, status) = menu;
     let (campaigns, library, browser, prompts) = information;
     let empty = browser.empty(*page, &library, &campaigns, network.choice);
+    let lock_reason = campaigns.lock_reason(network.choice, *selection);
     for mut tip in &mut tips {
         tip.set_if_neq(Text::new(if *page == Page::Tracks && !empty {
             super::tips::stage_tip(selection.stage)
@@ -171,6 +172,7 @@ pub(super) fn update(
                 format!("Progress save: {}", campaigns.error.as_deref().unwrap())
             }
             Label::Hint if network.error.is_some() => network.error.clone().unwrap(),
+            Label::Hint if lock_reason.is_some() => lock_reason.clone().unwrap(),
             Label::Title if *page == Page::Cars => library.car_label(selection.car).into(),
             Label::Title => library.stage_label(selection.stage).into(),
             Label::Context => {

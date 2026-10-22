@@ -139,6 +139,9 @@ struct Context<'w> {
     race: Option<Res<'w, crate::race::Race>>,
     pause: Res<'w, crate::race::RaceUi>,
     session: Option<Res<'w, super::LobbySession>>,
+    browser: Res<'w, super::browse::Browser>,
+    library: Res<'w, super::library::Library>,
+    selection: Option<Res<'w, super::Selection>>,
 }
 impl Context<'_> {
     fn view(&self) -> Option<View> {
@@ -223,20 +226,42 @@ impl Context<'_> {
         }
         self.browser(*page, network, back)
     }
+    fn directions(&self, page: Page, choice: Choice, selection: super::Selection) -> Vec<Spec> {
+        let noun = if page == Page::Cars { "car" } else { "track" };
+        [
+            (false, "Previous", Action::Previous),
+            (true, "Next", Action::Next),
+        ]
+        .into_iter()
+        .map(|(next, direction, action)| {
+            let mut spec = Spec::new(format!("{direction} {noun}"), Intent::Menu(action));
+            spec.enabled = self
+                .browser
+                .adjacent(
+                    selection,
+                    page,
+                    next,
+                    &self.library,
+                    &self.campaigns,
+                    choice,
+                )
+                .is_some();
+            if !spec.enabled {
+                spec.label.push_str(" (unavailable)");
+            }
+            spec
+        })
+        .collect()
+    }
     fn browser(&self, page: Page, network: &NetworkMenu, back: Spec) -> Vec<Spec> {
+        let Some(selection) = self.selection.as_deref().copied() else {
+            return Vec::new();
+        };
         let lobby = network.lobby.as_ref();
         let host = lobby.is_some_and(nfm_net::lobby::Lobby::is_host);
         let mut specs = Vec::new();
         if matches!(page, Page::Tracks | Page::Cars) || (page == Page::Lobby && host) {
-            let noun = if page == Page::Cars { "car" } else { "track" };
-            specs.push(Spec::new(
-                format!("Previous {noun}"),
-                Intent::Menu(Action::Previous),
-            ));
-            specs.push(Spec::new(
-                format!("Next {noun}"),
-                Intent::Menu(Action::Next),
-            ));
+            specs.extend(self.directions(page, network.choice, selection));
             if network.choice.edition().is_none() {
                 specs.push(Spec::new(
                     "Previous category",
@@ -298,9 +323,24 @@ impl Context<'_> {
                 specs.push(Spec::new("Start race", Intent::Menu(Action::Confirm)));
             }
         } else if lobby.is_none() {
-            specs.push(Spec::new("Start race", Intent::Menu(Action::Confirm)));
+            let locked = self
+                .campaigns
+                .lock_reason(network.choice, selection)
+                .is_some();
+            let mut start = Spec::new(
+                if locked {
+                    "Start race (locked)"
+                } else {
+                    "Start race"
+                },
+                Intent::Menu(Action::Confirm),
+            );
+            start.enabled = !locked;
+            specs.push(start);
         }
-        specs.push(Spec::new("Settings", Intent::Settings));
+        if page == Page::Lobby {
+            specs.push(Spec::new("Settings", Intent::Settings));
+        }
         specs.push(Spec::new("Controls", Intent::Menu(Action::Controls)));
         specs.push(if page == Page::Lobby {
             Spec::back("Leave lobby", Intent::Menu(Action::Back))
