@@ -18,6 +18,10 @@ pub(super) struct Control<'w> {
 }
 impl Control<'_> {
     fn cycle(&mut self, page: Page, selection: &mut Selection, next: bool) -> Result<()> {
+        if page.is_navigation() {
+            self.network.cycle(page, next);
+            return Ok(());
+        }
         if self
             .browser
             .empty(page, &self.library, &self.campaigns, self.network.choice)
@@ -25,7 +29,6 @@ impl Control<'_> {
             return Ok(());
         }
         match page {
-            Page::Home => self.network.cycle(next),
             Page::Tracks | Page::Cars => {
                 self.browser.cycle(
                     selection,
@@ -128,10 +131,12 @@ impl Control<'_> {
             Page::Cars => self.car_parent(),
             Page::Address | Page::Lobby => {
                 self.network.leave();
-                Page::Home
+                Page::Connection
             }
             Page::Nickname => self.network.nickname_parent,
-            Page::Tracks => Page::Home,
+            Page::Tracks => Page::Singleplayer,
+            Page::Singleplayer | Page::Multiplayer => Page::Home,
+            Page::Connection => Page::Multiplayer,
             other => {
                 self.exit.write(AppExit::Success);
                 other
@@ -147,6 +152,14 @@ impl Control<'_> {
     ) -> Result<()> {
         match *page {
             Page::Home => {
+                *page = if self.network.choice.single_player() {
+                    Page::Singleplayer
+                } else {
+                    Page::Multiplayer
+                };
+            }
+            Page::Multiplayer => *page = Page::Connection,
+            Page::Singleplayer | Page::Connection => {
                 if self.network.choice.single_player() {
                     self.campaigns.begin(self.network.choice, selection);
                     *page = Page::Tracks;

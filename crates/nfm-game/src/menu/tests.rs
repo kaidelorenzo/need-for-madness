@@ -58,7 +58,7 @@ fn app_with_browser(
 }
 fn app() -> App {
     let mut app = home_app();
-    action(&mut app, Action::Confirm);
+    open_mode(&mut app);
     app
 }
 
@@ -446,20 +446,36 @@ fn browsing_while_geometry_is_preparing_updates_labels_and_discards_the_old_job(
     assert!(app.world().get_entity(original_root).is_err());
 }
 
+fn open_mode(app: &mut App) {
+    while app.world().resource::<Page>().is_navigation() {
+        action(app, Action::Confirm);
+    }
+}
+
 #[test]
-fn home_offers_each_mode_and_invalid_addresses_stay_editable() {
+fn home_navigation_is_hierarchical_and_back_retraces_it() {
     let mut app = home_app();
     assert_eq!(*app.world().resource::<Page>(), Page::Home);
-    for choice in network::Choice::ALL {
+    action(&mut app, Action::Confirm);
+    assert_eq!(*app.world().resource::<Page>(), Page::Singleplayer);
+    for choice in [
+        network::Choice::Freeplay,
+        network::Choice::Nfm1,
+        network::Choice::Nfm2,
+    ] {
         assert_eq!(
             app.world().resource::<network::NetworkMenu>().choice,
             choice
         );
         action(&mut app, Action::Next);
     }
-    app.world_mut()
-        .resource_mut::<network::NetworkMenu>()
-        .choice = network::Choice::JoinNormal;
+    action(&mut app, Action::Back);
+    action(&mut app, Action::Next);
+    action(&mut app, Action::Confirm);
+    assert_eq!(*app.world().resource::<Page>(), Page::Multiplayer);
+    action(&mut app, Action::Next);
+    action(&mut app, Action::Confirm);
+    assert_eq!(*app.world().resource::<Page>(), Page::Connection);
     action(&mut app, Action::Confirm);
     assert_eq!(*app.world().resource::<Page>(), Page::Address);
     app.world_mut()
@@ -473,8 +489,10 @@ fn home_offers_each_mode_and_invalid_addresses_stay_editable() {
             .error
             .is_some()
     );
-    action(&mut app, Action::Back);
-    assert_eq!(*app.world().resource::<Page>(), Page::Home);
+    for expected in [Page::Connection, Page::Multiplayer, Page::Home] {
+        action(&mut app, Action::Back);
+        assert_eq!(*app.world().resource::<Page>(), expected);
+    }
 }
 
 #[test]
@@ -529,7 +547,7 @@ fn menu_lobbies_reach_real_network_races_in_both_modes() {
         } else {
             network::Choice::HostNormal
         };
-        action(&mut host, Action::Confirm);
+        open_mode(&mut host);
         host.world_mut()
             .resource_mut::<network::NetworkMenu>()
             .address = "127.0.0.1:0".into();
@@ -551,7 +569,7 @@ fn menu_lobbies_reach_real_network_races_in_both_modes() {
         } else {
             network::Choice::JoinNormal
         };
-        action(&mut guest, Action::Confirm);
+        open_mode(&mut guest);
         guest
             .world_mut()
             .resource_mut::<network::NetworkMenu>()
@@ -761,7 +779,7 @@ fn address_entry_uses_keyboard_text_and_backspace() {
     app.world_mut()
         .resource_mut::<network::NetworkMenu>()
         .choice = network::Choice::JoinNormal;
-    action(&mut app, Action::Confirm);
+    open_mode(&mut app);
     let send = |app: &mut App, key_code, text: Option<&str>, repeat| {
         app.world_mut().write_message(KeyboardInput {
             key_code,
@@ -825,6 +843,9 @@ fn soundtrack_follows_screen_and_keeps_the_nickname_parent_theme() {
         .add_systems(Update, music);
     for (page, parent, expected) in [
         (Page::Home, Page::Home, MenuTheme::Home),
+        (Page::Singleplayer, Page::Home, MenuTheme::Home),
+        (Page::Multiplayer, Page::Home, MenuTheme::Home),
+        (Page::Connection, Page::Home, MenuTheme::Home),
         (Page::Address, Page::Home, MenuTheme::Home),
         (Page::Tracks, Page::Home, MenuTheme::Tracks),
         (Page::Lobby, Page::Home, MenuTheme::Tracks),
@@ -1026,7 +1047,7 @@ fn race_details_return_to_a_reusable_menu_and_home_escape_quits() {
     assert!(app.world().get_entity(persistent).is_ok());
     assert_eq!(app.world().resource::<Messages<AppExit>>().len(), 0);
     wait(&mut app, ready);
-    action(&mut app, Action::Confirm);
+    open_mode(&mut app);
     action(&mut app, Action::Confirm);
     wait(&mut app, World::contains_resource::<Race>);
     assert_eq!(
@@ -1054,7 +1075,7 @@ fn configured_races_also_return_to_the_menu_and_can_launch_again() {
     return_to_menu(&mut app);
     assert_eq!(*app.world().resource::<Page>(), Page::Home);
     wait(&mut app, ready);
-    action(&mut app, Action::Confirm);
+    open_mode(&mut app);
     action(&mut app, Action::Confirm);
     wait(&mut app, World::contains_resource::<Race>);
 }
@@ -1164,7 +1185,7 @@ fullscreen = true
             config.race.ai = vec![profile];
         }
         let mut app = app_with_config(config, true);
-        action(&mut app, Action::Confirm);
+        open_mode(&mut app);
         wait(&mut app, ready);
         action(&mut app, Action::Confirm);
         wait(&mut app, World::contains_resource::<Race>);
@@ -1203,7 +1224,7 @@ fn stage_advice_tracks_the_selection_immediately_and_hides_on_other_pages() {
     }
     let mut app = home_app();
     assert_eq!(tip(&mut app), "");
-    action(&mut app, Action::Confirm);
+    open_mode(&mut app);
     assert!(tip(&mut app).contains("every checkpoint"));
     app.world_mut().write_message(Action::Next);
     app.world_mut().write_message(Action::Next);
@@ -1227,7 +1248,7 @@ fn campaign_selection_enforces_unlocks_but_freeplay_can_launch_any_boss_preset()
     app.world_mut()
         .resource_mut::<network::NetworkMenu>()
         .choice = network::Choice::Nfm1;
-    action(&mut app, Action::Confirm);
+    open_mode(&mut app);
     action(&mut app, Action::Next);
     assert_eq!(app.world().resource::<Selection>().stage, 0);
     action(&mut app, Action::ResetProgress);
@@ -1292,7 +1313,7 @@ fn custom_tracks_and_cars_are_browsable_and_launch_with_their_handling() {
     let mut config = crate::default_game_config();
     config.race.directory = Some(directory.path().to_owned());
     let mut app = app_with_config(config, true);
-    action(&mut app, Action::Confirm);
+    open_mode(&mut app);
     {
         let mut selected = app.world_mut().resource_mut::<Selection>();
         selected.stage = 32;
@@ -1305,12 +1326,26 @@ fn custom_tracks_and_cars_are_browsable_and_launch_with_their_handling() {
         crate::content::StageMusic::Bundled(8)
     );
     action(&mut app, Action::SelectCar);
-    let mut labels = app.world_mut().query::<(&ui::Label, &Text)>();
-    assert!(
-        labels
-            .iter(app.world())
-            .any(|(label, text)| matches!(label, ui::Label::Stats) && text.contains("ENDURANCE"))
-    );
+    let mut bars = app.world_mut().query::<(&ui::Fill, &Node)>();
+    let widths = bars
+        .iter(app.world())
+        .map(|(bar, node)| (bar.0, node.width))
+        .collect::<Vec<_>>();
+    assert_eq!(widths.len(), 6);
+    let r = nfm_content::ratings::Ratings::from_spec(expected);
+    for (index, value) in [
+        r.speed,
+        r.acceleration,
+        r.handling,
+        r.stunts,
+        r.strength,
+        r.endurance,
+    ]
+    .into_iter()
+    .enumerate()
+    {
+        assert!(widths.contains(&(index, percent(value))));
+    }
     action(&mut app, Action::Confirm);
     wait(&mut app, World::contains_resource::<Race>);
     assert_eq!(
@@ -1361,7 +1396,7 @@ fn bundled_stage_music_can_be_overridden_by_the_same_file_metadata() {
         app.world().resource::<crate::audio::StageSong>().0,
         crate::content::StageMusic::File("custom://music/song.wav".into())
     );
-    action(&mut app, Action::Confirm);
+    open_mode(&mut app);
     action(&mut app, Action::Confirm);
     wait(&mut app, World::contains_resource::<Race>);
     assert_eq!(
@@ -1412,13 +1447,14 @@ fn a_fresh_menu_restores_the_last_track_car_and_paint() {
         true,
         browse::Browser::open(path.clone()),
     );
-    action(&mut first, Action::Confirm);
+    open_mode(&mut first);
     action(&mut first, Action::NextCategory);
     action(&mut first, Action::Next);
     action(&mut first, Action::SelectCar);
     action(&mut first, Action::Next);
     action(&mut first, Action::Paint);
     let expected = *first.world().resource::<Selection>();
+    action(&mut first, Action::Back);
     action(&mut first, Action::Back);
     action(&mut first, Action::Back);
     action(&mut first, Action::Back);
@@ -1430,7 +1466,7 @@ fn a_fresh_menu_restores_the_last_track_car_and_paint() {
         browse::Browser::open(path),
     );
     assert_eq!(*second.world().resource::<Selection>(), expected);
-    action(&mut second, Action::Confirm);
+    open_mode(&mut second);
     wait(&mut second, ready);
     assert_eq!(
         second.world().resource::<preview::Scene>().selection,
@@ -1592,7 +1628,7 @@ fn settings_modal_preserves_preview_and_changes_only_local_preferences_and_futur
     assert_eq!(*app.world().resource::<Selection>(), selection);
     assert_eq!(app.world().resource::<preview::Scene>().root, root);
     assert_eq!(app.world().resource::<Messages<AppExit>>().len(), 0);
-    action(&mut app, Action::Confirm);
+    open_mode(&mut app);
     wait(&mut app, ready);
     action(&mut app, Action::Confirm);
     wait(&mut app, World::contains_resource::<Race>);

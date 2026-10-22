@@ -379,11 +379,14 @@ impl Manifest {
         }
         let total = humans.get() + usize::from(options.bots);
         if total > 256
+            || (!options.grid.is_empty() && options.grid.len() != total)
             || options.directory.is_some()
             || !(20..=240).contains(&options.tick_hz)
             || options.laps.is_some_and(|laps| !(1..=15).contains(&laps))
         {
-            return Err(Error::Invalid("invalid roster, rate, laps or asset root"));
+            return Err(Error::Invalid(
+                "invalid roster, grid, rate, laps or asset root",
+            ));
         }
         if options.stage != "practice"
             && (if options.stage.bytes().all(|c| c.is_ascii_digit()) {

@@ -34,18 +34,20 @@ omit `client.players` because the roster comes from the server or host.
 The runtime uses a typed launch plan and separate local preferences; see
 [application ownership](docs/architecture.md#application-plugins).
 
-The main menu offers **Freeplay**, **Single player - NFM1**, **Single player - NFM2**,
-**Join normal lobby**, **Create normal lobby**, **Join casual P2P lobby**, and **Create casual P2P lobby**. Use Up/Down
+Choose **Singleplayer** for **NFM1 campaign**, **NFM2 campaign**, or **Freeplay**.
+Choose **Multiplayer**, then **Peer-to-peer** or **Hosted**, then **Join** or **Host**. Use Up/Down
 and Enter (D-pad and bottom face button on a controller). Joining requires only
 the host's IP, optionally with a port: `192.168.1.20`, `192.168.1.20:7000`, or
 `[::1]:7000`. Hosting with an empty address listens on all interfaces, port 7000.
-A normal host runs the authority locally; a casual host distributes the peer
+A hosted game runs the authority on its host; a peer-to-peer host distributes the peer
 addresses and participates in the direct UDP mesh.
 
 Lobbies reuse the existing track preview and animated car-selection camera.
 Up/Down switches track categories (NFM1, NFM2, Custom); Left/Right browses within
 the selected category. Cars use NFM and Custom categories with the same controls.
-The last track, car, paint and category choices are remembered between launches.
+Car selection shows six labeled rating bars. The last track, car, paint and
+category choices are remembered between launches. Escape goes back one screen;
+on the main menu it quits.
 The host changes bot count with B, laps with L, and
 maximum human capacity with H. Capacity defaults to seven; it is a maximum,
 not a required player count. C opens car selection, P cycles paint presets,

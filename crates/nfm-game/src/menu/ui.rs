@@ -1,7 +1,11 @@
 //! Keyboard shortcuts and a passive menu overlay.
+mod stats;
 use super::{Page, PreviewStatus, Selection, preview::Scene};
 use crate::{content::CAR_LABELS, presentation::AuxiliaryHud, race::RacePhase};
 use bevy::prelude::*;
+#[cfg(test)]
+pub(super) use stats::Fill;
+pub(super) use stats::update as update_stats;
 
 #[derive(Component)]
 pub(super) struct Overlay;
@@ -14,7 +18,6 @@ pub(super) enum Label {
     Context,
     Hint,
     Mode,
-    Stats,
 }
 fn text(value: &str, size: f32, color: Color) -> impl Bundle {
     (
@@ -69,7 +72,7 @@ pub(super) fn spawn(mut commands: Commands) {
             .with_children(|panel| {
                 panel.spawn((Label::Context, text("CHOOSE A TRACK", 14.0, GOLD)));
                 panel.spawn((Label::Title, text("Loading preview...", 30.0, Color::WHITE)));
-                panel.spawn((Label::Stats, text("", 16.0, Color::WHITE)));
+                stats::spawn(panel);
                 panel.spawn((StageTip, text("", 18.0, Color::srgb(0.9, 0.85, 0.65))));
                 panel.spawn((
                     Label::Hint,
@@ -140,7 +143,6 @@ pub(super) fn update(
             continue;
         }
         let content = match label {
-            Label::Stats if empty => String::new(),
             Label::Title if empty => if *page == Page::Cars {
                 "No custom cars found"
             } else {
@@ -151,8 +153,6 @@ pub(super) fn update(
             Label::Hint if browser.error.is_some() => {
                 format!("Selection save: {}", browser.error.as_deref().unwrap())
             }
-            Label::Stats if *page == Page::Cars => ratings(&library, selection.car),
-            Label::Stats => String::new(),
             Label::Mode => mode_label(&campaigns, &network),
             Label::Hint if campaigns.error.is_some() => {
                 format!("Progress save: {}", campaigns.error.as_deref().unwrap())
@@ -228,16 +228,6 @@ fn navigation_hint(page: Page, controller: bool, lobby: bool) -> &'static str {
     }
 }
 
-fn ratings(library: &super::library::Library, car: usize) -> String {
-    let r = nfm_content::ratings::Ratings::from_spec(
-        library.cars[car].spec.expect("validated car entry"),
-    );
-    format!(
-        "SPEED {:.0}   ACCELERATION {:.0}   HANDLING {:.0}\nSTUNTS {:.0}   STRENGTH {:.0}   ENDURANCE {:.0}  (ratings / 100)",
-        r.speed, r.acceleration, r.handling, r.stunts, r.strength, r.endurance
-    )
-}
-
 fn mode_label(
     campaigns: &super::campaign::Campaigns,
     network: &super::network::NetworkMenu,
@@ -275,35 +265,48 @@ fn lobby_text(
     scene: Option<&Scene>,
 ) -> Option<String> {
     use super::network::Choice;
-    if matches!(label, Label::Stats) {
-        return matches!(
-            page,
-            Page::Home | Page::Address | Page::Nickname | Page::Lobby
-        )
-        .then(String::new);
-    }
     let content = match page {
-        Page::Home => match label {
-            Label::Stats => String::new(),
-            Label::Mode => "MAIN MENU".into(),
-            Label::Context => "CHOOSE HOW TO PLAY".into(),
-            Label::Title => Choice::ALL
+        page if page.is_navigation() => match label {
+            Label::Mode => match page {
+                Page::Home => "MAIN MENU",
+                Page::Singleplayer => "SINGLEPLAYER",
+                Page::Multiplayer => "MULTIPLAYER",
+                _ => network
+                    .choice
+                    .selected(Page::Multiplayer)
+                    .option_label(Page::Multiplayer),
+            }
+            .into(),
+            Label::Context => match page {
+                Page::Home => "CHOOSE HOW TO PLAY",
+                Page::Singleplayer => "CHOOSE A MODE",
+                Page::Multiplayer => "CHOOSE A CONNECTION TYPE",
+                _ => "JOIN OR HOST A LOBBY",
+            }
+            .into(),
+            Label::Title => Choice::options(page, network.choice)
                 .iter()
                 .map(|choice| {
                     format!(
                         "{} {}",
-                        if *choice == network.choice { ">" } else { " " },
-                        choice.label()
+                        if *choice == network.choice.selected(page) {
+                            ">"
+                        } else {
+                            " "
+                        },
+                        choice.option_label(page)
                     )
                 })
                 .collect::<Vec<_>>()
                 .join("\n"),
             Label::Hint => {
-                "Up/Down: choose | Enter: continue | F4 / L bumper: settings | Esc: quit".into()
+                format!(
+                    "Up/Down: choose | Enter: continue | F4 / L bumper: settings | Esc: {}",
+                    if page == Page::Home { "quit" } else { "back" }
+                )
             }
         },
         Page::Address => match label {
-            Label::Stats => String::new(),
             Label::Mode => network.choice.label().into(),
             Label::Context => {
                 if network.choice.hosting() {
@@ -319,7 +322,6 @@ fn lobby_text(
                 .unwrap_or_else(|| "Type an address | Enter: connect | Esc: back".into()),
         },
         Page::Nickname => match label {
-            Label::Stats => String::new(),
             Label::Mode => "PLAYER IDENTITY".into(),
             Label::Context => "NICKNAME - EMPTY USES AN AUTOMATIC PLAYER NAME".into(),
             Label::Title => format!("{}|", network.nickname),
@@ -340,7 +342,6 @@ fn room_text(
     scene: Option<&Scene>,
 ) -> String {
     match label {
-        Label::Stats => String::new(),
         Label::Mode => network.choice.label().into(),
         Label::Context => network.lobby.as_ref().and_then(|l| l.view()).map_or_else(
             || {

@@ -86,6 +86,7 @@ impl Plugin for MenuPlugin {
                     camera::update,
                     camera::atmosphere,
                     ui::update,
+                    ui::update_stats,
                 )
                     .chain()
                     .run_if(in_state(RacePhase::Menu)),
@@ -162,6 +163,9 @@ impl Selection {
 pub(crate) enum Page {
     #[default]
     Home,
+    Singleplayer,
+    Multiplayer,
+    Connection,
     Tracks,
     Address,
     Nickname,
@@ -170,6 +174,12 @@ pub(crate) enum Page {
     Starting,
 }
 impl Page {
+    pub(crate) fn is_navigation(self) -> bool {
+        matches!(
+            self,
+            Self::Home | Self::Singleplayer | Self::Multiplayer | Self::Connection
+        )
+    }
     pub(crate) fn accepts_text(self) -> bool {
         matches!(self, Self::Address | Self::Nickname)
     }
@@ -240,7 +250,9 @@ fn music(
     let desired = match page {
         Page::Cars => MenuTheme::Cars,
         Page::Tracks | Page::Lobby => MenuTheme::Tracks,
-        Page::Home | Page::Address => MenuTheme::Home,
+        Page::Home | Page::Singleplayer | Page::Multiplayer | Page::Connection | Page::Address => {
+            MenuTheme::Home
+        }
         Page::Starting | Page::Nickname => return,
     };
     theme.set_if_neq(desired);

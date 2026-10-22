@@ -1,7 +1,7 @@
 # Single-player campaigns and freeplay
 
-The main menu offers **Freeplay**, **Single player - NFM1**, and **Single player -
-NFM2**, alongside the multiplayer lobby choices. All use the same track/car
+Choose **Singleplayer** from the main menu, then **NFM1 campaign**, **NFM2 campaign**,
+or **Freeplay**. All use the same track/car
 selection, camera transitions, driving physics and composable AI systems.
 
 NFM1 has four opponents and eleven stages: assets 1–10 followed by 27 (The Mad
@@ -42,9 +42,16 @@ data: wasting-oriented stages favor combat, and selected airborne stages prefer
 forward loops. These are extensions of the shared AI, not ports of Java's AI
 or separate stage-specific driving engines. They still need gameplay balancing.
 
+NFM1 uses its original five-car grid: the fifth car (normally the boss) starts
+at the front center, rather than in the seven-car grid's left-hand slot. This
+preset placement is shared by the launch preview, campaigns, and Freeplay presets.
+Preset starting positions travel in `race.grid`, in roster order, and participate
+in content agreement. An empty grid uses the stage's layout; an override must
+supply one `x`, `z`, `yaw` position per car, including bots.
+
 ## Car ratings
 
-Car selection displays speed, acceleration, handling, stunts, strength and
+Car selection displays labeled bars for speed, acceleration, handling, stunts, strength and
 endurance, including for custom cars. Ratings are relative to the strongest
 built-in value in each category, capped at 100. They derive respectively from
 top-gear threshold, summed acceleration coefficients, grip times steering,

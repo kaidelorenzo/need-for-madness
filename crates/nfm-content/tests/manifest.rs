@@ -8,6 +8,10 @@ use nfm_sim::{
 fn portable_settings_preserve_all_race_choices_and_content_hash() {
     let humans = PlayerCount::new(2).unwrap();
     let options = RaceOptions {
+        grid: [(0, -760), (-350, -380), (0, 760)]
+            .into_iter()
+            .map(|(x, z)| nfm_sim::stage::GridPosition { x, z, yaw: 0 })
+            .collect(),
         names: Vec::new(),
         stage: "8".into(),
         cars: vec!["formula7".into(), "king".into(), "2000tornados".into()],
@@ -39,6 +43,10 @@ fn portable_settings_preserve_all_race_choices_and_content_hash() {
         received.load(humans).unwrap().fingerprint(),
         options.load(humans).unwrap().fingerprint()
     );
+    let mut invalid = options;
+    invalid.grid.pop();
+    assert!(Manifest::from_options(&invalid, humans).is_err());
+    assert!(invalid.load(humans).is_err());
 }
 #[test]
 fn host_paths_are_replaced_with_portable_keys_and_client_owned_roots() {

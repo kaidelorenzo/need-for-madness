@@ -111,8 +111,8 @@ fn read_events(
             match event.key_code {
                 KeyCode::ArrowLeft => taps[0] += 1,
                 KeyCode::ArrowRight => taps[1] += 1,
-                KeyCode::ArrowUp if page == Page::Home => taps[0] += 1,
-                KeyCode::ArrowDown if page == Page::Home => taps[1] += 1,
+                KeyCode::ArrowUp if page.is_navigation() => taps[0] += 1,
+                KeyCode::ArrowDown if page.is_navigation() => taps[1] += 1,
                 _ => {}
             }
         }
@@ -147,12 +147,12 @@ fn navigate(
         ),
     ] {
         if taps[i] == 0
-            && (keys.just_pressed(key) || (page == Page::Home && keys.just_pressed(vertical)))
+            && (keys.just_pressed(key) || (page.is_navigation() && keys.just_pressed(vertical)))
         {
             taps[i] += 1;
         }
         if controller.just_pressed(pad)
-            || (page == Page::Home && controller.just_pressed(pad_vertical))
+            || (page.is_navigation() && controller.just_pressed(pad_vertical))
         {
             taps[i] += 1;
         }
@@ -162,11 +162,11 @@ fn navigate(
     }
     let left = keys.pressed(KeyCode::ArrowLeft)
         || controller.pressed(GamepadButton::DPadLeft)
-        || (page == Page::Home
+        || (page.is_navigation()
             && (keys.pressed(KeyCode::ArrowUp) || controller.pressed(GamepadButton::DPadUp)));
     let right = keys.pressed(KeyCode::ArrowRight)
         || controller.pressed(GamepadButton::DPadRight)
-        || (page == Page::Home
+        || (page.is_navigation()
             && (keys.pressed(KeyCode::ArrowDown) || controller.pressed(GamepadButton::DPadDown)));
     let direction = i8::from(right) - i8::from(left);
     for _ in 0..repeat.advance(direction, taps != [0, 0], devices.time.delta_secs()) {

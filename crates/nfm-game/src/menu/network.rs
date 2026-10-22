@@ -17,24 +17,47 @@ pub(super) enum Choice {
     HostCasual,
 }
 impl Choice {
-    pub const ALL: [Self; 7] = [
-        Self::Freeplay,
-        Self::Nfm1,
-        Self::Nfm2,
-        Self::JoinNormal,
-        Self::HostNormal,
-        Self::JoinCasual,
-        Self::HostCasual,
-    ];
+    pub fn options(page: Page, choice: Self) -> &'static [Self] {
+        match page {
+            Page::Home => &[Self::Freeplay, Self::JoinCasual],
+            Page::Singleplayer => &[Self::Nfm1, Self::Nfm2, Self::Freeplay],
+            Page::Multiplayer => &[Self::JoinCasual, Self::JoinNormal],
+            Page::Connection if choice.kind() == Kind::Casual => {
+                &[Self::JoinCasual, Self::HostCasual]
+            }
+            Page::Connection => &[Self::JoinNormal, Self::HostNormal],
+            _ => &[],
+        }
+    }
+    pub fn selected(self, page: Page) -> Self {
+        match page {
+            Page::Home if self.single_player() => Self::Freeplay,
+            Page::Home => Self::JoinCasual,
+            Page::Multiplayer if self.kind() == Kind::Casual => Self::JoinCasual,
+            Page::Multiplayer => Self::JoinNormal,
+            _ => self,
+        }
+    }
+    pub fn option_label(self, page: Page) -> &'static str {
+        match page {
+            Page::Home if self.single_player() => "Singleplayer",
+            Page::Home => "Multiplayer",
+            Page::Multiplayer if self.kind() == Kind::Casual => "Peer-to-peer",
+            Page::Multiplayer => "Hosted",
+            Page::Connection if self.hosting() => "Host",
+            Page::Connection => "Join",
+            _ => self.label(),
+        }
+    }
     pub fn label(self) -> &'static str {
         match self {
             Self::Freeplay => "Freeplay",
-            Self::Nfm1 => "Single player - NFM1",
-            Self::Nfm2 => "Single player - NFM2",
-            Self::JoinNormal => "Join normal lobby",
-            Self::HostNormal => "Create normal lobby",
-            Self::JoinCasual => "Join casual P2P lobby",
-            Self::HostCasual => "Create casual P2P lobby",
+            Self::Nfm1 => "NFM1 campaign",
+            Self::Nfm2 => "NFM2 campaign",
+            Self::JoinNormal => "Hosted / Join",
+            Self::HostNormal => "Hosted / Host",
+            Self::JoinCasual => "Peer-to-peer / Join",
+            Self::HostCasual => "Peer-to-peer / Host",
         }
     }
     pub fn edition(self) -> Option<nfm_content::campaign::Edition> {
@@ -113,10 +136,13 @@ impl NetworkMenu {
             });
         }
     }
-    pub fn cycle(&mut self, next: bool) {
-        let index = Choice::ALL.iter().position(|c| *c == self.choice).unwrap();
-        self.choice =
-            Choice::ALL[(index + if next { 1 } else { Choice::ALL.len() - 1 }) % Choice::ALL.len()];
+    pub fn cycle(&mut self, page: Page, next: bool) {
+        let options = Choice::options(page, self.choice);
+        let index = options
+            .iter()
+            .position(|c| *c == self.choice.selected(page))
+            .unwrap_or(0);
+        self.choice = options[(index + if next { 1 } else { options.len() - 1 }) % options.len()];
     }
     pub fn connect(
         &mut self,

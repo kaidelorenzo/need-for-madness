@@ -33,6 +33,8 @@ pub enum ContentError {
     InvalidLaps(u8),
     #[error("supply one car or one per player (got {actual} cars for {expected} players)")]
     CarCount { expected: usize, actual: usize },
+    #[error("starting grid needs one position per car (got {actual} for {expected} cars)")]
+    GridCount { expected: usize, actual: usize },
 }
 fn read_source(path: &Path) -> Result<String> {
     std::fs::read_to_string(path).map_err(|source| ContentError::Read {
@@ -181,6 +183,9 @@ fn apply_stage_effects(track: &mut Track, stage: &str) {
 #[derive(Clone, Debug, PartialEq, Eq, serde::Deserialize, serde::Serialize)]
 #[serde(default, deny_unknown_fields)]
 pub struct RaceOptions {
+    /// Optional roster-ordered starting positions; empty uses the stage grid.
+    #[serde(skip_serializing_if = "Vec::is_empty")]
+    pub grid: Vec<nfm_sim::stage::GridPosition>,
     /// Original stage number, custom stage path, or practice.
     pub stage: String,
     /// One car for the entire roster, or one per player.
@@ -209,6 +214,7 @@ pub struct RaceOptions {
 impl Default for RaceOptions {
     fn default() -> Self {
         Self {
+            grid: Vec::new(),
             stage: "1".into(),
             cars: vec!["2000tornados".into()],
             names: Vec::new(),
@@ -320,6 +326,15 @@ impl RaceOptions {
     ) -> Result<Arc<RaceDefinition>> {
         apply_stage_effects(&mut track, &self.stage);
         let players = PlayerCount::new(players.get() + usize::from(self.bots))?;
+        if !self.grid.is_empty() {
+            if self.grid.len() != players.get() {
+                return Err(ContentError::GridCount {
+                    expected: players.get(),
+                    actual: self.grid.len(),
+                });
+            }
+            track.grid.clone_from(&self.grid);
+        }
         if let Some(laps) = self.laps {
             if !(1..=15).contains(&laps) {
                 return Err(ContentError::InvalidLaps(laps));

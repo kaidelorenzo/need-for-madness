@@ -89,6 +89,18 @@ impl Edition {
         let mut options = defaults.clone();
         options.stage = stage.to_string();
         options.bots = if self == Self::Nfm1 { 4 } else { 6 };
+        // GameSparker.loadstage moves the fifth NFM1 slot to the front center.
+        // Keep the preset grid in race data so preview and simulation agree.
+        // https://github.com/catb0t/need-for-madness-source/blob/f0874f99c6630085da1d57a51874f68a712a8908/GameSparker.java#L2348
+        options.grid = if self == Self::Nfm1 {
+            [0, -350, 350, 0, 0]
+                .into_iter()
+                .zip([-760, -380, -380, 0, 760])
+                .map(|(x, z)| nfm_sim::stage::GridPosition { x, z, yaw: 0 })
+                .collect()
+        } else {
+            Vec::new()
+        };
         options.paint.clear();
         options.names.clear();
         options.ai.clear();
@@ -208,6 +220,32 @@ impl Progress {
 #[cfg(test)]
 mod tests {
     use super::*;
+    #[test]
+    #[allow(clippy::float_cmp)] // Authored grid coordinates are exactly representable.
+    fn nfm1_boss_uses_the_front_center_grid_in_campaign_and_freeplay_presets() {
+        for index in 0..Edition::Nfm1.len() {
+            let options = Edition::Nfm1
+                .race(index, CAR_NAMES[0], &RaceOptions::default())
+                .unwrap();
+            let definition = options
+                .load(nfm_sim::roster::PlayerCount::new(1).unwrap())
+                .unwrap();
+            let simulation = nfm_sim::race::Simulation::from_definition(&definition);
+            let state = simulation.snapshot();
+            assert_eq!((state.cars[4].body.x, state.cars[4].body.z), (0.0, 760.0));
+            assert_eq!(
+                definition.track().grid[0],
+                nfm_sim::stage::GridPosition {
+                    x: 0,
+                    z: -760,
+                    yaw: 0
+                }
+            );
+            if let Some(boss) = Edition::Nfm1.boss(index) {
+                assert_eq!(options.cars[4], CAR_NAMES[boss]);
+            }
+        }
+    }
     #[test]
     fn campaigns_map_final_party_and_unlock_independently() {
         let mut progress = Progress::default();

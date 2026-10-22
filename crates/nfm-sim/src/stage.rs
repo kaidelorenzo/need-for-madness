@@ -57,7 +57,8 @@ pub struct RepairStation {
     pub rotated: bool,
     pub special: bool,
 }
-#[derive(Clone, Copy, Debug, PartialEq, Eq)]
+#[derive(Clone, Copy, Debug, PartialEq, Eq, serde::Serialize, serde::Deserialize)]
+#[serde(deny_unknown_fields)]
 pub struct GridPosition {
     pub x: i32,
     pub z: i32,
