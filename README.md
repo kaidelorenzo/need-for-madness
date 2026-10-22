@@ -331,6 +331,10 @@ all cars in player-slot order, including wrecks and back to your own. The select
 car stays selected as standings change. Each wreck and restart resets to your
 car; spectating has no config setting. Escape and fullscreen remain available.
 
+Starting a new race from the menu chooses a fresh seed, including campaigns
+and multiplayer lobbies. The host distributes the agreed seed to every peer.
+Launching a config directly keeps its configured seed for reproducible runs.
+
 Press `R` to request a restart during a race or after its result. Offline play
 restarts immediately; online, **every human player must agree** using R or
 Request restart in the race menu. Bots do not vote. F3 details show how many have

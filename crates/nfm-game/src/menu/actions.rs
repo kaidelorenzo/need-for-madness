@@ -17,6 +17,20 @@ pub(super) struct Control<'w> {
     browser: ResMut<'w, super::browse::Browser>,
 }
 impl Control<'_> {
+    fn race_defaults(&self) -> Result<nfm_content::RaceOptions> {
+        let defaults = self
+            .launch
+            .launch
+            .selection()
+            .ok_or("missing menu defaults")?;
+        // Choose entropy once at Start, before seed-dependent campaign lineups
+        // and content agreement. Preview, loading and peers reuse this value.
+        Ok(nfm_content::RaceOptions {
+            seed: fastrand::u64(..),
+            ..defaults.clone()
+        })
+    }
+
     fn cycle(&mut self, page: Page, selection: &mut Selection, next: bool) -> Result<()> {
         if page.is_navigation() {
             self.network.cycle(page, next);
@@ -185,17 +199,13 @@ impl Control<'_> {
             Page::Nickname => self.save_nickname(page, selection)?,
             Page::Lobby => self.ready_or_start(selection, preview_ready)?,
             Page::Tracks | Page::Cars if preview_ready => {
-                let defaults = self
-                    .launch
-                    .launch
-                    .selection()
-                    .ok_or("missing menu defaults")?;
+                let defaults = self.race_defaults()?;
                 Self::start_preview(
                     page,
                     commands,
                     LaunchPlan(
                         self.campaigns
-                            .options(self.network.choice, selection, defaults, &self.library)?
+                            .options(self.network.choice, selection, &defaults, &self.library)?
                             .with_players(&[self.library.player(*selection, &self.player.0)])?,
                         PlayerCount::new(1)?,
                         0,
@@ -223,12 +233,8 @@ impl Control<'_> {
             if !preview_ready {
                 return Err("Wait for the track preview to finish loading".into());
             }
-            let defaults = self
-                .launch
-                .launch
-                .selection()
-                .ok_or("missing menu defaults")?;
-            self.network.start(defaults)?;
+            let defaults = self.race_defaults()?;
+            self.network.start(&defaults)?;
         } else if !host || !self.network.ready() {
             self.toggle_ready(selection)?;
         } else {

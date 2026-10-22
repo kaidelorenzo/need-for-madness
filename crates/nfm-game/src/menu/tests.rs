@@ -160,6 +160,45 @@ fn track_bounds_and_car_wrapping_launch_with_six_distinct_original_color_opponen
     assert_mixed_ai(&options.ai);
 }
 #[test]
+fn new_menu_races_choose_one_fresh_seed_before_launch_in_every_singleplayer_mode() {
+    for choice in [
+        network::Choice::Freeplay,
+        network::Choice::Nfm1,
+        network::Choice::Nfm2,
+    ] {
+        let mut app = home_app();
+        let configured_seed = app.world().resource::<Defaults>().race.seed;
+        let mut previous_seed = configured_seed;
+        for _ in 0..2 {
+            app.world_mut()
+                .resource_mut::<network::NetworkMenu>()
+                .choice = choice;
+            open_mode(&mut app);
+            wait(&mut app, ready);
+            action(&mut app, Action::Confirm);
+            assert_eq!(*app.world().resource::<Page>(), Page::Starting);
+            let seed = app.world().resource::<LaunchPlan>().0.seed;
+            assert_ne!(seed, previous_seed);
+            for _ in 0..5 {
+                app.update();
+            }
+            assert_eq!(app.world().resource::<LaunchPlan>().0.seed, seed);
+            wait(&mut app, World::contains_resource::<Race>);
+            assert_eq!(app.world().resource::<Race>().definition.seed(), seed);
+            assert_eq!(
+                app.world().resource::<Defaults>().race.seed,
+                configured_seed
+            );
+            previous_seed = seed;
+            app.world_mut()
+                .resource_mut::<NextState<crate::race::RacePhase>>()
+                .set(crate::race::RacePhase::Menu);
+            app.update();
+        }
+    }
+}
+
+#[test]
 fn stage_one_restores_daylight_after_a_night_preview() {
     let mut app = app();
     app.world_mut().resource_mut::<Selection>().stage = 7;
@@ -876,6 +915,11 @@ fn menu_lobbies_reach_real_network_races_in_both_modes() {
         let a = host.world().resource::<Race>();
         let b = guest.world().resource::<Race>();
         assert_eq!(a.definition.fingerprint(), b.definition.fingerprint());
+        assert_eq!(a.definition.seed(), b.definition.seed());
+        assert_ne!(
+            a.definition.seed(),
+            host.world().resource::<Defaults>().race.seed
+        );
         for app in [&host, &guest] {
             match &app.world().resource::<crate::audio::StageSong>().0 {
                 crate::content::StageMusic::File(path) if custom => {
