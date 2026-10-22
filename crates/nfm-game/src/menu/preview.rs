@@ -88,7 +88,6 @@ pub(super) struct Scene {
     pub(super) root: Entity,
     pub(super) car: Entity,
     pub(super) camera: Entity,
-    pub title: String,
     pub framing: Framing,
     pub(super) lineup: bool,
 }
@@ -349,7 +348,6 @@ fn install(
         root,
         camera,
         car: car_entity,
-        title: track.name.clone(),
         framing: framing(track, snapshot),
         lineup: false,
     });

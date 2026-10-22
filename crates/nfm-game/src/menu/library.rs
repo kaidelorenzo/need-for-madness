@@ -23,6 +23,10 @@ impl Default for Library {
 }
 impl Library {
     pub fn new(root: Option<&Path>) -> Self {
+        let catalog = root.map_or_else(
+            nfm_content::Catalog::embedded,
+            nfm_content::Catalog::directory,
+        );
         let root = root.map_or_else(
             || {
                 nfm_content::user_data::data_dir()
@@ -35,7 +39,11 @@ impl Library {
             stages: (1..=32)
                 .map(|stage| Entry {
                     key: stage.to_string(),
-                    label: format!("Track {stage}"),
+                    label: catalog
+                        .stage_title(&stage.to_string())
+                        .ok()
+                        .flatten()
+                        .unwrap_or_else(|| format!("Track {stage}")),
                     spec: None,
                     path: None,
                 })
@@ -52,8 +60,12 @@ impl Library {
                 .collect(),
             root,
         };
+        result.discover_custom();
+        result
+    }
+    fn discover_custom(&mut self) {
         for (folder, extension) in [("tracks", "txt"), ("cars", "rad")] {
-            let Ok(files) = std::fs::read_dir(result.root.join(folder)) else {
+            let Ok(files) = std::fs::read_dir(self.root.join(folder)) else {
                 continue;
             };
             let mut paths: Vec<_> = files
@@ -68,7 +80,7 @@ impl Library {
                     continue;
                 };
                 let key = format!("{folder}/{name}");
-                let label = path.file_stem().unwrap().to_string_lossy().into_owned();
+                let mut label = path.file_stem().unwrap().to_string_lossy().into_owned();
                 let spec = if extension == "rad" {
                     match std::fs::read_to_string(&path)
                         .map_err(|e| e.to_string())
@@ -87,16 +99,19 @@ impl Library {
                         .and_then(|text| nfm_content::stage_metadata::StageMetadata::parse(&text))
                         .and_then(|metadata| {
                             if let nfm_content::stage_metadata::Music::File(key) = metadata.music {
-                                nfm_content::stage_metadata::check_audio_file(
-                                    &result.root.join(key),
-                                )
-                                .map_err(|error| error.to_string())?;
+                                nfm_content::stage_metadata::check_audio_file(&self.root.join(key))
+                                    .map_err(|error| error.to_string())?;
                             }
                             Ok(())
                         })
                     {
                         warn!(%error, file=%path.display(), "custom track skipped: music metadata required");
                         continue;
+                    }
+                    if let Ok(source) = std::fs::read_to_string(&path)
+                        && let Some(title) = nfm_sim::stage::title(&source)
+                    {
+                        label = title;
                     }
                     None
                 };
@@ -107,13 +122,22 @@ impl Library {
                     path: None,
                 };
                 if extension == "rad" {
-                    result.cars.push(entry);
+                    self.cars.push(entry);
                 } else {
-                    result.stages.push(entry);
+                    self.stages.push(entry);
                 }
             }
         }
-        result
+    }
+    pub fn stage_label(&self, index: usize) -> &str {
+        self.stages
+            .get(index)
+            .map_or("Unknown track", |entry| entry.label.as_str())
+    }
+    pub fn car_label(&self, index: usize) -> &str {
+        self.cars
+            .get(index)
+            .map_or("Unknown car", |entry| entry.label.as_str())
     }
     pub fn local_car_index(&self, key: &str) -> Option<usize> {
         self.cars
@@ -191,6 +215,13 @@ impl Library {
         options: &nfm_content::RaceOptions,
     ) -> Result<(), Box<dyn std::error::Error>> {
         let paths = crate::content::SelectionPaths::from_manifest(options);
+        let catalog = options.directory.as_ref().map_or_else(
+            nfm_content::Catalog::embedded,
+            nfm_content::Catalog::directory,
+        );
+        let title = catalog
+            .stage_title(&options.stage)?
+            .unwrap_or_else(|| "Shared track".into());
         if options.stage.parse::<u8>().is_err() && options.stage != "practice" {
             let path = paths.stage.clone();
             if let Some(entry) = self
@@ -199,19 +230,16 @@ impl Library {
                 .find(|entry| entry.key == options.stage)
             {
                 entry.path = path;
+                entry.label = title;
             } else {
                 self.stages.push(Entry {
                     key: options.stage.clone(),
-                    label: "Shared track".into(),
+                    label: title,
                     spec: None,
                     path,
                 });
             }
         }
-        let catalog = options.directory.as_ref().map_or_else(
-            nfm_content::Catalog::embedded,
-            nfm_content::Catalog::directory,
-        );
         for (slot, key) in options.cars.iter().enumerate() {
             if !CAR_NAMES.contains(&key.as_str())
                 && !self.cars.iter().any(|entry| &entry.key == key)

@@ -54,6 +54,10 @@ fn all_original_stages_and_car_definitions_load_into_a_simulation() {
         let track = catalog
             .stage(&stage.to_string())
             .unwrap_or_else(|error| panic!("stage {stage}: {error}"));
+        assert_eq!(
+            catalog.stage_title(&stage.to_string()).unwrap().as_deref(),
+            Some(track.name.as_str())
+        );
         assert!(track.checkpoints.len() >= 2);
         assert!(!track.objects.is_empty());
         assert_ne!(track.trackers, [] as [nfm_sim::legacy_physics::Tracker; 0]);
@@ -609,4 +613,35 @@ fn racing_route_keeps_every_original_required_gate_including_stage_twenty_six() 
             assert_eq!(track.racing_route().len(), track.route.len());
         }
     }
+}
+
+#[test]
+fn title_index_reads_headers_without_models_or_music_and_respects_overrides() {
+    let root = tempfile::tempdir().unwrap();
+    std::fs::create_dir(root.path().join("stages")).unwrap();
+    std::fs::write(
+        root.path().join("stages/1.txt"),
+        "// name(Comment)\n name(Indexed|title)\nset(missing model)\n",
+    )
+    .unwrap();
+    let catalog = Catalog::directory(root.path());
+    assert_eq!(
+        catalog.stage_title("1").unwrap().as_deref(),
+        Some("Indexed,title")
+    );
+    assert_eq!(
+        catalog.stage_title("2").unwrap(),
+        Catalog::embedded().stage_title("2").unwrap()
+    );
+    std::fs::write(
+        root.path().join("custom.txt"),
+        "name(First)\nname(Custom stage)\n",
+    )
+    .unwrap();
+    assert_eq!(
+        catalog.stage_title("custom.txt").unwrap().as_deref(),
+        Some("Custom stage")
+    );
+    std::fs::write(root.path().join("untitled.txt"), "// no title\n").unwrap();
+    assert_eq!(catalog.stage_title("untitled.txt").unwrap(), None);
 }

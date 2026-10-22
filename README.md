@@ -44,7 +44,9 @@ addresses and participates in the direct UDP mesh.
 
 Lobbies reuse the existing track preview and animated car-selection camera.
 Use **Q/E** or controller **LB/RB** to browse the previous/next track or car,
-including held-key repeat. Category buttons switch NFM1, NFM2 and Custom tracks,
+including held-key repeat. Track titles update immediately from a lightweight
+content index; the preview stays blank while the selected track loads.
+Category buttons switch NFM1, NFM2 and Custom tracks,
 or NFM and Custom cars. Car selection shows six labeled rating bars. The last
 track, car, paint and category choices are remembered between launches.
 

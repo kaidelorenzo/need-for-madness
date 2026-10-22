@@ -94,6 +94,23 @@ pub fn object_ids(source: &str) -> Result<std::collections::BTreeSet<usize>, Mod
     }
     Ok(ids)
 }
+/// Read a stage's display name without resolving models or building geometry.
+#[must_use]
+pub fn title(source: &str) -> Option<String> {
+    source
+        .lines()
+        .rev()
+        .map(str::trim)
+        .find(|line| line.split('(').next() == Some("name"))
+        .map(parse_title)
+}
+fn parse_title(command: &str) -> String {
+    command
+        .split_once('(')
+        .and_then(|(_, rest)| rest.split_once(')'))
+        .map_or("Untitled", |(name, _)| name)
+        .replace('|', ",")
+}
 impl Track {
     /// Load original stage commands, resolving stage object IDs (10–77) externally.
     /// # Errors
@@ -182,11 +199,7 @@ impl Track {
                     track.set_scenery(key, text, number)?;
                 }
                 "name" => {
-                    track.name = text
-                        .split_once('(')
-                        .and_then(|(_, s)| s.split_once(')'))
-                        .map_or("Untitled", |(s, _)| s)
-                        .replace('|', ",");
+                    track.name = parse_title(text);
                 }
                 "lightson" => track.atmosphere.lights_on = true,
                 "lightning" => track.atmosphere.sky_flash = true,

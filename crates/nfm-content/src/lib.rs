@@ -107,6 +107,26 @@ impl Catalog {
             Ok(Arc::new(CarDefinition::custom(&read_source(&path)?)?))
         }
     }
+    /// Read only a stage's title; models, music and geometry are not loaded.
+    /// # Errors
+    /// Reports missing or unreadable stage source files.
+    pub fn stage_title(&self, name: &str) -> Result<Option<String>> {
+        if name == "practice" {
+            return Ok(Some(Track::default().name));
+        }
+        Ok(nfm_sim::stage::title(&self.stage_source(name)?))
+    }
+    fn stage_source(&self, name: &str) -> Result<String> {
+        if name.parse::<u8>().is_ok() {
+            self.source(&format!("stages/{name}.txt"))
+        } else {
+            let path = self
+                .directory
+                .as_ref()
+                .map_or_else(|| PathBuf::from(name), |root| root.join(name));
+            read_source(&path)
+        }
+    }
     /// Load an original stage number or a stage text path.
     /// # Errors
     /// Reports invalid stage commands and referenced object models.
@@ -114,15 +134,7 @@ impl Catalog {
         if name == "practice" {
             return Ok(Track::default());
         }
-        let source = if name.parse::<u8>().is_ok() {
-            self.source(&format!("stages/{name}.txt"))?
-        } else {
-            let path = self
-                .directory
-                .as_ref()
-                .map_or_else(|| PathBuf::from(name), |root| root.join(name));
-            read_source(&path)?
-        };
+        let source = self.stage_source(name)?;
         let metadata = if name.parse::<u8>().is_ok() {
             self.source(&format!("stages/{name}.toml"))?
         } else {

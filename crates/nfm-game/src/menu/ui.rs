@@ -1,6 +1,6 @@
-//! Keyboard shortcuts and a passive menu overlay.
+//! Menu information; interactive controls are owned by navigation.
 mod stats;
-use super::{Page, PreviewStatus, Selection, preview::Scene};
+use super::{Page, PreviewStatus, Selection};
 use crate::{content::CAR_LABELS, presentation::AuxiliaryHud, race::RacePhase};
 use bevy::prelude::*;
 #[cfg(test)]
@@ -72,7 +72,7 @@ pub(super) fn spawn(mut commands: Commands) {
             ))
             .with_children(|panel| {
                 panel.spawn((Label::Context, text("CHOOSE A TRACK", 14.0, GOLD)));
-                panel.spawn((Label::Title, text("Loading preview...", 30.0, Color::WHITE)));
+                panel.spawn((Label::Title, text("", 30.0, Color::WHITE)));
                 stats::spawn(panel);
                 panel.spawn((StageTip, text("", 18.0, Color::srgb(0.9, 0.85, 0.65))));
                 panel.spawn((
@@ -88,7 +88,6 @@ pub(super) fn spawn(mut commands: Commands) {
 }
 pub(super) fn update(
     menu: (Res<Page>, Res<Selection>, Res<PreviewStatus>),
-    scene: Option<Res<Scene>>,
     mut texts: Query<(&Label, &mut Text, &mut TextFont)>,
     network: Res<super::network::NetworkMenu>,
     mut tips: Query<&mut Text, (With<StageTip>, Without<Label>)>,
@@ -142,7 +141,13 @@ pub(super) fn update(
             }));
             continue;
         }
-        if let Some(content) = lobby_text(*page, label, &network, scene.as_deref(), *prompts) {
+        if let Some(content) = lobby_text(
+            *page,
+            label,
+            &network,
+            Some(library.stage_label(selection.stage)),
+            *prompts,
+        ) {
             if **value != content {
                 **value = content;
             }
@@ -166,20 +171,8 @@ pub(super) fn update(
                 format!("Progress save: {}", campaigns.error.as_deref().unwrap())
             }
             Label::Hint if network.error.is_some() => network.error.clone().unwrap(),
-            Label::Title if matches!(*status, PreviewStatus::Loading) => {
-                if *page == Page::Cars {
-                    format!("{} - Loading preview...", library.cars[selection.car].label)
-                } else {
-                    format!("Track {} - Loading preview...", selection.stage + 1)
-                }
-            }
-            Label::Title if matches!(*status, PreviewStatus::Failed(_)) => {
-                "Preview unavailable".into()
-            }
-            Label::Title if *page == Page::Cars => library.cars[selection.car].label.clone(),
-            Label::Title => scene
-                .as_ref()
-                .map_or_else(String::new, |scene| scene.title.clone()),
+            Label::Title if *page == Page::Cars => library.car_label(selection.car).into(),
+            Label::Title => library.stage_label(selection.stage).into(),
             Label::Context => {
                 browser.context(*page, *selection, &library, &campaigns, network.choice)
             }
@@ -261,7 +254,7 @@ fn lobby_text(
     page: Page,
     label: &Label,
     network: &super::network::NetworkMenu,
-    scene: Option<&Scene>,
+    title: Option<&str>,
     prompts: crate::input::Prompts,
 ) -> Option<String> {
     let content = match page {
@@ -319,7 +312,7 @@ fn lobby_text(
                 )
             }),
         },
-        Page::Lobby => room_text(label, network, scene, prompts),
+        Page::Lobby => room_text(label, network, title, prompts),
         _ => return None,
     };
     Some(content)
@@ -328,7 +321,7 @@ fn lobby_text(
 fn room_text(
     label: &Label,
     network: &super::network::NetworkMenu,
-    scene: Option<&Scene>,
+    title: Option<&str>,
     prompts: crate::input::Prompts,
 ) -> String {
     match label {
@@ -344,9 +337,7 @@ fn room_text(
             |v| {
                 format!(
                     "{} | {}/{} players | {} bots | Laps: {}",
-                    scene
-                        .filter(|s| s.selection.stage + 1 == usize::from(v.settings.stage))
-                        .map_or("Loading preview...", |s| s.title.as_str()),
+                    title.unwrap_or("Track"),
                     v.members.len(),
                     v.settings.capacity.get(),
                     v.settings.bots,

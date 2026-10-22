@@ -503,7 +503,7 @@ fn loading_hides_previous_geometry_but_keeps_the_sky_and_transparent_menu() {
         texts
             .iter(app.world())
             .any(|(label, text)| matches!(label, ui::Label::Title)
-                && text.contains("Track 4 - Loading preview..."))
+                && text.0 == app.world().resource::<library::Library>().stages[3].label)
     );
     wait(&mut app, ready);
     assert_eq!(
@@ -542,7 +542,7 @@ fn browsing_while_geometry_is_preparing_updates_labels_and_discards_the_old_job(
         texts
             .iter(app.world())
             .any(|(label, text)| matches!(label, ui::Label::Title)
-                && text.contains("Track 5 - Loading preview..."))
+                && text.0 == app.world().resource::<library::Library>().stages[4].label)
     );
     wait(&mut app, ready);
     assert_eq!(app.world().resource::<preview::Scene>().selection.stage, 4);
@@ -1406,6 +1406,10 @@ fn custom_tracks_and_cars_are_browsable_and_launch_with_their_handling() {
     config.race.directory = Some(directory.path().to_owned());
     let mut app = app_with_config(config, true);
     open_mode(&mut app);
+    assert_eq!(
+        app.world().resource::<library::Library>().stage_label(32),
+        "The Introductory Stage"
+    );
     {
         let mut selected = app.world_mut().resource_mut::<Selection>();
         selected.stage = 32;
