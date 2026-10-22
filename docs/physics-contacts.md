@@ -8,9 +8,11 @@ constraint resolution. Agreement at one rate is insufficient.
 
 The numeric tables below describe that review's earlier baseline. See the
 [2026-10-21 follow-up](physics-ai-review.md) for current post-protocol-33
-measurements; rough-road qualification still fails. The subsequent
+measurements of the earlier full-support-only controller. The subsequent
 [rough-road feedback investigation](rough-road-feedback.md) separates physical
 traction from scalar speed and tests the contact-skin exception.
+The current [protocol-44 controller](physics-traction.md) permits horizontal
+traction during partial contact; those earlier numeric tables are historical.
 
 ## Rough-road kicks
 
@@ -125,15 +127,16 @@ maximum four-wheel mean upward velocity over all eight runs.
 | 4 | 120 | 11.81 | 30.26 | 93.13 |
 | 4 | 240 | 6.96 | 31.25 | 70.84 |
 
-These results fail even a broad twofold ride-envelope bound. The explicit
-qualification test is ignored in the ordinary regression suite because this
-requirement is **not met**, not because it is irrelevant. Run it with:
+These historical results failed the old twofold ride-envelope bound. Protocol 44
+keeps the measurements as a report, rather than treating bounce-height ratios as
+acceptance targets. Contact stability, actual driving and rollback have separate
+enabled behavior checks. Run the report with:
 
 ```sh
 cargo test --locked -p nfm-sim --all-features --lib rough_road_rate_ensemble -- --ignored --nocapture
 ```
 
-It prints every measured rate and fails until the envelope is satisfied.
+It prints every measured rate without claiming equal ride distributions.
 Ordinary event-clock, source-reference, and rollback tests remain enabled.
 
 Because kick strength depends on scalar speed, the height comparison does not

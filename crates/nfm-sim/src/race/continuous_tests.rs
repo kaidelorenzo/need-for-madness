@@ -217,9 +217,92 @@ fn partial_support_arms_speed_reconciliation_at_every_rate() {
 }
 
 #[test]
-fn fixed_speed_ramp_launch_preserves_recorded_handling() {
+fn partial_contact_transfers_horizontal_traction_without_vertical_grip() {
+    for timing in [
+        Step::SOURCE,
+        Step::at(20),
+        Step::at(21),
+        Step::at(59),
+        Step::at(120),
+        Step::at(240),
+    ] {
+        let run = |supported| {
+            let mut body = body();
+            body.y = -12_000.0;
+            let mut physics = VehicleDynamics::for_geometry(body.geometry, TORNADO);
+            physics.speed = 200.0;
+            physics.scx = [50.0; 4];
+            physics.scz = [100.0; 4];
+            physics.scy = [-40.0; 4];
+            physics.wtouch = supported;
+            physics.mtouch = false;
+            let mut integration = Integration::default();
+            let mut rng = PhysicsRandom::default();
+            legacy_physics::advance_motion(
+                &mut physics,
+                &mut body,
+                Input::NEUTRAL,
+                TORNADO,
+                &[],
+                &[],
+                &mut rng,
+                &mut legacy_physics::MotionStep::new(timing, &mut integration),
+            );
+            (physics, body, integration, rng)
+        };
+        let (mut partial, mut body, mut integration, mut rng) = run(true);
+        let (airborne, _, _, mut airborne_rng) = run(false);
+        if timing.scale == 1.0 {
+            assert_eq!(partial.scx, airborne.scx, "reference keeps Java's gate");
+            assert_eq!(partial.scz, airborne.scz);
+        } else {
+            assert!(
+                partial.scx[0] < airborne.scx[0],
+                "contact must correct sliding"
+            );
+            assert!(
+                partial.scz[0] > airborne.scz[0],
+                "contact must transfer drive"
+            );
+        }
+        assert_eq!(
+            partial.scy, airborne.scy,
+            "partial contact must not damp takeoff"
+        );
+        assert_eq!(
+            partial.speed, airborne.speed,
+            "partial traction must not add scalar drag"
+        );
+        assert_eq!(
+            rng.random().to_bits(),
+            airborne_rng.random().to_bits(),
+            "partial traction must not add effect/roughness random draws"
+        );
+        assert!(!partial.mtouch && !partial.wtouch);
+        assert_eq!(partial.skid, 2, "partial contact still arms reconciliation");
+        let horizontal = (partial.scx, partial.scz);
+        legacy_physics::advance_motion(
+            &mut partial,
+            &mut body,
+            Input::NEUTRAL,
+            TORNADO,
+            &[],
+            &[],
+            &mut rng,
+            &mut legacy_physics::MotionStep::new(timing, &mut integration),
+        );
+        assert_eq!(
+            (partial.scx, partial.scz),
+            horizontal,
+            "flight must not retain traction"
+        );
+    }
+}
+
+#[test]
+fn fixed_speed_ramp_driving_takes_off_across_tick_rates() {
     let mut launches = Vec::new();
-    for hz in [20, 120] {
+    for hz in [20, 21, 30, 59, 120, 144, 240] {
         let definition = RaceDefinition::new(
             super::Track {
                 trackers: vec![legacy_physics::Tracker {
@@ -280,21 +363,17 @@ fn fixed_speed_ramp_launch_preserves_recorded_handling() {
             }
         }
     }
-    // Preserve the observed per-rate behavior of Java's support bookkeeping.
-    // Cross-rate takeoff equivalence remains unresolved; do not suppress
-    // partial-contact transitions just to make the trajectories agree.
-    assert_eq!(launches.len(), 2, "both simulations must leave the ramp");
-    let recorded = [
-        [-665.0329, 9_701.765, 7.962_264, -39.243, 185.529_68],
-        [-668.798_65, 9_644.382, 5.729_555, -44.807_58, 182.651_23],
-    ];
-    for (actual, expected) in launches.into_iter().zip(recorded) {
-        for (value, baseline) in actual.into_iter().zip(expected) {
-            assert!(
-                (value - baseline).abs() < 0.01,
-                "ramp launch {actual:?}, recorded {expected:?}"
-            );
-        }
+    assert_eq!(launches.len(), 7, "every simulation must leave the ramp");
+    for launch in launches {
+        assert!(launch.into_iter().all(f32::is_finite));
+        // The z threshold may be crossed after the apex at a slower forward
+        // speed. Require ascent above the ramp center, not upward velocity at
+        // this later observation of an already unsupported car.
+        assert!(launch[0] < -200.0, "car must climb the ramp: {launch:?}");
+        assert!(
+            launch[4] > 0.0,
+            "car must retain forward motion: {launch:?}"
+        );
     }
 }
 

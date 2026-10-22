@@ -6,6 +6,9 @@ stable contact transitions, rather than matching a particular bounce height.
 The code establishes effects and units; the author's intended interpretation of
 each constant is not documented in the decompilation.
 
+Follow-up implementation: [protocol-44 traction and settling](physics-traction.md).
+The findings below describe the pre-change investigation baseline.
+
 This follows the [contact-margin experiment](rough-road-margin.md).
 
 ## Grip is a velocity controller with several jobs

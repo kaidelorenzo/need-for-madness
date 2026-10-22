@@ -99,9 +99,10 @@ pub struct Mad {
     pub scz: [f32; 4],
     pub pxy: f32,
     pub pzy: f32,
-    /// Driving support from the previous contact pass: normally full support,
-    /// also granted after sustained partial contact. This is a delayed latch,
-    /// not a query of the current wheel positions.
+    /// Full-support latch from the previous contact pass, also granted after
+    /// sustained partial contact. Enables vertical settling and rough bursts;
+    /// Java also requires it for horizontal traction. Configured horizontal
+    /// traction can use `wtouch` without changing this latch.
     pub mtouch: bool,
     /// Any wheel support acquired by the previous contact pass. Cleared before
     /// detecting this update's contacts; separate from driving eligibility.
@@ -437,6 +438,7 @@ impl Mad {
         if self.mtouch {
             self.loop_state = 0;
         }
+        let previous_wheel_support = self.wtouch;
         if self.wtouch {
             if self.loop_state == 2 || self.loop_state == -1 {
                 self.loop_state = -1;
@@ -677,19 +679,30 @@ impl Mad {
         let mut drive_delta_x = [0.0; 4];
         let mut drive_delta_z = [0.0; 4];
         let rough_bursts = step.rough_bursts(self.mtouch && matches!(n22, 3 | 4));
-        if self.mtouch {
+        let full_support = self.mtouch;
+        let heading_change = if full_support || !step.is_source_step() {
+            step.heading_change(self.txz, body.xz)
+        } else {
+            0.0
+        };
+        // Configured driving uses the same any-wheel support as steering.
+        // Partial contact can transfer horizontal traction without applying
+        // vertical settling to separating wheels. Java reference execution
+        // keeps its original full-support gate and arithmetic order.
+        let traction = full_support || (!step.is_source_step() && previous_wheel_support);
+        if traction {
             // Mad.drive L701-L752: n25 is a bounded velocity correction, adjusted
             // by turning demand and surface class. Its vertical use below also
             // damps bumps; the previous-support latch grants one final update
             // after takeoff. Scaling the rate alone does not preserve that
             // takeoff impulse because the latch lasts one *configured* update.
             // https://github.com/catb0t/need-for-madness-source/blob/f0874f99c6630085da1d57a51874f68a712a8908/Mad.java#L701
-            let heading_rate = step.heading_change(self.txz, body.xz).abs() / dt;
+            let heading_rate = heading_change.abs() / dt;
             let mut n25 = cd.grip - heading_rate * self.speed / 250.0;
             if handb {
                 n25 -= heading_rate * 4.0;
             }
-            if n25 < cd.grip {
+            if full_support && n25 < cd.grip {
                 if self.skid != 2 {
                     self.skid = 1;
                 }
@@ -699,7 +712,7 @@ impl Mad {
                 } else {
                     (f64::from(self.speed) * libm::pow(0.99, f64::from(dt))) as f32
                 };
-            } else if self.skid == 1 {
+            } else if full_support && self.skid == 1 {
                 self.skid = 2;
             }
             if n22 == 1 {
@@ -716,19 +729,19 @@ impl Mad {
                 n27 = 0.0;
                 n28 = 0.0;
                 n25 = cd.grip / 5.0;
-                if self.speed > 0.0 {
+                if full_support && self.speed > 0.0 {
                     self.speed -= 2.0 * dt;
-                } else {
+                } else if full_support {
                     self.speed += 2.0 * dt;
                 }
             }
-            if self.speed.abs() > 0.5 * dt {
+            if full_support && self.speed.abs() > 0.5 * dt {
                 if self.speed > 0.0 {
                     self.speed -= 0.5 * dt;
                 } else {
                     self.speed += 0.5 * dt;
                 }
-            } else {
+            } else if full_support {
                 self.speed = 0.0;
             }
             n25 = n25.max(cd.minimum_grip);
@@ -740,9 +753,16 @@ impl Mad {
                 // The pitch target supplies slope-following motion as well as
                 // vertical settling. Removing this correction to retain kicks
                 // would also change ordinary ramp/landing behavior.
-                approach(&mut self.scy[k], n28, n25 * dt);
+                if full_support {
+                    approach(&mut self.scy[k], n28, n25 * dt);
+                }
                 drive_delta_x[k] = self.scx[k] - before_x;
                 drive_delta_z[k] = self.scz[k] - before_z;
+                // Partial support adds only horizontal correction. Keep the
+                // original full-support skid/roughness cadence and RNG draws.
+                if !full_support {
+                    continue;
+                }
                 if n25 < cd.grip {
                     self.dcnt = step.skid_counter((self.txz - body.xz).abs() > f32::EPSILON);
                     if self.dcnt as f32 > 40.0 * n25 / cd.grip || self.capsized {
@@ -807,48 +827,51 @@ impl Mad {
                     }
                 }
             }
-            self.txz = body.xz;
-            step.retain_heading(body.xz);
-            let mut n29 = self.scx.iter().copied().sum::<f32>();
-            let mut n30 = self.scz.iter().copied().sum::<f32>();
-            let n39 = if n29 > 0.0 { -1.0 } else { 1.0 };
-            let horizontal = libm::sqrt(f64::from(n29 * n29 + n30 * n30));
-            self.mxz = step.source_double_integer(if horizontal == 0.0 {
-                // Java narrows this NaN angle to zero. Keep the same stable
-                // no-motion heading without introducing NaN into live state.
-                0.0
-            } else {
-                let cosine = (f64::from(n30) / horizontal).clamp(-1.0, 1.0);
-                libm::acos(cosine) / 0.017_453_292_519_943_295 * n39
-            });
-            if self.skid == 2 {
-                let wall_reconciliation = step.take_wall_speed_reconciliation();
-                if !self.capsized {
-                    n29 /= 4.0;
-                    n30 /= 4.0;
-                    let mut projected_speed = libm::sqrt(f64::from(n29 * n29 + n30 * n30)) as f32
-                        * cos(self.mxz - body.xz);
-                    if b {
-                        projected_speed = -projected_speed;
+            if full_support {
+                self.txz = body.xz;
+                let mut n29 = self.scx.iter().copied().sum::<f32>();
+                let mut n30 = self.scz.iter().copied().sum::<f32>();
+                let n39 = if n29 > 0.0 { -1.0 } else { 1.0 };
+                let horizontal = libm::sqrt(f64::from(n29 * n29 + n30 * n30));
+                self.mxz = step.source_double_integer(if horizontal == 0.0 {
+                    // Java narrows this NaN angle to zero. Keep the same stable
+                    // no-motion heading without introducing NaN into live state.
+                    0.0
+                } else {
+                    let cosine = (f64::from(n30) / horizontal).clamp(-1.0, 1.0);
+                    libm::acos(cosine) / 0.017_453_292_519_943_295 * n39
+                });
+                if self.skid == 2 {
+                    let wall_reconciliation = step.take_wall_speed_reconciliation();
+                    if !self.capsized {
+                        n29 /= 4.0;
+                        n30 /= 4.0;
+                        let mut projected_speed = libm::sqrt(f64::from(n29 * n29 + n30 * n30))
+                            as f32
+                            * cos(self.mxz - body.xz);
+                        if b {
+                            projected_speed = -projected_speed;
+                        }
+                        self.speed = if wall_reconciliation {
+                            step.reconcile_wall_speed(self.speed, projected_speed)
+                        } else {
+                            projected_speed
+                        };
                     }
-                    self.speed = if wall_reconciliation {
-                        step.reconcile_wall_speed(self.speed, projected_speed)
-                    } else {
-                        projected_speed
-                    };
+                    self.skid = 0;
                 }
-                self.skid = 0;
+                // Mad.drive disables rough-road visual kicks once a capsized car
+                // has no horizontal wheel motion. Without this, the modern
+                // separated stunt phase receives a spurious visual roll while
+                // the Java body remains still.
+                if self.capsized && n29 == 0.0 && n30 == 0.0 {
+                    n22 = 0;
+                }
+                self.mtouch = false;
+                b3 = true;
             }
-            // Mad.drive disables rough-road visual kicks once a capsized car
-            // has no horizontal wheel motion. Without this, the modern
-            // separated stunt phase receives a spurious visual roll while
-            // the Java body remains still.
-            if self.capsized && n29 == 0.0 && n30 == 0.0 {
-                n22 = 0;
-            }
-            self.mtouch = false;
-            b3 = true;
-        } else if self.skid != 2 {
+        }
+        if !full_support && self.skid != 2 {
             // Preserve Mad.drive's trigger at every configured rate: losing
             // full support arms speed reconciliation, including partial contact.
             // https://github.com/catb0t/need-for-madness-source/blob/f0874f99c6630085da1d57a51874f68a712a8908/Mad.java#L873

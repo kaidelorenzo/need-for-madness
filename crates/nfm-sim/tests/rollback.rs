@@ -87,9 +87,10 @@ fn canonical_replay_fingerprint() {
     }
     assert_eq!(
         simulation.snapshot().digest(),
-        // Protocol 33 applies compression directly and time-scales only minimum drift.
+        // Protocol 44 permits horizontal traction during partial support and
+        // samples configured turning demand during flight as well as contact.
         // Fingerprint v10 encoding is unchanged.
-        13_296_761_986_790_415_178,
+        8_730_837_831_342_142_091,
         "canonical replay changed"
     );
 }

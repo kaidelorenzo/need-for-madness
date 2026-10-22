@@ -104,6 +104,15 @@ source-step path retains Java's per-wheel operation order for oracle comparison.
 Grip uses continuous heading change per unit time rather than a difference
 between adjacent quantized snapshots.
 
+Protocol 44 separates horizontal traction from vertical settling. Any wheel
+support enables the configured horizontal velocity controller, matching steering's
+existing eligibility. Full support still gates vertical grip, rough-road bursts
+and speed reconciliation. No support is retained through a timer. The heading-rate
+sample advances during flight too, so landing does not interpret an accumulated
+air turn as one tick's angular velocity. The source-step oracle retains Java's
+original gates and heading history. See [traction and settling](physics-traction.md)
+for the behavior checks and remaining limits.
+
 Java represents a sloped tracker by rotating each wheel into the tracker's local
 two-dimensional frame. Penetration is the local collision-axis distance beyond
 the plane. The solver subtracts that distance, divided by Java's angle-dependent
@@ -299,7 +308,7 @@ AI route initialization, recovery anchors/attempts and chained-stunt counts rema
 It no longer serializes a duplicate set of
 airborne wheel positions. The 2,000-tick practice regression fingerprint is updated
 only after review of intentional solver changes; it is currently
-`17686789429235285815` (protocol-32 final-orientation reconstruction correction).
+`8730837831342142091` (protocol-44 partial-contact traction and heading sampling).
 The stage-1 recording checks its human-only payload after every tick. AI tests
 compare complete state across GGRS replay and test race completion independently;
 they do not assert original-Java AI equivalence. Existing movement, RNG, damage,

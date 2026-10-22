@@ -184,14 +184,18 @@ impl<'a> MotionStep<'a> {
         current * self.timing.scale + (current - previous) * (1.0 - self.timing.scale) * 0.5
     }
     pub fn heading_change(&mut self, previous: f32, heading: f32) -> f32 {
-        if !self.state.heading_initialized {
-            self.state.previous_heading = previous;
-            self.state.heading_initialized = true;
-        }
-        self.state.previous_heading - heading
-    }
-    pub fn retain_heading(&mut self, heading: f32) {
+        // Configured turning demand is an angular rate: sample every motion
+        // update, including flight, so landing does not divide an entire air
+        // turn by one small timestep. Source execution retains Java's last
+        // supported heading instead of this adjacent-update sample.
+        let previous = if self.is_source_step() || !self.state.heading_initialized {
+            previous
+        } else {
+            self.state.previous_heading
+        };
         self.state.previous_heading = heading;
+        self.state.heading_initialized = true;
+        previous - heading
     }
     pub fn record_wall_contact(&mut self, contact: bool) {
         self.state.wall_contact |= contact;
@@ -216,6 +220,43 @@ fn source_probability_above(threshold: f64) -> f64 {
 #[cfg(test)]
 mod tests {
     use super::*;
+
+    #[test]
+    fn flight_turn_is_not_treated_as_a_single_tick_of_turning_on_landing() {
+        for timing in [
+            Step::SOURCE,
+            Step::at(20),
+            Step::at(21),
+            Step::at(120),
+            Step::at(240),
+        ] {
+            let mut state = Integration::default();
+            let mut legacy_heading = 0.0;
+            for frame in 0..100 {
+                let heading = frame as f32 * timing.scale;
+                let change =
+                    MotionStep::new(timing, &mut state).heading_change(legacy_heading, heading);
+                // Supported, then a long unsupported turn, then supported again.
+                let supported = !(10..90).contains(&frame);
+                if frame == 90 {
+                    if timing.scale.to_bits() == 1.0_f32.to_bits() {
+                        assert!(
+                            (change + 81.0).abs() < 0.001,
+                            "Java retains accumulated turn"
+                        );
+                    } else {
+                        assert!(
+                            (change / timing.scale + 1.0).abs() < 0.001,
+                            "configured grip must see the adjacent angular rate"
+                        );
+                    }
+                }
+                if supported {
+                    legacy_heading = heading;
+                }
+            }
+        }
+    }
 
     #[test]
     fn rough_burst_frequency_depends_on_elapsed_time_not_tick_rate() {
