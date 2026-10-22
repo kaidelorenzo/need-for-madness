@@ -1,0 +1,164 @@
+//! Tick-local, read-only observations. Derived queries are rebuilt from authoritative state.
+mod route;
+mod terrain;
+use crate::{
+    input::Input,
+    legacy_physics::{CarSpec, VehicleDynamics},
+    race::{LEGACY_UPDATES_PER_SECOND, Progress, Track},
+    world::WorldPose,
+};
+use bevy_ecs::prelude::*;
+pub use route::{RoadAhead, RoutePosition};
+pub use terrain::{Landing, Surface, SurfaceKind, WallHit};
+
+// These independent solver facts can coexist; an exclusive enum would lose information.
+#[allow(clippy::struct_excessive_bools)]
+#[derive(Clone, Copy, Debug, Default)]
+pub struct Contact {
+    pub wheel_support: bool,
+    /// Solver's settling/traction latch; not an instantaneous wheel count.
+    pub settling_support: bool,
+    pub capsized: bool,
+    /// Wall contact from the most recently completed solver pass.
+    pub wall: bool,
+    pub skidding: bool,
+}
+impl Contact {
+    #[must_use]
+    pub const fn supported(self) -> bool {
+        self.wheel_support || self.settling_support
+    }
+}
+/// Positions are canonical centimetres, velocities centimetres per authored update,
+/// and angular rates degrees per authored update. No render interpolation is observed.
+#[derive(Clone, Debug)]
+pub struct Observation {
+    pub id: crate::race::PlayerId,
+    pub position: [f32; 3],
+    pub velocity: [f32; 3],
+    pub pose: WorldPose,
+    pub contact: Contact,
+    pub speed: f32,
+    /// Immutable car-specific coefficients, rather than duplicated derived limits.
+    pub handling: CarSpec,
+    pub radius: f32,
+    pub wheel_offset: f32,
+    pub power: f32,
+    pub power_reserve_seconds: f32,
+    pub attitude: [f32; 2],
+    pub angular_rate: [f32; 2],
+    pub active: bool,
+    pub damage: u8,
+    pub progress: usize,
+    pub checkpoint_distance: f64,
+    pub route: Option<RoutePosition>,
+}
+impl Observation {
+    #[must_use]
+    pub fn max_speed(&self) -> f32 {
+        self.handling.swits[2] as f32
+    }
+    #[must_use]
+    pub fn braking(&self) -> f32 {
+        (self.handling.handb / 2) as f32
+    }
+    /// Exact ground-throttle rule for current power/speed, before traction and contacts.
+    /// Returns the scalar speed change per source update, not a promised acceleration.
+    #[must_use]
+    pub fn ground_speed_change(&self, input: Input) -> f32 {
+        let mut dynamics = VehicleDynamics {
+            speed: self.speed,
+            power: self.power,
+            ..Default::default()
+        };
+        dynamics.accelerate(input, self.handling);
+        dynamics.speed - self.speed
+    }
+}
+#[derive(Resource, Default)]
+pub struct TrackIndex {
+    route: route::RouteMap,
+    terrain: terrain::TerrainIndex,
+}
+impl TrackIndex {
+    #[must_use]
+    pub fn new(track: &Track) -> Self {
+        Self {
+            route: route::RouteMap::new(track),
+            terrain: terrain::TerrainIndex::new(track),
+        }
+    }
+    /// Borrow queries for the track used to build this index. Rebuild after changing tracks.
+    #[must_use]
+    pub fn view<'a>(&'a self, track: &'a Track) -> TrackView<'a> {
+        TrackView { track, index: self }
+    }
+    pub(crate) fn project(
+        &self,
+        progress: &Progress,
+        position: [f32; 3],
+        yaw: f32,
+    ) -> Option<RoutePosition> {
+        self.route.project(position, yaw, progress)
+    }
+}
+/// Borrowed geometry and route queries, shared by goals/controllers without mutable solver access.
+#[derive(Clone, Copy)]
+pub struct TrackView<'a> {
+    pub(crate) track: &'a Track,
+    pub(crate) index: &'a TrackIndex,
+}
+impl TrackView<'_> {
+    #[must_use]
+    pub fn project(
+        self,
+        position: [f32; 3],
+        yaw: f32,
+        progress: &Progress,
+    ) -> Option<RoutePosition> {
+        self.index.route.project(position, yaw, progress)
+    }
+    /// Lookahead stops at the required checkpoint. Marker metadata is advisory only.
+    #[must_use]
+    pub fn ahead(
+        self,
+        route: RoutePosition,
+        distance: f32,
+        progress: &Progress,
+    ) -> Option<RoadAhead> {
+        self.index.route.ahead(route, distance, progress)
+    }
+    #[must_use]
+    pub fn surface_below(self, position: [f32; 3]) -> Option<Surface> {
+        self.index.terrain.below(self.track, position)
+    }
+    #[must_use]
+    pub fn clearance(self, car: &Observation) -> Option<f32> {
+        let foot = [
+            car.position[0],
+            car.position[1] - car.wheel_offset,
+            car.position[2],
+        ];
+        self.surface_below([foot[0], foot[1], foot[2]])
+            .map(|s| (foot[1] - s.position[1]).max(0.0))
+    }
+    /// Swept horizontal clearance against walls; ramps remain support surfaces.
+    #[must_use]
+    pub fn wall_clearance(self, origin: [f32; 3], end: [f32; 3], radius: f32) -> Option<WallHit> {
+        terrain::wall_clearance(self.track, origin, end, radius)
+    }
+    /// Ballistic forecast with current horizontal velocity, no future inputs or car collisions.
+    #[must_use]
+    pub fn landing(self, car: &Observation) -> Option<Landing> {
+        self.index
+            .terrain
+            .landing(self.track, car.position, car.velocity, car.wheel_offset)
+    }
+    #[must_use]
+    pub fn velocity_per_second(velocity: [f32; 3]) -> [f32; 3] {
+        velocity.map(|v| v * LEGACY_UPDATES_PER_SECOND)
+    }
+}
+
+#[cfg(test)]
+mod tests;

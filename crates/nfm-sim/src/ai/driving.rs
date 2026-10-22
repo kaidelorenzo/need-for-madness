@@ -52,16 +52,23 @@ mod tests {
                 pitch: 0.,
                 roll: 0.,
             },
-            grounded: true,
+            contact: super::super::perception::Contact {
+                wheel_support: true,
+                ..Default::default()
+            },
             speed: 250.,
-            max_speed: 250.,
-            braking: 8.,
+            handling: crate::legacy_physics::CarSpec {
+                swits: [50, 150, 250],
+                handb: 16,
+                ..crate::legacy_physics::TORNADO
+            },
+            wheel_offset: 44.0,
+            route: None,
             radius: 65.,
             power: 98.,
             power_reserve_seconds: 0.0,
             attitude: [0.; 2],
             angular_rate: [0.; 2],
-            clearance: 0.,
             active: true,
             damage: 0,
             progress: 0,
@@ -91,11 +98,14 @@ mod tests {
         let Controller::Drive(driving) = profile.controllers.last().unwrap() else {
             panic!("driver");
         };
+        let index = super::super::perception::TrackIndex::new(track);
         control(
             &Context {
                 progress: &state.cars[0].progress,
                 track,
                 hz: 120,
+                index: &index,
+                race: &state.race,
                 cars,
                 me,
             },

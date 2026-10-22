@@ -298,21 +298,22 @@ fn repeated_behaviors_keep_independent_memory() {
     }
     assert_eq!(observed, [true; 3]);
 }
-#[test]
-fn recovery_uses_seconds_and_yields_to_air_control() {
-    let definition = definition(config::Profile::default(), 30);
-    let car = &Simulation::from_definition(&definition).snapshot().cars[1];
+fn recovery_observation(car: &crate::race::CarSnapshot) -> Observation {
     let mut physics = car.physics.clone();
     physics.mtouch = true;
-    let observation = Observation {
+    Observation {
         id: car.id,
         position: car.world_pose().position,
         velocity: [0.0; 3],
-        max_speed: 282.0,
-        braking: 8.0,
+        handling: crate::legacy_physics::TORNADO,
+        wheel_offset: 44.0,
+        route: None,
         radius: 65.0,
         pose: car.world_pose(),
-        grounded: true,
+        contact: Contact {
+            wheel_support: true,
+            ..Default::default()
+        },
         // Wheel/driving speed can stay high against a wall. Recovery must use
         // actual progress, rather than mistaking this for movement.
         speed: 120.0,
@@ -320,12 +321,19 @@ fn recovery_uses_seconds_and_yields_to_air_control() {
         power_reserve_seconds: 0.0,
         attitude: [-physics.pxy, physics.pzy],
         angular_rate: [physics.lcomp - physics.rcomp, physics.dcomp - physics.ucomp],
-        clearance: 0.0,
         active: true,
         damage: 0,
         progress: 0,
         checkpoint_distance: 0.0,
-    };
+    }
+}
+#[test]
+fn recovery_uses_seconds_and_yields_to_air_control() {
+    let definition = definition(config::Profile::default(), 30);
+    let car = &Simulation::from_definition(&definition).snapshot().cars[1];
+    let observation = recovery_observation(car);
+    let index = TrackIndex::new(definition.track());
+    let race = crate::rules::RaceState::default();
     let config = config::Recovery::default();
     let goal = Some(DriveGoal {
         target: [300, 250, 14000],
@@ -339,6 +347,8 @@ fn recovery_uses_seconds_and_yields_to_air_control() {
             progress: &car.progress,
             track: definition.track(),
             hz,
+            index: &index,
+            race: &race,
             cars: std::slice::from_ref(&observation),
             me: &observation,
         };
@@ -353,7 +363,7 @@ fn recovery_uses_seconds_and_yields_to_air_control() {
         memory.observe(&ctx, &config, goal);
         assert!(memory.control(&ctx, goal).is_none());
         let airborne = Observation {
-            grounded: false,
+            contact: Contact::default(),
             ..observation.clone()
         };
         let ctx = Context {

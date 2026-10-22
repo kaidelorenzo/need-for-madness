@@ -181,7 +181,9 @@ no server is needed. Offline play supports one local player using keyboard and/o
 
 AI profiles compose route following, corner braking, traffic/wall avoidance,
 repair seeking, pursuit/interception/blocking, recovery,
-and planned stunts with landing control. Use `preset = "racer"` or
+and planned stunts with terrain-aware landing and airborne route correction.
+Shared read-only observations expose route gaps, support geometry and handling
+for extending policies. Use `preset = "racer"` or
 `preset = "aggressive"` in a `[[race.ai]]` table for the advanced skills; the latter
 prioritizes attacking opponents while retaining the same driving and stunt
 controllers. Profiles can differ per bot; see

@@ -391,6 +391,7 @@ impl Simulation {
         assert!(!track.checkpoints.is_empty(), "a race needs checkpoints");
         assert!(track.laps > 0, "a race needs laps");
         let mut world = World::new();
+        world.insert_resource(crate::ai::perception::TrackIndex::default());
         world.insert_resource(track);
         world.insert_resource(SimulationRandom(PhysicsRandom::default()));
         world.insert_resource(Frame::default());
@@ -457,6 +458,12 @@ impl Simulation {
         };
         simulation.initial = Some(Box::new(simulation.snapshot()));
         Ok(simulation)
+    }
+    /// Read-only observations sampled before movement in the most recent AI tick.
+    /// Empty before the first tick. These views are reconstructed during rollback.
+    #[must_use]
+    pub fn ai_observations(&self) -> &[crate::ai::Observation] {
+        self.world.resource::<crate::ai::Perception>().cars()
     }
     /// Run one fixed tick. Terminal races continue simulating with neutral driving
     /// controls while still accepting restart votes.

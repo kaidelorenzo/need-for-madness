@@ -1,0 +1,226 @@
+use super::*;
+use crate::{
+    race::{Axis, Checkpoint},
+    stage::{DriveSurface, RoutePoint},
+};
+fn track() -> Track {
+    Track {
+        trackers: vec![],
+        checkpoints: vec![
+            Checkpoint {
+                x: 0,
+                y: 250,
+                z: 0,
+                axis: Axis::Z,
+            },
+            Checkpoint {
+                x: 0,
+                y: 250,
+                z: 10_000,
+                axis: Axis::Z,
+            },
+        ],
+        route: vec![
+            RoutePoint {
+                position: [0, 250, 0],
+                kind: 1,
+            },
+            RoutePoint {
+                position: [0, 250, 5_000],
+                kind: -2,
+            },
+            RoutePoint {
+                position: [0, 250, 10_000],
+                kind: 1,
+            },
+            RoutePoint {
+                position: [0, 250, 15_000],
+                kind: -3,
+            },
+            RoutePoint {
+                position: [40_000, 250, 20_000],
+                kind: 0,
+            },
+        ],
+        ..Track::default()
+    }
+}
+#[test]
+fn route_queries_are_gate_bounded_preserve_hints_and_measure_lateral_error() {
+    let track = track();
+    let index = TrackIndex::new(&track);
+    let view = TrackView {
+        track: &track,
+        index: &index,
+    };
+    let progress = Progress {
+        next_checkpoint: 1,
+        ..Progress::default()
+    };
+    let route = view.project([300., 0., -2000.], 0., &progress).unwrap();
+    assert!((route.lateral_offset - 300.0).abs() < 0.01);
+    assert!(route.heading_error.abs() < 0.01);
+    assert!((route.distance - 2000.0).abs() < 0.01);
+    assert!((route.distance_to_gate - 8000.0).abs() < 0.01);
+    let ramp = view.ahead(route, 2000.0, &progress).unwrap();
+    assert_eq!(ramp.kind, -2);
+    assert_eq!(ramp.position, [0., 0., -4000.]);
+    let gate = view.ahead(route, 50_000.0, &progress).unwrap();
+    assert!(gate.checkpoint);
+    assert_eq!(gate.position, [0., 0., -10_000.]);
+    let next_lap = Progress {
+        completed_laps: 1,
+        ..progress
+    };
+    let later = view.project([300., 0., -2000.], 0., &next_lap).unwrap();
+    assert!((later.distance - route.distance - 20_000.0).abs() < 0.01);
+}
+#[test]
+fn terrain_queries_distinguish_bridge_levels_and_mesh_support() {
+    let mut track = track();
+    track.trackers.push(crate::legacy_physics::Tracker {
+        x: 0,
+        y: -750,
+        z: 0,
+        radx: 1000,
+        rady: 200,
+        radz: 1000,
+        xy: 0,
+        zy: 0,
+        skid: 2,
+        damage: 1,
+        notwall: false,
+    });
+    let index = TrackIndex::new(&track);
+    let view = TrackView {
+        track: &track,
+        index: &index,
+    };
+    assert_eq!(
+        view.surface_below([0., 500., 0.]).unwrap().kind,
+        SurfaceKind::Ground
+    );
+    let deck = view.surface_below([0., 1500., 0.]).unwrap();
+    assert_eq!(deck.position[1], 1000.0);
+    assert_eq!(deck.kind, SurfaceKind::Tracker(0));
+    assert_eq!(deck.skid, Some(2));
+    let below = index
+        .terrain
+        .landing(&track, [0., 500., 0.], [0.; 3], 44.)
+        .unwrap();
+    let above = index
+        .terrain
+        .landing(&track, [0., 1500., 0.], [0.; 3], 44.)
+        .unwrap();
+    assert_eq!(below.surface.kind, SurfaceKind::Ground);
+    assert_eq!(above.surface.kind, SurfaceKind::Tracker(0));
+    track.surfaces.push(DriveSurface {
+        vertices: [[-100, 200, -100], [100, 200, -100], [0, 100, 100]],
+    });
+    let index = TrackIndex::new(&track);
+    let sample = index.terrain.below(&track, [0., 500., 0.]).unwrap();
+    assert_eq!(sample.kind, SurfaceKind::Mesh(0));
+    assert!(sample.normal[1] > 0.8 && sample.normal[2].abs() > 0.1);
+}
+#[test]
+fn ground_level_authored_support_retains_roughness_metadata() {
+    let mut track = track();
+    track.trackers.push(crate::legacy_physics::Tracker {
+        x: 0,
+        y: 250,
+        z: 0,
+        radx: 1000,
+        rady: 200,
+        radz: 1000,
+        xy: 0,
+        zy: 0,
+        skid: 2,
+        damage: 1,
+        notwall: false,
+    });
+    let index = TrackIndex::new(&track);
+    let surface = index.view(&track).surface_below([0., 500., 0.]).unwrap();
+    assert_eq!(surface.kind, SurfaceKind::Tracker(0));
+    assert_eq!(surface.skid, Some(2));
+    assert_eq!(surface.position[1], 0.0);
+}
+#[test]
+fn ramp_forecast_uses_future_horizontal_position_and_slope_normal() {
+    let mut track = track();
+    track.trackers.push(crate::legacy_physics::Tracker {
+        x: 3000,
+        y: -750,
+        z: 0,
+        radx: 1000,
+        rady: 2000,
+        radz: 1000,
+        xy: 30,
+        zy: 0,
+        skid: 0,
+        damage: 1,
+        notwall: false,
+    });
+    let index = TrackIndex::new(&track);
+    let impact = index
+        .terrain
+        .landing(&track, [0., 3000., 0.], [140., 0., 0.], 44.)
+        .unwrap();
+    assert_eq!(impact.surface.kind, SurfaceKind::Tracker(0));
+    assert!(impact.surface.position[0] > 2000.0);
+    assert!((impact.surface.normal[0] - 0.5).abs() < 0.01);
+    assert!(impact.seconds > 0.0 && impact.sampling_seconds <= 0.025);
+}
+
+#[test]
+fn observations_expose_actual_contacts_and_power_dependent_handling() {
+    use crate::{definition::RaceDefinition, race::Simulation};
+    let definition = RaceDefinition::practice(crate::roster::PlayerCount::new(1).unwrap());
+    let mut sim = Simulation::from_definition(&definition);
+    assert!(sim.ai_observations().is_empty());
+    let mut state = sim.snapshot();
+    let car = &mut state.cars[0];
+    car.physics.mtouch = false;
+    car.physics.wtouch = true;
+    car.physics.capsized = true;
+    car.physics.power = 30.0;
+    car.physics.speed = 40.0;
+    sim.restore(&state);
+    sim.step([Input::NEUTRAL]);
+    let me = &sim.ai_observations()[0];
+    assert!(me.contact.wheel_support && !me.contact.settling_support && me.contact.capsized);
+    assert_eq!(me.power, 30.0);
+    let acceleration = me.ground_speed_change(Input::from_bits(Input::UP).unwrap());
+    let braking = me.ground_speed_change(Input::from_bits(Input::DOWN).unwrap());
+    assert!(acceleration > 0.0 && braking < 0.0);
+    let mut full = me.clone();
+    full.power = 98.0;
+    assert!(full.ground_speed_change(Input::from_bits(Input::UP).unwrap()) > acceleration);
+}
+#[test]
+fn wall_queries_share_the_driver_clearance_model_and_ignore_other_levels() {
+    let mut track = track();
+    track.trackers.push(crate::legacy_physics::Tracker {
+        x: 0,
+        y: 0,
+        z: 2000,
+        radx: 1000,
+        rady: 1000,
+        radz: 100,
+        xy: 0,
+        zy: 90,
+        skid: 0,
+        damage: 1,
+        notwall: false,
+    });
+    let index = TrackIndex::new(&track);
+    let view = index.view(&track);
+    let hit = view
+        .wall_clearance([0., 0., 0.], [0., 0., -5000.], 100.)
+        .unwrap();
+    assert_eq!(hit.tracker, 0);
+    assert!((hit.distance - 1800.0).abs() < 0.01);
+    assert!(
+        view.wall_clearance([0., 5000., 0.], [0., 5000., -5000.], 100.)
+            .is_none()
+    );
+}

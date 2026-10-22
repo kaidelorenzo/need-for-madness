@@ -81,7 +81,7 @@ application is dropped.
 
 TCP framing lives in `control`, shared with configured casual setup. Lobby and
 configured-setup channels have distinct magic tags and the common network version
-(44), bounded frames, per-poll I/O budgets and coalesced state updates. Heartbeats
+(45), bounded frames, per-poll I/O budgets and coalesced state updates. Heartbeats
 keep waiting rooms alive; an unresponsive established connection times out after
 15 seconds. Failed or disconnected guests are removed from open rooms; a host
 failure is shown locally so the player can leave and retry.
@@ -347,7 +347,7 @@ match authoritative after the server disappears. Direct endpoints must be
 reachable; ICE/STUN/TURN and automatic relay fallback are not implemented.
 Nonces correlate cooperative peers; they are not cryptographic authentication.
 
-Protocol **44** uses an `NFMR`/version envelope and Serde/Postcard packets.
+Protocol **45** uses an `NFMR`/version envelope and Serde/Postcard packets.
 Discovery uses `Hello`, `Welcome`, `Ready`, `PeerQuery`, and `PeerInfo`;
 `ManifestRequest` and `ManifestPart` transfer server settings before readiness.
 `Inputs` carries at most 32 samples; `Receipt` acknowledges an individual record;

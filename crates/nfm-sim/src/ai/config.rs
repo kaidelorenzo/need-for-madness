@@ -378,7 +378,7 @@ impl Profile {
                     maneuver_ms: 1000,
                     landing_margin_ms: 350,
                     max_maneuvers: 2,
-                    ..Stunts::default()
+                    maneuvers: vec![Maneuver::RollLeft, Maneuver::RollRight, Maneuver::BackFlip],
                 }),
                 Controller::Drive(Driving {
                     // The car limits its own speed. Follow the authored route;

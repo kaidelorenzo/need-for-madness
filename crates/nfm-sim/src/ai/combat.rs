@@ -66,10 +66,7 @@ impl CombatMemory {
                                 &distance(ctx.me.position, [b.position[0], b.position[2]]),
                             )
                         }
-                        TargetRule::Leader => b
-                            .progress
-                            .cmp(&a.progress)
-                            .then(a.checkpoint_distance.total_cmp(&b.checkpoint_distance)),
+                        TargetRule::Leader => leader_order(ctx, a, b),
                         TargetRule::Weakest => b.damage.cmp(&a.damage),
                     };
                     score.then(a.id.cmp(&b.id))
@@ -137,7 +134,7 @@ fn intercept_time(me: &Observation, target: &Observation) -> Option<f64> {
         f64::from(target.position[2] - me.position[2]),
     ];
     let velocity = [f64::from(target.velocity[0]), f64::from(target.velocity[2])];
-    let speed = f64::from(me.max_speed).max(1.0);
+    let speed = f64::from(me.max_speed()).max(1.0);
     let a = velocity[0] * velocity[0] + velocity[1] * velocity[1] - speed * speed;
     let b = 2.0 * (delta[0] * velocity[0] + delta[1] * velocity[1]);
     let c = delta[0] * delta[0] + delta[1] * delta[1];
@@ -156,4 +153,18 @@ fn intercept_time(me: &Observation, target: &Observation) -> Option<f64> {
         .into_iter()
         .filter(|time| *time >= 0.0)
         .min_by(f64::total_cmp)
+}
+
+fn leader_order(ctx: &Context<'_>, a: &Observation, b: &Observation) -> std::cmp::Ordering {
+    let rank = |id| {
+        ctx.standings()
+            .iter()
+            .position(|player| *player == id)
+            .unwrap_or(usize::MAX)
+    };
+    rank(a.id).cmp(&rank(b.id)).then_with(|| {
+        b.progress
+            .cmp(&a.progress)
+            .then(a.checkpoint_distance.total_cmp(&b.checkpoint_distance))
+    })
 }

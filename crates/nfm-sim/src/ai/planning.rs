@@ -29,7 +29,7 @@ impl Plan {
             } else {
                 config.cruise_speed
             })
-            .min(ctx.me.max_speed)
+            .min(ctx.me.max_speed())
             .min(goal.speed_limit.map_or(f32::INFINITY, f32::from)),
             handbrake: false,
         }

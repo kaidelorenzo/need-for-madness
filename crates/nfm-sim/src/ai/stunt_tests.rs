@@ -8,6 +8,9 @@ use crate::{
 
 #[test]
 fn advanced_racer_manages_full_power_on_jumps_and_replays_exactly() {
+    let mut profile = crate::ai::config::Profile::advanced_racer();
+    // Isolate power decisions from the independent airborne-navigation controller.
+    profile.goals.clear();
     for hz in [20, 60, 120, 240] {
         let definition = RaceDefinition::new(
             Track {
@@ -20,7 +23,7 @@ fn advanced_racer_manages_full_power_on_jumps_and_replays_exactly() {
         .unwrap()
         .with_bots(1)
         .unwrap()
-        .with_ai_profiles(&[crate::ai::config::Profile::advanced_racer()])
+        .with_ai_profiles(&[profile.clone()])
         .unwrap()
         .with_tick_hz(hz)
         .unwrap();
@@ -157,6 +160,115 @@ fn landing_recovery_preserves_speed_from_tumbled_and_equivalent_upright_poses() 
             }
             assert!(landed, "{hz} Hz ({roll}, {pitch}) never landed");
             assert!(replay.state.rollbacks > 0);
+        }
+    }
+}
+
+fn navigation_profile(navigate: bool) -> crate::ai::config::Profile {
+    use crate::ai::config::{Controller, Maneuver, Profile};
+    let mut profile = Profile::advanced_racer();
+    profile
+        .goals
+        .retain(|goal| matches!(goal, crate::ai::config::Goal::Race(_)));
+    for controller in &mut profile.controllers {
+        if let Controller::Stunts(config) = controller {
+            config.power_below = 0;
+            config.reserve_below_ms = 0;
+            config.max_maneuvers = 1;
+            if !navigate {
+                config.maneuvers = vec![Maneuver::BackFlip];
+            }
+        }
+    }
+    profile
+}
+
+#[test]
+fn full_power_bots_use_rolls_to_reduce_landing_route_error_and_replay() {
+    use crate::race::{Axis, Checkpoint};
+    for hz in [21, 120] {
+        for offset in [-800.0, 800.0] {
+            let mut errors = Vec::new();
+            for navigate in [false, true] {
+                let profile = navigation_profile(navigate);
+                let definition = RaceDefinition::new(
+                    Track {
+                        trackers: vec![],
+                        route: vec![],
+                        checkpoints: vec![
+                            Checkpoint {
+                                x: 0,
+                                y: 250,
+                                z: 20_000,
+                                axis: Axis::Z,
+                            },
+                            Checkpoint {
+                                x: 0,
+                                y: 250,
+                                z: -20_000,
+                                axis: Axis::Z,
+                            },
+                        ],
+                        ..Track::default()
+                    },
+                    vec![crate::car::CarDefinition::tornado(); 2],
+                    0,
+                )
+                .unwrap()
+                .with_bots(1)
+                .unwrap()
+                .with_ai_profiles(&[profile])
+                .unwrap()
+                .with_tick_hz(hz)
+                .unwrap();
+                let mut sim = Simulation::from_definition(&definition);
+                let mut launch = sim.snapshot();
+                launch.cars[0].body.x = 100_000.0;
+                let car = &mut launch.cars[1];
+                car.body.x = offset;
+                car.body.y = -8000.0;
+                car.body.z = 0.0;
+                car.body.xz = 0.0;
+                car.body.xy = 0.0;
+                car.body.zy = 0.0;
+                car.physics.pxy = 0.0;
+                car.physics.pzy = 0.0;
+                car.physics.speed = 240.0;
+                car.physics.scz.fill(240.0);
+                car.physics.scy.fill(0.0);
+                car.physics.power = 98.0;
+                car.physics.xtpower = 200;
+                car.physics.mtouch = false;
+                car.physics.wtouch = false;
+                car.physics.gtouch = false;
+                sim.restore(&launch);
+                let mut replay_sim = Simulation::from_definition(&definition);
+                replay_sim.restore(&launch);
+                let mut replay = SyncTest::new(replay_sim).unwrap();
+                let mut landed = false;
+                for _ in 0..hz * 6 {
+                    sim.step([Input::NEUTRAL]);
+                    replay.step([Input::NEUTRAL]).unwrap();
+                    let state = sim.snapshot();
+                    assert_eq!(state, replay.snapshot());
+                    let car = &state.cars[1];
+                    if car.physics.wtouch {
+                        errors.push(car.body.x.abs());
+                        assert!(
+                            !car.physics.capsized,
+                            "{hz} Hz navigate={navigate}: failed landing"
+                        );
+                        landed = true;
+                        break;
+                    }
+                }
+                assert!(landed);
+                assert!(replay.state.rollbacks > 0);
+            }
+            assert!(
+                errors[1] + 50.0 < errors[0],
+                "{hz} Hz offset={offset}: landing errors {errors:?}"
+            );
         }
     }
 }

@@ -117,7 +117,7 @@ impl AiState {
                     (ControllerKind::Recovery, state.control(ctx, goal))
                 }
                 (Controller::Stunts(config), ControlState::Stunts(state)) => {
-                    (ControllerKind::Stunts, state.control(ctx, config))
+                    (ControllerKind::Stunts, state.control(ctx, config, goal))
                 }
                 (Controller::Drive(config), ControlState::Drive) => (
                     ControllerKind::Driving,

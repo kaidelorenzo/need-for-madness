@@ -15,7 +15,10 @@ mod combat;
 pub mod config;
 mod driving;
 mod navigation;
+pub mod perception;
 mod planning;
+pub use perception::Observation;
+use perception::{Contact, TrackIndex};
 mod recovery;
 mod repair;
 #[cfg(all(test, feature = "legacy-oracle"))]
@@ -61,42 +64,75 @@ pub enum ControllerKind {
 pub(crate) struct Brain(pub Arc<config::Profile>);
 #[derive(Component, Default)]
 pub(crate) struct Decision(Option<DriveGoal>);
-#[derive(Clone, Debug)]
-struct Observation {
-    id: PlayerId,
-    position: [f32; 3],
-    velocity: [f32; 3],
-    pose: WorldPose,
-    grounded: bool,
-    speed: f32,
-    max_speed: f32,
-    braking: f32,
-    radius: f32,
-    power: f32,
-    power_reserve_seconds: f32,
-    attitude: [f32; 2],
-    angular_rate: [f32; 2],
-    clearance: f64,
-    active: bool,
-    damage: u8,
-    progress: usize,
-    checkpoint_distance: f64,
-}
 #[derive(Resource, Default)]
-pub(crate) struct Perception(Vec<Observation>);
-struct Context<'a> {
+pub struct Perception(Vec<Observation>);
+impl Perception {
+    /// Observations sampled at the start of the most recent AI tick, sorted by player ID.
+    #[must_use]
+    pub fn cars(&self) -> &[Observation] {
+        &self.0
+    }
+}
+pub struct Context<'a> {
     progress: &'a Progress,
     track: &'a Track,
     cars: &'a [Observation],
     me: &'a Observation,
     hz: u32,
+    index: &'a TrackIndex,
+    race: &'a crate::rules::RaceState,
 }
 impl Context<'_> {
+    #[must_use]
+    pub fn me(&self) -> &Observation {
+        self.me
+    }
+    #[must_use]
+    pub fn cars(&self) -> &[Observation] {
+        self.cars
+    }
+    #[must_use]
+    pub fn track(&self) -> &Track {
+        self.track
+    }
+    #[must_use]
+    pub fn progress(&self) -> &Progress {
+        self.progress
+    }
+    #[must_use]
+    pub fn tick_hz(&self) -> u32 {
+        self.hz
+    }
+    #[must_use]
+    pub fn geometry(&self) -> perception::TrackView<'_> {
+        perception::TrackView {
+            track: self.track,
+            index: self.index,
+        }
+    }
+    #[must_use]
+    pub fn standings(&self) -> &[PlayerId] {
+        &self.race.standings
+    }
+    #[must_use]
+    pub fn outcome(&self) -> crate::rules::Outcome {
+        self.race.outcome
+    }
+    #[must_use]
+    pub fn laps_remaining(&self) -> u8 {
+        self.track.laps.saturating_sub(self.progress.completed_laps)
+    }
+    /// Signed along-route gap (positive means ahead). Never substitutes Euclidean proximity.
+    #[must_use]
+    pub fn route_gap(&self, player: PlayerId) -> Option<f32> {
+        let other = self.cars.iter().find(|car| car.id == player)?;
+        Some(other.route?.distance - self.me.route?.distance)
+    }
     fn active(&self) -> bool {
         self.me.active
     }
     fn grounded(&self) -> bool {
-        self.me.grounded
+        self.me.contact.supported()
     }
 }
 /// Public ordering points for the AI stages within the deterministic tick.
@@ -111,6 +147,7 @@ pub(crate) fn sense(
     track: Res<Track>,
     roster: Res<CarRoster>,
     mut view: ResMut<Perception>,
+    mut index: ResMut<TrackIndex>,
     cars: Query<(
         &PlayerId,
         &VehicleBody,
@@ -119,6 +156,9 @@ pub(crate) fn sense(
         &Progress,
     )>,
 ) {
+    if track.is_changed() {
+        *index = TrackIndex::new(&track);
+    }
     view.0.clear();
     for (id, body, physics, integration, progress) in &cars {
         let spec = roster.0[usize::from(id.0)].spec();
@@ -136,10 +176,16 @@ pub(crate) fn sense(
             position: pose.position,
             velocity: crate::world::velocity(physics.wheel_velocity_sum().map(|v| v / 4.0)),
             pose,
-            grounded: physics.mtouch || physics.wtouch,
+            contact: Contact {
+                wheel_support: physics.wtouch,
+                settling_support: physics.mtouch,
+                capsized: physics.capsized,
+                wall: integration.wall_contact,
+                skidding: physics.skid > 0,
+            },
             speed: physics.speed,
-            max_speed: spec.swits[2] as f32,
-            braking: (spec.handb / 2) as f32,
+            handling: spec,
+            wheel_offset: body.geometry.grat as f32,
             radius: body
                 .geometry
                 .keyx
@@ -153,7 +199,7 @@ pub(crate) fn sense(
                 / crate::race::LEGACY_UPDATES_PER_SECOND,
             attitude: [-physics.pxy, physics.pzy],
             angular_rate: [physics.lcomp - physics.rcomp, physics.dcomp - physics.ucomp],
-            clearance: clearance(body, &track),
+            route: index.project(progress, pose.position, pose.yaw),
             active: progress.finished_at.is_none()
                 && progress.eliminated_at.is_none()
                 && !physics.is_destroyed(),
@@ -173,7 +219,7 @@ pub(crate) fn sense(
 }
 pub(crate) fn think(
     track: Res<Track>,
-    rate: Res<TickRate>,
+    (frequency, index, race): (Res<TickRate>, Res<TrackIndex>, Res<crate::rules::RaceState>),
     view: Res<Perception>,
     mut cars: Query<(&PlayerId, &Progress, &Brain, &mut AiState, &mut Decision)>,
 ) {
@@ -181,7 +227,9 @@ pub(crate) fn think(
         let ctx = Context {
             progress,
             track: &track,
-            hz: rate.0,
+            hz: frequency.0,
+            index: &index,
+            race: &race,
             cars: &view.0,
             me: &view.0[usize::from(id.0)],
         };
@@ -190,7 +238,7 @@ pub(crate) fn think(
 }
 pub(crate) fn act(
     track: Res<Track>,
-    rate: Res<TickRate>,
+    (frequency, index, race): (Res<TickRate>, Res<TrackIndex>, Res<crate::rules::RaceState>),
     view: Res<Perception>,
     mut controls: ResMut<Controls>,
     mut cars: Query<(&PlayerId, &Progress, &Brain, &mut AiState, &Decision)>,
@@ -199,7 +247,9 @@ pub(crate) fn act(
         let ctx = Context {
             progress,
             track: &track,
-            hz: rate.0,
+            hz: frequency.0,
+            index: &index,
+            race: &race,
             cars: &view.0,
             me: &view.0[usize::from(id.0)],
         };
@@ -226,22 +276,4 @@ fn heading_error(pose: WorldPose, target: [i32; 2]) -> i32 {
 }
 fn input(bits: u8) -> Input {
     Input::from_bits(bits).expect("known controls")
-}
-
-fn clearance(body: &crate::legacy_physics::Body, track: &Track) -> f64 {
-    let mut surface = 250.0_f32;
-    for tracker in &track.trackers {
-        if tracker.xy == 0
-            && tracker.zy == 0
-            && (body.x - tracker.x as f32).abs() < tracker.radx as f32
-            && (body.z - tracker.z as f32).abs() < tracker.radz as f32
-        {
-            let top = (tracker.y - tracker.rady) as f32;
-            if top >= body.y {
-                surface = surface.min(top);
-            }
-        }
-    }
-    #[allow(clippy::cast_precision_loss)]
-    f64::from(surface - body.geometry.grat as f32 - body.y)
 }

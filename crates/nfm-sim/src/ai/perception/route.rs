@@ -1,0 +1,186 @@
+//! Checkpoint-bounded projections. Nearby roads cannot advance required race progress.
+use crate::{
+    race::{Progress, Track},
+    world,
+};
+
+#[derive(Clone, Copy, Debug)]
+pub struct RoutePosition {
+    /// Index into the authored circuit; `None` for checkpoint-only tracks.
+    pub marker: Option<usize>,
+    /// Authored route position; its elevation is advisory, not a support surface.
+    pub center: [f32; 3],
+    pub tangent: [f32; 3],
+    pub lateral_offset: f32,
+    pub heading_error: f32,
+    /// Horizontal circuit distance, including completed laps.
+    pub distance: f32,
+    pub distance_to_gate: f32,
+}
+#[derive(Clone, Copy, Debug)]
+pub struct RoadAhead {
+    pub position: [f32; 3],
+    pub tangent: [f32; 3],
+    /// Raw authored hint (`pt`, `pr`, `ph`, checkpoint); no invented road width.
+    pub kind: i8,
+    pub checkpoint: bool,
+}
+#[derive(Default)]
+pub(crate) struct RouteMap {
+    points: Vec<([f32; 3], i8, Option<usize>)>,
+    cumulative: Vec<f32>,
+    gates: Vec<usize>,
+    length: f32,
+}
+fn length(delta: [f32; 3]) -> f32 {
+    libm::sqrtf(delta[0] * delta[0] + delta[2] * delta[2])
+}
+fn difference(a: [f32; 3], b: [f32; 3]) -> [f32; 3] {
+    std::array::from_fn(|i| a[i] - b[i])
+}
+impl RouteMap {
+    pub fn new(track: &Track) -> Self {
+        let mut points: Vec<_> = track
+            .racing_route()
+            .iter()
+            .enumerate()
+            .filter(|(_, p)| p.kind != -3)
+            .map(|(i, p)| {
+                (
+                    world::position(p.position).map(|v| v as f32),
+                    p.kind,
+                    Some(i),
+                )
+            })
+            .collect();
+        // An incomplete route cannot define checkpoint progress. Use the gates themselves.
+        if points.iter().filter(|(_, kind, _)| *kind > 0).count() != track.checkpoints.len() {
+            points = track
+                .checkpoints
+                .iter()
+                .map(|p| (world::position([p.x, p.y, p.z]).map(|v| v as f32), 1, None))
+                .collect();
+        }
+        let gates = points
+            .iter()
+            .enumerate()
+            .filter_map(|(i, (_, kind, _))| (*kind > 0).then_some(i))
+            .collect();
+        let mut cumulative = Vec::with_capacity(points.len());
+        let mut total = 0.0;
+        for i in 0..points.len() {
+            cumulative.push(total);
+            total += length(difference(points[(i + 1) % points.len()].0, points[i].0));
+        }
+        Self {
+            points,
+            cumulative,
+            gates,
+            length: total,
+        }
+    }
+    pub fn project(
+        &self,
+        position: [f32; 3],
+        yaw: f32,
+        progress: &Progress,
+    ) -> Option<RoutePosition> {
+        if self.points.is_empty() || self.gates.is_empty() {
+            return None;
+        }
+        let gate = *self.gates.get(progress.next_checkpoint)?;
+        let previous =
+            self.gates[(progress.next_checkpoint + self.gates.len() - 1) % self.gates.len()];
+        let mut index = previous;
+        let mut best: Option<(f32, RoutePosition)> = None;
+        for _ in 0..self.points.len() {
+            let next = (index + 1) % self.points.len();
+            let a = self.points[index].0;
+            let delta = difference(self.points[next].0, a);
+            let distance = length(delta);
+            if distance > 0.001 {
+                let offset = difference(position, a);
+                let fraction = ((offset[0] * delta[0] + offset[2] * delta[2])
+                    / (distance * distance))
+                    .clamp(0.0, 1.0);
+                let center = std::array::from_fn(|i| a[i] + delta[i] * fraction);
+                let lateral = difference(position, center);
+                let tangent = [delta[0] / distance, 0.0, delta[2] / distance];
+                // Ordinary route markers can have sentinel elevations. Terrain queries,
+                // not the route polyline, determine physical support height.
+                let cost = lateral[0] * lateral[0] + lateral[2] * lateral[2];
+                let along = self.cumulative[index] + distance * fraction;
+                let leg_length = (self.cumulative[gate] - self.cumulative[previous])
+                    .rem_euclid(self.length.max(0.001));
+                let traveled =
+                    (along - self.cumulative[previous]).rem_euclid(self.length.max(0.001));
+                let remaining = (leg_length - traveled).max(0.0);
+                let mut to_first = (self.cumulative[gate] - self.cumulative[self.gates[0]])
+                    .rem_euclid(self.length.max(0.001));
+                if progress.next_checkpoint == 0 {
+                    to_first = 0.0;
+                }
+                let projected = RoutePosition {
+                    marker: self.points[next].2,
+                    center,
+                    tangent,
+                    lateral_offset: lateral[0] * (-tangent[2]) + lateral[2] * tangent[0],
+                    heading_error: (libm::atan2f(-tangent[0], -tangent[2]).to_degrees() - yaw
+                        + 180.0)
+                        .rem_euclid(360.0)
+                        - 180.0,
+                    distance: f32::from(progress.completed_laps) * self.length + to_first
+                        - remaining,
+                    distance_to_gate: remaining,
+                };
+                if best.as_ref().is_none_or(|(old, _)| cost < *old) {
+                    best = Some((cost, projected));
+                }
+            }
+            if next == gate {
+                break;
+            }
+            index = next;
+        }
+        best.map(|(_, p)| p)
+    }
+    pub fn ahead(
+        &self,
+        route: RoutePosition,
+        distance: f32,
+        progress: &Progress,
+    ) -> Option<RoadAhead> {
+        let mut index = route
+            .marker
+            .and_then(|marker| self.points.iter().position(|p| p.2 == Some(marker)))
+            .unwrap_or(*self.gates.get(progress.next_checkpoint)?);
+        let mut position = route.center;
+        let mut remaining = distance.max(0.0);
+        for _ in 0..self.points.len() {
+            let delta = difference(self.points[index].0, position);
+            let size = length(delta);
+            let tangent = if size > 0.001 {
+                [delta[0] / size, 0.0, delta[2] / size]
+            } else {
+                route.tangent
+            };
+            let fraction = if size > 0.001 {
+                (remaining / size).min(1.0)
+            } else {
+                1.0
+            };
+            if remaining <= size || self.points[index].1 > 0 {
+                return Some(RoadAhead {
+                    position: std::array::from_fn(|i| position[i] + delta[i] * fraction),
+                    tangent,
+                    kind: self.points[index].1,
+                    checkpoint: self.points[index].1 > 0 && fraction >= 1.0,
+                });
+            }
+            remaining -= size;
+            position = self.points[index].0;
+            index = (index + 1) % self.points.len();
+        }
+        None
+    }
+}

@@ -266,8 +266,16 @@ stabilization; the reserve threshold never overrides the flight-time budget.
 `max_maneuvers` (default 1, range 1–4) allows chaining. A new maneuver requires
 returning upright with low angular motion and having another complete time
 budget; the landing margin is never spent to squeeze in another stunt. These
-are conservative ballistic estimates, not a collision forecast for terrain
-under the future landing point.
+use the terrain forecast described below. Landing stabilization aligns to the
+estimated support normal rather than assuming every landing is level.
+
+Bots can also choose a permitted left/right roll to bring their predicted
+landing closer to the checkpoint-bounded route, or toward a combat/repair
+target. This works at full power: navigation is a separate reason to maneuver.
+It uses the original trick inputs' lateral chassis movement, with the same
+height, orientation, maneuver-count and landing-time budgets as power tricks.
+The advanced presets permit both roll directions and backflips. Short flights
+still prioritize landing; this is local correction, not global airborne pathfinding.
 
 ### Driving
 
@@ -304,6 +312,56 @@ inside `AiState`, including preempted behaviors' timers. `AiState::goal()` and
 `controller()` expose choices without letting presentation mutate decisions.
 Perception converts legacy physics into canonical right-handed coordinates.
 
+### Shared observations and queries
+
+`ai::Perception::cars()` and `Simulation::ai_observations()` expose the most
+recent slot-sorted observations, sampled before movement in the AI tick.
+Policies share a read-only `Context`: car observations, race standings/outcome,
+remaining laps, signed along-route gaps and `geometry()` queries. Leader pursuit
+uses actual race standings. No policy mutates the world or physics through these views.
+
+Observations expose power/reserve/damage, immutable car handling coefficients,
+angular motion and independent solver contact facts. Wheel support and the
+settling/traction latch remain separate; neither claims to count touching wheels.
+Wall contact describes the last completed solver pass. Ground-throttle estimates
+call the existing speed rule at the observed power/speed, before traction and
+collisions. Positions use canonical centimetres, velocities centimetres per
+authored update, and angular rates degrees per authored update; use
+`TrackView::velocity_per_second` for time-based planning.
+
+The immutable track index provides checkpoint-bounded route projections,
+distance/lookahead, raw route hints, terrain height/normal/skid metadata and the
+same swept wall-clearance query used by obstacle avoidance. Authored route
+elevations can be placeholders; projections use horizontal distance and terrain
+queries supply physical support. No road width or mesh friction is invented.
+Unknown mesh skid class is `None`. Bridge queries choose support below the
+query point, rather than treating an overhead deck as ground.
+
+The ballistic landing estimate samples future horizontal positions against
+support geometry at 40 Hz, for at most eight seconds, independently of simulation
+frequency. Its `sampling_seconds` is the numerical search interval, **not** an
+error guarantee. It uses current velocity, gravity and nominal wheel offset;
+it excludes future control inputs, other cars, side/roof impacts and the rotating
+four-wheel footprint. Stunt timing falls back to the local ballistic estimate
+when no landing is found. Real contacts remain entirely solver-owned.
+
+Indexes rebuild when the track changes. Tick-local views rebuild during replay;
+only behavior memories belong in rollback snapshots. Repair policies read damage
+and repair availability directly. There is no duplicate repair-event stream or
+generic mutable history store.
+
+### Java reference and scope
+
+Java's [route and ramp choices](https://github.com/catb0t/need-for-madness-source/blob/f0874f99c6630085da1d57a51874f68a712a8908/Control.java#L1233),
+[wall-contact memory](https://github.com/catb0t/need-for-madness-source/blob/f0874f99c6630085da1d57a51874f68a712a8908/Control.java#L1889)
+and [stunt phases](https://github.com/catb0t/need-for-madness-source/blob/f0874f99c6630085da1d57a51874f68a712a8908/Control.java#L1984)
+motivate shared route/terrain/contact information and separate maneuver/landing
+phases. [Mad.drive](https://github.com/catb0t/need-for-madness-source/blob/f0874f99c6630085da1d57a51874f68a712a8908/Mad.java#L409)
+defines the trick inputs' actual movement. Stage-number conditionals, wall-hold
+heuristics and ambush scripts are not copied wholesale: policies can consume
+these observations when a demonstrated behavior needs them. The physics port
+is unchanged by this AI work.
+
 To add a goal/controller, add its typed config and state variant, module,
 dispatch, validation, and canonical memory digest. To add a driving planner,
 add a `DrivingPolicy` variant and its refinement module; stateless planners need
@@ -318,7 +376,7 @@ are rebuilt after restores. GGRS transports only human inputs; peers recompute
 bot decisions on prediction and replay. AI reads no wall clock and consumes no
 physics RNG. Integer-only typed Postcard configuration is BLAKE3-fingerprinted;
 profile order, planner order/settings and implementation version are agreed
-before racing. This implementation is AI driver v9 / network protocol 43.
+before racing. This implementation is AI driver v10 / network protocol 45.
 
 ## Verification and remaining work
 
@@ -334,6 +392,10 @@ Tests execute real vehicle motion and race rules, including:
 - Better closest approach with interception than direct pursuit in a crossing
   scenario; actual collision damage with combat pursuit.
 - Stunts, multi-maneuver rotation, upright landings and power rewards.
+- Full-power left/right airborne route correction at 21/120 Hz, reduced actual
+  first-contact lateral error, upright landing and exact rollback equality.
+- Gate-bounded route queries, bridge/mesh/ramp support, rough-road metadata,
+  wall clearance, and slope-aligned landing feedback.
 - Seven disturbed/equivalent upright landing poses at 21/60/120/240 Hz, requiring
   an upright first full contact and at least 95% of launch speed, with rollback.
 - Rejoining an outgoing road after a simulated wide-corner impact, checkpoint

@@ -1,8 +1,9 @@
 //! Plan one airborne maneuver, then use angular feedback to prepare for landing.
-//! Clearance/flight-time estimates are conservative flat-surface heuristics, not collision prediction.
+//! Shared terrain forecasts inform timing; ordinary trick inputs provide airborne navigation.
 mod attitude;
+mod navigation;
 use super::{
-    Context,
+    Context, DriveGoal,
     config::{Maneuver, Stunts},
     input, ticks,
 };
@@ -31,7 +32,12 @@ impl StuntMemory {
             self.landing_pose = None;
         }
     }
-    pub fn control(&mut self, ctx: &Context<'_>, config: &Stunts) -> Option<Input> {
+    pub fn control(
+        &mut self,
+        ctx: &Context<'_>,
+        config: &Stunts,
+        goal: Option<DriveGoal>,
+    ) -> Option<Input> {
         if ctx.grounded() {
             return None;
         }
@@ -45,12 +51,10 @@ impl StuntMemory {
         {
             return None;
         }
-        let v = f64::from(ctx.me.velocity[1]);
-        let airtime_ms = ((v + libm::sqrt(v * v + 14.0 * height.max(0.0)))
-            / 7.0
-            / f64::from(LEGACY_UPDATES_PER_SECOND)
-            * 1000.0)
-            .max(0.0);
+        let forecast = ctx.geometry().landing(ctx.me);
+        let airtime_ms = remaining_time(ctx, forecast, height);
+        let navigation =
+            forecast.and_then(|landing| navigation::maneuver(ctx, config, goal, landing));
         // Only chain after returning upright with little angular motion. A fresh
         // maneuver must fit its own complete budget; never stretch the landing margin.
         if self.landing
@@ -72,13 +76,15 @@ impl StuntMemory {
                 .iter()
                 .all(|angle| angle.abs() < 45.0)
             && ctx.me.angular_rate.iter().all(|rate| rate.abs() < 3.0)
-            && (ctx.me.power < f32::from(config.power_below)
+            && (navigation.is_some()
+                || ctx.me.power < f32::from(config.power_below)
                 || (config.reserve_below_ms > 0
                     && ctx.me.power_reserve_seconds * 1000.0 < f32::from(config.reserve_below_ms)))
             && height >= f64::from(config.min_height)
             && airtime_ms > f64::from(config.maneuver_ms) + f64::from(config.landing_margin_ms)
         {
-            let maneuver = config.maneuvers[self.next % config.maneuvers.len()];
+            let maneuver =
+                navigation.unwrap_or(config.maneuvers[self.next % config.maneuvers.len()]);
             self.next = (self.next + 1) % config.maneuvers.len();
             self.maneuver = Some(maneuver);
             self.attempted = true;
@@ -121,7 +127,12 @@ impl StuntMemory {
         let pose = *self
             .landing_pose
             .get_or_insert_with(|| attitude::nearest(ctx.me.attitude));
-        Some(attitude::recover(ctx.me, pose, airtime_ms))
+        Some(attitude::recover(
+            ctx.me,
+            pose,
+            airtime_ms,
+            forecast.map_or([0., 1., 0.], |landing| landing.surface.normal),
+        ))
     }
 
     pub fn digest(&self, d: &mut Digest) {
@@ -152,5 +163,23 @@ fn axis(ctx: &Context<'_>, maneuver: Maneuver) -> (f32, f32, i32) {
     }
 }
 fn clearance(ctx: &Context<'_>) -> f64 {
-    ctx.me.clearance
+    f64::from(ctx.geometry().clearance(ctx.me).unwrap_or(0.0))
+}
+
+fn remaining_time(
+    ctx: &Context<'_>,
+    forecast: Option<super::perception::Landing>,
+    height: f64,
+) -> f64 {
+    forecast.map_or_else(
+        || {
+            let vertical = f64::from(ctx.me.velocity[1]);
+            ((vertical + libm::sqrt(vertical * vertical + 14.0 * height.max(0.0)))
+                / 7.0
+                / f64::from(LEGACY_UPDATES_PER_SECOND)
+                * 1000.0)
+                .max(0.0)
+        },
+        |landing| f64::from(landing.seconds) * 1000.0,
+    )
 }
