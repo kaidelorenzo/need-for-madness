@@ -110,6 +110,10 @@ Up/Down controls, preserving the existing physics and network input format.
 | Left / right shoulder (LB/RB, L1/R1) | Hold to look left/right in races; browse previous/next track or car in menus |
 | Left / right stick click | Toggle music / effects mute in races |
 
+The current song is shown below the FPS counter, including its muted state.
+Original modules use their embedded song titles; other custom recordings use
+their filenames.
+
 Button labels and controls hints follow the last-used input: keyboard/mouse or
 controller. Idle stick drift does not switch hints. Both devices remain available.
 

@@ -4,6 +4,7 @@ mod bundled;
 mod effects;
 mod effects_bundled;
 pub(super) use effects::{EffectsPlugin, EffectsSourcesPlugin};
+mod now_playing;
 mod tracker;
 use crate::race::{Race, RacePhase, RaceSettings};
 use bevy::{
@@ -131,7 +132,9 @@ impl Plugin for MusicPlugin {
         .add_systems(
             Update,
             (levels, start.after(crate::menu::MusicCue), mute).chain(),
-        );
+        )
+        .add_systems(Startup, now_playing::spawn)
+        .add_systems(Update, now_playing::update.after(mute));
     }
 }
 #[derive(Default, TypePath)]
@@ -468,6 +471,60 @@ mod tests {
             std::thread::sleep(Duration::from_millis(1));
         }
         app
+    }
+
+    #[test]
+    fn now_playing_follows_playback_titles_custom_files_and_mute() {
+        use bevy::ecs::system::RunSystemOnce;
+        use std::time::{Duration, Instant};
+        fn label(app: &mut App) -> (String, Visibility) {
+            let (text, visibility) = app
+                .world_mut()
+                .query_filtered::<(&Text, &Visibility), With<now_playing::Label>>()
+                .single(app.world())
+                .unwrap();
+            (text.0.clone(), *visibility)
+        }
+        fn playing(app: &mut App) {
+            let deadline = Instant::now() + Duration::from_secs(30);
+            app.update();
+            while !app.world().resource::<Soundtrack>().started {
+                app.update();
+                assert!(Instant::now() < deadline);
+                std::thread::sleep(Duration::from_millis(1));
+            }
+        }
+        let mut app = menu_music_app();
+        app.world_mut().run_system_once(now_playing::spawn).unwrap();
+        app.add_systems(Update, now_playing::update.after(start));
+        app.update();
+        assert_eq!(
+            label(&mut app),
+            ("Now playing: arcane (muted)".into(), Visibility::Inherited)
+        );
+        app.world_mut().resource_mut::<Soundtrack>().muted = false;
+        app.update();
+        assert_eq!(label(&mut app).0, "Now playing: arcane");
+        app.insert_resource(MenuTheme::Cars);
+        playing(&mut app);
+        assert_eq!(label(&mut app).0, "Now playing: Select YO Caar");
+        app.insert_resource(StageSong(crate::content::StageMusic::File(
+            "test-music://song.wav".into(),
+        )));
+        app.insert_resource(MenuMusic {
+            stage: "1".into(),
+            starting: true,
+        });
+        playing(&mut app);
+        assert_eq!(label(&mut app).0, "Now playing: song");
+        app.world_mut().resource_mut::<Soundtrack>().volume = 0.0;
+        app.update();
+        assert_eq!(label(&mut app).0, "Now playing: song (muted)");
+        app.world_mut().resource_mut::<Soundtrack>().started = false;
+        app.world_mut()
+            .run_system_once(now_playing::update)
+            .unwrap();
+        assert_eq!(label(&mut app), (String::new(), Visibility::Hidden));
     }
 
     #[test]

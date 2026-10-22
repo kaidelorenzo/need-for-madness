@@ -115,7 +115,7 @@ fn spawn(mut commands: Commands) {
         Node {
             position_type: PositionType::Absolute,
             right: px(28),
-            top: px(64),
+            top: px(72),
             bottom: px(16),
             width: px(280),
             flex_direction: FlexDirection::Column,
