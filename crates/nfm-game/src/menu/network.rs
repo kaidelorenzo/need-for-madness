@@ -5,7 +5,7 @@ use bevy::prelude::*;
 use nfm_net::lobby::{Kind, Launch, Lobby, Settings};
 use nfm_sim::{player::PlayerSelection, roster::PlayerCount};
 use std::net::{IpAddr, SocketAddr};
-#[derive(Clone, Copy, Debug, Default, PartialEq, Eq)]
+#[derive(Clone, Copy, Debug, Default, PartialEq, Eq, Hash)]
 pub(super) enum Choice {
     #[default]
     Freeplay,
@@ -86,7 +86,7 @@ pub(super) struct NetworkMenu {
     pub choice: Choice,
     pub address: String,
     pub nickname: String,
-    pub nickname_parent: Page,
+    pub modal_parent: Page,
     pub error: Option<String>,
     pub lobby: Option<Lobby>,
     pub launch: Option<Launch>,

@@ -8,6 +8,7 @@ use nfm_sim::input::Input;
 pub(super) struct ControllerInput {
     buttons: ButtonInput<GamepadButton>,
     pub connected: bool,
+    pub navigation: Vec2,
 }
 impl ControllerInput {
     pub fn pressed(&self, button: GamepadButton) -> bool {
@@ -19,6 +20,11 @@ impl ControllerInput {
 }
 fn read_controllers(gamepads: Query<&Gamepad>, mut controller: ResMut<ControllerInput>) {
     controller.connected = !gamepads.is_empty();
+    controller.navigation = gamepads
+        .iter()
+        .map(Gamepad::left_stick)
+        .find(|v| v.length_squared() > 0.25)
+        .unwrap_or(Vec2::ZERO);
     controller.buttons.clear();
     for button in GamepadButton::all() {
         let held = gamepads.iter().any(|pad| pad.pressed(button));

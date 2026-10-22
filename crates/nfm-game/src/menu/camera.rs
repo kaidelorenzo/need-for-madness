@@ -121,8 +121,8 @@ pub(super) fn update(
                 actions.write(Action::Launch);
             }
         } else {
-            let view = if *page == Page::Nickname {
-                network.nickname_parent
+            let view = if matches!(*page, Page::Nickname | Page::Controls) {
+                network.modal_parent
             } else {
                 *page
             };

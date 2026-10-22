@@ -348,8 +348,8 @@ fn mute(
     menu: Option<Res<crate::menu::Page>>,
     mut players: Query<(Option<&mut AudioSink>, &mut PlaybackSettings), With<MusicPlayer>>,
 ) {
-    if (keys.just_pressed(KeyCode::KeyM) && !menu.is_some_and(|page| page.accepts_text()))
-        || controller.just_pressed(GamepadButton::LeftThumb)
+    if menu.is_none()
+        && (keys.just_pressed(KeyCode::KeyM) || controller.just_pressed(GamepadButton::LeftThumb))
     {
         music.muted = !music.muted;
         for (sink, mut settings) in &mut players {

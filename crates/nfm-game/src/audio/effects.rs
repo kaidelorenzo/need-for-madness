@@ -619,9 +619,8 @@ fn mute(
     mut regular: Query<&mut AudioSink, With<EffectVoice>>,
     mut spatial: Query<&mut SpatialAudioSink, With<EffectVoice>>,
 ) {
-    let keyboard =
-        keys.just_pressed(KeyCode::KeyN) && !menu.is_some_and(|page| page.accepts_text());
-    if !(keyboard || controller.just_pressed(GamepadButton::RightThumb)) {
+    let keyboard = keys.just_pressed(KeyCode::KeyN);
+    if menu.is_some() || !(keyboard || controller.just_pressed(GamepadButton::RightThumb)) {
         return;
     }
     sounds.muted = !sounds.muted;

@@ -64,7 +64,7 @@ fn setup(mut commands: Commands) {
         ))
         .with_children(|parent| {
             parent.spawn((
-                Text::new("Window too small\nMinimum: 960 x 540\nResize the window or press F11."),
+                Text::new("Window too small\nMinimum: 960 x 540\nResize the window to continue."),
                 TextFont {
                     font_size: bevy::text::FontSize::Px(24.0),
                     ..default()
@@ -117,10 +117,12 @@ fn adapt(
 }
 fn toggle_fullscreen(
     keys: Res<ButtonInput<KeyCode>>,
+    menu: Option<Res<crate::menu::Page>>,
     mut preferences: Option<ResMut<crate::menu::settings::Values>>,
     mut windows: Query<&mut Window, With<PrimaryWindow>>,
 ) {
-    if keys.just_pressed(KeyCode::F11)
+    if menu.is_none()
+        && keys.just_pressed(KeyCode::F11)
         && let Ok(mut window) = windows.single_mut()
     {
         window.mode = window_mode(

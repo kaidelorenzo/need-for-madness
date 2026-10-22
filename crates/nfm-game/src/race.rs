@@ -7,7 +7,7 @@ use crate::content::{CarAsset, SelectionPaths, StageAsset};
 use crate::input::{LocalInput, RestartRequest};
 use bevy::prelude::*;
 pub(super) use controls::update as handle_controls;
-pub(super) use controls::{PauseChoice, PausePage, RaceUi};
+pub(super) use controls::{PauseAction, PauseChoice, PausePage, RaceUi};
 use nfm_net::{connection::Connection, session::SessionView};
 use nfm_sim::race::{Simulation, Snapshot};
 pub(super) use startup::{RacePhase, RaceSettings};
@@ -205,6 +205,7 @@ impl Plugin for RacePlugin {
     fn build(&self, app: &mut App) {
         app.init_resource::<LocalPlayer>()
             .init_resource::<RaceUi>()
+            .add_message::<PauseAction>()
             .init_resource::<crate::input::ControllerInput>();
         if !app.is_plugin_added::<bevy::state::app::StatesPlugin>() {
             app.add_plugins(bevy::state::app::StatesPlugin);

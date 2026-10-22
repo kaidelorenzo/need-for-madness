@@ -43,18 +43,18 @@ A hosted game runs the authority on its host; a peer-to-peer host distributes th
 addresses and participates in the direct UDP mesh.
 
 Lobbies reuse the existing track preview and animated car-selection camera.
-Up/Down switches track categories (NFM1, NFM2, Custom); Left/Right browses within
-the selected category. Cars use NFM and Custom categories with the same controls.
-Car selection shows six labeled rating bars. The last track, car, paint and
-category choices are remembered between launches. Escape goes back one screen;
-on the main menu it quits.
-The host changes bot count with B, laps with L, and
-maximum human capacity with H. Capacity defaults to seven; it is a maximum,
-not a required player count. C opens car selection, P cycles paint presets,
-and F2 edits your nickname. R toggles readiness; the host presses Enter to start
-once at least two humans are ready. Top face button toggles readiness and the
-right shoulder cycles paint in car selection. Track, rules, and membership
-changes clear readiness. Escape leaves the lobby or returns to the previous menu.
+Use **Q/E** or controller **LB/RB** to browse the previous/next track or car,
+including held-key repeat. Category buttons switch NFM1, NFM2 and Custom tracks,
+or NFM and Custom cars. Car selection shows six labeled rating bars. The last
+track, car, paint and category choices are remembered between launches.
+
+All menu actions use buttons: arrows, D-pad or left stick move focus; Enter,
+Space or the bottom face button activates; mouse clicks also work. Escape or
+the right face button activates the current Back, Cancel or Leave button;
+Escape quits from the main menu. Lobby buttons change bots, laps, capacity,
+readiness, car, paint and nickname. Capacity defaults to seven. The host starts
+once at least two humans are ready. Track, rules and membership changes clear
+readiness.
 
 Internet hosts need a reachable TCP/UDP port. Normal mode requires reaching the
 host; casual mode additionally requires UDP connectivity between every pair of
@@ -70,8 +70,7 @@ the host can change the track/rules and start another race after everyone readie
 again. **Return to main menu** leaves the group individually. This uses the existing
 connection; recovering a disconnected client or migrating the host is not supported.
 
-Open **Settings** with **F4** (controller left bumper) while browsing the menu,
-or through the race's Escape menu. Up/Down chooses an option; Left/Right adjusts
+Choose **Settings** in the menu or through the race's Escape menu. Buttons adjust
 fullscreen, HDR rendering, music volume, effects volume, or simulation rate
 (20–240 Hz). Display/audio changes apply immediately and stay local. Only the solo
 player or lobby host can change simulation rate before a race; the host sends it
@@ -86,7 +85,8 @@ preferences are reported in Settings and preserved for repair.
 WASD or arrows drive; Space is handbrake/air stunt control; M mutes/unmutes
 the soundtrack; N mutes/unmutes effects. Escape opens the race menu: Resume,
 Request restart, Controls, Settings, or Return to main menu (plus Return group to
-lobby for hosts). Up/Down select and Enter confirms;
+lobby for hosts). Arrows, D-pad or left stick select buttons; Enter, Space,
+the bottom face button or a mouse click confirms;
 Escape backs out or resumes. Offline races pause simulation, countdown and sound
 effects; online races continue with your driving input released. Escape cancels race
 startup; Escape on the main menu quits. `V` cycles camera views;
@@ -97,16 +97,16 @@ Up/Down controls, preserving the existing physics and network input format.
 
 | Controller | Action |
 | --- | --- |
-| D-pad left/right | Steer; switch tracks/cars within the selected menu category |
-| D-pad up/down | Switch menu categories; choose play type on the main menu |
+| D-pad left/right | Steer; move menu focus |
+| D-pad up/down or left stick | Move menu focus |
 | Right / left trigger (RT/LT, R2/L2) | Accelerate / brake-reverse; Up/Down during tricks |
 | Bottom face button | Handbrake/tricks; confirm in menus |
-| Right / left face button | Back / select car in menus; in races, right opens/backs out of the race menu, left toggles race and network details |
-| Top face button | Cycle camera view; toggle readiness in a lobby |
+| Right / left face button | Back / unused in menus; in races, right opens/backs out of the race menu, left toggles race and network details |
+| Top face button | Cycle camera view in races |
 | View/Select | Cycle navigation while alive; cycle cars after being wasted |
-| Menu/Start | Open/resume race menu; start/confirm in other menus |
-| Left / right shoulder (LB/RB, L1/R1) | Hold to look left/right; right cycles paint in car selection |
-| Left / right stick click | Toggle music / effects mute |
+| Menu/Start | Open/resume race menu |
+| Left / right shoulder (LB/RB, L1/R1) | Hold to look left/right in races; browse previous/next track or car in menus |
+| Left / right stick click | Toggle music / effects mute in races |
 
 The menu and controls page show controller hints when a controller is connected.
 Keyboard controls remain available.
@@ -186,9 +186,9 @@ and player-focused blocker. AI uses ordinary inputs; the physics port is unchang
 ## Content and selection
 
 Single-player now offers NFM1 and NFM2 campaigns with separate saves, stage/car
-unlocks and original boss/rival placements, plus unrestricted freeplay. **Delete**
-on campaign selection resets that campaign after confirmation. In freeplay,
-**F3** cycles random lineups and either campaign's race presets, allowing any boss
+unlocks and original boss/rival placements, plus unrestricted freeplay. The
+**Reset campaign progress** button resets that campaign after confirmation. In
+freeplay, **Race preset** cycles random lineups and campaign presets, allowing any boss
 race without progress. Car selection shows six handling-derived ratings.
 See [campaigns and controls](docs/campaigns.md).
 

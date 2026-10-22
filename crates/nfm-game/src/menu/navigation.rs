@@ -1,0 +1,560 @@
+//! Menu actions are shared by native Bevy buttons, keyboard, and controllers.
+use super::{
+    Action, Page,
+    campaign::Campaigns,
+    network::{Choice, NetworkMenu},
+    settings,
+};
+use bevy::{
+    input_focus::{
+        FocusCause, InputFocus, InputFocusPlugin,
+        directional_navigation::{DirectionalNavigationMap, DirectionalNavigationPlugin},
+        tab_navigation::TabIndex,
+    },
+    math::CompassOctant,
+    picking::hover::Hovered,
+    prelude::*,
+    ui::{InteractionDisabled, Pressed},
+    ui_widgets::{Activate, Button, ButtonPlugin},
+};
+use std::collections::{HashMap, HashSet};
+
+#[derive(Clone, Copy, Debug, PartialEq, Eq, Hash)]
+pub(super) enum Intent {
+    Menu(Action),
+    Choose(Choice),
+    Settings,
+    Setting(settings::Row, bool),
+    CloseSettings,
+    Entry,
+    Pause(crate::race::PauseChoice),
+    PauseBack,
+}
+#[derive(Clone, Copy, Debug, PartialEq, Eq, Hash)]
+enum View {
+    Screen(Page),
+    Settings,
+    Reset,
+    Pause(crate::race::PausePage),
+}
+#[derive(Clone, Debug, PartialEq)]
+struct Spec {
+    label: String,
+    intent: Intent,
+    enabled: bool,
+    back: bool,
+}
+impl Spec {
+    fn new(label: impl Into<String>, intent: Intent) -> Self {
+        Self {
+            label: label.into(),
+            intent,
+            enabled: true,
+            back: false,
+        }
+    }
+    fn back(label: &str, intent: Intent) -> Self {
+        Self {
+            back: true,
+            ..Self::new(label, intent)
+        }
+    }
+}
+#[derive(Component)]
+struct Root;
+#[derive(Component)]
+pub(super) struct Control {
+    pub intent: Intent,
+    view: View,
+    enabled: bool,
+    pub back: bool,
+}
+#[derive(Message)]
+pub(super) struct Press(pub Entity);
+#[derive(Resource, Default)]
+struct Layout {
+    view: Option<View>,
+    specs: Vec<Spec>,
+    remembered: HashMap<View, Intent>,
+}
+
+pub(super) fn install(app: &mut App) {
+    if !app.is_plugin_added::<InputFocusPlugin>() {
+        app.add_plugins(InputFocusPlugin);
+    }
+    if !app.is_plugin_added::<ButtonPlugin>() {
+        app.add_plugins(ButtonPlugin);
+    }
+    app.add_plugins(DirectionalNavigationPlugin)
+        .init_resource::<Layout>()
+        .add_message::<Press>()
+        .add_observer(activated)
+        .add_systems(Startup, spawn)
+        .add_systems(
+            Update,
+            (super::input::read, dispatch)
+                .chain()
+                .after(crate::race::handle_controls)
+                .before(super::actions::apply)
+                .before(settings::input),
+        )
+        .add_systems(
+            Update,
+            (sync, style)
+                .chain()
+                .after(super::actions::apply)
+                .after(settings::input)
+                .before(super::ui::update),
+        );
+}
+fn spawn(mut commands: Commands) {
+    commands.spawn((
+        Root,
+        crate::presentation::AuxiliaryHud,
+        GlobalZIndex(80),
+        Node {
+            position_type: PositionType::Absolute,
+            right: px(28),
+            top: px(64),
+            bottom: px(16),
+            width: px(280),
+            flex_direction: FlexDirection::Column,
+            row_gap: px(4),
+            ..default()
+        },
+    ));
+}
+fn activated(event: On<Activate>, mut presses: MessageWriter<Press>) {
+    presses.write(Press(event.entity));
+}
+
+#[derive(bevy::ecs::system::SystemParam)]
+struct Context<'w> {
+    page: Option<Res<'w, Page>>,
+    network: Option<Res<'w, NetworkMenu>>,
+    campaigns: Res<'w, Campaigns>,
+    panel: Res<'w, settings::Panel>,
+    values: Res<'w, settings::Values>,
+    race: Option<Res<'w, crate::race::Race>>,
+    pause: Res<'w, crate::race::RaceUi>,
+    session: Option<Res<'w, super::LobbySession>>,
+}
+impl Context<'_> {
+    fn view(&self) -> Option<View> {
+        if self.panel.open {
+            Some(View::Settings)
+        } else if self.page.is_some() && self.campaigns.reset.is_some() {
+            Some(View::Reset)
+        } else {
+            self.page
+                .as_deref()
+                .copied()
+                .filter(|page| *page != Page::Starting)
+                .map(View::Screen)
+                .or_else(|| self.pause.is_open().then_some(View::Pause(self.pause.page)))
+        }
+    }
+    fn specs(&self) -> Vec<Spec> {
+        let Some(view) = self.view() else {
+            return Vec::new();
+        };
+        if let View::Pause(page) = view {
+            return pause_specs(page, self.session.as_ref().is_some_and(|l| l.is_host()));
+        }
+        if view == View::Settings {
+            return self.settings();
+        }
+        let back = Spec::back("Back", Intent::Menu(Action::Back));
+        if view == View::Reset {
+            return vec![
+                Spec::new("Reset campaign progress", Intent::Menu(Action::Confirm)),
+                Spec::back("Cancel", Intent::Menu(Action::Back)),
+            ];
+        }
+        let (Some(page), Some(network)) = (self.page.as_deref(), self.network.as_deref()) else {
+            return Vec::new();
+        };
+        if page.is_navigation() {
+            let mut specs: Vec<_> = Choice::options(*page, network.choice)
+                .iter()
+                .map(|choice| Spec::new(choice.option_label(*page), Intent::Choose(*choice)))
+                .collect();
+            if *page == Page::Home {
+                specs.push(Spec::new("Settings", Intent::Settings));
+                specs.push(Spec::new("Controls", Intent::Menu(Action::Controls)));
+                specs.push(Spec::back("Quit", Intent::Menu(Action::Back)));
+            } else {
+                specs.push(back);
+            }
+            return specs;
+        }
+        if page.accepts_text() {
+            return vec![
+                Spec::new(
+                    format!(
+                        "{}: {}",
+                        if *page == Page::Address {
+                            "Address"
+                        } else {
+                            "Nickname"
+                        },
+                        if *page == Page::Address {
+                            &network.address
+                        } else {
+                            &network.nickname
+                        }
+                    ),
+                    Intent::Entry,
+                ),
+                Spec::new(
+                    if *page == Page::Address {
+                        "Connect"
+                    } else {
+                        "Save nickname"
+                    },
+                    Intent::Menu(Action::Confirm),
+                ),
+                Spec::back("Cancel", Intent::Menu(Action::Back)),
+            ];
+        }
+        if *page == Page::Controls {
+            return vec![back];
+        }
+        self.browser(*page, network, back)
+    }
+    fn browser(&self, page: Page, network: &NetworkMenu, back: Spec) -> Vec<Spec> {
+        let lobby = network.lobby.as_ref();
+        let host = lobby.is_some_and(nfm_net::lobby::Lobby::is_host);
+        let mut specs = Vec::new();
+        if matches!(page, Page::Tracks | Page::Cars) || (page == Page::Lobby && host) {
+            let noun = if page == Page::Cars { "car" } else { "track" };
+            specs.push(Spec::new(
+                format!("Previous {noun} (Q / LB)"),
+                Intent::Menu(Action::Previous),
+            ));
+            specs.push(Spec::new(
+                format!("Next {noun} (E / RB)"),
+                Intent::Menu(Action::Next),
+            ));
+            if network.choice.edition().is_none() {
+                specs.push(Spec::new(
+                    "Previous category",
+                    Intent::Menu(Action::PreviousCategory),
+                ));
+                specs.push(Spec::new(
+                    "Next category",
+                    Intent::Menu(Action::NextCategory),
+                ));
+            }
+        }
+        if page == Page::Cars {
+            specs.push(Spec::new("Change paint", Intent::Menu(Action::Paint)));
+        } else if matches!(page, Page::Tracks | Page::Lobby) {
+            specs.push(Spec::new("Select car", Intent::Menu(Action::SelectCar)));
+        }
+        if matches!(page, Page::Cars | Page::Lobby) {
+            specs.push(Spec::new("Edit nickname", Intent::Menu(Action::Nickname)));
+        }
+        if page == Page::Tracks && network.choice == Choice::Freeplay {
+            let preset = self
+                .campaigns
+                .preset
+                .map_or("Random opponents", nfm_content::campaign::Edition::label);
+            specs.push(Spec::new(
+                format!("Race preset: {preset}"),
+                Intent::Menu(Action::Preset),
+            ));
+        }
+        if network.choice.edition().is_some() {
+            specs.push(Spec::new(
+                "Reset campaign progress",
+                Intent::Menu(Action::ResetProgress),
+            ));
+        }
+        if page == Page::Lobby {
+            specs.push(Spec::new("Toggle ready", Intent::Menu(Action::Ready)));
+            if host {
+                if let Some(view) = lobby.and_then(nfm_net::lobby::Lobby::view) {
+                    for (label, action) in [
+                        (format!("Bots: {}", view.settings.bots), Action::Bots),
+                        (
+                            format!(
+                                "Laps: {}",
+                                view.settings
+                                    .laps
+                                    .map_or("Track default".into(), |n| n.to_string())
+                            ),
+                            Action::Laps,
+                        ),
+                        (
+                            format!("Maximum players: {}", view.settings.capacity.get()),
+                            Action::Capacity,
+                        ),
+                    ] {
+                        specs.push(Spec::new(label, Intent::Menu(action)));
+                    }
+                }
+                specs.push(Spec::new("Start race", Intent::Menu(Action::Confirm)));
+            }
+        } else if lobby.is_none() {
+            specs.push(Spec::new("Start race", Intent::Menu(Action::Confirm)));
+        }
+        specs.push(Spec::new("Settings", Intent::Settings));
+        specs.push(Spec::new("Controls", Intent::Menu(Action::Controls)));
+        specs.push(if page == Page::Lobby {
+            Spec::back("Leave lobby", Intent::Menu(Action::Back))
+        } else {
+            back
+        });
+        specs
+    }
+    fn settings(&self) -> Vec<Spec> {
+        use settings::Row;
+        let rate = self.race.as_ref().map_or_else(
+            || {
+                self.network
+                    .as_ref()
+                    .and_then(|n| n.lobby.as_ref())
+                    .and_then(nfm_net::lobby::Lobby::view)
+                    .map_or(self.values.tick_hz, |v| v.settings.tick_hz)
+            },
+            |r| r.definition.tick_hz(),
+        );
+        let locked = self.race.is_some()
+            || self.network.as_ref().is_some_and(|n| {
+                n.launch.is_some() || n.lobby.as_ref().is_some_and(|l| !l.is_host())
+            });
+        let mut specs = Vec::new();
+        for row in Row::ALL {
+            let label = match row {
+                Row::Fullscreen => format!(
+                    "Fullscreen: {}",
+                    if self.values.fullscreen { "On" } else { "Off" }
+                ),
+                Row::Hdr => format!("HDR: {}", if self.values.hdr { "On" } else { "Off" }),
+                Row::Music => format!("Music volume: {:.0}%", self.values.music_volume * 100.0),
+                Row::Effects => {
+                    format!("Effects volume: {:.0}%", self.values.effects_volume * 100.0)
+                }
+                Row::TickRate => format!("Simulation: {rate} Hz"),
+            };
+            if matches!(row, Row::Fullscreen | Row::Hdr) {
+                specs.push(Spec::new(label, Intent::Setting(row, true)));
+            } else {
+                for (suffix, next) in [("-", false), ("+", true)] {
+                    let mut spec =
+                        Spec::new(format!("{label} {suffix}"), Intent::Setting(row, next));
+                    spec.enabled = row != Row::TickRate || !locked;
+                    specs.push(spec);
+                }
+            }
+        }
+        specs.push(Spec::back("Back", Intent::CloseSettings));
+        specs
+    }
+}
+
+fn pause_specs(page: crate::race::PausePage, host: bool) -> Vec<Spec> {
+    use crate::race::{PauseChoice, PausePage};
+    if page == PausePage::Controls {
+        return vec![Spec::back("Back", Intent::PauseBack)];
+    }
+    PauseChoice::ALL
+        .into_iter()
+        .filter(|choice| *choice != PauseChoice::Lobby || host)
+        .map(|choice| {
+            if choice == PauseChoice::Resume {
+                Spec::back(choice.label(), Intent::Pause(choice))
+            } else {
+                Spec::new(choice.label(), Intent::Pause(choice))
+            }
+        })
+        .collect()
+}
+
+fn sync(
+    mut commands: Commands,
+    context: Context,
+    mut layout: ResMut<Layout>,
+    root: Single<Entity, With<Root>>,
+    controls: Query<(Entity, &Control)>,
+    mut focus: ResMut<InputFocus>,
+    mut map: ResMut<DirectionalNavigationMap>,
+) {
+    let view = context.view();
+    let specs = context.specs();
+    if layout.view == view && layout.specs == specs {
+        return;
+    }
+    if let Some(old_view) = layout.view
+        && let Some(entity) = focus.get()
+        && let Ok((_, control)) = controls.get(entity)
+    {
+        layout.remembered.insert(old_view, control.intent);
+    }
+    commands.entity(*root).despawn_children();
+    map.neighbors.clear();
+    let mut entities = Vec::new();
+    let mut desired = None;
+    let preferred = view
+        .and_then(|v| layout.remembered.get(&v).copied())
+        .or_else(|| match view {
+            Some(View::Screen(Page::Tracks)) => Some(Intent::Menu(Action::Confirm)),
+            Some(View::Screen(Page::Cars)) => Some(Intent::Menu(
+                if context.network.as_ref().is_some_and(|n| n.lobby.is_some()) {
+                    Action::Back
+                } else {
+                    Action::Confirm
+                },
+            )),
+            Some(View::Screen(Page::Lobby)) => Some(Intent::Menu(Action::Ready)),
+            _ => None,
+        });
+    if let Some(view) = view {
+        for (index, spec) in specs.iter().enumerate() {
+            let mut button = commands.spawn((
+                Control {
+                    intent: spec.intent,
+                    view,
+                    enabled: spec.enabled,
+                    back: spec.back,
+                },
+                TabIndex(i32::try_from(index).expect("small menu")),
+                Hovered::default(),
+                Node {
+                    min_height: px(28),
+                    padding: UiRect::axes(px(12), px(4)),
+                    align_items: AlignItems::Center,
+                    border_radius: BorderRadius::all(px(5)),
+                    ..default()
+                },
+                BackgroundColor(Color::srgb(0.07, 0.09, 0.13)),
+                ChildOf(*root),
+            ));
+            if spec.intent != Intent::Entry {
+                button.insert(Button);
+            }
+            if !spec.enabled {
+                button.insert(InteractionDisabled);
+            }
+            button.with_child((
+                Text::new(&spec.label),
+                TextFont {
+                    font_size: bevy::text::FontSize::Px(15.0),
+                    ..default()
+                },
+                TextColor(if spec.enabled {
+                    Color::WHITE
+                } else {
+                    Color::srgb(0.4, 0.43, 0.47)
+                }),
+            ));
+            let entity = button.id();
+            if spec.enabled {
+                entities.push(entity);
+                if preferred == Some(spec.intent) {
+                    desired = Some(entity);
+                }
+            }
+        }
+    }
+    map.add_looping_edges(&entities, CompassOctant::South);
+    map.add_looping_edges(&entities, CompassOctant::East);
+    if let Some(entity) = desired.or_else(|| entities.first().copied()) {
+        focus.set(entity, FocusCause::Navigated);
+    } else if focus.get().is_some_and(|e| controls.contains(e)) {
+        focus.clear();
+    }
+    layout.view = view;
+    layout.specs = specs;
+}
+
+fn dispatch(
+    mut presses: MessageReader<Press>,
+    controls: Query<&Control>,
+    menu: (Option<Res<Page>>, Res<Campaigns>, Res<crate::race::RaceUi>),
+    mut network: Option<ResMut<NetworkMenu>>,
+    mut actions: MessageWriter<Action>,
+    mut panel: ResMut<settings::Panel>,
+    (mut changes, mut pause): (
+        MessageWriter<settings::Change>,
+        MessageWriter<crate::race::PauseAction>,
+    ),
+) {
+    let mut seen = HashSet::new();
+    for Press(entity) in presses.read() {
+        if !seen.insert(*entity) {
+            continue;
+        }
+        let Ok(control) = controls.get(*entity) else {
+            continue;
+        };
+        let view = if panel.open {
+            Some(View::Settings)
+        } else if menu.0.is_some() && menu.1.reset.is_some() {
+            Some(View::Reset)
+        } else {
+            menu.0
+                .as_deref()
+                .copied()
+                .filter(|p| *p != Page::Starting)
+                .map(View::Screen)
+                .or_else(|| menu.2.is_open().then_some(View::Pause(menu.2.page)))
+        };
+        if !control.enabled || Some(control.view) != view {
+            continue;
+        }
+        match control.intent {
+            Intent::Menu(action) => {
+                actions.write(action);
+            }
+            Intent::Choose(choice) => {
+                if let Some(network) = network.as_deref_mut() {
+                    network.choice = choice;
+                    actions.write(Action::Confirm);
+                }
+            }
+            Intent::Settings => panel.show(),
+            Intent::Setting(row, next) => {
+                changes.write(settings::Change::Adjust(row, next));
+            }
+            Intent::CloseSettings => {
+                changes.write(settings::Change::Back);
+            }
+            Intent::Pause(choice) => {
+                pause.write(crate::race::PauseAction::Choose(choice));
+            }
+            Intent::PauseBack => {
+                pause.write(crate::race::PauseAction::Back);
+            }
+            Intent::Entry => {
+                actions.write(Action::Confirm);
+            }
+        }
+    }
+}
+fn style(
+    focus: Res<InputFocus>,
+    mut controls: Query<(
+        Entity,
+        &Control,
+        &Hovered,
+        Has<Pressed>,
+        &mut BackgroundColor,
+    )>,
+) {
+    for (entity, control, hovered, pressed, mut color) in &mut controls {
+        let color_value = if !control.enabled {
+            Color::srgb(0.05, 0.06, 0.08)
+        } else if pressed {
+            Color::srgb(0.45, 0.3, 0.06)
+        } else if focus.get() == Some(entity) {
+            Color::srgb(0.3, 0.22, 0.07)
+        } else if hovered.get() {
+            Color::srgb(0.13, 0.17, 0.23)
+        } else {
+            Color::srgb(0.07, 0.09, 0.13)
+        };
+        color.set_if_neq(BackgroundColor(color_value));
+    }
+}

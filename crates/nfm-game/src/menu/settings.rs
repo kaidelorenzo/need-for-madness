@@ -3,11 +3,8 @@
 #![allow(clippy::needless_pass_by_value)]
 mod storage;
 mod view;
-use super::{Defaults, Page, network::NetworkMenu};
-use crate::{
-    input::ControllerInput,
-    race::{Race, RacePlugin},
-};
+use super::{Defaults, network::NetworkMenu};
+use crate::race::{Race, RacePlugin};
 use bevy::{ecs::system::SystemParam, prelude::*};
 pub(crate) use storage::Store;
 
@@ -63,8 +60,8 @@ impl Values {
         }
     }
 }
-#[derive(Clone, Copy, Default, PartialEq, Eq)]
-enum Row {
+#[derive(Clone, Copy, Debug, Default, PartialEq, Eq, Hash)]
+pub(super) enum Row {
     #[default]
     Fullscreen,
     Hdr,
@@ -73,29 +70,21 @@ enum Row {
     TickRate,
 }
 impl Row {
-    const ALL: [Self; 5] = [
+    pub(super) const ALL: [Self; 5] = [
         Self::Fullscreen,
         Self::Hdr,
         Self::Music,
         Self::Effects,
         Self::TickRate,
     ];
-    fn cycle(self, next: bool) -> Self {
-        let index = Self::ALL.iter().position(|row| *row == self).unwrap();
-        Self::ALL[(index + if next { 1 } else { Self::ALL.len() - 1 }) % Self::ALL.len()]
-    }
 }
 #[derive(Resource, Default)]
 pub(crate) struct Panel {
     pub open: bool,
-    selected: Row,
-    just_opened: bool,
 }
 impl Panel {
     pub fn show(&mut self) {
         self.open = true;
-        self.just_opened = true;
-        self.selected = Row::default();
     }
 }
 pub(super) fn install(app: &mut App, tick_hz: u32) {
@@ -111,7 +100,8 @@ pub(super) fn install(app: &mut App, tick_hz: u32) {
     if !app.world().contains_resource::<Store>() {
         app.insert_resource(Store::memory(snapshot));
     }
-    app.init_resource::<Panel>()
+    app.add_message::<Change>()
+        .init_resource::<Panel>()
         .add_systems(Startup, view::spawn)
         .add_systems(
             Update,
@@ -129,21 +119,20 @@ pub(super) fn install(app: &mut App, tick_hz: u32) {
         .add_systems(OnExit(crate::race::RacePhase::Menu), close);
 }
 #[derive(SystemParam)]
-struct Context<'w> {
+pub(super) struct Context<'w> {
     race: Option<Res<'w, Race>>,
     menu: Option<ResMut<'w, NetworkMenu>>,
     defaults: ResMut<'w, Defaults>,
     launch: ResMut<'w, RacePlugin>,
-    page: Option<Res<'w, Page>>,
 }
 impl Context<'_> {
-    fn rate_locked(&self) -> bool {
+    pub(super) fn rate_locked(&self) -> bool {
         self.race.is_some()
             || self.menu.as_ref().is_some_and(|menu| {
                 menu.launch.is_some() || menu.lobby.as_ref().is_some_and(|lobby| !lobby.is_host())
             })
     }
-    fn rate(&self, fallback: u32) -> u32 {
+    pub(super) fn rate(&self, fallback: u32) -> u32 {
         if let Some(race) = &self.race {
             return race.definition.tick_hz();
         }
@@ -166,57 +155,35 @@ impl Context<'_> {
         Ok(())
     }
 }
-fn input(
-    keys: Res<ButtonInput<KeyCode>>,
-    controller: Res<ControllerInput>,
+#[derive(Message, Clone, Copy)]
+pub(super) enum Change {
+    Adjust(Row, bool),
+    Back,
+}
+pub(super) fn input(
+    mut changes: MessageReader<Change>,
     mut panel: ResMut<Panel>,
     mut values: ResMut<Values>,
     mut context: Context,
 ) {
-    if panel.just_opened {
-        panel.just_opened = false;
-        return;
-    }
     if !panel.open {
-        if context
-            .page
-            .as_ref()
-            .is_some_and(|p| !p.accepts_text() && **p != Page::Starting)
-            && (keys.just_pressed(KeyCode::F4)
-                || controller.just_pressed(GamepadButton::LeftTrigger))
-        {
-            panel.show();
-            panel.just_opened = false;
+        changes.clear();
+        return;
+    }
+    for change in changes.read() {
+        let Change::Adjust(row, next) = *change else {
+            panel.open = false;
+            return;
+        };
+        if row == Row::TickRate && context.rate_locked() {
+            continue;
         }
-        return;
-    }
-    if keys.just_pressed(KeyCode::Escape)
-        || keys.just_pressed(KeyCode::Backspace)
-        || controller.just_pressed(GamepadButton::East)
-        || controller.just_pressed(GamepadButton::Start)
-    {
-        panel.open = false;
-        return;
-    }
-    if keys.just_pressed(KeyCode::ArrowUp) || controller.just_pressed(GamepadButton::DPadUp) {
-        panel.selected = panel.selected.cycle(false);
-    }
-    if keys.just_pressed(KeyCode::ArrowDown) || controller.just_pressed(GamepadButton::DPadDown) {
-        panel.selected = panel.selected.cycle(true);
-    }
-    let next = keys.just_pressed(KeyCode::ArrowRight)
-        || keys.just_pressed(KeyCode::Enter)
-        || controller.just_pressed(GamepadButton::DPadRight)
-        || controller.just_pressed(GamepadButton::South);
-    let prev =
-        keys.just_pressed(KeyCode::ArrowLeft) || controller.just_pressed(GamepadButton::DPadLeft);
-    if (next || prev) && !(panel.selected == Row::TickRate && context.rate_locked()) {
         let mut updated = values.clone();
-        if panel.selected == Row::TickRate {
+        if row == Row::TickRate {
             updated.tick_hz = context.rate(values.tick_hz);
         }
-        updated.adjust(panel.selected, next);
-        if panel.selected != Row::TickRate || context.set_rate(updated.tick_hz).is_ok() {
+        updated.adjust(row, next);
+        if row != Row::TickRate || context.set_rate(updated.tick_hz).is_ok() {
             values.set_if_neq(updated);
         }
     }
@@ -224,5 +191,4 @@ fn input(
 
 fn close(mut panel: ResMut<Panel>) {
     panel.open = false;
-    panel.just_opened = false;
 }

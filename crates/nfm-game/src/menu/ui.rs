@@ -61,6 +61,7 @@ pub(super) fn spawn(mut commands: Commands) {
             });
             root.spawn((
                 Node {
+                    width: percent(60),
                     padding: UiRect::all(px(22)),
                     flex_direction: FlexDirection::Column,
                     row_gap: px(12),
@@ -77,7 +78,7 @@ pub(super) fn spawn(mut commands: Commands) {
                 panel.spawn((
                     Label::Hint,
                     text(
-                        "Left / Right: choose track   |   C: select car   |   Enter: start",
+                        "Q / E: choose track   |   Choose a button to continue",
                         16.0,
                         Color::srgb(0.75, 0.8, 0.86),
                     ),
@@ -85,11 +86,9 @@ pub(super) fn spawn(mut commands: Commands) {
             });
         });
 }
-pub(super) use super::input::read as input;
 pub(super) fn update(
     menu: (Res<Page>, Res<Selection>, Res<PreviewStatus>),
     scene: Option<Res<Scene>>,
-    controller: Res<crate::input::ControllerInput>,
     mut texts: Query<(&Label, &mut Text, &mut TextFont)>,
     network: Res<super::network::NetworkMenu>,
     mut tips: Query<&mut Text, (With<StageTip>, Without<Label>)>,
@@ -115,7 +114,13 @@ pub(super) fn update(
             continue;
         }
         if matches!(label, Label::Title) {
-            let size = bevy::text::FontSize::Px(if *page == Page::Lobby { 18.0 } else { 30.0 });
+            let size = bevy::text::FontSize::Px(if *page == Page::Controls {
+                16.0
+            } else if *page == Page::Lobby {
+                18.0
+            } else {
+                30.0
+            });
             if font.font_size != size {
                 font.font_size = size;
             }
@@ -132,7 +137,7 @@ pub(super) fn update(
             value.set_if_neq(Text::new(if matches!(label, Label::Context) {
                 "No custom tracks found"
             } else {
-                "Up/Down: category | Esc: leave"
+                "Choose a category with the menu buttons | Esc: leave"
             }));
             continue;
         }
@@ -149,10 +154,12 @@ pub(super) fn update(
                 "No custom tracks found"
             }
             .into(),
-            Label::Hint if empty => "Up/Down: category | Esc: back".into(),
+            Label::Hint if empty => "Choose a category with the menu buttons | Esc: back".into(),
             Label::Hint if browser.error.is_some() => {
                 format!("Selection save: {}", browser.error.as_deref().unwrap())
             }
+            Label::Title if *page == Page::Controls => controls_text().into(),
+            Label::Context if *page == Page::Controls => "CONTROLS".into(),
             Label::Mode => mode_label(&campaigns, &network),
             Label::Hint if campaigns.error.is_some() => {
                 format!("Progress save: {}", campaigns.error.as_deref().unwrap())
@@ -182,14 +189,7 @@ pub(super) fn update(
                 };
                 format!("{error} - choose another selection to retry")
             }
-            Label::Hint => {
-                navigation_hint(*page, controller.connected, network.lobby.is_some()).into()
-            }
-        };
-        let content = if network.choice.edition().is_some() && matches!(label, Label::Hint) {
-            content.replace("Up/Down: category | ", "")
-        } else {
-            content
+            Label::Hint => navigation_hint(*page).into(),
         };
         if **value != content {
             **value = content;
@@ -200,32 +200,20 @@ pub(super) fn update(
 fn reset_text(edition: nfm_content::campaign::Edition, label: &Label) -> String {
     match label {
         Label::Title => format!("Reset {} progress?", edition.label()),
-        Label::Hint => "Enter: reset this campaign | Esc: cancel".into(),
+        Label::Hint => "Choose Reset campaign to confirm | Esc: cancel".into(),
         _ => String::new(),
     }
 }
 
-fn navigation_hint(page: Page, controller: bool, lobby: bool) -> &'static str {
-    match (page == Page::Cars, controller, lobby) {
-        (true, true, true) => {
-            "D-pad L/R: car | Up/Down: category | R bumper: paint | Bottom/Start: ready/start | Right: back"
-        }
-        (true, true, false) => {
-            "D-pad L/R: car | Up/Down: category | R bumper: paint | Bottom/Start: race | Right: back"
-        }
-        (false, true, _) => {
-            "D-pad L/R: track | Up/Down: category | Left button: car | Bottom/Start: race | Right: back"
-        }
-        (true, false, true) => {
-            "Left/Right: car | Up/Down: category | P: paint | F2: nickname | Enter: ready/start | Esc: back"
-        }
-        (true, false, false) => {
-            "Left/Right: car | Up/Down: category | P: paint | F2: nickname | Enter: start | Esc: back"
-        }
-        (false, false, _) => {
-            "Left/Right: track | Up/Down: category | C: car | Enter: start | F4: settings | Esc: menu"
-        }
+fn navigation_hint(page: Page) -> &'static str {
+    if matches!(page, Page::Cars | Page::Tracks | Page::Lobby) {
+        "Q/E or LB/RB: browse | Arrows / D-pad: choose button | Enter / A: select | Esc / B: back"
+    } else {
+        "Arrows / D-pad: choose button | Enter / A: select | Esc / B: back"
     }
+}
+fn controls_text() -> &'static str {
+    "MENUS\nArrows, D-pad or left stick: focus buttons\nEnter / Space / bottom button or click: select\nEscape / right button: Back\nQ / E or LB / RB: previous / next car or track\n\nDRIVING\nWASD / arrows or D-pad: steer and drive\nRT / LT: accelerate / brake\nSpace / bottom button: handbrake and tricks\nV / top button: camera\nZ / X or LB / RB: look left / right\nTab / View: navigation target; cycle cars when wasted\nF3 / left button: race details\nEsc / Start: pause menu\nM / N or stick clicks: music / effects mute\nF11: fullscreen; R: request restart"
 }
 
 fn mode_label(
@@ -248,13 +236,13 @@ fn mode_label(
             campaigns.progress.completed(edition),
             edition.len(),
             if campaign {
-                "Delete: reset progress"
+                "Campaign progress"
             } else {
-                "F3: change preset"
+                "Practice preset"
             }
         )
     } else {
-        "FREEPLAY | F3: random / NFM1 / NFM2 race presets".into()
+        "FREEPLAY".into()
     }
 }
 
@@ -264,7 +252,6 @@ fn lobby_text(
     network: &super::network::NetworkMenu,
     scene: Option<&Scene>,
 ) -> Option<String> {
-    use super::network::Choice;
     let content = match page {
         page if page.is_navigation() => match label {
             Label::Mode => match page {
@@ -284,24 +271,16 @@ fn lobby_text(
                 _ => "JOIN OR HOST A LOBBY",
             }
             .into(),
-            Label::Title => Choice::options(page, network.choice)
-                .iter()
-                .map(|choice| {
-                    format!(
-                        "{} {}",
-                        if *choice == network.choice.selected(page) {
-                            ">"
-                        } else {
-                            " "
-                        },
-                        choice.option_label(page)
-                    )
-                })
-                .collect::<Vec<_>>()
-                .join("\n"),
+            Label::Title => match page {
+                Page::Home => "Choose how to play",
+                Page::Singleplayer => "Campaigns and free racing",
+                Page::Multiplayer => "Race with friends",
+                _ => "Join a lobby or host a game",
+            }
+            .into(),
             Label::Hint => {
                 format!(
-                    "Up/Down: choose | Enter: continue | F4 / L bumper: settings | Esc: {}",
+                    "Arrows / D-pad: choose | Enter / A: select | Esc / B: {}",
                     if page == Page::Home { "quit" } else { "back" }
                 )
             }
@@ -315,7 +294,7 @@ fn lobby_text(
                     "HOST IP ADDRESS - OPTIONAL :PORT".into()
                 }
             }
-            Label::Title => format!("{}|", network.address),
+            Label::Title => "Enter the host address".into(),
             Label::Hint => network
                 .error
                 .clone()
@@ -324,7 +303,7 @@ fn lobby_text(
         Page::Nickname => match label {
             Label::Mode => "PLAYER IDENTITY".into(),
             Label::Context => "NICKNAME - EMPTY USES AN AUTOMATIC PLAYER NAME".into(),
-            Label::Title => format!("{}|", network.nickname),
+            Label::Title => "Choose a nickname".into(),
             Label::Hint => network
                 .error
                 .clone()
@@ -408,20 +387,12 @@ fn room_text(
             },
         ),
         Label::Hint => {
-            let host = network
-                .lobby
-                .as_ref()
-                .is_some_and(nfm_net::lobby::Lobby::is_host);
             let address = network
                 .lobby
                 .as_ref()
                 .and_then(|l| l.local_addr().ok())
                 .map_or_else(String::new, |a| format!("Local port {} | ", a.port()));
-            let controls = if host {
-                "Left/Right: track | Up/Down: category | B: bots | L: laps | H: capacity | C: car | F4: settings | R: ready | Enter: start | Esc: leave"
-            } else {
-                "C: car | F2: nickname | F4: settings | R/Enter: ready | Esc: leave"
-            };
+            let controls = "Choose a button | Esc / B: leave";
             format!(
                 "{}{}{}",
                 network

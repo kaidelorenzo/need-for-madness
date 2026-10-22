@@ -133,7 +133,7 @@ impl Control<'_> {
                 self.network.leave();
                 Page::Connection
             }
-            Page::Nickname => self.network.nickname_parent,
+            Page::Nickname | Page::Controls => self.network.modal_parent,
             Page::Tracks => Page::Singleplayer,
             Page::Singleplayer | Page::Multiplayer => Page::Home,
             Page::Connection => Page::Multiplayer,
@@ -249,7 +249,7 @@ impl Control<'_> {
         self.player.0.nickname = (!nickname.is_empty()).then(|| nickname.to_owned());
         self.network
             .select(selection, &self.player.0, false, &self.library)?;
-        *page = self.network.nickname_parent;
+        *page = self.network.modal_parent;
         Ok(())
     }
     fn start_preview(page: &mut Page, commands: &mut Commands, plan: LaunchPlan) {
@@ -354,10 +354,14 @@ pub(super) fn apply(
                 {
                     *page = Page::Cars;
                 }
+                Action::Controls => {
+                    control.network.modal_parent = *page;
+                    *page = Page::Controls;
+                }
                 Action::Nickname if matches!(*page, Page::Cars | Page::Lobby) => {
                     control.network.nickname =
                         control.player.0.nickname.clone().unwrap_or_default();
-                    control.network.nickname_parent = *page;
+                    control.network.modal_parent = *page;
                     *page = Page::Nickname;
                 }
                 Action::Paint if *page == Page::Cars && !control.empty(*page) => {

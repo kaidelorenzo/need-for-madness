@@ -1,8 +1,16 @@
-//! Keyboard/controller intent, held selection repeat, and bounded text entry.
-use super::{Action, Page, network::NetworkMenu};
+//! Native UI navigation and the two explicit preview-browsing controls.
+use super::{
+    Action, Page,
+    campaign::Campaigns,
+    navigation::{Control, Intent, Press},
+    network::NetworkMenu,
+    settings::Panel,
+};
 use bevy::{
     ecs::system::SystemParam,
     input::{ButtonState, keyboard::KeyboardInput},
+    input_focus::directional_navigation::DirectionalNavigation,
+    math::CompassOctant,
     prelude::*,
 };
 #[derive(SystemParam)]
@@ -34,72 +42,74 @@ impl SelectionRepeat {
         count
     }
 }
+
+#[derive(Default)]
+pub(super) struct Repeats {
+    focus: SelectionRepeat,
+    preview: SelectionRepeat,
+}
+
 pub(super) fn read(
     devices: Devices,
-    page: Res<Page>,
-    mut actions: MessageWriter<Action>,
+    menu: (
+        Option<Res<Page>>,
+        Res<Panel>,
+        Res<Campaigns>,
+        Res<crate::race::RaceUi>,
+    ),
+    mut network: Option<ResMut<NetworkMenu>>,
+    mut widgets: (Query<(Entity, &Control)>, DirectionalNavigation),
+    mut writers: (MessageWriter<Action>, MessageWriter<Press>),
     mut events: MessageReader<KeyboardInput>,
-    mut repeat: Local<SelectionRepeat>,
-    mut network: ResMut<NetworkMenu>,
-    settings: Res<super::settings::Panel>,
+    mut repeat: Local<Repeats>,
 ) {
-    if settings.open {
+    let (page, panel, campaigns, pause) = menu;
+    if page.is_none() && !panel.open && !pause.is_open() {
         events.clear();
         return;
     }
-    let taps = read_events(&mut events, *page, &devices.keys, &mut network);
-    if *page == Page::Starting {
+    if page.as_deref() == Some(&Page::Starting) {
+        events.clear();
         return;
     }
-    if !page.accepts_text() {
-        navigate(&devices, *page, taps, &mut repeat, &mut actions);
-    }
-    if matches!(*page, Page::Tracks | Page::Cars | Page::Lobby) {
-        for (key, pad, action) in [
-            (
-                KeyCode::ArrowUp,
-                GamepadButton::DPadUp,
-                Action::PreviousCategory,
-            ),
-            (
-                KeyCode::ArrowDown,
-                GamepadButton::DPadDown,
-                Action::NextCategory,
-            ),
-        ] {
-            if devices.keys.just_pressed(key) || devices.controller.just_pressed(pad) {
-                actions.write(action);
-            }
-        }
-    }
-    if let Some(action) = shortcut(&devices, page.accepts_text()) {
-        actions.write(action);
-    }
-}
-fn read_events(
-    events: &mut MessageReader<KeyboardInput>,
-    page: Page,
-    keys: &ButtonInput<KeyCode>,
-    network: &mut NetworkMenu,
-) -> [usize; 2] {
-    let mut taps = [0; 2];
-    for event in events.read().filter(|e| e.state == ButtonState::Pressed) {
-        if page.accepts_text() {
-            let value = if page == Page::Address {
+    let editing = !panel.open
+        && widgets
+            .1
+            .focus
+            .get()
+            .and_then(|e| widgets.0.get(e).ok())
+            .is_some_and(|(_, control)| control.intent == Intent::Entry);
+    let browsing = !panel.open
+        && campaigns.reset.is_none()
+        && page
+            .as_deref()
+            .is_some_and(|p| matches!(p, Page::Tracks | Page::Cars | Page::Lobby));
+    let mut focus_taps = [0_usize; 2];
+    let mut preview_taps = [0_usize; 2];
+    for event in events
+        .read()
+        .filter(|event| event.state == ButtonState::Pressed)
+    {
+        if editing && let Some(network) = network.as_deref_mut() {
+            let value = if page.as_deref() == Some(&Page::Address) {
                 &mut network.address
             } else {
                 &mut network.nickname
             };
             if event.key_code == KeyCode::Backspace {
                 value.pop();
-            } else if !keys.any_pressed([
+            } else if !devices.keys.any_pressed([
                 KeyCode::ControlLeft,
                 KeyCode::ControlRight,
                 KeyCode::SuperLeft,
                 KeyCode::SuperRight,
             ]) && let Some(text) = &event.text
             {
-                let limit = if page == Page::Address { 128 } else { 24 };
+                let limit = if page.as_deref() == Some(&Page::Address) {
+                    128
+                } else {
+                    24
+                };
                 for c in text.chars().filter(|c| !c.is_control()) {
                     if value.chars().count() < limit {
                         value.push(c);
@@ -107,117 +117,154 @@ fn read_events(
                 }
             }
             network.error = None;
-        } else if !event.repeat {
+        }
+        if !event.repeat {
             match event.key_code {
-                KeyCode::ArrowLeft => taps[0] += 1,
-                KeyCode::ArrowRight => taps[1] += 1,
-                KeyCode::ArrowUp if page.is_navigation() => taps[0] += 1,
-                KeyCode::ArrowDown if page.is_navigation() => taps[1] += 1,
+                KeyCode::ArrowUp => focus_taps[0] += 1,
+                KeyCode::ArrowDown => focus_taps[1] += 1,
+                KeyCode::ArrowLeft if !editing => focus_taps[0] += 1,
+                KeyCode::ArrowRight if !editing => focus_taps[1] += 1,
+                KeyCode::KeyQ if browsing => preview_taps[0] += 1,
+                KeyCode::KeyE if browsing => preview_taps[1] += 1,
                 _ => {}
             }
         }
     }
-    taps
+    navigate(
+        &devices,
+        editing,
+        focus_taps,
+        &mut repeat.focus,
+        &mut widgets.1,
+    );
+    browse(
+        &devices,
+        browsing,
+        preview_taps,
+        &mut repeat.preview,
+        &mut writers.0,
+    );
+    let keys = &devices.keys;
+    let pad = &devices.controller;
+    if keys.just_pressed(KeyCode::Escape) || pad.just_pressed(GamepadButton::East) {
+        // Race controls already handle Escape before Update.
+        if (page.is_some() || panel.open)
+            && let Some((entity, _)) = widgets.0.iter().find(|(_, control)| control.back)
+        {
+            writers.1.write(Press(entity));
+        }
+    } else if (keys.just_pressed(KeyCode::Enter)
+        || (!editing && keys.just_pressed(KeyCode::Space))
+        || pad.just_pressed(GamepadButton::South))
+        && let Some(entity) = widgets.1.focus.get()
+    {
+        writers.1.write(Press(entity));
+    }
 }
 fn navigate(
     devices: &Devices,
-    page: Page,
-    mut taps: [usize; 2],
+    editing: bool,
+    mut focus_taps: [usize; 2],
+    repeat: &mut SelectionRepeat,
+    navigation: &mut DirectionalNavigation,
+) {
+    let keys = &devices.keys;
+    let pad = &devices.controller;
+    let focus_prev = keys.pressed(KeyCode::ArrowUp)
+        || (!editing && keys.pressed(KeyCode::ArrowLeft))
+        || pad.pressed(GamepadButton::DPadUp)
+        || pad.pressed(GamepadButton::DPadLeft)
+        || pad.navigation.y > 0.55
+        || pad.navigation.x < -0.55;
+    let focus_next = keys.pressed(KeyCode::ArrowDown)
+        || (!editing && keys.pressed(KeyCode::ArrowRight))
+        || pad.pressed(GamepadButton::DPadDown)
+        || pad.pressed(GamepadButton::DPadRight)
+        || pad.navigation.y < -0.55
+        || pad.navigation.x > 0.55;
+    for (i, direction) in [false, true].into_iter().enumerate() {
+        let key_tap = if direction {
+            keys.just_pressed(KeyCode::ArrowDown)
+                || (!editing && keys.just_pressed(KeyCode::ArrowRight))
+        } else {
+            keys.just_pressed(KeyCode::ArrowUp)
+                || (!editing && keys.just_pressed(KeyCode::ArrowLeft))
+        };
+        if focus_taps[i] == 0 && key_tap {
+            focus_taps[i] = 1;
+        }
+        let pad_tap = if direction {
+            pad.just_pressed(GamepadButton::DPadDown) || pad.just_pressed(GamepadButton::DPadRight)
+        } else {
+            pad.just_pressed(GamepadButton::DPadUp) || pad.just_pressed(GamepadButton::DPadLeft)
+        };
+        focus_taps[i] += usize::from(pad_tap);
+    }
+    if keys.just_pressed(KeyCode::Tab) {
+        focus_taps[usize::from(!keys.any_pressed([KeyCode::ShiftLeft, KeyCode::ShiftRight]))] += 1;
+    }
+    let direction = i8::from(focus_next) - i8::from(focus_prev);
+    let count = repeat.advance(direction, focus_taps != [0, 0], devices.time.delta_secs());
+    for (i, taps) in focus_taps.into_iter().enumerate() {
+        for _ in 0..taps {
+            let _ = navigation.navigate(if i == 0 {
+                CompassOctant::North
+            } else {
+                CompassOctant::South
+            });
+        }
+    }
+    for _ in 0..count {
+        let _ = navigation.navigate(if direction < 0 {
+            CompassOctant::North
+        } else {
+            CompassOctant::South
+        });
+    }
+}
+fn browse(
+    devices: &Devices,
+    browsing: bool,
+    mut preview_taps: [usize; 2],
     repeat: &mut SelectionRepeat,
     actions: &mut MessageWriter<Action>,
 ) {
     let keys = &devices.keys;
-    let controller = &devices.controller;
-    for (i, key, vertical, pad, pad_vertical, action) in [
-        (
-            0,
-            KeyCode::ArrowLeft,
-            KeyCode::ArrowUp,
-            GamepadButton::DPadLeft,
-            GamepadButton::DPadUp,
-            Action::Previous,
-        ),
-        (
-            1,
-            KeyCode::ArrowRight,
-            KeyCode::ArrowDown,
-            GamepadButton::DPadRight,
-            GamepadButton::DPadDown,
-            Action::Next,
-        ),
-    ] {
-        if taps[i] == 0
-            && (keys.just_pressed(key) || (page.is_navigation() && keys.just_pressed(vertical)))
-        {
-            taps[i] += 1;
+    let pad = &devices.controller;
+    if browsing {
+        for (i, key, button) in [
+            (0, KeyCode::KeyQ, GamepadButton::LeftTrigger),
+            (1, KeyCode::KeyE, GamepadButton::RightTrigger),
+        ] {
+            if preview_taps[i] == 0 && keys.just_pressed(key) {
+                preview_taps[i] = 1;
+            }
+            preview_taps[i] += usize::from(pad.just_pressed(button));
         }
-        if controller.just_pressed(pad)
-            || (page.is_navigation() && controller.just_pressed(pad_vertical))
-        {
-            taps[i] += 1;
+        let previous = keys.pressed(KeyCode::KeyQ) || pad.pressed(GamepadButton::LeftTrigger);
+        let next = keys.pressed(KeyCode::KeyE) || pad.pressed(GamepadButton::RightTrigger);
+        let direction = i8::from(next) - i8::from(previous);
+        let count = repeat.advance(direction, preview_taps != [0, 0], devices.time.delta_secs());
+        for (i, taps) in preview_taps.into_iter().enumerate() {
+            for _ in 0..taps {
+                actions.write(if i == 0 {
+                    Action::Previous
+                } else {
+                    Action::Next
+                });
+            }
         }
-        for _ in 0..taps[i] {
-            actions.write(action);
+        for _ in 0..count {
+            actions.write(if direction < 0 {
+                Action::Previous
+            } else {
+                Action::Next
+            });
         }
-    }
-    let left = keys.pressed(KeyCode::ArrowLeft)
-        || controller.pressed(GamepadButton::DPadLeft)
-        || (page.is_navigation()
-            && (keys.pressed(KeyCode::ArrowUp) || controller.pressed(GamepadButton::DPadUp)));
-    let right = keys.pressed(KeyCode::ArrowRight)
-        || controller.pressed(GamepadButton::DPadRight)
-        || (page.is_navigation()
-            && (keys.pressed(KeyCode::ArrowDown) || controller.pressed(GamepadButton::DPadDown)));
-    let direction = i8::from(right) - i8::from(left);
-    for _ in 0..repeat.advance(direction, taps != [0, 0], devices.time.delta_secs()) {
-        actions.write(if direction < 0 {
-            Action::Previous
-        } else {
-            Action::Next
-        });
+    } else {
+        repeat.advance(0, false, 0.0);
     }
 }
-fn shortcut(devices: &Devices, editing: bool) -> Option<Action> {
-    let keys = &devices.keys;
-    let controller = &devices.controller;
-    if keys.just_pressed(KeyCode::Escape) || controller.just_pressed(GamepadButton::East) {
-        return Some(Action::Back);
-    }
-    if keys.just_pressed(KeyCode::Enter)
-        || controller.just_pressed(GamepadButton::South)
-        || controller.just_pressed(GamepadButton::Start)
-    {
-        return Some(Action::Confirm);
-    }
-    if editing {
-        return None;
-    }
-    [
-        (
-            KeyCode::Delete,
-            Some(GamepadButton::LeftThumb),
-            Action::ResetProgress,
-        ),
-        (KeyCode::F3, Some(GamepadButton::Select), Action::Preset),
-        (KeyCode::KeyC, Some(GamepadButton::West), Action::SelectCar),
-        (KeyCode::KeyR, Some(GamepadButton::North), Action::Ready),
-        (KeyCode::KeyB, None, Action::Bots),
-        (KeyCode::KeyL, None, Action::Laps),
-        (KeyCode::KeyH, None, Action::Capacity),
-        (KeyCode::F2, None, Action::Nickname),
-        (
-            KeyCode::KeyP,
-            Some(GamepadButton::RightTrigger),
-            Action::Paint,
-        ),
-    ]
-    .into_iter()
-    .find_map(|(key, pad, action)| {
-        (keys.just_pressed(key) || pad.is_some_and(|p| controller.just_pressed(p)))
-            .then_some(action)
-    })
-}
-
 #[cfg(test)]
 mod tests {
     use super::*;

@@ -1,8 +1,8 @@
-//! Keyboard/controller pause menu; it owns no simulation or network state.
+//! Pause backdrop and race information. Interactive buttons live in menu navigation.
 use super::{AuxiliaryHud, CameraSettings, RacePresentation};
 use crate::{
     input::ControllerInput,
-    race::{Mode, PauseChoice, PausePage, Race, RaceUi},
+    race::{Mode, PausePage, Race, RaceUi},
 };
 use bevy::{ecs::system::SystemParam, prelude::*};
 
@@ -15,14 +15,6 @@ enum Label {
     Controls,
     Hint,
 }
-#[derive(Component)]
-enum Section {
-    Choices,
-    Controls,
-}
-#[derive(Component)]
-struct Item(PauseChoice);
-
 pub(super) fn spawn(commands: &mut Commands) {
     commands
         .spawn((
@@ -35,15 +27,15 @@ pub(super) fn spawn(commands: &mut Commands) {
                 position_type: PositionType::Absolute,
                 width: percent(100),
                 height: percent(100),
-                align_items: AlignItems::Center,
-                justify_content: JustifyContent::Center,
+                align_items: AlignItems::FlexStart,
+                justify_content: JustifyContent::FlexStart,
                 ..default()
             },
             BackgroundColor(Color::srgba(0.01, 0.015, 0.025, 0.8)),
         ))
         .with_children(|root| {
             root.spawn(Node {
-                width: percent(90),
+                width: percent(55),
                 max_width: px(760),
                 padding: UiRect::all(px(22)),
                 flex_direction: FlexDirection::Column,
@@ -62,40 +54,12 @@ pub(super) fn spawn(commands: &mut Commands) {
                         },
                     ));
                 }
-                panel
-                    .spawn((
-                        Section::Choices,
-                        Node {
-                            flex_direction: FlexDirection::Column,
-                            row_gap: px(8),
-                            ..default()
-                        },
-                    ))
-                    .with_children(|items| {
-                        for choice in PauseChoice::ALL {
-                            items.spawn((
-                                Item(choice),
-                                Text::new(choice.label()),
-                                TextColor(Color::WHITE),
-                                TextFont {
-                                    font_size: bevy::text::FontSize::Px(24.0),
-                                    ..default()
-                                },
-                                Node {
-                                    padding: UiRect::all(px(10)),
-                                    ..default()
-                                },
-                                BackgroundColor(Color::NONE),
-                            ));
-                        }
-                    });
                 panel.spawn((
-                    Section::Controls,
                     Label::Controls,
                     Text::new(""),
                     TextColor(Color::WHITE),
                     TextFont {
-                        font_size: bevy::text::FontSize::Px(18.0),
+                        font_size: bevy::text::FontSize::Px(16.0),
                         ..default()
                     },
                     Node {
@@ -108,7 +72,7 @@ pub(super) fn spawn(commands: &mut Commands) {
                     Text::new(""),
                     TextColor(Color::srgb(0.75, 0.8, 0.9)),
                     TextFont {
-                        font_size: bevy::text::FontSize::Px(18.0),
+                        font_size: bevy::text::FontSize::Px(16.0),
                         ..default()
                     },
                 ));
@@ -119,18 +83,7 @@ pub(super) fn spawn(commands: &mut Commands) {
 #[derive(SystemParam)]
 pub(super) struct Visuals<'w, 's> {
     roots: Query<'w, 's, &'static mut Visibility, With<Root>>,
-    sections: Query<'w, 's, (&'static Section, &'static mut Node), Without<Item>>,
-    items: Query<
-        'w,
-        's,
-        (
-            &'static Item,
-            &'static mut BackgroundColor,
-            &'static mut Node,
-        ),
-        Without<Section>,
-    >,
-    labels: Query<'w, 's, (&'static Label, &'static mut Text)>,
+    labels: Query<'w, 's, (&'static Label, &'static mut Text, &'static mut Node)>,
 }
 
 pub(super) fn update(
@@ -154,35 +107,17 @@ pub(super) fn update(
     if !ui.is_open() {
         return;
     }
-    for (section, mut node) in &mut visuals.sections {
-        let visible = matches!(
-            (section, ui.page),
-            (Section::Choices, PausePage::Menu) | (Section::Controls, PausePage::Controls)
-        );
-        let display = if visible {
-            Display::Flex
-        } else {
-            Display::None
-        };
-        if node.display != display {
-            node.display = display;
+    for (label, mut text, mut node) in &mut visuals.labels {
+        if matches!(label, Label::Controls) {
+            let display = if ui.page == PausePage::Controls {
+                Display::Flex
+            } else {
+                Display::None
+            };
+            if node.display != display {
+                node.display = display;
+            }
         }
-    }
-    for (item, mut background, mut node) in &mut visuals.items {
-        node.display = if item.0 == PauseChoice::Lobby
-            && !lobby.as_ref().is_some_and(|lobby| lobby.is_host())
-        {
-            Display::None
-        } else {
-            Display::Flex
-        };
-        background.set_if_neq(BackgroundColor(if item.0 == ui.selected {
-            Color::srgb(0.12, 0.35, 0.55)
-        } else {
-            Color::srgba(0.12, 0.15, 0.2, 0.8)
-        }));
-    }
-    for (label, mut text) in &mut visuals.labels {
         let value = match label {
             Label::Title => if ui.page == PausePage::Controls {
                 "CONTROLS"
@@ -206,8 +141,10 @@ pub(super) fn update(
             Label::Hint => match (ui.page, controller.connected) {
                 (PausePage::Controls, true) => "Right face button | Back",
                 (PausePage::Controls, false) => "Esc | Back",
-                (_, true) => "D-pad up/down | Choose    Bottom | Select    Menu/Start | Resume",
-                (_, false) => "Up / Down | Choose    Enter | Select    Esc | Resume",
+                (_, true) => {
+                    "D-pad / left stick | Choose    Bottom / click | Select    Menu/Start | Resume"
+                }
+                (_, false) => "Arrows | Choose    Enter / click | Select    Esc | Resume",
             }
             .into(),
         };
@@ -222,12 +159,12 @@ fn controls(race: &Race, camera: &CameraSettings, controller: bool) -> String {
     };
     if controller {
         format!(
-            "D-pad left/right | Steer    RT/LT | Accelerate / brake\nBottom | Handbrake / tricks    Top | Camera: {}\nView/Select | {selection}\nLeft face button | Race and network details\nMenu/Start or right face button | Pause / race menu\nLB/RB (hold) | Look left/right    Stick clicks | Music/effects mute\nRestart | Select Request restart in the race menu\nF11 | Fullscreen",
+            "D-pad: steer | RT/LT: accelerate / brake\nBottom: handbrake / tricks\nTop: camera ({})\nView/Select: {selection}\nLeft button: race and network details\nStart / right button: pause menu\nLB/RB: look left / right\nStick clicks: music / effects mute\nChoose Request restart in the race menu\nF11: fullscreen",
             camera.label()
         )
     } else {
         format!(
-            "WASD / arrows | Drive    Space | Handbrake / tricks\nV | Camera: {}    Z / X (hold) | Look left / right\nTab | {selection}\nM / N | Music / effects mute    F11 | Fullscreen\nR | Restart (all players agree online)\nF3 | Race and network details    Esc | Pause / race menu",
+            "WASD / arrows: drive\nSpace: handbrake / tricks\nV: camera ({})\nZ / X: look left / right\nTab: {selection}\nM / N: music / effects mute\nF11: fullscreen\nR: restart (all players agree online)\nF3: race and network details\nEsc: pause menu",
             camera.label()
         )
     }

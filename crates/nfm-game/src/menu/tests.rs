@@ -257,26 +257,20 @@ fn browsing_loads_real_content_without_starting_physics_and_launch_waits_for_des
 }
 
 #[test]
-fn keyboard_shortcuts_work_without_focus_and_failed_previews_cannot_launch() {
+fn buttons_replace_menu_shortcuts_and_failed_previews_cannot_launch() {
     let mut app = app();
     wait(&mut app, ready);
-    app.world_mut()
-        .resource_mut::<ButtonInput<KeyCode>>()
-        .press(KeyCode::KeyC);
-    app.world_mut().run_system_once(ui::input).unwrap();
-    app.update();
+    for key in [KeyCode::KeyC, KeyCode::KeyP, KeyCode::F4] {
+        settings_key(&mut app, key);
+    }
+    assert_eq!(*app.world().resource::<Page>(), Page::Tracks);
+    assert!(!app.world().resource::<settings::Panel>().open);
+    activate(&mut app, navigation::Intent::Menu(Action::SelectCar));
     assert_eq!(*app.world().resource::<Page>(), Page::Cars);
-    app.world_mut()
-        .resource_mut::<ButtonInput<KeyCode>>()
-        .press(KeyCode::Tab);
-    app.world_mut().run_system_once(ui::input).unwrap();
-    app.update();
-    assert_eq!(*app.world().resource::<Page>(), Page::Cars);
-    app.world_mut()
-        .resource_mut::<ButtonInput<KeyCode>>()
-        .press(KeyCode::Escape);
-    app.world_mut().run_system_once(ui::input).unwrap();
-    app.update();
+    let car = app.world().resource::<Selection>().car;
+    settings_key(&mut app, KeyCode::ArrowRight);
+    assert_eq!(app.world().resource::<Selection>().car, car);
+    settings_key(&mut app, KeyCode::Escape);
     assert_eq!(*app.world().resource::<Page>(), Page::Tracks);
     app.world_mut().resource_mut::<Selection>().stage = 99;
     app.update();
@@ -292,6 +286,40 @@ fn keyboard_shortcuts_work_without_focus_and_failed_previews_cannot_launch() {
         *app.world().resource::<State<RacePhase>>().get(),
         RacePhase::Menu
     );
+}
+
+#[test]
+fn native_buttons_and_focus_navigation_share_actions_and_back_paths() {
+    use navigation::Intent;
+    use network::Choice;
+    let mut app = home_app();
+    // Native widget activation is also emitted by Bevy's pointer-click handling.
+    activate(&mut app, Intent::Choose(Choice::Freeplay));
+    assert_eq!(*app.world().resource::<Page>(), Page::Singleplayer);
+    settings_key(&mut app, KeyCode::ArrowDown);
+    let focused = app
+        .world()
+        .resource::<bevy::input_focus::InputFocus>()
+        .get()
+        .unwrap();
+    assert_eq!(
+        app.world()
+            .get::<navigation::Control>(focused)
+            .unwrap()
+            .intent,
+        Intent::Choose(Choice::Nfm2)
+    );
+    settings_key(&mut app, KeyCode::Enter);
+    assert_eq!(*app.world().resource::<Page>(), Page::Tracks);
+    settings_key(&mut app, KeyCode::Escape);
+    assert_eq!(*app.world().resource::<Page>(), Page::Singleplayer);
+    settings_key(&mut app, KeyCode::Escape);
+    assert_eq!(*app.world().resource::<Page>(), Page::Home);
+    activate(&mut app, Intent::Menu(Action::Controls));
+    assert_eq!(*app.world().resource::<Page>(), Page::Controls);
+    settings_key(&mut app, KeyCode::Escape);
+    assert_eq!(*app.world().resource::<Page>(), Page::Home);
+    assert_eq!(app.world().resource::<Messages<AppExit>>().len(), 0);
 }
 
 #[test]
@@ -311,35 +339,58 @@ fn controller_can_browse_choose_a_car_and_start_without_keyboard_input() {
             ));
             app.update();
         };
-    tap(&mut app, GamepadButton::DPadRight);
+    tap(&mut app, GamepadButton::RightTrigger);
     wait(&mut app, ready);
     assert_eq!(app.world().resource::<Selection>().stage, 1);
     tap(&mut app, GamepadButton::DPadDown);
-    assert_eq!(app.world().resource::<Selection>().stage, 10);
-    tap(&mut app, GamepadButton::DPadUp);
-    wait(&mut app, ready);
     assert_eq!(app.world().resource::<Selection>().stage, 1);
-    tap(&mut app, GamepadButton::West);
+    focus(&mut app, navigation::Intent::Menu(Action::SelectCar));
+    tap(&mut app, GamepadButton::South);
     assert_eq!(*app.world().resource::<Page>(), Page::Cars);
-    tap(&mut app, GamepadButton::DPadRight);
-    wait(&mut app, ready);
-    assert_eq!(app.world().resource::<Selection>().car, 1);
-    tap(&mut app, GamepadButton::DPadDown);
-    assert!(matches!(
-        *app.world().resource::<PreviewStatus>(),
-        PreviewStatus::Failed(_)
-    ));
-    tap(&mut app, GamepadButton::DPadUp);
+    tap(&mut app, GamepadButton::RightTrigger);
     wait(&mut app, ready);
     assert_eq!(app.world().resource::<Selection>().car, 1);
     tap(&mut app, GamepadButton::East);
     assert_eq!(*app.world().resource::<Page>(), Page::Tracks);
-    tap(&mut app, GamepadButton::West);
-    assert_eq!(*app.world().resource::<Page>(), Page::Cars);
+    activate(&mut app, navigation::Intent::Menu(Action::SelectCar));
+    focus(&mut app, navigation::Intent::Menu(Action::Confirm));
     tap(&mut app, GamepadButton::South);
     assert_eq!(*app.world().resource::<Page>(), Page::Starting);
     assert!(app.world().resource::<crate::audio::MenuMusic>().starting);
     assert!(!app.world().contains_resource::<Race>());
+}
+
+#[test]
+fn pause_buttons_support_focus_controls_back_and_resume() {
+    use crate::race::{PauseChoice, PausePage, RaceUi};
+    use navigation::Intent;
+    let mut app = app();
+    wait(&mut app, ready);
+    action(&mut app, Action::Confirm);
+    wait(&mut app, World::contains_resource::<Race>);
+    settings_key(&mut app, KeyCode::Escape);
+    assert!(app.world().resource::<Time<Virtual>>().is_paused());
+    focus(&mut app, Intent::Pause(PauseChoice::Resume));
+    settings_key(&mut app, KeyCode::ArrowDown);
+    let focused = app
+        .world()
+        .resource::<bevy::input_focus::InputFocus>()
+        .get()
+        .unwrap();
+    assert_eq!(
+        app.world()
+            .get::<navigation::Control>(focused)
+            .unwrap()
+            .intent,
+        Intent::Pause(PauseChoice::Restart)
+    );
+    activate(&mut app, Intent::Pause(PauseChoice::Controls));
+    assert_eq!(app.world().resource::<RaceUi>().page, PausePage::Controls);
+    activate(&mut app, Intent::PauseBack);
+    assert_eq!(app.world().resource::<RaceUi>().page, PausePage::Menu);
+    activate(&mut app, Intent::Pause(PauseChoice::Resume));
+    assert_eq!(app.world().resource::<RaceUi>().page, PausePage::Closed);
+    assert!(!app.world().resource::<Time<Virtual>>().is_paused());
 }
 
 #[test]
@@ -353,8 +404,8 @@ fn rapid_key_taps_are_not_coalesced_and_only_the_latest_selection_is_loaded() {
     for _ in 0..3 {
         for state in [ButtonState::Pressed, ButtonState::Released] {
             app.world_mut().write_message(KeyboardInput {
-                key_code: KeyCode::ArrowRight,
-                logical_key: Key::ArrowRight,
+                key_code: KeyCode::KeyE,
+                logical_key: Key::Character("e".into()),
                 state,
                 text: None,
                 repeat: false,
@@ -817,11 +868,7 @@ fn car_identity_editor_returns_to_the_car_and_applies_to_single_player() {
     assert_eq!(*app.world().resource::<Page>(), Page::Cars);
     action(&mut app, Action::Paint);
     wait(&mut app, ready);
-    app.world_mut()
-        .resource_mut::<ButtonInput<KeyCode>>()
-        .press(KeyCode::Enter);
-    app.world_mut().run_system_once(ui::input).unwrap();
-    app.update();
+    settings_key(&mut app, KeyCode::Enter);
     assert_eq!(*app.world().resource::<Page>(), Page::Starting);
     assert!(app.world().resource::<crate::audio::MenuMusic>().starting);
     wait(&mut app, World::contains_resource::<Race>);
@@ -834,7 +881,7 @@ fn car_identity_editor_returns_to_the_car_and_applies_to_single_player() {
 }
 
 #[test]
-fn soundtrack_follows_screen_and_keeps_the_nickname_parent_theme() {
+fn soundtrack_follows_screen_and_keeps_the_modal_parent_theme() {
     use crate::audio::MenuTheme;
     let mut app = App::new();
     app.init_resource::<Page>()
@@ -857,7 +904,7 @@ fn soundtrack_follows_screen_and_keeps_the_nickname_parent_theme() {
         *app.world_mut().resource_mut::<Page>() = page;
         app.world_mut()
             .resource_mut::<network::NetworkMenu>()
-            .nickname_parent = parent;
+            .modal_parent = parent;
         app.update();
         assert_eq!(*app.world().resource::<MenuTheme>(), expected);
     }
@@ -979,19 +1026,11 @@ fn return_to_menu(app: &mut App) {
         assert!(app.world().resource::<crate::race::RaceUi>().is_open());
         app.world_mut()
             .resource_mut::<ButtonInput<KeyCode>>()
-            .clear();
-        app.world_mut()
-            .resource_mut::<ButtonInput<KeyCode>>()
-            .press(KeyCode::ArrowUp); // Resume wraps to Return to main menu.
-        app.world_mut()
-            .run_system_once(crate::race::handle_controls)
-            .unwrap();
-        app.world_mut()
-            .resource_mut::<ButtonInput<KeyCode>>()
             .reset_all();
         app.world_mut()
-            .resource_mut::<ButtonInput<KeyCode>>()
-            .press(KeyCode::Enter);
+            .write_message(crate::race::PauseAction::Choose(
+                crate::race::PauseChoice::MainMenu,
+            ));
         app.world_mut()
             .run_system_once(crate::race::handle_controls)
             .unwrap();
@@ -1571,6 +1610,33 @@ fn return_group_and_race_again(host: &mut App, guest: &mut App) {
     );
 }
 
+fn button(app: &mut App, intent: navigation::Intent) -> Entity {
+    app.world_mut()
+        .query::<(Entity, &navigation::Control)>()
+        .iter(app.world())
+        .find(|(_, control)| control.intent == intent)
+        .unwrap()
+        .0
+}
+fn focus(app: &mut App, intent: navigation::Intent) {
+    let entity = button(app, intent);
+    app.world_mut()
+        .resource_mut::<bevy::input_focus::InputFocus>()
+        .set(entity, bevy::input_focus::FocusCause::Navigated);
+}
+fn activate(app: &mut App, intent: navigation::Intent) {
+    let entity = button(app, intent);
+    app.world_mut()
+        .trigger(bevy::ui_widgets::Activate { entity });
+    app.update();
+    if matches!(
+        intent,
+        navigation::Intent::Pause(_) | navigation::Intent::PauseBack
+    ) {
+        app.update();
+    }
+}
+
 fn settings_key(app: &mut App, key_code: KeyCode) {
     use bevy::input::{
         ButtonState,
@@ -1597,21 +1663,26 @@ fn settings_modal_preserves_preview_and_changes_only_local_preferences_and_futur
     wait(&mut app, ready);
     let selection = *app.world().resource::<Selection>();
     let root = app.world().resource::<preview::Scene>().root;
-    settings_key(&mut app, KeyCode::F4);
+    activate(&mut app, navigation::Intent::Settings);
     assert!(app.world().resource::<settings::Panel>().open);
-    settings_key(&mut app, KeyCode::ArrowRight); // Fullscreen.
-    settings_key(&mut app, KeyCode::ArrowDown);
-    settings_key(&mut app, KeyCode::ArrowRight); // HDR.
+    activate(
+        &mut app,
+        navigation::Intent::Setting(settings::Row::Fullscreen, true),
+    );
+    activate(
+        &mut app,
+        navigation::Intent::Setting(settings::Row::Hdr, true),
+    );
     let camera = app
         .world_mut()
         .query_filtered::<Entity, With<crate::presentation::RaceCamera>>()
         .single(app.world())
         .unwrap();
     assert!(!app.world().entity(camera).contains::<Hdr>());
-    for _ in 0..3 {
-        settings_key(&mut app, KeyCode::ArrowDown);
-    }
-    settings_key(&mut app, KeyCode::ArrowRight); // Future simulation rate.
+    activate(
+        &mut app,
+        navigation::Intent::Setting(settings::Row::TickRate, true),
+    );
     assert_eq!(app.world().resource::<Defaults>().race.tick_hz, 22);
     assert_eq!(
         app.world()
@@ -1634,15 +1705,17 @@ fn settings_modal_preserves_preview_and_changes_only_local_preferences_and_futur
     wait(&mut app, World::contains_resource::<Race>);
     assert_eq!(app.world().resource::<Race>().definition.tick_hz(), 22);
     app.world_mut().resource_mut::<crate::race::RaceUi>().page = crate::race::PausePage::Menu;
-    app.world_mut()
-        .resource_mut::<crate::race::RaceUi>()
-        .selected = crate::race::PauseChoice::Settings;
-    settings_key(&mut app, KeyCode::Enter);
+    app.update();
+    activate(
+        &mut app,
+        navigation::Intent::Pause(crate::race::PauseChoice::Settings),
+    );
+    app.update();
     assert!(app.world().resource::<settings::Panel>().open);
-    for _ in 0..4 {
-        settings_key(&mut app, KeyCode::ArrowDown);
-    }
-    settings_key(&mut app, KeyCode::ArrowRight); // Locked while racing.
+    activate(
+        &mut app,
+        navigation::Intent::Setting(settings::Row::TickRate, true),
+    );
     assert_eq!(app.world().resource::<settings::Values>().tick_hz, 22);
     assert_eq!(app.world().resource::<Race>().definition.tick_hz(), 22);
     assert!(app.world().resource::<Time<Virtual>>().is_paused());
@@ -1664,11 +1737,11 @@ fn lobby_view(app: &App) -> Option<nfm_net::lobby::View> {
 
 fn edit_lobby_rate(host: &mut App, guest: &mut App) {
     let rate = lobby_view(host).unwrap().settings.tick_hz;
-    settings_key(host, KeyCode::F4);
-    for _ in 0..4 {
-        settings_key(host, KeyCode::ArrowDown);
-    }
-    settings_key(host, KeyCode::ArrowRight);
+    activate(host, navigation::Intent::Settings);
+    activate(
+        host,
+        navigation::Intent::Setting(settings::Row::TickRate, true),
+    );
     settings_key(host, KeyCode::Escape);
     let deadline = Instant::now() + Duration::from_secs(5);
     while lobby_view(guest).unwrap().settings.tick_hz != rate + 1 {
@@ -1677,11 +1750,11 @@ fn edit_lobby_rate(host: &mut App, guest: &mut App) {
         assert!(Instant::now() < deadline);
         std::thread::sleep(Duration::from_millis(1));
     }
-    settings_key(guest, KeyCode::F4);
-    for _ in 0..4 {
-        settings_key(guest, KeyCode::ArrowDown);
-    }
-    settings_key(guest, KeyCode::ArrowRight);
+    activate(guest, navigation::Intent::Settings);
+    activate(
+        guest,
+        navigation::Intent::Setting(settings::Row::TickRate, true),
+    );
     settings_key(guest, KeyCode::Escape);
     assert_eq!(lobby_view(guest).unwrap().settings.tick_hz, rate + 1);
     assert_eq!(lobby_view(host).unwrap().settings.tick_hz, rate + 1);

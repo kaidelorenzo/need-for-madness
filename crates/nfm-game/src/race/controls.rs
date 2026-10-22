@@ -3,14 +3,14 @@ use super::{Mode, Race, RacePhase};
 use crate::input::{ControllerInput, RestartRequest};
 use bevy::prelude::*;
 
-#[derive(Clone, Copy, Debug, Default, PartialEq, Eq)]
+#[derive(Clone, Copy, Debug, Default, PartialEq, Eq, Hash)]
 pub(crate) enum PausePage {
     #[default]
     Closed,
     Menu,
     Controls,
 }
-#[derive(Clone, Copy, Debug, Default, PartialEq, Eq)]
+#[derive(Clone, Copy, Debug, Default, PartialEq, Eq, Hash)]
 pub(crate) enum PauseChoice {
     #[default]
     Resume,
@@ -39,15 +39,15 @@ impl PauseChoice {
             Self::MainMenu => "Return to main menu",
         }
     }
-    fn cycle(self, next: bool) -> Self {
-        let index = Self::ALL.iter().position(|choice| *choice == self).unwrap();
-        Self::ALL[(index + if next { 1 } else { Self::ALL.len() - 1 }) % Self::ALL.len()]
-    }
+}
+#[derive(Message, Clone, Copy)]
+pub(crate) enum PauseAction {
+    Choose(PauseChoice),
+    Back,
 }
 #[derive(Resource, Default)]
 pub(crate) struct RaceUi {
     pub page: PausePage,
-    pub selected: PauseChoice,
 }
 impl RaceUi {
     pub fn is_open(&self) -> bool {
@@ -63,7 +63,7 @@ pub(crate) fn update(
     race: Option<Res<Race>>,
     mut ui: ResMut<RaceUi>,
     mut phase: ResMut<NextState<RacePhase>>,
-    mut restart: ResMut<RestartRequest>,
+    (mut restart, mut actions): (ResMut<RestartRequest>, MessageReader<PauseAction>),
     mut time: ResMut<Time<Virtual>>,
     (mut lobby, mut settings): (
         Option<ResMut<crate::menu::LobbySession>>,
@@ -90,32 +90,22 @@ pub(crate) fn update(
         } else {
             PausePage::Menu
         };
-        ui.selected = PauseChoice::Resume;
     } else if back {
         ui.page = match ui.page {
-            PausePage::Closed => {
-                ui.selected = PauseChoice::Resume;
-                PausePage::Menu
-            }
             PausePage::Menu => PausePage::Closed,
-            PausePage::Controls => PausePage::Menu,
+            PausePage::Closed | PausePage::Controls => PausePage::Menu,
         };
-    } else if ui.page == PausePage::Menu {
-        if keys.just_pressed(KeyCode::ArrowUp) || controller.just_pressed(GamepadButton::DPadUp) {
-            ui.selected = ui.selected.cycle(false);
-            if ui.selected == PauseChoice::Lobby && !host {
-                ui.selected = ui.selected.cycle(false);
+    }
+    for action in actions.read() {
+        match *action {
+            PauseAction::Back => {
+                ui.page = if ui.page == PausePage::Controls {
+                    PausePage::Menu
+                } else {
+                    PausePage::Closed
+                }
             }
-        }
-        if keys.just_pressed(KeyCode::ArrowDown) || controller.just_pressed(GamepadButton::DPadDown)
-        {
-            ui.selected = ui.selected.cycle(true);
-            if ui.selected == PauseChoice::Lobby && !host {
-                ui.selected = ui.selected.cycle(true);
-            }
-        }
-        if keys.just_pressed(KeyCode::Enter) || controller.just_pressed(GamepadButton::South) {
-            match ui.selected {
+            PauseAction::Choose(choice) if ui.page == PausePage::Menu => match choice {
                 PauseChoice::Resume => ui.page = PausePage::Closed,
                 PauseChoice::Restart => {
                     if race.error.is_none() && race.mode.ready() {
@@ -129,13 +119,15 @@ pub(crate) fn update(
                         settings.show();
                     }
                 }
-                PauseChoice::Lobby => {
+                PauseChoice::Lobby if host => {
                     if let Some(lobby) = lobby.as_deref_mut() {
                         lobby.request_return();
                     }
                 }
                 PauseChoice::MainMenu => phase.set(RacePhase::Menu),
-            }
+                PauseChoice::Lobby => {}
+            },
+            PauseAction::Choose(_) => {}
         }
     }
     if ui.pauses(&race) {
@@ -160,6 +152,7 @@ mod tests {
         world.init_resource::<ControllerInput>();
         world.init_resource::<Time<Virtual>>();
         world.init_resource::<RaceUi>();
+        world.init_resource::<Messages<PauseAction>>();
         world.init_resource::<RestartRequest>();
         world.init_resource::<NextState<RacePhase>>();
         world.insert_resource(Race {
@@ -176,16 +169,20 @@ mod tests {
         world.resource_mut::<ButtonInput<KeyCode>>().reset_all();
         world.resource_mut::<ButtonInput<KeyCode>>().press(key);
         world.run_system_once(update).unwrap();
+        world.resource_mut::<Messages<PauseAction>>().clear();
         world.resource_mut::<ButtonInput<KeyCode>>().clear();
+    }
+    fn choose(world: &mut World, choice: PauseChoice) {
+        world.write_message(PauseAction::Choose(choice));
+        world.run_system_once(update).unwrap();
+        world.resource_mut::<Messages<PauseAction>>().clear();
     }
     #[test]
     fn controls_are_a_subpage_and_escape_resumes_without_leaving_the_race() {
         let mut world = world();
         press(&mut world, KeyCode::Escape);
         assert!(world.resource::<Time<Virtual>>().is_paused());
-        press(&mut world, KeyCode::ArrowDown);
-        press(&mut world, KeyCode::ArrowDown);
-        press(&mut world, KeyCode::Enter);
+        choose(&mut world, PauseChoice::Controls);
         assert_eq!(world.resource::<RaceUi>().page, PausePage::Controls);
         press(&mut world, KeyCode::Escape);
         assert_eq!(world.resource::<RaceUi>().page, PausePage::Menu);
@@ -201,13 +198,11 @@ mod tests {
     fn restart_and_return_to_menu_are_explicit_choices() {
         let mut world = world();
         press(&mut world, KeyCode::Escape);
-        press(&mut world, KeyCode::ArrowDown);
-        press(&mut world, KeyCode::Enter);
+        choose(&mut world, PauseChoice::Restart);
         assert_eq!(world.resource::<RestartRequest>().0, Some(0));
         assert!(!world.resource::<Time<Virtual>>().is_paused());
         press(&mut world, KeyCode::Escape);
-        press(&mut world, KeyCode::ArrowUp);
-        press(&mut world, KeyCode::Enter);
+        choose(&mut world, PauseChoice::MainMenu);
         assert!(matches!(
             world.resource::<NextState<RacePhase>>(),
             NextState::Pending(RacePhase::Menu)

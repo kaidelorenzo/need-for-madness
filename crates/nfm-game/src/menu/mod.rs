@@ -6,6 +6,7 @@ mod camera;
 mod campaign;
 mod input;
 mod library;
+mod navigation;
 mod network;
 mod opponents;
 pub(crate) use network::{PreparedCasual, Session as LobbySession};
@@ -51,6 +52,7 @@ impl Plugin for MenuPlugin {
             app.insert_state(RacePhase::Menu);
         }
         settings::install(app, defaults.race.tick_hz);
+        navigation::install(app);
         app.insert_resource(library::Library::new(defaults.assets.as_deref()));
         campaign::install(app);
         app.init_resource::<browse::Browser>();
@@ -74,7 +76,6 @@ impl Plugin for MenuPlugin {
             .add_systems(
                 Update,
                 (
-                    ui::input,
                     network::poll,
                     preview::preload_cars.run_if(resource_changed::<library::Library>),
                     actions::apply,
@@ -159,7 +160,7 @@ impl Selection {
         options
     }
 }
-#[derive(Resource, Clone, Copy, Debug, Default, PartialEq, Eq)]
+#[derive(Resource, Clone, Copy, Debug, Default, PartialEq, Eq, Hash)]
 pub(crate) enum Page {
     #[default]
     Home,
@@ -169,6 +170,7 @@ pub(crate) enum Page {
     Tracks,
     Address,
     Nickname,
+    Controls,
     Lobby,
     Cars,
     Starting,
@@ -198,7 +200,7 @@ struct LaunchPlan(
     nfm_sim::roster::PlayerCount,
     usize,
 );
-#[derive(Message, Clone, Copy, Debug, PartialEq, Eq)]
+#[derive(Message, Clone, Copy, Debug, PartialEq, Eq, Hash)]
 enum Action {
     Previous,
     Next,
@@ -213,6 +215,7 @@ enum Action {
     Laps,
     Capacity,
     Nickname,
+    Controls,
     Paint,
     NetworkStart,
     ResetProgress,
@@ -242,8 +245,8 @@ fn music(
     mut theme: ResMut<crate::audio::MenuTheme>,
 ) {
     use crate::audio::MenuTheme;
-    let page = if *page == Page::Nickname {
-        network.nickname_parent
+    let page = if matches!(*page, Page::Nickname | Page::Controls) {
+        network.modal_parent
     } else {
         *page
     };
@@ -253,7 +256,7 @@ fn music(
         Page::Home | Page::Singleplayer | Page::Multiplayer | Page::Connection | Page::Address => {
             MenuTheme::Home
         }
-        Page::Starting | Page::Nickname => return,
+        Page::Starting | Page::Nickname | Page::Controls => return,
     };
     theme.set_if_neq(desired);
 }
