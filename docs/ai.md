@@ -277,6 +277,16 @@ height, orientation, maneuver-count and landing-time budgets as power tricks.
 The advanced presets permit both roll directions and backflips. Short flights
 still prioritize landing; this is local correction, not global airborne pathfinding.
 
+During stable flight, the controller can hold **Up and Down together** in trick
+mode. Up supplies forward chassis translation; Down supplies lift, while their
+pitch effects balance. A short input-aware forecast compares this hold against
+the current control and enables it only when it improves projected route
+progress (without materially worsening lateral error), or approaches a repair/
+combat target. It never replaces a pitch, roll or landing correction, and stops
+reserving this boost when only the landing margin remains. It is independent of
+power rewards. The source solver lets Left/Right overwrite Up's horizontal
+translation, so rolls do not secretly receive an additive forward boost.
+
 ### Driving
 
 `drive` synthesizes one ordinary input after planning. It steers toward the
@@ -345,6 +355,16 @@ it excludes future control inputs, other cars, side/roof impacts and the rotatin
 four-wheel footprint. Stunt timing falls back to the local ballistic estimate
 when no landing is found. Real contacts remain entirely solver-owned.
 
+`TrackView::landing_with_air_input` additionally estimates the source-ordered
+chassis translation from a specified input held briefly, followed by neutral
+flight. It assumes active trick mode and fixed attitude/heading; it does not
+simulate angular evolution. AI compares holds of at most 250 ms only near a
+stable upright pose. A whole-roll prediction requires a richer angular model.
+The returned velocity remains the wheel velocity, excluding the direct chassis
+translation. These estimates use no simulation mutation or physics RNG.
+Existing traffic/interception policies forecast other cars' linear motion;
+future collision-aware or multi-input forecasts can share the query layer.
+
 Indexes rebuild when the track changes. Tick-local views rebuild during replay;
 only behavior memories belong in rollback snapshots. Repair policies read damage
 and repair availability directly. There is no duplicate repair-event stream or
@@ -376,7 +396,7 @@ are rebuilt after restores. GGRS transports only human inputs; peers recompute
 bot decisions on prediction and replay. AI reads no wall clock and consumes no
 physics RNG. Integer-only typed Postcard configuration is BLAKE3-fingerprinted;
 profile order, planner order/settings and implementation version are agreed
-before racing. This implementation is AI driver v10 / network protocol 46.
+before racing. This implementation is AI driver v11 / network protocol 47.
 
 ## Verification and remaining work
 
@@ -394,6 +414,9 @@ Tests execute real vehicle motion and race rules, including:
 - Stunts, multi-maneuver rotation, upright landings and power rewards.
 - Full-power left/right airborne route correction at 21/120 Hz, reduced actual
   first-contact lateral error, upright landing and exact rollback equality.
+- Paired Up/Down lift and increased landing range at 21/120 Hz with exact replay,
+  wrong-way rejection, and combined-input translation checked against the solver
+  in normal/inverted heading frames.
 - Gate-bounded route queries, bridge/mesh/ramp support, rough-road metadata,
   wall clearance, and slope-aligned landing feedback.
 - Seven disturbed/equivalent upright landing poses at 21/60/120/240 Hz, requiring

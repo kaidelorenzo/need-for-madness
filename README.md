@@ -182,6 +182,7 @@ no server is needed. Offline play supports one local player using keyboard and/o
 AI profiles compose route following, corner braking, traffic/wall avoidance,
 repair seeking, pursuit/interception/blocking, recovery,
 and planned stunts with terrain-aware landing and airborne route correction.
+Stable flights can combine Up/Down trick inputs for lift and forward movement.
 Shared read-only observations expose route gaps, support geometry and handling
 for extending policies. Use `preset = "racer"` or
 `preset = "aggressive"` in a `[[race.ai]]` table for the advanced skills; the latter

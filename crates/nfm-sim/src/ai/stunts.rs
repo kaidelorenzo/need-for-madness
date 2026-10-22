@@ -120,19 +120,26 @@ impl StuntMemory {
                         pitch_control(error, ctx.me.attitude[0], 5.0)
                     }
                 };
-                return Some(input(Input::HANDBRAKE | control));
+                return Some(navigation::assist(
+                    ctx,
+                    config,
+                    goal,
+                    forecast,
+                    input(Input::HANDBRAKE | control),
+                ));
             }
         }
         // Landing recovery also runs when power is full and no trick was begun.
         let pose = *self
             .landing_pose
             .get_or_insert_with(|| attitude::nearest(ctx.me.attitude));
-        Some(attitude::recover(
+        let control = attitude::recover(
             ctx.me,
             pose,
             airtime_ms,
             forecast.map_or([0., 1., 0.], |landing| landing.surface.normal),
-        ))
+        );
+        Some(navigation::assist(ctx, config, goal, forecast, control))
     }
 
     pub fn digest(&self, d: &mut Digest) {

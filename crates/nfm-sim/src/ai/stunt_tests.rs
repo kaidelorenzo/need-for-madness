@@ -185,62 +185,14 @@ fn navigation_profile(navigate: bool) -> crate::ai::config::Profile {
 
 #[test]
 fn full_power_bots_use_rolls_to_reduce_landing_route_error_and_replay() {
-    use crate::race::{Axis, Checkpoint};
     for hz in [21, 120] {
         for offset in [-800.0, 800.0] {
             let mut errors = Vec::new();
             for navigate in [false, true] {
                 let profile = navigation_profile(navigate);
-                let definition = RaceDefinition::new(
-                    Track {
-                        trackers: vec![],
-                        route: vec![],
-                        checkpoints: vec![
-                            Checkpoint {
-                                x: 0,
-                                y: 250,
-                                z: 20_000,
-                                axis: Axis::Z,
-                            },
-                            Checkpoint {
-                                x: 0,
-                                y: 250,
-                                z: -20_000,
-                                axis: Axis::Z,
-                            },
-                        ],
-                        ..Track::default()
-                    },
-                    vec![crate::car::CarDefinition::tornado(); 2],
-                    0,
-                )
-                .unwrap()
-                .with_bots(1)
-                .unwrap()
-                .with_ai_profiles(&[profile])
-                .unwrap()
-                .with_tick_hz(hz)
-                .unwrap();
+                let definition = navigation_definition(profile, hz);
                 let mut sim = Simulation::from_definition(&definition);
-                let mut launch = sim.snapshot();
-                launch.cars[0].body.x = 100_000.0;
-                let car = &mut launch.cars[1];
-                car.body.x = offset;
-                car.body.y = -8000.0;
-                car.body.z = 0.0;
-                car.body.xz = 0.0;
-                car.body.xy = 0.0;
-                car.body.zy = 0.0;
-                car.physics.pxy = 0.0;
-                car.physics.pzy = 0.0;
-                car.physics.speed = 240.0;
-                car.physics.scz.fill(240.0);
-                car.physics.scy.fill(0.0);
-                car.physics.power = 98.0;
-                car.physics.xtpower = 200;
-                car.physics.mtouch = false;
-                car.physics.wtouch = false;
-                car.physics.gtouch = false;
+                let launch = airborne_launch(&sim, offset, -8000.0);
                 sim.restore(&launch);
                 let mut replay_sim = Simulation::from_definition(&definition);
                 replay_sim.restore(&launch);
@@ -269,6 +221,126 @@ fn full_power_bots_use_rolls_to_reduce_landing_route_error_and_replay() {
                 errors[1] + 50.0 < errors[0],
                 "{hz} Hz offset={offset}: landing errors {errors:?}"
             );
+        }
+    }
+}
+
+fn navigation_definition(profile: crate::ai::config::Profile, hz: u32) -> RaceDefinition {
+    use crate::race::{Axis, Checkpoint};
+    RaceDefinition::new(
+        Track {
+            trackers: vec![],
+            route: vec![],
+            checkpoints: vec![
+                Checkpoint {
+                    x: 0,
+                    y: 250,
+                    z: 20_000,
+                    axis: Axis::Z,
+                },
+                Checkpoint {
+                    x: 0,
+                    y: 250,
+                    z: -20_000,
+                    axis: Axis::Z,
+                },
+            ],
+            ..Track::default()
+        },
+        vec![crate::car::CarDefinition::tornado(); 2],
+        0,
+    )
+    .unwrap()
+    .with_bots(1)
+    .unwrap()
+    .with_ai_profiles(&[profile])
+    .unwrap()
+    .with_tick_hz(hz)
+    .unwrap()
+}
+
+#[test]
+fn balanced_pitch_boost_adds_lift_and_range_without_spending_landing_control() {
+    for hz in [21, 120] {
+        let mut outcomes = Vec::new();
+        for assist in [false, true] {
+            let mut profile = navigation_profile(false);
+            if !assist {
+                profile.goals.clear();
+            }
+            let definition = navigation_definition(profile, hz);
+            let mut sim = Simulation::from_definition(&definition);
+            let launch = airborne_launch(&sim, 0.0, -2000.0);
+            sim.restore(&launch);
+            let mut replay_sim = Simulation::from_definition(&definition);
+            replay_sim.restore(&launch);
+            let mut replay = SyncTest::new(replay_sim).unwrap();
+            let mut lifted = false;
+            let mut landed = false;
+            let mut height = 0.0;
+            for tick in 0..hz * 4 {
+                sim.step([Input::NEUTRAL]);
+                replay.step([Input::NEUTRAL]).unwrap();
+                let state = sim.snapshot();
+                assert_eq!(state, replay.snapshot());
+                let car = &state.cars[1];
+                lifted |= car.physics.ucomp > 0.0 && car.physics.dcomp > 0.0;
+                if tick == hz / 2 {
+                    height = -car.body.y;
+                }
+                if car.physics.wtouch {
+                    assert!(!car.physics.capsized, "{hz} Hz assist={assist}");
+                    outcomes.push((height, car.body.z));
+                    landed = true;
+                    break;
+                }
+            }
+            assert!(landed);
+            assert_eq!(lifted, assist);
+            assert!(replay.state.rollbacks > 0);
+        }
+        assert!(outcomes[1].0 > outcomes[0].0 + 10.0, "{hz} Hz {outcomes:?}");
+        assert!(outcomes[1].1 > outcomes[0].1 + 50.0, "{hz} Hz {outcomes:?}");
+    }
+}
+
+fn airborne_launch(sim: &Simulation, offset: f32, height: f32) -> crate::race::Snapshot {
+    let mut launch = sim.snapshot();
+    launch.cars[0].body.x = 100_000.0;
+    let car = &mut launch.cars[1];
+    car.body.x = offset;
+    car.body.y = height;
+    car.body.z = 0.0;
+    car.body.xz = 0.0;
+    car.body.xy = 0.0;
+    car.body.zy = 0.0;
+    car.physics.pxy = 0.0;
+    car.physics.pzy = 0.0;
+    car.physics.speed = 240.0;
+    car.physics.scz.fill(240.0);
+    car.physics.scy.fill(0.0);
+    car.physics.power = 98.0;
+    car.physics.xtpower = 200;
+    car.physics.mtouch = false;
+    car.physics.wtouch = false;
+    car.physics.gtouch = false;
+    launch
+}
+
+#[test]
+fn balanced_boost_is_not_used_when_heading_away_from_the_required_route() {
+    for hz in [21, 120] {
+        let definition = navigation_definition(navigation_profile(false), hz);
+        let mut sim = Simulation::from_definition(&definition);
+        let mut launch = airborne_launch(&sim, 0.0, -2000.0);
+        launch.cars[1].body.xz = 180.0;
+        launch.cars[1].physics.scz.fill(-240.0);
+        sim.restore(&launch);
+        for _ in 0..hz / 2 {
+            sim.step([Input::NEUTRAL]);
+            let car = &sim.snapshot().cars[1];
+            assert!(car.physics.ucomp.abs() < f32::EPSILON);
+            assert!(car.physics.dcomp.abs() < f32::EPSILON);
         }
     }
 }

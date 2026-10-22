@@ -20,7 +20,8 @@ pub struct Surface {
 pub struct Landing {
     pub seconds: f32,
     pub surface: Surface,
-    /// Remaining velocity in canonical units per authored update.
+    /// Remaining wheel velocity in canonical units per authored update;
+    /// excludes direct chassis translation from trick inputs.
     pub velocity: [f32; 3],
     /// Search interval only; excludes unknown future controls and car collisions.
     pub sampling_seconds: f32,
@@ -109,14 +110,26 @@ impl TerrainIndex {
         velocity: [f32; 3],
         wheel_offset: f32,
     ) -> Option<Landing> {
+        self.with_translation(track, position, velocity, wheel_offset, ([0.; 3], 0.0))
+    }
+    pub fn with_translation(
+        &self,
+        track: &Track,
+        position: [f32; 3],
+        velocity: [f32; 3],
+        wheel_offset: f32,
+        (translation, hold_seconds): ([f32; 3], f32),
+    ) -> Option<Landing> {
         // Fixed query resolution, independent of the simulation/render frequency.
         const STEP: f32 = 1.0 / 40.0;
         let point = |seconds: f32| {
             let time = seconds * LEGACY_UPDATES_PER_SECOND;
+            let held = seconds.min(hold_seconds) * LEGACY_UPDATES_PER_SECOND;
             [
-                position[0] + velocity[0] * time,
-                position[1] + velocity[1] * time - 3.5 * time * time - wheel_offset,
-                position[2] + velocity[2] * time,
+                position[0] + velocity[0] * time + translation[0] * held,
+                position[1] + velocity[1] * time - 3.5 * time * time - wheel_offset
+                    + translation[1] * held,
+                position[2] + velocity[2] * time + translation[2] * held,
             ]
         };
         let mut previous = point(0.0);

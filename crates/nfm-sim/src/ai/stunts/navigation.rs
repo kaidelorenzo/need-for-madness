@@ -6,6 +6,7 @@ use super::super::{
     config::{Maneuver, Stunts},
     perception::Landing,
 };
+use crate::input::Input;
 pub(super) fn maneuver(
     ctx: &Context<'_>,
     config: &Stunts,
@@ -46,4 +47,68 @@ pub(super) fn maneuver(
         })
         .min_by(|a, b| a.1.total_cmp(&b.1))
         .map(|(maneuver, _)| maneuver)
+}
+
+/// Compare a brief balanced pitch hold with the existing control. Up+Down can
+/// provide lift and (without lateral input) forward translation while their
+/// pitch rates balance. Never replace a requested pitch/landing correction.
+pub(super) fn assist(
+    ctx: &Context<'_>,
+    config: &Stunts,
+    goal: Option<DriveGoal>,
+    landing: Option<Landing>,
+    control: Input,
+) -> Input {
+    let Some(goal) = goal else { return control };
+    let Some(landing) = landing else {
+        return control;
+    };
+    if control.bits() & (Input::UP | Input::DOWN | Input::LEFT | Input::RIGHT) != 0
+        || super::attitude::upright_errors(ctx.me.attitude)
+            .iter()
+            .any(|v| v.abs() > 15.0)
+        || ctx.me.angular_rate.iter().any(|v| v.abs() > 0.5)
+    {
+        return control;
+    }
+    let hold = (landing.seconds - f32::from(config.landing_margin_ms) / 1000.0).min(0.25);
+    if hold <= 0.0 {
+        return control;
+    }
+    let candidate = super::input(control.bits() | Input::UP | Input::DOWN);
+    let view = ctx.geometry();
+    let Some(baseline) = view.landing_with_air_input(ctx.me, control, hold) else {
+        return control;
+    };
+    let Some(projected) = view.landing_with_air_input(ctx.me, candidate, hold) else {
+        return control;
+    };
+    if improves(ctx, goal, baseline, projected) {
+        candidate
+    } else {
+        control
+    }
+}
+
+fn improves(ctx: &Context<'_>, goal: DriveGoal, baseline: Landing, candidate: Landing) -> bool {
+    if goal.kind == GoalKind::Race {
+        let view = ctx.geometry();
+        let project = |landing: Landing| {
+            view.project(landing.surface.position, ctx.me.pose.yaw, ctx.progress)
+        };
+        match (project(baseline), project(candidate)) {
+            (Some(before), Some(after)) => {
+                after.distance > before.distance + 1.0
+                    && after.lateral_offset.abs() <= before.lateral_offset.abs() + ctx.me.radius
+            }
+            _ => false,
+        }
+    } else {
+        let distance = |landing: Landing| {
+            let x = landing.surface.position[0] - goal.target[0] as f32;
+            let z = landing.surface.position[2] - goal.target[2] as f32;
+            x * x + z * z
+        };
+        distance(candidate) < distance(baseline)
+    }
 }

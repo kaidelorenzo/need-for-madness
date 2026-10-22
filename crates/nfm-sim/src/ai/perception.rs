@@ -1,4 +1,5 @@
 //! Tick-local, read-only observations. Derived queries are rebuilt from authoritative state.
+mod flight;
 mod route;
 mod terrain;
 use crate::{
@@ -153,6 +154,30 @@ impl TrackView<'_> {
         self.index
             .terrain
             .landing(self.track, car.position, car.velocity, car.wheel_offset)
+    }
+    /// Forecast trick translation for a bounded hold, then neutral flight. Assumes
+    /// trick mode is active and attitude/heading stay fixed; does not forecast rotation.
+    /// Best used for short comparisons near a stable pose, not whole trick sequences.
+    #[must_use]
+    pub fn landing_with_air_input(
+        self,
+        car: &Observation,
+        input: Input,
+        hold_seconds: f32,
+    ) -> Option<Landing> {
+        if !hold_seconds.is_finite() {
+            return None;
+        }
+        self.index.terrain.with_translation(
+            self.track,
+            car.position,
+            car.velocity,
+            car.wheel_offset,
+            (
+                flight::translation(car, input),
+                hold_seconds.clamp(0.0, 8.0),
+            ),
+        )
     }
     #[must_use]
     pub fn velocity_per_second(velocity: [f32; 3]) -> [f32; 3] {
