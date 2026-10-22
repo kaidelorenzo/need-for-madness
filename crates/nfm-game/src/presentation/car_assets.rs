@@ -1,4 +1,4 @@
-//! Reusable, immutable car parts. Damaged body meshes remain owned by each car.
+//! Reusable car parts. Damaged body meshes remain owned by each car.
 use super::{LEGACY_SCALE, ModelSurface, car_surface_materials, rim_material};
 use bevy::prelude::*;
 use nfm_sim::model::{RimStyle, Wheel};
@@ -33,6 +33,29 @@ pub(super) struct WheelMeshes {
 }
 
 impl CarRenderAssets {
+    pub(super) fn update_lights(&self, materials: &mut Assets<StandardMaterial>, night: bool) {
+        let Some(surfaces) = &self.surfaces else {
+            return;
+        };
+        for (surface, channel) in [
+            (
+                ModelSurface::FrontLight,
+                nfm_sim::model::LightChannel::Front,
+            ),
+            (ModelSurface::RearLight, nfm_sim::model::LightChannel::Rear),
+        ] {
+            let handle = &surfaces[surface as usize];
+            let emission = super::lights::emission(channel, night);
+            // Do not mark the shared asset changed or upload it every frame.
+            if materials
+                .get(handle)
+                .is_some_and(|material| material.emissive != emission)
+                && let Some(mut material) = materials.get_mut(handle)
+            {
+                material.emissive = emission;
+            }
+        }
+    }
     pub(super) fn materials(
         &mut self,
         materials: &mut Assets<StandardMaterial>,
@@ -131,6 +154,35 @@ mod tests {
         race::Simulation,
         roster::PlayerCount,
     };
+
+    #[test]
+    fn shared_lamp_faces_follow_day_and_night_without_replacing_materials() {
+        use bevy::color::LinearRgba;
+        let mut materials = Assets::<StandardMaterial>::default();
+        let mut assets = CarRenderAssets::default();
+        let surfaces = assets
+            .materials(&mut materials, RimStyle::default())
+            .surfaces;
+        let front = &surfaces[ModelSurface::FrontLight as usize];
+        let rear = &surfaces[ModelSurface::RearLight as usize];
+        let count = materials.len();
+        assert_eq!(materials.get(front).unwrap().emissive, LinearRgba::BLACK);
+        assert_eq!(materials.get(rear).unwrap().emissive, LinearRgba::BLACK);
+        assets.update_lights(&mut materials, true);
+        let front_glow = materials.get(front).unwrap().emissive;
+        let rear_glow = materials.get(rear).unwrap().emissive;
+        assert_ne!(front_glow, LinearRgba::BLACK);
+        assert_ne!(rear_glow, LinearRgba::BLACK);
+        assert_ne!(front_glow, rear_glow);
+        let another = assets
+            .materials(&mut materials, RimStyle::default())
+            .surfaces;
+        assert_eq!(surfaces, another);
+        assets.update_lights(&mut materials, false);
+        assert_eq!(materials.get(front).unwrap().emissive, LinearRgba::BLACK);
+        assert_eq!(materials.get(rear).unwrap().emissive, LinearRgba::BLACK);
+        assert_eq!(materials.len(), count);
+    }
 
     #[test]
     fn seven_cars_share_static_parts_but_keep_independent_damage_meshes() {

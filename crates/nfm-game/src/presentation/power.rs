@@ -9,6 +9,7 @@ pub(super) struct Reserve;
 enum Gauge {
     Power,
     Damage,
+    Reserve,
 }
 #[derive(Component)]
 pub(super) struct Fill(Gauge);
@@ -19,12 +20,15 @@ impl Gauge {
         match self {
             Self::Power => Color::srgb(0.25, 0.85, 1.0),
             Self::Damage => Color::srgb(1.0, 0.3, 0.2),
+            Self::Reserve => Color::srgb(1.0, 0.82, 0.2),
         }
     }
     fn label(self) -> &'static str {
         match self {
             Self::Power => "POWER",
             Self::Damage => "DAMAGE",
+            // xtGraphics announces full trick power as "Power To The MAX".
+            Self::Reserve => "POWER TO THE MAX",
         }
     }
 }
@@ -45,55 +49,63 @@ pub(super) fn spawn(commands: &mut Commands) {
             },
         ))
         .with_children(|parent| {
-            parent.spawn((
-                Reserve,
-                Text::new(""),
-                Visibility::Hidden,
-                TextColor(Color::srgb(1.0, 0.82, 0.2)),
-                TextFont {
-                    font_size: bevy::text::FontSize::Px(20.0),
-                    ..default()
-                },
-            ));
-            for gauge in [Gauge::Power, Gauge::Damage] {
-                parent.spawn((
-                    Label(gauge),
-                    Text::new(gauge.label()),
-                    TextColor(Color::WHITE),
-                    TextFont {
-                        font_size: bevy::text::FontSize::Px(18.0),
-                        ..default()
-                    },
-                ));
-                parent
-                    .spawn((
-                        Node {
-                            width: percent(100),
-                            height: px(10),
-                            ..default()
-                        },
-                        BackgroundColor(Color::srgba(0.02, 0.025, 0.04, 0.75)),
-                    ))
-                    .with_children(|bar| {
-                        bar.spawn((
-                            Fill(gauge),
-                            Node {
-                                height: percent(100),
-                                ..default()
-                            },
-                            BackgroundColor(gauge.color()),
-                        ));
-                    });
+            for gauge in [Gauge::Reserve, Gauge::Power, Gauge::Damage] {
+                spawn_gauge(parent, gauge);
             }
         });
+}
+
+fn spawn_gauge(parent: &mut ChildSpawnerCommands, gauge: Gauge) {
+    let mut row = parent.spawn(Node {
+        display: if matches!(gauge, Gauge::Reserve) {
+            Display::None
+        } else {
+            Display::Flex
+        },
+        flex_direction: FlexDirection::Column,
+        row_gap: px(4),
+        ..default()
+    });
+    if matches!(gauge, Gauge::Reserve) {
+        row.insert(Reserve);
+    }
+    row.with_children(|row| {
+        row.spawn((
+            Label(gauge),
+            Text::new(gauge.label()),
+            TextColor(Color::WHITE),
+            TextFont {
+                font_size: bevy::text::FontSize::Px(18.0),
+                ..default()
+            },
+        ));
+        row.spawn((
+            Node {
+                width: percent(100),
+                height: px(10),
+                ..default()
+            },
+            BackgroundColor(Color::srgba(0.02, 0.025, 0.04, 0.75)),
+        ))
+        .with_children(|bar| {
+            bar.spawn((
+                Fill(gauge),
+                Node {
+                    height: percent(100),
+                    ..default()
+                },
+                BackgroundColor(gauge.color()),
+            ));
+        });
+    });
 }
 
 pub(super) fn update(
     race: Res<Race>,
     camera: Res<CameraSettings>,
-    mut reserve: Query<(&mut Text, &mut Visibility), With<Reserve>>,
-    mut fills: Query<(&mut Node, &Fill)>,
-    mut labels: Query<(&mut Text, &Label), Without<Reserve>>,
+    mut reserve: Query<&mut Node, With<Reserve>>,
+    mut fills: Query<(&mut Node, &Fill), Without<Reserve>>,
+    mut labels: Query<(&mut Text, &Label)>,
 ) {
     let viewed = race.viewed_player(camera.spectated_player);
     let car = &race.current.cars[viewed];
@@ -101,9 +113,13 @@ pub(super) fn update(
     let damage = (car.physics.damage_magnitude() as f32
         / race.definition.cars()[viewed].maximum_damage() as f32)
         .clamp(0.0, 1.0);
+    let seconds = car.power_reserve_seconds();
+    // Java awards 100 or 200 reference updates of protection after a full-power trick.
+    let capacity_seconds = 200.0 / nfm_sim::race::LEGACY_UPDATES_PER_SECOND;
     let value = |gauge| match gauge {
         Gauge::Power => power,
         Gauge::Damage => damage,
+        Gauge::Reserve => (seconds / capacity_seconds).clamp(0.0, 1.0),
     };
     for (mut node, fill) in &mut fills {
         let width = percent(value(fill.0) * 100.0);
@@ -112,21 +128,19 @@ pub(super) fn update(
         }
     }
     for (mut text, label) in &mut labels {
-        text.set_if_neq(Text::new(format!(
-            "{}  {:.0}%",
-            label.0.label(),
-            value(label.0) * 100.0
-        )));
-    }
-    let seconds = car.power_reserve_seconds();
-    let active = seconds > 0.0 && !car.physics.is_destroyed() && !race.is_finished();
-    for (mut text, mut visibility) in &mut reserve {
-        visibility.set_if_neq(if active {
-            Visibility::Inherited
+        let caption = if matches!(label.0, Gauge::Reserve) {
+            format!("{}  {seconds:.1}s", label.0.label())
         } else {
-            Visibility::Hidden
-        });
-        text.set_if_neq(Text::new(format!("SUPERCHARGED  {seconds:.1}s")));
+            format!("{}  {:.0}%", label.0.label(), value(label.0) * 100.0)
+        };
+        text.set_if_neq(Text::new(caption));
+    }
+    let active = seconds > 0.0 && !car.physics.is_destroyed() && !race.is_finished();
+    let display = if active { Display::Flex } else { Display::None };
+    for mut row in &mut reserve {
+        if row.display != display {
+            row.display = display;
+        }
     }
 }
 
@@ -166,6 +180,7 @@ mod tests {
             let expected = match fill.0 {
                 Gauge::Power => 100.0,
                 Gauge::Damage => 50.0,
+                Gauge::Reserve => 0.0,
             };
             assert!((width - expected).abs() < 0.1);
         }
@@ -173,29 +188,33 @@ mod tests {
             .query_filtered::<Entity, With<Reserve>>()
             .single(&world)
             .unwrap();
-        assert_eq!(
-            *world.get::<Visibility>(reserve).unwrap(),
-            Visibility::Hidden
-        );
+        assert_eq!(world.get::<Node>(reserve).unwrap().display, Display::None);
         world.resource_mut::<Race>().current.cars[0].physics.xtpower = 200;
         world.run_system_once(update).unwrap();
-        assert_eq!(
-            *world.get::<Visibility>(reserve).unwrap(),
-            Visibility::Inherited
-        );
-        assert!(
+        assert_eq!(world.get::<Node>(reserve).unwrap().display, Display::Flex);
+        let caption = world
+            .query::<(&Text, &Label)>()
+            .iter(&world)
+            .find(|(_, label)| matches!(label.0, Gauge::Reserve))
+            .unwrap()
+            .0;
+        assert!(caption.starts_with("POWER TO THE MAX"));
+        let reserve_width = |world: &mut World| {
             world
-                .get::<Text>(reserve)
+                .query::<(&Node, &Fill)>()
+                .iter(world)
+                .find(|(_, fill)| matches!(fill.0, Gauge::Reserve))
                 .unwrap()
                 .0
-                .starts_with("SUPERCHARGED")
-        );
+                .width
+        };
+        assert_eq!(reserve_width(&mut world), percent(100));
+        world.resource_mut::<Race>().current.cars[0].physics.xtpower = 100;
+        world.run_system_once(update).unwrap();
+        assert_eq!(reserve_width(&mut world), percent(50));
         world.resource_mut::<Race>().current.cars[0].physics.xtpower = 0;
         world.run_system_once(update).unwrap();
-        assert_eq!(
-            *world.get::<Visibility>(reserve).unwrap(),
-            Visibility::Hidden
-        );
-        assert_eq!(world.query::<&Fill>().iter(&world).count(), 2);
+        assert_eq!(world.get::<Node>(reserve).unwrap().display, Display::None);
+        assert_eq!(world.query::<&Fill>().iter(&world).count(), 3);
     }
 }

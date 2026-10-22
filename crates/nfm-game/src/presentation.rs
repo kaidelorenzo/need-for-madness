@@ -372,9 +372,11 @@ fn spawn_camera(commands: &mut Commands, track: &Track, hdr: bool) -> Entity {
         IsDefaultUiCamera,
         bevy::camera::visibility::RenderLayers::default(),
         Msaa::Sample4,
-        // Apply the same photographic exposure in both paths. LDR clips only
-        // highlights outside its target range instead of changing all lighting.
+        // LDR applies the same display transform inside material shaders;
+        // HDR applies it after rendering to its floating-point target.
         Exposure::OVERCAST,
+        Tonemapping::AgX,
+        DebandDither::Enabled,
         // Sky-tinted fill keeps shadow detail visible at the outdoor exposure.
         AmbientLight {
             color: Color::srgb_u8(sky[0], sky[1], sky[2]),
@@ -388,12 +390,8 @@ fn spawn_camera(commands: &mut Commands, track: &Track, hdr: bool) -> Entity {
         Transform::from_xyz(-3.0, 6.0, -12.0).looking_at(Vec3::ZERO, Vec3::Y),
     ));
     if hdr {
-        camera.insert((
-            // Keep scene lighting in a floating-point target until the display transform.
-            Hdr,
-            Tonemapping::AgX,
-            DebandDither::Enabled,
-        ));
+        // Keep scene lighting in a floating-point target until the display transform.
+        camera.insert(Hdr);
     }
     camera.id()
 }
@@ -713,8 +711,8 @@ fn car_surface_materials(
     [
         materials.add(car_material()),
         materials.add(glass_material()),
-        materials.add(light_material(nfm_sim::model::LightChannel::Front)),
-        materials.add(light_material(nfm_sim::model::LightChannel::Rear)),
+        materials.add(light_material(nfm_sim::model::LightChannel::Front, false)),
+        materials.add(light_material(nfm_sim::model::LightChannel::Rear, false)),
     ]
 }
 
@@ -770,18 +768,13 @@ fn glass_material() -> StandardMaterial {
     }
 }
 
-fn light_material(channel: nfm_sim::model::LightChannel) -> StandardMaterial {
-    use bevy::color::LinearRgba;
-    let emissive = match channel {
-        nfm_sim::model::LightChannel::Rear => LinearRgba::rgb(4.0, 0.08, 0.04),
-        _ => LinearRgba::rgb(4.0, 3.6, 2.8),
-    };
+fn light_material(channel: nfm_sim::model::LightChannel, night: bool) -> StandardMaterial {
     StandardMaterial {
         base_color: Color::WHITE,
-        emissive,
+        emissive: lights::emission(channel, night),
         // Bevy's unlit path returns base_color directly and skips emissive.
-        // Keep lamps on the PBR path, with exposure-independent emission so
-        // their faces read as light sources in both HDR and LDR rendering.
+        // Night lighting enables exposure-independent emission. During the
+        // day the authored lens colors respond to ordinary scene lighting.
         emissive_exposure_weight: 0.0,
         unlit: false,
         // Real outward mesh offsets keep lamp faces clear of bodywork.
@@ -1818,7 +1811,7 @@ mod tests {
         let (hdr, exposure, tonemapping) = cameras.single(app.world()).unwrap();
         assert!(!hdr);
         assert!(exposure);
-        assert!(!tonemapping);
+        assert!(tonemapping);
     }
 
     #[test]
@@ -2033,10 +2026,10 @@ mod tests {
         assert_eq!(glass.base_color, Color::WHITE);
         assert_eq!(glass.alpha_mode, AlphaMode::Blend);
         assert!(glass.reflectance > 0.5);
-        let front = light_material(nfm_sim::model::LightChannel::Front);
-        let rear = light_material(nfm_sim::model::LightChannel::Rear);
-        assert_ne!(front.emissive, bevy::color::LinearRgba::BLACK);
-        assert_ne!(front.emissive, rear.emissive);
+        let front = light_material(nfm_sim::model::LightChannel::Front, false);
+        let rear = light_material(nfm_sim::model::LightChannel::Rear, false);
+        assert_eq!(front.emissive, bevy::color::LinearRgba::BLACK);
+        assert_eq!(front.emissive, rear.emissive);
         assert!(
             !front.unlit && !rear.unlit,
             "unlit shaders bypass emissive lighting"

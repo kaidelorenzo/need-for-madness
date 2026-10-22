@@ -9,6 +9,15 @@ use nfm_sim::{
 #[derive(Component)]
 pub(super) struct DrivingLight;
 
+pub(super) fn emission(channel: LightChannel, night: bool) -> bevy::color::LinearRgba {
+    use bevy::color::LinearRgba;
+    match (night, channel) {
+        (true, LightChannel::Front) => LinearRgba::rgb(4.0, 3.6, 2.8),
+        (true, LightChannel::Rear) => LinearRgba::rgb(4.0, 0.08, 0.04),
+        _ => LinearRgba::BLACK,
+    }
+}
+
 pub(super) fn spawn(car: &mut ChildSpawnerCommands, polygons: &[Polygon]) {
     if let Some(center) = center(polygons, LightChannel::Front) {
         car.spawn((
@@ -65,14 +74,17 @@ fn center(polygons: &[Polygon], channel: LightChannel) -> Option<Vec3> {
 /// Visibility inherits from the car, so loading placeholders and despawns also own the lights.
 pub(super) fn update(
     track: Option<Res<Track>>,
+    assets: Res<super::CarRenderAssets>,
+    mut materials: ResMut<Assets<StandardMaterial>>,
     camera: Query<&Transform, With<RaceCamera>>,
     cars: Query<&Transform, (With<CarVisual>, Without<RaceCamera>)>,
     mut lights: Query<(&ChildOf, &mut Visibility), With<DrivingLight>>,
 ) {
     let night = track.is_some_and(|track| track.atmosphere.lights_on);
+    assets.update_lights(&mut materials, night);
     let camera = camera.single().ok();
     for (parent, mut visibility) in &mut lights {
-        // Emissive lamp faces remain visible at any distance. Only nearby cars
+        // Nighttime emissive lamp faces remain visible at any distance. Only nearby cars
         // contribute dynamic lighting, keeping large rosters inexpensive.
         let nearby = camera
             .zip(cars.get(parent.parent()).ok())
@@ -98,6 +110,8 @@ mod tests {
         ))
         .unwrap();
         let mut world = World::new();
+        world.init_resource::<super::super::CarRenderAssets>();
+        world.init_resource::<Assets<StandardMaterial>>();
         let polygons = model.polygons().to_vec();
         world
             .run_system_once(move |mut commands: Commands| {

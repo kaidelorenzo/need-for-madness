@@ -118,7 +118,7 @@ Button labels and controls hints follow the last-used input: keyboard/mouse or
 controller. Idle stick drift does not switch hints. Both devices remain available.
 
 A graphical session and Vulkan-capable driver are required for the game.
-The race HUD shows power and damage bars, the supercharge timer, navigation,
+The race HUD shows power, damage, and full-power duration bars, navigation,
 position and lap. Landed stunts show their trick names, and brief announcements
 identify wasted opponents. Below 45 power, a grounded car receives a reminder to
 perform a stunt. FPS remains visible. Race results and final standings appear
@@ -396,9 +396,11 @@ its render layers hide world geometry while its UI pass shows the size warning.
 The scene retains 4x MSAA and native window resolution. Floating-point HDR
 lighting with AgX tonemapping is enabled by default; set
 `client.display.hdr = false` to use the faster LDR target while retaining PBR,
-shadows, fog, and MSAA. This controls the internal render target independently
+shadows, fog, MSAA, and AgX (applied in material shaders instead of a separate
+HDR postprocess pass). This controls the internal render target independently
 of whether the monitor supports HDR output.
-Immutable wheel geometry and car materials are shared across cars and previews.
+Wheel geometry and car materials are shared across cars and previews; lamp
+emission follows the stage's night flag.
 Each wheel uses a tire mesh and a combined cap/spoke mesh; enclosed hub geometry
 is omitted. Body meshes remain per car so damage and repair stay independent.
 Opaque static track geometry is baked into 64-meter material chunks, reducing
@@ -800,7 +802,7 @@ checklist. Linux validation does not establish mixed-platform determinism; the
 same replay tests must pass on each target platform before that claim can be
 made.
 
-## Navigation and supercharge HUD
+## Navigation and power HUD
 
 While your car is alive, `Tab` cycles **Route → Nearest car → Off**; the label
 beside the arrow shows the mode and key reminder. After you are wasted, Tab
@@ -824,8 +826,11 @@ Set the initial navigation mode locally:
 navigation = "checkpoint" # "opponent" or "off" also supported
 ```
 
-Stunt power awards activate a **SUPERCHARGED** seconds readout above the power
-and damage bars. It shows remaining protection against power decay and reads
+Stunt power awards activate a gold **POWER TO THE MAX** duration bar and seconds
+readout above the power and damage bars, using the original Java announcement.
+The bar's capacity is the maximum reserve awarded by a trick (200 reference
+updates, about 9.6 seconds); the shorter award fills half the bar.
+It shows remaining protection against power decay and reads
 the simulation's fractional reserve directly;
 when the original solver pauses that timer (for example at rest), the display
 pauses too. This is active reserve time rather than a wall-clock expiry.

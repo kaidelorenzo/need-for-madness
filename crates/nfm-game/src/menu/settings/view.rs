@@ -1,7 +1,6 @@
 use super::{Panel, Store, Values};
 use bevy::{
     camera::Hdr,
-    core_pipeline::tonemapping::{DebandDither, Tonemapping},
     prelude::*,
     window::{MonitorSelection, PrimaryWindow, WindowMode},
 };
@@ -102,13 +101,9 @@ pub(super) fn apply(
             continue;
         }
         if values.hdr {
-            commands
-                .entity(entity)
-                .insert((Hdr, Tonemapping::AgX, DebandDither::Enabled));
+            commands.entity(entity).insert(Hdr);
         } else {
-            commands
-                .entity(entity)
-                .remove::<(Hdr, Tonemapping, DebandDither)>();
+            commands.entity(entity).remove::<Hdr>();
         }
     }
 }

@@ -343,6 +343,7 @@ impl EventObserver {
         if let Some(old) = self.previous.as_ref().filter(|old| old.id == car.id) {
             if (car.progress.completed_laps, car.progress.next_checkpoint)
                 != (old.progress.completed_laps, old.progress.next_checkpoint)
+                && car.progress.finished_at.is_none()
             {
                 samples.push("checkpoint.wav");
             }
@@ -739,6 +740,19 @@ mod tests {
         assert_eq!(countdown_sample(Some("GO!")), Some("go.wav"));
         assert_eq!(countdown_sample(None), None);
     }
+    #[test]
+    fn checkpoint_voice_plays_for_laps_but_not_the_race_finish() {
+        let mut observer = EventObserver::default();
+        let mut car = car();
+        observer.observe(0, &car, 60);
+        car.progress.completed_laps += 1;
+        assert_eq!(observer.observe(1, &car, 60), ["checkpoint.wav"]);
+        car.progress.completed_laps += 1;
+        car.progress.finished_at = Some(2);
+        assert_eq!(observer.observe(2, &car, 60), [] as [&str; 0]);
+        assert_eq!(observer.observe(2, &car, 60), [] as [&str; 0]);
+    }
+
     #[test]
     fn confirmed_events_do_not_repeat_on_replay_or_duplicate_boundaries() {
         let mut observer = EventObserver::default();

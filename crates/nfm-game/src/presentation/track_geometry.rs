@@ -8,7 +8,7 @@ use super::{
     world_position,
 };
 use bevy::prelude::*;
-use nfm_sim::race::Track;
+use nfm_sim::{model::LightChannel, race::Track};
 
 pub(crate) struct TrackGeometry {
     meshes: Vec<Mesh>,
@@ -182,11 +182,12 @@ impl TrackGeometry {
             objects,
             ground,
         } = self;
+        let night = track.atmosphere.lights_on;
         let surface_materials = [
             materials.add(track_material()),
             materials.add(glass_material()),
-            materials.add(light_material(nfm_sim::model::LightChannel::Front)),
-            materials.add(light_material(nfm_sim::model::LightChannel::Rear)),
+            materials.add(light_material(LightChannel::Front, night)),
+            materials.add(light_material(LightChannel::Rear, night)),
         ];
         let checkpoint_art_material = materials.add(checkpoint_art_material());
         // One visibility owner keeps the menu's overview transition cheap and
