@@ -120,6 +120,8 @@ pub struct Mad {
     /// presentation-only, but it must observe the same random wheel-slip
     /// pulse rather than infer sounds from a persistent physics counter.
     pub skid_events: u32,
+    /// Source regy upright tire-impact cue; independent of body deformation.
+    pub tire_impact_events: u32,
     /// The source `n22` surface class for the most recent skid event.
     pub skid_surface: u8,
     pub pushed: bool,
@@ -179,6 +181,7 @@ impl Default for Mad {
             skid: 0,
             dcnt: 0,
             skid_events: 0,
+            tire_impact_events: 0,
             skid_surface: 0,
             pushed: false,
             loop_state: 0,

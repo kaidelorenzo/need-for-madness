@@ -3,8 +3,15 @@ use bevy::{
     audio::{ChannelCount, Decodable, SampleRate, Source},
     prelude::*,
 };
-use std::{sync::Arc, time::Duration};
+use std::{
+    sync::{
+        Arc,
+        atomic::{AtomicBool, Ordering},
+    },
+    time::Duration,
+};
 use xmrs::prelude::Module;
+use xmrsplayer::observer::{PlayerObserver, RowContext};
 use xmrsplayer::prelude::XmrsPlayer;
 const RATE: u32 = 44_100;
 const MAX_SAMPLES: usize = 44_100 * 2 * 600;
@@ -27,8 +34,34 @@ pub(super) struct TrackerAudio {
 pub(super) fn render(bytes: &[u8]) -> Result<TrackerAudio, Error> {
     let module = Module::load_mod(bytes).map_err(|e| Error::Module(e.to_string()))?;
     let mut player = XmrsPlayer::new(&module, RATE, 0);
-    player.set_max_loop_count(1);
-    let samples: Vec<_> = player.take(MAX_SAMPLES + 1).collect();
+    // xmrsplayer's per-coordinate loop limit treats MOD pattern-delay repeats
+    // as song restarts (stage 4 stops on its delayed row 27). The importer's
+    // resolved timeline already includes these intentional rows. Observe one
+    // complete timeline pass, leaving tracker timing and playback to the library.
+    let rows = module
+        .timeline_map
+        .entries
+        .iter()
+        .filter(|row| row.song == 0)
+        .count();
+    if rows == 0 {
+        return Err(Error::Duration);
+    }
+    let ended = Arc::new(AtomicBool::new(false));
+    player.add_observer(Box::new(SongPass {
+        remaining: rows,
+        ended: ended.clone(),
+    }));
+    let mut samples = Vec::new();
+    while let Some((left, right)) = player.sample(true) {
+        if ended.load(Ordering::Relaxed) {
+            break;
+        }
+        samples.extend([left, right]);
+        if samples.len() > MAX_SAMPLES {
+            return Err(Error::Duration);
+        }
+    }
     if samples.is_empty() || samples.len() > MAX_SAMPLES || !samples.len().is_multiple_of(2) {
         return Err(Error::Duration);
     }
@@ -39,6 +72,20 @@ pub(super) fn render(bytes: &[u8]) -> Result<TrackerAudio, Error> {
         channels: ChannelCount::new(2).expect("stereo"),
         sample_rate: SampleRate::new(RATE).expect("positive sample rate"),
     })
+}
+
+struct SongPass {
+    remaining: usize,
+    ended: Arc<AtomicBool>,
+}
+impl PlayerObserver for SongPass {
+    fn on_row(&mut self, _row: &RowContext<'_>) {
+        if self.remaining == 0 {
+            self.ended.store(true, Ordering::Relaxed);
+        } else {
+            self.remaining -= 1;
+        }
+    }
 }
 /// Decode recordings at their native rate; the audio mixer handles playback resampling.
 /// Quantization clamps decoder samples to i16; the mixer converts back to f32.
@@ -144,11 +191,9 @@ mod tests {
     #[test]
     fn every_original_module_renders_audible_samples() {
         for (index, bytes) in super::super::bundled::TRACKS.iter().enumerate() {
-            let module = Module::load_mod(bytes).unwrap();
-            let samples: Vec<_> = XmrsPlayer::new(&module, RATE, 0)
-                .take(RATE as usize * 4)
-                .collect();
-            assert_eq!(samples.len(), RATE as usize * 4, "stage {}", index + 1);
+            let audio = render(bytes).unwrap();
+            let samples = &audio.samples;
+            assert!(samples.len() > RATE as usize * 4, "stage {}", index + 1);
             assert!(
                 samples.iter().any(|&sample| sample.abs_diff(0) > 32),
                 "stage {} is silent",
@@ -156,6 +201,16 @@ mod tests {
             );
         }
     }
+    #[test]
+    fn stage_four_renders_the_song_beyond_its_opening_pattern() {
+        let bytes = super::super::bundled::TRACKS[3];
+        let audio = render(bytes).unwrap();
+        assert!(
+            audio.samples.len() > RATE as usize * 2 * 60,
+            "stage 4 was truncated to an opening fragment"
+        );
+    }
+
     #[test]
     fn a_complete_song_loops_without_copying_or_restarting_on_simulation_ticks() {
         let audio = render(super::super::bundled::TRACKS[0]).unwrap();

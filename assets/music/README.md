@@ -2,6 +2,11 @@
 
 Extracted unchanged from the pinned reference’s `OBJ/music/stageN.zip`.
 
+Playback renders one complete resolved tracker timeline before looping the PCM.
+Intentional pattern delays are part of the song, not loop boundaries; using the
+player's per-row loop-count limit truncated stage 4 to its opening three seconds.
+Regression tests decode every bundled stage through the production renderer.
+
 | Stage | Archive entry | SHA-256 |
 | --- | --- | --- |
 | 1 | `stage1.mod` | `5d5f54202444411c151c84856f8945bbbefaec3242426aef2b76a54a3b985168` |

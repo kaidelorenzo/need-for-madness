@@ -75,6 +75,11 @@ impl Mad {
         let roll = normalize(body.xy);
         let n4 = orientation(pitch);
         let n5 = orientation(roll);
+        // Java calls xtGraphics.crash(force, 1) here for upright tire impacts,
+        // even when the following deformation branch produces no damage.
+        if n5 * n4 == 1 {
+            self.tire_impact_events = self.tire_impact_events.wrapping_add(1);
+        }
         if n5 * n4 == 0 || self.mtouch {
             for polygon in std::sync::Arc::make_mut(&mut body.polygons) {
                 for vertex in &mut polygon.vertices {
@@ -225,6 +230,42 @@ mod tests {
                 .map(|s| s.parse::<i32>().unwrap())
                 .collect::<Vec<_>>();
             assert_eq!(actual, expected, "geometry at step {step}");
+        }
+    }
+}
+
+#[cfg(test)]
+mod tire_tests {
+    use super::*;
+    use crate::{definition::RaceDefinition, race::Simulation, roster::PlayerCount};
+
+    #[test]
+    fn source_upright_impact_cue_does_not_require_body_damage() {
+        let definition = RaceDefinition::practice(PlayerCount::new(1).unwrap());
+        let snapshot = Simulation::from_definition(&definition).snapshot();
+        for (roll, pitch, expected) in [
+            (0.0, 0.0, 1),
+            (180.0, 180.0, 1),
+            (0.0, 45.0, 0),
+            (180.0, 0.0, 0),
+        ] {
+            let mut body = snapshot.cars[0].body.clone();
+            let mut physics = snapshot.cars[0].physics.clone();
+            body.xy = roll;
+            body.zy = pitch;
+            physics.mtouch = false;
+            let mut random = PhysicsRandom::default();
+            physics.regy(
+                0,
+                300.0,
+                &mut body,
+                definition.cars()[0].spec(),
+                &mut random,
+            );
+            assert_eq!(physics.tire_impact_events, expected);
+            if expected == 1 {
+                assert_eq!(physics.hitmag, 0);
+            }
         }
     }
 }

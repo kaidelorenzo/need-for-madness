@@ -2,7 +2,10 @@
 
 Extracted unchanged from `OBJ/data/sounds.zip` in the [pinned multiplayer reference](https://github.com/catb0t/need-for-madness-source/tree/f0874f99c6630085da1d57a51874f68a712a8908). See [attribution](../../NOTICE.md).
 
-All samples are bundled; the current presentation uses local engine/rev banks, air, skid, collision, checkpoint, repair, power-up, and destruction samples. Countdown samples are retained for a future countdown phase.
+All samples are bundled; the current presentation uses local engine/rev banks, air, skid, collision, checkpoint, repair, power-up, and destruction samples. Countdown voices are played during race startup. Upright vertical impacts use
+`tires.wav` even without body damage, following `Mad.regy` / `xtGraphics.crash`.
+Full-power tricks use the ordinary `powerup.wav` reward; maximum power also
+selects Java's higher engine-rev loops.
 
 | Sample | SHA-256 |
 | --- | --- |

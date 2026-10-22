@@ -132,14 +132,19 @@ fn crash_sample(damage: i32, variant: u8) -> &'static str {
     }
 }
 
-fn loop_samples(car: &CarSnapshot, bank: u8, max_speed: f32) -> [Option<String>; 2] {
+fn loop_samples(car: &CarSnapshot, bank: u8, switches: [f32; 3]) -> [Option<String>; 2] {
     if car.physics.dest || car.progress.eliminated_at.is_some() {
         return [None, None];
     }
     let speed = car.physics.speed.abs();
+    let max_speed = switches[2];
     // Five original rev samples; normalize by the selected car's top gear threshold.
     let rev = if speed < 1.0 {
         0
+    } else if car.physics.power >= 98.0 && car.physics.mtouch && !car.physics.capsized {
+        // xtGraphics.playsounds selects sparkeng(2/3) at full power;
+        // sparkeng increments that index before selecting the original loop.
+        3 + usize::from(speed > switches[1])
     } else if speed < max_speed * 0.25 {
         1
     } else if speed < max_speed * 0.5 {
@@ -272,8 +277,14 @@ fn desired_loops(
     let mut desired = Vec::new();
     for (index, car) in race.current.cars.iter().enumerate() {
         #[allow(clippy::cast_precision_loss)]
-        let max_speed = race.definition.cars().get(index)?.spec().swits[2] as f32;
-        let samples = loop_samples(car, engine_bank(names, index), max_speed);
+        let switches = race
+            .definition
+            .cars()
+            .get(index)?
+            .spec()
+            .swits
+            .map(|v| v as f32);
+        let samples = loop_samples(car, engine_bank(names, index), switches);
         let position = audio_position(car);
         if index == local {
             for (layer, sample) in [Layer::Engine, Layer::Surface].into_iter().zip(samples) {
@@ -367,8 +378,15 @@ impl EventObserver {
             if car.physics.dest && !old.physics.dest {
                 samples.push("firewasted.wav");
             }
+            if car.physics.tire_impact_events != old.physics.tire_impact_events
+                && frame >= self.crash_ready_at
+            {
+                samples.push("tires.wav");
+                self.crash_ready_at = frame.saturating_add(java_updates(3, hz));
+            }
             let damage = car.physics.hitmag.saturating_sub(old.physics.hitmag);
             if damage > 0
+                && frame >= self.crash_ready_at
                 && self
                     .last_impact
                     .is_none_or(|last| frame.saturating_sub(last) >= (hz / 10).max(1))
@@ -915,19 +933,61 @@ mod tests {
         assert_eq!(observer.observe_opponents(2, &cars, 0, 120), []);
     }
     #[test]
+    fn clean_tire_impacts_play_without_damage_and_respect_the_source_cooldown() {
+        for hz in [21, 120] {
+            let mut observer = EventObserver::default();
+            let mut car = car();
+            observer.observe(0, &car, hz);
+            car.physics.tire_impact_events += 4;
+            assert_eq!(observer.observe(1, &car, hz), ["tires.wav"]);
+            assert_eq!(car.physics.hitmag, 0);
+            assert_eq!(observer.observe(1, &car, hz), [] as [&str; 0]);
+            car.physics.tire_impact_events += 1;
+            assert_eq!(observer.observe(2, &car, hz), [] as [&str; 0]);
+            car.physics.tire_impact_events += 1;
+            assert_eq!(
+                observer.observe(1 + java_updates(3, hz), &car, hz),
+                ["tires.wav"]
+            );
+        }
+    }
+
+    #[test]
+    fn full_power_uses_the_original_high_rev_engine_loops() {
+        let mut car = car();
+        car.physics.mtouch = true;
+        car.physics.power = 97.0;
+        car.physics.speed = 20.0;
+        assert_eq!(
+            loop_samples(&car, 3, [50.0, 100.0, 200.0])[0],
+            Some("31.wav".into())
+        );
+        car.physics.power = 98.0;
+        assert_eq!(
+            loop_samples(&car, 3, [50.0, 100.0, 200.0])[0],
+            Some("33.wav".into())
+        );
+        car.physics.speed = 150.0;
+        assert_eq!(
+            loop_samples(&car, 3, [50.0, 100.0, 200.0])[0],
+            Some("34.wav".into())
+        );
+    }
+
+    #[test]
     fn continuous_layers_follow_state_and_stop_at_destruction() {
         let mut car = car();
         car.physics.speed = 150.0;
         car.physics.wtouch = false;
         assert_eq!(
-            loop_samples(&car, 3, 200.0),
+            loop_samples(&car, 3, [50.0, 100.0, 200.0]),
             [Some("34.wav".into()), Some("air0.wav".into())]
         );
         car.physics.wtouch = true;
         car.physics.skid = 2;
-        assert_eq!(loop_samples(&car, 3, 200.0)[1], None);
+        assert_eq!(loop_samples(&car, 3, [50.0, 100.0, 200.0])[1], None);
         car.physics.dest = true;
-        assert_eq!(loop_samples(&car, 3, 200.0), [None, None]);
+        assert_eq!(loop_samples(&car, 3, [50.0, 100.0, 200.0]), [None, None]);
         assert_eq!(engine_bank(&["masheen".into()], 5), 4);
         assert_eq!(engine_bank(&["custom.rad".into()], 0), 0);
     }
