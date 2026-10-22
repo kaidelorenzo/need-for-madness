@@ -1,5 +1,9 @@
 # Ramp speed investigation
 
+Historical investigation: measurements and proposed next steps belong to the
+revisions recorded below. Use the [current testing and playtesting workflow](physics-testing.md)
+to decide what to investigate; cross-rate agreement is not an acceptance target.
+
 Status: cross-rate equivalence unresolved. Geometric ramp/wall alignment has
 now been removed; every contact kind uses Java compression alignment. The pitched-speed reconstruction introduced in `c09a4bb`
 was reverted because it changed the physical rule rather than establishing a

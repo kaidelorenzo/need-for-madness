@@ -1,5 +1,9 @@
 # Physics and racer AI review — 2026-10-21
 
+Historical investigation: measurements and proposed next steps belong to the
+revisions recorded below. Use the [current testing and playtesting workflow](physics-testing.md)
+to decide what to investigate; cross-rate agreement is not an acceptance target.
+
 Reviewed production baseline: `b631226`, network protocol 43. This investigation
 changes no physics, AI presets, gameplay thresholds, or recorded trajectories.
 Java's multiplayer behavior remains the reference; a matching landing distance

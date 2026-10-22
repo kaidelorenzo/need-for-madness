@@ -2,7 +2,7 @@
 use super::*;
 use crate::{definition::RaceDefinition, legacy_physics::TORNADO};
 
-fn stage_26() -> Track {
+pub(super) fn stage_26() -> Track {
     let root = std::path::Path::new(env!("CARGO_MANIFEST_DIR")).join("../../assets/models");
     let mut models = std::collections::BTreeMap::new();
     Track::parse_stage(include_str!("../../../../assets/stages/26.txt"), |id| {
@@ -35,7 +35,7 @@ fn approach(definition: &RaceDefinition) -> Simulation {
     sim
 }
 
-fn launch(definition: &RaceDefinition) -> Snapshot {
+pub(super) fn launch(definition: &RaceDefinition) -> Snapshot {
     let mut sim = approach(definition);
     for _ in 0..definition.tick_hz() * 5 {
         sim.step([Input::from_bits(Input::UP).unwrap()]);
@@ -119,7 +119,7 @@ fn stage_26_full_speed_trick_jumps_clear_the_ramp_and_land() {
     }
 }
 
-fn flight(definition: &RaceDefinition, launch: &Snapshot) -> (f32, f32, f32) {
+pub(super) fn flight(definition: &RaceDefinition, launch: &Snapshot) -> (f32, f32, f32) {
     let mut sim = Simulation::from_definition(definition);
     sim.restore(launch);
     let hz = definition.tick_hz();
@@ -140,39 +140,6 @@ fn flight(definition: &RaceDefinition, launch: &Snapshot) -> (f32, f32, f32) {
         }
     }
     panic!("{hz} Hz jump did not land");
-}
-
-#[test]
-fn stage_26_trick_flight_from_the_same_full_speed_launch_stays_close_across_rates() {
-    let definition = RaceDefinition::new(stage_26(), vec![CarDefinition::tornado()], 0)
-        .unwrap()
-        .with_tick_hz(20)
-        .unwrap();
-    let launch = launch(&definition);
-    let (reference_time, reference_range, reference_pitch) = flight(&definition, &launch);
-    for hz in [30, 59, 60, 120, 144, 240] {
-        let definition = definition.clone().with_tick_hz(hz).unwrap();
-        let (time, range, pitch) = flight(&definition, &launch);
-        assert!(
-            (pitch - reference_pitch).abs() < 0.5,
-            "{hz} Hz pitch: {pitch}, 20 Hz: {reference_pitch}"
-        );
-        // First contact is sampled on ticks. One 20-Hz interval is the
-        // unavoidable measurement uncertainty of the reference landing.
-        assert!(
-            (time - reference_time).abs() <= 0.05,
-            "{hz} Hz landing time: {time}, 20 Hz: {reference_time}"
-        );
-        // Landing is sampled on ticks: allow one coarse reference tick of
-        // forward travel in addition to the 1% integration-error allowance.
-        let sampled_travel = launch.cars[0].physics.scz.iter().sum::<f32>().abs() / 4.0
-            * super::LEGACY_UPDATES_PER_SECOND
-            / 20.0;
-        assert!(
-            (range - reference_range).abs() < reference_range * 0.01 + sampled_travel,
-            "{hz} Hz range: {range}, 20 Hz: {reference_range}"
-        );
-    }
 }
 
 #[test]

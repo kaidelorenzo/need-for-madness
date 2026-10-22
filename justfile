@@ -1,4 +1,4 @@
-# Run directly into the race. No menus.
+# Open the menu, or launch a race directly when a config is supplied.
 run config="":
     cargo run --locked -p nfm-game -- {{ if config == "" { "" } else { quote(config) } }}
 
@@ -27,3 +27,13 @@ oracle:
 # Refresh compatible resolutions. Pinned manifest/toolchain upgrades need review.
 update:
     cargo update
+
+# Physics regression checks, including checked-in Java fixtures and real assets.
+physics-check:
+    cargo test --locked -p nfm-sim --all-features --quiet
+    cargo test --locked -p nfm-content --test loading --quiet
+
+# Optional measurements. A different endpoint across rates is not a test failure.
+# Pass an exact report/module name for an existing contact or rough-road investigation.
+physics-report filter="rate_reports":
+    cargo test --locked -p nfm-sim --all-features --lib {{quote(filter)}} -- --ignored --nocapture --test-threads=1

@@ -378,46 +378,6 @@ fn fixed_speed_ramp_driving_takes_off_across_tick_rates() {
 }
 
 #[test]
-fn ordinary_pitched_flight_scales_source_reconstruction_drift() {
-    let mut positions = Vec::new();
-    for hz in [20, 120] {
-        let mut sim = simulation(hz);
-        let car = sim.entities[0];
-        {
-            let mut body = sim
-                .world
-                .get_mut::<crate::components::VehicleBody>(car)
-                .unwrap();
-            body.y = -12_000.0;
-        }
-        {
-            let mut physics = sim
-                .world
-                .get_mut::<crate::components::VehiclePhysics>(car)
-                .unwrap();
-            physics.pzy = -20.0;
-            physics.scy = [-100.0; 4];
-            physics.scz = [180.0; 4];
-        }
-        for _ in 0..hz {
-            sim.step([Input::NEUTRAL]);
-        }
-        let car = &sim.snapshot().cars[0];
-        assert_eq!(car.physics.loop_state, 0);
-        positions.push([car.body.x, car.body.y, car.body.z]);
-    }
-    let [source_rate, high_rate] = positions.as_slice() else {
-        unreachable!()
-    };
-    let error = high_rate
-        .iter()
-        .zip(source_rate)
-        .map(|(high, source)| (high - source).abs())
-        .fold(0.0_f32, f32::max);
-    assert!(error < 10.0, "one-second flight diverged by {error}");
-}
-
-#[test]
 fn source_rate_rear_landing_preserves_java_gravity_order() {
     let mut body = body();
     body.y = 40.0;

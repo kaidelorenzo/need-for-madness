@@ -1,5 +1,9 @@
 # Physics reference and fidelity
 
+For the current development process and commands, start with
+[physics testing and playtesting](physics-testing.md). Cross-rate measurements
+are diagnostic observations, not targets for tuning constants.
+
 See the [systematic physics audit](physics-audit.md) for a routine map,
 judgments on each deviation, fixes and measured unresolved cases. The
 [physics and AI follow-up](physics-ai-review.md) records current research and
@@ -195,32 +199,28 @@ initializing the race delay near 47 ms. The modern engine uses that stable targe
 and does not reproduce the old wall-clock feedback loop.
 
 This is an adaptation of the original discrete solver, not a claim that different
-integration rates produce identical trajectories. Equal-time tests exercise 20,
-30, 59, 60, 120, 144 and 240 Hz. They bound normal driving, handbrake handling,
-braking, gravity, steering, wall escape and impact damage while preserving exact
-single-update Java fixtures. Airborne stunt and rollback tests cover the same mix of
-multiple and non-multiple rates.
+integration rates produce identical trajectories. Configured-rate tests exercise
+20, 21, 30, 59, 60, 120, 144 and 240 Hz. They check concrete rules and regressions:
+flat-ground support, finite driving/braking, elapsed timers, contact resolution,
+wall damage and escape, landing recovery, and deterministic replay/rollback.
+The exact single-update Java fixtures remain separate.
 
-Stage 26 has a focused Tornado Shark test at full speed/power: a real 20-Hz
-ramp launch is restored into simulations at 30, 59, 60, 120, 144 and 240 Hz,
-then each holds Up in trick mode until landing. It bounds one-second pitch
-within half a degree, flight time within one 20-Hz tick, and range within 1%
-plus one coarse tick's forward travel to account for first-contact sampling.
-Sharing the launch deliberately isolates airborne integration. A separate test
-starts Tornado Shark at full power and speed at z=16,000, approaches the ramp
-independently at each rate, and holds Up with trick control either immediately
-at takeoff or after z=25,000 until landing. This test records per-rate handling
-rather than promising cross-rate equivalence. With Java's partial-support speed
-reconciliation and compression alignment retained, these configured-rate
-recordings still differ substantially: approach-to-landing travel at 120 Hz is
-about 5.9% greater than at 20 Hz, and the tested rate range spans about 30% from
-minimum to maximum. These are recorded observations, not parity qualifications.
-A GGRS test replays that real approach and
-jump at 20 and 120 Hz and compares the full state every tick. A one-second forward-flip
-test keeps vertical error within one centimetre and bounds total origin drift
-by one coarser tick of Java's inversion-dependent anchor offset. It also compares
-60/120 and 120/240 Hz, tightening the sampling budget as the tick shrinks. Exact
-path-partition equality is not a gameplay requirement.
+Stage 26 has a focused Tornado Shark scenario at full speed/power. Independent
+approaches must clear the ramp and land within the scenario's eight-second
+window. A GGRS test replays the approach and jump at 20 and 120 Hz and compares
+full state at each tick within each rate. These are completion and rollback
+checks, not cross-rate trajectory matching.
+
+The optional `just physics-report` restores a real 21-Hz launch into simulations
+at other supported rates and prints flight time, range and one-second pitch.
+Sharing the launch isolates airborne integration; it does not prove equivalent
+ramp takeoff. Previous pitch, range, steering and wall-damage percentage budgets
+are no longer pass/fail targets. Historical measurements remain in the linked
+investigation notes. See [the testing workflow](physics-testing.md).
+
+A separate forward-flip reconstruction regression bounds origin drift using the
+coarser tick's inversion-dependent anchor offset. Such checks should explain a
+specific rule's expected time semantics; they do not qualify overall handling.
 A near-source-step regression checks Java compression alignment on both tracker
 rotation axes, including partial support. These qualify the tested cases, not
 complete-race or all-car equivalence to Java.

@@ -725,6 +725,11 @@ and release builds when checking cross-platform behavior.
 
 ## Development
 
+For physics work, use the [physics testing and playtesting workflow](docs/physics-testing.md).
+`just physics-check` runs regressions and checked-in source fixtures;
+`just physics-report` prints optional cross-rate observations without endpoint
+matching budgets. Handling changes should start with a concrete playtesting problem.
+
 Development builds optimize workspace code at level 1 and dependencies at level 2,
 so ordinary `cargo run` is suitable for interactive development. For performance
 comparisons, use `cargo run --locked --release -p nfm-game`; the FPS counter measures

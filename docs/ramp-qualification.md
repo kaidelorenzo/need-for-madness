@@ -1,5 +1,9 @@
 # Qualifying ramp timestep changes
 
+Historical investigation: measurements and proposed next steps belong to the
+revisions recorded below. Use the [current testing and playtesting workflow](physics-testing.md)
+to decide what to investigate; cross-rate agreement is not an acceptance target.
+
 The initial screen below compared eight candidate conversions against the
 restored Java-alignment baseline using complete jumps. No candidate was enabled
 in production. That screen was too broad to decide whether each component was
