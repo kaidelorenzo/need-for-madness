@@ -2,7 +2,7 @@
 mod combat;
 mod personalities;
 use crate::model::ModelError;
-pub use combat::{Ambush, AmbushSite, Combat, CombatTactic, RouteGap, TargetRule};
+pub use combat::{Ambush, AmbushSite, Combat, CombatTactic, RouteGap, TargetGroup, TargetRule};
 use serde::{Deserialize, Serialize};
 
 #[derive(Clone, Debug, PartialEq, Eq, Serialize)]
@@ -27,6 +27,7 @@ enum Preset {
     Aggressive,
     Hunter,
     Ambusher,
+    FocusedRacer,
 }
 impl<'de> Deserialize<'de> for Profile {
     fn deserialize<D: serde::Deserializer<'de>>(deserializer: D) -> Result<Self, D::Error> {
@@ -46,6 +47,7 @@ impl<'de> Deserialize<'de> for Profile {
             Preset::Aggressive => Self::advanced_aggressor(),
             Preset::Hunter => Self::advanced_hunter(),
             Preset::Ambusher => Self::advanced_ambusher(),
+            Preset::FocusedRacer => Self::focused_racer(),
         };
         if let Some(goals) = settings.goals {
             profile.goals = goals;
@@ -334,7 +336,7 @@ impl Profile {
                             AmbushSite::RouteAhead { distance, offset } => {
                                 (1000..=15000).contains(&distance) && offset.unsigned_abs() <= 2000
                             }
-                            AmbushSite::Position { .. } => true,
+                            AmbushSite::Position { .. } | AmbushSite::Track => true,
                         }
                 }
             })

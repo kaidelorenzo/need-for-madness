@@ -193,7 +193,9 @@ controllers. Profiles can differ per bot; see
 and player-focused blocker. AI uses ordinary inputs; the physics port is unchanged.
 `preset = "hunter"` and `preset = "ambusher"` add opportunity-based pursuit and
 approach/wait/intercept tactics; try [the hunters setup](examples/races/hunters.toml).
-Campaigns assign these personalities to EL KING and M A S H E E N.
+Track sidecars assign roles independently of car models and share ambush spots.
+`preset = "focused_racer"` prioritizes racing, power and clean landings; advanced
+aggressors prefer human opponents across all multiplayer human slots.
 
 ## Content and selection
 

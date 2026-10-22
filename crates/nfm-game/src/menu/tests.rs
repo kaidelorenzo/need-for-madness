@@ -87,7 +87,10 @@ fn assert_mixed_ai(profiles: &[nfm_sim::ai::config::Profile]) {
         profiles
             .iter()
             .all(|profile| *profile == Profile::advanced_racer()
-                || *profile == Profile::advanced_aggressor())
+                || *profile == Profile::advanced_aggressor()
+                || *profile == Profile::focused_racer()
+                || *profile == Profile::advanced_hunter()
+                || *profile == Profile::advanced_ambusher())
     );
 }
 fn assert_view(app: &App, camera: Entity, expected: Transform) {
@@ -133,7 +136,8 @@ fn choices_wrap_independently_and_launch_with_six_distinct_original_color_oppone
     else {
         panic!("offline default");
     };
-    let options = selection.options(&race);
+    let mut options = selection.options(&race);
+    opponents::finalize(&mut options).unwrap();
     assert_eq!(options.cars[0], CAR_NAMES[15]);
     assert_eq!(options.bots, 6);
     assert_eq!(options.cars.len(), 7);

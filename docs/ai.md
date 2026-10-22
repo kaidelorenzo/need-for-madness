@@ -27,12 +27,14 @@ on every track. None opens game UDP sockets. Online hosts distribute exactly
 the same AI profiles; clients do not configure their own versions of the bots.
 Humans and bots together must fit 256 cars.
 
-Menu-launched races randomly mix `Profile::advanced_racer()` and
-`Profile::advanced_aggressor()` when `race.ai` is omitted. Both roles share
+When `race.ai` is omitted, menu-launched races use the track sidecar's encounter
+roles, shuffled onto the selected bot cars. Tracks without role annotations
+randomly mix `Profile::advanced_racer()` and `Profile::advanced_aggressor()`.
+Both roles share
 full-throttle driving, bend anticipation, recovery, repair seeking and stunt
 controllers. Aggressors additionally intercept nearby opponents, returning to
-the route between pursuits or when no suitable target is available. With at
-least two bots, the lineup always includes both roles. The roles are shuffled
+the route between pursuits or when no suitable target is available. Unannotated
+tracks include both roles when there are at least two bots. Assignments are finalized
 once before launch, included in the host's shared configuration, and preserved
 on restart. This randomness is outside the deterministic simulation.
 
@@ -73,9 +75,16 @@ intentionally stop a car.
 interception budget. It hunts while no more than 1500 cm ahead of its target,
 then returns to racing between commitments. `preset = "ambusher"` first tries
 to set up ahead of an approaching opponent, otherwise using the hunter/racer
-stack. Both keep repairs and power-seeking stunts. Campaign presets assign
-these personalities to EL KING and M A S H E E N respectively and focus them on
-the human. Any car can use either preset; the policies contain no model IDs.
+stack. Both keep repairs and power-seeking stunts. These personalities work
+with any car. Encounter role lists live in track metadata; campaign code does
+not choose AI behavior by car model or stage-specific Rust branches.
+
+`preset = "focused_racer"` is a race specialist with the same full-throttle
+steering, repair and airborne navigation skills. It replenishes power earlier
+(`reserve_below_ms = 3000`), allows one maneuver per jump and reserves 500 ms for
+landing. It has no combat or ambush goals. This prioritizes clean flight and
+power maintenance over extra trick chaining; improved lap times remain a
+playtesting question. Stage 26 and several other track sidecars include this role.
 
 Select these skills without repeating their settings:
 
@@ -186,7 +195,11 @@ Opportunity ranks reachable constant-velocity interceptions by arrival time and
 a heading-change penalty. This assumes immediate top speed; it is an optimistic
 ranking estimate, not a vehicle rollout. Equal scores choose the
 lowest roster slot. Set `target_player` to restrict attacks to a specific slot
-(slot 0 is the human in the offline challenge). Finished, eliminated and
+(slot 0 is the human in the offline challenge). `target_group = "humans"`
+restricts eligibility to local/remote human-controlled slots. `"prefer_humans"`
+ranks eligible humans before bots, falling back to bots when no human qualifies;
+`"any"` is unrestricted. Advanced combat/ambush presets prefer humans, including
+all human slots in multiplayer. Finished, eliminated and
 destroyed targets are excluded, as are opponents on substantially different
 levels. Target commitment avoids switching every tick.
 
@@ -233,9 +246,10 @@ planners can override an attack when a wall blocks the local path.
 interception, commitment, progress timeout and cooldown use the same modules.
 It requires a reachable setup opportunity before taking priority over racing.
 
-The default site is `{ kind = "route_ahead", distance = 6000, offset = 500 }`:
-look ahead along the victim's checkpoint-bounded route and offset to its right
-in canonical centimetres. `{ kind = "position", position = [x, y, z] }` selects
+The default site is `{ kind = "track" }`: select a feasible track-authored ambush
+spot, considering the chosen victim's approach. An unannotated track uses
+`{ kind = "route_ahead", distance = 6000, offset = 500 }`: look ahead along the
+victim's checkpoint-bounded route and offset to its right in canonical centimetres. `{ kind = "position", position = [x, y, z] }` selects
 an authored spot instead. Support queries resolve the local road height;
 spots behind a direct wall or on a substantially different level are rejected.
 Route projections retain their segment index, so other-car lookahead needs no
@@ -252,7 +266,22 @@ Timeouts, lost targets and resource limits release the ambush into cooldown.
 This is local setup and interception. It does not search a road graph, predict
 collisions, guarantee a successful attack or reproduce Java's scripted stage-26
 sequence. Custom encounters can supply positions and conditions without changing
-the controller or physics.
+the controller or physics. Track sidecars use the same schema for bundled/custom
+content:
+
+```toml
+music = 26
+[ai]
+roles = ["ambusher", "focused_racer", "racer", "hunter"]
+ambush_spots = [[-14000, 0, -48000], [-5600, 0, -8000]]
+```
+
+Roles repeat to fill the configured bot count; campaign presets retain encounter
+order, while random/menu lobbies shuffle assignments. Explicit `race.ai` overrides
+the role list. Spots describe road elevation in canonical centimetres and are
+shared by all ambushers, independent of their models. At most 16 roles and 64 spots
+are accepted. Spots are part of content agreement; finalized profiles and sidecars
+travel through the existing lobby content transfer.
 
 ## Controllers
 
@@ -445,7 +474,7 @@ are rebuilt after restores. GGRS transports only human inputs; peers recompute
 bot decisions on prediction and replay. AI reads no wall clock and consumes no
 physics RNG. Integer-only typed Postcard configuration is BLAKE3-fingerprinted;
 profile order, planner order/settings and implementation version are agreed
-before racing. This implementation is AI driver v12 / network protocol 48.
+before racing. This implementation is AI driver v13 / network protocol 49.
 
 ## Verification and remaining work
 
@@ -464,6 +493,9 @@ Tests execute real vehicle motion and race rules, including:
   and early abandonment of blocked chases.
 - Authored and computed ambush sites, intentional waiting without creep or stuck
   recovery, actual attack damage and timeout release, with exact replay at 21/120 Hz.
+- Multiple-human target preferences with AI fallback/strict filtering, shared
+  spots used with Tornado Shark/La Vita Crab/M A S H E E N geometry and handling,
+  and custom encounter metadata preserved through content transfer.
 - Stunts, multi-maneuver rotation, upright landings and power rewards.
 - Full-power left/right airborne route correction at 21/120 Hz, reduced actual
   first-contact lateral error, upright landing and exact rollback equality.

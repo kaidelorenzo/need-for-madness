@@ -609,3 +609,19 @@ fn tactical_profiles_and_authored_ambushes_validate_without_car_specific_logic()
         assert!(Config::parse(&invalid).is_err(), "{invalid}");
     }
 }
+
+#[test]
+fn focused_racing_and_human_targeting_are_independent_profile_choices() {
+    use nfm_sim::ai::config::{Goal, Profile, TargetGroup};
+    let config=Config::parse("[race]\nbots=2\n[[race.ai]]\npreset='focused_racer'\n[[race.ai]]\npreset='ambusher'\ngoals=[{kind='combat',target_group='humans'},{kind='ambush',site={kind='track'},attack={target_group='prefer_humans'}}]").unwrap();
+    assert_eq!(config.race.ai[0], Profile::focused_racer());
+    assert!(
+        matches!(&config.race.ai[1].goals[0],Goal::Combat(c) if c.target_group==TargetGroup::Humans)
+    );
+    assert!(
+        Config::parse(
+            "[race]\nbots=1\n[[race.ai]]\ngoals=[{kind='combat',target_group='unknown'}]"
+        )
+        .is_err()
+    );
+}

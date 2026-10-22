@@ -303,6 +303,7 @@ fn recovery_observation(car: &crate::race::CarSnapshot) -> Observation {
     physics.mtouch = true;
     Observation {
         id: car.id,
+        human: car.ai.is_none(),
         position: car.world_pose().position,
         velocity: [0.0; 3],
         handling: crate::legacy_physics::TORNADO,

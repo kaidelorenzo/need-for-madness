@@ -1,2 +1,5 @@
 # Bundled stage soundtrack.
 music = 1
+
+[ai]
+roles = ["focused_racer", "aggressive", "racer", "racer", "aggressive", "racer"]

@@ -357,3 +357,108 @@ fn authored_ambushes_reject_unsupported_levels_and_obstructed_approaches() {
         assert_eq!(goal(&sim), Some(GoalKind::Race));
     }
 }
+
+#[test]
+fn human_target_groups_handle_multiple_humans_and_ai_slots() {
+    for (group, finished, expected) in [
+        (TargetGroup::Any, 0, Some(2)),
+        (TargetGroup::PreferHumans, 0, Some(1)),
+        (TargetGroup::Humans, 0, Some(1)),
+        (TargetGroup::PreferHumans, 1, Some(0)),
+        (TargetGroup::PreferHumans, 2, Some(2)),
+        (TargetGroup::Humans, 2, None),
+    ] {
+        let profile = combat_profile(Combat {
+            target_group: group,
+            max_distance: 15000,
+            ..Combat::default()
+        });
+        let base = definition(profile.clone(), 3, 21);
+        let definition = RaceDefinition::new(base.track().clone(), base.cars().to_vec(), 0)
+            .unwrap()
+            .with_bots(2)
+            .unwrap()
+            .with_ai_profiles(&[profile])
+            .unwrap();
+        let mut sim = Simulation::from_definition(&definition);
+        let mut state = sim.snapshot();
+        place(&mut state, 0, 0., 8000., 0.);
+        place(&mut state, 1, 0., 4000., 0.);
+        place(&mut state, 2, 0., 1000., 0.);
+        place(&mut state, 3, 0., 0., 0.);
+        if finished >= 1 {
+            state.cars[1].progress.finished_at = Some(0);
+        }
+        if finished >= 2 {
+            state.cars[0].progress.finished_at = Some(0);
+        }
+        sim.restore(&state);
+        let mut replay = replay(&sim, &definition);
+        sim.step([Input::NEUTRAL; 2]);
+        replay.step([Input::NEUTRAL; 2]).unwrap();
+        assert_eq!(sim.snapshot(), replay.snapshot());
+        assert_eq!(
+            goal(&sim),
+            Some(expected.map_or(GoalKind::Race, |id| GoalKind::Combat(PlayerId(id))))
+        );
+        assert!(
+            sim.ai_observations()
+                .iter()
+                .all(|car| car.human == (car.id.0 < 2))
+        );
+    }
+}
+
+#[test]
+fn track_spots_can_be_used_by_different_car_models_and_replay() {
+    for model in [0, 3, 13] {
+        for hz in [21, 120] {
+            let profile = ambush_profile(Ambush {
+                attack: Combat {
+                    start_gap: None,
+                    max_distance: 20000,
+                    ..Combat::default()
+                },
+                ..Ambush::default()
+            });
+            let base = definition(profile.clone(), 1, hz);
+            let mut track = base.track().clone();
+            // Skip the unusable level and select the shared road-level spot.
+            track.ambush_spots = vec![[0, 5000, -3000], [0, 0, -3000]];
+            let source = match model {
+                3 => include_str!("../../../../assets/models/lescrab.rad"),
+                13 => include_str!("../../../../assets/models/masheen.rad"),
+                _ => include_str!("../../../../assets/models/2000tornados.rad"),
+            };
+            let bot =
+                CarDefinition::from_rad(source, crate::car_stats::BUILTIN_SPECS[model]).unwrap();
+            let definition = RaceDefinition::new(
+                track,
+                vec![base.cars()[0].clone(), std::sync::Arc::new(bot)],
+                0,
+            )
+            .unwrap()
+            .with_bots(1)
+            .unwrap()
+            .with_ai_profiles(&[profile])
+            .unwrap()
+            .with_tick_hz(hz)
+            .unwrap();
+            let mut sim = Simulation::from_definition(&definition);
+            let mut state = sim.snapshot();
+            place(&mut state, 0, 0., -7000., 100.);
+            place(&mut state, 1, 0., 3000., 0.);
+            state.cars[1].body.xz = 180.0;
+            sim.restore(&state);
+            let mut replay = replay(&sim, &definition);
+            for _ in 0..hz {
+                sim.step([Input::NEUTRAL]);
+                replay.step([Input::NEUTRAL]).unwrap();
+                assert_eq!(sim.snapshot(), replay.snapshot());
+                assert_eq!(goal(&sim), Some(GoalKind::Ambush(PlayerId(0))));
+                assert!(sim.snapshot().cars[1].physics.speed.abs() < 4.0);
+            }
+            assert!(replay.state.rollbacks > 0);
+        }
+    }
+}

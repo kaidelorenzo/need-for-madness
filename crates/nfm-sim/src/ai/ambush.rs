@@ -134,20 +134,51 @@ fn choose(ctx: &Context<'_>, config: &Ambush) -> Option<(PlayerId, [i32; 3])> {
         .map(|(car, point)| (car.id, point))
 }
 fn site(ctx: &Context<'_>, config: &Ambush, target: &Observation) -> Option<[i32; 3]> {
-    let position = match config.site {
-        AmbushSite::Position { position } => position.map(|v| v as f32),
-        AmbushSite::RouteAhead { distance, offset } => {
-            let ahead = ctx.geometry().ahead(target.route?, f32::from(distance))?;
-            [
-                ahead.position[0] - ahead.tangent[2] * f32::from(offset),
-                ahead.position[1],
-                ahead.position[2] + ahead.tangent[0] * f32::from(offset),
-            ]
+    match config.site {
+        AmbushSite::Track if !ctx.track.ambush_spots.is_empty() => ctx
+            .track
+            .ambush_spots
+            .iter()
+            .filter_map(|spot| resolve_site(ctx, config, target, spot.map(|v| v as f32), true))
+            .min_by(|a, b| {
+                distance(ctx.me.position, [a[0] as f32, a[2] as f32])
+                    .total_cmp(&distance(ctx.me.position, [b[0] as f32, b[2] as f32]))
+            }),
+        AmbushSite::Track => {
+            let position = route_site(ctx, target, 6000, 500)?;
+            resolve_site(ctx, config, target, position, false)
         }
-    };
+        AmbushSite::Position { position } => {
+            resolve_site(ctx, config, target, position.map(|v| v as f32), true)
+        }
+        AmbushSite::RouteAhead { distance, offset } => {
+            let position = route_site(ctx, target, distance, offset)?;
+            resolve_site(ctx, config, target, position, false)
+        }
+    }
+}
+fn route_site(
+    ctx: &Context<'_>,
+    target: &Observation,
+    distance: u16,
+    offset: i16,
+) -> Option<[f32; 3]> {
+    let ahead = ctx.geometry().ahead(target.route?, f32::from(distance))?;
+    Some([
+        ahead.position[0] - ahead.tangent[2] * f32::from(offset),
+        ahead.position[1],
+        ahead.position[2] + ahead.tangent[0] * f32::from(offset),
+    ])
+}
+fn resolve_site(
+    ctx: &Context<'_>,
+    config: &Ambush,
+    target: &Observation,
+    position: [f32; 3],
+    authored: bool,
+) -> Option<[i32; 3]> {
     // Only set up directly reachable spots on our own vertical level. This is
     // local interception, not a road-network pathfinder or bridge-level guess.
-    let authored = matches!(config.site, AmbushSite::Position { .. });
     let ceiling = if authored {
         position[1] + ctx.me.wheel_offset
     } else {

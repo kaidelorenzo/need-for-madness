@@ -48,6 +48,7 @@ mod tests {
     fn observation() -> Observation {
         Observation {
             id: PlayerId(1),
+            human: false,
             position: [0.; 3],
             velocity: [0., 0., -250.],
             pose: WorldPose {

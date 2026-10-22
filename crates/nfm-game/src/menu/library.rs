@@ -258,7 +258,7 @@ impl Library {
         &self,
         selection: Selection,
         defaults: &nfm_content::RaceOptions,
-    ) -> nfm_content::RaceOptions {
+    ) -> nfm_content::Result<nfm_content::RaceOptions> {
         let mut options = Selection {
             car: selection.car.min(15),
             stage: 0,
@@ -270,6 +270,7 @@ impl Library {
         if selection.car >= 16 || selection.stage >= 32 {
             options.directory = Some(self.root.clone());
         }
-        options
+        super::opponents::finalize(&mut options)?;
+        Ok(options)
     }
 }

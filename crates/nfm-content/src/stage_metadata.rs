@@ -1,9 +1,11 @@
-//! Presentation metadata shared by filesystem, Bevy loading and lobby bundles.
+//! Soundtrack and encounter metadata shared by filesystem, Bevy loading and lobby bundles.
 #[derive(Clone, Debug, serde::Serialize, serde::Deserialize)]
 #[serde(deny_unknown_fields)]
 pub struct StageMetadata {
     /// A bundled soundtrack number or a portable file key in the content root.
     pub music: Music,
+    #[serde(default)]
+    pub ai: crate::ai::TrackAi,
 }
 /// Explicit track music: a bundled song number or a user-supplied audio file.
 #[derive(Clone, Debug, PartialEq, Eq, serde::Serialize, serde::Deserialize)]
@@ -75,6 +77,9 @@ impl StageMetadata {
     pub fn parse(source: &str) -> Result<Self, String> {
         let metadata: Self = toml::from_str(source).map_err(|error| error.to_string())?;
         metadata.music.validate()?;
+        if !metadata.ai.valid() {
+            return Err("track AI supports at most 16 roles and 64 ambush spots".into());
+        }
         Ok(metadata)
     }
 }

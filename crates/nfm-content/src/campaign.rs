@@ -2,10 +2,7 @@
 //! Original stage mapping, boss slots and unlock thresholds:
 //! <https://github.com/catb0t/need-for-madness-source/blob/f0874f99c6630085da1d57a51874f68a712a8908/xtGraphics.java#L7055>
 use crate::RaceOptions;
-use nfm_sim::{
-    ai::config::{Controller, Goal, Maneuver, Profile},
-    catalog::CAR_NAMES,
-};
+use nfm_sim::catalog::CAR_NAMES;
 use serde::{Deserialize, Serialize};
 
 #[derive(Clone, Copy, Debug, PartialEq, Eq, Deserialize, Serialize)]
@@ -147,40 +144,17 @@ impl Edition {
         options.cars = std::iter::once(player.to_owned())
             .chain(slots.iter().map(|&slot| CAR_NAMES[slot].into()))
             .collect();
-        options.ai = slots
-            .iter()
-            .map(|&slot| profile(stage, boss == Some(slot), slot))
-            .collect();
+        let catalog = options
+            .directory
+            .as_ref()
+            .map_or_else(crate::Catalog::embedded, crate::Catalog::directory);
+        options.ai = catalog
+            .stage_metadata(&options.stage)
+            .map_err(|_| "invalid campaign stage metadata")?
+            .ai
+            .profiles(count);
         Ok(options)
     }
-}
-fn profile(stage: usize, boss: bool, car: usize) -> Profile {
-    let wasting = matches!(stage, 3 | 14 | 23) || (boss && matches!(car, 9 | 11 | 13 | 15));
-    // Campaign personality selection stays outside the reusable AI policies.
-    let mut profile = match car {
-        13 => Profile::advanced_ambusher(),
-        11 => Profile::advanced_hunter(),
-        _ if wasting => Profile::advanced_aggressor(),
-        _ => Profile::advanced_racer(),
-    };
-    if boss || matches!(car, 11 | 13) {
-        for goal in &mut profile.goals {
-            match goal {
-                Goal::Combat(combat) => combat.target_player = Some(0),
-                Goal::Ambush(ambush) => ambush.attack.target_player = Some(0),
-                _ => {}
-            }
-        }
-    }
-    if matches!(stage, 18 | 20 | 26) {
-        for controller in &mut profile.controllers {
-            if let Controller::Stunts(stunts) = controller {
-                stunts.maneuvers =
-                    vec![Maneuver::FrontFlip, Maneuver::RollLeft, Maneuver::RollRight];
-            }
-        }
-    }
-    profile
 }
 
 #[derive(Clone, Debug, Default, PartialEq, Eq, Deserialize, Serialize)]
@@ -224,22 +198,6 @@ impl Progress {
 #[cfg(test)]
 mod tests {
     use super::*;
-    #[test]
-    fn heavy_rivals_use_distinct_composable_personalities() {
-        for car in [11, 13] {
-            let actual = profile(26, false, car);
-            assert!(actual.validate().is_ok());
-            assert!(actual.goals.iter().any(|goal| matches!(goal,Goal::Combat(c) if c.target_player==Some(0) && c.start_gap.is_some())));
-            assert_eq!(
-                actual
-                    .goals
-                    .iter()
-                    .any(|goal| matches!(goal,Goal::Ambush(c) if c.attack.target_player==Some(0))),
-                car == 13
-            );
-            assert_eq!(actual.controllers, profile(26, false, 0).controllers);
-        }
-    }
     #[test]
     #[allow(clippy::float_cmp)] // Authored grid coordinates are exactly representable.
     fn nfm1_boss_uses_the_front_center_grid_in_campaign_and_freeplay_presets() {

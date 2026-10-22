@@ -82,9 +82,9 @@ impl Campaigns {
         selection: &Selection,
         defaults: &nfm_content::RaceOptions,
         library: &super::library::Library,
-    ) -> Result<nfm_content::RaceOptions, &'static str> {
+    ) -> Result<nfm_content::RaceOptions, Box<dyn std::error::Error>> {
         let Some(edition) = self.edition(choice) else {
-            return Ok(library.options(*selection, defaults));
+            return library.options(*selection, defaults).map_err(Into::into);
         };
         let index = edition
             .index(selection.stage + 1)
@@ -93,7 +93,7 @@ impl Campaigns {
             && (!self.progress.stage_available(edition, index)
                 || !edition.car_available(selection.car, self.progress.completed(edition)))
         {
-            return Err("stage or car is locked");
+            return Err("stage or car is locked".into());
         }
         let mut options = edition.race(index, &library.cars[selection.car].key, defaults)?;
         if selection.car >= 16 {

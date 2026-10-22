@@ -36,17 +36,12 @@ custom tracks and unrestricted mixed opponents.
 
 Boss and rival car placements follow the original campaigns. Remaining opponents
 use reproducible seed-based selection from the appropriate car pool rather than
-Java's global random generator. Bosses use current racing/wasting profiles;
-heavy aggressive bosses prioritize the human. Stage tactics are ordinary profile
-data: wasting-oriented stages favor combat, and selected airborne stages prefer
-forward loops. These are extensions of the shared AI, not ports of Java's AI
-or separate stage-specific driving engines. They still need gameplay balancing.
-
-EL KING uses the shared `hunter` profile: opportunity-based interception while
-not comfortably ahead, with racing and repairs between attacks. M A S H E E N
-uses `ambusher`, adding approach/wait/intercept opportunities computed from the
-player's route. These personalities are also available for any car through
-configuration. They do not reproduce Java's full sequence of authored ambushes.
+Java's global random generator. AI roles come from each track's metadata;
+there are no car-ID rules in campaign AI assignment. Thus an encounter can pair
+M A S H E E N with ambusher or give that same role to La Vita Crab, while another
+slot uses a focused racing profile. Shared track ambush spots work with either
+car. Campaigns preserve the encounter role order; unrestricted menu races shuffle
+assignments. These are extensions of shared AI and still need gameplay balancing.
 
 NFM1 uses its original five-car grid: the fifth car (normally the boss) starts
 at the front center, rather than in the seven-car grid's left-hand slot. This

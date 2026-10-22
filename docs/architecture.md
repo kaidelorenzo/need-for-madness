@@ -167,6 +167,14 @@ and the optional active campaign ticket; freeplay presets never create a ticket.
 selection entries and asset paths. Stage strategies resolve to ordinary shared AI
 profiles before simulation, keeping physics free of campaign/menu logic.
 
+Track sidecars hold encounter role lists and shared ambush spots. Campaign
+progress selects the lineup; track data selects roles, and menu hosts shuffle
+assignments independently of models before agreement. Explicit profiles override
+the role mix. Both catalog and Bevy loaders put the same canonical ambush spots
+in the immutable `Track`, whose content hash includes them. Combat observes ECS
+human/AI ownership for all slots; local and remote human control have the same
+meaning to target selection.
+
 Content manifests optionally include bounded, hashed text sources. Lobby guests
 upload custom cars separately from input/player identity metadata; the host freezes
 and distributes the final package before race handoff. `nfm-content::manifest`
@@ -597,7 +605,7 @@ view.
 
 ## UDP protocol
 
-`NFMR`, protocol version 48, precedes a Serde/Postcard payload. Discovery establishes
+`NFMR`, protocol version 49, precedes a Serde/Postcard payload. Discovery establishes
 content agreement, stable player slots, peer nonces, and endpoints. `Ggrs` packets
 carry addressed opaque message fragments. Authoritative `Inputs` proposals,
 `Receipt` decisions and `Clock` reports surround the canonical server stream.

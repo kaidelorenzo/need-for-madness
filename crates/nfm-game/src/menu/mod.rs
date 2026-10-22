@@ -151,7 +151,6 @@ impl Selection {
             .chain(opponents.into_iter().take(6))
             .collect();
         options.bots = 6;
-        opponents::finalize(&mut options);
         options.paint.clear();
         if let Some(paint) = self.paint {
             options.paint = vec![nfm_sim::definition::CarPaint::default(); 7];

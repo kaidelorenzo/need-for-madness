@@ -200,12 +200,13 @@ impl AssetLoader for StageLoader {
             models.insert(id, object.model.clone());
             objects.push(context.add_labeled_asset(format!("object-{id}"), object));
         }
-        let track = Track::parse_stage(&source, |id| {
+        let mut track = Track::parse_stage(&source, |id| {
             models.get(&id).cloned().ok_or(ModelError {
                 line: 0,
                 message: "stage dependency was not loaded",
             })
         })?;
+        track.ambush_spots = metadata.ai.ambush_spots;
         Ok(StageAsset {
             music,
             track,

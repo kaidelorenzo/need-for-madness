@@ -46,6 +46,7 @@ fn read_source(path: &Path) -> Result<String> {
 pub fn bundled_sources() -> impl Iterator<Item = (&'static str, &'static str)> {
     embedded::CONTENT.iter().copied()
 }
+pub mod ai;
 pub mod campaign;
 mod embedded;
 pub mod manifest;
@@ -135,17 +136,7 @@ impl Catalog {
             return Ok(Track::default());
         }
         let source = self.stage_source(name)?;
-        let metadata = if name.parse::<u8>().is_ok() {
-            self.source(&format!("stages/{name}.toml"))?
-        } else {
-            let path = self
-                .directory
-                .as_ref()
-                .map_or_else(|| PathBuf::from(name), |root| root.join(name));
-            read_source(&path.with_extension("toml"))?
-        };
-        let metadata =
-            stage_metadata::StageMetadata::parse(&metadata).map_err(ContentError::StageMetadata)?;
+        let metadata = self.stage_metadata(name)?;
         if let stage_metadata::Music::File(key) = metadata.music {
             let root = self.directory.clone().unwrap_or_else(|| {
                 Path::new(name)
@@ -159,8 +150,30 @@ impl Catalog {
             })?;
         }
         let mut track = Track::parse_stage(&source, |id| self.object(id))?;
+        track.ambush_spots = metadata.ai.ambush_spots;
         apply_stage_effects(&mut track, name);
         Ok(track)
+    }
+    /// Read only the sidecar; no geometry, model or soundtrack loading.
+    /// # Errors
+    /// Reports missing or invalid stage metadata.
+    pub fn stage_metadata(&self, name: &str) -> Result<stage_metadata::StageMetadata> {
+        if name == "practice" {
+            return Ok(stage_metadata::StageMetadata {
+                music: stage_metadata::Music::Bundled(1),
+                ai: ai::TrackAi::default(),
+            });
+        }
+        let source = if name.parse::<u8>().is_ok() {
+            self.source(&format!("stages/{name}.toml"))?
+        } else {
+            let path = self
+                .directory
+                .as_ref()
+                .map_or_else(|| PathBuf::from(name), |root| root.join(name));
+            read_source(&path.with_extension("toml"))?
+        };
+        stage_metadata::StageMetadata::parse(&source).map_err(ContentError::StageMetadata)
     }
     fn object(&mut self, id: usize) -> std::result::Result<Arc<Model>, ModelError> {
         let name = *id

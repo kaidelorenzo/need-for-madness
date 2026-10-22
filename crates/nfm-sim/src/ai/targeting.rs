@@ -2,7 +2,7 @@
 //! policy estimates, not collision forecasts or permission to skip checkpoints.
 use super::{
     Context, Observation,
-    config::{Combat, TargetRule},
+    config::{Combat, TargetGroup, TargetRule},
     distance, heading_error, prediction,
 };
 use crate::race::LEGACY_UPDATES_PER_SECOND;
@@ -15,6 +15,7 @@ pub(super) fn available(ctx: &Context<'_>, config: &Combat) -> bool {
 pub(super) fn eligible(ctx: &Context<'_>, config: &Combat, car: &Observation) -> bool {
     car.id != ctx.me.id
         && car.active
+        && (config.target_group != TargetGroup::Humans || car.human)
         && config.target_player.is_none_or(|id| car.id.0 == id)
         && (car.position[1] - ctx.me.position[1]).abs() < MAX_HEIGHT_GAP
         && distance(ctx.me.position, [car.position[0], car.position[2]])
@@ -54,7 +55,12 @@ pub(super) fn rank(
         TargetRule::Weakest => b.damage.cmp(&a.damage),
         TargetRule::Opportunity => opportunity(ctx, a).total_cmp(&opportunity(ctx, b)),
     };
-    score.then(a.id.cmp(&b.id))
+    let preference = if config.target_group == TargetGroup::PreferHumans {
+        b.human.cmp(&a.human)
+    } else {
+        std::cmp::Ordering::Equal
+    };
+    preference.then(score).then(a.id.cmp(&b.id))
 }
 fn opportunity(ctx: &Context<'_>, car: &Observation) -> f64 {
     let travel = prediction::intercept_time(ctx.me, car).unwrap_or(f64::INFINITY)

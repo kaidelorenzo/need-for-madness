@@ -35,6 +35,8 @@ impl Contact {
 #[derive(Clone, Debug)]
 pub struct Observation {
     pub id: crate::race::PlayerId,
+    /// Human-controlled roster slot (local or remote), derived from ECS ownership.
+    pub human: bool,
     pub position: [f32; 3],
     pub velocity: [f32; 3],
     pub pose: WorldPose,

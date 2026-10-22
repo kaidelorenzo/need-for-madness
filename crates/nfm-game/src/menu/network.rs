@@ -243,7 +243,7 @@ impl NetworkMenu {
         options.bots = view.settings.bots;
         options.laps = view.settings.laps;
         options.tick_hz = view.settings.tick_hz;
-        super::opponents::finalize(&mut options);
+        super::opponents::finalize(&mut options)?;
         let mut opponents: Vec<_> = nfm_sim::catalog::CAR_NAMES
             .iter()
             .filter(|name| {

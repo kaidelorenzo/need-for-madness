@@ -105,6 +105,8 @@ pub struct Track {
     pub name: String,
     pub objects: Vec<crate::stage::PlacedObject>,
     pub route: Vec<crate::stage::RoutePoint>,
+    /// Track-authored tactical locations in canonical centimetres, usable by any car.
+    pub ambush_spots: Vec<[i32; 3]>,
     pub repairs: Vec<crate::stage::RepairStation>,
     pub grid: Vec<crate::stage::GridPosition>,
     pub repair_limit: Option<u8>,
@@ -192,6 +194,7 @@ impl Default for Track {
             name: "Practice".into(),
             objects: Vec::new(),
             route: Vec::new(),
+            ambush_spots: Vec::new(),
             repairs: Vec::new(),
             grid: Vec::new(),
             repair_limit: None,

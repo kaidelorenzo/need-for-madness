@@ -1,2 +1,10 @@
 # Bundled stage soundtrack.
 music = 26
+
+[ai]
+roles = ["ambusher", "focused_racer", "racer", "focused_racer", "hunter", "aggressive"]
+# Waiting locations adapted from Control.java L1639; available to every ambusher.
+ambush_spots = [
+    [-14000, 0, -48000], [-5600, 0, -8000], [-12700, 0, -14000],
+    [-35350, 0, -6650], [-42700, 0, -41000], [-1750, 0, 15750],
+]

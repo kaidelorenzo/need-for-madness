@@ -10,10 +10,20 @@ pub enum TargetRule {
     Weakest,
     Opportunity,
 }
+/// Opponent eligibility/preference, independent of car models and roster size.
+#[derive(Clone, Copy, Debug, Default, PartialEq, Eq, Deserialize, Serialize)]
+#[serde(rename_all = "snake_case")]
+pub enum TargetGroup {
+    #[default]
+    Any,
+    Humans,
+    PreferHumans,
+}
 #[derive(Clone, Debug, PartialEq, Eq, Deserialize, Serialize)]
 #[serde(default, deny_unknown_fields)]
 pub struct Combat {
     pub target: TargetRule,
+    pub target_group: TargetGroup,
     pub max_distance: u16,
     pub pursuit_ms: u16,
     pub cooldown_ms: u16,
@@ -36,6 +46,7 @@ impl Default for Combat {
     fn default() -> Self {
         Self {
             target: TargetRule::Nearest,
+            target_group: TargetGroup::Any,
             max_distance: 5000,
             pursuit_ms: 2000,
             cooldown_ms: 2000,
@@ -60,6 +71,8 @@ pub struct RouteGap {
 #[derive(Clone, Debug, PartialEq, Eq, Deserialize, Serialize)]
 #[serde(tag = "kind", rename_all = "snake_case", deny_unknown_fields)]
 pub enum AmbushSite {
+    /// Prefer track-authored spots; use route lookahead on unannotated tracks.
+    Track,
     RouteAhead {
         distance: u16,
         offset: i16,
@@ -83,10 +96,7 @@ pub struct Ambush {
 impl Default for Ambush {
     fn default() -> Self {
         Self {
-            site: AmbushSite::RouteAhead {
-                distance: 6000,
-                offset: 500,
-            },
+            site: AmbushSite::Track,
             attack: Combat {
                 target: TargetRule::Opportunity,
                 max_distance: 15000,

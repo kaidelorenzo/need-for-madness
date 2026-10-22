@@ -149,24 +149,35 @@ pub enum AiSystems {
     Act,
 }
 
+#[derive(bevy_ecs::query::QueryData)]
+pub(crate) struct SensedCar {
+    id: &'static PlayerId,
+    body: &'static VehicleBody,
+    physics: &'static VehiclePhysics,
+    integration: &'static IntegrationState,
+    progress: &'static Progress,
+    bot: Has<Brain>,
+}
 pub(crate) fn sense(
     track: Res<Track>,
     roster: Res<CarRoster>,
     mut view: ResMut<Perception>,
     mut index: ResMut<TrackIndex>,
-    cars: Query<(
-        &PlayerId,
-        &VehicleBody,
-        &VehiclePhysics,
-        &IntegrationState,
-        &Progress,
-    )>,
+    cars: Query<SensedCar>,
 ) {
     if track.is_changed() {
         *index = TrackIndex::new(&track);
     }
     view.0.clear();
-    for (id, body, physics, integration, progress) in &cars {
+    for SensedCarItem {
+        id,
+        body,
+        physics,
+        integration,
+        progress,
+        bot,
+    } in &cars
+    {
         let spec = roster.0[usize::from(id.0)].spec();
         let mut pose = body.world_pose();
         // Mad.drive reports pitch inversion to Control.preform as zyinv.
@@ -179,6 +190,7 @@ pub(crate) fn sense(
         }
         view.0.push(Observation {
             id: *id,
+            human: !bot,
             position: pose.position,
             velocity: crate::world::velocity(physics.wheel_velocity_sum().map(|v| v / 4.0)),
             pose,

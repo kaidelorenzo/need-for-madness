@@ -63,6 +63,22 @@ or explicitly override the soundtrack with `client.music.stage`.
 
 Original `soundtrack(...)` stage commands are not used for music selection.
 
+Sidecars can also define optional `[ai]` encounter data:
+
+```toml
+[ai]
+roles = ["focused_racer", "ambusher", "aggressive"]
+ambush_spots = [[1000, 0, -5000], [2500, 0, -9000]]
+```
+
+Roles are independent of car models. Menu hosts resolve and shuffle the roles
+once before distributing profiles; explicit `race.ai` overrides the list. All
+ambushers using `site = { kind = "track" }` share these canonical-centimetre spots.
+The middle coordinate selects road elevation. An unannotated track permits
+computed route-ahead ambushes. Limits are 16 roles and 64 spots; unknown fields or
+roles fail validation. Metadata and spots use the existing hashed content transfer.
+See [AI configuration](ai.md) for available roles and control settings.
+
 ## Lobby transfer
 
 A guest's custom car is uploaded over the lobby's existing reliable TCP channel

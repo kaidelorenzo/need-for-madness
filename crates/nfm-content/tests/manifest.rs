@@ -112,7 +112,7 @@ fn custom_bundle_loads_identically_without_the_hosts_files() {
     .unwrap();
     std::fs::write(
         host.path().join("tracks/custom.toml"),
-        "music = 'music/song.mod'",
+        "music = 'music/song.mod'\n[ai]\nroles = ['ambusher', 'focused_racer']\nambush_spots = [[100,0,-5000]]",
     )
     .unwrap();
     let row = include_str!("../../nfm-sim/tests/fixtures/custom_car.csv")
@@ -157,7 +157,9 @@ fn custom_bundle_loads_identically_without_the_hosts_files() {
         .unwrap()
         .materialize_in(cache.path())
         .unwrap();
-    assert_eq!(remote.load(humans).unwrap().fingerprint(), expected);
+    let received = remote.load(humans).unwrap();
+    assert_eq!(received.fingerprint(), expected);
+    assert_eq!(received.track().ambush_spots, [[100, 0, -5000]]);
     let metadata_path = remote
         .directory
         .as_ref()

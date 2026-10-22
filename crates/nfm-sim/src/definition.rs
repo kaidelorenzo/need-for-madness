@@ -245,7 +245,7 @@ impl RaceDefinition {
     }
     fn hash_drivers(&self, hash: &mut ContentHash) {
         if self.bot_count() != 0 {
-            hash.bytes(b"AI driver v12");
+            hash.bytes(b"AI driver v13");
             hash.count(self.humans().get());
             hash.count(self.bot_count());
             for profile in &self.ai_profiles {
@@ -258,7 +258,7 @@ impl RaceDefinition {
     }
     fn hash(&self) -> [u8; 32] {
         let mut hash = ContentHash(blake3::Hasher::new());
-        hash.bytes(b"NFM race content v11");
+        hash.bytes(b"NFM race content v12");
         self.hash_drivers(&mut hash);
         hash.bytes(&self.seed.to_le_bytes());
         hash.bytes(&self.tick_hz.to_le_bytes());
@@ -266,23 +266,7 @@ impl RaceDefinition {
         hash.bytes(track.name.as_bytes());
         hash.int(i64::from(track.laps));
         hash.int(track.repair_limit.map_or(-1, i64::from));
-        hash.bytes(&track.sky);
-        hash.bytes(&track.ground);
-        hash.bytes(&track.atmosphere.fog);
-        hash.bytes(&track.atmosphere.clouds);
-        hash.int(i64::from(track.atmosphere.cloud_coverage));
-        hash.ints([track.atmosphere.cloud_height, track.atmosphere.fade_from]);
-        hash.int(i64::from(track.atmosphere.density));
-        // Preserve hashes of stages without these optional presentation flags.
-        if track.atmosphere.lights_on || track.atmosphere.sky_flash {
-            hash.bytes(b"sky effects v1");
-            hash.int(i64::from(track.atmosphere.lights_on));
-            hash.int(i64::from(track.atmosphere.sky_flash));
-        }
-        hash.ints(track.scenery.color_snap.map(i32::from));
-        hash.bytes(&track.scenery.texture);
-        hash.int(i64::from(track.scenery.texture_blend));
-        hash.int(i64::from(track.scenery.mountain_seed));
+        hash.environment(track);
         hash.count(track.trackers.len());
         for tracker in &track.trackers {
             hash.tracker(tracker);
@@ -305,6 +289,10 @@ impl RaceDefinition {
         for point in &track.route {
             hash.ints(point.position);
             hash.int(i64::from(point.kind));
+        }
+        hash.count(track.ambush_spots.len());
+        for spot in &track.ambush_spots {
+            hash.ints(*spot);
         }
         hash.count(track.repairs.len());
         for repair in &track.repairs {
@@ -359,6 +347,22 @@ impl RaceDefinition {
 }
 struct ContentHash(blake3::Hasher);
 impl ContentHash {
+    fn environment(&mut self, track: &Track) {
+        self.bytes(&track.sky);
+        self.bytes(&track.ground);
+        self.bytes(&track.atmosphere.fog);
+        self.bytes(&track.atmosphere.clouds);
+        self.int(i64::from(track.atmosphere.cloud_coverage));
+        self.ints([track.atmosphere.cloud_height, track.atmosphere.fade_from]);
+        self.int(i64::from(track.atmosphere.density));
+        self.int(i64::from(track.atmosphere.lights_on));
+        self.int(i64::from(track.atmosphere.sky_flash));
+        self.ints(track.scenery.color_snap.map(i32::from));
+        self.bytes(&track.scenery.texture);
+        self.int(i64::from(track.scenery.texture_blend));
+        self.int(i64::from(track.scenery.mountain_seed));
+    }
+
     fn paint(&mut self, paint: CarPaint) {
         for color in [paint.primary, paint.secondary] {
             self.int(i64::from(color.is_some()));

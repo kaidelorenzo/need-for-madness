@@ -1,7 +1,7 @@
 //! Presets compose ordinary goals. No controller knows car IDs or stage numbers.
 use super::{
     Ambush, Combat, CombatTactic, Controller, Driving, DrivingPolicy, Goal, Maneuver, Profile,
-    Racing, Recovery, Repair, RouteGap, Stability, Stunts, TargetRule, Traffic,
+    Racing, Recovery, Repair, RouteGap, Stability, Stunts, TargetGroup, TargetRule, Traffic,
 };
 impl Profile {
     /// Full racing stack used by the offline challenge's fast racer. This
@@ -76,11 +76,27 @@ impl Profile {
                 max_damage: 85,
                 attack_angle: 140,
                 target: TargetRule::Opportunity,
+                target_group: TargetGroup::PreferHumans,
                 max_intercept_ms: Some(5000),
                 no_progress_ms: 1500,
                 ..Combat::default()
             }),
         );
+        profile
+    }
+
+    /// Race specialist: maintain power, then prioritize landing/navigation over
+    /// chaining extra scoring maneuvers. Usable with every handling model.
+    #[must_use]
+    pub fn focused_racer() -> Self {
+        let mut profile = Self::advanced_racer();
+        for controller in &mut profile.controllers {
+            if let Controller::Stunts(stunts) = controller {
+                stunts.reserve_below_ms = 3000;
+                stunts.max_maneuvers = 1;
+                stunts.landing_margin_ms = 500;
+            }
+        }
         profile
     }
 
@@ -109,7 +125,9 @@ impl Profile {
     #[must_use]
     pub fn advanced_ambusher() -> Self {
         let mut profile = Self::advanced_hunter();
-        profile.goals.insert(1, Goal::Ambush(Ambush::default()));
+        let mut ambush = Ambush::default();
+        ambush.attack.target_group = TargetGroup::PreferHumans;
+        profile.goals.insert(1, Goal::Ambush(ambush));
         profile
     }
 }
