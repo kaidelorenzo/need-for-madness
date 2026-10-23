@@ -172,7 +172,7 @@ fn observe(race: Res<Race>, settings: Res<RaceSettings>, mut notices: ResMut<Ann
     if notices.frame.is_none() && race.previous.frame == 0 {
         notices.observe(&race.previous, local, label);
     }
-    if matches!(race.mode, Mode::Offline(_)) {
+    if matches!(race.mode, Mode::Offline(_)) || race.is_spectator() {
         notices.observe(&race.current, local, label);
     } else if let Some(session) = race.mode.session()
         && let Some(confirmed) = session.confirmed_through()

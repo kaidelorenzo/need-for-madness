@@ -12,6 +12,8 @@ pub const MAX_ROOMS: usize = 64;
 #[derive(Clone, Debug, PartialEq, Eq, Serialize, Deserialize)]
 pub struct Room {
     pub id: u64,
+    pub key: String,
+    pub listed: bool,
     #[serde(with = "crate::protocol::socket_address")]
     pub address: SocketAddr,
     pub players: u16,
@@ -22,8 +24,9 @@ pub struct Room {
 #[derive(Serialize, Deserialize)]
 enum Frame {
     Rooms(#[serde(deserialize_with = "rooms")] Vec<Room>),
-    Create(u64),
-    Created(u64),
+    Create { owner: u64, listed: bool },
+    Find { key: String, spectating: bool },
+    Invitation { room: Room, spectating: bool },
     Heartbeat,
     Error(String),
 }
@@ -46,6 +49,7 @@ pub struct Directory {
 pub struct Create {
     pub browser: u64,
     pub owner: u64,
+    pub listed: bool,
 }
 impl Directory {
     /// # Errors
@@ -101,10 +105,24 @@ impl Directory {
                 let bytes = browser.wire.received_bytes();
                 for frame in browser.wire.receive()? {
                     match frame {
-                        Frame::Create(owner) => requests.push(Create {
+                        Frame::Create { owner, listed } => requests.push(Create {
                             browser: browser.id,
                             owner,
+                            listed,
                         }),
+                        Frame::Find { key, spectating } => {
+                            let key = key.trim().replace('-', "").to_ascii_lowercase();
+                            if let Some(room) = self.rooms.iter().find(|r| r.key == key) {
+                                browser.wire.queue(&Frame::Invitation {
+                                    room: room.clone(),
+                                    spectating,
+                                })?;
+                            } else {
+                                browser
+                                    .wire
+                                    .queue(&Frame::Error("No room matches that key".into()))?;
+                            }
+                        }
                         Frame::Heartbeat => {}
                         _ => return Err(Error::InvalidManifest),
                     }
@@ -120,7 +138,9 @@ impl Directory {
                 if browser.wire.flushed()
                     && (browser.dirty || now.duration_since(browser.sent) > Duration::from_secs(2))
                 {
-                    browser.wire.queue(&Frame::Rooms(self.rooms.clone()))?;
+                    browser.wire.queue(&Frame::Rooms(
+                        self.rooms.iter().filter(|r| r.listed).cloned().collect(),
+                    ))?;
                     browser.sent = now;
                     browser.dirty = false;
                 }
@@ -132,8 +152,14 @@ impl Directory {
     }
     /// # Errors
     /// Reports a disconnected requester or an outgoing frame budget violation.
-    pub fn created(&mut self, browser: u64, room: u64) -> Result<()> {
-        self.respond(browser, &Frame::Created(room))
+    pub fn created(&mut self, browser: u64, room: Room) -> Result<()> {
+        self.respond(
+            browser,
+            &Frame::Invitation {
+                room,
+                spectating: false,
+            },
+        )
     }
     /// # Errors
     /// Reports a disconnected requester or an outgoing frame budget violation.
@@ -157,8 +183,8 @@ pub struct Client {
     pub error: Option<String>,
     connecting: Option<JoinHandle<Result<Wire>>>,
     wire: Option<Wire>,
-    created: Option<u64>,
-    creating: bool,
+    invitation: Option<(Room, bool)>,
+    pending: bool,
     heard: Instant,
     sent: Instant,
     received: bool,
@@ -177,8 +203,8 @@ impl Client {
             error: None,
             connecting: Some(Wire::connect(address)?),
             wire: None,
-            created: None,
-            creating: false,
+            invitation: None,
+            pending: false,
             heard: Instant::now(),
             sent: Instant::now(),
             received: false,
@@ -221,16 +247,22 @@ impl Client {
                     self.rooms = rooms;
                     self.received = true;
                 }
-                Frame::Created(room) => {
-                    self.created = Some(room);
-                    self.creating = false;
+                Frame::Invitation {
+                    mut room,
+                    spectating,
+                } => {
+                    if room.address.ip().is_unspecified() {
+                        room.address.set_ip(self.address.ip());
+                    }
+                    self.invitation = Some((room, spectating));
+                    self.pending = false;
                 }
                 Frame::Error(error) => {
                     self.error = Some(error);
-                    self.creating = false;
+                    self.pending = false;
                 }
                 Frame::Heartbeat => {}
-                Frame::Create(_) => return Err(Error::InvalidManifest),
+                Frame::Create { .. } | Frame::Find { .. } => return Err(Error::InvalidManifest),
             }
         }
         if wire.received_bytes() != bytes {
@@ -247,26 +279,43 @@ impl Client {
     }
     /// # Errors
     /// Rejects creation before discovery completes or after disconnection.
-    pub fn create(&mut self) -> Result<()> {
-        if self.creating || self.created.is_some() {
-            return Err(Error::Setup("room creation already in progress"));
+    pub fn create(&mut self, listed: bool) -> Result<()> {
+        if self.pending || self.invitation.is_some() {
+            return Err(Error::Setup("room request already in progress"));
         }
         if !self.connected() {
             return Err(Error::Setup("still connecting to server"));
         }
         let wire = self.wire.as_mut().ok_or(Error::MatchChanged)?;
-        wire.queue(&Frame::Create(self.nonce))?;
-        self.creating = true;
+        wire.queue(&Frame::Create {
+            owner: self.nonce,
+            listed,
+        })?;
+        self.pending = true;
         wire.flush()
     }
     #[must_use]
-    pub fn creating(&self) -> bool {
-        self.creating || self.created.is_some()
+    pub fn pending(&self) -> bool {
+        self.pending || self.invitation.is_some()
     }
-    pub fn take_created(&mut self) -> Option<Room> {
-        let id = self.created?;
-        let room = self.rooms.iter().find(|r| r.id == id)?.clone();
-        self.created = None;
-        Some(room)
+    /// # Errors
+    /// Reports a disconnected browser or an invalid key.
+    pub fn find(&mut self, key: &str, spectating: bool) -> Result<()> {
+        if self.pending() || !self.connected() {
+            return Err(Error::Setup("wait for the current server request"));
+        }
+        let key = key.trim().replace('-', "").to_ascii_lowercase();
+        if key.len() != 32 || !key.bytes().all(|b| b.is_ascii_hexdigit()) {
+            return Err(Error::Setup("enter a 32-character room key"));
+        }
+        self.wire
+            .as_mut()
+            .ok_or(Error::Setup("not connected to server"))?
+            .queue(&Frame::Find { key, spectating })?;
+        self.pending = true;
+        self.wire.as_mut().ok_or(Error::MatchChanged)?.flush()
+    }
+    pub fn take_invitation(&mut self) -> Option<(Room, bool)> {
+        self.invitation.take()
     }
 }

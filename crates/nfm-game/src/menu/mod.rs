@@ -9,7 +9,7 @@ mod library;
 mod navigation;
 mod network;
 mod opponents;
-pub(crate) use network::{PreparedCasual, Session as LobbySession};
+pub(crate) use network::{PreparedLobby, Session as LobbySession};
 mod preview;
 pub(crate) mod settings;
 #[cfg(test)]
@@ -179,6 +179,8 @@ pub(crate) enum Page {
     Multiplayer,
     Connection,
     Rooms,
+    HostRoom,
+    RoomKey,
     Tracks,
     Address,
     Nickname,
@@ -195,7 +197,7 @@ impl Page {
         )
     }
     pub(crate) fn accepts_text(self) -> bool {
-        matches!(self, Self::Address | Self::Nickname)
+        matches!(self, Self::Address | Self::Nickname | Self::RoomKey)
     }
 }
 
@@ -230,10 +232,32 @@ enum Action {
     Controls,
     Paint,
     NetworkStart,
+    HostRoom,
     CreateRoom,
+    Visibility,
+    EnterRoomKey,
+    CopyRoomKey,
+    JoinRoomKey,
+    SpectateRoomKey,
     JoinRoom(u64),
+    SpectateRoom(u64),
     ResetProgress,
     Preset,
+}
+
+impl Action {
+    fn is_room_action(self, page: Page) -> bool {
+        match self {
+            Self::HostRoom | Self::EnterRoomKey | Self::JoinRoom(_) | Self::SpectateRoom(_) => {
+                page == Page::Rooms
+            }
+            Self::CreateRoom => page == Page::HostRoom,
+            Self::CopyRoomKey => page == Page::Lobby,
+            Self::Visibility => matches!(page, Page::HostRoom | Page::Lobby),
+            Self::JoinRoomKey | Self::SpectateRoomKey => page == Page::RoomKey,
+            _ => false,
+        }
+    }
 }
 
 fn cleanup(mut commands: Commands) {
@@ -272,6 +296,8 @@ fn music(
         | Page::Multiplayer
         | Page::Connection
         | Page::Rooms
+        | Page::HostRoom
+        | Page::RoomKey
         | Page::Address => MenuTheme::Home,
         Page::Starting | Page::Nickname | Page::Controls => return,
     };

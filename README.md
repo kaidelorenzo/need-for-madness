@@ -42,6 +42,9 @@ an IP and optional port; **Connect** is enabled only for valid addresses.
 Peer-to-peer defaults to port 7000; **Host** opens the lobby directly on that port.
 Server connections default to port 3456. After connecting, choose **Host a room** or **Join room**. The room creator chooses
 the track, bots, rules and start; every player chooses their car, paint and nickname.
+New rooms are private (unlisted) by default. Every room has a key: use **Copy room key**
+in the lobby to share it, then **Enter room key** in the server browser to join.
+**Show in public list** controls visibility without changing that key.
 The separate server runs each room's authority. The graphical game never starts a server.
 See [Multiplayer](#multiplayer) for the separate server command.
 
@@ -598,8 +601,19 @@ cargo run --locked -p nfm-game -- examples/races/client.toml
 ```
 
 Clients can also use **Multiplayer → Server**, enter the IP/port, and press Connect.
-The server's room browser offers **Host a room** and **Join room**. Each room has its
-own roster, settings, readiness, content agreement and authority; multiple rooms
+The server's room browser offers **Host a room**, public rooms, and **Enter room key**.
+Room creation defaults to unlisted; the creator can toggle **Show in public list**
+before creation or in the lobby. Every room retains a random 128-bit key for its
+lifetime, whether listed or unlisted. Use **Copy room key** to invite someone;
+key fields support Ctrl+V (Cmd+V on macOS). Keys work only on the server they belong to.
+Private rooms are omitted from discovery and require the key to join.
+Choose **Spectate room** from the public list or key screen to watch before a race
+or join one already running. Spectators occupy no driver slot, never ready up,
+and cannot control the race. Tab / controller Select cycles cars. They receive
+read-only authoritative presentation updates and return with the room after a race.
+Spectating currently supports server rooms; casual peer-to-peer spectating is not implemented.
+
+Each room has its own roster, settings, readiness, content agreement and authority; multiple rooms
 can race independently. The room creator chooses the stage, bots, laps, simulation
 rate and capacity, then starts when everyone is ready. Server rooms can also start
 with one human and bots. Other players choose their car, paint and nickname.

@@ -26,6 +26,7 @@ struct HostedRoom {
     running: Option<Running>,
     created: Instant,
     occupied: bool,
+    last_spectator_update: Option<Instant>,
 }
 
 pub(super) struct RoomHandle {
@@ -41,6 +42,7 @@ impl RoomHandle {
             running: None,
             created: Instant::now(),
             occupied: false,
+            last_spectator_update: None,
         };
         let summary = room.summary(id)?;
         let (sender, updates) = mpsc::sync_channel(1);
@@ -102,6 +104,8 @@ impl HostedRoom {
         let view = self.lobby.view().ok_or("missing server room view")?;
         Ok(Room {
             id,
+            key: view.room_key.clone().ok_or("server room requires a key")?,
+            listed: view.listed,
             address: self.lobby.host_addr(),
             players: u16::try_from(view.members.len())?,
             capacity: u16::try_from(view.settings.capacity.get())?,
@@ -150,6 +154,16 @@ impl HostedRoom {
         }
         if let Some(running) = &mut self.running {
             running.server.poll(now)?;
+            if self
+                .last_spectator_update
+                .is_none_or(|last| now.duration_since(last) >= Duration::from_millis(50))
+                && !self.lobby.view().is_none_or(|v| v.spectators.is_empty())
+                && let Some(snapshot) = running.server.snapshot()
+            {
+                let bytes = nfm_net::spectator::State::capture(&snapshot).encode()?;
+                self.lobby.publish_spectator_state(snapshot.frame, bytes);
+                self.last_spectator_update = Some(now);
+            }
             if let Some(selections) = running.server.selections() {
                 let humans = nfm_sim::roster::PlayerCount::new(selections.len())?;
                 let options = running.options.with_players(&selections)?;

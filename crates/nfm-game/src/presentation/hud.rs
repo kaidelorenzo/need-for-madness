@@ -62,8 +62,16 @@ pub(super) fn update(
         .position(|id| *id == car.id)
         .map_or(1, |n| n + 1);
     for mut text in &mut progress {
+        let spectating = if race.is_spectator() {
+            format!(
+                "\nSPECTATING {} · Tab / Select: next car",
+                race.definition.label(car.id)
+            )
+        } else {
+            String::new()
+        };
         text.set_if_neq(Text::new(format!(
-            "POSITION {rank} / {}    LAP {} / {}",
+            "POSITION {rank} / {}    LAP {} / {}{spectating}",
             race.current.cars.len(),
             (car.progress.completed_laps + 1).min(track.laps),
             track.laps,

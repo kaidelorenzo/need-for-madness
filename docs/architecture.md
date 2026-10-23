@@ -129,7 +129,13 @@ than encoding a partially initialized session in configuration. Server connectio
 first enter `ServerBrowser`, which discovers rooms in a separately running
 `nfm-server`. Room ownership is independent of transport ownership: a client
 creator controls settings, while the dedicated server runs one worker per room.
-Only a committed room creates an `AuthoritativeJoin` handoff to its authority.
+Each server room has a stable invitation key and defaults to unlisted; the public
+directory filters on visibility, and the room verifies the key at connection.
+Only a committed driving participant creates an `AuthoritativeJoin` handoff to its authority.
+`PreparedLobby` also hands off read-only spectator launches. `Mode::Spectating`
+receives dynamic presentation snapshots over the persistent lobby TCP channel,
+interpolates them and never advances a simulation. Spectators are separate from
+roster members and cannot hold up start or return acknowledgements.
 Casual handoff uses the existing GGRS peer with the agreed full roster. Start first animates to
 the initial chase-camera pose, then enters the ordinary race startup path. The final grid stays visible while race assets load and is
 retired before race presentation spawns its camera. State-scoped UI is removed
@@ -608,7 +614,7 @@ view.
 
 ## UDP protocol
 
-`NFMR`, protocol version 53, precedes a Serde/Postcard payload. Discovery establishes
+`NFMR`, protocol version 54, precedes a Serde/Postcard payload. Discovery establishes
 content agreement, stable player slots, peer nonces, and endpoints. `Ggrs` packets
 carry addressed opaque message fragments. Authoritative `Inputs` proposals,
 `Receipt` decisions and `Clock` reports surround the canonical server stream.

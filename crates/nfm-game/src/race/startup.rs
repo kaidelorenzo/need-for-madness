@@ -59,6 +59,10 @@ impl PendingSession {
                 Mode::Network(connection.accept_content(definition)?)
             }
             Self::Join(connection) => Mode::Network(connection.accept_content(definition)?),
+            Self::Lobby(launch) if launch.is_spectator() => Mode::Spectating {
+                received: std::time::Instant::now(),
+                interval: 0.05,
+            },
             Self::Lobby(launch) => Mode::Network(launch.into_casual(&definition)?),
         })
     }
@@ -69,7 +73,7 @@ pub(super) fn begin(
     paths: Option<Res<SelectionPaths>>,
     launch: Res<RacePlugin>,
     player: Res<LocalPlayer>,
-    mut prepared: Option<ResMut<crate::menu::PreparedCasual>>,
+    mut prepared: Option<ResMut<crate::menu::PreparedLobby>>,
     mut phase: ResMut<NextState<RacePhase>>,
 ) {
     commands.insert_resource(StartupStatus::default());
@@ -83,7 +87,7 @@ pub(super) fn begin(
             commands.insert_resource(RaceAssets::request(&assets, &paths));
             commands.insert_resource(RaceSettings { options, humans });
             commands.insert_resource(Startup::Loading(PendingSession::Lobby(Box::new(lobby))));
-            commands.remove_resource::<crate::menu::PreparedCasual>();
+            commands.remove_resource::<crate::menu::PreparedLobby>();
             phase.set_if_different(RacePhase::Loading);
             Ok(())
         })();

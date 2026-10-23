@@ -15,6 +15,7 @@ pub(super) struct Control<'w> {
     campaigns: ResMut<'w, super::campaign::Campaigns>,
     library: Res<'w, super::library::Library>,
     browser: ResMut<'w, super::browse::Browser>,
+    clipboard: ResMut<'w, bevy::clipboard::Clipboard>,
 }
 impl Control<'_> {
     fn race_defaults(&self) -> Result<nfm_content::RaceOptions> {
@@ -162,6 +163,7 @@ impl Control<'_> {
                     Page::Connection
                 }
             }
+            Page::HostRoom | Page::RoomKey => Page::Rooms,
             Page::Rooms => {
                 self.network.directory = None;
                 Page::Address
@@ -219,6 +221,7 @@ impl Control<'_> {
                 self.open_lobby(selection)?;
                 *page = Page::Lobby;
             }
+            Page::RoomKey => self.room(Action::JoinRoomKey, page, *selection)?,
             Page::Rooms if self.network.directory.is_none() => self.network.browse_server()?,
             Page::Cars
                 if self.network.choice == network::Choice::Server
@@ -287,15 +290,57 @@ impl Control<'_> {
     }
     fn room(&mut self, action: Action, page: &mut Page, selection: Selection) -> Result<()> {
         match action {
-            Action::CreateRoom => self
-                .network
-                .directory
-                .as_mut()
-                .ok_or("not connected to server")?
-                .create()?,
-            Action::JoinRoom(id) => {
+            Action::HostRoom => {
+                self.network.listed = false;
+                *page = Page::HostRoom;
+            }
+            Action::CreateRoom => {
+                let listed = self.network.listed;
                 self.network
-                    .join_room(id, selection, &self.player.0, &self.library)?;
+                    .directory
+                    .as_mut()
+                    .ok_or("not connected to server")?
+                    .create(listed)?;
+            }
+            Action::Visibility if *page == Page::HostRoom => {
+                self.network.listed = !self.network.listed;
+            }
+            Action::Visibility => {
+                let lobby = self.network.lobby.as_mut().ok_or("not connected to room")?;
+                let listed = !lobby.view().ok_or("missing room view")?.listed;
+                lobby.set_listed(listed)?;
+            }
+            Action::CopyRoomKey => {
+                let key = self
+                    .network
+                    .lobby
+                    .as_ref()
+                    .and_then(|l| l.view())
+                    .and_then(|v| v.room_key.clone())
+                    .ok_or("room key is not available")?;
+                self.clipboard.set_text(key)?;
+            }
+            Action::EnterRoomKey => {
+                self.network.room_key.clear();
+                self.network.error = None;
+                *page = Page::RoomKey;
+            }
+            Action::JoinRoomKey | Action::SpectateRoomKey => {
+                let key = self.network.room_key.clone();
+                self.network
+                    .directory
+                    .as_mut()
+                    .ok_or("not connected to server")?
+                    .find(&key, action == Action::SpectateRoomKey)?;
+            }
+            Action::JoinRoom(id) | Action::SpectateRoom(id) => {
+                self.network.join_room(
+                    id,
+                    selection,
+                    &self.player.0,
+                    &self.library,
+                    matches!(action, Action::SpectateRoom(_)),
+                )?;
                 *page = Page::Lobby;
             }
             _ => {}
@@ -338,6 +383,7 @@ impl Control<'_> {
             .members
             .iter()
             .position(|m| m.id == launch.local)
+            .or_else(|| launch.is_spectator().then_some(0))
             .ok_or("missing local player")?;
         let options =
             nfm_content::manifest::Manifest::decode(&launch.manifest, humans)?.local_options()?;
@@ -453,7 +499,7 @@ pub(super) fn apply(
                 {
                     control.preset(&mut selection);
                 }
-                Action::CreateRoom | Action::JoinRoom(_) if *page == Page::Rooms => {
+                action if action.is_room_action(*page) => {
                     control.room(action, &mut page, *selection)?;
                 }
                 Action::NetworkStart => control.network_start(&mut page, &mut commands)?,

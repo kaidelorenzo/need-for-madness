@@ -95,6 +95,8 @@ pub(super) fn read(
         if editing && let Some(network) = network.as_deref_mut() {
             let value = if page.as_deref() == Some(&Page::Address) {
                 &mut network.address
+            } else if page.as_deref() == Some(&Page::RoomKey) {
+                &mut network.room_key
             } else {
                 &mut network.nickname
             };
@@ -107,10 +109,10 @@ pub(super) fn read(
                 KeyCode::SuperRight,
             ]) && let Some(text) = &event.text
             {
-                let limit = if page.as_deref() == Some(&Page::Address) {
-                    128
-                } else {
+                let limit = if page.as_deref() == Some(&Page::Nickname) {
                     24
+                } else {
+                    128
                 };
                 for c in text.chars().filter(|c| !c.is_control()) {
                     if value.chars().count() < limit {
@@ -229,6 +231,44 @@ fn navigate(
         move_focus(navigation, usize::from(direction >= 0), endpoints);
     }
 }
+/// Clipboard input uses Bevy's platform integration, including native Wayland.
+pub(super) fn paste(
+    keys: Res<ButtonInput<KeyCode>>,
+    page: Option<Res<Page>>,
+    focus: Res<bevy::input_focus::InputFocus>,
+    controls: Query<&Control>,
+    mut network: Option<ResMut<NetworkMenu>>,
+    mut clipboard: ResMut<bevy::clipboard::Clipboard>,
+) {
+    if !keys.just_pressed(KeyCode::KeyV)
+        || !keys.any_pressed([
+            KeyCode::ControlLeft,
+            KeyCode::ControlRight,
+            KeyCode::SuperLeft,
+            KeyCode::SuperRight,
+        ])
+        || !focus
+            .get()
+            .and_then(|e| controls.get(e).ok())
+            .is_some_and(|c| c.intent == Intent::Entry)
+    {
+        return;
+    }
+    let (Some(page), Some(network)) = (page, network.as_deref_mut()) else {
+        return;
+    };
+    let (value, limit) = match *page {
+        Page::Address => (&mut network.address, 128),
+        Page::RoomKey => (&mut network.room_key, 128),
+        Page::Nickname => (&mut network.nickname, 24),
+        _ => return,
+    };
+    if let Some(Ok(text)) = clipboard.fetch_text().poll_result() {
+        let remaining = limit - value.chars().count().min(limit);
+        value.extend(text.chars().filter(|c| !c.is_control()).take(remaining));
+    }
+}
+
 fn move_focus(
     navigation: &mut DirectionalNavigation,
     direction: usize,

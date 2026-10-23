@@ -81,6 +81,8 @@ impl Choice {
 pub(super) struct NetworkMenu {
     pub choice: Choice,
     pub address: String,
+    pub listed: bool,
+    pub room_key: String,
     pub nickname: String,
     pub modal_parent: Page,
     pub error: Option<String>,
@@ -141,18 +143,39 @@ impl NetworkMenu {
         selection: Selection,
         player: &PlayerSelection,
         library: &super::library::Library,
+        spectating: bool,
     ) -> Result<(), Box<dyn std::error::Error>> {
         let directory = self.directory.as_ref().ok_or("not connected to server")?;
         let room = directory
             .rooms
             .iter()
             .find(|r| r.id == id)
-            .ok_or("room no longer exists")?;
-        if room.racing || room.players >= room.capacity {
+            .ok_or("room no longer exists")?
+            .clone();
+        self.join_invitation(room, selection, player, library, spectating)
+    }
+    pub fn join_invitation(
+        &mut self,
+        room: nfm_net::rooms::Room,
+        selection: Selection,
+        player: &PlayerSelection,
+        library: &super::library::Library,
+        spectating: bool,
+    ) -> Result<(), Box<dyn std::error::Error>> {
+        let directory = self.directory.as_ref().ok_or("not connected to server")?;
+        if !spectating && (room.racing || room.players >= room.capacity) {
             return Err("room is racing or full".into());
         }
-        let (player, source) = library.network_player(selection, player)?;
-        let mut lobby = Lobby::join_as(room.address, player, directory.nonce)?;
+        let (player, source) = if spectating {
+            (player.clone(), None)
+        } else {
+            library.network_player(selection, player)?
+        };
+        let mut lobby = if spectating {
+            Lobby::spectate_as(room.address, player, directory.nonce, room.key)?
+        } else {
+            Lobby::join_as(room.address, player, directory.nonce, room.key)?
+        };
         if let Some(source) = source {
             lobby.share_car(source)?;
         }
@@ -399,6 +422,50 @@ impl NetworkMenu {
         lobby.settings(settings)?;
         Ok(())
     }
+    fn poll_directory(&mut self) {
+        if let Some(directory) = self.directory.as_mut() {
+            match directory.poll() {
+                Ok(()) => {
+                    if let Some(error) = directory.error.take() {
+                        self.error = Some(error);
+                    }
+                }
+                Err(error) => {
+                    self.error = Some(error.to_string());
+                    self.directory = None;
+                }
+            }
+        }
+    }
+    fn poll_loading_spectator(&mut self, page: &mut Page) {
+        // A watcher may still be loading when the players return to the lobby.
+        // Keep polling the reliable channel throughout that transition.
+        if self.launch.is_some() && self.lobby.as_ref().is_some_and(Lobby::is_spectator) {
+            let result = (|| -> nfm_net::Result<bool> {
+                let lobby = self.lobby.as_mut().ok_or(nfm_net::Error::MatchChanged)?;
+                lobby.poll()?;
+                if lobby.returning() {
+                    lobby.resume()?;
+                    return Ok(true);
+                }
+                Ok(false)
+            })();
+            match result {
+                Ok(true) => {
+                    self.launch = None;
+                    self.installed = false;
+                    *page = Page::Lobby;
+                }
+                Ok(false) => {}
+                Err(error) => {
+                    self.error = Some(error.to_string());
+                    self.launch = None;
+                    self.lobby = None;
+                    *page = Page::Lobby;
+                }
+            }
+        }
+    }
     pub fn leave(&mut self) {
         self.lobby = None;
         self.launch = None;
@@ -418,29 +485,18 @@ pub(super) fn poll(
     mut library: ResMut<super::library::Library>,
 ) {
     let (status, scene, player) = preview;
-    if let Some(directory) = network.directory.as_mut() {
-        match directory.poll() {
-            Ok(()) => {
-                if let Some(error) = directory.error.take() {
-                    network.error = Some(error);
-                }
-            }
-            Err(error) => {
-                network.error = Some(error.to_string());
-                network.directory = None;
-            }
-        }
-    }
+    network.poll_directory();
     let created = network
         .directory
         .as_mut()
-        .and_then(nfm_net::rooms::Client::take_created);
-    if let Some(room) = created {
-        match network.join_room(room.id, *selection, &player.0, &library) {
+        .and_then(nfm_net::rooms::Client::take_invitation);
+    if let Some((room, spectating)) = created {
+        match network.join_invitation(room, *selection, &player.0, &library, spectating) {
             Ok(()) => *page = Page::Lobby,
             Err(error) => network.error = Some(error.to_string()),
         }
     }
+    network.poll_loading_spectator(&mut page);
     if network.launch.is_some() {
         if !network.installed {
             let result = (|| -> Result<(), Box<dyn std::error::Error>> {
@@ -461,6 +517,7 @@ pub(super) fn poll(
                     .members
                     .iter()
                     .position(|member| member.id == launch.local)
+                    .or_else(|| launch.is_spectator().then_some(0))
                     .ok_or("missing lobby member")?;
                 let key = &options.cars[if options.cars.len() == 1 { 0 } else { slot }];
                 selection.car = library
@@ -520,12 +577,16 @@ pub(super) fn poll(
 }
 /// Keep the launch socket out of configuration; only the committed lobby owns it.
 #[derive(Resource)]
-pub(crate) struct PreparedCasual(pub Option<Launch>);
+pub(crate) struct PreparedLobby(pub Option<Launch>);
 pub(super) fn launch(
     launch: Launch,
     commands: &mut Commands,
     plugin: &mut crate::race::RacePlugin,
 ) {
+    if launch.is_spectator() {
+        commands.insert_resource(PreparedLobby(Some(launch)));
+        return;
+    }
     if launch.view.kind == Kind::Authoritative {
         plugin.launch = nfm_config::LaunchMode::AuthoritativeJoin {
             server: launch.host,
@@ -537,18 +598,19 @@ pub(super) fn launch(
         bind: None,
         advertise: None,
     };
-    commands.insert_resource(PreparedCasual(Some(launch)));
+    commands.insert_resource(PreparedLobby(Some(launch)));
 }
 
 /// Drop any unconsumed peer launch socket before another menu session.
 pub(super) fn cleanup(mut commands: Commands) {
-    commands.remove_resource::<PreparedCasual>();
+    commands.remove_resource::<PreparedLobby>();
 }
 
 /// Poll control traffic even when GGRS owns the gameplay UDP socket.
 pub(super) fn poll_session(
     mut session: Option<ResMut<Session>>,
     mut phase: ResMut<NextState<crate::race::RacePhase>>,
+    mut race: Option<ResMut<crate::race::Race>>,
 ) {
     let Some(session) = session.as_deref_mut() else {
         return;
@@ -563,6 +625,11 @@ pub(super) fn poll_session(
             session.request = false;
         }
         lobby.poll()?;
+        if let Some(race) = race.as_deref_mut().filter(|r| r.is_spectator())
+            && let Some(bytes) = lobby.take_spectator_state()
+        {
+            race.receive_spectator(&bytes)?;
+        }
         if lobby.returning() {
             phase.set_if_different(crate::race::RacePhase::Menu);
         }
@@ -570,6 +637,9 @@ pub(super) fn poll_session(
     })();
     if let Err(error) = result {
         warn!(%error, "lobby control channel stopped");
+        if let Some(race) = race.as_deref_mut().filter(|r| r.is_spectator()) {
+            race.error = Some(error.to_string());
+        }
         session.error = Some(error.to_string());
     }
 }

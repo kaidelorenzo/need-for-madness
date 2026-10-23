@@ -551,7 +551,7 @@ fn events(
             ));
         }
     };
-    if matches!(race.mode, Mode::Offline(_)) {
+    if matches!(race.mode, Mode::Offline(_)) || race.is_spectator() {
         emit(&race.current, &mut budget);
     } else {
         let Some(session) = race.mode.session() else {

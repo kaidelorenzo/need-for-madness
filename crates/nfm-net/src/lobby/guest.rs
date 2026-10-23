@@ -3,12 +3,16 @@ use nfm_sim::player::PlayerSelection;
 use std::{net::SocketAddr, time::Instant};
 use std::{thread::JoinHandle, time::Duration};
 pub(super) struct Guest {
+    spectating: bool,
+    key: Option<String>,
+    pub state: Option<Vec<u8>>,
     connecting: Option<JoinHandle<Result<Channel>>>,
     channel: Option<Channel>,
     endpoint: Endpoint,
     selection: PlayerSelection,
     pub view: Option<View>,
     pending: Option<(PlayerSelection, bool, u64)>,
+    visibility_pending: Option<(u64, bool)>,
     settings_pending: Option<(u64, super::Settings)>,
     commit: Option<(View, Vec<u8>)>,
     heard: Instant,
@@ -21,8 +25,17 @@ pub(super) struct Guest {
     requests: std::collections::VecDeque<Frame>,
 }
 impl Guest {
-    pub fn new(host: SocketAddr, endpoint: Endpoint, selection: PlayerSelection) -> Result<Self> {
+    pub fn new(
+        host: SocketAddr,
+        endpoint: Endpoint,
+        selection: PlayerSelection,
+        spectating: bool,
+        key: Option<String>,
+    ) -> Result<Self> {
         Ok(Self {
+            spectating,
+            key,
+            state: None,
             connecting: Some(Channel::connect(host)?),
             channel: None,
             endpoint,
@@ -30,6 +43,7 @@ impl Guest {
             view: None,
             pending: None,
             settings_pending: None,
+            visibility_pending: None,
             commit: None,
             heard: Instant::now(),
             sent: Instant::now(),
@@ -45,8 +59,10 @@ impl Guest {
         self.endpoint = endpoint;
         self.consumed = false;
         self.commit = None;
+        self.state = None;
         self.pending = None;
         self.settings_pending = None;
+        self.visibility_pending = None;
         self.returning = false;
         self.heard = Instant::now();
         self.sent = self.heard;
@@ -67,6 +83,9 @@ impl Guest {
         Ok(())
     }
     pub fn select(&mut self, selection: PlayerSelection, ready: bool) -> Result<()> {
+        if self.spectating {
+            return Err(Error::Setup("spectators do not choose cars or ready up"));
+        }
         if self.commit.is_some() {
             return Err(Error::MatchChanged);
         }
@@ -87,6 +106,19 @@ impl Guest {
             return Err(Error::MatchChanged);
         }
         self.requests.push_back(frame);
+        Ok(())
+    }
+    pub fn set_listed(&mut self, listed: bool) -> Result<()> {
+        let revision = self.visibility_pending.as_ref().map_or(
+            self.view
+                .as_ref()
+                .ok_or(Error::MatchChanged)?
+                .visibility_revision,
+            |(r, _)| *r,
+        ) + 1;
+        self.owner_request(Frame::Visibility { revision, listed })?;
+        self.visibility_pending = Some((revision, listed));
+        self.view.as_mut().ok_or(Error::MatchChanged)?.listed = listed;
         Ok(())
     }
     pub fn settings(&mut self, settings: super::Settings) -> Result<()> {
@@ -136,6 +168,8 @@ impl Guest {
             channel.queue(&Frame::Hello {
                 endpoint: self.endpoint,
                 selection: self.selection.clone(),
+                spectating: self.spectating,
+                key: self.key.clone(),
             })?;
             self.channel = Some(channel);
         }
@@ -175,6 +209,7 @@ impl Guest {
                             }
                         }
                     }
+                    reconcile_visibility(&mut view, &mut self.visibility_pending);
                     self.view = Some(view);
                 }
                 Frame::Start { view, manifest } if self.commit.is_none() => {
@@ -187,15 +222,21 @@ impl Guest {
                     self.commit = Some((view, manifest));
                     self.pending = None;
                 }
+                Frame::SpectatorState { state } if self.spectating => {
+                    self.state = Some(state);
+                }
                 Frame::Heartbeat => {}
                 Frame::Return(generation)
-                    if self.consumed
+                    if (self.consumed || self.spectating)
                         && self
                             .view
                             .as_ref()
                             .is_some_and(|view| view.generation == generation) =>
                 {
                     self.returning = true;
+                    if self.spectating {
+                        self.commit = None;
+                    }
                 }
                 _ => return Err(Error::Setup("unexpected lobby response")),
             }
@@ -240,5 +281,16 @@ impl Guest {
         let commit = self.commit.take()?;
         self.consumed = true;
         Some(commit)
+    }
+}
+
+/// Preserve the latest local toggle until its revision is acknowledged.
+fn reconcile_visibility(view: &mut View, pending: &mut Option<(u64, bool)>) {
+    if let Some((revision, listed)) = *pending {
+        if view.visibility_revision < revision {
+            view.listed = listed;
+        } else {
+            *pending = None;
+        }
     }
 }

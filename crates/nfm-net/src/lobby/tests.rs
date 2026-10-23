@@ -419,3 +419,130 @@ fn a_departed_race_guest_does_not_prevent_the_remaining_group_returning() {
             .all(|m| m.id != departed && !m.ready)
     );
 }
+
+#[test]
+fn spectators_do_not_affect_readiness_and_need_the_room_key() {
+    let key = "0123456789abcdef0123456789abcdef".to_owned();
+    let owner = 900;
+    let mut host = Lobby::dedicated(
+        "127.0.0.1:0".parse().unwrap(),
+        Settings::default(),
+        owner,
+        key.clone(),
+        false,
+    )
+    .unwrap();
+    let address = host.host_addr();
+    let selection = PlayerSelection::default();
+    let mut player = Lobby::join_as(address, selection.clone(), owner, key.clone()).unwrap();
+    pump(&mut host, &mut [&mut player], |h, g| {
+        h.view().unwrap().members.len() == 1 && g[0].view() == h.view()
+    });
+    player.select(selection.clone(), true).unwrap();
+    pump(&mut host, &mut [&mut player], |h, g| {
+        h.view().unwrap().can_start() && g[0].view() == h.view()
+    });
+    let generation = host.view().unwrap().generation;
+    let mut watcher = Lobby::spectate_as(address, selection.clone(), 901, key.clone()).unwrap();
+    pump(&mut host, &mut [&mut player, &mut watcher], |h, g| {
+        h.view().unwrap().spectators.len() == 1 && g.iter().all(|g| g.view() == h.view())
+    });
+    assert_eq!(host.view().unwrap().generation, generation);
+    assert!(host.view().unwrap().can_start());
+    assert!(watcher.is_spectator());
+    assert!(!watcher.is_host());
+    assert!(watcher.select(selection.clone(), true).is_err());
+    assert!(watcher.set_listed(true).is_err());
+    assert_eq!(host.connected_players(), 1);
+    for listed in [true, false, true] {
+        player.set_listed(listed).unwrap();
+    }
+    pump(&mut host, &mut [&mut player, &mut watcher], |h, g| {
+        h.view().unwrap().listed
+            && h.view().unwrap().visibility_revision == 3
+            && g.iter().all(|g| g.view() == h.view())
+    });
+    assert_eq!(host.view().unwrap().room_key.as_ref(), Some(&key));
+    assert_eq!(host.view().unwrap().generation, generation);
+    let mut wrong = Lobby::join_as(address, selection, 902, "wrong".into()).unwrap();
+    let deadline = Instant::now() + Duration::from_secs(5);
+    loop {
+        host.poll().unwrap();
+        player.poll().unwrap();
+        watcher.poll().unwrap();
+        if wrong.poll().is_err() {
+            break;
+        }
+        assert!(Instant::now() < deadline);
+        thread::sleep(Duration::from_millis(1));
+    }
+    assert_eq!(host.view().unwrap().members.len(), 1);
+    drop(watcher);
+    pump(&mut host, &mut [&mut player], |h, _| {
+        h.view().unwrap().spectators.is_empty()
+    });
+    assert!(host.view().unwrap().can_start());
+    assert_eq!(host.view().unwrap().generation, generation);
+}
+
+#[test]
+fn a_slow_spectator_can_finish_loading_after_players_return() {
+    let key = "0123456789abcdef0123456789abcdef".to_owned();
+    let selection = PlayerSelection::default();
+    let mut host = Lobby::dedicated(
+        "127.0.0.1:0".parse().unwrap(),
+        Settings::default(),
+        100,
+        key.clone(),
+        false,
+    )
+    .unwrap();
+    let address = host.host_addr();
+    let mut player = Lobby::join_as(address, selection.clone(), 100, key.clone()).unwrap();
+    let mut watcher = Lobby::spectate_as(address, selection.clone(), 101, key).unwrap();
+    pump(&mut host, &mut [&mut player, &mut watcher], |h, g| {
+        h.view().unwrap().spectators.len() == 1 && g.iter().all(|g| g.view() == h.view())
+    });
+    player.select(selection, true).unwrap();
+    pump(&mut host, &mut [&mut player, &mut watcher], |h, g| {
+        h.view().unwrap().can_start() && g.iter().all(|g| g.view() == h.view())
+    });
+    let authority = host.take_authority_socket().unwrap();
+    host.start(vec![1]).unwrap();
+    // The watcher stops polling before it has even read Start.
+    let deadline = Instant::now() + Duration::from_secs(5);
+    let launch = loop {
+        host.poll().unwrap();
+        player.poll().unwrap();
+        if let Some(launch) = player.take_launch().unwrap() {
+            break launch;
+        }
+        assert!(Instant::now() < deadline);
+        thread::sleep(Duration::from_millis(1));
+    };
+    while let Role::Host(room) = &mut host.role {
+        if room.take_commit().is_some() {
+            break;
+        }
+        host.poll().unwrap();
+        player.poll().unwrap();
+        assert!(Instant::now() < deadline);
+        thread::sleep(Duration::from_millis(1));
+    }
+    host.return_to_lobby().unwrap();
+    pump(&mut host, &mut [&mut player], |h, g| {
+        h.returning() && g[0].returning()
+    });
+    drop((authority, launch));
+    host.resume().unwrap();
+    player.resume().unwrap();
+    pump(&mut host, &mut [&mut player, &mut watcher], |_, g| {
+        g[1].returning()
+    });
+    watcher.resume().unwrap();
+    pump(&mut host, &mut [&mut player, &mut watcher], |h, g| {
+        g.iter().all(|g| g.view() == h.view())
+    });
+    assert!(watcher.is_spectator());
+    assert_eq!(host.view().unwrap().spectators, [101]);
+}

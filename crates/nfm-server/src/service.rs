@@ -37,9 +37,11 @@ impl Service {
         self.rooms.retain(|_, room| room.refresh());
         let summaries = self.rooms.values().map(|r| r.summary().clone()).collect();
         for request in self.directory.poll(summaries)? {
-            match self.create(request.owner) {
+            match self.create(request.owner, request.listed) {
                 Ok(id) => {
-                    let _ = self.directory.created(request.browser, id);
+                    let _ = self
+                        .directory
+                        .created(request.browser, self.rooms[&id].summary().clone());
                 }
                 Err(error) => {
                     let _ = self.directory.reject(request.browser, error.to_string());
@@ -48,10 +50,15 @@ impl Service {
         }
         Ok(())
     }
-    fn create(&mut self, owner: u64) -> Result<u64> {
+    fn create(&mut self, owner: u64, listed: bool) -> Result<u64> {
         if self.rooms.len() >= nfm_net::rooms::MAX_ROOMS {
             return Err("server room limit reached".into());
         }
+        let key = format!(
+            "{:016x}{:016x}",
+            nfm_net::identity::new_nonce()?,
+            nfm_net::identity::new_nonce()?
+        );
         let bind = SocketAddr::new(self.config.bind.ip(), 0);
         let mut settings = Settings {
             capacity: self.config.capacity,
@@ -72,11 +79,18 @@ impl Service {
                 .saturating_add(u16::try_from(nfm_net::rooms::MAX_ROOMS)?);
             (first..=last)
                 .find_map(|port| {
-                    Lobby::dedicated(SocketAddr::new(bind.ip(), port), settings.clone(), owner).ok()
+                    Lobby::dedicated(
+                        SocketAddr::new(bind.ip(), port),
+                        settings.clone(),
+                        owner,
+                        key.clone(),
+                        listed,
+                    )
+                    .ok()
                 })
                 .ok_or("no free room ports; open the next 64 TCP/UDP ports after the server port")?
         } else {
-            Lobby::dedicated(bind, settings, owner)?
+            Lobby::dedicated(bind, settings, owner, key, listed)?
         };
         let id = self.next;
         self.next += 1;

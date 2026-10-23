@@ -95,12 +95,13 @@ pub(super) fn install(app: &mut App) {
     });
     app.add_plugins(DirectionalNavigationPlugin)
         .init_resource::<Layout>()
+        .init_resource::<bevy::clipboard::Clipboard>()
         .add_message::<Press>()
         .add_observer(activated)
         .add_systems(Startup, spawn)
         .add_systems(
             Update,
-            (super::input::read, dispatch)
+            (super::input::read, super::input::paste, dispatch)
                 .chain()
                 .after(crate::race::handle_controls)
                 .before(super::actions::apply)
@@ -173,7 +174,11 @@ impl Context<'_> {
             return Vec::new();
         };
         if let View::Pause(page) = view {
-            return pause_specs(page, self.session.as_ref().is_some_and(|l| l.is_host()));
+            let mut specs = pause_specs(page, self.session.as_ref().is_some_and(|l| l.is_host()));
+            if self.race.as_ref().is_some_and(|r| r.is_spectator()) {
+                specs.retain(|s| s.intent != Intent::Pause(crate::race::PauseChoice::Restart));
+            }
+            return specs;
         }
         if view == View::Settings {
             return self.settings();
@@ -201,6 +206,14 @@ impl Context<'_> {
                 specs.push(back);
             }
             return specs;
+        }
+        if *page == Page::HostRoom {
+            let mut create = Spec::new("Create room", Intent::Menu(Action::CreateRoom));
+            create.enabled = network
+                .directory
+                .as_ref()
+                .is_some_and(|d| d.connected() && !d.pending());
+            return vec![visibility_spec(network.listed), create, back];
         }
         if *page == Page::Rooms {
             return room_specs(network);
@@ -262,21 +275,18 @@ impl Context<'_> {
         }
         if page == Page::Cars {
             specs.push(Spec::new("Change paint", Intent::Menu(Action::Paint)));
-        } else if matches!(page, Page::Tracks | Page::Lobby) {
+        } else if matches!(page, Page::Tracks | Page::Lobby)
+            && !lobby.is_some_and(nfm_net::lobby::Lobby::is_spectator)
+        {
             specs.push(Spec::new("Select car", Intent::Menu(Action::SelectCar)));
         }
-        if matches!(page, Page::Cars | Page::Lobby) {
+        if matches!(page, Page::Cars | Page::Lobby)
+            && !lobby.is_some_and(nfm_net::lobby::Lobby::is_spectator)
+        {
             specs.push(Spec::new("Edit nickname", Intent::Menu(Action::Nickname)));
         }
         if page == Page::Tracks && network.choice == Choice::Freeplay {
-            let preset = self
-                .campaigns
-                .preset
-                .map_or("Random opponents", nfm_content::campaign::Edition::label);
-            specs.push(Spec::new(
-                format!("Race preset: {preset}"),
-                Intent::Menu(Action::Preset),
-            ));
+            specs.push(self.preset_spec());
         }
         if network.choice.edition().is_some() {
             specs.push(Spec::new(
@@ -284,10 +294,13 @@ impl Context<'_> {
                 Intent::Menu(Action::ResetProgress),
             ));
         }
-        if page == Page::Lobby {
+        if page == Page::Lobby && !lobby.is_some_and(nfm_net::lobby::Lobby::is_spectator) {
             specs.push(Spec::new("Toggle ready", Intent::Menu(Action::Ready)));
             if host {
                 if let Some(view) = lobby.and_then(nfm_net::lobby::Lobby::view) {
+                    if view.room_key.is_some() {
+                        specs.push(visibility_spec(view.listed));
+                    }
                     for (label, action) in [
                         (format!("Bots: {}", view.settings.bots), Action::Bots),
                         (
@@ -328,7 +341,7 @@ impl Context<'_> {
             specs.push(start);
         }
         if page == Page::Lobby {
-            specs.push(Spec::new("Settings", Intent::Settings));
+            specs.extend(room_utilities(lobby));
         }
         specs.push(Spec::new("Controls", Intent::Menu(Action::Controls)));
         specs.push(if page == Page::Lobby {
@@ -337,6 +350,16 @@ impl Context<'_> {
             back
         });
         specs
+    }
+    fn preset_spec(&self) -> Spec {
+        let preset = self
+            .campaigns
+            .preset
+            .map_or("Random opponents", nfm_content::campaign::Edition::label);
+        Spec::new(
+            format!("Race preset: {preset}"),
+            Intent::Menu(Action::Preset),
+        )
     }
     fn settings(&self) -> Vec<Spec> {
         use settings::Row;
@@ -384,18 +407,42 @@ impl Context<'_> {
     }
 }
 
+fn room_utilities(lobby: Option<&nfm_net::lobby::Lobby>) -> Vec<Spec> {
+    let mut specs = Vec::new();
+    if lobby
+        .and_then(nfm_net::lobby::Lobby::view)
+        .is_some_and(|v| v.room_key.is_some())
+    {
+        specs.push(Spec::new(
+            "Copy room key",
+            Intent::Menu(Action::CopyRoomKey),
+        ));
+    }
+    specs.push(Spec::new("Settings", Intent::Settings));
+    specs
+}
+
+fn visibility_spec(listed: bool) -> Spec {
+    Spec::new(
+        format!("Show in public list: {}", if listed { "On" } else { "Off" }),
+        Intent::Menu(Action::Visibility),
+    )
+}
+
 fn room_specs(network: &NetworkMenu) -> Vec<Spec> {
     let connected = network
         .directory
         .as_ref()
         .is_some_and(nfm_net::rooms::Client::connected);
-    let mut host = Spec::new("Host a room", Intent::Menu(Action::CreateRoom));
+    let mut host = Spec::new("Host a room", Intent::Menu(Action::HostRoom));
     host.enabled = connected
         && !network
             .directory
             .as_ref()
-            .is_some_and(nfm_net::rooms::Client::creating);
-    let mut specs = vec![host];
+            .is_some_and(nfm_net::rooms::Client::pending);
+    let mut key = Spec::new("Enter room key", Intent::Menu(Action::EnterRoomKey));
+    key.enabled = connected;
+    let mut specs = vec![host, key];
     if let Some(directory) = &network.directory {
         for room in &directory.rooms {
             let mut join = Spec::new(
@@ -410,6 +457,10 @@ fn room_specs(network: &NetworkMenu) -> Vec<Spec> {
             );
             join.enabled = !room.racing && room.players < room.capacity;
             specs.push(join);
+            specs.push(Spec::new(
+                format!("Spectate room {}", room.id),
+                Intent::Menu(Action::SpectateRoom(room.id)),
+            ));
         }
     } else {
         specs.push(Spec::new("Retry connection", Intent::Menu(Action::Confirm)));
@@ -419,6 +470,25 @@ fn room_specs(network: &NetworkMenu) -> Vec<Spec> {
 }
 
 fn text_specs(page: Page, network: &NetworkMenu) -> Vec<Spec> {
+    if page == Page::RoomKey {
+        let key = network.room_key.trim().replace('-', "");
+        let valid = key.len() == 32 && key.bytes().all(|b| b.is_ascii_hexdigit());
+        let mut specs = vec![Spec::new(&network.room_key, Intent::Entry)];
+        for (label, action) in [
+            ("Join room", Action::JoinRoomKey),
+            ("Spectate room", Action::SpectateRoomKey),
+        ] {
+            let mut spec = Spec::new(label, Intent::Menu(action));
+            spec.enabled = valid
+                && network
+                    .directory
+                    .as_ref()
+                    .is_some_and(|d| d.connected() && !d.pending());
+            specs.push(spec);
+        }
+        specs.push(Spec::back("Cancel", Intent::Menu(Action::Back)));
+        return specs;
+    }
     let joining = page == Page::Address;
     let entry = if joining {
         if network.address.is_empty() {
@@ -574,6 +644,7 @@ fn sync(
 fn entry_label(commands: &mut Commands, root: Entity, context: &Context) {
     let label = match context.page.as_deref() {
         Some(Page::Nickname) => "Nickname",
+        Some(Page::RoomKey) => "Room key",
         _ if context
             .network
             .as_ref()

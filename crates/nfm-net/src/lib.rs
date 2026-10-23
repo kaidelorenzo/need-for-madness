@@ -11,6 +11,7 @@ mod peer;
 pub mod protocol;
 pub mod rooms;
 pub mod server;
+pub mod spectator;
 
 mod authority;
 mod clock;

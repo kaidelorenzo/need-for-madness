@@ -90,7 +90,7 @@ pub struct Body {
 }
 
 /// The state is deliberately not split into a replacement rigid-body model.
-#[derive(Clone, Debug, PartialEq)]
+#[derive(Clone, Debug, PartialEq, serde::Serialize, serde::Deserialize)]
 pub struct Mad {
     pub speed: f32,
     pub power: f32,

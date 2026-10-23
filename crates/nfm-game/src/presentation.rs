@@ -819,7 +819,7 @@ pub(super) fn present(
             continue;
         };
         let old = race.previous.cars.get(id).unwrap_or(new);
-        let alpha = fixed.overstep_fraction();
+        let alpha = race.interpolation(fixed.overstep_fraction());
         transform.translation = interpolated_position(old, new, alpha);
         transform.rotation = rotation(old).slerp(rotation(new), alpha);
         let maximum_damage = race.definition.cars()[id].maximum_damage();
@@ -864,7 +864,7 @@ pub(super) fn present(
             continue;
         };
         let old = race.previous.cars.get(id).unwrap_or(new);
-        let alpha = fixed.overstep_fraction();
+        let alpha = race.interpolation(fixed.overstep_fraction());
         let steering = old.body.wxz + (new.body.wxz - old.body.wxz) * alpha;
         let speed = old.physics.speed + (new.physics.speed - old.physics.speed) * alpha;
         let distance =

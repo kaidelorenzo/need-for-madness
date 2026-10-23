@@ -957,6 +957,8 @@ fn server_menu_browses_creates_and_joins_independent_rooms() {
             })
         },
     );
+    action(&mut first, Action::HostRoom);
+    action(&mut first, Action::Visibility);
     action(&mut first, Action::CreateRoom);
     server_wait(
         &mut service,
@@ -972,6 +974,8 @@ fn server_menu_browses_creates_and_joins_independent_rooms() {
         .rooms[0]
         .id;
     action(&mut second, Action::JoinRoom(id));
+    action(&mut other, Action::HostRoom);
+    action(&mut other, Action::Visibility);
     action(&mut other, Action::CreateRoom);
     server_wait(
         &mut service,
@@ -1224,6 +1228,8 @@ fn interactive_lobbies_share_content_and_return_in_both_modes() {
         let server = dedicated.then(TestRoomServer::new);
         let address = if let Some(server) = &server {
             server.browse(&mut host);
+            action(&mut host, Action::HostRoom);
+            action(&mut host, Action::Visibility);
             action(&mut host, Action::CreateRoom);
             wait(&mut host, |w| {
                 w.resource::<network::NetworkMenu>()
@@ -2479,4 +2485,225 @@ fn edit_lobby_rate(host: &mut App, guest: &mut App) {
         guest_rate,
         "guest cannot change host rules or their own solo defaults here"
     );
+}
+
+#[track_caller]
+fn pump_apps(apps: &mut [&mut App], done: impl Fn(&[&mut App]) -> bool) {
+    let deadline = Instant::now() + Duration::from_secs(30);
+    loop {
+        for app in apps.iter_mut() {
+            app.update();
+        }
+        if done(apps) {
+            return;
+        }
+        assert!(
+            Instant::now() < deadline,
+            "room operation timed out: {:?}",
+            apps.iter()
+                .map(|a| (
+                    a.world().get_resource::<Page>().copied(),
+                    a.world()
+                        .get_resource::<network::NetworkMenu>()
+                        .and_then(|n| n.error.as_deref()),
+                    a.world()
+                        .get_resource::<Race>()
+                        .map(|r| (r.current.frame, &r.error)),
+                ))
+                .collect::<Vec<_>>()
+        );
+        std::thread::sleep(Duration::from_millis(1));
+    }
+}
+
+#[test]
+#[allow(clippy::too_many_lines)]
+fn private_room_keys_public_visibility_and_live_spectators() {
+    let server = TestRoomServer::new();
+    let mut host = home_app();
+    let mut watcher = home_app();
+    let mut late = home_app();
+    server.browse(&mut host);
+    server.browse(&mut watcher);
+    server.browse(&mut late);
+    action(&mut host, Action::HostRoom);
+    assert_eq!(*host.world().resource::<Page>(), Page::HostRoom);
+    assert!(!host.world().resource::<network::NetworkMenu>().listed);
+    action(&mut host, Action::CreateRoom);
+    pump_apps(&mut [&mut host, &mut watcher, &mut late], |a| {
+        room_view(a[0]).is_some() && ready(a[0].world())
+    });
+    let key = room_view(&host).unwrap().room_key.clone().unwrap();
+    assert_eq!(key.len(), 32);
+    assert!(!room_view(&host).unwrap().listed);
+    assert_eq!(
+        watcher
+            .world()
+            .resource::<network::NetworkMenu>()
+            .directory
+            .as_ref()
+            .unwrap()
+            .rooms,
+        []
+    );
+    action(&mut watcher, Action::EnterRoomKey);
+    watcher
+        .world_mut()
+        .resource_mut::<network::NetworkMenu>()
+        .room_key = "0".repeat(32);
+    action(&mut watcher, Action::SpectateRoomKey);
+    pump_apps(&mut [&mut host, &mut watcher], |a| {
+        a[1].world()
+            .resource::<network::NetworkMenu>()
+            .error
+            .is_some()
+    });
+    assert!(
+        watcher
+            .world()
+            .resource::<network::NetworkMenu>()
+            .lobby
+            .is_none()
+    );
+    watcher
+        .world_mut()
+        .resource_mut::<network::NetworkMenu>()
+        .room_key = key.to_ascii_uppercase();
+    action(&mut watcher, Action::SpectateRoomKey);
+    pump_apps(&mut [&mut host, &mut watcher], |a| {
+        room_view(a[1]).is_some_and(|v| v.spectators.len() == 1) && ready(a[1].world())
+    });
+    assert_eq!(room_view(&host).unwrap().members.len(), 1);
+    assert_eq!(
+        room_view(&host).unwrap().owner,
+        room_view(&watcher).unwrap().owner
+    );
+    assert!(
+        watcher
+            .world()
+            .resource::<network::NetworkMenu>()
+            .lobby
+            .as_ref()
+            .unwrap()
+            .is_spectator()
+    );
+    action(&mut host, Action::Visibility);
+    pump_apps(&mut [&mut host, &mut watcher, &mut late], |a| {
+        !a[2]
+            .world()
+            .resource::<network::NetworkMenu>()
+            .directory
+            .as_ref()
+            .unwrap()
+            .rooms
+            .is_empty()
+    });
+    let public = &late
+        .world()
+        .resource::<network::NetworkMenu>()
+        .directory
+        .as_ref()
+        .unwrap()
+        .rooms[0];
+    assert_eq!(public.key, key);
+    action(&mut host, Action::Visibility);
+    pump_apps(&mut [&mut host, &mut watcher, &mut late], |a| {
+        a[2].world()
+            .resource::<network::NetworkMenu>()
+            .directory
+            .as_ref()
+            .unwrap()
+            .rooms
+            .is_empty()
+    });
+    assert_eq!(room_view(&host).unwrap().room_key.as_ref(), Some(&key));
+    action(&mut host, Action::Ready);
+    pump_apps(&mut [&mut host, &mut watcher], |a| {
+        room_view(a[0]).is_some_and(nfm_net::lobby::View::can_start)
+    });
+    pump_apps(&mut [&mut host, &mut watcher], |a| {
+        a.iter().all(|a| {
+            ready(a.world())
+                && a.world()
+                    .get_resource::<preview::Scene>()
+                    .is_some_and(|s| s.selection == *a.world().resource::<Selection>())
+        })
+    });
+    action(&mut host, Action::Confirm);
+    pump_apps(&mut [&mut host, &mut watcher], |a| {
+        a.iter().all(|a| {
+            a.world()
+                .get_resource::<Race>()
+                .is_some_and(|r| r.current.frame > 5)
+        })
+    });
+    let viewed = watcher.world().resource::<Race>();
+    assert!(viewed.is_spectator());
+    assert_eq!(viewed.mode.player(), None);
+    assert_eq!(viewed.definition.humans().get(), 1);
+    assert_eq!(
+        viewed.definition.fingerprint(),
+        host.world().resource::<Race>().definition.fingerprint()
+    );
+    // Read-only state comes from the authority, without a UDP participant.
+    let frame = viewed.current.frame;
+    action(&mut late, Action::EnterRoomKey);
+    late.world_mut()
+        .resource_mut::<network::NetworkMenu>()
+        .room_key
+        .clone_from(&key);
+    action(&mut late, Action::SpectateRoomKey);
+    pump_apps(&mut [&mut host, &mut watcher, &mut late], |a| {
+        a[2].world()
+            .get_resource::<Race>()
+            .is_some_and(|r| r.is_spectator() && r.current.frame > frame)
+    });
+    assert_eq!(late.world().resource::<Race>().definition.humans().get(), 1);
+    assert!(late.world().resource::<Race>().error.is_none());
+    host.world_mut()
+        .resource_mut::<network::Session>()
+        .request_return();
+    pump_apps(&mut [&mut host, &mut watcher, &mut late], |a| {
+        a.iter().all(|a| {
+            a.world().get_resource::<Page>() == Some(&Page::Lobby)
+                && room_view(a).is_some_and(|v| v.spectators.len() == 2 && !v.members[0].ready)
+        })
+    });
+    assert_eq!(room_view(&host).unwrap().room_key.as_ref(), Some(&key));
+    assert!(
+        watcher
+            .world()
+            .resource::<network::NetworkMenu>()
+            .lobby
+            .as_ref()
+            .unwrap()
+            .is_spectator()
+    );
+    // Leaving spectators never invalidate the driver's readiness.
+    action(&mut host, Action::Ready);
+    pump_apps(&mut [&mut host, &mut watcher, &mut late], |a| {
+        room_view(a[0]).is_some_and(nfm_net::lobby::View::can_start)
+    });
+    action(&mut late, Action::Back);
+    pump_apps(&mut [&mut host, &mut watcher, &mut late], |a| {
+        room_view(a[0]).is_some_and(|v| v.spectators.len() == 1)
+    });
+    assert!(room_view(&host).unwrap().can_start());
+    pump_apps(&mut [&mut host, &mut watcher], |a| {
+        a.iter().all(|a| {
+            ready(a.world())
+                && a.world()
+                    .get_resource::<preview::Scene>()
+                    .is_some_and(|s| s.selection == *a.world().resource::<Selection>())
+        })
+    });
+    action(&mut host, Action::Confirm);
+    pump_apps(&mut [&mut host, &mut watcher], |a| {
+        a.iter().all(|a| {
+            a.world()
+                .get_resource::<Race>()
+                .is_some_and(|r| r.current.frame > 0)
+        })
+    });
+    assert!(watcher.world().resource::<Race>().is_spectator());
 }

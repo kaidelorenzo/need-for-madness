@@ -26,10 +26,21 @@ pub const LEGACY_UPDATES_PER_SECOND: f32 = 1_100.0 / 53.0;
 #[derive(Resource)]
 pub(crate) struct TickRate(pub(crate) u32);
 
-#[derive(Component, Clone, Copy, Debug, PartialEq, Eq, PartialOrd, Ord)]
+#[derive(
+    Component,
+    Clone,
+    Copy,
+    Debug,
+    PartialEq,
+    Eq,
+    PartialOrd,
+    Ord,
+    serde::Serialize,
+    serde::Deserialize,
+)]
 pub struct PlayerId(pub u8);
 
-#[derive(Component, Clone, Debug, Default, PartialEq, Eq)]
+#[derive(Component, Clone, Debug, Default, PartialEq, Eq, serde::Serialize, serde::Deserialize)]
 pub struct Progress {
     pub next_checkpoint: usize,
     pub completed_laps: u8,

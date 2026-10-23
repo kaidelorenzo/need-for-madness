@@ -77,7 +77,9 @@ pub(super) fn controls(
         return;
     }
     let round = race.as_ref().map(|race| race.current.race.restart.round);
-    let wasted = race.as_ref().is_some_and(|race| race.local_wasted());
+    let wasted = race
+        .as_ref()
+        .is_some_and(|race| race.local_wasted() || race.is_spectator());
     if round != settings.round || !wasted {
         settings.spectated_player = None;
         settings.round = round;
@@ -245,7 +247,7 @@ pub(super) fn update(
         return;
     };
     let previous = race.previous.cars.get(id).unwrap_or(current);
-    let alpha = fixed.overstep_fraction();
+    let alpha = race.interpolation(fixed.overstep_fraction());
     let dt = time.delta_secs().clamp(0.0, 0.1);
     for (mut camera, mut rig, mut shake) in &mut cameras {
         let subject = Subject {

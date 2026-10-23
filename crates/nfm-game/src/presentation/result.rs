@@ -248,6 +248,14 @@ pub(super) fn animate(
 }
 
 fn current_result(race: &Race) -> Option<(ResultKey, &Snapshot)> {
+    if race.is_spectator() {
+        let snapshot = race.official_snapshot()?;
+        return match snapshot.race.outcome {
+            Outcome::Won { player, by } => Some((ResultKey::OpponentWon(player, by), snapshot)),
+            Outcome::Draw => Some((ResultKey::Draw, snapshot)),
+            Outcome::Racing => None,
+        };
+    }
     let local = race.mode.player().unwrap_or(0);
     let snapshot = race.official_snapshot()?;
     let car = snapshot.cars.get(local)?;

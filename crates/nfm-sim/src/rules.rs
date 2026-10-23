@@ -10,18 +10,18 @@
 use crate::race::PlayerId;
 // Bevy supplies its system parameters by value.
 use bevy_ecs::prelude::Resource;
-#[derive(Clone, Debug, Default, PartialEq, Eq)]
+#[derive(Clone, Debug, Default, PartialEq, Eq, serde::Serialize, serde::Deserialize)]
 pub struct RepairState {
     pub remaining: Option<u8>,
     pub last_station: Option<usize>,
     pub repairs: u32,
 }
-#[derive(Clone, Copy, Debug, PartialEq, Eq)]
+#[derive(Clone, Copy, Debug, PartialEq, Eq, serde::Serialize, serde::Deserialize)]
 pub enum Victory {
     Race,
     Elimination,
 }
-#[derive(Clone, Copy, Debug, Default, PartialEq, Eq)]
+#[derive(Clone, Copy, Debug, Default, PartialEq, Eq, serde::Serialize, serde::Deserialize)]
 pub enum Outcome {
     #[default]
     Racing,
@@ -37,7 +37,7 @@ impl Outcome {
         !matches!(self, Self::Racing)
     }
 }
-#[derive(Resource, Clone, Debug, Default, PartialEq, Eq)]
+#[derive(Resource, Clone, Debug, Default, PartialEq, Eq, serde::Serialize, serde::Deserialize)]
 pub struct RaceState {
     pub standings: Vec<PlayerId>,
     pub outcome: Outcome,
@@ -45,7 +45,7 @@ pub struct RaceState {
 }
 
 /// Round management is deterministic race state, independent of the legacy solver.
-#[derive(Clone, Debug, Default, PartialEq, Eq)]
+#[derive(Clone, Debug, Default, PartialEq, Eq, serde::Serialize, serde::Deserialize)]
 pub struct RestartState {
     pub round: u32,
     /// Three seconds on the grid followed by one second showing GO.

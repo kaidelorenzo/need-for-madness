@@ -311,12 +311,13 @@ fn lobby_text(
                     .as_ref()
                     .is_some_and(|d| d.connected() && d.rooms.is_empty())
                 {
-                    "No rooms yet - host a room to begin".into()
+                    "No public rooms - host a room or enter a key".into()
                 } else {
                     prompts.navigation(false, "back")
                 }
             }),
         },
+        Page::HostRoom | Page::RoomKey => room_entry_text(page, label, network),
         Page::Address => match label {
             Label::Mode => network.choice.label().into(),
             Label::Context => if network.choice == super::network::Choice::Server {
@@ -358,6 +359,25 @@ fn lobby_text(
     };
     Some(content)
 }
+fn room_entry_text(page: Page, label: &Label, network: &super::network::NetworkMenu) -> String {
+    match label {
+        Label::Mode => "SERVER ROOMS".into(),
+        Label::Context => format!("Server: {}", network.address),
+        Label::Title => if page == Page::HostRoom {
+            "Host a room"
+        } else {
+            "Enter room key"
+        }
+        .into(),
+        Label::Hint => network.error.clone().unwrap_or_else(|| {
+            if page == Page::HostRoom {
+                "Unlisted rooms can only be found using their key. Every room has a key.".into()
+            } else {
+                "Ask the room host for their 32-character key.".into()
+            }
+        }),
+    }
+}
 
 fn room_text(
     label: &Label,
@@ -377,10 +397,11 @@ fn room_text(
             },
             |v| {
                 format!(
-                    "{} | {}/{} players | {} bots | Laps: {}",
+                    "{} | {}/{} players | {} spectators | {} bots | Laps: {}",
                     title.unwrap_or("Track"),
                     v.members.len(),
                     v.settings.capacity.get(),
+                    v.spectators.len(),
                     v.settings.bots,
                     v.settings
                         .laps
@@ -442,7 +463,12 @@ fn room_text(
                     .error
                     .as_ref()
                     .map_or_else(String::new, |e| format!("{e}\n")),
-                address,
+                network
+                    .lobby
+                    .as_ref()
+                    .and_then(|l| l.view())
+                    .and_then(|v| v.room_key.as_ref())
+                    .map_or(address.clone(), |key| format!("Room key: {key}\n{address}")),
                 controls
             )
         }

@@ -26,12 +26,45 @@ pub(super) struct Race {
 pub(super) enum Mode {
     Offline(Box<Simulation>),
     Network(Connection),
+    Spectating {
+        received: std::time::Instant,
+        interval: f32,
+    },
 }
 impl Race {
+    pub(super) fn is_spectator(&self) -> bool {
+        matches!(self.mode, Mode::Spectating { .. })
+    }
+    pub(super) fn interpolation(&self, fixed: f32) -> f32 {
+        match self.mode {
+            Mode::Spectating { received, interval } => {
+                (received.elapsed().as_secs_f32() / interval).clamp(0.0, 1.0)
+            }
+            _ => fixed,
+        }
+    }
+    pub(super) fn receive_spectator(&mut self, bytes: &[u8]) -> nfm_net::Result<()> {
+        if !self.is_spectator() {
+            return Err(nfm_net::Error::MatchChanged);
+        }
+        let mut next = self.current.clone();
+        if nfm_net::spectator::State::apply(bytes, &mut next)? {
+            let ticks = next.frame.saturating_sub(self.current.frame).max(1);
+            self.previous = std::mem::replace(&mut self.current, next);
+            self.mode = Mode::Spectating {
+                received: std::time::Instant::now(),
+                interval: (f32::from(u16::try_from(ticks).unwrap_or(u16::MAX))
+                    / f32::from(u16::try_from(self.definition.tick_hz()).unwrap_or(240)))
+                .clamp(0.001, 0.25),
+            };
+            self.start = StartSequence::Running;
+        }
+        Ok(())
+    }
     /// Only confirmed network state can supply official results.
     pub(super) fn official_snapshot(&self) -> Option<&Snapshot> {
         match &self.mode {
-            Mode::Offline(_) => Some(&self.current),
+            Mode::Offline(_) | Mode::Spectating { .. } => Some(&self.current),
             Mode::Network(_) => self.mode.session().and_then(SessionView::official_snapshot),
         }
     }
@@ -51,14 +84,14 @@ impl Race {
     pub(super) fn viewed_player(&self, selected: Option<nfm_sim::race::PlayerId>) -> usize {
         let local = self.mode.player().unwrap_or(0);
         selected
-            .filter(|_| self.local_wasted())
+            .filter(|_| self.local_wasted() || self.is_spectator())
             .map(|id| usize::from(id.0))
             .filter(|&slot| slot < self.current.cars.len())
             .unwrap_or(local)
     }
     pub(super) fn is_finished(&self) -> bool {
         match &self.mode {
-            Mode::Offline(_) => self.current.race.outcome.is_finished(),
+            Mode::Offline(_) | Mode::Spectating { .. } => self.current.race.outcome.is_finished(),
             Mode::Network(_) => self.mode.session().is_some_and(SessionView::is_finished),
         }
     }
@@ -67,31 +100,32 @@ impl Race {
 impl Mode {
     pub(super) fn diagnostics(&self) -> Option<nfm_net::diagnostics::Diagnostics> {
         match self {
-            Self::Offline(_) => None,
+            Self::Offline(_) | Self::Spectating { .. } => None,
             Self::Network(connection) => connection.diagnostics(),
         }
     }
     pub(super) fn session(&self) -> Option<&dyn SessionView> {
         match self {
-            Self::Offline(_) => None,
+            Self::Offline(_) | Self::Spectating { .. } => None,
             Self::Network(connection) => connection.session(),
         }
     }
     pub(super) fn player(&self) -> Option<usize> {
         match self {
             Self::Offline(_) => Some(0),
+            Self::Spectating { .. } => None,
             Self::Network(connection) => connection.player().map(usize::from),
         }
     }
     pub(super) fn ready(&self) -> bool {
         match self {
-            Self::Offline(_) => true,
+            Self::Offline(_) | Self::Spectating { .. } => true,
             Self::Network(connection) => connection.ready(),
         }
     }
     fn poll(&mut self) -> nfm_net::Result<()> {
         match self {
-            Self::Offline(_) => Ok(()),
+            Self::Offline(_) | Self::Spectating { .. } => Ok(()),
             Self::Network(connection) => connection.poll(),
         }
     }
@@ -101,12 +135,14 @@ impl Mode {
                 simulation.step([input]);
                 Ok(true)
             }
+            Self::Spectating { .. } => Ok(false),
             Self::Network(connection) => connection.advance(input),
         }
     }
     fn snapshot(&self) -> Option<Snapshot> {
         match self {
             Self::Offline(simulation) => Some(simulation.snapshot()),
+            Self::Spectating { .. } => None,
             Self::Network(connection) => connection.session().map(SessionView::snapshot),
         }
     }
@@ -292,7 +328,7 @@ fn tick(
     ui: Res<RaceUi>,
     mut race: ResMut<Race>,
 ) {
-    if race.error.is_some() || ui.pauses(&race) {
+    if race.error.is_some() || ui.pauses(&race) || race.is_spectator() {
         return;
     }
     let finished = race.is_finished();

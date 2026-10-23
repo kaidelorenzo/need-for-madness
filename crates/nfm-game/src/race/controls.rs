@@ -116,7 +116,7 @@ pub(crate) fn update(
             PauseAction::Choose(choice) if ui.page == PausePage::Menu => match choice {
                 PauseChoice::Resume => ui.page = PausePage::Closed,
                 PauseChoice::Restart => {
-                    if race.error.is_none() && race.mode.ready() {
+                    if race.error.is_none() && race.mode.ready() && !race.is_spectator() {
                         restart.0 = Some(race.current.race.restart.round);
                         ui.page = PausePage::Closed;
                     }

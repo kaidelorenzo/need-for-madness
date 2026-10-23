@@ -88,9 +88,26 @@ uses the configured TCP port (3456 by default); rooms use the next 64 TCP/UDP
 ports. Clients joining via `[client].connect` enter the same menu flow. Server
 config `capacity` supplies the default maximum roster rather than a fixed count.
 
+Every server room has a random 128-bit invitation key. New rooms default to
+unlisted. Discovery filters unlisted rooms; key lookup returns an invitation
+without exposing it in the public list. The room control handshake also checks
+the key. Only the room owner may change listing visibility; doing so preserves
+the key, roster, generation and readiness. Keys last until the room closes.
+
+Server-room spectators have separate identities in `View::spectators`, outside
+`members`, capacity, ownership and readiness. They can join before or during a
+race. The existing content manifest supplies static assets and race definitions;
+the room authority publishes dynamic presentation state at up to 20 Hz on the
+reliable control channel. Updates coalesce per spectator when its channel is
+busy. This state includes transforms, damage geometry, vehicle dynamics, progress
+and official results, but excludes AI and simulation internals. Watchers interpolate
+between received poses and never step physics or submit inputs. They do not delay
+commits or group returns, and resume the same spectator role for the next race.
+The spectator limit is 32 per server room. P2P spectators are not implemented.
+
 TCP framing lives in `control`, shared with configured casual setup. Lobby and
 configured-setup channels have distinct magic tags and the common network version
-(53), bounded frames, per-poll I/O budgets and coalesced state updates. Heartbeats
+(54), bounded frames, per-poll I/O budgets and coalesced state updates. Heartbeats
 keep waiting rooms alive; an unresponsive established connection times out after
 15 seconds. Failed or disconnected guests are removed from open rooms; a host
 failure is shown locally so the player can leave and retry.

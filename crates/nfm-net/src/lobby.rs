@@ -80,6 +80,9 @@ pub struct Member {
 pub struct View {
     pub kind: Kind,
     pub owner: u64,
+    pub room_key: Option<String>,
+    pub listed: bool,
+    pub visibility_revision: u64,
     pub settings: Settings,
     /// Changes to settings or membership invalidate previously advertised readiness.
     pub generation: u64,
@@ -87,15 +90,27 @@ pub struct View {
     pub settings_revision: u64,
     #[serde(deserialize_with = "members")]
     pub members: Vec<Member>,
+    #[serde(deserialize_with = "spectators")]
+    pub spectators: Vec<u64>,
 }
 fn members<'de, D: serde::Deserializer<'de>>(d: D) -> std::result::Result<Vec<Member>, D::Error> {
     crate::protocol::Bounded::<_, 256>::deserialize(d).map(|v| v.0)
 }
+fn spectators<'de, D: serde::Deserializer<'de>>(d: D) -> std::result::Result<Vec<u64>, D::Error> {
+    crate::protocol::Bounded::<_, 32>::deserialize(d).map(|v| v.0)
+}
 impl View {
     fn validate(&self, local: u64) -> Result<()> {
         self.settings.validate(self.members.len())?;
-        if self.members.is_empty() || !self.members.iter().any(|m| m.id == local) {
+        if self.members.is_empty()
+            || (!self.members.iter().any(|m| m.id == local) && !self.spectators.contains(&local))
+        {
             return Err(Error::MatchChanged);
+        }
+        for (i, id) in self.spectators.iter().enumerate() {
+            if self.spectators[..i].contains(id) || self.members.iter().any(|m| m.id == *id) {
+                return Err(Error::InvalidManifest);
+            }
         }
         for (i, member) in self.members.iter().enumerate() {
             member
@@ -135,9 +150,19 @@ pub(crate) enum Frame {
         manifest: Vec<u8>,
     },
     RequestReturn,
+    Visibility {
+        revision: u64,
+        listed: bool,
+    },
     Hello {
         endpoint: Endpoint,
         selection: PlayerSelection,
+        spectating: bool,
+        key: Option<String>,
+    },
+    SpectatorState {
+        #[serde(deserialize_with = "manifest")]
+        state: Vec<u8>,
     },
     Change {
         selection: PlayerSelection,
@@ -182,6 +207,10 @@ pub struct Launch {
     socket: UdpSocket,
 }
 impl Launch {
+    #[must_use]
+    pub fn is_spectator(&self) -> bool {
+        self.view.spectators.contains(&self.local)
+    }
     /// # Errors
     /// Rejects non-casual handoffs or a definition with a different human roster.
     pub fn into_casual(
@@ -249,7 +278,13 @@ impl Lobby {
     /// A dedicated room has no local player; its creator owns the controls.
     /// # Errors
     /// Reports unavailable TCP/UDP endpoints or invalid room settings.
-    pub fn dedicated(bind: SocketAddr, settings: Settings, owner: u64) -> Result<Self> {
+    pub fn dedicated(
+        bind: SocketAddr,
+        settings: Settings,
+        owner: u64,
+        key: String,
+        listed: bool,
+    ) -> Result<Self> {
         settings.validate(0)?;
         crate::control::bind_host(bind, move |socket| {
             let host = socket.local_addr()?;
@@ -259,6 +294,8 @@ impl Lobby {
                     host,
                     settings.clone(),
                     owner,
+                    key.clone(),
+                    listed,
                 )?)),
                 local: owner,
                 host,
@@ -267,15 +304,36 @@ impl Lobby {
     }
     /// # Errors
     /// Reports invalid choices or unavailable setup endpoints.
-    pub fn join_as(host: SocketAddr, selection: PlayerSelection, local: u64) -> Result<Self> {
-        Self::join_inner(host, selection, local)
+    pub fn join_as(
+        host: SocketAddr,
+        selection: PlayerSelection,
+        local: u64,
+        key: String,
+    ) -> Result<Self> {
+        Self::join_inner(host, selection, local, false, Some(key))
+    }
+    /// # Errors
+    /// Reports unavailable endpoints or invalid selections.
+    pub fn spectate_as(
+        host: SocketAddr,
+        selection: PlayerSelection,
+        local: u64,
+        key: String,
+    ) -> Result<Self> {
+        Self::join_inner(host, selection, local, true, Some(key))
     }
     /// # Errors
     /// Reports invalid choices, endpoint or connection worker creation failures.
     pub fn join(host: SocketAddr, selection: PlayerSelection) -> Result<Self> {
-        Self::join_inner(host, selection, crate::identity::new_nonce()?)
+        Self::join_inner(host, selection, crate::identity::new_nonce()?, false, None)
     }
-    fn join_inner(host: SocketAddr, selection: PlayerSelection, local: u64) -> Result<Self> {
+    fn join_inner(
+        host: SocketAddr,
+        selection: PlayerSelection,
+        local: u64,
+        spectating: bool,
+        key: Option<String>,
+    ) -> Result<Self> {
         if !crate::config::reachable(host) {
             return Err(Error::Setup("invalid lobby address"));
         }
@@ -288,7 +346,9 @@ impl Lobby {
         };
         Ok(Self {
             socket: Some(socket),
-            role: Role::Guest(Box::new(guest::Guest::new(host, endpoint, selection)?)),
+            role: Role::Guest(Box::new(guest::Guest::new(
+                host, endpoint, selection, spectating, key,
+            )?)),
             local,
             host,
         })
@@ -396,6 +456,9 @@ impl Lobby {
     /// # Errors
     /// Reports socket failures or resuming a session that has not returned.
     pub fn resume(&mut self) -> Result<()> {
+        if self.is_spectator() {
+            self.socket.take();
+        }
         if !self.returning() || self.socket.is_some() {
             return Err(Error::MatchChanged);
         }
@@ -430,6 +493,30 @@ impl Lobby {
         match &self.role {
             Role::Host(h) => h.connected_players(),
             Role::Guest(g) => g.view.as_ref().map_or(0, |v| v.members.len()),
+        }
+    }
+    #[must_use]
+    pub fn is_spectator(&self) -> bool {
+        self.view()
+            .is_some_and(|v| v.spectators.contains(&self.local))
+    }
+    pub fn take_spectator_state(&mut self) -> Option<Vec<u8>> {
+        match &mut self.role {
+            Role::Guest(g) => g.state.take(),
+            Role::Host(_) => None,
+        }
+    }
+    pub fn publish_spectator_state(&mut self, frame: u32, state: Vec<u8>) {
+        if let Role::Host(h) = &mut self.role {
+            h.state = Some((frame, state));
+        }
+    }
+    /// # Errors
+    /// Only a dedicated room's creator may change listing visibility.
+    pub fn set_listed(&mut self, listed: bool) -> Result<()> {
+        match &mut self.role {
+            Role::Guest(g) => g.set_listed(listed),
+            Role::Host(_) => Err(Error::MatchChanged),
         }
     }
     /// Consume a creator's start request on a dedicated room server.
