@@ -4,6 +4,7 @@ mod guest;
 mod host;
 mod migration;
 mod modes;
+mod recovery;
 mod rejoin;
 pub use rejoin::Ticket;
 #[cfg(test)]
@@ -84,6 +85,8 @@ pub struct Member {
 pub struct View {
     pub kind: Kind,
     pub owner: u64,
+    #[serde(deserialize_with = "departed")]
+    pub departed: Vec<u64>,
     pub room_key: Option<String>,
     pub listed: bool,
     pub visibility_revision: u64,
@@ -96,6 +99,9 @@ pub struct View {
     pub members: Vec<Member>,
     #[serde(deserialize_with = "spectators")]
     pub spectators: Vec<u64>,
+}
+fn departed<'de, D: serde::Deserializer<'de>>(d: D) -> std::result::Result<Vec<u64>, D::Error> {
+    crate::protocol::Bounded::<_, 256>::deserialize(d).map(|v| v.0)
 }
 fn members<'de, D: serde::Deserializer<'de>>(d: D) -> std::result::Result<Vec<Member>, D::Error> {
     crate::protocol::Bounded::<_, 256>::deserialize(d).map(|v| v.0)
@@ -152,6 +158,19 @@ pub(crate) enum Frame {
         manifest: Vec<u8>,
     },
     RequestReturn,
+    ReplicaPrepare(Box<recovery::Replica>),
+    ReplicaAck([u8; 32]),
+    ReplicaCommit([u8; 32]),
+    ElectionRequest(recovery::Request),
+    ElectionVote {
+        base: [u8; 32],
+        term: u64,
+        voter: u64,
+        credential: String,
+        granted: bool,
+    },
+    ElectionCommit(recovery::Certificate),
+
     Mode {
         endpoint: Endpoint,
         selection: PlayerSelection,
@@ -163,11 +182,12 @@ pub(crate) enum Frame {
         #[serde(deserialize_with = "manifest")]
         manifest: Vec<u8>,
     },
-    Relocate {
-        address: SocketAddr,
+    Nominate {
+        base: [u8; 32],
+        term: u64,
+        candidate: Endpoint,
+        credential: Option<String>,
     },
-    Promote(Box<migration::Handoff>),
-
     TransferHost {
         target: u64,
         players: PlayerCount,
@@ -407,6 +427,8 @@ impl Lobby {
     pub fn has_rejoin_slots(&self) -> bool {
         matches!(&self.role, Role::Host(h) if !h.reservations.is_empty())
     }
+    // Retain owned parameters across ephemeral TCP/UDP allocation retries.
+    #[allow(clippy::needless_pass_by_value)]
     fn join_inner(
         host: SocketAddr,
         selection: PlayerSelection,
@@ -418,21 +440,26 @@ impl Lobby {
             return Err(Error::Setup("invalid lobby address"));
         }
         selection.validate().map_err(|_| Error::InvalidManifest)?;
-        let socket = UdpSocket::bind(crate::config::unspecified(host))?;
-
-        let endpoint = Endpoint {
-            address: socket.local_addr()?,
-            nonce: local,
-        };
-        Ok(Self {
-            socket: Some(socket),
-            role: Role::Guest(Box::new(guest::Guest::new(
-                host, endpoint, selection, spectating, key,
-            )?)),
-            local,
-            host,
+        crate::control::bind_host(crate::config::unspecified(host), |socket| {
+            let endpoint = Endpoint {
+                address: socket.local_addr()?,
+                nonce: local,
+            };
+            Ok(Self {
+                socket: Some(socket),
+                role: Role::Guest(Box::new(guest::Guest::new(
+                    host,
+                    endpoint,
+                    selection.clone(),
+                    spectating,
+                    key.clone(),
+                )?)),
+                local,
+                host,
+            })
         })
     }
+
     /// Leave deliberately instead of reserving a reconnect slot.
     /// # Errors
     /// Reports an unavailable control channel.
@@ -573,11 +600,18 @@ impl Lobby {
         if !self.returning() || self.socket.is_some() {
             return Err(Error::MatchChanged);
         }
-        let socket = UdpSocket::bind(if matches!(self.role, Role::Host(_)) {
-            self.host
-        } else {
-            crate::config::unspecified(self.host)
-        })?;
+        // Keep the advertised UDP endpoint paired with its standby TCP listener
+        // across races; a new ephemeral port would make later elections unreachable.
+        let bind = match &self.role {
+            Role::Host(_) => self.host,
+            Role::Guest(guest) => guest
+                .recovery
+                .standby
+                .as_ref()
+                .ok_or(Error::MatchChanged)?
+                .local_addr()?,
+        };
+        let socket = UdpSocket::bind(bind)?;
         let endpoint = Endpoint {
             address: socket.local_addr()?,
             nonce: self.local,
@@ -597,7 +631,23 @@ impl Lobby {
             Role::Host(h) => h.poll(now)?,
             Role::Guest(g) => g.poll(now)?,
         }
-        self.apply_migration()
+        self.apply_recovery()
+    }
+    /// True while a casual room lacks a majority-certified control host.
+    #[must_use]
+    pub fn recovering(&self) -> bool {
+        match &self.role {
+            Role::Guest(g) => g.recovery.active,
+            Role::Host(h) => !h.has_quorum(),
+        }
+    }
+    #[must_use]
+    pub fn spectator_source(&self) -> Option<u64> {
+        let view = self.view()?;
+        view.members
+            .iter()
+            .find(|m| !view.departed.contains(&m.id))
+            .map(|m| m.id)
     }
     /// Number of currently connected room participants, independent of the frozen roster.
     #[must_use]

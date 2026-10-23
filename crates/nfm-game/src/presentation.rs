@@ -886,9 +886,14 @@ fn wheel_rotation(steering_degrees: f32, roll_radians: f32, steering: bool) -> Q
 }
 fn countdown_hud(
     race: Res<Race>,
+    session: Option<Res<crate::menu::LobbySession>>,
     mut text: Query<&mut Text, (With<CountdownHud>, Without<RaceHud>)>,
 ) {
-    let label = race.start_label().unwrap_or_default();
+    let label = if session.is_some_and(|s| s.recovering()) {
+        "Recovering room · waiting for player majority".to_owned()
+    } else {
+        race.start_label().unwrap_or_default()
+    };
     for mut text in &mut text {
         if text.0 != label {
             text.0.clone_from(&label);

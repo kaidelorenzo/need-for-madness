@@ -415,6 +415,14 @@ fn room_text(
     title: Option<&str>,
     prompts: crate::input::Prompts,
 ) -> String {
+    if matches!(label, Label::Hint | Label::Title)
+        && network
+            .lobby
+            .as_ref()
+            .is_some_and(nfm_net::lobby::Lobby::recovering)
+    {
+        return "Recovering room · waiting for player majority".into();
+    }
     match label {
         Label::Mode => network.choice.label().into(),
         Label::Context => network.lobby.as_ref().and_then(|l| l.view()).map_or_else(

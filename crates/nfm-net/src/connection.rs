@@ -78,6 +78,15 @@ impl Connection {
             )?)),
         })
     }
+    /// Retire a departed casual input stream without rebuilding the session.
+    /// # Errors
+    /// Rejects non-casual sessions and invalid/local slots.
+    pub fn disconnect_player(&mut self, slot: u8) -> Result<()> {
+        match &mut self.state {
+            State::Casual(peer) => peer.disconnect(slot),
+            _ => Err(Error::MatchChanged),
+        }
+    }
     #[must_use]
     pub fn selections(&self) -> Option<Vec<nfm_sim::player::PlayerSelection>> {
         match &self.state {

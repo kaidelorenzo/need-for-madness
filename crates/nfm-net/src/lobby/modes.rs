@@ -80,6 +80,7 @@ impl Host {
             .iter()
             .find(|m| {
                 m.id != departing
+                    && !self.view.departed.contains(&m.id)
                     && (self.local == Some(m.id)
                         || self
                             .guests
@@ -92,7 +93,7 @@ impl Host {
             if let (Some(id), Some((players, manifest))) = (next, self.content.clone()) {
                 self.transfer_host(id, players, manifest)?;
             }
-        } else if self.consumed {
+        } else if self.consumed && self.view.kind != super::Kind::Casual {
             self.return_to_lobby()?;
         }
         self.changed(false);
@@ -139,7 +140,10 @@ impl Lobby {
         }
         let players = self.view().ok_or(Error::MatchChanged)?.players()?;
         match &mut self.role {
-            Role::Host(h) => h.content = Some((players, manifest)),
+            Role::Host(h) => {
+                h.content = Some((players, manifest));
+                h.primary.dirty = true;
+            }
             Role::Guest(g) => g.request(Frame::CacheContent { players, manifest })?,
         }
         Ok(())

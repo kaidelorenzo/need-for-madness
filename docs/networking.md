@@ -106,16 +106,34 @@ are connected. The original casual listener may also spectate: the first driver
 publishes confirmed presentation state through it rather than requiring that
 listener to simulate a car.
 
-A graceful departure by the casual listener promotes a connected driver to serve
-TCP on its existing advertised UDP endpoint. Only that successor receives the
-private reconnect credentials; other peers receive the new address. Existing
-assets, settings and cached owner content accompany the handoff. Peers reconnect
-with their existing identities and roles, clear readiness, and update reconnect
-tickets. Bounded background delivery retains partially written departure frames;
-connection workers briefly retry while the successor binds its listener. Content
-packaging for succession runs off the UI thread and superseded jobs are discarded.
-This is a waiting-room handoff, not recovery from a host crash or migration of an
-active rollback session. The successor's TCP endpoint must be reachable.
+Casual rooms replicate their roster, settings, content and reconnect credential
+hashes to peers. Each driver also holds a standby TCP listener on its advertised
+UDP port. A failed listener is replaced by an authenticated election over the
+last committed driver configuration. A strict majority must agree on a successor;
+spectators do not vote. One vote per term and a majority certificate prevent a
+minority partition from promoting its own host. A two-player room cannot recover
+from a crash with one survivor. It waits for a majority rather than splitting.
+Graceful departure contributes the old listener's vote, so a healthy two-player
+handoff can complete. The successor endpoint must be reachable from the peers.
+
+The same mechanism works during a running casual race. TCP coordination and
+spectator publication move to the elected peer; surviving GGRS simulations and
+UDP endpoints stay in place. Original player slots remain fixed until the race
+ends. Departed cars coast with neutral inputs, and their restart votes abstain.
+Simulation advancement pauses while the room lacks a majority. Spectators follow
+the new listener and receive confirmed state from the first surviving driver.
+Returning to the lobby removes departed slots and starts a fresh roster next race.
+Reconnect tickets follow the new listener without changing participant identities.
+This recovers a room from loss of its coordinating peer, not a restarted process's
+lost simulation. Live driver resumption and dedicated-server process failover
+remain unsupported. Elections assume cooperative clients, not Byzantine peers.
+
+Replica updates require acknowledgement by every new driver and a majority of
+the previous committed driver configuration. Readiness alone does not retransmit
+large content. Graceful delivery retains partial frames in bounded background
+workers; crash elections use already replicated content and verifier hashes.
+GGRS is pinned to [upstream disconnect-boundary fix 0cda022](https://github.com/gschup/ggrs/commit/0cda022c7871806b89f81c493d303ee1bb26e70e),
+which fixes rollback when disconnecting an already caught-up player.
 
 Every server room has a random 128-bit invitation key. New rooms default to
 unlisted. Discovery filters unlisted rooms; key lookup returns an invitation
@@ -150,11 +168,12 @@ of the shared room key and player nonce. The host keeps a bounded reservation fo
 Reservations consume driver capacity but do not participate in readiness. A valid
 reconnect can also replace its own stale TCP channel before timeout. Other
 credentials and role changes are rejected. Returning drivers receive a new UDP
-endpoint and must ready up again; a running driver's mesh is never modified.
+endpoint and must ready up again; a running driver cannot resume a lost simulation.
 Spectators can reconnect while racing. A deliberate Leave releases the identity
 rather than creating a reservation. The client persists its last ticket locally;
 server rooms with no connected drivers expire once their reservations expire.
-Listen hosts cannot rejoin their own destroyed room; this is not host migration.
+A crashed listener cannot resume its lost simulation; surviving casual peers elect
+a replacement as described above.
 
 Interactive sessions retain the TCP lobby during racing and exchange heartbeats.
 The host's race-menu action sends a generation-bound `Return` to each connected
@@ -170,7 +189,7 @@ polling succeeding.
 
 This group-return path retains the existing connection. Disconnected guests use
 a separate reconnect ticket.
-Host migration, matchmaking, NAT traversal and relays remain unimplemented.
+Matchmaking, NAT traversal and relays remain unimplemented.
 Config-based direct launches and the headless server's automatic setup remain
 supported separately; they do not retain an interactive lobby.
 
@@ -212,10 +231,10 @@ Connected participants have two minutes to load and acknowledge; partial frames,
 unexpected messages, changed identities, invalid rosters and disconnects fail setup.
 
 Guests acknowledge receipt of the complete roster. After their acknowledgement
-is flushed, they can hand off; the host waits for every acknowledgement. Control
-connections and the listener are dropped during handoff. The gameplay peer uses
-the same UDP port throughout, so advertised endpoints remain valid. No setup
-coordinator or TCP traffic is needed during the race.
+is flushed, they can hand off; the host waits for every acknowledgement.
+Configured direct setup drops its control connections and listener at handoff.
+Interactive rooms retain their separate control channel for elections, spectators
+and returning to the lobby. Gameplay uses the same UDP port throughout.
 
 `casual::Peer` uses standard GGRS `P2PSession<RaceConfig>`. Each process registers
 one local player and every other human as remote; bots are simulation-only. UDP
@@ -229,8 +248,11 @@ There is no input proposal timeline, authority clock, canonical marker or
 acceptance deadline. GGRS owns delivery, prediction, save/load/replay, and input
 confirmation. Captured local controls remain immutable across prediction stalls;
 wait recommendations pace faster peers. The prediction budget is about 500 ms,
-as in authoritative clients. Losing a peer can stall the mesh; a GGRS disconnect
-or checksum mismatch stops it. No roster migration or state recovery is attempted.
+as in authoritative clients. A disconnected slot receives neutral controls; GGRS
+reconciles its last accepted input boundary. Interactive casual rooms additionally
+recover their coordinator through the majority election above. Configured direct
+meshes have no persistent room coordinator to migrate. A checksum mismatch still
+stops the race.
 
 `session::SessionView` exposes applied history to presentation for both network
 modes. A casual official snapshot means all deciding inputs are confirmed and
@@ -422,7 +444,7 @@ match authoritative after the server disappears. Direct endpoints must be
 reachable; ICE/STUN/TURN and automatic relay fallback are not implemented.
 Nonces correlate cooperative peers; they are not cryptographic authentication.
 
-Protocol **49** uses an `NFMR`/version envelope and Serde/Postcard packets.
+Protocol **58** uses an `NFMR`/version envelope and Serde/Postcard packets.
 Discovery uses `Hello`, `Welcome`, `Ready`, `PeerQuery`, and `PeerInfo`;
 `ManifestRequest` and `ManifestPart` transfer server settings before readiness.
 `Inputs` carries at most 32 samples; `Receipt` acknowledges an individual record;

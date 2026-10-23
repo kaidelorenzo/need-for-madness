@@ -118,11 +118,26 @@ pub(crate) struct Session {
     error: Option<String>,
     last_spectator_update: Option<std::time::Instant>,
 }
+impl Drop for Session {
+    fn drop(&mut self) {
+        if let Some(lobby) = &mut self.lobby {
+            let _ = lobby.leave();
+        }
+    }
+}
 impl Session {
+    #[cfg(test)]
+    pub(super) fn crash_control(&mut self) {
+        // Simulate process loss, bypassing graceful departure in Drop.
+        drop(self.lobby.take());
+    }
     pub(super) fn rejoin_context(&self) -> Option<(&Lobby, Choice, Option<SocketAddr>)> {
         self.lobby
             .as_ref()
             .map(|lobby| (lobby, self.choice, self.server))
+    }
+    pub(crate) fn recovering(&self) -> bool {
+        self.lobby.as_ref().is_some_and(Lobby::recovering)
     }
     pub fn error(&self) -> Option<&str> {
         self.error.as_deref()
@@ -784,14 +799,25 @@ pub(super) fn poll_session(
     }
     let result = (|| -> Result<(), Box<dyn std::error::Error>> {
         let lobby = session.lobby.as_mut().ok_or("missing session lobby")?;
-        if session.request {
+        if session.request && !lobby.recovering() {
             lobby.return_to_lobby()?;
             session.request = false;
         }
         lobby.poll()?;
+        if !lobby.recovering()
+            && let Some(view) = lobby.view().filter(|v| v.kind == Kind::Casual)
+            && let Some(race) = race.as_deref_mut()
+            && let crate::race::Mode::Network(connection) = &mut race.mode
+        {
+            for id in &view.departed {
+                if let Some(slot) = view.members.iter().position(|m| m.id == *id) {
+                    connection.disconnect_player(u8::try_from(slot).expect("bounded roster"))?;
+                }
+            }
+        }
         let now = std::time::Instant::now();
         if lobby.view().is_some_and(|v| {
-            v.kind == Kind::Casual && v.members.first().is_some_and(|m| m.id == lobby.local_id())
+            v.kind == Kind::Casual && lobby.spectator_source() == Some(lobby.local_id())
         }) && session
             .last_spectator_update
             .is_none_or(|last| now.duration_since(last) >= std::time::Duration::from_millis(50))
@@ -836,9 +862,15 @@ pub(super) fn resume_session(
         return;
     };
     commands.remove_resource::<Session>();
-    let Some(mut lobby) = session.lobby.take().filter(Lobby::returning) else {
+    let Some(mut lobby) = session.lobby.take() else {
         return;
     };
+    if !lobby.returning() {
+        if let Err(error) = lobby.leave() {
+            warn!(%error, "could not deliver room departure");
+        }
+        return;
+    }
     match lobby.resume() {
         Ok(()) => {
             *library = session.library.clone();

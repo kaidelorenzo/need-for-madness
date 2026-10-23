@@ -31,8 +31,6 @@ pub enum RollbackError {
     InvalidRoster,
     #[error("GGRS requested an incompatible snapshot frame")]
     InvalidState,
-    #[error("a peer disconnected; restart the race")]
-    Disconnected,
 }
 /// The current simulation and references to GGRS-owned save cells for inspection.
 /// There is no second input queue, predictor, or replay algorithm here.
@@ -73,14 +71,14 @@ impl RollbackState {
     }
     /// Fulfil GGRS requests in their original order using complete local snapshots.
     /// # Errors
-    /// Rejects incompatible frames, rosters, and disconnected-player inputs.
+    /// Rejects incompatible frames and rosters. Disconnected slots use neutral controls.
     pub fn apply(&mut self, requests: Vec<GgrsRequest<RaceConfig>>) -> Result<(), RollbackError> {
         self.apply_resolved(requests, |_, _, input, _| input)
     }
     /// Fulfil requests while the caller resolves controls for each restored tick.
     /// The resolver must use tick-indexed history, never current hardware state.
     /// # Errors
-    /// Rejects incompatible frames, rosters, and disconnected-player inputs.
+    /// Rejects incompatible frames and rosters. Disconnected slots use neutral controls.
     pub fn apply_resolved<C: Config<State = Snapshot>>(
         &mut self,
         requests: Vec<GgrsRequest<C>>,
@@ -121,21 +119,22 @@ impl RollbackState {
                     if inputs.len() != self.simulation.human_count() {
                         return Err(RollbackError::InvalidRoster);
                     }
-                    if inputs
-                        .iter()
-                        .any(|(_, status)| *status == InputStatus::Disconnected)
-                    {
-                        return Err(RollbackError::Disconnected);
-                    }
                     if self.frame() < frontier {
                         self.replayed_frames += 1;
                     }
+                    let round = self.simulation.restart_round();
                     self.simulation.step(
                         inputs
                             .into_iter()
                             .enumerate()
                             .map(|(player, (input, status))| {
-                                resolve(self.frame(), player, input, status)
+                                if status == InputStatus::Disconnected {
+                                    // The car keeps its slot and coasts. Disconnected
+                                    // humans abstain from unanimous restart votes.
+                                    Input::NEUTRAL.with_restart(round)
+                                } else {
+                                    resolve(self.frame(), player, input, status)
+                                }
                             })
                             .collect::<Vec<_>>(),
                     );
@@ -210,12 +209,34 @@ mod tests {
             Err(RollbackError::InvalidRoster)
         ));
         assert_eq!(state.snapshot(), before);
-        assert!(matches!(
-            state.apply(vec![GgrsRequest::AdvanceFrame {
-                inputs: vec![(Input::NEUTRAL, InputStatus::Disconnected); 2]
-            }]),
-            Err(RollbackError::Disconnected)
-        ));
-        assert_eq!(state.snapshot(), before);
+    }
+    #[test]
+    fn disconnected_slots_ignore_stale_controls_and_keep_simulating() {
+        let mut state = RollbackState::new(Simulation::default());
+        let mut expected = Simulation::default();
+        let input = Input::NEUTRAL.with_restart(expected.restart_round());
+        expected.step([Input::NEUTRAL, input]);
+        state
+            .apply(vec![GgrsRequest::AdvanceFrame {
+                inputs: vec![
+                    (Input::NEUTRAL, InputStatus::Confirmed),
+                    (
+                        Input::from_bits(Input::UP).unwrap(),
+                        InputStatus::Disconnected,
+                    ),
+                ],
+            }])
+            .unwrap();
+        assert_eq!(state.snapshot(), expected.snapshot());
+        let round = state.snapshot().race.restart.round;
+        state
+            .apply(vec![GgrsRequest::AdvanceFrame {
+                inputs: vec![
+                    (Input::NEUTRAL.with_restart(round), InputStatus::Confirmed),
+                    (Input::NEUTRAL, InputStatus::Disconnected),
+                ],
+            }])
+            .unwrap();
+        assert_eq!(state.snapshot().race.restart.round, round + 1);
     }
 }

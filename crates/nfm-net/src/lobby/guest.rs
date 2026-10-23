@@ -19,12 +19,10 @@ pub(super) struct Guest {
     key: Option<String>,
     pub host_content: Option<(nfm_sim::roster::PlayerCount, Vec<u8>)>,
     pub notice: Option<String>,
-    pub(super) promotion: Option<Box<super::migration::Handoff>>,
-    pub(super) relocation: Option<SocketAddr>,
     outgoing_state: Option<Vec<u8>>,
     pub state: Option<Vec<u8>>,
     connecting: Option<JoinHandle<Result<Channel>>>,
-    channel: Option<Channel>,
+    pub(super) channel: Option<Channel>,
     pub(super) endpoint: Endpoint,
     pub(super) selection: PlayerSelection,
     pub view: Option<View>,
@@ -34,8 +32,9 @@ pub(super) struct Guest {
     commit: Option<(View, Vec<u8>)>,
     heard: Instant,
     sent: Instant,
-    consumed: bool,
+    pub(super) consumed: bool,
     pub returning: bool,
+    pub(super) recovery: super::recovery::Recovery,
     assets: std::collections::BTreeMap<String, String>,
     shared: std::collections::BTreeSet<String>,
     received_assets: std::collections::BTreeMap<String, String>,
@@ -50,6 +49,7 @@ impl Guest {
         key: Option<String>,
     ) -> Result<Self> {
         Ok(Self {
+            recovery: super::recovery::Recovery::new(endpoint.address)?,
             spectating,
             key,
             identity: Identity::Fresh(format!(
@@ -59,8 +59,6 @@ impl Guest {
             )),
             host_content: None,
             notice: None,
-            promotion: None,
-            relocation: None,
             outgoing_state: None,
             state: None,
             connecting: Some(Channel::connect(host)?),
@@ -177,6 +175,9 @@ impl Guest {
         }
     }
     fn owner_request(&mut self, frame: Frame) -> Result<()> {
+        if self.recovery.active {
+            return Err(Error::Setup("recovering room connection"));
+        }
         if self
             .view
             .as_ref()
@@ -292,17 +293,32 @@ impl Guest {
         }
         for frame in frames {
             match frame {
-                Frame::Promote(handoff)
-                    if self.commit.is_none()
-                        && self.view.as_ref().is_some_and(|v| v.kind == Kind::Casual) =>
-                {
-                    self.promotion = Some(handoff);
+                Frame::ReplicaPrepare(replica) => {
+                    let id = self.recovery.prepare(*replica, self.endpoint.nonce)?;
+                    channel.queue(&Frame::ReplicaAck(id))?;
                 }
-                Frame::Relocate { address }
-                    if self.commit.is_none()
-                        && self.view.as_ref().is_some_and(|v| v.kind == Kind::Casual) =>
-                {
-                    self.relocation = Some(address);
+                Frame::ReplicaCommit(id) => {
+                    self.recovery.commit(id)?;
+                    if self.consumed
+                        && let Some(replica) = &self.recovery.committed
+                    {
+                        self.view = Some(replica.view.clone());
+                    }
+                }
+                Frame::Nominate {
+                    base,
+                    term,
+                    candidate,
+                    credential,
+                } => {
+                    self.recovery.nominate(
+                        self.endpoint.nonce,
+                        base,
+                        term,
+                        candidate,
+                        credential.as_deref(),
+                        now,
+                    )?;
                 }
                 Frame::Notice(message) => self.notice = Some(message),
                 Frame::HostContent { players, manifest } if self.commit.is_none() => {
@@ -364,15 +380,31 @@ impl Guest {
         Ok(())
     }
     pub fn poll(&mut self, now: Instant) -> Result<()> {
+        self.recovery
+            .poll(self.endpoint.nonce, self.identity.credential(), now)?;
+        if self.recovery.active {
+            return Ok(());
+        }
         self.finish_connecting()?;
-        self.receive(now)?;
+        if let Err(error) = self.receive(now) {
+            if matches!(error, Error::Io(_)) && self.recovery.lost_primary(now) {
+                self.channel = None;
+                return Ok(());
+            }
+            return Err(error);
+        }
         let Some(channel) = &mut self.channel else {
             return Ok(());
         };
-        if self.promotion.is_some() || self.relocation.is_some() {
+        if self.recovery.active {
+            self.channel = None;
             return Ok(());
         }
         if channel.closed || now.saturating_duration_since(self.heard) > Duration::from_secs(15) {
+            if self.recovery.lost_primary(now) {
+                self.channel = None;
+                return Ok(());
+            }
             return Err(Error::Setup("lobby host disconnected or timed out"));
         }
         if channel.flushed()

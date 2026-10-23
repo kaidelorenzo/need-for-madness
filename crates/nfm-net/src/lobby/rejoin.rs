@@ -22,7 +22,7 @@ pub struct Ticket {
 }
 pub(super) struct Reservation {
     id: u64,
-    credential: String,
+    credential: [u8; 32],
     member: Option<(usize, Member)>,
     pub expires: Instant,
 }
@@ -30,7 +30,7 @@ impl Reservation {
     pub(super) fn is_driver(&self) -> bool {
         self.member.is_some()
     }
-    pub(super) fn migrated(id: u64, credential: String, member: Option<(usize, Member)>) -> Self {
+    pub(super) fn verified(id: u64, credential: [u8; 32], member: Option<(usize, Member)>) -> Self {
         Self {
             id,
             credential,
@@ -50,7 +50,7 @@ impl Host {
         }
         self.reservations.push(Reservation {
             id,
-            credential: credential.clone(),
+            credential: *blake3::hash(credential.as_bytes()).as_bytes(),
             expires: now + Duration::from_secs(120),
             member: self
                 .view
@@ -93,8 +93,10 @@ impl Host {
             }
             return Ok(());
         }
-        let valid = reserved.is_some_and(|i| self.reservations[i].credential == credential)
-            || active.is_some_and(|i| self.guests[i].credential.as_deref() == Some(credential));
+        let valid = reserved.is_some_and(|i| {
+            self.reservations[i].credential == *blake3::hash(credential.as_bytes()).as_bytes()
+        }) || active
+            .is_some_and(|i| self.guests[i].credential.as_deref() == Some(credential));
         let role_matches = reserved
             .is_some_and(|i| self.reservations[i].member.is_none() == spectating)
             || active.is_some_and(|i| self.guests[i].spectating == spectating);

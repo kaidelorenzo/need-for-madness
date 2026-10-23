@@ -938,3 +938,202 @@ fn a_room_with_only_spectators_can_gain_a_new_owner_without_reconnecting() {
     );
     assert!(owner.is_spectator());
 }
+
+#[test]
+fn a_crashed_listener_is_replaced_by_a_majority_without_rejoining_the_room() {
+    let mut host = Lobby::host(
+        "127.0.0.1:0".parse().unwrap(),
+        Kind::Casual,
+        Settings::default(),
+        PlayerSelection::default(),
+    )
+    .unwrap();
+    let old_address = host.host_addr();
+    let mut a = Lobby::join(old_address, PlayerSelection::default()).unwrap();
+    pump(&mut host, &mut [&mut a], |h, g| g[0].view() == h.view());
+    let mut b = Lobby::join(old_address, PlayerSelection::default()).unwrap();
+    host.cache_content(vec![7; 200_000]).unwrap();
+    pump(&mut host, &mut [&mut a, &mut b], |_, g| {
+        g.iter().all(|g|
+        matches!(&g.role, Role::Guest(p) if p.recovery.committed.as_ref().is_some_and(|r| r.view.members.len() == 3 && r.payload.is_some())))
+    });
+    let id = b.local_id();
+    drop(host); // No Leave, Promote or Redirect can be sent after a crash.
+    let deadline = Instant::now() + Duration::from_secs(10);
+    loop {
+        a.poll().unwrap();
+        b.poll().unwrap();
+        if a.is_host() && !a.recovering() && a.host_addr() != old_address && b.view() == a.view() {
+            break;
+        }
+        assert!(
+            Instant::now() < deadline,
+            "recovery did not converge: a={:?}, b={:?}",
+            a.view(),
+            b.view()
+        );
+        thread::sleep(Duration::from_millis(1));
+    }
+    assert_eq!(a.view().unwrap().members.len(), 2);
+    assert_eq!(b.local_id(), id);
+    assert!(a.take_host_content().is_some());
+    ready_all(&mut a, &mut [&mut b]);
+    a.start(vec![1]).unwrap();
+}
+
+#[test]
+fn a_running_race_keeps_its_roster_and_can_return_after_listener_crash() {
+    let mut host = Lobby::host(
+        "127.0.0.1:0".parse().unwrap(),
+        Kind::Casual,
+        Settings::default(),
+        PlayerSelection::default(),
+    )
+    .unwrap();
+    let old_host = host.local_id();
+    let mut a = Lobby::join(host.host_addr(), PlayerSelection::default()).unwrap();
+    pump(&mut host, &mut [&mut a], |h, g| g[0].view() == h.view());
+    let mut b = Lobby::join(host.host_addr(), PlayerSelection::default()).unwrap();
+    pump(&mut host, &mut [&mut a, &mut b], |h, g| {
+        h.view().unwrap().members.len() == 3 && g.iter().all(|g| g.view() == h.view())
+    });
+    ready_all(&mut host, &mut [&mut a, &mut b]);
+    host.start(vec![1, 2, 3]).unwrap();
+    let mut launches = Vec::new();
+    let deadline = Instant::now() + Duration::from_secs(10);
+    while launches.len() < 3 {
+        for lobby in [&mut host, &mut a, &mut b] {
+            lobby.poll().unwrap();
+            if let Some(launch) = lobby.take_launch().unwrap() {
+                launches.push(launch);
+            }
+        }
+        assert!(Instant::now() < deadline);
+        thread::sleep(Duration::from_millis(1));
+    }
+    let roster = host.view().unwrap().members.clone();
+    let generation = host.view().unwrap().generation;
+    pump(&mut host, &mut [&mut a, &mut b], |_, g| {
+        g.iter().all(|g|
+        matches!(&g.role, Role::Guest(p) if p.recovery.committed.as_ref().is_some_and(|r| r.frozen)))
+    });
+    drop(host);
+    loop {
+        a.poll().unwrap();
+        b.poll().unwrap();
+        if a.is_host() && !a.recovering() && b.view() == a.view() {
+            break;
+        }
+        assert!(Instant::now() < deadline, "active recovery stalled");
+        thread::sleep(Duration::from_millis(1));
+    }
+    assert_eq!(a.view().unwrap().members, roster);
+    assert_eq!(a.view().unwrap().generation, generation);
+    assert_eq!(a.view().unwrap().departed, [old_host]);
+    assert!(a.take_launch().unwrap().is_none());
+    assert!(b.take_launch().unwrap().is_none());
+    a.return_to_lobby().unwrap();
+    pump(&mut a, &mut [&mut b], |h, g| {
+        h.returning() && g[0].returning()
+    });
+    drop(launches);
+    a.resume().unwrap();
+    b.resume().unwrap();
+    pump(&mut a, &mut [&mut b], |h, g| g[0].view() == h.view());
+    assert_eq!(a.view().unwrap().members.len(), 2);
+    assert_eq!(a.view().unwrap().departed, [] as [u64; 0]);
+}
+
+#[test]
+fn a_lone_survivor_cannot_elect_itself_without_a_majority() {
+    let mut host = Lobby::host(
+        "127.0.0.1:0".parse().unwrap(),
+        Kind::Casual,
+        Settings::default(),
+        PlayerSelection::default(),
+    )
+    .unwrap();
+    let mut guest = Lobby::join(host.host_addr(), PlayerSelection::default()).unwrap();
+    pump(
+        &mut host,
+        &mut [&mut guest],
+        |_, g| matches!(&g[0].role, Role::Guest(p) if p.recovery.committed.as_ref().is_some_and(|r| r.voters() == 2)),
+    );
+    drop(host);
+    for _ in 0..30 {
+        guest.poll().unwrap();
+        thread::sleep(Duration::from_millis(1));
+    }
+    assert!(guest.recovering());
+    assert!(!guest.is_host());
+}
+
+#[test]
+fn a_recovered_room_can_elect_again_after_its_next_listener_crashes() {
+    let mut host = Lobby::host(
+        "127.0.0.1:0".parse().unwrap(),
+        Kind::Casual,
+        Settings::default(),
+        PlayerSelection::default(),
+    )
+    .unwrap();
+    let mut peers = Vec::new();
+    for count in 1..=4 {
+        peers.push(Lobby::join(host.host_addr(), PlayerSelection::default()).unwrap());
+        let mut guests: Vec<_> = peers.iter_mut().collect();
+        pump(&mut host, &mut guests, |h, g| {
+            h.view().unwrap().members.len() == count + 1
+                && g.iter().all(|p| {
+                    matches!(&p.role, Role::Guest(g)
+                    if g.recovery.committed.as_ref().is_some_and(|r| r.voters() == count + 1))
+                })
+        });
+    }
+    drop(host);
+    for expected in [4, 3] {
+        let deadline = Instant::now() + Duration::from_secs(10);
+        loop {
+            for peer in &mut peers {
+                peer.poll().unwrap();
+            }
+            if peers.iter().any(Lobby::is_host)
+                && peers.iter().all(|p| {
+                    !p.recovering()
+                        && p.view() == peers[0].view()
+                        && match &p.role {
+                            Role::Host(h) => h
+                                .primary
+                                .committed
+                                .as_ref()
+                                .is_some_and(|r| r.voters() == expected),
+                            Role::Guest(g) => g
+                                .recovery
+                                .committed
+                                .as_ref()
+                                .is_some_and(|r| r.voters() == expected),
+                        }
+                })
+            {
+                break;
+            }
+            assert!(
+                Instant::now() < deadline,
+                "successive recovery stalled: {:?}",
+                peers
+                    .iter()
+                    .map(|p| (p.is_host(), p.recovering(), p.view(), p.host_addr()))
+                    .collect::<Vec<_>>()
+            );
+            thread::sleep(Duration::from_millis(1));
+        }
+        let leader = peers
+            .iter()
+            .position(|p| matches!(&p.role, Role::Host(_)))
+            .unwrap();
+        peers.swap(0, leader);
+        assert_eq!(peers[0].view().unwrap().members.len(), expected);
+        if expected == 4 {
+            drop(peers.remove(0));
+        }
+    }
+}

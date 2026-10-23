@@ -541,6 +541,10 @@ impl Simulation {
         false
     }
     #[must_use]
+    pub(crate) fn restart_round(&self) -> u32 {
+        self.world.resource::<RaceState>().restart.round
+    }
+    #[must_use]
     pub fn tick_hz(&self) -> u32 {
         self.world.resource::<TickRate>().0
     }

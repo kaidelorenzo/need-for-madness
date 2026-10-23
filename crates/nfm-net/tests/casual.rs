@@ -436,3 +436,47 @@ fn a_peer_win_is_final_only_after_confirmation_then_simulates_without_controls()
         assert!(peer.snapshot().race.restart.start_ticks > 0);
     }
 }
+
+#[test]
+fn a_crashed_peer_does_not_stop_the_remaining_rollback_simulations() {
+    let definition = nfm_content::RaceOptions {
+        tick_hz: 60,
+        ..Default::default()
+    }
+    .load(PlayerCount::new(3).unwrap())
+    .unwrap();
+    let (mut mesh, mut peers) = Mesh::peers(&vec![(*definition).clone(); 3]);
+    let mut now = synchronize(&mut mesh, &mut peers);
+    for _ in 0..30 {
+        for peer in &mut peers {
+            peer.advance(Input::from_bits(Input::UP).unwrap()).unwrap();
+        }
+        pump(&mut mesh, &mut peers, now);
+        now += Duration::from_millis(17);
+    }
+    // Dropping the original host's UDP session must not rebuild the race or
+    // renumber cars. GGRS reconciles the final disconnected-input boundary.
+    drop(peers.remove(0));
+    for peer in &mut peers {
+        peer.disconnect(0).unwrap();
+    }
+    let deadline = Instant::now() + Duration::from_secs(10);
+    while !peers.iter().all(|p| p.confirmed_snapshot(100).is_some()) {
+        for peer in &mut peers {
+            peer.advance(Input::from_bits(Input::UP).unwrap()).unwrap();
+        }
+        pump(&mut mesh, &mut peers, now);
+        now += Duration::from_millis(17);
+        assert!(
+            Instant::now() < deadline,
+            "surviving peers stopped after a disconnect"
+        );
+        std::thread::sleep(Duration::from_millis(1));
+    }
+    assert_eq!(
+        peers[0].confirmed_snapshot(100),
+        peers[1].confirmed_snapshot(100)
+    );
+    assert_eq!(peers[0].player(), 1);
+    assert_eq!(peers[1].player(), 2);
+}

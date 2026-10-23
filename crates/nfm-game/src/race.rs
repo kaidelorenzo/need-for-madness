@@ -327,8 +327,13 @@ fn tick(
     restart: Res<RestartRequest>,
     ui: Res<RaceUi>,
     mut race: ResMut<Race>,
+    session: Option<Res<crate::menu::LobbySession>>,
 ) {
-    if race.error.is_some() || ui.pauses(&race) || race.is_spectator() {
+    if session.as_ref().is_some_and(|s| s.recovering())
+        || race.error.is_some()
+        || ui.pauses(&race)
+        || race.is_spectator()
+    {
         return;
     }
     let finished = race.is_finished();

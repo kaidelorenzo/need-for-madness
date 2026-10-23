@@ -59,6 +59,7 @@ pub struct Peer {
     skip: u32,
     stalled: bool,
     interrupted: std::collections::BTreeSet<u8>,
+    disconnected: std::collections::BTreeSet<u8>,
 }
 
 impl Peer {
@@ -95,6 +96,7 @@ impl Peer {
             skip: 0,
             stalled: false,
             interrupted: std::collections::BTreeSet::new(),
+            disconnected: std::collections::BTreeSet::new(),
         })
     }
 
@@ -193,8 +195,13 @@ impl Peer {
             session.poll_remote_clients();
             for event in session.events() {
                 match event {
-                    GgrsEvent::Disconnected { .. } => {
-                        return Err(nfm_sim::rollback::RollbackError::Disconnected.into());
+                    GgrsEvent::Disconnected { addr } => {
+                        self.disconnected.insert(addr);
+                        self.interrupted.remove(&addr);
+                        tracing::info!(
+                            player = addr,
+                            "casual player disconnected; continuing with neutral controls"
+                        );
                     }
                     GgrsEvent::DesyncDetected { frame, .. } => return Err(Error::Desync(frame)),
                     GgrsEvent::WaitRecommendation { skip_frames } => {
@@ -215,6 +222,26 @@ impl Peer {
         self.flush()
     }
 
+    /// Retire a remote input stream after room membership agrees it departed.
+    /// GGRS propagates and reconciles its final input boundary; slots never move.
+    /// # Errors
+    /// Rejects the local slot or an invalid player, or an unsynchronized mesh.
+    pub fn disconnect(&mut self, player: u8) -> Result<()> {
+        if player == self.player() || usize::from(player) >= self.config.peers.len() {
+            return Err(Error::InvalidPeerSlot);
+        }
+        if self.disconnected.contains(&player) {
+            return Ok(());
+        }
+        let session = self.inner.as_mut().ok_or(Error::MatchChanged)?;
+        match session.disconnect_player(usize::from(player)) {
+            Ok(()) | Err(GgrsError::InvalidRequest { .. }) => {}
+            Err(error) => return Err(error.into()),
+        }
+        self.disconnected.insert(player);
+        self.interrupted.remove(&player);
+        self.flush()
+    }
     fn receive(&mut self, slot: usize, packet: Packet) -> Result<()> {
         match packet {
             Packet::CasualHello {
@@ -370,7 +397,12 @@ impl SessionView for Peer {
         Diagnostics {
             dropped_ticks: None,
             connections: (0..self.config.peers.len())
-                .filter(|slot| *slot != usize::from(self.player()))
+                .filter(|slot| {
+                    *slot != usize::from(self.player())
+                        && !self
+                            .disconnected
+                            .contains(&u8::try_from(*slot).expect("validated roster"))
+                })
                 .map(|slot| Connection {
                     player: Some(u8::try_from(slot).expect("validated roster")),
                     ping_ms: self
