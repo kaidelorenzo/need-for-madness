@@ -83,7 +83,8 @@ from the Escape menu, during or after the race. Connected players return togethe
 with their nicknames, cars, colors and shared content retained. Readiness clears;
 the host can change the track/rules and start another race after everyone readies
 again. **Return to main menu** leaves the group individually. This uses the existing
-connection; recovering a disconnected client or migrating the host is not supported.
+connection. Disconnected clients can rejoin the lobby as described below; migrating
+the host or resuming a disconnected driver in an active race is not supported.
 
 Choose **Settings** on the main menu. Buttons adjust
 fullscreen, HDR rendering, music volume, effects volume, or simulation rate
@@ -617,7 +618,8 @@ Choose **Spectate room** from the public list or key screen to watch before a ra
 or join one already running. Spectators occupy no driver slot, never ready up,
 and cannot control the race. Tab / controller Select cycles cars. They receive
 read-only authoritative presentation updates and return with the room after a race.
-Spectating currently supports server rooms; casual peer-to-peer spectating is not implemented.
+For casual P2P, choose **Spectate** beside Join/Host and enter the host's IP address.
+The host shares confirmed presentation state; spectators never join the input mesh.
 
 Each room has its own roster, settings, readiness, content agreement and authority; multiple rooms
 can race independently. The room creator chooses the stage, bots, laps, simulation
@@ -627,6 +629,18 @@ The creator can return their group to the room to select another race. Leaving a
 open room transfers ownership to another participant; a creator disconnect during
 a race returns the remaining group to its room. Empty rooms release their sockets
 and authority. The server keeps running when players leave.
+
+Disconnected guests can use **Rejoin previous lobby** on the main menu, or
+**Retry rejoin** after a failed attempt. A private reconnect ticket is saved in
+`rejoin.bin` in the game's data directory, so restarting the application preserves
+it. The host reserves the disconnected player's slot for two minutes after detecting
+the disconnect. Rejoining restores identity, nickname, car and paint, with readiness
+reset. Empty waiting rooms remain available while these reservations are valid.
+Deliberately leaving a lobby releases the reservation and clears the saved ticket.
+Invalid credentials, an expired reservation or a closed host are reported as errors.
+Drivers can rejoin before a race or after the group returns to its lobby; live
+rollback simulation recovery and host migration are not included. Spectators can
+rejoin during a race in either networking mode.
 
 `[race]` supplies initial room defaults. `[server]` sets `bind`, default room
 `capacity` (seven), input routing and the acceptance window. `server.players` has
@@ -672,7 +686,7 @@ immediately and replay when canonical controls arrive. Configure
 The server runs the finalized simulation. Clients verify complete confirmed state
 against its digests, and online result overlays use that verified state. GGRS
 handles complete-state rollback and canonical-stream reliability; physics snapshots
-stay local. Protocol 16 requires matching builds. See
+stay local. Protocol 55 requires matching builds. See
 [Networking](docs/networking.md) for ownership, deadlines, and transport details.
 
 Use `RUST_LOG=nfm_net=debug,info` for connection diagnostics. Both executables use
@@ -683,8 +697,9 @@ require the server for authoritative progress.
 
 The roster stays fixed for a match. The 256-player limit is a format capacity,
 not a performance guarantee; collisions and direct peer traffic scale
-quadratically. Authentication, matchmaking, disconnect recovery, state
-resynchronization, and in-progress joining are not implemented.
+quadratically. Account authentication, matchmaking, active-driver state resynchronization,
+and joining an active race as a driver are not implemented. Lobby reconnection
+and joining or reconnecting as a spectator are supported.
 
 ### Casual peer-to-peer (no authority server)
 

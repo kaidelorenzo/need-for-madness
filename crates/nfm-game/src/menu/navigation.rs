@@ -153,6 +153,7 @@ struct Context<'w> {
     browser: Res<'w, super::browse::Browser>,
     library: Res<'w, super::library::Library>,
     selection: Option<Res<'w, super::Selection>>,
+    last_lobby: Res<'w, super::rejoin::LastLobby>,
 }
 impl Context<'_> {
     fn view(&self) -> Option<View> {
@@ -199,6 +200,12 @@ impl Context<'_> {
                 .map(|choice| Spec::new(choice.option_label(*page), Intent::Choose(*choice)))
                 .collect();
             if *page == Page::Home {
+                if self.last_lobby.target.is_some() {
+                    specs.push(Spec::new(
+                        "Rejoin previous lobby",
+                        Intent::Menu(Action::Rejoin),
+                    ));
+                }
                 specs.push(Spec::new("Settings", Intent::Settings));
                 specs.push(Spec::new("Controls", Intent::Menu(Action::Controls)));
                 specs.push(Spec::back("Quit", Intent::Menu(Action::Back)));
@@ -320,6 +327,9 @@ impl Context<'_> {
             specs.extend(self.race_actions(page, network, selection));
         }
         if page == Page::Lobby {
+            if lobby.is_none() && self.last_lobby.target.is_some() {
+                specs.push(Spec::new("Retry rejoin", Intent::Menu(Action::Rejoin)));
+            }
             specs.extend(room_utilities(lobby));
         }
         specs.push(Spec::new("Controls", Intent::Menu(Action::Controls)));

@@ -15,9 +15,29 @@ pub(super) struct Control<'w> {
     campaigns: ResMut<'w, super::campaign::Campaigns>,
     library: Res<'w, super::library::Library>,
     browser: ResMut<'w, super::browse::Browser>,
+    last_lobby: ResMut<'w, super::rejoin::LastLobby>,
     clipboard: ResMut<'w, bevy::clipboard::Clipboard>,
 }
 impl Control<'_> {
+    fn rejoin(&mut self, page: &mut Page, selection: &mut Selection) -> Result<()> {
+        let saved = self.last_lobby.target.as_ref().ok_or("no previous lobby")?;
+        let lobby = nfm_net::lobby::Lobby::rejoin(&saved.ticket)?;
+        self.player.0 = saved.ticket.selection.clone();
+        selection.car = self
+            .library
+            .local_car_index(
+                self.player
+                    .0
+                    .car
+                    .as_deref()
+                    .unwrap_or(nfm_sim::catalog::CAR_NAMES[0]),
+            )
+            .unwrap_or(0);
+        selection.paint = self.player.0.paint;
+        *self.network = network::NetworkMenu::rejoining(lobby, saved, &self.library)?;
+        *page = Page::Lobby;
+        Ok(())
+    }
     fn race_defaults(&self) -> Result<nfm_content::RaceOptions> {
         let defaults = self
             .launch
@@ -154,6 +174,7 @@ impl Control<'_> {
                 }
             }
             Page::Lobby => {
+                self.last_lobby.clear();
                 self.network.leave();
                 if self.network.choice == network::Choice::Server {
                     Page::Rooms
@@ -503,6 +524,9 @@ pub(super) fn apply(
                 }
                 action if action.is_room_action(*page) => {
                     control.room(action, &mut page, *selection)?;
+                }
+                Action::Rejoin if matches!(*page, Page::Home | Page::Lobby) => {
+                    control.rejoin(&mut page, &mut selection)?;
                 }
                 Action::NetworkStart => control.network_start(&mut page, &mut commands)?,
                 Action::Launch if *page == Page::Starting => {

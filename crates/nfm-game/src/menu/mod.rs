@@ -11,6 +11,7 @@ mod network;
 mod opponents;
 pub(crate) use network::{PreparedLobby, Session as LobbySession};
 mod preview;
+pub(crate) mod rejoin;
 pub(crate) mod settings;
 #[cfg(test)]
 mod tests;
@@ -68,6 +69,13 @@ impl Plugin for MenuPlugin {
         app.insert_resource(library::Library::new(defaults.assets.as_deref()));
         campaign::install(app);
         app.init_resource::<browse::Browser>();
+        app.init_resource::<rejoin::LastLobby>().add_systems(
+            Update,
+            rejoin::remember
+                .after(network::poll)
+                .after(actions::apply)
+                .after(network::poll_session),
+        );
         app.insert_resource(defaults)
             .init_resource::<crate::input::ControllerInput>()
             .configure_sets(
@@ -236,6 +244,7 @@ enum Action {
     Visibility,
     EnterRoomKey,
     CopyRoomKey,
+    Rejoin,
     JoinRoomKey,
     SpectateRoomKey,
     JoinRoom(u64),

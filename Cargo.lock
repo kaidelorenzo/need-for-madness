@@ -3596,6 +3596,7 @@ dependencies = [
  "nfm-net",
  "nfm-server",
  "nfm-sim",
+ "postcard",
  "rodio",
  "serde",
  "tempfile",

@@ -1173,7 +1173,11 @@ fn server_menu_browses_creates_and_joins_independent_rooms() {
                 .resource::<network::NetworkMenu>()
                 .directory
                 .as_ref()
-                .is_some_and(|d| d.rooms.len() == 1 && d.rooms[0].racing)
+                .is_some_and(|d| {
+                    d.rooms.len() == 2
+                        && d.rooms.iter().any(|r| r.racing)
+                        && d.rooms.iter().any(|r| !r.racing && r.players == 0)
+                })
         },
     );
     for app in [&mut first, &mut second, &mut other] {
@@ -2746,4 +2750,307 @@ fn race_setup_is_sequential_and_back_zooms_out_without_starting() {
     );
     start_race(&mut app);
     assert_eq!(*app.world().resource::<Page>(), Page::Starting);
+}
+
+fn casual_lobby() -> (App, App, std::net::SocketAddr) {
+    let mut host = home_app();
+    {
+        let mut menu = host.world_mut().resource_mut::<network::NetworkMenu>();
+        menu.choice = network::Choice::HostCasual;
+        menu.address = "127.0.0.1:0".into();
+    }
+    open_mode(&mut host);
+    let address = host
+        .world()
+        .resource::<network::NetworkMenu>()
+        .lobby
+        .as_ref()
+        .unwrap()
+        .host_addr();
+    let mut guest = home_app();
+    enter_casual(&mut guest, address, network::Choice::JoinCasual);
+    pump_apps(&mut [&mut host, &mut guest], |a| {
+        a.iter()
+            .all(|a| room_view(a).is_some_and(|v| v.members.len() == 2) && ready(a.world()))
+    });
+    (host, guest, address)
+}
+fn enter_casual(app: &mut App, address: std::net::SocketAddr, choice: network::Choice) {
+    activate(app, navigation::Intent::Choose(network::Choice::JoinCasual));
+    activate(app, navigation::Intent::Choose(network::Choice::JoinCasual));
+    activate(app, navigation::Intent::Choose(choice));
+    assert_eq!(*app.world().resource::<Page>(), Page::Address);
+    app.world_mut()
+        .resource_mut::<network::NetworkMenu>()
+        .address = address.to_string();
+    app.update();
+    activate(app, navigation::Intent::Menu(Action::Confirm));
+}
+
+#[test]
+fn menu_rejoin_restores_the_player_after_a_client_restart() {
+    let (mut host, mut guest, _) = casual_lobby();
+    action(&mut guest, Action::Confirm);
+    action(&mut guest, Action::Next);
+    action(&mut guest, Action::Paint);
+    action(&mut guest, Action::Nickname);
+    guest
+        .world_mut()
+        .resource_mut::<network::NetworkMenu>()
+        .nickname = "Back again".into();
+    action(&mut guest, Action::Confirm);
+    pump_apps(&mut [&mut host, &mut guest], |a| {
+        room_view(a[0]) == room_view(a[1])
+            && room_view(a[0]).unwrap().members[1]
+                .selection
+                .nickname
+                .as_deref()
+                == Some("Back again")
+    });
+    let expected = room_view(&host).unwrap().members[1].clone();
+    let saved = guest
+        .world_mut()
+        .remove_resource::<rejoin::LastLobby>()
+        .unwrap();
+    drop(guest);
+    pump_apps(&mut [&mut host], |a| {
+        room_view(a[0]).unwrap().members.len() == 1
+    });
+    let mut returning = home_app();
+    returning.insert_resource(saved);
+    returning.update();
+    activate(&mut returning, navigation::Intent::Menu(Action::Rejoin));
+    pump_apps(&mut [&mut host, &mut returning], |a| {
+        room_view(a[0]) == room_view(a[1])
+            && room_view(a[0]).unwrap().members.len() == 2
+            && ready(a[1].world())
+    });
+    let member = &room_view(&returning).unwrap().members[1];
+    assert_eq!(member.id, expected.id);
+    assert_eq!(member.selection, expected.selection);
+    assert!(!member.ready);
+    assert_eq!(
+        returning.world().resource::<LocalPlayer>().0,
+        expected.selection
+    );
+    ready_player(&mut host);
+    ready_player(&mut returning);
+    pump_apps(&mut [&mut host, &mut returning], |a| {
+        room_view(a[0]).unwrap().can_start()
+    });
+    action(&mut host, Action::Confirm);
+    pump_apps(&mut [&mut host, &mut returning], |a| {
+        a.iter().all(|a| {
+            a.world()
+                .get_resource::<Race>()
+                .is_some_and(|r| r.mode.ready())
+        })
+    });
+    assert_eq!(
+        host.world().resource::<Race>().definition.fingerprint(),
+        returning
+            .world()
+            .resource::<Race>()
+            .definition
+            .fingerprint()
+    );
+}
+
+#[test]
+fn creator_can_rejoin_an_empty_private_server_room() {
+    let server = TestRoomServer::new();
+    let mut creator = home_app();
+    server.browse(&mut creator);
+    action(&mut creator, Action::HostRoom);
+    action(&mut creator, Action::CreateRoom);
+    wait(&mut creator, |w| {
+        w.resource::<network::NetworkMenu>()
+            .lobby
+            .as_ref()
+            .and_then(|l| l.view())
+            .is_some()
+    });
+    let expected = room_view(&creator).unwrap().clone();
+    let saved = creator
+        .world_mut()
+        .remove_resource::<rejoin::LastLobby>()
+        .unwrap();
+    drop(creator);
+    let mut returning = home_app();
+    returning.insert_resource(saved);
+    returning.update();
+    activate(&mut returning, navigation::Intent::Menu(Action::Rejoin));
+    wait(&mut returning, |w| {
+        w.resource::<network::NetworkMenu>()
+            .lobby
+            .as_ref()
+            .and_then(|l| l.view())
+            .is_some()
+    });
+    let view = room_view(&returning).unwrap();
+    assert_eq!(view.owner, expected.owner);
+    assert_eq!(view.room_key, expected.room_key);
+    assert_eq!(view.members[0].id, expected.members[0].id);
+    assert!(!view.members[0].ready);
+    assert!(
+        returning
+            .world()
+            .resource::<network::NetworkMenu>()
+            .lobby
+            .as_ref()
+            .unwrap()
+            .is_host()
+    );
+}
+
+#[test]
+#[allow(clippy::too_many_lines)]
+fn p2p_menu_spectators_join_before_and_during_racing_and_return() {
+    let (mut host, mut driver, address) = casual_lobby();
+    let mut watcher = home_app();
+    enter_casual(&mut watcher, address, network::Choice::SpectateCasual);
+    pump_apps(&mut [&mut host, &mut driver, &mut watcher], |a| {
+        room_view(a[2]).is_some_and(|v| v.spectators.len() == 1) && ready(a[2].world())
+    });
+    assert_eq!(room_view(&watcher).unwrap().members.len(), 2);
+    assert!(
+        watcher
+            .world()
+            .resource::<network::NetworkMenu>()
+            .lobby
+            .as_ref()
+            .unwrap()
+            .is_spectator()
+    );
+    assert!(
+        !watcher
+            .world_mut()
+            .query::<&navigation::Control>()
+            .iter(watcher.world())
+            .any(|c| matches!(
+                c.intent,
+                navigation::Intent::Menu(Action::Confirm | Action::Ready)
+            ))
+    );
+    ready_player(&mut host);
+    ready_player(&mut driver);
+    pump_apps(&mut [&mut host, &mut driver, &mut watcher], |a| {
+        room_view(a[0]).unwrap().can_start()
+    });
+    action(&mut host, Action::Confirm);
+    pump_apps(&mut [&mut host, &mut driver, &mut watcher], |a| {
+        a.iter().all(|a| {
+            a.world()
+                .get_resource::<Race>()
+                .is_some_and(|r| r.current.frame > 12)
+        })
+    });
+    let race = watcher.world().resource::<Race>();
+    assert!(race.is_spectator());
+    assert_eq!(race.mode.player(), None);
+    assert_eq!(race.definition.humans().get(), 2);
+    let frame = race.current.frame;
+    let mut late = home_app();
+    enter_casual(&mut late, address, network::Choice::SpectateCasual);
+    pump_apps(
+        &mut [&mut host, &mut driver, &mut watcher, &mut late],
+        |a| {
+            a[3].world()
+                .get_resource::<Race>()
+                .is_some_and(|r| r.is_spectator() && r.current.frame > frame)
+        },
+    );
+    // A restarted spectator can rejoin an ongoing P2P race with the same identity.
+    let saved = watcher
+        .world_mut()
+        .remove_resource::<rejoin::LastLobby>()
+        .unwrap();
+    let spectator_id = saved.target.as_ref().unwrap().ticket.local;
+    drop(watcher);
+    pump_apps(&mut [&mut host, &mut driver, &mut late], |a| {
+        a[0].world()
+            .resource::<network::Session>()
+            .rejoin_context()
+            .unwrap()
+            .0
+            .view()
+            .unwrap()
+            .spectators
+            .len()
+            == 1
+    });
+    let mut watcher = home_app();
+    watcher.insert_resource(saved);
+    watcher.update();
+    activate(&mut watcher, navigation::Intent::Menu(Action::Rejoin));
+    pump_apps(
+        &mut [&mut host, &mut driver, &mut watcher, &mut late],
+        |a| {
+            a[2].world()
+                .get_resource::<Race>()
+                .is_some_and(|r| r.is_spectator() && r.current.frame > frame)
+        },
+    );
+    assert!(
+        host.world()
+            .resource::<network::Session>()
+            .rejoin_context()
+            .unwrap()
+            .0
+            .view()
+            .unwrap()
+            .spectators
+            .contains(&spectator_id)
+    );
+    let mut camera = late
+        .world_mut()
+        .resource_mut::<crate::presentation::CameraSettings>();
+    camera.spectated_player = Some(nfm_sim::race::PlayerId(1));
+    assert_eq!(
+        late.world()
+            .resource::<Race>()
+            .viewed_player(Some(nfm_sim::race::PlayerId(1))),
+        1
+    );
+    assert_eq!(host.world().resource::<Race>().definition.humans().get(), 2);
+    host.world_mut()
+        .resource_mut::<network::Session>()
+        .request_return();
+    pump_apps(
+        &mut [&mut host, &mut driver, &mut watcher, &mut late],
+        |a| {
+            a.iter().all(|a| {
+                a.world().get_resource::<Page>() == Some(&Page::Lobby)
+                    && room_view(a).is_some_and(|v| v.spectators.len() == 2)
+            })
+        },
+    );
+    assert!(
+        late.world()
+            .resource::<network::NetworkMenu>()
+            .lobby
+            .as_ref()
+            .unwrap()
+            .is_spectator()
+    );
+    // Readying and a second commit retain both spectator roles.
+    ready_player(&mut host);
+    ready_player(&mut driver);
+    pump_apps(
+        &mut [&mut host, &mut driver, &mut watcher, &mut late],
+        |a| room_view(a[0]).unwrap().can_start() && a.iter().all(|a| ready(a.world())),
+    );
+    action(&mut host, Action::Confirm);
+    pump_apps(
+        &mut [&mut host, &mut driver, &mut watcher, &mut late],
+        |a| {
+            a.iter().all(|a| {
+                a.world()
+                    .get_resource::<Race>()
+                    .is_some_and(|r| r.current.frame > 0)
+            })
+        },
+    );
+    assert!(watcher.world().resource::<Race>().is_spectator());
+    assert!(late.world().resource::<Race>().error.is_none());
 }

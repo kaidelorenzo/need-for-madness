@@ -132,6 +132,11 @@ creator controls settings, while the dedicated server runs one worker per room.
 Each server room has a stable invitation key and defaults to unlisted; the public
 directory filters on visibility, and the room verifies the key at connection.
 Only a committed driving participant creates an `AuthoritativeJoin` handoff to its authority.
+`LastLobby` persists private reconnect credentials independently of menu and race
+resources. Hosts reserve disconnected identities for 120 seconds; rejoining
+restores selections and requires fresh readiness, without modifying a running
+rollback mesh. Spectators may rejoin mid-race. Empty dedicated rooms retain their
+reservations until expiry; destroyed listen hosts require a new room.
 `PreparedLobby` also hands off read-only spectator launches. `Mode::Spectating`
 receives dynamic presentation snapshots over the persistent lobby TCP channel,
 interpolates them and never advances a simulation. Spectators are separate from
@@ -618,7 +623,7 @@ view.
 
 ## UDP protocol
 
-`NFMR`, protocol version 54, precedes a Serde/Postcard payload. Discovery establishes
+`NFMR`, protocol version 55, precedes a Serde/Postcard payload. Discovery establishes
 content agreement, stable player slots, peer nonces, and endpoints. `Ggrs` packets
 carry addressed opaque message fragments. Authoritative `Inputs` proposals,
 `Receipt` decisions and `Clock` reports surround the canonical server stream.

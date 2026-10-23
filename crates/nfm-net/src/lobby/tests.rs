@@ -546,3 +546,115 @@ fn a_slow_spectator_can_finish_loading_after_players_return() {
     assert!(watcher.is_spectator());
     assert_eq!(host.view().unwrap().spectators, [101]);
 }
+
+fn rejected(host: &mut Lobby, guest: &mut Lobby) -> Error {
+    let deadline = Instant::now() + Duration::from_secs(5);
+    loop {
+        host.poll().unwrap();
+        if let Err(error) = guest.poll() {
+            return error;
+        }
+        assert!(Instant::now() < deadline, "connection was not rejected");
+        thread::sleep(Duration::from_millis(1));
+    }
+}
+
+#[test]
+fn reconnect_restores_identity_and_selection_and_reserves_capacity() {
+    let selection = PlayerSelection {
+        nickname: Some("Returning driver".into()),
+        car: Some("2000tornados".into()),
+        paint: Some(nfm_sim::definition::CarPaint {
+            primary: Some([15, 55, 120]),
+            secondary: None,
+        }),
+    };
+    let mut host = Lobby::host(
+        "127.0.0.1:0".parse().unwrap(),
+        Kind::Casual,
+        Settings {
+            capacity: PlayerCount::new(2).unwrap(),
+            ..Settings::default()
+        },
+        PlayerSelection::default(),
+    )
+    .unwrap();
+    let address = host.host_addr();
+    let mut guest = Lobby::join(address, selection.clone()).unwrap();
+    pump(&mut host, &mut [&mut guest], |h, g| h.view() == g[0].view());
+    ready_all(&mut host, &mut [&mut guest]);
+    let ticket = guest.rejoin_ticket().unwrap();
+    let id = guest.local_id();
+    drop(guest);
+    pump(&mut host, &mut [], |h, _| {
+        h.view().unwrap().members.len() == 1 && h.has_rejoin_slots()
+    });
+    let mut stranger = Lobby::join(address, PlayerSelection::default()).unwrap();
+    assert!(
+        rejected(&mut host, &mut stranger)
+            .to_string()
+            .contains("reserved")
+    );
+    let mut forged = ticket.clone();
+    forged.credential = "0".repeat(32);
+    let mut impostor = Lobby::rejoin(&forged).unwrap();
+    assert!(
+        rejected(&mut host, &mut impostor)
+            .to_string()
+            .contains("credentials")
+    );
+    let mut returning = Lobby::rejoin(&ticket).unwrap();
+    pump(&mut host, &mut [&mut returning], |h, g| {
+        h.view() == g[0].view() && h.view().unwrap().members.len() == 2
+    });
+    let member = &host.view().unwrap().members[1];
+    assert_eq!(member.id, id);
+    assert_eq!(member.selection, selection);
+    assert!(!member.ready);
+    assert!(!host.has_rejoin_slots());
+    // A valid reconnect may replace a TCP channel before its timeout expires.
+    let mut replacement = Lobby::rejoin(&ticket).unwrap();
+    pump(&mut host, &mut [&mut replacement], |h, g| {
+        h.view() == g[0].view() && h.view().unwrap().members.len() == 2
+    });
+    assert_eq!(replacement.local_id(), id);
+    host.poll().unwrap();
+    assert!(returning.poll().is_err());
+    replacement.leave().unwrap();
+    drop(replacement);
+    pump(&mut host, &mut [], |h, _| {
+        h.view().unwrap().members.len() == 1
+    });
+    assert!(
+        !host.has_rejoin_slots(),
+        "deliberate leave releases capacity"
+    );
+}
+
+#[test]
+fn expired_reconnect_cannot_reclaim_a_slot() {
+    let mut host = Lobby::host(
+        "127.0.0.1:0".parse().unwrap(),
+        Kind::Casual,
+        Settings::default(),
+        PlayerSelection::default(),
+    )
+    .unwrap();
+    let mut guest = Lobby::join(host.host_addr(), PlayerSelection::default()).unwrap();
+    pump(&mut host, &mut [&mut guest], |h, g| h.view() == g[0].view());
+    let ticket = guest.rejoin_ticket().unwrap();
+    drop(guest);
+    pump(&mut host, &mut [], |h, _| h.has_rejoin_slots());
+    if let Role::Host(room) = &mut host.role {
+        for r in &mut room.reservations {
+            r.expires = Instant::now();
+        }
+    }
+    let mut returning = Lobby::rejoin(&ticket).unwrap();
+    assert!(
+        rejected(&mut host, &mut returning)
+            .to_string()
+            .contains("expired")
+    );
+    assert_eq!(host.view().unwrap().members.len(), 1);
+}

@@ -51,6 +51,8 @@ pub enum Error {
     ServerTimeout(std::net::SocketAddr),
     #[error("session setup failed: {0}")]
     Setup(&'static str),
+    #[error("lobby rejected connection: {0}")]
+    LobbyRejected(String),
     #[error("GGRS message exceeds the transport budget")]
     MessageTooLarge,
     #[error("authority endpoint {0} disconnected; restart the race")]

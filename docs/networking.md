@@ -94,23 +94,38 @@ without exposing it in the public list. The room control handshake also checks
 the key. Only the room owner may change listing visibility; doing so preserves
 the key, roster, generation and readiness. Keys last until the room closes.
 
-Server-room spectators have separate identities in `View::spectators`, outside
+Spectators in both lobby modes have separate identities in `View::spectators`, outside
 `members`, capacity, ownership and readiness. They can join before or during a
 race. The existing content manifest supplies static assets and race definitions;
-the room authority publishes dynamic presentation state at up to 20 Hz on the
+the server authority (or the casual host's confirmed GGRS state) publishes dynamic
+presentation state at up to 20 Hz on the
 reliable control channel. Updates coalesce per spectator when its channel is
 busy. This state includes transforms, damage geometry, vehicle dynamics, progress
 and official results, but excludes AI and simulation internals. Watchers interpolate
 between received poses and never step physics or submit inputs. They do not delay
 commits or group returns, and resume the same spectator role for the next race.
-The spectator limit is 32 per server room. P2P spectators are not implemented.
+The spectator limit is 32 per room. P2P spectators connect to the host's TCP
+lobby port and never become GGRS participants. Late spectators receive the frozen
+manifest and latest confirmed presentation state.
 
 TCP framing lives in `control`, shared with configured casual setup. Lobby and
 configured-setup channels have distinct magic tags and the common network version
-(54), bounded frames, per-poll I/O budgets and coalesced state updates. Heartbeats
+(55), bounded frames, per-poll I/O budgets and coalesced state updates. Heartbeats
 keep waiting rooms alive; an unresponsive established connection times out after
 15 seconds. Failed or disconnected guests are removed from open rooms; a host
 failure is shown locally so the player can leave and retry.
+
+Lobby handshakes carry a private random 128-bit reconnect credential, independent
+of the shared room key and player nonce. The host keeps a bounded reservation for
+120 seconds after disconnection, including selection and prior roster position.
+Reservations consume driver capacity but do not participate in readiness. A valid
+reconnect can also replace its own stale TCP channel before timeout. Other
+credentials and role changes are rejected. Returning drivers receive a new UDP
+endpoint and must ready up again; a running driver's mesh is never modified.
+Spectators can reconnect while racing. A deliberate Leave releases the identity
+rather than creating a reservation. The client persists its last ticket locally;
+server rooms with no connected drivers expire once their reservations expire.
+Listen hosts cannot rejoin their own destroyed room; this is not host migration.
 
 Interactive sessions retain the TCP lobby during racing and exchange heartbeats.
 The host's race-menu action sends a generation-bound `Return` to each connected
@@ -124,7 +139,8 @@ Guests who left during the race are removed from the reopened roster. A failed
 control connection is reported in the race menu; gameplay does not depend on TCP
 polling succeeding.
 
-This returns an existing group, rather than recovering disconnected clients.
+This group-return path retains the existing connection. Disconnected guests use
+a separate reconnect ticket.
 Host migration, matchmaking, NAT traversal and relays remain unimplemented.
 Config-based direct launches and the headless server's automatic setup remain
 supported separately; they do not retain an interactive lobby.
@@ -312,7 +328,9 @@ Prediction history is bounded to about **500 ms** (`ceil(tick_hz / 2)`, clamped 
 Losing authoritative traffic can exhaust history and return `false` from an
 advance attempt; polling continues. A slow player's missing proposals alone do
 not stall publication. Prolonged transport failure requires relaunching the match;
-checkpoint recovery, reconnect, host migration, and late joining are not implemented.
+checkpoint recovery, active-driver reconnection, host migration, and late driver
+joining are not implemented. Lobby reconnection and read-only spectator joins use
+the separate reliable control channel.
 
 Clock reports help a delayed client catch up a bounded number of ticks per
 advance call. Fresh controls target the live timeline rather than being repeatedly

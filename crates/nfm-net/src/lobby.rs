@@ -2,6 +2,8 @@
 //! A host shares the roster; casual sessions hand the bound UDP socket to GGRS.
 mod guest;
 mod host;
+mod rejoin;
+pub use rejoin::Ticket;
 #[cfg(test)]
 mod tests;
 use crate::{Error, Result, peer::Endpoint};
@@ -102,7 +104,7 @@ fn spectators<'de, D: serde::Deserializer<'de>>(d: D) -> std::result::Result<Vec
 impl View {
     fn validate(&self, local: u64) -> Result<()> {
         self.settings.validate(self.members.len())?;
-        if self.members.is_empty()
+        if (self.members.is_empty() && self.kind == Kind::Casual)
             || (!self.members.iter().any(|m| m.id == local) && !self.spectators.contains(&local))
         {
             return Err(Error::MatchChanged);
@@ -150,6 +152,7 @@ pub(crate) enum Frame {
         manifest: Vec<u8>,
     },
     RequestReturn,
+    Leave,
     Visibility {
         revision: u64,
         listed: bool,
@@ -159,6 +162,8 @@ pub(crate) enum Frame {
         selection: PlayerSelection,
         spectating: bool,
         key: Option<String>,
+        credential: String,
+        rejoining: bool,
     },
     SpectatorState {
         #[serde(deserialize_with = "manifest")]
@@ -181,6 +186,7 @@ pub(crate) enum Frame {
     },
     Ack(u64),
     Heartbeat,
+    Rejected(String),
     Return(u64),
     Endpoint(Endpoint),
 }
@@ -327,6 +333,52 @@ impl Lobby {
     pub fn join(host: SocketAddr, selection: PlayerSelection) -> Result<Self> {
         Self::join_inner(host, selection, crate::identity::new_nonce()?, false, None)
     }
+    /// Watch a casual host without joining its rollback roster.
+    /// # Errors
+    /// Reports invalid addresses or unavailable setup endpoints.
+    pub fn spectate(host: SocketAddr, selection: PlayerSelection) -> Result<Self> {
+        Self::join_inner(host, selection, crate::identity::new_nonce()?, true, None)
+    }
+    /// Restore a previously issued lobby identity. Driving resumes only before a race.
+    /// # Errors
+    /// Reports an invalid ticket or unavailable endpoints.
+    pub fn rejoin(ticket: &Ticket) -> Result<Self> {
+        let mut lobby = Self::join_inner(
+            ticket.host,
+            ticket.selection.clone(),
+            ticket.local,
+            ticket.spectating,
+            ticket.key.clone(),
+        )?;
+        if let Role::Guest(guest) = &mut lobby.role {
+            guest.identity = guest::Identity::Rejoin(ticket.credential.clone());
+        }
+        Ok(lobby)
+    }
+    /// The local listen host cannot reconnect without migrating its room.
+    #[must_use]
+    pub fn rejoin_ticket(&self) -> Option<Ticket> {
+        let Role::Guest(guest) = &self.role else {
+            return None;
+        };
+        let view = guest.view.as_ref()?;
+        Some(Ticket {
+            host: self.host,
+            local: self.local,
+            credential: guest.identity.credential().to_owned(),
+            key: view.room_key.clone(),
+            spectating: self.is_spectator(),
+            selection: view
+                .members
+                .iter()
+                .find(|m| m.id == self.local)
+                .map_or_else(PlayerSelection::default, |m| m.selection.clone()),
+        })
+    }
+    #[must_use]
+    pub fn has_rejoin_slots(&self) -> bool {
+        matches!(&self.role, Role::Host(h) if !h.reservations.is_empty())
+    }
     fn join_inner(
         host: SocketAddr,
         selection: PlayerSelection,
@@ -352,6 +404,15 @@ impl Lobby {
             local,
             host,
         })
+    }
+    /// Leave deliberately instead of reserving a reconnect slot.
+    /// # Errors
+    /// Reports an unavailable control channel.
+    pub fn leave(&mut self) -> Result<()> {
+        if let Role::Guest(guest) = &mut self.role {
+            guest.leave()?;
+        }
+        Ok(())
     }
     #[must_use]
     pub fn host_addr(&self) -> SocketAddr {

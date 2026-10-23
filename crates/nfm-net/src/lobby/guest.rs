@@ -2,8 +2,20 @@ use super::{Channel, Endpoint, Error, Frame, Kind, Result, View};
 use nfm_sim::player::PlayerSelection;
 use std::{net::SocketAddr, time::Instant};
 use std::{thread::JoinHandle, time::Duration};
+pub(super) enum Identity {
+    Fresh(String),
+    Rejoin(String),
+}
+impl Identity {
+    pub fn credential(&self) -> &str {
+        match self {
+            Self::Fresh(key) | Self::Rejoin(key) => key,
+        }
+    }
+}
 pub(super) struct Guest {
     spectating: bool,
+    pub identity: Identity,
     key: Option<String>,
     pub state: Option<Vec<u8>>,
     connecting: Option<JoinHandle<Result<Channel>>>,
@@ -35,6 +47,11 @@ impl Guest {
         Ok(Self {
             spectating,
             key,
+            identity: Identity::Fresh(format!(
+                "{:016x}{:016x}",
+                crate::identity::new_nonce()?,
+                crate::identity::new_nonce()?
+            )),
             state: None,
             connecting: Some(Channel::connect(host)?),
             channel: None,
@@ -54,6 +71,13 @@ impl Guest {
             received_assets: std::collections::BTreeMap::default(),
             requests: std::collections::VecDeque::new(),
         })
+    }
+    pub fn leave(&mut self) -> Result<()> {
+        if let Some(channel) = &mut self.channel {
+            channel.queue(&Frame::Leave)?;
+            channel.flush()?;
+        }
+        Ok(())
     }
     pub fn resume(&mut self, endpoint: Endpoint) -> Result<()> {
         self.endpoint = endpoint;
@@ -170,6 +194,8 @@ impl Guest {
                 selection: self.selection.clone(),
                 spectating: self.spectating,
                 key: self.key.clone(),
+                credential: self.identity.credential().to_owned(),
+                rejoining: matches!(self.identity, Identity::Rejoin(_)),
             })?;
             self.channel = Some(channel);
         }
@@ -225,6 +251,7 @@ impl Guest {
                 Frame::SpectatorState { state } if self.spectating => {
                     self.state = Some(state);
                 }
+                Frame::Rejected(reason) => return Err(Error::LobbyRejected(reason)),
                 Frame::Heartbeat => {}
                 Frame::Return(generation)
                     if (self.consumed || self.spectating)

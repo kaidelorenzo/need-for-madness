@@ -4,7 +4,9 @@ use bevy::prelude::*;
 use nfm_net::lobby::{Kind, Launch, Lobby, Settings};
 use nfm_sim::{player::PlayerSelection, roster::PlayerCount};
 use std::net::{IpAddr, SocketAddr};
-#[derive(Clone, Copy, Debug, Default, PartialEq, Eq, Hash)]
+#[derive(
+    Clone, Copy, Debug, Default, PartialEq, Eq, Hash, serde::Serialize, serde::Deserialize,
+)]
 pub(super) enum Choice {
     #[default]
     Freeplay,
@@ -12,6 +14,7 @@ pub(super) enum Choice {
     Nfm2,
     Server,
     JoinCasual,
+    SpectateCasual,
     HostCasual,
 }
 impl Choice {
@@ -21,7 +24,7 @@ impl Choice {
             Page::Singleplayer => &[Self::Nfm1, Self::Nfm2, Self::Freeplay],
             Page::Multiplayer => &[Self::JoinCasual, Self::Server],
             Page::Connection if choice.kind() == Kind::Casual => {
-                &[Self::JoinCasual, Self::HostCasual]
+                &[Self::JoinCasual, Self::HostCasual, Self::SpectateCasual]
             }
             _ => &[],
         }
@@ -42,6 +45,7 @@ impl Choice {
             Page::Multiplayer if self.kind() == Kind::Casual => "Peer-to-peer",
             Page::Multiplayer => "Server",
             Page::Connection if self.hosting() => "Host",
+            Page::Connection if self == Self::SpectateCasual => "Spectate",
             Page::Connection => "Join",
             _ => self.label(),
         }
@@ -53,6 +57,7 @@ impl Choice {
             Self::Nfm2 => "NFM2 campaign",
             Self::Server => "Join server",
             Self::JoinCasual => "Peer-to-peer / Join",
+            Self::SpectateCasual => "Peer-to-peer / Spectate",
             Self::HostCasual => "Peer-to-peer / Host",
         }
     }
@@ -70,7 +75,10 @@ impl Choice {
         self == Self::HostCasual
     }
     pub fn kind(self) -> Kind {
-        if matches!(self, Self::JoinCasual | Self::HostCasual) {
+        if matches!(
+            self,
+            Self::JoinCasual | Self::HostCasual | Self::SpectateCasual
+        ) {
             Kind::Casual
         } else {
             Kind::Authoritative
@@ -90,7 +98,7 @@ pub(super) struct NetworkMenu {
     pub directory: Option<nfm_net::rooms::Client>,
     pub launch: Option<Launch>,
     installed: bool,
-    content_root: Option<std::path::PathBuf>,
+    pub(super) content_root: Option<std::path::PathBuf>,
 }
 /// The reliable lobby channel outlives individual gameplay sessions.
 #[derive(Resource)]
@@ -103,8 +111,14 @@ pub(crate) struct Session {
     selection: Selection,
     request: bool,
     error: Option<String>,
+    last_spectator_update: Option<std::time::Instant>,
 }
 impl Session {
+    pub(super) fn rejoin_context(&self) -> Option<(&Lobby, Choice, Option<SocketAddr>)> {
+        self.lobby
+            .as_ref()
+            .map(|lobby| (lobby, self.choice, self.server))
+    }
     pub fn error(&self) -> Option<&str> {
         self.error.as_deref()
     }
@@ -118,8 +132,30 @@ impl Session {
     }
 }
 impl NetworkMenu {
+    pub(super) fn rejoining(
+        lobby: Lobby,
+        target: &super::rejoin::Target,
+        library: &super::library::Library,
+    ) -> nfm_net::Result<Self> {
+        Ok(Self {
+            choice: target.choice,
+            address: target.server.unwrap_or(target.ticket.host).to_string(),
+            directory: target
+                .server
+                .map(nfm_net::rooms::Client::connect)
+                .transpose()?,
+            lobby: Some(lobby),
+            content_root: Some(library.root.clone()),
+            ..Default::default()
+        })
+    }
+}
+impl NetworkMenu {
     pub fn can_join(&self) -> bool {
-        matches!(self.choice, Choice::Server | Choice::JoinCasual) && self.join_address().is_ok()
+        matches!(
+            self.choice,
+            Choice::Server | Choice::JoinCasual | Choice::SpectateCasual
+        ) && self.join_address().is_ok()
     }
 
     pub fn join_address(&self) -> nfm_net::Result<SocketAddr> {
@@ -202,6 +238,7 @@ impl NetworkMenu {
                 selection,
                 request: false,
                 error: None,
+                last_spectator_update: None,
             });
         }
     }
@@ -225,7 +262,11 @@ impl NetworkMenu {
                 "Dedicated servers use the authoritative connection, not a peer lobby".into(),
             );
         }
-        let (player, source) = library.network_player(*selection, player)?;
+        let (player, source) = if self.choice == Choice::SpectateCasual {
+            (player.clone(), None)
+        } else {
+            library.network_player(*selection, player)?
+        };
         let mut lobby = if self.choice.hosting() {
             let bind = if self.address.trim().is_empty() {
                 SocketAddr::from(([0, 0, 0, 0], nfm_net::lobby::DEFAULT_PORT))
@@ -250,6 +291,8 @@ impl NetworkMenu {
                 },
                 player,
             )?
+        } else if self.choice == Choice::SpectateCasual {
+            Lobby::spectate(self.join_address()?, player)?
         } else {
             Lobby::join(nfm_net::lobby::parse_address(&self.address)?, player)?
         };
@@ -467,6 +510,9 @@ impl NetworkMenu {
         }
     }
     pub fn leave(&mut self) {
+        if let Some(lobby) = &mut self.lobby {
+            let _ = lobby.leave();
+        }
         self.lobby = None;
         self.launch = None;
         self.error = None;
@@ -625,6 +671,20 @@ pub(super) fn poll_session(
             session.request = false;
         }
         lobby.poll()?;
+        let now = std::time::Instant::now();
+        if session.choice == Choice::HostCasual
+            && session
+                .last_spectator_update
+                .is_none_or(|last| now.duration_since(last) >= std::time::Duration::from_millis(50))
+            && lobby.view().is_some_and(|v| !v.spectators.is_empty())
+            && let Some(snapshot) = race.as_ref().and_then(|r| r.official_snapshot())
+        {
+            lobby.publish_spectator_state(
+                snapshot.frame,
+                nfm_net::spectator::State::capture(snapshot).encode()?,
+            );
+            session.last_spectator_update = Some(now);
+        }
         if let Some(race) = race.as_deref_mut().filter(|r| r.is_spectator())
             && let Some(bytes) = lobby.take_spectator_state()
         {

@@ -72,6 +72,7 @@ fn main() -> Result<AppExit, Box<dyn std::error::Error>> {
     }))
     .insert_resource(preferences)
     .insert_resource(preference_store)
+    .insert_resource(menu::rejoin::LastLobby::load())
     .insert_resource(race::LocalPlayer(player))
     .insert_resource(presentation::NavigationSettings::new(navigation))
     .insert_resource(presentation::CameraSettings::new(display.camera_view))
