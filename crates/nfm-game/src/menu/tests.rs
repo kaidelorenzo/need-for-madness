@@ -683,7 +683,6 @@ fn home_navigation_is_hierarchical_and_back_retraces_it() {
     action(&mut app, Action::Next);
     action(&mut app, Action::Confirm);
     assert_eq!(*app.world().resource::<Page>(), Page::Multiplayer);
-    action(&mut app, Action::Next);
     action(&mut app, Action::Confirm);
     assert_eq!(*app.world().resource::<Page>(), Page::Connection);
     action(&mut app, Action::Confirm);
@@ -707,7 +706,7 @@ fn home_navigation_is_hierarchical_and_back_retraces_it() {
 
 #[test]
 fn join_connect_requires_a_valid_host_address() {
-    for choice in [network::Choice::JoinNormal, network::Choice::JoinCasual] {
+    for choice in [network::Choice::Server, network::Choice::JoinCasual] {
         let mut app = home_app();
         app.world_mut()
             .resource_mut::<network::NetworkMenu>()
@@ -749,15 +748,150 @@ fn join_connect_requires_a_valid_host_address() {
             }
         }
         action(&mut app, Action::Back);
-        assert_eq!(*app.world().resource::<Page>(), Page::Connection);
+        assert_eq!(
+            *app.world().resource::<Page>(),
+            if choice == network::Choice::Server {
+                Page::Multiplayer
+            } else {
+                Page::Connection
+            }
+        );
         assert_eq!(app.world().resource::<network::NetworkMenu>().address, "");
     }
 }
 
 #[test]
 #[allow(clippy::too_many_lines)]
-fn menu_lobbies_reach_real_network_races_in_both_modes() {
-    for (casual, custom) in [(false, false), (true, false), (false, true), (true, true)] {
+fn server_menu_joins_a_separate_authority_with_player_owned_selections() {
+    use nfm_net::{config::MatchConfig, server::Server};
+    let humans = nfm_sim::roster::PlayerCount::new(2).unwrap();
+    let mut server = Server::bind(
+        "127.0.0.1:0".parse().unwrap(),
+        nfm_net::identity::new_nonce().unwrap(),
+        MatchConfig {
+            players: humans,
+            ..default()
+        },
+    )
+    .unwrap();
+    let address = server.local_addr().unwrap();
+    let options = nfm_content::RaceOptions {
+        stage: "3".into(),
+        bots: 2,
+        tick_hz: 21,
+        seed: 7281,
+        ..default()
+    };
+    let mut first = home_app();
+    let mut second = home_app();
+    for (index, app) in [&mut first, &mut second].into_iter().enumerate() {
+        app.world_mut()
+            .resource_mut::<network::NetworkMenu>()
+            .choice = network::Choice::Server;
+        open_mode(app);
+        assert_eq!(*app.world().resource::<Page>(), Page::Address);
+        app.world_mut()
+            .resource_mut::<network::NetworkMenu>()
+            .address = "127.0.0.1".into();
+        assert_eq!(
+            app.world()
+                .resource::<network::NetworkMenu>()
+                .join_address()
+                .unwrap()
+                .port(),
+            3456
+        );
+        action(app, Action::SelectCar);
+        assert_eq!(*app.world().resource::<Page>(), Page::Cars);
+        wait(app, ready);
+        action(app, Action::Next);
+        if index == 1 {
+            action(app, Action::Next);
+        }
+        action(app, Action::Paint);
+        action(app, Action::Nickname);
+        app.world_mut()
+            .resource_mut::<network::NetworkMenu>()
+            .nickname = format!("Driver {index}");
+        action(app, Action::Confirm);
+        action(app, Action::Confirm);
+        assert_eq!(*app.world().resource::<Page>(), Page::Address);
+        assert_eq!(
+            app.world().resource::<network::NetworkMenu>().address,
+            "127.0.0.1"
+        );
+        app.world_mut()
+            .resource_mut::<network::NetworkMenu>()
+            .address = address.to_string();
+        action(app, Action::Confirm);
+        assert!(matches!(app.world().resource::<RacePlugin>().launch,
+            nfm_config::LaunchMode::AuthoritativeJoin { server } if server == address));
+        assert!(
+            app.world()
+                .resource::<network::NetworkMenu>()
+                .lobby
+                .is_none()
+        );
+        assert!(!app.world().contains_resource::<network::Session>());
+    }
+    let deadline = Instant::now() + Duration::from_secs(30);
+    loop {
+        server.poll(Instant::now()).unwrap();
+        if let Some(selections) = server.selections() {
+            assert_eq!(selections.len(), 2);
+            for selection in &selections {
+                let index = usize::from(selection.nickname.as_deref() == Some("Driver 1"));
+                assert_eq!(selection.car.as_deref(), Some(CAR_NAMES[index + 1]));
+                assert!(selection.paint.is_some());
+            }
+            let selected = options.with_players(&selections).unwrap();
+            let definition = selected.load(humans).unwrap();
+            let manifest = nfm_content::manifest::Manifest::pack(&selected, humans, None)
+                .unwrap()
+                .encode()
+                .unwrap();
+            server
+                .publish_content((*definition).clone(), manifest)
+                .unwrap();
+        }
+        first.update();
+        second.update();
+        if [&first, &second].iter().all(|a| {
+            a.world()
+                .get_resource::<Race>()
+                .is_some_and(|r| r.mode.ready())
+        }) {
+            break;
+        }
+        assert!(
+            Instant::now() < deadline,
+            "server connection did not become ready"
+        );
+        std::thread::sleep(Duration::from_millis(1));
+    }
+    let a = first.world().resource::<Race>();
+    let b = second.world().resource::<Race>();
+    assert_eq!(a.definition.fingerprint(), b.definition.fingerprint());
+    assert_eq!(a.definition.seed(), options.seed);
+    assert_eq!(a.definition.tick_hz(), 21);
+    assert_eq!(a.definition.bot_count(), 2);
+    assert_eq!(
+        a.definition.track().name,
+        nfm_content::Catalog::embedded().stage("3").unwrap().name
+    );
+    assert_ne!(a.mode.player(), b.mode.player());
+    for app in [&mut first, &mut second] {
+        return_to_menu(app);
+        assert_eq!(*app.world().resource::<Page>(), Page::Home);
+    }
+    // The separately owned authority remains bound after both clients leave.
+    assert!(std::net::UdpSocket::bind(address).is_err());
+}
+
+#[test]
+#[allow(clippy::too_many_lines)]
+fn peer_lobbies_reach_real_network_races_with_builtin_and_custom_content() {
+    for custom in [false, true] {
         let host_root = tempfile::tempdir().unwrap();
         let guest_root = tempfile::tempdir().unwrap();
         std::fs::create_dir(host_root.path().join("tracks")).unwrap();
@@ -801,11 +935,7 @@ fn menu_lobbies_reach_real_network_races_in_both_modes() {
         let mut guest = make_app(guest_root.path());
         host.world_mut()
             .resource_mut::<network::NetworkMenu>()
-            .choice = if casual {
-            network::Choice::HostCasual
-        } else {
-            network::Choice::HostNormal
-        };
+            .choice = network::Choice::HostCasual;
         host.world_mut()
             .resource_mut::<network::NetworkMenu>()
             .address = "127.0.0.1:0".into();
@@ -822,11 +952,7 @@ fn menu_lobbies_reach_real_network_races_in_both_modes() {
         guest
             .world_mut()
             .resource_mut::<network::NetworkMenu>()
-            .choice = if casual {
-            network::Choice::JoinCasual
-        } else {
-            network::Choice::JoinNormal
-        };
+            .choice = network::Choice::JoinCasual;
         open_mode(&mut guest);
         guest
             .world_mut()
@@ -1026,7 +1152,7 @@ fn menu_lobbies_reach_real_network_races_in_both_modes() {
             assert!(!app.world().contains_resource::<Race>());
             assert_eq!(app.world().resource::<Messages<AppExit>>().len(), 0);
         }
-        // Neither a P2P socket nor an in-process authority may retain the host port.
+        // Leaving releases the P2P socket.
         let rebound = std::net::UdpSocket::bind(address).expect("leaving releases the game socket");
         drop(rebound);
     }
@@ -1041,7 +1167,7 @@ fn address_entry_uses_keyboard_text_and_backspace() {
     let mut app = home_app();
     app.world_mut()
         .resource_mut::<network::NetworkMenu>()
-        .choice = network::Choice::JoinNormal;
+        .choice = network::Choice::Server;
     open_mode(&mut app);
     let send = |app: &mut App, key_code, text: Option<&str>, repeat| {
         app.world_mut().write_message(KeyboardInput {

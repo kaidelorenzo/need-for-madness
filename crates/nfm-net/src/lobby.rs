@@ -168,13 +168,6 @@ pub struct Launch {
     socket: UdpSocket,
 }
 impl Launch {
-    #[must_use]
-    pub fn is_host(&self) -> bool {
-        self.view
-            .members
-            .first()
-            .is_some_and(|m| m.id == self.local)
-    }
     /// # Errors
     /// Rejects non-casual handoffs or a definition with a different human roster.
     pub fn into_casual(
@@ -208,11 +201,6 @@ impl Launch {
                 .collect(),
         };
         Ok(crate::casual::Peer::with_socket(config, definition, self.local, self.socket)?.into())
-    }
-    /// Retain the host's reserved UDP port for the authority runtime.
-    #[must_use]
-    pub fn into_socket(self) -> UdpSocket {
-        self.socket
     }
 }
 impl Lobby {

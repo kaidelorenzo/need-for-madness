@@ -136,6 +136,8 @@ impl Control<'_> {
     fn car_parent(&self) -> Page {
         if self.network.lobby.is_some() {
             Page::Lobby
+        } else if self.network.choice == network::Choice::Server {
+            Page::Address
         } else {
             Page::Tracks
         }
@@ -146,7 +148,11 @@ impl Control<'_> {
             Page::Address => {
                 self.network.address.clear();
                 self.network.error = None;
-                Page::Connection
+                if self.network.choice == network::Choice::Server {
+                    Page::Multiplayer
+                } else {
+                    Page::Connection
+                }
             }
             Page::Lobby => {
                 self.network.leave();
@@ -177,6 +183,10 @@ impl Control<'_> {
                     Page::Multiplayer
                 };
             }
+            Page::Multiplayer if self.network.choice == network::Choice::Server => {
+                self.network.address.clear();
+                *page = Page::Address;
+            }
             Page::Multiplayer => *page = Page::Connection,
             Page::Singleplayer | Page::Connection => {
                 if self.network.choice.single_player() {
@@ -191,9 +201,22 @@ impl Control<'_> {
                     *page = Page::Address;
                 }
             }
+            Page::Address
+                if self.network.choice == network::Choice::Server && self.network.can_join() =>
+            {
+                self.player.0 = self.library.player(*selection, &self.player.0);
+                self.player.0.validate()?;
+                self.launch.launch = nfm_config::LaunchMode::AuthoritativeJoin {
+                    server: self.network.join_address()?,
+                };
+                self.phase.set_if_different(RacePhase::Connecting);
+            }
             Page::Address if self.network.can_join() => {
                 self.open_lobby(selection)?;
                 *page = Page::Lobby;
+            }
+            Page::Cars if self.network.choice == network::Choice::Server => {
+                *page = Page::Address;
             }
             Page::Cars if self.network.lobby.is_some() => {
                 self.ready_or_start(selection, preview_ready)?;
@@ -306,7 +329,7 @@ impl Control<'_> {
         }
         commands.insert_resource(crate::content::SelectionPaths::from_manifest(&options));
         if let Some(launch) = self.network.launch.take() {
-            network::launch(launch, options, commands, &mut self.launch)?;
+            network::launch(launch, commands, &mut self.launch)?;
             self.network
                 .retain_session(commands, &self.library, *selection);
         } else {
@@ -368,7 +391,8 @@ pub(super) fn apply(
                     }
                 }
                 Action::SelectCar
-                    if matches!(*page, Page::Tracks | Page::Lobby) && !control.empty(*page) =>
+                    if matches!(*page, Page::Tracks | Page::Lobby | Page::Address)
+                        && !control.empty(*page) =>
                 {
                     *page = Page::Cars;
                 }

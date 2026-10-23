@@ -46,8 +46,8 @@ see [custom content](custom-content.md).
 
 ## Interactive lobbies
 
-`lobby::Lobby` supplies one pre-race control flow for menu-created normal and
-casual rooms. The host binds TCP and reserves UDP on the same port. Guests enter
+`lobby::Lobby` supplies the pre-race control flow for menu-created casual
+peer-to-peer rooms. The host binds TCP and reserves UDP on the same port. Guests enter
 only the host's IP/port, connect in a bounded worker, and report their own player
 selection and UDP endpoint. The host observes each TCP source IP and distributes
 the complete roster, including UDP ports and process nonces, to every participant.
@@ -71,13 +71,14 @@ nonces, content and the complete mesh before gameplay starts. This is the same
 simulation/runtime used by configured casual sessions, without another setup
 connection or a new gameplay transport.
 
-For normal rooms, an owned listen-server worker takes the host's reserved UDP
-socket and runs the existing `Server` independently of rendering. The host joins
-as an ordinary authoritative client. UDP discovery assigns the actual race slots;
-the server reapplies each owner's selection in that order and preserves the
-host-chosen bots. All clients load the server's finalized manifest. No new physics
-or authority implementation is introduced. The worker stops when its owning game
-application is dropped.
+Server-authoritative play uses a separately running `nfm-server`. The game's
+**Multiplayer → Server** screen collects the server address and lets the player
+choose car, paint and nickname before joining through `Connection::authoritative`.
+There is no in-process authority or player-hosted authoritative lobby. The server
+owns race settings and the required human count; it publishes the finalized
+manifest once all selections arrive. Server connections use port 3456 by default,
+while peer lobbies use 7000. The dedicated server's current fixed-roster setup
+starts automatically; it does not expose the casual lobby's ready/edit/rejoin UI.
 
 TCP framing lives in `control`, shared with configured casual setup. Lobby and
 configured-setup channels have distinct magic tags and the common network version
@@ -88,8 +89,8 @@ failure is shown locally so the player can leave and retry.
 
 Interactive sessions retain the TCP lobby during racing and exchange heartbeats.
 The host's race-menu action sends a generation-bound `Return` to each connected
-guest before returning locally. Race cleanup drops gameplay sockets and stops the
-listen server; then `Lobby::resume` reacquires UDP, clears readiness, and advances
+guest before returning locally. Race cleanup drops gameplay sockets; then
+`Lobby::resume` reacquires UDP, clears readiness, and advances
 the lobby generation. Returning guests report their new UDP endpoint with the same
 member nonce. Player selections and uploaded cars remain owned by the lobby;
 verified preview content remains available locally. The next casual race derives

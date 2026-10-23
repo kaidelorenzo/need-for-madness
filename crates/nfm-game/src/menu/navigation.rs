@@ -100,7 +100,7 @@ pub(super) fn install(app: &mut App) {
         )
         .add_systems(
             Update,
-            (sync, style, captions)
+            (sync, style, entry_style, captions)
                 .chain()
                 .after(super::actions::apply)
                 .after(settings::input)
@@ -302,7 +302,9 @@ impl Context<'_> {
                 .lock_reason(network.choice, selection)
                 .is_some();
             let mut start = Spec::new(
-                if locked {
+                if network.choice == Choice::Server {
+                    "Use this car"
+                } else if locked {
                     "Start race (locked)"
                 } else {
                     "Start race"
@@ -372,27 +374,26 @@ impl Context<'_> {
 fn text_specs(page: Page, network: &NetworkMenu) -> Vec<Spec> {
     let joining = page == Page::Address;
     let entry = if joining {
-        format!(
-            "Host IP: {}",
-            if network.address.is_empty() {
-                "e.g. 192.168.1.10"
-            } else {
-                &network.address
-            }
-        )
+        if network.address.is_empty() {
+            "e.g. 192.168.1.10"
+        } else {
+            &network.address
+        }
     } else {
-        format!("Nickname: {}", network.nickname)
+        &network.nickname
     };
     let mut confirm = Spec::new(
         if joining { "Connect" } else { "Save nickname" },
         Intent::Menu(Action::Confirm),
     );
     confirm.enabled = !joining || network.can_join();
-    vec![
-        Spec::new(entry, Intent::Entry),
-        confirm,
-        Spec::back("Cancel", Intent::Menu(Action::Back)),
-    ]
+    let mut specs = vec![Spec::new(entry, Intent::Entry), confirm];
+    if joining && network.choice == Choice::Server {
+        specs.push(Spec::new("Select car", Intent::Menu(Action::SelectCar)));
+        specs.push(Spec::new("Controls", Intent::Menu(Action::Controls)));
+    }
+    specs.push(Spec::back("Cancel", Intent::Menu(Action::Back)));
+    specs
 }
 
 fn pause_specs(page: crate::race::PausePage, host: bool) -> Vec<Spec> {
@@ -453,6 +454,10 @@ fn sync(
         });
     if let Some(view) = view {
         for (index, spec) in specs.iter().enumerate() {
+            let entry = spec.intent == Intent::Entry;
+            if entry {
+                entry_label(&mut commands, *root, &context);
+            }
             let mut button = commands.spawn((
                 Control {
                     intent: spec.intent,
@@ -466,10 +471,12 @@ fn sync(
                     min_height: px(28),
                     padding: UiRect::axes(px(12), px(4)),
                     align_items: AlignItems::Center,
-                    border_radius: BorderRadius::all(px(5)),
+                    border: UiRect::all(px(if entry { 1.0 } else { 0.0 })),
+                    border_radius: BorderRadius::all(px(if entry { 2.0 } else { 5.0 })),
                     ..default()
                 },
                 BackgroundColor(Color::srgb(0.07, 0.09, 0.13)),
+                BorderColor::all(Color::srgb(0.35, 0.4, 0.48)),
                 ChildOf(*root),
             ));
             if spec.intent != Intent::Entry {
@@ -514,6 +521,29 @@ fn sync(
     }
     layout.view = view;
     layout.specs = specs;
+}
+
+fn entry_label(commands: &mut Commands, root: Entity, context: &Context) {
+    let label = match context.page.as_deref() {
+        Some(Page::Nickname) => "Nickname",
+        _ if context
+            .network
+            .as_ref()
+            .is_some_and(|n| n.choice == Choice::Server) =>
+        {
+            "Server IP address"
+        }
+        _ => "Host IP address",
+    };
+    commands.spawn((
+        Text::new(label),
+        TextFont {
+            font_size: bevy::text::FontSize::Px(14.0),
+            ..default()
+        },
+        TextColor(Color::srgb(0.75, 0.79, 0.85)),
+        ChildOf(root),
+    ));
 }
 
 fn dispatch(
@@ -593,6 +623,14 @@ fn captions(
     mut labels: Query<(&Caption, &mut Text)>,
 ) {
     for (caption, mut text) in &mut labels {
+        if caption.intent == Intent::Entry {
+            text.set_if_neq(Text::new(if focus.get() == Some(caption.button) {
+                format!("{} |", caption.label)
+            } else {
+                caption.label.clone()
+            }));
+            continue;
+        }
         let hint = match caption.intent {
             Intent::Menu(Action::Previous) => Some(prompts.previous()),
             Intent::Menu(Action::Next) => Some(prompts.next()),
@@ -617,6 +655,9 @@ fn style(
     )>,
 ) {
     for (entity, control, hovered, pressed, mut color) in &mut controls {
+        if control.intent == Intent::Entry {
+            continue;
+        }
         let color_value = if !control.enabled {
             Color::srgb(0.05, 0.06, 0.08)
         } else if pressed {
@@ -629,5 +670,21 @@ fn style(
             Color::srgb(0.07, 0.09, 0.13)
         };
         color.set_if_neq(BackgroundColor(color_value));
+    }
+}
+
+fn entry_style(
+    focus: Res<InputFocus>,
+    mut controls: Query<(Entity, &Control, &mut BackgroundColor, &mut BorderColor)>,
+) {
+    for (entity, control, mut color, mut border) in &mut controls {
+        if control.intent == Intent::Entry {
+            color.set_if_neq(BackgroundColor(Color::srgb(0.02, 0.03, 0.05)));
+            border.set_if_neq(BorderColor::all(if focus.get() == Some(entity) {
+                Color::srgb(0.55, 0.75, 1.0)
+            } else {
+                Color::srgb(0.35, 0.4, 0.48)
+            }));
+        }
     }
 }

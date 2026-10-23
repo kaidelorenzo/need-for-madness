@@ -291,11 +291,21 @@ fn lobby_text(
         },
         Page::Address => match label {
             Label::Mode => network.choice.label().into(),
-            Label::Context => "JOIN A LOBBY - HOST IP ADDRESS WITH OPTIONAL :PORT".into(),
-            Label::Title => "Join a lobby".into(),
+            Label::Context => if network.choice == super::network::Choice::Server {
+                "SEPARATE SERVER - DEFAULT PORT 3456"
+            } else {
+                "JOIN A PEER LOBBY - DEFAULT PORT 7000"
+            }
+            .into(),
+            Label::Title => if network.choice == super::network::Choice::Server {
+                "Join a server"
+            } else {
+                "Join a lobby"
+            }
+            .into(),
             Label::Hint => network.error.clone().unwrap_or_else(|| {
                 let message = if network.address.trim().is_empty() {
-                    "Enter the host's IP address to enable Connect"
+                    "Enter an IP address to enable Connect"
                 } else if !network.can_join() {
                     "Use a valid IP address and a port from 1 to 65535"
                 } else {

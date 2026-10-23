@@ -1,5 +1,4 @@
 //! Menu intent and lobby coordination; race simulation starts only after commit.
-mod authority;
 use super::{Action, Page, PreviewStatus, Selection, preview::Scene};
 use bevy::prelude::*;
 use nfm_net::lobby::{Kind, Launch, Lobby, Settings};
@@ -11,8 +10,7 @@ pub(super) enum Choice {
     Freeplay,
     Nfm1,
     Nfm2,
-    JoinNormal,
-    HostNormal,
+    Server,
     JoinCasual,
     HostCasual,
 }
@@ -21,11 +19,10 @@ impl Choice {
         match page {
             Page::Home => &[Self::Freeplay, Self::JoinCasual],
             Page::Singleplayer => &[Self::Nfm1, Self::Nfm2, Self::Freeplay],
-            Page::Multiplayer => &[Self::JoinCasual, Self::JoinNormal],
+            Page::Multiplayer => &[Self::JoinCasual, Self::Server],
             Page::Connection if choice.kind() == Kind::Casual => {
                 &[Self::JoinCasual, Self::HostCasual]
             }
-            Page::Connection => &[Self::JoinNormal, Self::HostNormal],
             _ => &[],
         }
     }
@@ -34,7 +31,7 @@ impl Choice {
             Page::Home if self.single_player() => Self::Freeplay,
             Page::Home => Self::JoinCasual,
             Page::Multiplayer if self.kind() == Kind::Casual => Self::JoinCasual,
-            Page::Multiplayer => Self::JoinNormal,
+            Page::Multiplayer => Self::Server,
             _ => self,
         }
     }
@@ -43,7 +40,7 @@ impl Choice {
             Page::Home if self.single_player() => "Singleplayer",
             Page::Home => "Multiplayer",
             Page::Multiplayer if self.kind() == Kind::Casual => "Peer-to-peer",
-            Page::Multiplayer => "Hosted",
+            Page::Multiplayer => "Server",
             Page::Connection if self.hosting() => "Host",
             Page::Connection => "Join",
             _ => self.label(),
@@ -54,8 +51,7 @@ impl Choice {
             Self::Freeplay => "Freeplay",
             Self::Nfm1 => "NFM1 campaign",
             Self::Nfm2 => "NFM2 campaign",
-            Self::JoinNormal => "Hosted / Join",
-            Self::HostNormal => "Hosted / Host",
+            Self::Server => "Join server",
             Self::JoinCasual => "Peer-to-peer / Join",
             Self::HostCasual => "Peer-to-peer / Host",
         }
@@ -71,7 +67,7 @@ impl Choice {
         self == Self::Freeplay || self.edition().is_some()
     }
     pub fn hosting(self) -> bool {
-        matches!(self, Self::HostNormal | Self::HostCasual)
+        self == Self::HostCasual
     }
     pub fn kind(self) -> Kind {
         if matches!(self, Self::JoinCasual | Self::HostCasual) {
@@ -119,8 +115,18 @@ impl Session {
 }
 impl NetworkMenu {
     pub fn can_join(&self) -> bool {
-        matches!(self.choice, Choice::JoinNormal | Choice::JoinCasual)
-            && nfm_net::lobby::parse_address(&self.address).is_ok()
+        matches!(self.choice, Choice::Server | Choice::JoinCasual) && self.join_address().is_ok()
+    }
+
+    pub fn join_address(&self) -> nfm_net::Result<SocketAddr> {
+        if self.choice == Choice::Server
+            && let Ok(ip) = self.address.trim().parse::<IpAddr>()
+        {
+            let port = nfm_config::Server::default().bind.port();
+            nfm_net::lobby::parse_address(&SocketAddr::new(ip, port).to_string())
+        } else {
+            nfm_net::lobby::parse_address(&self.address)
+        }
     }
 
     pub fn retain_session(
@@ -156,6 +162,11 @@ impl NetworkMenu {
         defaults: &nfm_content::RaceOptions,
         library: &super::library::Library,
     ) -> Result<(), Box<dyn std::error::Error>> {
+        if self.choice == Choice::Server {
+            return Err(
+                "Dedicated servers use the authoritative connection, not a peer lobby".into(),
+            );
+        }
         let (player, source) = library.network_player(*selection, player)?;
         let mut lobby = if self.choice.hosting() {
             let bind = if self.address.trim().is_empty() {
@@ -450,47 +461,24 @@ pub(super) fn poll(
 pub(crate) struct PreparedCasual(pub Option<Launch>);
 pub(super) fn launch(
     launch: Launch,
-    options: nfm_content::RaceOptions,
     commands: &mut Commands,
     plugin: &mut crate::race::RacePlugin,
 ) -> Result<(), Box<dyn std::error::Error>> {
-    match launch.view.kind {
-        Kind::Casual => {
-            plugin.launch = nfm_config::LaunchMode::CasualJoin {
-                host: launch.host,
-                bind: None,
-                advertise: None,
-            };
-            commands.insert_resource(PreparedCasual(Some(launch)));
-        }
-        Kind::Authoritative => {
-            let server = if launch.is_host() {
-                let port = launch.host.port();
-                let players = launch.view.players()?;
-                let ip = if launch.host.is_ipv4() {
-                    IpAddr::V4(std::net::Ipv4Addr::LOCALHOST)
-                } else {
-                    IpAddr::V6(std::net::Ipv6Addr::LOCALHOST)
-                };
-                commands.insert_resource(authority::LocalAuthority::spawn(
-                    launch.into_socket(),
-                    options,
-                    players,
-                )?);
-                SocketAddr::new(ip, port)
-            } else {
-                launch.host
-            };
-            plugin.launch = nfm_config::LaunchMode::AuthoritativeJoin { server };
-        }
+    if launch.view.kind != Kind::Casual {
+        return Err("Interactive peer lobbies require casual networking".into());
     }
+    plugin.launch = nfm_config::LaunchMode::CasualJoin {
+        host: launch.host,
+        bind: None,
+        advertise: None,
+    };
+    commands.insert_resource(PreparedCasual(Some(launch)));
     Ok(())
 }
 
-/// Drop sockets and stop any in-process authority before another menu session.
+/// Drop any unconsumed peer launch socket before another menu session.
 pub(super) fn cleanup(mut commands: Commands) {
     commands.remove_resource::<PreparedCasual>();
-    commands.remove_resource::<authority::LocalAuthority>();
 }
 
 /// Poll control traffic even when GGRS owns the gameplay UDP socket.

@@ -62,7 +62,7 @@ impl PendingSession {
 pub(super) fn begin(
     mut commands: Commands,
     assets: Res<AssetServer>,
-    paths: Res<SelectionPaths>,
+    paths: Option<Res<SelectionPaths>>,
     launch: Res<RacePlugin>,
     player: Res<LocalPlayer>,
     mut prepared: Option<ResMut<crate::menu::PreparedCasual>>,
@@ -92,7 +92,7 @@ pub(super) fn begin(
         &launch,
         &player.0,
         &assets,
-        &paths,
+        paths.as_deref(),
         &mut commands,
         &mut phase,
     ) {
@@ -103,7 +103,7 @@ fn prepare(
     launch: &RacePlugin,
     player: &nfm_sim::player::PlayerSelection,
     assets: &AssetServer,
-    paths: &SelectionPaths,
+    paths: Option<&SelectionPaths>,
     commands: &mut Commands,
     phase: &mut NextState<RacePhase>,
 ) -> Result<(), Box<dyn Error>> {
@@ -144,7 +144,10 @@ fn prepare(
     let mut options = options.clone();
     options.directory = None;
     commands.insert_resource(RaceSettings { options, humans });
-    commands.insert_resource(RaceAssets::request(assets, paths));
+    commands.insert_resource(RaceAssets::request(
+        assets,
+        paths.ok_or("missing offline content paths")?,
+    ));
     commands.insert_resource(Startup::Loading(session));
     phase.set_if_different(RacePhase::Loading);
     Ok(())

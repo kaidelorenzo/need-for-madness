@@ -35,13 +35,16 @@ The runtime uses a typed launch plan and separate local preferences; see
 [application ownership](docs/architecture.md#application-plugins).
 
 Choose **Singleplayer** for **NFM1 campaign**, **NFM2 campaign**, or **Freeplay**.
-Choose **Multiplayer**, then **Peer-to-peer** or **Hosted**, then **Join** or **Host**. Use Up/Down
-and Enter (D-pad and bottom face button on a controller). Joining requires only
-the host's IP, optionally with a port: `192.168.1.20`, `192.168.1.20:7000`, or
-`[::1]:7000`. The Join screen enables **Connect** once a valid address is entered.
-**Host** opens a lobby directly, listening on all interfaces on port 7000.
-A hosted game runs the authority on its host; a peer-to-peer host distributes the peer
-addresses and participates in the direct UDP mesh.
+Choose **Multiplayer**, then **Peer-to-peer** to host or join a casual lobby,
+or **Server** to connect to a separately running `nfm-server`. Use Up/Down and
+Enter (D-pad and bottom face button on a controller). The address field accepts
+an IP and optional port; **Connect** is enabled only for valid addresses.
+Peer-to-peer defaults to port 7000; **Host** opens the lobby directly on that port.
+Server connections default to port 3456. On the server connection screen,
+**Select car** lets you choose your car, paint and nickname before connecting.
+The server chooses the race settings in its configuration and starts once its
+configured human roster has joined. The graphical game never starts a server.
+See [Multiplayer](#multiplayer) for the separate server command.
 
 Lobbies reuse the existing track preview and animated car-selection camera.
 Use **Q/E** or controller **LB/RB** to browse the previous/next track or car,
@@ -51,7 +54,8 @@ Category buttons switch NFM1, NFM2 and Custom tracks,
 or NFM and Custom cars. Car selection shows six labeled rating bars. The last
 track, car, paint and category choices are remembered between launches.
 
-All menu actions use buttons: arrows, D-pad or left stick move focus; Enter,
+Menu actions use buttons, with text fields for addresses and nicknames. Arrows,
+D-pad or left stick move focus; Enter,
 Space or the bottom face button activates; mouse clicks also work. Escape or
 the right face button activates the current Back, Cancel or Leave button;
 Escape quits from the main menu. Lobby buttons change bots, laps, capacity,
@@ -59,14 +63,15 @@ readiness, car, paint and nickname. Capacity defaults to seven. The host starts
 once at least two humans are ready. Track, rules and membership changes clear
 readiness.
 
-Internet hosts need a reachable TCP/UDP port. Normal mode requires reaching the
-host; casual mode additionally requires UDP connectivity between every pair of
-players. Sharing peer IPs does not provide automatic NAT traversal or a relay.
+Peer-to-peer hosts need a reachable TCP/UDP port, with UDP connectivity
+between every pair of players. Dedicated server mode requires reaching the server
+on its configured UDP port. Sharing peer IPs does not provide automatic NAT
+traversal or a relay.
 LANs, routed networks and VPNs are the straightforward casual setup. Config-based
 launches remain available; existing configured headless servers use their direct
 race-joining path rather than the interactive lobby protocol.
 
-In a menu-created multiplayer race, the host can choose **Return group to lobby**
+In a menu-created peer-to-peer race, the host can choose **Return group to lobby**
 from the Escape menu, during or after the race. Connected players return together
 with their nicknames, cars, colors and shared content retained. Readiness clears;
 the host can change the track/rules and start another race after everyone readies
