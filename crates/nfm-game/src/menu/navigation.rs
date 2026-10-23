@@ -275,70 +275,49 @@ impl Context<'_> {
         }
         if page == Page::Cars {
             specs.push(Spec::new("Change paint", Intent::Menu(Action::Paint)));
-        } else if matches!(page, Page::Tracks | Page::Lobby)
-            && !lobby.is_some_and(nfm_net::lobby::Lobby::is_spectator)
-        {
-            specs.push(Spec::new("Select car", Intent::Menu(Action::SelectCar)));
         }
-        if matches!(page, Page::Cars | Page::Lobby)
-            && !lobby.is_some_and(nfm_net::lobby::Lobby::is_spectator)
-        {
+        if page == Page::Cars {
             specs.push(Spec::new("Edit nickname", Intent::Menu(Action::Nickname)));
         }
         if page == Page::Tracks && network.choice == Choice::Freeplay {
             specs.push(self.preset_spec());
         }
-        if network.choice.edition().is_some() {
+        if page == Page::Tracks && network.choice.edition().is_some() {
             specs.push(Spec::new(
                 "Reset campaign progress",
                 Intent::Menu(Action::ResetProgress),
             ));
         }
-        if page == Page::Lobby && !lobby.is_some_and(nfm_net::lobby::Lobby::is_spectator) {
-            specs.push(Spec::new("Toggle ready", Intent::Menu(Action::Ready)));
-            if host {
-                if let Some(view) = lobby.and_then(nfm_net::lobby::Lobby::view) {
-                    if view.room_key.is_some() {
-                        specs.push(visibility_spec(view.listed));
-                    }
-                    for (label, action) in [
-                        (format!("Bots: {}", view.settings.bots), Action::Bots),
-                        (
-                            format!(
-                                "Laps: {}",
-                                view.settings
-                                    .laps
-                                    .map_or("Track default".into(), |n| n.to_string())
-                            ),
-                            Action::Laps,
-                        ),
-                        (
-                            format!("Maximum players: {}", view.settings.capacity.get()),
-                            Action::Capacity,
-                        ),
-                    ] {
-                        specs.push(Spec::new(label, Intent::Menu(action)));
-                    }
-                }
-                specs.push(Spec::new("Start race", Intent::Menu(Action::Confirm)));
+        if page == Page::Lobby
+            && host
+            && let Some(view) = lobby.and_then(nfm_net::lobby::Lobby::view)
+        {
+            if view.room_key.is_some() {
+                specs.push(visibility_spec(view.listed));
             }
-        } else if lobby.is_none() {
-            let locked = self
-                .campaigns
-                .lock_reason(network.choice, selection)
-                .is_some();
-            let mut start = Spec::new(
-                if network.choice == Choice::Server {
-                    "Use this car"
-                } else if locked {
-                    "Start race (locked)"
-                } else {
-                    "Start race"
-                },
-                Intent::Menu(Action::Confirm),
-            );
-            start.enabled = !locked;
-            specs.push(start);
+            for (label, action) in [
+                (format!("Bots: {}", view.settings.bots), Action::Bots),
+                (
+                    format!(
+                        "Laps: {}",
+                        view.settings
+                            .laps
+                            .map_or("Track default".into(), |n| n.to_string())
+                    ),
+                    Action::Laps,
+                ),
+                (
+                    format!("Maximum players: {}", view.settings.capacity.get()),
+                    Action::Capacity,
+                ),
+            ] {
+                specs.push(Spec::new(label, Intent::Menu(action)));
+            }
+        }
+        if matches!(page, Page::Tracks | Page::Cars | Page::Lobby)
+            && !lobby.is_some_and(nfm_net::lobby::Lobby::is_spectator)
+        {
+            specs.extend(self.race_actions(page, network, selection));
         }
         if page == Page::Lobby {
             specs.extend(room_utilities(lobby));
@@ -349,6 +328,61 @@ impl Context<'_> {
         } else {
             back
         });
+        specs
+    }
+    fn race_actions(
+        &self,
+        page: Page,
+        network: &NetworkMenu,
+        selection: super::Selection,
+    ) -> Vec<Spec> {
+        let locked = self
+            .campaigns
+            .lock_reason(network.choice, selection)
+            .is_some();
+        let mut specs = Vec::new();
+        let label = if page == Page::Cars {
+            if let Some(lobby) = network.lobby.as_ref() {
+                if !network.ready() {
+                    "Ready"
+                } else if lobby.is_host()
+                    && !lobby.view().is_some_and(nfm_net::lobby::View::can_start)
+                {
+                    "Waiting for players"
+                } else if lobby.is_host() {
+                    "Start race"
+                } else {
+                    "Waiting for host"
+                }
+            } else {
+                "Start race"
+            }
+        } else {
+            "Choose car"
+        };
+        if page == Page::Cars && network.lobby.is_some() && network.ready() {
+            specs.push(Spec::new("Cancel ready", Intent::Menu(Action::Ready)));
+        }
+        let mut confirm = Spec::new(
+            if locked {
+                format!("{label} (locked)")
+            } else {
+                label.into()
+            },
+            Intent::Menu(Action::Confirm),
+        );
+        let waiting = page == Page::Cars && network.ready();
+        let can_start = !waiting
+            || network.lobby.as_ref().is_none_or(|l| {
+                l.is_host() && l.view().is_some_and(nfm_net::lobby::View::can_start)
+            });
+        confirm.enabled = !locked
+            && can_start
+            && !self
+                .browser
+                .empty(page, &self.library, &self.campaigns, network.choice)
+            && (page != Page::Lobby || network.lobby.as_ref().is_some_and(|l| l.view().is_some()));
+        specs.push(confirm);
         specs
     }
     fn preset_spec(&self) -> Spec {
@@ -363,20 +397,7 @@ impl Context<'_> {
     }
     fn settings(&self) -> Vec<Spec> {
         use settings::Row;
-        let rate = self.race.as_ref().map_or_else(
-            || {
-                self.network
-                    .as_ref()
-                    .and_then(|n| n.lobby.as_ref())
-                    .and_then(nfm_net::lobby::Lobby::view)
-                    .map_or(self.values.tick_hz, |v| v.settings.tick_hz)
-            },
-            |r| r.definition.tick_hz(),
-        );
-        let locked = self.race.is_some()
-            || self.network.as_ref().is_some_and(|n| {
-                n.launch.is_some() || n.lobby.as_ref().is_some_and(|l| !l.is_host())
-            });
+        let rate = self.values.tick_hz;
         let mut specs = Vec::new();
         for row in Row::ALL {
             let label = match row {
@@ -395,10 +416,10 @@ impl Context<'_> {
                 specs.push(Spec::new(label, Intent::Setting(row, true)));
             } else {
                 for (suffix, next) in [("-", false), ("+", true)] {
-                    let mut spec =
-                        Spec::new(format!("{label} {suffix}"), Intent::Setting(row, next));
-                    spec.enabled = row != Row::TickRate || !locked;
-                    specs.push(spec);
+                    specs.push(Spec::new(
+                        format!("{label} {suffix}"),
+                        Intent::Setting(row, next),
+                    ));
                 }
             }
         }
@@ -418,7 +439,6 @@ fn room_utilities(lobby: Option<&nfm_net::lobby::Lobby>) -> Vec<Spec> {
             Intent::Menu(Action::CopyRoomKey),
         ));
     }
-    specs.push(Spec::new("Settings", Intent::Settings));
     specs
 }
 
@@ -506,7 +526,6 @@ fn text_specs(page: Page, network: &NetworkMenu) -> Vec<Spec> {
     confirm.enabled = !joining || network.can_join();
     let mut specs = vec![Spec::new(entry, Intent::Entry), confirm];
     if joining && network.choice == Choice::Server {
-        specs.push(Spec::new("Select car", Intent::Menu(Action::SelectCar)));
         specs.push(Spec::new("Controls", Intent::Menu(Action::Controls)));
     }
     specs.push(Spec::back("Cancel", Intent::Menu(Action::Back)));
@@ -557,16 +576,10 @@ fn sync(
     let mut desired = None;
     let preferred = view
         .and_then(|v| layout.remembered.get(&v).copied())
-        .or_else(|| match view {
-            Some(View::Screen(Page::Tracks)) => Some(Intent::Menu(Action::Confirm)),
-            Some(View::Screen(Page::Cars)) => Some(Intent::Menu(
-                if context.network.as_ref().is_some_and(|n| n.lobby.is_some()) {
-                    Action::Back
-                } else {
-                    Action::Confirm
-                },
-            )),
-            Some(View::Screen(Page::Lobby)) => Some(Intent::Menu(Action::Ready)),
+        .or(match view {
+            Some(View::Screen(Page::Tracks | Page::Cars | Page::Lobby)) => {
+                Some(Intent::Menu(Action::Confirm))
+            }
             _ => None,
         });
     if let Some(view) = view {

@@ -79,6 +79,19 @@ fn action(app: &mut App, action: Action) {
     app.world_mut().write_message(action);
     app.update();
 }
+fn start_race(app: &mut App) {
+    if matches!(*app.world().resource::<Page>(), Page::Tracks | Page::Lobby) {
+        action(app, Action::Confirm);
+        assert_eq!(*app.world().resource::<Page>(), Page::Cars);
+    }
+    action(app, Action::Confirm);
+}
+fn ready_player(app: &mut App) {
+    if *app.world().resource::<Page>() == Page::Lobby {
+        action(app, Action::Confirm);
+    }
+    action(app, Action::Ready);
+}
 fn assert_mixed_ai(profiles: &[nfm_sim::ai::config::Profile]) {
     use nfm_sim::ai::config::Profile;
     assert!(profiles.contains(&Profile::advanced_racer()));
@@ -175,7 +188,7 @@ fn new_menu_races_choose_one_fresh_seed_before_launch_in_every_singleplayer_mode
                 .choice = choice;
             open_mode(&mut app);
             wait(&mut app, ready);
-            action(&mut app, Action::Confirm);
+            start_race(&mut app);
             assert_eq!(*app.world().resource::<Page>(), Page::Starting);
             let seed = app.world().resource::<LaunchPlan>().0.seed;
             assert_ne!(seed, previous_seed);
@@ -263,7 +276,7 @@ fn browsing_loads_real_content_without_starting_physics_and_launch_waits_for_des
         persistent_camera
     );
     assert!(app.world().get_entity(first_root).is_err());
-    action(&mut app, Action::SelectCar);
+    action(&mut app, Action::Confirm);
     for _ in 0..90 {
         app.update();
     }
@@ -286,7 +299,7 @@ fn browsing_loads_real_content_without_starting_physics_and_launch_waits_for_des
         app.update();
     }
     let start_pose = app.world().resource::<preview::Scene>().framing.start;
-    action(&mut app, Action::Confirm);
+    start_race(&mut app);
     assert_eq!(*app.world().resource::<Page>(), Page::Starting);
     let music = app.world().resource::<crate::audio::MenuMusic>();
     assert!(
@@ -344,7 +357,7 @@ fn buttons_replace_menu_shortcuts_and_failed_previews_cannot_launch() {
     }
     assert_eq!(*app.world().resource::<Page>(), Page::Tracks);
     assert!(!app.world().resource::<settings::Panel>().open);
-    activate(&mut app, navigation::Intent::Menu(Action::SelectCar));
+    activate(&mut app, navigation::Intent::Menu(Action::Confirm));
     assert_eq!(*app.world().resource::<Page>(), Page::Cars);
     let car = app.world().resource::<Selection>().car;
     settings_key(&mut app, KeyCode::ArrowRight);
@@ -423,7 +436,7 @@ fn controller_can_browse_choose_a_car_and_start_without_keyboard_input() {
     assert_eq!(app.world().resource::<Selection>().stage, 1);
     tap(&mut app, GamepadButton::DPadDown);
     assert_eq!(app.world().resource::<Selection>().stage, 1);
-    focus(&mut app, navigation::Intent::Menu(Action::SelectCar));
+    focus(&mut app, navigation::Intent::Menu(Action::Confirm));
     tap(&mut app, GamepadButton::South);
     assert_eq!(*app.world().resource::<Page>(), Page::Cars);
     tap(&mut app, GamepadButton::RightTrigger);
@@ -431,7 +444,7 @@ fn controller_can_browse_choose_a_car_and_start_without_keyboard_input() {
     assert_eq!(app.world().resource::<Selection>().car, 1);
     tap(&mut app, GamepadButton::East);
     assert_eq!(*app.world().resource::<Page>(), Page::Tracks);
-    activate(&mut app, navigation::Intent::Menu(Action::SelectCar));
+    activate(&mut app, navigation::Intent::Menu(Action::Confirm));
     focus(&mut app, navigation::Intent::Menu(Action::Confirm));
     tap(&mut app, GamepadButton::South);
     assert_eq!(*app.world().resource::<Page>(), Page::Starting);
@@ -470,16 +483,6 @@ fn keyboard_navigation_reacquires_focus_after_clicking_the_background() {
 fn device_hints_change_in_place_without_replacing_buttons_or_focus() {
     use bevy::input::gamepad::{RawGamepadButtonChangedEvent, RawGamepadEvent};
     use navigation::Intent;
-    fn caption(app: &App, entity: Entity) -> String {
-        app.world()
-            .get::<Children>(entity)
-            .unwrap()
-            .iter()
-            .find_map(|child| app.world().get::<Text>(child))
-            .unwrap()
-            .0
-            .clone()
-    }
     let mut app = app();
     wait(&mut app, ready);
     let previous = button(&mut app, Intent::Menu(Action::Previous));
@@ -525,7 +528,7 @@ fn pause_buttons_support_focus_controls_back_and_resume() {
     use navigation::Intent;
     let mut app = app();
     wait(&mut app, ready);
-    action(&mut app, Action::Confirm);
+    start_race(&mut app);
     wait(&mut app, World::contains_resource::<Race>);
     settings_key(&mut app, KeyCode::Escape);
     assert!(app.world().resource::<Time<Virtual>>().is_paused());
@@ -1026,7 +1029,7 @@ fn server_menu_browses_creates_and_joins_independent_rooms() {
             .settings(settings)
             .is_err()
     );
-    action(&mut second, Action::SelectCar);
+    action(&mut second, Action::Confirm);
     wait(&mut second, ready);
     action(&mut second, Action::Next);
     action(&mut second, Action::Paint);
@@ -1043,7 +1046,7 @@ fn server_menu_browses_creates_and_joins_independent_rooms() {
         },
     );
     for app in [&mut first, &mut second, &mut other] {
-        action(app, Action::Ready);
+        ready_player(app);
     }
     server_wait(
         &mut service,
@@ -1121,8 +1124,8 @@ fn server_menu_browses_creates_and_joins_independent_rooms() {
     );
     // A creator leaving during the next race returns the remaining group and
     // transfers the room controls without affecting the other room.
-    action(&mut first, Action::Ready);
-    action(&mut second, Action::Ready);
+    ready_player(&mut first);
+    ready_player(&mut second);
     server_wait(
         &mut service,
         &mut [&mut first, &mut second, &mut other],
@@ -1324,7 +1327,7 @@ fn interactive_lobbies_share_content_and_return_in_both_modes() {
         }
         action(&mut host, Action::Bots);
         action(&mut host, Action::Bots);
-        action(&mut guest, Action::SelectCar);
+        action(&mut guest, Action::Confirm);
         action(
             &mut guest,
             if custom {
@@ -1368,10 +1371,10 @@ fn interactive_lobbies_share_content_and_return_in_both_modes() {
             assert!(Instant::now() < deadline);
             std::thread::sleep(Duration::from_millis(1));
         }
-        action(&mut host, Action::Ready);
-        action(&mut guest, Action::SelectCar);
+        ready_player(&mut host);
         action(&mut guest, Action::Confirm);
-        assert_eq!(*guest.world().resource::<Page>(), Page::Lobby);
+        action(&mut guest, Action::Confirm);
+        assert_eq!(*guest.world().resource::<Page>(), Page::Cars);
         loop {
             host.update();
             guest.update();
@@ -1390,7 +1393,6 @@ fn interactive_lobbies_share_content_and_return_in_both_modes() {
             assert!(Instant::now() < deadline);
             std::thread::sleep(Duration::from_millis(1));
         }
-        action(&mut host, Action::SelectCar);
         assert_eq!(*host.world().resource::<Page>(), Page::Cars);
         action(&mut host, Action::Confirm);
         assert!(
@@ -1530,7 +1532,7 @@ fn address_entry_uses_keyboard_text_and_backspace() {
 fn car_identity_editor_returns_to_the_car_and_applies_to_single_player() {
     let mut app = app();
     wait(&mut app, ready);
-    action(&mut app, Action::SelectCar);
+    action(&mut app, Action::Confirm);
     action(&mut app, Action::Nickname);
     app.world_mut()
         .resource_mut::<network::NetworkMenu>()
@@ -1617,7 +1619,7 @@ fn car_and_paint_changes_keep_the_stage_visible_and_preserve_camera_settings() {
     wait(&mut app, |world| {
         world.resource::<Assets<crate::content::CarAsset>>().len() >= CAR_NAMES.len()
     });
-    action(&mut app, Action::SelectCar);
+    action(&mut app, Action::Confirm);
     let root = app.world().resource::<preview::Scene>().root;
     let camera = app.world().resource::<preview::Scene>().camera;
     let Projection::Perspective(mut projection) =
@@ -1716,7 +1718,7 @@ fn return_to_menu(app: &mut App) {
 fn race_details_return_to_a_reusable_menu_and_home_escape_quits() {
     let mut app = app();
     wait(&mut app, ready);
-    action(&mut app, Action::Confirm);
+    start_race(&mut app);
     wait(&mut app, World::contains_resource::<Race>);
     let camera = app
         .world_mut()
@@ -1758,7 +1760,7 @@ fn race_details_return_to_a_reusable_menu_and_home_escape_quits() {
     assert_eq!(app.world().resource::<Messages<AppExit>>().len(), 0);
     wait(&mut app, ready);
     open_mode(&mut app);
-    action(&mut app, Action::Confirm);
+    start_race(&mut app);
     wait(&mut app, World::contains_resource::<Race>);
     assert_eq!(
         app.world_mut()
@@ -1786,7 +1788,7 @@ fn configured_races_also_return_to_the_menu_and_can_launch_again() {
     assert_eq!(*app.world().resource::<Page>(), Page::Home);
     wait(&mut app, ready);
     open_mode(&mut app);
-    action(&mut app, Action::Confirm);
+    start_race(&mut app);
     wait(&mut app, World::contains_resource::<Race>);
 }
 
@@ -1819,7 +1821,7 @@ fn escape_cancels_configured_startup_before_a_race_exists() {
 fn default_race_has_mixed_ai_and_pauses_offline_until_resumed() {
     let mut app = app();
     wait(&mut app, ready);
-    action(&mut app, Action::Confirm);
+    start_race(&mut app);
     wait(&mut app, World::contains_resource::<Race>);
     let race = app.world().resource::<Race>();
     assert_mixed_ai(
@@ -1897,7 +1899,7 @@ fullscreen = true
         let mut app = app_with_config(config, true);
         open_mode(&mut app);
         wait(&mut app, ready);
-        action(&mut app, Action::Confirm);
+        start_race(&mut app);
         wait(&mut app, World::contains_resource::<Race>);
         let race = app.world().resource::<Race>();
         assert_eq!(race.definition.tick_hz(), 21);
@@ -1942,7 +1944,7 @@ fn stage_advice_tracks_the_selection_immediately_and_hides_on_other_pages() {
     assert_eq!(app.world().resource::<Selection>().stage, 2);
     assert!(tip(&mut app).contains("wasting"));
     wait(&mut app, ready);
-    action(&mut app, Action::SelectCar);
+    action(&mut app, Action::Confirm);
     assert_eq!(tip(&mut app), "");
     action(&mut app, Action::Back);
     assert!(tip(&mut app).contains("wasting"));
@@ -2023,7 +2025,7 @@ fn campaign_selection_enforces_unlocks_but_freeplay_can_launch_any_boss_preset()
     app.world_mut().resource_mut::<Selection>().stage = 9;
     app.update();
     wait(&mut app, ready);
-    action(&mut app, Action::Confirm);
+    start_race(&mut app);
     wait(&mut app, World::contains_resource::<Race>);
     let race = app.world().resource::<Race>();
     assert_eq!(race.definition.bot_count(), 4);
@@ -2085,7 +2087,7 @@ fn custom_tracks_and_cars_are_browsable_and_launch_with_their_handling() {
         app.world().resource::<crate::audio::StageSong>().0,
         crate::content::StageMusic::Bundled(8)
     );
-    action(&mut app, Action::SelectCar);
+    action(&mut app, Action::Confirm);
     let mut bars = app.world_mut().query::<(&ui::Fill, &Node)>();
     let widths = bars
         .iter(app.world())
@@ -2106,7 +2108,7 @@ fn custom_tracks_and_cars_are_browsable_and_launch_with_their_handling() {
     {
         assert!(widths.contains(&(index, percent(value))));
     }
-    action(&mut app, Action::Confirm);
+    start_race(&mut app);
     wait(&mut app, World::contains_resource::<Race>);
     assert_eq!(
         app.world().resource::<crate::audio::StageSong>().0,
@@ -2157,7 +2159,7 @@ fn bundled_stage_music_can_be_overridden_by_the_same_file_metadata() {
         crate::content::StageMusic::File("custom://music/song.wav".into())
     );
     open_mode(&mut app);
-    action(&mut app, Action::Confirm);
+    start_race(&mut app);
     wait(&mut app, World::contains_resource::<Race>);
     assert_eq!(
         app.world().resource::<crate::audio::StageSong>().0,
@@ -2184,13 +2186,13 @@ fn empty_categories_hide_the_previous_preview_and_cannot_start_a_race() {
     );
     action(&mut app, Action::Confirm);
     assert_eq!(*app.world().resource::<Page>(), Page::Tracks);
-    action(&mut app, Action::SelectCar);
+    action(&mut app, Action::Confirm);
     action(&mut app, Action::Confirm);
     assert!(!app.world().contains_resource::<LaunchPlan>());
     assert_eq!(*app.world().resource::<Page>(), Page::Tracks);
     action(&mut app, Action::PreviousCategory);
     wait(&mut app, ready);
-    action(&mut app, Action::SelectCar);
+    action(&mut app, Action::Confirm);
     action(&mut app, Action::NextCategory);
     action(&mut app, Action::Confirm);
     assert_eq!(*app.world().resource::<Page>(), Page::Cars);
@@ -2210,7 +2212,7 @@ fn a_fresh_menu_restores_the_last_track_car_and_paint() {
     open_mode(&mut first);
     action(&mut first, Action::NextCategory);
     action(&mut first, Action::Next);
-    action(&mut first, Action::SelectCar);
+    action(&mut first, Action::Confirm);
     action(&mut first, Action::Next);
     action(&mut first, Action::Paint);
     let expected = *first.world().resource::<Selection>();
@@ -2283,8 +2285,9 @@ fn return_group_and_race_again(host: &mut App, guest: &mut App) {
         assert!(Instant::now() < deadline);
         std::thread::sleep(Duration::from_millis(1));
     }
-    action(host, Action::Ready);
-    action(guest, Action::Ready);
+    let expected_rate = lobby_view(host).unwrap().settings.tick_hz;
+    ready_player(host);
+    ready_player(guest);
     loop {
         host.update();
         guest.update();
@@ -2320,10 +2323,7 @@ fn return_group_and_race_again(host: &mut App, guest: &mut App) {
     let a = host.world().resource::<Race>();
     let b = guest.world().resource::<Race>();
     assert_eq!(a.definition.fingerprint(), b.definition.fingerprint());
-    assert_eq!(
-        a.definition.tick_hz(),
-        host.world().resource::<settings::Values>().tick_hz
-    );
+    assert_eq!(a.definition.tick_hz(), expected_rate);
     assert_ne!(
         a.definition.fingerprint(),
         fingerprint,
@@ -2331,6 +2331,16 @@ fn return_group_and_race_again(host: &mut App, guest: &mut App) {
     );
 }
 
+fn caption(app: &App, entity: Entity) -> String {
+    app.world()
+        .get::<Children>(entity)
+        .unwrap()
+        .iter()
+        .find_map(|child| app.world().get::<Text>(child))
+        .unwrap()
+        .0
+        .clone()
+}
 fn button(app: &mut App, intent: navigation::Intent) -> Entity {
     app.world_mut()
         .query::<(Entity, &navigation::Control)>()
@@ -2422,29 +2432,13 @@ fn settings_modal_preserves_preview_and_changes_only_local_preferences_and_futur
     assert_eq!(app.world().resource::<Messages<AppExit>>().len(), 0);
     open_mode(&mut app);
     wait(&mut app, ready);
-    action(&mut app, Action::Confirm);
+    start_race(&mut app);
     wait(&mut app, World::contains_resource::<Race>);
     assert_eq!(app.world().resource::<Race>().definition.tick_hz(), 22);
-    app.world_mut().resource_mut::<crate::race::RaceUi>().page = crate::race::PausePage::Menu;
-    app.update();
-    activate(
-        &mut app,
-        navigation::Intent::Pause(crate::race::PauseChoice::Settings),
-    );
-    app.update();
+    return_to_menu(&mut app);
+    assert_eq!(*app.world().resource::<Page>(), Page::Home);
+    activate(&mut app, navigation::Intent::Settings);
     assert!(app.world().resource::<settings::Panel>().open);
-    activate(
-        &mut app,
-        navigation::Intent::Setting(settings::Row::TickRate, true),
-    );
-    assert_eq!(app.world().resource::<settings::Values>().tick_hz, 22);
-    assert_eq!(app.world().resource::<Race>().definition.tick_hz(), 22);
-    assert!(app.world().resource::<Time<Virtual>>().is_paused());
-    settings_key(&mut app, KeyCode::Escape);
-    assert_eq!(
-        app.world().resource::<crate::race::RaceUi>().page,
-        crate::race::PausePage::Menu
-    );
 }
 
 fn lobby_view(app: &App) -> Option<nfm_net::lobby::View> {
@@ -2457,14 +2451,16 @@ fn lobby_view(app: &App) -> Option<nfm_net::lobby::View> {
 }
 
 fn edit_lobby_rate(host: &mut App, guest: &mut App) {
-    let guest_rate = guest.world().resource::<Defaults>().race.tick_hz;
     let rate = lobby_view(host).unwrap().settings.tick_hz;
-    activate(host, navigation::Intent::Settings);
-    activate(
-        host,
-        navigation::Intent::Setting(settings::Row::TickRate, true),
-    );
-    settings_key(host, KeyCode::Escape);
+    let mut rules = lobby_view(host).unwrap().settings;
+    rules.tick_hz += 1;
+    host.world_mut()
+        .resource_mut::<network::NetworkMenu>()
+        .lobby
+        .as_mut()
+        .unwrap()
+        .settings(rules.clone())
+        .unwrap();
     let deadline = Instant::now() + Duration::from_secs(5);
     while lobby_view(guest).unwrap().settings.tick_hz != rate + 1 {
         host.update();
@@ -2472,18 +2468,15 @@ fn edit_lobby_rate(host: &mut App, guest: &mut App) {
         assert!(Instant::now() < deadline);
         std::thread::sleep(Duration::from_millis(1));
     }
-    activate(guest, navigation::Intent::Settings);
-    activate(
-        guest,
-        navigation::Intent::Setting(settings::Row::TickRate, true),
-    );
-    settings_key(guest, KeyCode::Escape);
-    assert_eq!(lobby_view(guest).unwrap().settings.tick_hz, rate + 1);
-    assert_eq!(lobby_view(host).unwrap().settings.tick_hz, rate + 1);
-    assert_eq!(
-        guest.world().resource::<Defaults>().race.tick_hz,
-        guest_rate,
-        "guest cannot change host rules or their own solo defaults here"
+    assert!(
+        guest
+            .world_mut()
+            .resource_mut::<network::NetworkMenu>()
+            .lobby
+            .as_mut()
+            .unwrap()
+            .settings(rules)
+            .is_err()
     );
 }
 
@@ -2617,7 +2610,7 @@ fn private_room_keys_public_visibility_and_live_spectators() {
             .is_empty()
     });
     assert_eq!(room_view(&host).unwrap().room_key.as_ref(), Some(&key));
-    action(&mut host, Action::Ready);
+    ready_player(&mut host);
     pump_apps(&mut [&mut host, &mut watcher], |a| {
         room_view(a[0]).is_some_and(nfm_net::lobby::View::can_start)
     });
@@ -2680,7 +2673,7 @@ fn private_room_keys_public_visibility_and_live_spectators() {
             .is_spectator()
     );
     // Leaving spectators never invalidate the driver's readiness.
-    action(&mut host, Action::Ready);
+    ready_player(&mut host);
     pump_apps(&mut [&mut host, &mut watcher, &mut late], |a| {
         room_view(a[0]).is_some_and(nfm_net::lobby::View::can_start)
     });
@@ -2706,4 +2699,51 @@ fn private_room_keys_public_visibility_and_live_spectators() {
         })
     });
     assert!(watcher.world().resource::<Race>().is_spectator());
+}
+
+#[test]
+fn race_setup_is_sequential_and_back_zooms_out_without_starting() {
+    let mut app = app();
+    wait(&mut app, ready);
+    let camera = app.world().resource::<preview::Scene>().camera;
+    let wide = *app.world().get::<Transform>(camera).unwrap();
+    let confirm = button(&mut app, navigation::Intent::Menu(Action::Confirm));
+    assert!(caption(&app, confirm).starts_with("Choose car"));
+    action(&mut app, Action::Confirm);
+    assert_eq!(*app.world().resource::<Page>(), Page::Cars);
+    assert!(!app.world().contains_resource::<LaunchPlan>());
+    let confirm = button(&mut app, navigation::Intent::Menu(Action::Confirm));
+    assert!(caption(&app, confirm).starts_with("Start race"));
+    assert!(
+        !app.world_mut()
+            .query::<&navigation::Control>()
+            .iter(app.world())
+            .any(|c| c.intent == navigation::Intent::Settings)
+    );
+    for _ in 0..90 {
+        app.update();
+    }
+    let close = *app.world().get::<Transform>(camera).unwrap();
+    action(&mut app, Action::Back);
+    assert_eq!(*app.world().resource::<Page>(), Page::Tracks);
+    let returning = *app.world().get::<Transform>(camera).unwrap();
+    assert!(
+        returning.translation.distance(close.translation)
+            < wide.translation.distance(close.translation) * 0.1
+    );
+    assert!(!app.world().contains_resource::<Race>());
+    assert!(!app.world().contains_resource::<LaunchPlan>());
+    for _ in 0..90 {
+        app.update();
+    }
+    assert!(
+        app.world()
+            .get::<Transform>(camera)
+            .unwrap()
+            .translation
+            .distance(close.translation)
+            > wide.translation.distance(close.translation) * 0.9
+    );
+    start_race(&mut app);
+    assert_eq!(*app.world().resource::<Page>(), Page::Starting);
 }

@@ -175,9 +175,11 @@ pub(super) fn update(
             Label::Hint if lock_reason.is_some() => lock_reason.clone().unwrap(),
             Label::Title if *page == Page::Cars => library.car_label(selection.car).into(),
             Label::Title => library.stage_label(selection.stage).into(),
-            Label::Context => {
-                browser.context(*page, *selection, &library, &campaigns, network.choice)
-            }
+            Label::Context => with_readiness(
+                browser.context(*page, *selection, &library, &campaigns, network.choice),
+                *page,
+                network.lobby.as_ref().and_then(|l| l.view()),
+            ),
             Label::Hint if *page == Page::Starting => "Heading to the starting grid...".into(),
             Label::Hint if matches!(*status, PreviewStatus::Failed(_)) => {
                 let PreviewStatus::Failed(error) = &*status else {
@@ -190,6 +192,20 @@ pub(super) fn update(
         if **value != content {
             **value = content;
         }
+    }
+}
+
+fn with_readiness(context: String, page: Page, view: Option<&nfm_net::lobby::View>) -> String {
+    if page == Page::Cars
+        && let Some(view) = view
+    {
+        format!(
+            "{context} | {}/{} ready",
+            view.members.iter().filter(|m| m.ready).count(),
+            view.members.len()
+        )
+    } else {
+        context
     }
 }
 

@@ -48,6 +48,11 @@ in the lobby to share it, then **Enter room key** in the server browser to join.
 The separate server runs each room's authority. The graphical game never starts a server.
 See [Multiplayer](#multiplayer) for the separate server command.
 
+Race setup follows **Track → Choose car → Start race**. The track screen never
+starts a race. Back from car selection zooms out to the track preview again.
+Multiplayer participants choose their car and ready up there; once everyone is
+ready, the host starts from that same car screen.
+
 Lobbies reuse the existing track preview and animated car-selection camera.
 Use **Q/E** or controller **LB/RB** to browse the previous/next track or car,
 including held-key repeat. Track titles update immediately from a lightweight
@@ -80,11 +85,12 @@ the host can change the track/rules and start another race after everyone readie
 again. **Return to main menu** leaves the group individually. This uses the existing
 connection; recovering a disconnected client or migrating the host is not supported.
 
-Choose **Settings** in the menu or through the race's Escape menu. Buttons adjust
+Choose **Settings** on the main menu. Buttons adjust
 fullscreen, HDR rendering, music volume, effects volume, or simulation rate
-(20–240 Hz). Display/audio changes apply immediately and stay local. Only the solo
-player or lobby host can change simulation rate before a race; the host sends it
-to guests. The rate is locked during racing and remains independent of VSync.
+(20–240 Hz). Display/audio changes apply immediately and stay local. The simulation
+rate applies to future solo races and peer-to-peer lobbies you host.
+Dedicated rooms receive their initial rate from the server. Existing rooms retain
+their agreed rules. Physics remains independent of VSync.
 HDR here controls the rendering pipeline, rather than the monitor's HDR mode.
 
 Preferences are saved in the platform's game data directory as `settings.toml`
@@ -94,7 +100,7 @@ preferences are reported in Settings and preserved for repair.
 
 WASD or arrows drive; Space is handbrake/air stunt control; M mutes/unmutes
 the soundtrack; N mutes/unmutes effects. Escape opens the race menu: Resume,
-Request restart, Controls, Settings, or Return to main menu (plus Return group to
+Request restart, Controls, or Return to main menu (plus Return group to
 lobby for hosts). Arrows, D-pad or left stick select buttons; Enter, Space,
 the bottom face button or a mouse click confirms;
 After the race finishes, Enter or the bottom face button returns directly to

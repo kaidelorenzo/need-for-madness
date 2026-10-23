@@ -16,16 +16,14 @@ pub(crate) enum PauseChoice {
     Resume,
     Restart,
     Controls,
-    Settings,
     Lobby,
     MainMenu,
 }
 impl PauseChoice {
-    pub const ALL: [Self; 6] = [
+    pub const ALL: [Self; 5] = [
         Self::Resume,
         Self::Restart,
         Self::Controls,
-        Self::Settings,
         Self::Lobby,
         Self::MainMenu,
     ];
@@ -34,7 +32,6 @@ impl PauseChoice {
             Self::Resume => "Resume",
             Self::Restart => "Request restart",
             Self::Controls => "Controls",
-            Self::Settings => "Settings",
             Self::Lobby => "Return group to lobby",
             Self::MainMenu => "Return to main menu",
         }
@@ -65,7 +62,7 @@ pub(crate) fn update(
     mut phase: ResMut<NextState<RacePhase>>,
     (mut restart, mut actions): (ResMut<RestartRequest>, MessageReader<PauseAction>),
     mut time: ResMut<Time<Virtual>>,
-    (mut lobby, mut settings): (
+    (mut lobby, settings): (
         Option<ResMut<crate::menu::LobbySession>>,
         Option<ResMut<crate::menu::settings::Panel>>,
     ),
@@ -122,11 +119,6 @@ pub(crate) fn update(
                     }
                 }
                 PauseChoice::Controls => ui.page = PausePage::Controls,
-                PauseChoice::Settings => {
-                    if let Some(settings) = settings.as_deref_mut() {
-                        settings.show();
-                    }
-                }
                 PauseChoice::Lobby if host => {
                     if let Some(lobby) = lobby.as_deref_mut() {
                         lobby.request_return();

@@ -140,6 +140,10 @@ Casual handoff uses the existing GGRS peer with the agreed full roster. Start fi
 the initial chase-camera pose, then enters the ordinary race startup path. The final grid stays visible while race assets load and is
 retired before race presentation spawns its camera. State-scoped UI is removed
 on menu exit; snapshots and the wire protocol are unaffected.
+Track confirmation enters car selection; only car selection can request a race
+start. Back returns to the track/lobby through the reversible camera journey.
+Multiplayer readiness and starting also live on car selection. Global Settings
+is accessed only from Home and adjusts future local defaults, never an open room.
 During a race, Escape opens a local menu with resume, restart, controls and
 return-home choices. `RaceUi` owns the page and selection; controls run in
 `PreUpdate` before local input sampling. Open menus suppress driving, camera and

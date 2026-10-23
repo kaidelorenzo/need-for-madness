@@ -3,7 +3,7 @@
 #![allow(clippy::needless_pass_by_value)]
 mod storage;
 mod view;
-use super::{Defaults, network::NetworkMenu};
+use super::Defaults;
 use crate::race::{Race, RacePlugin};
 use bevy::{ecs::system::SystemParam, prelude::*};
 pub(crate) use storage::Store;
@@ -121,38 +121,23 @@ pub(super) fn install(app: &mut App, tick_hz: u32) {
 #[derive(SystemParam)]
 pub(super) struct Context<'w> {
     race: Option<Res<'w, Race>>,
-    menu: Option<ResMut<'w, NetworkMenu>>,
     defaults: ResMut<'w, Defaults>,
     launch: ResMut<'w, RacePlugin>,
 }
 impl Context<'_> {
     pub(super) fn rate_locked(&self) -> bool {
         self.race.is_some()
-            || self.menu.as_ref().is_some_and(|menu| {
-                menu.launch.is_some() || menu.lobby.as_ref().is_some_and(|lobby| !lobby.is_host())
-            })
     }
     pub(super) fn rate(&self, fallback: u32) -> u32 {
-        if let Some(race) = &self.race {
-            return race.definition.tick_hz();
-        }
-        self.menu
+        self.race
             .as_ref()
-            .and_then(|m| m.lobby.as_ref())
-            .and_then(|l| l.view())
-            .map_or(fallback, |v| v.settings.tick_hz)
+            .map_or(fallback, |race| race.definition.tick_hz())
     }
-    fn set_rate(&mut self, rate: u32) -> Result<(), Box<dyn std::error::Error>> {
-        if let Some(lobby) = self.menu.as_deref_mut().and_then(|m| m.lobby.as_mut()) {
-            let mut settings = lobby.view().ok_or("still connecting")?.settings.clone();
-            settings.tick_hz = rate;
-            lobby.settings(settings)?;
-        }
+    fn set_rate(&mut self, rate: u32) {
         self.defaults.race.tick_hz = rate;
         if let nfm_config::LaunchMode::Offline { race } = &mut self.launch.launch {
             race.tick_hz = rate;
         }
-        Ok(())
     }
 }
 #[derive(Message, Clone, Copy)]
@@ -183,9 +168,10 @@ pub(super) fn input(
             updated.tick_hz = context.rate(values.tick_hz);
         }
         updated.adjust(row, next);
-        if row != Row::TickRate || context.set_rate(updated.tick_hz).is_ok() {
-            values.set_if_neq(updated);
+        if row == Row::TickRate {
+            context.set_rate(updated.tick_hz);
         }
+        values.set_if_neq(updated);
     }
 }
 

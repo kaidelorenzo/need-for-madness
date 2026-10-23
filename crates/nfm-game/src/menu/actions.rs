@@ -137,8 +137,6 @@ impl Control<'_> {
     fn car_parent(&self) -> Page {
         if self.network.lobby.is_some() {
             Page::Lobby
-        } else if self.network.choice == network::Choice::Server {
-            Page::Address
         } else {
             Page::Tracks
         }
@@ -223,19 +221,29 @@ impl Control<'_> {
             }
             Page::RoomKey => self.room(Action::JoinRoomKey, page, *selection)?,
             Page::Rooms if self.network.directory.is_none() => self.network.browse_server()?,
-            Page::Cars
-                if self.network.choice == network::Choice::Server
-                    && self.network.lobby.is_none() =>
+            Page::Tracks
+                if preview_ready
+                    && self
+                        .campaigns
+                        .lock_reason(self.network.choice, *selection)
+                        .is_none() =>
             {
-                *page = Page::Address;
+                *page = Page::Cars;
+            }
+            Page::Lobby
+                if self
+                    .network
+                    .lobby
+                    .as_ref()
+                    .is_some_and(|l| l.view().is_some() && !l.is_spectator()) =>
+            {
+                *page = Page::Cars;
             }
             Page::Cars if self.network.lobby.is_some() => {
                 self.ready_or_start(selection, preview_ready)?;
-                *page = Page::Lobby;
             }
             Page::Nickname => self.save_nickname(page, selection)?,
-            Page::Lobby => self.ready_or_start(selection, preview_ready)?,
-            Page::Tracks | Page::Cars if preview_ready => {
+            Page::Cars if preview_ready => {
                 let defaults = self.race_defaults()?;
                 Self::start_preview(
                     page,
@@ -461,12 +469,6 @@ pub(super) fn apply(
                         control.confirm(&mut page, &mut selection, preview_ready, &mut commands)?;
                     }
                 }
-                Action::SelectCar
-                    if matches!(*page, Page::Tracks | Page::Lobby | Page::Address)
-                        && !control.empty(*page) =>
-                {
-                    *page = Page::Cars;
-                }
                 Action::Controls => {
                     control.network.modal_parent = *page;
                     *page = Page::Controls;
@@ -489,7 +491,7 @@ pub(super) fn apply(
                 Action::Bots | Action::Laps | Action::Capacity if *page == Page::Lobby => {
                     control.network.edit_settings(action)?;
                 }
-                Action::Ready if *page == Page::Lobby => control.toggle_ready(&selection)?,
+                Action::Ready if *page == Page::Cars => control.toggle_ready(&selection)?,
                 Action::ResetProgress if matches!(*page, Page::Tracks | Page::Cars) => {
                     control.campaigns.reset = control.network.choice.edition();
                 }

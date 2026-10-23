@@ -220,7 +220,6 @@ enum Action {
     Next,
     PreviousCategory,
     NextCategory,
-    SelectCar,
     Confirm,
     Back,
     Launch,
