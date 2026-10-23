@@ -125,7 +125,7 @@ the new listener and receive confirmed state from the first surviving driver.
 Returning to the lobby removes departed slots and starts a fresh roster next race.
 Reconnect tickets follow the new listener without changing participant identities.
 This recovers a room from loss of its coordinating peer, not a restarted process's
-lost simulation. Live driver resumption and dedicated-server process failover
+lost simulation. Live driver resumption and dedicated-server process crash failover
 remain unsupported. Elections assume cooperative clients, not Byzantine peers.
 
 Replica updates require acknowledgement by every new driver and a majority of
@@ -379,7 +379,7 @@ Prediction history is bounded to about **500 ms** (`ceil(tick_hz / 2)`, clamped 
 Losing authoritative traffic can exhaust history and return `false` from an
 advance attempt; polling continues. A slow player's missing proposals alone do
 not stall publication. Prolonged transport failure requires relaunching the match;
-checkpoint recovery, active-driver reconnection, host migration, and late driver
+checkpoint recovery, active-driver reconnection, live authority migration, and late driver
 joining are not implemented. Lobby reconnection and read-only spectator joins use
 the separate reliable control channel.
 
@@ -444,7 +444,7 @@ match authoritative after the server disappears. Direct endpoints must be
 reachable; ICE/STUN/TURN and automatic relay fallback are not implemented.
 Nonces correlate cooperative peers; they are not cryptographic authentication.
 
-Protocol **58** uses an `NFMR`/version envelope and Serde/Postcard packets.
+Protocol **59** uses an `NFMR`/version envelope and Serde/Postcard packets.
 Discovery uses `Hello`, `Welcome`, `Ready`, `PeerQuery`, and `PeerInfo`;
 `ManifestRequest` and `ManifestPart` transfer server settings before readiness.
 `Inputs` carries at most 32 samples; `Receipt` acknowledges an individual record;
@@ -477,3 +477,7 @@ controls, receipts, prediction stalls/recovery, authority loss, and immutable
 finality. They compare full state at equal confirmed ticks. These tests do not
 establish a particular real-world latency tolerance or mixed-platform determinism;
 the same simulation suite can be run on each target platform.
+
+Regional discovery and planned dedicated-room migration are described in
+[regional servers](regions.md). Dedicated process crash failover remains outside
+that planned handoff protocol.

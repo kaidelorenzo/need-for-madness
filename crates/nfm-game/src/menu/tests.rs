@@ -3477,3 +3477,5 @@ fn a_two_driver_race_can_handoff_with_the_leaving_hosts_vote() {
     });
     assert_eq!(guest.world().resource::<Race>().mode.player(), Some(1));
 }
+
+mod region_tests;

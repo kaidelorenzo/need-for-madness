@@ -104,6 +104,30 @@ pub(super) struct Recovery {
     next_election: Option<Instant>,
 }
 impl Recovery {
+    pub(super) fn message(
+        &mut self,
+        frame: Frame,
+        local: u64,
+        now: Instant,
+        channel: &mut Channel,
+    ) -> Result<Option<Frame>> {
+        match frame {
+            Frame::ReplicaPrepare(replica) => {
+                let id = self.prepare(*replica, local)?;
+                channel.queue(&Frame::ReplicaAck(id))?;
+            }
+            Frame::Nominate {
+                base,
+                term,
+                candidate,
+                credential,
+            } => {
+                self.nominate(local, base, term, candidate, credential.as_deref(), now)?;
+            }
+            other => return Ok(Some(other)),
+        }
+        Ok(None)
+    }
     pub fn new(address: std::net::SocketAddr) -> Result<Self> {
         let standby = TcpListener::bind(address)?;
         standby.set_nonblocking(true)?;

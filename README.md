@@ -643,8 +643,15 @@ rooms recover from listener crashes and migrate during a race when a majority of
 the committed drivers survives; a two-player room needs both votes. Graceful
 departure contributes the leaving host’s vote. Surviving simulations continue with
 fixed player slots and neutral inputs for departed cars. Spectators follow the new
-host and can rejoin during a race. Live driver resumption and dedicated-server
-failover are not supported. See [network recovery](docs/networking.md).
+host and can rejoin during a race. Live driver resumption and unexpected
+dedicated-server crash failover are not supported. See [network recovery](docs/networking.md).
+
+Multiple server instances can share an in-memory regional room directory. Listed
+rooms and invitation keys work across the region; clients connect directly to the
+room's hosting instance. Regional servers drain on SIGTERM, moving waiting rooms
+and allowing active races to finish before transferring their rooms. See
+[regional setup and rolling maintenance](docs/regions.md) for configuration,
+network requirements and the shutdown procedure.
 
 `[race]` supplies initial room defaults. `[server]` sets `bind`, default room
 `capacity` (seven), input routing and the acceptance window. `server.players` has

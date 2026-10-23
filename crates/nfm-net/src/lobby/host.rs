@@ -25,8 +25,10 @@ pub(super) struct Guest {
     shared: std::collections::BTreeSet<String>,
     replica: Option<[u8; 32]>,
     replica_commit: Option<[u8; 32]>,
+    redirected: bool,
 }
 pub(super) struct Host {
+    pub(super) handoff: super::transfer::Handoff,
     pub(super) listener: TcpListener,
     pub(super) bind: SocketAddr,
     pub(super) local: Option<u64>,
@@ -76,6 +78,7 @@ impl Host {
             .verifiers
             .insert(local, *blake3::hash(secret.as_bytes()).as_bytes());
         Ok(Self {
+            handoff: super::transfer::Handoff::Open,
             listener,
             bind,
             local: Some(local),
@@ -156,7 +159,7 @@ impl Host {
         }
     }
     pub fn share_car(&mut self, key: String, source: String) -> Result<()> {
-        if self.manifest.is_some() {
+        if self.handoff.is_frozen() || self.manifest.is_some() {
             return Err(Error::MatchChanged);
         }
         if !self.assets.contains_key(&key)
@@ -170,7 +173,7 @@ impl Host {
         Ok(())
     }
     pub fn select(&mut self, selection: PlayerSelection, ready: bool) -> Result<()> {
-        if self.manifest.is_some() {
+        if self.handoff.is_frozen() || self.manifest.is_some() {
             return Err(Error::MatchChanged);
         }
         let member = self
@@ -223,7 +226,7 @@ impl Host {
         if !self.has_quorum() {
             return Err(Error::Setup("waiting for room majority"));
         }
-        if self.manifest.is_some() {
+        if self.handoff.is_frozen() || self.manifest.is_some() {
             return Err(Error::MatchChanged);
         }
         settings.validate(self.view.members.len())?;
@@ -238,7 +241,8 @@ impl Host {
         if !self.has_quorum() {
             return Err(Error::Setup("waiting for room majority"));
         }
-        if self.manifest.is_some()
+        if self.handoff.is_frozen()
+            || self.manifest.is_some()
             || !self.view.can_start()
             || self
                 .guests
@@ -340,7 +344,9 @@ impl Host {
         Ok(())
     }
     pub fn poll(&mut self, now: Instant) -> Result<()> {
-        self.reservations.retain(|r| r.expires > now);
+        if !self.handoff.is_frozen() {
+            self.reservations.retain(|r| r.expires > now);
+        }
         for _ in 0..32 {
             match self.listener.accept() {
                 Ok((stream, source)) => {
@@ -375,6 +381,7 @@ impl Host {
                         shared: std::collections::BTreeSet::default(),
                         replica: None,
                         replica_commit: None,
+                        redirected: false,
                     });
                 }
                 Err(e) if e.kind() == io::ErrorKind::WouldBlock => break,
@@ -399,7 +406,9 @@ impl Host {
                     let _ = self.guests[index].channel.flush();
                 }
                 let guest = self.guests.remove(index);
-                self.reserve(&guest, now);
+                if !self.handoff.is_frozen() {
+                    self.reserve(&guest, now);
+                }
                 if let Some(id) = guest.id
                     && self.manifest.is_some()
                     && !self.view.departed.contains(&id)
@@ -451,6 +460,17 @@ impl Host {
             } else {
                 Ok(())
             };
+        }
+        if guest.channel.flushed()
+            && !guest.redirected
+            && guest.id.is_some()
+            && let Some(destination) = self.handoff.destination()
+        {
+            guest.channel.queue(&Frame::ServerRedirect {
+                destination,
+                rejoining: true,
+            })?;
+            guest.redirected = true;
         }
         let timeout = if guest.id.is_some() { 15 } else { 3 };
         if guest.channel.closed
@@ -702,6 +722,9 @@ impl Host {
         Ok(())
     }
     fn frame(&mut self, index: usize, frame: Frame) -> Result<()> {
+        let Some(frame) = self.transfer_frame(index, frame)? else {
+            return Ok(());
+        };
         let Some(frame) = self.recovery_frame(index, frame)? else {
             return Ok(());
         };

@@ -625,3 +625,28 @@ fn focused_racing_and_human_targeting_are_independent_profile_choices() {
         .is_err()
     );
 }
+
+#[test]
+fn regional_server_examples_validate_without_loading_secrets() {
+    let source = include_str!("../../../examples/servers/region-a.toml");
+    for example in [
+        source,
+        include_str!("../../../examples/servers/region-b.toml"),
+    ] {
+        let config = Config::parse(example).unwrap();
+        let region = config.server.region.unwrap();
+        assert_eq!(region.name, "local");
+        assert_eq!(region.secret_env, "NFM_REGION_SECRET");
+    }
+    for invalid in [
+        source.replace("name = \"local\"", "name = \"\""),
+        source.replace(
+            "advertise = \"127.0.0.1:4456\"",
+            "advertise = \"0.0.0.0:4456\"",
+        ),
+        source.replace("public = \"127.0.0.1:3456\"", "public = \"127.0.0.1:0\""),
+        source.replace("secret_env = \"NFM_REGION_SECRET\"", "secret_env = \"\""),
+    ] {
+        assert!(Config::parse(&invalid).is_err());
+    }
+}

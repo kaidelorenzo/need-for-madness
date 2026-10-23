@@ -6,6 +6,8 @@ mod migration;
 mod modes;
 mod recovery;
 mod rejoin;
+mod relocation;
+pub mod transfer;
 pub use rejoin::Ticket;
 #[cfg(test)]
 mod tests;
@@ -199,6 +201,10 @@ pub(crate) enum Frame {
         players: PlayerCount,
         #[serde(deserialize_with = "manifest")]
         manifest: Vec<u8>,
+    },
+    ServerRedirect {
+        destination: transfer::Destination,
+        rejoining: bool,
     },
     Leave,
     Visibility {
@@ -630,6 +636,11 @@ impl Lobby {
         match &mut self.role {
             Role::Host(h) => h.poll(now)?,
             Role::Guest(g) => g.poll(now)?,
+        }
+        if let Role::Guest(g) = &mut self.role
+            && let Some(address) = g.relocated.take()
+        {
+            self.host = address;
         }
         self.apply_recovery()
     }

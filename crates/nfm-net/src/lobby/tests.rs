@@ -1137,3 +1137,68 @@ fn a_recovered_room_can_elect_again_after_its_next_listener_crashes() {
         }
     }
 }
+
+#[test]
+fn prepared_dedicated_rooms_hold_credentials_until_activation() {
+    let key = "0123456789abcdef0123456789abcdef".to_owned();
+    let mut source = Lobby::dedicated(
+        "127.0.0.1:0".parse().unwrap(),
+        Settings::default(),
+        42,
+        key.clone(),
+        false,
+    )
+    .unwrap();
+    let mut driver = Lobby::join_as(
+        source.host_addr(),
+        PlayerSelection::default(),
+        42,
+        key.clone(),
+    )
+    .unwrap();
+    pump(&mut source, &mut [&mut driver], |h, g| {
+        h.view() == g[0].view()
+    });
+    let state = source.freeze_for_transfer().unwrap();
+    let mut destination = Lobby::dedicated(
+        "127.0.0.1:0".parse().unwrap(),
+        Settings::default(),
+        0,
+        key,
+        false,
+    )
+    .unwrap();
+    destination.install_transfer(state).unwrap();
+    let Role::Host(host) = &mut destination.role else {
+        panic!("dedicated host required");
+    };
+    for reservation in &mut host.reservations {
+        reservation.expires = Instant::now().checked_sub(Duration::from_secs(1)).unwrap();
+    }
+    destination.poll().unwrap();
+    assert!(
+        destination.has_rejoin_slots(),
+        "a staged preparation must not expire before commit"
+    );
+    destination.cancel_transfer();
+    let Role::Host(host) = &mut destination.role else {
+        panic!("dedicated host required");
+    };
+    assert!(host.reservations.iter().all(|r| r.expires > Instant::now()));
+    source.redirect_to(super::transfer::Destination {
+        room: destination.host_addr(),
+        server: destination.host_addr(),
+    });
+    let deadline = Instant::now() + Duration::from_secs(5);
+    loop {
+        source.poll().unwrap();
+        destination.poll().unwrap();
+        driver.poll().unwrap();
+        if driver.host_addr() == destination.host_addr() && driver.view() == destination.view() {
+            break;
+        }
+        assert!(Instant::now() < deadline);
+        thread::sleep(Duration::from_millis(1));
+    }
+    assert_eq!(driver.local_id(), 42);
+}

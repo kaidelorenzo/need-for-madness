@@ -14,31 +14,34 @@ impl Identity {
     }
 }
 pub(super) struct Guest {
+    pub(super) directory: Option<SocketAddr>,
+    pub(super) relocated: Option<SocketAddr>,
+    pub(super) relocation: Option<super::relocation::Relocation>,
     pub(super) spectating: bool,
     pub identity: Identity,
-    key: Option<String>,
+    pub(super) key: Option<String>,
     pub host_content: Option<(nfm_sim::roster::PlayerCount, Vec<u8>)>,
     pub notice: Option<String>,
     outgoing_state: Option<Vec<u8>>,
     pub state: Option<Vec<u8>>,
-    connecting: Option<JoinHandle<Result<Channel>>>,
+    pub(super) connecting: Option<JoinHandle<Result<Channel>>>,
     pub(super) channel: Option<Channel>,
     pub(super) endpoint: Endpoint,
     pub(super) selection: PlayerSelection,
     pub view: Option<View>,
-    pending: Option<(PlayerSelection, bool, u64)>,
-    visibility_pending: Option<(u64, bool)>,
-    settings_pending: Option<(u64, super::Settings)>,
-    commit: Option<(View, Vec<u8>)>,
-    heard: Instant,
-    sent: Instant,
+    pub(super) pending: Option<(PlayerSelection, bool, u64)>,
+    pub(super) visibility_pending: Option<(u64, bool)>,
+    pub(super) settings_pending: Option<(u64, super::Settings)>,
+    pub(super) commit: Option<(View, Vec<u8>)>,
+    pub(super) heard: Instant,
+    pub(super) sent: Instant,
     pub(super) consumed: bool,
     pub returning: bool,
     pub(super) recovery: super::recovery::Recovery,
     assets: std::collections::BTreeMap<String, String>,
     shared: std::collections::BTreeSet<String>,
-    received_assets: std::collections::BTreeMap<String, String>,
-    requests: std::collections::VecDeque<Frame>,
+    pub(super) received_assets: std::collections::BTreeMap<String, String>,
+    pub(super) requests: std::collections::VecDeque<Frame>,
 }
 impl Guest {
     pub fn new(
@@ -49,6 +52,9 @@ impl Guest {
         key: Option<String>,
     ) -> Result<Self> {
         Ok(Self {
+            directory: None,
+            relocated: None,
+            relocation: None,
             recovery: super::recovery::Recovery::new(endpoint.address)?,
             spectating,
             key,
@@ -291,12 +297,19 @@ impl Guest {
         if channel.received_bytes() != received {
             self.heard = now;
         }
+        let mut redirect = None;
         for frame in frames {
+            let Some(frame) = self
+                .recovery
+                .message(frame, self.endpoint.nonce, now, channel)?
+            else {
+                continue;
+            };
             match frame {
-                Frame::ReplicaPrepare(replica) => {
-                    let id = self.recovery.prepare(*replica, self.endpoint.nonce)?;
-                    channel.queue(&Frame::ReplicaAck(id))?;
-                }
+                Frame::ServerRedirect {
+                    destination,
+                    rejoining,
+                } => redirect = Some((destination, rejoining)),
                 Frame::ReplicaCommit(id) => {
                     self.recovery.commit(id)?;
                     if self.consumed
@@ -304,21 +317,6 @@ impl Guest {
                     {
                         self.view = Some(replica.view.clone());
                     }
-                }
-                Frame::Nominate {
-                    base,
-                    term,
-                    candidate,
-                    credential,
-                } => {
-                    self.recovery.nominate(
-                        self.endpoint.nonce,
-                        base,
-                        term,
-                        candidate,
-                        credential.as_deref(),
-                        now,
-                    )?;
                 }
                 Frame::Notice(message) => self.notice = Some(message),
                 Frame::HostContent { players, manifest } if self.commit.is_none() => {
@@ -377,9 +375,15 @@ impl Guest {
                 _ => return Err(Error::Setup("unexpected lobby response")),
             }
         }
+        if let Some((destination, rejoining)) = redirect {
+            self.relocate(destination, rejoining)?;
+        }
         Ok(())
     }
     pub fn poll(&mut self, now: Instant) -> Result<()> {
+        if self.poll_relocation()? {
+            return Ok(());
+        }
         self.recovery
             .poll(self.endpoint.nonce, self.identity.credential(), now)?;
         if self.recovery.active {

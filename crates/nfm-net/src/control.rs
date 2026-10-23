@@ -24,7 +24,7 @@ pub(crate) fn bind_host<T>(
 }
 const MAX_FRAME: usize = MAX_MANIFEST_BYTES + 256 * 1024;
 const IO_BUDGET: usize = 64 * 1024;
-pub(crate) struct Channel<M, const TAG: u8> {
+pub(crate) struct Channel<M, const TAG: u8, const LIMIT: usize = MAX_FRAME> {
     message: std::marker::PhantomData<fn() -> M>,
     stream: TcpStream,
     header: Vec<u8>,
@@ -35,8 +35,11 @@ pub(crate) struct Channel<M, const TAG: u8> {
     written: usize,
     pub closed: bool,
 }
-impl<M: serde::Serialize + serde::de::DeserializeOwned + Send + 'static, const TAG: u8>
-    Channel<M, TAG>
+impl<
+    M: serde::Serialize + serde::de::DeserializeOwned + Send + 'static,
+    const TAG: u8,
+    const LIMIT: usize,
+> Channel<M, TAG, LIMIT>
 {
     const MAGIC: [u8; 5] = [b'N', b'F', b'M', TAG, crate::protocol::VERSION];
     pub(crate) fn connect(
@@ -91,7 +94,7 @@ impl<M: serde::Serialize + serde::de::DeserializeOwned + Send + 'static, const T
     }
     pub fn queue(&mut self, message: &M) -> Result<()> {
         let body = postcard::to_allocvec(message).map_err(|_| Error::InvalidManifest)?;
-        if body.len() > MAX_FRAME || self.outgoing.len() >= 4 {
+        if body.len() > LIMIT || self.outgoing.len() >= 4 {
             return Err(Error::InvalidManifest);
         }
         let mut frame = Self::MAGIC.to_vec();
@@ -175,7 +178,7 @@ impl<M: serde::Serialize + serde::de::DeserializeOwned + Send + 'static, const T
                     .map_err(|_| Error::InvalidManifest)?,
             );
             let size = usize::try_from(size).map_err(|_| Error::InvalidManifest)?;
-            if size == 0 || size > MAX_FRAME {
+            if size == 0 || size > LIMIT {
                 return Err(Error::InvalidManifest);
             }
             self.expected = Some(size);

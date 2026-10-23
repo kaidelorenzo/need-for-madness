@@ -1,29 +1,45 @@
-//! One persistent directory, independent room control channels, and one authority per race.
-use crate::room::RoomHandle;
+//! Per-instance rooms plus an optional replicated regional discovery view.
+use crate::{handoff::Handoffs, room::RoomHandle};
 use nfm_content::RaceOptions;
 use nfm_net::{
     lobby::{Lobby, Settings},
+    region::Node,
     rooms::Directory,
 };
-use std::{collections::BTreeMap, error::Error, net::SocketAddr};
-type Result<T> = std::result::Result<T, Box<dyn Error>>;
+use std::{collections::BTreeMap, error::Error, net::SocketAddr, time::Instant};
+pub(super) type Result<T> = std::result::Result<T, Box<dyn Error>>;
 pub struct Service {
-    directory: Directory,
-    rooms: BTreeMap<u64, RoomHandle>,
+    pub(super) directory: Directory,
+    pub(super) rooms: BTreeMap<u64, RoomHandle>,
     defaults: RaceOptions,
     config: nfm_config::Server,
-    next: u64,
+    pub(super) region: Option<Node>,
+    pub(super) drain: Option<u64>,
+    pub(super) handoffs: Handoffs,
 }
 impl Service {
     /// # Errors
-    /// Reports unavailable listening endpoints.
+    /// Reports unavailable public/internal endpoints or invalid regional credentials.
     pub fn bind(config: nfm_config::Server, defaults: RaceOptions) -> Result<Self> {
+        let region = config.region.clone().map(Node::bind).transpose()?;
+        Self::with_node(config, defaults, region)
+    }
+    /// Embed a regional node with externally supplied authentication.
+    /// # Errors
+    /// Reports unavailable directory endpoints.
+    pub fn with_node(
+        config: nfm_config::Server,
+        defaults: RaceOptions,
+        region: Option<Node>,
+    ) -> Result<Self> {
         Ok(Self {
             directory: Directory::bind(config.bind)?,
             rooms: BTreeMap::new(),
             defaults,
             config,
-            next: 1,
+            region,
+            drain: None,
+            handoffs: Handoffs::default(),
         })
     }
     /// # Errors
@@ -31,11 +47,21 @@ impl Service {
     pub fn local_addr(&self) -> Result<SocketAddr> {
         Ok(self.directory.local_addr()?)
     }
+    pub(super) fn public_addr(&self) -> Result<SocketAddr> {
+        self.region
+            .as_ref()
+            .map_or_else(|| self.local_addr(), |n| Ok(n.instance().public))
+    }
+    #[must_use]
+    pub fn regional_peers(&self) -> Vec<nfm_net::region::Instance> {
+        self.region.as_ref().map_or_else(Vec::new, Node::peers)
+    }
     /// # Errors
-    /// Reports directory listener failures; individual room failures remain isolated.
+    /// Reports directory listener failures; room/peer failures remain isolated.
     pub fn poll(&mut self) -> Result<()> {
         self.rooms.retain(|_, room| room.refresh());
-        let summaries = self.rooms.values().map(|r| r.summary().clone()).collect();
+        self.poll_handoffs(Instant::now())?;
+        let summaries = self.publish_directory()?;
         for request in self.directory.poll(summaries)? {
             match self.create(request.owner, request.listed) {
                 Ok(id) => {
@@ -50,57 +76,86 @@ impl Service {
         }
         Ok(())
     }
+    pub(super) fn publish_directory(&mut self) -> Result<Vec<nfm_net::rooms::Room>> {
+        let local: Vec<_> = self
+            .rooms
+            .values()
+            .filter(|r| !r.forwarding)
+            .map(|r| r.summary().clone())
+            .collect();
+        let summaries = if let Some(node) = &mut self.region {
+            node.publish(local)?;
+            node.directory()
+        } else {
+            local
+        };
+        Ok(summaries)
+    }
+    pub(super) fn bind_room(
+        &self,
+        settings: Settings,
+        owner: u64,
+        key: String,
+        listed: bool,
+    ) -> Result<Lobby> {
+        let bind = SocketAddr::new(self.config.bind.ip(), 0);
+        if self.config.bind.port() == 0 {
+            return Ok(Lobby::dedicated(bind, settings, owner, key, listed)?);
+        }
+        let first = self.config.bind.port().saturating_add(1);
+        let last = self
+            .config
+            .bind
+            .port()
+            .saturating_add(u16::try_from(nfm_net::rooms::MAX_ROOMS)?);
+        (first..=last)
+            .find_map(|port| {
+                Lobby::dedicated(
+                    SocketAddr::new(bind.ip(), port),
+                    settings.clone(),
+                    owner,
+                    key.clone(),
+                    listed,
+                )
+                .ok()
+            })
+            .ok_or_else(|| {
+                "no free room ports; open the next 64 TCP/UDP ports after the server port".into()
+            })
+    }
     fn create(&mut self, owner: u64, listed: bool) -> Result<u64> {
-        if self.rooms.len() >= nfm_net::rooms::MAX_ROOMS {
+        if self.drain.is_some() {
+            return Err("server is draining".into());
+        }
+        if self.rooms.len() + self.handoffs.incoming.len() >= nfm_net::rooms::MAX_ROOMS {
             return Err("server room limit reached".into());
         }
+        let id = nfm_net::identity::new_nonce()?;
         let key = format!(
             "{:016x}{:016x}",
             nfm_net::identity::new_nonce()?,
             nfm_net::identity::new_nonce()?
         );
-        let bind = SocketAddr::new(self.config.bind.ip(), 0);
         let mut settings = Settings {
             capacity: self.config.capacity,
             tick_hz: self.defaults.tick_hz,
             bots: self.defaults.bots,
             laps: self.defaults.laps,
-            ..Default::default()
+            ..Settings::default()
         };
         if let Ok(stage) = self.defaults.stage.parse::<u8>() {
             settings.stage = stage;
         }
-        let lobby = if self.config.bind.port() != 0 {
-            let first = self.config.bind.port().saturating_add(1);
-            let last = self
-                .config
-                .bind
-                .port()
-                .saturating_add(u16::try_from(nfm_net::rooms::MAX_ROOMS)?);
-            (first..=last)
-                .find_map(|port| {
-                    Lobby::dedicated(
-                        SocketAddr::new(bind.ip(), port),
-                        settings.clone(),
-                        owner,
-                        key.clone(),
-                        listed,
-                    )
-                    .ok()
-                })
-                .ok_or("no free room ports; open the next 64 TCP/UDP ports after the server port")?
-        } else {
-            Lobby::dedicated(bind, settings, owner, key, listed)?
-        };
-        let id = self.next;
-        self.next += 1;
+        let lobby = self.bind_room(settings, owner, key, listed)?;
         let runtime = nfm_net::config::MatchConfig {
             players: self.config.capacity,
             routing: self.config.route,
             input_window: self.config.input_window_ms,
         };
-        self.rooms
-            .insert(id, RoomHandle::spawn(id, lobby, runtime)?);
+        self.rooms.insert(
+            id,
+            RoomHandle::spawn(id, 1, self.public_addr()?, lobby, runtime)?,
+        );
         tracing::info!(room = id, "room created");
         Ok(id)
     }

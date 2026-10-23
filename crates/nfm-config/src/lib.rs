@@ -151,6 +151,7 @@ impl Default for Music {
 #[derive(Debug, Deserialize)]
 #[serde(default, deny_unknown_fields)]
 pub struct Server {
+    pub region: Option<nfm_net::region::Config>,
     pub bind: SocketAddr,
     pub capacity: PlayerCount,
     pub route: Routing,
@@ -159,6 +160,7 @@ pub struct Server {
 impl Default for Server {
     fn default() -> Self {
         Self {
+            region: None,
             bind: SocketAddr::from(([127, 0, 0, 1], 3456)),
             capacity: PlayerCount::new(7).expect("valid default room capacity"),
             route: Routing::default(),
@@ -221,6 +223,11 @@ impl Config {
     }
     fn parse_for(source: &str, client: bool) -> Result<Self, Error> {
         let config: Self = toml::from_str(source)?;
+        if let Some(region) = &config.server.region {
+            region
+                .validate()
+                .map_err(|_| Error::Invalid("invalid regional server configuration"))?;
+        }
         config.validate_local()?;
         config.validate_connection()?;
         if !client || !config.client.receives_race_settings() {

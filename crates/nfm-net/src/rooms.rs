@@ -9,9 +9,12 @@ use std::{
 };
 type Wire = Channel<Frame, b'R'>;
 pub const MAX_ROOMS: usize = 64;
+pub const MAX_REGIONAL_ROOMS: usize = MAX_ROOMS * 32;
 #[derive(Clone, Debug, PartialEq, Eq, Serialize, Deserialize)]
 pub struct Room {
     pub id: u64,
+    pub generation: u64,
+    pub server: SocketAddr,
     pub key: String,
     pub listed: bool,
     #[serde(with = "crate::protocol::socket_address")]
@@ -27,11 +30,12 @@ enum Frame {
     Create { owner: u64, listed: bool },
     Find { key: String, spectating: bool },
     Invitation { room: Room, spectating: bool },
+    Redirect(SocketAddr),
     Heartbeat,
     Error(String),
 }
 fn rooms<'de, D: serde::Deserializer<'de>>(d: D) -> std::result::Result<Vec<Room>, D::Error> {
-    crate::protocol::Bounded::<_, MAX_ROOMS>::deserialize(d).map(|v| v.0)
+    crate::protocol::Bounded::<_, MAX_REGIONAL_ROOMS>::deserialize(d).map(|v| v.0)
 }
 struct Browser {
     id: u64,
@@ -39,12 +43,14 @@ struct Browser {
     heard: Instant,
     sent: Instant,
     dirty: bool,
+    redirected: bool,
 }
 pub struct Directory {
     listener: TcpListener,
     browsers: Vec<Browser>,
     rooms: Vec<Room>,
     next: u64,
+    redirect: Option<SocketAddr>,
 }
 pub struct Create {
     pub browser: u64,
@@ -62,7 +68,15 @@ impl Directory {
             browsers: Vec::new(),
             rooms: Vec::new(),
             next: 1,
+            redirect: None,
         })
+    }
+    pub fn redirect_to(&mut self, address: SocketAddr) {
+        self.redirect = Some(address);
+    }
+    #[must_use]
+    pub fn connections(&self) -> usize {
+        self.browsers.len()
     }
     /// # Errors
     /// Reports socket inspection failures.
@@ -72,7 +86,7 @@ impl Directory {
     /// # Errors
     /// Reports listener failures; disconnected browsers are removed independently.
     pub fn poll(&mut self, rooms: Vec<Room>) -> Result<Vec<Create>> {
-        if rooms.len() > MAX_ROOMS {
+        if rooms.len() > MAX_REGIONAL_ROOMS {
             return Err(Error::InvalidManifest);
         }
         if self.rooms != rooms {
@@ -91,6 +105,7 @@ impl Directory {
                         heard: now,
                         sent: now,
                         dirty: true,
+                        redirected: false,
                     });
                     self.next += 1;
                 }
@@ -105,6 +120,14 @@ impl Directory {
                 let bytes = browser.wire.received_bytes();
                 for frame in browser.wire.receive()? {
                     match frame {
+                        Frame::Create {
+                            owner: _,
+                            listed: _,
+                        } if self.redirect.is_some() => {
+                            browser.wire.queue(&Frame::Redirect(
+                                self.redirect.ok_or(Error::MatchChanged)?,
+                            ))?;
+                        }
                         Frame::Create { owner, listed } => requests.push(Create {
                             browser: browser.id,
                             owner,
@@ -134,6 +157,13 @@ impl Directory {
                     || now.duration_since(browser.heard) > Duration::from_secs(15)
                 {
                     return Err(Error::Setup("room browser disconnected"));
+                }
+                if browser.wire.flushed()
+                    && !browser.redirected
+                    && let Some(address) = self.redirect
+                {
+                    browser.wire.queue(&Frame::Redirect(address))?;
+                    browser.redirected = true;
                 }
                 if browser.wire.flushed()
                     && (browser.dirty || now.duration_since(browser.sent) > Duration::from_secs(2))
@@ -177,6 +207,9 @@ impl Directory {
     }
 }
 pub struct Client {
+    redirect: Option<Box<Client>>,
+    retry_create: Option<bool>,
+    retry_find: Option<(String, bool)>,
     pub address: SocketAddr,
     pub nonce: u64,
     pub rooms: Vec<Room>,
@@ -197,6 +230,9 @@ impl Client {
             return Err(Error::Setup("invalid server address"));
         }
         Ok(Self {
+            redirect: None,
+            retry_create: None,
+            retry_find: None,
             address,
             nonce: crate::identity::new_nonce()?,
             rooms: Vec::new(),
@@ -217,6 +253,23 @@ impl Client {
     /// # Errors
     /// Reports disconnection, timeout, or invalid responses.
     pub fn poll(&mut self) -> Result<()> {
+        if let Some(next) = &mut self.redirect {
+            next.poll()?;
+            if next.connected() {
+                let mut replacement = *self.redirect.take().ok_or(Error::MatchChanged)?;
+                replacement.invitation = self.invitation.take();
+                replacement.retry_create = self.retry_create.take();
+                replacement.retry_find = self.retry_find.take();
+                *self = replacement;
+                if let Some(listed) = self.retry_create.take() {
+                    self.create(listed)?;
+                }
+                if let Some((key, spectating)) = self.retry_find.take() {
+                    self.find(&key, spectating)?;
+                }
+            }
+            return Ok(());
+        }
         let now = Instant::now();
         if self
             .connecting
@@ -236,12 +289,17 @@ impl Client {
             return Ok(());
         };
         let bytes = wire.received_bytes();
+        let mut redirect = None;
         for frame in wire.receive()? {
             match frame {
+                Frame::Redirect(address) => redirect = Some(address),
                 Frame::Rooms(mut rooms) => {
                     for room in &mut rooms {
                         if room.address.ip().is_unspecified() {
                             room.address.set_ip(self.address.ip());
+                        }
+                        if room.server.ip().is_unspecified() {
+                            room.server.set_ip(self.address.ip());
                         }
                     }
                     self.rooms = rooms;
@@ -254,11 +312,18 @@ impl Client {
                     if room.address.ip().is_unspecified() {
                         room.address.set_ip(self.address.ip());
                     }
+                    if room.server.ip().is_unspecified() {
+                        room.server.set_ip(self.address.ip());
+                    }
                     self.invitation = Some((room, spectating));
+                    self.retry_create = None;
+                    self.retry_find = None;
                     self.pending = false;
                 }
                 Frame::Error(error) => {
                     self.error = Some(error);
+                    self.retry_create = None;
+                    self.retry_find = None;
                     self.pending = false;
                 }
                 Frame::Heartbeat => {}
@@ -275,7 +340,11 @@ impl Client {
             wire.queue(&Frame::Heartbeat)?;
             self.sent = now;
         }
-        wire.flush()
+        wire.flush()?;
+        if let Some(address) = redirect {
+            self.redirect_to(address)?;
+        }
+        Ok(())
     }
     /// # Errors
     /// Rejects creation before discovery completes or after disconnection.
@@ -292,6 +361,7 @@ impl Client {
             listed,
         })?;
         self.pending = true;
+        self.retry_create = Some(listed);
         wire.flush()
     }
     #[must_use]
@@ -311,9 +381,25 @@ impl Client {
         self.wire
             .as_mut()
             .ok_or(Error::Setup("not connected to server"))?
-            .queue(&Frame::Find { key, spectating })?;
+            .queue(&Frame::Find {
+                key: key.clone(),
+                spectating,
+            })?;
         self.pending = true;
+        self.retry_find = Some((key, spectating));
         self.wire.as_mut().ok_or(Error::MatchChanged)?.flush()
+    }
+    /// Keep the old browser until the replacement has supplied a directory.
+    /// # Errors
+    /// Reports invalid replacement addresses or worker creation failures.
+    pub fn redirect_to(&mut self, address: SocketAddr) -> Result<()> {
+        if address == self.address || self.redirect.is_some() {
+            return Ok(());
+        }
+        let mut next = Self::connect(address)?;
+        next.nonce = self.nonce;
+        self.redirect = Some(Box::new(next));
+        Ok(())
     }
     pub fn take_invitation(&mut self) -> Option<(Room, bool)> {
         self.invitation.take()

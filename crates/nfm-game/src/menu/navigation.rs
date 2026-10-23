@@ -514,8 +514,8 @@ fn room_specs(network: &NetworkMenu) -> Vec<Spec> {
         for room in &directory.rooms {
             let mut join = Spec::new(
                 format!(
-                    "Join room {} ({}/{}){}",
-                    room.id,
+                    "Join room {:08X} ({}/{}){}",
+                    room.id & u64::from(u32::MAX),
                     room.players,
                     room.capacity,
                     if room.racing { " - racing" } else { "" }
@@ -525,7 +525,7 @@ fn room_specs(network: &NetworkMenu) -> Vec<Spec> {
             join.enabled = !room.racing && room.players < room.capacity;
             specs.push(join);
             specs.push(Spec::new(
-                format!("Spectate room {}", room.id),
+                format!("Spectate room {:08X}", room.id & u64::from(u32::MAX)),
                 Intent::Menu(Action::SpectateRoom(room.id)),
             ));
         }

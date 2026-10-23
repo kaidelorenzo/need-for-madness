@@ -232,6 +232,11 @@ impl NetworkMenu {
         } else {
             Lobby::join_as(room.address, player, directory.nonce, room.key)?
         };
+        lobby.set_directory(room.server);
+        self.address = room.server.to_string();
+        if let Some(directory) = self.directory.as_mut() {
+            directory.redirect_to(room.server)?;
+        }
         if let Some(source) = source {
             lobby.share_car(source)?;
         }
@@ -250,11 +255,12 @@ impl NetworkMenu {
         selection: Selection,
     ) {
         if let Some(lobby) = self.lobby.take() {
+            let server = (self.choice == Choice::Server)
+                .then(|| lobby.directory().or_else(|| self.join_address().ok()))
+                .flatten();
             commands.insert_resource(Session {
                 lobby: Some(lobby),
-                server: (self.choice == Choice::Server)
-                    .then(|| self.join_address().ok())
-                    .flatten(),
+                server,
                 choice: self.choice,
                 content_root: self.content_root.clone(),
                 host_options: self.host_options.clone(),
@@ -589,6 +595,9 @@ impl NetworkMenu {
         if let Some(directory) = self.directory.as_mut() {
             match directory.poll() {
                 Ok(()) => {
+                    if self.choice == Choice::Server {
+                        self.address = directory.address.to_string();
+                    }
                     if let Some(error) = directory.error.take() {
                         self.error = Some(error);
                     }
@@ -729,6 +738,12 @@ pub(super) fn poll(
         *page = Page::Lobby;
         return;
     }
+    if let Some(address) = network.lobby.as_ref().and_then(Lobby::directory) {
+        network.address = address.to_string();
+        if let Some(directory) = network.directory.as_mut() {
+            let _ = directory.redirect_to(address);
+        }
+    }
     if let Err(error) = network.receive_host_content(&mut library) {
         network.error = Some(error.to_string());
         return;
@@ -804,6 +819,9 @@ pub(super) fn poll_session(
             session.request = false;
         }
         lobby.poll()?;
+        if let Some(address) = lobby.directory() {
+            session.server = Some(address);
+        }
         if !lobby.recovering()
             && let Some(view) = lobby.view().filter(|v| v.kind == Kind::Casual)
             && let Some(race) = race.as_deref_mut()

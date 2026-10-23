@@ -27,7 +27,12 @@ impl Host {
             self.view.spectators.push(id);
             self.succeed(id)?;
         } else {
-            if self.view.members.len() + self.reservations.iter().filter(|r| r.is_driver()).count()
+            if self.view.members.len()
+                + self
+                    .reservations
+                    .iter()
+                    .filter(|r| r.consumes_capacity(&self.view.members))
+                    .count()
                 >= self.view.settings.capacity.get()
             {
                 return Err(Error::Setup(

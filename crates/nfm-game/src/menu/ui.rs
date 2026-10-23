@@ -419,6 +419,14 @@ fn room_text(
         && network
             .lobby
             .as_ref()
+            .is_some_and(nfm_net::lobby::Lobby::transferring)
+    {
+        return "Moving room to another server...".into();
+    }
+    if matches!(label, Label::Hint | Label::Title)
+        && network
+            .lobby
+            .as_ref()
             .is_some_and(nfm_net::lobby::Lobby::recovering)
     {
         return "Recovering room · waiting for player majority".into();

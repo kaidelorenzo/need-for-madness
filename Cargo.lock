@@ -3626,10 +3626,13 @@ name = "nfm-server"
 version = "0.1.0"
 dependencies = [
  "clap",
+ "ctrlc",
  "nfm-config",
  "nfm-content",
  "nfm-net",
  "nfm-sim",
+ "postcard",
+ "serde",
  "tracing",
  "tracing-subscriber",
 ]

@@ -1,0 +1,12 @@
+# Open the public directory port and the next 64 TCP/UDP room ports.
+[server]
+bind = "127.0.0.1:3456"
+
+# Internal links belong on a private network or encrypted tunnel.
+[server.region]
+name = "local"
+bind = "127.0.0.1:4456"
+advertise = "127.0.0.1:4456"
+public = "127.0.0.1:3456"
+peers = ["127.0.0.1:4556"]
+secret_env = "NFM_REGION_SECRET"

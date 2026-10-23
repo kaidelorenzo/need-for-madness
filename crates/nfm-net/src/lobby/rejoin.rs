@@ -27,8 +27,12 @@ pub(super) struct Reservation {
     pub expires: Instant,
 }
 impl Reservation {
-    pub(super) fn is_driver(&self) -> bool {
-        self.member.is_some()
+    pub(super) fn transfer(&self) -> (u64, [u8; 32], Option<(usize, Member)>) {
+        (self.id, self.credential, self.member.clone())
+    }
+
+    pub(super) fn consumes_capacity(&self, members: &[Member]) -> bool {
+        self.member.is_some() && !members.iter().any(|m| m.id == self.id)
     }
     pub(super) fn verified(id: u64, credential: [u8; 32], member: Option<(usize, Member)>) -> Self {
         Self {
@@ -80,7 +84,7 @@ impl Host {
                     + self
                         .reservations
                         .iter()
-                        .filter(|r| r.member.is_some())
+                        .filter(|r| r.consumes_capacity(&self.view.members))
                         .count()
                     >= self.view.settings.capacity.get()
             {
