@@ -152,7 +152,7 @@ fn defaults_and_repository_examples_load() {
                 .humans()
                 .unwrap_or(nfm_sim::roster::PlayerCount::new(2).unwrap())
         } else if config.client.connect.is_some() {
-            config.server.players
+            nfm_sim::roster::PlayerCount::new(2).unwrap()
         } else {
             config
                 .client
@@ -178,7 +178,7 @@ repairs = 0
 connect = "127.0.0.1:1234"
 [server]
 bind = "0.0.0.0:1234"
-players = 2
+capacity = 2
 route = "direct"
 "#,
     )
@@ -190,7 +190,7 @@ route = "direct"
     assert_eq!(config.server.route, Routing::Direct);
     assert_eq!(config.server.bind.port(), 1234);
     assert_eq!(
-        config.race.load(config.server.players).unwrap().tick_hz(),
+        config.race.load(config.server.capacity).unwrap().tick_hz(),
         120
     );
 }
@@ -219,7 +219,7 @@ fn rejects_typos_ranges_and_conflicting_rosters() {
         "[race]\nseed = -1",
         "[race]\ntick_hzz = 60",
         "[client]\nplayers = 0",
-        "[server]\nplayers = 257",
+        "[server]\ncapacity = 257",
         "[server]\nroute = 'unknown'",
         "[client]\nconnect = '127.0.0.1:3456'\nplayers = 2",
         "[client]\nconnect = 'invalid'",
@@ -252,16 +252,16 @@ fn resolves_paths_relative_to_config_file() {
 #[test]
 fn bot_rosters_are_explicit_and_bounded() {
     let config = Config::parse(
-        "[race]\nbots = 3\ncars = ['formula7']\n[client]\nplayers = 1\n[server]\nplayers = 2",
+        "[race]\nbots = 3\ncars = ['formula7']\n[client]\nplayers = 1\n[server]\ncapacity = 2",
     )
     .unwrap();
-    let definition = config.race.load(config.server.players).unwrap();
+    let definition = config.race.load(config.server.capacity).unwrap();
     assert_eq!(definition.humans().get(), 2);
     assert_eq!(definition.bot_count(), 3);
     assert_eq!(definition.cars().len(), 5);
     for source in [
         "[race]\nbots = 256",
-        "[race]\nbots = 255\n[server]\nplayers = 2",
+        "[race]\nbots = 255\n[server]\ncapacity = 2",
         "[race]\nbots = 1\n[client]\nplayers = 256",
         "[race]\nbots = 2\ncars = ['king', 'formula7']",
     ] {
@@ -404,7 +404,7 @@ fullscreen = true
     let game = client.into_game().unwrap();
     assert!(matches!(
         game.launch,
-        nfm_config::LaunchMode::AuthoritativeJoin { .. }
+        nfm_config::LaunchMode::ServerBrowser { .. }
     ));
     assert!(game.launch.selection().is_none());
     assert_eq!(game.local.assets, Some("local-assets".into()));
@@ -434,7 +434,7 @@ fn normalized_launch_modes_own_only_the_settings_they_choose() {
                 assert_eq!(race.directory, None);
                 assert_eq!(game.local.assets, Some("local-assets".into()));
             }
-            (LaunchMode::AuthoritativeJoin { .. }, 1) | (LaunchMode::CasualJoin { .. }, 3) => {
+            (LaunchMode::ServerBrowser { .. }, 1) | (LaunchMode::CasualJoin { .. }, 3) => {
                 assert!(game.launch.selection().is_none());
             }
             (LaunchMode::CasualHost { race, players, .. }, 2) => {

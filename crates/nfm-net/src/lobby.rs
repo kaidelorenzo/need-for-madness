@@ -79,9 +79,12 @@ pub struct Member {
 #[derive(Clone, Debug, PartialEq, Eq, Serialize, Deserialize)]
 pub struct View {
     pub kind: Kind,
+    pub owner: u64,
     pub settings: Settings,
     /// Changes to settings or membership invalidate previously advertised readiness.
     pub generation: u64,
+    /// Acknowledges creator edits independently of roster/readiness changes.
+    pub settings_revision: u64,
     #[serde(deserialize_with = "members")]
     pub members: Vec<Member>,
 }
@@ -111,7 +114,9 @@ impl View {
     }
     #[must_use]
     pub fn can_start(&self) -> bool {
-        self.members.len() >= 2 && self.members.iter().all(|m| m.ready)
+        !self.members.is_empty()
+            && (self.kind == Kind::Authoritative || self.members.len() >= 2)
+            && self.members.iter().all(|m| m.ready)
     }
     /// # Errors
     /// Rejects an externally constructed empty or oversized view.
@@ -121,6 +126,15 @@ impl View {
 }
 #[derive(Serialize, Deserialize)]
 pub(crate) enum Frame {
+    Settings {
+        revision: u64,
+        settings: Settings,
+    },
+    RequestStart {
+        #[serde(deserialize_with = "manifest")]
+        manifest: Vec<u8>,
+    },
+    RequestReturn,
     Hello {
         endpoint: Endpoint,
         selection: PlayerSelection,
@@ -150,7 +164,7 @@ fn manifest<'de, D: serde::Deserializer<'de>>(d: D) -> std::result::Result<Vec<u
         .map(|v| v.0)
 }
 enum Role {
-    Host(host::Host),
+    Host(Box<host::Host>),
     Guest(Box<guest::Guest>),
 }
 pub struct Lobby {
@@ -214,25 +228,60 @@ impl Lobby {
     ) -> Result<Self> {
         settings.validate(1)?;
         selection.validate().map_err(|_| Error::InvalidManifest)?;
-        let socket = UdpSocket::bind(bind)?;
-        let address = socket.local_addr()?;
         let local = crate::identity::new_nonce()?;
-        Ok(Self {
-            socket: Some(socket),
-            role: Role::Host(host::Host::new(address, kind, settings, local, selection)?),
-            local,
-            host: address,
+        crate::control::bind_host(bind, move |socket| {
+            let address = socket.local_addr()?;
+            Ok(Self {
+                socket: Some(socket),
+                role: Role::Host(Box::new(host::Host::new(
+                    address,
+                    kind,
+                    settings.clone(),
+                    local,
+                    selection.clone(),
+                )?)),
+                local,
+                host: address,
+            })
         })
+    }
+
+    /// A dedicated room has no local player; its creator owns the controls.
+    /// # Errors
+    /// Reports unavailable TCP/UDP endpoints or invalid room settings.
+    pub fn dedicated(bind: SocketAddr, settings: Settings, owner: u64) -> Result<Self> {
+        settings.validate(0)?;
+        crate::control::bind_host(bind, move |socket| {
+            let host = socket.local_addr()?;
+            Ok(Self {
+                socket: Some(socket),
+                role: Role::Host(Box::new(host::Host::dedicated(
+                    host,
+                    settings.clone(),
+                    owner,
+                )?)),
+                local: owner,
+                host,
+            })
+        })
+    }
+    /// # Errors
+    /// Reports invalid choices or unavailable setup endpoints.
+    pub fn join_as(host: SocketAddr, selection: PlayerSelection, local: u64) -> Result<Self> {
+        Self::join_inner(host, selection, local)
     }
     /// # Errors
     /// Reports invalid choices, endpoint or connection worker creation failures.
     pub fn join(host: SocketAddr, selection: PlayerSelection) -> Result<Self> {
+        Self::join_inner(host, selection, crate::identity::new_nonce()?)
+    }
+    fn join_inner(host: SocketAddr, selection: PlayerSelection, local: u64) -> Result<Self> {
         if !crate::config::reachable(host) {
             return Err(Error::Setup("invalid lobby address"));
         }
         selection.validate().map_err(|_| Error::InvalidManifest)?;
         let socket = UdpSocket::bind(crate::config::unspecified(host))?;
-        let local = crate::identity::new_nonce()?;
+
         let endpoint = Endpoint {
             address: socket.local_addr()?,
             nonce: local,
@@ -245,12 +294,16 @@ impl Lobby {
         })
     }
     #[must_use]
+    pub fn host_addr(&self) -> SocketAddr {
+        self.host
+    }
+    #[must_use]
     pub fn local_id(&self) -> u64 {
         self.local
     }
     #[must_use]
     pub fn is_host(&self) -> bool {
-        matches!(self.role, Role::Host(_))
+        self.view().is_some_and(|view| view.owner == self.local)
     }
     #[must_use]
     pub fn view(&self) -> Option<&View> {
@@ -282,7 +335,7 @@ impl Lobby {
     pub fn settings(&mut self, settings: Settings) -> Result<()> {
         match &mut self.role {
             Role::Host(h) => h.settings(settings),
-            Role::Guest(_) => Err(Error::MatchChanged),
+            Role::Guest(g) => g.settings(settings),
         }
     }
     /// Upload one validated custom car to the host before declaring readiness.
@@ -303,7 +356,7 @@ impl Lobby {
     pub fn shared_cars(&self) -> std::collections::BTreeMap<String, String> {
         match &self.role {
             Role::Host(host) => host.assets.clone(),
-            Role::Guest(_) => std::collections::BTreeMap::default(),
+            Role::Guest(g) => g.shared_cars(),
         }
     }
     /// # Errors
@@ -311,7 +364,7 @@ impl Lobby {
     pub fn start(&mut self, manifest: Vec<u8>) -> Result<()> {
         match &mut self.role {
             Role::Host(h) => h.start(manifest),
-            Role::Guest(_) => Err(Error::MatchChanged),
+            Role::Guest(g) => g.start(manifest),
         }
     }
     /// # Errors
@@ -328,9 +381,7 @@ impl Lobby {
     pub fn return_to_lobby(&mut self) -> Result<()> {
         match &mut self.role {
             Role::Host(host) => host.return_to_lobby(),
-            Role::Guest(_) => Err(Error::Setup(
-                "only the host can return the group to the lobby",
-            )),
+            Role::Guest(g) => g.return_to_lobby(),
         }
     }
     #[must_use]
@@ -348,7 +399,7 @@ impl Lobby {
         if !self.returning() || self.socket.is_some() {
             return Err(Error::MatchChanged);
         }
-        let socket = UdpSocket::bind(if self.is_host() {
+        let socket = UdpSocket::bind(if matches!(self.role, Role::Host(_)) {
             self.host
         } else {
             crate::config::unspecified(self.host)
@@ -371,6 +422,32 @@ impl Lobby {
         match &mut self.role {
             Role::Host(h) => h.poll(now),
             Role::Guest(g) => g.poll(now),
+        }
+    }
+    /// Number of currently connected room participants, independent of the frozen roster.
+    #[must_use]
+    pub fn connected_players(&self) -> usize {
+        match &self.role {
+            Role::Host(h) => h.connected_players(),
+            Role::Guest(g) => g.view.as_ref().map_or(0, |v| v.members.len()),
+        }
+    }
+    /// Consume a creator's start request on a dedicated room server.
+    pub fn take_start_request(&mut self) -> Option<Vec<u8>> {
+        match &mut self.role {
+            Role::Host(h) => h.start_request.take(),
+            Role::Guest(_) => None,
+        }
+    }
+    /// # Errors
+    /// Releases the dedicated room's reserved UDP socket to its authority.
+    pub fn take_authority_socket(&mut self) -> Result<UdpSocket> {
+        self.socket.take().ok_or(Error::MatchChanged)
+    }
+    /// Mark a dedicated room committed after every client acknowledged its manifest.
+    pub fn accept_dedicated_commit(&mut self) {
+        if let Role::Host(h) = &mut self.role {
+            h.take_commit();
         }
     }
     /// # Errors

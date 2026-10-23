@@ -9,6 +9,7 @@ pub mod identity;
 pub mod lobby;
 mod peer;
 pub mod protocol;
+pub mod rooms;
 pub mod server;
 
 mod authority;
@@ -43,6 +44,10 @@ pub enum Error {
     InvalidPeerSlot,
     #[error("invalid casual match configuration: {0}")]
     InvalidCasual(&'static str),
+    #[error(
+        "no response from server {0} for 15 seconds; check that nfm-server is running and its UDP port is reachable"
+    )]
+    ServerTimeout(std::net::SocketAddr),
     #[error("session setup failed: {0}")]
     Setup(&'static str),
     #[error("GGRS message exceeds the transport budget")]

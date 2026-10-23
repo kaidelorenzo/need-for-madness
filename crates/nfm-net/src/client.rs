@@ -31,6 +31,9 @@ pub struct Client {
     server_ready: bool,
     peers: Vec<Option<RemotePeer>>,
     last_hello: Option<Instant>,
+    join_started: Option<Instant>,
+    last_server_response: Option<Instant>,
+    waiting: Option<(u16, nfm_sim::roster::PlayerCount)>,
     last_query: Option<Instant>,
     stats: RoutingStats,
     definition: Option<Arc<RaceDefinition>>,
@@ -71,6 +74,9 @@ impl Client {
             server_ready: false,
             peers: Vec::new(),
             last_hello: None,
+            join_started: None,
+            last_server_response: None,
+            waiting: None,
             last_query: None,
             stats: RoutingStats::default(),
             definition: None,
@@ -85,6 +91,10 @@ impl Client {
             manifest: None,
             selection,
         })
+    }
+    #[must_use]
+    pub fn waiting(&self) -> Option<(u16, nfm_sim::roster::PlayerCount)> {
+        self.waiting
     }
     #[must_use]
     pub fn manifest(&self) -> Option<&[u8]> {
@@ -166,6 +176,7 @@ impl Client {
     /// # Errors
     /// Reports the same transport and validation failures as `poll`.
     pub fn poll_at(&mut self, now: Instant) -> Result<()> {
+        let started = *self.join_started.get_or_insert(now);
         if !self.server_ready && elapsed(self.last_hello, now) {
             self.send(
                 &Packet::Join {
@@ -192,6 +203,12 @@ impl Client {
                 _ if address == self.server => self.receive_server(&packet, now)?,
                 _ => {}
             }
+        }
+        if self.definition.is_none()
+            && now.saturating_duration_since(self.last_server_response.unwrap_or(started))
+                >= Duration::from_secs(15)
+        {
+            return Err(Error::ServerTimeout(self.server));
         }
         if let (Some(session), Some(download)) = (self.session_id, &mut self.manifest) {
             let requests = download.requests(now);
@@ -224,6 +241,17 @@ impl Client {
     }
     fn receive_server(&mut self, packet: &Packet, now: Instant) -> Result<()> {
         match *packet {
+            Packet::Waiting {
+                nonce,
+                joined,
+                players,
+            } if nonce == self.nonce && self.config.is_none() => {
+                if joined == 0 || usize::from(joined) > players.get() {
+                    return Err(Error::InvalidManifest);
+                }
+                self.waiting = Some((joined, players));
+                self.last_server_response = Some(now);
+            }
             Packet::Welcome {
                 session,
                 nonce,
@@ -233,6 +261,8 @@ impl Client {
                 content,
             } if nonce == self.nonce => {
                 self.welcome(session, player, config, started, content)?;
+                self.waiting = None;
+                self.last_server_response = Some(now);
             }
             Packet::ManifestPart {
                 session,
@@ -243,6 +273,7 @@ impl Client {
             } if self.session_id == Some(session) && nonce == self.nonce => {
                 if let Some(download) = &mut self.manifest {
                     download.receive(part, parts, payload)?;
+                    self.last_server_response = Some(now);
                 }
             }
             Packet::PeerInfo {
@@ -521,4 +552,58 @@ impl Client {
 }
 fn elapsed(time: Option<Instant>, now: Instant) -> bool {
     time.is_none_or(|last| now.saturating_duration_since(last) >= Duration::from_millis(250))
+}
+
+#[cfg(test)]
+mod tests {
+    use super::*;
+    #[test]
+    fn an_unresponsive_server_times_out_without_sleeping() {
+        let socket = UdpSocket::bind("127.0.0.1:0").unwrap();
+        let address = socket.local_addr().unwrap();
+        let mut client =
+            Client::join(address, 17, nfm_sim::player::PlayerSelection::default()).unwrap();
+        let start = Instant::now();
+        client.poll_at(start).unwrap();
+        client.poll_at(start + Duration::from_secs(14)).unwrap();
+        assert!(
+            matches!(client.poll_at(start + Duration::from_secs(15)), Err(Error::ServerTimeout(server)) if server == address)
+        );
+    }
+    #[test]
+    fn a_live_server_reports_waiting_players_and_keeps_setup_alive() {
+        let mut server = crate::server::Server::bind(
+            "127.0.0.1:0".parse().unwrap(),
+            39,
+            MatchConfig {
+                players: nfm_sim::roster::PlayerCount::new(2).unwrap(),
+                ..Default::default()
+            },
+        )
+        .unwrap();
+        let mut client = Client::join(
+            server.local_addr().unwrap(),
+            17,
+            nfm_sim::player::PlayerSelection::default(),
+        )
+        .unwrap();
+        let start = Instant::now();
+        for seconds in [0, 5, 10, 15, 20, 25, 30] {
+            let now = start + Duration::from_secs(seconds);
+            client.poll_at(now).unwrap();
+            server.poll(now).unwrap();
+            client.poll_at(now).unwrap();
+            assert_eq!(
+                client
+                    .waiting()
+                    .map(|(joined, players)| (joined, players.get())),
+                Some((1, 2))
+            );
+        }
+        // A previously responding server must also time out if it stops answering.
+        assert!(matches!(
+            client.poll_at(start + Duration::from_secs(45)),
+            Err(Error::ServerTimeout(_))
+        ));
+    }
 }

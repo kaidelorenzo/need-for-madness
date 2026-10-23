@@ -525,7 +525,7 @@ mod tests {
         assert!(!app.world().contains_resource::<Race>());
     }
     #[test]
-    fn remote_launch_has_no_placeholder_selection_or_agreed_settings() {
+    fn committed_authority_join_has_no_placeholder_selection_or_agreed_settings() {
         let socket = std::net::UdpSocket::bind("127.0.0.1:0").unwrap();
         let source = format!(
             "[race]\nstage='missing.txt'\ncars=[]\nbots=65535\n[client]\nconnect='{}'",
@@ -536,6 +536,11 @@ mod tests {
                 .unwrap()
                 .into_game()
                 .unwrap();
+        let LaunchMode::ServerBrowser { server } = launch else {
+            panic!("directory launch");
+        };
+        // The browser supplies this handoff only after a room commits its roster.
+        let launch = LaunchMode::AuthoritativeJoin { server };
         let mut app = App::new();
         app.add_plugins(ContentSourcesPlugin::for_launch(&launch, local.assets.clone()).unwrap())
             .add_plugins((
@@ -1001,20 +1006,19 @@ mod tests {
         }
     }
     #[test]
-    fn failed_assets_exit_without_starting_a_simulation() {
+    fn failed_assets_show_an_error_without_starting_a_simulation_or_exiting() {
         let mut app = app(RaceOptions {
             stage: "255".into(),
             ..default()
         });
-        let mut cursor = bevy::ecs::message::MessageCursor::<AppExit>::default();
         wait_for(&mut app, |world| {
-            !world.resource::<Messages<AppExit>>().is_empty()
+            world
+                .resource::<bevy::prelude::State<crate::race::RacePhase>>()
+                .get()
+                == &crate::race::RacePhase::Failed
         });
         assert!(!app.world().contains_resource::<Race>());
-        assert!(
-            cursor
-                .read(app.world().resource::<Messages<AppExit>>())
-                .any(|exit| matches!(exit, AppExit::Error(_)))
-        );
+        assert_eq!(app.world().resource::<Messages<AppExit>>().len(), 0);
+        assert_ne!(app.world().resource::<crate::race::StartupStatus>().0, "");
     }
 }

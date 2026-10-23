@@ -9,6 +9,7 @@ pub(super) struct Guest {
     selection: PlayerSelection,
     pub view: Option<View>,
     pending: Option<(PlayerSelection, bool, u64)>,
+    settings_pending: Option<(u64, super::Settings)>,
     commit: Option<(View, Vec<u8>)>,
     heard: Instant,
     sent: Instant,
@@ -16,6 +17,8 @@ pub(super) struct Guest {
     pub returning: bool,
     assets: std::collections::BTreeMap<String, String>,
     shared: std::collections::BTreeSet<String>,
+    received_assets: std::collections::BTreeMap<String, String>,
+    requests: std::collections::VecDeque<Frame>,
 }
 impl Guest {
     pub fn new(host: SocketAddr, endpoint: Endpoint, selection: PlayerSelection) -> Result<Self> {
@@ -26,6 +29,7 @@ impl Guest {
             selection,
             view: None,
             pending: None,
+            settings_pending: None,
             commit: None,
             heard: Instant::now(),
             sent: Instant::now(),
@@ -33,6 +37,8 @@ impl Guest {
             returning: false,
             assets: std::collections::BTreeMap::default(),
             shared: std::collections::BTreeSet::default(),
+            received_assets: std::collections::BTreeMap::default(),
+            requests: std::collections::VecDeque::new(),
         })
     }
     pub fn resume(&mut self, endpoint: Endpoint) -> Result<()> {
@@ -40,6 +46,7 @@ impl Guest {
         self.consumed = false;
         self.commit = None;
         self.pending = None;
+        self.settings_pending = None;
         self.returning = false;
         self.heard = Instant::now();
         self.sent = self.heard;
@@ -54,6 +61,7 @@ impl Guest {
             return Err(Error::MatchChanged);
         }
         if self.shared.insert(key.clone()) {
+            self.received_assets.insert(key.clone(), source.clone());
             self.assets.insert(key, source);
         }
         Ok(())
@@ -69,7 +77,51 @@ impl Guest {
         self.pending = Some((selection, ready, view.generation));
         Ok(())
     }
-    pub fn poll(&mut self, now: Instant) -> Result<()> {
+    fn owner_request(&mut self, frame: Frame) -> Result<()> {
+        if !self
+            .view
+            .as_ref()
+            .is_some_and(|v| v.kind == Kind::Authoritative && v.owner == self.endpoint.nonce)
+            || self.requests.len() >= 16
+        {
+            return Err(Error::MatchChanged);
+        }
+        self.requests.push_back(frame);
+        Ok(())
+    }
+    pub fn settings(&mut self, settings: super::Settings) -> Result<()> {
+        let view = self.view.as_ref().ok_or(Error::MatchChanged)?;
+        settings.validate(view.members.len())?;
+        let revision = self
+            .settings_pending
+            .as_ref()
+            .map_or(view.settings_revision, |(r, _)| *r)
+            + 1;
+        self.owner_request(Frame::Settings {
+            revision,
+            settings: settings.clone(),
+        })?;
+        self.settings_pending = Some((revision, settings.clone()));
+        let view = self.view.as_mut().ok_or(Error::MatchChanged)?;
+        view.settings = settings;
+        for member in &mut view.members {
+            member.ready = false;
+        }
+        Ok(())
+    }
+    pub fn start(&mut self, manifest: Vec<u8>) -> Result<()> {
+        if self.settings_pending.is_some() {
+            return Err(Error::Setup("wait for room settings to be acknowledged"));
+        }
+        self.owner_request(Frame::RequestStart { manifest })
+    }
+    pub fn return_to_lobby(&mut self) -> Result<()> {
+        self.owner_request(Frame::RequestReturn)
+    }
+    pub fn shared_cars(&self) -> std::collections::BTreeMap<String, String> {
+        self.received_assets.clone()
+    }
+    fn finish_connecting(&mut self) -> Result<()> {
         if self
             .connecting
             .as_ref()
@@ -87,6 +139,10 @@ impl Guest {
             })?;
             self.channel = Some(channel);
         }
+        Ok(())
+    }
+    pub fn poll(&mut self, now: Instant) -> Result<()> {
+        self.finish_connecting()?;
         let Some(channel) = &mut self.channel else {
             return Ok(());
         };
@@ -97,8 +153,28 @@ impl Guest {
         }
         for frame in frames {
             match frame {
-                Frame::View(view) if self.commit.is_none() => {
+                Frame::Asset { key, source } if self.commit.is_none() => {
+                    if super::shared_car_key(&source)? != key {
+                        return Err(Error::InvalidManifest);
+                    }
+                    if self.received_assets.len() >= 256 && !self.received_assets.contains_key(&key)
+                    {
+                        return Err(Error::InvalidManifest);
+                    }
+                    self.received_assets.insert(key, source);
+                }
+                Frame::View(mut view) if self.commit.is_none() => {
                     view.validate(self.endpoint.nonce)?;
+                    if let Some((revision, settings)) = &self.settings_pending {
+                        if view.settings_revision < *revision {
+                            view.settings = settings.clone();
+                        } else {
+                            self.settings_pending = None;
+                            if let Some((_, _, generation)) = &mut self.pending {
+                                *generation = view.generation;
+                            }
+                        }
+                    }
                     self.view = Some(view);
                 }
                 Frame::Start { view, manifest } if self.commit.is_none() => {
@@ -127,11 +203,19 @@ impl Guest {
         if channel.closed || now.saturating_duration_since(self.heard) > Duration::from_secs(15) {
             return Err(Error::Setup("lobby host disconnected or timed out"));
         }
+        if channel.flushed()
+            && let Some(request) = self.requests.pop_front()
+        {
+            channel.queue(&request)?;
+            self.sent = now;
+        }
         if channel.flushed() && self.commit.is_none() {
             if let Some((key, source)) = self.assets.pop_first() {
                 channel.queue(&Frame::Asset { key, source })?;
                 self.sent = now;
-            } else if let Some((selection, ready, generation)) = self.pending.take() {
+            } else if self.settings_pending.is_none()
+                && let Some((selection, ready, generation)) = self.pending.take()
+            {
                 channel.queue(&Frame::Change {
                     selection,
                     ready,
@@ -142,6 +226,10 @@ impl Guest {
                 channel.queue(&Frame::Heartbeat)?;
                 self.sent = now;
             }
+        }
+        if channel.flushed() && now.saturating_duration_since(self.sent) >= Duration::from_secs(2) {
+            channel.queue(&Frame::Heartbeat)?;
+            self.sent = now;
         }
         channel.flush()
     }

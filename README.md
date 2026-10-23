@@ -25,8 +25,8 @@ missing or invalid file is an error; it does not silently fall back to defaults.
 Both binaries accept the same file format: `[race]` contains simulation settings,
 `[player]` chooses your nickname, car and paint, `[client]` selects offline play
 or an online connection, and `[server]` configures
-the authority. In authoritative online play, the server chooses the race; in
-casual P2P, the host player chooses it. Joining players receive the settings
+the authority. In server-authoritative play, the room creator chooses the race and the server
+validates and runs it; in casual P2P, the host player chooses it. Joining players receive the settings
 automatically after submitting their own player choices, and keep their local
 display, audio, and asset-directory preferences.
 Offline play and casual hosts use local race settings. Omitted settings use defaults; unknown fields are errors. Online clients
@@ -40,10 +40,9 @@ or **Server** to connect to a separately running `nfm-server`. Use Up/Down and
 Enter (D-pad and bottom face button on a controller). The address field accepts
 an IP and optional port; **Connect** is enabled only for valid addresses.
 Peer-to-peer defaults to port 7000; **Host** opens the lobby directly on that port.
-Server connections default to port 3456. On the server connection screen,
-**Select car** lets you choose your car, paint and nickname before connecting.
-The server chooses the race settings in its configuration and starts once its
-configured human roster has joined. The graphical game never starts a server.
+Server connections default to port 3456. After connecting, choose **Host a room** or **Join room**. The room creator chooses
+the track, bots, rules and start; every player chooses their car, paint and nickname.
+The separate server runs each room's authority. The graphical game never starts a server.
 See [Multiplayer](#multiplayer) for the separate server command.
 
 Lobbies reuse the existing track preview and animated car-selection camera.
@@ -65,7 +64,7 @@ readiness.
 
 Peer-to-peer hosts need a reachable TCP/UDP port, with UDP connectivity
 between every pair of players. Dedicated server mode requires reaching the server
-on its configured UDP port. Sharing peer IPs does not provide automatic NAT
+on its directory TCP port and the room's TCP/UDP port. Sharing peer IPs does not provide automatic NAT
 traversal or a relay.
 LANs, routed networks and VPNs are the straightforward casual setup. Config-based
 launches remain available; existing configured headless servers use their direct
@@ -591,30 +590,44 @@ Install these with your distribution’s package manager before building.
 
 ## Multiplayer
 
-Choose the race on the server, then point each client at it. For example:
+Run a persistent server, then connect each graphical client:
 
 ```sh
 cargo run --locked -p nfm-server -- examples/races/multiplayer.toml
 cargo run --locked -p nfm-game -- examples/races/client.toml
 ```
 
-Run the client command once per human player. `server.players` counts human
-peers; `race.bots` adds cars without requiring additional clients. Bots run inside
-the simulation on every peer, and their decisions are recomputed on rollback.
-Clients only need a connection address:
+Clients can also use **Multiplayer → Server**, enter the IP/port, and press Connect.
+The server's room browser offers **Host a room** and **Join room**. Each room has its
+own roster, settings, readiness, content agreement and authority; multiple rooms
+can race independently. The room creator chooses the stage, bots, laps, simulation
+rate and capacity, then starts when everyone is ready. Server rooms can also start
+with one human and bots. Other players choose their car, paint and nickname.
+The creator can return their group to the room to select another race. Leaving an
+open room transfers ownership to another participant; a creator disconnect during
+a race returns the remaining group to its room. Empty rooms release their sockets
+and authority. The server keeps running when players leave.
+
+`[race]` supplies initial room defaults. `[server]` sets `bind`, default room
+`capacity` (seven), input routing and the acceptance window. `server.players` has
+been removed: capacity is a maximum, and actual readiness determines each roster.
+The directory uses TCP on the configured port (3456 by default). Each room uses
+one of the next 64 ports for TCP control and UDP gameplay; open those ports for
+Internet hosting (3457–3520 for the default server port). Binding to port zero in
+Rust tests allocates room ports dynamically.
+
+Clients only need the directory address, and config launches open the same room browser:
 
 ```toml
 [client]
 connect = "127.0.0.1:3456"
 ```
 
-After collecting each human’s `[player]` choices, the server sends finalized
-nicknames, stage, cars, paint, bots, AI profiles, seed, simulation frequency,
-laps, and repair rules before clients request any race assets. Client-side race
-selections are ignored; `race.assets` remains an optional local asset directory.
-One server car selection automatically expands to the roster; a list must match
-the full human-plus-AI roster. You can still give both binaries the same file,
-but clients do not need a copy of its race settings.
+The room creator shares finalized stage, bots, AI profiles, seed, frequency, laps,
+repair rules and custom content. The dedicated server validates the package and
+collects each participant's car, paint and nickname before publishing the final
+race manifest. Players don't need copies of another player's config. Bots run in
+every simulation and their decisions are recomputed on rollback.
 Peers acknowledge a BLAKE3 fingerprint of the decoded track, models, car roster,
 rules, grid, and seed before starting; mismatches stop startup with an error.
 Setup settings can include a bounded custom-content package; gameplay UDP carries

@@ -10,7 +10,7 @@ pub(super) use controls::update as handle_controls;
 pub(super) use controls::{PauseAction, PauseChoice, PausePage, RaceUi};
 use nfm_net::{connection::Connection, session::SessionView};
 use nfm_sim::race::{Simulation, Snapshot};
-pub(super) use startup::{RacePhase, RaceSettings};
+pub(super) use startup::{RacePhase, RaceSettings, StartupStatus};
 use std::{path::PathBuf, sync::Arc};
 #[derive(Resource, Default)]
 pub(super) struct LocalPlayer(pub nfm_sim::player::PlayerSelection);
@@ -335,6 +335,7 @@ fn cleanup(mut commands: Commands, mut time: ResMut<Time<Virtual>>) {
     commands.remove_resource::<Race>();
     commands.remove_resource::<RaceSettings>();
     commands.remove_resource::<startup::Startup>();
+    commands.remove_resource::<StartupStatus>();
     commands.remove_resource::<RaceAssets>();
     commands.remove_resource::<nfm_sim::race::Track>();
     commands.remove_resource::<SelectionPaths>();

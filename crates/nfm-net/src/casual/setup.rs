@@ -37,7 +37,9 @@ impl Setup {
         nonce: u64,
         selection: nfm_sim::player::PlayerSelection,
     ) -> Result<Self> {
-        Self::host_with_socket(UdpSocket::bind(bind)?, advertise, players, nonce, selection)
+        crate::control::bind_host(bind, move |socket| {
+            Self::host_with_socket(socket, advertise, players, nonce, selection.clone())
+        })
     }
     /// Retain an explicitly bound/forwarded UDP endpoint through setup and gameplay.
     /// # Errors

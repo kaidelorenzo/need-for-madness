@@ -761,137 +761,425 @@ fn join_connect_requires_a_valid_host_address() {
 }
 
 #[test]
-#[allow(clippy::too_many_lines)]
-fn server_menu_joins_a_separate_authority_with_player_owned_selections() {
-    use nfm_net::{config::MatchConfig, server::Server};
-    let humans = nfm_sim::roster::PlayerCount::new(2).unwrap();
-    let mut server = Server::bind(
-        "127.0.0.1:0".parse().unwrap(),
-        nfm_net::identity::new_nonce().unwrap(),
-        MatchConfig {
-            players: humans,
-            ..default()
-        },
-    )
-    .unwrap();
-    let address = server.local_addr().unwrap();
-    let options = nfm_content::RaceOptions {
-        stage: "3".into(),
-        bots: 2,
-        tick_hz: 21,
-        seed: 7281,
-        ..default()
-    };
-    let mut first = home_app();
-    let mut second = home_app();
-    for (index, app) in [&mut first, &mut second].into_iter().enumerate() {
+fn an_unavailable_server_shows_an_error_and_allows_retry_and_back() {
+    let reserved = std::net::UdpSocket::bind("127.0.0.1:0").unwrap();
+    let mut app = home_app();
+    app.world_mut()
+        .resource_mut::<network::NetworkMenu>()
+        .choice = network::Choice::Server;
+    open_mode(&mut app);
+    app.world_mut()
+        .resource_mut::<network::NetworkMenu>()
+        .address = reserved.local_addr().unwrap().to_string();
+    action(&mut app, Action::Confirm);
+    assert_eq!(*app.world().resource::<Page>(), Page::Rooms);
+    wait(&mut app, |w| {
+        w.resource::<network::NetworkMenu>().error.is_some()
+    });
+    assert_eq!(app.world().resource::<Messages<AppExit>>().len(), 0);
+    assert!(!app.world().contains_resource::<Race>());
+    activate(&mut app, navigation::Intent::Menu(Action::Confirm));
+    assert!(
+        app.world()
+            .resource::<network::NetworkMenu>()
+            .directory
+            .is_some()
+    );
+    action(&mut app, Action::Back);
+    assert_eq!(*app.world().resource::<Page>(), Page::Address);
+    assert!(
+        app.world()
+            .resource::<network::NetworkMenu>()
+            .directory
+            .is_none()
+    );
+}
+
+#[test]
+fn configured_server_connections_open_the_room_browser_once() {
+    let reserved = std::net::UdpSocket::bind("127.0.0.1:0").unwrap();
+    let mut config = crate::default_game_config();
+    config.client.connect = Some(reserved.local_addr().unwrap());
+    let mut app = app_with_config(config, true);
+    assert_eq!(*app.world().resource::<Page>(), Page::Rooms);
+    assert_eq!(
+        app.world().resource::<network::NetworkMenu>().choice,
+        network::Choice::Server
+    );
+    action(&mut app, Action::Back);
+    action(&mut app, Action::Back);
+    action(&mut app, Action::Back);
+    assert_eq!(*app.world().resource::<Page>(), Page::Home);
+}
+
+struct TestRoomServer {
+    address: std::net::SocketAddr,
+    stop: std::sync::Arc<std::sync::atomic::AtomicBool>,
+    thread: Option<std::thread::JoinHandle<()>>,
+}
+impl TestRoomServer {
+    fn new() -> Self {
+        use std::sync::{
+            Arc,
+            atomic::{AtomicBool, Ordering},
+        };
+        let mut service = nfm_server::Service::bind(
+            nfm_config::Server {
+                bind: "127.0.0.1:0".parse().unwrap(),
+                ..default()
+            },
+            nfm_content::RaceOptions::default(),
+        )
+        .unwrap();
+        let address = service.local_addr().unwrap();
+        let stop = Arc::new(AtomicBool::new(false));
+        let stopping = stop.clone();
+        let thread = std::thread::spawn(move || {
+            while !stopping.load(Ordering::Relaxed) {
+                service.poll().unwrap();
+                std::thread::sleep(Duration::from_millis(2));
+            }
+        });
+        Self {
+            address,
+            stop,
+            thread: Some(thread),
+        }
+    }
+    fn browse(&self, app: &mut App) {
         app.world_mut()
             .resource_mut::<network::NetworkMenu>()
             .choice = network::Choice::Server;
         open_mode(app);
-        assert_eq!(*app.world().resource::<Page>(), Page::Address);
         app.world_mut()
             .resource_mut::<network::NetworkMenu>()
-            .address = "127.0.0.1".into();
-        assert_eq!(
-            app.world()
-                .resource::<network::NetworkMenu>()
-                .join_address()
-                .unwrap()
-                .port(),
-            3456
-        );
-        action(app, Action::SelectCar);
-        assert_eq!(*app.world().resource::<Page>(), Page::Cars);
-        wait(app, ready);
-        action(app, Action::Next);
-        if index == 1 {
-            action(app, Action::Next);
-        }
-        action(app, Action::Paint);
-        action(app, Action::Nickname);
-        app.world_mut()
-            .resource_mut::<network::NetworkMenu>()
-            .nickname = format!("Driver {index}");
+            .address = self.address.to_string();
         action(app, Action::Confirm);
-        action(app, Action::Confirm);
-        assert_eq!(*app.world().resource::<Page>(), Page::Address);
-        assert_eq!(
-            app.world().resource::<network::NetworkMenu>().address,
-            "127.0.0.1"
-        );
-        app.world_mut()
-            .resource_mut::<network::NetworkMenu>()
-            .address = address.to_string();
-        action(app, Action::Confirm);
-        assert!(matches!(app.world().resource::<RacePlugin>().launch,
-            nfm_config::LaunchMode::AuthoritativeJoin { server } if server == address));
-        assert!(
-            app.world()
-                .resource::<network::NetworkMenu>()
-                .lobby
-                .is_none()
-        );
-        assert!(!app.world().contains_resource::<network::Session>());
+        wait(app, |w| {
+            w.resource::<network::NetworkMenu>()
+                .directory
+                .as_ref()
+                .is_some_and(nfm_net::rooms::Client::connected)
+        });
     }
+}
+impl Drop for TestRoomServer {
+    fn drop(&mut self) {
+        self.stop.store(true, std::sync::atomic::Ordering::Relaxed);
+        self.thread.take().unwrap().join().unwrap();
+    }
+}
+
+#[track_caller]
+fn server_wait(
+    service: &mut nfm_server::Service,
+    apps: &mut [&mut App],
+    ready: impl Fn(&[&mut App]) -> bool,
+) {
     let deadline = Instant::now() + Duration::from_secs(30);
     loop {
-        server.poll(Instant::now()).unwrap();
-        if let Some(selections) = server.selections() {
-            assert_eq!(selections.len(), 2);
-            for selection in &selections {
-                let index = usize::from(selection.nickname.as_deref() == Some("Driver 1"));
-                assert_eq!(selection.car.as_deref(), Some(CAR_NAMES[index + 1]));
-                assert!(selection.paint.is_some());
-            }
-            let selected = options.with_players(&selections).unwrap();
-            let definition = selected.load(humans).unwrap();
-            let manifest = nfm_content::manifest::Manifest::pack(&selected, humans, None)
-                .unwrap()
-                .encode()
-                .unwrap();
-            server
-                .publish_content((*definition).clone(), manifest)
-                .unwrap();
+        service.poll().unwrap();
+        for app in apps.iter_mut() {
+            app.update();
         }
-        first.update();
-        second.update();
-        if [&first, &second].iter().all(|a| {
-            a.world()
-                .get_resource::<Race>()
-                .is_some_and(|r| r.mode.ready())
-        }) {
+        if ready(apps) {
             break;
         }
         assert!(
             Instant::now() < deadline,
-            "server connection did not become ready"
+            "server room operation timed out: {:?}",
+            apps.iter()
+                .map(|a| (
+                    a.world().get_resource::<Page>().copied(),
+                    *a.world().resource::<State<RacePhase>>().get(),
+                    room_view(a).map(|v| (
+                        v.owner,
+                        v.members
+                            .iter()
+                            .map(|m| (m.id, m.ready))
+                            .collect::<Vec<_>>()
+                    )),
+                    a.world()
+                        .get_resource::<Race>()
+                        .and_then(|r| r.error.as_deref())
+                ))
+                .collect::<Vec<_>>()
         );
         std::thread::sleep(Duration::from_millis(1));
     }
+}
+fn room_view(app: &App) -> Option<&nfm_net::lobby::View> {
+    app.world()
+        .get_resource::<network::NetworkMenu>()?
+        .lobby
+        .as_ref()?
+        .view()
+}
+#[test]
+#[allow(clippy::too_many_lines)]
+fn server_menu_browses_creates_and_joins_independent_rooms() {
+    let config = nfm_config::Server {
+        bind: "127.0.0.1:0".parse().unwrap(),
+        ..default()
+    };
+    let defaults = nfm_content::RaceOptions {
+        stage: "3".into(),
+        bots: 2,
+        tick_hz: 21,
+        ..default()
+    };
+    let mut service = nfm_server::Service::bind(config, defaults).unwrap();
+    let address = service.local_addr().unwrap();
+    let mut first = home_app();
+    let mut second = home_app();
+    let mut other = home_app();
+    for app in [&mut first, &mut second, &mut other] {
+        app.world_mut()
+            .resource_mut::<network::NetworkMenu>()
+            .choice = network::Choice::Server;
+        open_mode(app);
+        app.world_mut()
+            .resource_mut::<network::NetworkMenu>()
+            .address = address.to_string();
+        action(app, Action::Confirm);
+        assert_eq!(*app.world().resource::<Page>(), Page::Rooms);
+    }
+    server_wait(
+        &mut service,
+        &mut [&mut first, &mut second, &mut other],
+        |apps| {
+            apps.iter().all(|a| {
+                a.world()
+                    .resource::<network::NetworkMenu>()
+                    .directory
+                    .as_ref()
+                    .is_some_and(nfm_net::rooms::Client::connected)
+            })
+        },
+    );
+    action(&mut first, Action::CreateRoom);
+    server_wait(
+        &mut service,
+        &mut [&mut first, &mut second, &mut other],
+        |apps| room_view(apps[0]).is_some(),
+    );
+    let id = second
+        .world()
+        .resource::<network::NetworkMenu>()
+        .directory
+        .as_ref()
+        .unwrap()
+        .rooms[0]
+        .id;
+    action(&mut second, Action::JoinRoom(id));
+    action(&mut other, Action::CreateRoom);
+    server_wait(
+        &mut service,
+        &mut [&mut first, &mut second, &mut other],
+        |apps| {
+            room_view(apps[0]).is_some_and(|v| v.members.len() == 2)
+                && room_view(apps[1]).is_some_and(|v| v.members.len() == 2)
+                && room_view(apps[2]).is_some_and(|v| v.members.len() == 1)
+                && apps.iter().all(|a| ready(a.world()))
+        },
+    );
+    assert!(
+        first
+            .world()
+            .resource::<network::NetworkMenu>()
+            .lobby
+            .as_ref()
+            .unwrap()
+            .is_host()
+    );
+    assert!(
+        !second
+            .world()
+            .resource::<network::NetworkMenu>()
+            .lobby
+            .as_ref()
+            .unwrap()
+            .is_host()
+    );
+    assert!(
+        other
+            .world()
+            .resource::<network::NetworkMenu>()
+            .lobby
+            .as_ref()
+            .unwrap()
+            .is_host()
+    );
+    // A guest cannot change the creator's settings.
+    let settings = room_view(&second).unwrap().settings.clone();
+    assert!(
+        second
+            .world_mut()
+            .resource_mut::<network::NetworkMenu>()
+            .lobby
+            .as_mut()
+            .unwrap()
+            .settings(settings)
+            .is_err()
+    );
+    action(&mut second, Action::SelectCar);
+    wait(&mut second, ready);
+    action(&mut second, Action::Next);
+    action(&mut second, Action::Paint);
+    action(&mut second, Action::Back);
+    action(&mut other, Action::Next);
+    server_wait(
+        &mut service,
+        &mut [&mut first, &mut second, &mut other],
+        |apps| {
+            room_view(apps[0])
+                .is_some_and(|v| v.members[1].selection.car.as_deref() == Some(CAR_NAMES[1]))
+                && room_view(apps[2]).is_some_and(|v| v.settings.stage == 4)
+                && apps.iter().all(|a| ready(a.world()))
+        },
+    );
+    for app in [&mut first, &mut second, &mut other] {
+        action(app, Action::Ready);
+    }
+    server_wait(
+        &mut service,
+        &mut [&mut first, &mut second, &mut other],
+        |apps| {
+            apps.iter()
+                .all(|a| room_view(a).is_some_and(nfm_net::lobby::View::can_start))
+        },
+    );
+    action(&mut first, Action::Confirm);
+    action(&mut other, Action::Confirm);
+    server_wait(
+        &mut service,
+        &mut [&mut first, &mut second, &mut other],
+        |apps| {
+            apps.iter().all(|a| {
+                a.world()
+                    .get_resource::<Race>()
+                    .is_some_and(|r| r.mode.ready())
+            })
+        },
+    );
     let a = first.world().resource::<Race>();
     let b = second.world().resource::<Race>();
+    let c = other.world().resource::<Race>();
     assert_eq!(a.definition.fingerprint(), b.definition.fingerprint());
-    assert_eq!(a.definition.seed(), options.seed);
-    assert_eq!(a.definition.tick_hz(), 21);
+    assert_ne!(a.definition.fingerprint(), c.definition.fingerprint());
+    assert_eq!(a.definition.humans().get(), 2);
+    assert_eq!(c.definition.humans().get(), 1);
     assert_eq!(a.definition.bot_count(), 2);
+    assert_eq!(a.definition.tick_hz(), 21);
     assert_eq!(
         a.definition.track().name,
         nfm_content::Catalog::embedded().stage("3").unwrap().name
     );
-    assert_ne!(a.mode.player(), b.mode.player());
-    for app in [&mut first, &mut second] {
+    assert_eq!(
+        c.definition.track().name,
+        nfm_content::Catalog::embedded().stage("4").unwrap().name
+    );
+    let guest = b.mode.player().unwrap();
+    assert_eq!(
+        b.definition.cars()[guest].spec(),
+        nfm_sim::car::BUILTIN_SPECS[1]
+    );
+    assert_eq!(
+        b.definition
+            .paint(nfm_sim::race::PlayerId(u8::try_from(guest).unwrap()))
+            .primary,
+        Some([220, 55, 45])
+    );
+    // Group return closes only that room's authority, preserving membership and the other race.
+    first
+        .world_mut()
+        .resource_mut::<network::Session>()
+        .request_return();
+    server_wait(
+        &mut service,
+        &mut [&mut first, &mut second, &mut other],
+        |apps| {
+            apps[..2]
+                .iter()
+                .all(|a| a.world().get_resource::<Page>() == Some(&Page::Lobby))
+        },
+    );
+    assert!(other.world().contains_resource::<Race>());
+    server_wait(
+        &mut service,
+        &mut [&mut first, &mut second, &mut other],
+        |apps| {
+            apps[..2].iter().all(|a| {
+                room_view(a)
+                    .is_some_and(|v| v.members.len() == 2 && v.members.iter().all(|m| !m.ready))
+            })
+        },
+    );
+    // A creator leaving during the next race returns the remaining group and
+    // transfers the room controls without affecting the other room.
+    action(&mut first, Action::Ready);
+    action(&mut second, Action::Ready);
+    server_wait(
+        &mut service,
+        &mut [&mut first, &mut second, &mut other],
+        |apps| {
+            apps[..2].iter().all(|a| {
+                ready(a.world()) && room_view(a).is_some_and(nfm_net::lobby::View::can_start)
+            })
+        },
+    );
+    action(&mut first, Action::Confirm);
+    server_wait(
+        &mut service,
+        &mut [&mut first, &mut second, &mut other],
+        |apps| {
+            apps[..2].iter().all(|a| {
+                a.world()
+                    .get_resource::<Race>()
+                    .is_some_and(|r| r.mode.ready())
+            })
+        },
+    );
+    return_to_menu(&mut first);
+    server_wait(
+        &mut service,
+        &mut [&mut first, &mut second, &mut other],
+        |apps| {
+            room_view(apps[1]).is_some_and(|v| v.members.len() == 1)
+                && apps[1]
+                    .world()
+                    .resource::<network::NetworkMenu>()
+                    .lobby
+                    .as_ref()
+                    .is_some_and(nfm_net::lobby::Lobby::is_host)
+        },
+    );
+    assert!(other.world().contains_resource::<Race>());
+    action(&mut second, Action::Back);
+    assert_eq!(*second.world().resource::<Page>(), Page::Rooms);
+    server_wait(
+        &mut service,
+        &mut [&mut first, &mut second, &mut other],
+        |apps| {
+            apps[1]
+                .world()
+                .resource::<network::NetworkMenu>()
+                .directory
+                .as_ref()
+                .is_some_and(|d| d.rooms.len() == 1 && d.rooms[0].racing)
+        },
+    );
+    for app in [&mut first, &mut second, &mut other] {
         return_to_menu(app);
-        assert_eq!(*app.world().resource::<Page>(), Page::Home);
     }
-    // The separately owned authority remains bound after both clients leave.
-    assert!(std::net::UdpSocket::bind(address).is_err());
+    service.poll().unwrap();
+    assert!(std::net::TcpListener::bind(address).is_err());
 }
 
 #[test]
 #[allow(clippy::too_many_lines)]
-fn peer_lobbies_reach_real_network_races_with_builtin_and_custom_content() {
-    for custom in [false, true] {
+fn interactive_lobbies_share_content_and_return_in_both_modes() {
+    for (dedicated, custom) in [(false, false), (false, true), (true, true)] {
         let host_root = tempfile::tempdir().unwrap();
         let guest_root = tempfile::tempdir().unwrap();
         std::fs::create_dir(host_root.path().join("tracks")).unwrap();
@@ -933,32 +1221,71 @@ fn peer_lobbies_reach_real_network_races_with_builtin_and_custom_content() {
         };
         let mut host = make_app(host_root.path());
         let mut guest = make_app(guest_root.path());
-        host.world_mut()
-            .resource_mut::<network::NetworkMenu>()
-            .choice = network::Choice::HostCasual;
-        host.world_mut()
-            .resource_mut::<network::NetworkMenu>()
-            .address = "127.0.0.1:0".into();
-        open_mode(&mut host);
-        assert_eq!(*host.world().resource::<Page>(), Page::Lobby);
-        let address = host
-            .world()
-            .resource::<network::NetworkMenu>()
-            .lobby
-            .as_ref()
-            .unwrap()
-            .local_addr()
-            .unwrap();
-        guest
-            .world_mut()
-            .resource_mut::<network::NetworkMenu>()
-            .choice = network::Choice::JoinCasual;
-        open_mode(&mut guest);
-        guest
-            .world_mut()
-            .resource_mut::<network::NetworkMenu>()
-            .address = address.to_string();
-        action(&mut guest, Action::Confirm);
+        let server = dedicated.then(TestRoomServer::new);
+        let address = if let Some(server) = &server {
+            server.browse(&mut host);
+            action(&mut host, Action::CreateRoom);
+            wait(&mut host, |w| {
+                w.resource::<network::NetworkMenu>()
+                    .lobby
+                    .as_ref()
+                    .and_then(nfm_net::lobby::Lobby::view)
+                    .is_some()
+            });
+            server.browse(&mut guest);
+            wait(&mut guest, |w| {
+                !w.resource::<network::NetworkMenu>()
+                    .directory
+                    .as_ref()
+                    .unwrap()
+                    .rooms
+                    .is_empty()
+            });
+            let room = guest
+                .world()
+                .resource::<network::NetworkMenu>()
+                .directory
+                .as_ref()
+                .unwrap()
+                .rooms[0]
+                .id;
+            action(&mut guest, Action::JoinRoom(room));
+            host.world()
+                .resource::<network::NetworkMenu>()
+                .lobby
+                .as_ref()
+                .unwrap()
+                .local_addr()
+                .unwrap()
+        } else {
+            host.world_mut()
+                .resource_mut::<network::NetworkMenu>()
+                .choice = network::Choice::HostCasual;
+            host.world_mut()
+                .resource_mut::<network::NetworkMenu>()
+                .address = "127.0.0.1:0".into();
+            open_mode(&mut host);
+            assert_eq!(*host.world().resource::<Page>(), Page::Lobby);
+            let address = host
+                .world()
+                .resource::<network::NetworkMenu>()
+                .lobby
+                .as_ref()
+                .unwrap()
+                .local_addr()
+                .unwrap();
+            guest
+                .world_mut()
+                .resource_mut::<network::NetworkMenu>()
+                .choice = network::Choice::JoinCasual;
+            open_mode(&mut guest);
+            guest
+                .world_mut()
+                .resource_mut::<network::NetworkMenu>()
+                .address = address.to_string();
+            action(&mut guest, Action::Confirm);
+            address
+        };
         let deadline = Instant::now() + Duration::from_secs(30);
         loop {
             host.update();
@@ -2124,6 +2451,7 @@ fn lobby_view(app: &App) -> Option<nfm_net::lobby::View> {
 }
 
 fn edit_lobby_rate(host: &mut App, guest: &mut App) {
+    let guest_rate = guest.world().resource::<Defaults>().race.tick_hz;
     let rate = lobby_view(host).unwrap().settings.tick_hz;
     activate(host, navigation::Intent::Settings);
     activate(
@@ -2148,7 +2476,7 @@ fn edit_lobby_rate(host: &mut App, guest: &mut App) {
     assert_eq!(lobby_view(host).unwrap().settings.tick_hz, rate + 1);
     assert_eq!(
         guest.world().resource::<Defaults>().race.tick_hz,
-        rate,
+        guest_rate,
         "guest cannot change host rules or their own solo defaults here"
     );
 }

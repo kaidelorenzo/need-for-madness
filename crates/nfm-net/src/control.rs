@@ -5,6 +5,23 @@ use std::{
     io::{self, Read, Write},
     net::TcpStream,
 };
+/// UDP's ephemeral allocator does not reserve the same TCP port. Construct the
+/// TCP host while retaining UDP, retrying collisions only for automatic ports.
+pub(crate) fn bind_host<T>(
+    bind: std::net::SocketAddr,
+    mut create: impl FnMut(std::net::UdpSocket) -> Result<T>,
+) -> Result<T> {
+    for attempt in 0..16 {
+        let result = create(std::net::UdpSocket::bind(bind)?);
+        match result {
+            Err(Error::Io(ref error))
+                if bind.port() == 0 && error.kind() == io::ErrorKind::AddrInUse && attempt < 15 => {
+            }
+            result => return result,
+        }
+    }
+    unreachable!("last allocation attempt returns its result")
+}
 const MAX_FRAME: usize = MAX_MANIFEST_BYTES + 256 * 1024;
 const IO_BUDGET: usize = 64 * 1024;
 pub(crate) struct Channel<M, const TAG: u8> {

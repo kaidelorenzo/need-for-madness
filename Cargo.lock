@@ -3594,6 +3594,7 @@ dependencies = [
  "nfm-config",
  "nfm-content",
  "nfm-net",
+ "nfm-server",
  "nfm-sim",
  "rodio",
  "serde",

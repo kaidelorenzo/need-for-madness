@@ -85,6 +85,7 @@ pub(super) struct NetworkMenu {
     pub modal_parent: Page,
     pub error: Option<String>,
     pub lobby: Option<Lobby>,
+    pub directory: Option<nfm_net::rooms::Client>,
     pub launch: Option<Launch>,
     installed: bool,
     content_root: Option<std::path::PathBuf>,
@@ -93,6 +94,7 @@ pub(super) struct NetworkMenu {
 #[derive(Resource)]
 pub(crate) struct Session {
     lobby: Option<Lobby>,
+    server: Option<SocketAddr>,
     choice: Choice,
     content_root: Option<std::path::PathBuf>,
     library: super::library::Library,
@@ -129,6 +131,36 @@ impl NetworkMenu {
         }
     }
 
+    pub fn browse_server(&mut self) -> Result<(), Box<dyn std::error::Error>> {
+        self.directory = Some(nfm_net::rooms::Client::connect(self.join_address()?)?);
+        Ok(())
+    }
+    pub fn join_room(
+        &mut self,
+        id: u64,
+        selection: Selection,
+        player: &PlayerSelection,
+        library: &super::library::Library,
+    ) -> Result<(), Box<dyn std::error::Error>> {
+        let directory = self.directory.as_ref().ok_or("not connected to server")?;
+        let room = directory
+            .rooms
+            .iter()
+            .find(|r| r.id == id)
+            .ok_or("room no longer exists")?;
+        if room.racing || room.players >= room.capacity {
+            return Err("room is racing or full".into());
+        }
+        let (player, source) = library.network_player(selection, player)?;
+        let mut lobby = Lobby::join_as(room.address, player, directory.nonce)?;
+        if let Some(source) = source {
+            lobby.share_car(source)?;
+        }
+        self.content_root = Some(library.root.clone());
+        self.lobby = Some(lobby);
+        self.error = None;
+        Ok(())
+    }
     pub fn retain_session(
         &mut self,
         commands: &mut Commands,
@@ -138,6 +170,9 @@ impl NetworkMenu {
         if let Some(lobby) = self.lobby.take() {
             commands.insert_resource(Session {
                 lobby: Some(lobby),
+                server: (self.choice == Choice::Server)
+                    .then(|| self.join_address().ok())
+                    .flatten(),
                 choice: self.choice,
                 content_root: self.content_root.clone(),
                 library: library.clone(),
@@ -375,10 +410,37 @@ pub(super) fn poll(
     mut selection: ResMut<Selection>,
     mut actions: MessageWriter<Action>,
     mut page: ResMut<Page>,
-    status: Res<PreviewStatus>,
-    scene: Option<Res<Scene>>,
+    preview: (
+        Res<PreviewStatus>,
+        Option<Res<Scene>>,
+        Res<crate::race::LocalPlayer>,
+    ),
     mut library: ResMut<super::library::Library>,
 ) {
+    let (status, scene, player) = preview;
+    if let Some(directory) = network.directory.as_mut() {
+        match directory.poll() {
+            Ok(()) => {
+                if let Some(error) = directory.error.take() {
+                    network.error = Some(error);
+                }
+            }
+            Err(error) => {
+                network.error = Some(error.to_string());
+                network.directory = None;
+            }
+        }
+    }
+    let created = network
+        .directory
+        .as_mut()
+        .and_then(nfm_net::rooms::Client::take_created);
+    if let Some(room) = created {
+        match network.join_room(room.id, *selection, &player.0, &library) {
+            Ok(()) => *page = Page::Lobby,
+            Err(error) => network.error = Some(error.to_string()),
+        }
+    }
     if network.launch.is_some() {
         if !network.installed {
             let result = (|| -> Result<(), Box<dyn std::error::Error>> {
@@ -463,9 +525,12 @@ pub(super) fn launch(
     launch: Launch,
     commands: &mut Commands,
     plugin: &mut crate::race::RacePlugin,
-) -> Result<(), Box<dyn std::error::Error>> {
-    if launch.view.kind != Kind::Casual {
-        return Err("Interactive peer lobbies require casual networking".into());
+) {
+    if launch.view.kind == Kind::Authoritative {
+        plugin.launch = nfm_config::LaunchMode::AuthoritativeJoin {
+            server: launch.host,
+        };
+        return;
     }
     plugin.launch = nfm_config::LaunchMode::CasualJoin {
         host: launch.host,
@@ -473,7 +538,6 @@ pub(super) fn launch(
         advertise: None,
     };
     commands.insert_resource(PreparedCasual(Some(launch)));
-    Ok(())
 }
 
 /// Drop any unconsumed peer launch socket before another menu session.
@@ -533,6 +597,10 @@ pub(super) fn resume_session(
             browser.align(*selection);
             *network = NetworkMenu {
                 choice: session.choice,
+                directory: session
+                    .server
+                    .and_then(|address| nfm_net::rooms::Client::connect(address).ok()),
+                address: session.server.map_or_else(String::new, |s| s.to_string()),
                 content_root: session.content_root.clone(),
                 lobby: Some(lobby),
                 ..Default::default()

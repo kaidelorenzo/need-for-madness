@@ -21,7 +21,7 @@ fn main() -> Result<AppExit, Box<dyn std::error::Error>> {
         })
         .transpose()?
         .unwrap_or_else(default_game_config);
-    let show_menu = no_config || config.client.menu;
+    let show_menu = no_config || config.client.menu || config.client.connect.is_some();
     let nfm_config::GameConfig {
         mut launch,
         local,

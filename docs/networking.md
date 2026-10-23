@@ -71,18 +71,26 @@ nonces, content and the complete mesh before gameplay starts. This is the same
 simulation/runtime used by configured casual sessions, without another setup
 connection or a new gameplay transport.
 
-Server-authoritative play uses a separately running `nfm-server`. The game's
-**Multiplayer → Server** screen collects the server address and lets the player
-choose car, paint and nickname before joining through `Connection::authoritative`.
-There is no in-process authority or player-hosted authoritative lobby. The server
-owns race settings and the required human count; it publishes the finalized
-manifest once all selections arrive. Server connections use port 3456 by default,
-while peer lobbies use 7000. The dedicated server's current fixed-roster setup
-starts automatically; it does not expose the casual lobby's ready/edit/rejoin UI.
+Server-authoritative play uses a separately running, persistent `nfm-server`.
+`rooms::Directory` provides bounded TCP discovery: browsers receive room lists and
+can create a room, then join its `lobby::Lobby` control channel. Dedicated rooms
+have no server-owned car: `View::owner` identifies the creator independently of
+transport ownership. Only that player can edit settings, commit a start or request
+a group return. The server validates the creator's manifest and reserves that
+room's UDP socket for its existing `Server` authority. Each room has its own
+roster, manifest, socket and authority; one room returning cannot stop another.
+Each dedicated room owns a worker and sends bounded status snapshots to discovery,
+so parsing content for a new room cannot block another room's authority loop.
+Custom car uploads are shared with the creator for content packaging. Room control
+channels remain alive throughout racing. Empty/disconnected rooms release their
+resources, while the directory continues serving other rooms. The room browser
+uses the configured TCP port (3456 by default); rooms use the next 64 TCP/UDP
+ports. Clients joining via `[client].connect` enter the same menu flow. Server
+config `capacity` supplies the default maximum roster rather than a fixed count.
 
 TCP framing lives in `control`, shared with configured casual setup. Lobby and
 configured-setup channels have distinct magic tags and the common network version
-(49), bounded frames, per-poll I/O budgets and coalesced state updates. Heartbeats
+(53), bounded frames, per-poll I/O budgets and coalesced state updates. Heartbeats
 keep waiting rooms alive; an unresponsive established connection times out after
 15 seconds. Failed or disconnected guests are removed from open rooms; a host
 failure is shown locally so the player can leave and retry.

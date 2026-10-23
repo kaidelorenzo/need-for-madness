@@ -1,7 +1,7 @@
-# Server-owned race settings. Clients can use client.toml instead.
+# Server room defaults. Players create and join rooms after connecting.
 [race]
 stage = "1"
-cars = ["formula7", "king", "radicalone", "drmonster"]
+cars = ["formula7"]
 bots = 2
 seed = 42
 tick_hz = 60
@@ -11,6 +11,6 @@ connect = "127.0.0.1:3456"
 
 [server]
 bind = "127.0.0.1:3456"
-players = 2
+capacity = 7
 route = "relay"
 input_window_ms = 150

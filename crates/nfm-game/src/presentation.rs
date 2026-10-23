@@ -18,6 +18,7 @@ mod navigation;
 mod pause;
 mod power;
 mod standings;
+mod startup;
 pub(super) use navigation::NavigationSettings;
 mod effects;
 mod network;
@@ -97,6 +98,7 @@ impl Plugin for PresentationPlugin {
         app.init_resource::<RenderingSettings>();
         app.init_resource::<crate::race::RaceUi>();
         announcements::install(app);
+        startup::install(app);
         app.add_systems(Startup, initialize_camera);
         app.add_systems(
             OnEnter(crate::race::RacePhase::Menu),

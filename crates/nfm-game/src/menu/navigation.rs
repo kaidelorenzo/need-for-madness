@@ -7,7 +7,7 @@ use super::{
 };
 use bevy::{
     input_focus::{
-        FocusCause, InputFocus, InputFocusPlugin,
+        FocusCause, FocusGained, InputFocus, InputFocusPlugin,
         directional_navigation::{DirectionalNavigationMap, DirectionalNavigationPlugin},
         tab_navigation::TabIndex,
     },
@@ -15,7 +15,7 @@ use bevy::{
     picking::hover::Hovered,
     prelude::*,
     ui::{InteractionDisabled, Pressed},
-    ui_widgets::{Activate, Button, ButtonPlugin},
+    ui_widgets::{Activate, Button, ButtonPlugin, ScrollArea, ScrollAreaPlugin, ScrollIntoView},
 };
 use std::collections::{HashMap, HashSet};
 
@@ -85,6 +85,14 @@ pub(super) fn install(app: &mut App) {
     if !app.is_plugin_added::<ButtonPlugin>() {
         app.add_plugins(ButtonPlugin);
     }
+    if !app.is_plugin_added::<ScrollAreaPlugin>() {
+        app.add_plugins(ScrollAreaPlugin);
+    }
+    app.add_observer(|event: On<FocusGained>, mut commands: Commands| {
+        commands.trigger(ScrollIntoView {
+            entity: event.entity,
+        });
+    });
     app.add_plugins(DirectionalNavigationPlugin)
         .init_resource::<Layout>()
         .add_message::<Press>()
@@ -110,6 +118,7 @@ pub(super) fn install(app: &mut App) {
 fn spawn(mut commands: Commands) {
     commands.spawn((
         Root,
+        ScrollArea,
         crate::presentation::AuxiliaryHud,
         GlobalZIndex(80),
         Node {
@@ -121,6 +130,7 @@ fn spawn(mut commands: Commands) {
             width: px(340),
             flex_direction: FlexDirection::Column,
             row_gap: px(4),
+            overflow: Overflow::scroll_y(),
             ..default()
         },
     ));
@@ -191,6 +201,9 @@ impl Context<'_> {
                 specs.push(back);
             }
             return specs;
+        }
+        if *page == Page::Rooms {
+            return room_specs(network);
         }
         if page.accepts_text() {
             return text_specs(*page, network);
@@ -371,6 +384,40 @@ impl Context<'_> {
     }
 }
 
+fn room_specs(network: &NetworkMenu) -> Vec<Spec> {
+    let connected = network
+        .directory
+        .as_ref()
+        .is_some_and(nfm_net::rooms::Client::connected);
+    let mut host = Spec::new("Host a room", Intent::Menu(Action::CreateRoom));
+    host.enabled = connected
+        && !network
+            .directory
+            .as_ref()
+            .is_some_and(nfm_net::rooms::Client::creating);
+    let mut specs = vec![host];
+    if let Some(directory) = &network.directory {
+        for room in &directory.rooms {
+            let mut join = Spec::new(
+                format!(
+                    "Join room {} ({}/{}){}",
+                    room.id,
+                    room.players,
+                    room.capacity,
+                    if room.racing { " - racing" } else { "" }
+                ),
+                Intent::Menu(Action::JoinRoom(room.id)),
+            );
+            join.enabled = !room.racing && room.players < room.capacity;
+            specs.push(join);
+        }
+    } else {
+        specs.push(Spec::new("Retry connection", Intent::Menu(Action::Confirm)));
+    }
+    specs.push(Spec::back("Back", Intent::Menu(Action::Back)));
+    specs
+}
+
 fn text_specs(page: Page, network: &NetworkMenu) -> Vec<Spec> {
     let joining = page == Page::Address;
     let entry = if joining {
@@ -469,6 +516,7 @@ fn sync(
                 Hovered::default(),
                 Node {
                     min_height: px(28),
+                    flex_shrink: 0.0,
                     padding: UiRect::axes(px(12), px(4)),
                     align_items: AlignItems::Center,
                     border: UiRect::all(px(if entry { 1.0 } else { 0.0 })),

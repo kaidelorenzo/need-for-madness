@@ -152,7 +152,7 @@ impl Default for Music {
 #[serde(default, deny_unknown_fields)]
 pub struct Server {
     pub bind: SocketAddr,
-    pub players: PlayerCount,
+    pub capacity: PlayerCount,
     pub route: Routing,
     pub input_window_ms: nfm_net::config::InputWindow,
 }
@@ -160,7 +160,7 @@ impl Default for Server {
     fn default() -> Self {
         Self {
             bind: SocketAddr::from(([127, 0, 0, 1], 3456)),
-            players: PlayerCount::default(),
+            capacity: PlayerCount::new(7).expect("valid default room capacity"),
             route: Routing::default(),
             input_window_ms: nfm_net::config::InputWindow::default(),
         }
@@ -299,8 +299,11 @@ impl Config {
         {
             return Err(Error::Invalid("supply one valid AI profile or one per bot"));
         }
+        if self.server.capacity.get() < 2 {
+            return Err(Error::Invalid("room capacity must be at least 2"));
+        }
         if bots >= 256
-            || self.server.players.get() + bots > 256
+            || self.server.capacity.get() + bots > 256
             || self
                 .client
                 .players
@@ -346,6 +349,11 @@ pub enum LaunchMode {
     Offline {
         race: RaceOptions,
     },
+    /// Connect to a persistent server's room directory.
+    ServerBrowser {
+        server: SocketAddr,
+    },
+    /// Internal handoff from a committed room to its race authority.
     AuthoritativeJoin {
         server: SocketAddr,
     },
@@ -402,7 +410,7 @@ impl Config {
             navigation: self.client.navigation,
         };
         let launch = if let Some(server) = self.client.connect {
-            LaunchMode::AuthoritativeJoin { server }
+            LaunchMode::ServerBrowser { server }
         } else if let Some(casual) = self.client.casual {
             match casual {
                 nfm_net::config::Casual::Host {

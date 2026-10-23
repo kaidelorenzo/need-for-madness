@@ -22,6 +22,10 @@ pub(crate) enum RacePhase {
     Racing,
     Failed,
 }
+/// Local startup feedback; never part of the synchronized race state.
+#[derive(Resource, Default)]
+pub(crate) struct StartupStatus(pub String);
+
 /// Immutable selected settings, with no local asset directory or presentation preferences.
 #[derive(Resource)]
 pub(crate) struct RaceSettings {
@@ -66,9 +70,9 @@ pub(super) fn begin(
     launch: Res<RacePlugin>,
     player: Res<LocalPlayer>,
     mut prepared: Option<ResMut<crate::menu::PreparedCasual>>,
-    control: (ResMut<NextState<RacePhase>>, MessageWriter<AppExit>),
+    mut phase: ResMut<NextState<RacePhase>>,
 ) {
-    let (mut phase, mut exit) = control;
+    commands.insert_resource(StartupStatus::default());
     if let Some(lobby) = prepared.as_mut().and_then(|p| p.0.take()) {
         let result = (|| -> Result<(), Box<dyn Error>> {
             let humans = lobby.view.players()?;
@@ -84,7 +88,7 @@ pub(super) fn begin(
             Ok(())
         })();
         if let Err(error) = result {
-            fail(&mut commands, &mut phase, &mut exit, &*error);
+            fail(&mut commands, &mut phase, &*error);
         }
         return;
     }
@@ -96,7 +100,7 @@ pub(super) fn begin(
         &mut commands,
         &mut phase,
     ) {
-        fail(&mut commands, &mut phase, &mut exit, &*error);
+        fail(&mut commands, &mut phase, &*error);
     }
 }
 fn prepare(
@@ -119,6 +123,9 @@ fn prepare(
             info!(address = %connection.local_addr()?, "casual setup waiting for player selections");
             commands.insert_resource(Startup::Receiving(connection));
             return Ok(());
+        }
+        LaunchMode::ServerBrowser { .. } => {
+            return Err("choose a room from the server browser before starting a race".into());
         }
         LaunchMode::AuthoritativeJoin { server } => {
             commands.insert_resource(Startup::Receiving(Connection::authoritative(
@@ -158,13 +165,12 @@ pub(super) fn poll(
     launch: Res<RacePlugin>,
     assets: Res<AssetServer>,
     mut phase: ResMut<NextState<RacePhase>>,
-    mut exit: MessageWriter<AppExit>,
 ) {
     if matches!(*phase, NextState::Pending(RacePhase::Menu)) {
         return;
     }
     if let Err(error) = receive(&mut startup, &launch, &assets, &mut commands, &mut phase) {
-        fail(&mut commands, &mut phase, &mut exit, &*error);
+        fail(&mut commands, &mut phase, &*error);
     }
 }
 fn receive(
@@ -199,6 +205,14 @@ fn receive(
     } else {
         let settings = match connection.agreement() {
             Agreement::Connecting => {
+                phase.set_if_different(RacePhase::Connecting);
+                return Ok(());
+            }
+            Agreement::WaitingForPlayers { joined, players } => {
+                commands.insert_resource(StartupStatus(format!(
+                    "Connected - waiting for players ({joined}/{})",
+                    players.get()
+                )));
                 phase.set_if_different(RacePhase::Connecting);
                 return Ok(());
             }
@@ -241,9 +255,8 @@ pub(super) fn finish_loading(
     assets: (Res<Assets<StageAsset>>, Res<Assets<CarAsset>>),
     settings: Res<RaceSettings>,
     mut startup: ResMut<Startup>,
-    control: (ResMut<NextState<RacePhase>>, MessageWriter<AppExit>),
+    mut phase: ResMut<NextState<RacePhase>>,
 ) {
-    let (mut phase, mut exit) = control;
     match loaded(&server, &loading, &assets.0, &assets.1) {
         Ok(Some((track, cars))) => {
             let song = loading
@@ -271,11 +284,11 @@ pub(super) fn finish_loading(
                     commands.insert_resource(race);
                     commands.remove_resource::<Startup>();
                 }
-                Err(error) => fail(&mut commands, &mut phase, &mut exit, &*error),
+                Err(error) => fail(&mut commands, &mut phase, &*error),
             }
         }
         Ok(None) => {}
-        Err(error) => fail(&mut commands, &mut phase, &mut exit, &*error),
+        Err(error) => fail(&mut commands, &mut phase, &*error),
     }
 }
 type Loaded = (Track, Vec<Arc<nfm_sim::car::CarDefinition>>);
@@ -342,15 +355,10 @@ fn build(
         start,
     })
 }
-fn fail(
-    commands: &mut Commands,
-    phase: &mut NextState<RacePhase>,
-    exit: &mut MessageWriter<AppExit>,
-    error: &dyn std::fmt::Display,
-) {
+fn fail(commands: &mut Commands, phase: &mut NextState<RacePhase>, error: &dyn std::fmt::Display) {
     error!(%error, "race startup failed");
     phase.set_if_different(RacePhase::Failed);
     commands.remove_resource::<Startup>();
     commands.remove_resource::<RaceAssets>();
-    exit.write(AppExit::error());
+    commands.insert_resource(StartupStatus(error.to_string()));
 }

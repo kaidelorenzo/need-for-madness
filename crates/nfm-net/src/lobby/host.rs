@@ -17,9 +17,13 @@ struct Guest {
     dirty: bool,
     delivery: Delivery,
     sent: Instant,
+    shared: std::collections::BTreeSet<String>,
 }
 pub(super) struct Host {
     listener: TcpListener,
+    bind: SocketAddr,
+    local: bool,
+    pub start_request: Option<Vec<u8>>,
     pub view: View,
     guests: Vec<Guest>,
     manifest: Option<Vec<u8>>,
@@ -39,10 +43,15 @@ impl Host {
         listener.set_nonblocking(true)?;
         Ok(Self {
             listener,
+            bind,
+            local: true,
+            start_request: None,
             view: View {
                 kind,
+                owner: local,
                 settings,
                 generation: 1,
+                settings_revision: 0,
                 members: vec![Member {
                     id: local,
                     address: bind,
@@ -56,6 +65,21 @@ impl Host {
             returning: false,
             assets: std::collections::BTreeMap::default(),
         })
+    }
+    pub fn dedicated(bind: SocketAddr, settings: Settings, owner: u64) -> Result<Self> {
+        let mut host = Self::new(
+            bind,
+            Kind::Authoritative,
+            settings,
+            owner,
+            PlayerSelection::default(),
+        )?;
+        host.view.members.clear();
+        host.local = false;
+        Ok(host)
+    }
+    pub fn connected_players(&self) -> usize {
+        usize::from(self.local) + self.guests.iter().filter(|g| g.id.is_some()).count()
     }
     fn changed(&mut self, invalidate: bool) {
         if invalidate {
@@ -103,6 +127,7 @@ impl Host {
         settings.validate(self.view.members.len())?;
         if self.view.settings != settings {
             self.view.settings = settings;
+            self.view.settings_revision += 1;
             self.changed(true);
         }
         Ok(())
@@ -137,18 +162,20 @@ impl Host {
         self.manifest = None;
         self.consumed = false;
         self.returning = false;
-        self.view.members[0]
-            .address
-            .set_port(endpoint.address.port());
+        if self.local {
+            self.view.members[0]
+                .address
+                .set_port(endpoint.address.port());
+        }
         for guest in &mut self.guests {
             guest.delivery = Delivery::Pending;
             guest.heard = Instant::now();
             guest.sent = guest.heard;
         }
-        let host = self.view.members[0].id;
+        let host = self.local.then(|| self.view.members[0].id);
         self.view
             .members
-            .retain(|m| m.id == host || self.guests.iter().any(|g| g.id == Some(m.id)));
+            .retain(|m| Some(m.id) == host || self.guests.iter().any(|g| g.id == Some(m.id)));
         self.changed(true);
     }
     fn endpoint(&mut self, index: usize, mut endpoint: super::Endpoint) -> Result<()> {
@@ -159,7 +186,7 @@ impl Host {
             endpoint.address.set_ip(self.guests[index].source.ip());
         }
         if !crate::config::reachable(endpoint.address)
-            || endpoint.address.is_ipv4() != self.view.members[0].address.is_ipv4()
+            || endpoint.address.is_ipv4() != self.bind.is_ipv4()
             || self
                 .view
                 .members
@@ -180,7 +207,7 @@ impl Host {
         Ok(())
     }
     pub fn remove(&mut self, id: u64) -> Result<()> {
-        if self.manifest.is_some() || id == self.view.members[0].id {
+        if self.manifest.is_some() || id == self.view.owner {
             return Err(Error::MatchChanged);
         }
         self.guests.retain(|g| g.id != Some(id));
@@ -189,31 +216,33 @@ impl Host {
         Ok(())
     }
     pub fn poll(&mut self, now: Instant) -> Result<()> {
-        if self.manifest.is_none() {
-            for _ in 0..32 {
-                match self.listener.accept() {
-                    Ok((stream, source)) => {
-                        if self.guests.len() + 1 >= self.view.settings.capacity.get() {
-                            continue;
-                        }
-                        if self.view.members[0].address.ip().is_unspecified() {
-                            self.view.members[0]
-                                .address
-                                .set_ip(stream.local_addr()?.ip());
-                        }
-                        self.guests.push(Guest {
-                            channel: Channel::new(stream)?,
-                            source,
-                            id: None,
-                            heard: now,
-                            dirty: true,
-                            delivery: Delivery::Pending,
-                            sent: now,
-                        });
+        for _ in 0..32 {
+            match self.listener.accept() {
+                Ok((stream, source)) => {
+                    if self.manifest.is_some()
+                        || self.guests.len() + usize::from(self.local)
+                            >= self.view.settings.capacity.get()
+                    {
+                        continue;
                     }
-                    Err(e) if e.kind() == io::ErrorKind::WouldBlock => break,
-                    Err(e) => return Err(e.into()),
+                    if self.local && self.view.members[0].address.ip().is_unspecified() {
+                        self.view.members[0]
+                            .address
+                            .set_ip(stream.local_addr()?.ip());
+                    }
+                    self.guests.push(Guest {
+                        channel: Channel::new(stream)?,
+                        source,
+                        id: None,
+                        heard: now,
+                        dirty: true,
+                        delivery: Delivery::Pending,
+                        sent: now,
+                        shared: std::collections::BTreeSet::default(),
+                    });
                 }
+                Err(e) if e.kind() == io::ErrorKind::WouldBlock => break,
+                Err(e) => return Err(e.into()),
             }
         }
         let mut index = 0;
@@ -224,10 +253,24 @@ impl Host {
                     return Err(error);
                 }
                 let guest = self.guests.remove(index);
+                if !self.local
+                    && guest.id == Some(self.view.owner)
+                    && let Some(next) = self.guests.iter().find_map(|g| g.id)
+                {
+                    self.view.owner = next;
+                    if self.consumed {
+                        self.returning = true;
+                    }
+                }
                 if self.manifest.is_none()
                     && let Some(id) = guest.id
                 {
                     self.view.members.retain(|m| m.id != id);
+                    if self.view.owner == id
+                        && let Some(member) = self.view.members.first()
+                    {
+                        self.view.owner = member.id;
+                    }
                     self.changed(true);
                 }
             } else {
@@ -273,6 +316,16 @@ impl Host {
                     })?;
                     guest.delivery = Delivery::Sent;
                 }
+            } else if let Some((key, source)) = self
+                .assets
+                .iter()
+                .find(|(key, _)| !guest.shared.contains(*key))
+            {
+                guest.channel.queue(&Frame::Asset {
+                    key: key.clone(),
+                    source: source.clone(),
+                })?;
+                guest.shared.insert(key.clone());
             } else if guest.dirty {
                 guest.channel.queue(&Frame::View(self.view.clone()))?;
                 guest.dirty = false;
@@ -282,6 +335,28 @@ impl Host {
     }
     fn frame(&mut self, index: usize, frame: Frame) -> Result<()> {
         match frame {
+            Frame::Settings { revision, settings }
+                if !self.local
+                    && self.guests[index].id == Some(self.view.owner)
+                    && revision > self.view.settings_revision =>
+            {
+                self.settings(settings)?;
+                self.view.settings_revision = revision;
+                self.changed(false);
+            }
+            Frame::RequestStart { manifest }
+                if !self.local
+                    && self.guests[index].id == Some(self.view.owner)
+                    && self.view.can_start()
+                    && self.manifest.is_none() =>
+            {
+                self.start_request = Some(manifest);
+            }
+            Frame::RequestReturn
+                if !self.local && self.guests[index].id == Some(self.view.owner) =>
+            {
+                self.return_to_lobby()?;
+            }
             Frame::Hello {
                 mut endpoint,
                 selection,
@@ -291,7 +366,7 @@ impl Host {
                     endpoint.address.set_ip(self.guests[index].source.ip());
                 }
                 if !crate::config::reachable(endpoint.address)
-                    || endpoint.address.is_ipv4() != self.view.members[0].address.is_ipv4()
+                    || endpoint.address.is_ipv4() != self.bind.is_ipv4()
                     || self
                         .view
                         .members

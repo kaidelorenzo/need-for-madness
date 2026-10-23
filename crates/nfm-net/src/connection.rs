@@ -17,6 +17,7 @@ pub struct Settings<'a> {
 }
 pub enum Agreement<'a> {
     Connecting,
+    WaitingForPlayers { joined: u16, players: PlayerCount },
     ReceivingSettings,
     Settings(Settings<'a>),
     Agreed,
@@ -116,7 +117,11 @@ impl Connection {
                     manifest,
                 }),
                 (Some(_), None) => Agreement::ReceivingSettings,
-                _ => Agreement::Connecting,
+                _ => client
+                    .waiting()
+                    .map_or(Agreement::Connecting, |(joined, players)| {
+                        Agreement::WaitingForPlayers { joined, players }
+                    }),
             },
             State::JoiningCasual(setup) => match (setup.players(), setup.manifest()) {
                 (Some(players), Some(manifest)) => {

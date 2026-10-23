@@ -1,7 +1,10 @@
-use nfm_net::server::{SERVER_POLL_INTERVAL, Server};
-use std::{error::Error, fmt::Write as _, time::Instant};
+use nfm_net::server::SERVER_POLL_INTERVAL;
+use std::error::Error;
 #[derive(clap::Parser)]
-#[command(version, about = "Host an authoritative Need for Madness race")]
+#[command(
+    version,
+    about = "Run a Need for Madness server with multiple race rooms"
+)]
 struct Arguments {
     /// Optional configuration file; omit for built-in defaults. Content paths are relative to it.
     #[arg(value_name = "CONFIG")]
@@ -22,47 +25,15 @@ fn main() -> Result<(), Box<dyn Error>> {
         })
         .transpose()?
         .unwrap_or_default();
-    let nfm_config::Server {
-        bind: address,
-        players,
-        route: routing,
-        input_window_ms: input_window,
-    } = server;
     tracing_subscriber::fmt()
         .with_env_filter(
             tracing_subscriber::EnvFilter::try_from_default_env().unwrap_or_else(|_| "info".into()),
         )
         .init();
-    let session_id = nfm_net::identity::new_nonce()?;
-    let mut server = Server::bind(
-        address,
-        session_id,
-        nfm_net::config::MatchConfig {
-            players,
-            routing,
-            input_window,
-        },
-    )?;
-    tracing::info!(address = %server.local_addr()?, players = players.get(), bots = options.bots, ?routing, "race authority waiting for player selections");
-
+    let mut service = nfm_server::Service::bind(server, options)?;
+    tracing::info!(address = %service.local_addr()?, "server accepting room browsers");
     loop {
-        server.poll(Instant::now())?;
-        if let Some(selections) = server.selections() {
-            let selected = options.with_players(&selections)?;
-            let definition = selected.load(players)?;
-            let manifest = nfm_content::manifest::Manifest::pack(
-                &selected,
-                players,
-                selected.directory.as_deref(),
-            )?
-            .encode()?;
-            let mut fingerprint = String::with_capacity(64);
-            for byte in definition.fingerprint() {
-                write!(&mut fingerprint, "{byte:02x}")?;
-            }
-            tracing::info!(stage = %definition.track().name, laps = definition.track().laps, tick_hz = definition.tick_hz(), content = %fingerprint, "race configured");
-            server.publish_content((*definition).clone(), manifest)?;
-        }
+        service.poll()?;
         std::thread::sleep(SERVER_POLL_INTERVAL);
     }
 }

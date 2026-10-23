@@ -5,7 +5,7 @@ use serde::{
     de::{Error as _, SeqAccess, Visitor},
 };
 use std::{fmt, net::SocketAddr};
-pub const VERSION: u8 = 52;
+pub const VERSION: u8 = 53;
 pub const MAX_MANIFEST_PARTS: u16 = 32768;
 pub const MAX_MANIFEST_BYTES: usize = PAYLOAD_BYTES * MAX_MANIFEST_PARTS as usize;
 pub const MAX_PACKET: usize = 1200;
@@ -17,6 +17,11 @@ const MAGIC: &[u8; 4] = b"NFMR";
 const HEADER: usize = 5;
 #[derive(Clone, Debug, PartialEq, Eq, serde::Serialize, Deserialize)]
 pub enum Packet {
+    Waiting {
+        nonce: u64,
+        joined: u16,
+        players: nfm_sim::roster::PlayerCount,
+    },
     Welcome {
         session: u64,
         nonce: u64,
@@ -280,6 +285,7 @@ mod tests {
     use super::*;
     use nfm_sim::player::PlayerSelection;
     #[test]
+    #[allow(clippy::too_many_lines)]
     fn discovery_and_fragment_packets_roundtrip_and_reject_truncation() {
         let packets = [
             Packet::CasualHello {
@@ -292,6 +298,11 @@ mod tests {
             Packet::Join {
                 nonce: u64::MAX,
                 selection: PlayerSelection::default(),
+            },
+            Packet::Waiting {
+                nonce: 2,
+                joined: 1,
+                players: nfm_sim::roster::PlayerCount::new(2).unwrap(),
             },
             Packet::Welcome {
                 session: 1,
@@ -390,7 +401,7 @@ mod tests {
             }
             .encode()
             .unwrap(),
-            b"NFMR\x34\x0b\x09\x00\x00\x00"
+            b"NFMR\x35\x0c\x09\x00\x00\x00"
         );
     }
     #[test]

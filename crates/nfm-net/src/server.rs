@@ -464,10 +464,17 @@ impl Server {
             .position(|peer| peer.endpoint.address == address && peer.endpoint.nonce == nonce)
     }
     fn welcome(&self, id: usize) -> Result<()> {
-        let Some(publication) = self.state.publication() else {
-            return Ok(());
-        };
         let peer = &self.peers[id];
+        let Some(publication) = self.state.publication() else {
+            return self.send(
+                &Packet::Waiting {
+                    nonce: peer.endpoint.nonce,
+                    joined: u16::try_from(self.peers.len()).map_err(|_| Error::InvalidPeerSlot)?,
+                    players: self.config.players,
+                },
+                peer.endpoint.address,
+            );
+        };
         self.send(
             &Packet::Welcome {
                 session: self.session,

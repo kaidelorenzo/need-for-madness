@@ -125,9 +125,12 @@ Multiplayer menus poll a separate reliable lobby connection, with host-owned
 settings and player-owned selections; no networking runs for single-player browsing.
 Menu input, navigation/launch actions, lobby coordination and preview rendering live
 in separate modules. A committed lobby provides an owned launch/socket, rather
-than encoding a partially initialized session in configuration. Normal hosts own
-a listen-server worker using the existing authority implementation. Casual handoff
-uses the existing GGRS peer with the agreed full roster. Start first animates to
+than encoding a partially initialized session in configuration. Server connections
+first enter `ServerBrowser`, which discovers rooms in a separately running
+`nfm-server`. Room ownership is independent of transport ownership: a client
+creator controls settings, while the dedicated server runs one worker per room.
+Only a committed room creates an `AuthoritativeJoin` handoff to its authority.
+Casual handoff uses the existing GGRS peer with the agreed full roster. Start first animates to
 the initial chase-camera pose, then enters the ordinary race startup path. The final grid stays visible while race assets load and is
 retired before race presentation spawns its camera. State-scoped UI is removed
 on menu exit; snapshots and the wire protocol are unaffected.
@@ -140,7 +143,7 @@ menus leave simulation and network polling running under neutral local driving.
 F3 (or controller left face button) toggles the extra race/network telemetry.
 Controller Start opens/resumes the menu and the right face button goes back.
 Escape cancels startup and enters the home menu; Escape on home exits. Menu entry
-first restores local selection and launch defaults, then drops race/setup sockets and any owned authority,
+first restores local selection and launch defaults, then drops local race/setup sockets,
 unpauses virtual time, removes disposable `RacePresentation` roots and effect voices, and resets input
 and presentation history before spawning the menu. The camera, FPS overlay,
 local identity and presentation preferences persist. Menu systems are installed
@@ -605,7 +608,7 @@ view.
 
 ## UDP protocol
 
-`NFMR`, protocol version 52, precedes a Serde/Postcard payload. Discovery establishes
+`NFMR`, protocol version 53, precedes a Serde/Postcard payload. Discovery establishes
 content agreement, stable player slots, peer nonces, and endpoints. `Ggrs` packets
 carry addressed opaque message fragments. Authoritative `Inputs` proposals,
 `Receipt` decisions and `Clock` reports surround the canonical server stream.

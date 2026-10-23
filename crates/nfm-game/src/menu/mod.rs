@@ -25,6 +25,9 @@ pub(super) struct MenuPlugin {
     pub initially_open: bool,
 }
 
+#[derive(Resource, Default)]
+struct InitialServer(Option<std::net::SocketAddr>);
+
 #[derive(Resource)]
 struct Defaults {
     race: nfm_content::RaceOptions,
@@ -48,6 +51,15 @@ impl Plugin for MenuPlugin {
                 .unwrap_or_else(|| crate::default_game_config().race),
             assets: launch.assets.clone(),
         };
+        let server = if self.initially_open {
+            match launch.launch {
+                nfm_config::LaunchMode::ServerBrowser { server } => Some(server),
+                _ => None,
+            }
+        } else {
+            None
+        };
+        app.insert_resource(InitialServer(server));
         if self.initially_open {
             app.insert_state(RacePhase::Menu);
         }
@@ -166,6 +178,7 @@ pub(crate) enum Page {
     Singleplayer,
     Multiplayer,
     Connection,
+    Rooms,
     Tracks,
     Address,
     Nickname,
@@ -217,6 +230,8 @@ enum Action {
     Controls,
     Paint,
     NetworkStart,
+    CreateRoom,
+    JoinRoom(u64),
     ResetProgress,
     Preset,
 }
@@ -252,9 +267,12 @@ fn music(
     let desired = match page {
         Page::Cars => MenuTheme::Cars,
         Page::Tracks | Page::Lobby => MenuTheme::Tracks,
-        Page::Home | Page::Singleplayer | Page::Multiplayer | Page::Connection | Page::Address => {
-            MenuTheme::Home
-        }
+        Page::Home
+        | Page::Singleplayer
+        | Page::Multiplayer
+        | Page::Connection
+        | Page::Rooms
+        | Page::Address => MenuTheme::Home,
         Page::Starting | Page::Nickname | Page::Controls => return,
     };
     theme.set_if_neq(desired);
@@ -267,6 +285,7 @@ fn enter(
     player: Res<crate::race::LocalPlayer>,
     mut library: ResMut<library::Library>,
     mut browser: ResMut<browse::Browser>,
+    mut server: ResMut<InitialServer>,
 ) {
     *library = library::Library::new(defaults.assets.as_deref());
     let options = settings
@@ -296,8 +315,19 @@ fn enter(
         },
         assets: defaults.assets.clone(),
     });
-    commands.insert_resource(Page::Home);
-    commands.insert_resource(network::NetworkMenu::default());
+    if let Some(address) = server.0.take() {
+        let mut network = network::NetworkMenu::default();
+        network.choice = network::Choice::Server;
+        network.address = address.to_string();
+        if let Err(error) = network.browse_server() {
+            network.error = Some(error.to_string());
+        }
+        commands.insert_resource(network);
+        commands.insert_resource(Page::Rooms);
+    } else {
+        commands.insert_resource(Page::Home);
+        commands.insert_resource(network::NetworkMenu::default());
+    }
     commands.insert_resource(PreviewStatus::default());
     commands.insert_resource(camera::Journey::default());
     commands.insert_resource(crate::audio::MenuTheme::default());

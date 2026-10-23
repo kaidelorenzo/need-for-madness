@@ -289,6 +289,34 @@ fn lobby_text(
                 prompts.navigation(false, if page == Page::Home { "quit" } else { "back" })
             }),
         },
+        Page::Rooms => match label {
+            Label::Mode => "SERVER ROOMS".into(),
+            Label::Context => format!("Server: {}", network.address),
+            Label::Title if network.directory.is_none() && network.error.is_some() => {
+                "Unable to connect to server".into()
+            }
+            Label::Title => if network
+                .directory
+                .as_ref()
+                .is_some_and(nfm_net::rooms::Client::connected)
+            {
+                "Host a room or join a room"
+            } else {
+                "Connecting to server..."
+            }
+            .into(),
+            Label::Hint => network.error.clone().unwrap_or_else(|| {
+                if network
+                    .directory
+                    .as_ref()
+                    .is_some_and(|d| d.connected() && d.rooms.is_empty())
+                {
+                    "No rooms yet - host a room to begin".into()
+                } else {
+                    prompts.navigation(false, "back")
+                }
+            }),
+        },
         Page::Address => match label {
             Label::Mode => network.choice.label().into(),
             Label::Context => if network.choice == super::network::Choice::Server {
@@ -392,7 +420,7 @@ fn room_text(
                             "{}{}{} - {} - {}",
                             name,
                             if local { " (you)" } else { "" },
-                            if index == 0 { " [host]" } else { "" },
+                            if m.id == view.owner { " [host]" } else { "" },
                             car,
                             if m.ready { "READY" } else { "not ready" }
                         )

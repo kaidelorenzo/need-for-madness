@@ -156,7 +156,15 @@ impl Control<'_> {
             }
             Page::Lobby => {
                 self.network.leave();
-                Page::Connection
+                if self.network.choice == network::Choice::Server {
+                    Page::Rooms
+                } else {
+                    Page::Connection
+                }
+            }
+            Page::Rooms => {
+                self.network.directory = None;
+                Page::Address
             }
             Page::Nickname | Page::Controls => self.network.modal_parent,
             Page::Tracks => Page::Singleplayer,
@@ -204,18 +212,18 @@ impl Control<'_> {
             Page::Address
                 if self.network.choice == network::Choice::Server && self.network.can_join() =>
             {
-                self.player.0 = self.library.player(*selection, &self.player.0);
-                self.player.0.validate()?;
-                self.launch.launch = nfm_config::LaunchMode::AuthoritativeJoin {
-                    server: self.network.join_address()?,
-                };
-                self.phase.set_if_different(RacePhase::Connecting);
+                self.network.browse_server()?;
+                *page = Page::Rooms;
             }
             Page::Address if self.network.can_join() => {
                 self.open_lobby(selection)?;
                 *page = Page::Lobby;
             }
-            Page::Cars if self.network.choice == network::Choice::Server => {
+            Page::Rooms if self.network.directory.is_none() => self.network.browse_server()?,
+            Page::Cars
+                if self.network.choice == network::Choice::Server
+                    && self.network.lobby.is_none() =>
+            {
                 *page = Page::Address;
             }
             Page::Cars if self.network.lobby.is_some() => {
@@ -277,6 +285,23 @@ impl Control<'_> {
         }
         Ok(())
     }
+    fn room(&mut self, action: Action, page: &mut Page, selection: Selection) -> Result<()> {
+        match action {
+            Action::CreateRoom => self
+                .network
+                .directory
+                .as_mut()
+                .ok_or("not connected to server")?
+                .create()?,
+            Action::JoinRoom(id) => {
+                self.network
+                    .join_room(id, selection, &self.player.0, &self.library)?;
+                *page = Page::Lobby;
+            }
+            _ => {}
+        }
+        Ok(())
+    }
     fn toggle_ready(&mut self, selection: &Selection) -> Result<()> {
         let ready = !self.network.ready();
         self.network
@@ -329,7 +354,7 @@ impl Control<'_> {
         }
         commands.insert_resource(crate::content::SelectionPaths::from_manifest(&options));
         if let Some(launch) = self.network.launch.take() {
-            network::launch(launch, commands, &mut self.launch)?;
+            network::launch(launch, commands, &mut self.launch);
             self.network
                 .retain_session(commands, &self.library, *selection);
         } else {
@@ -427,6 +452,9 @@ pub(super) fn apply(
                         && control.network.choice == network::Choice::Freeplay =>
                 {
                     control.preset(&mut selection);
+                }
+                Action::CreateRoom | Action::JoinRoom(_) if *page == Page::Rooms => {
+                    control.room(action, &mut page, *selection)?;
                 }
                 Action::NetworkStart => control.network_start(&mut page, &mut commands)?,
                 Action::Launch if *page == Page::Starting => {
