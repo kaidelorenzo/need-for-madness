@@ -193,33 +193,7 @@ impl Context<'_> {
             return specs;
         }
         if page.accepts_text() {
-            return vec![
-                Spec::new(
-                    format!(
-                        "{}: {}",
-                        if *page == Page::Address {
-                            "Address"
-                        } else {
-                            "Nickname"
-                        },
-                        if *page == Page::Address {
-                            &network.address
-                        } else {
-                            &network.nickname
-                        }
-                    ),
-                    Intent::Entry,
-                ),
-                Spec::new(
-                    if *page == Page::Address {
-                        "Connect"
-                    } else {
-                        "Save nickname"
-                    },
-                    Intent::Menu(Action::Confirm),
-                ),
-                Spec::back("Cancel", Intent::Menu(Action::Back)),
-            ];
+            return text_specs(*page, network);
         }
         if *page == Page::Controls {
             return vec![back];
@@ -393,6 +367,32 @@ impl Context<'_> {
         specs.push(Spec::back("Back", Intent::CloseSettings));
         specs
     }
+}
+
+fn text_specs(page: Page, network: &NetworkMenu) -> Vec<Spec> {
+    let joining = page == Page::Address;
+    let entry = if joining {
+        format!(
+            "Host IP: {}",
+            if network.address.is_empty() {
+                "e.g. 192.168.1.10"
+            } else {
+                &network.address
+            }
+        )
+    } else {
+        format!("Nickname: {}", network.nickname)
+    };
+    let mut confirm = Spec::new(
+        if joining { "Connect" } else { "Save nickname" },
+        Intent::Menu(Action::Confirm),
+    );
+    confirm.enabled = !joining || network.can_join();
+    vec![
+        Spec::new(entry, Intent::Entry),
+        confirm,
+        Spec::back("Cancel", Intent::Menu(Action::Back)),
+    ]
 }
 
 fn pause_specs(page: crate::race::PausePage, host: bool) -> Vec<Spec> {

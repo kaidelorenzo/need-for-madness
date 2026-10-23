@@ -697,11 +697,60 @@ fn home_navigation_is_hierarchical_and_back_retraces_it() {
         app.world()
             .resource::<network::NetworkMenu>()
             .error
-            .is_some()
+            .is_none()
     );
     for expected in [Page::Connection, Page::Multiplayer, Page::Home] {
         action(&mut app, Action::Back);
         assert_eq!(*app.world().resource::<Page>(), expected);
+    }
+}
+
+#[test]
+fn join_connect_requires_a_valid_host_address() {
+    for choice in [network::Choice::JoinNormal, network::Choice::JoinCasual] {
+        let mut app = home_app();
+        app.world_mut()
+            .resource_mut::<network::NetworkMenu>()
+            .choice = choice;
+        open_mode(&mut app);
+        assert_eq!(*app.world().resource::<Page>(), Page::Address);
+        for (address, valid) in [
+            ("", false),
+            (" ", false),
+            ("invalid", false),
+            ("0.0.0.0", false),
+            ("127.0.0.1:0", false),
+            ("192.168.1.2:99999", false),
+            ("127.0.0.1", true),
+            ("192.168.1.10:7001", true),
+            ("::1", true),
+            ("[::1]:7001", true),
+        ] {
+            app.world_mut()
+                .resource_mut::<network::NetworkMenu>()
+                .address = address.into();
+            app.update();
+            let mut controls = app.world_mut().query::<(Entity, &navigation::Control)>();
+            let (button, enabled) = controls
+                .iter(app.world())
+                .find(|(_, c)| c.intent == navigation::Intent::Menu(Action::Confirm))
+                .map(|(e, c)| (e, c.enabled))
+                .unwrap();
+            assert_eq!(enabled, valid, "{choice:?}: {address}");
+            if !valid {
+                app.world_mut().write_message(navigation::Press(button));
+                app.update();
+                // Enter in the text field also goes through the guarded action.
+                action(&mut app, Action::Confirm);
+                assert_eq!(*app.world().resource::<Page>(), Page::Address);
+                let network = app.world().resource::<network::NetworkMenu>();
+                assert!(network.lobby.is_none());
+                assert!(network.error.is_none());
+            }
+        }
+        action(&mut app, Action::Back);
+        assert_eq!(*app.world().resource::<Page>(), Page::Connection);
+        assert_eq!(app.world().resource::<network::NetworkMenu>().address, "");
     }
 }
 
@@ -757,11 +806,10 @@ fn menu_lobbies_reach_real_network_races_in_both_modes() {
         } else {
             network::Choice::HostNormal
         };
-        open_mode(&mut host);
         host.world_mut()
             .resource_mut::<network::NetworkMenu>()
             .address = "127.0.0.1:0".into();
-        action(&mut host, Action::Confirm);
+        open_mode(&mut host);
         assert_eq!(*host.world().resource::<Page>(), Page::Lobby);
         let address = host
             .world()

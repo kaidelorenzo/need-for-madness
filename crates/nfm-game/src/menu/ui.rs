@@ -285,22 +285,23 @@ fn lobby_text(
                 _ => "Join a lobby or host a game",
             }
             .into(),
-            Label::Hint => {
+            Label::Hint => network.error.clone().unwrap_or_else(|| {
                 prompts.navigation(false, if page == Page::Home { "quit" } else { "back" })
-            }
+            }),
         },
         Page::Address => match label {
             Label::Mode => network.choice.label().into(),
-            Label::Context => {
-                if network.choice.hosting() {
-                    "HOST ADDRESS - EMPTY USES PORT 7000".into()
-                } else {
-                    "HOST IP ADDRESS - OPTIONAL :PORT".into()
-                }
-            }
-            Label::Title => "Enter the host address".into(),
+            Label::Context => "JOIN A LOBBY - HOST IP ADDRESS WITH OPTIONAL :PORT".into(),
+            Label::Title => "Join a lobby".into(),
             Label::Hint => network.error.clone().unwrap_or_else(|| {
-                format!("Type an address | {}", prompts.navigation(false, "cancel"))
+                let message = if network.address.trim().is_empty() {
+                    "Enter the host's IP address to enable Connect"
+                } else if !network.can_join() {
+                    "Use a valid IP address and a port from 1 to 65535"
+                } else {
+                    "Ready to connect"
+                };
+                format!("{message} | {}", prompts.navigation(false, "cancel"))
             }),
         },
         Page::Nickname => match label {

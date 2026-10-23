@@ -118,6 +118,11 @@ impl Session {
     }
 }
 impl NetworkMenu {
+    pub fn can_join(&self) -> bool {
+        matches!(self.choice, Choice::JoinNormal | Choice::JoinCasual)
+            && nfm_net::lobby::parse_address(&self.address).is_ok()
+    }
+
     pub fn retain_session(
         &mut self,
         commands: &mut Commands,
@@ -154,7 +159,7 @@ impl NetworkMenu {
         let (player, source) = library.network_player(*selection, player)?;
         let mut lobby = if self.choice.hosting() {
             let bind = if self.address.trim().is_empty() {
-                "0.0.0.0:7000".parse()?
+                SocketAddr::from(([0, 0, 0, 0], nfm_net::lobby::DEFAULT_PORT))
             } else {
                 self.address.trim().parse::<SocketAddr>().or_else(|_| {
                     self.address

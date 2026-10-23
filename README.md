@@ -38,7 +38,8 @@ Choose **Singleplayer** for **NFM1 campaign**, **NFM2 campaign**, or **Freeplay*
 Choose **Multiplayer**, then **Peer-to-peer** or **Hosted**, then **Join** or **Host**. Use Up/Down
 and Enter (D-pad and bottom face button on a controller). Joining requires only
 the host's IP, optionally with a port: `192.168.1.20`, `192.168.1.20:7000`, or
-`[::1]:7000`. Hosting with an empty address listens on all interfaces, port 7000.
+`[::1]:7000`. The Join screen enables **Connect** once a valid address is entered.
+**Host** opens a lobby directly, listening on all interfaces on port 7000.
 A hosted game runs the authority on its host; a peer-to-peer host distributes the peer
 addresses and participates in the direct UDP mesh.
 

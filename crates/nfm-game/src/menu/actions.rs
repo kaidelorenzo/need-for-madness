@@ -143,7 +143,12 @@ impl Control<'_> {
     fn back(&mut self, page: &mut Page) {
         *page = match *page {
             Page::Cars => self.car_parent(),
-            Page::Address | Page::Lobby => {
+            Page::Address => {
+                self.network.address.clear();
+                self.network.error = None;
+                Page::Connection
+            }
+            Page::Lobby => {
                 self.network.leave();
                 Page::Connection
             }
@@ -177,19 +182,17 @@ impl Control<'_> {
                 if self.network.choice.single_player() {
                     self.campaigns.begin(self.network.choice, selection);
                     *page = Page::Tracks;
+                } else if self.network.choice.hosting() {
+                    self.open_lobby(selection)?;
+                    *page = Page::Lobby;
                 } else {
                     self.network.address.clear();
+                    self.network.error = None;
                     *page = Page::Address;
                 }
             }
-            Page::Address => {
-                let defaults = self
-                    .launch
-                    .launch
-                    .selection()
-                    .ok_or("missing menu defaults")?;
-                self.network
-                    .connect(selection, &self.player.0, defaults, &self.library)?;
+            Page::Address if self.network.can_join() => {
+                self.open_lobby(selection)?;
                 *page = Page::Lobby;
             }
             Page::Cars if self.network.lobby.is_some() => {
@@ -215,6 +218,15 @@ impl Control<'_> {
             _ => {}
         }
         Ok(())
+    }
+    fn open_lobby(&mut self, selection: &Selection) -> Result<()> {
+        let defaults = self
+            .launch
+            .launch
+            .selection()
+            .ok_or("missing menu defaults")?;
+        self.network
+            .connect(selection, &self.player.0, defaults, &self.library)
     }
     fn ready_or_start(&mut self, selection: &Selection, preview_ready: bool) -> Result<()> {
         let host = self
