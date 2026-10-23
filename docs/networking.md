@@ -94,10 +94,28 @@ before publishing the new owner. Transfer preserves generation, readiness, membe
 order, peer endpoints, room key and listing visibility. The recipient validates
 and caches the content with the normal manifest path, retaining race options for
 later starts. The old owner remains a driver. Casual P2P delegates these same
-controls to a guest while the original peer keeps the listener and confirmed-state
-spectator feed; it must stay connected. If the delegated owner disconnects,
-controls return to that original peer. Dedicated rooms retain their normal
-connected-driver succession. Transfers are rejected once a race is committed.
+controls to a guest independently of listener ownership. The first remaining
+connected driver in roster order succeeds an owner who leaves or starts spectating.
+A room containing only spectators has no owner until someone joins the driver
+roster. Transfers and role changes are rejected once a race is committed.
+
+Waiting-room role changes preserve the TCP identity and reconnect credential,
+validate driver/spectator capacities, and invalidate readiness. Destination-full
+errors leave the current role intact. Dedicated rooms remain open while spectators
+are connected. The original casual listener may also spectate: the first driver
+publishes confirmed presentation state through it rather than requiring that
+listener to simulate a car.
+
+A graceful departure by the casual listener promotes a connected driver to serve
+TCP on its existing advertised UDP endpoint. Only that successor receives the
+private reconnect credentials; other peers receive the new address. Existing
+assets, settings and cached owner content accompany the handoff. Peers reconnect
+with their existing identities and roles, clear readiness, and update reconnect
+tickets. Bounded background delivery retains partially written departure frames;
+connection workers briefly retry while the successor binds its listener. Content
+packaging for succession runs off the UI thread and superseded jobs are discarded.
+This is a waiting-room handoff, not recovery from a host crash or migration of an
+active rollback session. The successor's TCP endpoint must be reachable.
 
 Every server room has a random 128-bit invitation key. New rooms default to
 unlisted. Discovery filters unlisted rooms; key lookup returns an invitation
@@ -108,7 +126,7 @@ the key, roster, generation and readiness. Keys last until the room closes.
 Spectators in both lobby modes have separate identities in `View::spectators`, outside
 `members`, capacity, ownership and readiness. They can join before or during a
 race. The existing content manifest supplies static assets and race definitions;
-the server authority (or the casual host's confirmed GGRS state) publishes dynamic
+the server authority (or the casual roster's first driver's confirmed GGRS state) publishes dynamic
 presentation state at up to 20 Hz on the
 reliable control channel. Updates coalesce per spectator when its channel is
 busy. This state includes transforms, damage geometry, vehicle dynamics, progress
@@ -121,7 +139,7 @@ manifest and latest confirmed presentation state.
 
 TCP framing lives in `control`, shared with configured casual setup. Lobby and
 configured-setup channels have distinct magic tags and the common network version
-(56), bounded frames, per-poll I/O budgets and coalesced state updates. Heartbeats
+(57), bounded frames, per-poll I/O budgets and coalesced state updates. Heartbeats
 keep waiting rooms alive; an unresponsive established connection times out after
 15 seconds. Failed or disconnected guests are removed from open rooms; a host
 failure is shown locally so the player can leave and retry.

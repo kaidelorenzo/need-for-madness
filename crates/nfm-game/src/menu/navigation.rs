@@ -333,22 +333,7 @@ impl Context<'_> {
                 specs.push(Spec::new("Retry rejoin", Intent::Menu(Action::Rejoin)));
             }
             specs.extend(room_utilities(lobby));
-            if let Some(lobby) = lobby
-                && let Some(view) = lobby.view()
-            {
-                for (index, member) in view.members.iter().enumerate() {
-                    let mut spec =
-                        Spec::new("Make host", Intent::Menu(Action::TransferHost(member.id)));
-                    spec.player = Some(super::ui::player_label(
-                        member,
-                        index,
-                        member.id == lobby.local_id(),
-                        view.owner,
-                    ));
-                    spec.enabled = host && member.id != view.owner;
-                    specs.push(spec);
-                }
-            }
+            specs.extend(player_specs(lobby));
         }
         specs.push(Spec::new("Controls", Intent::Menu(Action::Controls)));
         specs.push(if page == Page::Lobby {
@@ -454,6 +439,40 @@ impl Context<'_> {
         specs.push(Spec::back("Back", Intent::CloseSettings));
         specs
     }
+}
+
+fn player_specs(lobby: Option<&nfm_net::lobby::Lobby>) -> Vec<Spec> {
+    let mut specs = Vec::new();
+    if let Some(lobby) = lobby
+        && let Some(view) = lobby.view()
+    {
+        let spectating = lobby.is_spectator();
+        let mut spec = Spec::new(
+            if spectating { "Join race" } else { "Spectate" },
+            Intent::Menu(Action::ToggleSpectating),
+        );
+        spec.enabled = !spectating || view.members.len() < view.settings.capacity.get();
+        if !spec.enabled {
+            spec.label.push_str(" (room full)");
+        }
+        specs.push(spec);
+    }
+    if let Some(lobby) = lobby
+        && let Some(view) = lobby.view()
+    {
+        for (index, member) in view.members.iter().enumerate() {
+            let mut spec = Spec::new("Make host", Intent::Menu(Action::TransferHost(member.id)));
+            spec.player = Some(super::ui::player_label(
+                member,
+                index,
+                member.id == lobby.local_id(),
+                view.owner,
+            ));
+            spec.enabled = lobby.is_host() && member.id != view.owner;
+            specs.push(spec);
+        }
+    }
+    specs
 }
 
 fn room_utilities(lobby: Option<&nfm_net::lobby::Lobby>) -> Vec<Spec> {

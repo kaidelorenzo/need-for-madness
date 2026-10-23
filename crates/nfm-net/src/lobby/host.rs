@@ -11,7 +11,7 @@ enum Delivery {
 }
 pub(super) struct Guest {
     pub(super) channel: Channel,
-    source: SocketAddr,
+    pub(super) source: SocketAddr,
     pub(super) id: Option<u64>,
     pub(super) spectating: bool,
     pub(super) credential: Option<String>,
@@ -26,16 +26,18 @@ pub(super) struct Guest {
 pub(super) struct Host {
     listener: TcpListener,
     bind: SocketAddr,
-    local: bool,
+    pub(super) local: Option<u64>,
     pub transferred_content: Option<(nfm_sim::roster::PlayerCount, Vec<u8>)>,
     pub start_request: Option<Vec<u8>>,
     pub state: Option<(u32, Vec<u8>)>,
     pub view: View,
     pub(super) guests: Vec<Guest>,
     pub reservations: Vec<super::rejoin::Reservation>,
-    manifest: Option<Vec<u8>>,
-    consumed: bool,
+    pub(super) manifest: Option<Vec<u8>>,
+    pub(super) consumed: bool,
     returning: bool,
+    pub(super) content: Option<(nfm_sim::roster::PlayerCount, Vec<u8>)>,
+    pub(super) local_state: Option<Vec<u8>>,
     pub assets: std::collections::BTreeMap<String, String>,
 }
 impl Host {
@@ -51,7 +53,7 @@ impl Host {
         Ok(Self {
             listener,
             bind,
-            local: true,
+            local: Some(local),
             transferred_content: None,
             start_request: None,
             state: None,
@@ -77,6 +79,8 @@ impl Host {
             manifest: None,
             consumed: false,
             returning: false,
+            content: None,
+            local_state: None,
             assets: std::collections::BTreeMap::default(),
         })
     }
@@ -95,20 +99,22 @@ impl Host {
             PlayerSelection::default(),
         )?;
         host.view.members.clear();
-        host.local = false;
+        host.local = None;
         host.view.room_key = Some(key);
         host.view.listed = listed;
         Ok(host)
     }
     pub fn connected_players(&self) -> usize {
-        usize::from(self.local)
-            + self
-                .guests
-                .iter()
-                .filter(|g| g.id.is_some() && !g.spectating)
-                .count()
+        usize::from(
+            self.local
+                .is_some_and(|id| self.view.members.iter().any(|m| m.id == id)),
+        ) + self
+            .guests
+            .iter()
+            .filter(|g| g.id.is_some() && !g.spectating)
+            .count()
     }
-    fn changed(&mut self, invalidate: bool) {
+    pub(super) fn changed(&mut self, invalidate: bool) {
         if invalidate {
             self.view.generation += 1;
             for member in &mut self.view.members {
@@ -137,7 +143,12 @@ impl Host {
         if self.manifest.is_some() {
             return Err(Error::MatchChanged);
         }
-        let member = &mut self.view.members[0];
+        let member = self
+            .view
+            .members
+            .iter_mut()
+            .find(|m| Some(m.id) == self.local)
+            .ok_or(Error::MatchChanged)?;
         member.ready = ready
             && member.selection == selection
             && selection.car.as_ref().is_none_or(|key| {
@@ -148,12 +159,7 @@ impl Host {
         Ok(())
     }
     pub fn owns_controls(&self) -> bool {
-        !self.local
-            || self
-                .view
-                .members
-                .first()
-                .is_some_and(|m| m.id == self.view.owner)
+        self.local.is_none_or(|id| id == self.view.owner)
     }
     pub fn transfer_host(
         &mut self,
@@ -167,7 +173,7 @@ impl Host {
         if !self.view.members.iter().any(|m| m.id == target) {
             return Err(Error::Setup("choose a connected driver as host"));
         }
-        if self.local && self.view.members[0].id == target {
+        if self.local == Some(target) {
             self.transferred_content = Some((players, manifest));
         } else {
             let guest = self
@@ -230,10 +236,10 @@ impl Host {
         self.state = None;
         self.consumed = false;
         self.returning = false;
-        if self.local {
-            self.view.members[0]
-                .address
-                .set_port(endpoint.address.port());
+        if let Some(id) = self.local
+            && let Some(member) = self.view.members.iter_mut().find(|m| m.id == id)
+        {
+            member.address.set_port(endpoint.address.port());
         }
         for guest in &mut self.guests {
             guest.delivery = Delivery::Pending;
@@ -241,13 +247,15 @@ impl Host {
             guest.heard = Instant::now();
             guest.sent = guest.heard;
         }
-        let host = self.local.then(|| self.view.members[0].id);
+        let host = self
+            .local
+            .filter(|id| self.view.members.iter().any(|m| m.id == *id));
         self.view
             .members
             .retain(|m| Some(m.id) == host || self.guests.iter().any(|g| g.id == Some(m.id)));
         self.view
             .spectators
-            .retain(|id| self.guests.iter().any(|g| g.id == Some(*id)));
+            .retain(|id| self.local == Some(*id) || self.guests.iter().any(|g| g.id == Some(*id)));
         self.changed(true);
     }
     fn endpoint(&mut self, index: usize, mut endpoint: super::Endpoint) -> Result<()> {
@@ -296,10 +304,14 @@ impl Host {
                     {
                         continue;
                     }
-                    if self.local && self.view.members[0].address.ip().is_unspecified() {
-                        self.view.members[0]
-                            .address
-                            .set_ip(stream.local_addr()?.ip());
+                    if let Some(member) = self
+                        .view
+                        .members
+                        .iter_mut()
+                        .find(|m| Some(m.id) == self.local)
+                        && member.address.ip().is_unspecified()
+                    {
+                        member.address.set_ip(stream.local_addr()?.ip());
                     }
                     self.guests.push(Guest {
                         channel: Channel::new(stream)?,
@@ -344,18 +356,8 @@ impl Host {
                     self.changed(false);
                     continue;
                 }
-                if guest.id == Some(self.view.owner)
-                    && let Some(next) = self.local.then(|| self.view.members[0].id).or_else(|| {
-                        self.guests
-                            .iter()
-                            .filter(|g| !g.spectating)
-                            .find_map(|g| g.id)
-                    })
-                {
-                    self.view.owner = next;
-                    if self.consumed {
-                        self.return_to_lobby()?;
-                    }
+                if guest.id == Some(self.view.owner) {
+                    self.succeed(guest.id.unwrap())?;
                 }
                 if self.manifest.is_none()
                     && let Some(id) = guest.id
@@ -441,10 +443,11 @@ impl Host {
         if key != self.view.room_key.as_deref() {
             return Err(Error::Setup("room key does not match"));
         }
-        if !self.local
+        if self.local.is_none()
             && !spectating
             && self.view.members.is_empty()
             && self.reservations.is_empty()
+            && self.view.owner != 0
             && id != self.view.owner
         {
             return Err(Error::Setup("waiting for the room creator"));
@@ -504,21 +507,24 @@ impl Host {
                 ready: false,
             },
         );
-        if !self.local && !self.view.members.iter().any(|m| m.id == self.view.owner) {
+        if !self.view.members.iter().any(|m| m.id == self.view.owner) {
             self.view.owner = endpoint.nonce;
+            if let Some((players, manifest)) = self.content.clone() {
+                self.transfer_host(endpoint.nonce, players, manifest)?;
+            }
         }
         self.changed(true);
         Ok(())
     }
     fn request_start(&mut self, manifest: Vec<u8>) -> Result<()> {
-        if self.local {
+        if self.local.is_some() {
             self.start(manifest)
         } else {
             self.start_request = Some(manifest);
             Ok(())
         }
     }
-    fn frame(&mut self, index: usize, frame: Frame) -> Result<()> {
+    fn owner_frame(&mut self, index: usize, frame: Frame) -> Result<Option<Frame>> {
         match frame {
             Frame::TransferHost {
                 target,
@@ -527,12 +533,8 @@ impl Host {
             } if self.guests[index].id == Some(self.view.owner) => {
                 self.transfer_host(target, players, manifest)?;
             }
-            Frame::Leave => {
-                self.guests[index].credential = None;
-                return Err(Error::Setup("player left the room"));
-            }
             Frame::Visibility { revision, listed }
-                if !self.local
+                if self.local.is_none()
                     && self.guests[index].id == Some(self.view.owner)
                     && revision > self.view.visibility_revision =>
             {
@@ -557,6 +559,53 @@ impl Host {
             }
             Frame::RequestReturn if self.guests[index].id == Some(self.view.owner) => {
                 self.return_to_lobby()?;
+            }
+            // Valid edits can already be in flight when their sender gives up
+            // ownership. They must not mutate the room or disconnect that player.
+            Frame::TransferHost { .. }
+            | Frame::Visibility { .. }
+            | Frame::Settings { .. }
+            | Frame::RequestStart { .. }
+            | Frame::RequestReturn => {}
+            other => return Ok(Some(other)),
+        }
+        Ok(None)
+    }
+    fn frame(&mut self, index: usize, frame: Frame) -> Result<()> {
+        let Some(frame) = self.owner_frame(index, frame)? else {
+            return Ok(());
+        };
+        match frame {
+            Frame::Mode {
+                endpoint,
+                selection,
+                spectating,
+            } => {
+                if self.guests[index].id != Some(endpoint.nonce) {
+                    return Err(Error::MatchChanged);
+                }
+                match self.change_mode(endpoint, selection, spectating) {
+                    Ok(()) => self.guests[index].spectating = spectating,
+                    Err(error) => self.guests[index]
+                        .channel
+                        .queue(&Frame::Notice(error.to_string()))?,
+                }
+            }
+            Frame::CacheContent { players, manifest }
+                if self.guests[index].id == Some(self.view.owner) && self.manifest.is_none() =>
+            {
+                self.content = Some((players, manifest));
+            }
+            Frame::CacheContent { .. } => {}
+            Frame::SpectatorState { state }
+                if self.view.kind == Kind::Casual
+                    && self.guests[index].id == self.view.members.first().map(|m| m.id) =>
+            {
+                self.publish_state(0, state);
+            }
+            Frame::Leave => {
+                self.guests[index].credential = None;
+                return Err(Error::Setup("player left the room"));
             }
             Frame::Hello {
                 endpoint,

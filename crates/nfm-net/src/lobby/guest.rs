@@ -14,15 +14,19 @@ impl Identity {
     }
 }
 pub(super) struct Guest {
-    spectating: bool,
+    pub(super) spectating: bool,
     pub identity: Identity,
     key: Option<String>,
     pub host_content: Option<(nfm_sim::roster::PlayerCount, Vec<u8>)>,
+    pub notice: Option<String>,
+    pub(super) promotion: Option<Box<super::migration::Handoff>>,
+    pub(super) relocation: Option<SocketAddr>,
+    outgoing_state: Option<Vec<u8>>,
     pub state: Option<Vec<u8>>,
     connecting: Option<JoinHandle<Result<Channel>>>,
     channel: Option<Channel>,
-    endpoint: Endpoint,
-    selection: PlayerSelection,
+    pub(super) endpoint: Endpoint,
+    pub(super) selection: PlayerSelection,
     pub view: Option<View>,
     pending: Option<(PlayerSelection, bool, u64)>,
     visibility_pending: Option<(u64, bool)>,
@@ -54,6 +58,10 @@ impl Guest {
                 crate::identity::new_nonce()?
             )),
             host_content: None,
+            notice: None,
+            promotion: None,
+            relocation: None,
+            outgoing_state: None,
             state: None,
             connecting: Some(Channel::connect(host)?),
             channel: None,
@@ -74,10 +82,24 @@ impl Guest {
             requests: std::collections::VecDeque::new(),
         })
     }
+    pub(super) fn redirect(&mut self, address: SocketAddr) -> Result<()> {
+        self.connecting = Some(Channel::connect_retry(address)?);
+        self.channel = None;
+        self.identity = Identity::Rejoin(self.identity.credential().to_owned());
+        self.view = None;
+        self.pending = None;
+        self.settings_pending = None;
+        self.visibility_pending = None;
+        self.requests.clear();
+        self.heard = Instant::now();
+        self.sent = self.heard;
+        Ok(())
+    }
     pub fn leave(&mut self) -> Result<()> {
-        if let Some(channel) = &mut self.channel {
-            channel.queue(&Frame::Leave)?;
-            channel.flush()?;
+        if let Some(channel) = self.channel.take() {
+            let mut messages = std::mem::take(&mut self.requests);
+            messages.push_back(Frame::Leave);
+            super::migration::send_departure(vec![(channel, messages)])?;
         }
         Ok(())
     }
@@ -121,6 +143,38 @@ impl Guest {
             .ok_or(Error::Setup("still connecting to lobby"))?;
         self.pending = Some((selection, ready, view.generation));
         Ok(())
+    }
+    pub(super) fn request(&mut self, frame: Frame) -> Result<()> {
+        if self.requests.len() >= 16 {
+            return Err(Error::MatchChanged);
+        }
+        self.requests.push_back(frame);
+        Ok(())
+    }
+    pub(super) fn change_mode(
+        &mut self,
+        endpoint: Endpoint,
+        selection: PlayerSelection,
+        spectating: bool,
+    ) -> Result<()> {
+        if self.commit.is_some() || self.consumed {
+            return Err(Error::MatchChanged);
+        }
+        let view = self.view.as_ref().ok_or(Error::MatchChanged)?;
+        if !spectating && self.spectating && view.members.len() >= view.settings.capacity.get() {
+            return Err(Error::Setup("room is full"));
+        }
+        self.pending = None;
+        self.request(Frame::Mode {
+            endpoint,
+            selection,
+            spectating,
+        })
+    }
+    pub(super) fn publish_state(&mut self, state: Vec<u8>) {
+        if state.len() <= crate::protocol::MAX_MANIFEST_BYTES {
+            self.outgoing_state = Some(state);
+        }
     }
     fn owner_request(&mut self, frame: Frame) -> Result<()> {
         if self
@@ -227,8 +281,7 @@ impl Guest {
         }
         Ok(())
     }
-    pub fn poll(&mut self, now: Instant) -> Result<()> {
-        self.finish_connecting()?;
+    fn receive(&mut self, now: Instant) -> Result<()> {
         let Some(channel) = &mut self.channel else {
             return Ok(());
         };
@@ -239,6 +292,19 @@ impl Guest {
         }
         for frame in frames {
             match frame {
+                Frame::Promote(handoff)
+                    if self.commit.is_none()
+                        && self.view.as_ref().is_some_and(|v| v.kind == Kind::Casual) =>
+                {
+                    self.promotion = Some(handoff);
+                }
+                Frame::Relocate { address }
+                    if self.commit.is_none()
+                        && self.view.as_ref().is_some_and(|v| v.kind == Kind::Casual) =>
+                {
+                    self.relocation = Some(address);
+                }
+                Frame::Notice(message) => self.notice = Some(message),
                 Frame::HostContent { players, manifest } if self.commit.is_none() => {
                     self.host_content = Some((players, manifest));
                 }
@@ -258,6 +324,11 @@ impl Guest {
                         }
                     }
                     reconcile_visibility(&mut view, &mut self.visibility_pending);
+                    self.spectating = view.spectators.contains(&self.endpoint.nonce);
+                    if let Some(member) = view.members.iter().find(|m| m.id == self.endpoint.nonce)
+                    {
+                        self.selection.clone_from(&member.selection);
+                    }
                     self.view = Some(view);
                 }
                 Frame::Start { view, manifest } if self.commit.is_none() => {
@@ -290,6 +361,17 @@ impl Guest {
                 _ => return Err(Error::Setup("unexpected lobby response")),
             }
         }
+        Ok(())
+    }
+    pub fn poll(&mut self, now: Instant) -> Result<()> {
+        self.finish_connecting()?;
+        self.receive(now)?;
+        let Some(channel) = &mut self.channel else {
+            return Ok(());
+        };
+        if self.promotion.is_some() || self.relocation.is_some() {
+            return Ok(());
+        }
         if channel.closed || now.saturating_duration_since(self.heard) > Duration::from_secs(15) {
             return Err(Error::Setup("lobby host disconnected or timed out"));
         }
@@ -298,6 +380,11 @@ impl Guest {
         {
             channel.queue(&request)?;
             self.sent = now;
+        }
+        if channel.flushed()
+            && let Some(state) = self.outgoing_state.take()
+        {
+            channel.queue(&Frame::SpectatorState { state })?;
         }
         if channel.flushed() && self.commit.is_none() {
             if let Some((key, source)) = self.assets.pop_first() {

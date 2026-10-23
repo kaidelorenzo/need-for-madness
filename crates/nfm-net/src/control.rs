@@ -42,13 +42,35 @@ impl<M: serde::Serialize + serde::de::DeserializeOwned + Send + 'static, const T
     pub(crate) fn connect(
         host: std::net::SocketAddr,
     ) -> Result<std::thread::JoinHandle<Result<Self>>> {
+        Self::connect_worker(host, false)
+    }
+    pub(crate) fn connect_retry(
+        host: std::net::SocketAddr,
+    ) -> Result<std::thread::JoinHandle<Result<Self>>> {
+        Self::connect_worker(host, true)
+    }
+    fn connect_worker(
+        host: std::net::SocketAddr,
+        retry: bool,
+    ) -> Result<std::thread::JoinHandle<Result<Self>>> {
         Ok(std::thread::Builder::new()
             .name("nfm-lobby-connect".into())
             .spawn(move || {
-                Self::new(TcpStream::connect_timeout(
-                    &host,
-                    std::time::Duration::from_secs(3),
-                )?)
+                let deadline = std::time::Instant::now() + std::time::Duration::from_secs(3);
+                loop {
+                    match TcpStream::connect_timeout(&host, std::time::Duration::from_millis(250)) {
+                        Ok(stream) => return Self::new(stream),
+                        Err(error) if retry && std::time::Instant::now() < deadline => {
+                            if error.kind() != std::io::ErrorKind::ConnectionRefused
+                                && error.kind() != std::io::ErrorKind::TimedOut
+                            {
+                                return Err(error.into());
+                            }
+                            std::thread::sleep(std::time::Duration::from_millis(10));
+                        }
+                        Err(error) => return Err(error.into()),
+                    }
+                }
             })?)
     }
 

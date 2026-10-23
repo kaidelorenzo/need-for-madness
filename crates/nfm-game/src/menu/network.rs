@@ -1,4 +1,5 @@
 //! Menu intent and lobby coordination; race simulation starts only after commit.
+mod cache;
 use super::{Action, Page, PreviewStatus, Selection, preview::Scene};
 use bevy::prelude::*;
 use nfm_net::lobby::{Kind, Launch, Lobby, Settings};
@@ -100,6 +101,8 @@ pub(super) struct NetworkMenu {
     installed: bool,
     pub(super) content_root: Option<std::path::PathBuf>,
     host_options: Option<nfm_content::RaceOptions>,
+    cached_generation: Option<(u64, u64)>,
+    cache: Option<cache::Pending>,
 }
 /// The reliable lobby channel outlives individual gameplay sessions.
 #[derive(Resource)]
@@ -219,6 +222,8 @@ impl NetworkMenu {
         }
         self.content_root = Some(library.root.clone());
         self.host_options = None;
+        self.cached_generation = None;
+        self.cache = None;
         self.lobby = Some(lobby);
         self.error = None;
         Ok(())
@@ -305,6 +310,8 @@ impl NetworkMenu {
         }
         self.content_root = Some(library.root.clone());
         self.host_options = None;
+        self.cached_generation = None;
+        self.cache = None;
         self.installed = false;
         self.lobby = Some(lobby);
         self.error = None;
@@ -416,6 +423,35 @@ impl NetworkMenu {
             .start(manifest)?;
         Ok(())
     }
+    pub fn prepare_succession(
+        &mut self,
+        defaults: &nfm_content::RaceOptions,
+    ) -> Result<(), Box<dyn std::error::Error>> {
+        if self.lobby.as_ref().is_some_and(Lobby::is_host) {
+            let bytes = self.pack(defaults)?;
+            self.lobby.as_mut().unwrap().cache_content(bytes)?;
+        }
+        Ok(())
+    }
+    pub fn toggle_spectating(
+        &mut self,
+        selection: Selection,
+        player: &PlayerSelection,
+        library: &super::library::Library,
+    ) -> Result<(), Box<dyn std::error::Error>> {
+        let spectating = !self
+            .lobby
+            .as_ref()
+            .ok_or("not connected to room")?
+            .is_spectator();
+        let (player, source) = library.network_player(selection, player)?;
+        let lobby = self.lobby.as_mut().unwrap();
+        if let Some(source) = source {
+            lobby.share_car(source)?;
+        }
+        lobby.set_spectating(spectating, player)?;
+        Ok(())
+    }
     pub fn transfer_host(
         &mut self,
         target: u64,
@@ -461,6 +497,19 @@ impl NetworkMenu {
         self.host_options = Some(options);
         Ok(())
     }
+    fn sync_stage(&self, selection: &mut Selection, library: &super::library::Library) {
+        if let Some(view) = self.lobby.as_ref().and_then(Lobby::view) {
+            let stage = view
+                .settings
+                .custom_stage
+                .as_ref()
+                .and_then(|key| library.stages.iter().position(|entry| &entry.key == key))
+                .unwrap_or_else(|| usize::from(view.settings.stage - 1));
+            if selection.stage != stage {
+                selection.stage = stage;
+            }
+        }
+    }
     pub fn select_stage(
         &mut self,
         index: usize,
@@ -480,6 +529,8 @@ impl NetworkMenu {
         {
             self.content_root = Some(library.root.clone());
             self.host_options = None;
+            self.cached_generation = None;
+            self.cache = None;
         }
         Ok(())
     }
@@ -563,13 +614,20 @@ impl NetworkMenu {
             }
         }
     }
-    pub fn leave(&mut self) {
+    pub fn leave(&mut self, defaults: &nfm_content::RaceOptions) {
+        if self.lobby.as_ref().is_some_and(Lobby::is_host)
+            && let Ok(manifest) = self.pack(defaults)
+        {
+            let _ = self.lobby.as_mut().unwrap().cache_content(manifest);
+        }
         if let Some(lobby) = &mut self.lobby {
             let _ = lobby.leave();
         }
         self.lobby = None;
         self.launch = None;
         self.host_options = None;
+        self.cached_generation = None;
+        self.cache = None;
         self.error = None;
     }
 }
@@ -582,10 +640,11 @@ pub(super) fn poll(
         Res<PreviewStatus>,
         Option<Res<Scene>>,
         Res<crate::race::LocalPlayer>,
+        Res<super::Defaults>,
     ),
     mut library: ResMut<super::library::Library>,
 ) {
-    let (status, scene, player) = preview;
+    let (status, scene, player, defaults) = preview;
     network.poll_directory();
     let created = network
         .directory
@@ -659,21 +718,15 @@ pub(super) fn poll(
         network.error = Some(error.to_string());
         return;
     }
+    if let Err(error) = network.cache_options(&defaults.race) {
+        debug!(%error, "waiting for succession content");
+    }
     let lobby = network.lobby.as_mut().unwrap();
-    let result = {
-        if let Some(view) = lobby.view() {
-            let stage = view
-                .settings
-                .custom_stage
-                .as_ref()
-                .and_then(|key| library.stages.iter().position(|entry| &entry.key == key))
-                .unwrap_or_else(|| usize::from(view.settings.stage - 1));
-            if selection.stage != stage {
-                selection.stage = stage;
-            }
-        }
-        lobby.take_launch()
-    };
+    if let Some(notice) = lobby.take_notice() {
+        network.error = Some(notice);
+    }
+    network.sync_stage(&mut selection, &library);
+    let result = network.lobby.as_mut().unwrap().take_launch();
     match result {
         Ok(Some(launch)) => {
             network.launch = Some(launch);
@@ -737,10 +790,11 @@ pub(super) fn poll_session(
         }
         lobby.poll()?;
         let now = std::time::Instant::now();
-        if session.choice == Choice::HostCasual
-            && session
-                .last_spectator_update
-                .is_none_or(|last| now.duration_since(last) >= std::time::Duration::from_millis(50))
+        if lobby.view().is_some_and(|v| {
+            v.kind == Kind::Casual && v.members.first().is_some_and(|m| m.id == lobby.local_id())
+        }) && session
+            .last_spectator_update
+            .is_none_or(|last| now.duration_since(last) >= std::time::Duration::from_millis(50))
             && lobby.view().is_some_and(|v| !v.spectators.is_empty())
             && let Some(snapshot) = race.as_ref().and_then(|r| r.official_snapshot())
         {

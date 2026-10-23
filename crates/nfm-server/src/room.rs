@@ -117,10 +117,15 @@ impl HostedRoom {
         self.lobby.poll()?;
         let view = self.lobby.view().ok_or("missing server room view")?;
         self.occupied |= !view.members.is_empty();
-        if self.occupied && self.lobby.connected_players() == 0 && !self.lobby.has_rejoin_slots() {
+        if self.occupied
+            && self.lobby.connected_players() == 0
+            && view.spectators.is_empty()
+            && !self.lobby.has_rejoin_slots()
+        {
             return Ok(false);
         }
         if view.members.is_empty()
+            && view.spectators.is_empty()
             && !self.lobby.has_rejoin_slots()
             && (self.occupied || now.duration_since(self.created) > Duration::from_secs(30))
         {

@@ -26,6 +26,19 @@ pub(super) struct Reservation {
     member: Option<(usize, Member)>,
     pub expires: Instant,
 }
+impl Reservation {
+    pub(super) fn is_driver(&self) -> bool {
+        self.member.is_some()
+    }
+    pub(super) fn migrated(id: u64, credential: String, member: Option<(usize, Member)>) -> Self {
+        Self {
+            id,
+            credential,
+            member,
+            expires: Instant::now() + Duration::from_secs(120),
+        }
+    }
+}
 impl Host {
     pub(super) fn reserve(&mut self, guest: &Guest, now: Instant) {
         let (Some(id), Some(credential)) = (guest.id, &guest.credential) else {

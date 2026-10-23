@@ -161,6 +161,12 @@ impl Control<'_> {
             Page::Tracks
         }
     }
+    fn change_role(&mut self, selection: Selection) -> Result<()> {
+        let defaults = self.race_defaults()?;
+        self.network.prepare_succession(&defaults)?;
+        self.network
+            .toggle_spectating(selection, &self.player.0, &self.library)
+    }
     fn back(&mut self, page: &mut Page) {
         *page = match *page {
             Page::Cars => self.car_parent(),
@@ -175,7 +181,8 @@ impl Control<'_> {
             }
             Page::Lobby => {
                 self.last_lobby.clear();
-                self.network.leave();
+                let defaults = self.race_defaults().unwrap_or_default();
+                self.network.leave(&defaults);
                 if self.network.choice == network::Choice::Server {
                     Page::Rooms
                 } else {
@@ -511,6 +518,9 @@ pub(super) fn apply(
                 }
                 Action::Bots | Action::Laps | Action::Capacity if *page == Page::Lobby => {
                     control.network.edit_settings(action)?;
+                }
+                Action::ToggleSpectating if *page == Page::Lobby => {
+                    control.change_role(*selection)?;
                 }
                 Action::TransferHost(target) if *page == Page::Lobby => {
                     let defaults = control.race_defaults()?;

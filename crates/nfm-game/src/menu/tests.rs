@@ -3179,3 +3179,197 @@ fn transfer_controls_round_trip(host: &mut App, guest: &mut App) {
     });
     assert_eq!(room_view(host).unwrap().settings, settings);
 }
+
+fn three_player_room(dedicated: bool) -> (App, App, App, Option<TestRoomServer>) {
+    if !dedicated {
+        let (mut host, mut a, address) = casual_lobby();
+        let mut b = home_app();
+        enter_casual(&mut b, address, network::Choice::JoinCasual);
+        pump_apps(&mut [&mut host, &mut a, &mut b], |apps| {
+            apps.iter()
+                .all(|a| room_view(a).is_some_and(|v| v.members.len() == 3) && ready(a.world()))
+        });
+        return (host, a, b, None);
+    }
+    let server = TestRoomServer::new();
+    let mut host = home_app();
+    let mut a = home_app();
+    let mut b = home_app();
+    server.browse(&mut host);
+    action(&mut host, Action::HostRoom);
+    action(&mut host, Action::CreateRoom);
+    wait(&mut host, |w| {
+        w.resource::<network::NetworkMenu>()
+            .lobby
+            .as_ref()
+            .and_then(|l| l.view())
+            .is_some()
+    });
+    let key = room_view(&host).unwrap().room_key.clone().unwrap();
+    server.browse(&mut a);
+    action(&mut a, Action::EnterRoomKey);
+    a.world_mut()
+        .resource_mut::<network::NetworkMenu>()
+        .room_key = key.clone();
+    action(&mut a, Action::JoinRoomKey);
+    pump_apps(&mut [&mut host, &mut a], |apps| {
+        apps.iter()
+            .all(|a| room_view(a).is_some_and(|v| v.members.len() == 2))
+    });
+    server.browse(&mut b);
+    action(&mut b, Action::EnterRoomKey);
+    b.world_mut()
+        .resource_mut::<network::NetworkMenu>()
+        .room_key = key;
+    action(&mut b, Action::JoinRoomKey);
+    pump_apps(&mut [&mut host, &mut a, &mut b], |apps| {
+        apps.iter()
+            .all(|a| room_view(a).is_some_and(|v| v.members.len() == 3) && ready(a.world()))
+    });
+    (host, a, b, Some(server))
+}
+
+#[test]
+fn owner_can_watch_a_race_rejoin_and_leave_without_closing_the_room() {
+    for dedicated in [false, true] {
+        let (mut host, mut a, mut b, _server) = three_player_room(dedicated);
+        let new_owner = room_view(&host).unwrap().members[1].id;
+        let old_host_address = host
+            .world()
+            .resource::<network::NetworkMenu>()
+            .lobby
+            .as_ref()
+            .unwrap()
+            .host_addr();
+        activate(
+            &mut host,
+            navigation::Intent::Menu(Action::ToggleSpectating),
+        );
+        pump_apps(&mut [&mut host, &mut a, &mut b], |apps| {
+            apps.iter().all(|a| {
+                room_view(a).is_some_and(|v| {
+                    v.owner == new_owner && v.members.len() == 2 && v.spectators.len() == 1
+                })
+            })
+        });
+        let toggle = button(
+            &mut host,
+            navigation::Intent::Menu(Action::ToggleSpectating),
+        );
+        assert!(caption(&host, toggle).starts_with("Join race"));
+        ready_player(&mut a);
+        ready_player(&mut b);
+        pump_apps(&mut [&mut host, &mut a, &mut b], |apps| {
+            apps.iter()
+                .all(|a| room_view(a).is_some_and(nfm_net::lobby::View::can_start))
+        });
+        activate(&mut a, navigation::Intent::Menu(Action::Confirm));
+        pump_apps(&mut [&mut host, &mut a, &mut b], |apps| {
+            apps.iter().all(|a| {
+                a.world()
+                    .get_resource::<Race>()
+                    .is_some_and(|r| r.mode.ready() && r.current.frame > 3)
+            })
+        });
+        assert!(host.world().resource::<Race>().is_spectator());
+        a.world_mut()
+            .resource_mut::<network::Session>()
+            .request_return();
+        pump_apps(&mut [&mut host, &mut a, &mut b], |apps| {
+            apps.iter().all(|a| {
+                a.world()
+                    .get_resource::<Page>()
+                    .is_some_and(|p| *p == Page::Lobby)
+                    && ready(a.world())
+            })
+        });
+        activate(
+            &mut host,
+            navigation::Intent::Menu(Action::ToggleSpectating),
+        );
+        pump_apps(&mut [&mut host, &mut a, &mut b], |apps| {
+            apps.iter().all(|a| {
+                room_view(a).is_some_and(|v| {
+                    v.members.len() == 3 && v.spectators.is_empty() && v.owner == new_owner
+                })
+            })
+        });
+        activate(&mut host, navigation::Intent::Menu(Action::Back));
+        pump_apps(&mut [&mut host, &mut a, &mut b], |apps| {
+            room_view(apps[1]).is_some_and(|v| v.members.len() == 2 && v.owner == new_owner)
+                && room_view(apps[1]) == room_view(apps[2])
+        });
+        if !dedicated {
+            assert_ne!(
+                a.world()
+                    .resource::<network::NetworkMenu>()
+                    .lobby
+                    .as_ref()
+                    .unwrap()
+                    .host_addr(),
+                old_host_address
+            );
+        }
+        ready_player(&mut a);
+        ready_player(&mut b);
+        pump_apps(&mut [&mut a, &mut b], |apps| {
+            apps.iter()
+                .all(|a| room_view(a).is_some_and(nfm_net::lobby::View::can_start))
+        });
+        activate(&mut a, navigation::Intent::Menu(Action::Confirm));
+        pump_apps(&mut [&mut a, &mut b], |apps| {
+            apps.iter().all(|a| {
+                a.world()
+                    .get_resource::<Race>()
+                    .is_some_and(|r| r.mode.ready() && r.current.frame > 3)
+            })
+        });
+    }
+}
+
+#[test]
+fn an_all_spectator_server_room_stays_open_and_the_next_driver_becomes_owner() {
+    let (mut host, mut a, mut b, _server) = three_player_room(true);
+    for index in 0..3 {
+        let mut apps = [&mut host, &mut a, &mut b];
+        activate(
+            apps[index],
+            navigation::Intent::Menu(Action::ToggleSpectating),
+        );
+        pump_apps(&mut apps, |apps| {
+            apps.iter()
+                .all(|a| room_view(a).is_some_and(|v| v.spectators.len() == index + 1))
+        });
+    }
+    assert_eq!(room_view(&host).unwrap().owner, 0);
+    assert_eq!(room_view(&host).unwrap().members.len(), 0);
+    let next = a
+        .world()
+        .resource::<network::NetworkMenu>()
+        .lobby
+        .as_ref()
+        .unwrap()
+        .local_id();
+    activate(&mut a, navigation::Intent::Menu(Action::ToggleSpectating));
+    pump_apps(&mut [&mut host, &mut a, &mut b], |apps| {
+        apps.iter().all(|a| {
+            room_view(a)
+                .is_some_and(|v| v.owner == next && v.members.len() == 1 && v.spectators.len() == 2)
+        })
+    });
+    ready_player(&mut a);
+    pump_apps(&mut [&mut host, &mut a, &mut b], |apps| {
+        apps.iter()
+            .all(|a| room_view(a).is_some_and(nfm_net::lobby::View::can_start))
+    });
+    activate(&mut a, navigation::Intent::Menu(Action::Confirm));
+    pump_apps(&mut [&mut host, &mut a, &mut b], |apps| {
+        apps.iter().all(|a| {
+            a.world()
+                .get_resource::<Race>()
+                .is_some_and(|r| r.mode.ready() && r.current.frame > 3)
+        })
+    });
+    assert!(host.world().resource::<Race>().is_spectator());
+    assert!(b.world().resource::<Race>().is_spectator());
+}

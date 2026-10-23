@@ -1,5 +1,6 @@
 use super::*;
 use std::{thread, time::Duration};
+#[track_caller]
 fn pump(host: &mut Lobby, guests: &mut [&mut Lobby], done: impl Fn(&Lobby, &[&mut Lobby]) -> bool) {
     let deadline = Instant::now() + Duration::from_secs(5);
     loop {
@@ -765,4 +766,175 @@ fn ownership_content_retains_its_roster_count_when_another_player_joins() {
     assert_eq!(players.get(), 2);
     assert_eq!(content, [7]);
     assert!(successor.is_host());
+}
+
+#[test]
+fn roles_switch_in_place_and_ownership_follows_a_driver() {
+    let mut host = Lobby::host(
+        "127.0.0.1:0".parse().unwrap(),
+        Kind::Casual,
+        Settings::default(),
+        PlayerSelection::default(),
+    )
+    .unwrap();
+    let address = host.host_addr();
+    let mut a = Lobby::join(address, PlayerSelection::default()).unwrap();
+    pump(&mut host, &mut [&mut a], |h, g| g[0].view() == h.view());
+    let mut b = Lobby::join(address, PlayerSelection::default()).unwrap();
+    pump(&mut host, &mut [&mut a, &mut b], |h, g| {
+        h.view().unwrap().members.len() == 3 && g.iter().all(|g| g.view() == h.view())
+    });
+    let original = host.local_id();
+    host.cache_content(vec![8]).unwrap();
+    host.set_spectating(true, PlayerSelection::default())
+        .unwrap();
+    pump(&mut host, &mut [&mut a, &mut b], |h, g| {
+        g[0].is_host() && g.iter().all(|g| g.view() == h.view())
+    });
+    assert!(host.is_spectator());
+    assert!(!host.is_host());
+    assert_eq!(host.host_addr(), address);
+    assert!(a.take_host_content().is_some());
+    host.set_spectating(false, PlayerSelection::default())
+        .unwrap();
+    pump(&mut host, &mut [&mut a, &mut b], |h, g| {
+        h.view().unwrap().members.len() == 3 && g.iter().all(|g| g.view() == h.view())
+    });
+    assert_eq!(host.view().unwrap().members.last().unwrap().id, original);
+    assert!(!host.is_host());
+    a.set_spectating(true, PlayerSelection::default()).unwrap();
+    pump(&mut host, &mut [&mut a, &mut b], |h, g| {
+        g[0].is_spectator() && g[1].is_host() && g.iter().all(|g| g.view() == h.view())
+    });
+    assert!(host.view().unwrap().members.iter().all(|m| !m.ready));
+    let id = b.local_id();
+    b.leave().unwrap();
+    pump(&mut host, &mut [&mut a], |h, g| {
+        h.is_host()
+            && !h.view().unwrap().members.iter().any(|m| m.id == id)
+            && g[0].view() == h.view()
+    });
+}
+
+#[test]
+fn leaving_the_original_p2p_host_migrates_drivers_spectators_and_rejoin_credentials() {
+    let mut host = Lobby::host(
+        "127.0.0.1:0".parse().unwrap(),
+        Kind::Casual,
+        Settings::default(),
+        PlayerSelection::default(),
+    )
+    .unwrap();
+    let old_address = host.host_addr();
+    let mut a = Lobby::join(old_address, PlayerSelection::default()).unwrap();
+    pump(&mut host, &mut [&mut a], |h, g| g[0].view() == h.view());
+    let mut b = Lobby::join(old_address, PlayerSelection::default()).unwrap();
+    let mut watcher = Lobby::spectate(old_address, PlayerSelection::default()).unwrap();
+    pump(&mut host, &mut [&mut a, &mut b, &mut watcher], |h, g| {
+        h.view().unwrap().members.len() == 3
+            && h.view().unwrap().spectators.len() == 1
+            && g.iter().all(|g| g.view() == h.view())
+    });
+    let identity = b.local_id();
+    host.cache_content(vec![7; 200_000]).unwrap();
+    host.leave().unwrap();
+    drop(host);
+    let deadline = Instant::now() + Duration::from_secs(5);
+    loop {
+        for lobby in [&mut a, &mut b, &mut watcher] {
+            lobby.poll().unwrap();
+        }
+        if a.is_host()
+            && a.host_addr() != old_address
+            && b.view() == a.view()
+            && watcher.view() == a.view()
+        {
+            break;
+        }
+        assert!(Instant::now() < deadline, "handoff did not converge");
+        thread::sleep(Duration::from_millis(1));
+    }
+    assert_eq!(a.view().unwrap().members.len(), 2);
+    assert!(watcher.is_spectator());
+    assert_eq!(a.take_host_content().unwrap().1, vec![7; 200_000]);
+    assert_eq!(b.rejoin_ticket().unwrap().host, a.host_addr());
+    assert_eq!(b.local_id(), identity);
+    ready_all(&mut a, &mut [&mut b]);
+    a.start(vec![1]).unwrap();
+    let mut launches = Vec::new();
+    while launches.len() < 3 {
+        for lobby in [&mut a, &mut b, &mut watcher] {
+            lobby.poll().unwrap();
+            if let Some(launch) = lobby.take_launch().unwrap() {
+                launches.push(launch);
+            }
+        }
+        assert!(Instant::now() < deadline);
+        thread::sleep(Duration::from_millis(1));
+    }
+    a.return_to_lobby().unwrap();
+    pump(&mut a, &mut [&mut b, &mut watcher], |h, g| {
+        h.returning() && g.iter().all(|g| g.returning())
+    });
+}
+
+#[test]
+fn a_room_with_only_spectators_can_gain_a_new_owner_without_reconnecting() {
+    let key = "0123456789abcdef0123456789abcdef".to_owned();
+    let mut host = Lobby::dedicated(
+        "127.0.0.1:0".parse().unwrap(),
+        Settings {
+            capacity: PlayerCount::new(2).unwrap(),
+            ..Settings::default()
+        },
+        900,
+        key.clone(),
+        false,
+    )
+    .unwrap();
+    let address = host.host_addr();
+    let mut owner = Lobby::join_as(address, PlayerSelection::default(), 900, key.clone()).unwrap();
+    let mut watcher = Lobby::spectate_as(address, PlayerSelection::default(), 901, key).unwrap();
+    pump(&mut host, &mut [&mut owner, &mut watcher], |h, g| {
+        h.view().unwrap().spectators.len() == 1 && g.iter().all(|g| g.view() == h.view())
+    });
+    owner.cache_content(vec![6]).unwrap();
+    owner
+        .set_spectating(true, PlayerSelection::default())
+        .unwrap();
+    pump(&mut host, &mut [&mut owner, &mut watcher], |h, g| {
+        h.view().unwrap().members.is_empty() && g.iter().all(|g| g.view() == h.view())
+    });
+    assert_eq!(host.view().unwrap().owner, 0);
+    assert!(!host.view().unwrap().can_start());
+    watcher
+        .set_spectating(false, PlayerSelection::default())
+        .unwrap();
+    pump(&mut host, &mut [&mut owner, &mut watcher], |h, g| {
+        g[1].is_host()
+            && h.view().unwrap().members.len() == 1
+            && g.iter().all(|g| g.view() == h.view())
+    });
+    assert!(!watcher.is_spectator());
+    assert_eq!(watcher.take_host_content().unwrap().1, [6]);
+    let ticket = watcher.rejoin_ticket().unwrap();
+    assert!(!ticket.spectating);
+    let mut another = Lobby::join_as(
+        address,
+        PlayerSelection::default(),
+        902,
+        host.view().unwrap().room_key.clone().unwrap(),
+    )
+    .unwrap();
+    pump(
+        &mut host,
+        &mut [&mut owner, &mut watcher, &mut another],
+        |h, g| h.view().unwrap().members.len() == 2 && g.iter().all(|g| g.view() == h.view()),
+    );
+    assert!(
+        owner
+            .set_spectating(false, PlayerSelection::default())
+            .is_err()
+    );
+    assert!(owner.is_spectator());
 }

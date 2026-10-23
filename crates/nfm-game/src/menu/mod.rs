@@ -250,6 +250,7 @@ enum Action {
     JoinRoom(u64),
     SpectateRoom(u64),
     TransferHost(u64),
+    ToggleSpectating,
     ResetProgress,
     Preset,
 }

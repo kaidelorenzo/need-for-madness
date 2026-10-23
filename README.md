@@ -660,9 +660,19 @@ connect = "127.0.0.1:3456"
 The lobby owner can choose **Make host** beside another player's name. This
 transfers track/rule selection, starting races and returning the group to the
 lobby, while preserving player order and readiness. Custom content and race
-options are passed to the new owner. Spectators cannot become hosts. In casual
-P2P, the original hosting peer continues serving the lobby and spectator feed and
-must stay connected; ownership transfer does not migrate that connection.
+options are passed to the new owner. Everyone can choose **Spectate** or **Join
+race** inside the waiting room; changing roles clears readiness. If the owner
+leaves or starts spectating, the first remaining connected driver in roster order
+becomes owner. Spectators cannot become owners. If everyone is spectating, the
+room waits and the next driver becomes owner.
+
+In casual P2P, the listener is independent of lobby ownership. A hosting peer can
+spectate while another driver controls the room. When the peer serving the
+waiting room deliberately leaves, its listener, assets and authenticated reconnect
+identities move to a remaining driver, and other drivers and spectators reconnect
+automatically. The new room address uses that peer's advertised IP and UDP port
+for TCP as well. This requires a reachable TCP endpoint on the successor. Abrupt
+host/process failure and migrating an active race are not supported.
 
 The room creator shares finalized stage, bots, AI profiles, seed, frequency, laps,
 repair rules and custom content. The dedicated server validates the package and
@@ -693,7 +703,7 @@ immediately and replay when canonical controls arrive. Configure
 The server runs the finalized simulation. Clients verify complete confirmed state
 against its digests, and online result overlays use that verified state. GGRS
 handles complete-state rollback and canonical-stream reliability; physics snapshots
-stay local. Protocol 56 requires matching builds. See
+stay local. Protocol 57 requires matching builds. See
 [Networking](docs/networking.md) for ownership, deadlines, and transport details.
 
 Use `RUST_LOG=nfm_net=debug,info` for connection diagnostics. Both executables use

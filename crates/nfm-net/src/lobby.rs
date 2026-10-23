@@ -2,6 +2,8 @@
 //! A host shares the roster; casual sessions hand the bound UDP socket to GGRS.
 mod guest;
 mod host;
+mod migration;
+mod modes;
 mod rejoin;
 pub use rejoin::Ticket;
 #[cfg(test)]
@@ -104,9 +106,7 @@ fn spectators<'de, D: serde::Deserializer<'de>>(d: D) -> std::result::Result<Vec
 impl View {
     fn validate(&self, local: u64) -> Result<()> {
         self.settings.validate(self.members.len())?;
-        if (self.members.is_empty() && self.kind == Kind::Casual)
-            || (!self.members.iter().any(|m| m.id == local) && !self.spectators.contains(&local))
-        {
+        if !self.members.iter().any(|m| m.id == local) && !self.spectators.contains(&local) {
             return Err(Error::MatchChanged);
         }
         for (i, id) in self.spectators.iter().enumerate() {
@@ -152,6 +152,22 @@ pub(crate) enum Frame {
         manifest: Vec<u8>,
     },
     RequestReturn,
+    Mode {
+        endpoint: Endpoint,
+        selection: PlayerSelection,
+        spectating: bool,
+    },
+    Notice(String),
+    CacheContent {
+        players: PlayerCount,
+        #[serde(deserialize_with = "manifest")]
+        manifest: Vec<u8>,
+    },
+    Relocate {
+        address: SocketAddr,
+    },
+    Promote(Box<migration::Handoff>),
+
     TransferHost {
         target: u64,
         players: PlayerCount,
@@ -421,10 +437,10 @@ impl Lobby {
     /// # Errors
     /// Reports an unavailable control channel.
     pub fn leave(&mut self) -> Result<()> {
-        if let Role::Guest(guest) = &mut self.role {
-            guest.leave()?;
+        match &mut self.role {
+            Role::Guest(guest) => guest.leave(),
+            Role::Host(host) => host.depart(),
         }
-        Ok(())
     }
     #[must_use]
     pub fn host_addr(&self) -> SocketAddr {
@@ -578,9 +594,10 @@ impl Lobby {
     pub fn poll(&mut self) -> Result<()> {
         let now = Instant::now();
         match &mut self.role {
-            Role::Host(h) => h.poll(now),
-            Role::Guest(g) => g.poll(now),
+            Role::Host(h) => h.poll(now)?,
+            Role::Guest(g) => g.poll(now)?,
         }
+        self.apply_migration()
     }
     /// Number of currently connected room participants, independent of the frozen roster.
     #[must_use]
@@ -598,12 +615,13 @@ impl Lobby {
     pub fn take_spectator_state(&mut self) -> Option<Vec<u8>> {
         match &mut self.role {
             Role::Guest(g) => g.state.take(),
-            Role::Host(_) => None,
+            Role::Host(h) => h.local_state.take(),
         }
     }
     pub fn publish_spectator_state(&mut self, frame: u32, state: Vec<u8>) {
-        if let Role::Host(h) = &mut self.role {
-            h.state = Some((frame, state));
+        match &mut self.role {
+            Role::Host(h) => h.publish_state(frame, state),
+            Role::Guest(g) => g.publish_state(state),
         }
     }
     /// # Errors
