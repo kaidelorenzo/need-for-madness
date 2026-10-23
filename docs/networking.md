@@ -55,6 +55,34 @@ clock when testing input deadlines. They use negotiated slots instead of assumin
 connection arrival order. No sleeps in production are used to manufacture these
 ordering guarantees.
 
+## Simulation timing diagnostics
+
+Dedicated rooms log `simulation timing` at INFO every ten seconds while the
+simulation clock is running, under `nfm_server::performance`. Fields include
+room ID, configured tick rate, actual reporting interval and completed tick count.
+
+- `max_lateness_ms` measures the worst tick start delay against its authoritative
+  finalization deadline. The intentional input acceptance window is included in
+  that deadline, so it is not reported as scheduler lag.
+- `overdue_ticks` counts starts at least a full tick period late. Small timer
+  jitter contributes to lateness, but does not count as a whole overdue tick.
+- `backlog_ticks` is the remaining due work at the latest observation;
+  `max_backlog_ticks` captures the interval's worst queued work. Backlog does not
+  mean dropped ticks. Catch-up continues using the existing bounded batches.
+- `catch_up_batches` counts batches that began with more than one due tick.
+- `max_tick_work_ms` and `tick_work_ms_total` measure synchronous canonical
+  publication/simulation work. `tick_work_percent` is that work divided by the
+  reporting interval; it includes OS preemption and is not CPU utilization. It
+  excludes room I/O, content loading and spectator encoding. Divide totals by `ticks` for interval means;
+  `lateness_ms_total` is provided for the same purpose.
+
+A rising backlog with high tick work indicates expensive simulation; high
+lateness with low tick work suggests scheduling delays or other room work.
+These are interval diagnostics, not percentile distributions or a CPU profiler.
+Timing observations never enter snapshots, hashes, input deadlines or tick-rate
+adaptation. Interval counters reset for each reporting interval and each new race; the
+backlog gauge retains its last observation within a race.
+
 ## Application connection lifecycle
 
 `connection::Connection` is the common application adapter for authoritative and

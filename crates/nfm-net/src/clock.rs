@@ -35,6 +35,16 @@ impl AuthorityClock {
             epoch + Duration::from_nanos(u64::try_from(nanos).unwrap_or(u64::MAX))
         })
     }
+    /// Deadline for finalizing a frame, including the intentional input window.
+    pub fn deadline(&self, frame: u32) -> Option<Instant> {
+        let tick = u128::from(frame) + u128::from(self.window) + 1;
+        let nanos = (tick * 1_000_000_000).div_ceil(u128::from(self.hz));
+        self.epoch
+            .map(|epoch| epoch + Duration::from_nanos(u64::try_from(nanos).unwrap_or(u64::MAX)))
+    }
+    pub fn period(&self) -> Duration {
+        Duration::from_secs(1) / self.hz
+    }
     pub fn closed_before(&self, now: Instant) -> u32 {
         self.live_frame(now)
             .unwrap_or(0)
@@ -50,7 +60,14 @@ mod tests {
         let start = Instant::now();
         let mut clock = AuthorityClock::new(60, 9);
         assert_eq!(clock.live_frame(start + Duration::from_secs(3)), None);
+        assert!(clock.deadline(0).is_none());
         clock.start(start);
+        let deadline = clock.deadline(0).unwrap();
+        assert_eq!(
+            clock.closed_before(deadline.checked_sub(Duration::from_nanos(1)).unwrap()),
+            0
+        );
+        assert_eq!(clock.closed_before(deadline), 1);
         assert_eq!(clock.closed_before(start + Duration::from_millis(150)), 0);
         assert_eq!(clock.closed_before(start + Duration::from_millis(167)), 1);
         clock.start(start + Duration::from_secs(3));

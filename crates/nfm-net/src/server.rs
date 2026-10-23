@@ -1,4 +1,5 @@
 //! Match lifecycle and UDP boundary around the authoritative input publisher.
+mod performance;
 use crate::config::prediction_window;
 use crate::{
     Error, Result,
@@ -11,6 +12,7 @@ use crate::{
 };
 use nfm_runtime::UdpSocket;
 use nfm_sim::{definition::RaceDefinition, race::Snapshot};
+pub use performance::Performance;
 use std::{
     io,
     net::SocketAddr,
@@ -35,6 +37,7 @@ struct Running {
     timeline: InputTimeline,
     clock: AuthorityClock,
     has_input: bool,
+    performance: performance::Monitor,
 }
 enum State {
     Collecting,
@@ -151,7 +154,8 @@ impl Server {
     /// # Errors
     /// Process arrivals and advance fixed-tick deadlines independently of clients.
     pub fn poll(&mut self, now: Instant) -> Result<()> {
-        self.advance_authority(now)?;
+        let observed = Instant::now();
+        self.advance_authority(now, now)?;
         let mut buffer = [0; MAX_PACKET + 1];
         // Cover several complete rosters per poll so large lobbies do not
         // serialize discovery behind the 250 ms client retry timer.
@@ -167,7 +171,9 @@ impl Server {
             };
             self.receive(packet, address, now, &mut discovery_budget)?;
         }
-        self.advance_authority(now)?;
+        // Diagnostics include time spent processing packets between batches.
+        // The simulation cutoff remains the caller's original clock sample.
+        self.advance_authority(now, now + observed.elapsed())?;
         self.flush()?;
         if let State::Running(running) = &self.state
             && self
@@ -315,6 +321,7 @@ impl Server {
             ),
             clock: AuthorityClock::new(hz, self.config.input_window.ticks(hz)),
             has_input: false,
+            performance: performance::Monitor::default(),
         }));
         self.last_broadcast = None;
         tracing::info!(
@@ -402,7 +409,16 @@ impl Server {
             _ => None,
         }
     }
-    fn advance_authority(&mut self, now: Instant) -> Result<()> {
+    /// Take ten-second scheduling/work diagnostics, separate from simulation state.
+    #[must_use]
+    pub fn take_performance(&mut self, now: Instant) -> Option<Performance> {
+        match &mut self.state {
+            State::Running(running) => running.performance.report(now),
+            _ => None,
+        }
+    }
+    fn advance_authority(&mut self, now: Instant, observed: Instant) -> Result<()> {
+        let batch_started = Instant::now();
         let State::Running(running) = &mut self.state else {
             return Ok(());
         };
@@ -414,17 +430,39 @@ impl Server {
             running.clock.start(now);
         }
         let closed_before = running.clock.closed_before(now);
+        let before = running
+            .clock
+            .closed_before(observed)
+            .saturating_sub(running.timeline.next_frame());
         // Bound catch-up work per poll; networking continues between batches.
         for _ in 0..8 {
             if running.timeline.next_frame() >= closed_before {
                 break;
             }
+            let started = Instant::now();
+            let lateness = running
+                .clock
+                .deadline(running.timeline.next_frame())
+                .map_or(Duration::ZERO, |deadline| {
+                    (observed + batch_started.elapsed()).saturating_duration_since(deadline)
+                });
             running.authority.publish(&running.timeline.finalize())?;
+            running
+                .performance
+                .tick(started.elapsed(), lateness, running.clock.period());
             if running.authority.is_finished() {
                 running.timeline.close();
             } else {
                 running.timeline.reopen();
             }
+        }
+        if running.clock.live_frame(now).is_some() {
+            let observed = observed + batch_started.elapsed();
+            let after = running
+                .clock
+                .closed_before(observed)
+                .saturating_sub(running.timeline.next_frame());
+            running.performance.batch(now, before, after);
         }
         Ok(())
     }

@@ -306,3 +306,26 @@ fn winner_keeps_the_world_simulating_neutrally_and_only_verified_results_stop_pr
         }
     }
 }
+
+#[test]
+fn scheduling_diagnostics_detect_a_stall_without_changing_simulation_state() {
+    let (mut server, mut clients, _) = restart_match(false, nfm_net::config::Routing::Relay);
+    let mut now = Instant::now();
+    advance_pair(&mut server, &mut clients, [Input::NEUTRAL; 2], &mut now);
+    assert!(server.take_performance(now).is_none());
+    // A delayed room receives no intervening polls. Catch-up remains bounded.
+    now += Duration::from_secs(10);
+    server.poll(now).unwrap();
+    let before = server.snapshot().unwrap().digest();
+    let stats = server.take_performance(now).unwrap();
+    assert!(stats.ticks > 0);
+    assert!(stats.work > Duration::ZERO);
+    assert!(stats.max_tick_work <= stats.work);
+    assert!(stats.max_backlog > 16);
+    assert!(stats.backlog > 0);
+    assert!(stats.overdue_ticks > 0);
+    assert!(stats.max_lateness > Duration::from_secs(1));
+    assert_eq!(server.next_wake(now), Duration::ZERO);
+    assert!(server.take_performance(now).is_none());
+    assert_eq!(server.snapshot().unwrap().digest(), before);
+}

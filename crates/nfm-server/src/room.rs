@@ -191,6 +191,7 @@ impl RoomTask {
                     return;
                 }
             }
+            self.report_performance();
             let delay = self
                 .room
                 .running
@@ -228,6 +229,30 @@ impl RoomTask {
             }
             nfm_runtime::yield_now().await;
         }
+    }
+    fn report_performance(&mut self) {
+        let Some(running) = &mut self.room.running else {
+            return;
+        };
+        let Some(stats) = running.server.take_performance(Instant::now()) else {
+            return;
+        };
+        tracing::info!(target: "nfm_server::performance",
+            room = self.summary.id,
+            tick_hz = running.options.tick_hz,
+            interval_s = stats.interval.as_secs_f64(),
+            ticks = stats.ticks,
+            tick_work_ms_total = stats.work.as_secs_f64() * 1000.0,
+            max_tick_work_ms = stats.max_tick_work.as_secs_f64() * 1000.0,
+            tick_work_percent = 100.0 * stats.work.as_secs_f64() / stats.interval.as_secs_f64(),
+            lateness_ms_total = stats.lateness.as_secs_f64() * 1000.0,
+            max_lateness_ms = stats.max_lateness.as_secs_f64() * 1000.0,
+            overdue_ticks = stats.overdue_ticks,
+            catch_up_batches = stats.catch_up_batches,
+            max_backlog_ticks = stats.max_backlog,
+            backlog_ticks = stats.backlog,
+            "simulation timing"
+        );
     }
     fn apply(&mut self, command: Command) {
         match command {
