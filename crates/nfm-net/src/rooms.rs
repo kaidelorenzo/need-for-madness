@@ -30,7 +30,7 @@ enum Frame {
     Create { owner: u64, listed: bool },
     Find { key: String, spectating: bool },
     Invitation { room: Room, spectating: bool },
-    Redirect(SocketAddr),
+    Redirect(Option<SocketAddr>),
     Heartbeat,
     Error(String),
 }
@@ -72,7 +72,15 @@ impl Directory {
         })
     }
     pub fn redirect_to(&mut self, address: SocketAddr) {
-        self.redirect = Some(address);
+        self.set_redirect(Some(address));
+    }
+    pub fn set_redirect(&mut self, address: Option<SocketAddr>) {
+        if self.redirect != address {
+            self.redirect = address;
+            for browser in &mut self.browsers {
+                browser.redirected = false;
+            }
+        }
     }
     #[must_use]
     pub fn connections(&self) -> usize {
@@ -124,9 +132,7 @@ impl Directory {
                             owner: _,
                             listed: _,
                         } if self.redirect.is_some() => {
-                            browser.wire.queue(&Frame::Redirect(
-                                self.redirect.ok_or(Error::MatchChanged)?,
-                            ))?;
+                            browser.wire.queue(&Frame::Redirect(self.redirect))?;
                         }
                         Frame::Create { owner, listed } => requests.push(Create {
                             browser: browser.id,
@@ -158,11 +164,8 @@ impl Directory {
                 {
                     return Err(Error::Setup("room browser disconnected"));
                 }
-                if browser.wire.flushed()
-                    && !browser.redirected
-                    && let Some(address) = self.redirect
-                {
-                    browser.wire.queue(&Frame::Redirect(address))?;
+                if browser.wire.flushed() && !browser.redirected {
+                    browser.wire.queue(&Frame::Redirect(self.redirect))?;
                     browser.redirected = true;
                 }
                 if browser.wire.flushed()
@@ -206,7 +209,12 @@ impl Directory {
         browser.wire.flush()
     }
 }
+enum RouteUpdate {
+    Unchanged,
+    Changed(Option<SocketAddr>),
+}
 pub struct Client {
+    advertised: Option<SocketAddr>,
     redirect: Option<Box<Client>>,
     retry_create: Option<bool>,
     retry_find: Option<(String, bool)>,
@@ -230,6 +238,7 @@ impl Client {
             return Err(Error::Setup("invalid server address"));
         }
         Ok(Self {
+            advertised: None,
             redirect: None,
             retry_create: None,
             retry_find: None,
@@ -253,23 +262,47 @@ impl Client {
     /// # Errors
     /// Reports disconnection, timeout, or invalid responses.
     pub fn poll(&mut self) -> Result<()> {
-        if let Some(next) = &mut self.redirect {
-            next.poll()?;
-            if next.connected() {
-                let mut replacement = *self.redirect.take().ok_or(Error::MatchChanged)?;
-                replacement.invitation = self.invitation.take();
-                replacement.retry_create = self.retry_create.take();
-                replacement.retry_find = self.retry_find.take();
-                *self = replacement;
-                if let Some(listed) = self.retry_create.take() {
-                    self.create(listed)?;
-                }
-                if let Some((key, spectating)) = self.retry_find.take() {
-                    self.find(&key, spectating)?;
-                }
-            }
-            return Ok(());
+        // Continue polling the anchor: its successor can change while a dial is
+        // pending. There is only one candidate, so cycles cannot grow a tree.
+        match self.poll_local() {
+            Ok(RouteUpdate::Changed(Some(address))) => self.redirect_to(address)?,
+            Ok(RouteUpdate::Changed(None)) => self.redirect = None,
+            Ok(RouteUpdate::Unchanged) => {}
+            Err(Error::Io(_) | Error::Setup(_)) if self.redirect.is_some() => {}
+            Err(error) => return Err(error),
         }
+        let Some(next) = &mut self.redirect else {
+            return Ok(());
+        };
+        if let Err(error) = next.poll_local() {
+            match error {
+                Error::Io(_) | Error::Setup(_) => {
+                    let address = next.address;
+                    self.redirect = None;
+                    self.redirect_to(address)?;
+                    return Ok(());
+                }
+                other => return Err(other),
+            }
+        }
+        if let Some(address) = next.advertised {
+            self.redirect_to(address)?;
+        } else if next.connected() {
+            let mut replacement = *self.redirect.take().ok_or(Error::MatchChanged)?;
+            replacement.invitation = self.invitation.take().or(replacement.invitation);
+            replacement.retry_create = self.retry_create.take();
+            replacement.retry_find = self.retry_find.take();
+            *self = replacement;
+            if let Some(listed) = self.retry_create.take() {
+                self.create(listed)?;
+            }
+            if let Some((key, spectating)) = self.retry_find.take() {
+                self.find(&key, spectating)?;
+            }
+        }
+        Ok(())
+    }
+    fn poll_local(&mut self) -> Result<RouteUpdate> {
         let now = Instant::now();
         if self
             .connecting
@@ -286,7 +319,7 @@ impl Client {
             self.heard = now;
         }
         let Some(wire) = &mut self.wire else {
-            return Ok(());
+            return Ok(RouteUpdate::Unchanged);
         };
         let bytes = wire.received_bytes();
         let mut redirect = None;
@@ -342,9 +375,9 @@ impl Client {
         }
         wire.flush()?;
         if let Some(address) = redirect {
-            self.redirect_to(address)?;
+            self.advertised = address;
         }
-        Ok(())
+        Ok(redirect.map_or(RouteUpdate::Unchanged, RouteUpdate::Changed))
     }
     /// # Errors
     /// Rejects creation before discovery completes or after disconnection.
@@ -393,7 +426,7 @@ impl Client {
     /// # Errors
     /// Reports invalid replacement addresses or worker creation failures.
     pub fn redirect_to(&mut self, address: SocketAddr) -> Result<()> {
-        if address == self.address || self.redirect.is_some() {
+        if address == self.address || self.redirect.as_ref().is_some_and(|c| c.address == address) {
             return Ok(());
         }
         let mut next = Self::connect(address)?;
@@ -403,5 +436,90 @@ impl Client {
     }
     pub fn take_invitation(&mut self) -> Option<(Room, bool)> {
         self.invitation.take()
+    }
+}
+
+#[cfg(test)]
+mod tests {
+    use super::*;
+    fn poll(directories: &mut [Directory], client: &mut Client) -> Vec<Create> {
+        let mut requests = Vec::new();
+        for directory in directories {
+            requests.extend(directory.poll(vec![]).unwrap());
+        }
+        client.poll().unwrap();
+        std::thread::sleep(Duration::from_millis(1));
+        requests
+    }
+    #[test]
+    fn browser_cycles_stay_bounded_and_new_routes_preserve_pending_creation() {
+        let bind = || Directory::bind("127.0.0.1:0".parse().unwrap()).unwrap();
+        let mut directories = [bind(), bind(), bind()];
+        let addresses = directories.each_ref().map(|d| d.local_addr().unwrap());
+        let mut client = Client::connect(addresses[0]).unwrap();
+        let deadline = Instant::now() + Duration::from_secs(5);
+        while !client.connected() {
+            assert!(poll(&mut directories, &mut client).is_empty());
+            assert!(Instant::now() < deadline);
+        }
+        directories[0].redirect_to(addresses[1]);
+        directories[1].redirect_to(addresses[0]);
+        for _ in 0..100 {
+            assert!(poll(&mut directories, &mut client).is_empty());
+        }
+        assert_eq!(client.address, addresses[0]);
+        assert!(
+            client
+                .redirect
+                .as_ref()
+                .is_some_and(|c| c.redirect.is_none())
+        );
+        // Withdrawing the route cancels the dial, keeping the original browser.
+        directories[0].set_redirect(None);
+        while client.redirect.is_some() {
+            assert!(poll(&mut directories, &mut client).is_empty());
+            assert!(Instant::now() < deadline);
+        }
+        client.create(false).unwrap();
+        directories[0].redirect_to(addresses[1]);
+        for _ in 0..100 {
+            assert!(poll(&mut directories, &mut client).is_empty());
+        }
+        // A learns a new route while the candidate still advertises a cycle.
+        directories[0].redirect_to(addresses[2]);
+        let request = loop {
+            let mut requests = poll(&mut directories, &mut client);
+            assert!(requests.len() <= 1);
+            if let Some(request) = requests.pop() {
+                break request;
+            }
+            assert!(Instant::now() < deadline);
+        };
+        assert_eq!(client.address, addresses[2]);
+        assert_eq!(request.owner, client.nonce);
+        assert!(!request.listed);
+        let room = Room {
+            id: 123,
+            generation: 1,
+            server: addresses[2],
+            address: addresses[2],
+            key: "0123456789abcdef0123456789abcdef".into(),
+            listed: false,
+            players: 0,
+            capacity: 7,
+            stage: 1,
+            racing: false,
+        };
+        directories[2]
+            .created(request.browser, room.clone())
+            .unwrap();
+        loop {
+            assert!(poll(&mut directories, &mut client).is_empty());
+            if let Some((invitation, false)) = client.take_invitation() {
+                assert_eq!(invitation, room);
+                break;
+            }
+            assert!(Instant::now() < deadline);
+        }
     }
 }

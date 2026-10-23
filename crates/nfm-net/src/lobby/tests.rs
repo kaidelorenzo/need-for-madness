@@ -1186,6 +1186,8 @@ fn prepared_dedicated_rooms_hold_credentials_until_activation() {
     };
     assert!(host.reservations.iter().all(|r| r.expires > Instant::now()));
     source.redirect_to(super::transfer::Destination {
+        room_id: 1,
+        generation: 1,
         room: destination.host_addr(),
         server: destination.host_addr(),
     });
@@ -1201,4 +1203,106 @@ fn prepared_dedicated_rooms_hold_credentials_until_activation() {
         thread::sleep(Duration::from_millis(1));
     }
     assert_eq!(driver.local_id(), 42);
+}
+
+#[test]
+fn relocation_follows_an_intermediate_host_without_losing_rejoin_identity() {
+    use super::transfer::Destination;
+    let key = "abcdef0123456789abcdef0123456789".to_owned();
+    let make_host = || {
+        Lobby::dedicated(
+            "127.0.0.1:0".parse().unwrap(),
+            Settings::default(),
+            42,
+            key.clone(),
+            false,
+        )
+        .unwrap()
+    };
+    let mut a = make_host();
+    let mut driver =
+        Lobby::join_as(a.host_addr(), PlayerSelection::default(), 42, key.clone()).unwrap();
+    pump(&mut a, &mut [&mut driver], |h, g| h.view() == g[0].view());
+    let mut b = make_host();
+    b.install_transfer(a.freeze_for_transfer().unwrap())
+        .unwrap();
+    b.cancel_transfer();
+    let mut c = make_host();
+    c.install_transfer(b.freeze_for_transfer().unwrap())
+        .unwrap();
+    c.cancel_transfer();
+    let previous = Destination {
+        room_id: 321,
+        generation: 2,
+        room: b.host_addr(),
+        server: b.host_addr(),
+    };
+    let current = Destination {
+        room_id: 321,
+        generation: 3,
+        room: c.host_addr(),
+        server: c.host_addr(),
+    };
+    a.redirect_to(previous);
+    // A remains unaware of C. The client has to follow B's forwarding response.
+    let deadline = Instant::now() + Duration::from_secs(5);
+    // B is temporarily frozen for its onward move. Its Notice must keep the
+    // dial alive until the forwarding destination is known.
+    loop {
+        a.poll().unwrap();
+        b.poll().unwrap();
+        driver.poll().unwrap();
+        if let Role::Host(host) = &b.role
+            && host
+                .guests
+                .iter()
+                .any(|g| g.handoff_rejoining == Some(true))
+        {
+            break;
+        }
+        assert!(
+            Instant::now() < deadline,
+            "intermediate host did not receive Hello"
+        );
+        thread::sleep(Duration::from_millis(1));
+    }
+    assert!(driver.transferring());
+    b.redirect_to(current);
+    loop {
+        a.poll().unwrap();
+        b.poll().unwrap();
+        c.poll().unwrap();
+        driver.poll().unwrap();
+        if driver.host_addr() == c.host_addr() && driver.view() == c.view() {
+            break;
+        }
+        assert!(Instant::now() < deadline, "chained relocation stalled");
+        thread::sleep(Duration::from_millis(1));
+    }
+    assert_eq!(driver.local_id(), 42);
+    let Role::Guest(g) = &mut driver.role else {
+        panic!("guest required")
+    };
+    g.relocate(previous, true).unwrap();
+    g.relocate(
+        Destination {
+            room: a.host_addr(),
+            ..current
+        },
+        true,
+    )
+    .unwrap();
+    g.relocate(
+        Destination {
+            room_id: 999,
+            generation: 4,
+            ..current
+        },
+        true,
+    )
+    .unwrap();
+    assert!(
+        g.relocation.is_none(),
+        "stale or unrelated redirect was accepted"
+    );
 }

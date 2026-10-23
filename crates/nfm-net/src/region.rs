@@ -58,9 +58,11 @@ pub enum Transfer {
     },
     Commit {
         id: u64,
+        room: Room,
     },
     Committed {
         id: u64,
+        room: Room,
     },
     Abort {
         id: u64,

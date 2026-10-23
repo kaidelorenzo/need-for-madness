@@ -155,21 +155,46 @@ fn start_race(services: &mut [&mut nfm_server::Service], apps: &mut [&mut App]) 
 }
 #[test]
 fn regional_races_stay_discoverable_during_drain_and_the_room_moves_after_return() {
+    draining_race(false);
+}
+#[test]
+fn regional_races_retarget_when_the_replacement_drains_before_race_end() {
+    draining_race(true);
+}
+fn draining_race(chain: bool) {
     let (mut a, seed) = regional_service(vec![]);
     let (mut b, _) = regional_service(vec![seed]);
     let (address_a, address_b) = (a.local_addr().unwrap(), b.local_addr().unwrap());
     let (mut host, mut guest, mut browser, id) =
         setup_room(&mut [&mut a, &mut b], address_a, address_b);
     let owner = room_view(&host).unwrap().owner;
+    let (mut c, _) = regional_service(vec![seed]);
+    let address_c = c.local_addr().unwrap();
+    let deadline = Instant::now() + Duration::from_secs(10);
+    while a.regional_peers().len() != 2
+        || b.regional_peers().len() != 2
+        || c.regional_peers().len() != 2
+    {
+        a.poll().unwrap();
+        b.poll().unwrap();
+        c.poll().unwrap();
+        assert!(Instant::now() < deadline);
+        std::thread::sleep(Duration::from_millis(1));
+    }
     start_race(
-        &mut [&mut a, &mut b],
+        &mut [&mut a, &mut b, &mut c],
         &mut [&mut host, &mut guest, &mut browser],
     );
     let frame = host.world().resource::<Race>().current.frame;
-    let destination = a.regional_peers()[0].id;
+    let destination = a
+        .regional_peers()
+        .iter()
+        .find(|p| p.public == address_b)
+        .unwrap()
+        .id;
     a.drain_to(destination).unwrap();
     regional_wait(
-        &mut [&mut a, &mut b],
+        &mut [&mut a, &mut b, &mut c],
         &mut [&mut host, &mut guest, &mut browser],
         |apps| {
             apps[..2]
@@ -186,12 +211,24 @@ fn regional_races_stay_discoverable_during_drain_and_the_room_moves_after_return
                     .any(|r| r.id == id && r.racing && r.server == address_a)
         },
     );
+    let final_address = if chain {
+        let destination = b
+            .regional_peers()
+            .iter()
+            .find(|p| p.public == address_c)
+            .unwrap()
+            .id;
+        b.drain_to(destination).unwrap();
+        address_c
+    } else {
+        address_b
+    };
     // Returning to the waiting room is the handoff boundary. No live physics is moved.
     host.world_mut()
         .resource_mut::<network::Session>()
         .request_return();
     regional_wait(
-        &mut [&mut a, &mut b],
+        &mut [&mut a, &mut b, &mut c],
         &mut [&mut host, &mut guest, &mut browser],
         |apps| {
             apps[..2].iter().all(|a| {
@@ -200,7 +237,7 @@ fn regional_races_stay_discoverable_during_drain_and_the_room_moves_after_return
                 };
                 a.world().get_resource::<Page>() == Some(&Page::Lobby)
                     && n.lobby.as_ref().is_some_and(|l| {
-                        l.directory() == Some(address_b)
+                        l.directory() == Some(final_address)
                             && l.view()
                                 .is_some_and(|v| v.members.len() == 2 && v.owner == owner)
                     })
@@ -209,13 +246,14 @@ fn regional_races_stay_discoverable_during_drain_and_the_room_moves_after_return
         },
     );
     start_race(
-        &mut [&mut a, &mut b],
+        &mut [&mut a, &mut b, &mut c],
         &mut [&mut host, &mut guest, &mut browser],
     );
     let deadline = Instant::now() + Duration::from_secs(10);
     while !a.is_drained() {
         a.poll().unwrap();
         b.poll().unwrap();
+        c.poll().unwrap();
         host.update();
         guest.update();
         browser.update();

@@ -39,7 +39,7 @@ pub(super) struct RoomHandle {
     transfer: Receiver<nfm_net::lobby::transfer::Transfer>,
     commands: SyncSender<Command>,
     pub config: MatchConfig,
-    pub forwarding: bool,
+    pub forwarding: Option<nfm_net::lobby::transfer::Destination>,
     pub imported: Option<(u64, u64)>,
     summary: Room,
     updates: Receiver<Room>,
@@ -142,7 +142,7 @@ impl RoomHandle {
             transfer,
             commands,
             config,
-            forwarding: false,
+            forwarding: None,
             imported: None,
             summary,
             updates,
@@ -157,10 +157,14 @@ impl RoomHandle {
         self.transfer.try_recv().ok()
     }
     pub fn command(&mut self, command: Command) -> Result<()> {
-        if matches!(command, Command::Redirect(_)) {
-            self.forwarding = true;
-        }
+        let destination = match &command {
+            Command::Redirect(destination) => Some(*destination),
+            Command::Activate => None,
+        };
         self.commands.try_send(command)?;
+        if let Some(destination) = destination {
+            self.forwarding = Some(destination);
+        }
         Ok(())
     }
     pub fn refresh(&mut self) -> bool {
@@ -210,16 +214,20 @@ impl HostedRoom {
         let view = self.lobby.view().ok_or("missing server room view")?;
         self.occupied |= !view.members.is_empty();
         let forwarding_grace = self.forward_until.is_some_and(|until| now < until);
-        if !forwarding_grace
-            && self.occupied
+        if self.forward_until.is_some() {
+            // Imported ghost spectators are reservations, not live clients.
+            // Keep actual waiting joins alive, but do not let copied roster
+            // entries prevent a forwarding instance from completing shutdown.
+            return Ok(forwarding_grace || self.lobby.has_control_connections());
+        }
+        if self.occupied
             && self.lobby.connected_players() == 0
             && view.spectators.is_empty()
             && !self.lobby.has_rejoin_slots()
         {
             return Ok(false);
         }
-        if !forwarding_grace
-            && view.members.is_empty()
+        if view.members.is_empty()
             && view.spectators.is_empty()
             && !self.lobby.has_rejoin_slots()
             && (self.occupied || now.duration_since(self.created) > Duration::from_secs(30))

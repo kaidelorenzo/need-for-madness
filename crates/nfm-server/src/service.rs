@@ -1,5 +1,8 @@
 //! Per-instance rooms plus an optional replicated regional discovery view.
-use crate::{handoff::Handoffs, room::RoomHandle};
+use crate::{
+    handoff::{Drain, Handoffs},
+    room::RoomHandle,
+};
 use nfm_content::RaceOptions;
 use nfm_net::{
     lobby::{Lobby, Settings},
@@ -14,7 +17,7 @@ pub struct Service {
     defaults: RaceOptions,
     config: nfm_config::Server,
     pub(super) region: Option<Node>,
-    pub(super) drain: Option<u64>,
+    pub(super) drain: Option<Drain>,
     pub(super) handoffs: Handoffs,
 }
 impl Service {
@@ -80,7 +83,7 @@ impl Service {
         let local: Vec<_> = self
             .rooms
             .values()
-            .filter(|r| !r.forwarding)
+            .filter(|r| r.forwarding.is_none())
             .map(|r| r.summary().clone())
             .collect();
         let summaries = if let Some(node) = &mut self.region {

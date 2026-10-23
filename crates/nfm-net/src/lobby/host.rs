@@ -25,7 +25,8 @@ pub(super) struct Guest {
     shared: std::collections::BTreeSet<String>,
     replica: Option<[u8; 32]>,
     replica_commit: Option<[u8; 32]>,
-    redirected: bool,
+    pub(super) redirected: bool,
+    pub(super) handoff_rejoining: Option<bool>,
 }
 pub(super) struct Host {
     pub(super) handoff: super::transfer::Handoff,
@@ -382,6 +383,7 @@ impl Host {
                         replica: None,
                         replica_commit: None,
                         redirected: false,
+                        handoff_rejoining: None,
                     });
                 }
                 Err(e) if e.kind() == io::ErrorKind::WouldBlock => break,
@@ -463,12 +465,12 @@ impl Host {
         }
         if guest.channel.flushed()
             && !guest.redirected
-            && guest.id.is_some()
+            && (guest.id.is_some() || guest.handoff_rejoining.is_some())
             && let Some(destination) = self.handoff.destination()
         {
             guest.channel.queue(&Frame::ServerRedirect {
                 destination,
-                rejoining: true,
+                rejoining: guest.id.is_some() || guest.handoff_rejoining == Some(true),
             })?;
             guest.redirected = true;
         }

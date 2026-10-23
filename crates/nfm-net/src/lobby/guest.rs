@@ -16,6 +16,7 @@ impl Identity {
 pub(super) struct Guest {
     pub(super) directory: Option<SocketAddr>,
     pub(super) relocated: Option<SocketAddr>,
+    pub(super) route: Option<super::transfer::Destination>,
     pub(super) relocation: Option<super::relocation::Relocation>,
     pub(super) spectating: bool,
     pub identity: Identity,
@@ -55,6 +56,7 @@ impl Guest {
             directory: None,
             relocated: None,
             relocation: None,
+            route: None,
             recovery: super::recovery::Recovery::new(endpoint.address)?,
             spectating,
             key,

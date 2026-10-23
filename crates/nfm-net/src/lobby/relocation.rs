@@ -15,9 +15,16 @@ pub(super) struct Relocation {
     worker: Option<JoinHandle<Result<Channel>>>,
     channel: Option<Channel>,
     assets: BTreeMap<String, String>,
+    heard: Instant,
+    sent: Instant,
+}
+enum Progress {
+    Waiting,
+    Accepted(View),
+    Redirect(Destination, bool),
 }
 impl Relocation {
-    fn poll(&mut self, local: u64) -> Result<Option<View>> {
+    fn poll(&mut self, local: u64) -> Result<Progress> {
         if self.worker.as_ref().is_some_and(JoinHandle::is_finished) {
             self.channel = Some(
                 self.worker
@@ -28,9 +35,10 @@ impl Relocation {
             );
         }
         let Some(channel) = &mut self.channel else {
-            return Ok(None);
+            return Ok(Progress::Waiting);
         };
-        let mut accepted = None;
+        let mut accepted = Progress::Waiting;
+        let received = channel.received_bytes();
         for frame in channel.receive()? {
             match frame {
                 Frame::Asset { key, source } => {
@@ -41,15 +49,29 @@ impl Relocation {
                 }
                 Frame::View(view) => {
                     view.validate(local)?;
-                    accepted = Some(view);
+                    accepted = Progress::Accepted(view);
                 }
-                Frame::Heartbeat => {}
+                Frame::ServerRedirect {
+                    destination,
+                    rejoining,
+                } => {
+                    // Redirects supersede a View from the same fenced host.
+                    return Ok(Progress::Redirect(destination, rejoining));
+                }
+                Frame::Heartbeat | Frame::Notice(_) => {}
                 Frame::Rejected(reason) => return Err(Error::LobbyRejected(reason)),
                 _ => return Err(Error::InvalidManifest),
             }
         }
-        if channel.closed {
+        if channel.received_bytes() != received {
+            self.heard = Instant::now();
+        }
+        if channel.closed || self.heard.elapsed() > Duration::from_secs(15) {
             return Err(std::io::Error::from(std::io::ErrorKind::UnexpectedEof).into());
+        }
+        if channel.flushed() && self.sent.elapsed() >= Duration::from_secs(2) {
+            channel.queue(&Frame::Heartbeat)?;
+            self.sent = Instant::now();
         }
         channel.flush()?;
         Ok(accepted)
@@ -57,9 +79,16 @@ impl Relocation {
 }
 impl Guest {
     pub(super) fn relocate(&mut self, destination: Destination, rejoining: bool) -> Result<()> {
-        if self.relocation.is_some() {
+        if let Some(previous) = self.route
+            && (previous.room_id != destination.room_id
+                || previous.generation >= destination.generation)
+        {
             return Ok(());
         }
+        self.route = Some(destination);
+        self.begin_relocation(destination, rejoining)
+    }
+    fn begin_relocation(&mut self, destination: Destination, rejoining: bool) -> Result<()> {
         let endpoint = self.endpoint;
         let selection = self.selection.clone();
         let key = self.key.clone();
@@ -84,6 +113,8 @@ impl Guest {
             worker: Some(worker),
             channel: None,
             assets: BTreeMap::new(),
+            heard: Instant::now(),
+            sent: Instant::now(),
         });
         Ok(())
     }
@@ -91,15 +122,51 @@ impl Guest {
         let Some(mut relocation) = self.relocation.take() else {
             return Ok(false);
         };
+        // A source may learn a newer owner while this connection is still
+        // trying an intermediate server. Read its routing updates first.
+        let mut latest: Option<(Destination, bool)> = None;
+        if let Some(channel) = &mut self.channel {
+            if let Ok(frames) = channel.receive() {
+                for frame in frames {
+                    if let Frame::ServerRedirect {
+                        destination,
+                        rejoining,
+                    } = frame
+                        && self.route.is_none_or(|r| {
+                            r.room_id == destination.room_id
+                                && r.generation < destination.generation
+                        })
+                        && latest.is_none_or(|(r, _)| r.generation < destination.generation)
+                    {
+                        latest = Some((destination, rejoining));
+                    }
+                }
+            }
+            if channel.flushed() && self.sent.elapsed() >= Duration::from_secs(2) {
+                let _ = channel.queue(&Frame::Heartbeat);
+                self.sent = Instant::now();
+            }
+            let _ = channel.flush();
+        }
+        if let Some((destination, rejoining)) = latest {
+            self.relocate(destination, rejoining)?;
+            return Ok(true);
+        }
         let accepted = match relocation.poll(self.endpoint.nonce) {
             Ok(accepted) => accepted,
             Err(Error::Io(_)) => {
-                self.relocate(relocation.destination, relocation.rejoining)?;
+                self.begin_relocation(relocation.destination, relocation.rejoining)?;
                 return Ok(true);
             }
             Err(error) => return Err(error),
         };
-        if let Some(view) = accepted {
+        if let Progress::Redirect(destination, rejoining) = accepted {
+            // A stale redirect must not discard a live attempt or create a loop.
+            self.relocation = Some(relocation);
+            self.relocate(destination, rejoining)?;
+            return Ok(true);
+        }
+        if let Progress::Accepted(view) = accepted {
             self.channel = relocation.channel.take();
             self.connecting = None;
             self.directory = Some(relocation.destination.server);
@@ -121,15 +188,6 @@ impl Guest {
             return Ok(false);
         }
         self.relocation = Some(relocation);
-        // Keep the source alive until the replacement has accepted this identity.
-        if let Some(channel) = &mut self.channel {
-            let _ = channel.receive();
-            if channel.flushed() && self.sent.elapsed() >= Duration::from_secs(2) {
-                channel.queue(&Frame::Heartbeat)?;
-                self.sent = Instant::now();
-            }
-            let _ = channel.flush();
-        }
         Ok(true)
     }
 }

@@ -30,8 +30,10 @@ fn assets<'de, D: serde::Deserializer<'de>>(
 ) -> std::result::Result<Vec<(String, String)>, D::Error> {
     crate::protocol::Bounded::<_, 256>::deserialize(d).map(|v| v.0)
 }
-#[derive(Clone, Copy, Serialize, Deserialize)]
+#[derive(Clone, Copy, PartialEq, Eq, Serialize, Deserialize)]
 pub struct Destination {
+    pub room_id: u64,
+    pub generation: u64,
     pub room: SocketAddr,
     pub server: SocketAddr,
 }
@@ -192,7 +194,16 @@ impl Lobby {
     /// Fence the old room and redirect its connections after destination commit.
     pub fn redirect_to(&mut self, destination: Destination) {
         if let Role::Host(h) = &mut self.role {
+            if let Some(previous) = h.handoff.destination()
+                && (previous.room_id != destination.room_id
+                    || previous.generation >= destination.generation)
+            {
+                return;
+            }
             h.handoff = Handoff::Forwarding(destination);
+            for guest in &mut h.guests {
+                guest.redirected = false;
+            }
             h.reservations.clear();
         }
     }
@@ -225,12 +236,18 @@ impl Host {
             // restores the committed selection after reconnecting.
             return Ok(None);
         }
-        if self.handoff.is_frozen() && matches!(frame, Frame::Hello { .. }) {
+        if self.handoff.is_frozen()
+            && let Frame::Hello { rejoining, .. } = frame
+        {
+            // A Hello can arrive while the next destination is still unknown.
+            // Remember its identity mode so forwarding can notify it later.
+            self.guests[index].handoff_rejoining = Some(rejoining);
             if let Some(destination) = self.handoff.destination() {
                 self.guests[index].channel.queue(&Frame::ServerRedirect {
                     destination,
-                    rejoining: false,
+                    rejoining,
                 })?;
+                self.guests[index].redirected = true;
             } else {
                 self.guests[index]
                     .channel

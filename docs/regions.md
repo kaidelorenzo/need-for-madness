@@ -77,9 +77,12 @@ never elects another owner or reconstructs a lost room.
 `Service::drain_to` selects an explicit destination for embedded orchestration;
 `Service::drain` chooses an available peer. `Service::is_drained` indicates when
 shutdown is safe. Without regional configuration, signals retain normal immediate
-shutdown behavior. Drain one instance at a time and leave sufficient destination
-capacity. If no destination is available, the process logs the reason and keeps
-serving rather than discarding its races. A rejected preparation is retried.
+shutdown behavior. Drains can overlap: leave at least one healthy instance with
+sufficient capacity, or add one later. Shutdown intent is published immediately,
+even with no available destination. Such an instance rejects room creation and
+waits without discarding races or selecting another draining instance. Targets
+are refreshed as regional connections and capacity change; a full destination
+retries admission until capacity appears or another destination becomes available.
 
 The source freezes edits before exporting. The destination stages an unlisted,
 fenced copy containing selections, settings, bot configuration, room owner,
@@ -91,10 +94,42 @@ connection until the destination accepts its existing identity. Readiness resets
 for the next race. Client reconnect tickets and the browser address update to the
 new instance.
 
-Staged preparations do not expire unilaterally: once a destination acknowledges
-preparation, the source may already have committed even if a network link fails.
-They are bounded by room capacity. This favors preserving ownership safety over
-silently reclaiming a potentially committed room after a partition.
+### Overlapping drains
+
+For an A → B drain, B can receive SIGTERM before A finishes:
+
+- Before A commits, it may cancel that attempt and prepare on C. Cancelling never
+  transfers ownership. Abort retries continue separately, so a lost cancellation
+  acknowledgment or an empty B exiting cannot strand the new preparation.
+- Once A sends Commit, it cannot choose another destination on a timeout. B honors
+  preparations it already accepted, activates the room, then moves it onward to C.
+  B rejects new preparations after requesting shutdown.
+- An authenticated, committed directory record with the same room ID/key and an
+  equal or newer ownership generation can settle a delayed commit acknowledgment.
+  Repeated Commit requests can return C's record even after B has forwarded the room.
+- Forwarding sources follow newer committed generations. Clients keep their source
+  connection until accepted, follow intermediate redirects, and ignore stale or
+  unrelated room redirects. Browsers keep reading their original connection while
+  connecting elsewhere; routing changes replace the pending connection rather than
+  building an unbounded chain. A withdrawn redirect keeps the browser on its source.
+
+Cancelled operation IDs are retained while the originating regional connection is
+live, so reordered Offers cannot recreate staging. Cancellation records are bounded,
+only one preparation per room is admitted on an instance, and another attempt at a
+destination waits for its outstanding cancellation. A positive publication of the
+room at another committed owner releases superseded staging and cancellation work.
+Directory absence or expiry is never sufficient proof of commitment or cancellation.
+Forwarding shutdown counts live control connections, including spectators and
+waiting joins, rather than copied roster reservations. This lets intermediate
+instances exit after everyone reaches the final owner even if nobody reconnected
+to an intermediate instance itself.
+
+Staged preparations otherwise do not expire unilaterally: once a destination
+acknowledges preparation, the source may already have committed even if a network
+link fails. They are bounded by room capacity. This favors preserving ownership
+safety over silently reclaiming a potentially committed room after a partition.
+If every instance is draining, occupied instances wait for a healthy destination;
+shutdown completion is not guaranteed until one becomes reachable.
 
 ## Limits
 
@@ -111,6 +146,11 @@ upgrade plan; no legacy protocol compatibility is retained.
 
 Tests cover real multi-instance sockets, simultaneous seed joins, snapshots,
 deltas/removals, region/secret rejection, expiry, private-key lookup and waiting
-room transfer. A native Bevy test browses through one server, joins another,
-continues racing during draining, discovers the running race from the replacement,
-returns, migrates and starts the next race.
+room transfer. Phase-gated socket tests cover overlapping preparation/commit,
+delayed receipts and clients, cancellation with late messages, an empty successor
+exiting before reading an offer, concurrent imports and local rooms, and all
+instances draining until a replacement joins. Lobby tests exercise forwarding
+through an intermediate host and stale redirects. Native Bevy tests browse through
+one server, join another, continue racing during draining, discover the running
+race from the replacement, return, migrate and start the next race—including when
+the first replacement starts draining before the race ends.

@@ -660,6 +660,15 @@ impl Lobby {
             .find(|m| !view.departed.contains(&m.id))
             .map(|m| m.id)
     }
+    /// Live control connections, including spectators and pending joins. A
+    /// transferred roster can contain reserved identities with no connection.
+    #[must_use]
+    pub fn has_control_connections(&self) -> bool {
+        match &self.role {
+            Role::Host(host) => host.local.is_some() || !host.guests.is_empty(),
+            Role::Guest(guest) => guest.channel.is_some() || guest.connecting.is_some(),
+        }
+    }
     /// Number of currently connected room participants, independent of the frozen roster.
     #[must_use]
     pub fn connected_players(&self) -> usize {

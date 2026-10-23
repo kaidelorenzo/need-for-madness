@@ -85,6 +85,12 @@ impl Node {
         self.remotes.values().map(|r| r.instance.clone()).collect()
     }
     #[must_use]
+    pub fn connected(&self, id: u64) -> bool {
+        self.links
+            .iter()
+            .any(|c| c.initialized && c.link.remote().is_some_and(|p| p.id == id))
+    }
+    #[must_use]
     pub fn directory(&self) -> Vec<Room> {
         let mut rooms = BTreeMap::<u64, Room>::new();
         for room in self
