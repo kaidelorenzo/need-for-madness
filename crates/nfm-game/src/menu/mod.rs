@@ -249,6 +249,7 @@ enum Action {
     SpectateRoomKey,
     JoinRoom(u64),
     SpectateRoom(u64),
+    TransferHost(u64),
     ResetProgress,
     Preset,
 }

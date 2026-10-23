@@ -657,6 +657,13 @@ Clients only need the directory address, and config launches open the same room 
 connect = "127.0.0.1:3456"
 ```
 
+The lobby owner can choose **Make host** beside another player's name. This
+transfers track/rule selection, starting races and returning the group to the
+lobby, while preserving player order and readiness. Custom content and race
+options are passed to the new owner. Spectators cannot become hosts. In casual
+P2P, the original hosting peer continues serving the lobby and spectator feed and
+must stay connected; ownership transfer does not migrate that connection.
+
 The room creator shares finalized stage, bots, AI profiles, seed, frequency, laps,
 repair rules and custom content. The dedicated server validates the package and
 collects each participant's car, paint and nickname before publishing the final
@@ -686,7 +693,7 @@ immediately and replay when canonical controls arrive. Configure
 The server runs the finalized simulation. Clients verify complete confirmed state
 against its digests, and online result overlays use that verified state. GGRS
 handles complete-state rollback and canonical-stream reliability; physics snapshots
-stay local. Protocol 55 requires matching builds. See
+stay local. Protocol 56 requires matching builds. See
 [Networking](docs/networking.md) for ownership, deadlines, and transport details.
 
 Use `RUST_LOG=nfm_net=debug,info` for connection diagnostics. Both executables use

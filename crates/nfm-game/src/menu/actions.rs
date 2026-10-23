@@ -512,6 +512,10 @@ pub(super) fn apply(
                 Action::Bots | Action::Laps | Action::Capacity if *page == Page::Lobby => {
                     control.network.edit_settings(action)?;
                 }
+                Action::TransferHost(target) if *page == Page::Lobby => {
+                    let defaults = control.race_defaults()?;
+                    control.network.transfer_host(target, &defaults)?;
+                }
                 Action::Ready if *page == Page::Cars => control.toggle_ready(&selection)?,
                 Action::ResetProgress if matches!(*page, Page::Tracks | Page::Cars) => {
                     control.campaigns.reset = control.network.choice.edition();

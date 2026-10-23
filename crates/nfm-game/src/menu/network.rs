@@ -99,6 +99,7 @@ pub(super) struct NetworkMenu {
     pub launch: Option<Launch>,
     installed: bool,
     pub(super) content_root: Option<std::path::PathBuf>,
+    host_options: Option<nfm_content::RaceOptions>,
 }
 /// The reliable lobby channel outlives individual gameplay sessions.
 #[derive(Resource)]
@@ -107,6 +108,7 @@ pub(crate) struct Session {
     server: Option<SocketAddr>,
     choice: Choice,
     content_root: Option<std::path::PathBuf>,
+    host_options: Option<nfm_content::RaceOptions>,
     library: super::library::Library,
     selection: Selection,
     request: bool,
@@ -216,6 +218,7 @@ impl NetworkMenu {
             lobby.share_car(source)?;
         }
         self.content_root = Some(library.root.clone());
+        self.host_options = None;
         self.lobby = Some(lobby);
         self.error = None;
         Ok(())
@@ -234,6 +237,7 @@ impl NetworkMenu {
                     .flatten(),
                 choice: self.choice,
                 content_root: self.content_root.clone(),
+                host_options: self.host_options.clone(),
                 library: library.clone(),
                 selection,
                 request: false,
@@ -300,6 +304,7 @@ impl NetworkMenu {
             lobby.share_car(source)?;
         }
         self.content_root = Some(library.root.clone());
+        self.host_options = None;
         self.installed = false;
         self.lobby = Some(lobby);
         self.error = None;
@@ -340,7 +345,8 @@ impl NetworkMenu {
             .as_ref()
             .and_then(Lobby::view)
             .ok_or("lobby is still connecting")?;
-        let mut options = defaults.clone();
+        let mut options = self.host_options.as_ref().unwrap_or(defaults).clone();
+        options.seed = defaults.seed;
         options.stage = view
             .settings
             .custom_stage
@@ -403,16 +409,56 @@ impl NetworkMenu {
         &mut self,
         defaults: &nfm_content::RaceOptions,
     ) -> Result<(), Box<dyn std::error::Error>> {
+        let manifest = self.pack(defaults)?;
+        self.lobby
+            .as_mut()
+            .ok_or("lobby is not connected")?
+            .start(manifest)?;
+        Ok(())
+    }
+    pub fn transfer_host(
+        &mut self,
+        target: u64,
+        defaults: &nfm_content::RaceOptions,
+    ) -> Result<(), Box<dyn std::error::Error>> {
+        if !self.lobby.as_ref().is_some_and(Lobby::is_host) {
+            return Err("only the host can transfer lobby ownership".into());
+        }
+        let manifest = self.pack(defaults)?;
+        self.lobby
+            .as_mut()
+            .unwrap()
+            .transfer_host(target, manifest)?;
+        Ok(())
+    }
+    fn pack(
+        &self,
+        defaults: &nfm_content::RaceOptions,
+    ) -> Result<Vec<u8>, Box<dyn std::error::Error>> {
         let options = self.options(defaults)?;
-        let lobby = self.lobby.as_mut().ok_or("lobby is not connected")?;
-        let manifest = nfm_content::manifest::Manifest::pack_with_cars(
+        let lobby = self.lobby.as_ref().ok_or("lobby is not connected")?;
+        Ok(nfm_content::manifest::Manifest::pack_with_cars(
             &options,
-            lobby.view().unwrap().players()?,
+            lobby.view().ok_or("missing lobby view")?.players()?,
             options.directory.as_deref(),
             &lobby.shared_cars(),
         )?
-        .encode()?;
-        lobby.start(manifest)?;
+        .encode()?)
+    }
+    fn receive_host_content(
+        &mut self,
+        library: &mut super::library::Library,
+    ) -> Result<(), Box<dyn std::error::Error>> {
+        let Some(lobby) = self.lobby.as_mut() else {
+            return Ok(());
+        };
+        let Some((players, bytes)) = lobby.take_host_content() else {
+            return Ok(());
+        };
+        let options = nfm_content::manifest::Manifest::decode(&bytes, players)?.local_options()?;
+        library.install_received(&options)?;
+        self.content_root.clone_from(&options.directory);
+        self.host_options = Some(options);
         Ok(())
     }
     pub fn select_stage(
@@ -427,6 +473,14 @@ impl NetworkMenu {
         settings.stage = u8::try_from(index.min(31) + 1)?;
         settings.custom_stage = (index >= 32).then(|| library.stages[index].key.clone());
         lobby.settings(settings)?;
+        if library.stages[index]
+            .path
+            .as_ref()
+            .is_some_and(|path| path.source() != &bevy::asset::io::AssetSourceId::from("received"))
+        {
+            self.content_root = Some(library.root.clone());
+            self.host_options = None;
+        }
         Ok(())
     }
     pub fn edit_settings(&mut self, action: Action) -> Result<(), Box<dyn std::error::Error>> {
@@ -515,6 +569,7 @@ impl NetworkMenu {
         }
         self.lobby = None;
         self.launch = None;
+        self.host_options = None;
         self.error = None;
     }
 }
@@ -594,8 +649,18 @@ pub(super) fn poll(
     let Some(lobby) = network.lobby.as_mut() else {
         return;
     };
-    let result = (|| {
-        lobby.poll()?;
+    if let Err(error) = lobby.poll() {
+        network.error = Some(error.to_string());
+        network.lobby = None;
+        *page = Page::Lobby;
+        return;
+    }
+    if let Err(error) = network.receive_host_content(&mut library) {
+        network.error = Some(error.to_string());
+        return;
+    }
+    let lobby = network.lobby.as_mut().unwrap();
+    let result = {
         if let Some(view) = lobby.view() {
             let stage = view
                 .settings
@@ -608,7 +673,7 @@ pub(super) fn poll(
             }
         }
         lobby.take_launch()
-    })();
+    };
     match result {
         Ok(Some(launch)) => {
             network.launch = Some(launch);
@@ -732,6 +797,7 @@ pub(super) fn resume_session(
                     .and_then(|address| nfm_net::rooms::Client::connect(address).ok()),
                 address: session.server.map_or_else(String::new, |s| s.to_string()),
                 content_root: session.content_root.clone(),
+                host_options: session.host_options.clone(),
                 lobby: Some(lobby),
                 ..Default::default()
             };

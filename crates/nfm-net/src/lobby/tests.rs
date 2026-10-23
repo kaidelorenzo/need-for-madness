@@ -658,3 +658,111 @@ fn expired_reconnect_cannot_reclaim_a_slot() {
     );
     assert_eq!(host.view().unwrap().members.len(), 1);
 }
+
+#[test]
+fn ownership_moves_without_changing_the_mesh_or_ready_roster() {
+    let mut host = Lobby::host(
+        "127.0.0.1:0".parse().unwrap(),
+        Kind::Casual,
+        Settings::default(),
+        PlayerSelection::default(),
+    )
+    .unwrap();
+    let address = host.host_addr();
+    let mut guest = Lobby::join(address, PlayerSelection::default()).unwrap();
+    let mut watcher = Lobby::spectate(address, PlayerSelection::default()).unwrap();
+    pump(&mut host, &mut [&mut guest, &mut watcher], |h, g| {
+        h.view().unwrap().members.len() == 2
+            && h.view().unwrap().spectators.len() == 1
+            && g.iter().all(|g| g.view() == h.view())
+    });
+    let owner = host.local_id();
+    let target = guest.local_id();
+    assert!(guest.transfer_host(owner, vec![1]).is_err());
+    assert!(host.transfer_host(watcher.local_id(), vec![1]).is_err());
+    assert!(host.transfer_host(u64::MAX, vec![1]).is_err());
+    ready_all(&mut host, &mut [&mut guest]);
+    let before = host.view().unwrap().clone();
+    host.transfer_host(target, vec![9]).unwrap();
+    pump(&mut host, &mut [&mut guest, &mut watcher], |h, g| {
+        g.iter().all(|g| g.view() == h.view())
+    });
+    assert_eq!(host.view().unwrap().generation, before.generation);
+    assert_eq!(host.view().unwrap().members, before.members);
+    assert_eq!(
+        guest.take_host_content(),
+        Some((before.players().unwrap(), vec![9]))
+    );
+    assert!(!host.is_host());
+    assert!(guest.is_host());
+    assert!(host.settings(before.settings.clone()).is_err());
+    assert!(host.start(vec![1]).is_err());
+    assert!(host.transfer_host(owner, vec![1]).is_err());
+    guest.transfer_host(owner, vec![8]).unwrap();
+    pump(&mut host, &mut [&mut guest], |h, g| {
+        h.is_host() && g[0].view() == h.view()
+    });
+    assert_eq!(
+        host.take_host_content(),
+        Some((before.players().unwrap(), vec![8]))
+    );
+    host.transfer_host(target, vec![9]).unwrap();
+    pump(&mut host, &mut [&mut guest], |h, g| {
+        g[0].is_host() && g[0].view() == h.view()
+    });
+    guest.start(vec![1]).unwrap();
+    let mut launches = Vec::new();
+    let deadline = Instant::now() + Duration::from_secs(5);
+    while launches.len() < 3 {
+        for lobby in [&mut host, &mut guest, &mut watcher] {
+            lobby.poll().unwrap();
+            if let Some(launch) = lobby.take_launch().unwrap() {
+                launches.push(launch);
+            }
+        }
+        assert!(Instant::now() < deadline);
+        thread::sleep(Duration::from_millis(1));
+    }
+    assert!(guest.transfer_host(owner, vec![1]).is_err());
+    assert!(host.return_to_lobby().is_err());
+    guest.return_to_lobby().unwrap();
+    pump(&mut host, &mut [&mut guest, &mut watcher], |h, g| {
+        h.returning() && g.iter().all(|g| g.returning())
+    });
+    drop(launches);
+    for lobby in [&mut host, &mut guest, &mut watcher] {
+        lobby.resume().unwrap();
+    }
+    pump(&mut host, &mut [&mut guest, &mut watcher], |h, g| {
+        g.iter().all(|g| g.view() == h.view())
+    });
+    guest.leave().unwrap();
+    pump(&mut host, &mut [&mut watcher], |h, g| {
+        h.is_host() && g[0].view() == h.view()
+    });
+    assert_eq!(host.host_addr(), address);
+}
+
+#[test]
+fn ownership_content_retains_its_roster_count_when_another_player_joins() {
+    let mut host = Lobby::host(
+        "127.0.0.1:0".parse().unwrap(),
+        Kind::Casual,
+        Settings::default(),
+        PlayerSelection::default(),
+    )
+    .unwrap();
+    let mut successor = Lobby::join(host.host_addr(), PlayerSelection::default()).unwrap();
+    pump(&mut host, &mut [&mut successor], |h, g| {
+        g[0].view() == h.view()
+    });
+    host.transfer_host(successor.local_id(), vec![7]).unwrap();
+    let mut newcomer = Lobby::join(host.host_addr(), PlayerSelection::default()).unwrap();
+    pump(&mut host, &mut [&mut successor, &mut newcomer], |h, g| {
+        h.view().unwrap().members.len() == 3 && g.iter().all(|g| g.view() == h.view())
+    });
+    let (players, content) = successor.take_host_content().unwrap();
+    assert_eq!(players.get(), 2);
+    assert_eq!(content, [7]);
+    assert!(successor.is_host());
+}

@@ -29,6 +29,9 @@ fn text(value: &str, size: f32, color: Color) -> impl Bundle {
         TextColor(color),
     )
 }
+#[derive(Component)]
+pub(super) struct PlayerList;
+
 pub(super) fn spawn(mut commands: Commands) {
     commands
         .spawn((
@@ -73,6 +76,17 @@ pub(super) fn spawn(mut commands: Commands) {
             .with_children(|panel| {
                 panel.spawn((Label::Context, text("CHOOSE A TRACK", 14.0, GOLD)));
                 panel.spawn((Label::Title, text("", 30.0, Color::WHITE)));
+                panel.spawn((
+                    PlayerList,
+                    bevy::ui_widgets::ScrollArea,
+                    Node {
+                        flex_direction: FlexDirection::Column,
+                        row_gap: px(6),
+                        max_height: px(300),
+                        overflow: Overflow::scroll_y(),
+                        ..default()
+                    },
+                ));
                 stats::spawn(panel);
                 panel.spawn((StageTip, text("", 18.0, Color::srgb(0.9, 0.85, 0.65))));
                 panel.spawn((
@@ -435,36 +449,7 @@ fn room_text(
                     }
                 })
             },
-            |view| {
-                view.members
-                    .iter()
-                    .enumerate()
-                    .map(|(index, m)| {
-                        let car = m
-                            .selection
-                            .car
-                            .as_deref()
-                            .and_then(|key| {
-                                nfm_sim::catalog::CAR_NAMES
-                                    .iter()
-                                    .position(|name| *name == key)
-                            })
-                            .map_or("Car", |i| CAR_LABELS[i]);
-                        let fallback = format!("Player {}", index + 1);
-                        let name = m.selection.nickname.as_deref().unwrap_or(&fallback);
-                        let local = network.lobby.as_ref().is_some_and(|l| l.local_id() == m.id);
-                        format!(
-                            "{}{}{} - {} - {}",
-                            name,
-                            if local { " (you)" } else { "" },
-                            if m.id == view.owner { " [host]" } else { "" },
-                            car,
-                            if m.ready { "READY" } else { "not ready" }
-                        )
-                    })
-                    .collect::<Vec<_>>()
-                    .join("\n")
-            },
+            |_| "Players".into(),
         ),
         Label::Hint => {
             let address = network
@@ -489,4 +474,33 @@ fn room_text(
             )
         }
     }
+}
+
+pub(super) fn player_label(
+    m: &nfm_net::lobby::Member,
+    index: usize,
+    local: bool,
+    owner: u64,
+) -> String {
+    let car = m
+        .selection
+        .car
+        .as_deref()
+        .and_then(|key| {
+            nfm_sim::catalog::CAR_NAMES
+                .iter()
+                .position(|name| *name == key)
+        })
+        .map_or("Car", |i| CAR_LABELS[i]);
+    let fallback = format!("Player {}", index + 1);
+    let name = m.selection.nickname.as_deref().unwrap_or(&fallback);
+
+    format!(
+        "{}{}{} - {} - {}",
+        name,
+        if local { " (you)" } else { "" },
+        if m.id == owner { " [host]" } else { "" },
+        car,
+        if m.ready { "READY" } else { "not ready" }
+    )
 }

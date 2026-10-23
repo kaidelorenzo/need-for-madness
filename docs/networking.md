@@ -75,8 +75,8 @@ Server-authoritative play uses a separately running, persistent `nfm-server`.
 `rooms::Directory` provides bounded TCP discovery: browsers receive room lists and
 can create a room, then join its `lobby::Lobby` control channel. Dedicated rooms
 have no server-owned car: `View::owner` identifies the creator independently of
-transport ownership. Only that player can edit settings, commit a start or request
-a group return. The server validates the creator's manifest and reserves that
+transport ownership. Only the current owner can edit settings, commit a start or request
+a group return. The server validates the owner's manifest and reserves that
 room's UDP socket for its existing `Server` authority. Each room has its own
 roster, manifest, socket and authority; one room returning cannot stop another.
 Each dedicated room owns a worker and sends bounded status snapshots to discovery,
@@ -87,6 +87,17 @@ resources, while the directory continues serving other rooms. The room browser
 uses the configured TCP port (3456 by default); rooms use the next 64 TCP/UDP
 ports. Clients joining via `[client].connect` enter the same menu flow. Server
 config `capacity` supplies the default maximum roster rather than a fixed count.
+
+Owners may transfer lobby controls to another connected driver before a race.
+The control host authenticates the sender and forwards a bounded content bundle
+before publishing the new owner. Transfer preserves generation, readiness, member
+order, peer endpoints, room key and listing visibility. The recipient validates
+and caches the content with the normal manifest path, retaining race options for
+later starts. The old owner remains a driver. Casual P2P delegates these same
+controls to a guest while the original peer keeps the listener and confirmed-state
+spectator feed; it must stay connected. If the delegated owner disconnects,
+controls return to that original peer. Dedicated rooms retain their normal
+connected-driver succession. Transfers are rejected once a race is committed.
 
 Every server room has a random 128-bit invitation key. New rooms default to
 unlisted. Discovery filters unlisted rooms; key lookup returns an invitation
@@ -110,7 +121,7 @@ manifest and latest confirmed presentation state.
 
 TCP framing lives in `control`, shared with configured casual setup. Lobby and
 configured-setup channels have distinct magic tags and the common network version
-(55), bounded frames, per-poll I/O budgets and coalesced state updates. Heartbeats
+(56), bounded frames, per-poll I/O budgets and coalesced state updates. Heartbeats
 keep waiting rooms alive; an unresponsive established connection times out after
 15 seconds. Failed or disconnected guests are removed from open rooms; a host
 failure is shown locally so the player can leave and retry.

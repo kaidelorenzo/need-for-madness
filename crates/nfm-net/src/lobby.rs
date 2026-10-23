@@ -88,7 +88,7 @@ pub struct View {
     pub settings: Settings,
     /// Changes to settings or membership invalidate previously advertised readiness.
     pub generation: u64,
-    /// Acknowledges creator edits independently of roster/readiness changes.
+    /// Acknowledges owner edits independently of roster/readiness changes.
     pub settings_revision: u64,
     #[serde(deserialize_with = "members")]
     pub members: Vec<Member>,
@@ -152,6 +152,18 @@ pub(crate) enum Frame {
         manifest: Vec<u8>,
     },
     RequestReturn,
+    TransferHost {
+        target: u64,
+        players: PlayerCount,
+        #[serde(deserialize_with = "manifest")]
+        manifest: Vec<u8>,
+    },
+    HostContent {
+        // Joins may change the live roster while this bundle is in transit.
+        players: PlayerCount,
+        #[serde(deserialize_with = "manifest")]
+        manifest: Vec<u8>,
+    },
     Leave,
     Visibility {
         revision: u64,
@@ -455,8 +467,28 @@ impl Lobby {
     /// Rejects non-host changes, invalid capacity and edits after starting.
     pub fn settings(&mut self, settings: Settings) -> Result<()> {
         match &mut self.role {
-            Role::Host(h) => h.settings(settings),
+            Role::Host(h) if h.owns_controls() => h.settings(settings),
+            Role::Host(_) => Err(Error::MatchChanged),
             Role::Guest(g) => g.settings(settings),
+        }
+    }
+    /// Transfer lobby controls to another connected driver without moving the listener.
+    /// The content bundle lets the new owner retain custom track/music and race options.
+    /// # Errors
+    /// Rejects non-owners, absent drivers, oversized content and transfers after starting.
+    pub fn transfer_host(&mut self, target: u64, manifest: Vec<u8>) -> Result<()> {
+        let players = self.view().ok_or(Error::MatchChanged)?.players()?;
+        match &mut self.role {
+            Role::Host(h) if h.owns_controls() => h.transfer_host(target, players, manifest),
+            Role::Guest(g) => g.transfer_host(target, manifest),
+            Role::Host(_) => Err(Error::MatchChanged),
+        }
+    }
+    /// Take the content bundle accompanying a transfer of lobby ownership.
+    pub fn take_host_content(&mut self) -> Option<(PlayerCount, Vec<u8>)> {
+        match &mut self.role {
+            Role::Host(h) => h.transferred_content.take(),
+            Role::Guest(g) => g.host_content.take(),
         }
     }
     /// Upload one validated custom car to the host before declaring readiness.
@@ -484,7 +516,8 @@ impl Lobby {
     /// Rejects non-host requests, incomplete readiness or oversized content.
     pub fn start(&mut self, manifest: Vec<u8>) -> Result<()> {
         match &mut self.role {
-            Role::Host(h) => h.start(manifest),
+            Role::Host(h) if h.owns_controls() => h.start(manifest),
+            Role::Host(_) => Err(Error::MatchChanged),
             Role::Guest(g) => g.start(manifest),
         }
     }
@@ -492,8 +525,8 @@ impl Lobby {
     /// Rejects removing the host or changing the frozen roster.
     pub fn remove(&mut self, id: u64) -> Result<()> {
         match &mut self.role {
-            Role::Host(h) => h.remove(id),
-            Role::Guest(_) => Err(Error::MatchChanged),
+            Role::Host(h) if h.owns_controls() => h.remove(id),
+            Role::Host(_) | Role::Guest(_) => Err(Error::MatchChanged),
         }
     }
     /// Ask the host to bring the whole interactive session back to its lobby.
@@ -501,7 +534,8 @@ impl Lobby {
     /// Only the committed host may end the race this way.
     pub fn return_to_lobby(&mut self) -> Result<()> {
         match &mut self.role {
-            Role::Host(host) => host.return_to_lobby(),
+            Role::Host(host) if host.owns_controls() => host.return_to_lobby(),
+            Role::Host(_) => Err(Error::MatchChanged),
             Role::Guest(g) => g.return_to_lobby(),
         }
     }

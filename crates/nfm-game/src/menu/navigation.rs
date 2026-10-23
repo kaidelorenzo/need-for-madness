@@ -43,6 +43,7 @@ struct Spec {
     intent: Intent,
     enabled: bool,
     back: bool,
+    player: Option<String>,
 }
 impl Spec {
     fn new(label: impl Into<String>, intent: Intent) -> Self {
@@ -51,6 +52,7 @@ impl Spec {
             intent,
             enabled: true,
             back: false,
+            player: None,
         }
     }
     fn back(label: &str, intent: Intent) -> Self {
@@ -331,6 +333,22 @@ impl Context<'_> {
                 specs.push(Spec::new("Retry rejoin", Intent::Menu(Action::Rejoin)));
             }
             specs.extend(room_utilities(lobby));
+            if let Some(lobby) = lobby
+                && let Some(view) = lobby.view()
+            {
+                for (index, member) in view.members.iter().enumerate() {
+                    let mut spec =
+                        Spec::new("Make host", Intent::Menu(Action::TransferHost(member.id)));
+                    spec.player = Some(super::ui::player_label(
+                        member,
+                        index,
+                        member.id == lobby.local_id(),
+                        view.owner,
+                    ));
+                    spec.enabled = host && member.id != view.owner;
+                    specs.push(spec);
+                }
+            }
         }
         specs.push(Spec::new("Controls", Intent::Menu(Action::Controls)));
         specs.push(if page == Page::Lobby {
@@ -560,15 +578,25 @@ fn pause_specs(page: crate::race::PausePage, host: bool) -> Vec<Spec> {
         .collect()
 }
 
+#[derive(bevy::ecs::system::SystemParam)]
+struct Roots<'w, 's> {
+    main: Single<'w, 's, Entity, With<Root>>,
+    players: Option<Single<'w, 's, Entity, With<super::ui::PlayerList>>>,
+}
+
 fn sync(
     mut commands: Commands,
     context: Context,
     mut layout: ResMut<Layout>,
-    root: Single<Entity, With<Root>>,
+    roots: Roots,
     controls: Query<(Entity, &Control)>,
     mut focus: ResMut<InputFocus>,
     mut map: ResMut<DirectionalNavigationMap>,
 ) {
+    let Roots {
+        main: root,
+        players,
+    } = roots;
     let view = context.view();
     let specs = context.specs();
     if layout.view == view && layout.specs == specs {
@@ -581,6 +609,9 @@ fn sync(
         layout.remembered.insert(old_view, control.intent);
     }
     commands.entity(*root).despawn_children();
+    if let Some(players) = players.as_deref() {
+        commands.entity(*players).despawn_children();
+    }
     map.neighbors.clear();
     let mut entities = Vec::new();
     let mut desired = None;
@@ -598,53 +629,12 @@ fn sync(
             if entry {
                 entry_label(&mut commands, *root, &context);
             }
-            let mut button = commands.spawn((
-                Control {
-                    intent: spec.intent,
-                    view,
-                    enabled: spec.enabled,
-                    back: spec.back,
-                },
-                TabIndex(i32::try_from(index).expect("small menu")),
-                Hovered::default(),
-                Node {
-                    min_height: px(28),
-                    flex_shrink: 0.0,
-                    padding: UiRect::axes(px(12), px(4)),
-                    align_items: AlignItems::Center,
-                    border: UiRect::all(px(if entry { 1.0 } else { 0.0 })),
-                    border_radius: BorderRadius::all(px(if entry { 2.0 } else { 5.0 })),
-                    ..default()
-                },
-                BackgroundColor(Color::srgb(0.07, 0.09, 0.13)),
-                BorderColor::all(Color::srgb(0.35, 0.4, 0.48)),
-                ChildOf(*root),
-            ));
-            if spec.intent != Intent::Entry {
-                button.insert(Button);
-            }
-            if !spec.enabled {
-                button.insert(InteractionDisabled);
-            }
-            button.with_child((
-                Caption {
-                    label: spec.label.clone(),
-                    intent: spec.intent,
-                    back: spec.back,
-                    button: button.id(),
-                },
-                Text::new(&spec.label),
-                TextFont {
-                    font_size: bevy::text::FontSize::Px(15.0),
-                    ..default()
-                },
-                TextColor(if spec.enabled {
-                    Color::WHITE
-                } else {
-                    Color::srgb(0.4, 0.43, 0.47)
-                }),
-            ));
-            let entity = button.id();
+            let Some(parent) =
+                player_parent(&mut commands, *root, players.as_deref().copied(), spec)
+            else {
+                continue;
+            };
+            let entity = spawn_control(&mut commands, parent, index, spec, view);
             if spec.enabled {
                 entities.push(entity);
                 if preferred == Some(spec.intent) {
@@ -662,6 +652,98 @@ fn sync(
     }
     layout.view = view;
     layout.specs = specs;
+}
+
+fn player_parent(
+    commands: &mut Commands,
+    root: Entity,
+    players: Option<Entity>,
+    spec: &Spec,
+) -> Option<Entity> {
+    let Some(label) = &spec.player else {
+        return Some(root);
+    };
+    let parent = players?;
+    let row = commands
+        .spawn((
+            Node {
+                align_items: AlignItems::Center,
+                column_gap: px(12),
+                flex_shrink: 0.0,
+                ..default()
+            },
+            ChildOf(parent),
+        ))
+        .id();
+    commands.spawn((
+        Text::new(label),
+        TextFont {
+            font_size: bevy::text::FontSize::Px(18.0),
+            ..default()
+        },
+        Node {
+            flex_grow: 1.0,
+            ..default()
+        },
+        ChildOf(row),
+    ));
+    spec.enabled.then_some(row)
+}
+fn spawn_control(
+    commands: &mut Commands,
+    parent: Entity,
+    index: usize,
+    spec: &Spec,
+    view: View,
+) -> Entity {
+    let entry = spec.intent == Intent::Entry;
+    let mut button = commands.spawn((
+        Control {
+            intent: spec.intent,
+            view,
+            enabled: spec.enabled,
+            back: spec.back,
+        },
+        TabIndex(i32::try_from(index).expect("small menu")),
+        Hovered::default(),
+        Node {
+            min_height: px(28),
+            flex_shrink: 0.0,
+            padding: UiRect::axes(px(12), px(4)),
+            align_items: AlignItems::Center,
+            border: UiRect::all(px(if entry { 1.0 } else { 0.0 })),
+            border_radius: BorderRadius::all(px(if entry { 2.0 } else { 5.0 })),
+            ..default()
+        },
+        BackgroundColor(Color::srgb(0.07, 0.09, 0.13)),
+        BorderColor::all(Color::srgb(0.35, 0.4, 0.48)),
+        ChildOf(parent),
+    ));
+    if spec.intent != Intent::Entry {
+        button.insert(Button);
+    }
+    if !spec.enabled {
+        button.insert(InteractionDisabled);
+    }
+    button.with_child((
+        Caption {
+            label: spec.label.clone(),
+            intent: spec.intent,
+            back: spec.back,
+            button: button.id(),
+        },
+        Text::new(&spec.label),
+        TextFont {
+            font_size: bevy::text::FontSize::Px(15.0),
+            ..default()
+        },
+        TextColor(if spec.enabled {
+            Color::WHITE
+        } else {
+            Color::srgb(0.4, 0.43, 0.47)
+        }),
+    ));
+    button.id()
 }
 
 fn entry_label(commands: &mut Commands, root: Entity, context: &Context) {

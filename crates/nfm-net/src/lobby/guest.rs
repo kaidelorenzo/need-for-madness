@@ -17,6 +17,7 @@ pub(super) struct Guest {
     spectating: bool,
     pub identity: Identity,
     key: Option<String>,
+    pub host_content: Option<(nfm_sim::roster::PlayerCount, Vec<u8>)>,
     pub state: Option<Vec<u8>>,
     connecting: Option<JoinHandle<Result<Channel>>>,
     channel: Option<Channel>,
@@ -52,6 +53,7 @@ impl Guest {
                 crate::identity::new_nonce()?,
                 crate::identity::new_nonce()?
             )),
+            host_content: None,
             state: None,
             connecting: Some(Channel::connect(host)?),
             channel: None,
@@ -121,10 +123,10 @@ impl Guest {
         Ok(())
     }
     fn owner_request(&mut self, frame: Frame) -> Result<()> {
-        if !self
+        if self
             .view
             .as_ref()
-            .is_some_and(|v| v.kind == Kind::Authoritative && v.owner == self.endpoint.nonce)
+            .is_none_or(|v| v.owner != self.endpoint.nonce)
             || self.requests.len() >= 16
         {
             return Err(Error::MatchChanged);
@@ -133,6 +135,13 @@ impl Guest {
         Ok(())
     }
     pub fn set_listed(&mut self, listed: bool) -> Result<()> {
+        if self
+            .view
+            .as_ref()
+            .is_none_or(|v| v.kind != Kind::Authoritative)
+        {
+            return Err(Error::MatchChanged);
+        }
         let revision = self.visibility_pending.as_ref().map_or(
             self.view
                 .as_ref()
@@ -164,6 +173,23 @@ impl Guest {
             member.ready = false;
         }
         Ok(())
+    }
+    pub fn transfer_host(&mut self, target: u64, manifest: Vec<u8>) -> Result<()> {
+        let view = self.view.as_ref().ok_or(Error::MatchChanged)?;
+        if self.commit.is_some()
+            || self.consumed
+            || self.settings_pending.is_some()
+            || !view.members.iter().any(|m| m.id == target)
+            || manifest.len() > crate::protocol::MAX_MANIFEST_BYTES
+        {
+            return Err(Error::MatchChanged);
+        }
+        let players = view.players()?;
+        self.owner_request(Frame::TransferHost {
+            target,
+            players,
+            manifest,
+        })
     }
     pub fn start(&mut self, manifest: Vec<u8>) -> Result<()> {
         if self.settings_pending.is_some() {
@@ -213,15 +239,11 @@ impl Guest {
         }
         for frame in frames {
             match frame {
+                Frame::HostContent { players, manifest } if self.commit.is_none() => {
+                    self.host_content = Some((players, manifest));
+                }
                 Frame::Asset { key, source } if self.commit.is_none() => {
-                    if super::shared_car_key(&source)? != key {
-                        return Err(Error::InvalidManifest);
-                    }
-                    if self.received_assets.len() >= 256 && !self.received_assets.contains_key(&key)
-                    {
-                        return Err(Error::InvalidManifest);
-                    }
-                    self.received_assets.insert(key, source);
+                    receive_car(&mut self.received_assets, key, source)?;
                 }
                 Frame::View(mut view) if self.commit.is_none() => {
                     view.validate(self.endpoint.nonce)?;
@@ -320,4 +342,17 @@ fn reconcile_visibility(view: &mut View, pending: &mut Option<(u64, bool)>) {
             *pending = None;
         }
     }
+}
+
+fn receive_car(
+    assets: &mut std::collections::BTreeMap<String, String>,
+    key: String,
+    source: String,
+) -> Result<()> {
+    if super::shared_car_key(&source)? != key || (assets.len() >= 256 && !assets.contains_key(&key))
+    {
+        return Err(Error::InvalidManifest);
+    }
+    assets.insert(key, source);
+    Ok(())
 }

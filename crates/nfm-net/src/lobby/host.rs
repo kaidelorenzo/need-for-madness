@@ -27,6 +27,7 @@ pub(super) struct Host {
     listener: TcpListener,
     bind: SocketAddr,
     local: bool,
+    pub transferred_content: Option<(nfm_sim::roster::PlayerCount, Vec<u8>)>,
     pub start_request: Option<Vec<u8>>,
     pub state: Option<(u32, Vec<u8>)>,
     pub view: View,
@@ -51,6 +52,7 @@ impl Host {
             listener,
             bind,
             local: true,
+            transferred_content: None,
             start_request: None,
             state: None,
             view: View {
@@ -142,6 +144,42 @@ impl Host {
                 nfm_sim::catalog::CAR_NAMES.contains(&key.as_str()) || self.assets.contains_key(key)
             });
         member.selection = selection;
+        self.changed(false);
+        Ok(())
+    }
+    pub fn owns_controls(&self) -> bool {
+        !self.local
+            || self
+                .view
+                .members
+                .first()
+                .is_some_and(|m| m.id == self.view.owner)
+    }
+    pub fn transfer_host(
+        &mut self,
+        target: u64,
+        players: nfm_sim::roster::PlayerCount,
+        manifest: Vec<u8>,
+    ) -> Result<()> {
+        if self.manifest.is_some() || manifest.len() > crate::protocol::MAX_MANIFEST_BYTES {
+            return Err(Error::MatchChanged);
+        }
+        if !self.view.members.iter().any(|m| m.id == target) {
+            return Err(Error::Setup("choose a connected driver as host"));
+        }
+        if self.local && self.view.members[0].id == target {
+            self.transferred_content = Some((players, manifest));
+        } else {
+            let guest = self
+                .guests
+                .iter_mut()
+                .find(|g| !g.spectating && g.id == Some(target))
+                .ok_or(Error::MatchChanged)?;
+            guest
+                .channel
+                .queue(&Frame::HostContent { players, manifest })?;
+        }
+        self.view.owner = target;
         self.changed(false);
         Ok(())
     }
@@ -306,13 +344,13 @@ impl Host {
                     self.changed(false);
                     continue;
                 }
-                if !self.local
-                    && guest.id == Some(self.view.owner)
-                    && let Some(next) = self
-                        .guests
-                        .iter()
-                        .filter(|g| !g.spectating)
-                        .find_map(|g| g.id)
+                if guest.id == Some(self.view.owner)
+                    && let Some(next) = self.local.then(|| self.view.members[0].id).or_else(|| {
+                        self.guests
+                            .iter()
+                            .filter(|g| !g.spectating)
+                            .find_map(|g| g.id)
+                    })
                 {
                     self.view.owner = next;
                     if self.consumed {
@@ -472,8 +510,23 @@ impl Host {
         self.changed(true);
         Ok(())
     }
+    fn request_start(&mut self, manifest: Vec<u8>) -> Result<()> {
+        if self.local {
+            self.start(manifest)
+        } else {
+            self.start_request = Some(manifest);
+            Ok(())
+        }
+    }
     fn frame(&mut self, index: usize, frame: Frame) -> Result<()> {
         match frame {
+            Frame::TransferHost {
+                target,
+                players,
+                manifest,
+            } if self.guests[index].id == Some(self.view.owner) => {
+                self.transfer_host(target, players, manifest)?;
+            }
             Frame::Leave => {
                 self.guests[index].credential = None;
                 return Err(Error::Setup("player left the room"));
@@ -488,8 +541,7 @@ impl Host {
                 self.changed(false);
             }
             Frame::Settings { revision, settings }
-                if !self.local
-                    && self.guests[index].id == Some(self.view.owner)
+                if self.guests[index].id == Some(self.view.owner)
                     && revision > self.view.settings_revision =>
             {
                 self.settings(settings)?;
@@ -497,16 +549,13 @@ impl Host {
                 self.changed(false);
             }
             Frame::RequestStart { manifest }
-                if !self.local
-                    && self.guests[index].id == Some(self.view.owner)
+                if self.guests[index].id == Some(self.view.owner)
                     && self.view.can_start()
                     && self.manifest.is_none() =>
             {
-                self.start_request = Some(manifest);
+                self.request_start(manifest)?;
             }
-            Frame::RequestReturn
-                if !self.local && self.guests[index].id == Some(self.view.owner) =>
-            {
+            Frame::RequestReturn if self.guests[index].id == Some(self.view.owner) => {
                 self.return_to_lobby()?;
             }
             Frame::Hello {

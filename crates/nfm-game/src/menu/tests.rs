@@ -1375,6 +1375,7 @@ fn interactive_lobbies_share_content_and_return_in_both_modes() {
             assert!(Instant::now() < deadline);
             std::thread::sleep(Duration::from_millis(1));
         }
+        transfer_controls_round_trip(&mut host, &mut guest);
         ready_player(&mut host);
         action(&mut guest, Action::Confirm);
         action(&mut guest, Action::Confirm);
@@ -3053,4 +3054,128 @@ fn p2p_menu_spectators_join_before_and_during_racing_and_return() {
     );
     assert!(watcher.world().resource::<Race>().is_spectator());
     assert!(late.world().resource::<Race>().error.is_none());
+}
+
+#[test]
+fn player_row_transfers_host_controls_and_the_new_host_can_run_races() {
+    for dedicated in [false, true] {
+        let server = dedicated.then(TestRoomServer::new);
+        let (mut host, mut guest) = if let Some(server) = &server {
+            let mut host = home_app();
+            let mut guest = home_app();
+            server.browse(&mut host);
+            action(&mut host, Action::HostRoom);
+            action(&mut host, Action::CreateRoom);
+            wait(&mut host, |w| {
+                w.resource::<network::NetworkMenu>()
+                    .lobby
+                    .as_ref()
+                    .and_then(|l| l.view())
+                    .is_some()
+            });
+            server.browse(&mut guest);
+            action(&mut guest, Action::EnterRoomKey);
+            guest
+                .world_mut()
+                .resource_mut::<network::NetworkMenu>()
+                .room_key = room_view(&host).unwrap().room_key.clone().unwrap();
+            action(&mut guest, Action::JoinRoomKey);
+            pump_apps(&mut [&mut host, &mut guest], |a| {
+                a.iter()
+                    .all(|a| room_view(a).is_some_and(|v| v.members.len() == 2) && ready(a.world()))
+            });
+            (host, guest)
+        } else {
+            let (host, guest, _) = casual_lobby();
+            (host, guest)
+        };
+        let before = room_view(&host).unwrap().clone();
+        let target = guest
+            .world()
+            .resource::<network::NetworkMenu>()
+            .lobby
+            .as_ref()
+            .unwrap()
+            .local_id();
+        let intent = navigation::Intent::Menu(Action::TransferHost(target));
+        let button = button(&mut host, intent);
+        assert!(caption(&host, button).starts_with("Make host"));
+        let row = host.world().get::<ChildOf>(button).unwrap().parent();
+        let list = host.world().get::<ChildOf>(row).unwrap().parent();
+        assert!(host.world().get::<ui::PlayerList>(list).is_some());
+        assert!(host.world().get::<Children>(row).unwrap().iter().any(|e| {
+            host.world()
+                .get::<Text>(e)
+                .is_some_and(|t| t.0.contains("not ready"))
+        }));
+        activate(&mut host, intent);
+        pump_apps(&mut [&mut host, &mut guest], |a| {
+            a.iter()
+                .all(|a| room_view(a).is_some_and(|v| v.owner == target))
+        });
+        let after = room_view(&host).unwrap();
+        assert_eq!(after.members, before.members);
+        assert_eq!(after.generation, before.generation);
+        assert_eq!(after.room_key, before.room_key);
+        assert_eq!(after.listed, before.listed);
+        assert!(
+            !host
+                .world()
+                .resource::<network::NetworkMenu>()
+                .lobby
+                .as_ref()
+                .unwrap()
+                .is_host()
+        );
+        action(&mut guest, Action::Bots);
+        pump_apps(&mut [&mut host, &mut guest], |a| {
+            room_view(a[0]) == room_view(a[1])
+        });
+        ready_player(&mut host);
+        ready_player(&mut guest);
+        pump_apps(&mut [&mut host, &mut guest], |a| {
+            a.iter()
+                .all(|a| room_view(a).is_some_and(nfm_net::lobby::View::can_start))
+        });
+        activate(&mut guest, navigation::Intent::Menu(Action::Confirm));
+        pump_apps(&mut [&mut host, &mut guest], |a| {
+            a.iter().all(|a| {
+                a.world()
+                    .get_resource::<Race>()
+                    .is_some_and(|r| r.mode.ready())
+            })
+        });
+        assert!(!host.world().resource::<network::Session>().is_host());
+        assert!(guest.world().resource::<network::Session>().is_host());
+        return_group_and_race_again(&mut guest, &mut host);
+    }
+}
+
+fn transfer_controls_round_trip(host: &mut App, guest: &mut App) {
+    let original = room_view(host).unwrap().owner;
+    let target = guest
+        .world()
+        .resource::<network::NetworkMenu>()
+        .lobby
+        .as_ref()
+        .unwrap()
+        .local_id();
+    let settings = room_view(host).unwrap().settings.clone();
+    activate(host, navigation::Intent::Menu(Action::TransferHost(target)));
+    pump_apps(&mut [host, guest], |a| {
+        a.iter()
+            .all(|a| room_view(a).is_some_and(|v| v.owner == target))
+    });
+    assert_eq!(room_view(guest).unwrap().settings, settings);
+    // Packing a second transfer requires the recipient to have received the custom
+    // stage, metadata, song and uploaded car, rather than just the ownership badge.
+    activate(
+        guest,
+        navigation::Intent::Menu(Action::TransferHost(original)),
+    );
+    pump_apps(&mut [host, guest], |a| {
+        a.iter()
+            .all(|a| room_view(a).is_some_and(|v| v.owner == original))
+    });
+    assert_eq!(room_view(host).unwrap().settings, settings);
 }
