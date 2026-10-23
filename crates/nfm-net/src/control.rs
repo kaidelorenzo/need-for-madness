@@ -25,13 +25,14 @@ const MAX_FRAME: usize = MAX_MANIFEST_BYTES + 256 * 1024;
 const IO_BUDGET: usize = 64 * 1024;
 pub(crate) struct Channel<M, const TAG: u8, const LIMIT: usize = MAX_FRAME> {
     message: std::marker::PhantomData<fn() -> M>,
-    stream: nfm_io::StreamPort,
+    stream: nfm_runtime::TcpStream,
     header: Vec<u8>,
     body: Vec<u8>,
     expected: Option<usize>,
     received: u64,
     outgoing: VecDeque<Vec<u8>>,
     written: usize,
+    needs_flush: bool,
     pub closed: bool,
 }
 impl<
@@ -41,23 +42,25 @@ impl<
 > Channel<M, TAG, LIMIT>
 {
     const MAGIC: [u8; 5] = [b'N', b'F', b'M', TAG, crate::protocol::VERSION];
-    pub(crate) fn connect(host: std::net::SocketAddr) -> Result<nfm_io::Task<Result<Self>>> {
+    pub(crate) fn connect(host: std::net::SocketAddr) -> Result<nfm_runtime::Task<Result<Self>>> {
         Self::connect_worker(host, false)
     }
-    pub(crate) fn connect_retry(host: std::net::SocketAddr) -> Result<nfm_io::Task<Result<Self>>> {
+    pub(crate) fn connect_retry(
+        host: std::net::SocketAddr,
+    ) -> Result<nfm_runtime::Task<Result<Self>>> {
         Self::connect_worker(host, true)
     }
     fn connect_worker(
         host: std::net::SocketAddr,
         retry: bool,
-    ) -> Result<nfm_io::Task<Result<Self>>> {
+    ) -> Result<nfm_runtime::Task<Result<Self>>> {
         Ok(nfm_runtime::spawn(async move {
             let stream = nfm_runtime::connect(host, retry).await?;
             Ok(Self::new(stream))
         })?)
     }
 
-    pub fn new(stream: nfm_io::StreamPort) -> Self {
+    pub fn new(stream: nfm_runtime::TcpStream) -> Self {
         Self {
             stream,
             message: std::marker::PhantomData,
@@ -67,6 +70,7 @@ impl<
             received: 0,
             outgoing: VecDeque::new(),
             written: 0,
+            needs_flush: false,
             closed: false,
         }
     }
@@ -83,15 +87,17 @@ impl<
         );
         frame.extend(body);
         self.outgoing.push_back(frame);
+        self.needs_flush = true;
         Ok(())
     }
     pub fn received_bytes(&self) -> u64 {
         self.received
     }
     pub fn flushed(&self) -> bool {
-        self.outgoing.is_empty() && self.stream.flushed()
+        self.outgoing.is_empty()
     }
     pub fn flush(&mut self) -> Result<()> {
+        self.needs_flush = false;
         let mut budget = IO_BUDGET;
         while let Some(frame) = self.outgoing.front() {
             let end = frame.len().min(self.written + budget);
@@ -113,6 +119,7 @@ impl<
                 break;
             }
         }
+        self.needs_flush = budget == 0 && !self.outgoing.is_empty();
         Ok(())
     }
     pub fn receive(&mut self) -> Result<Vec<M>> {
@@ -173,6 +180,16 @@ impl<
             self.expected = None;
         }
         Ok(())
+    }
+}
+
+impl<M, const TAG: u8, const LIMIT: usize> nfm_io::Ready for Channel<M, TAG, LIMIT> {
+    fn poll_ready(&mut self, cx: &mut std::task::Context<'_>) -> std::task::Poll<()> {
+        if self.needs_flush {
+            // Newly queued frames have not necessarily had a flush attempt yet.
+            return std::task::Poll::Ready(());
+        }
+        self.stream.poll_ready(cx)
     }
 }
 

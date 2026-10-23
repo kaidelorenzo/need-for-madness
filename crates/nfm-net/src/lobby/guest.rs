@@ -1,4 +1,5 @@
 use super::{Channel, Endpoint, Error, Frame, Kind, Result, View};
+use futures::FutureExt;
 use nfm_sim::player::PlayerSelection;
 use std::time::Duration;
 use std::{net::SocketAddr, time::Instant};
@@ -25,7 +26,7 @@ pub(super) struct Guest {
     pub notice: Option<String>,
     outgoing_state: Option<Vec<u8>>,
     pub state: Option<Vec<u8>>,
-    pub(super) connecting: Option<nfm_io::Task<Result<Channel>>>,
+    pub(super) connecting: Option<nfm_runtime::Task<Result<Channel>>>,
     pub(super) channel: Option<Channel>,
     pub(super) endpoint: Endpoint,
     pub(super) selection: PlayerSelection,
@@ -267,13 +268,9 @@ impl Guest {
         self.received_assets.clone()
     }
     fn finish_connecting(&mut self) -> Result<()> {
-        if self.connecting.as_ref().is_some_and(nfm_io::Task::is_ready) {
-            let mut channel = self
-                .connecting
-                .take()
-                .ok_or(Error::MatchChanged)?
-                .finish()
-                .map_err(|_| Error::Setup("lobby connection task cancelled"))??;
+        if let Some(result) = self.connecting.as_mut().and_then(FutureExt::now_or_never) {
+            self.connecting = None;
+            let mut channel = result?;
             channel.queue(&Frame::Hello {
                 endpoint: self.endpoint,
                 selection: self.selection.clone(),

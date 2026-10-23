@@ -128,7 +128,7 @@ in separate modules. A committed lobby provides an owned launch/socket, rather
 than encoding a partially initialized session in configuration. Server connections
 first enter `ServerBrowser`, which discovers rooms in a separately running
 `nfm-server`. Room ownership is independent of transport ownership: a client
-creator controls settings, while the dedicated server runs one worker per room.
+creator controls settings, while the dedicated server runs one task per room on Tokio’s shared worker pool.
 Each server room has a stable invitation key and defaults to unlisted; the public
 directory filters on visibility, and the room verifies the key at connection.
 Only a committed driving participant creates an `AuthoritativeJoin` handoff to its authority.

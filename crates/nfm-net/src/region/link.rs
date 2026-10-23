@@ -41,18 +41,14 @@ impl Link {
         address: std::net::SocketAddr,
         instance: Instance,
         region: String,
-    ) -> Result<nfm_io::Task<Result<Self>>> {
+    ) -> Result<nfm_runtime::Task<Result<Self>>> {
         let worker = Wire::connect(address)?;
         Ok(nfm_runtime::spawn(async move {
-            Self::new(
-                worker.await.map_err(|_| Error::MatchChanged)??,
-                instance,
-                region,
-            )
+            Self::new(worker.await?, instance, region)
         })?)
     }
     pub fn accepted(
-        stream: nfm_io::StreamPort,
+        stream: nfm_runtime::TcpStream,
         instance: Instance,
         region: String,
     ) -> Result<Self> {
@@ -196,4 +192,13 @@ fn data_mac(
     hash.update(&seq.to_le_bytes());
     hash.update(bytes);
     Ok(*hash.finalize().as_bytes())
+}
+
+impl nfm_io::Ready for Link {
+    fn poll_ready(&mut self, cx: &mut std::task::Context<'_>) -> std::task::Poll<()> {
+        if self.authenticated && !self.queue.is_empty() && self.wire.flushed() {
+            return std::task::Poll::Ready(());
+        }
+        self.wire.poll_ready(cx)
+    }
 }

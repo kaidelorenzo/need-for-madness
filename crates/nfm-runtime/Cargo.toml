@@ -13,8 +13,10 @@ http = ["dep:axum"]
 nfm-io.workspace = true
 futures.workspace = true
 tokio = { version = "=1.53.3", features = ["rt-multi-thread", "net", "time", "signal"] }
-tokio-util = { version = "=0.7.20", features = ["compat"] }
 axum = { optional = true, version = "=0.8.9", default-features = false, features = ["http1", "tokio"] }
+
+[dev-dependencies]
+tokio-util = { version = "=0.7.20", features = ["compat"] }
 
 [lints]
 workspace = true

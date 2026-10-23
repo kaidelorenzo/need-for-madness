@@ -838,3 +838,17 @@ impl Host {
         Some((self.view.clone(), manifest))
     }
 }
+
+impl nfm_io::Ready for Host {
+    fn poll_ready(&mut self, cx: &mut std::task::Context<'_>) -> std::task::Poll<()> {
+        let mut ready = self.listener.poll_ready(cx).is_ready();
+        for guest in &mut self.guests {
+            ready |= guest.channel.poll_ready(cx).is_ready();
+        }
+        if ready {
+            std::task::Poll::Ready(())
+        } else {
+            std::task::Poll::Pending
+        }
+    }
+}

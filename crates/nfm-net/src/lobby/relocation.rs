@@ -4,6 +4,7 @@ use super::{
     guest::{Guest, Identity},
     transfer::Destination,
 };
+use futures::FutureExt;
 use std::{
     collections::BTreeMap,
     time::{Duration, Instant},
@@ -11,7 +12,7 @@ use std::{
 pub(super) struct Relocation {
     destination: Destination,
     rejoining: bool,
-    worker: Option<nfm_io::Task<Result<Channel>>>,
+    worker: Option<nfm_runtime::Task<Result<Channel>>>,
     channel: Option<Channel>,
     assets: BTreeMap<String, String>,
     heard: Instant,
@@ -24,14 +25,9 @@ enum Progress {
 }
 impl Relocation {
     fn poll(&mut self, local: u64) -> Result<Progress> {
-        if self.worker.as_ref().is_some_and(nfm_io::Task::is_ready) {
-            self.channel = Some(
-                self.worker
-                    .take()
-                    .ok_or(Error::MatchChanged)?
-                    .finish()
-                    .map_err(|_| Error::MatchChanged)??,
-            );
+        if let Some(result) = self.worker.as_mut().and_then(FutureExt::now_or_never) {
+            self.worker = None;
+            self.channel = Some(result?);
         }
         let Some(channel) = &mut self.channel else {
             return Ok(Progress::Waiting);
@@ -95,7 +91,7 @@ impl Guest {
         let spectating = self.spectating;
         let connecting = Channel::connect_retry(destination.room)?;
         let worker = nfm_runtime::spawn(async move {
-            let mut channel = connecting.await.map_err(|_| Error::MatchChanged)??;
+            let mut channel = connecting.await?;
             channel.queue(&Frame::Hello {
                 endpoint,
                 selection,

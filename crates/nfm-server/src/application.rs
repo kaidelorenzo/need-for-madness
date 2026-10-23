@@ -1,9 +1,10 @@
 //! Futures-based application orchestration. Socket readiness drives polling;
-//! timers only provide maintenance deadlines. Physics remains on room workers.
+//! timers only provide maintenance deadlines. Rooms are independently scheduled tasks.
 use crate::Service;
 use futures::future::{Either, select};
+use nfm_io::Ready;
 use nfm_runtime::Health;
-use std::{future::Future, io, net::SocketAddr, ops::ControlFlow, time::Duration};
+use std::{future::Future, io, net::SocketAddr, time::Duration};
 type Result<T> = std::result::Result<T, Box<dyn std::error::Error>>;
 /// Serve until shutdown, then keep regional rooms alive until migration completes.
 /// # Errors
@@ -27,11 +28,11 @@ pub async fn run(
     match select(serving, http).await {
         Either::Left((result, http)) => {
             let _ = done.send(());
-            http.await??;
+            http.await?;
             result
         }
         Either::Right((result, _)) => {
-            result??;
+            result?;
             Err("HTTP service exited before shutdown".into())
         }
     }
@@ -42,13 +43,7 @@ async fn serve(
     health: &Health,
 ) -> Result<()> {
     {
-        let serving = nfm_io::drive(
-            || match service.poll() {
-                Ok(()) => ControlFlow::Continue(Duration::from_millis(100)),
-                Err(error) => ControlFlow::Break(Err(error)),
-            },
-            nfm_runtime::sleep,
-        );
+        let serving = serve_running(service);
         futures::pin_mut!(serving, stop);
         match select(stop, serving).await {
             Either::Left((result, _)) => result?,
@@ -60,17 +55,23 @@ async fn serve(
         return Ok(());
     }
     service.drain()?;
-    nfm_io::drive(
-        || {
-            if let Err(error) = service.poll() {
-                return ControlFlow::Break(Err(error));
-            }
-            if service.is_drained() {
-                return ControlFlow::Break(Ok(()));
-            }
-            ControlFlow::Continue(Duration::from_millis(100))
-        },
-        nfm_runtime::sleep,
-    )
-    .await
+    while !service.is_drained() {
+        service.poll()?;
+        wait(service).await;
+    }
+    Ok(())
+}
+async fn wait(service: &mut Service) {
+    let activity = futures::future::poll_fn(|cx| service.poll_ready(cx));
+    let timer = nfm_runtime::sleep(Duration::from_millis(100));
+    futures::pin_mut!(activity, timer);
+    let _ = select(activity, timer).await;
+    nfm_runtime::yield_now().await;
+}
+
+async fn serve_running(service: &mut Service) -> Result<()> {
+    loop {
+        service.poll()?;
+        wait(service).await;
+    }
 }

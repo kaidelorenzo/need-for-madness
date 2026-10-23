@@ -3,6 +3,7 @@ use super::{
     wire::{Channel, Endpoint, Message},
 };
 use crate::{Error, Result};
+use futures::FutureExt;
 use nfm_sim::{definition::RaceDefinition, roster::PlayerCount};
 use std::{
     net::SocketAddr,
@@ -16,7 +17,7 @@ struct Settings {
     manifest: Vec<u8>,
 }
 pub(super) struct Guest {
-    connecting: Option<nfm_io::Task<Result<Channel>>>,
+    connecting: Option<nfm_runtime::Task<Result<Channel>>>,
     channel: Option<Channel>,
     endpoint: Endpoint,
     bind: SocketAddr,
@@ -55,14 +56,9 @@ impl Guest {
         if now.saturating_duration_since(self.began) > Duration::from_secs(120) {
             return Err(Error::Setup("joining timed out"));
         }
-        if self.connecting.as_ref().is_some_and(nfm_io::Task::is_ready) {
-            let worker = self
-                .connecting
-                .take()
-                .ok_or(Error::Setup("connection task missing"))?;
-            let mut channel = worker
-                .finish()
-                .map_err(|_| Error::Setup("connection task cancelled"))??;
+        if let Some(result) = self.connecting.as_mut().and_then(FutureExt::now_or_never) {
+            self.connecting = None;
+            let mut channel = result?;
             channel.queue(&Message::Join {
                 endpoint: self.endpoint,
                 selection: self.selection.clone(),

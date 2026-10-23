@@ -512,3 +512,9 @@ impl Server {
         }
     }
 }
+
+impl nfm_io::Ready for Server {
+    fn poll_ready(&mut self, cx: &mut std::task::Context<'_>) -> std::task::Poll<()> {
+        self.socket.poll_ready(cx)
+    }
+}

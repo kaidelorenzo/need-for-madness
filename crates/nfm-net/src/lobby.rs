@@ -773,3 +773,15 @@ pub fn shared_car_key(source: &str) -> Result<String> {
         blake3::hash(source.as_bytes()).to_hex()
     ))
 }
+
+impl nfm_io::Ready for Lobby {
+    fn poll_ready(&mut self, cx: &mut std::task::Context<'_>) -> std::task::Poll<()> {
+        match &mut self.role {
+            Role::Host(host) => host.poll_ready(cx),
+            Role::Guest(guest) => guest
+                .channel
+                .as_mut()
+                .map_or(std::task::Poll::Pending, |c| c.poll_ready(cx)),
+        }
+    }
+}

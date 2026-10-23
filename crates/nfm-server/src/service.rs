@@ -163,3 +163,20 @@ impl Service {
         Ok(id)
     }
 }
+
+impl nfm_io::Ready for Service {
+    fn poll_ready(&mut self, cx: &mut std::task::Context<'_>) -> std::task::Poll<()> {
+        let mut ready = self.directory.poll_ready(cx).is_ready();
+        if let Some(region) = &mut self.region {
+            ready |= region.poll_ready(cx).is_ready();
+        }
+        for room in self.rooms.values_mut() {
+            ready |= room.poll_ready(cx).is_ready();
+        }
+        if ready {
+            std::task::Poll::Ready(())
+        } else {
+            std::task::Poll::Pending
+        }
+    }
+}

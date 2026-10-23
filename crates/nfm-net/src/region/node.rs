@@ -1,5 +1,6 @@
 use super::{Config, Instance, MAX_INSTANCES, Message, Transfer, link::Link};
 use crate::{Error, Result, rooms::Room};
+use futures::FutureExt;
 use nfm_runtime::TcpListener;
 use std::{
     collections::{BTreeMap, BTreeSet, VecDeque},
@@ -29,7 +30,7 @@ pub struct Node {
     rooms: Vec<Room>,
     remotes: BTreeMap<u64, Remote>,
     links: Vec<Connection>,
-    connecting: Vec<(SocketAddr, nfm_io::Task<Result<Link>>)>,
+    connecting: Vec<(SocketAddr, nfm_runtime::Task<Result<Link>>)>,
     known: BTreeSet<SocketAddr>,
     retry: Instant,
     events: VecDeque<Event>,
@@ -235,12 +236,12 @@ impl Node {
     }
     fn connect(&mut self, now: Instant) -> Result<()> {
         let pending = std::mem::take(&mut self.connecting);
-        for (address, worker) in pending {
-            if !worker.is_ready() {
+        for (address, mut worker) in pending {
+            let Some(result) = (&mut worker).now_or_never() else {
                 self.connecting.push((address, worker));
                 continue;
-            }
-            if let Ok(Ok(link)) = worker.finish() {
+            };
+            if let Ok(link) = result {
                 self.links.push(Connection {
                     link,
                     initialized: false,
@@ -358,5 +359,35 @@ impl Node {
             Message::Heartbeat => {}
         }
         Ok(())
+    }
+}
+
+impl nfm_io::Ready for Node {
+    fn poll_ready(&mut self, cx: &mut std::task::Context<'_>) -> std::task::Poll<()> {
+        let mut ready = self.listener.poll_ready(cx).is_ready();
+        for connection in &mut self.links {
+            ready |= connection.link.poll_ready(cx).is_ready();
+        }
+        self.connecting.retain_mut(|(_, task)| {
+            use std::task::Poll;
+            match task.poll_unpin(cx) {
+                Poll::Pending => true,
+                Poll::Ready(result) => {
+                    if let Ok(link) = result {
+                        self.links.push(Connection {
+                            link,
+                            initialized: false,
+                        });
+                    }
+                    ready = true;
+                    false
+                }
+            }
+        });
+        if ready {
+            std::task::Poll::Ready(())
+        } else {
+            std::task::Poll::Pending
+        }
     }
 }

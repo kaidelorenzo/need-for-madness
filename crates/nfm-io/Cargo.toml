@@ -7,8 +7,6 @@ license.workspace = true
 
 [dependencies]
 futures.workspace = true
-async-channel.workspace = true
-event-listener = "=5.4.2"
 
 [lints]
 workspace = true

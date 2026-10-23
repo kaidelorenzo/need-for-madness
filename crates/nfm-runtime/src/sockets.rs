@@ -1,68 +1,170 @@
-use futures::stream::unfold;
-use nfm_io::{DatagramIo, DatagramPort, ListenerPort, StreamPort};
+use nfm_io::Ready;
 use std::{
-    io,
+    io::{self, Read, Write},
     net::{SocketAddr, ToSocketAddrs},
-    ops::Deref,
+    sync::Arc,
     task::{Context, Poll},
 };
-use tokio_util::compat::TokioAsyncReadCompatExt;
-pub struct TcpListener(ListenerPort);
+/// Direct nonblocking I/O: no socket pumps, user-space packet queues or copies.
+pub struct TcpStream {
+    socket: tokio::net::TcpStream,
+    reading: bool,
+    writing: bool,
+}
+impl TcpStream {
+    /// # Errors
+    /// Reports socket endpoint inspection failure.
+    pub fn local_addr(&self) -> io::Result<SocketAddr> {
+        self.socket.local_addr()
+    }
+}
+impl Read for TcpStream {
+    fn read(&mut self, bytes: &mut [u8]) -> io::Result<usize> {
+        if bytes.is_empty() {
+            return Ok(0);
+        }
+        let result = self.socket.try_read(bytes);
+        self.reading = !matches!(result, Ok(0));
+        result
+    }
+}
+impl Write for TcpStream {
+    fn write(&mut self, bytes: &[u8]) -> io::Result<usize> {
+        let result = self.socket.try_write(bytes);
+        self.writing = result
+            .as_ref()
+            .is_err_and(|e| e.kind() == io::ErrorKind::WouldBlock);
+        result
+    }
+    fn flush(&mut self) -> io::Result<()> {
+        Ok(())
+    }
+}
+impl Ready for TcpStream {
+    fn poll_ready(&mut self, cx: &mut Context<'_>) -> Poll<()> {
+        let read = self.reading && self.socket.poll_read_ready(cx).is_ready();
+        let write = self.writing && self.socket.poll_write_ready(cx).is_ready();
+        if read || write {
+            Poll::Ready(())
+        } else {
+            Poll::Pending
+        }
+    }
+}
+pub struct TcpListener {
+    runtime: tokio::runtime::Handle,
+    socket: tokio::net::TcpListener,
+    accepted: Option<io::Result<(TcpStream, SocketAddr)>>,
+}
 impl TcpListener {
     /// # Errors
     /// Reports bind or reactor-registration failure.
     pub fn bind(address: impl ToSocketAddrs) -> io::Result<Self> {
         let raw = std::net::TcpListener::bind(address)?;
         raw.set_nonblocking(true)?;
-        let address = raw.local_addr()?;
-        let listener = {
-            let _guard = super::runtime()?.enter();
-            tokio::net::TcpListener::from_std(raw)?
-        };
-        let connections = unfold(listener, |listener| async move {
-            let accepted = match listener.accept().await {
-                Ok((stream, address)) => adapt_stream(stream).map(|stream| (stream, address)),
-                Err(error) => Err(error),
-            };
-            Some((accepted, listener))
-        });
-        let (port, run) = nfm_io::accept(address, connections);
-        super::spawn(run)?.detach();
-        Ok(Self(port))
+        let _guard = super::runtime()?.enter();
+        Ok(Self {
+            runtime: super::runtime()?.handle().clone(),
+            socket: tokio::net::TcpListener::from_std(raw)?,
+            accepted: None,
+        })
     }
     /// # Errors
-    /// Retains the socket-style address interface used by protocol owners.
+    /// Reports an unavailable endpoint or listener failure.
     pub fn local_addr(&self) -> io::Result<SocketAddr> {
-        Ok(self.0.local_addr())
+        self.socket.local_addr()
+    }
+    /// # Errors
+    /// Reports `WouldBlock` if no connection is available.
+    pub fn accept(&mut self) -> io::Result<(TcpStream, SocketAddr)> {
+        let _guard = self.runtime.enter();
+        if let Some(result) = self.accepted.take() {
+            return result;
+        }
+        // A frame-loop caller does not have a task context. Async owners register
+        // their real context in poll_ready after processing the current batch.
+        let mut cx = Context::from_waker(futures::task::noop_waker_ref());
+        match self.socket.poll_accept(&mut cx) {
+            Poll::Ready(result) => {
+                result.and_then(|(socket, address)| Ok((adapt_stream(socket)?, address)))
+            }
+            Poll::Pending => Err(io::ErrorKind::WouldBlock.into()),
+        }
     }
 }
-impl Deref for TcpListener {
-    type Target = ListenerPort;
-    fn deref(&self) -> &Self::Target {
-        &self.0
+// Accept readiness retains the accepted connection until the next protocol pass.
+// Using a native readiness poll here would otherwise consume the connection.
+pub struct UdpSocket(Arc<tokio::net::UdpSocket>);
+impl Clone for UdpSocket {
+    fn clone(&self) -> Self {
+        Self(self.0.clone())
     }
 }
-fn adapt_stream(stream: tokio::net::TcpStream) -> io::Result<StreamPort> {
-    stream.set_nodelay(true)?;
-    let address = stream.local_addr()?;
-    let (port, run) = nfm_io::connection(stream.compat(), address);
-    super::spawn(run)?.detach();
-    Ok(port)
+impl UdpSocket {
+    /// # Errors
+    /// Reports bind or reactor-registration failure.
+    pub fn bind(address: impl ToSocketAddrs) -> io::Result<Self> {
+        Self::from_std(std::net::UdpSocket::bind(address)?)
+    }
+    /// # Errors
+    /// Reports nonblocking or reactor-registration failure.
+    pub fn from_std(socket: std::net::UdpSocket) -> io::Result<Self> {
+        socket.set_nonblocking(true)?;
+        let _guard = super::runtime()?.enter();
+        Ok(Self(Arc::new(tokio::net::UdpSocket::from_std(socket)?)))
+    }
+    /// # Errors
+    /// Reports an unavailable socket endpoint.
+    pub fn local_addr(&self) -> io::Result<SocketAddr> {
+        self.0.local_addr()
+    }
+    /// # Errors
+    /// Reports `WouldBlock` if no packet is available, or a socket failure.
+    pub fn recv_from(&self, bytes: &mut [u8]) -> io::Result<(usize, SocketAddr)> {
+        self.0.try_recv_from(bytes)
+    }
+    /// # Errors
+    /// Reports oversized packets, socket backpressure or a socket failure.
+    pub fn send_to(&self, bytes: &[u8], target: SocketAddr) -> io::Result<usize> {
+        if bytes.len() > 2048 {
+            return Err(io::ErrorKind::InvalidInput.into());
+        }
+        self.0.try_send_to(bytes, target)
+    }
+    /// Clear old-session packets with a bounded amount of work.
+    pub fn discard_received(&self) {
+        let mut buffer = [0; 2048];
+        for _ in 0..256 {
+            if self.0.try_recv_from(&mut buffer).is_err() {
+                break;
+            }
+        }
+    }
 }
-/// Adopt an already reserved native socket; no reads or writes use std I/O.
+impl Ready for UdpSocket {
+    fn poll_ready(&mut self, cx: &mut Context<'_>) -> Poll<()> {
+        self.0.poll_recv_ready(cx).map(|_| ())
+    }
+}
+fn adapt_stream(socket: tokio::net::TcpStream) -> io::Result<TcpStream> {
+    socket.set_nodelay(true)?;
+    Ok(TcpStream {
+        socket,
+        reading: true,
+        writing: false,
+    })
+}
+/// Adopt a reserved native socket.
 /// # Errors
 /// Reports nonblocking or reactor registration failures.
-pub fn stream(stream: std::net::TcpStream) -> io::Result<StreamPort> {
+pub fn stream(stream: std::net::TcpStream) -> io::Result<TcpStream> {
     stream.set_nonblocking(true)?;
-    let socket = {
-        let _guard = super::runtime()?.enter();
-        tokio::net::TcpStream::from_std(stream)?
-    };
-    adapt_stream(socket)
+    let _guard = super::runtime()?.enter();
+    adapt_stream(tokio::net::TcpStream::from_std(stream)?)
 }
 /// # Errors
 /// Reports connection failure or the bounded reconnect deadline expiring.
-pub async fn connect(address: SocketAddr, retry: bool) -> io::Result<StreamPort> {
+pub async fn connect(address: SocketAddr, retry: bool) -> io::Result<TcpStream> {
     nfm_io::connect(
         address,
         retry,
@@ -72,57 +174,19 @@ pub async fn connect(address: SocketAddr, retry: bool) -> io::Result<StreamPort>
     .await
 }
 
-#[derive(Clone)]
-pub struct UdpSocket(std::sync::Arc<DatagramPort>);
-impl UdpSocket {
-    /// # Errors
-    /// Reports bind or reactor registration failures.
-    pub fn bind(address: impl ToSocketAddrs) -> io::Result<Self> {
-        Self::from_std(std::net::UdpSocket::bind(address)?)
-    }
-    /// # Errors
-    /// Reports nonblocking or reactor registration failures.
-    pub fn from_std(socket: std::net::UdpSocket) -> io::Result<Self> {
-        socket.set_nonblocking(true)?;
-        let address = socket.local_addr()?;
-        let socket = {
-            let _guard = super::runtime()?.enter();
-            tokio::net::UdpSocket::from_std(socket)?
-        };
-        let (port, run) = nfm_io::datagrams(Udp(socket), address, 2048);
-        super::spawn(run)?.detach();
-        Ok(Self(std::sync::Arc::new(port)))
-    }
-    /// # Errors
-    /// Retains the socket-style address interface used by protocol owners.
-    pub fn local_addr(&self) -> io::Result<SocketAddr> {
-        Ok(self.0.local_addr())
-    }
-}
-impl Deref for UdpSocket {
-    type Target = DatagramPort;
-    fn deref(&self) -> &Self::Target {
-        &self.0
-    }
-}
-struct Udp(tokio::net::UdpSocket);
-impl DatagramIo for Udp {
-    fn poll_receive(
-        &self,
-        cx: &mut Context<'_>,
-        buffer: &mut [u8],
-    ) -> Poll<io::Result<(usize, SocketAddr)>> {
-        let mut read = tokio::io::ReadBuf::new(buffer);
-        self.0
-            .poll_recv_from(cx, &mut read)
-            .map(|result| result.map(|source| (read.filled().len(), source)))
-    }
-    fn poll_send(
-        &self,
-        cx: &mut Context<'_>,
-        buffer: &[u8],
-        target: SocketAddr,
-    ) -> Poll<io::Result<usize>> {
-        self.0.poll_send_to(cx, buffer, target)
+impl Ready for TcpListener {
+    fn poll_ready(&mut self, cx: &mut Context<'_>) -> Poll<()> {
+        let _guard = self.runtime.enter();
+        if self.accepted.is_some() {
+            return Poll::Ready(());
+        }
+        match self.socket.poll_accept(cx) {
+            Poll::Pending => Poll::Pending,
+            Poll::Ready(result) => {
+                self.accepted =
+                    Some(result.and_then(|(socket, address)| Ok((adapt_stream(socket)?, address))));
+                Poll::Ready(())
+            }
+        }
     }
 }

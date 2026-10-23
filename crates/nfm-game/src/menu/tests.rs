@@ -3435,8 +3435,13 @@ fn a_running_p2p_race_survives_listener_loss_and_returns_to_its_room() {
             assert_eq!(race.current.cars.len(), 3);
             assert_eq!(race.definition.fingerprint(), definition.fingerprint());
         }
-        // The newly elected owner can end the race for everyone, keeping the room.
-        a.world_mut()
+        // Election timing may select either surviving driver. Exactly one owns
+        // the room; request the group return from that agreed owner.
+        let owners = [&a, &b].map(|app| app.world().resource::<network::Session>().is_host());
+        assert_eq!(owners.into_iter().filter(|owner| *owner).count(), 1);
+        let owner = if owners[0] { &mut a } else { &mut b };
+        owner
+            .world_mut()
             .resource_mut::<network::Session>()
             .request_return();
         pump_apps(&mut [&mut a, &mut b, &mut watcher], |apps| {

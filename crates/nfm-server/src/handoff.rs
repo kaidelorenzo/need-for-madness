@@ -141,7 +141,7 @@ impl Service {
     }
     fn collect_transfers(&mut self, now: Instant) -> Result<()> {
         if self.drain.is_some() {
-            for (id, room) in &self.rooms {
+            for (id, room) in &mut self.rooms {
                 if let Some(lobby) = room.take_transfer() {
                     let payload = postcard::to_allocvec(&Payload {
                         lobby,

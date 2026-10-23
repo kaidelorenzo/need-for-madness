@@ -1,12 +1,13 @@
 use super::{
     Ballot, Certificate, Channel, Endpoint, Error, Frame, Recovery, Replica, Request, Result,
 };
+use futures::FutureExt;
 use std::{
     io,
     time::{Duration, Instant},
 };
 pub(super) struct Outbound {
-    worker: Option<nfm_io::Task<Result<Channel>>>,
+    worker: Option<nfm_runtime::Task<Result<Channel>>>,
     channel: Option<Channel>,
     sent: bool,
 }
@@ -104,7 +105,7 @@ impl Recovery {
         Ok(())
     }
     fn accept(&mut self, now: Instant) -> Result<()> {
-        let Some(listener) = &self.standby else {
+        let Some(listener) = &mut self.standby else {
             return Ok(());
         };
         for _ in 0..32 {
@@ -279,15 +280,9 @@ fn poll_vote(
     replica: &Replica,
     ballot: &mut Ballot,
 ) -> Result<Option<Certificate>> {
-    if outgoing.worker.as_ref().is_some_and(nfm_io::Task::is_ready) {
-        outgoing.channel = Some(
-            outgoing
-                .worker
-                .take()
-                .unwrap()
-                .finish()
-                .map_err(|_| Error::MatchChanged)??,
-        );
+    if let Some(result) = outgoing.worker.as_mut().and_then(FutureExt::now_or_never) {
+        outgoing.worker = None;
+        outgoing.channel = Some(result?);
     }
     let Some(channel) = &mut outgoing.channel else {
         return Ok(None);
@@ -335,7 +330,7 @@ fn broadcast(outgoing: Vec<Outbound>, request: Request, certificate: Certificate
                 let channel = if let Some(channel) = connection.channel.take() {
                     Some(channel)
                 } else if let Some(worker) = connection.worker.take() {
-                    worker.await.ok().and_then(Result::ok)
+                    worker.await.ok()
                 } else {
                     None
                 };
@@ -356,6 +351,6 @@ fn broadcast(outgoing: Vec<Outbound>, request: Request, certificate: Certificate
             .collect();
         super::super::migration::deliver(channels).await;
     })?
-    .detach();
+    .forget();
     Ok(())
 }

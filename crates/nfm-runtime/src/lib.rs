@@ -1,20 +1,18 @@
-//! Tokio/Axum composition only. Concurrent transport algorithms and synchronous
-//! mailboxes live in nfm-io; protocol and simulation code do not import Tokio.
+//! Tokio/Axum adapters. Protocol state and simulation remain synchronous.
 #[cfg(feature = "http")]
 mod http;
 mod sockets;
+pub use futures::future::RemoteHandle as Task;
 #[cfg(feature = "http")]
 pub use http::{Health, serve_http};
-pub use nfm_io::Task;
-pub use sockets::{TcpListener, UdpSocket, connect, stream};
+pub use sockets::{TcpListener, TcpStream, UdpSocket, connect, stream};
 use std::{future::Future, io, sync::OnceLock, time::Duration};
 fn runtime() -> io::Result<&'static tokio::runtime::Runtime> {
     static RUNTIME: OnceLock<io::Result<tokio::runtime::Runtime>> = OnceLock::new();
     RUNTIME
         .get_or_init(|| {
             tokio::runtime::Builder::new_multi_thread()
-                .worker_threads(2)
-                .thread_name("nfm-io")
+                .thread_name("nfm-runtime")
                 .enable_all()
                 .build()
         })
@@ -26,7 +24,8 @@ fn runtime() -> io::Result<&'static tokio::runtime::Runtime> {
 pub fn spawn<T: Send + 'static>(
     future: impl Future<Output = T> + Send + 'static,
 ) -> io::Result<Task<T>> {
-    let (task, run) = Task::prepare(future);
+    use futures::FutureExt;
+    let (run, task) = future.remote_handle();
     runtime()?.spawn(run);
     Ok(task)
 }
@@ -36,8 +35,7 @@ pub fn spawn<T: Send + 'static>(
 pub fn block_on<T>(future: impl Future<Output = T>) -> io::Result<T> {
     Ok(runtime()?.block_on(future))
 }
-/// Timer construction is confined to the runtime adapter, including calls from
-/// dedicated synchronous simulation workers using a futures executor.
+/// Timer construction is confined to the runtime adapter.
 /// # Panics
 /// Panics if executor creation fails. Applications first use `block_on` or a
 /// socket factory, which reports startup failures before timers are needed.
@@ -75,6 +73,11 @@ pub fn shutdown() -> io::Result<impl Future<Output = io::Result<()>>> {
             Ok(())
         })
     }
+}
+
+/// Give other rooms and I/O tasks a scheduling opportunity between batches.
+pub async fn yield_now() {
+    tokio::task::yield_now().await;
 }
 
 #[cfg(test)]

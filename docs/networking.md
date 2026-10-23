@@ -2,37 +2,46 @@
 
 ## Runtime and concurrency boundaries
 
-All game TCP and UDP traffic uses Tokio socket actors. The wire protocol, input
-acceptance, GGRS adapters and simulation remain synchronous.
+All game TCP and UDP traffic uses direct nonblocking Tokio sockets. The wire
+protocol, input acceptance, GGRS adapters and simulation remain synchronous.
 
 | Crate | Responsibility |
 | --- | --- |
-| `nfm-io` | Runtime-independent futures I/O pumps, bounded mailboxes, cancellation handles and readiness-driven orchestration. Uses `futures::io`, `Future`/`Stream`, and `async-channel`; has no Tokio or Axum dependency. |
+| `nfm-io` | Runtime-independent connection/retry policy and the small `Ready` interface for composing native readiness with `futures`. |
 | `nfm-runtime` | Thin Tokio socket, timer, executor and signal adapters. Its optional `http` feature serves Axum operational endpoints. No game rules or packet parsing live here. |
-| `nfm-net` | Synchronous framing and protocol state machines. Socket factories select the runtime adapter; received data and writes pass through `nfm-io` ports. Connection attempts, graceful departure and elections use futures instead of connection-specific OS threads. |
-| `nfm-server` | Futures-based application lifecycle and one dedicated CPU worker per room. Each worker exclusively owns its simulation and content loading. |
+| `nfm-net` | Synchronous framing and protocol state machines. Async connection attempts, graceful departure and elections use standard futures. |
+| `nfm-server` | Futures-based application lifecycle and one task per room, each exclusively owning its lobby and simulation. |
 
-Transport tasks wake their protocol owner when bytes, packets, connection results
-or writable capacity become available. The generic driver registers before
-polling and cooperatively yields between batches. Maintenance timers handle
-retries and heartbeats; they do not impose a fixed network polling delay.
-Running room workers wait until I/O activity or the next absolute simulation tick.
-The server control loop and room workers no longer sleep every 5 ms.
+Tokio schedules rooms and I/O on one shared worker pool, sized by its default CPU
+availability policy. There are no per-room threads, socket pump tasks,
+thread-local wakers, custom task handles, or extra transport queues. Room commands
+and status updates use ordinary bounded `async-channel` channels. Standard
+`futures::future::RemoteHandle` values cancel owned tasks when dropped; explicit
+best-effort departure deliveries use `forget` to finish independently.
 
-Bevy still polls protocol mailboxes synchronously during its normal updates.
-It never awaits a socket or moves simulation state into an I/O task. Timers and
-network readiness do not enter deterministic snapshots, and rollback runs the
-same synchronous simulation as offline play.
+Each room processes a bounded batch of protocol/simulation work, then waits for
+native socket readiness, a command, or its next absolute simulation deadline.
+It yields between batches so continuously ready traffic or tick catch-up does
+not monopolize the executor. Input arrival does not itself advance simulation
+time. Heartbeat, retry and room-expiry maintenance has a 100 ms fallback deadline.
+Simulation steps are synchronous and non-preemptible; room admission limits and
+bounded catch-up protect scheduling, but do not guarantee deadlines under CPU
+overload. Content parsing/packing also occupies a worker while it runs.
 
-TCP ports bound their queues to four 64 KiB chunks per direction; protocol frame
-size and message-count limits still apply above them. A queued write is not
-reported as flushed until the async writer has completed it. UDP uses bounded
-256-packet queues and retains at most 2048 bytes per packet; gameplay rejects
-packets over its separate 1200-byte protocol limit. Full UDP output queues are
-packet loss, handled by the existing redundant inputs and retransmission rules.
-TCP applies backpressure instead. Cancellation drops pending connections and
-listeners. Socket release is asynchronous; tests wait for completion rather than
-assuming dropping a handle synchronously releases its native port.
+Readiness registration uses the waiting task's explicit `Context`, with no hidden
+owner tracking. TCP accept polling retains one accepted connection for the next
+protocol pass. Reads/writes call native `try_read`/`try_write`; protocol framing
+retains its existing size, queue and per-pass work limits. A flushed frame means
+all bytes were accepted by the native socket, not acknowledged by the peer. UDP
+uses native socket buffers; `WouldBlock` on send is packet loss handled by input
+redundancy and retransmission. Sends retain the 2048-byte limit, and gameplay
+rejects packets over its separate 1200-byte limit.
+
+Bevy calls the same nonblocking protocol methods during its normal updates; it
+never awaits a socket on the frame thread. Timers and network readiness do not
+enter deterministic snapshots. Rollback and offline play use the same synchronous
+simulation. Dropping a socket releases it directly; dropping a task requests
+cancellation and releases its owned sockets when the executor processes it.
 
 Lobbies retain their UDP endpoint reservation across rounds and lend a handle to
 the active race. Returning reuses that endpoint and discards queued old-session
@@ -125,8 +134,8 @@ transport ownership. Only the current owner can edit settings, commit a start or
 a group return. The server validates the owner's manifest and reserves that
 room's UDP socket for its existing `Server` authority. Each room has its own
 roster, manifest, socket and authority; one room returning cannot stop another.
-Each dedicated room owns a worker and sends bounded status snapshots to discovery,
-so parsing content for a new room cannot block another room's authority loop.
+Each dedicated room owns a task and sends bounded status snapshots to discovery.
+Room tasks share the runtime worker pool; they do not create dedicated threads.
 Custom car uploads are shared with the creator for content packaging. Room control
 channels remain alive throughout racing. Empty/disconnected rooms release their
 resources, while the directory continues serving other rooms. The room browser

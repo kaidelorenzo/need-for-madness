@@ -3801,8 +3801,6 @@ dependencies = [
 name = "nfm-io"
 version = "0.1.0"
 dependencies = [
- "async-channel",
- "event-listener",
  "futures",
 ]
 

@@ -1,5 +1,6 @@
 //! Server room discovery. Room control reuses `lobby`; racing uses the existing authority.
 use crate::{Error, Result, control::Channel};
+use futures::FutureExt;
 use nfm_runtime::TcpListener;
 use serde::{Deserialize, Serialize};
 use std::{
@@ -221,7 +222,7 @@ pub struct Client {
     pub nonce: u64,
     pub rooms: Vec<Room>,
     pub error: Option<String>,
-    connecting: Option<nfm_io::Task<Result<Wire>>>,
+    connecting: Option<nfm_runtime::Task<Result<Wire>>>,
     wire: Option<Wire>,
     invitation: Option<(Room, bool)>,
     pending: bool,
@@ -303,14 +304,9 @@ impl Client {
     }
     fn poll_local(&mut self) -> Result<RouteUpdate> {
         let now = Instant::now();
-        if self.connecting.as_ref().is_some_and(nfm_io::Task::is_ready) {
-            self.wire = Some(
-                self.connecting
-                    .take()
-                    .ok_or(Error::MatchChanged)?
-                    .finish()
-                    .map_err(|_| Error::Setup("server connection task cancelled"))??,
-            );
+        if let Some(result) = self.connecting.as_mut().and_then(FutureExt::now_or_never) {
+            self.connecting = None;
+            self.wire = Some(result?);
             self.heard = now;
         }
         let Some(wire) = &mut self.wire else {
@@ -431,6 +427,20 @@ impl Client {
     }
     pub fn take_invitation(&mut self) -> Option<(Room, bool)> {
         self.invitation.take()
+    }
+}
+
+impl nfm_io::Ready for Directory {
+    fn poll_ready(&mut self, cx: &mut std::task::Context<'_>) -> std::task::Poll<()> {
+        let mut ready = self.listener.poll_ready(cx).is_ready();
+        for browser in &mut self.browsers {
+            ready |= browser.wire.poll_ready(cx).is_ready();
+        }
+        if ready {
+            std::task::Poll::Ready(())
+        } else {
+            std::task::Poll::Pending
+        }
     }
 }
 
