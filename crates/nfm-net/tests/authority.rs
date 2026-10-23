@@ -10,10 +10,28 @@ fn advance_pair(
     inputs: [Input; 2],
     now: &mut Instant,
 ) {
-    for (client, input) in clients.iter_mut().zip(inputs) {
-        client.advance_at(input, *now).unwrap();
+    let previous = clients.each_ref().map(|c| c.session().unwrap().frame());
+    let deadline = Instant::now() + Duration::from_secs(3);
+    loop {
+        for ((client, input), frame) in clients.iter_mut().zip(inputs).zip(previous) {
+            if client.session().unwrap().frame() == frame {
+                client.advance_at(input, *now).unwrap();
+            }
+        }
+        common::pump_at(server, clients, *now);
+        if clients
+            .iter()
+            .zip(previous)
+            .all(|(c, frame)| c.session().unwrap().frame() > frame && c.pending_inputs() == 0)
+        {
+            break;
+        }
+        assert!(
+            Instant::now() < deadline,
+            "clients did not advance the chosen input tick"
+        );
+        std::thread::yield_now();
     }
-    common::pump_at(server, clients, *now);
     *now += Duration::from_millis(34);
 }
 
@@ -73,12 +91,12 @@ fn unanimous_authoritative_restarts_work_mid_race_and_after_a_winner() {
                 finish
             );
             for _ in 0..20 {
-                clients[0]
-                    .advance_at(Input::NEUTRAL.with_restart(0), now)
-                    .unwrap();
-                clients[1].advance_at(Input::NEUTRAL, now).unwrap();
-                common::pump_at(&mut server, &mut clients, now);
-                now += Duration::from_millis(34);
+                advance_pair(
+                    &mut server,
+                    &mut clients,
+                    [Input::NEUTRAL.with_restart(0), Input::NEUTRAL],
+                    &mut now,
+                );
             }
             let waiting = server.snapshot().unwrap();
             assert_eq!(waiting.race.restart.round, 0);
@@ -121,7 +139,7 @@ fn unanimous_authoritative_restarts_work_mid_race_and_after_a_winner() {
                         .advance_at(Input::from_bits(Input::UP).unwrap(), now)
                         .unwrap();
                 }
-                common::pump_at(&mut server, &mut clients, now);
+                common::settle_inputs(&mut server, &mut clients, now);
                 now += Duration::from_millis(34);
             }
             assert_eq!(clients.each_ref().map(Client::rejected_inputs), rejected);
@@ -147,24 +165,30 @@ fn late_proposal(accepted: bool) {
         clients[0].advance(up).unwrap();
         server.poll(now).unwrap();
     }
+    common::settle_inputs(&mut server, &mut clients[..1], now);
     // The second client has not sampled tick zero or polled the authority clock.
     // Its input really travels through UDP after the chosen server deadline.
     let arrived = now + Duration::from_millis(if accepted { 166 } else { 250 });
     server.poll(arrived).unwrap();
     clients[1].advance(up).unwrap();
-    server.poll(arrived).unwrap();
+    common::settle_inputs(&mut server, &mut clients[1..], arrived);
     let finalized = now + Duration::from_millis(500);
     server.poll(finalized).unwrap();
 
     let remote = if accepted { up } else { Input::NEUTRAL };
+    let mut inputs = [Input::NEUTRAL; 2];
+    inputs[usize::from(clients[0].player().unwrap())] = up;
+    inputs[usize::from(clients[1].player().unwrap())] = remote;
     let mut reference = Simulation::default();
     for _ in 0..10 {
-        reference.step([up, remote]);
+        reference.step(inputs);
     }
     assert_eq!(server.snapshot().unwrap(), reference.snapshot());
     for client in &mut clients {
         client.poll().unwrap();
-        for _ in 0..3 {
+        let deadline = Instant::now() + Duration::from_secs(3);
+        loop {
+            client.poll().unwrap();
             client.advance(Input::NEUTRAL).unwrap();
             if client
                 .session()
@@ -174,15 +198,18 @@ fn late_proposal(accepted: bool) {
             {
                 break;
             }
+            assert!(Instant::now() < deadline, "canonical frames did not arrive");
+            std::thread::yield_now();
         }
         let official = client.session().unwrap().official_snapshot().unwrap();
         let mut reference = Simulation::default();
         for _ in 0..official.frame {
-            reference.step([up, remote]);
+            reference.step(inputs);
         }
         assert_eq!(*official, reference.snapshot());
-        assert!(client.session().unwrap().rollbacks() > 0);
     }
+    let corrected = usize::from(!accepted);
+    assert!(clients[corrected].session().unwrap().rollbacks() > 0);
     assert_eq!(clients[1].rejected_inputs() > 0, !accepted);
     assert_eq!(
         clients[1].diagnostics().unwrap().dropped_ticks,
@@ -251,7 +278,7 @@ fn winner_keeps_the_world_simulating_neutrally_and_only_verified_results_stop_pr
     assert!(finished.race.outcome.is_finished());
     for round in 1..=30 {
         let time = now + Duration::from_millis(round * 50);
-        common::pump_at(&mut server, &mut clients, time);
+        common::settle_inputs(&mut server, &mut clients, time);
         for client in &mut clients {
             client
                 .advance_at(Input::from_bits(31).unwrap(), time)

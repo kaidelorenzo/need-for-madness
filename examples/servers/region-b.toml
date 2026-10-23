@@ -1,4 +1,6 @@
 [server]
+# Optional HTTP operations; keep separate from the game ports.
+http_bind = "127.0.0.1:9091"
 bind = "127.0.0.1:3556"
 
 [server.region]

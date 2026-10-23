@@ -45,6 +45,9 @@ impl ProposalOutbox {
             .map(|(frame, input)| InputSample { frame, input })
             .collect()
     }
+    pub fn pending(&self) -> usize {
+        self.pending.len()
+    }
     pub fn rejected(&self) -> u64 {
         self.rejected
     }

@@ -41,22 +41,22 @@ impl Link {
         address: std::net::SocketAddr,
         instance: Instance,
         region: String,
-    ) -> Result<std::thread::JoinHandle<Result<Self>>> {
+    ) -> Result<nfm_io::Task<Result<Self>>> {
         let worker = Wire::connect(address)?;
-        Ok(std::thread::spawn(move || {
+        Ok(nfm_runtime::spawn(async move {
             Self::new(
-                worker.join().map_err(|_| Error::MatchChanged)??,
+                worker.await.map_err(|_| Error::MatchChanged)??,
                 instance,
                 region,
             )
-        }))
+        })?)
     }
     pub fn accepted(
-        stream: std::net::TcpStream,
+        stream: nfm_io::StreamPort,
         instance: Instance,
         region: String,
     ) -> Result<Self> {
-        Self::new(Wire::new(stream)?, instance, region)
+        Self::new(Wire::new(stream), instance, region)
     }
     fn new(mut wire: Wire, instance: Instance, region: String) -> Result<Self> {
         let local = Hello {

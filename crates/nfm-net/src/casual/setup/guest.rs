@@ -6,7 +6,6 @@ use crate::{Error, Result};
 use nfm_sim::{definition::RaceDefinition, roster::PlayerCount};
 use std::{
     net::SocketAddr,
-    thread::JoinHandle,
     time::{Duration, Instant},
 };
 struct Settings {
@@ -17,7 +16,7 @@ struct Settings {
     manifest: Vec<u8>,
 }
 pub(super) struct Guest {
-    connecting: Option<JoinHandle<Result<Channel>>>,
+    connecting: Option<nfm_io::Task<Result<Channel>>>,
     channel: Option<Channel>,
     endpoint: Endpoint,
     bind: SocketAddr,
@@ -35,7 +34,7 @@ impl Guest {
         nonce: u64,
         selection: nfm_sim::player::PlayerSelection,
     ) -> Result<Self> {
-        // Only the bounded connect call blocks; no socket I/O blocks the game loop.
+        // Connection attempts and socket I/O are executor-owned; the game only drains ready messages.
         let connecting = Channel::connect(host)?;
         Ok(Self {
             connecting: Some(connecting),
@@ -56,18 +55,14 @@ impl Guest {
         if now.saturating_duration_since(self.began) > Duration::from_secs(120) {
             return Err(Error::Setup("joining timed out"));
         }
-        if self
-            .connecting
-            .as_ref()
-            .is_some_and(JoinHandle::is_finished)
-        {
+        if self.connecting.as_ref().is_some_and(nfm_io::Task::is_ready) {
             let worker = self
                 .connecting
                 .take()
-                .ok_or(Error::Setup("connection worker missing"))?;
+                .ok_or(Error::Setup("connection task missing"))?;
             let mut channel = worker
-                .join()
-                .map_err(|_| Error::Setup("connection worker failed"))??;
+                .finish()
+                .map_err(|_| Error::Setup("connection task cancelled"))??;
             channel.queue(&Message::Join {
                 endpoint: self.endpoint,
                 selection: self.selection.clone(),
@@ -83,7 +78,10 @@ impl Guest {
                 .channel
                 .as_mut()
                 .ok_or(Error::Setup("setup connection missing"))?;
-            if channel.closed {
+            // The host closes setup TCP once every roster ACK arrives. With
+            // asynchronous writes that EOF can be observed before this guest's
+            // next take_peer call; an agreed roster makes it a valid handoff.
+            if channel.closed && self.roster.is_none() {
                 return Err(Error::Setup("host disconnected during setup"));
             }
             channel.flush()?;

@@ -151,6 +151,8 @@ impl Default for Music {
 #[derive(Debug, Deserialize)]
 #[serde(default, deny_unknown_fields)]
 pub struct Server {
+    /// Optional HTTP health/readiness listener; separate from game traffic.
+    pub http_bind: Option<SocketAddr>,
     pub region: Option<nfm_net::region::Config>,
     pub bind: SocketAddr,
     pub capacity: PlayerCount,
@@ -160,6 +162,7 @@ pub struct Server {
 impl Default for Server {
     fn default() -> Self {
         Self {
+            http_bind: None,
             region: None,
             bind: SocketAddr::from(([127, 0, 0, 1], 3456)),
             capacity: PlayerCount::new(7).expect("valid default room capacity"),

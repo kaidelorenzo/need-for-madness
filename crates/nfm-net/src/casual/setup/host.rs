@@ -3,10 +3,11 @@ use super::{
     wire::{Channel, Endpoint, Message},
 };
 use crate::{Error, Result, config::reachable};
+use nfm_runtime::TcpListener;
 use nfm_sim::roster::PlayerCount;
 use std::{
     io,
-    net::{SocketAddr, TcpListener},
+    net::SocketAddr,
     time::{Duration, Instant},
 };
 struct Guest {
@@ -41,7 +42,6 @@ impl Host {
         selection: nfm_sim::player::PlayerSelection,
     ) -> Result<Self> {
         let listener = TcpListener::bind(bind)?;
-        listener.set_nonblocking(true)?;
         Ok(Self {
             listener,
             bind,
@@ -133,7 +133,7 @@ impl Host {
                         self.endpoint.address.set_ip(stream.local_addr()?.ip());
                     }
                     self.guests.push(Guest {
-                        channel: Channel::new(stream)?,
+                        channel: Channel::new(stream),
                         source,
                         endpoint: None,
                         selection: None,

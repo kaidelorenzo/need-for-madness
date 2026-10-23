@@ -661,6 +661,11 @@ one of the next 64 ports for TCP control and UDP gameplay; open those ports for
 Internet hosting (3457–3520 for the default server port). Binding to port zero in
 Rust tests allocates room ports dynamically.
 
+Networking uses Tokio with futures-based transport helpers and synchronous protocol
+and simulation code. Optional `[server] http_bind = "127.0.0.1:9090"` enables Axum
+`GET /healthz` (live) and `GET /readyz` (503 while draining). HTTP is separate from
+the game ports. See [runtime architecture](docs/networking.md#runtime-and-concurrency-boundaries).
+
 Clients only need the directory address, and config launches open the same room browser:
 
 ```toml

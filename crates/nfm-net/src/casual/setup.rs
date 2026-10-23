@@ -1,5 +1,6 @@
 //! Host-owned setup over TCP, followed by a direct GGRS UDP mesh.
 //! Only an agreed roster can construct a gameplay peer. No setup sockets survive handoff.
+use nfm_runtime::UdpSocket;
 mod guest;
 mod host;
 mod wire;
@@ -9,15 +10,11 @@ use crate::{
     config::{Casual, reachable, unspecified},
 };
 use nfm_sim::{definition::RaceDefinition, roster::PlayerCount};
-use std::{
-    net::{SocketAddr, UdpSocket},
-    sync::Arc,
-    time::Instant,
-};
+use std::{net::SocketAddr, sync::Arc, time::Instant};
 use wire::Endpoint;
 enum Role {
-    Host(host::Host),
-    Guest(guest::Guest),
+    Host(Box<host::Host>),
+    Guest(Box<guest::Guest>),
     Complete,
 }
 pub struct Setup {
@@ -62,7 +59,9 @@ impl Setup {
         .map_err(Error::InvalidCasual)?;
         Ok(Self {
             socket: Some(socket),
-            role: Role::Host(host::Host::new(bind, advertise, players, nonce, selection)?),
+            role: Role::Host(Box::new(host::Host::new(
+                bind, advertise, players, nonce, selection,
+            )?)),
             definition: None,
             nonce,
         })
@@ -82,9 +81,9 @@ impl Setup {
             _ => Err(Error::MatchChanged),
         }
     }
-    /// Connect in a bounded worker; subsequent setup I/O is nonblocking.
+    /// Connect asynchronously with a bounded deadline; setup drains ready messages.
     /// # Errors
-    /// Rejects incompatible endpoints, UDP bind failures or thread creation failures.
+    /// Rejects incompatible endpoints, UDP bind failures or executor initialization failures.
     pub fn join(
         host: SocketAddr,
         bind: Option<SocketAddr>,
@@ -120,7 +119,9 @@ impl Setup {
         .map_err(Error::InvalidCasual)?;
         Ok(Self {
             socket: Some(socket),
-            role: Role::Guest(guest::Guest::new(host, bind, advertise, nonce, selection)?),
+            role: Role::Guest(Box::new(guest::Guest::new(
+                host, bind, advertise, nonce, selection,
+            )?)),
             definition: None,
             nonce,
         })

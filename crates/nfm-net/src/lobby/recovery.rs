@@ -1,4 +1,5 @@
 //! Replicated waiting-room state and majority-certified replacement of a P2P listener.
+use nfm_runtime::TcpListener;
 mod ballot;
 mod election;
 mod install;
@@ -9,7 +10,7 @@ use super::{Channel, Endpoint, Error, Frame, Kind, PlayerCount, Result, View};
 use ballot::Ballot;
 pub(super) use primary::Primary;
 use serde::{Deserialize, Serialize};
-use std::{net::TcpListener, time::Instant};
+use std::time::Instant;
 #[derive(Clone, Serialize, Deserialize)]
 pub(crate) struct Replica {
     pub key: [u8; 32],
@@ -130,7 +131,6 @@ impl Recovery {
     }
     pub fn new(address: std::net::SocketAddr) -> Result<Self> {
         let standby = TcpListener::bind(address)?;
-        standby.set_nonblocking(true)?;
         Ok(Self {
             standby: Some(standby),
             prepared: None,

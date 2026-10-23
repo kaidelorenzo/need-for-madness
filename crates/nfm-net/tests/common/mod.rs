@@ -10,6 +10,24 @@ pub fn pump_at(server: &mut Server, clients: &mut [Client], now: Instant) {
         client.poll_at(now).unwrap();
     }
 }
+/// Hold the simulated clock until real UDP receipt acknowledgments arrive.
+/// The test chooses arrival time; executor scheduling must not advance it.
+#[allow(
+    dead_code,
+    reason = "only input-deadline tests require an acknowledgment barrier"
+)]
+pub fn settle_inputs(server: &mut Server, clients: &mut [Client], now: Instant) {
+    let deadline = Instant::now() + Duration::from_secs(3);
+    loop {
+        pump_at(server, clients, now);
+        if clients.iter().all(|client| client.pending_inputs() == 0) {
+            return;
+        }
+        assert!(Instant::now() < deadline, "input receipts did not arrive");
+        std::thread::yield_now();
+    }
+}
+
 #[allow(
     dead_code,
     reason = "content-specific targets provide their own definitions"
@@ -26,9 +44,6 @@ pub fn drive(
     mut pump: impl FnMut(&mut [Client], Instant),
 ) {
     let deadline = Instant::now() + Duration::from_secs(30);
-    let mut now = Instant::now();
-    let hz = clients[0].session().unwrap().tick_hz();
-    let step = Duration::from_nanos(1_000_000_000_u64.div_ceil(u64::from(hz)));
     while !clients.iter().all(|client| {
         client
             .session()
@@ -36,6 +51,9 @@ pub fn drive(
             .confirmed_snapshot(target)
             .is_some()
     }) {
+        // Transport and simulation clocks share real elapsed time here. A tight
+        // loop must not finalize virtual ticks before Tokio can deliver packets.
+        let now = Instant::now();
         for client in &mut *clients {
             let session = client.session().unwrap();
             if session.confirmed_snapshot(target).is_none() {
@@ -46,7 +64,7 @@ pub fn drive(
             }
         }
         pump(clients, now);
-        now += step;
+        std::thread::sleep(Duration::from_millis(1));
         assert!(
             Instant::now() < deadline,
             "GGRS run failed to confirm boundary {target}"
@@ -81,7 +99,12 @@ pub fn synchronize_content(
     definition: &nfm_sim::definition::RaceDefinition,
 ) {
     let deadline = Instant::now() + Duration::from_secs(10);
-    while !clients.iter().all(Client::started) {
+    while !clients.iter().all(|client| {
+        client.started()
+            && client
+                .session()
+                .is_some_and(nfm_net::session::Session::running)
+    }) {
         pump(server, clients);
         fixture_content(server, clients, definition);
         assert!(Instant::now() < deadline, "GGRS synchronization timed out");

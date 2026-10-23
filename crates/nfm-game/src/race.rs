@@ -397,10 +397,8 @@ mod tests {
         [nfm_net::casual::Peer; 2],
     ) {
         use nfm_net::casual::setup::Setup;
-        use std::{
-            net::UdpSocket,
-            time::{Duration, Instant},
-        };
+        use nfm_runtime::UdpSocket;
+        use std::time::{Duration, Instant};
         let sockets = [
             UdpSocket::bind("127.0.0.1:0").unwrap(),
             UdpSocket::bind("127.0.0.1:0").unwrap(),

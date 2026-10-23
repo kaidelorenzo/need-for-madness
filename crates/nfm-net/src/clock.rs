@@ -28,6 +28,13 @@ impl AuthorityClock {
         self.epoch
             .map(|epoch| ticks(now.saturating_duration_since(epoch), self.hz))
     }
+    pub fn next_tick(&self, now: Instant) -> Option<Instant> {
+        self.epoch.map(|epoch| {
+            let next = u128::from(ticks(now.saturating_duration_since(epoch), self.hz)) + 1;
+            let nanos = (next * 1_000_000_000).div_ceil(u128::from(self.hz));
+            epoch + Duration::from_nanos(u64::try_from(nanos).unwrap_or(u64::MAX))
+        })
+    }
     pub fn closed_before(&self, now: Instant) -> u32 {
         self.live_frame(now)
             .unwrap_or(0)

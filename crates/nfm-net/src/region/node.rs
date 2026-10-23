@@ -1,10 +1,10 @@
 use super::{Config, Instance, MAX_INSTANCES, Message, Transfer, link::Link};
 use crate::{Error, Result, rooms::Room};
+use nfm_runtime::TcpListener;
 use std::{
     collections::{BTreeMap, BTreeSet, VecDeque},
     io,
-    net::{SocketAddr, TcpListener},
-    thread::JoinHandle,
+    net::SocketAddr,
     time::{Duration, Instant},
 };
 pub enum Event {
@@ -29,7 +29,7 @@ pub struct Node {
     rooms: Vec<Room>,
     remotes: BTreeMap<u64, Remote>,
     links: Vec<Connection>,
-    connecting: Vec<(SocketAddr, JoinHandle<Result<Link>>)>,
+    connecting: Vec<(SocketAddr, nfm_io::Task<Result<Link>>)>,
     known: BTreeSet<SocketAddr>,
     retry: Instant,
     events: VecDeque<Event>,
@@ -53,7 +53,6 @@ impl Node {
             ));
         }
         let listener = TcpListener::bind(config.bind)?;
-        listener.set_nonblocking(true)?;
         let local = Instance {
             id: crate::identity::new_nonce()?,
             internal: config.advertise,
@@ -237,11 +236,11 @@ impl Node {
     fn connect(&mut self, now: Instant) -> Result<()> {
         let pending = std::mem::take(&mut self.connecting);
         for (address, worker) in pending {
-            if !worker.is_finished() {
+            if !worker.is_ready() {
                 self.connecting.push((address, worker));
                 continue;
             }
-            if let Ok(Ok(link)) = worker.join() {
+            if let Ok(Ok(link)) = worker.finish() {
                 self.links.push(Connection {
                     link,
                     initialized: false,

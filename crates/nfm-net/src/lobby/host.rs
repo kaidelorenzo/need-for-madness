@@ -1,6 +1,7 @@
 use super::{Channel, Error, Frame, Kind, Member, Result, Settings, View};
+use nfm_runtime::TcpListener;
 use nfm_sim::player::PlayerSelection;
-use std::{io, net::TcpListener, time::Duration};
+use std::{io, time::Duration};
 use std::{net::SocketAddr, time::Instant};
 #[derive(Clone, Copy, PartialEq, Eq)]
 enum Delivery {
@@ -58,7 +59,6 @@ impl Host {
         selection: PlayerSelection,
     ) -> Result<Self> {
         let listener = TcpListener::bind(bind)?;
-        listener.set_nonblocking(true)?;
         Self::with_listener(listener, bind, kind, settings, local, selection)
     }
     pub(super) fn with_listener(
@@ -368,7 +368,7 @@ impl Host {
                         member.address.set_ip(stream.local_addr()?.ip());
                     }
                     self.guests.push(Guest {
-                        channel: Channel::new(stream)?,
+                        channel: Channel::new(stream),
                         source,
                         id: None,
                         spectating: false,

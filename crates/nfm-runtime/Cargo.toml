@@ -1,0 +1,20 @@
+[package]
+name = "nfm-runtime"
+version.workspace = true
+edition.workspace = true
+rust-version.workspace = true
+license.workspace = true
+
+[features]
+default = []
+http = ["dep:axum"]
+
+[dependencies]
+nfm-io.workspace = true
+futures.workspace = true
+tokio = { version = "=1.53.3", features = ["rt-multi-thread", "net", "time", "signal"] }
+tokio-util = { version = "=0.7.20", features = ["compat"] }
+axum = { optional = true, version = "=0.8.9", default-features = false, features = ["http1", "tokio"] }
+
+[lints]
+workspace = true

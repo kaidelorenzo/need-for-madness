@@ -74,93 +74,103 @@ impl Host {
             },
             secret: self.secret.clone(),
         };
-        std::thread::Builder::new()
-            .name("nfm-lobby-departure".into())
-            .spawn(move || departure.run())?;
+        nfm_runtime::spawn(departure.run())?.detach();
         Ok(())
     }
 }
 impl Departing {
-    fn run(mut self) {
+    async fn run(mut self) {
         let deadline = Instant::now() + Duration::from_secs(15);
         let mut acks = BTreeSet::from([self.replica.primary.nonce]);
         let mut nominated = false;
-        while !self.channels.is_empty() && Instant::now() < deadline {
-            self.channels.retain_mut(|(id, channel, messages)| {
-                let result = (|| -> Result<()> {
-                    for frame in channel.receive()? {
-                        if let Frame::ReplicaAck(key) = frame
-                            && key == self.replica.id()
-                        {
-                            acks.insert(*id);
-                        }
-                    }
-                    channel.flush()?;
-                    if channel.flushed()
-                        && let Some(frame) = messages.pop_front()
-                    {
-                        channel.queue(&frame)?;
-                    }
-                    Ok(())
-                })();
-                result.is_ok()
-                    && !channel.closed
-                    && (!nominated || !channel.flushed() || !messages.is_empty())
-            });
-            if !nominated
-                && self
-                    .replica
-                    .view
-                    .members
-                    .iter()
-                    .filter(|m| self.replica.voter(m.id))
-                    .all(|m| acks.contains(&m.id))
-                && (self.old_voters.is_empty()
-                    || self
-                        .old_voters
-                        .iter()
-                        .filter(|id| acks.contains(id))
-                        .count()
-                        > self.old_voters.len() / 2)
-            {
-                nominated = true;
-                for (id, _, messages) in &mut self.channels {
-                    messages.push_back(Frame::ReplicaCommit(self.replica.id()));
-                    messages.push_back(Frame::Nominate {
-                        base: self.replica.id(),
-                        term: self.replica.epoch + 1,
-                        candidate: self.candidate,
-                        credential: (*id == self.candidate.nonce).then(|| self.secret.clone()),
-                    });
+        nfm_io::drive(
+            || {
+                if self.channels.is_empty() || Instant::now() >= deadline {
+                    return std::ops::ControlFlow::Break(());
                 }
-            }
-            std::thread::sleep(Duration::from_millis(1));
-        }
+                self.channels.retain_mut(|(id, channel, messages)| {
+                    let result = (|| -> Result<()> {
+                        for frame in channel.receive()? {
+                            if let Frame::ReplicaAck(key) = frame
+                                && key == self.replica.id()
+                            {
+                                acks.insert(*id);
+                            }
+                        }
+                        channel.flush()?;
+                        if channel.flushed()
+                            && let Some(frame) = messages.pop_front()
+                        {
+                            channel.queue(&frame)?;
+                        }
+                        Ok(())
+                    })();
+                    result.is_ok()
+                        && !channel.closed
+                        && (!nominated || !channel.flushed() || !messages.is_empty())
+                });
+                if !nominated
+                    && self
+                        .replica
+                        .view
+                        .members
+                        .iter()
+                        .filter(|m| self.replica.voter(m.id))
+                        .all(|m| acks.contains(&m.id))
+                    && (self.old_voters.is_empty()
+                        || self
+                            .old_voters
+                            .iter()
+                            .filter(|id| acks.contains(id))
+                            .count()
+                            > self.old_voters.len() / 2)
+                {
+                    nominated = true;
+                    for (id, _, messages) in &mut self.channels {
+                        messages.push_back(Frame::ReplicaCommit(self.replica.id()));
+                        messages.push_back(Frame::Nominate {
+                            base: self.replica.id(),
+                            term: self.replica.epoch + 1,
+                            candidate: self.candidate,
+                            credential: (*id == self.candidate.nonce).then(|| self.secret.clone()),
+                        });
+                    }
+                }
+                std::ops::ControlFlow::Continue(Duration::from_millis(100))
+            },
+            nfm_runtime::sleep,
+        )
+        .await;
     }
 }
 pub(super) fn send_departure(channels: Vec<(Channel, VecDeque<Frame>)>) -> Result<()> {
-    std::thread::Builder::new()
-        .name("nfm-lobby-delivery".into())
-        .spawn(move || deliver(channels))?;
+    nfm_runtime::spawn(deliver(channels))?.detach();
     Ok(())
 }
-pub(super) fn deliver(mut channels: Vec<(Channel, VecDeque<Frame>)>) {
+pub(super) async fn deliver(mut channels: Vec<(Channel, VecDeque<Frame>)>) {
     let deadline = Instant::now() + Duration::from_secs(10);
-    while !channels.is_empty() && Instant::now() < deadline {
-        channels.retain_mut(|(channel, messages)| {
-            // Drain inbound traffic before closing to avoid resetting a TCP
-            // stream with unread acknowledgements and losing the final message.
-            if channel.receive().is_err() || channel.flush().is_err() {
-                return false;
+    nfm_io::drive(
+        || {
+            if channels.is_empty() || Instant::now() >= deadline {
+                return std::ops::ControlFlow::Break(());
             }
-            if channel.flushed()
-                && let Some(frame) = messages.pop_front()
-                && channel.queue(&frame).is_err()
-            {
-                return false;
-            }
-            !channel.flushed() || !messages.is_empty()
-        });
-        std::thread::sleep(Duration::from_millis(1));
-    }
+            channels.retain_mut(|(channel, messages)| {
+                // Drain inbound traffic before closing to avoid resetting a TCP
+                // stream with unread acknowledgements and losing the final message.
+                if channel.receive().is_err() || channel.flush().is_err() {
+                    return false;
+                }
+                if channel.flushed()
+                    && let Some(frame) = messages.pop_front()
+                    && channel.queue(&frame).is_err()
+                {
+                    return false;
+                }
+                !channel.flushed() || !messages.is_empty()
+            });
+            std::ops::ControlFlow::Continue(Duration::from_millis(100))
+        },
+        nfm_runtime::sleep,
+    )
+    .await;
 }

@@ -6,13 +6,12 @@ use super::{
 };
 use std::{
     collections::BTreeMap,
-    thread::JoinHandle,
     time::{Duration, Instant},
 };
 pub(super) struct Relocation {
     destination: Destination,
     rejoining: bool,
-    worker: Option<JoinHandle<Result<Channel>>>,
+    worker: Option<nfm_io::Task<Result<Channel>>>,
     channel: Option<Channel>,
     assets: BTreeMap<String, String>,
     heard: Instant,
@@ -25,12 +24,12 @@ enum Progress {
 }
 impl Relocation {
     fn poll(&mut self, local: u64) -> Result<Progress> {
-        if self.worker.as_ref().is_some_and(JoinHandle::is_finished) {
+        if self.worker.as_ref().is_some_and(nfm_io::Task::is_ready) {
             self.channel = Some(
                 self.worker
                     .take()
                     .ok_or(Error::MatchChanged)?
-                    .join()
+                    .finish()
                     .map_err(|_| Error::MatchChanged)??,
             );
         }
@@ -95,8 +94,8 @@ impl Guest {
         let credential = self.identity.credential().to_owned();
         let spectating = self.spectating;
         let connecting = Channel::connect_retry(destination.room)?;
-        let worker = std::thread::spawn(move || {
-            let mut channel = connecting.join().map_err(|_| Error::MatchChanged)??;
+        let worker = nfm_runtime::spawn(async move {
+            let mut channel = connecting.await.map_err(|_| Error::MatchChanged)??;
             channel.queue(&Frame::Hello {
                 endpoint,
                 selection,
@@ -106,7 +105,7 @@ impl Guest {
                 rejoining,
             })?;
             Ok(channel)
-        });
+        })?;
         self.relocation = Some(Relocation {
             destination,
             rejoining,

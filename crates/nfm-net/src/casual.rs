@@ -10,6 +10,7 @@ use crate::{
 use ggrs::{
     DesyncDetection, GgrsError, GgrsEvent, P2PSession, PlayerType, SessionBuilder, SessionState,
 };
+use nfm_runtime::UdpSocket;
 use nfm_sim::{
     definition::RaceDefinition,
     input::Input,
@@ -18,7 +19,6 @@ use nfm_sim::{
 };
 use std::{
     io,
-    net::UdpSocket,
     time::{Duration, Instant},
 };
 
@@ -76,7 +76,6 @@ impl Peer {
                 "socket or roster differs from agreed setup",
             ));
         }
-        socket.set_nonblocking(true)?;
         Ok(Self {
             remotes: vec![Remote::default(); players.get()],
             assembler: Assembler::new(players.get()),

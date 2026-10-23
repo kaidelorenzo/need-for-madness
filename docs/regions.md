@@ -57,6 +57,16 @@ generation wins. The destination publishes its new generation before acknowledgi
 commit, so the source does not withdraw the old listing first. Discovery expiry
 never elects another owner or reconstructs a lost room.
 
+## Operational HTTP endpoints
+
+Set `[server] http_bind = "127.0.0.1:9090"` to enable the optional Axum listener.
+The regional examples use 9090 and 9091. `GET /healthz` reports liveness with 200;
+`GET /readyz` reports 200 while serving and 503 after shutdown is requested.
+Readiness is withdrawn before waiting for rooms to migrate. The HTTP listener
+stays alive until draining completes, then shuts down gracefully. Its address is
+independent of directory, room and regional replication ports. Bind it to the
+appropriate private interface for your infrastructure.
+
 ## Rolling maintenance
 
 1. Start a replacement instance with compatible client and internal protocols.

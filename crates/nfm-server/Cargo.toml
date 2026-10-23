@@ -6,9 +6,12 @@ rust-version.workspace = true
 license.workspace = true
 
 [dependencies]
+async-channel.workspace = true
+nfm-io.workspace = true
+nfm-runtime = { workspace = true, features = ["http"] }
+futures.workspace = true
 serde.workspace = true
 postcard.workspace = true
-ctrlc = { version = "=3.5.2", features = ["termination"] }
 nfm-config.workspace = true
 tracing.workspace = true
 tracing-subscriber = { version = "=0.3.23", features = ["env-filter"] }

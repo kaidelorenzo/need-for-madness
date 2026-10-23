@@ -1,5 +1,6 @@
 //! Reliable pre-race coordination, independent of the gameplay network policy.
 //! A host shares the roster; casual sessions hand the bound UDP socket to GGRS.
+use nfm_runtime::UdpSocket;
 mod guest;
 mod host;
 mod migration;
@@ -16,7 +17,7 @@ type Channel = crate::control::Channel<Frame, b'L'>;
 use nfm_sim::{player::PlayerSelection, roster::PlayerCount};
 use serde::{Deserialize, Serialize};
 use std::{
-    net::{IpAddr, SocketAddr, UdpSocket},
+    net::{IpAddr, SocketAddr},
     time::Instant,
 };
 
@@ -254,6 +255,8 @@ enum Role {
 }
 pub struct Lobby {
     socket: Option<UdpSocket>,
+    // Keep the endpoint reserved while a race owns its receive/send handle.
+    reserved_socket: UdpSocket,
     role: Role,
     local: u64,
     host: SocketAddr,
@@ -321,6 +324,7 @@ impl Lobby {
         crate::control::bind_host(bind, move |socket| {
             let address = socket.local_addr()?;
             Ok(Self {
+                reserved_socket: socket.clone(),
                 socket: Some(socket),
                 role: Role::Host(Box::new(host::Host::new(
                     address,
@@ -349,6 +353,7 @@ impl Lobby {
         crate::control::bind_host(bind, move |socket| {
             let host = socket.local_addr()?;
             Ok(Self {
+                reserved_socket: socket.clone(),
                 socket: Some(socket),
                 role: Role::Host(Box::new(host::Host::dedicated(
                     host,
@@ -452,6 +457,7 @@ impl Lobby {
                 nonce: local,
             };
             Ok(Self {
+                reserved_socket: socket.clone(),
                 socket: Some(socket),
                 role: Role::Guest(Box::new(guest::Guest::new(
                     host,
@@ -606,18 +612,11 @@ impl Lobby {
         if !self.returning() || self.socket.is_some() {
             return Err(Error::MatchChanged);
         }
-        // Keep the advertised UDP endpoint paired with its standby TCP listener
-        // across races; a new ephemeral port would make later elections unreachable.
-        let bind = match &self.role {
-            Role::Host(_) => self.host,
-            Role::Guest(guest) => guest
-                .recovery
-                .standby
-                .as_ref()
-                .ok_or(Error::MatchChanged)?
-                .local_addr()?,
-        };
-        let socket = UdpSocket::bind(bind)?;
+        // The lobby and race share a reservation, never concurrent receivers.
+        // Retain the endpoint instead of racing asynchronous socket teardown
+        // against rebinding the same port on the next round.
+        let socket = self.reserved_socket.clone();
+        socket.discard_received();
         let endpoint = Endpoint {
             address: socket.local_addr()?,
             nonce: self.local,

@@ -1,17 +1,11 @@
 //! Each room owns its authority and content loading on an independent worker.
 use nfm_content::{RaceOptions, manifest::Manifest};
-use nfm_net::{
-    config::MatchConfig,
-    lobby::Lobby,
-    rooms::Room,
-    server::{SERVER_POLL_INTERVAL, Server},
-};
+use nfm_net::{config::MatchConfig, lobby::Lobby, rooms::Room, server::Server};
 use std::{
     error::Error,
     sync::{
         Arc,
         atomic::{AtomicBool, Ordering},
-        mpsc::{self, Receiver, SyncSender},
     },
     thread::JoinHandle,
     time::{Duration, Instant},
@@ -26,7 +20,6 @@ struct HostedRoom {
     running: Option<Running>,
     created: Instant,
     occupied: bool,
-    forward_until: Option<Instant>,
     last_spectator_update: Option<Instant>,
 }
 
@@ -36,13 +29,13 @@ pub(super) enum Command {
 }
 pub(super) struct RoomHandle {
     drain: Arc<AtomicBool>,
-    transfer: Receiver<nfm_net::lobby::transfer::Transfer>,
-    commands: SyncSender<Command>,
+    transfer: nfm_io::Receiver<nfm_net::lobby::transfer::Transfer>,
+    commands: nfm_io::Sender<Command>,
     pub config: MatchConfig,
     pub forwarding: Option<nfm_net::lobby::transfer::Destination>,
     pub imported: Option<(u64, u64)>,
     summary: Room,
-    updates: Receiver<Room>,
+    updates: nfm_io::Receiver<Room>,
     stop: Arc<AtomicBool>,
     worker: Option<JoinHandle<()>>,
 }
@@ -54,89 +47,39 @@ impl RoomHandle {
         lobby: Lobby,
         config: MatchConfig,
     ) -> Result<Self> {
-        let mut admitted = !lobby.transferring();
-        let mut room = HostedRoom {
+        let phase = if lobby.transferring() {
+            RoomPhase::Staged
+        } else {
+            RoomPhase::Serving
+        };
+        let room = HostedRoom {
             lobby,
             running: None,
             created: Instant::now(),
             occupied: false,
-            forward_until: None,
             last_spectator_update: None,
         };
         let summary = room.summary(id, generation, public)?;
-        let (sender, updates) = mpsc::sync_channel(1);
-        let (transfer_sender, transfer) = mpsc::sync_channel(1);
-        let (commands, requests) = mpsc::sync_channel(8);
+        let (sender, updates) = nfm_io::mailbox(1);
+        let (transfer_sender, transfer) = nfm_io::mailbox(1);
+        let (commands, requests) = nfm_io::mailbox(8);
         let drain = Arc::new(AtomicBool::new(false));
-        let draining = drain.clone();
         let stop = Arc::new(AtomicBool::new(false));
-        let stopping = stop.clone();
+        let actor = RoomWorker {
+            room,
+            summary: summary.clone(),
+            config,
+            phase,
+            returning_for_drain: false,
+            updates: sender,
+            transfers: transfer_sender,
+            requests,
+            draining: drain.clone(),
+            stopping: stop.clone(),
+        };
         let worker = std::thread::Builder::new()
             .name(format!("nfm-room-{id}"))
-            .spawn(move || {
-                let mut frozen = false;
-                let mut forwarding = false;
-                let mut returning_for_drain = false;
-                while !stopping.load(Ordering::Relaxed) {
-                    while let Ok(command) = requests.try_recv() {
-                        match command {
-                            Command::Redirect(destination) => {
-                                room.lobby.redirect_to(destination);
-                                room.forward_until = Some(Instant::now() + Duration::from_secs(5));
-                                forwarding = true;
-                            }
-                            Command::Activate => {
-                                room.lobby.cancel_transfer();
-                                admitted = true;
-                                frozen = false;
-                            }
-                        }
-                    }
-                    let result = (|| -> Result<bool> {
-                        if !returning_for_drain
-                            && draining.load(Ordering::Relaxed)
-                            && room
-                                .running
-                                .as_ref()
-                                .and_then(|r| r.server.snapshot())
-                                .is_some_and(|s| s.race.outcome.is_finished())
-                            && !room.lobby.returning()
-                        {
-                            room.lobby.return_to_lobby()?;
-                            returning_for_drain = true;
-                        }
-                        if !admitted {
-                            room.lobby.poll()?;
-                            return Ok(true);
-                        }
-                        if !room.poll(Instant::now(), config)? {
-                            return Ok(false);
-                        }
-                        if draining.load(Ordering::Relaxed)
-                            && room.running.is_none()
-                            && !frozen
-                            && !forwarding
-                        {
-                            let state = room.lobby.freeze_for_transfer()?;
-                            transfer_sender.try_send(state)?;
-                            frozen = true;
-                        }
-                        match sender.try_send(room.summary(id, generation, public)?) {
-                            Ok(()) | Err(mpsc::TrySendError::Full(_)) => {}
-                            Err(mpsc::TrySendError::Disconnected(_)) => return Ok(false),
-                        }
-                        Ok(true)
-                    })();
-                    match result {
-                        Ok(true) => std::thread::sleep(SERVER_POLL_INTERVAL),
-                        Ok(false) => break,
-                        Err(error) => {
-                            tracing::warn!(room = id, %error, "room closed");
-                            break;
-                        }
-                    }
-                }
-            })?;
+            .spawn(move || actor.run())?;
         Ok(Self {
             drain,
             transfer,
@@ -152,6 +95,7 @@ impl RoomHandle {
     }
     pub fn drain(&self) {
         self.drain.store(true, Ordering::Relaxed);
+        self.commands.wake();
     }
     pub fn take_transfer(&self) -> Option<nfm_net::lobby::transfer::Transfer> {
         self.transfer.try_recv().ok()
@@ -180,11 +124,121 @@ impl RoomHandle {
 impl Drop for RoomHandle {
     fn drop(&mut self) {
         self.stop.store(true, Ordering::Relaxed);
+        self.commands.wake();
         if let Some(worker) = self.worker.take()
             && worker.join().is_err()
         {
             tracing::warn!(room = self.summary.id, "room worker panicked");
         }
+    }
+}
+#[derive(Clone, Copy, PartialEq, Eq)]
+enum RoomPhase {
+    Staged,
+    Serving,
+    Frozen,
+    Forwarding(Instant),
+}
+/// The CPU worker owns all mutable room state. Socket actors communicate only
+/// through bounded mailboxes; no simulation work runs on the Tokio I/O threads.
+struct RoomWorker {
+    room: HostedRoom,
+    summary: Room,
+    config: MatchConfig,
+    phase: RoomPhase,
+    returning_for_drain: bool,
+    updates: nfm_io::Sender<Room>,
+    transfers: nfm_io::Sender<nfm_net::lobby::transfer::Transfer>,
+    requests: nfm_io::Receiver<Command>,
+    draining: Arc<AtomicBool>,
+    stopping: Arc<AtomicBool>,
+}
+impl RoomWorker {
+    fn run(mut self) {
+        futures::executor::block_on(nfm_io::drive(
+            || {
+                if self.stopping.load(Ordering::Relaxed) {
+                    return std::ops::ControlFlow::Break(());
+                }
+                match self.step() {
+                    Ok(true) => std::ops::ControlFlow::Continue(
+                        self.room
+                            .running
+                            .as_ref()
+                            .map_or(Duration::from_millis(100), |r| {
+                                r.server.next_wake(Instant::now())
+                            }),
+                    ),
+                    Ok(false) => std::ops::ControlFlow::Break(()),
+                    Err(error) => {
+                        tracing::warn!(room=self.summary.id,%error,"room closed");
+                        std::ops::ControlFlow::Break(())
+                    }
+                }
+            },
+            nfm_runtime::sleep,
+        ));
+    }
+    fn step(&mut self) -> Result<bool> {
+        while let Ok(command) = self.requests.try_recv() {
+            match command {
+                Command::Redirect(destination) => {
+                    self.room.lobby.redirect_to(destination);
+                    self.phase = RoomPhase::Forwarding(Instant::now() + Duration::from_secs(5));
+                }
+                Command::Activate => {
+                    self.room.lobby.cancel_transfer();
+                    self.phase = RoomPhase::Serving;
+                }
+            }
+        }
+        if !self.returning_for_drain
+            && self.draining.load(Ordering::Relaxed)
+            && self
+                .room
+                .running
+                .as_ref()
+                .and_then(|r| r.server.snapshot())
+                .is_some_and(|s| s.race.outcome.is_finished())
+            && !self.room.lobby.returning()
+        {
+            self.room.lobby.return_to_lobby()?;
+            self.returning_for_drain = true;
+        }
+        if self.phase == RoomPhase::Staged {
+            self.room.lobby.poll()?;
+            return Ok(true);
+        }
+        if let RoomPhase::Forwarding(until) = self.phase {
+            self.room.lobby.poll()?;
+            // Reservations copied through an intermediate server are not live
+            // connections and must not prevent its shutdown.
+            return Ok(Instant::now() < until || self.room.lobby.has_control_connections());
+        }
+        if !self.room.poll(Instant::now(), self.config)? {
+            return Ok(false);
+        }
+        if self.draining.load(Ordering::Relaxed)
+            && self.room.running.is_none()
+            && self.phase == RoomPhase::Serving
+        {
+            self.transfers
+                .try_send(self.room.lobby.freeze_for_transfer()?)?;
+            self.phase = RoomPhase::Frozen;
+        }
+        let next = self.room.summary(
+            self.summary.id,
+            self.summary.generation,
+            self.summary.server,
+        )?;
+        if next != self.summary {
+            match self.updates.try_send(next.clone()) {
+                Ok(()) => self.summary = next,
+                Err(async_channel::TrySendError::Full(_)) => {}
+                Err(async_channel::TrySendError::Closed(_)) => return Ok(false),
+            }
+        }
+        Ok(true)
     }
 }
 impl HostedRoom {
@@ -213,13 +267,6 @@ impl HostedRoom {
         self.lobby.poll()?;
         let view = self.lobby.view().ok_or("missing server room view")?;
         self.occupied |= !view.members.is_empty();
-        let forwarding_grace = self.forward_until.is_some_and(|until| now < until);
-        if self.forward_until.is_some() {
-            // Imported ghost spectators are reservations, not live clients.
-            // Keep actual waiting joins alive, but do not let copied roster
-            // entries prevent a forwarding instance from completing shutdown.
-            return Ok(forwarding_grace || self.lobby.has_control_connections());
-        }
         if self.occupied
             && self.lobby.connected_players() == 0
             && view.spectators.is_empty()

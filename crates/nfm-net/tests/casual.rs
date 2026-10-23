@@ -42,7 +42,7 @@ impl Mesh {
         let mut sockets = sockets.into_iter();
         let host_socket = sockets.next().unwrap();
         let host = Setup::host_with_socket(
-            host_socket,
+            nfm_runtime::UdpSocket::from_std(host_socket).unwrap(),
             Some(advertised[0]),
             (std::sync::Arc::new(definitions[0].clone())).humans(),
             100,
@@ -55,7 +55,7 @@ impl Mesh {
             setups.push(
                 Setup::join_with_socket(
                     invitation,
-                    socket,
+                    nfm_runtime::UdpSocket::from_std(socket).unwrap(),
                     Some(advertised[slot + 1]),
                     u64::try_from(slot + 1).unwrap(),
                     PlayerSelection::default(),

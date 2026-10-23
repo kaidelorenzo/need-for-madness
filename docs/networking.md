@@ -1,5 +1,51 @@
 # Network sessions with GGRS rollback
 
+## Runtime and concurrency boundaries
+
+All game TCP and UDP traffic uses Tokio socket actors. The wire protocol, input
+acceptance, GGRS adapters and simulation remain synchronous.
+
+| Crate | Responsibility |
+| --- | --- |
+| `nfm-io` | Runtime-independent futures I/O pumps, bounded mailboxes, cancellation handles and readiness-driven orchestration. Uses `futures::io`, `Future`/`Stream`, and `async-channel`; has no Tokio or Axum dependency. |
+| `nfm-runtime` | Thin Tokio socket, timer, executor and signal adapters. Its optional `http` feature serves Axum operational endpoints. No game rules or packet parsing live here. |
+| `nfm-net` | Synchronous framing and protocol state machines. Socket factories select the runtime adapter; received data and writes pass through `nfm-io` ports. Connection attempts, graceful departure and elections use futures instead of connection-specific OS threads. |
+| `nfm-server` | Futures-based application lifecycle and one dedicated CPU worker per room. Each worker exclusively owns its simulation and content loading. |
+
+Transport tasks wake their protocol owner when bytes, packets, connection results
+or writable capacity become available. The generic driver registers before
+polling and cooperatively yields between batches. Maintenance timers handle
+retries and heartbeats; they do not impose a fixed network polling delay.
+Running room workers wait until I/O activity or the next absolute simulation tick.
+The server control loop and room workers no longer sleep every 5 ms.
+
+Bevy still polls protocol mailboxes synchronously during its normal updates.
+It never awaits a socket or moves simulation state into an I/O task. Timers and
+network readiness do not enter deterministic snapshots, and rollback runs the
+same synchronous simulation as offline play.
+
+TCP ports bound their queues to four 64 KiB chunks per direction; protocol frame
+size and message-count limits still apply above them. A queued write is not
+reported as flushed until the async writer has completed it. UDP uses bounded
+256-packet queues and retains at most 2048 bytes per packet; gameplay rejects
+packets over its separate 1200-byte protocol limit. Full UDP output queues are
+packet loss, handled by the existing redundant inputs and retransmission rules.
+TCP applies backpressure instead. Cancellation drops pending connections and
+listeners. Socket release is asynchronous; tests wait for completion rather than
+assuming dropping a handle synchronously releases its native port.
+
+Lobbies retain their UDP endpoint reservation across rounds and lend a handle to
+the active race. Returning reuses that endpoint and discards queued old-session
+arrivals; session identities still reject older packets in flight. This avoids
+racing socket teardown against rebinding the same advertised endpoint. Setup TCP
+can close after its roster acknowledgment: that is a successful handoff, not a
+host disconnect, once the agreed roster is complete.
+
+Real-socket tests explicitly await receipts before advancing an artificial server
+clock when testing input deadlines. They use negotiated slots instead of assuming
+connection arrival order. No sleeps in production are used to manufacture these
+ordering guarantees.
+
 ## Application connection lifecycle
 
 `connection::Connection` is the common application adapter for authoritative and
@@ -48,7 +94,7 @@ see [custom content](custom-content.md).
 
 `lobby::Lobby` supplies the pre-race control flow for menu-created casual
 peer-to-peer rooms. The host binds TCP and reserves UDP on the same port. Guests enter
-only the host's IP/port, connect in a bounded worker, and report their own player
+only the host's IP/port, connect with a bounded asynchronous attempt, and report their own player
 selection and UDP endpoint. The host observes each TCP source IP and distributes
 the complete roster, including UDP ports and process nonces, to every participant.
 No guest configures the other peers manually. Endpoint sharing does not discover
@@ -131,7 +177,7 @@ remain unsupported. Elections assume cooperative clients, not Byzantine peers.
 Replica updates require acknowledgement by every new driver and a majority of
 the previous committed driver configuration. Readiness alone does not retransmit
 large content. Graceful delivery retains partial frames in bounded background
-workers; crash elections use already replicated content and verifier hashes.
+tasks; crash elections use already replicated content and verifier hashes.
 GGRS is pinned to [upstream disconnect-boundary fix 0cda022](https://github.com/gschup/ggrs/commit/0cda022c7871806b89f81c493d303ee1bb26e70e),
 which fixes rollback when disconnecting an already caught-up player.
 
@@ -223,8 +269,9 @@ roster. Each guest's UDP endpoint defaults to its observed TCP source IP and bou
 UDP port; an explicit `advertise` supports forwarded/multihomed endpoints. All
 roster endpoints and nonces must be unique. Source address families must match.
 
-A bounded worker performs the three-second TCP connect; other setup I/O is
-nonblocking and capped at 64 KiB per direction per connection per poll. Frames have a five-byte
+Connection attempts run as cancellable futures with a 250 ms attempt timeout;
+relocation retries have a three-second deadline. Setup drains ready messages and
+is capped at 64 KiB per direction per connection per poll. Frames have a five-byte
 magic/version and a big-endian u32 length, capped at 32 MiB plus 256 KiB of bounded roster metadata.
 Serde visitors bound manifest bytes and endpoint lists before allocation.
 Connected participants have two minutes to load and acknowledge; partial frames,

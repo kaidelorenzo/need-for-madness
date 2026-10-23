@@ -3,16 +3,15 @@ use crate::{Error, Result, protocol::MAX_MANIFEST_BYTES};
 use std::{
     collections::VecDeque,
     io::{self, Read, Write},
-    net::TcpStream,
 };
 /// UDP's ephemeral allocator does not reserve the same TCP port. Construct the
 /// TCP host while retaining UDP, retrying collisions only for automatic ports.
 pub(crate) fn bind_host<T>(
     bind: std::net::SocketAddr,
-    mut create: impl FnMut(std::net::UdpSocket) -> Result<T>,
+    mut create: impl FnMut(nfm_runtime::UdpSocket) -> Result<T>,
 ) -> Result<T> {
     for attempt in 0..16 {
-        let result = create(std::net::UdpSocket::bind(bind)?);
+        let result = create(nfm_runtime::UdpSocket::bind(bind)?);
         match result {
             Err(Error::Io(ref error))
                 if bind.port() == 0 && error.kind() == io::ErrorKind::AddrInUse && attempt < 15 => {
@@ -26,7 +25,7 @@ const MAX_FRAME: usize = MAX_MANIFEST_BYTES + 256 * 1024;
 const IO_BUDGET: usize = 64 * 1024;
 pub(crate) struct Channel<M, const TAG: u8, const LIMIT: usize = MAX_FRAME> {
     message: std::marker::PhantomData<fn() -> M>,
-    stream: TcpStream,
+    stream: nfm_io::StreamPort,
     header: Vec<u8>,
     body: Vec<u8>,
     expected: Option<usize>,
@@ -42,45 +41,24 @@ impl<
 > Channel<M, TAG, LIMIT>
 {
     const MAGIC: [u8; 5] = [b'N', b'F', b'M', TAG, crate::protocol::VERSION];
-    pub(crate) fn connect(
-        host: std::net::SocketAddr,
-    ) -> Result<std::thread::JoinHandle<Result<Self>>> {
+    pub(crate) fn connect(host: std::net::SocketAddr) -> Result<nfm_io::Task<Result<Self>>> {
         Self::connect_worker(host, false)
     }
-    pub(crate) fn connect_retry(
-        host: std::net::SocketAddr,
-    ) -> Result<std::thread::JoinHandle<Result<Self>>> {
+    pub(crate) fn connect_retry(host: std::net::SocketAddr) -> Result<nfm_io::Task<Result<Self>>> {
         Self::connect_worker(host, true)
     }
     fn connect_worker(
         host: std::net::SocketAddr,
         retry: bool,
-    ) -> Result<std::thread::JoinHandle<Result<Self>>> {
-        Ok(std::thread::Builder::new()
-            .name("nfm-lobby-connect".into())
-            .spawn(move || {
-                let deadline = std::time::Instant::now() + std::time::Duration::from_secs(3);
-                loop {
-                    match TcpStream::connect_timeout(&host, std::time::Duration::from_millis(250)) {
-                        Ok(stream) => return Self::new(stream),
-                        Err(error) if retry && std::time::Instant::now() < deadline => {
-                            if error.kind() != std::io::ErrorKind::ConnectionRefused
-                                && error.kind() != std::io::ErrorKind::TimedOut
-                            {
-                                return Err(error.into());
-                            }
-                            std::thread::sleep(std::time::Duration::from_millis(10));
-                        }
-                        Err(error) => return Err(error.into()),
-                    }
-                }
-            })?)
+    ) -> Result<nfm_io::Task<Result<Self>>> {
+        Ok(nfm_runtime::spawn(async move {
+            let stream = nfm_runtime::connect(host, retry).await?;
+            Ok(Self::new(stream))
+        })?)
     }
 
-    pub fn new(stream: TcpStream) -> Result<Self> {
-        stream.set_nonblocking(true)?;
-        stream.set_nodelay(true)?;
-        Ok(Self {
+    pub fn new(stream: nfm_io::StreamPort) -> Self {
+        Self {
             stream,
             message: std::marker::PhantomData,
             header: Vec::new(),
@@ -90,7 +68,7 @@ impl<
             outgoing: VecDeque::new(),
             written: 0,
             closed: false,
-        })
+        }
     }
     pub fn queue(&mut self, message: &M) -> Result<()> {
         let body = postcard::to_allocvec(message).map_err(|_| Error::InvalidManifest)?;
@@ -111,7 +89,7 @@ impl<
         self.received
     }
     pub fn flushed(&self) -> bool {
-        self.outgoing.is_empty()
+        self.outgoing.is_empty() && self.stream.flushed()
     }
     pub fn flush(&mut self) -> Result<()> {
         let mut budget = IO_BUDGET;
@@ -201,7 +179,7 @@ impl<
 #[cfg(test)]
 mod tests {
     use super::*;
-    use std::net::TcpListener;
+    use std::net::{TcpListener, TcpStream};
     #[derive(serde::Serialize, serde::Deserialize)]
     enum Message {
         Ack { session: u64, nonce: u64 },
@@ -213,7 +191,7 @@ mod tests {
         let stream = TcpStream::connect(listener.local_addr().unwrap()).unwrap();
         stream.set_nodelay(true).unwrap();
         let (remote, _) = listener.accept().unwrap();
-        (stream, Channel::new(remote).unwrap())
+        (stream, Channel::new(nfm_runtime::stream(remote).unwrap()))
     }
     #[test]
     fn partial_headers_and_bodies_reassemble_without_blocking() {
@@ -228,7 +206,13 @@ mod tests {
         frame.extend(body);
         for (index, byte) in frame.iter().enumerate() {
             stream.write_all(&[*byte]).unwrap();
-            let messages = channel.receive().unwrap();
+            let deadline = std::time::Instant::now() + std::time::Duration::from_secs(2);
+            let mut messages = Vec::new();
+            while channel.received_bytes() < (index + 1) as u64 {
+                messages.extend(channel.receive().unwrap());
+                assert!(std::time::Instant::now() < deadline);
+                std::thread::yield_now();
+            }
             assert_eq!(channel.received_bytes(), (index + 1) as u64);
             if index + 1 == frame.len() {
                 assert!(matches!(
@@ -255,7 +239,11 @@ mod tests {
             header[4] = version;
             header.extend(u32::try_from(size).unwrap().to_be_bytes());
             stream.write_all(&header).unwrap();
-            assert!(channel.receive().is_err());
+            let deadline = std::time::Instant::now() + std::time::Duration::from_secs(2);
+            while channel.receive().is_ok() {
+                assert!(std::time::Instant::now() < deadline);
+                std::thread::yield_now();
+            }
             assert_eq!(channel.body.len(), 0);
         }
     }

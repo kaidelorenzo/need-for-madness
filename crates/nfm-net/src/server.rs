@@ -9,10 +9,11 @@ use crate::{
     protocol::{InputReceipt, MAX_PACKET, Packet},
     transport::{Assembler, Socket, fragments},
 };
+use nfm_runtime::UdpSocket;
 use nfm_sim::{definition::RaceDefinition, race::Snapshot};
 use std::{
     io,
-    net::{SocketAddr, UdpSocket},
+    net::SocketAddr,
     time::{Duration, Instant},
 };
 struct Peer {
@@ -74,7 +75,6 @@ impl Server {
     /// # Errors
     /// Reports nonblocking configuration failures.
     pub fn with_socket(socket: UdpSocket, session: u64, config: MatchConfig) -> Result<Self> {
-        socket.set_nonblocking(true)?;
         Ok(Self {
             socket,
             session,
@@ -131,6 +131,22 @@ impl Server {
     #[must_use]
     pub fn config(&self) -> MatchConfig {
         self.config
+    }
+    /// Next simulation deadline; transport arrivals wake the owner separately.
+    #[must_use]
+    pub fn next_wake(&self, now: Instant) -> Duration {
+        if let State::Running(running) = &self.state {
+            if running.timeline.next_frame() < running.clock.closed_before(now) {
+                return Duration::ZERO;
+            }
+            return running
+                .clock
+                .next_tick(now)
+                .map_or(Duration::from_millis(100), |tick| {
+                    tick.saturating_duration_since(now)
+                });
+        }
+        Duration::from_millis(100)
     }
     /// # Errors
     /// Process arrivals and advance fixed-tick deadlines independently of clients.
@@ -496,4 +512,3 @@ impl Server {
         }
     }
 }
-pub const SERVER_POLL_INTERVAL: Duration = Duration::from_millis(5);

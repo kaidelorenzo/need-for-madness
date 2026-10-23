@@ -8,10 +8,11 @@ use crate::{
     session::Session,
     transport::{Assembler, Socket, fragments},
 };
+use nfm_runtime::UdpSocket;
 use nfm_sim::{definition::RaceDefinition, input::Input};
 use std::{
     io,
-    net::{SocketAddr, UdpSocket},
+    net::SocketAddr,
     sync::Arc,
     time::{Duration, Instant},
 };
@@ -62,7 +63,6 @@ impl Client {
         } else {
             "[::]:0"
         })?;
-        socket.set_nonblocking(true)?;
         Ok(Self {
             socket,
             server,
@@ -483,6 +483,11 @@ impl Client {
         self.flush_inputs(proposed, now)?;
         Ok(advanced)
     }
+    /// Local proposals still waiting for a server receipt or final confirmation.
+    #[must_use]
+    pub fn pending_inputs(&self) -> usize {
+        self.proposals.pending()
+    }
     #[must_use]
     pub fn rejected_inputs(&self) -> u64 {
         self.proposals.rejected()
@@ -590,9 +595,16 @@ mod tests {
         let start = Instant::now();
         for seconds in [0, 5, 10, 15, 20, 25, 30] {
             let now = start + Duration::from_secs(seconds);
-            client.poll_at(now).unwrap();
-            server.poll(now).unwrap();
-            client.poll_at(now).unwrap();
+            let deadline = Instant::now() + Duration::from_secs(2);
+            loop {
+                server.poll(now).unwrap();
+                client.poll_at(now).unwrap();
+                if client.last_server_response == Some(now) && client.waiting().is_some() {
+                    break;
+                }
+                assert!(Instant::now() < deadline);
+                std::thread::yield_now();
+            }
             assert_eq!(
                 client
                     .waiting()
@@ -600,10 +612,20 @@ mod tests {
                 Some((1, 2))
             );
         }
-        // A previously responding server must also time out if it stops answering.
-        assert!(matches!(
-            client.poll_at(start + Duration::from_secs(45)),
-            Err(Error::ServerTimeout(_))
-        ));
+        // Already-sent packets may still arrive after the server is dropped.
+        // They legitimately refresh the receive deadline; require eventual
+        // timeout once this finite in-flight traffic has been consumed.
+        drop(server);
+        let deadline = Instant::now() + Duration::from_secs(2);
+        let mut future = start + Duration::from_secs(45);
+        loop {
+            match client.poll_at(future) {
+                Err(Error::ServerTimeout(_)) => break,
+                result => result.unwrap(),
+            }
+            assert!(Instant::now() < deadline, "silent server never timed out");
+            future += Duration::from_secs(15);
+            std::thread::yield_now();
+        }
     }
 }

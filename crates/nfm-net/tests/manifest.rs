@@ -418,9 +418,10 @@ fn settings_download_recovers_lost_requests_and_reordered_duplicate_udp_parts() 
     let mut client_address = None;
     let mut dropped_request = false;
     let mut dropped_part = false;
-    let mut now = Instant::now();
+    let deadline = Instant::now() + Duration::from_secs(5);
     let mut buffer = [0; MAX_PACKET + 1];
-    for _ in 0..100 {
+    loop {
+        let now = Instant::now();
         client.poll_at(now).unwrap();
         let mut replies = Vec::new();
         while let Ok((len, source)) = proxy.recv_from(&mut buffer) {
@@ -458,9 +459,12 @@ fn settings_download_recovers_lost_requests_and_reordered_duplicate_udp_parts() 
             assert!(!server.started());
             return;
         }
-        now += Duration::from_millis(125);
+        assert!(
+            Instant::now() < deadline,
+            "manifest did not recover packet faults"
+        );
+        std::thread::sleep(Duration::from_millis(1));
     }
-    panic!("manifest did not recover packet faults");
 }
 
 #[test]

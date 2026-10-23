@@ -1,10 +1,10 @@
 //! Server room discovery. Room control reuses `lobby`; racing uses the existing authority.
 use crate::{Error, Result, control::Channel};
+use nfm_runtime::TcpListener;
 use serde::{Deserialize, Serialize};
 use std::{
     io,
-    net::{SocketAddr, TcpListener},
-    thread::JoinHandle,
+    net::SocketAddr,
     time::{Duration, Instant},
 };
 type Wire = Channel<Frame, b'R'>;
@@ -62,7 +62,6 @@ impl Directory {
     /// Reports unavailable listening endpoints.
     pub fn bind(address: SocketAddr) -> Result<Self> {
         let listener = TcpListener::bind(address)?;
-        listener.set_nonblocking(true)?;
         Ok(Self {
             listener,
             browsers: Vec::new(),
@@ -109,7 +108,7 @@ impl Directory {
                 Ok((stream, _)) if self.browsers.len() < 256 => {
                     self.browsers.push(Browser {
                         id: self.next,
-                        wire: Wire::new(stream)?,
+                        wire: Wire::new(stream),
                         heard: now,
                         sent: now,
                         dirty: true,
@@ -222,7 +221,7 @@ pub struct Client {
     pub nonce: u64,
     pub rooms: Vec<Room>,
     pub error: Option<String>,
-    connecting: Option<JoinHandle<Result<Wire>>>,
+    connecting: Option<nfm_io::Task<Result<Wire>>>,
     wire: Option<Wire>,
     invitation: Option<(Room, bool)>,
     pending: bool,
@@ -304,17 +303,13 @@ impl Client {
     }
     fn poll_local(&mut self) -> Result<RouteUpdate> {
         let now = Instant::now();
-        if self
-            .connecting
-            .as_ref()
-            .is_some_and(JoinHandle::is_finished)
-        {
+        if self.connecting.as_ref().is_some_and(nfm_io::Task::is_ready) {
             self.wire = Some(
                 self.connecting
                     .take()
                     .ok_or(Error::MatchChanged)?
-                    .join()
-                    .map_err(|_| Error::Setup("server connection worker failed"))??,
+                    .finish()
+                    .map_err(|_| Error::Setup("server connection task cancelled"))??,
             );
             self.heard = now;
         }

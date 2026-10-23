@@ -1,4 +1,3 @@
-use nfm_net::server::SERVER_POLL_INTERVAL;
 use std::error::Error;
 #[derive(clap::Parser)]
 #[command(
@@ -30,31 +29,9 @@ fn main() -> Result<(), Box<dyn Error>> {
             tracing_subscriber::EnvFilter::try_from_default_env().unwrap_or_else(|_| "info".into()),
         )
         .init();
-    let regional = server.region.is_some();
-    let mut service = nfm_server::Service::bind(server, options)?;
+    let shutdown = nfm_runtime::shutdown()?;
+    let http = server.http_bind;
+    let service = nfm_server::Service::bind(server, options)?;
     tracing::info!(address = %service.local_addr()?, "server accepting room browsers");
-    let stopping = std::sync::Arc::new(std::sync::atomic::AtomicBool::new(false));
-    let signal = stopping.clone();
-    ctrlc::set_handler(move || signal.store(true, std::sync::atomic::Ordering::Relaxed))?;
-    let mut next_drain = std::time::Instant::now();
-    loop {
-        service.poll()?;
-        if stopping.load(std::sync::atomic::Ordering::Relaxed) {
-            if !regional {
-                break;
-            }
-            if std::time::Instant::now() >= next_drain {
-                if let Err(error) = service.drain() {
-                    tracing::warn!(%error,"waiting for a maintenance destination");
-                }
-                next_drain = std::time::Instant::now() + std::time::Duration::from_secs(5);
-            }
-            if service.is_drained() {
-                tracing::info!("server drained; shutting down");
-                break;
-            }
-        }
-        std::thread::sleep(SERVER_POLL_INTERVAL);
-    }
-    Ok(())
+    nfm_runtime::block_on(nfm_server::application::run(service, http, shutdown))?
 }

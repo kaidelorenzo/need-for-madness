@@ -3,11 +3,10 @@ use super::{
 };
 use std::{
     io,
-    thread::JoinHandle,
     time::{Duration, Instant},
 };
 pub(super) struct Outbound {
-    worker: Option<JoinHandle<Result<Channel>>>,
+    worker: Option<nfm_io::Task<Result<Channel>>>,
     channel: Option<Channel>,
     sent: bool,
 }
@@ -111,7 +110,7 @@ impl Recovery {
         for _ in 0..32 {
             match listener.accept() {
                 Ok((stream, _)) if self.incoming.len() < 288 => {
-                    self.incoming.push((Channel::new(stream)?, now, None));
+                    self.incoming.push((Channel::new(stream), now, None));
                 }
                 Ok(_) => {}
                 Err(error) if error.kind() == io::ErrorKind::WouldBlock => break,
@@ -280,17 +279,13 @@ fn poll_vote(
     replica: &Replica,
     ballot: &mut Ballot,
 ) -> Result<Option<Certificate>> {
-    if outgoing
-        .worker
-        .as_ref()
-        .is_some_and(JoinHandle::is_finished)
-    {
+    if outgoing.worker.as_ref().is_some_and(nfm_io::Task::is_ready) {
         outgoing.channel = Some(
             outgoing
                 .worker
                 .take()
                 .unwrap()
-                .join()
+                .finish()
                 .map_err(|_| Error::MatchChanged)??,
         );
     }
@@ -332,25 +327,35 @@ fn poll_vote(
 }
 
 fn broadcast(outgoing: Vec<Outbound>, request: Request, certificate: Certificate) -> Result<()> {
-    std::thread::Builder::new()
-        .name("nfm-election-commit".into())
-        .spawn(move || {
-            let mut channels = Vec::new();
-            for mut connection in outgoing {
-                let channel = connection
-                    .channel
-                    .take()
-                    .or_else(|| connection.worker.take().and_then(|w| w.join().ok()?.ok()));
-                if let Some(channel) = channel {
+    nfm_runtime::spawn(async move {
+        let pending = outgoing.into_iter().map(|mut connection| {
+            let request = request.clone();
+            let certificate = certificate.clone();
+            async move {
+                let channel = if let Some(channel) = connection.channel.take() {
+                    Some(channel)
+                } else if let Some(worker) = connection.worker.take() {
+                    worker.await.ok().and_then(Result::ok)
+                } else {
+                    None
+                };
+                channel.map(|channel| {
                     let mut messages = std::collections::VecDeque::new();
                     if !connection.sent {
-                        messages.push_back(Frame::ElectionRequest(request.clone()));
+                        messages.push_back(Frame::ElectionRequest(request));
                     }
-                    messages.push_back(Frame::ElectionCommit(certificate.clone()));
-                    channels.push((channel, messages));
-                }
+                    messages.push_back(Frame::ElectionCommit(certificate));
+                    (channel, messages)
+                })
             }
-            super::super::migration::deliver(channels);
-        })?;
+        });
+        let channels = futures::future::join_all(pending)
+            .await
+            .into_iter()
+            .flatten()
+            .collect();
+        super::super::migration::deliver(channels).await;
+    })?
+    .detach();
     Ok(())
 }
