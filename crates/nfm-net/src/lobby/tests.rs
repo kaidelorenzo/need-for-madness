@@ -944,7 +944,10 @@ fn a_crashed_listener_is_replaced_by_a_majority_without_rejoining_the_room() {
     let mut host = Lobby::host(
         "127.0.0.1:0".parse().unwrap(),
         Kind::Casual,
-        Settings::default(),
+        Settings {
+            tick_hz: 21,
+            ..Settings::default()
+        },
         PlayerSelection::default(),
     )
     .unwrap();
@@ -974,6 +977,7 @@ fn a_crashed_listener_is_replaced_by_a_majority_without_rejoining_the_room() {
         );
         thread::sleep(Duration::from_millis(1));
     }
+    assert_eq!(a.view().unwrap().settings.tick_hz, 21);
     assert_eq!(a.view().unwrap().members.len(), 2);
     assert_eq!(b.local_id(), id);
     assert!(a.take_host_content().is_some());
@@ -986,7 +990,10 @@ fn a_running_race_keeps_its_roster_and_can_return_after_listener_crash() {
     let mut host = Lobby::host(
         "127.0.0.1:0".parse().unwrap(),
         Kind::Casual,
-        Settings::default(),
+        Settings {
+            tick_hz: 21,
+            ..Settings::default()
+        },
         PlayerSelection::default(),
     )
     .unwrap();
@@ -1027,6 +1034,7 @@ fn a_running_race_keeps_its_roster_and_can_return_after_listener_crash() {
         assert!(Instant::now() < deadline, "active recovery stalled");
         thread::sleep(Duration::from_millis(1));
     }
+    assert_eq!(a.view().unwrap().settings.tick_hz, 21);
     assert_eq!(a.view().unwrap().members, roster);
     assert_eq!(a.view().unwrap().generation, generation);
     assert_eq!(a.view().unwrap().departed, [old_host]);
@@ -1042,6 +1050,7 @@ fn a_running_race_keeps_its_roster_and_can_return_after_listener_crash() {
     pump(&mut a, &mut [&mut b], |h, g| g[0].view() == h.view());
     assert_eq!(a.view().unwrap().members.len(), 2);
     assert_eq!(a.view().unwrap().departed, [] as [u64; 0]);
+    assert_eq!(a.view().unwrap().settings.tick_hz, 21);
 }
 
 #[test]
@@ -1305,4 +1314,64 @@ fn relocation_follows_an_intermediate_host_without_losing_rejoin_identity() {
         g.relocation.is_none(),
         "stale or unrelated redirect was accepted"
     );
+}
+
+#[test]
+fn dedicated_rooms_keep_the_server_rate_through_edits_and_transfers() {
+    let settings = Settings {
+        tick_hz: 21,
+        ..Settings::default()
+    };
+    let mut host = Lobby::dedicated(
+        "127.0.0.1:0".parse().unwrap(),
+        settings.clone(),
+        42,
+        "rate-test".into(),
+        false,
+    )
+    .unwrap();
+    let mut owner = Lobby::join_as(
+        host.host_addr(),
+        PlayerSelection::default(),
+        42,
+        "rate-test".into(),
+    )
+    .unwrap();
+    pump(&mut host, &mut [&mut owner], |h, g| g[0].view() == h.view());
+    let mut changed = settings.clone();
+    changed.tick_hz = 120;
+    assert!(owner.settings(changed.clone()).is_err());
+    // The protocol owner enforces the same policy even if a client bypasses
+    // its local validation and sends a forged settings message.
+    let Role::Host(authority) = &mut host.role else {
+        unreachable!()
+    };
+    assert!(authority.settings(changed).is_err());
+    let mut track = settings.clone();
+    track.stage = 2;
+    owner.settings(track).unwrap();
+    pump(&mut host, &mut [&mut owner], |h, g| {
+        g[0].view() == h.view() && h.view().unwrap().settings.stage == 2
+    });
+    assert_eq!(owner.view().unwrap().settings.tick_hz, 21);
+    let state = host.freeze_for_transfer().unwrap();
+    let mut mismatched = Lobby::dedicated(
+        "127.0.0.1:0".parse().unwrap(),
+        Settings::default(),
+        0,
+        "rate-test".into(),
+        false,
+    )
+    .unwrap();
+    assert!(mismatched.install_transfer(state.clone()).is_err());
+    let mut destination = Lobby::dedicated(
+        "127.0.0.1:0".parse().unwrap(),
+        settings,
+        0,
+        "rate-test".into(),
+        false,
+    )
+    .unwrap();
+    destination.install_transfer(state).unwrap();
+    assert_eq!(destination.view().unwrap().settings.tick_hz, 21);
 }

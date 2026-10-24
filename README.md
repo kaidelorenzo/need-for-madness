@@ -622,8 +622,9 @@ For casual P2P, choose **Spectate** beside Join/Host and enter the host's IP add
 The host shares confirmed presentation state; spectators never join the input mesh.
 
 Each room has its own roster, settings, readiness, content agreement and authority; multiple rooms
-can race independently. The room creator chooses the stage, bots, laps, simulation
-rate and capacity, then starts when everyone is ready. Server rooms can also start
+can race independently. The room creator chooses the stage, bots, laps and
+capacity, then starts when everyone is ready. Dedicated rooms use the server’s
+configured `[race].tick_hz`; room owners cannot change it. Server rooms can also start
 with one human and bots. Other players choose their car, paint and nickname.
 The creator can return their group to the room to select another race. Leaving an
 open room transfers ownership to another participant; a creator disconnect during
@@ -656,6 +657,8 @@ network requirements and the shutdown procedure.
 `[race]` supplies initial room defaults. `[server]` sets `bind`, default room
 `capacity` (seven), input routing and the acceptance window. `server.players` has
 been removed: capacity is a maximum, and actual readiness determines each roster.
+Set `[race].tick_hz` in the server config to fix the simulation rate for every
+room (20–240 Hz). Clients use the advertised rate regardless of local settings.
 The directory uses TCP on the configured port (3456 by default). Each room uses
 one of the next 64 ports for TCP control and UDP gameplay; open those ports for
 Internet hosting (3457–3520 for the default server port). Binding to port zero in

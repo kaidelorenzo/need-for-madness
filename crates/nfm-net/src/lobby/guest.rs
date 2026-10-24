@@ -220,7 +220,7 @@ impl Guest {
     }
     pub fn settings(&mut self, settings: super::Settings) -> Result<()> {
         let view = self.view.as_ref().ok_or(Error::MatchChanged)?;
-        settings.validate(view.members.len())?;
+        settings.validate_change(view)?;
         let revision = self
             .settings_pending
             .as_ref()

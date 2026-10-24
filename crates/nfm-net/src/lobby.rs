@@ -49,6 +49,13 @@ impl Default for Settings {
     }
 }
 impl Settings {
+    fn validate_change(&self, view: &View) -> Result<()> {
+        self.validate(view.members.len())?;
+        if view.kind == Kind::Authoritative && self.tick_hz != view.settings.tick_hz {
+            return Err(Error::Setup("tick rate is fixed by the dedicated server"));
+        }
+        Ok(())
+    }
     fn validate(&self, humans: usize) -> Result<()> {
         if let Some(key) = &self.custom_stage {
             PlayerSelection {

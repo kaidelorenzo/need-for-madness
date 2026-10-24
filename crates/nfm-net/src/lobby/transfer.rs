@@ -137,6 +137,11 @@ impl Lobby {
         {
             return Err(Error::MatchChanged);
         }
+        if state.view.settings.tick_hz != host.view.settings.tick_hz {
+            return Err(Error::Setup(
+                "room tick rate does not match the destination server",
+            ));
+        }
         if let Some(id) = state
             .view
             .members

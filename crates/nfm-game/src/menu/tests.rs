@@ -2459,13 +2459,19 @@ fn edit_lobby_rate(host: &mut App, guest: &mut App) {
     let rate = lobby_view(host).unwrap().settings.tick_hz;
     let mut rules = lobby_view(host).unwrap().settings;
     rules.tick_hz += 1;
-    host.world_mut()
+    let result = host
+        .world_mut()
         .resource_mut::<network::NetworkMenu>()
         .lobby
         .as_mut()
         .unwrap()
-        .settings(rules.clone())
-        .unwrap();
+        .settings(rules.clone());
+    if lobby_view(host).unwrap().kind == nfm_net::lobby::Kind::Authoritative {
+        assert!(result.is_err());
+        assert_eq!(lobby_view(host).unwrap().settings.tick_hz, rate);
+        return;
+    }
+    result.unwrap();
     let deadline = Instant::now() + Duration::from_secs(5);
     while lobby_view(guest).unwrap().settings.tick_hz != rate + 1 {
         host.update();
@@ -3382,6 +3388,19 @@ fn an_all_spectator_server_room_stays_open_and_the_next_driver_becomes_owner() {
 fn a_running_p2p_race_survives_listener_loss_and_returns_to_its_room() {
     for crash in [false, true] {
         let (mut host, mut a, mut b, _) = three_player_room(false);
+        let mut rules = room_view(&host).unwrap().settings.clone();
+        rules.tick_hz = 21;
+        host.world_mut()
+            .resource_mut::<network::NetworkMenu>()
+            .lobby
+            .as_mut()
+            .unwrap()
+            .settings(rules)
+            .unwrap();
+        pump_apps(&mut [&mut host, &mut a, &mut b], |apps| {
+            apps.iter()
+                .all(|app| room_view(app).is_some_and(|v| v.settings.tick_hz == 21))
+        });
         let address = host
             .world()
             .resource::<network::NetworkMenu>()
@@ -3410,6 +3429,7 @@ fn a_running_p2p_race_survives_listener_loss_and_returns_to_its_room() {
                     .is_some_and(|r| r.mode.ready() && r.current.frame > 10)
             })
         });
+        assert_eq!(a.world().resource::<Race>().definition.tick_hz(), 21);
         let frame = a.world().resource::<Race>().current.frame;
         let definition = a.world().resource::<Race>().definition.clone();
         if crash {
@@ -3432,6 +3452,7 @@ fn a_running_p2p_race_survives_listener_loss_and_returns_to_its_room() {
         for (app, slot) in [(&a, 1), (&b, 2)] {
             let race = app.world().resource::<Race>();
             assert_eq!(race.mode.player(), Some(slot));
+            assert_eq!(race.definition.tick_hz(), 21);
             assert_eq!(race.current.cars.len(), 3);
             assert_eq!(race.definition.fingerprint(), definition.fingerprint());
         }
@@ -3451,6 +3472,7 @@ fn a_running_p2p_race_survives_listener_loss_and_returns_to_its_room() {
                     && ready(a.world())
             })
         });
+        assert_eq!(room_view(&a).unwrap().settings.tick_hz, 21);
     }
 }
 

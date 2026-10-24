@@ -29,7 +29,9 @@ contains the environment variable's name, never the secret itself.
 reachable public directory endpoint, distinct from a regional load balancer.
 `peers` supplies seed addresses. Authenticated peers exchange membership and
 establish a regional mesh; every pair must be reachable. Different region names
-or secrets cannot exchange directories or room transfers.
+or secrets cannot exchange directories or room transfers. Configure the same
+`[race].tick_hz` on regional instances that should receive each other’s rooms;
+a destination rejects imports with a different rate.
 
 Open the public directory's TCP port and the next 64 TCP/UDP ports for rooms.
 Room ports are advertised unchanged; configure firewall/NAT rules accordingly.

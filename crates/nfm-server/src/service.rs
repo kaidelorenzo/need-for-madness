@@ -96,11 +96,12 @@ impl Service {
     }
     pub(super) fn bind_room(
         &self,
-        settings: Settings,
+        mut settings: Settings,
         owner: u64,
         key: String,
         listed: bool,
     ) -> Result<Lobby> {
+        settings.tick_hz = self.defaults.tick_hz;
         let bind = SocketAddr::new(self.config.bind.ip(), 0);
         if self.config.bind.port() == 0 {
             return Ok(Lobby::dedicated(bind, settings, owner, key, listed)?);
@@ -141,7 +142,6 @@ impl Service {
         );
         let mut settings = Settings {
             capacity: self.config.capacity,
-            tick_hz: self.defaults.tick_hz,
             bots: self.defaults.bots,
             laps: self.defaults.laps,
             ..Settings::default()
@@ -177,6 +177,39 @@ impl nfm_io::Ready for Service {
             std::task::Poll::Ready(())
         } else {
             std::task::Poll::Pending
+        }
+    }
+}
+
+#[cfg(test)]
+mod tests {
+    use super::*;
+    #[test]
+    fn every_room_uses_the_server_tick_rate() {
+        let server = Service::bind(
+            nfm_config::Server {
+                bind: "127.0.0.1:0".parse().unwrap(),
+                ..Default::default()
+            },
+            RaceOptions {
+                tick_hz: 21,
+                ..Default::default()
+            },
+        )
+        .unwrap();
+        for requested in [20, 120, 240] {
+            let room = server
+                .bind_room(
+                    Settings {
+                        tick_hz: requested,
+                        ..Settings::default()
+                    },
+                    42,
+                    "server-rate".into(),
+                    false,
+                )
+                .unwrap();
+            assert_eq!(room.view().unwrap().settings.tick_hz, 21);
         }
     }
 }

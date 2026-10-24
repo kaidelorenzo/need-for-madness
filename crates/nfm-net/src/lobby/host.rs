@@ -230,7 +230,7 @@ impl Host {
         if self.handoff.is_frozen() || self.manifest.is_some() {
             return Err(Error::MatchChanged);
         }
-        settings.validate(self.view.members.len())?;
+        settings.validate_change(&self.view)?;
         if self.view.settings != settings {
             self.view.settings = settings;
             self.view.settings_revision += 1;

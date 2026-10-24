@@ -55,6 +55,24 @@ clock when testing input deadlines. They use negotiated slots instead of assumin
 connection arrival order. No sleeps in production are used to manufacture these
 ordering guarantees.
 
+## Tick-rate ownership
+
+Dedicated servers fix every room's simulation rate from the server config's
+`[race].tick_hz`. Room owners can edit tracks, bots, laps and capacity, but tick-rate
+edits are rejected both before sending and at the server protocol boundary.
+A start manifest must still match the room's fixed rate.
+
+Casual P2P hosts initially choose the rate. The agreed room settings and content
+are replicated to peers. Ownership transfers and majority-certified crash recovery
+preserve that rate, including during an active race; the successor's local config
+does not replace it. Between races, the current P2P owner may explicitly change
+rates, invalidating readiness and requiring fresh agreement.
+
+Regional room transfers preserve the agreed rate. A destination configured with a
+different rate rejects the import, so provision the same rate on instances that
+need to drain rooms between each other. This prevents a maintenance operation
+from silently changing gameplay settings.
+
 ## Simulation timing diagnostics
 
 Dedicated rooms log `simulation timing` at INFO every ten seconds while the
