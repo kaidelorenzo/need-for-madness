@@ -326,6 +326,9 @@ impl Control<'_> {
     }
     fn room(&mut self, action: Action, page: &mut Page, selection: Selection) -> Result<()> {
         match action {
+            Action::Bots | Action::Laps | Action::Capacity | Action::TickRate(_) => {
+                self.network.edit_settings(action)?;
+            }
             Action::HostRoom => {
                 self.network.listed = false;
                 *page = Page::HostRoom;
@@ -515,9 +518,6 @@ pub(super) fn apply(
                         false,
                         &control.library,
                     )?;
-                }
-                Action::Bots | Action::Laps | Action::Capacity if *page == Page::Lobby => {
-                    control.network.edit_settings(action)?;
                 }
                 Action::ToggleSpectating if *page == Page::Lobby => {
                     control.change_role(*selection)?;

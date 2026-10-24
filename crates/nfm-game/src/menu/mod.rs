@@ -235,6 +235,7 @@ enum Action {
     Bots,
     Laps,
     Capacity,
+    TickRate(bool),
     Nickname,
     Controls,
     Paint,
@@ -262,7 +263,9 @@ impl Action {
                 page == Page::Rooms
             }
             Self::CreateRoom => page == Page::HostRoom,
-            Self::CopyRoomKey => page == Page::Lobby,
+            Self::CopyRoomKey | Self::Bots | Self::Laps | Self::Capacity | Self::TickRate(_) => {
+                page == Page::Lobby
+            }
             Self::Visibility => matches!(page, Page::HostRoom | Page::Lobby),
             Self::JoinRoomKey | Self::SpectateRoomKey => page == Page::RoomKey,
             _ => false,

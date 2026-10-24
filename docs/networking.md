@@ -65,8 +65,11 @@ A start manifest must still match the room's fixed rate.
 Casual P2P hosts initially choose the rate. The agreed room settings and content
 are replicated to peers. Ownership transfers and majority-certified crash recovery
 preserve that rate, including during an active race; the successor's local config
-does not replace it. Between races, the current P2P owner may explicitly change
-rates, invalidating readiness and requiring fresh agreement.
+does not replace it. Between races, the current P2P owner may use the lobby’s
+Simulation +/- buttons to adjust the room rate by 1 Hz within 20–240 Hz. This invalidates readiness and
+requires fresh agreement. All members see the shared rate in the room summary;
+other players have no rate controls. These room edits do not change the owner’s
+saved local preferences.
 
 Regional room transfers preserve the agreed rate. A destination configured with a
 different rate rejects the import, so provision the same rate on instances that

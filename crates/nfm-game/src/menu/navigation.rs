@@ -304,6 +304,20 @@ impl Context<'_> {
             if view.room_key.is_some() {
                 specs.push(visibility_spec(view.listed));
             }
+            if view.kind == nfm_net::lobby::Kind::Casual {
+                for (suffix, next) in [("-", false), ("+", true)] {
+                    let mut spec = Spec::new(
+                        format!("Simulation: {} Hz {suffix}", view.settings.tick_hz),
+                        Intent::Menu(Action::TickRate(next)),
+                    );
+                    spec.enabled = if next {
+                        view.settings.tick_hz < 240
+                    } else {
+                        view.settings.tick_hz > 20
+                    };
+                    specs.push(spec);
+                }
+            }
             for (label, action) in [
                 (format!("Bots: {}", view.settings.bots), Action::Bots),
                 (

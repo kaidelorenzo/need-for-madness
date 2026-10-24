@@ -2459,19 +2459,33 @@ fn edit_lobby_rate(host: &mut App, guest: &mut App) {
     let rate = lobby_view(host).unwrap().settings.tick_hz;
     let mut rules = lobby_view(host).unwrap().settings;
     rules.tick_hz += 1;
-    let result = host
-        .world_mut()
-        .resource_mut::<network::NetworkMenu>()
-        .lobby
-        .as_mut()
-        .unwrap()
-        .settings(rules.clone());
     if lobby_view(host).unwrap().kind == nfm_net::lobby::Kind::Authoritative {
-        assert!(result.is_err());
+        let has_rate_button = host
+            .world_mut()
+            .query::<&navigation::Control>()
+            .iter(host.world())
+            .any(|control| {
+                matches!(
+                    control.intent,
+                    navigation::Intent::Menu(Action::TickRate(_))
+                )
+            });
+        assert!(!has_rate_button);
+        assert!(
+            host.world_mut()
+                .resource_mut::<network::NetworkMenu>()
+                .lobby
+                .as_mut()
+                .unwrap()
+                .settings(rules)
+                .is_err()
+        );
         assert_eq!(lobby_view(host).unwrap().settings.tick_hz, rate);
         return;
     }
-    result.unwrap();
+    let control = button(host, navigation::Intent::Menu(Action::TickRate(true)));
+    assert!(caption(host, control).contains(&format!("{rate} Hz")));
+    activate(host, navigation::Intent::Menu(Action::TickRate(true)));
     let deadline = Instant::now() + Duration::from_secs(5);
     while lobby_view(guest).unwrap().settings.tick_hz != rate + 1 {
         host.update();
@@ -3506,3 +3520,56 @@ fn a_two_driver_race_can_handoff_with_the_leaving_hosts_vote() {
 }
 
 mod region_tests;
+
+#[test]
+fn p2p_room_rate_controls_are_owned_shared_and_clear_readiness() {
+    let (mut host, mut guest, _) = casual_lobby();
+    let preference = host.world().resource::<settings::Values>().tick_hz;
+    for app in [&mut host, &mut guest] {
+        let mut menu = app.world_mut().resource_mut::<network::NetworkMenu>();
+        let lobby = menu.lobby.as_mut().unwrap();
+        let selection = lobby
+            .view()
+            .unwrap()
+            .members
+            .iter()
+            .find(|member| member.id == lobby.local_id())
+            .unwrap()
+            .selection
+            .clone();
+        lobby.select(selection, true).unwrap();
+    }
+    pump_apps(&mut [&mut host, &mut guest], |apps| {
+        apps.iter()
+            .all(|app| room_view(app).is_some_and(nfm_net::lobby::View::can_start))
+    });
+    let rate = room_view(&host).unwrap().settings.tick_hz;
+    let guest_has_controls = guest
+        .world_mut()
+        .query::<&navigation::Control>()
+        .iter(guest.world())
+        .any(|control| {
+            matches!(
+                control.intent,
+                navigation::Intent::Menu(Action::TickRate(_))
+            )
+        });
+    assert!(!guest_has_controls);
+    activate(&mut host, navigation::Intent::Menu(Action::TickRate(true)));
+    pump_apps(&mut [&mut host, &mut guest], |apps| {
+        apps.iter().all(|app| {
+            room_view(app).is_some_and(|view| {
+                view.settings.tick_hz == rate + 1 && view.members.iter().all(|member| !member.ready)
+            })
+        })
+    });
+    assert_eq!(
+        host.world().resource::<settings::Values>().tick_hz,
+        preference
+    );
+    activate(&mut host, navigation::Intent::Menu(Action::TickRate(false)));
+    pump_apps(&mut [&mut host, &mut guest], |apps| {
+        apps.iter()
+            .all(|app| room_view(app).is_some_and(|view| view.settings.tick_hz == rate))
+    });
+}

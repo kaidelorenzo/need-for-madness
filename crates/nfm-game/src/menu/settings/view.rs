@@ -70,12 +70,9 @@ pub(super) fn update(
         return;
     }
     for mut status in &mut status {
-        status.set_if_neq(Text::new(
-            store
-                .error
-                .as_deref()
-                .unwrap_or("Simulation rate: solo player / host only, before a race."),
-        ));
+        status.set_if_neq(Text::new(store.error.as_deref().unwrap_or(
+            "Simulation rate: solo / new P2P room defaults, before a race.",
+        )));
     }
 }
 pub(super) fn apply(

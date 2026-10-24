@@ -443,12 +443,13 @@ fn room_text(
             },
             |v| {
                 format!(
-                    "{} | {}/{} players | {} spectators | {} bots | Laps: {}",
+                    "{} | {}/{} players | {} spectators | {} bots | {} Hz | Laps: {}",
                     title.unwrap_or("Track"),
                     v.members.len(),
                     v.settings.capacity.get(),
                     v.spectators.len(),
                     v.settings.bots,
+                    v.settings.tick_hz,
                     v.settings
                         .laps
                         .map_or_else(|| "track default".into(), |n| n.to_string())

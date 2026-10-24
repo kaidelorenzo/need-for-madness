@@ -562,6 +562,12 @@ impl NetworkMenu {
         let view = lobby.view().unwrap();
         let mut settings = view.settings.clone();
         match action {
+            Action::TickRate(next) if view.kind == Kind::Casual => {
+                settings.tick_hz = settings
+                    .tick_hz
+                    .saturating_add_signed(if next { 1 } else { -1 })
+                    .clamp(20, 240);
+            }
             Action::Bots => settings.bots = (settings.bots + 1) % 7,
             Action::Laps => {
                 settings.laps = match settings.laps {

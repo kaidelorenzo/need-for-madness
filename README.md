@@ -66,8 +66,10 @@ D-pad or left stick move focus; Enter,
 Space or the bottom face button activates; mouse clicks also work. Escape or
 the right face button activates the current Back, Cancel or Leave button;
 Escape quits from the main menu. Lobby buttons change bots, laps, capacity,
-readiness, car, paint and nickname. Capacity defaults to seven. The host starts
-once at least two humans are ready. Track, rules and membership changes clear
+readiness, car, paint and nickname. P2P owners can adjust the room simulation
+rate with the Simulation +/- buttons (20–240 Hz); every change clears readiness.
+The shared rate is displayed to all room members. Capacity defaults to seven.
+The host starts once at least two humans are ready. Track, rules and membership changes clear
 readiness.
 
 Peer-to-peer hosts need a reachable TCP/UDP port, with UDP connectivity
