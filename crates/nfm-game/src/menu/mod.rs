@@ -105,6 +105,7 @@ impl Plugin for MenuPlugin {
                     music.in_set(MusicCue),
                     preview::request,
                     preview::load,
+                    preview::roster::update,
                     preview::spawn_lineup,
                     camera::update,
                     camera::atmosphere,

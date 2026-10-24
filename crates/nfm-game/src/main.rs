@@ -3,6 +3,7 @@ use bevy::prelude::*;
 use clap::Parser;
 mod audio;
 mod cli;
+mod clipboard;
 mod content;
 mod display;
 mod input;

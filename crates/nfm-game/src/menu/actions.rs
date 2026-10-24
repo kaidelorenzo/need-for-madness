@@ -17,7 +17,7 @@ pub(super) struct Control<'w> {
     paint: ResMut<'w, super::paint::Editor>,
     browser: ResMut<'w, super::browse::Browser>,
     last_lobby: ResMut<'w, super::rejoin::LastLobby>,
-    clipboard: ResMut<'w, bevy::clipboard::Clipboard>,
+    clipboard: NonSendMut<'w, crate::clipboard::Clipboard>,
 }
 impl Control<'_> {
     fn rejoin(&mut self, page: &mut Page, selection: &mut Selection) -> Result<()> {
@@ -558,7 +558,7 @@ pub(super) fn apply(
                     control.network.modal_parent = *page;
                     *page = Page::Controls;
                 }
-                Action::Nickname if matches!(*page, Page::Cars | Page::Lobby) => {
+                Action::Nickname if *page == Page::Home => {
                     control.network.nickname =
                         control.player.0.nickname.clone().unwrap_or_default();
                     control.network.modal_parent = *page;

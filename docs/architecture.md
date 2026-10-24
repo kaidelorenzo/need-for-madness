@@ -20,7 +20,8 @@
 | `nfm-config` | TOML validation, typed launch plans, local preferences and file-relative paths |
 | `nfm-server` | Coordinator executable |
 | `nfm-net` | Authoritative input finalization, GGRS predictive receivers, casual peer sessions, discovery, direct/relay hints |
-| `nfm-game` | Asynchronous Bevy asset loading, race lifecycle, keyboard sampling, rendering, audio playback, camera, HUD |
+| `nfm-game` | Asynchronous Bevy asset loading, race lifecycle, input, rendering, audio playback, camera, HUD |
+| `nfm-clipboard` | Window-bound native clipboard and display-handle lifetime boundary; Wayland, Windows and macOS |
 | `nfm-tools` | Java reference fixture generation and comparison |
 
 Simulation entities contain `PlayerId`, `VehicleBody`, `VehiclePhysics`,
@@ -740,3 +741,13 @@ The race menu requests a group return on the host; lobby polling coordinates tha
 return through `NextState<RacePhase>`. Menu setup then runs race/authority cleanup
 before rebinding the lobby sockets and restoring its content library and selections.
 No presentation system reconstructs a roster or creates a parallel networking loop.
+
+## Native clipboard
+
+The game connects its clipboard to the actual window/display after window creation.
+The Wayland adapter uses `wl_data_device` (via Smithay), including on GNOME, rather
+than relying on the compositor's optional data-control extension or XWayland.
+`nfm-clipboard` owns the native-handle safety boundary: it retains the Bevy window
+owner, drops the clipboard before that owner, and keeps both on the creating
+thread. Menu code uses a safe, non-send adapter; headless tests use its in-memory
+text buffer. Clipboard errors appear as menu feedback when copying or pasting.

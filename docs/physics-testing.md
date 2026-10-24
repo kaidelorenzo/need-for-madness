@@ -109,3 +109,6 @@ blanket removal of tests that compare rates.
 
 Do not treat an old "next qualification" section as a task to tune current
 physics. Start with a reported problem and the current code.
+
+The [rough-road recovery investigation](rough-road-recovery.md) contains a short
+authored-road tilt/self-righting report and rejected adaptation trials.

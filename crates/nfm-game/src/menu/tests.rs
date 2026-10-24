@@ -1540,16 +1540,17 @@ fn address_entry_uses_keyboard_text_and_backspace() {
 }
 
 #[test]
-fn car_identity_editor_returns_to_the_car_and_applies_to_single_player() {
-    let mut app = app();
+fn home_identity_editor_applies_to_single_player() {
+    let mut app = home_app();
     wait(&mut app, ready);
-    action(&mut app, Action::Confirm);
-    action(&mut app, Action::Nickname);
+    activate(&mut app, navigation::Intent::Menu(Action::Nickname));
     app.world_mut()
         .resource_mut::<network::NetworkMenu>()
         .nickname = "Shark".into();
     action(&mut app, Action::Confirm);
-    assert_eq!(*app.world().resource::<Page>(), Page::Cars);
+    assert_eq!(*app.world().resource::<Page>(), Page::Home);
+    open_mode(&mut app);
+    action(&mut app, Action::Confirm);
     change_paint(&mut app);
     wait(&mut app, ready);
     settings_key(&mut app, KeyCode::Enter);
@@ -2791,13 +2792,8 @@ fn menu_rejoin_restores_the_player_using_a_session_ticket() {
     let (mut host, mut guest, _) = casual_lobby();
     action(&mut guest, Action::Confirm);
     action(&mut guest, Action::Next);
+    guest.world_mut().resource_mut::<LocalPlayer>().0.nickname = Some("Back again".into());
     change_paint(&mut guest);
-    action(&mut guest, Action::Nickname);
-    guest
-        .world_mut()
-        .resource_mut::<network::NetworkMenu>()
-        .nickname = "Back again".into();
-    action(&mut guest, Action::Confirm);
     pump_apps(&mut [&mut host, &mut guest], |a| {
         room_view(a[0]) == room_view(a[1])
             && room_view(a[0]).unwrap().members[1]
@@ -3672,4 +3668,131 @@ fn downloaded_models_are_scoped_to_the_room_unless_locally_installed() {
     )
     .unwrap();
     assert_eq!(library::Library::new(Some(local.path())).cars.len(), 18);
+}
+
+#[test]
+fn nickname_and_controls_belong_on_home_and_controls_remain_in_pause() {
+    use navigation::{Control, Intent};
+    let mut app = home_app();
+    let has = |app: &mut App, action| {
+        app.world_mut()
+            .query::<&Control>()
+            .iter(app.world())
+            .any(|c| c.intent == Intent::Menu(action))
+    };
+    assert!(has(&mut app, Action::Nickname));
+    assert!(has(&mut app, Action::Controls));
+    activate(&mut app, Intent::Menu(Action::Nickname));
+    app.world_mut()
+        .resource_mut::<network::NetworkMenu>()
+        .nickname = "Driver".into();
+    action(&mut app, Action::Confirm);
+    assert_eq!(*app.world().resource::<Page>(), Page::Home);
+    assert_eq!(
+        app.world().resource::<LocalPlayer>().0.nickname.as_deref(),
+        Some("Driver")
+    );
+    open_mode(&mut app);
+    wait(&mut app, ready);
+    action(&mut app, Action::Confirm);
+    assert_eq!(*app.world().resource::<Page>(), Page::Cars);
+    assert!(!has(&mut app, Action::Nickname));
+    assert!(!has(&mut app, Action::Controls));
+    // The pause controls path has independent UI coverage in pause_navigation.
+}
+
+#[test]
+fn clipboard_paste_uses_the_focused_entry_and_keeps_session_text() {
+    use navigation::Intent;
+    let mut app = home_app();
+    activate(&mut app, Intent::Menu(Action::Nickname));
+    app.world_mut()
+        .non_send_mut::<crate::clipboard::Clipboard>()
+        .set_text("A racer\n".into())
+        .unwrap();
+    app.world_mut()
+        .resource_mut::<ButtonInput<KeyCode>>()
+        .press(KeyCode::ControlLeft);
+    app.world_mut()
+        .resource_mut::<ButtonInput<KeyCode>>()
+        .press(KeyCode::KeyV);
+    app.world_mut().run_system_once(input::paste).unwrap();
+    assert_eq!(
+        app.world().resource::<network::NetworkMenu>().nickname,
+        "A racer"
+    );
+    action(&mut app, Action::Confirm);
+    assert_eq!(
+        app.world().resource::<LocalPlayer>().0.nickname.as_deref(),
+        Some("A racer")
+    );
+}
+
+#[test]
+fn session_paint_is_remembered_per_model_and_resets_in_a_new_app() {
+    let mut app = app();
+    wait(&mut app, ready);
+    action(&mut app, Action::Confirm);
+    change_paint(&mut app);
+    let painted = *app.world().resource::<Selection>();
+    action(&mut app, Action::Next);
+    assert!(app.world().resource::<Selection>().paint.is_none());
+    action(&mut app, Action::Previous);
+    assert_eq!(*app.world().resource::<Selection>(), painted);
+    assert!(home_app().world().resource::<Selection>().paint.is_none());
+}
+
+#[test]
+fn lobby_preview_shares_painted_grid_and_keeps_the_guest_position_at_launch() {
+    let (mut host, mut guest, _) = casual_lobby();
+    action(&mut guest, Action::Confirm);
+    action(&mut guest, Action::Next);
+    change_paint(&mut guest);
+    let local_position = |app: &App| {
+        app.world()
+            .get::<Transform>(app.world().resource::<preview::Scene>().car)
+            .unwrap()
+            .translation
+    };
+    let car_count = |app: &mut App| {
+        app.world_mut()
+            .query::<&crate::presentation::CarVisual>()
+            .iter(app.world())
+            .count()
+    };
+    pump_apps(&mut [&mut host, &mut guest], |apps| {
+        room_view(apps[0]) == room_view(apps[1])
+            && room_view(apps[0]).unwrap().members[1]
+                .selection
+                .paint
+                .is_some_and(|paint| paint.primary == Some([220, 55, 45]))
+            && ready(apps[0].world())
+            && ready(apps[1].world())
+            && (local_position(apps[1]).x + 3.5).abs() < 0.001
+    });
+    assert_eq!(car_count(&mut host), 2);
+    assert_eq!(car_count(&mut guest), 2);
+    let before = local_position(&guest);
+    assert!(local_position(&host).x.abs() < 0.001);
+    let members = &room_view(&host).unwrap().members;
+    assert_eq!(
+        members[1].selection.paint.unwrap().primary,
+        Some([220, 55, 45])
+    );
+    ready_player(&mut host);
+    ready_player(&mut guest);
+    pump_apps(&mut [&mut host, &mut guest], |apps| {
+        room_view(apps[0]).unwrap().can_start()
+    });
+    action(&mut host, Action::Confirm);
+    pump_apps(&mut [&mut host, &mut guest], |apps| {
+        apps.iter()
+            .all(|app| *app.world().resource::<Page>() == Page::Starting)
+    });
+    assert!(
+        before.distance(local_position(&guest)) < 0.001,
+        "launch must preserve the guest's preview grid pose"
+    );
+    assert_eq!(car_count(&mut host), 2);
+    assert_eq!(car_count(&mut guest), 2);
 }

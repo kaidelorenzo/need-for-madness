@@ -290,3 +290,76 @@ fn report_rough_road_feedback() {
         }
     }
 }
+
+#[test]
+#[ignore = "diagnostic: capsized recovery on an authored bumpy-road model"]
+fn report_rough_ground_recovery() {
+    let root = std::path::Path::new(env!("CARGO_MANIFEST_DIR")).join("../../assets/models");
+    let object = crate::catalog::OBJECT_NAMES
+        .iter()
+        .position(|name| *name == "bumproad")
+        .unwrap()
+        + 10;
+    let road = Track::parse_stage(&format!("set({object},0,0,0)\nchk(40,0,200000,0)"), |id| {
+        let source = std::fs::read_to_string(
+            root.join(format!("{}.rad", crate::catalog::OBJECT_NAMES[id - 10])),
+        )
+        .unwrap();
+        Ok(Arc::new(
+            crate::model::Model::parse_object(&source).unwrap(),
+        ))
+    })
+    .unwrap();
+    for hz in [21, 120] {
+        for roll in [30.0, 60.0, 90.0, 135.0, 180.0] {
+            for speed in [0.0, 50.0, 150.0] {
+                let definition = crate::definition::RaceDefinition::new(
+                    road.clone(),
+                    vec![CarDefinition::tornado()],
+                    0,
+                )
+                .unwrap()
+                .with_tick_hz(hz)
+                .unwrap();
+                let mut sim = Simulation::from_definition(&definition);
+                sim.world
+                    .get_mut::<VehicleBody>(sim.entities[0])
+                    .unwrap()
+                    .xy = roll;
+                {
+                    let mut physics = sim
+                        .world
+                        .get_mut::<VehiclePhysics>(sim.entities[0])
+                        .unwrap();
+                    physics.pxy = roll;
+                    physics.speed = speed;
+                    physics.scz = [speed; 4];
+                }
+                let mut support = 0;
+                let mut maximum = 0.0_f32;
+                let mut settled = None;
+                for tick in 0..hz * 5 {
+                    sim.step([Input::NEUTRAL]);
+                    let s = sim.snapshot();
+                    support += u32::from(s.cars[0].physics.mtouch);
+                    maximum = maximum.max(s.cars[0].integration.capsized_time);
+                    if settled.is_none() && s.cars[0].physics.mtouch && !s.cars[0].physics.capsized
+                    {
+                        settled = Some(tick as f32 / hz as f32);
+                    }
+                }
+                let s = sim.snapshot();
+                println!(
+                    "RECOVERY hz={hz} roll={roll} speed={speed} final_roll={:.2} pitch={:.2} support={support}/{} timer_max={maximum:.2} settled={settled:?} body_y={} scy={:?} wtouch={} capsized={}",
+                    s.cars[0].physics.pxy,
+                    s.cars[0].physics.pzy,
+                    hz * 5,
+                    s.cars[0].body.y,
+                    s.cars[0].physics.scy,
+                    s.cars[0].physics.wtouch,
+                    s.cars[0].physics.capsized
+                );
+            }
+        }
+    }
+}

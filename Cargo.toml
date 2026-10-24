@@ -1,5 +1,5 @@
 [workspace]
-members = ["crates/nfm-sim", "crates/nfm-net", "crates/nfm-game", "crates/nfm-tools", "crates/nfm-content", "crates/nfm-server", "crates/nfm-config", "crates/nfm-io", "crates/nfm-runtime"]
+members = ["crates/nfm-sim", "crates/nfm-net", "crates/nfm-game", "crates/nfm-tools", "crates/nfm-content", "crates/nfm-server", "crates/nfm-config", "crates/nfm-io", "crates/nfm-runtime", "crates/nfm-clipboard"]
 default-members = ["crates/nfm-sim", "crates/nfm-net"]
 resolver = "3"
 

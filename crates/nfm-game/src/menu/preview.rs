@@ -1,6 +1,8 @@
 //! Asset loading and disposable scene ownership; no simulation is advanced here.
 // Renderer coordinates intentionally convert authored integer units to f32.
 #![allow(clippy::cast_precision_loss)]
+pub(super) mod roster;
+
 use super::{
     PreviewStatus, Selection,
     camera::{Framing, PreviewCamera},
@@ -91,6 +93,8 @@ pub(super) struct Scene {
     pub(super) camera: Entity,
     pub framing: Framing,
     pub(super) lineup: bool,
+    other_cars: Vec<Entity>,
+    roster: Option<Vec<(u64, nfm_sim::player::PlayerSelection)>>,
 }
 #[derive(SystemParam)]
 pub(super) struct RequestContext<'w, 's> {
@@ -313,6 +317,9 @@ fn install(
     let root =
         if let Some(scene) = existing.filter(|scene| scene.selection.stage == selection.stage) {
             commands.entity(scene.car).despawn();
+            for &entity in &scene.other_cars {
+                commands.entity(entity).despawn();
+            }
             scene.root
         } else {
             if let Some(scene) = existing {
@@ -363,6 +370,8 @@ fn install(
         car: car_entity,
         framing: framing(track, snapshot),
         lineup: false,
+        other_cars: Vec::new(),
+        roster: None,
     });
     commands.insert_resource(crate::audio::MenuMusic {
         stage: (selection.stage + 1).to_string(),
@@ -427,6 +436,9 @@ pub(super) fn spawn_lineup(
         .expect("validated menu launch plan");
     let snapshot = Simulation::from_definition(&definition).snapshot();
     commands.entity(scene.car).despawn();
+    for entity in scene.other_cars.drain(..) {
+        commands.entity(entity).despawn();
+    }
     for car in &snapshot.cars {
         let entity = presentation::spawn_car(
             &mut commands,
@@ -441,6 +453,8 @@ pub(super) fn spawn_lineup(
         if usize::from(car.id.0) == plan.2 {
             scene.framing = framing(track, car);
             scene.car = entity;
+        } else {
+            scene.other_cars.push(entity);
         }
     }
     scene.lineup = true;

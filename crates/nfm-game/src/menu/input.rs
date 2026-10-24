@@ -253,14 +253,14 @@ fn navigate(
         move_focus(navigation, usize::from(direction >= 0), endpoints);
     }
 }
-/// Clipboard input uses Bevy's platform integration, including native Wayland.
+/// Paste through the window-bound native clipboard, including GNOME Wayland.
 pub(super) fn paste(
     keys: Res<ButtonInput<KeyCode>>,
     page: Option<Res<Page>>,
     focus: Res<bevy::input_focus::InputFocus>,
     controls: Query<&Control>,
     mut network: Option<ResMut<NetworkMenu>>,
-    mut clipboard: ResMut<bevy::clipboard::Clipboard>,
+    clipboard: NonSend<crate::clipboard::Clipboard>,
     mut paint: ResMut<super::paint::Editor>,
 ) {
     if !keys.just_pressed(KeyCode::KeyV)
@@ -280,8 +280,12 @@ pub(super) fn paste(
     let (Some(page), Some(network)) = (page, network.as_deref_mut()) else {
         return;
     };
-    let Some(Ok(text)) = clipboard.fetch_text().poll_result() else {
-        return;
+    let text = match clipboard.read() {
+        Ok(text) => text,
+        Err(error) => {
+            network.error = Some(format!("Cannot paste: {error}"));
+            return;
+        }
     };
     if *page == Page::Paint && paint.replace_on_input {
         paint.hex.clear();

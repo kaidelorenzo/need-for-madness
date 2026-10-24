@@ -169,28 +169,29 @@ and follows authoritative progress without becoming simulation state.
 Lighting uses an HDR intermediate render target, Tony McMapface tone mapping,
 fixed outdoor exposure, and sky-tinted ambient fill. Output is tone mapped for standard displays;
 the pinned Bevy version does not support native HDR monitor output.
-The keyboard/controller menu browses all 32 original tracks and 16 cars. Left/right
-arrows cycle selections immediately; holding repeats after 350 ms, then every
-100 ms. Rapid taps are counted even within one rendered frame. While the next
-preview loads, the old track and car disappear against the sky color; the menu
-stays transparent and shows the new selection with a loading label. Asset parsing
-and expensive preview geometry preparation run in background tasks; input and
-selection labels keep updating while those tasks run. Only the latest requested
-preview is installed, with at most one geometry task running at a time. **C** moves down to the starting grid to
-select a car; the camera circles a fixed point so switching cars keeps the view
-steady. **Escape** returns to the track overview or multiplayer lobby.
-**Enter** starts a single-player race directly from either selection screen; in a
-multiplayer car screen it performs the lobby's ready/start action and returns to
-the lobby. The controller bottom button or Start does the same.
-In single player, starting finalizes and displays the full
-starting grid while descending to the driving camera before the countdown;
-**Escape** returns to the main menu.
-Track selection includes stage-specific racing and wasting advice adapted from Java.
-**M** toggles music. There is no mouse or Tab navigation between menu controls. The high overview hides
-perimeter walls, mountains and decorative scenery; driving views restore them.
-Previews follow system scaling and the minimum-window-size policy without
-advancing physics. Car assets are prefetched while browsing so the six opponents
-can appear as soon as the launch descent begins.
+The menu browses all 32 original tracks and 16 cars using buttons with keyboard,
+mouse and controller navigation. **Q/E** or the controller bumpers switch tracks
+and cars; holding repeats after 350 ms, then every 100 ms. Rapid taps are counted
+even within one rendered frame. Track titles update immediately, while the old
+track disappears against the sky color until the new preview is ready. Asset
+parsing and expensive preview geometry preparation run in background tasks; only
+the latest requested preview is installed, with at most one geometry task running.
+
+Choose a track, then continue to car selection. The camera circles a fixed point
+so switching cars keeps the view steady. Start the race from the car screen;
+**Escape** activates Back. Nickname, Settings and Controls live on the main menu;
+Controls are also available from the race pause menu. Each car's paint choices
+are remembered separately for this session, with no preference save file.
+
+In multiplayer, the lobby preview shows the players' selected cars and colors in
+shared roster order at their starting positions. Joining appends a player to that
+order; choosing a different car or paint does not change their slot. The launch
+preview uses the same grid as the race. Single-player starting finalizes and
+displays the full lineup while descending to the driving camera before countdown.
+Track selection includes stage-specific racing and wasting advice adapted from
+Java. The high overview hides perimeter walls, mountains and decorative scenery;
+driving views restore them. Previews follow system scaling and the minimum-window
+size policy without advancing physics. Car assets are prefetched while browsing.
 
 Single-player menu races use one human and six randomly selected, distinct AI
 cars with their original colors. The no-config launch runs at 120 Hz; a config

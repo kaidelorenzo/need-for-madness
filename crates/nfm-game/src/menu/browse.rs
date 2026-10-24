@@ -49,7 +49,7 @@ struct History {
     car_group: CarGroup,
     tracks: std::collections::BTreeMap<TrackGroup, String>,
     cars: std::collections::BTreeMap<CarGroup, String>,
-    paint: Option<nfm_sim::definition::CarPaint>,
+    paints: std::collections::BTreeMap<String, nfm_sim::definition::CarPaint>,
 }
 #[derive(Resource, Default)]
 pub(super) struct Browser {
@@ -73,12 +73,11 @@ impl Browser {
             selection.car = index;
         }
         if !self.saved.cars.is_empty() {
-            selection.paint = self.saved.paint;
+            self.restore_paint(selection, library);
         }
         self.align(*selection);
     }
     pub fn align(&mut self, selection: Selection) {
-        let previous = self.groups();
         if !self.saved.track_group.contains(selection.stage) {
             self.saved.track_group = if selection.stage >= 32 {
                 TrackGroup::Custom
@@ -95,7 +94,6 @@ impl Browser {
                 CarGroup::Nfm
             };
         }
-        if previous != self.groups() {}
     }
     pub fn items(
         &self,
@@ -136,7 +134,7 @@ impl Browser {
             && self.items(page, library, campaigns, choice).is_empty()
     }
     pub fn cycle(
-        &self,
+        &mut self,
         selection: &mut Selection,
         page: Page,
         next: bool,
@@ -144,9 +142,11 @@ impl Browser {
         campaigns: &Campaigns,
         choice: Choice,
     ) {
+        self.capture(*selection, library);
         if let Some(target) = self.adjacent(*selection, page, next, library, campaigns, choice) {
             if page == Page::Cars {
                 selection.car = target;
+                self.restore_paint(selection, library);
             } else {
                 selection.stage = target;
             }
@@ -232,6 +232,7 @@ impl Browser {
         {
             if page == Page::Cars {
                 selection.car = index;
+                self.restore_paint(selection, library);
             } else {
                 selection.stage = index;
             }
@@ -252,7 +253,20 @@ impl Browser {
                 .cars
                 .insert(self.saved.car_group, entry.key.clone());
         }
-        self.saved.paint = selection.paint;
+        if let Some(entry) = library.cars.get(selection.car) {
+            if let Some(paint) = selection.paint {
+                self.saved.paints.insert(entry.key.clone(), paint);
+            } else {
+                self.saved.paints.remove(&entry.key);
+            }
+        }
+    }
+    fn restore_paint(&self, selection: &mut Selection, library: &Library) {
+        selection.paint = library
+            .cars
+            .get(selection.car)
+            .and_then(|entry| self.saved.paints.get(&entry.key))
+            .copied();
     }
     pub fn label(&self, page: Page, choice: Choice) -> &'static str {
         if page == Page::Cars {

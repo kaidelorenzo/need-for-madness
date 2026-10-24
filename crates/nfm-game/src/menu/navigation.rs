@@ -81,6 +81,7 @@ struct Layout {
 }
 
 pub(super) fn install(app: &mut App) {
+    crate::clipboard::install(app);
     if !app.is_plugin_added::<InputFocusPlugin>() {
         app.add_plugins(InputFocusPlugin);
     }
@@ -97,7 +98,6 @@ pub(super) fn install(app: &mut App) {
     });
     app.add_plugins(DirectionalNavigationPlugin)
         .init_resource::<Layout>()
-        .init_resource::<bevy::clipboard::Clipboard>()
         .add_message::<Press>()
         .add_observer(activated)
         .add_systems(Startup, spawn)
@@ -210,6 +210,7 @@ impl Context<'_> {
                         Intent::Menu(Action::Rejoin),
                     ));
                 }
+                specs.push(Spec::new("Edit nickname", Intent::Menu(Action::Nickname)));
                 specs.push(Spec::new("Settings", Intent::Settings));
                 specs.push(Spec::new("Controls", Intent::Menu(Action::Controls)));
                 specs.push(Spec::back("Quit", Intent::Menu(Action::Back)));
@@ -295,9 +296,6 @@ impl Context<'_> {
                     .is_some_and(|scene| scene.selection.car == selection.car),
             ));
         }
-        if page == Page::Cars {
-            specs.push(Spec::new("Edit nickname", Intent::Menu(Action::Nickname)));
-        }
         if page == Page::Tracks && network.choice == Choice::Freeplay {
             specs.push(self.preset_spec());
         }
@@ -359,7 +357,6 @@ impl Context<'_> {
             specs.extend(room_utilities(lobby));
             specs.extend(player_specs(lobby));
         }
-        specs.push(Spec::new("Controls", Intent::Menu(Action::Controls)));
         specs.push(if page == Page::Lobby {
             Spec::back("Leave lobby", Intent::Menu(Action::Back))
         } else {

@@ -1,0 +1,18 @@
+[package]
+name = "nfm-clipboard"
+version.workspace = true
+edition.workspace = true
+rust-version.workspace = true
+license.workspace = true
+
+[dependencies]
+bevy_window = { version = "=0.20.0", default-features = false, features = ["std"] }
+raw-window-handle = "=0.6.2"
+window_clipboard = { version = "=0.5.1", default-features = false, features = ["wayland"] }
+
+# This crate owns the native display-handle lifetime boundary.
+[lints.rust]
+unsafe_code = "deny"
+[lints.clippy]
+all = "warn"
+pedantic = "warn"
