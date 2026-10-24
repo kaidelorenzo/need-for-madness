@@ -22,6 +22,15 @@ pub struct Performance {
     /// Unfinished, due ticks at the most recent observation.
     pub backlog: u32,
 }
+impl Performance {
+    /// A tick exceeded its budget, a poll needed more than two ticks, or work
+    /// remained due after polling. Small timer jitter and two-tick catches alone
+    /// do not indicate degraded operation.
+    #[must_use]
+    pub fn is_degraded(&self, period: Duration) -> bool {
+        self.max_tick_work >= period || self.larger_tick_batches != 0 || self.backlog != 0
+    }
+}
 #[derive(Default)]
 pub(super) struct Monitor {
     since: Option<Instant>,
@@ -71,6 +80,38 @@ impl Monitor {
 #[cfg(test)]
 mod tests {
     use super::*;
+    #[test]
+    fn degradation_requires_excess_work_or_unfinished_backlog() {
+        let period = Duration::from_secs_f64(1.0 / 120.0);
+        let mut stats = Performance {
+            max_tick_work: Duration::from_millis(1),
+            overdue_ticks: 1,
+            double_tick_batches: 1,
+            max_ticks_per_batch: 2,
+            max_backlog: 2,
+            ..Performance::default()
+        };
+        assert!(
+            !stats.is_degraded(period),
+            "occasional doubles and timer jitter are healthy"
+        );
+        stats.max_tick_work = period;
+        assert!(stats.is_degraded(period), "one tick exhausted its budget");
+        stats.max_tick_work = Duration::ZERO;
+        stats.larger_tick_batches = 1;
+        assert!(
+            stats.is_degraded(period),
+            "three or more ticks executed before yielding"
+        );
+        stats.larger_tick_batches = 0;
+        stats.backlog = 1;
+        assert!(stats.is_degraded(period), "unfinished due work");
+        stats.backlog = 0;
+        assert!(
+            !stats.is_degraded(period),
+            "a recovered interval returns to debug logging"
+        );
+    }
     #[test]
     fn reports_overload_and_recovery_without_counting_timer_jitter_as_a_lost_tick() {
         let now = Instant::now();

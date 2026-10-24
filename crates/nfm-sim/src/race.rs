@@ -14,7 +14,7 @@ use std::sync::Arc;
 
 use crate::roster::PlayerCount;
 /// Default fixed simulation frequency when content does not choose one.
-pub const TICK_HZ: u32 = 30;
+pub const TICK_HZ: u32 = 120;
 /// Nominal rate of the original racing loop: 11 updates per 530 milliseconds.
 ///
 /// [`GameSparker.run`](https://github.com/catb0t/need-for-madness-source/blob/f0874f99c6630085da1d57a51874f68a712a8908/GameSparker.java#L1703)

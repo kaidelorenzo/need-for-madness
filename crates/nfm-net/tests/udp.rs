@@ -160,7 +160,11 @@ fn prediction_stalls_and_resumes_without_changing_submitted_inputs() {
         Client::join(server.local_addr().unwrap(), 10, PlayerSelection::default()).unwrap(),
         Client::join(server.local_addr().unwrap(), 20, PlayerSelection::default()).unwrap(),
     ];
-    common::synchronize(&mut server, &mut clients);
+    // This fixed 60-frame control recording retains its original clock.
+    let definition = nfm_sim::definition::RaceDefinition::practice(server.config().players)
+        .with_tick_hz(30)
+        .unwrap();
+    common::synchronize_content(&mut server, &mut clients, &definition);
     let up = Input::from_bits(1).unwrap();
     for _ in 0..40 {
         clients[0].advance(up).unwrap();
@@ -169,7 +173,7 @@ fn prediction_stalls_and_resumes_without_changing_submitted_inputs() {
     }
     assert_eq!(
         clients[0].session().unwrap().frame(),
-        u32::try_from(prediction_window(30)).unwrap()
+        u32::try_from(prediction_window(definition.tick_hz())).unwrap()
     );
     let before = clients[0].session().unwrap().snapshot();
     for _ in 0..20 {
@@ -183,7 +187,7 @@ fn prediction_stalls_and_resumes_without_changing_submitted_inputs() {
         |_, _| up,
         |clients, now| common::pump_at(&mut server, clients, now),
     );
-    let mut expected = Simulation::default();
+    let mut expected = Simulation::from_definition(&definition);
     for _ in 0..60 {
         expected.step([up, up]);
     }

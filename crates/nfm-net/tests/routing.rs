@@ -5,11 +5,7 @@ use nfm_net::{
     server::Server,
 };
 use nfm_sim::player::PlayerSelection;
-use nfm_sim::{
-    input::Input,
-    race::{Simulation, Track},
-    roster::PlayerCount,
-};
+use nfm_sim::{input::Input, race::Simulation, roster::PlayerCount};
 fn controls(frame: u32, player: usize) -> Input {
     Input::from_bits(
         if (frame / 7 + u32::try_from(player).unwrap()).is_multiple_of(2) {
@@ -38,11 +34,18 @@ fn run(count: usize, routing: Routing) -> u64 {
             .unwrap()
         })
         .collect::<Vec<_>>();
-    common::synchronize(&mut server, &mut clients);
-    let mut expected = Simulation::with_players(Track::default(), players);
+    // Preserve this frame-script fixture's reference clock independently of
+    // application defaults; real elapsed setup time is not part of its inputs.
+    let definition = nfm_sim::definition::RaceDefinition::practice(players)
+        .with_tick_hz(30)
+        .unwrap();
+    let mut expected = Simulation::from_definition(&definition);
     for frame in 0..100 {
         expected.step((0..count).map(|id| controls(frame, id)).collect::<Vec<_>>());
     }
+    // Prepare the reference before starting the real authority clock: reference
+    // work must not consume live input deadlines at higher simulation rates.
+    common::synchronize_content(&mut server, &mut clients, &definition);
     common::drive(&mut clients, 100, controls, |clients, now| {
         common::pump_at(&mut server, clients, now);
     });
@@ -99,7 +102,8 @@ fn direct_hints_cannot_finalize_without_the_authority() {
         .collect::<Vec<_>>();
     common::synchronize(&mut server, &mut clients);
     drop(server);
-    for _ in 0..40 {
+    let hz = clients[0].session().unwrap().tick_hz();
+    for _ in 0..hz * 2 {
         for client in &mut clients {
             client.advance(Input::from_bits(1).unwrap()).unwrap();
         }
@@ -111,7 +115,7 @@ fn direct_hints_cannot_finalize_without_the_authority() {
         let session = client.session().unwrap();
         assert_eq!(
             session.frame(),
-            u32::try_from(nfm_net::config::prediction_window(30)).unwrap()
+            u32::try_from(nfm_net::config::prediction_window(session.tick_hz())).unwrap()
         );
         assert_eq!(session.confirmed_through(), None);
         assert!(

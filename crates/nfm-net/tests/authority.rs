@@ -32,7 +32,8 @@ fn advance_pair(
         );
         std::thread::yield_now();
     }
-    *now += Duration::from_millis(34);
+    let hz = clients[0].session().unwrap().tick_hz();
+    *now += Duration::from_nanos(1_000_000_000_u64.div_ceil(u64::from(hz)));
 }
 
 fn restart_match(
@@ -140,7 +141,8 @@ fn unanimous_authoritative_restarts_work_mid_race_and_after_a_winner() {
                         .unwrap();
                 }
                 common::settle_inputs(&mut server, &mut clients, now);
-                now += Duration::from_millis(34);
+                let hz = clients[0].session().unwrap().tick_hz();
+                now += Duration::from_nanos(1_000_000_000_u64.div_ceil(u64::from(hz)));
             }
             assert_eq!(clients.each_ref().map(Client::rejected_inputs), rejected);
         }
@@ -158,7 +160,12 @@ fn late_proposal(accepted: bool) {
         Client::join(server.local_addr().unwrap(), 10, PlayerSelection::default()).unwrap(),
         Client::join(server.local_addr().unwrap(), 20, PlayerSelection::default()).unwrap(),
     ];
-    common::synchronize(&mut server, &mut clients);
+    // This fixture's 166/250 ms arrival times and frame-9 expectations are
+    // deliberately specified at 30 Hz, independently of application defaults.
+    let definition = nfm_sim::definition::RaceDefinition::practice(server.config().players)
+        .with_tick_hz(30)
+        .unwrap();
+    common::synchronize_content(&mut server, &mut clients, &definition);
     let now = Instant::now();
     let up = Input::from_bits(Input::UP).unwrap();
     for _ in 0..8 {
@@ -179,7 +186,7 @@ fn late_proposal(accepted: bool) {
     let mut inputs = [Input::NEUTRAL; 2];
     inputs[usize::from(clients[0].player().unwrap())] = up;
     inputs[usize::from(clients[1].player().unwrap())] = remote;
-    let mut reference = Simulation::default();
+    let mut reference = Simulation::from_definition(&definition);
     for _ in 0..10 {
         reference.step(inputs);
     }
@@ -202,7 +209,7 @@ fn late_proposal(accepted: bool) {
             std::thread::yield_now();
         }
         let official = client.session().unwrap().official_snapshot().unwrap();
-        let mut reference = Simulation::default();
+        let mut reference = Simulation::from_definition(&definition);
         for _ in 0..official.frame {
             reference.step(inputs);
         }

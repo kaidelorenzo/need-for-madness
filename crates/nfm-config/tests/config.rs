@@ -140,6 +140,8 @@ fn acceptance_window_is_bounded_independently_of_physics_rate() {
 fn defaults_and_repository_examples_load() {
     let defaults = Config::parse("").unwrap();
     assert_eq!(defaults.race, RaceOptions::default());
+    assert_eq!(defaults.race.tick_hz, 120);
+    assert_eq!(Settings::default().tick_hz, 120);
     assert_eq!(defaults.server.bind, "0.0.0.0:3456".parse().unwrap());
     assert!(defaults.server.http_bind.is_none());
     let local = Config::parse("[server]\nbind = '127.0.0.1:3456'").unwrap();

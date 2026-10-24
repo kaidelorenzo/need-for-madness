@@ -15,7 +15,7 @@ pub struct Settings {
 impl Default for Settings {
     fn default() -> Self {
         Self {
-            tick_hz: 120,
+            tick_hz: nfm_sim::race::TICK_HZ,
             display: Display::default(),
             music: Music::default(),
             effects: Effects::default(),

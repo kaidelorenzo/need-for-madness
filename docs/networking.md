@@ -78,9 +78,16 @@ from silently changing gameplay settings.
 
 ## Simulation timing diagnostics
 
-Dedicated rooms log `simulation timing` at INFO every ten seconds while the
-simulation clock is running, under `nfm_server::performance`. Fields include
-room ID, configured tick rate, actual reporting interval and completed tick count.
+Dedicated rooms collect `simulation timing` summaries every ten seconds while
+the simulation clock is running, under `nfm_server::performance`. Healthy windows
+log at DEBUG and are silent with the default INFO filter. A window logs at WARN
+if a tick takes at least its full time budget, a poll executes three or more
+ticks before yielding, or due work remains after polling. Occasional two-tick
+batches and sub-tick timer jitter alone do not trigger warnings. Detailed healthy
+summaries can be enabled with `RUST_LOG=info,nfm_server::performance=debug`.
+Fields include room ID, configured tick rate, actual interval and tick count.
+The default simulation rate is 120 Hz for dedicated servers and clients; explicit
+race settings and saved menu defaults can select another supported rate.
 
 - `max_lateness_ms` measures the worst tick start delay against its authoritative
   finalization deadline. The intentional input acceptance window is included in

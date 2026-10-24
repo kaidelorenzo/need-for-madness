@@ -246,7 +246,7 @@ fn tick_rate_is_validated_and_preserved_by_roster_expansion() {
         ..RaceOptions::default()
     };
     let fast = options.selection().unwrap();
-    assert_eq!(normal.tick_hz(), 30);
+    assert_eq!(normal.tick_hz(), 120);
     assert_eq!(fast.tick_hz(), 60);
     assert_ne!(normal.fingerprint(), fast.fingerprint());
     let players = PlayerCount::new(3).unwrap();

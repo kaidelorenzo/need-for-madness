@@ -231,7 +231,8 @@ fn prediction_stalls_preserve_the_first_captured_input_then_resume() {
     let mut now = synchronize(&mut mesh, &mut peers);
     let up = Input::from_bits(Input::UP).unwrap();
     let right = Input::from_bits(Input::UP | Input::RIGHT).unwrap();
-    for _ in 0..40 {
+    let attempts = definition.tick_hz() * 2; // More than the prediction horizon at any supported rate.
+    for _ in 0..attempts {
         peers[0].advance(up).unwrap();
     }
     let stalled = peers[0].frame();
@@ -241,7 +242,7 @@ fn prediction_stalls_preserve_the_first_captured_input_then_resume() {
     assert!(diagnostics.confirmation_lag_ms > 0);
     assert_eq!(diagnostics.connections.len(), 1);
     assert_eq!(diagnostics.connections[0].player, Some(1));
-    assert!(stalled > 0 && stalled < 40);
+    assert!(stalled > 0 && stalled < attempts);
     for _ in 0..5 {
         assert!(!peers[0].advance(Input::NEUTRAL).unwrap());
         assert_eq!(peers[0].frame(), stalled);

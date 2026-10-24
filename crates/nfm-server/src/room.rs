@@ -237,26 +237,37 @@ impl RoomTask {
         let Some(stats) = running.server.take_performance(Instant::now()) else {
             return;
         };
-        tracing::info!(target: "nfm_server::performance",
-            room = self.summary.id,
-            tick_hz = running.options.tick_hz,
-            interval_s = stats.interval.as_secs_f64(),
-            ticks = stats.ticks,
-            tick_work_ms_total = stats.work.as_secs_f64() * 1000.0,
-            max_tick_work_ms = stats.max_tick_work.as_secs_f64() * 1000.0,
-            tick_work_percent = 100.0 * stats.work.as_secs_f64() / stats.interval.as_secs_f64(),
-            lateness_ms_total = stats.lateness.as_secs_f64() * 1000.0,
-            max_lateness_ms = stats.max_lateness.as_secs_f64() * 1000.0,
-            overdue_ticks = stats.overdue_ticks,
-            catch_up_batches = stats.catch_up_batches,
-            single_tick_batches = stats.single_tick_batches,
-            double_tick_batches = stats.double_tick_batches,
-            larger_tick_batches = stats.larger_tick_batches,
-            max_ticks_per_batch = stats.max_ticks_per_batch,
-            max_backlog_ticks = stats.max_backlog,
-            backlog_ticks = stats.backlog,
-            "simulation timing"
-        );
+        let period = Duration::from_secs(1) / running.options.tick_hz;
+        // Keep the same fields at both levels without maintaining two summaries.
+        macro_rules! report {
+            ($level:ident) => {
+                tracing::$level!(target: "nfm_server::performance",
+                    room = self.summary.id,
+                    tick_hz = running.options.tick_hz,
+                    interval_s = stats.interval.as_secs_f64(),
+                    ticks = stats.ticks,
+                    tick_work_ms_total = stats.work.as_secs_f64() * 1000.0,
+                    max_tick_work_ms = stats.max_tick_work.as_secs_f64() * 1000.0,
+                    tick_work_percent = 100.0 * stats.work.as_secs_f64() / stats.interval.as_secs_f64(),
+                    lateness_ms_total = stats.lateness.as_secs_f64() * 1000.0,
+                    max_lateness_ms = stats.max_lateness.as_secs_f64() * 1000.0,
+                    overdue_ticks = stats.overdue_ticks,
+                    catch_up_batches = stats.catch_up_batches,
+                    single_tick_batches = stats.single_tick_batches,
+                    double_tick_batches = stats.double_tick_batches,
+                    larger_tick_batches = stats.larger_tick_batches,
+                    max_ticks_per_batch = stats.max_ticks_per_batch,
+                    max_backlog_ticks = stats.max_backlog,
+                    backlog_ticks = stats.backlog,
+                    "simulation timing"
+                );
+            };
+        }
+        if stats.is_degraded(period) {
+            report!(warn);
+        } else {
+            report!(debug);
+        }
     }
     fn apply(&mut self, command: Command) {
         match command {

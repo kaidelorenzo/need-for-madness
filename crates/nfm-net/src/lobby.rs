@@ -43,7 +43,7 @@ impl Default for Settings {
             custom_stage: None,
             bots: 0,
             laps: None,
-            tick_hz: 120,
+            tick_hz: nfm_sim::race::TICK_HZ,
             capacity: PlayerCount::new(7).expect("valid default"),
         }
     }
