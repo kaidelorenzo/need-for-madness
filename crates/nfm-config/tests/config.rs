@@ -13,6 +13,16 @@ players = 7
 "#;
     let config = Config::parse(source).unwrap();
     assert_eq!(config.client.casual.unwrap().humans().unwrap().get(), 7);
+    for (bind_line, expected) in [
+        ("", "0.0.0.0:7000"),
+        ("bind = '127.0.0.1:7500'", "127.0.0.1:7500"),
+    ] {
+        let parsed = Config::parse(&source.replace(r#"bind = "0.0.0.0:7000""#, bind_line)).unwrap();
+        let nfm_net::config::Casual::Host { bind, .. } = parsed.client.casual.unwrap() else {
+            unreachable!()
+        };
+        assert_eq!(bind, expected.parse().unwrap());
+    }
     for invalid in [
         source.replace("players = 7", "players = 1"),
         source.replace("players = 7", "players = 257"),
@@ -128,7 +138,12 @@ fn acceptance_window_is_bounded_independently_of_physics_rate() {
 
 #[test]
 fn defaults_and_repository_examples_load() {
-    assert_eq!(Config::parse("").unwrap().race, RaceOptions::default());
+    let defaults = Config::parse("").unwrap();
+    assert_eq!(defaults.race, RaceOptions::default());
+    assert_eq!(defaults.server.bind, "0.0.0.0:3456".parse().unwrap());
+    assert!(defaults.server.http_bind.is_none());
+    let local = Config::parse("[server]\nbind = '127.0.0.1:3456'").unwrap();
+    assert!(local.server.bind.ip().is_loopback());
     for file in [
         "examples/races/multiplayer.toml",
         "examples/races/client.toml",

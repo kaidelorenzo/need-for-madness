@@ -164,7 +164,7 @@ impl Default for Server {
         Self {
             http_bind: None,
             region: None,
-            bind: SocketAddr::from(([127, 0, 0, 1], 3456)),
+            bind: SocketAddr::from(([0, 0, 0, 0], 3456)),
             capacity: PlayerCount::new(7).expect("valid default room capacity"),
             route: Routing::default(),
             input_window_ms: nfm_net::config::InputWindow::default(),

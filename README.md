@@ -72,6 +72,10 @@ The shared rate is displayed to all room members. Capacity defaults to seven.
 The host starts once at least two humans are ready. Track, rules and membership changes clear
 readiness.
 
+P2P hosting defaults to `0.0.0.0:7000` (all IPv4 interfaces). An explicit host
+bind address overrides this. Other players connect to the host computer’s actual
+LAN/public address, not `0.0.0.0`.
+
 Peer-to-peer hosts need a reachable TCP/UDP port, with UDP connectivity
 between every pair of players. Dedicated server mode requires reaching the server
 on its directory TCP port and the room's TCP/UDP port. Sharing peer IPs does not provide automatic NAT
@@ -661,6 +665,11 @@ network requirements and the shutdown procedure.
 been removed: capacity is a maximum, and actual readiness determines each roster.
 Set `[race].tick_hz` in the server config to fix the simulation rate for every
 room (20–240 Hz). Clients use the advertised rate regardless of local settings.
+Without a config, the dedicated server listens on `0.0.0.0:3456`, accepting LAN
+connections. Set `[server] bind = "127.0.0.1:3456"` to restrict it to the same
+computer, or provide another explicit bind address. HTTP endpoints remain
+disabled unless `http_bind` is configured.
+
 The directory uses TCP on the configured port (3456 by default). Each room uses
 one of the next 64 ports for TCP control and UDP gameplay; open those ports for
 Internet hosting (3457–3520 for the default server port). Binding to port zero in
