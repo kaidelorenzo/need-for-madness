@@ -1,4 +1,7 @@
 //! Shared application configuration; no simulation or transport side effects.
+mod settings;
+pub use settings::{CameraView, Display, Effects, MenuTrack, Music, Navigation, Settings};
+
 use nfm_content::RaceOptions;
 use nfm_net::config::Routing;
 use nfm_sim::{catalog::CAR_NAMES, roster::PlayerCount};
@@ -33,10 +36,6 @@ pub struct Client {
     pub connect: Option<SocketAddr>,
     pub casual: Option<nfm_net::config::Casual>,
     pub players: Option<PlayerCount>,
-    pub music: Music,
-    pub effects: Effects,
-    pub display: Display,
-    pub navigation: Navigation,
 }
 
 impl Client {
@@ -49,103 +48,6 @@ impl Client {
     }
 }
 
-/// Local navigation aid; never part of shared race settings.
-#[derive(Clone, Copy, Debug, Default, Deserialize, PartialEq, Eq)]
-#[serde(rename_all = "snake_case")]
-pub enum Navigation {
-    #[default]
-    Checkpoint,
-    Opponent,
-    Off,
-}
-
-/// Local race camera; independent of simulation and multiplayer settings.
-#[derive(Clone, Copy, Debug, Default, Deserialize, PartialEq, Eq)]
-#[serde(rename_all = "snake_case")]
-pub enum CameraView {
-    #[default]
-    Chase,
-    Orbit,
-    Trackside,
-}
-
-/// Initial window size in logical pixels; scaling follows the operating system.
-#[derive(Clone, Debug, Deserialize)]
-#[serde(default, deny_unknown_fields)]
-pub struct Display {
-    pub width: u32,
-    pub height: u32,
-    pub fullscreen: bool,
-    /// Use a floating-point scene target with a display tonemapping pass.
-    pub hdr: bool,
-    pub camera_view: CameraView,
-}
-impl Default for Display {
-    fn default() -> Self {
-        Self {
-            width: 1280,
-            height: 720,
-            fullscreen: true,
-            hdr: true,
-            camera_view: CameraView::default(),
-        }
-    }
-}
-
-/// Local sound effects gain, independent of soundtrack and simulation settings.
-#[derive(Clone, Debug, Deserialize)]
-#[serde(default, deny_unknown_fields)]
-pub struct Effects {
-    pub enabled: bool,
-    /// Linear gain, 0..1.
-    pub volume: f32,
-}
-impl Default for Effects {
-    fn default() -> Self {
-        Self {
-            enabled: true,
-            volume: 0.7,
-        }
-    }
-}
-
-/// Local presentation options; never included in multiplayer content agreement.
-#[derive(Clone, Debug, Deserialize)]
-#[serde(default, deny_unknown_fields)]
-pub struct Music {
-    pub enabled: bool,
-    /// Linear gain, 0..1.
-    pub volume: f32,
-    /// Override the soundtrack stage for practice/custom courses, 1..32.
-    pub stage: Option<u8>,
-    pub main_menu: MenuTrack,
-    pub stage_selection: MenuTrack,
-    pub car_selection: MenuTrack,
-}
-
-/// Bundled menu modules; any screen can use any of these tracks.
-#[derive(Clone, Copy, Debug, Deserialize, PartialEq, Eq)]
-#[serde(rename_all = "snake_case")]
-pub enum MenuTrack {
-    Interface,
-    Nfm1Stages,
-    Nfm1Cars,
-    Nfm2Menu,
-    Nfm2Stages,
-    Nfm2Cars,
-}
-impl Default for Music {
-    fn default() -> Self {
-        Self {
-            enabled: true,
-            volume: 0.6,
-            stage: None,
-            main_menu: MenuTrack::Interface,
-            stage_selection: MenuTrack::Nfm2Stages,
-            car_selection: MenuTrack::Nfm2Cars,
-        }
-    }
-}
 #[derive(Debug, Deserialize)]
 #[serde(default, deny_unknown_fields)]
 pub struct Server {
@@ -216,9 +118,9 @@ impl Config {
     pub fn parse(source: &str) -> Result<Self, Error> {
         Self::parse_for(source, false)
     }
-    /// Parse local preferences; a connected client ignores local race selections.
+    /// Parse a client launch; connected clients ignore local race selections.
     /// # Errors
-    /// Reports malformed TOML and invalid local preferences.
+    /// Reports malformed TOML and invalid launch settings.
     pub fn parse_client(source: &str) -> Result<Self, Error> {
         Self::parse_for(source, true)
     }
@@ -229,14 +131,14 @@ impl Config {
                 .validate()
                 .map_err(|_| Error::Invalid("invalid regional server configuration"))?;
         }
-        config.validate_local()?;
+        config.validate_player()?;
         config.validate_connection()?;
         if !client || !config.client.receives_race_settings() {
             config.validate_race()?;
         }
         Ok(config)
     }
-    fn validate_local(&self) -> Result<(), Error> {
+    fn validate_player(&self) -> Result<(), Error> {
         self.player
             .validate()
             .map_err(|_| Error::Invalid("invalid player nickname or car key"))?;
@@ -248,26 +150,6 @@ impl Config {
             && self.race.directory.is_none()
         {
             return Err(Error::Invalid("custom player cars require race.assets"));
-        }
-        if !self.client.music.volume.is_finite()
-            || !(0.0..=1.0).contains(&self.client.music.volume)
-            || self
-                .client
-                .music
-                .stage
-                .is_some_and(|stage| !(1..=32).contains(&stage))
-        {
-            return Err(Error::Invalid(
-                "client.music requires volume 0..1 and stage 1..32",
-            ));
-        }
-        if !self.client.effects.volume.is_finite()
-            || !(0.0..=1.0).contains(&self.client.effects.volume)
-        {
-            return Err(Error::Invalid("client.effects requires volume 0..1"));
-        }
-        if self.client.display.width == 0 || self.client.display.height == 0 {
-            return Err(Error::Invalid("client.display dimensions must be positive"));
         }
         Ok(())
     }
@@ -382,36 +264,22 @@ impl LaunchMode {
     }
 }
 #[derive(Clone, Debug)]
-pub struct LocalPreferences {
-    pub assets: Option<PathBuf>,
-    pub music: Music,
-    pub effects: Effects,
-    pub display: Display,
-    pub navigation: Navigation,
-}
-#[derive(Clone, Debug)]
 pub struct GameConfig {
     pub launch: LaunchMode,
-    pub local: LocalPreferences,
+    pub assets: Option<PathBuf>,
     pub player: nfm_sim::player::PlayerSelection,
 }
 impl Config {
     /// Resolve the external TOML shape into one application launch mode.
     /// # Errors
-    /// Rejects conflicting modes, invalid local settings, and unsupported offline rosters.
+    /// Rejects conflicting modes, invalid player selections, and unsupported offline rosters.
     pub fn into_game(mut self) -> Result<GameConfig, Error> {
-        self.validate_local()?;
+        self.validate_player()?;
         self.validate_connection()?;
         if !self.client.receives_race_settings() {
             self.validate_race()?;
         }
-        let local = LocalPreferences {
-            assets: self.race.directory.take(),
-            music: self.client.music,
-            effects: self.client.effects,
-            display: self.client.display,
-            navigation: self.client.navigation,
-        };
+        let assets = self.race.directory.take();
         let launch = if let Some(server) = self.client.connect {
             LaunchMode::ServerBrowser { server }
         } else if let Some(casual) = self.client.casual {
@@ -459,7 +327,7 @@ impl Config {
         };
         Ok(GameConfig {
             launch,
-            local,
+            assets,
             player: self.player,
         })
     }

@@ -73,10 +73,9 @@ pub(super) fn update(
         let message = if let Some(error) = &store.error {
             format!("Menu settings could not be saved or loaded: {error}")
         } else if store.persistent() {
-            "HDR and simulation rate are saved in menu.toml. Other settings last for this session."
-                .into()
+            "Preferences are saved in menu.toml for all launches.".into()
         } else {
-            "Settings last for this session. Config launches do not read or write menu.toml.".into()
+            "Preferences last for this session; the settings file is unavailable.".into()
         };
         status.set_if_neq(Text::new(message));
     }
@@ -92,18 +91,19 @@ pub(super) fn apply(
         return;
     }
     if let Some(rendering) = rendering.as_deref_mut() {
-        rendering.hdr = values.hdr;
+        rendering.hdr = values.display.hdr;
     }
     for mut window in &mut windows {
-        if matches!(window.mode, WindowMode::Windowed) == values.fullscreen {
-            window.mode = crate::display::window_mode(values.fullscreen, MonitorSelection::Current);
+        if matches!(window.mode, WindowMode::Windowed) == values.display.fullscreen {
+            window.mode =
+                crate::display::window_mode(values.display.fullscreen, MonitorSelection::Current);
         }
     }
     for (entity, hdr) in &cameras {
-        if hdr == values.hdr {
+        if hdr == values.display.hdr {
             continue;
         }
-        if values.hdr {
+        if values.display.hdr {
             commands.entity(entity).insert(Hdr);
         } else {
             commands.entity(entity).remove::<Hdr>();

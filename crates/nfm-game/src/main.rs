@@ -22,26 +22,24 @@ fn main() -> Result<AppExit, Box<dyn std::error::Error>> {
         })
         .transpose()?
         .unwrap_or_else(default_game_config);
-    let settings_store = menu::settings::Store::for_launch(no_config, &mut config);
+    let (settings_store, settings) = menu::settings::Store::load();
+    if no_config {
+        config.race.tick_hz = settings.tick_hz;
+    }
     let show_menu = no_config || config.client.connect.is_some();
     let nfm_config::GameConfig {
         launch,
-        local,
+        assets,
         player,
     } = config.into_game()?;
-    let nfm_config::LocalPreferences {
-        assets,
+    let preferences = menu::settings::Values::new(settings.clone());
+    let nfm_config::Settings {
         music,
         effects,
         display,
         navigation,
-    } = local;
-    let preferences = menu::settings::Values::new(
-        &display,
-        &music,
-        &effects,
-        launch.selection().map_or(120, |r| r.tick_hz),
-    );
+        ..
+    } = settings;
     let soundtrack = audio::MusicPlugin::new(music);
     let sources = content::ContentSourcesPlugin::for_launch(&launch, assets.clone())?;
     let mut app = App::new();

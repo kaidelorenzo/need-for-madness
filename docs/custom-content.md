@@ -59,7 +59,7 @@ Bundled tracks use the identical format in `assets/stages/1.toml` through
 `32.toml`; soundtrack assignments are data rather than a Rust mapping. An asset
 root can override those sidecars in `stages/`. Track metadata travels with the
 track through lobby sharing. Each client can still mute music, adjust volume,
-or explicitly override the soundtrack with `client.music.stage`.
+or explicitly override the soundtrack with `music.stage` in `menu.toml`.
 
 Original `soundtrack(...)` stage commands are not used for music selection.
 

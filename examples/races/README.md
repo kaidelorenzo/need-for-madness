@@ -2,9 +2,9 @@
 
 These are optional TOML launch configurations, not application internals or a
 second configuration layer. A launch with no arguments opens the main menu,
-using built-in defaults plus HDR/tick-rate preferences from the per-user
-`menu.toml` save. Passing a race preset starts its race directly and ignores that
-save. Server-directory presets open the server's room list. Copy a preset outside
+using built-in race defaults and local preferences from the per-user `menu.toml`
+settings file. Passing a race preset starts its race directly using those same
+local preferences. Server-directory presets open the server's room list. Copy a preset outside
 the checkout for personal settings, or use a preset directly.
 Pass one file to the game or server to choose a preset:
 

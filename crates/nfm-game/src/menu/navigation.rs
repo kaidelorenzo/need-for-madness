@@ -462,12 +462,22 @@ impl Context<'_> {
             let label = match row {
                 Row::Fullscreen => format!(
                     "Fullscreen: {}",
-                    if self.values.fullscreen { "On" } else { "Off" }
+                    if self.values.display.fullscreen {
+                        "On"
+                    } else {
+                        "Off"
+                    }
                 ),
-                Row::Hdr => format!("HDR: {}", if self.values.hdr { "On" } else { "Off" }),
-                Row::Music => format!("Music volume: {:.0}%", self.values.music_volume * 100.0),
+                Row::Hdr => format!(
+                    "HDR: {}",
+                    if self.values.display.hdr { "On" } else { "Off" }
+                ),
+                Row::Music => format!("Music volume: {:.0}%", self.values.music_volume() * 100.0),
                 Row::Effects => {
-                    format!("Effects volume: {:.0}%", self.values.effects_volume * 100.0)
+                    format!(
+                        "Effects volume: {:.0}%",
+                        self.values.effects_volume() * 100.0
+                    )
                 }
                 Row::TickRate => format!("Simulation tick rate: {rate} Hz"),
             };

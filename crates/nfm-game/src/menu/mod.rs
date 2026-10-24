@@ -45,7 +45,7 @@ pub(crate) enum MenuSetup {
 impl Plugin for MenuPlugin {
     fn build(&self, app: &mut App) {
         let launch = app.world().resource::<crate::race::RacePlugin>();
-        let defaults = Defaults {
+        let mut defaults = Defaults {
             race: launch
                 .launch
                 .selection()
@@ -66,6 +66,7 @@ impl Plugin for MenuPlugin {
             app.insert_state(RacePhase::Menu);
         }
         settings::install(app, defaults.race.tick_hz);
+        defaults.race.tick_hz = app.world().resource::<settings::Values>().tick_hz;
         navigation::install(app);
         app.insert_resource(library::Library::new(defaults.assets.as_deref()));
         campaign::install(app);

@@ -502,7 +502,7 @@ mod tests {
         let LaunchMode::Offline { mut race } = config.launch else {
             panic!("offline selection");
         };
-        race.directory = config.local.assets;
+        race.directory = config.assets;
         let expected = race.load(PlayerCount::new(1).unwrap()).unwrap();
         let mut app = app(race);
         wait_for(&mut app, World::contains_resource::<Race>);
@@ -531,7 +531,7 @@ mod tests {
             "[race]\nstage='missing.txt'\ncars=[]\nbots=65535\n[client]\nconnect='{}'",
             socket.local_addr().unwrap()
         );
-        let nfm_config::GameConfig { launch, local, .. } =
+        let nfm_config::GameConfig { launch, assets, .. } =
             nfm_config::Config::parse_client(&source)
                 .unwrap()
                 .into_game()
@@ -542,19 +542,13 @@ mod tests {
         // The browser supplies this handoff only after a room commits its roster.
         let launch = LaunchMode::AuthoritativeJoin { server };
         let mut app = App::new();
-        app.add_plugins(ContentSourcesPlugin::for_launch(&launch, local.assets.clone()).unwrap())
+        app.add_plugins(ContentSourcesPlugin::for_launch(&launch, assets.clone()).unwrap())
             .add_plugins((
                 MinimalPlugins,
                 bevy::asset::AssetPlugin::default(),
                 bevy::input::InputPlugin,
             ))
-            .add_plugins((
-                ContentPlugin,
-                RacePlugin {
-                    launch,
-                    assets: local.assets,
-                },
-            ));
+            .add_plugins((ContentPlugin, RacePlugin { launch, assets }));
         app.finish();
         app.cleanup();
         app.update();

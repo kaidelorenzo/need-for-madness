@@ -333,10 +333,10 @@ fn levels(
     let Some(values) = values else {
         return;
     };
-    if music.volume.to_bits() == values.music_volume.to_bits() {
+    if music.volume.to_bits() == values.music_volume().to_bits() {
         return;
     }
-    music.volume = values.music_volume;
+    music.volume = values.music_volume();
     for (sink, mut settings) in &mut players {
         settings.volume = Volume::Linear(music.volume);
         if let Some(mut sink) = sink {

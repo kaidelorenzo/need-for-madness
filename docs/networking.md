@@ -598,11 +598,12 @@ that planned handoff protocol.
 
 ## Local persistence and received content
 
-Campaign progress is saved separately from the menu's two persisted defaults:
-HDR and simulation tick rate in `menu.toml`. That file is read and updated only
-for launches without a config; config launches remain isolated from it. Other
-settings, menu choices, paint and reconnect credentials are session-only. Old
-`settings.toml` and `rejoin.bin` files are ignored; explicit config files remain inputs.
+Campaign progress is saved separately from local preferences in `menu.toml`.
+Every graphical launch reads that settings file, including config launches.
+Display/audio/navigation preferences stay local; the saved tick rate is a default
+for future menu races. Explicit launch/room tick rates remain shared race rules.
+Menu choices, paint and reconnect credentials are session-only. Old `settings.toml`
+and `rejoin.bin` files are ignored; launch files remain read-only inputs.
 
 Received assets remain in the content-addressed cache. Each package includes a
 `hashes.toml` file listing verified per-file BLAKE3 hashes; reuse still validates

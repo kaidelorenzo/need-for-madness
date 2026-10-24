@@ -20,18 +20,25 @@ fn app_with_browser(
     initially_open: bool,
     browser: browse::Browser,
 ) -> App {
+    let preferences = nfm_config::Settings {
+        tick_hz: config.race.tick_hz,
+        ..default()
+    };
+    app_with_preferences(config, initially_open, browser, preferences)
+}
+fn app_with_preferences(
+    config: nfm_config::Config,
+    initially_open: bool,
+    browser: browse::Browser,
+    preferences: nfm_config::Settings,
+) -> App {
     let nfm_config::GameConfig {
         launch,
         player,
-        local,
+        assets,
     } = config.into_game().unwrap();
-    let preferences = settings::Values::new(
-        &local.display,
-        &local.music,
-        &local.effects,
-        launch.selection().map_or(120, |race| race.tick_hz),
-    );
-    let sources = ContentSourcesPlugin::for_launch(&launch, local.assets.clone()).unwrap();
+    let preferences = settings::Values::new(preferences);
+    let sources = ContentSourcesPlugin::for_launch(&launch, assets.clone()).unwrap();
     let mut app = App::new();
     app.insert_resource(browser).insert_resource(preferences);
     app.add_plugins(sources)
@@ -48,10 +55,7 @@ fn app_with_browser(
         .insert_resource(LocalPlayer(player))
         .add_plugins((
             ContentPlugin,
-            RacePlugin {
-                launch,
-                assets: local.assets,
-            },
+            RacePlugin { launch, assets },
             MenuPlugin { initially_open },
             crate::presentation::PresentationPlugin,
         ));
@@ -1918,9 +1922,6 @@ fn menu_defaults_use_advanced_opponents_unless_profiles_are_explicit() {
             r"
 [race]
 tick_hz = 21
-[client.display]
-hdr = false
-fullscreen = true
 ",
         )
         .unwrap();
@@ -3815,36 +3816,77 @@ fn settings_page_saves_hdr_and_rate_and_restores_them_before_menu_races() {
     let path = directory.path().join("menu.toml");
     let mut config = crate::default_game_config();
     config.race.tick_hz = 21;
-    let store = settings::Store::open(path.clone(), &mut config);
-    let mut app = app_with_config(config, true);
+    let (store, mut preferences) = settings::Store::open(path.clone());
+    preferences.tick_hz = 21;
+    let mut app = app_with_preferences(config, true, browse::Browser::default(), preferences);
     app.insert_resource(store);
     wait(&mut app, ready);
     activate(&mut app, Intent::Settings);
     activate(&mut app, Intent::Setting(settings::Row::Hdr, true));
     activate(&mut app, Intent::Setting(settings::Row::TickRate, true));
     activate(&mut app, Intent::Setting(settings::Row::Music, false));
-    assert!(!app.world().resource::<settings::Values>().hdr);
+    assert!(!app.world().resource::<settings::Values>().display.hdr);
     assert_eq!(app.world().resource::<Defaults>().race.tick_hz, 22);
     let text = std::fs::read_to_string(&path).unwrap();
     let saved: toml::Table = toml::from_str(&text).unwrap();
-    assert_eq!(saved.len(), 2);
-    assert_eq!(saved["hdr"].as_bool(), Some(false));
+    assert_eq!(saved["display"]["hdr"].as_bool(), Some(false));
     assert_eq!(saved["tick_hz"].as_integer(), Some(22));
     drop(app);
 
-    let mut fresh = crate::default_game_config();
-    let store = settings::Store::open(path, &mut fresh);
-    let mut app = app_with_config(fresh, true);
+    let fresh = crate::default_game_config();
+    let (store, preferences) = settings::Store::open(path);
+    let mut app = app_with_preferences(fresh, true, browse::Browser::default(), preferences);
     app.insert_resource(store);
-    assert!(!app.world().resource::<settings::Values>().hdr);
+    assert!(!app.world().resource::<settings::Values>().display.hdr);
     assert_eq!(app.world().resource::<settings::Values>().tick_hz, 22);
     assert_eq!(
-        app.world().resource::<settings::Values>().music_volume,
-        crate::default_game_config().client.music.volume
+        app.world().resource::<settings::Values>().music_volume(),
+        0.55
     );
     open_mode(&mut app);
     wait(&mut app, ready);
     start_race(&mut app);
     wait(&mut app, World::contains_resource::<Race>);
     assert_eq!(app.world().resource::<Race>().definition.tick_hz(), 22);
+}
+
+#[test]
+fn configured_races_use_shared_preferences_and_settings_edits_persist() {
+    use navigation::Intent;
+    let directory = tempfile::tempdir().unwrap();
+    let path = directory.path().join("menu.toml");
+    std::fs::write(
+        &path,
+        "tick_hz=144\n[display]\nhdr=false\n[music]\nvolume=0.25\nmain_menu='nfm1_cars'",
+    )
+    .unwrap();
+    let (store, preferences) = settings::Store::open(path.clone());
+    let mut config = crate::default_game_config();
+    config.race.tick_hz = 21;
+    let mut app = app_with_preferences(config, false, browse::Browser::default(), preferences);
+    app.insert_resource(store);
+    wait(&mut app, World::contains_resource::<Race>);
+    assert_eq!(app.world().resource::<Race>().definition.tick_hz(), 21);
+    assert!(!app.world().resource::<settings::Values>().display.hdr);
+    assert_eq!(
+        app.world().resource::<settings::Values>().music_volume(),
+        0.25
+    );
+    return_to_menu(&mut app);
+    assert_eq!(app.world().resource::<Defaults>().race.tick_hz, 144);
+    activate(&mut app, Intent::Settings);
+    activate(&mut app, Intent::Setting(settings::Row::Hdr, true));
+    activate(&mut app, Intent::Setting(settings::Row::Effects, false));
+    let (_, saved) = settings::Store::open(path);
+    assert!(saved.display.hdr);
+    assert_eq!(saved.tick_hz, 144);
+    assert_eq!(saved.music.main_menu, nfm_config::MenuTrack::Nfm1Cars);
+    assert_eq!(saved.music.volume, 0.25);
+    assert_eq!(saved.effects.volume, 0.65);
+    activate(&mut app, Intent::CloseSettings);
+    open_mode(&mut app);
+    wait(&mut app, ready);
+    start_race(&mut app);
+    wait(&mut app, World::contains_resource::<Race>);
+    assert_eq!(app.world().resource::<Race>().definition.tick_hz(), 144);
 }

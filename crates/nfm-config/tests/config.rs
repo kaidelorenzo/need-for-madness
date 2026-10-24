@@ -1,4 +1,4 @@
-use nfm_config::Config;
+use nfm_config::{Config, Settings};
 use nfm_content::{RaceOptions, RepairLimit};
 use nfm_net::config::Routing;
 use std::path::Path;
@@ -214,15 +214,6 @@ route = "direct"
 fn rejects_typos_ranges_and_conflicting_rosters() {
     for source in [
         "typo = true",
-        "[client.display]\ncamera_zoom = 1.0",
-        "[client.display]\nwidth = 0",
-        "[client.display]\nheight = 0",
-        "[client.display]\nfullscreen = 1",
-        "[client.display]\ncamera_view = 'cockpit'",
-        "[client.effects]\nvolume = -0.1",
-        "[client.effects]\nvolume = 1.1",
-        "[client.effects]\nvolume = nan",
-        "[client.effects]\nvolum = 0.5",
         "[race]\ntick_hz = 19",
         "[race]\ntick_hz = 241",
         "[race]\nlaps = 0",
@@ -349,11 +340,10 @@ fn composable_profiles_reject_unknown_and_invalid_settings() {
 
 #[test]
 fn music_is_local_configuration_with_validated_gain_and_stage_override() {
-    let config =
-        Config::parse("[client.music]\nenabled = false\nvolume = 0.25\nstage = 8").unwrap();
-    assert!(!config.client.music.enabled);
-    assert_eq!(config.client.music.stage, Some(8));
-    assert!((config.client.music.volume - 0.25).abs() < f32::EPSILON);
+    let config = Settings::parse("[music]\nenabled = false\nvolume = 0.25\nstage = 8").unwrap();
+    assert!(!config.music.enabled);
+    assert_eq!(config.music.stage, Some(8));
+    assert!((config.music.volume - 0.25).abs() < f32::EPSILON);
     for source in [
         "volume = -0.1",
         "volume = 1.1",
@@ -362,41 +352,39 @@ fn music_is_local_configuration_with_validated_gain_and_stage_override() {
         "stage = 33",
         "volum = 0.5",
     ] {
-        assert!(Config::parse(&format!("[client.music]\n{source}")).is_err());
+        assert!(Settings::parse(&format!("[music]\n{source}")).is_err());
     }
-    assert_eq!(config.race, RaceOptions::default());
 }
 
 #[test]
 fn sound_effects_are_local_configurable_presentation() {
-    let defaults = Config::parse("").unwrap();
-    let custom = Config::parse("[client.effects]\nenabled = false\nvolume = 0.25").unwrap();
-    assert!(defaults.client.effects.enabled);
-    assert!(!custom.client.effects.enabled);
-    assert_eq!(custom.client.effects.volume.to_bits(), 0.25_f32.to_bits());
-    assert_eq!(defaults.race, custom.race);
+    let defaults = Settings::parse("").unwrap();
+    let custom = Settings::parse("[effects]\nenabled = false\nvolume = 0.25").unwrap();
+    assert!(defaults.effects.enabled);
+    assert!(!custom.effects.enabled);
+    assert_eq!(custom.effects.volume.to_bits(), 0.25_f32.to_bits());
 }
 
 #[test]
 fn display_settings_accept_arbitrary_positive_window_sizes() {
-    let config = Config::parse(
-        "[client.display]\nwidth = 320\nheight = 200\nfullscreen = true\nhdr = false\ncamera_view = 'trackside'",
+    let config = Settings::parse(
+        "[display]\nwidth = 320\nheight = 200\nfullscreen = true\nhdr = false\ncamera_view = 'trackside'",
     )
     .unwrap();
-    assert_eq!(config.client.display.width, 320);
-    assert_eq!(config.client.display.height, 200);
-    assert!(config.client.display.fullscreen);
-    assert!(!config.client.display.hdr);
-    assert!(Config::parse("").unwrap().client.display.hdr);
-    assert!(Config::parse("").unwrap().client.display.fullscreen);
+    assert_eq!(config.display.width, 320);
+    assert_eq!(config.display.height, 200);
+    assert!(config.display.fullscreen);
+    assert!(!config.display.hdr);
+    assert!(Settings::parse("").unwrap().display.hdr);
+    assert!(Settings::parse("").unwrap().display.fullscreen);
     assert_eq!(
-        config.client.display.camera_view,
+        config.display.camera_view,
         nfm_config::CameraView::Trackside
     );
 }
 
 #[test]
-fn connected_clients_keep_local_preferences_but_ignore_local_race_choices() {
+fn connected_clients_keep_content_paths_but_ignore_local_race_choices() {
     let source = r#"
 [race]
 stage = "missing-local-track.txt"
@@ -407,10 +395,6 @@ seed = 123
 paint = [{primary = [255, 0, 0]}]
 [client]
 connect = "127.0.0.1:3456"
-[client.music]
-volume = 0.25
-[client.display]
-fullscreen = true
 "#;
     let host = Config::parse(source).unwrap();
     assert_eq!(host.race.bots, 2);
@@ -422,9 +406,7 @@ fullscreen = true
         nfm_config::LaunchMode::ServerBrowser { .. }
     ));
     assert!(game.launch.selection().is_none());
-    assert_eq!(game.local.assets, Some("local-assets".into()));
-    assert_eq!(game.local.music.volume, 0.25);
-    assert!(game.local.display.fullscreen);
+    assert_eq!(game.assets, Some("local-assets".into()));
     // Gameplay validation applies to host/offline settings, not ignored client selections.
     let stale = source.replace("bots = 2", "bots = 256");
     assert!(Config::parse(&stale).is_err());
@@ -447,7 +429,7 @@ fn normalized_launch_modes_own_only_the_settings_they_choose() {
             (LaunchMode::Offline { race }, 0) => {
                 assert_eq!(race.bots, 1);
                 assert_eq!(race.directory, None);
-                assert_eq!(game.local.assets, Some("local-assets".into()));
+                assert_eq!(game.assets, Some("local-assets".into()));
             }
             (LaunchMode::ServerBrowser { .. }, 1) | (LaunchMode::CasualJoin { .. }, 3) => {
                 assert!(game.launch.selection().is_none());
@@ -511,23 +493,21 @@ fn local_player_choices_apply_offline_and_remain_available_to_joiners() {
 #[test]
 fn menu_music_defaults_to_nfm2_selections_and_accepts_independent_overrides() {
     use nfm_config::MenuTrack;
-    let defaults = Config::parse("").unwrap();
-    assert_eq!(defaults.client.music.main_menu, MenuTrack::Interface);
-    assert_eq!(defaults.client.music.stage_selection, MenuTrack::Nfm2Stages);
-    assert_eq!(defaults.client.music.car_selection, MenuTrack::Nfm2Cars);
+    let defaults = Settings::parse("").unwrap();
+    assert_eq!(defaults.music.main_menu, MenuTrack::Interface);
+    assert_eq!(defaults.music.stage_selection, MenuTrack::Nfm2Stages);
+    assert_eq!(defaults.music.car_selection, MenuTrack::Nfm2Cars);
     let source = r#"
-[client.music]
+[music]
 main_menu = "nfm2_cars"
 stage_selection = "nfm1_stages"
 car_selection = "interface"
 "#;
-    let config = Config::parse(source).unwrap();
-    let game = config.into_game().unwrap();
-    assert_eq!(game.local.music.main_menu, MenuTrack::Nfm2Cars);
-    assert_eq!(game.local.music.stage_selection, MenuTrack::Nfm1Stages);
-    assert_eq!(game.local.music.car_selection, MenuTrack::Interface);
-    assert!(Config::parse(&source.replace("nfm1_stages", "nfm3_stages")).is_err());
-    assert!(Config::parse_client("[client]\nmenu = true").is_err());
+    let config = Settings::parse(source).unwrap();
+    assert_eq!(config.music.main_menu, MenuTrack::Nfm2Cars);
+    assert_eq!(config.music.stage_selection, MenuTrack::Nfm1Stages);
+    assert_eq!(config.music.car_selection, MenuTrack::Interface);
+    assert!(Settings::parse(&source.replace("nfm1_stages", "nfm3_stages")).is_err());
 }
 
 #[test]
@@ -651,5 +631,29 @@ fn regional_server_examples_validate_without_loading_secrets() {
         source.replace("secret_env = \"NFM_REGION_SECRET\"", "secret_env = \"\""),
     ] {
         assert!(Config::parse(&invalid).is_err());
+    }
+}
+
+#[test]
+fn launch_files_reject_preferences_and_settings_files_reject_race_data() {
+    for source in [
+        "[client]\nmenu = true",
+        "[client.display]\nhdr=false",
+        "[client.effects]\nvolume=0.5",
+        "[client.music]\nvolume=0.5",
+        "[client]\nnavigation='opponent'",
+    ] {
+        assert!(Config::parse_client(source).is_err(), "{source}");
+    }
+    for source in [
+        "[display]\nwidth=0",
+        "[display]\nheight=0",
+        "[display]\ncamera_zoom=1.0",
+        "tick_hz=19",
+        "tick_hz=241",
+        "[race]\nstage='1'",
+        "[player]\nnickname='x'",
+    ] {
+        assert!(Settings::parse(source).is_err(), "{source}");
     }
 }

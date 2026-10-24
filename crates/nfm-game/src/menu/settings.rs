@@ -8,41 +8,40 @@ use crate::race::{Race, RacePlugin};
 use bevy::{ecs::system::SystemParam, prelude::*};
 pub(crate) use storage::Store;
 
-#[derive(Resource, Clone, Debug, PartialEq)]
-pub(crate) struct Values {
-    pub fullscreen: bool,
-    pub hdr: bool,
-    pub music_volume: f32,
-    pub effects_volume: f32,
-    pub tick_hz: u32,
-}
+#[derive(Resource, Clone, Debug, PartialEq, Deref, DerefMut)]
+pub(crate) struct Values(pub nfm_config::Settings);
 impl Values {
-    pub fn new(
-        display: &nfm_config::Display,
-        music: &nfm_config::Music,
-        effects: &nfm_config::Effects,
-        tick_hz: u32,
-    ) -> Self {
-        Self {
-            fullscreen: display.fullscreen,
-            hdr: display.hdr,
-            music_volume: if music.enabled { music.volume } else { 0.0 },
-            effects_volume: if effects.enabled { effects.volume } else { 0.0 },
-            tick_hz,
+    pub fn new(settings: nfm_config::Settings) -> Self {
+        Self(settings)
+    }
+    pub fn music_volume(&self) -> f32 {
+        if self.music.enabled {
+            self.music.volume
+        } else {
+            0.0
+        }
+    }
+    pub fn effects_volume(&self) -> f32 {
+        if self.effects.enabled {
+            self.effects.volume
+        } else {
+            0.0
         }
     }
     fn adjust(&mut self, row: Row, next: bool) {
         let step = if next { 1.0 } else { -1.0 };
         match row {
-            Row::Fullscreen => self.fullscreen = !self.fullscreen,
-            Row::Hdr => self.hdr = !self.hdr,
+            Row::Fullscreen => self.display.fullscreen = !self.display.fullscreen,
+            Row::Hdr => self.display.hdr = !self.display.hdr,
             Row::Music => {
-                self.music_volume =
-                    ((self.music_volume * 20.0).round() + step).clamp(0.0, 20.0) / 20.0;
+                self.music.volume =
+                    ((self.music_volume() * 20.0).round() + step).clamp(0.0, 20.0) / 20.0;
+                self.music.enabled = true;
             }
             Row::Effects => {
-                self.effects_volume =
-                    ((self.effects_volume * 20.0).round() + step).clamp(0.0, 20.0) / 20.0;
+                self.effects.volume =
+                    ((self.effects_volume() * 20.0).round() + step).clamp(0.0, 20.0) / 20.0;
+                self.effects.enabled = true;
             }
             Row::TickRate => {
                 self.tick_hz = self
@@ -82,12 +81,10 @@ impl Panel {
 }
 pub(super) fn install(app: &mut App, tick_hz: u32) {
     if !app.world().contains_resource::<Values>() {
-        app.insert_resource(Values::new(
-            &nfm_config::Display::default(),
-            &nfm_config::Music::default(),
-            &nfm_config::Effects::default(),
+        app.insert_resource(Values::new(nfm_config::Settings {
             tick_hz,
-        ));
+            ..default()
+        }));
     }
     app.add_message::<Change>()
         .init_resource::<Panel>()
@@ -161,7 +158,7 @@ pub(super) fn input(
         if row == Row::TickRate {
             context.set_rate(updated.tick_hz);
         }
-        if *values != updated && matches!(row, Row::Hdr | Row::TickRate) {
+        if *values != updated {
             store.save(&updated);
         }
         values.set_if_neq(updated);

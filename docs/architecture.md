@@ -77,10 +77,11 @@ local.
 `main` uses `clap` to select a TOML file, normalizes it with
 `Config::into_game`, and composes plugins. `LaunchMode` is exactly one of offline,
 authoritative join, casual host or casual join. Only offline/host variants own a
-race selection. Joiners carry no placeholder selection. `GameConfig::player` owns local pre-race identity/car choices. `LocalPreferences`
-owns the asset directory, navigation, display and audio choices separately; normalization moves
-the local root out of the selected `RaceOptions`. Raw TOML is an application I/O
-format; simulation and transport never read config files.
+race selection. Joiners carry no placeholder selection. `GameConfig::player` owns
+pre-race identity/car choices; `GameConfig::assets` owns the launch content root,
+which normalization moves out of `RaceOptions`. Independent `Settings` supplies
+local navigation, display and audio choices for every launch. Raw TOML is an
+application I/O format; simulation and transport never read config files.
 
 `ContentSourcesPlugin` registers embedded and selected filesystem sources before
 Bevy's `AssetPlugin`. Joiners register only their local asset sources, without
@@ -729,14 +730,18 @@ or frame pacing is derived from these presentation preferences. Simulation-rate
 edits go through the solo launch defaults or the host lobby's validated settings
 API and are disabled during races and for guests.
 
-Main initializes local values from the launch config/defaults. Without a config,
-`menu::settings::Store` first loads only HDR and tick rate from the per-user
-`menu.toml`; their Settings buttons save changes atomically. Config launches
-never read or write this file, including after returning to the menu. Other
-settings, menu choices, paint and reconnect tickets stay in memory for this
-process only. Campaign progress is saved separately. Verified received-content
-caches are retained separately and do not become local catalog entries. Runtime
-settings never modify supplied launch files or campaign saves.
+`nfm-config::Settings` describes local display/audio/navigation preferences and
+the default tick rate for menu races, separately from the launch `Config` schema.
+`menu::settings::Values` wraps that one settings value for ECS use; no second
+serialized preference model or merge layer is maintained. Every graphical
+launch loads it from `menu.toml`, and Settings edits atomically save the same
+value. Launch files never contain or override presentation preferences. An explicit
+`race.tick_hz` remains part of that configured race's shared rules; returning to
+the menu uses the saved default for subsequent races.
+
+Menu selections, paint and reconnect tickets stay in memory. Campaign progress
+and verified content caches are separate; caches do not become local catalog
+entries. Settings edits never modify supplied launch files or campaign saves.
 
 `menu::network::Session` owns the reliable lobby while gameplay owns the UDP socket.
 The race menu requests a group return on the host; lobby polling coordinates that

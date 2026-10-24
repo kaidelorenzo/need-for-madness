@@ -614,10 +614,10 @@ fn levels(
     let Some(values) = values else {
         return;
     };
-    if sounds.volume.to_bits() == values.effects_volume.to_bits() {
+    if sounds.volume.to_bits() == values.effects_volume().to_bits() {
         return;
     }
-    sounds.volume = values.effects_volume;
+    sounds.volume = values.effects_volume();
     for (voice, mut settings, regular, spatial) in &mut voices {
         let gain = voice.map_or(1.0, |v| v.gain * if v.spatial { 0.25 } else { 1.0 });
         settings.volume = Volume::Linear(sounds.volume * gain);

@@ -2,10 +2,7 @@
 [client]
 connect = "127.0.0.1:3456"
 
-# Display and audio preferences stay local.
-# [client.display]
-# fullscreen = false # Override the default to launch in a window.
-# hdr = false # Faster LDR path; 4x MSAA and PBR remain enabled.
+# Display and audio preferences come from the per-user menu.toml settings file.
 
 # For preinstalled custom content or replacement assets only:
 # [race]

@@ -100,15 +100,21 @@ Dedicated rooms receive their initial rate from the server. Existing rooms retai
 their agreed rules. Physics remains independent of VSync.
 HDR here controls the rendering pipeline, rather than the monitor's HDR mode.
 
-NFM1/NFM2 campaign progress is saved in `progress.toml`. Launching without a
-config opens the menu and loads HDR and simulation tick rate from `menu.toml`
-in the same per-user data directory. Changing either setting saves those two
-values atomically. Fullscreen, audio, menu selections, paint and reconnect tickets
-remain session-only. A config-file launch starts its configured race and neither
-reads nor writes `menu.toml`, even if you later return to the menu. Supplied config
-files are never rewritten. Old `settings.toml` and `rejoin.bin` files are ignored.
-Downloaded custom content remains in the verified content cache,
-with a `hashes.toml` index per package, but is not added to the user's own catalog.
+Local preferences live in the per-user `menu.toml` settings file, beside
+`progress.toml`. Every launch loads it, including config-file launches. Settings
+page edits save display/audio preferences and the default menu tick rate atomically;
+F11 also saves fullscreen changes. Advanced preferences such as window size,
+initial camera/navigation modes and menu songs can be edited in that same file.
+See [Settings](docs/settings.md) for the format and locations.
+
+Launch configs describe races, players, content and connections; they cannot
+contain display, audio or navigation preferences. An explicit `race.tick_hz` is a
+rule for that configured race, separate from the saved default for menu races.
+Supplied launch files are never rewritten. Campaign progress remains separate;
+menu selections, paint and reconnect tickets remain session-only. Old
+`settings.toml` and `rejoin.bin` files are ignored. Downloaded custom content
+remains in the verified cache with a `hashes.toml` index per package, without
+being added to the user's own catalog.
 
 Car selection has independent Primary and Secondary paint controls. Each starts
 as **Original**. Enter any `#RRGGBB` color or adjust the RGB components; the car
@@ -435,7 +441,7 @@ output pass. It survives track changes and race startup. In undersized windows,
 its render layers hide world geometry while its UI pass shows the size warning.
 The scene retains 4x MSAA and native window resolution. Floating-point HDR
 lighting with Tony McMapface tonemapping is enabled by default; set
-`client.display.hdr = false` to use the faster LDR target while retaining PBR,
+`display.hdr = false` in `menu.toml` to use the faster LDR target while retaining PBR,
 shadows, fog, MSAA, and the same tone mapping (applied in material shaders instead of a separate
 HDR postprocess pass). This controls the internal render target independently
 of whether the monitor supports HDR output.
@@ -461,11 +467,11 @@ of two, allowing CPU and GPU work to overlap. Physics retains its
 independently configured tick rate. FreeSync/variable refresh depends on monitor,
 driver, and desktop support and settings.
 `F11` toggles borderless fullscreen on the current monitor at its desktop
-resolution. Initial fullscreen uses the primary monitor. Settings are local to
-each client:
+resolution and saves that preference. Initial fullscreen uses the primary monitor.
+Display preferences go in `menu.toml`, not in a race launch config:
 
 ```toml
-[client.display]
+[display]
 width = 1280
 height = 720
 fullscreen = true
@@ -534,7 +540,7 @@ controls remain available after finishing and while spectating.
 Camera input, mode, interpolation, orbit motion and impact shake are local
 presentation and use render elapsed time. They do not enter input packets,
 physics or rollback snapshots. Navigation, nameplates and spatial audio use the
-active race camera in all three views. `client.display.camera_view` selects the
+active race camera in all three views. `display.camera_view` in `menu.toml` selects the
 initial view; changes made with V persist across restarts for that process.
 
 The implementation takes functional guidance from Java
@@ -559,20 +565,20 @@ loading. Songs never overlap and mute is preserved. Press M to mute either.
 The matching original stage soundtrack plays automatically and loops independently
 of simulation and rollback. All 32 original MOD files are embedded unchanged;
 no reference checkout or external music downloads are needed at runtime.
-Practice and custom stages default to stage 1's music. Local settings can override it:
+Practice and custom stages default to stage 1's music. `menu.toml` can override it:
 
 ```toml
-[client.music]
+[music]
 enabled = true
 volume = 0.6 # Linear gain, 0..1.
 # stage = 8 # Original soundtrack override, 1..32.
 ```
 
-A race config can also set the menu music used if you return to the main menu
-after that race. Providing a config launches the configured race directly:
+The same `menu.toml` settings file selects music for each menu screen, for all
+launches:
 
 ```toml
-[client.music]
+[music]
 main_menu = "interface"
 stage_selection = "nfm2_stages"
 car_selection = "nfm2_cars"
@@ -598,7 +604,7 @@ sounds use confirmed state so rollback does not repeat them. This spatial mix is
 a modern addition: the Java engine controller plays the viewed car's engine.
 
 ```toml
-[client.effects]
+[effects]
 enabled = true
 volume = 0.7 # Linear gain, 0..1; independent of music.
 ```
