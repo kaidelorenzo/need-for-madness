@@ -13,7 +13,7 @@ mod race;
 fn main() -> Result<AppExit, Box<dyn std::error::Error>> {
     let args = cli::Arguments::parse();
     let no_config = args.config.is_none();
-    let config = args
+    let mut config = args
         .config
         .as_deref()
         .map(|path| {
@@ -22,7 +22,8 @@ fn main() -> Result<AppExit, Box<dyn std::error::Error>> {
         })
         .transpose()?
         .unwrap_or_else(default_game_config);
-    let show_menu = no_config || config.client.menu || config.client.connect.is_some();
+    let settings_store = menu::settings::Store::for_launch(no_config, &mut config);
+    let show_menu = no_config || config.client.connect.is_some();
     let nfm_config::GameConfig {
         launch,
         local,
@@ -30,9 +31,9 @@ fn main() -> Result<AppExit, Box<dyn std::error::Error>> {
     } = config.into_game()?;
     let nfm_config::LocalPreferences {
         assets,
-        mut music,
-        mut effects,
-        mut display,
+        music,
+        effects,
+        display,
         navigation,
     } = local;
     let preferences = menu::settings::Values::new(
@@ -41,10 +42,6 @@ fn main() -> Result<AppExit, Box<dyn std::error::Error>> {
         &effects,
         launch.selection().map_or(120, |r| r.tick_hz),
     );
-    display.fullscreen = preferences.fullscreen;
-    display.hdr = preferences.hdr;
-    music.volume = preferences.music_volume;
-    effects.volume = preferences.effects_volume;
     let soundtrack = audio::MusicPlugin::new(music);
     let sources = content::ContentSourcesPlugin::for_launch(&launch, assets.clone())?;
     let mut app = App::new();
@@ -67,6 +64,7 @@ fn main() -> Result<AppExit, Box<dyn std::error::Error>> {
         }),
         ..default()
     }))
+    .insert_resource(settings_store)
     .insert_resource(preferences)
     .insert_resource(race::LocalPlayer(player))
     .insert_resource(presentation::NavigationSettings::new(navigation))

@@ -469,7 +469,7 @@ impl Context<'_> {
                 Row::Effects => {
                     format!("Effects volume: {:.0}%", self.values.effects_volume * 100.0)
                 }
-                Row::TickRate => format!("Simulation: {rate} Hz"),
+                Row::TickRate => format!("Simulation tick rate: {rate} Hz"),
             };
             if matches!(row, Row::Fullscreen | Row::Hdr) {
                 specs.push(Spec::new(label, Intent::Setting(row, true)));

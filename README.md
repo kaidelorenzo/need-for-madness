@@ -100,11 +100,14 @@ Dedicated rooms receive their initial rate from the server. Existing rooms retai
 their agreed rules. Physics remains independent of VSync.
 HDR here controls the rendering pipeline, rather than the monitor's HDR mode.
 
-Only NFM1/NFM2 campaign progress is saved as player state (`progress.toml`).
-Menu selections, paint overrides, display/audio settings and reconnect tickets
-last for the current process only. Config files still set explicit launch defaults;
-they are never rewritten. Old `menu.toml`, `settings.toml` and `rejoin.bin` files
-are ignored. Downloaded custom content remains in the verified content cache,
+NFM1/NFM2 campaign progress is saved in `progress.toml`. Launching without a
+config opens the menu and loads HDR and simulation tick rate from `menu.toml`
+in the same per-user data directory. Changing either setting saves those two
+values atomically. Fullscreen, audio, menu selections, paint and reconnect tickets
+remain session-only. A config-file launch starts its configured race and neither
+reads nor writes `menu.toml`, even if you later return to the menu. Supplied config
+files are never rewritten. Old `settings.toml` and `rejoin.bin` files are ignored.
+Downloaded custom content remains in the verified content cache,
 with a `hashes.toml` index per package, but is not added to the user's own catalog.
 
 Car selection has independent Primary and Secondary paint controls. Each starts
@@ -194,9 +197,10 @@ driving views restore them. Previews follow system scaling and the minimum-windo
 size policy without advancing physics. Car assets are prefetched while browsing.
 
 Single-player menu races use one human and six randomly selected, distinct AI
-cars with their original colors. The no-config launch runs at 120 Hz; a config
-with `client.menu = true` retains its chosen `race.tick_hz`. Both menu paths use
-a random mix of advanced racers and aggressive wasters when `race.ai` is omitted.
+cars with their original colors. The no-config menu defaults to 120 Hz until
+changed in Settings. Config-file launches use their explicit `race.tick_hz`.
+Menu races use a random mix of advanced racers and aggressive wasters when
+`race.ai` is omitted.
 With two or more bots, both roles are present. Explicit profiles still override
 that choice. Both roles share repair seeking, full-throttle
 driving, bend anticipation, traffic planning,
@@ -564,13 +568,10 @@ volume = 0.6 # Linear gain, 0..1.
 # stage = 8 # Original soundtrack override, 1..32.
 ```
 
-To customize the menu music, save a config like this and pass its path to the game.
-`client.menu = true` opens the menu instead of immediately launching a race:
+A race config can also set the menu music used if you return to the main menu
+after that race. Providing a config launches the configured race directly:
 
 ```toml
-[client]
-menu = true
-
 [client.music]
 main_menu = "interface"
 stage_selection = "nfm2_stages"
@@ -580,8 +581,7 @@ car_selection = "nfm2_cars"
 Each screen accepts any of `nfm2_menu`, `nfm2_stages`, `nfm2_cars`,
 `nfm1_stages`, `nfm1_cars`, or `interface` (the multiplayer theme).
 Omitted selections use the defaults above. These are local preferences, independent of the
-host's multiplayer settings. `client.menu` cannot be combined with a configured
-network session; choose that session in the menu instead.
+host's multiplayer settings. Launch without a config to open the main menu.
 
 Music is decoded by `xmrs`/`xmrsplayer` and played through Bevy audio. It uses
 native tracker timing and stereo mixing rather than reproducing Java's custom

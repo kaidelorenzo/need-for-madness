@@ -25,9 +25,15 @@ fn app_with_browser(
         player,
         local,
     } = config.into_game().unwrap();
+    let preferences = settings::Values::new(
+        &local.display,
+        &local.music,
+        &local.effects,
+        launch.selection().map_or(120, |race| race.tick_hz),
+    );
     let sources = ContentSourcesPlugin::for_launch(&launch, local.assets.clone()).unwrap();
     let mut app = App::new();
-    app.insert_resource(browser);
+    app.insert_resource(browser).insert_resource(preferences);
     app.add_plugins(sources)
         .add_plugins((
             MinimalPlugins,
@@ -1901,7 +1907,7 @@ fn default_race_has_mixed_ai_and_pauses_offline_until_resumed() {
 }
 
 #[test]
-fn configured_menu_uses_advanced_opponents_unless_profiles_are_explicit() {
+fn menu_defaults_use_advanced_opponents_unless_profiles_are_explicit() {
     use nfm_sim::ai::config::Profile;
     for profile in [
         None,
@@ -1910,8 +1916,6 @@ fn configured_menu_uses_advanced_opponents_unless_profiles_are_explicit() {
     ] {
         let mut config = nfm_config::Config::parse(
             r"
-[client]
-menu = true
 [race]
 tick_hz = 21
 [client.display]
@@ -3613,18 +3617,16 @@ fn independent_hex_paint_controls_preview_and_restore_originals() {
 }
 
 #[test]
-fn fresh_sessions_do_not_restore_menu_paint_or_preferences() {
+fn fresh_sessions_do_not_restore_menu_paint_or_rejoin_tickets() {
     let mut first = home_app();
     open_mode(&mut first);
     wait(&mut first, ready);
     action(&mut first, Action::Confirm);
     change_paint(&mut first);
-    first.world_mut().resource_mut::<settings::Values>().hdr = false;
     assert!(first.world().resource::<Selection>().paint.is_some());
     drop(first);
     let second = home_app();
     assert_eq!(second.world().resource::<Selection>().paint, None);
-    assert!(second.world().resource::<settings::Values>().hdr);
     assert!(
         second
             .world()
@@ -3804,4 +3806,45 @@ fn lobby_preview_shares_painted_grid_and_keeps_the_guest_position_at_launch() {
     );
     assert_eq!(car_count(&mut host), 2);
     assert_eq!(car_count(&mut guest), 2);
+}
+
+#[test]
+fn settings_page_saves_hdr_and_rate_and_restores_them_before_menu_races() {
+    use navigation::Intent;
+    let directory = tempfile::tempdir().unwrap();
+    let path = directory.path().join("menu.toml");
+    let mut config = crate::default_game_config();
+    config.race.tick_hz = 21;
+    let store = settings::Store::open(path.clone(), &mut config);
+    let mut app = app_with_config(config, true);
+    app.insert_resource(store);
+    wait(&mut app, ready);
+    activate(&mut app, Intent::Settings);
+    activate(&mut app, Intent::Setting(settings::Row::Hdr, true));
+    activate(&mut app, Intent::Setting(settings::Row::TickRate, true));
+    activate(&mut app, Intent::Setting(settings::Row::Music, false));
+    assert!(!app.world().resource::<settings::Values>().hdr);
+    assert_eq!(app.world().resource::<Defaults>().race.tick_hz, 22);
+    let text = std::fs::read_to_string(&path).unwrap();
+    let saved: toml::Table = toml::from_str(&text).unwrap();
+    assert_eq!(saved.len(), 2);
+    assert_eq!(saved["hdr"].as_bool(), Some(false));
+    assert_eq!(saved["tick_hz"].as_integer(), Some(22));
+    drop(app);
+
+    let mut fresh = crate::default_game_config();
+    let store = settings::Store::open(path, &mut fresh);
+    let mut app = app_with_config(fresh, true);
+    app.insert_resource(store);
+    assert!(!app.world().resource::<settings::Values>().hdr);
+    assert_eq!(app.world().resource::<settings::Values>().tick_hz, 22);
+    assert_eq!(
+        app.world().resource::<settings::Values>().music_volume,
+        crate::default_game_config().client.music.volume
+    );
+    open_mode(&mut app);
+    wait(&mut app, ready);
+    start_race(&mut app);
+    wait(&mut app, World::contains_resource::<Race>);
+    assert_eq!(app.world().resource::<Race>().definition.tick_hz(), 22);
 }

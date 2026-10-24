@@ -5,7 +5,7 @@ use clap::Parser;
     about = "Play Need for Madness; optionally launch a configured race"
 )]
 pub(super) struct Arguments {
-    /// Optional configuration file; omit for the menu, or set client.menu = true. Content paths are relative to it.
+    /// Optional race configuration file; omit for the menu. Content paths are relative to it.
     #[arg(value_name = "CONFIG")]
     pub(super) config: Option<std::path::PathBuf>,
 }

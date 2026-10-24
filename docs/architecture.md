@@ -729,12 +729,14 @@ or frame pacing is derived from these presentation preferences. Simulation-rate
 edits go through the solo launch defaults or the host lobby's validated settings
 API and are disabled during races and for guests.
 
-Main initializes local values from the launch config/defaults. Runtime settings,
-menu choices, paint and reconnect tickets stay in memory for this process only;
-there is no preference-file reader/writer. Only campaign progress is automatically
-saved as player state. Verified received-content caches are retained separately
-and do not become local catalog entries. Runtime settings never modify supplied
-launch files or campaign saves.
+Main initializes local values from the launch config/defaults. Without a config,
+`menu::settings::Store` first loads only HDR and tick rate from the per-user
+`menu.toml`; their Settings buttons save changes atomically. Config launches
+never read or write this file, including after returning to the menu. Other
+settings, menu choices, paint and reconnect tickets stay in memory for this
+process only. Campaign progress is saved separately. Verified received-content
+caches are retained separately and do not become local catalog entries. Runtime
+settings never modify supplied launch files or campaign saves.
 
 `menu::network::Session` owns the reliable lobby while gameplay owns the UDP socket.
 The race menu requests a group return on the host; lobby polling coordinates that

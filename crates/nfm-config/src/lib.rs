@@ -30,8 +30,6 @@ pub struct Config {
 #[derive(Debug, Default, Deserialize)]
 #[serde(default, deny_unknown_fields)]
 pub struct Client {
-    /// Open the interactive menu even when a config file was provided.
-    pub menu: bool,
     pub connect: Option<SocketAddr>,
     pub casual: Option<nfm_net::config::Casual>,
     pub players: Option<PlayerCount>,
@@ -325,11 +323,6 @@ impl Config {
         Ok(())
     }
     fn validate_connection(&self) -> Result<(), Error> {
-        if self.client.menu && (self.client.connect.is_some() || self.client.casual.is_some()) {
-            return Err(Error::Invalid(
-                "client.menu cannot be combined with a configured network session",
-            ));
-        }
         if self.client.connect.is_some() && self.client.players.is_some() {
             return Err(Error::Invalid(
                 "client.players is offline only; online rosters are negotiated",

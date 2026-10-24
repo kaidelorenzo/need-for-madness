@@ -598,9 +598,11 @@ that planned handoff protocol.
 
 ## Local persistence and received content
 
-Campaign progress is the only automatically persisted player state. Menu choices,
-paint, settings and reconnect credentials are session-only. Old preference and
-reconnect files are not loaded or updated; explicit user config files remain inputs.
+Campaign progress is saved separately from the menu's two persisted defaults:
+HDR and simulation tick rate in `menu.toml`. That file is read and updated only
+for launches without a config; config launches remain isolated from it. Other
+settings, menu choices, paint and reconnect credentials are session-only. Old
+`settings.toml` and `rejoin.bin` files are ignored; explicit config files remain inputs.
 
 Received assets remain in the content-addressed cache. Each package includes a
 `hashes.toml` file listing verified per-file BLAKE3 hashes; reuse still validates

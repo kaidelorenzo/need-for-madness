@@ -1,4 +1,4 @@
-use super::{Panel, Values};
+use super::{Panel, Store, Values};
 use bevy::{
     camera::Hdr,
     prelude::*,
@@ -55,6 +55,7 @@ pub(super) fn spawn(mut commands: Commands) {
 }
 pub(super) fn update(
     panel: Res<Panel>,
+    store: Res<Store>,
     mut roots: Query<&mut Visibility, With<Root>>,
     mut status: Query<&mut Text, With<Status>>,
 ) {
@@ -69,9 +70,15 @@ pub(super) fn update(
         return;
     }
     for mut status in &mut status {
-        status.set_if_neq(Text::new(
-            "Settings last for this session. Config files set launch defaults.",
-        ));
+        let message = if let Some(error) = &store.error {
+            format!("Menu settings could not be saved or loaded: {error}")
+        } else if store.persistent() {
+            "HDR and simulation rate are saved in menu.toml. Other settings last for this session."
+                .into()
+        } else {
+            "Settings last for this session. Config launches do not read or write menu.toml.".into()
+        };
+        status.set_if_neq(Text::new(message));
     }
 }
 pub(super) fn apply(

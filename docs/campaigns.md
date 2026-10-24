@@ -70,7 +70,8 @@ appears in NFM2, and the NFM2 category includes the extra multiplayer tracks.
 Campaigns retain their own stage lists and car unlock restrictions.
 
 Categories, track, car and paint choices are remembered only within the current
-process. Only campaign progress is saved in `progress.toml`; menu preferences,
+process. Campaign progress is saved in `progress.toml`; HDR and tick rate use a separate
+`menu.toml` for no-config launches. Other menu preferences,
 settings and reconnect tickets are not loaded or saved. A fresh launch starts
 from its config/defaults. An empty category shows a message and cannot start the
 previous selection. Received custom content remains cached with verified hashes,

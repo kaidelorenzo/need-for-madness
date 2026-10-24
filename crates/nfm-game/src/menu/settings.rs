@@ -1,10 +1,12 @@
 //! Local preferences and a modal keyboard/controller settings page. Race rules
 //! change only in the menu; the lobby host distributes them with the next race.
 #![allow(clippy::needless_pass_by_value)]
+mod storage;
 mod view;
 use super::Defaults;
 use crate::race::{Race, RacePlugin};
 use bevy::{ecs::system::SystemParam, prelude::*};
+pub(crate) use storage::Store;
 
 #[derive(Resource, Clone, Debug, PartialEq)]
 pub(crate) struct Values {
@@ -89,6 +91,7 @@ pub(super) fn install(app: &mut App, tick_hz: u32) {
     }
     app.add_message::<Change>()
         .init_resource::<Panel>()
+        .init_resource::<Store>()
         .add_systems(Startup, view::spawn)
         .add_systems(
             Update,
@@ -136,6 +139,7 @@ pub(super) fn input(
     mut panel: ResMut<Panel>,
     mut values: ResMut<Values>,
     mut context: Context,
+    mut store: ResMut<Store>,
 ) {
     if !panel.open {
         changes.clear();
@@ -156,6 +160,9 @@ pub(super) fn input(
         updated.adjust(row, next);
         if row == Row::TickRate {
             context.set_rate(updated.tick_hz);
+        }
+        if *values != updated && matches!(row, Row::Hdr | Row::TickRate) {
+            store.save(&updated);
         }
         values.set_if_neq(updated);
     }

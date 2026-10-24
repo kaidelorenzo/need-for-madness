@@ -1,11 +1,11 @@
 # Race launch examples
 
 These are optional TOML launch configurations, not application internals or a
-second configuration layer. A launch with no arguments uses built-in defaults
-and does not read any configuration file. The game opens the single-player menu;
-passing a preset skips that menu and starts its race directly unless
-`[client] menu = true` is set (useful for local music/display preferences). Copy a preset outside the checkout for
-personal settings, or use a preset directly.
+second configuration layer. A launch with no arguments opens the main menu,
+using built-in defaults plus HDR/tick-rate preferences from the per-user
+`menu.toml` save. Passing a race preset starts its race directly and ignores that
+save. Server-directory presets open the server's room list. Copy a preset outside
+the checkout for personal settings, or use a preset directly.
 Pass one file to the game or server to choose a preset:
 
 ```sh
