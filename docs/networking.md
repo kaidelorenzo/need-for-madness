@@ -69,7 +69,7 @@ does not replace it. Between races, the current P2P owner may use the lobby’s
 Simulation +/- buttons to adjust the room rate by 1 Hz within 20–240 Hz. This invalidates readiness and
 requires fresh agreement. All members see the shared rate in the room summary;
 other players have no rate controls. These room edits do not change the owner’s
-saved local preferences.
+session-local preferences.
 
 Regional room transfers preserve the agreed rate. A destination configured with a
 different rate rejects the import, so provision the same rate on instances that
@@ -283,7 +283,7 @@ reconnect can also replace its own stale TCP channel before timeout. Other
 credentials and role changes are rejected. Returning drivers receive a new UDP
 endpoint and must ready up again; a running driver cannot resume a lost simulation.
 Spectators can reconnect while racing. A deliberate Leave releases the identity
-rather than creating a reservation. The client persists its last ticket locally;
+rather than creating a reservation. The client keeps its last ticket in memory for this process;
 server rooms with no connected drivers expire once their reservations expire.
 A crashed listener cannot resume its lost simulation; surviving casual peers elect
 a replacement as described above.
@@ -595,3 +595,17 @@ the same simulation suite can be run on each target platform.
 Regional discovery and planned dedicated-room migration are described in
 [regional servers](regions.md). Dedicated process crash failover remains outside
 that planned handoff protocol.
+
+## Local persistence and received content
+
+Campaign progress is the only automatically persisted player state. Menu choices,
+paint, settings and reconnect credentials are session-only. Old preference and
+reconnect files are not loaded or updated; explicit user config files remain inputs.
+
+Received assets remain in the content-addressed cache. Each package includes a
+`hashes.toml` file listing verified per-file BLAKE3 hashes; reuse still validates
+actual bytes. Cache directories are not scanned as the local custom catalog.
+Shared content is exposed for its active room and removed from browsing when
+leaving that room. Files explicitly installed in the user's custom directory
+remain available normally. Campaign progress and user-authored assets are never
+removed by this cleanup.

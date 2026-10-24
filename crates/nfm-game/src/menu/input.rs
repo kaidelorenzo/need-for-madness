@@ -59,7 +59,7 @@ pub(super) fn read(
         Res<Campaigns>,
         Res<crate::race::RaceUi>,
     ),
-    mut network: Option<ResMut<NetworkMenu>>,
+    (mut network, mut paint): (Option<ResMut<NetworkMenu>>, ResMut<super::paint::Editor>),
     mut widgets: (Query<(Entity, &Control, &TabIndex)>, DirectionalNavigation),
     mut writers: (MessageWriter<Action>, MessageWriter<Press>),
     mut events: MessageReader<KeyboardInput>,
@@ -93,34 +93,13 @@ pub(super) fn read(
         .filter(|event| event.state == ButtonState::Pressed)
     {
         if editing && let Some(network) = network.as_deref_mut() {
-            let value = if page.as_deref() == Some(&Page::Address) {
-                &mut network.address
-            } else if page.as_deref() == Some(&Page::RoomKey) {
-                &mut network.room_key
-            } else {
-                &mut network.nickname
-            };
-            if event.key_code == KeyCode::Backspace {
-                value.pop();
-            } else if !devices.keys.any_pressed([
-                KeyCode::ControlLeft,
-                KeyCode::ControlRight,
-                KeyCode::SuperLeft,
-                KeyCode::SuperRight,
-            ]) && let Some(text) = &event.text
-            {
-                let limit = if page.as_deref() == Some(&Page::Nickname) {
-                    24
-                } else {
-                    128
-                };
-                for c in text.chars().filter(|c| !c.is_control()) {
-                    if value.chars().count() < limit {
-                        value.push(c);
-                    }
-                }
-            }
-            network.error = None;
+            edit_text(
+                event,
+                page.as_deref().copied(),
+                &devices.keys,
+                network,
+                &mut paint,
+            );
         }
         if !event.repeat {
             match event.key_code {
@@ -163,8 +142,51 @@ pub(super) fn read(
         || pad.just_pressed(GamepadButton::South))
         && let Some(entity) = widgets.1.focus.get()
     {
-        writers.1.write(Press(entity));
+        if editing && page.as_deref() == Some(&Page::Paint) {
+            writers.0.write(Action::Confirm);
+        } else {
+            writers.1.write(Press(entity));
+        }
     }
+}
+fn edit_text(
+    event: &KeyboardInput,
+    page: Option<Page>,
+    keys: &ButtonInput<KeyCode>,
+    network: &mut NetworkMenu,
+    paint: &mut super::paint::Editor,
+) {
+    let shortcut = keys.any_pressed([
+        KeyCode::ControlLeft,
+        KeyCode::ControlRight,
+        KeyCode::SuperLeft,
+        KeyCode::SuperRight,
+    ]);
+    if page == Some(Page::Paint)
+        && paint.replace_on_input
+        && !shortcut
+        && (event.key_code == KeyCode::Backspace
+            || event
+                .text
+                .as_ref()
+                .is_some_and(|text| text.chars().any(|c| !c.is_control())))
+    {
+        paint.hex.clear();
+        paint.replace_on_input = false;
+    }
+    let (value, limit) = match page {
+        Some(Page::Paint) => (&mut paint.hex, 7),
+        Some(Page::Address) => (&mut network.address, 128),
+        Some(Page::RoomKey) => (&mut network.room_key, 128),
+        _ => (&mut network.nickname, 24),
+    };
+    if event.key_code == KeyCode::Backspace {
+        value.pop();
+    } else if !shortcut && let Some(text) = &event.text {
+        let remaining = limit - value.chars().count().min(limit);
+        value.extend(text.chars().filter(|c| !c.is_control()).take(remaining));
+    }
+    network.error = None;
 }
 fn focus_endpoints(controls: &Query<(Entity, &Control, &TabIndex)>) -> [Option<Entity>; 2] {
     let enabled = || controls.iter().filter(|(_, control, _)| control.enabled);
@@ -239,6 +261,7 @@ pub(super) fn paste(
     controls: Query<&Control>,
     mut network: Option<ResMut<NetworkMenu>>,
     mut clipboard: ResMut<bevy::clipboard::Clipboard>,
+    mut paint: ResMut<super::paint::Editor>,
 ) {
     if !keys.just_pressed(KeyCode::KeyV)
         || !keys.any_pressed([
@@ -257,16 +280,22 @@ pub(super) fn paste(
     let (Some(page), Some(network)) = (page, network.as_deref_mut()) else {
         return;
     };
+    let Some(Ok(text)) = clipboard.fetch_text().poll_result() else {
+        return;
+    };
+    if *page == Page::Paint && paint.replace_on_input {
+        paint.hex.clear();
+        paint.replace_on_input = false;
+    }
     let (value, limit) = match *page {
         Page::Address => (&mut network.address, 128),
         Page::RoomKey => (&mut network.room_key, 128),
         Page::Nickname => (&mut network.nickname, 24),
+        Page::Paint => (&mut paint.hex, 7),
         _ => return,
     };
-    if let Some(Ok(text)) = clipboard.fetch_text().poll_result() {
-        let remaining = limit - value.chars().count().min(limit);
-        value.extend(text.chars().filter(|c| !c.is_control()).take(remaining));
-    }
+    let remaining = limit - value.chars().count().min(limit);
+    value.extend(text.chars().filter(|c| !c.is_control()).take(remaining));
 }
 
 fn move_focus(

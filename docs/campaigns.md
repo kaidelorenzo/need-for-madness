@@ -69,15 +69,13 @@ Space, bottom face button or a mouse click activates a button. The NFM1 final pa
 appears in NFM2, and the NFM2 category includes the extra multiplayer tracks.
 Campaigns retain their own stage lists and car unlock restrictions.
 
-Each category remembers its last selected item. The active categories, track,
-car and paint are saved locally in `menu.toml` alongside `progress.toml` in the
-platform's application-data directory (normally
-`~/.local/share/need-for-madness/` on Linux). Saves use content keys rather than
-list positions, so adding files does not shift a remembered selection. Missing
-custom files fall back to an available built-in selection. An empty category
-shows a message and cannot start the previous selection. Saves are debounced
-while browsing and flushed when starting a race or quitting the menu. Deleting
-`menu.toml` resets preferences without changing campaign progress.
+Categories, track, car and paint choices are remembered only within the current
+process. Only campaign progress is saved in `progress.toml`; menu preferences,
+settings and reconnect tickets are not loaded or saved. A fresh launch starts
+from its config/defaults. An empty category shows a message and cannot start the
+previous selection. Received custom content remains cached with verified hashes,
+but appears in browsing only for its room or when installed in the user's own
+custom-content directory.
 
 Original race presets selected with the Race preset button remain available. Switching to an
 incompatible track category clears the preset so custom courses can use the

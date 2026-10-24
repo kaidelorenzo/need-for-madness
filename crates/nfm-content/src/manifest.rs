@@ -176,6 +176,21 @@ impl Manifest {
             }
             crate::user_data::atomic_write(&path, &source.bytes(key)?)?;
         }
+        let hashes: std::collections::BTreeMap<_, _> = self
+            .sources
+            .iter()
+            .map(|(key, source)| (key.as_str(), source.hash.as_str()))
+            .chain(
+                self.audio
+                    .iter()
+                    .map(|(key, source)| (key.as_str(), source.hash.as_str())),
+            )
+            .collect();
+        let index = toml::to_string(&hashes)?;
+        let path = root.join("hashes.toml");
+        if !std::fs::read_to_string(&path).is_ok_and(|text| text == index) {
+            crate::user_data::atomic_write(&path, index.as_bytes())?;
+        }
         let mut options = self.race.clone();
         options.directory = Some(root);
         Ok(options)

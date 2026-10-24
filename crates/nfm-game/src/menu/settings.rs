@@ -1,15 +1,12 @@
 //! Local preferences and a modal keyboard/controller settings page. Race rules
 //! change only in the menu; the lobby host distributes them with the next race.
 #![allow(clippy::needless_pass_by_value)]
-mod storage;
 mod view;
 use super::Defaults;
 use crate::race::{Race, RacePlugin};
 use bevy::{ecs::system::SystemParam, prelude::*};
-pub(crate) use storage::Store;
 
-#[derive(Resource, Clone, Debug, PartialEq, serde::Serialize, serde::Deserialize)]
-#[serde(deny_unknown_fields)]
+#[derive(Resource, Clone, Debug, PartialEq)]
 pub(crate) struct Values {
     pub fullscreen: bool,
     pub hdr: bool,
@@ -31,12 +28,6 @@ impl Values {
             effects_volume: if effects.enabled { effects.volume } else { 0.0 },
             tick_hz,
         }
-    }
-    fn valid(&self) -> bool {
-        [self.music_volume, self.effects_volume]
-            .into_iter()
-            .all(|v| v.is_finite() && (0.0..=1.0).contains(&v))
-            && (20..=240).contains(&self.tick_hz)
     }
     fn adjust(&mut self, row: Row, next: bool) {
         let step = if next { 1.0 } else { -1.0 };
@@ -96,10 +87,6 @@ pub(super) fn install(app: &mut App, tick_hz: u32) {
             tick_hz,
         ));
     }
-    let snapshot = app.world().resource::<Values>().clone();
-    if !app.world().contains_resource::<Store>() {
-        app.insert_resource(Store::memory(snapshot));
-    }
     app.add_message::<Change>()
         .init_resource::<Panel>()
         .add_systems(Startup, view::spawn)
@@ -110,7 +97,6 @@ pub(super) fn install(app: &mut App, tick_hz: u32) {
                     .after(super::actions::apply)
                     .after(crate::race::handle_controls),
                 view::update,
-                storage::save,
             )
                 .chain(),
         )

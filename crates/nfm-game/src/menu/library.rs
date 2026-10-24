@@ -210,6 +210,27 @@ impl Library {
         };
         Ok((player, source))
     }
+    /// Return to the user's own catalog when leaving a room. Downloaded assets
+    /// remain cached on disk, but do not become local browsing choices.
+    pub fn discard_received(&mut self, selection: &mut Selection) {
+        let stage = self
+            .stages
+            .get(selection.stage)
+            .map(|entry| entry.key.clone());
+        let car = self.cars.get(selection.car).map(|entry| entry.key.clone());
+        let local = Self::new(Some(&self.root));
+        selection.stage = local
+            .stages
+            .iter()
+            .position(|entry| Some(&entry.key) == stage.as_ref())
+            .unwrap_or(0);
+        selection.car = local
+            .cars
+            .iter()
+            .position(|entry| Some(&entry.key) == car.as_ref())
+            .unwrap_or(0);
+        *self = local;
+    }
     pub fn install_received(
         &mut self,
         options: &nfm_content::RaceOptions,

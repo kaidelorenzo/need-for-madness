@@ -13,7 +13,7 @@ fn launch_app(initially_open: bool) -> App {
     app_with_config(crate::default_game_config(), initially_open)
 }
 fn app_with_config(config: nfm_config::Config, initially_open: bool) -> App {
-    app_with_browser(config, initially_open, browse::Browser::memory())
+    app_with_browser(config, initially_open, browse::Browser::default())
 }
 fn app_with_browser(
     config: nfm_config::Config,
@@ -86,6 +86,12 @@ fn start_race(app: &mut App) {
     }
     action(app, Action::Confirm);
 }
+fn change_paint(app: &mut App) {
+    wait(app, ready);
+    action(app, Action::Paint(paint::Channel::Primary));
+    app.world_mut().resource_mut::<paint::Editor>().hex = "#DC372D".into();
+    action(app, Action::Confirm);
+}
 fn ready_player(app: &mut App) {
     if *app.world().resource::<Page>() == Page::Lobby {
         action(app, Action::Confirm);
@@ -117,7 +123,7 @@ fn assert_view(app: &App, camera: Entity, expected: Transform) {
 #[test]
 fn track_bounds_and_car_wrapping_launch_with_six_distinct_original_color_opponents() {
     let mut selection = Selection::default();
-    browse::Browser::memory().cycle(
+    browse::Browser::default().cycle(
         &mut selection,
         Page::Tracks,
         false,
@@ -127,7 +133,7 @@ fn track_bounds_and_car_wrapping_launch_with_six_distinct_original_color_opponen
     );
     assert_eq!(selection.stage, 0);
     selection.stage = 26;
-    browse::Browser::memory().cycle(
+    browse::Browser::default().cycle(
         &mut selection,
         Page::Tracks,
         true,
@@ -136,7 +142,7 @@ fn track_bounds_and_car_wrapping_launch_with_six_distinct_original_color_opponen
         network::Choice::Freeplay,
     );
     assert_eq!(selection.stage, 26);
-    browse::Browser::memory().cycle(
+    browse::Browser::default().cycle(
         &mut selection,
         Page::Cars,
         false,
@@ -1032,7 +1038,7 @@ fn server_menu_browses_creates_and_joins_independent_rooms() {
     action(&mut second, Action::Confirm);
     wait(&mut second, ready);
     action(&mut second, Action::Next);
-    action(&mut second, Action::Paint);
+    change_paint(&mut second);
     action(&mut second, Action::Back);
     action(&mut other, Action::Next);
     server_wait(
@@ -1340,7 +1346,7 @@ fn interactive_lobbies_share_content_and_return_in_both_modes() {
                 Action::Next
             },
         );
-        action(&mut guest, Action::Paint);
+        change_paint(&mut guest);
         action(&mut guest, Action::Back);
         // Wait for the host to observe the selection before explicit readiness.
         loop {
@@ -1544,7 +1550,7 @@ fn car_identity_editor_returns_to_the_car_and_applies_to_single_player() {
         .nickname = "Shark".into();
     action(&mut app, Action::Confirm);
     assert_eq!(*app.world().resource::<Page>(), Page::Cars);
-    action(&mut app, Action::Paint);
+    change_paint(&mut app);
     wait(&mut app, ready);
     settings_key(&mut app, KeyCode::Enter);
     assert_eq!(*app.world().resource::<Page>(), Page::Starting);
@@ -1636,9 +1642,17 @@ fn car_and_paint_changes_keep_the_stage_visible_and_preserve_camera_settings() {
     app.world_mut()
         .entity_mut(camera)
         .insert(Projection::Perspective(projection));
-    for change in [Action::Next, Action::Paint, Action::Previous] {
+    for change in [
+        Action::Next,
+        Action::Paint(paint::Channel::Primary),
+        Action::Previous,
+    ] {
         let old_car = app.world().resource::<preview::Scene>().car;
-        action(&mut app, change);
+        if matches!(change, Action::Paint(_)) {
+            change_paint(&mut app);
+        } else {
+            action(&mut app, change);
+        }
         assert_eq!(
             *app.world().get::<Visibility>(root).unwrap(),
             Visibility::Inherited
@@ -2203,42 +2217,6 @@ fn empty_categories_hide_the_previous_preview_and_cannot_start_a_race() {
     assert_eq!(*app.world().resource::<Page>(), Page::Cars);
     action(&mut app, Action::Back);
     wait(&mut app, ready);
-}
-
-#[test]
-fn a_fresh_menu_restores_the_last_track_car_and_paint() {
-    let directory = tempfile::tempdir().unwrap();
-    let path = directory.path().join("menu.toml");
-    let mut first = app_with_browser(
-        crate::default_game_config(),
-        true,
-        browse::Browser::open(path.clone()),
-    );
-    open_mode(&mut first);
-    action(&mut first, Action::NextCategory);
-    action(&mut first, Action::Next);
-    action(&mut first, Action::Confirm);
-    action(&mut first, Action::Next);
-    action(&mut first, Action::Paint);
-    let expected = *first.world().resource::<Selection>();
-    action(&mut first, Action::Back);
-    action(&mut first, Action::Back);
-    action(&mut first, Action::Back);
-    action(&mut first, Action::Back);
-    assert!(path.exists(), "quitting must flush pending choices");
-    drop(first);
-    let mut second = app_with_browser(
-        crate::default_game_config(),
-        true,
-        browse::Browser::open(path),
-    );
-    assert_eq!(*second.world().resource::<Selection>(), expected);
-    open_mode(&mut second);
-    wait(&mut second, ready);
-    assert_eq!(
-        second.world().resource::<preview::Scene>().selection,
-        expected
-    );
 }
 
 // Exercise the actual game/menu lifecycle, including releasing and rebinding
@@ -2809,11 +2787,11 @@ fn enter_casual(app: &mut App, address: std::net::SocketAddr, choice: network::C
 }
 
 #[test]
-fn menu_rejoin_restores_the_player_after_a_client_restart() {
+fn menu_rejoin_restores_the_player_using_a_session_ticket() {
     let (mut host, mut guest, _) = casual_lobby();
     action(&mut guest, Action::Confirm);
     action(&mut guest, Action::Next);
-    action(&mut guest, Action::Paint);
+    change_paint(&mut guest);
     action(&mut guest, Action::Nickname);
     guest
         .world_mut()
@@ -3572,4 +3550,126 @@ fn p2p_room_rate_controls_are_owned_shared_and_clear_readiness() {
         apps.iter()
             .all(|app| room_view(app).is_some_and(|view| view.settings.tick_hz == rate))
     });
+}
+
+#[test]
+fn independent_hex_paint_controls_preview_and_restore_originals() {
+    use bevy::input::{
+        ButtonState,
+        keyboard::{Key, KeyboardInput},
+    };
+
+    let mut app = app();
+    wait(&mut app, ready);
+    action(&mut app, Action::Confirm);
+    let root = app.world().resource::<preview::Scene>().root;
+    let primary = navigation::Intent::Menu(Action::Paint(paint::Channel::Primary));
+    let button = button(&mut app, primary);
+    assert!(caption(&app, button).contains("Original"));
+    activate(&mut app, primary);
+    assert_eq!(*app.world().resource::<Page>(), Page::Paint);
+    // Clicking the entry focuses it without accidentally applying or closing.
+    activate(&mut app, navigation::Intent::Entry);
+    assert_eq!(*app.world().resource::<Page>(), Page::Paint);
+    app.world_mut().write_message(KeyboardInput {
+        key_code: KeyCode::Digit1,
+        logical_key: Key::Character("1a2b3c".into()),
+        state: ButtonState::Pressed,
+        text: Some("1a2b3c".into()),
+        repeat: false,
+        window: Entity::PLACEHOLDER,
+    });
+    app.update();
+    assert_eq!(app.world().resource::<paint::Editor>().hex, "1a2b3c");
+    activate(&mut app, navigation::Intent::Menu(Action::Confirm));
+    assert_eq!(
+        app.world().resource::<Selection>().paint.unwrap().primary,
+        Some([26, 43, 60])
+    );
+    activate(
+        &mut app,
+        navigation::Intent::Menu(Action::Paint(paint::Channel::Secondary)),
+    );
+    app.world_mut().resource_mut::<paint::Editor>().hex = "#C0FFEE".into();
+    activate(&mut app, navigation::Intent::Menu(Action::Confirm));
+    assert_eq!(
+        app.world().resource::<Selection>().paint,
+        Some(nfm_sim::definition::CarPaint {
+            primary: Some([26, 43, 60]),
+            secondary: Some([192, 255, 238])
+        })
+    );
+    wait(&mut app, ready);
+    assert_eq!(app.world().resource::<preview::Scene>().root, root);
+    activate(&mut app, navigation::Intent::Menu(Action::ResetPaint));
+    wait(&mut app, ready);
+    assert_eq!(app.world().resource::<Selection>().paint, None);
+    assert_eq!(app.world().resource::<preview::Scene>().root, root);
+}
+
+#[test]
+fn fresh_sessions_do_not_restore_menu_paint_or_preferences() {
+    let mut first = home_app();
+    open_mode(&mut first);
+    wait(&mut first, ready);
+    action(&mut first, Action::Confirm);
+    change_paint(&mut first);
+    first.world_mut().resource_mut::<settings::Values>().hdr = false;
+    assert!(first.world().resource::<Selection>().paint.is_some());
+    drop(first);
+    let second = home_app();
+    assert_eq!(second.world().resource::<Selection>().paint, None);
+    assert!(second.world().resource::<settings::Values>().hdr);
+    assert!(
+        second
+            .world()
+            .resource::<rejoin::LastLobby>()
+            .target
+            .is_none()
+    );
+}
+
+#[test]
+fn downloaded_models_are_scoped_to_the_room_unless_locally_installed() {
+    let local = tempfile::tempdir().unwrap();
+    let cache = tempfile::tempdir().unwrap();
+    let row = include_str!("../../../nfm-sim/tests/fixtures/custom_car.csv")
+        .lines()
+        .next()
+        .unwrap()
+        .split(',')
+        .collect::<Vec<_>>();
+    let source = format!(
+        "{}\nstat({})\nphysics({})",
+        include_str!("../../../../assets/models/2000tornados.rad"),
+        row[..5].join(","),
+        row[5..21].join(",")
+    );
+    for (root, name) in [(local.path(), "local"), (cache.path(), "shared")] {
+        std::fs::create_dir_all(root.join("cars")).unwrap();
+        std::fs::write(root.join(format!("cars/{name}.rad")), &source).unwrap();
+    }
+    let mut library = library::Library::new(Some(local.path()));
+    assert_eq!(library.cars.len(), 17);
+    let options = nfm_content::RaceOptions {
+        cars: vec!["cars/shared.rad".into()],
+        directory: Some(cache.path().to_owned()),
+        ..Default::default()
+    };
+    library.install_received(&options).unwrap();
+    assert_eq!(library.cars.len(), 18);
+    let mut selection = Selection {
+        car: 17,
+        ..Default::default()
+    };
+    library.discard_received(&mut selection);
+    assert_eq!(library.cars.len(), 17);
+    assert_eq!(selection.car, 0);
+    assert!(cache.path().join("cars/shared.rad").exists());
+    std::fs::copy(
+        cache.path().join("cars/shared.rad"),
+        local.path().join("cars/shared.rad"),
+    )
+    .unwrap();
+    assert_eq!(library::Library::new(Some(local.path())).cars.len(), 18);
 }

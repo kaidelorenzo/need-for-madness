@@ -111,6 +111,7 @@ pub(super) fn update(
         Res<super::browse::Browser>,
         Res<crate::input::Prompts>,
     ),
+    paint: Res<super::paint::Editor>,
 ) {
     let (page, selection, status) = menu;
     let (campaigns, library, browser, prompts) = information;
@@ -176,9 +177,11 @@ pub(super) fn update(
             }
             .into(),
             Label::Hint if empty => "Choose a category with the menu buttons".into(),
-            Label::Hint if browser.error.is_some() => {
-                format!("Selection save: {}", browser.error.as_deref().unwrap())
-            }
+            Label::Title if *page == Page::Paint => paint.title(selection.paint),
+            Label::Context if *page == Page::Paint => "CAR PAINT - RGB / HEX".into(),
+            Label::Hint if *page == Page::Paint => network.error.clone().unwrap_or_else(|| {
+                "Enter #RRGGBB and apply, or adjust RGB. Changes last for this session.".into()
+            }),
             Label::Title if *page == Page::Controls => controls_text(prompts.controller()).into(),
             Label::Context if *page == Page::Controls => "CONTROLS".into(),
             Label::Mode => mode_label(&campaigns, &network),

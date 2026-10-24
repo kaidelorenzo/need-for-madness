@@ -5,9 +5,7 @@ use bevy::prelude::*;
 use nfm_net::lobby::{Kind, Launch, Lobby, Settings};
 use nfm_sim::{player::PlayerSelection, roster::PlayerCount};
 use std::net::{IpAddr, SocketAddr};
-#[derive(
-    Clone, Copy, Debug, Default, PartialEq, Eq, Hash, serde::Serialize, serde::Deserialize,
-)]
+#[derive(Clone, Copy, Debug, Default, PartialEq, Eq, Hash)]
 pub(super) enum Choice {
     #[default]
     Freeplay,

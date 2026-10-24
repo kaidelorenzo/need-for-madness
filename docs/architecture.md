@@ -132,8 +132,8 @@ creator controls settings, while the dedicated server runs one task per room on 
 Each server room has a stable invitation key and defaults to unlisted; the public
 directory filters on visibility, and the room verifies the key at connection.
 Only a committed driving participant creates an `AuthoritativeJoin` handoff to its authority.
-`LastLobby` persists private reconnect credentials independently of menu and race
-resources. Hosts reserve disconnected identities for 120 seconds; rejoining
+`LastLobby` retains private reconnect credentials in memory across menu and race
+transitions, but not application restarts. Hosts reserve disconnected identities for 120 seconds; rejoining
 restores selections and requires fresh readiness, without modifying a running
 rollback mesh. Spectators may rejoin mid-race. Empty dedicated rooms retain their
 reservations until expiry; destroyed listen hosts require a new room.
@@ -728,9 +728,12 @@ or frame pacing is derived from these presentation preferences. Simulation-rate
 edits go through the solo launch defaults or the host lobby's validated settings
 API and are disabled during races and for guests.
 
-`settings.toml` persists validated preferences atomically. Main initializes these
-from the launch config, then optionally restores saved preferences for no-config
-launches. Runtime settings do not modify supplied launch files or campaign saves.
+Main initializes local values from the launch config/defaults. Runtime settings,
+menu choices, paint and reconnect tickets stay in memory for this process only;
+there is no preference-file reader/writer. Only campaign progress is automatically
+saved as player state. Verified received-content caches are retained separately
+and do not become local catalog entries. Runtime settings never modify supplied
+launch files or campaign saves.
 
 `menu::network::Session` owns the reliable lobby while gameplay owns the UDP socket.
 The race menu requests a group return on the host; lobby polling coordinates that

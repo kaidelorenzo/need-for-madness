@@ -1,4 +1,4 @@
-use super::{Panel, Store, Values};
+use super::{Panel, Values};
 use bevy::{
     camera::Hdr,
     prelude::*,
@@ -55,7 +55,6 @@ pub(super) fn spawn(mut commands: Commands) {
 }
 pub(super) fn update(
     panel: Res<Panel>,
-    store: Res<Store>,
     mut roots: Query<&mut Visibility, With<Root>>,
     mut status: Query<&mut Text, With<Status>>,
 ) {
@@ -70,9 +69,9 @@ pub(super) fn update(
         return;
     }
     for mut status in &mut status {
-        status.set_if_neq(Text::new(store.error.as_deref().unwrap_or(
-            "Simulation rate: solo / new P2P room defaults, before a race.",
-        )));
+        status.set_if_neq(Text::new(
+            "Settings last for this session. Config files set launch defaults.",
+        ));
     }
 }
 pub(super) fn apply(

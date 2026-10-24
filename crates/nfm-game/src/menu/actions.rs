@@ -13,7 +13,8 @@ pub(super) struct Control<'w> {
     exit: MessageWriter<'w, AppExit>,
     network: ResMut<'w, network::NetworkMenu>,
     campaigns: ResMut<'w, super::campaign::Campaigns>,
-    library: Res<'w, super::library::Library>,
+    library: ResMut<'w, super::library::Library>,
+    paint: ResMut<'w, super::paint::Editor>,
     browser: ResMut<'w, super::browse::Browser>,
     last_lobby: ResMut<'w, super::rejoin::LastLobby>,
     clipboard: ResMut<'w, bevy::clipboard::Clipboard>,
@@ -167,9 +168,10 @@ impl Control<'_> {
         self.network
             .toggle_spectating(selection, &self.player.0, &self.library)
     }
-    fn back(&mut self, page: &mut Page) {
+    fn back(&mut self, page: &mut Page, selection: &mut Selection) {
         *page = match *page {
             Page::Cars => self.car_parent(),
+            Page::Paint => Page::Cars,
             Page::Address => {
                 self.network.address.clear();
                 self.network.error = None;
@@ -183,6 +185,7 @@ impl Control<'_> {
                 self.last_lobby.clear();
                 let defaults = self.race_defaults().unwrap_or_default();
                 self.network.leave(&defaults);
+                self.library.discard_received(selection);
                 if self.network.choice == network::Choice::Server {
                     Page::Rooms
                 } else {
@@ -271,6 +274,16 @@ impl Control<'_> {
                 self.ready_or_start(selection, preview_ready)?;
             }
             Page::Nickname => self.save_nickname(page, selection)?,
+            Page::Paint => {
+                let color = self
+                    .paint
+                    .parsed()
+                    .ok_or("Use a six-digit RGB color, such as #E03A52")?;
+                self.paint.set(&mut selection.paint, Some(color));
+                self.network
+                    .select(selection, &self.player.0, false, &self.library)?;
+                *page = Page::Cars;
+            }
             Page::Cars if preview_ready => {
                 let defaults = self.race_defaults()?;
                 Self::start_preview(
@@ -386,6 +399,41 @@ impl Control<'_> {
         }
         Ok(())
     }
+    fn paint_action(
+        &mut self,
+        action: Action,
+        page: &mut Page,
+        selection: &mut Selection,
+        scene: Option<&preview::Scene>,
+    ) -> Result<()> {
+        if let Action::Paint(channel) = action {
+            if !self.empty(*page) {
+                let scene = scene
+                    .filter(|scene| scene.selection.car == selection.car)
+                    .ok_or("Wait for the car preview before editing its colors")?;
+                self.paint
+                    .open(channel, selection.paint, scene.original_paint);
+                *page = Page::Paint;
+            }
+            return Ok(());
+        }
+        self.paint_change(action, selection)
+    }
+    fn paint_change(&mut self, action: Action, selection: &mut Selection) -> Result<()> {
+        match action {
+            Action::PaintAdjust(component, next) => {
+                self.paint.adjust(&mut selection.paint, component, next);
+            }
+            Action::OriginalPaint => self.paint.set(&mut selection.paint, None),
+            Action::ResetPaint => {
+                selection.paint = None;
+                self.paint.refresh(None);
+            }
+            _ => return Ok(()),
+        }
+        self.network
+            .select(selection, &self.player.0, false, &self.library)
+    }
     fn toggle_ready(&mut self, selection: &Selection) -> Result<()> {
         let ready = !self.network.ready();
         self.network
@@ -486,7 +534,13 @@ pub(super) fn apply(
                 }
                 Action::Back => {
                     if control.campaigns.reset.take().is_none() {
-                        control.back(&mut page);
+                        if *page == Page::Lobby
+                            && let Some(scene) = &scene
+                        {
+                            commands.entity(scene.root).despawn();
+                            commands.remove_resource::<preview::Scene>();
+                        }
+                        control.back(&mut page, &mut selection);
                         control.browser.align(*selection);
                     }
                 }
@@ -510,14 +564,8 @@ pub(super) fn apply(
                     control.network.modal_parent = *page;
                     *page = Page::Nickname;
                 }
-                Action::Paint if *page == Page::Cars && !control.empty(*page) => {
-                    selection.cycle_paint();
-                    control.network.select(
-                        &selection,
-                        &control.player.0,
-                        false,
-                        &control.library,
-                    )?;
+                action if action.is_paint_action(*page) => {
+                    control.paint_action(action, &mut page, &mut selection, scene.as_deref())?;
                 }
                 Action::ToggleSpectating if *page == Page::Lobby => {
                     control.change_role(*selection)?;

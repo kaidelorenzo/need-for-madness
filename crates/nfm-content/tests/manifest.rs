@@ -157,6 +157,14 @@ fn custom_bundle_loads_identically_without_the_hosts_files() {
         .unwrap()
         .materialize_in(cache.path())
         .unwrap();
+    let hashes: std::collections::BTreeMap<String, String> = toml::from_str(
+        &std::fs::read_to_string(remote.directory.as_ref().unwrap().join("hashes.toml")).unwrap(),
+    )
+    .unwrap();
+    for (key, expected_hash) in hashes {
+        let bytes = std::fs::read(remote.directory.as_ref().unwrap().join(key)).unwrap();
+        assert_eq!(blake3::hash(&bytes).to_hex().as_str(), expected_hash);
+    }
     let received = remote.load(humans).unwrap();
     assert_eq!(received.fingerprint(), expected);
     assert_eq!(received.track().ambush_spots, [[100, 0, -5000]]);

@@ -59,7 +59,7 @@ including held-key repeat. Track titles update immediately from a lightweight
 content index; the preview stays blank while the selected track loads.
 Category buttons switch NFM1, NFM2 and Custom tracks,
 or NFM and Custom cars. Car selection shows six labeled rating bars. The last
-track, car, paint and category choices are remembered between launches.
+track, car, paint and category choices are remembered only within the current session.
 
 Menu actions use buttons, with text fields for addresses and nicknames. Arrows,
 D-pad or left stick move focus; Enter,
@@ -100,10 +100,18 @@ Dedicated rooms receive their initial rate from the server. Existing rooms retai
 their agreed rules. Physics remains independent of VSync.
 HDR here controls the rendering pipeline, rather than the monitor's HDR mode.
 
-Preferences are saved in the platform's game data directory as `settings.toml`
-(next to `menu.toml` and `progress.toml`). Launching without a config restores them.
-An explicitly supplied launch config takes precedence on that launch. Invalid saved
-preferences are reported in Settings and preserved for repair.
+Only NFM1/NFM2 campaign progress is saved as player state (`progress.toml`).
+Menu selections, paint overrides, display/audio settings and reconnect tickets
+last for the current process only. Config files still set explicit launch defaults;
+they are never rewritten. Old `menu.toml`, `settings.toml` and `rejoin.bin` files
+are ignored. Downloaded custom content remains in the verified content cache,
+with a `hashes.toml` index per package, but is not added to the user's own catalog.
+
+Car selection has independent Primary and Secondary paint controls. Each starts
+as **Original**. Enter any `#RRGGBB` color or adjust the RGB components; the car
+preview updates without replacing the stage. Each channel can be restored alone,
+or **Restore original colors** clears both overrides. These choices are shared
+with multiplayer peers for the current session.
 
 WASD or arrows drive; Space is handbrake/air stunt control; M mutes/unmutes
 the soundtrack; N mutes/unmutes effects. Escape opens the race menu: Resume,
@@ -638,12 +646,12 @@ a race returns the remaining group to its room. Empty rooms release their socket
 and authority. The server keeps running when players leave.
 
 Disconnected guests can use **Rejoin previous lobby** on the main menu, or
-**Retry rejoin** after a failed attempt. A private reconnect ticket is saved in
-`rejoin.bin` in the game's data directory, so restarting the application preserves
-it. The host reserves the disconnected player's slot for two minutes after detecting
-the disconnect. Rejoining restores identity, nickname, car and paint, with readiness
-reset. Empty waiting rooms remain available while these reservations are valid.
-Deliberately leaving a lobby releases the reservation and clears the saved ticket.
+**Retry rejoin** after a failed attempt. The reconnect ticket stays in memory for
+this process only. Restarting the application forgets it. The host reserves a
+disconnected player's slot for two minutes after detecting the disconnect.
+Rejoining restores identity, nickname, car and paint, with readiness reset.
+Empty waiting rooms remain available while these reservations are valid.
+Deliberately leaving a lobby releases the reservation and clears the ticket.
 Invalid credentials, an expired reservation or a closed host are reported as errors.
 Drivers can rejoin before a race or after the group returns to its lobby. Casual
 rooms recover from listener crashes and migrate during a race when a majority of

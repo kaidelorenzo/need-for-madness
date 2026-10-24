@@ -156,6 +156,8 @@ struct Context<'w> {
     library: Res<'w, super::library::Library>,
     selection: Option<Res<'w, super::Selection>>,
     last_lobby: Res<'w, super::rejoin::LastLobby>,
+    paint: Res<'w, super::paint::Editor>,
+    scene: Option<Res<'w, super::preview::Scene>>,
 }
 impl Context<'_> {
     fn view(&self) -> Option<View> {
@@ -227,6 +229,9 @@ impl Context<'_> {
         if *page == Page::Rooms {
             return room_specs(network);
         }
+        if *page == Page::Paint {
+            return self.paint_specs();
+        }
         if page.accepts_text() {
             return text_specs(*page, network);
         }
@@ -283,7 +288,12 @@ impl Context<'_> {
             }
         }
         if page == Page::Cars {
-            specs.push(Spec::new("Change paint", Intent::Menu(Action::Paint)));
+            specs.extend(car_paint_specs(
+                selection,
+                self.scene
+                    .as_ref()
+                    .is_some_and(|scene| scene.selection.car == selection.car),
+            ));
         }
         if page == Page::Cars {
             specs.push(Spec::new("Edit nickname", Intent::Menu(Action::Nickname)));
@@ -422,6 +432,31 @@ impl Context<'_> {
             Intent::Menu(Action::Preset),
         )
     }
+    fn paint_specs(&self) -> Vec<Spec> {
+        let paint = self.selection.as_ref().and_then(|s| s.paint);
+        let color = self.paint.color(paint);
+        let mut specs = vec![Spec::new(&self.paint.hex, Intent::Entry)];
+        let mut apply = Spec::new("Apply RGB color", Intent::Menu(Action::Confirm));
+        apply.enabled = self.paint.parsed().is_some();
+        specs.push(apply);
+        for component in super::paint::Component::ALL {
+            for (suffix, next) in [("-", false), ("+", true)] {
+                let value = color[component.index()];
+                let mut spec = Spec::new(
+                    format!("{}: {value} {suffix}", component.label()),
+                    Intent::Menu(Action::PaintAdjust(component, next)),
+                );
+                spec.enabled = if next { value < 255 } else { value > 0 };
+                specs.push(spec);
+            }
+        }
+        specs.push(Spec::new(
+            "Use original channel color",
+            Intent::Menu(Action::OriginalPaint),
+        ));
+        specs.push(Spec::back("Back", Intent::Menu(Action::Back)));
+        specs
+    }
     fn settings(&self) -> Vec<Spec> {
         use settings::Row;
         let rate = self.values.tick_hz;
@@ -455,6 +490,28 @@ impl Context<'_> {
     }
 }
 
+fn car_paint_specs(selection: super::Selection, ready: bool) -> Vec<Spec> {
+    let mut specs = Vec::new();
+    for channel in [
+        super::paint::Channel::Primary,
+        super::paint::Channel::Secondary,
+    ] {
+        let mut spec = Spec::new(
+            format!(
+                "{} paint: {}",
+                channel.label(),
+                channel.describe(selection.paint)
+            ),
+            Intent::Menu(Action::Paint(channel)),
+        );
+        spec.enabled = ready;
+        specs.push(spec);
+    }
+    let mut reset = Spec::new("Restore original colors", Intent::Menu(Action::ResetPaint));
+    reset.enabled = selection.paint.is_some();
+    specs.push(reset);
+    specs
+}
 fn player_specs(lobby: Option<&nfm_net::lobby::Lobby>) -> Vec<Spec> {
     let mut specs = Vec::new();
     if let Some(lobby) = lobby
@@ -782,6 +839,7 @@ fn spawn_control(
 fn entry_label(commands: &mut Commands, root: Entity, context: &Context) {
     let label = match context.page.as_deref() {
         Some(Page::Nickname) => "Nickname",
+        Some(Page::Paint) => "RGB color (#RRGGBB)",
         Some(Page::RoomKey) => "Room key",
         _ if context
             .network
@@ -862,7 +920,9 @@ fn dispatch(
                 pause.write(crate::race::PauseAction::Back);
             }
             Intent::Entry => {
-                actions.write(Action::Confirm);
+                if menu.0.as_deref() != Some(&Page::Paint) {
+                    actions.write(Action::Confirm);
+                }
             }
         }
     }

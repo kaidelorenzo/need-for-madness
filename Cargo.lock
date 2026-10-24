@@ -3787,12 +3787,9 @@ dependencies = [
  "nfm-runtime",
  "nfm-server",
  "nfm-sim",
- "postcard",
  "rodio",
- "serde",
  "tempfile",
  "thiserror 2.0.21",
- "toml",
  "xmrs",
  "xmrsplayer",
 ]

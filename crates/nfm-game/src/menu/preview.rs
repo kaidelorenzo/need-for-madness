@@ -84,6 +84,7 @@ fn prepare(
 #[derive(Resource)]
 pub(super) struct Scene {
     pub(super) selection: Selection,
+    pub(super) original_paint: nfm_sim::definition::CarPaint,
     stage_asset: Handle<StageAsset>,
     pub(super) root: Entity,
     pub(super) car: Entity,
@@ -342,8 +343,20 @@ fn install(
     );
     commands.entity(car_entity).insert(ChildOf(root));
     commands.entity(root).insert(Visibility::Inherited);
+    let polygons = car.model().polygons();
+    let original_paint = nfm_sim::definition::CarPaint {
+        primary: polygons
+            .iter()
+            .find(|p| p.paint == nfm_sim::model::PaintChannel::Primary)
+            .map(|p| p.color),
+        secondary: polygons
+            .iter()
+            .find(|p| p.paint == nfm_sim::model::PaintChannel::Secondary)
+            .map(|p| p.color),
+    };
     commands.insert_resource(Scene {
         selection,
+        original_paint,
         stage_asset,
         root,
         camera,

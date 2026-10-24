@@ -9,6 +9,7 @@ mod library;
 mod navigation;
 mod network;
 mod opponents;
+mod paint;
 pub(crate) use network::{PreparedLobby, Session as LobbySession};
 mod preview;
 pub(crate) mod rejoin;
@@ -68,7 +69,8 @@ impl Plugin for MenuPlugin {
         navigation::install(app);
         app.insert_resource(library::Library::new(defaults.assets.as_deref()));
         campaign::install(app);
-        app.init_resource::<browse::Browser>();
+        app.init_resource::<browse::Browser>()
+            .init_resource::<paint::Editor>();
         app.init_resource::<rejoin::LastLobby>().add_systems(
             Update,
             rejoin::remember
@@ -116,7 +118,7 @@ impl Plugin for MenuPlugin {
                 Update,
                 network::poll_session.run_if(not(in_state(RacePhase::Menu))),
             )
-            .add_systems(OnExit(RacePhase::Menu), (browse::flush, cleanup).chain())
+            .add_systems(OnExit(RacePhase::Menu), cleanup)
             .add_systems(
                 Update,
                 preview::retire
@@ -134,27 +136,6 @@ struct Selection {
     paint: Option<nfm_sim::definition::CarPaint>,
 }
 impl Selection {
-    fn cycle_paint(&mut self) {
-        let paints = [
-            None,
-            Some([220, 55, 45]),
-            Some([45, 110, 230]),
-            Some([245, 190, 40]),
-            Some([55, 185, 100]),
-            Some([180, 70, 210]),
-            Some([235, 235, 235]),
-            Some([45, 45, 50]),
-        ];
-        let current = paints
-            .iter()
-            .position(|p| *p == self.paint.and_then(|p| p.primary))
-            .unwrap_or(0);
-        self.paint =
-            paints[(current + 1) % paints.len()].map(|primary| nfm_sim::definition::CarPaint {
-                primary: Some(primary),
-                secondary: None,
-            });
-    }
     fn options(self, defaults: &nfm_content::RaceOptions) -> nfm_content::RaceOptions {
         let mut options = defaults.clone();
         options.stage = (self.stage + 1).to_string();
@@ -192,6 +173,7 @@ pub(crate) enum Page {
     Tracks,
     Address,
     Nickname,
+    Paint,
     Controls,
     Lobby,
     Cars,
@@ -205,7 +187,10 @@ impl Page {
         )
     }
     pub(crate) fn accepts_text(self) -> bool {
-        matches!(self, Self::Address | Self::Nickname | Self::RoomKey)
+        matches!(
+            self,
+            Self::Address | Self::Nickname | Self::RoomKey | Self::Paint
+        )
     }
 }
 
@@ -238,7 +223,10 @@ enum Action {
     TickRate(bool),
     Nickname,
     Controls,
-    Paint,
+    Paint(paint::Channel),
+    PaintAdjust(paint::Component, bool),
+    OriginalPaint,
+    ResetPaint,
     NetworkStart,
     HostRoom,
     CreateRoom,
@@ -257,6 +245,13 @@ enum Action {
 }
 
 impl Action {
+    fn is_paint_action(self, page: Page) -> bool {
+        match self {
+            Self::Paint(_) | Self::ResetPaint => page == Page::Cars,
+            Self::PaintAdjust(_, _) | Self::OriginalPaint => page == Page::Paint,
+            _ => false,
+        }
+    }
     fn is_room_action(self, page: Page) -> bool {
         match self {
             Self::HostRoom | Self::EnterRoomKey | Self::JoinRoom(_) | Self::SpectateRoom(_) => {
@@ -312,7 +307,7 @@ fn music(
         | Page::HostRoom
         | Page::RoomKey
         | Page::Address => MenuTheme::Home,
-        Page::Starting | Page::Nickname | Page::Controls => return,
+        Page::Starting | Page::Nickname | Page::Paint | Page::Controls => return,
     };
     theme.set_if_neq(desired);
 }

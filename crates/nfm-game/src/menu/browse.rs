@@ -1,22 +1,9 @@
-//! Local browsing categories and stable-key preferences, independent of race settings.
+//! Session browsing categories and stable-key history, independent of race settings.
 use super::{Page, Selection, campaign::Campaigns, library::Library, network::Choice};
 use bevy::prelude::*;
-use nfm_content::{campaign::Edition, user_data};
-use std::path::PathBuf;
+use nfm_content::campaign::Edition;
 
-#[derive(
-    Clone,
-    Copy,
-    Debug,
-    Default,
-    PartialEq,
-    Eq,
-    PartialOrd,
-    Ord,
-    serde::Serialize,
-    serde::Deserialize,
-)]
-#[serde(rename_all = "snake_case")]
+#[derive(Clone, Copy, Debug, Default, PartialEq, Eq, PartialOrd, Ord)]
 pub(super) enum TrackGroup {
     #[default]
     Nfm1,
@@ -42,19 +29,7 @@ impl TrackGroup {
         }
     }
 }
-#[derive(
-    Clone,
-    Copy,
-    Debug,
-    Default,
-    PartialEq,
-    Eq,
-    PartialOrd,
-    Ord,
-    serde::Serialize,
-    serde::Deserialize,
-)]
-#[serde(rename_all = "snake_case")]
+#[derive(Clone, Copy, Debug, Default, PartialEq, Eq, PartialOrd, Ord)]
 pub(super) enum CarGroup {
     #[default]
     Nfm,
@@ -68,64 +43,19 @@ impl CarGroup {
         if self == Self::Nfm { "NFM" } else { "CUSTOM" }
     }
 }
-#[derive(Clone, Debug, Default, PartialEq, Eq, serde::Serialize, serde::Deserialize)]
-#[serde(default, deny_unknown_fields)]
-struct Saved {
+#[derive(Clone, Debug, Default, PartialEq, Eq)]
+struct History {
     track_group: TrackGroup,
     car_group: CarGroup,
     tracks: std::collections::BTreeMap<TrackGroup, String>,
     cars: std::collections::BTreeMap<CarGroup, String>,
     paint: Option<nfm_sim::definition::CarPaint>,
 }
-#[derive(Resource)]
+#[derive(Resource, Default)]
 pub(super) struct Browser {
-    saved: Saved,
-    path: Option<PathBuf>,
-    writable: bool,
-    dirty: bool,
-    elapsed: f32,
-    pub error: Option<String>,
-}
-impl Default for Browser {
-    fn default() -> Self {
-        match user_data::data_dir() {
-            Ok(root) => Self::open(root.join("menu.toml")),
-            Err(error) => {
-                let mut browser = Self::memory();
-                browser.error = Some(error.to_string());
-                browser
-            }
-        }
-    }
+    saved: History,
 }
 impl Browser {
-    pub fn memory() -> Self {
-        Self {
-            saved: Saved::default(),
-            path: None,
-            writable: true,
-            dirty: false,
-            elapsed: 0.0,
-            error: None,
-        }
-    }
-    pub(super) fn open(path: PathBuf) -> Self {
-        let result = match std::fs::read_to_string(&path) {
-            Ok(text) => toml::from_str(&text).map_err(std::io::Error::other),
-            Err(error) if error.kind() == std::io::ErrorKind::NotFound => Ok(Saved::default()),
-            Err(error) => Err(error),
-        };
-        let mut browser = Self::memory();
-        browser.path = Some(path);
-        match result {
-            Ok(saved) => browser.saved = saved,
-            Err(error) => {
-                browser.error = Some(error.to_string());
-                browser.writable = false;
-            }
-        }
-        browser
-    }
     pub fn groups(&self) -> (TrackGroup, CarGroup) {
         (self.saved.track_group, self.saved.car_group)
     }
@@ -165,10 +95,7 @@ impl Browser {
                 CarGroup::Nfm
             };
         }
-        if previous != self.groups() {
-            self.dirty = true;
-            self.elapsed = 0.0;
-        }
+        if previous != self.groups() {}
     }
     pub fn items(
         &self,
@@ -309,8 +236,6 @@ impl Browser {
                 selection.stage = index;
             }
         }
-        self.dirty = true;
-        self.elapsed = 0.0;
     }
     fn capture(&mut self, selection: Selection, library: &Library) {
         if let Some(entry) = library.stages.get(selection.stage)
@@ -328,18 +253,6 @@ impl Browser {
                 .insert(self.saved.car_group, entry.key.clone());
         }
         self.saved.paint = selection.paint;
-    }
-    fn save(&mut self) {
-        if !self.dirty || !self.writable {
-            return;
-        }
-        if let Some(path) = &self.path {
-            let result = toml::to_string(&self.saved)
-                .map_err(std::io::Error::other)
-                .and_then(|text| user_data::atomic_write(path, text.as_bytes()));
-            self.error = result.err().map(|error| error.to_string());
-        }
-        self.dirty = false;
     }
     pub fn label(&self, page: Page, choice: Choice) -> &'static str {
         if page == Page::Cars {
@@ -384,26 +297,12 @@ pub(super) fn remember(
     library: Res<Library>,
     campaigns: Res<Campaigns>,
     network: Res<super::network::NetworkMenu>,
-    time: Res<Time>,
-    mut exit: MessageReader<AppExit>,
 ) {
     let (selection, page) = menu;
     if selection.is_changed() && !browser.empty(*page, &library, &campaigns, network.choice) {
-        let before = browser.saved.clone();
         browser.align(*selection);
         browser.capture(*selection, &library);
-        if browser.saved != before {
-            browser.dirty = true;
-            browser.elapsed = 0.0;
-        }
     }
-    browser.elapsed += time.delta_secs();
-    if browser.elapsed >= 0.5 || exit.read().next().is_some() {
-        browser.save();
-    }
-}
-pub(super) fn flush(mut browser: ResMut<Browser>) {
-    browser.save();
 }
 
 #[cfg(test)]
@@ -413,7 +312,7 @@ mod tests {
     fn categories_wrap_and_preserve_a_selection_in_each_group() {
         let library = Library::new(Some(std::path::Path::new("/nonexistent")));
         let mut campaigns = Campaigns::default();
-        let mut browser = Browser::memory();
+        let mut browser = Browser::default();
         let mut selection = Selection::default();
         browser.cycle(
             &mut selection,
@@ -491,69 +390,10 @@ mod tests {
         assert_eq!(selection.car, 0);
     }
     #[test]
-    fn preferences_use_stable_keys_preserve_colors_and_protect_invalid_saves() {
-        let directory = tempfile::tempdir().unwrap();
-        let path = directory.path().join("menu.toml");
-        let mut library = Library::new(Some(directory.path()));
-        library.stages.push(super::super::library::Entry {
-            key: "tracks/course.txt".into(),
-            label: "Course".into(),
-            spec: None,
-            path: None,
-        });
-        library.cars.push(super::super::library::Entry {
-            key: "cars/car.rad".into(),
-            label: "Car".into(),
-            spec: None,
-            path: None,
-        });
-        let mut browser = Browser::open(path.clone());
-        let mut selection = Selection {
-            stage: 32,
-            car: 16,
-            ..default()
-        };
-        selection.cycle_paint();
-        browser.align(selection);
-        browser.capture(selection, &library);
-        browser.dirty = true;
-        browser.save();
-        assert!(browser.error.is_none());
-        // Discovery order may change between launches; save keys rather than indexes.
-        library.stages.push(super::super::library::Entry {
-            key: "tracks/another.txt".into(),
-            label: "Another".into(),
-            spec: None,
-            path: None,
-        });
-        library.stages.swap(32, 33);
-        let mut restored = Selection::default();
-        Browser::open(path.clone()).restore(&mut restored, &library);
-        assert_eq!(
-            restored,
-            Selection {
-                stage: 33,
-                ..selection
-            }
-        );
-        library.stages.truncate(32);
-        library.cars.truncate(16);
-        let mut fallback = Selection::default();
-        Browser::open(path.clone()).restore(&mut fallback, &library);
-        assert_eq!(fallback.stage, 0);
-        assert_eq!(fallback.car, 0);
-        std::fs::write(&path, "broken = [").unwrap();
-        let mut invalid = Browser::open(path.clone());
-        invalid.dirty = true;
-        invalid.save();
-        assert!(invalid.error.is_some());
-        assert_eq!(std::fs::read_to_string(path).unwrap(), "broken = [");
-    }
-    #[test]
     fn campaign_locks_survive_category_navigation() {
         let library = Library::new(Some(std::path::Path::new("/nonexistent")));
         let mut campaigns = Campaigns::default();
-        let mut browser = Browser::memory();
+        let mut browser = Browser::default();
         let mut selection = Selection::default();
         for page in [Page::Tracks, Page::Cars] {
             browser.category(
