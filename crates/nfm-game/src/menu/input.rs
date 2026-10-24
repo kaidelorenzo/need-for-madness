@@ -105,17 +105,17 @@ pub(super) fn read(
             match event.key_code {
                 KeyCode::ArrowUp => focus_taps[0] += 1,
                 KeyCode::ArrowDown => focus_taps[1] += 1,
+                KeyCode::ArrowLeft if browsing => preview_taps[0] += 1,
                 KeyCode::ArrowLeft if !editing => focus_taps[0] += 1,
+                KeyCode::ArrowRight if browsing => preview_taps[1] += 1,
                 KeyCode::ArrowRight if !editing => focus_taps[1] += 1,
-                KeyCode::KeyQ if browsing => preview_taps[0] += 1,
-                KeyCode::KeyE if browsing => preview_taps[1] += 1,
                 _ => {}
             }
         }
     }
     navigate(
         &devices,
-        editing,
+        !editing && !browsing,
         focus_taps,
         &mut repeat.focus,
         &mut widgets.1,
@@ -201,7 +201,7 @@ fn focus_endpoints(controls: &Query<(Entity, &Control, &TabIndex)>) -> [Option<E
 }
 fn navigate(
     devices: &Devices,
-    editing: bool,
+    horizontal_focus: bool,
     mut focus_taps: [usize; 2],
     repeat: &mut SelectionRepeat,
     navigation: &mut DirectionalNavigation,
@@ -210,13 +210,13 @@ fn navigate(
     let keys = &devices.keys;
     let pad = &devices.controller;
     let focus_prev = keys.pressed(KeyCode::ArrowUp)
-        || (!editing && keys.pressed(KeyCode::ArrowLeft))
+        || (horizontal_focus && keys.pressed(KeyCode::ArrowLeft))
         || pad.pressed(GamepadButton::DPadUp)
         || pad.pressed(GamepadButton::DPadLeft)
         || pad.navigation.y > 0.55
         || pad.navigation.x < -0.55;
     let focus_next = keys.pressed(KeyCode::ArrowDown)
-        || (!editing && keys.pressed(KeyCode::ArrowRight))
+        || (horizontal_focus && keys.pressed(KeyCode::ArrowRight))
         || pad.pressed(GamepadButton::DPadDown)
         || pad.pressed(GamepadButton::DPadRight)
         || pad.navigation.y < -0.55
@@ -224,10 +224,10 @@ fn navigate(
     for (i, direction) in [false, true].into_iter().enumerate() {
         let key_tap = if direction {
             keys.just_pressed(KeyCode::ArrowDown)
-                || (!editing && keys.just_pressed(KeyCode::ArrowRight))
+                || (horizontal_focus && keys.just_pressed(KeyCode::ArrowRight))
         } else {
             keys.just_pressed(KeyCode::ArrowUp)
-                || (!editing && keys.just_pressed(KeyCode::ArrowLeft))
+                || (horizontal_focus && keys.just_pressed(KeyCode::ArrowLeft))
         };
         if focus_taps[i] == 0 && key_tap {
             focus_taps[i] = 1;
@@ -331,16 +331,16 @@ fn browse(
     let pad = &devices.controller;
     if browsing {
         for (i, key, button) in [
-            (0, KeyCode::KeyQ, GamepadButton::LeftTrigger),
-            (1, KeyCode::KeyE, GamepadButton::RightTrigger),
+            (0, KeyCode::ArrowLeft, GamepadButton::LeftTrigger),
+            (1, KeyCode::ArrowRight, GamepadButton::RightTrigger),
         ] {
             if preview_taps[i] == 0 && keys.just_pressed(key) {
                 preview_taps[i] = 1;
             }
             preview_taps[i] += usize::from(pad.just_pressed(button));
         }
-        let previous = keys.pressed(KeyCode::KeyQ) || pad.pressed(GamepadButton::LeftTrigger);
-        let next = keys.pressed(KeyCode::KeyE) || pad.pressed(GamepadButton::RightTrigger);
+        let previous = keys.pressed(KeyCode::ArrowLeft) || pad.pressed(GamepadButton::LeftTrigger);
+        let next = keys.pressed(KeyCode::ArrowRight) || pad.pressed(GamepadButton::RightTrigger);
         let direction = i8::from(next) - i8::from(previous);
         let count = repeat.advance(direction, preview_taps != [0, 0], devices.time.delta_secs());
         for (i, taps) in preview_taps.into_iter().enumerate() {

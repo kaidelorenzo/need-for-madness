@@ -92,7 +92,7 @@ pub(super) fn spawn(mut commands: Commands) {
                 panel.spawn((
                     Label::Hint,
                     text(
-                        "Q / E: choose track   |   Choose a button to continue",
+                        "Left / Right: choose track   |   Choose a button to continue",
                         16.0,
                         Color::srgb(0.75, 0.8, 0.86),
                     ),
@@ -251,7 +251,7 @@ fn controls_text(controller: bool) -> &'static str {
     if controller {
         "MENUS\nD-pad / left stick: focus buttons\nA: select | B: back\nLB / RB: previous / next car or track\n\nDRIVING\nD-pad: steer | RT / LT: accelerate / brake\nA: handbrake and tricks\nY: camera | LB / RB: look left / right\nView: navigation target; cycle cars when wasted\nX: race details | Start / B: pause menu\nStick clicks: music / effects mute\nChoose Request restart in the race menu"
     } else {
-        "MENUS\nArrows: focus buttons\nEnter / Space or click: select | Esc: back\nQ / E: previous / next car or track\n\nDRIVING\nWASD / arrows: steer and drive\nSpace: handbrake and tricks\nV: camera | Z / X: look left / right\nTab: navigation target; cycle cars when wasted\nF3: race details | Esc: pause menu\nM / N: music / effects mute\nF11: fullscreen | R: request restart"
+        "MENUS\nUp / Down: focus buttons\nEnter / Space or click: select | Esc: back\nLeft / Right: previous / next car or track\n\nDRIVING\nWASD / arrows: steer and drive\nSpace: handbrake and tricks\nV: camera | Z / X: look left / right\nTab: navigation target; cycle cars when wasted\nF3: race details | Esc: pause menu\nM / N: music / effects mute\nF11: fullscreen | R: request restart"
     }
 }
 

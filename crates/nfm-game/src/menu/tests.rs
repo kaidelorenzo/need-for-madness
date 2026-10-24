@@ -366,8 +366,17 @@ fn buttons_replace_menu_shortcuts_and_failed_previews_cannot_launch() {
     activate(&mut app, navigation::Intent::Menu(Action::Confirm));
     assert_eq!(*app.world().resource::<Page>(), Page::Cars);
     let car = app.world().resource::<Selection>().car;
+    let focused_action = |app: &App| {
+        app.world()
+            .resource::<bevy::input_focus::InputFocus>()
+            .get()
+            .and_then(|entity| app.world().get::<navigation::Control>(entity))
+            .map(|control| control.intent)
+    };
+    let focus = focused_action(&app);
     settings_key(&mut app, KeyCode::ArrowRight);
-    assert_eq!(app.world().resource::<Selection>().car, car);
+    assert_eq!(app.world().resource::<Selection>().car, (car + 1) % 16);
+    assert_eq!(focused_action(&app), focus);
     settings_key(&mut app, KeyCode::Escape);
     assert_eq!(*app.world().resource::<Page>(), Page::Tracks);
     app.world_mut().resource_mut::<Selection>().stage = 99;
@@ -496,7 +505,7 @@ fn device_hints_change_in_place_without_replacing_buttons_or_focus() {
     let start = button(&mut app, Intent::Menu(Action::Confirm));
     focus(&mut app, Intent::Menu(Action::Confirm));
     app.update();
-    assert!(caption(&app, previous).ends_with("[Q]"));
+    assert!(caption(&app, previous).ends_with("[Left]"));
     assert!(caption(&app, back).ends_with("[Esc]"));
     assert!(caption(&app, start).ends_with("[Enter]"));
     let pad = app.world_mut().spawn(Gamepad::default()).id();
@@ -524,7 +533,7 @@ fn device_hints_change_in_place_without_replacing_buttons_or_focus() {
         });
     app.update();
     assert_eq!(button(&mut app, Intent::Menu(Action::Back)), back);
-    assert!(caption(&app, previous).ends_with("[Q]"));
+    assert!(caption(&app, previous).ends_with("[Left]"));
     assert!(caption(&app, back).ends_with("[Esc]"));
 }
 
@@ -572,8 +581,8 @@ fn rapid_key_taps_are_not_coalesced_and_only_the_latest_selection_is_loaded() {
     for _ in 0..3 {
         for state in [ButtonState::Pressed, ButtonState::Released] {
             app.world_mut().write_message(KeyboardInput {
-                key_code: KeyCode::KeyE,
-                logical_key: Key::Character("e".into()),
+                key_code: KeyCode::ArrowRight,
+                logical_key: Key::ArrowRight,
                 state,
                 text: None,
                 repeat: false,

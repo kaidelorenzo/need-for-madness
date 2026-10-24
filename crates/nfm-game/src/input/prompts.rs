@@ -27,14 +27,16 @@ impl Prompts {
         if self.controller() { "B" } else { "Esc" }
     }
     pub fn previous(self) -> &'static str {
-        if self.controller() { "LB" } else { "Q" }
+        if self.controller() { "LB" } else { "Left" }
     }
     pub fn next(self) -> &'static str {
-        if self.controller() { "RB" } else { "E" }
+        if self.controller() { "RB" } else { "Right" }
     }
     pub fn navigation(self, browse: bool, back: &str) -> String {
         let keys = if self.controller() {
             "D-pad / stick"
+        } else if browse {
+            "Up/Down"
         } else {
             "Arrows"
         };

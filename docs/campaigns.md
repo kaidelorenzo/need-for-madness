@@ -28,7 +28,7 @@ overwritten by wins.
 ## Practicing a boss race
 
 Choose **Freeplay**, then use **Race preset** to cycle random
-races, NFM1 presets and NFM2 presets. Q/E or LB/RB select any stage in that preset,
+races, NFM1 presets and NFM2 presets. Left/Right or LB/RB select any stage in that preset,
 including its boss encounters. All cars are selectable; no save editing or
 campaign progress is needed. These races use the exact same preset builder as
 campaign races but never award progress. Choose the random preset again for
@@ -62,7 +62,7 @@ handling data; they are not measured lap-time predictions or physical units.
 ## Browsing and remembered selections
 
 In Freeplay and host lobbies, category buttons switch track categories: **NFM1**,
-**NFM2**, **Custom**. **Q/E** or controller **LB/RB** cycles within the selected category,
+**NFM2**, **Custom**. **Left/Right** or controller **LB/RB** cycles within the selected category,
 including held-key repeat. Car selection has **NFM** and **Custom** categories
 with the same controls. Arrows, D-pad and left stick move button focus; Enter,
 Space, bottom face button or a mouse click activates a button. The NFM1 final party also

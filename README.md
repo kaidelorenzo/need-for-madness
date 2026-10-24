@@ -54,7 +54,7 @@ Multiplayer participants choose their car and ready up there; once everyone is
 ready, the host starts from that same car screen.
 
 Lobbies reuse the existing track preview and animated car-selection camera.
-Use **Q/E** or controller **LB/RB** to browse the previous/next track or car,
+Use **Left/Right** or controller **LB/RB** to browse the previous/next track or car,
 including held-key repeat. Track titles update immediately from a lightweight
 content index; the preview stays blank while the selected track loads.
 Category buttons switch NFM1, NFM2 and Custom tracks,
@@ -170,7 +170,7 @@ Lighting uses an HDR intermediate render target, Tony McMapface tone mapping,
 fixed outdoor exposure, and sky-tinted ambient fill. Output is tone mapped for standard displays;
 the pinned Bevy version does not support native HDR monitor output.
 The menu browses all 32 original tracks and 16 cars using buttons with keyboard,
-mouse and controller navigation. **Q/E** or the controller bumpers switch tracks
+mouse and controller navigation. **Left/Right** or the controller bumpers switch tracks
 and cars; holding repeats after 350 ms, then every 100 ms. Rapid taps are counted
 even within one rendered frame. Track titles update immediately, while the old
 track disappears against the sky color until the new preview is ready. Asset
