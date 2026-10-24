@@ -322,6 +322,8 @@ fn scheduling_diagnostics_detect_a_stall_without_changing_simulation_state() {
     assert!(stats.work > Duration::ZERO);
     assert!(stats.max_tick_work <= stats.work);
     assert!(stats.max_backlog > 16);
+    assert_eq!(stats.max_ticks_per_batch, 16);
+    assert!(stats.larger_tick_batches > 0);
     assert!(stats.backlog > 0);
     assert!(stats.overdue_ticks > 0);
     assert!(stats.max_lateness > Duration::from_secs(1));

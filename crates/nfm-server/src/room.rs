@@ -249,6 +249,10 @@ impl RoomTask {
             max_lateness_ms = stats.max_lateness.as_secs_f64() * 1000.0,
             overdue_ticks = stats.overdue_ticks,
             catch_up_batches = stats.catch_up_batches,
+            single_tick_batches = stats.single_tick_batches,
+            double_tick_batches = stats.double_tick_batches,
+            larger_tick_batches = stats.larger_tick_batches,
+            max_ticks_per_batch = stats.max_ticks_per_batch,
             max_backlog_ticks = stats.max_backlog,
             backlog_ticks = stats.backlog,
             "simulation timing"

@@ -69,7 +69,16 @@ room ID, configured tick rate, actual reporting interval and completed tick coun
 - `backlog_ticks` is the remaining due work at the latest observation;
   `max_backlog_ticks` captures the interval's worst queued work. Backlog does not
   mean dropped ticks. Catch-up continues using the existing bounded batches.
-- `catch_up_batches` counts batches that began with more than one due tick.
+- `catch_up_batches` counts individual authority passes that began with more
+  than one due tick; it describes queued demand, not actual executed work.
+- `single_tick_batches`, `double_tick_batches` and `larger_tick_batches` count
+  nonempty room/server polls that actually executed 1, 2 or 3+ ticks before
+  returning to async orchestration. Both authority passes are combined.
+  `max_ticks_per_batch` records the largest such batch (currently capped at 16).
+  Healthy operation should mostly produce single-tick batches, with occasional
+  doubles. Sustained larger batches suggest the room is falling behind. I/O-only
+  polls with zero ticks are normal and excluded. Divide `ticks` by the sum of
+  these three counts for mean ticks per nonempty batch.
 - `max_tick_work_ms` and `tick_work_ms_total` measure synchronous canonical
   publication/simulation work. `tick_work_percent` is that work divided by the
   reporting interval; it includes OS preemption and is not CPU utilization. It

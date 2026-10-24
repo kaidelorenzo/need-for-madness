@@ -13,6 +13,11 @@ pub struct Performance {
     /// Ticks started at least one complete tick period after their deadline.
     pub overdue_ticks: u64,
     pub catch_up_batches: u64,
+    /// Nonempty server polls, combining both authority passes before yielding.
+    pub single_tick_batches: u64,
+    pub double_tick_batches: u64,
+    pub larger_tick_batches: u64,
+    pub max_ticks_per_batch: u32,
     pub max_backlog: u32,
     /// Unfinished, due ticks at the most recent observation.
     pub backlog: u32,
@@ -21,6 +26,7 @@ pub struct Performance {
 pub(super) struct Monitor {
     since: Option<Instant>,
     window: Performance,
+    pending_ticks: u32,
 }
 impl Monitor {
     pub fn batch(&mut self, now: Instant, before: u32, after: u32) {
@@ -30,12 +36,23 @@ impl Monitor {
         self.window.backlog = after;
     }
     pub fn tick(&mut self, work: Duration, lateness: Duration, period: Duration) {
+        self.pending_ticks += 1;
         self.window.ticks += 1;
         self.window.work += work;
         self.window.max_tick_work = self.window.max_tick_work.max(work);
         self.window.lateness += lateness;
         self.window.max_lateness = self.window.max_lateness.max(lateness);
         self.window.overdue_ticks += u64::from(lateness >= period);
+    }
+    pub fn finish_poll(&mut self) {
+        let ticks = std::mem::take(&mut self.pending_ticks);
+        match ticks {
+            0 => return,
+            1 => self.window.single_tick_batches += 1,
+            2 => self.window.double_tick_batches += 1,
+            _ => self.window.larger_tick_batches += 1,
+        }
+        self.window.max_ticks_per_batch = self.window.max_ticks_per_batch.max(ticks);
     }
     pub fn report(&mut self, now: Instant) -> Option<Performance> {
         let interval = now.saturating_duration_since(self.since?);
@@ -85,5 +102,35 @@ mod tests {
         assert_eq!(next.ticks, 0);
         assert_eq!(next.max_lateness, Duration::ZERO);
         assert_eq!(next.max_backlog, 0);
+    }
+    #[test]
+    fn counts_nonempty_polls_and_combines_ticks_across_authority_passes() {
+        let now = Instant::now();
+        let mut monitor = Monitor::default();
+        monitor.batch(now, 0, 0);
+        monitor.finish_poll();
+        for ticks in [1, 2, 16] {
+            for _ in 0..ticks {
+                monitor.tick(
+                    Duration::from_millis(1),
+                    Duration::ZERO,
+                    Duration::from_millis(10),
+                );
+                // Per-pass backlog observations do not end the before-yield batch.
+                monitor.batch(now, 1, 0);
+            }
+            monitor.finish_poll();
+        }
+        let report = monitor.report(now + Duration::from_secs(10)).unwrap();
+        assert_eq!(report.ticks, 19);
+        assert_eq!(report.single_tick_batches, 1);
+        assert_eq!(report.double_tick_batches, 1);
+        assert_eq!(report.larger_tick_batches, 1);
+        assert_eq!(report.max_ticks_per_batch, 16);
+        let next = monitor.report(now + Duration::from_secs(20)).unwrap();
+        assert_eq!(next.single_tick_batches, 0);
+        assert_eq!(next.double_tick_batches, 0);
+        assert_eq!(next.larger_tick_batches, 0);
+        assert_eq!(next.max_ticks_per_batch, 0);
     }
 }

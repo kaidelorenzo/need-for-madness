@@ -204,6 +204,9 @@ impl Server {
                 self.welcome(id)?;
             }
         }
+        if let State::Running(running) = &mut self.state {
+            running.performance.finish_poll();
+        }
         Ok(())
     }
     fn receive(
