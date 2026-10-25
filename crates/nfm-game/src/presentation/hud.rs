@@ -40,6 +40,7 @@ pub(super) struct Settings<'w> {
     network: Res<'w, network::DisplayOptions>,
     camera: Res<'w, CameraSettings>,
     navigation: Res<'w, super::NavigationSettings>,
+    roster: Option<Res<'w, crate::race::RaceSettings>>,
 }
 type DetailsFilter = (With<Details>, Without<RaceHud>);
 
@@ -55,6 +56,7 @@ pub(super) fn update(
         network,
         camera,
         navigation,
+        roster,
     } = settings;
     let player = race.mode.player().unwrap_or(0);
     let viewed = race.viewed_player(camera.spectated_player);
@@ -105,9 +107,7 @@ pub(super) fn update(
         } else {
             "Local race".into()
         };
-        if let Some(meters) = navigation.race_point_distance() {
-            let _ = write!(status, "\nMeters to race point: {meters:.0}");
-        }
+        append_navigation(&mut status, &navigation, &race, roster.as_deref());
         if let Some(diagnostics) = race.mode.diagnostics() {
             status.push('\n');
             status.push_str(&network::status(&diagnostics, network.details));
@@ -136,6 +136,34 @@ pub(super) fn update(
             car.progress.next_checkpoint + 1,
             track.checkpoints.len(),
         )));
+    }
+}
+
+fn append_navigation(
+    status: &mut String,
+    navigation: &super::NavigationSettings,
+    race: &Race,
+    roster: Option<&crate::race::RaceSettings>,
+) {
+    if let Some(point) = navigation.race_point() {
+        let kind = if point.checkpoint {
+            "checkpoint"
+        } else {
+            "route point"
+        };
+        let _ = write!(
+            status,
+            "\nRace guidance target: {kind}\nMeters to race point: {:.0}",
+            point.meters
+        );
+    }
+    if let Some(opponent) = navigation.opponent() {
+        let name = super::identity::roster_label(
+            &race.definition,
+            opponent,
+            roster.map_or(&[], |settings| settings.options.cars.as_slice()),
+        );
+        let _ = write!(status, "\nTarget car: {name}");
     }
 }
 

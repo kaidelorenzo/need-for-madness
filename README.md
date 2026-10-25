@@ -937,20 +937,21 @@ made.
 
 ## Navigation and power HUD
 
-While your car is alive, `Tab` cycles **Route → Nearest car → Off**; the label
-beside the arrow shows the mode and key reminder. After you are wasted, Tab
+While your car is alive, `Tab` cycles **Race guidance → Other cars → Off**; the
+top-center arrow label shows only the mode and key reminder. After you are wasted, Tab
 cycles camera subjects instead and leaves navigation in its current mode. The arrow keeps a constant size in logical pixels,
 independent of target visibility and bearing. Route arrows are gold; car-targeting
-arrows are blue. Unique bot models are named directly (for example, “Tornado
+arrows are blue. In the F3 details overlay, unique bot models are named directly (for example, “Tornado
 Shark”); duplicate bot models retain their bot names, and humans retain their
 nicknames. The camera-relative arrow points
 along the authored race route toward the next required checkpoint, or at the
-closest surviving opponent (including bots), with a target label. The F3 details
-overlay shows **Meters to race point**: horizontal distance to the current route
+closest surviving opponent (including bots). The F3 details overlay shows the
+target car, whether guidance is following a route point or checkpoint, and
+**Meters to race point**: horizontal distance to the current route
 guidance point, available regardless of the arrow mode. Route guidance looks
 two waypoints ahead within the current checkpoint
 leg and locks onto its gate until cleared. It falls back to the gate on tracks
-without route markers; the label distinguishes route guidance from gate targeting.
+without route markers.
 Opponent targeting retains its current choice until another is at least 10% closer. Both navigation
 and the power HUD follow the viewed car when spectating.
 

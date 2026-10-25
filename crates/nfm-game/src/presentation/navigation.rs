@@ -1,7 +1,7 @@
 //! A local camera-relative compass. Target selection never affects driving.
 mod route;
 use super::{AuxiliaryHud, CameraSettings, RaceCamera, world_position};
-use crate::race::{Race, RaceSettings};
+use crate::race::Race;
 use bevy::{ecs::system::SystemParam, prelude::*};
 use nfm_config::Navigation;
 use nfm_sim::race::{CarSnapshot, Track};
@@ -12,11 +12,21 @@ pub(crate) struct NavigationSettings {
     opponent: Option<usize>,
     subject: Option<(usize, u32)>,
     route: route::Guide,
-    race_point_distance: Option<f32>,
+    race_point: Option<RacePoint>,
 }
 impl NavigationSettings {
-    pub(super) fn race_point_distance(&self) -> Option<f32> {
-        self.race_point_distance
+    pub(super) fn race_point(&self) -> Option<RacePoint> {
+        self.race_point
+    }
+    pub(super) fn opponent(&self) -> Option<usize> {
+        self.opponent.filter(|_| self.mode == Navigation::Opponent)
+    }
+    fn label(&self) -> &'static str {
+        match self.mode {
+            Navigation::Checkpoint => "Race guidance",
+            Navigation::Opponent => "Other cars",
+            Navigation::Off => "Off",
+        }
     }
     pub(super) fn reset(&mut self) {
         *self = Self::new(self.mode);
@@ -24,6 +34,11 @@ impl NavigationSettings {
     pub(crate) fn new(mode: Navigation) -> Self {
         Self { mode, ..default() }
     }
+}
+#[derive(Clone, Copy)]
+pub(super) struct RacePoint {
+    pub meters: f32,
+    pub checkpoint: bool,
 }
 const ROUTE_COLOR: Color = Color::srgb(1.0, 0.82, 0.2);
 const CAR_COLOR: Color = Color::srgb(0.2, 0.6, 1.0);
@@ -149,7 +164,6 @@ pub(super) fn update(
         Res<crate::race::RaceUi>,
     ),
     camera: Query<&Transform, With<RaceCamera>>,
-    roster: Option<Res<RaceSettings>>,
     mut visuals: Visuals,
 ) {
     let (mut settings, view, controller, ui) = settings;
@@ -177,36 +191,20 @@ pub(super) fn update(
         .route
         .target(&track, &car.progress, car.continuous_world_position())
         .filter(|_| car.progress.finished_at.is_none() && !race.is_finished());
-    settings.race_point_distance = race_point.as_ref().map(|target| {
+    settings.race_point = race_point.as_ref().map(|target| {
         let delta = world_position(target.position) - origin;
-        Vec2::new(delta.x, delta.z).length()
+        RacePoint {
+            meters: Vec2::new(delta.x, delta.z).length(),
+            checkpoint: target.checkpoint,
+        }
     });
     let target = match settings.mode {
-        Navigation::Checkpoint => race_point.map(|target| {
-            (
-                world_position(target.position),
-                format!(
-                    "{}Checkpoint {}",
-                    if target.checkpoint { "" } else { "Route | " },
-                    car.progress.next_checkpoint + 1
-                ),
-            )
-        }),
+        Navigation::Checkpoint => race_point.map(|target| world_position(target.position)),
         Navigation::Opponent => {
             settings.opponent = closest(&race.current.cars, viewed, settings.opponent);
             settings.opponent.map(|index| {
-                (
-                    Vec3::from_array(race.current.cars[index].continuous_world_position())
-                        * super::LEGACY_SCALE,
-                    super::identity::roster_label(
-                        &race.definition,
-                        index,
-                        roster
-                            .as_ref()
-                            .map_or(&[], |settings| settings.options.cars.as_slice()),
-                    )
-                    .to_owned(),
-                )
+                Vec3::from_array(race.current.cars[index].continuous_world_position())
+                    * super::LEGACY_SCALE
             })
         }
         Navigation::Off => None,
@@ -226,23 +224,12 @@ pub(super) fn update(
         } else {
             Visibility::Hidden
         };
-        if let Some(((position, _), pose)) = &target {
+        if let Some((position, pose)) = &target {
             transform.rotation = Rot2::radians(bearing(pose, *position - origin));
         }
     }
     for mut label in &mut visuals.labels {
-        let mode = match settings.mode {
-            Navigation::Checkpoint => "Route",
-            Navigation::Opponent => "Nearest car",
-            Navigation::Off => "Navigation off",
-        };
-        let details = target.as_ref().map_or_else(
-            || match settings.mode {
-                Navigation::Opponent => "\nNo surviving opponents".to_owned(),
-                _ => String::new(),
-            },
-            |((_, name), _)| format!("\n{name}"),
-        );
+        let mode = settings.label();
         let hint = if race.local_wasted() {
             ""
         } else if prompts.controller() {
@@ -250,7 +237,7 @@ pub(super) fn update(
         } else {
             " | Tab"
         };
-        label.set_if_neq(Text::new(format!("{mode}{hint}{details}")));
+        label.set_if_neq(Text::new(format!("{mode}{hint}")));
     }
 }
 
@@ -287,10 +274,6 @@ mod tests {
             error: None,
             start: StartSequence::Running,
         });
-        world.insert_resource(RaceSettings {
-            options: nfm_content::RaceOptions::default(),
-            humans: PlayerCount::default(),
-        });
         world.insert_resource(Track::default());
         world.insert_resource(CameraSettings::default());
         world.insert_resource(NavigationSettings::new(Navigation::Opponent));
@@ -318,10 +301,10 @@ mod tests {
                 world
                     .get::<Text>(label)
                     .unwrap()
-                    .contains("Nearest car | Tab")
+                    .contains("Other cars | Tab")
             );
         }
-        assert!(world.get::<Text>(label).unwrap().contains("Tornado Shark"));
+        assert_eq!(world.get::<Text>(label).unwrap().0, "Other cars | Tab");
         assert!(
             !world
                 .get::<Text>(label)
@@ -330,13 +313,13 @@ mod tests {
                 .any(|line| line.ends_with(" m"))
         );
         assert_eq!(world.get::<BackgroundColor>(part).unwrap().0, CAR_COLOR);
-        for mode in ["Navigation off | Tab", "Route | Tab", "Nearest car | Tab"] {
+        for mode in ["Off | Tab", "Race guidance | Tab", "Other cars | Tab"] {
             let mut keys = world.resource_mut::<ButtonInput<KeyCode>>();
             keys.reset_all();
             keys.press(KeyCode::Tab);
             world.run_system_once(update).unwrap();
             assert!(world.get::<Text>(label).unwrap().starts_with(mode));
-            let expected = if mode.starts_with("Nearest car") {
+            let expected = if mode.starts_with("Other cars") {
                 CAR_COLOR
             } else {
                 ROUTE_COLOR
