@@ -1,5 +1,6 @@
 //! Authoritative input publication and cooperative prediction over UDP.
 //! Complete physics snapshots stay local.
+pub mod address;
 pub mod casual;
 pub mod client;
 pub mod config;

@@ -366,16 +366,7 @@ fn lobby_text(
                 "Join a lobby"
             }
             .into(),
-            Label::Hint => network.error.clone().unwrap_or_else(|| {
-                let message = if network.address.trim().is_empty() {
-                    "Enter an IP address to enable Connect"
-                } else if !network.can_join() {
-                    "Use a valid IP address and a port from 1 to 65535"
-                } else {
-                    "Ready to connect"
-                };
-                format!("{message} | {}", prompts.navigation(false, "cancel"))
-            }),
+            Label::Hint => address_hint(network, prompts),
         },
         Page::Nickname => match label {
             Label::Mode => "PLAYER IDENTITY".into(),
@@ -393,6 +384,21 @@ fn lobby_text(
     };
     Some(content)
 }
+fn address_hint(network: &super::network::NetworkMenu, prompts: crate::input::Prompts) -> String {
+    network.error.clone().unwrap_or_else(|| {
+        let message = if network.resolving() {
+            "Resolving hostname..."
+        } else if network.address.trim().is_empty() {
+            "Enter a hostname or IP address to enable Connect"
+        } else if !network.can_join() {
+            "Use a hostname, IPv4, or [IPv6]:port (port 1..65535)"
+        } else {
+            "Ready to connect"
+        };
+        format!("{message} | {}", prompts.navigation(false, "cancel"))
+    })
+}
+
 fn room_role_text(label: &Label, network: &super::network::NetworkMenu) -> String {
     match label {
         Label::Mode => "SELECT ROOM ROLE".into(),

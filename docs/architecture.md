@@ -737,6 +737,20 @@ host lobby settings, or dedicated server configuration. The menu rate starts at
 120 Hz and lasts for the session; it is not a local saved preference. Rates cannot
 change during a race, and guests cannot override a host/server rate.
 
+Address entry uses Bevy's `TextInput`/`EditableText`, including native cursor,
+selection, mouse and IME handling. Its entity survives validation changes so
+Connect availability cannot reset the cursor. The window-bound clipboard adapter
+handles queued copy/cut/paste edits in order, retaining GNOME Wayland support.
+Other text fields retain their existing menu input behavior.
+
+`nfm-net::address::Address` validates endpoint syntax without I/O. A hostname is
+resolved only on Connect, using a cancellable task on the shared runtime and a
+ten-second DNS timeout. Literal IPs connect immediately. Pending results are
+scoped to the input and connection mode; edits or leaving address entry discard
+them. Dual-stack names prefer IPv4 to match the default dedicated listener;
+IPv6 literals and IPv6-only names retain their IPv6 endpoint. The launch-file
+socket-address schema is unchanged.
+
 Server room browsing shows one button per room. Selecting it opens role selection
 with Join race and Spectate. Key lookup opens the same page for private rooms.
 Join race is disabled for full/running rooms; spectating remains available.

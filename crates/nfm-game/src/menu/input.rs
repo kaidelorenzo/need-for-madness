@@ -92,7 +92,10 @@ pub(super) fn read(
         .read()
         .filter(|event| event.state == ButtonState::Pressed)
     {
-        if editing && let Some(network) = network.as_deref_mut() {
+        if editing
+            && page.as_deref() != Some(&Page::Address)
+            && let Some(network) = network.as_deref_mut()
+        {
             edit_text(
                 event,
                 page.as_deref().copied(),
@@ -176,7 +179,6 @@ fn edit_text(
     }
     let (value, limit) = match page {
         Some(Page::Paint) => (&mut paint.hex, 7),
-        Some(Page::Address) => (&mut network.address, 128),
         Some(Page::RoomKey) => (&mut network.room_key, 128),
         _ => (&mut network.nickname, 24),
     };
@@ -263,7 +265,8 @@ pub(super) fn paste(
     clipboard: NonSend<crate::clipboard::Clipboard>,
     mut paint: ResMut<super::paint::Editor>,
 ) {
-    if !keys.just_pressed(KeyCode::KeyV)
+    if page.as_deref() == Some(&Page::Address)
+        || !keys.just_pressed(KeyCode::KeyV)
         || !keys.any_pressed([
             KeyCode::ControlLeft,
             KeyCode::ControlRight,
@@ -292,7 +295,6 @@ pub(super) fn paste(
         paint.replace_on_input = false;
     }
     let (value, limit) = match *page {
-        Page::Address => (&mut network.address, 128),
         Page::RoomKey => (&mut network.room_key, 128),
         Page::Nickname => (&mut network.nickname, 24),
         Page::Paint => (&mut paint.hex, 7),

@@ -43,6 +43,7 @@ fn app_with_preferences(
             MinimalPlugins,
             bevy::asset::AssetPlugin::default(),
             bevy::input::InputPlugin,
+            bevy::input_focus::InputDispatchPlugin,
         ))
         .insert_resource(bevy::time::TimeUpdateStrategy::ManualDuration(
             Duration::from_millis(16),
@@ -56,6 +57,15 @@ fn app_with_preferences(
             MenuPlugin { initially_open },
             crate::presentation::PresentationPlugin,
         ));
+    app.add_systems(
+        PostUpdate,
+        (
+            bevy::ui::widget::update_editable_text_styles,
+            address_tests::shape_editors,
+        )
+            .chain()
+            .after(bevy::text::EditableTextSystems),
+    );
     app.finish();
     app.cleanup();
     if initially_open {
@@ -741,7 +751,9 @@ fn join_connect_requires_a_valid_host_address() {
         for (address, valid) in [
             ("", false),
             (" ", false),
-            ("invalid", false),
+            ("invalid host", false),
+            ("localhost", true),
+            ("race.example.org:7001", true),
             ("0.0.0.0", false),
             ("127.0.0.1:0", false),
             ("192.168.1.2:99999", false),
@@ -1544,13 +1556,19 @@ fn address_entry_uses_keyboard_text_and_backspace() {
     };
     let mut app = home_app();
     app.world_mut()
+        .spawn((Window::default(), bevy::window::PrimaryWindow));
+    app.world_mut()
         .resource_mut::<network::NetworkMenu>()
         .choice = network::Choice::Server;
     open_mode(&mut app);
     let send = |app: &mut App, key_code, text: Option<&str>, repeat| {
         app.world_mut().write_message(KeyboardInput {
             key_code,
-            logical_key: Key::Character(text.unwrap_or("").into()),
+            logical_key: if key_code == KeyCode::Backspace {
+                Key::Backspace
+            } else {
+                Key::Character(text.unwrap_or("").into())
+            },
             state: ButtonState::Pressed,
             text: text.map(Into::into),
             repeat,
@@ -3534,6 +3552,7 @@ fn a_two_driver_race_can_handoff_with_the_leaving_hosts_vote() {
     assert_eq!(guest.world().resource::<Race>().mode.player(), Some(1));
 }
 
+mod address_tests;
 mod region_tests;
 
 #[test]

@@ -82,6 +82,7 @@ struct Layout {
 
 pub(super) fn install(app: &mut App) {
     crate::clipboard::install(app);
+    super::address_entry::install(app);
     if !app.is_plugin_added::<InputFocusPlugin>() {
         app.add_plugins(InputFocusPlugin);
     }
@@ -650,11 +651,7 @@ fn text_specs(page: Page, network: &NetworkMenu) -> Vec<Spec> {
     }
     let joining = page == Page::Address;
     let entry = if joining {
-        if network.address.is_empty() {
-            "e.g. 192.168.1.10"
-        } else {
-            &network.address
-        }
+        &network.address
     } else {
         &network.nickname
     };
@@ -708,6 +705,27 @@ fn sync(
     let view = context.view();
     let specs = context.specs();
     if layout.view == view && layout.specs == specs {
+        return;
+    }
+    // Keep the live address editor, cursor and selection when validation changes
+    // the Connect button. Rebuilding the page on each keystroke loses all three.
+    if view == Some(View::Screen(Page::Address)) && layout.view == view {
+        for spec in &specs {
+            if let Some((entity, _)) = controls.iter().find(|(_, c)| c.intent == spec.intent) {
+                commands.entity(entity).insert(Control {
+                    intent: spec.intent,
+                    view: view.unwrap(),
+                    enabled: spec.enabled,
+                    back: spec.back,
+                });
+                if spec.enabled {
+                    commands.entity(entity).remove::<InteractionDisabled>();
+                } else {
+                    commands.entity(entity).insert(InteractionDisabled);
+                }
+            }
+        }
+        layout.specs = specs;
         return;
     }
     if let Some(old_view) = layout.view
@@ -833,6 +851,26 @@ fn spawn_control(
     if !spec.enabled {
         button.insert(InteractionDisabled);
     }
+    if entry && view == View::Screen(Page::Address) {
+        button.insert((
+            bevy::ui_widgets::TextInput,
+            bevy::text::EditableText {
+                max_characters: Some(320),
+                allow_newlines: false,
+                visible_lines: Some(1.0),
+                visible_width: Some(22.0),
+                ..bevy::text::EditableText::new(&spec.label)
+            },
+            super::address_entry::Field(spec.label.clone()),
+            bevy::text::TextCursorStyle::default(),
+            TextLayout::no_wrap(),
+            TextFont {
+                font_size: bevy::text::FontSize::Px(15.0),
+                ..default()
+            },
+        ));
+        return button.id();
+    }
     button.with_child((
         Caption {
             label: spec.label.clone(),
@@ -864,9 +902,9 @@ fn entry_label(commands: &mut Commands, root: Entity, context: &Context) {
             .as_ref()
             .is_some_and(|n| n.choice == Choice::Server) =>
         {
-            "Server IP address"
+            "Server address"
         }
-        _ => "Host IP address",
+        _ => "Host address",
     };
     commands.spawn((
         Text::new(label),

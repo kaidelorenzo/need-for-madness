@@ -88,6 +88,8 @@ impl Choice {
 pub(super) struct NetworkMenu {
     pub choice: Choice,
     pub address: String,
+    resolving: Option<PendingAddress>,
+    resolved: Option<(String, Choice, SocketAddr)>,
     pub listed: bool,
     pub room_key: String,
     pub selected_room: Option<u64>,
@@ -103,6 +105,11 @@ pub(super) struct NetworkMenu {
     host_options: Option<nfm_content::RaceOptions>,
     cached_generation: Option<(u64, u64)>,
     cache: Option<cache::Pending>,
+}
+struct PendingAddress {
+    input: String,
+    choice: Choice,
+    lookup: nfm_net::address::Resolution,
 }
 /// The reliable lobby channel outlives individual gameplay sessions.
 #[derive(Resource)]
@@ -171,21 +178,73 @@ impl NetworkMenu {
     }
 }
 impl NetworkMenu {
+    fn endpoint(&self) -> nfm_net::Result<nfm_net::address::Address> {
+        let port = if self.choice == Choice::Server {
+            nfm_config::Server::default().bind.port()
+        } else {
+            nfm_net::lobby::DEFAULT_PORT
+        };
+        nfm_net::address::Address::parse(&self.address, port)
+    }
     pub fn can_join(&self) -> bool {
         matches!(
             self.choice,
             Choice::Server | Choice::JoinCasual | Choice::SpectateCasual
-        ) && self.join_address().is_ok()
+        ) && self.resolving.is_none()
+            && self.endpoint().is_ok()
     }
-
+    pub fn resolving(&self) -> bool {
+        self.resolving.is_some()
+    }
+    pub fn cancel_resolution(&mut self) {
+        self.resolving = None;
+        self.resolved = None;
+    }
     pub fn join_address(&self) -> nfm_net::Result<SocketAddr> {
-        if self.choice == Choice::Server
-            && let Ok(ip) = self.address.trim().parse::<IpAddr>()
-        {
-            let port = nfm_config::Server::default().bind.port();
-            nfm_net::lobby::parse_address(&SocketAddr::new(ip, port).to_string())
-        } else {
-            nfm_net::lobby::parse_address(&self.address)
+        if let nfm_net::address::Address::Socket(address) = self.endpoint()? {
+            return Ok(address);
+        }
+        self.resolved_address()
+            .ok_or(nfm_net::Error::Setup("hostname has not been resolved"))
+    }
+    pub fn resolved_address(&self) -> Option<SocketAddr> {
+        self.resolved
+            .as_ref()
+            .filter(|(input, choice, _)| input == &self.address && *choice == self.choice)
+            .map(|(_, _, address)| *address)
+    }
+    /// Return true once the entered endpoint is ready for connection.
+    pub fn prepare_address(&mut self) -> nfm_net::Result<bool> {
+        if self.join_address().is_ok() {
+            return Ok(true);
+        }
+        if self.resolving.is_none() {
+            self.resolving = Some(PendingAddress {
+                input: self.address.clone(),
+                choice: self.choice,
+                lookup: self.endpoint()?.resolve()?,
+            });
+        }
+        Ok(false)
+    }
+    fn poll_address(&mut self, page: Page, actions: &mut MessageWriter<Action>) {
+        let Some(pending) = self.resolving.as_mut() else {
+            return;
+        };
+        if page != Page::Address || pending.input != self.address || pending.choice != self.choice {
+            self.cancel_resolution();
+            return;
+        }
+        let Some(result) = pending.lookup.poll() else {
+            return;
+        };
+        let pending = self.resolving.take().unwrap();
+        match result {
+            Ok(address) => {
+                self.resolved = Some((pending.input, pending.choice, address));
+                actions.write(Action::AddressReady);
+            }
+            Err(error) => self.error = Some(format!("Cannot resolve address: {error}")),
         }
     }
 
@@ -326,7 +385,7 @@ impl NetworkMenu {
         } else if self.choice == Choice::SpectateCasual {
             Lobby::spectate(self.join_address()?, player)?
         } else {
-            Lobby::join(nfm_net::lobby::parse_address(&self.address)?, player)?
+            Lobby::join(self.join_address()?, player)?
         };
         if let Some(source) = source {
             lobby.share_car(source)?;
@@ -702,6 +761,7 @@ pub(super) fn poll(
     mut library: ResMut<super::library::Library>,
 ) {
     let (status, scene, player, defaults) = preview;
+    network.poll_address(*page, &mut actions);
     network.poll_directory();
     network.poll_invitation(&mut page, *selection, &player.0, &library);
     network.poll_loading_spectator(&mut page);

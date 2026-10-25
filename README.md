@@ -63,6 +63,14 @@ track, car, paint and category choices are remembered only within the current se
 
 Selecting a server room opens Join race / Spectate choices; full or running rooms
 remain available to spectators. Entering a private room key opens the same choices.
+Address entry accepts hostnames, IPv4 and IPv6: `race.example.org`,
+`192.168.1.10:3456`, `::1`, or `[::1]:3456`. Omitted ports default to 3456
+for dedicated servers and 7000 for P2P. Hostname lookup runs after Connect without
+blocking the menu; editing the address or going Back cancels the lookup.
+The native address text field supports mouse selection, Left/Right, Home/End,
+word navigation, Shift-selection, Delete/Backspace, and standard system
+copy/cut/paste shortcuts (Ctrl on Windows/Linux, Cmd on macOS).
+
 Menu actions use buttons, with text fields for addresses and nicknames. Arrows,
 D-pad or left stick move focus; Enter,
 Space or the bottom face button activates; mouse clicks also work. Escape or
@@ -642,7 +650,7 @@ Choose **Spectate room** from the public list or key screen to watch before a ra
 or join one already running. Spectators occupy no driver slot, never ready up,
 and cannot control the race. Tab / controller Select cycles cars. They receive
 read-only authoritative presentation updates and return with the room after a race.
-For casual P2P, choose **Spectate** beside Join/Host and enter the host's IP address.
+For casual P2P, choose **Spectate** beside Join/Host and enter the host's address.
 The host shares confirmed presentation state; spectators never join the input mesh.
 
 Each room has its own roster, settings, readiness, content agreement and authority; multiple rooms

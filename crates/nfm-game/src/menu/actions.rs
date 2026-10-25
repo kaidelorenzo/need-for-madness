@@ -195,6 +195,7 @@ impl Control<'_> {
             Page::Cars => self.car_parent(),
             Page::Paint => Page::Cars,
             Page::Address => {
+                self.network.cancel_resolution();
                 self.network.address.clear();
                 self.network.error = None;
                 if self.network.choice == network::Choice::Server {
@@ -240,6 +241,11 @@ impl Control<'_> {
         preview_ready: bool,
         commands: &mut Commands,
     ) -> Result<()> {
+        if self.campaigns.reset.is_some() {
+            self.campaigns.reset_confirmed();
+            self.campaigns.begin(self.network.choice, selection);
+            return Ok(());
+        }
         match *page {
             Page::Home => {
                 *page = if self.network.choice.single_player() {
@@ -266,15 +272,16 @@ impl Control<'_> {
                     *page = Page::Address;
                 }
             }
-            Page::Address
-                if self.network.choice == network::Choice::Server && self.network.can_join() =>
-            {
-                self.network.browse_server()?;
-                *page = Page::Rooms;
-            }
             Page::Address if self.network.can_join() => {
-                self.open_lobby(selection)?;
-                *page = Page::Lobby;
+                if self.network.prepare_address()? {
+                    if self.network.choice == network::Choice::Server {
+                        self.network.browse_server()?;
+                        *page = Page::Rooms;
+                    } else {
+                        self.open_lobby(selection)?;
+                        *page = Page::Lobby;
+                    }
+                }
             }
             Page::RoomKey => self.room(Action::FindRoomKey, page, *selection)?,
             Page::Rooms if self.network.directory.is_none() => self.network.browse_server()?,
@@ -582,14 +589,12 @@ pub(super) fn apply(
                     }
                 }
                 Action::Confirm => {
-                    if control.campaigns.reset.is_some() {
-                        control.campaigns.reset_confirmed();
-                        control
-                            .campaigns
-                            .begin(control.network.choice, &mut selection);
-                    } else {
-                        control.confirm(&mut page, &mut selection, preview_ready, &mut commands)?;
-                    }
+                    control.confirm(&mut page, &mut selection, preview_ready, &mut commands)?;
+                }
+                Action::AddressReady
+                    if *page == Page::Address && control.network.resolved_address().is_some() =>
+                {
+                    control.confirm(&mut page, &mut selection, preview_ready, &mut commands)?;
                 }
                 Action::Controls => {
                     control.network.modal_parent = *page;

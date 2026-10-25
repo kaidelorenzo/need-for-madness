@@ -1,6 +1,7 @@
 //! Shared keyboard menu and lobby flow. Previews never advance race simulation.
 #![allow(clippy::needless_pass_by_value)]
 mod actions;
+mod address_entry;
 mod browse;
 mod camera;
 mod campaign;
@@ -216,6 +217,7 @@ enum Action {
     PreviousCategory,
     NextCategory,
     Confirm,
+    AddressReady,
     Back,
     Launch,
     Ready,
