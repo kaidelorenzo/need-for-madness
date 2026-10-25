@@ -249,7 +249,7 @@ fn navigation_hint(page: Page, prompts: crate::input::Prompts) -> String {
 }
 fn controls_text(controller: bool) -> &'static str {
     if controller {
-        "MENUS\nD-pad / left stick: focus buttons\nA: select | B: back\nLB / RB: previous / next car or track\n\nDRIVING\nD-pad left/right: steer\nA / Cross: accelerate | B / Circle: brake / reverse\nHold both face buttons for Up + Down\nRB / R1: handbrake and tricks\nY: camera | LT / RT: look left / right\nView: navigation target; cycle cars when wasted\nX: race details | Start: pause menu (B: back)\nStick clicks: music / effects mute\nLB / L1: request restart (everyone must agree online)"
+        "MENUS\nD-pad / left stick: focus buttons\nA: select | B: back\nLB / RB: previous / next car or track\n\nDRIVING\nD-pad left/right: steer | Up/Down: airborne tricks\nA / Cross: accelerate | B / Circle: brake / reverse\nFace buttons are inactive during airborne tricks\nRB / R1: handbrake and tricks\nY: camera | LT / RT: look left / right\nView: navigation target; cycle cars when wasted\nX: race details | Start: pause menu (B: back)\nStick clicks: music / effects mute\nLB / L1: request restart (everyone must agree online)"
     } else {
         "MENUS\nUp / Down: focus buttons\nEnter / Space or click: select | Esc: back\nLeft / Right: previous / next car or track\n\nDRIVING\nWASD / arrows: steer and drive\nSpace: handbrake and tricks\nV: camera | Z / X: look left / right\nTab: navigation target; cycle cars when wasted\nF3: race details | Esc: pause menu\nM / N: music / effects mute\nR: request restart"
     }

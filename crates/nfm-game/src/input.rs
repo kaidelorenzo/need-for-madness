@@ -102,14 +102,33 @@ fn clear(mut local: ResMut<LocalInput>) {
 fn sample(
     keys: Res<ButtonInput<KeyCode>>,
     controller: Res<ControllerInput>,
+    race: Option<Res<crate::race::Race>>,
     mut local: ResMut<LocalInput>,
 ) {
+    // Match active airborne controls, including entry on this sampled input.
+    // Ground handbraking retains the normal acceleration/braking buttons.
+    let tricking = race.as_ref().is_some_and(|race| {
+        race.mode.player().is_some_and(|player| {
+            let physics = &race.current.cars[player].physics;
+            !physics.mtouch
+                && !physics.wtouch
+                && (physics.loop_state == 2
+                    || (physics.loop_state == 0
+                        && !physics.pushed
+                        && controller.pressed(GamepadButton::RightTrigger)))
+        })
+    });
+    let (up, down) = if tricking {
+        (GamepadButton::DPadUp, GamepadButton::DPadDown)
+    } else {
+        (GamepadButton::South, GamepadButton::East)
+    };
     let mut bits = sampled_input(&keys).bits();
     for (button, bit) in [
         (GamepadButton::DPadLeft, Input::LEFT),
         (GamepadButton::DPadRight, Input::RIGHT),
-        (GamepadButton::South, Input::UP),
-        (GamepadButton::East, Input::DOWN),
+        (up, Input::UP),
+        (down, Input::DOWN),
         (GamepadButton::RightTrigger, Input::HANDBRAKE),
     ] {
         if controller.pressed(button) {
@@ -333,6 +352,84 @@ mod tests {
                 .pressed(GamepadButton::South)
         );
         assert!(!app.world().resource::<LocalInput>().0.pressed(Input::UP));
+    }
+
+    #[test]
+    fn controller_switches_pitch_buttons_on_trick_entry_and_landing() {
+        use GamepadButton::{DPadDown, DPadUp, East, South};
+        use bevy::input::gamepad::{RawGamepadButtonChangedEvent, RawGamepadEvent};
+        let (mut app, pad) = controller_app();
+        let definition = std::sync::Arc::new(nfm_sim::definition::RaceDefinition::practice(
+            nfm_sim::roster::PlayerCount::default(),
+        ));
+        let simulation = nfm_sim::race::Simulation::from_definition(&definition);
+        let snapshot = simulation.snapshot();
+        app.insert_resource(crate::race::Race {
+            mode: crate::race::Mode::Offline(Box::new(simulation)),
+            previous: snapshot.clone(),
+            current: snapshot,
+            definition,
+            error: None,
+            start: crate::race::StartSequence::Running,
+        });
+        for (grounded, state, pushed, bumper, face, pitch, expected) in [
+            (true, 0, false, false, South, Some(DPadDown), Input::UP),
+            (
+                true,
+                0,
+                false,
+                true,
+                South,
+                Some(DPadDown),
+                Input::UP | Input::HANDBRAKE,
+            ),
+            (false, 0, false, false, East, Some(DPadUp), Input::DOWN),
+            (
+                false,
+                0,
+                true,
+                true,
+                South,
+                Some(DPadDown),
+                Input::UP | Input::HANDBRAKE,
+            ),
+            (
+                false,
+                0,
+                false,
+                true,
+                South,
+                Some(DPadDown),
+                Input::DOWN | Input::HANDBRAKE,
+            ),
+            (false, 2, false, false, South, Some(DPadDown), Input::DOWN),
+            (false, 2, false, false, East, Some(DPadUp), Input::UP),
+            (false, 2, false, false, South, None, 0),
+            (true, 2, false, false, South, Some(DPadDown), Input::UP),
+        ] {
+            {
+                let mut race = app.world_mut().resource_mut::<crate::race::Race>();
+                let physics = &mut race.current.cars[0].physics;
+                physics.mtouch = grounded;
+                physics.wtouch = grounded;
+                physics.loop_state = state;
+                physics.pushed = pushed;
+            }
+            for button in [South, East, DPadUp, DPadDown, GamepadButton::RightTrigger] {
+                let pressed = button == face
+                    || Some(button) == pitch
+                    || (button == GamepadButton::RightTrigger && bumper);
+                app.world_mut().write_message(RawGamepadEvent::Button(
+                    RawGamepadButtonChangedEvent::new(pad, button, f32::from(pressed)),
+                ));
+            }
+            app.update();
+            assert_eq!(
+                app.world().resource::<LocalInput>().0.bits(),
+                expected,
+                "grounded={grounded}, state={state}, pushed={pushed}, bumper={bumper}"
+            );
+        }
     }
 
     #[test]
