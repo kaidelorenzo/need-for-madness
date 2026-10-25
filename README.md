@@ -162,7 +162,7 @@ mode in the air. D-pad Up/Down are used only for menu navigation.
 | View/Select | Cycle navigation while alive; cycle cars after being wasted |
 | Menu/Start | Open/resume race menu |
 | Right bumper (RB/R1) | Handbrake / trick mode; next track or car in menus |
-| Left bumper (LB/L1) | Previous track or car in menus |
+| Left bumper (LB/L1) | Request restart in races; previous track or car in menus |
 | Left / right trigger (LT/RT, L2/R2) | Hold to look left/right in races |
 | Left / right stick click | Toggle music / effects mute in races |
 

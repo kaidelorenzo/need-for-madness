@@ -588,6 +588,64 @@ fn pause_buttons_support_focus_controls_back_and_resume() {
 }
 
 #[test]
+fn controller_can_restart_from_pause_and_with_the_left_bumper() {
+    use crate::race::{PausePage, RaceUi};
+    use bevy::input::gamepad::{RawGamepadButtonChangedEvent, RawGamepadEvent};
+    let mut app = app();
+    wait(&mut app, ready);
+    start_race(&mut app);
+    wait(&mut app, World::contains_resource::<Race>);
+    let pad = app.world_mut().spawn(Gamepad::default()).id();
+    let tap = |app: &mut App, button| {
+        for value in [1.0, 0.0] {
+            app.world_mut().write_message(RawGamepadEvent::Button(
+                RawGamepadButtonChangedEvent::new(pad, button, value),
+            ));
+            app.update();
+        }
+    };
+    tap(&mut app, GamepadButton::Start);
+    assert_eq!(app.world().resource::<RaceUi>().page, PausePage::Menu);
+    tap(&mut app, GamepadButton::DPadDown);
+    let focused = app
+        .world()
+        .resource::<bevy::input_focus::InputFocus>()
+        .get()
+        .unwrap();
+    assert_eq!(
+        app.world()
+            .get::<navigation::Control>(focused)
+            .unwrap()
+            .intent,
+        navigation::Intent::Pause(crate::race::PauseChoice::Restart)
+    );
+    tap(&mut app, GamepadButton::South);
+    wait(&mut app, |world| {
+        world.resource::<Race>().current.race.restart.round == 1
+    });
+    assert!(!app.world().resource::<RaceUi>().is_open());
+    assert!(!app.world().resource::<Time<Virtual>>().is_paused());
+    tap(&mut app, GamepadButton::LeftTrigger);
+    wait(&mut app, |world| {
+        world.resource::<Race>().current.race.restart.round == 2
+    });
+    // A held bumper requests just once, rather than restarting each new round.
+    app.world_mut()
+        .write_message(RawGamepadEvent::Button(RawGamepadButtonChangedEvent::new(
+            pad,
+            GamepadButton::LeftTrigger,
+            1.0,
+        )));
+    wait(&mut app, |world| {
+        world.resource::<Race>().current.race.restart.round == 3
+    });
+    for _ in 0..30 {
+        app.update();
+    }
+    assert_eq!(app.world().resource::<Race>().current.race.restart.round, 3);
+}
+
+#[test]
 fn rapid_key_taps_are_not_coalesced_and_only_the_latest_selection_is_loaded() {
     use bevy::input::{
         ButtonState,

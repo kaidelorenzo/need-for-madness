@@ -53,7 +53,7 @@ pub(super) fn spawn(panel: &mut ChildSpawnerCommands) {
             margin: UiRect::top(px(8)),
             ..default()
         },
-        Text::new("R | Request restart (everyone must agree)"),
+        Text::new("R / L1 / LB | Request restart (everyone must agree online)"),
         TextFont {
             font_size: bevy::text::FontSize::Px(18.0),
             ..default()

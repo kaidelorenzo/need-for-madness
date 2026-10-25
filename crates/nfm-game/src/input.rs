@@ -75,6 +75,7 @@ impl Plugin for InputPlugin {
 }
 fn request_restart(
     keys: Res<ButtonInput<KeyCode>>,
+    controller: Res<ControllerInput>,
     ui: Res<crate::race::RaceUi>,
     race: Res<crate::race::Race>,
     mut request: ResMut<RestartRequest>,
@@ -86,7 +87,8 @@ fn request_restart(
     if race.error.is_none()
         && race.mode.ready()
         && !ui.is_open()
-        && keys.just_pressed(KeyCode::KeyR)
+        && !race.is_spectator()
+        && (keys.just_pressed(KeyCode::KeyR) || controller.just_pressed(GamepadButton::LeftTrigger))
     {
         request.0 = Some(round);
     }
