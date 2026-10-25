@@ -479,9 +479,12 @@ Rendering uses FIFO presentation with Bevy/wgpu's default maximum frame latency
 of two, allowing CPU and GPU work to overlap. Physics retains its
 independently configured tick rate. FreeSync/variable refresh depends on monitor,
 driver, and desktop support and settings.
-`F11` toggles exclusive fullscreen on the current monitor and saves that
-preference. The game selects the monitor's highest advertised refresh rate at
-its native resolution. Initial fullscreen uses the primary monitor.
+`F11` toggles fullscreen on the current monitor and saves that preference.
+On Wayland, fullscreen is borderless: the desktop compositor controls the display
+resolution and refresh rate. On other supported platforms, the game requests
+exclusive fullscreen at the monitor's native resolution and highest advertised
+refresh rate. Initial fullscreen requests the primary monitor; Wayland lets the
+compositor choose the output.
 Display preferences go in `menu.toml`, not in a race launch config:
 
 ```toml

@@ -15,7 +15,13 @@ const MIN_WIDTH: f32 = 960.0;
 const MIN_HEIGHT: f32 = 540.0;
 pub(super) fn window_mode(fullscreen: bool, monitor: MonitorSelection) -> WindowMode {
     if fullscreen {
-        WindowMode::Fullscreen(monitor, VideoModeSelection::Current)
+        // Linux builds support Wayland only. Its compositor owns the display
+        // mode; requesting exclusive fullscreen is ignored by winit.
+        if cfg!(target_os = "linux") {
+            WindowMode::BorderlessFullscreen(monitor)
+        } else {
+            WindowMode::Fullscreen(monitor, VideoModeSelection::Current)
+        }
     } else {
         WindowMode::Windowed
     }
@@ -155,7 +161,7 @@ fn prefer_high_refresh_fullscreen(
             monitor = ?monitor.name,
             width = mode.physical_size.x,
             height = mode.physical_size.y,
-            refresh_hz = mode.refresh_rate_millihertz as f64 / 1000.0,
+            refresh_hz = f64::from(mode.refresh_rate_millihertz) / 1000.0,
             bit_depth = mode.bit_depth,
             reported_refresh_hz = ?monitor
                 .refresh_rate_millihertz
@@ -323,7 +329,11 @@ mod tests {
         app.update();
         assert_eq!(
             app.world().get::<Window>(window).unwrap().mode,
-            WindowMode::Fullscreen(MonitorSelection::Current, VideoModeSelection::Current)
+            if cfg!(target_os = "linux") {
+                WindowMode::BorderlessFullscreen(MonitorSelection::Current)
+            } else {
+                WindowMode::Fullscreen(MonitorSelection::Current, VideoModeSelection::Current)
+            }
         );
         app.world_mut()
             .resource_mut::<ButtonInput<KeyCode>>()
