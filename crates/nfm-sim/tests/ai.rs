@@ -79,6 +79,8 @@ fn empty_route_uses_checkpoint_guidance() {
     let definition = RaceDefinition::new(track, definition(30).cars().to_vec(), 0)
         .unwrap()
         .with_bots(1)
+        .unwrap()
+        .with_tick_hz(30)
         .unwrap();
     let mut simulation = Simulation::from_definition(&definition);
     for _ in 0..120 {

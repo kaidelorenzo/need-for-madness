@@ -81,15 +81,19 @@ fn complete_a_race_without_a_renderer() {
 }
 #[test]
 fn canonical_replay_fingerprint() {
-    let mut simulation = Simulation::default();
+    let definition =
+        nfm_sim::definition::RaceDefinition::practice(nfm_sim::roster::PlayerCount::default())
+            .with_tick_hz(120)
+            .unwrap();
+    let mut simulation = Simulation::from_definition(&definition);
     for frame in 0..2000 {
         simulation.step(controls(frame));
     }
     assert_eq!(
         simulation.snapshot().digest(),
-        // Protocol 50 time-scales the complete chassis angular response.
-        // Snapshot encoding is unchanged; the reviewed simulation result changes.
-        7_331_219_634_065_885_741,
+        // Canonical 120 Hz practice replay using the frame-indexed controls
+        // above. Keep the cadence explicit when validating the full snapshot.
+        12_194_112_998_630_375_386,
         "canonical replay changed"
     );
 }
@@ -112,8 +116,17 @@ fn rollback_restores_wall_damage_and_geometry() {
         }],
         ..Track::default()
     };
-    let mut reference = Simulation::new(track.clone());
-    let mut session = SyncTest::new(Simulation::new(track)).unwrap();
+    // The frame-indexed control script is a six-second scenario at 30 Hz.
+    let definition = nfm_sim::definition::RaceDefinition::new(
+        track,
+        vec![nfm_sim::car::CarDefinition::tornado(); 2],
+        0,
+    )
+    .unwrap()
+    .with_tick_hz(30)
+    .unwrap();
+    let mut reference = Simulation::from_definition(&definition);
+    let mut session = SyncTest::new(Simulation::from_definition(&definition)).unwrap();
     let controls = |frame| {
         if frame < 70 {
             [input(1), input(1)]
