@@ -162,6 +162,7 @@ mod tests {
         let mut app = App::new();
         app.add_plugins(PresentationPlugin)
             .init_resource::<ButtonInput<KeyCode>>()
+            .init_resource::<crate::input::RestartRequest>()
             .init_resource::<Assets<Image>>()
             .init_resource::<ManualTextureViews>()
             .insert_resource(Track::default())

@@ -12,8 +12,12 @@ pub(crate) struct NavigationSettings {
     opponent: Option<usize>,
     subject: Option<(usize, u32)>,
     route: route::Guide,
+    race_point_distance: Option<f32>,
 }
 impl NavigationSettings {
+    pub(super) fn race_point_distance(&self) -> Option<f32> {
+        self.race_point_distance
+    }
     pub(super) fn reset(&mut self) {
         *self = Self::new(self.mode);
     }
@@ -169,21 +173,25 @@ pub(super) fn update(
     }
     let car = &race.current.cars[viewed];
     let origin = Vec3::from_array(car.continuous_world_position()) * super::LEGACY_SCALE;
+    let race_point = settings
+        .route
+        .target(&track, &car.progress, car.continuous_world_position())
+        .filter(|_| car.progress.finished_at.is_none() && !race.is_finished());
+    settings.race_point_distance = race_point.as_ref().map(|target| {
+        let delta = world_position(target.position) - origin;
+        Vec2::new(delta.x, delta.z).length()
+    });
     let target = match settings.mode {
-        Navigation::Checkpoint => settings
-            .route
-            .target(&track, &car.progress, car.continuous_world_position())
-            .filter(|_| car.progress.finished_at.is_none() && !race.is_finished())
-            .map(|target| {
-                (
-                    world_position(target.position),
-                    format!(
-                        "{}Checkpoint {}",
-                        if target.checkpoint { "" } else { "Route | " },
-                        car.progress.next_checkpoint + 1
-                    ),
-                )
-            }),
+        Navigation::Checkpoint => race_point.map(|target| {
+            (
+                world_position(target.position),
+                format!(
+                    "{}Checkpoint {}",
+                    if target.checkpoint { "" } else { "Route | " },
+                    car.progress.next_checkpoint + 1
+                ),
+            )
+        }),
         Navigation::Opponent => {
             settings.opponent = closest(&race.current.cars, viewed, settings.opponent);
             settings.opponent.map(|index| {
@@ -233,10 +241,7 @@ pub(super) fn update(
                 Navigation::Opponent => "\nNo surviving opponents".to_owned(),
                 _ => String::new(),
             },
-            |((position, name), _)| {
-                let delta = *position - origin;
-                format!("\n{name}\n{:.0} m", Vec2::new(delta.x, delta.z).length())
-            },
+            |((_, name), _)| format!("\n{name}"),
         );
         let hint = if race.local_wasted() {
             ""
@@ -317,6 +322,13 @@ mod tests {
             );
         }
         assert!(world.get::<Text>(label).unwrap().contains("Tornado Shark"));
+        assert!(
+            !world
+                .get::<Text>(label)
+                .unwrap()
+                .lines()
+                .any(|line| line.ends_with(" m"))
+        );
         assert_eq!(world.get::<BackgroundColor>(part).unwrap().0, CAR_COLOR);
         for mode in ["Navigation off | Tab", "Route | Tab", "Nearest car | Tab"] {
             let mut keys = world.resource_mut::<ButtonInput<KeyCode>>();

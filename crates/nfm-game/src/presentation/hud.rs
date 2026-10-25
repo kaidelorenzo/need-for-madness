@@ -39,6 +39,7 @@ pub(super) fn spawn(commands: &mut Commands) {
 pub(super) struct Settings<'w> {
     network: Res<'w, network::DisplayOptions>,
     camera: Res<'w, CameraSettings>,
+    navigation: Res<'w, super::NavigationSettings>,
 }
 type DetailsFilter = (With<Details>, Without<RaceHud>);
 
@@ -50,7 +51,11 @@ pub(super) fn update(
     mut progress: Query<&mut Text, With<RaceHud>>,
     mut details: Query<(&mut Text, &mut Visibility), DetailsFilter>,
 ) {
-    let Settings { network, camera } = settings;
+    let Settings {
+        network,
+        camera,
+        navigation,
+    } = settings;
     let player = race.mode.player().unwrap_or(0);
     let viewed = race.viewed_player(camera.spectated_player);
     let car = &race.current.cars[viewed];
@@ -100,6 +105,9 @@ pub(super) fn update(
         } else {
             "Local race".into()
         };
+        if let Some(meters) = navigation.race_point_distance() {
+            let _ = write!(status, "\nMeters to race point: {meters:.0}");
+        }
         if let Some(diagnostics) = race.mode.diagnostics() {
             status.push('\n');
             status.push_str(&network::status(&diagnostics, network.details));
@@ -155,10 +163,17 @@ mod tests {
         world.init_resource::<crate::input::RestartRequest>();
         world.init_resource::<network::DisplayOptions>();
         world.init_resource::<CameraSettings>();
+        world.init_resource::<super::super::NavigationSettings>();
+        world.init_resource::<ButtonInput<KeyCode>>();
+        world.init_resource::<crate::input::Prompts>();
+        world.init_resource::<crate::race::RaceUi>();
         world.init_resource::<crate::input::ControllerInput>();
         let progress = world.spawn((RaceHud, Text::new(""))).id();
         world
             .run_system_once(|mut commands: Commands| spawn(&mut commands))
+            .unwrap();
+        world
+            .run_system_once(super::super::navigation::update)
             .unwrap();
         world.run_system_once(update).unwrap();
         let text = &world.get::<Text>(progress).unwrap().0;
@@ -176,6 +191,7 @@ mod tests {
             Visibility::Inherited
         );
         let text = &world.get::<Text>(panel).unwrap().0;
+        assert!(text.contains("Meters to race point:"));
         assert!(text.contains("Speed") && text.contains("Checkpoint"));
         assert!(!text.contains("WASD"));
         world.resource_mut::<network::DisplayOptions>().details = false;

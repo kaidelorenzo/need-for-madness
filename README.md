@@ -945,8 +945,10 @@ arrows are blue. Unique bot models are named directly (for example, “Tornado
 Shark”); duplicate bot models retain their bot names, and humans retain their
 nicknames. The camera-relative arrow points
 along the authored race route toward the next required checkpoint, or at the
-closest surviving opponent (including bots), with a label and distance in world
-metres. Route guidance looks two waypoints ahead within the current checkpoint
+closest surviving opponent (including bots), with a target label. The F3 details
+overlay shows **Meters to race point**: horizontal distance to the current route
+guidance point, available regardless of the arrow mode. Route guidance looks
+two waypoints ahead within the current checkpoint
 leg and locks onto its gate until cleared. It falls back to the gate on tracks
 without route markers; the label distinguishes route guidance from gate targeting.
 Opponent targeting retains its current choice until another is at least 10% closer. Both navigation

@@ -129,7 +129,6 @@ impl Plugin for PresentationPlugin {
                 power::update,
                 announcements::update,
                 network::toggle,
-                hud::update.after(network::toggle),
                 pause::update,
                 countdown_hud,
             )
@@ -156,7 +155,11 @@ impl Plugin for PresentationPlugin {
         );
         app.add_systems(
             PostUpdate,
-            (navigation::update, nameplates::update)
+            (
+                navigation::update,
+                hud::update.after(navigation::update),
+                nameplates::update,
+            )
                 .after(bevy::camera::CameraUpdateSystems)
                 .before(bevy::ui::UiSystems::Prepare)
                 .before(bevy::camera::visibility::VisibilitySystems::VisibilityPropagate)
