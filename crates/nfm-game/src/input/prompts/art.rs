@@ -314,7 +314,7 @@ mod rendering_tests {
             app.world().get::<TextFont>(label).unwrap().font,
             expected(&app, 2)
         );
-        app.world_mut().resource_mut::<Prompts>().device = Device::Desktop;
+        app.world_mut().resource_mut::<Prompts>().device = Device::Keyboard;
         let hint = app.world().resource::<Prompts>().select();
         app.world_mut().get_mut::<Text>(label).unwrap().0 = format!("Select {hint}");
         app.update();

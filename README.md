@@ -177,6 +177,9 @@ controller. Xbox, PlayStation, and Nintendo controllers use their own glyphs,
 including Nintendo's physical face-button arrangement. Unknown controllers get
 neutral button names. Idle stick drift does not switch hints, and disconnecting
 the active controller restores keyboard hints. Both devices remain available.
+The mouse cursor hides during keyboard/controller navigation and while racing.
+Move or click the mouse to reveal it in menus, including the pause menu; small
+mouse movements accumulate past a jitter threshold. The cursor is never grabbed.
 
 Input hints use named actions shared with hardware sampling, `bevy_action_map`
 for controller-brand resolution and fallback labels, and bundled Kenney Input

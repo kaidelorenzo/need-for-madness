@@ -20,7 +20,8 @@ pub(crate) use actions::Action;
 #[derive(Clone, Copy, Default, PartialEq, Eq)]
 enum Device {
     #[default]
-    Desktop,
+    Mouse,
+    Keyboard,
     Controller {
         entity: Entity,
         brand: GamepadBrand,
@@ -37,7 +38,7 @@ impl Prompts {
     }
     fn brand(self) -> Option<GamepadBrand> {
         match self.device {
-            Device::Desktop => None,
+            Device::Mouse | Device::Keyboard => None,
             Device::Controller { brand, .. } => Some(brand),
         }
     }
@@ -156,7 +157,35 @@ pub(super) fn install(app: &mut App) {
         .add_message::<MouseButtonInput>()
         .add_message::<MouseMotion>()
         .add_message::<MouseWheel>()
-        .add_systems(PreUpdate, track.after(InputSystems));
+        .add_systems(PreUpdate, track.after(InputSystems))
+        .add_systems(PostUpdate, cursor_visibility);
+}
+// Accumulate net mouse displacement so slow movement counts, but small jitter
+// does not immediately take over from keyboard/controller navigation.
+#[derive(Default)]
+struct Activity {
+    axes: HashMap<(Entity, GamepadAxis), f32>,
+    motion: Vec2,
+}
+fn cursor_visibility(
+    prompts: Res<Prompts>,
+    phase: Option<Res<State<crate::race::RacePhase>>>,
+    pause: Option<Res<crate::race::RaceUi>>,
+    settings: Option<Res<crate::menu::settings::Panel>>,
+    mut windows: Query<
+        (&Window, &mut bevy::window::CursorOptions),
+        With<bevy::window::PrimaryWindow>,
+    >,
+) {
+    let racing = phase.is_some_and(|phase| *phase.get() == crate::race::RacePhase::Racing)
+        && !pause.is_some_and(|pause| pause.is_open())
+        && !settings.is_some_and(|settings| settings.open);
+    for (window, mut cursor) in &mut windows {
+        let visible = !window.focused || (!racing && prompts.device == Device::Mouse);
+        if cursor.visible != visible {
+            cursor.visible = visible;
+        }
+    }
 }
 fn track(
     mut prompts: ResMut<Prompts>,
@@ -169,7 +198,7 @@ fn track(
     ),
     gamepads: Query<&Gamepad>,
     brands: Res<GamepadBrands>,
-    mut axes: Local<HashMap<(Entity, GamepadAxis), f32>>,
+    mut activity: Local<Activity>,
 ) {
     let (mut buttons, mut motion, mut wheel) = mouse;
     let keyboard = keys
@@ -194,7 +223,7 @@ fn track(
                 }
             }
             GamepadEvent::Axis(e) => {
-                let last = axes.entry((e.entity, e.axis)).or_default();
+                let last = activity.axes.entry((e.entity, e.axis)).or_default();
                 if e.value.abs() < 0.25 {
                     *last = 0.0;
                 } else if e.value.abs() >= 0.55 && (e.value - *last).abs() >= 0.15 {
@@ -205,9 +234,15 @@ fn track(
             GamepadEvent::Connection(_) => {}
         }
     }
-    axes.retain(|(entity, _), _| gamepads.contains(*entity));
-    let next = if keyboard || click || scroll || movement.length_squared() >= 4.0 {
-        Device::Desktop
+    activity
+        .axes
+        .retain(|(entity, _), _| gamepads.contains(*entity));
+    activity.motion += movement;
+    let mouse = click || scroll || activity.motion.length_squared() >= 4.0;
+    let next = if keyboard {
+        Device::Keyboard
+    } else if mouse {
+        Device::Mouse
     } else if let Some(entity) = controller {
         Device::Controller {
             entity,
@@ -215,10 +250,13 @@ fn track(
         }
     } else if matches!(prompts.device, Device::Controller { entity, .. } if !gamepads.contains(entity))
     {
-        Device::Desktop
+        Device::Keyboard
     } else {
         prompts.device
     };
+    if keyboard || controller.is_some() || mouse {
+        activity.motion = Vec2::ZERO;
+    }
     if prompts.device != next {
         prompts.device = next;
     }
@@ -232,6 +270,119 @@ mod tests {
         keyboard::{Key, NativeKey},
         mouse::MouseButtonInput,
     };
+    fn keyboard(app: &mut App) {
+        app.world_mut().write_message(KeyboardInput {
+            key_code: KeyCode::ArrowDown,
+            logical_key: Key::Unidentified(NativeKey::Unidentified),
+            state: ButtonState::Pressed,
+            text: None,
+            repeat: false,
+            window: Entity::PLACEHOLDER,
+        });
+    }
+    #[test]
+    fn cursor_follows_mouse_keyboard_and_controller_without_grabbing() {
+        use bevy::window::{CursorGrabMode, CursorOptions, PrimaryWindow};
+        let mut app = App::new();
+        app.add_plugins((MinimalPlugins, bevy::input::InputPlugin));
+        install(&mut app);
+        let window = app
+            .world_mut()
+            .spawn((Window::default(), PrimaryWindow))
+            .id();
+        let visible = |app: &App| app.world().get::<CursorOptions>(window).unwrap().visible;
+        app.update();
+        assert!(visible(&app));
+        keyboard(&mut app);
+        app.update();
+        assert!(!visible(&app));
+        for _ in 0..2 {
+            app.world_mut().write_message(MouseMotion {
+                delta: Vec2::new(0.75, 0.0),
+            });
+            app.update();
+            assert!(!visible(&app), "small motion should not take over");
+        }
+        app.world_mut().write_message(MouseMotion {
+            delta: Vec2::new(0.75, 0.0),
+        });
+        app.update();
+        assert!(
+            visible(&app),
+            "slow deliberate motion accumulates across frames"
+        );
+        let pad = app.world_mut().spawn(Gamepad::default()).id();
+        app.world_mut()
+            .write_message(GamepadEvent::Axis(GamepadAxisChangedEvent::new(
+                pad,
+                GamepadAxis::LeftStickX,
+                0.8,
+            )));
+        app.update();
+        assert!(!visible(&app));
+        app.world_mut().write_message(MouseButtonInput {
+            button: MouseButton::Left,
+            state: ButtonState::Pressed,
+            window,
+        });
+        app.update();
+        assert!(visible(&app));
+        assert_eq!(
+            app.world().get::<CursorOptions>(window).unwrap().grab_mode,
+            CursorGrabMode::None
+        );
+    }
+    #[test]
+    fn racing_hides_cursor_and_pause_and_focus_changes_restore_its_policy() {
+        use crate::race::{PausePage, RacePhase, RaceUi};
+        use bevy::window::{CursorOptions, PrimaryWindow};
+        let mut app = App::new();
+        app.add_plugins((
+            MinimalPlugins,
+            bevy::input::InputPlugin,
+            bevy::state::app::StatesPlugin,
+        ));
+        app.insert_state(RacePhase::Racing)
+            .init_resource::<RaceUi>();
+        install(&mut app);
+        let window = app
+            .world_mut()
+            .spawn((Window::default(), PrimaryWindow))
+            .id();
+        let visible = |app: &App| app.world().get::<CursorOptions>(window).unwrap().visible;
+        app.update();
+        assert!(!visible(&app));
+        app.world_mut().write_message(MouseMotion {
+            delta: Vec2::new(10.0, 0.0),
+        });
+        app.update();
+        assert!(!visible(&app), "mouse cannot reveal the racing cursor");
+        app.world_mut().resource_mut::<RaceUi>().page = PausePage::Menu;
+        app.update();
+        assert!(visible(&app));
+        keyboard(&mut app);
+        app.update();
+        assert!(!visible(&app), "keyboard pause navigation hides the cursor");
+        app.world_mut().get_mut::<Window>(window).unwrap().focused = false;
+        app.update();
+        assert!(visible(&app));
+        app.world_mut().get_mut::<Window>(window).unwrap().focused = true;
+        app.update();
+        assert!(!visible(&app));
+        app.world_mut().write_message(MouseMotion {
+            delta: Vec2::new(10.0, 0.0),
+        });
+        app.update();
+        assert!(visible(&app));
+        app.world_mut().resource_mut::<RaceUi>().page = PausePage::Closed;
+        app.update();
+        assert!(!visible(&app));
+        app.world_mut()
+            .resource_mut::<NextState<RacePhase>>()
+            .set(RacePhase::Menu);
+        app.update();
+        assert!(visible(&app));
+    }
     #[test]
     fn last_used_controller_supplies_brand_and_disconnect_falls_back_to_keyboard() {
         use bevy::input::gamepad::{GamepadConnection, GamepadConnectionEvent};
