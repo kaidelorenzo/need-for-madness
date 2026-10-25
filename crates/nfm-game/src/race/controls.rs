@@ -73,7 +73,7 @@ pub(crate) fn update(
     let host = lobby.as_ref().is_some_and(|lobby| lobby.is_host());
     let back = keys.just_pressed(KeyCode::Escape)
         || keys.just_pressed(KeyCode::Backspace)
-        || controller.just_pressed(GamepadButton::East);
+        || ((race.is_none() || ui.is_open()) && controller.just_pressed(GamepadButton::East));
     let toggle = controller.just_pressed(GamepadButton::Start);
     let Some(race) = race else {
         if back {

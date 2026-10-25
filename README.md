@@ -144,22 +144,26 @@ effects; online races continue with your driving input released. Escape cancels 
 startup; Escape on the main menu quits. `V` cycles camera views;
 hold `Z` / `X` to look left / right toward the rear in chase view.
 Native controllers work alongside the keyboard, with hot-plug support. Any
-connected controller drives the single local player using digital D-pad controls,
-preserving the existing physics and network input format. Hold RT/R2 for Up and
-Down together; combine it with the bottom face button for trick control.
+connected controller drives the single local player using digital controls,
+preserving the existing physics and network input format. Hold the bottom and
+right face buttons together for Up + Down; use the right bumper to enter trick
+mode in the air. D-pad Up/Down affect airborne tricks only, never ground driving.
 
 | Controller | Action |
 | --- | --- |
 | D-pad left/right | Steer; move menu focus |
-| D-pad up/down | Accelerate / brake-reverse; Up/Down during tricks; move menu focus |
+| D-pad up/down | Up/Down during airborne tricks only; move menu focus |
 | Left stick | Move menu focus |
-| Right trigger (RT/R2) | Hold Up and Down simultaneously |
-| Bottom face button | Handbrake/tricks; confirm in menus |
-| Right / left face button | Back / unused in menus; in races, right opens/backs out of the race menu, left toggles race and network details |
+| Bottom face button (A/Cross) | Accelerate / Up; confirm in menus |
+| Right face button (B/Circle) | Brake-reverse / Down; back in menus |
+| Bottom + right face buttons | Up and Down simultaneously for airborne lift and forward boost |
+| Left face button (X/Square) | Toggle race and network details |
 | Top face button | Cycle camera view in races |
 | View/Select | Cycle navigation while alive; cycle cars after being wasted |
 | Menu/Start | Open/resume race menu |
-| Left / right shoulder (LB/RB, L1/R1) | Hold to look left/right in races; browse previous/next track or car in menus |
+| Right bumper (RB/R1) | Handbrake / trick mode; next track or car in menus |
+| Left bumper (LB/L1) | Previous track or car in menus |
+| Left / right trigger (LT/RT, L2/R2) | Hold to look left/right in races |
 | Left / right stick click | Toggle music / effects mute in races |
 
 The current song is shown below the FPS counter, including its muted state.

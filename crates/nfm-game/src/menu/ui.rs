@@ -249,7 +249,7 @@ fn navigation_hint(page: Page, prompts: crate::input::Prompts) -> String {
 }
 fn controls_text(controller: bool) -> &'static str {
     if controller {
-        "MENUS\nD-pad / left stick: focus buttons\nA: select | B: back\nLB / RB: previous / next car or track\n\nDRIVING\nD-pad: steer, accelerate and brake\nRT / R2: hold Up + Down together\nA: handbrake and tricks\nY: camera | LB / RB: look left / right\nView: navigation target; cycle cars when wasted\nX: race details | Start / B: pause menu\nStick clicks: music / effects mute\nChoose Request restart in the race menu"
+        "MENUS\nD-pad / left stick: focus buttons\nA: select | B: back\nLB / RB: previous / next car or track\n\nDRIVING\nD-pad left/right: steer | Up/Down: tricks only\nA / Cross: accelerate | B / Circle: brake / reverse\nHold both face buttons for Up + Down\nRB / R1: handbrake and tricks\nY: camera | LT / RT: look left / right\nView: navigation target; cycle cars when wasted\nX: race details | Start: pause menu (B: back)\nStick clicks: music / effects mute\nChoose Request restart in the race menu"
     } else {
         "MENUS\nUp / Down: focus buttons\nEnter / Space or click: select | Esc: back\nLeft / Right: previous / next car or track\n\nDRIVING\nWASD / arrows: steer and drive\nSpace: handbrake and tricks\nV: camera | Z / X: look left / right\nTab: navigation target; cycle cars when wasted\nF3: race details | Esc: pause menu\nM / N: music / effects mute\nF11: fullscreen | R: request restart"
     }

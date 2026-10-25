@@ -99,8 +99,8 @@ pub(super) fn controls(
         };
     }
     look.0 = match (
-        keys.pressed(KeyCode::KeyZ) || controller.pressed(GamepadButton::LeftTrigger),
-        keys.pressed(KeyCode::KeyX) || controller.pressed(GamepadButton::RightTrigger),
+        keys.pressed(KeyCode::KeyZ) || controller.pressed(GamepadButton::LeftTrigger2),
+        keys.pressed(KeyCode::KeyX) || controller.pressed(GamepadButton::RightTrigger2),
     ) {
         (true, false) => 1.0,
         (false, true) => -1.0,

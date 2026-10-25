@@ -157,7 +157,7 @@ fn controls(race: &Race, camera: &CameraSettings, controller: bool) -> String {
     };
     if controller {
         format!(
-            "D-pad: steer | RT/LT: accelerate / brake\nA: handbrake / tricks\nY: camera ({})\nView/Select: {selection}\nX: race and network details\nStart / B: pause menu\nLB/RB: look left / right\nStick clicks: music / effects mute\nChoose Request restart in the race menu",
+            "D-pad left/right: steer | Up/Down: tricks only\nA / Cross: accelerate | B / Circle: brake / reverse\nHold both face buttons for Up + Down\nRB / R1: handbrake / tricks\nY: camera ({})\nView/Select: {selection}\nX: race and network details\nStart: pause menu (B: back)\nLT/RT: look left / right\nStick clicks: music / effects mute\nChoose Request restart in the race menu",
             camera.label()
         )
     } else {
