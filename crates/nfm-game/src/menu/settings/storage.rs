@@ -24,11 +24,7 @@ impl Store {
         }
     }
     pub(in crate::menu) fn open(path: PathBuf) -> (Self, Settings) {
-        let result = match std::fs::read_to_string(&path) {
-            Ok(text) => Settings::parse(&text).map_err(io::Error::other),
-            Err(error) if error.kind() == io::ErrorKind::NotFound => Ok(Settings::default()),
-            Err(error) => Err(error),
-        };
+        let result = nfm_content::user_data::load_saved(&path, Settings::parse);
         let (settings, error) = match result {
             Ok(settings) => (settings, None),
             Err(error) => (
@@ -85,7 +81,7 @@ mod tests {
         assert_eq!(restored, edited.0);
     }
     #[test]
-    fn malformed_saves_use_defaults_until_an_explicit_edit_replaces_them() {
+    fn invalid_saves_are_replaced_with_blank_files_and_defaults() {
         let directory = tempfile::tempdir().unwrap();
         let path = directory.path().join("menu.toml");
         for text in [
@@ -93,12 +89,18 @@ mod tests {
             "tick_hz = 0",
             "tick_hz = 241",
             "paint = 'old'",
+            "[display]\nhdr='wrong type'",
+            "[music]\nvolume=2.0",
+            "nickname='abcdefghijklmnopqrstuvwxyz'",
         ] {
             std::fs::write(&path, text).unwrap();
             let (mut store, settings) = Store::open(path.clone());
-            assert!(store.error.is_some());
+            assert!(store.error.is_none());
             assert_eq!(settings, Settings::default());
-            assert_eq!(std::fs::read_to_string(&path).unwrap(), text);
+            assert_eq!(std::fs::read_to_string(&path).unwrap(), "");
+            let (reopened, restored) = Store::open(path.clone());
+            assert!(reopened.error.is_none());
+            assert_eq!(restored, Settings::default());
             let mut edited = Values::new(settings);
             edited.display.hdr = false;
             store.save(&edited);

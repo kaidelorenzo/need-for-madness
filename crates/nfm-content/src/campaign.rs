@@ -164,6 +164,18 @@ pub struct Progress {
     nfm2: u8,
 }
 impl Progress {
+    pub(crate) fn parse(source: &str) -> Result<Self, toml::de::Error> {
+        let progress: Self = toml::from_str(source)?;
+        if usize::from(progress.nfm1) > Edition::Nfm1.len()
+            || usize::from(progress.nfm2) > Edition::Nfm2.len()
+        {
+            return Err(serde::de::Error::custom(
+                "campaign progress exceeds its stage count",
+            ));
+        }
+        Ok(progress)
+    }
+
     #[must_use]
     pub fn completed(&self, edition: Edition) -> usize {
         usize::from(match edition {

@@ -222,8 +222,28 @@ fn saved_campaign_progress_is_atomic_and_reset_is_per_edition() {
     let saved = user_data::load_progress(&path).unwrap();
     assert_eq!(saved.completed(Edition::Nfm1), 0);
     assert_eq!(saved.completed(Edition::Nfm2), 1);
-    std::fs::write(&path, "broken = [").unwrap();
-    assert!(user_data::load_progress(&path).is_err());
+    for invalid in [
+        "broken = [",
+        "unknown=true",
+        "nfm1=255",
+        "nfm2=255",
+        "nfm1='wrong type'",
+    ] {
+        std::fs::write(&path, invalid).unwrap();
+        assert_eq!(
+            user_data::load_progress(&path).unwrap(),
+            Progress::default()
+        );
+        assert_eq!(std::fs::read(&path).unwrap(), Vec::<u8>::new());
+        assert_eq!(
+            user_data::load_progress(&path).unwrap(),
+            Progress::default()
+        );
+    }
+    let mut fresh = user_data::load_progress(&path).unwrap();
+    assert!(fresh.win(Edition::Nfm1, 0));
+    user_data::save_progress(&path, &fresh).unwrap();
+    assert_eq!(user_data::load_progress(&path).unwrap(), fresh);
 }
 
 #[test]

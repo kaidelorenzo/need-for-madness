@@ -9,11 +9,12 @@ server. It sits beside `progress.toml`, outside the repository:
 - Windows and macOS: the platform-local application data directory selected by
   `directories::ProjectDirs`; the same directory used for campaign progress.
 
-A missing file uses defaults. Omitted fields also use defaults. Unknown fields,
-invalid sizes/volumes and nicknames are rejected; the game falls
-back to defaults and shows the error on the Settings page. Loading never rewrites
-a bad file. An explicit settings edit can replace it with the current format.
-Remove any old top-level `tick_hz` field; simulation rate now belongs to race setup.
+A missing or blank file uses defaults. Omitted fields also use defaults. If the
+saved file is malformed, has unknown fields, invalid values or invalid text
+encoding, the game atomically replaces it with an empty file and uses defaults.
+No manual repair or confirmation is needed. Filesystem read/reset failures still
+appear on the Settings page. Simulation rate belongs to race setup, so an old
+saved `tick_hz` field also causes this automatic reset.
 
 This file stores local preferences and the player nickname. It contains no paint,
 browsing history, campaign progress, lobby credentials or cached content.

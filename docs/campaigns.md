@@ -22,8 +22,10 @@ On track or car selection, **Reset campaign progress** asks to reset
 the selected campaign. Choose the confirmation button to proceed; **Escape** cancels. Resetting one
 campaign preserves the other. Progress is saved atomically in `progress.toml`
 in the platform's local application-data directory, independently of race TOML
-files. Unreadable saves produce an on-screen error and are not automatically
-overwritten by wins.
+files. Corrupt, malformed or invalid saves are atomically replaced with an empty
+file and both campaigns start fresh. This includes completed-stage counts beyond
+the campaign length. Filesystem read/reset failures produce an on-screen error
+and prevent automatic saves until resolved.
 
 ## Practicing a boss race
 
