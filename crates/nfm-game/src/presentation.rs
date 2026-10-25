@@ -129,6 +129,7 @@ impl Plugin for PresentationPlugin {
                 power::update,
                 announcements::update,
                 network::toggle,
+                network::update,
                 pause::update,
                 countdown_hud,
             )
@@ -285,6 +286,7 @@ pub(super) fn setup(
         },
     ));
     hud::spawn(&mut commands);
+    network::spawn(&mut commands);
     announcements::spawn(&mut commands);
     pause::spawn(&mut commands);
     navigation::spawn(&mut commands);

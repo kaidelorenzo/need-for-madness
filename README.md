@@ -184,7 +184,11 @@ a reminder to perform a stunt. FPS remains visible. Race results and final stand
 when appropriate. F3 (controller left face button) toggles speed, checkpoint
 progress, restart votes, network information and camera mode. Online
 race details show server RTT or per-peer RTT in casual mode, plus dropped input
-ticks. This cumulative connection total counts server-rejected local proposals
+ticks. Separately, an amber **Inputs dropped** notice appears at the lower right
+when the server rejects new local inputs, even with the details overlay closed.
+It remains visible for three seconds after the latest rejection, with a shortcut
+to network details. It stays hidden for offline races, casual P2P, and spectators.
+This cumulative connection total counts server-rejected local proposals
 (late or conflicting) and persists across race restarts. The counter is hidden
 in casual mode, which waits for inputs. It does not count dropped UDP packets or render
 frames. RTT measurements initially
