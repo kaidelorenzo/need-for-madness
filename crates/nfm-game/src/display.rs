@@ -7,15 +7,15 @@ use bevy::{
     camera::visibility::RenderLayers,
     prelude::*,
     window::{
-        MonitorSelection, PrimaryWindow, WindowBackendScaleFactorChanged, WindowMode,
-        WindowResized, WindowScaleFactorChanged,
+        Monitor, MonitorSelection, OnMonitor, PrimaryWindow, VideoMode, VideoModeSelection,
+        WindowBackendScaleFactorChanged, WindowMode, WindowResized, WindowScaleFactorChanged,
     },
 };
 const MIN_WIDTH: f32 = 960.0;
 const MIN_HEIGHT: f32 = 540.0;
 pub(super) fn window_mode(fullscreen: bool, monitor: MonitorSelection) -> WindowMode {
     if fullscreen {
-        WindowMode::BorderlessFullscreen(monitor)
+        WindowMode::Fullscreen(monitor, VideoModeSelection::Current)
     } else {
         WindowMode::Windowed
     }
@@ -32,6 +32,10 @@ impl Plugin for DisplayPlugin {
                 )),
             )
             .add_systems(Update, toggle_fullscreen)
+            .add_systems(
+                Update,
+                prefer_high_refresh_fullscreen.after(toggle_fullscreen),
+            )
             .add_systems(
                 PostUpdate,
                 adapt
@@ -115,6 +119,56 @@ fn adapt(
         }
     }
 }
+
+fn preferred_video_mode(monitor: &Monitor) -> Option<VideoMode> {
+    monitor
+        .video_modes
+        .iter()
+        .copied()
+        .filter(|mode| mode.physical_size == monitor.physical_size())
+        .max_by_key(|mode| (mode.refresh_rate_millihertz, mode.bit_depth))
+}
+
+fn prefer_high_refresh_fullscreen(
+    monitors: Query<&Monitor>,
+    mut windows: Query<(&mut Window, &OnMonitor), With<PrimaryWindow>>,
+) {
+    for (mut window, on_monitor) in &mut windows {
+        if !matches!(
+            window.mode,
+            WindowMode::Fullscreen(_, VideoModeSelection::Current)
+        ) {
+            continue;
+        }
+        let Ok(monitor) = monitors.get(on_monitor.0) else {
+            continue;
+        };
+        let Some(mode) = preferred_video_mode(monitor) else {
+            warn!(
+                monitor = ?monitor.name,
+                physical_size = ?monitor.physical_size(),
+                "No exclusive fullscreen video mode matches the monitor resolution"
+            );
+            continue;
+        };
+        info!(
+            monitor = ?monitor.name,
+            width = mode.physical_size.x,
+            height = mode.physical_size.y,
+            refresh_hz = mode.refresh_rate_millihertz as f64 / 1000.0,
+            bit_depth = mode.bit_depth,
+            reported_refresh_hz = ?monitor
+                .refresh_rate_millihertz
+                .map(|rate| f64::from(rate) / 1000.0),
+            "Selected exclusive fullscreen video mode"
+        );
+        window.mode = WindowMode::Fullscreen(
+            MonitorSelection::Entity(on_monitor.0),
+            VideoModeSelection::Specific(mode),
+        );
+    }
+}
+
 fn toggle_fullscreen(
     keys: Res<ButtonInput<KeyCode>>,
     menu: Option<Res<crate::menu::Page>>,
@@ -205,6 +259,42 @@ fn log_resize(
 #[cfg(test)]
 mod tests {
     use super::*;
+    fn monitor_with_modes(video_modes: Vec<VideoMode>) -> Monitor {
+        Monitor {
+            name: Some("Test display".into()),
+            physical_height: 2160,
+            physical_width: 3840,
+            physical_position: IVec2::ZERO,
+            refresh_rate_millihertz: Some(60_000),
+            scale_factor: 1.0,
+            video_modes,
+        }
+    }
+
+    #[test]
+    fn fullscreen_prefers_highest_refresh_at_native_resolution() {
+        let mode = preferred_video_mode(&monitor_with_modes(vec![
+            VideoMode {
+                physical_size: UVec2::new(3840, 2160),
+                bit_depth: 10,
+                refresh_rate_millihertz: 60_000,
+            },
+            VideoMode {
+                physical_size: UVec2::new(2560, 1440),
+                bit_depth: 10,
+                refresh_rate_millihertz: 144_000,
+            },
+            VideoMode {
+                physical_size: UVec2::new(3840, 2160),
+                bit_depth: 8,
+                refresh_rate_millihertz: 120_000,
+            },
+        ]))
+        .unwrap();
+        assert_eq!(mode.physical_size, UVec2::new(3840, 2160));
+        assert_eq!(mode.refresh_rate_millihertz, 120_000);
+    }
+
     #[test]
     fn minimum_is_in_logical_pixels_and_updates_with_system_scaling() {
         let mut window = Window {
@@ -233,7 +323,7 @@ mod tests {
         app.update();
         assert_eq!(
             app.world().get::<Window>(window).unwrap().mode,
-            WindowMode::BorderlessFullscreen(MonitorSelection::Current)
+            WindowMode::Fullscreen(MonitorSelection::Current, VideoModeSelection::Current)
         );
         app.world_mut()
             .resource_mut::<ButtonInput<KeyCode>>()

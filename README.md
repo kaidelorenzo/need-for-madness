@@ -479,8 +479,9 @@ Rendering uses FIFO presentation with Bevy/wgpu's default maximum frame latency
 of two, allowing CPU and GPU work to overlap. Physics retains its
 independently configured tick rate. FreeSync/variable refresh depends on monitor,
 driver, and desktop support and settings.
-`F11` toggles borderless fullscreen on the current monitor at its desktop
-resolution and saves that preference. Initial fullscreen uses the primary monitor.
+`F11` toggles exclusive fullscreen on the current monitor and saves that
+preference. The game selects the monitor's highest advertised refresh rate at
+its native resolution. Initial fullscreen uses the primary monitor.
 Display preferences go in `menu.toml`, not in a race launch config:
 
 ```toml
