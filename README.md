@@ -144,14 +144,16 @@ effects; online races continue with your driving input released. Escape cancels 
 startup; Escape on the main menu quits. `V` cycles camera views;
 hold `Z` / `X` to look left / right toward the rear in chase view.
 Native controllers work alongside the keyboard, with hot-plug support. Any
-connected controller drives the single local player; triggers act as digital
-Up/Down controls, preserving the existing physics and network input format.
+connected controller drives the single local player using digital D-pad controls,
+preserving the existing physics and network input format. Hold RT/R2 for Up and
+Down together; combine it with the bottom face button for trick control.
 
 | Controller | Action |
 | --- | --- |
 | D-pad left/right | Steer; move menu focus |
-| D-pad up/down or left stick | Move menu focus |
-| Right / left trigger (RT/LT, R2/L2) | Accelerate / brake-reverse; Up/Down during tricks |
+| D-pad up/down | Accelerate / brake-reverse; Up/Down during tricks; move menu focus |
+| Left stick | Move menu focus |
+| Right trigger (RT/R2) | Hold Up and Down simultaneously |
 | Bottom face button | Handbrake/tricks; confirm in menus |
 | Right / left face button | Back / unused in menus; in races, right opens/backs out of the race menu, left toggles race and network details |
 | Top face button | Cycle camera view in races |

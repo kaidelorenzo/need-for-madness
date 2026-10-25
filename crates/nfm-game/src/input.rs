@@ -106,8 +106,9 @@ fn sample(
     for (button, bit) in [
         (GamepadButton::DPadLeft, Input::LEFT),
         (GamepadButton::DPadRight, Input::RIGHT),
-        (GamepadButton::LeftTrigger2, Input::DOWN),
-        (GamepadButton::RightTrigger2, Input::UP),
+        (GamepadButton::DPadDown, Input::DOWN),
+        (GamepadButton::DPadUp, Input::UP),
+        (GamepadButton::RightTrigger2, Input::UP | Input::DOWN),
         (GamepadButton::South, Input::HANDBRAKE),
     ] {
         if controller.pressed(button) {
@@ -230,8 +231,10 @@ mod tests {
         for (button, expected) in [
             (GamepadButton::DPadLeft, Input::LEFT),
             (GamepadButton::DPadRight, Input::RIGHT),
-            (GamepadButton::LeftTrigger2, Input::DOWN),
-            (GamepadButton::RightTrigger2, Input::UP),
+            (GamepadButton::DPadDown, Input::DOWN),
+            (GamepadButton::DPadUp, Input::UP),
+            (GamepadButton::RightTrigger2, Input::UP | Input::DOWN),
+            (GamepadButton::LeftTrigger2, 0),
             (GamepadButton::South, Input::HANDBRAKE),
         ] {
             app.world_mut().write_message(RawGamepadEvent::Button(
@@ -256,11 +259,35 @@ mod tests {
             app.update();
             assert_eq!(app.world().resource::<LocalInput>().0, Input::NEUTRAL);
         }
+        for button in [
+            GamepadButton::DPadRight,
+            GamepadButton::RightTrigger2,
+            GamepadButton::South,
+        ] {
+            app.world_mut().write_message(RawGamepadEvent::Button(
+                RawGamepadButtonChangedEvent::new(pad, button, 1.0),
+            ));
+        }
+        app.update();
+        assert_eq!(
+            app.world().resource::<LocalInput>().0.bits(),
+            Input::RIGHT | Input::UP | Input::DOWN | Input::HANDBRAKE
+        );
+        for button in [
+            GamepadButton::DPadRight,
+            GamepadButton::RightTrigger2,
+            GamepadButton::South,
+        ] {
+            app.world_mut().write_message(RawGamepadEvent::Button(
+                RawGamepadButtonChangedEvent::new(pad, button, 0.0),
+            ));
+        }
+        app.update();
         app.world_mut()
             .get_mut::<Gamepad>(pad)
             .unwrap()
             .digital_mut()
-            .press(GamepadButton::RightTrigger2);
+            .press(GamepadButton::DPadUp);
         app.update();
         app.world_mut()
             .resource_mut::<ButtonInput<KeyCode>>()
@@ -274,7 +301,7 @@ mod tests {
         assert!(
             !app.world()
                 .resource::<ControllerInput>()
-                .pressed(GamepadButton::RightTrigger2)
+                .pressed(GamepadButton::DPadUp)
         );
         assert!(!app.world().resource::<LocalInput>().0.pressed(Input::UP));
     }
