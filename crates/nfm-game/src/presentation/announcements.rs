@@ -66,7 +66,8 @@ pub(super) fn spawn(commands: &mut Commands) {
             AuxiliaryHud,
             Node {
                 position_type: PositionType::Absolute,
-                top: percent(16),
+                // Clear the top-center navigation arrow and its target label.
+                top: px(180),
                 left: percent(10),
                 width: percent(80),
                 flex_direction: FlexDirection::Column,

@@ -43,9 +43,9 @@ pub(super) fn spawn(commands: &mut Commands) {
             super::RacePresentation,
             Node {
                 position_type: PositionType::Absolute,
-                right: px(30),
-                bottom: px(30),
-                width: px(230),
+                left: px(0),
+                top: px(18),
+                width: percent(100),
                 align_items: AlignItems::Center,
                 flex_direction: FlexDirection::Column,
                 ..default()
@@ -86,6 +86,10 @@ pub(super) fn spawn(commands: &mut Commands) {
                 });
             parent.spawn((
                 Label,
+                Node {
+                    width: px(320),
+                    ..default()
+                },
                 Text::new(""),
                 TextFont {
                     font_size: bevy::text::FontSize::Px(18.0),
