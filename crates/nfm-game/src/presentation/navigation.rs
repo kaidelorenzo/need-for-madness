@@ -164,7 +164,8 @@ pub(super) fn update(
     let (keys, prompts) = input;
     if !ui.is_open()
         && !race.local_wasted()
-        && (keys.just_pressed(KeyCode::Tab) || controller.just_pressed(GamepadButton::Select))
+        && (keys.just_pressed(KeyCode::Tab)
+            || controller.just_pressed_action(crate::input::PromptAction::Navigation))
     {
         settings.mode = match settings.mode {
             Navigation::Checkpoint => Navigation::Opponent,
@@ -237,11 +238,12 @@ pub(super) fn update(
     };
     for mut label in &mut visuals.labels {
         let hint = if race.local_wasted() {
-            ""
-        } else if prompts.controller() {
-            " | View/Select"
+            String::new()
         } else {
-            " | Tab"
+            format!(
+                " | {}",
+                prompts.action(crate::input::PromptAction::Navigation)
+            )
         };
         label.set_if_neq(Text::new(format!("{mode}{hint}")));
     }

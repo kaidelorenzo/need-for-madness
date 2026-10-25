@@ -182,7 +182,7 @@ pub(super) fn update(
             Label::Hint if *page == Page::Paint => network.error.clone().unwrap_or_else(|| {
                 "Enter #RRGGBB and apply, or adjust RGB. Changes last for this session.".into()
             }),
-            Label::Title if *page == Page::Controls => controls_text(prompts.controller()).into(),
+            Label::Title if *page == Page::Controls => prompts.controls(),
             Label::Context if *page == Page::Controls => "CONTROLS".into(),
             Label::Mode => mode_label(&campaigns, &network),
             Label::Hint if campaigns.error.is_some() => {
@@ -246,13 +246,6 @@ fn navigation_hint(page: Page, prompts: crate::input::Prompts) -> String {
         matches!(page, Page::Cars | Page::Tracks | Page::Lobby),
         "back",
     )
-}
-fn controls_text(controller: bool) -> &'static str {
-    if controller {
-        "MENUS\nD-pad / left stick: focus buttons\nA: select | B: back\nLB / RB: previous / next car or track\n\nDRIVING\nD-pad left/right: steer | Up/Down: airborne tricks\nA / Cross: accelerate | B / Circle: brake / reverse\nA + B / Cross + Circle: Up + Down during tricks\nRB / R1: handbrake and tricks\nY: camera | LT / RT: look left / right\nView: navigation target; cycle cars when wasted\nX: race details | Start: pause menu (B: back)\nStick clicks: music / effects mute\nLB / L1: request restart (everyone must agree online)"
-    } else {
-        "MENUS\nUp / Down: focus buttons\nEnter / Space or click: select | Esc: back\nLeft / Right: previous / next car or track\n\nDRIVING\nWASD / arrows: steer and drive\nSpace: handbrake and tricks\nV: camera | Z / X: look left / right\nTab: navigation target; cycle cars when wasted\nF3: race details | Esc: pause menu\nM / N: music / effects mute\nR: request restart"
-    }
 }
 
 fn mode_label(

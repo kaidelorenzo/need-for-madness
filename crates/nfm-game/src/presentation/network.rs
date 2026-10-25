@@ -17,7 +17,7 @@ pub(super) fn toggle(
     mut options: ResMut<DisplayOptions>,
 ) {
     if keys.just_pressed(KeyCode::F3)
-        || (!ui.is_open() && controller.just_pressed(GamepadButton::West))
+        || (!ui.is_open() && controller.just_pressed_action(crate::input::PromptAction::Details))
     {
         options.details = !options.details;
     }

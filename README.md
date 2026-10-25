@@ -159,9 +159,9 @@ Ground handbraking retains normal acceleration/braking.
 | Bottom face button (A/Cross) | Accelerate outside airborne trick mode; confirm in menus |
 | Right face button (B/Circle) | Brake-reverse outside airborne trick mode; back in menus |
 | Bottom + right face buttons | Up + Down together during tricks |
-| Left face button (X/Square) | Toggle race and network details |
+| Left face button (X/Square) | Cycle navigation while alive; cycle cars after being wasted |
 | Top face button | Cycle camera view in races |
-| View/Select | Cycle navigation while alive; cycle cars after being wasted |
+| Create/View/Select | Toggle race and network details |
 | Menu/Start | Open/resume race menu |
 | Right bumper (RB/R1) | Handbrake / trick mode; next track or car in menus |
 | Left bumper (LB/L1) | Request restart in races; previous track or car in menus |
@@ -173,7 +173,18 @@ Original modules use their embedded song titles; other custom recordings use
 their filenames.
 
 Button labels and controls hints follow the last-used input: keyboard/mouse or
-controller. Idle stick drift does not switch hints. Both devices remain available.
+controller. Xbox, PlayStation, and Nintendo controllers use their own glyphs,
+including Nintendo's physical face-button arrangement. Unknown controllers get
+neutral button names. Idle stick drift does not switch hints, and disconnecting
+the active controller restores keyboard hints. Both devices remain available.
+
+Input hints use named actions shared with hardware sampling, `bevy_action_map`
+for controller-brand resolution and fallback labels, and bundled Kenney Input
+Prompts 1.4 vector fonts (CC0). Bevy renders the symbols as ordinary text with
+font fallback, so they follow system scaling and need no external asset folder.
+Artwork follows Xbox Series, DualSense, and Switch conventions. Physical keyboard
+labels use the library's US-layout fallback names; automatic keyboard-layout
+translation and user rebinding are not implemented.
 
 A graphical session and Vulkan-capable driver are required for the game.
 The race HUD shows power, damage, and full-power duration bars, navigation,
@@ -181,7 +192,7 @@ position and lap. Cleared checkpoints show a brief “Checkpoint!” announcemen
 (except the race finish). Landed stunts show their trick names, and brief
 announcements identify wasted opponents. Below 45 power, a grounded car receives
 a reminder to perform a stunt. FPS remains visible. Race results and final standings appear
-when appropriate. F3 (controller left face button) toggles speed, checkpoint
+when appropriate. F3 (controller Create/View/Select button) toggles speed, checkpoint
 progress, restart votes, network information and camera mode. Online
 race details show server RTT or per-peer RTT in casual mode, plus dropped input
 ticks. Separately, an amber **Inputs dropped** notice appears at the lower right

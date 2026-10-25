@@ -85,13 +85,16 @@ pub(super) fn controls(
         settings.round = round;
     }
     if let Some(race) = race.as_ref().filter(|_| wasted)
-        && (keys.just_pressed(KeyCode::Tab) || controller.just_pressed(GamepadButton::Select))
+        && (keys.just_pressed(KeyCode::Tab)
+            || controller.just_pressed_action(crate::input::PromptAction::Navigation))
     {
         let local = race.mode.player().unwrap_or(0);
         let next = (race.viewed_player(settings.spectated_player) + 1) % race.current.cars.len();
         settings.spectated_player = (next != local).then_some(race.current.cars[next].id);
     }
-    if keys.just_pressed(KeyCode::KeyV) || controller.just_pressed(GamepadButton::North) {
+    if keys.just_pressed(KeyCode::KeyV)
+        || controller.just_pressed_action(crate::input::PromptAction::Camera)
+    {
         settings.view = match settings.view {
             CameraView::Chase => CameraView::Orbit,
             CameraView::Orbit => CameraView::Trackside,
@@ -99,8 +102,10 @@ pub(super) fn controls(
         };
     }
     look.0 = match (
-        keys.pressed(KeyCode::KeyZ) || controller.pressed(GamepadButton::LeftTrigger2),
-        keys.pressed(KeyCode::KeyX) || controller.pressed(GamepadButton::RightTrigger2),
+        keys.pressed(KeyCode::KeyZ)
+            || controller.pressed_action(crate::input::PromptAction::LookLeft),
+        keys.pressed(KeyCode::KeyX)
+            || controller.pressed_action(crate::input::PromptAction::LookRight),
     ) {
         (true, false) => 1.0,
         (false, true) => -1.0,

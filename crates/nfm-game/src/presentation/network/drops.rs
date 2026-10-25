@@ -87,11 +87,7 @@ pub(in crate::presentation) fn update(
             Visibility::Hidden
         });
         if recent {
-            let hint = if prompts.controller() {
-                "X / Square"
-            } else {
-                "F3"
-            };
+            let hint = prompts.action(crate::input::PromptAction::Details);
             text.set_if_neq(Text::new(format!(
                 "INPUTS DROPPED\nSome controls were rejected by the server.\n{hint}: network details"
             )));

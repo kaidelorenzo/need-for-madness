@@ -8,38 +8,98 @@ use bevy::{
     },
     prelude::*,
 };
+use bevy_action_map::{
+    binding::Control,
+    device::{GamepadBrand, GamepadBrands},
+};
 use std::collections::HashMap;
+mod actions;
+mod art;
+pub(crate) use actions::Action;
 
-#[derive(Resource, Clone, Copy, Default, PartialEq, Eq)]
-pub(crate) enum Prompts {
+#[derive(Clone, Copy, Default, PartialEq, Eq)]
+enum Device {
     #[default]
     Desktop,
-    Controller,
+    Controller {
+        entity: Entity,
+        brand: GamepadBrand,
+    },
+}
+#[derive(Resource, Clone, Copy, Default, PartialEq, Eq)]
+pub(crate) struct Prompts {
+    device: Device,
+    glyphs: bool,
 }
 impl Prompts {
     pub fn controller(self) -> bool {
-        self == Self::Controller
+        matches!(self.device, Device::Controller { .. })
     }
-    pub fn select(self) -> &'static str {
-        if self.controller() { "A" } else { "Enter" }
+    fn brand(self) -> Option<GamepadBrand> {
+        match self.device {
+            Device::Desktop => None,
+            Device::Controller { brand, .. } => Some(brand),
+        }
     }
-    pub fn back(self) -> &'static str {
-        if self.controller() { "B" } else { "Esc" }
+    pub fn action(self, action: Action) -> String {
+        let controls: Vec<_> = if self.controller() {
+            action
+                .buttons()
+                .iter()
+                .copied()
+                .map(Control::GamepadButton)
+                .collect()
+        } else if action == Action::Fly {
+            action
+                .keys()
+                .iter()
+                .copied()
+                .map(Control::PhysicalKey)
+                .collect()
+        } else {
+            vec![Control::PhysicalKey(action.keys()[0])]
+        };
+        controls
+            .into_iter()
+            .map(|control| {
+                if self.glyphs
+                    && let Some(glyph) = art::glyph(&control, self.brand())
+                {
+                    return glyph.to_string();
+                }
+                control
+                    .fallback_label_for_brand(self.brand().unwrap_or(GamepadBrand::Generic))
+                    .into_owned()
+            })
+            .collect::<Vec<_>>()
+            .join(" + ")
     }
-    pub fn previous(self) -> &'static str {
-        if self.controller() { "LB" } else { "Left" }
+    pub fn badge(self, action: Action) -> String {
+        let key = self.action(action);
+        if key.chars().any(|c| ('\u{e000}'..='\u{f8ff}').contains(&c)) {
+            key
+        } else {
+            format!("[{key}]")
+        }
     }
-    pub fn next(self) -> &'static str {
-        if self.controller() { "RB" } else { "Right" }
+    pub fn select(self) -> String {
+        self.action(Action::Select)
+    }
+    pub fn back(self) -> String {
+        self.action(Action::Back)
+    }
+    pub fn previous(self) -> String {
+        self.action(Action::Previous)
+    }
+    pub fn next(self) -> String {
+        self.action(Action::Next)
     }
     pub fn navigation(self, browse: bool, back: &str) -> String {
-        let keys = if self.controller() {
-            "D-pad / stick"
-        } else if browse {
-            "Up/Down"
-        } else {
-            "Arrows"
-        };
+        let keys = format!(
+            "{}/{}",
+            self.action(Action::MenuUp),
+            self.action(Action::MenuDown)
+        );
         let prefix = if browse {
             format!("{}/{}: browse | ", self.previous(), self.next())
         } else {
@@ -51,9 +111,46 @@ impl Prompts {
             self.back()
         )
     }
+    pub fn controls(self) -> String {
+        let a = |action| self.action(action);
+        format!(
+            "MENUS\n{} / {}: focus buttons (or left stick)\n{}: select | {}: back\n{} / {}: previous / next car or track\n\nDRIVING\n{} / {}: steer\n{}: accelerate | {}: brake / reverse\n{}: handbrake and tricks\n{} / {}: pitch during tricks\n{}: Up + Down during tricks\n{}: camera | {} / {}: look left / right\n{}: navigation target; cycle cars when wasted\n{}: race details | {}: pause menu\n{} / {}: music / effects mute\n{}: request restart (everyone must agree online)",
+            a(Action::MenuUp),
+            a(Action::MenuDown),
+            self.select(),
+            self.back(),
+            self.previous(),
+            self.next(),
+            a(Action::Left),
+            a(Action::Right),
+            a(Action::Accelerate),
+            a(Action::Brake),
+            a(Action::Trick),
+            a(Action::TrickUp),
+            a(Action::TrickDown),
+            a(Action::Fly),
+            a(Action::Camera),
+            a(Action::LookLeft),
+            a(Action::LookRight),
+            a(Action::Navigation),
+            a(Action::Details),
+            a(Action::Pause),
+            a(Action::Music),
+            a(Action::Effects),
+            a(Action::Restart),
+        )
+    }
 }
 pub(super) fn install(app: &mut App) {
     app.init_resource::<Prompts>()
+        .init_resource::<GamepadBrands>()
+        .add_systems(Startup, art::load)
+        .add_systems(
+            PostUpdate,
+            art::apply
+                .before(bevy::text::load_font_assets_into_font_collection)
+                .before(bevy::ui::UiSystems::Prepare),
+        )
         .add_message::<KeyboardInput>()
         .add_message::<GamepadEvent>()
         .add_message::<MouseButtonInput>()
@@ -71,6 +168,7 @@ fn track(
         MessageReader<MouseWheel>,
     ),
     gamepads: Query<&Gamepad>,
+    brands: Res<GamepadBrands>,
     mut axes: Local<HashMap<(Entity, GamepadAxis), f32>>,
 ) {
     let (mut buttons, mut motion, mut wheel) = mouse;
@@ -83,14 +181,17 @@ fn track(
     let movement: Vec2 = motion.read().map(|e| e.delta).sum();
     let scroll = wheel.read().any(|e| e.x != 0.0 || e.y != 0.0);
     wheel.clear();
-    let mut controller = false;
+    let mut controller = None;
     for event in pads.read() {
         match event {
             GamepadEvent::Button(e) => {
-                controller |= e.state == ButtonState::Pressed
+                if e.state == ButtonState::Pressed
                     && gamepads
                         .get(e.entity)
-                        .is_ok_and(|pad| pad.just_pressed(e.button));
+                        .is_ok_and(|pad| pad.just_pressed(e.button))
+                {
+                    controller = Some(e.entity);
+                }
             }
             GamepadEvent::Axis(e) => {
                 let last = axes.entry((e.entity, e.axis)).or_default();
@@ -98,7 +199,7 @@ fn track(
                     *last = 0.0;
                 } else if e.value.abs() >= 0.55 && (e.value - *last).abs() >= 0.15 {
                     *last = e.value;
-                    controller = true;
+                    controller = Some(e.entity);
                 }
             }
             GamepadEvent::Connection(_) => {}
@@ -106,15 +207,21 @@ fn track(
     }
     axes.retain(|(entity, _), _| gamepads.contains(*entity));
     let next = if keyboard || click || scroll || movement.length_squared() >= 4.0 {
-        Prompts::Desktop
-    } else if controller {
-        Prompts::Controller
-    } else if gamepads.is_empty() {
-        Prompts::Desktop
+        Device::Desktop
+    } else if let Some(entity) = controller {
+        Device::Controller {
+            entity,
+            brand: brands.resolve(gamepads.get(entity).ok().and_then(Gamepad::vendor_id)),
+        }
+    } else if matches!(prompts.device, Device::Controller { entity, .. } if !gamepads.contains(entity))
+    {
+        Device::Desktop
     } else {
-        *prompts
+        prompts.device
     };
-    prompts.set_if_neq(next);
+    if prompts.device != next {
+        prompts.device = next;
+    }
 }
 
 #[cfg(test)]
@@ -125,6 +232,52 @@ mod tests {
         keyboard::{Key, NativeKey},
         mouse::MouseButtonInput,
     };
+    #[test]
+    fn last_used_controller_supplies_brand_and_disconnect_falls_back_to_keyboard() {
+        use bevy::input::gamepad::{GamepadConnection, GamepadConnectionEvent};
+        let mut app = App::new();
+        app.add_plugins((MinimalPlugins, bevy::input::InputPlugin));
+        install(&mut app);
+        let mut last = Entity::PLACEHOLDER;
+        for (vendor, expected, select, previous) in [
+            (Some(0x045e), GamepadBrand::Xbox, "A", "LB"),
+            (Some(0x054c), GamepadBrand::PlayStation, "Cross", "L1"),
+            (Some(0x057e), GamepadBrand::Nintendo, "B", "L"),
+            (None, GamepadBrand::Generic, "South Button", "Left Bumper"),
+        ] {
+            let pad = app.world_mut().spawn_empty().id();
+            app.world_mut().write_message(GamepadConnectionEvent::new(
+                pad,
+                GamepadConnection::Connected {
+                    name: "Controller".into(),
+                    vendor_id: vendor,
+                    product_id: None,
+                },
+            ));
+            app.update();
+            app.world_mut().write_message(RawGamepadEvent::Button(
+                RawGamepadButtonChangedEvent::new(pad, GamepadButton::South, 1.0),
+            ));
+            app.update();
+            let prompts = *app.world().resource::<Prompts>();
+            assert_eq!(prompts.brand(), Some(expected));
+            assert_eq!(prompts.select(), select);
+            assert_eq!(prompts.previous(), previous);
+            app.world_mut().write_message(RawGamepadEvent::Button(
+                RawGamepadButtonChangedEvent::new(pad, GamepadButton::South, 0.0),
+            ));
+            app.update();
+            last = pad;
+        }
+        app.world_mut().write_message(GamepadConnectionEvent::new(
+            last,
+            GamepadConnection::Disconnected,
+        ));
+        app.update();
+        assert!(!app.world().resource::<Prompts>().controller());
+        assert_eq!(app.world().resource::<Prompts>().select(), "Enter");
+    }
+
     #[test]
     fn prompts_follow_deliberate_input_ignore_drift_and_recover_on_disconnect() {
         let mut app = App::new();

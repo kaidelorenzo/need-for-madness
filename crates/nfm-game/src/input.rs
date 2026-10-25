@@ -3,7 +3,7 @@
 use bevy::{input::InputSystems, prelude::*};
 use nfm_sim::input::Input;
 mod prompts;
-pub(crate) use prompts::Prompts;
+pub(crate) use prompts::{Action as PromptAction, Prompts};
 /// Merged native gamepad state for the one local player. No synthetic keyboard
 /// events: keyboard and gamepad actions meet at the existing input boundary.
 #[derive(Resource, Default)]
@@ -17,6 +17,14 @@ impl ControllerInput {
     }
     pub fn just_pressed(&self, button: GamepadButton) -> bool {
         self.buttons.just_pressed(button)
+    }
+    pub fn pressed_action(&self, action: PromptAction) -> bool {
+        action.buttons().iter().all(|button| self.pressed(*button))
+    }
+    pub fn just_pressed_action(&self, action: PromptAction) -> bool {
+        let buttons = action.buttons();
+        buttons.iter().any(|button| self.just_pressed(*button))
+            && (buttons.len() == 1 || self.pressed_action(action))
     }
 }
 fn read_controllers(gamepads: Query<&Gamepad>, mut controller: ResMut<ControllerInput>) {
@@ -88,7 +96,8 @@ fn request_restart(
         && race.mode.ready()
         && !ui.is_open()
         && !race.is_spectator()
-        && (keys.just_pressed(KeyCode::KeyR) || controller.just_pressed(GamepadButton::LeftTrigger))
+        && (keys.just_pressed(KeyCode::KeyR)
+            || controller.just_pressed_action(crate::input::PromptAction::Restart))
     {
         request.0 = Some(round);
     }
@@ -115,30 +124,27 @@ fn sample(
                 && (physics.loop_state == 2
                     || (physics.loop_state == 0
                         && !physics.pushed
-                        && controller.pressed(GamepadButton::RightTrigger)))
+                        && controller.pressed_action(crate::input::PromptAction::Trick)))
         })
     });
     let (up, down) = if tricking {
-        (GamepadButton::DPadUp, GamepadButton::DPadDown)
+        (PromptAction::TrickUp, PromptAction::TrickDown)
     } else {
-        (GamepadButton::South, GamepadButton::East)
+        (PromptAction::Accelerate, PromptAction::Brake)
     };
     let mut bits = sampled_input(&keys).bits();
-    for (button, bit) in [
-        (GamepadButton::DPadLeft, Input::LEFT),
-        (GamepadButton::DPadRight, Input::RIGHT),
+    for (action, bit) in [
+        (PromptAction::Left, Input::LEFT),
+        (PromptAction::Right, Input::RIGHT),
         (up, Input::UP),
         (down, Input::DOWN),
-        (GamepadButton::RightTrigger, Input::HANDBRAKE),
+        (PromptAction::Trick, Input::HANDBRAKE),
     ] {
-        if controller.pressed(button) {
+        if controller.pressed_action(action) {
             bits |= bit;
         }
     }
-    if tricking
-        && controller.pressed(GamepadButton::South)
-        && controller.pressed(GamepadButton::East)
-    {
+    if tricking && controller.pressed_action(PromptAction::Fly) {
         bits |= Input::UP | Input::DOWN;
     }
     local.0 = Input::from_bits(bits).expect("known controls");
@@ -146,26 +152,14 @@ fn sample(
 
 fn sampled_input(keys: &ButtonInput<KeyCode>) -> Input {
     let mut bits = 0;
-    for (pressed, bit) in [
-        (
-            keys.pressed(KeyCode::ArrowUp) || keys.pressed(KeyCode::KeyW),
-            Input::UP,
-        ),
-        (
-            keys.pressed(KeyCode::ArrowDown) || keys.pressed(KeyCode::KeyS),
-            Input::DOWN,
-        ),
-        (
-            keys.pressed(KeyCode::ArrowLeft) || keys.pressed(KeyCode::KeyA),
-            Input::LEFT,
-        ),
-        (
-            keys.pressed(KeyCode::ArrowRight) || keys.pressed(KeyCode::KeyD),
-            Input::RIGHT,
-        ),
-        (keys.pressed(KeyCode::Space), Input::HANDBRAKE),
+    for (action, bit) in [
+        (PromptAction::Accelerate, Input::UP),
+        (PromptAction::Brake, Input::DOWN),
+        (PromptAction::Left, Input::LEFT),
+        (PromptAction::Right, Input::RIGHT),
+        (PromptAction::Trick, Input::HANDBRAKE),
     ] {
-        if pressed {
+        if action.keys().iter().any(|key| keys.pressed(*key)) {
             bits |= bit;
         }
     }
@@ -311,6 +305,22 @@ mod tests {
             app.update();
             assert_eq!(app.world().resource::<LocalInput>().0, Input::NEUTRAL);
         }
+        for value in [1.0, 0.0] {
+            app.world_mut().write_message(RawGamepadEvent::Button(
+                RawGamepadButtonChangedEvent::new(pad, GamepadButton::West, value),
+            ));
+        }
+        app.update();
+        assert!(
+            app.world()
+                .resource::<ControllerInput>()
+                .just_pressed_action(PromptAction::Navigation)
+        );
+        assert!(
+            !app.world()
+                .resource::<ControllerInput>()
+                .pressed_action(PromptAction::Navigation)
+        );
         for button in [
             GamepadButton::DPadRight,
             GamepadButton::South,

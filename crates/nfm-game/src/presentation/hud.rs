@@ -38,6 +38,7 @@ pub(super) fn spawn(commands: &mut Commands) {
 #[derive(SystemParam)]
 pub(super) struct Settings<'w> {
     network: Res<'w, network::DisplayOptions>,
+    prompts: Res<'w, crate::input::Prompts>,
     camera: Res<'w, CameraSettings>,
     navigation: Res<'w, super::NavigationSettings>,
     roster: Option<Res<'w, crate::race::RaceSettings>>,
@@ -54,6 +55,7 @@ pub(super) fn update(
 ) {
     let Settings {
         network,
+        prompts,
         camera,
         navigation,
         roster,
@@ -71,8 +73,9 @@ pub(super) fn update(
     for mut text in &mut progress {
         let spectating = if race.is_spectator() {
             format!(
-                "\nSPECTATING {} · Tab / Select: next car",
-                race.definition.label(car.id)
+                "\nSPECTATING {} · {}: next car",
+                race.definition.label(car.id),
+                prompts.action(crate::input::PromptAction::Navigation)
             )
         } else {
             String::new()
@@ -123,18 +126,22 @@ pub(super) fn update(
                 "\nRestart: {votes}/{} agreed{}",
                 race.definition.humans().get(),
                 if restart.0.is_some() {
-                    " - requested"
+                    " - requested".to_owned()
                 } else {
-                    " - press R to agree"
+                    format!(
+                        " - press {} to agree",
+                        prompts.action(crate::input::PromptAction::Restart)
+                    )
                 }
             );
         }
         text.set_if_neq(Text::new(format!(
-            "{}\nSpeed {:.0}    Checkpoint {} / {}\n{status}\n\nF3 | Hide race and network details",
+            "{}\nSpeed {:.0}    Checkpoint {} / {}\n{status}\n\n{} | Hide race and network details",
             track.name,
             car.physics.speed.abs(),
             car.progress.next_checkpoint + 1,
             track.checkpoints.len(),
+            prompts.action(crate::input::PromptAction::Details),
         )));
     }
 }

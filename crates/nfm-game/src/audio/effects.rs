@@ -639,7 +639,9 @@ fn mute(
     mut spatial: Query<&mut SpatialAudioSink, With<EffectVoice>>,
 ) {
     let keyboard = keys.just_pressed(KeyCode::KeyN);
-    if menu.is_some() || !(keyboard || controller.just_pressed(GamepadButton::RightThumb)) {
+    if menu.is_some()
+        || !(keyboard || controller.just_pressed_action(crate::input::PromptAction::Effects))
+    {
         return;
     }
     sounds.muted = !sounds.muted;

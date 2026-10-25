@@ -6,6 +6,7 @@ rust-version.workspace = true
 license.workspace = true
 
 [dependencies]
+bevy_action_map = { version = "=0.1.2", default-features = false, features = ["std", "keyboard", "gamepad"] }
 toml.workspace = true
 nfm-clipboard = { path = "../nfm-clipboard" }
 rodio = { version = "=0.22.2", default-features = false, features = ["wav", "vorbis", "mp3"] }
@@ -22,6 +23,7 @@ nfm-runtime.workspace = true
 bevy = { version = "=0.20.0", default-features = false, features = ["std", "async_executor", "multi_threaded", "bevy_asset", "bevy_state", "bevy_audio", "wav", "bevy_log", "bevy_winit", "bevy_gilrs", "wayland", "bevy_pbr", "bevy_core_pipeline", "bevy_gizmos_render", "bevy_ui_render", "bevy_ui_widgets", "bevy_clipboard", "ui_picking", "default_font", "png", "tonemapping_luts", "zstd_rust"] }
 
 [dev-dependencies]
+read-fonts = "=0.41.0"
 nfm-server = { path = "../nfm-server" }
 tempfile = "=3.23.0"
 

@@ -137,33 +137,31 @@ pub(super) fn update(
                 "Online race continues while this menu is open"
             }
             .into(),
-            Label::Controls => controls(&race, &camera, prompts.controller()),
-            Label::Hint => match (ui.page, prompts.controller()) {
-                (PausePage::Controls, true) => "B | Back",
-                (PausePage::Controls, false) => "Esc | Back",
-                (_, true) => "D-pad / left stick | Choose    A | Select    Start / B | Resume",
-                (_, false) => "Arrows | Choose    Enter / click | Select    Esc | Resume",
+            Label::Controls => controls(&race, &camera, *prompts),
+            Label::Hint => {
+                if ui.page == PausePage::Controls {
+                    format!("{} | Back", prompts.back())
+                } else {
+                    format!(
+                        "{} | {}: resume",
+                        prompts.navigation(false, "resume"),
+                        prompts.action(crate::input::PromptAction::Pause)
+                    )
+                }
             }
-            .into(),
         };
         text.set_if_neq(Text::new(value));
     }
 }
-fn controls(race: &Race, camera: &CameraSettings, controller: bool) -> String {
+fn controls(race: &Race, camera: &CameraSettings, prompts: Prompts) -> String {
     let selection = if race.local_wasted() {
         "Cycle viewed cars (including yours)"
     } else {
         "Navigation: route / nearest car / off"
     };
-    if controller {
-        format!(
-            "D-pad left/right: steer | Up/Down: airborne tricks\nA / Cross: accelerate | B / Circle: brake / reverse\nA + B / Cross + Circle: Up + Down during tricks\nRB / R1: handbrake / tricks\nY: camera ({})\nView/Select: {selection}\nX: race and network details\nStart: pause menu (B: back)\nLT/RT: look left / right\nStick clicks: music / effects mute\nLB / L1: request restart (everyone must agree online)",
-            camera.label()
-        )
-    } else {
-        format!(
-            "WASD / arrows: drive\nSpace: handbrake / tricks\nV: camera ({})\nZ / X: look left / right\nTab: {selection}\nM / N: music / effects mute\nR: restart (all players agree online)\nF3: race and network details\nEsc: pause menu",
-            camera.label()
-        )
-    }
+    format!(
+        "{}\n\nCamera: {}\n{selection}",
+        prompts.controls(),
+        camera.label()
+    )
 }

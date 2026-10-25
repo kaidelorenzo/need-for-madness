@@ -246,6 +246,21 @@ Disconnecting removes held controller actions on the next sampled frame. Native
 Bevy trigger press/release thresholds provide hysteresis; analog throttle is not
 part of the physics or network protocol.
 
+Named local actions in `input::prompts::actions` describe primary keys, keyboard
+aliases, controller buttons and the flying chord. Driving and controller action
+sampling use these definitions, as do menu captions, controls pages and race
+hints. `bevy_action_map` supplies controller-brand resolution and control naming;
+its input scheduler is not installed. Bevy remains the hardware/event boundary.
+The last deliberately used controller selects the prompt brand; connecting an
+idle pad or stick drift does not switch it. Unknown vendor IDs get neutral names.
+
+Kenney Input Prompts 1.4 font faces and upstream character maps are embedded in
+the executable under their CC0 license. Symbols are selected by asset name and
+rendered through Bevy's native font fallback alongside the regular font. Tests
+check the actual font character tables for every required symbol. There is no
+custom text renderer, icon camera, or per-frame asset loading. These local
+presentation details never enter rollback snapshots or shared race settings.
+
 Restart requests are sampled separately so R works even after driving stops.
 Round-tagged votes travel through the same input streams; unanimous human votes
 restore the immutable initial snapshot and start a deterministic countdown while

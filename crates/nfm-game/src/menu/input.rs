@@ -119,7 +119,9 @@ pub(super) fn read(
     );
     let keys = &devices.keys;
     let pad = &devices.controller;
-    if keys.just_pressed(KeyCode::Escape) || pad.just_pressed(GamepadButton::East) {
+    if keys.just_pressed(KeyCode::Escape)
+        || pad.just_pressed_action(crate::input::PromptAction::Back)
+    {
         // Race controls already handle Escape before Update.
         if (page.is_some() || panel.open)
             && let Some((entity, _, _)) = widgets.0.iter().find(|(_, control, _)| control.back)
@@ -128,7 +130,7 @@ pub(super) fn read(
         }
     } else if (keys.just_pressed(KeyCode::Enter)
         || (!editing && keys.just_pressed(KeyCode::Space))
-        || pad.just_pressed(GamepadButton::South))
+        || pad.just_pressed_action(crate::input::PromptAction::Select))
         && let Some(entity) = widgets.1.focus.get()
     {
         if editing && page.as_deref() == Some(&Page::Paint) {
@@ -161,14 +163,14 @@ fn navigate(
     let pad = &devices.controller;
     let focus_prev = keys.pressed(KeyCode::ArrowUp)
         || (horizontal_focus && keys.pressed(KeyCode::ArrowLeft))
-        || pad.pressed(GamepadButton::DPadUp)
-        || pad.pressed(GamepadButton::DPadLeft)
+        || pad.pressed_action(crate::input::PromptAction::MenuUp)
+        || pad.pressed_action(crate::input::PromptAction::Left)
         || pad.navigation.y > 0.55
         || pad.navigation.x < -0.55;
     let focus_next = keys.pressed(KeyCode::ArrowDown)
         || (horizontal_focus && keys.pressed(KeyCode::ArrowRight))
-        || pad.pressed(GamepadButton::DPadDown)
-        || pad.pressed(GamepadButton::DPadRight)
+        || pad.pressed_action(crate::input::PromptAction::MenuDown)
+        || pad.pressed_action(crate::input::PromptAction::Right)
         || pad.navigation.y < -0.55
         || pad.navigation.x > 0.55;
     for (i, direction) in [false, true].into_iter().enumerate() {
@@ -183,9 +185,11 @@ fn navigate(
             focus_taps[i] = 1;
         }
         let pad_tap = if direction {
-            pad.just_pressed(GamepadButton::DPadDown) || pad.just_pressed(GamepadButton::DPadRight)
+            pad.just_pressed_action(crate::input::PromptAction::MenuDown)
+                || pad.just_pressed_action(crate::input::PromptAction::Right)
         } else {
-            pad.just_pressed(GamepadButton::DPadUp) || pad.just_pressed(GamepadButton::DPadLeft)
+            pad.just_pressed_action(crate::input::PromptAction::MenuUp)
+                || pad.just_pressed_action(crate::input::PromptAction::Left)
         };
         focus_taps[i] += usize::from(pad_tap);
     }
@@ -240,8 +244,10 @@ fn browse(
             }
             preview_taps[i] += usize::from(pad.just_pressed(button));
         }
-        let previous = keys.pressed(KeyCode::ArrowLeft) || pad.pressed(GamepadButton::LeftTrigger);
-        let next = keys.pressed(KeyCode::ArrowRight) || pad.pressed(GamepadButton::RightTrigger);
+        let previous = keys.pressed(KeyCode::ArrowLeft)
+            || pad.pressed_action(crate::input::PromptAction::Previous);
+        let next = keys.pressed(KeyCode::ArrowRight)
+            || pad.pressed_action(crate::input::PromptAction::Next);
         let direction = i8::from(next) - i8::from(previous);
         let count = repeat.advance(direction, preview_taps != [0, 0], devices.time.delta_secs());
         for (i, taps) in preview_taps.into_iter().enumerate() {

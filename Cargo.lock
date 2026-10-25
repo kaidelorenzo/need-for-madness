@@ -502,6 +502,39 @@ dependencies = [
 ]
 
 [[package]]
+name = "bevy_action_map"
+version = "0.1.2"
+source = "registry+https://github.com/rust-lang/crates.io-index"
+checksum = "01129118eea32541bfe1789bac17cb8dcd334c16546c8e943ec18a6188e1bdb7"
+dependencies = [
+ "bevy_action_map_macros",
+ "bevy_app",
+ "bevy_ecs",
+ "bevy_input",
+ "bevy_math",
+ "bevy_platform",
+ "bevy_reflect",
+ "bevy_state",
+ "bevy_time",
+ "bevy_utils",
+ "fixedbitset",
+ "log",
+ "serde",
+ "smallvec",
+]
+
+[[package]]
+name = "bevy_action_map_macros"
+version = "0.1.2"
+source = "registry+https://github.com/rust-lang/crates.io-index"
+checksum = "0932afdaa9c5f0230c715e40a78bb07b5b18bfe0e880ef91548edaa6c997fe46"
+dependencies = [
+ "proc-macro2",
+ "quote",
+ "syn 2.0.119",
+]
+
+[[package]]
 name = "bevy_android"
 version = "0.20.0"
 source = "registry+https://github.com/rust-lang/crates.io-index"
@@ -3832,6 +3865,7 @@ name = "nfm-game"
 version = "0.1.0"
 dependencies = [
  "bevy",
+ "bevy_action_map",
  "clap",
  "fastrand",
  "nfm-clipboard",
@@ -3841,6 +3875,7 @@ dependencies = [
  "nfm-runtime",
  "nfm-server",
  "nfm-sim",
+ "read-fonts",
  "rodio",
  "tempfile",
  "thiserror 2.0.21",

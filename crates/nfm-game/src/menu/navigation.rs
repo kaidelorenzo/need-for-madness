@@ -1037,17 +1037,18 @@ fn captions(
     focus: Res<InputFocus>,
     mut labels: Query<(&Caption, &mut Text)>,
 ) {
+    use crate::input::PromptAction;
     for (caption, mut text) in &mut labels {
         let hint = match caption.intent {
-            Intent::Menu(Action::Previous) => Some(prompts.previous()),
-            Intent::Menu(Action::Next) => Some(prompts.next()),
-            _ if caption.back => Some(prompts.back()),
-            _ if focus.get() == Some(caption.button) => Some(prompts.select()),
+            Intent::Menu(Action::Previous) => Some(PromptAction::Previous),
+            Intent::Menu(Action::Next) => Some(PromptAction::Next),
+            _ if caption.back => Some(PromptAction::Back),
+            _ if focus.get() == Some(caption.button) => Some(PromptAction::Select),
             _ => None,
         };
         text.set_if_neq(Text::new(hint.map_or_else(
             || caption.label.clone(),
-            |key| format!("{} [{key}]", caption.label),
+            |action| format!("{} {}", caption.label, prompts.badge(action)),
         )));
     }
 }

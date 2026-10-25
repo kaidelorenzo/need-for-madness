@@ -73,8 +73,9 @@ pub(crate) fn update(
     let host = lobby.as_ref().is_some_and(|lobby| lobby.is_host());
     let back = keys.just_pressed(KeyCode::Escape)
         || keys.just_pressed(KeyCode::Backspace)
-        || ((race.is_none() || ui.is_open()) && controller.just_pressed(GamepadButton::East));
-    let toggle = controller.just_pressed(GamepadButton::Start);
+        || ((race.is_none() || ui.is_open())
+            && controller.just_pressed_action(crate::input::PromptAction::Back));
+    let toggle = controller.just_pressed_action(crate::input::PromptAction::Pause);
     let Some(race) = race else {
         if back {
             phase.set(RacePhase::Menu);
@@ -83,7 +84,8 @@ pub(crate) fn update(
     };
     if race.is_finished()
         && !ui.is_open()
-        && (keys.just_pressed(KeyCode::Enter) || controller.just_pressed(GamepadButton::South))
+        && (keys.just_pressed(KeyCode::Enter)
+            || controller.just_pressed_action(crate::input::PromptAction::Select))
     {
         time.unpause();
         phase.set(RacePhase::Menu);

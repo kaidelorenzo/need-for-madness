@@ -53,7 +53,7 @@ pub(super) fn spawn(panel: &mut ChildSpawnerCommands) {
             margin: UiRect::top(px(8)),
             ..default()
         },
-        Text::new("R / L1 / LB | Request restart (everyone must agree online)"),
+        Text::default(),
         TextFont {
             font_size: bevy::text::FontSize::Px(18.0),
             ..default()
@@ -88,10 +88,13 @@ pub(super) fn classification(
     }
     text
 }
+type FooterFilter = (With<StandingsFooter>, Without<Standings>, Without<Rows>);
+
 pub(super) fn update(
     results: Query<&ResultOverlay>,
+    prompts: Res<crate::input::Prompts>,
     mut lists: Query<&mut Node, With<Standings>>,
-    mut footers: Query<&mut Node, (With<StandingsFooter>, Without<Standings>)>,
+    mut footers: Query<(&mut Node, &mut Text), FooterFilter>,
     mut rows: Query<(&mut Text, &mut Rows)>,
 ) {
     let standings = results.single().ok().and_then(ResultOverlay::standings);
@@ -109,7 +112,11 @@ pub(super) fn update(
             rows.round = round;
         }
     }
-    for mut node in &mut footers {
+    for (mut node, mut text) in &mut footers {
+        text.set_if_neq(Text::new(format!(
+            "{} | Request restart (everyone must agree online)",
+            prompts.action(crate::input::PromptAction::Restart)
+        )));
         node.display = if standings.is_some() {
             Display::Flex
         } else {

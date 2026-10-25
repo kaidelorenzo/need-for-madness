@@ -522,9 +522,27 @@ fn device_hints_change_in_place_without_replacing_buttons_or_focus() {
     let start = button(&mut app, Intent::Menu(Action::Confirm));
     focus(&mut app, Intent::Menu(Action::Confirm));
     app.update();
-    assert!(caption(&app, previous).ends_with("[Left]"));
-    assert!(caption(&app, back).ends_with("[Esc]"));
-    assert!(caption(&app, start).ends_with("[Enter]"));
+    assert!(
+        caption(&app, previous).ends_with(
+            &app.world()
+                .resource::<crate::input::Prompts>()
+                .badge(crate::input::PromptAction::Previous)
+        )
+    );
+    assert!(
+        caption(&app, back).ends_with(
+            &app.world()
+                .resource::<crate::input::Prompts>()
+                .badge(crate::input::PromptAction::Back)
+        )
+    );
+    assert!(
+        caption(&app, start).ends_with(
+            &app.world()
+                .resource::<crate::input::Prompts>()
+                .badge(crate::input::PromptAction::Select)
+        )
+    );
     let pad = app.world_mut().spawn(Gamepad::default()).id();
     // An otherwise unassigned menu button changes the prompt device, not the menu.
     app.world_mut()
@@ -541,17 +559,29 @@ fn device_hints_change_in_place_without_replacing_buttons_or_focus() {
             .get(),
         Some(start)
     );
-    assert!(caption(&app, previous).ends_with("[LB]"));
-    assert!(caption(&app, back).ends_with("[B]"));
-    assert!(caption(&app, start).ends_with("[A]"));
+    assert!(caption(&app, previous).ends_with("[Left Bumper]"));
+    assert!(caption(&app, back).ends_with("[East Button]"));
+    assert!(caption(&app, start).ends_with("[South Button]"));
     app.world_mut()
         .write_message(bevy::input::mouse::MouseMotion {
             delta: Vec2::new(4.0, 0.0),
         });
     app.update();
     assert_eq!(button(&mut app, Intent::Menu(Action::Back)), back);
-    assert!(caption(&app, previous).ends_with("[Left]"));
-    assert!(caption(&app, back).ends_with("[Esc]"));
+    assert!(
+        caption(&app, previous).ends_with(
+            &app.world()
+                .resource::<crate::input::Prompts>()
+                .badge(crate::input::PromptAction::Previous)
+        )
+    );
+    assert!(
+        caption(&app, back).ends_with(
+            &app.world()
+                .resource::<crate::input::Prompts>()
+                .badge(crate::input::PromptAction::Back)
+        )
+    );
 }
 
 #[test]
