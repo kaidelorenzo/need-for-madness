@@ -58,15 +58,6 @@ pub struct CarSpec {
 /// CarDefine.java, car 0: 2000tornados. These are frame-based values, not SI units.
 pub const TORNADO: CarSpec = crate::car_stats::BUILTIN_SPECS[0];
 
-/// Instantaneous air-control rates, sampled before their per-update growth.
-#[derive(Clone, Copy)]
-struct AirControlRates {
-    up: f32,
-    down: f32,
-    left: f32,
-    right: f32,
-}
-
 #[derive(Clone, Copy, Debug, PartialEq, Eq)]
 pub struct Geometry {
     pub keyx: [i32; 4],
@@ -355,30 +346,14 @@ impl Mad {
         )
     }
 
-    fn rotate_air_controls(
-        &mut self,
-        body: &mut Body,
-        previous: AirControlRates,
-        inverted: bool,
-        step: &MotionStep<'_>,
-    ) {
+    fn rotate_air_controls(&mut self, body: &mut Body, inverted: bool, step: &MotionStep<'_>) {
         // Mad.drive: air-control pitch/yaw/roll immediately after comp growth.
         // https://github.com/catb0t/need-for-madness-source/blob/f0874f99c6630085da1d57a51874f68a712a8908/Mad.java#L409
-        let previous_pitch = previous.down - previous.up;
         let pitch = self.dcomp - self.ucomp;
-        self.pzy += step.source_integer(
-            step.control_angle(previous_pitch * cos(self.pxy), pitch * cos(self.pxy)),
-        );
-        let previous_yaw = previous_pitch * sin(self.pxy);
+        self.pzy += step.source_integer(step.angle(pitch * cos(self.pxy)));
         let yaw = pitch * sin(self.pxy);
-        body.xz += step.source_integer(if inverted {
-            step.control_angle(previous_yaw, yaw)
-        } else {
-            step.control_angle(-previous_yaw, -yaw)
-        });
-        self.pxy += step.source_integer(
-            step.control_angle(previous.right - previous.left, self.rcomp - self.lcomp),
-        );
+        body.xz += step.source_integer(step.angle(if inverted { yaw } else { -yaw }));
+        self.pxy += step.source_integer(step.angle(self.rcomp - self.lcomp));
     }
 
     // Original branch ordering and formulas; adaptation supplies units/cadence.
@@ -393,11 +368,6 @@ impl Mad {
         step: &mut MotionStep<'_>,
     ) -> bool {
         let dt = step.scale();
-        let previous_orientation = Orientation {
-            heading: body.xz,
-            roll: self.pxy,
-            pitch: self.pzy,
-        };
         let up = control.pressed(Input::UP);
         let down = control.pressed(Input::DOWN);
         let left = control.pressed(Input::LEFT);
@@ -482,18 +452,11 @@ impl Mad {
             self.loop_state = 2;
         }
         if !self.dest {
-            let mut previous_controls = AirControlRates {
-                up: self.ucomp,
-                down: self.dcomp,
-                left: self.lcomp,
-                right: self.rcomp,
-            };
             if self.loop_state == 2 {
                 if up {
                     if self.ucomp == 0.0 {
                         self.ucomp = (10.0 + (self.scy[0] + 50.0) / 20.0).clamp(5.0, 10.0);
                         self.ucomp *= cd.airs;
-                        previous_controls.up = self.ucomp;
                     }
                     if self.ucomp < 20.0 {
                         self.ucomp += ((0.5 * f64::from(cd.airs)) as f32) * dt;
@@ -507,7 +470,6 @@ impl Mad {
                     if self.dcomp == 0.0 {
                         self.dcomp = (10.0 + (self.scy[0] + 50.0) / 20.0).clamp(5.0, 10.0);
                         self.dcomp *= cd.airs;
-                        previous_controls.down = self.dcomp;
                     }
                     if self.dcomp < 20.0 {
                         self.dcomp += ((0.5 * f64::from(cd.airs)) as f32) * dt;
@@ -520,7 +482,6 @@ impl Mad {
                 if left {
                     if self.lcomp == 0.0 {
                         self.lcomp = 5.0;
-                        previous_controls.left = self.lcomp;
                     }
                     if self.lcomp < 20.0 {
                         self.lcomp += (2.0 * cd.airs) * dt;
@@ -533,7 +494,6 @@ impl Mad {
                 if right {
                     if self.rcomp == 0.0 {
                         self.rcomp = 5.0;
-                        previous_controls.right = self.rcomp;
                     }
                     if self.rcomp < 20.0 {
                         self.rcomp += (2.0 * cd.airs) * dt;
@@ -543,37 +503,21 @@ impl Mad {
                 } else if self.rcomp > 0.0 {
                     self.rcomp -= (2.0 * cd.airs) * dt;
                 }
-                self.rotate_air_controls(body, previous_controls, zyinv, step);
+                self.rotate_air_controls(body, zyinv, step);
             } else {
                 self.accelerate_scaled(control, cd, dt);
                 if self.loop_state == -1 && body.y < 100.0 {
                     // Preserve the per-control release latch from Mad.drive.
-                    for (pressed, latch, comp, previous) in [
-                        (
-                            left,
-                            &mut self.pl,
-                            &mut self.lcomp,
-                            &mut previous_controls.left,
-                        ),
-                        (
-                            right,
-                            &mut self.pr,
-                            &mut self.rcomp,
-                            &mut previous_controls.right,
-                        ),
-                        (up, &mut self.pu, &mut self.ucomp, &mut previous_controls.up),
-                        (
-                            down,
-                            &mut self.pd,
-                            &mut self.dcomp,
-                            &mut previous_controls.down,
-                        ),
+                    for (pressed, latch, comp) in [
+                        (left, &mut self.pl, &mut self.lcomp),
+                        (right, &mut self.pr, &mut self.rcomp),
+                        (up, &mut self.pu, &mut self.ucomp),
+                        (down, &mut self.pd, &mut self.dcomp),
                     ] {
                         if pressed {
                             if !*latch {
                                 if *comp == 0.0 {
                                     *comp = 5.0 * cd.airs;
-                                    *previous = *comp;
                                 }
                                 if *comp < 20.0 {
                                     *comp += (2.0 * cd.airs) * dt;
@@ -586,16 +530,14 @@ impl Mad {
                             *latch = false;
                         }
                     }
-                    self.rotate_air_controls(body, previous_controls, zyinv, step);
+                    self.rotate_air_controls(body, zyinv, step);
                 }
             }
         }
         // Wheel steering is an authored rate, expressed by Java as degrees per
         // reference update. Keep fractional steering at arbitrary configured rates.
         body.wxz = step.steering(body.wxz, cd.turn, self.speed, left, right);
-        let mut n12 = step
-            .source_integer(3600.0 / (self.speed * self.speed))
-            .max(5.0);
+        let mut n12 = ((3600.0 / (self.speed * self.speed)) as i32 as f32).max(5.0);
         if self.speed < 0.0 {
             n12 = -n12;
         }
@@ -603,11 +545,11 @@ impl Mad {
             if !self.capsized {
                 // Java i32 multiplication wraps at low speeds; widened denominator has
                 // the same quotient (zero) for the bounded steering numerator.
-                self.fxz = step.source_integer(if handb {
+                self.fxz = (if handb {
                     body.wxz / n12
                 } else {
                     body.wxz / (n12 * 3.0)
-                });
+                }) as i32 as f32;
                 body.xz += step.source_integer(step.angle(body.wxz / n12));
             }
             self.wtouch = false;
@@ -624,13 +566,12 @@ impl Mad {
                 }
             }
             if (self.mxz - self.cxz).abs() < 30.0 {
-                self.cxz += step.source_integer(step.angle((self.mxz - self.cxz) / 4.0));
+                self.cxz += ((self.mxz - self.cxz) / 4.0) as i32 as f32;
             } else {
-                self.cxz += step.angle(if self.cxz > self.mxz { -10.0 } else { 10.0 });
+                self.cxz += if self.cxz > self.mxz { -10.0 } else { 10.0 };
             }
         }
         let (mut x, mut y, mut z) = ([0.0; 4], [0.0; 4], [0.0; 4]);
-        let vertical_velocity_before_gravity = self.scy;
         for k in 0..4 {
             x[k] = body.geometry.keyx[k] as f32 + body.x;
             y[k] = grat as f32 + body.y;
@@ -657,14 +598,8 @@ impl Mad {
             }
         }
         for k in 0..4 {
-            // This is the exact continuous extension of Java's
-            // `scy += 7; y += scy` recurrence. The half-step offset preserves
-            // both the source-rate displacement and partition independence.
-            y[k] += if step.is_source_step() {
-                self.scy[k]
-            } else {
-                vertical_velocity_before_gravity[k].midpoint(self.scy[k]) * dt + 3.5 * dt
-            };
+            // Semi-implicit Euler: gravity changes velocity; velocity advances position.
+            y[k] += self.scy[k] * dt;
             x[k] += mean(self.scx) * dt;
             z[k] += mean(self.scz) * dt;
         }
@@ -679,42 +614,21 @@ impl Mad {
             }
         }
         let mut b3 = false;
-        let mut drive_delta_x = [0.0; 4];
-        let mut drive_delta_z = [0.0; 4];
-        let rough_bursts = step.rough_bursts(self.mtouch && matches!(n22, 3 | 4));
         let full_support = self.mtouch;
-        let heading_change = if full_support || !step.is_source_step() {
-            step.heading_change(self.txz, body.xz)
-        } else {
-            0.0
-        };
-        // Configured driving uses the same any-wheel support as steering.
-        // Partial contact can transfer horizontal traction without applying
-        // vertical settling to separating wheels. Java reference execution
-        // keeps its original full-support gate and arithmetic order.
-        let traction = full_support || (!step.is_source_step() && previous_wheel_support);
+        let heading_change = self.txz - body.xz;
+        let traction = full_support || (step.revised() && previous_wheel_support);
         if traction {
-            // Mad.drive L701-L752: n25 is a bounded velocity correction, adjusted
-            // by turning demand and surface class. Its vertical use below also
-            // damps bumps; the previous-support latch grants one final update
-            // after takeoff. Scaling the rate alone does not preserve that
-            // takeoff impulse because the latch lasts one *configured* update.
-            // https://github.com/catb0t/need-for-madness-source/blob/f0874f99c6630085da1d57a51874f68a712a8908/Mad.java#L701
-            let heading_rate = heading_change.abs() / dt;
-            let mut n25 = cd.grip - heading_rate * self.speed / 250.0;
+            // Bounded tyre velocity correction: the correction is a rate,
+            // while Java's heading-change penalty remains its original rule.
+            let mut n25 = cd.grip - heading_change.abs() * self.speed / 250.0;
             if handb {
-                n25 -= heading_rate * 4.0;
+                n25 -= heading_change.abs() * 4.0;
             }
             if full_support && n25 < cd.grip {
                 if self.skid != 2 {
                     self.skid = 1;
                 }
-                self.speed = if step.is_source_step() {
-                    // Preserve Java's operation order at the authored rate.
-                    self.speed - self.speed / 100.0
-                } else {
-                    (f64::from(self.speed) * libm::pow(0.99, f64::from(dt))) as f32
-                };
+                self.speed -= self.speed / 100.0 * dt;
             } else if full_support && self.skid == 1 {
                 self.skid = 2;
             }
@@ -724,9 +638,9 @@ impl Mad {
             if n22 == 2 {
                 n25 = (f64::from(n25) * 0.55) as f32;
             }
-            let mut n26 = -step.source_integer(self.speed * sin(body.xz) * cos(self.pzy));
-            let mut n27 = step.source_integer(self.speed * cos(body.xz) * cos(self.pzy));
-            let mut n28 = -step.source_integer(self.speed * sin(self.pzy));
+            let mut n26 = -((self.speed * sin(body.xz) * cos(self.pzy)) as i32 as f32);
+            let mut n27 = (self.speed * cos(body.xz) * cos(self.pzy)) as i32 as f32;
+            let mut n28 = -((self.speed * sin(self.pzy)) as i32 as f32);
             if self.capsized || self.dest {
                 n26 = 0.0;
                 n27 = 0.0;
@@ -738,19 +652,11 @@ impl Mad {
                     self.speed += 2.0 * dt;
                 }
             }
-            if full_support && self.speed.abs() > 0.5 * dt {
-                if self.speed > 0.0 {
-                    self.speed -= 0.5 * dt;
-                } else {
-                    self.speed += 0.5 * dt;
-                }
-            } else if full_support {
-                self.speed = 0.0;
+            if full_support {
+                approach(&mut self.speed, 0.0, 0.5 * dt);
             }
             n25 = n25.max(cd.minimum_grip);
             for k in 0..4 {
-                let before_x = self.scx[k];
-                let before_z = self.scz[k];
                 approach(&mut self.scx[k], n26, n25 * dt);
                 approach(&mut self.scz[k], n27, n25 * dt);
                 // The pitch target supplies slope-following motion as well as
@@ -759,8 +665,6 @@ impl Mad {
                 if full_support {
                     approach(&mut self.scy[k], n28, n25 * dt);
                 }
-                drive_delta_x[k] = self.scx[k] - before_x;
-                drive_delta_z[k] = self.scz[k] - before_z;
                 // Partial support adds only horizontal correction. Keep the
                 // original full-support skid/roughness cadence and RNG draws.
                 if !full_support {
@@ -769,7 +673,7 @@ impl Mad {
                 if n25 < cd.grip {
                     self.dcnt = step.skid_counter((self.txz - body.xz).abs() > f32::EPSILON);
                     if self.dcnt as f32 > 40.0 * n25 / cd.grip || self.capsized {
-                        if step.random_above(rng, 0.65) {
+                        if f64::from(rng.random()) > 0.65 {
                             // Mad.drive invokes xtGraphics.skid from this exact
                             // random pulse. xtGraphics accepts it only when
                             // this wheel's planar velocity exceeds 150; retain
@@ -792,7 +696,7 @@ impl Mad {
                             );
                         }
                     } else {
-                        if n22 == 1 && step.random_above(rng, 0.8) {
+                        if n22 == 1 && f64::from(rng.random()) > 0.8 {
                             consume_dust(
                                 rng,
                                 k,
@@ -802,7 +706,7 @@ impl Mad {
                                 self.capsized && self.mtouch,
                             );
                         }
-                        if (n22 == 2 || n22 == 3) && step.random_above(rng, 0.6) {
+                        if (n22 == 2 || n22 == 3) && f64::from(rng.random()) > 0.6 {
                             consume_dust(
                                 rng,
                                 k,
@@ -816,11 +720,10 @@ impl Mad {
                 } else if self.dcnt != 0 {
                     self.dcnt = step.decay_skid_counter();
                 }
-                // Keep Mad.drive's four assignments together: only the event
-                // frequency changes with dt, not the velocity impulse strength.
+                // A rough-contact velocity assignment, not a timed impulse source.
                 // https://github.com/catb0t/need-for-madness-source/blob/f0874f99c6630085da1d57a51874f68a712a8908/Mad.java#L836
                 if n22 == 3 || n22 == 4 {
-                    for _ in 0..rough_bursts {
+                    {
                         let wheel = (rng.random() * 4.0) as usize;
                         let scale = if n22 == 3 { -100.0 } else { -150.0 };
                         let target =
@@ -845,7 +748,6 @@ impl Mad {
                     libm::acos(cosine) / 0.017_453_292_519_943_295 * n39
                 });
                 if self.skid == 2 {
-                    let wall_reconciliation = step.take_wall_speed_reconciliation();
                     if !self.capsized {
                         n29 /= 4.0;
                         n30 /= 4.0;
@@ -855,11 +757,7 @@ impl Mad {
                         if b {
                             projected_speed = -projected_speed;
                         }
-                        self.speed = if wall_reconciliation {
-                            step.reconcile_wall_speed(self.speed, projected_speed)
-                        } else {
-                            projected_speed
-                        };
+                        self.speed = projected_speed;
                     }
                     self.skid = 0;
                 }
@@ -882,13 +780,14 @@ impl Mad {
         }
         let mut ground_count = 0;
         let mut mesh_contact = false;
+        let surfaces = if step.revised() { surfaces } else { &[] };
         for k in 0..4 {
             let ground = surface_height(surfaces, x[k], z[k]);
             if touches_horizontal_surface(
                 y[k],
                 ground,
                 self.scy[k],
-                step.is_source_step() || !matches!(n22, 3 | 4),
+                !step.revised() || !matches!(n22, 3 | 4),
             ) {
                 ground_count += 1;
                 mesh_contact |= ground < 250.0;
@@ -937,7 +836,7 @@ impl Mad {
                             y[k],
                             t.y as f32,
                             self.scy[k],
-                            step.is_source_step() || !matches!(t.skid, 3 | 4),
+                            !step.revised() || !matches!(t.skid, 3 | 4),
                         )
                     {
                         handled[k] = true;
@@ -964,34 +863,12 @@ impl Mad {
                             self.scy[k] -= (self.scy[k] * n60).abs();
                         }
                     }
-                    if self.wall_collision(
-                        t,
-                        k,
-                        &mut z,
-                        body,
-                        cd,
-                        rng,
-                        b3,
-                        true,
-                        drive_delta_z[k],
-                        step,
-                    ) {
+                    if self.wall_collision(t, k, &mut z, body, cd, rng, b3, true) {
                         handled[k] = true;
                         wall_hit = true;
                         wall_contact |= !t.notwall;
                     }
-                    if self.wall_collision(
-                        t,
-                        k,
-                        &mut x,
-                        body,
-                        cd,
-                        rng,
-                        b3,
-                        false,
-                        drive_delta_x[k],
-                        step,
-                    ) {
+                    if self.wall_collision(t, k, &mut x, body, cd, rng, b3, false) {
                         handled[k] = true;
                         wall_hit = true;
                         wall_contact |= !t.notwall;
@@ -1104,15 +981,11 @@ impl Mad {
         ));
         // Mad.drive L1274-L1368 uses the same compression candidates for
         // ramps, walls, flat ground, and flight. Preserve its narrowing and
-        // strongest-pair selection before the separate elapsed-time conversion.
+        // strongest-pair selection without scaling the correction.
         // https://github.com/catb0t/need-for-madness-source/blob/f0874f99c6630085da1d57a51874f68a712a8908/Mad.java#L1274
-        // Both candidates steer the chassis by an angle per authored update.
-        // The compression heuristic is not an exact positional constraint:
-        // applying its full angle on every short tick over-rotates ramp entries.
-        // Keep Java's candidate calculation and scale the selected angular rate.
+        // Compression and the one-degree minimum are geometric/contact
+        // heuristics. Keep them unscaled; redesigns belong to explicit rules.
         let (pitch, roll) = chassis::source_alignment(body.geometry, self.scy, [x, y, z]);
-        let pitch = step.source_integer(step.angle(pitch));
-        let roll = step.source_integer(step.angle(roll));
         if zyinv {
             self.pzy -= pitch;
         } else {
@@ -1167,29 +1040,12 @@ impl Mad {
         };
         let position =
             chassis::reconstruct(body.geometry, grat, final_orientation, zyinv, &x, &y, &z);
-        // Java's off-center anchors add a translation on every reconstruction.
-        // Scale that rate using the starting and final physical orientations,
-        // including contact alignment and ground snapping. The
-        // projected wheel positions and Java's discrete inversion flag stay
-        // immediate; they do not receive another timestep multiplier.
-        let drift_correction: [f32; 3] = if step.is_source_step() {
-            [0.0; 3]
-        } else {
-            chassis::drift_correction(
-                body.geometry,
-                grat,
-                zyinv,
-                previous_orientation,
-                final_orientation,
-                dt,
-            )
-        };
-        body.x = step.source_integer(position[0] + drift_correction[0] + n4 * dt);
-        body.y = step.source_integer(position[1] + drift_correction[1] + n6 * dt);
-        body.z = step.source_integer(position[2] + drift_correction[2] + n5 * dt);
+        body.x = step.source_integer(position[0] + n4 * dt);
+        body.y = step.source_integer(position[1] + n6 * dt);
+        body.z = step.source_integer(position[2] + n5 * dt);
         // Extra support belongs only to the added rough-road mesh. Applying
         // this projection to ordinary flat ground changed Java's landing arc.
-        if !step.is_source_step() && mesh_contact && !self.mtouch {
+        if step.revised() && mesh_contact && !self.mtouch {
             let penetration = rigid_wheel_points(body, grat, self.pxy, self.pzy)
                 .into_iter()
                 .map(|[x, y, z]| y - surface_height(surfaces, x, z))
@@ -1201,7 +1057,7 @@ impl Mad {
                 if (physical - *visual).abs() >= 4.0 {
                     let correction =
                         (2.0 + (physical - *visual).abs() / 2.0) * (physical - *visual).signum();
-                    *visual += step.source_integer(step.angle(correction));
+                    *visual += correction as i32 as f32;
                 } else {
                     *visual = physical;
                 }
@@ -1224,15 +1080,10 @@ impl Mad {
             } else {
                 self.tilt = 0.0;
             }
-            // This visual roll is a rate, not a discrete legacy event. Retain
-            // its fractional angle at arbitrary fixed rates just like the
-            // chassis alignment above.
-            body.xy += step.source_integer(step.angle(self.tilt));
+            // Bank is a pose offset, not an angular velocity.
+            body.xy += self.tilt as i32 as f32;
             if self.gtouch {
-                // This source correction is per original update. Applying it
-                // unscaled after every modern fixed tick drove cars into the
-                // ground at high rates.
-                body.y -= step.source_integer(self.tilt / 1.5 * dt);
+                body.y -= (self.tilt / 1.5) as i32 as f32;
             }
         } else if self.tilt != 0.0 {
             self.tilt = 0.0;
@@ -1247,8 +1098,8 @@ impl Mad {
                 rng.random() * scale * self.speed / cd.swits[2] as f32
                     - offset * self.speed / cd.swits[2] as f32,
             ) * (f64::from(cd.bounce) - 0.3)) as f32;
-            body.zy += step.source_integer(rock_z * dt);
-            body.xy += step.source_integer(rock_x * dt);
+            body.zy += rock_z as i32 as f32;
+            body.xy += rock_x as i32 as f32;
         }
         if self.hitmag >= cd.maxmag && !self.dest {
             let destruction_time = step.add_destruction_time(dt);
@@ -1279,7 +1130,7 @@ fn approach(value: &mut f32, target: f32, step: f32) {
     }
 }
 
-/// Java acquires its five-unit skin regardless of velocity. Only configured
+/// Java acquires its five-unit skin regardless of velocity. Only revised
 /// rough-road contact releases separating wheels to retain its adapted kicks.
 fn touches_horizontal_surface(
     position: f32,
@@ -1323,7 +1174,7 @@ fn consume_dust(rng: &mut PhysicsRandom, wheel: usize, x: f32, z: f32, tilt: f32
 impl Mad {
     #[allow(clippy::too_many_arguments)]
     // Four cardinal branches extracted without changing their projection order.
-    // Configured-time response differences are explained at the impulse below.
+    // Restitution and projection are independent of timestep.
     // https://github.com/catb0t/need-for-madness-source/blob/f0874f99c6630085da1d57a51874f68a712a8908/Mad.java#L988
     fn wall_collision(
         &mut self,
@@ -1335,8 +1186,6 @@ impl Mad {
         rng: &mut PhysicsRandom,
         grounded: bool,
         z_axis: bool,
-        drive_delta: f32,
-        step: &mut MotionStep<'_>,
     ) -> bool {
         let (angle, center, radius, speed) = if z_axis {
             (t.zy, t.z, t.radz, self.scz[k])
@@ -1374,47 +1223,19 @@ impl Mad {
             n66 = 0.0;
         }
         let n67 = ((f64::from(n66) + (f64::from(cd.bounce) - 0.2)) as f32).max(1.1);
-        // Grip contributes O(dt) normal velocity while the motor pushes into
-        // a supported wall. Cancel that velocity as a constraint. Restitution,
-        // impact damage and skid reconciliation require incoming momentum
-        // that existed independently of this tick's drive acceleration.
-        let impact =
-            step.is_source_step() || radius == 287 || (speed - drive_delta) * sign as f32 > 0.0;
-        if impact {
-            if t.skid == 5 {
-                let _ = rng.random() > rng.random();
-            }
-            let force = -(sign as f32) * (speed * n67 * t.damage as f32).abs();
-            self.reg_horizontal(k, force, body, cd, rng, z_axis);
-
-            if step.is_source_step() {
-                if z_axis {
-                    self.scz[k] -= sign as f32 * (speed * n67).abs();
-                } else {
-                    self.scx[k] -= sign as f32 * (speed * n67).abs();
-                }
-            } else {
-                // Horizontal wheel positions advance with their mean velocity.
-                // At finer timesteps the leading wheel can reach the wall while
-                // the others are still far behind it. Resolve inward motion of
-                // the entire chassis, rather than continuing to translate into
-                // the wall after only one wheel's response.
-                let velocities = if z_axis { &mut self.scz } else { &mut self.scx };
-                for velocity in velocities {
-                    if *velocity * sign as f32 > 0.0 {
-                        *velocity -= sign as f32 * (*velocity * n67).abs();
-                    }
-                }
-            }
-            self.skid = 2;
-            step.arm_wall_speed_reconciliation();
-        } else if inward {
-            if z_axis {
-                self.scz[k] = 0.0;
-            } else {
-                self.scx[k] = 0.0;
-            }
+        // One collision response. Restitution, damage and speed reconciliation
+        // are discrete rules; none is a velocity rate or a timestep multiplier.
+        if t.skid == 5 {
+            let _ = rng.random() > rng.random();
         }
+        let force = -(sign as f32) * (speed * n67 * t.damage as f32).abs();
+        self.reg_horizontal(k, force, body, cd, rng, z_axis);
+        if z_axis {
+            self.scz[k] -= sign as f32 * (speed * n67).abs();
+        } else {
+            self.scx[k] -= sign as f32 * (speed * n67).abs();
+        }
+        self.skid = 2;
         true
     }
 }

@@ -30,8 +30,7 @@ update:
 
 # Physics regression checks, including checked-in Java fixtures and real assets.
 physics-check:
-    cargo test --locked -p nfm-sim --all-features --quiet
-    cargo test --locked -p nfm-content --test loading --quiet
+    cargo test --locked -p nfm-sim -p nfm-content --all-features --no-fail-fast --quiet
 
 # Optional measurements. A different endpoint across rates is not a test failure.
 # Pass an exact report/module name for an existing contact or rough-road investigation.

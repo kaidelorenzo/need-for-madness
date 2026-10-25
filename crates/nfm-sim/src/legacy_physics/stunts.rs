@@ -135,18 +135,8 @@ impl Mad {
             if self.trcnt == 0 && self.speed != 0.0 {
                 if self.xtpower == 0 {
                     if self.power > 0.0 {
-                        if dt == 1.0 {
-                            self.power -=
-                                self.power * self.power * self.power / cd.powerloss as f32;
-                        } else {
-                            // Continuous solution of dp/dt = -p^3 / powerloss.
-                            // Euler-applying the Java decrement at each configured
-                            // tick made power loss depend on tick size.
-                            let denominator = libm::sqrt(f64::from(
-                                1.0 + 2.0 * self.power * self.power * dt / cd.powerloss as f32,
-                            )) as f32;
-                            self.power /= denominator;
-                        }
+                        self.power -=
+                            self.power * self.power * self.power / cd.powerloss as f32 * dt;
                     } else {
                         self.power = 0.0;
                     }

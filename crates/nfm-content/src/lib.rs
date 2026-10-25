@@ -227,6 +227,8 @@ pub struct RaceOptions {
     pub ai: Vec<nfm_sim::ai::config::Profile>,
     /// Simulation frequency in Hz (20–240).
     pub tick_hz: u32,
+    /// Shared behavior rules, independent of simulation frequency.
+    pub physics: nfm_sim::legacy_physics::PhysicsMode,
     /// Override the stage lap count (1–15).
     pub laps: Option<u8>,
     /// Per-car repair allowance.
@@ -248,6 +250,7 @@ impl Default for RaceOptions {
             bots: 0,
             ai: Vec::new(),
             tick_hz: nfm_sim::race::TICK_HZ,
+            physics: nfm_sim::legacy_physics::PhysicsMode::default(),
             laps: None,
             repair_limit: RepairLimit::Unlimited,
             directory: None,
@@ -381,6 +384,7 @@ impl RaceOptions {
         Ok(Arc::new(
             definition
                 .with_tick_hz(self.tick_hz)?
+                .with_physics(self.physics)
                 .with_bots(usize::from(self.bots))?
                 .with_ai_profiles(&self.ai)?
                 .with_paint(&self.paint)?

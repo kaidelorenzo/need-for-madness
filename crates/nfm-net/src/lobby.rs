@@ -34,6 +34,7 @@ pub struct Settings {
     pub bots: u16,
     pub laps: Option<u8>,
     pub tick_hz: u32,
+    pub physics: nfm_sim::legacy_physics::PhysicsMode,
     pub capacity: PlayerCount,
 }
 impl Default for Settings {
@@ -44,6 +45,7 @@ impl Default for Settings {
             bots: 0,
             laps: None,
             tick_hz: nfm_sim::race::TICK_HZ,
+            physics: nfm_sim::legacy_physics::PhysicsMode::default(),
             capacity: PlayerCount::new(7).expect("valid default"),
         }
     }
@@ -53,6 +55,11 @@ impl Settings {
         self.validate(view.members.len())?;
         if view.kind == Kind::Authoritative && self.tick_hz != view.settings.tick_hz {
             return Err(Error::Setup("tick rate is fixed by the dedicated server"));
+        }
+        if view.kind == Kind::Authoritative && self.physics != view.settings.physics {
+            return Err(Error::Setup(
+                "physics rules are fixed by the dedicated server",
+            ));
         }
         Ok(())
     }

@@ -35,8 +35,7 @@ fn burst(seed: u64) -> (CarSnapshot, PhysicsRandom) {
         &mut MotionStep::new(Step::SOURCE, &mut integration),
     );
     // The real source update assigned all four random kick choices. Keep their
-    // ordering/result and support latch, suppressing only subsequent bursts.
-    integration.rough_cooldown = 1000.0;
+    // ordering/result and support latch, then using smooth support to isolate this impulse.
     c.integration = integration;
     (c, random)
 }
@@ -76,13 +75,14 @@ fn run(seed: u64, clock: Clock, updates: u32, trace: bool) {
         #[allow(clippy::cast_possible_truncation)] // Clipped to a supported timestep.
         let timing = Step {
             scale: scale as f32,
+            ..Step::SOURCE
         };
         advance_motion(
             &mut c.physics,
             &mut c.body,
             Input::from_bits(Input::UP).unwrap(),
             TORNADO,
-            &[tracker(3)],
+            &[tracker(0)],
             &[],
             &mut random,
             &mut MotionStep::new(timing, &mut integration),

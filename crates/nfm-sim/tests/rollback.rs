@@ -93,7 +93,7 @@ fn canonical_replay_fingerprint() {
         simulation.snapshot().digest(),
         // Canonical 120 Hz practice replay using the frame-indexed controls
         // above. Keep the cadence explicit when validating the full snapshot.
-        12_194_112_998_630_375_386,
+        10_652_365_501_533_196_482,
         "canonical replay changed"
     );
 }

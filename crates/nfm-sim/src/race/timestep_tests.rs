@@ -277,7 +277,7 @@ fn bump_road_surface_impulses_are_not_missed_at_arbitrary_rates() {
 }
 
 #[test]
-fn rough_road_pulse_phase_and_motion_replay_at_every_rate() {
+fn rough_road_motion_and_random_stream_replay_at_every_rate() {
     for hz in [20, 30, 59, 60, 120, 144, 240] {
         for skid in [3, 4] {
             let mut track = Track {
@@ -302,19 +302,16 @@ fn rough_road_pulse_phase_and_motion_replay_at_every_rate() {
                 .with_tick_hz(hz)
                 .unwrap();
             let mut sim = Simulation::from_definition(&definition);
-            let checkpoint = (0..hz)
-                .find_map(|_| {
-                    sim.step([input(Input::UP)]);
-                    let state = sim.snapshot();
-                    (state.cars[0].integration.rough_cooldown != 0.0).then_some(state)
-                })
-                .expect("rough-road event should leave an active cooldown");
+            for _ in 0..hz {
+                sim.step([input(Input::UP)]);
+            }
+            let checkpoint = sim.snapshot();
             let mut changed = checkpoint.clone();
-            changed.cars[0].integration.rough_cooldown = 0.0;
+            changed.random.random();
             assert_ne!(
                 checkpoint.digest(),
                 changed.digest(),
-                "pulse phase must affect rollback agreement"
+                "rough contact RNG is rollback state"
             );
             let hashes = (0..hz * 2)
                 .map(|_| {
@@ -416,6 +413,7 @@ fn derived_drive_surface_supports_every_wheel_at_arbitrary_rates() {
         };
         let definition = RaceDefinition::new(track, vec![CarDefinition::tornado()], 0)
             .unwrap()
+            .with_physics(crate::legacy_physics::PhysicsMode::Revised)
             .with_tick_hz(hz)
             .unwrap();
         let mut sim = Simulation::from_definition(&definition);

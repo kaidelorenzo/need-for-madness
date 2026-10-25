@@ -385,6 +385,7 @@ impl NetworkMenu {
                     custom_stage: (selection.stage >= 32)
                         .then(|| library.stages[selection.stage].key.clone()),
                     tick_hz: defaults.tick_hz,
+                    physics: defaults.physics,
                     laps: defaults.laps,
                     ..Default::default()
                 },
@@ -465,6 +466,7 @@ impl NetworkMenu {
         options.bots = view.settings.bots;
         options.laps = view.settings.laps;
         options.tick_hz = view.settings.tick_hz;
+        options.physics = view.settings.physics;
         super::opponents::finalize(&mut options)?;
         let mut opponents: Vec<_> = nfm_sim::catalog::CAR_NAMES
             .iter()

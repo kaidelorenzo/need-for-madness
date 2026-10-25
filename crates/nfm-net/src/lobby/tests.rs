@@ -40,7 +40,10 @@ fn shares_all_peers_invalidates_readiness_and_commits_the_same_roster() {
         let mut host = Lobby::host(
             "127.0.0.1:0".parse().unwrap(),
             kind,
-            Settings::default(),
+            Settings {
+                physics: nfm_sim::legacy_physics::PhysicsMode::Revised,
+                ..Settings::default()
+            },
             PlayerSelection::default(),
         )
         .unwrap();

@@ -1,7 +1,7 @@
 use super::*;
 use crate::{
     car::BUILTIN_SPECS,
-    legacy_physics::{Integration, Step},
+    legacy_physics::Step,
     model::{LightChannel, PaintChannel, Polygon, PolygonMaterial, SurfaceSemantics},
 };
 
@@ -117,7 +117,6 @@ fn wall_impulse_deformation_projection_and_rng_match_java_at_every_rate() {
                 damage: if scenario == 1 { 400 } else { 3 },
                 notwall: false,
             };
-            let mut integration = Integration::default();
             let mut random = PhysicsRandom::default();
             assert!(dynamics.wall_collision(
                 &tracker,
@@ -128,8 +127,6 @@ fn wall_impulse_deformation_projection_and_rng_match_java_at_every_rate() {
                 &mut random,
                 grounded,
                 z_axis,
-                0.0,
-                &mut MotionStep::new(timing, &mut integration)
             ));
             let floats = positions
                 .into_iter()
@@ -142,19 +139,6 @@ fn wall_impulse_deformation_projection_and_rng_match_java_at_every_rate() {
                 .iter()
                 .map(|value| u32::from_str_radix(value, 16).unwrap())
                 .collect::<Vec<_>>();
-            if timing.scale != 1.0 {
-                // Configured contact resolves all inward normal velocities.
-                // The contacted wheel's restitution, damage and RNG still
-                // match Java; equal starting normal velocities must all have
-                // that same response. Tangential motion remains unchanged.
-                let normal_start = if z_axis { 12 } else { 4 };
-                let response = expected[normal_start];
-                if scenario < 5 {
-                    expected[normal_start..normal_start + 4].fill(response);
-                } else if scenario == 5 {
-                    expected[normal_start] = speed.to_bits();
-                }
-            }
             // Signed zero does not distinguish physical contact velocity.
             for bits in &mut expected {
                 if f32::from_bits(*bits) == 0.0 {
@@ -192,7 +176,7 @@ fn wall_impulse_deformation_projection_and_rng_match_java_at_every_rate() {
 }
 
 #[test]
-fn motor_pressure_is_a_constraint_but_even_a_slow_real_collision_is_an_impact() {
+fn wall_impulses_are_not_reclassified_using_the_source_of_incoming_velocity() {
     for hz in [20, 30, 59, 60, 120, 144, 240] {
         let dt = Step::at(hz).scale;
         for incoming in [0.0, 0.5] {
@@ -217,7 +201,6 @@ fn motor_pressure_is_a_constraint_but_even_a_slow_real_collision_is_an_impact() 
                 damage: 1000,
                 notwall: false,
             };
-            let mut integration = Integration::default();
             dynamics.wall_collision(
                 &tracker,
                 0,
@@ -227,18 +210,14 @@ fn motor_pressure_is_a_constraint_but_even_a_slow_real_collision_is_an_impact() 
                 &mut PhysicsRandom::default(),
                 true,
                 true,
-                motor,
-                &mut MotionStep::new(Step::at(hz), &mut integration),
             );
-            if incoming == 0.0 {
-                assert_eq!(dynamics.scz[0], 0.0);
-                assert_eq!(dynamics.hitmag, 0);
-                assert_eq!(dynamics.skid, 0);
-            } else {
-                assert!(dynamics.scz[0] < 0.0);
-                assert!(dynamics.hitmag > 0, "{hz} Hz lost a real low-speed impact");
-                assert_eq!(dynamics.skid, 2);
-            }
+            assert!(dynamics.scz[0] < 0.0);
+            assert_eq!(dynamics.skid, 2);
+            assert_eq!(
+                dynamics.scz[1],
+                incoming + motor,
+                "only contacted wheel receives restitution"
+            );
         }
     }
 }

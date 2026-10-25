@@ -25,6 +25,7 @@ fn portable_settings_preserve_all_race_choices_and_content_hash() {
             ..Profile::default()
         }],
         tick_hz: 120,
+        physics: nfm_sim::legacy_physics::PhysicsMode::Revised,
         seed: u64::MAX,
         laps: Some(3),
         repair_limit: RepairLimit::Limited(2),
@@ -85,6 +86,7 @@ fn invalid_remote_settings_are_rejected_before_content_io() {
         "cars = ['king', 'king', 'king']",
         "bots = 255",
         "tick_hz = 0",
+        "physics = 'unknown'",
         "laps = 0",
         "bots = 0\nai = [{}]",
         "paint = [{}, {}, {}]",
@@ -332,4 +334,17 @@ fn assert_invalid_music_bundles_are_rejected(text: &str, humans: PlayerCount) {
         .unwrap()
         .insert("../song.mod".into(), entry);
     assert!(Manifest::decode(toml::to_string(&traversal).unwrap().as_bytes(), humans).is_err());
+}
+
+#[test]
+fn physics_rules_default_to_legacy_and_change_content_agreement() {
+    use nfm_sim::legacy_physics::PhysicsMode;
+    let humans = PlayerCount::new(1).unwrap();
+    let mut options = RaceOptions::default();
+    assert_eq!(options.physics, PhysicsMode::Legacy);
+    let legacy = options.load(humans).unwrap();
+    options.physics = PhysicsMode::Revised;
+    let revised = options.load(humans).unwrap();
+    assert_ne!(legacy.fingerprint(), revised.fingerprint());
+    assert_eq!(revised.physics(), PhysicsMode::Revised);
 }

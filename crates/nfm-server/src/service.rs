@@ -102,6 +102,7 @@ impl Service {
         listed: bool,
     ) -> Result<Lobby> {
         settings.tick_hz = self.defaults.tick_hz;
+        settings.physics = self.defaults.physics;
         let bind = SocketAddr::new(self.config.bind.ip(), 0);
         if self.config.bind.port() == 0 {
             return Ok(Lobby::dedicated(bind, settings, owner, key, listed)?);
@@ -185,7 +186,7 @@ impl nfm_io::Ready for Service {
 mod tests {
     use super::*;
     #[test]
-    fn every_room_uses_the_server_tick_rate() {
+    fn every_room_uses_the_server_simulation_settings() {
         let server = Service::bind(
             nfm_config::Server {
                 bind: "127.0.0.1:0".parse().unwrap(),
@@ -193,6 +194,7 @@ mod tests {
             },
             RaceOptions {
                 tick_hz: 21,
+                physics: nfm_sim::legacy_physics::PhysicsMode::Revised,
                 ..Default::default()
             },
         )
@@ -209,7 +211,12 @@ mod tests {
                     false,
                 )
                 .unwrap();
-            assert_eq!(room.view().unwrap().settings.tick_hz, 21);
+            let settings = &room.view().unwrap().settings;
+            assert_eq!(settings.tick_hz, 21);
+            assert_eq!(
+                settings.physics,
+                nfm_sim::legacy_physics::PhysicsMode::Revised
+            );
         }
     }
 }

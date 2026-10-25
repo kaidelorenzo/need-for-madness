@@ -10,6 +10,7 @@ not change the physics baseline or require matching trajectories across rates.
 | --- | --- | --- |
 | Java source fixtures | Compare extracted Java routines with the Rust source-update path. | Investigate a port discrepancy, fixture provenance, or an explicitly documented adaptation. |
 | Configured-rate regressions | Exercise concrete rules: contact, collisions, timers, recovery, support and finite motion. | A specified rule or previously identified gameplay problem regressed. |
+| Per-tick motion alarms | Detect non-finite motion, gross position jumps, orientation snaps and rapid uncommanded flips during actual game simulation. | Inspect the first failing tick and its preceding input/contact trace; do not fit a cross-rate endpoint. |
 | Replay and rollback | Repeat the same simulation and inputs at the same configured rate. | A determinism or state-restoration problem. Keep these assertions strict. |
 | Optional rate reports | Observe driving, wall damage and airborne motion at different rates. | A failed setup or invalid simulation result needs investigation; different measurements alone are not failures. |
 | Playtesting | Judge handling, bounce style, responsiveness and undesirable edge cases. | A reproducible problem supplies the reason for the next physics investigation. |
@@ -27,7 +28,9 @@ just physics-check
 ```
 
 This runs all simulation features, including the checked-in Java fixtures, plus
-real-content loading/simulation regressions. The ordinary `just test-sim` also
+real-content tests (including per-tick motion checks) without stopping after
+the first failing target. The current stripped baseline has
+known failures; see the [baseline audit](physics-audit.md). The ordinary `just test-sim` also
 includes configured-rate rule tests; those tests no longer depend on enabling
 the source-oracle feature. Neither command needs graphics or Java installed.
 
@@ -55,6 +58,10 @@ pitched-flight measurements. It includes 21 Hz and representative supported
 rates through 240 Hz. It does not grade percentage agreement or pitch/distance
 closeness. Shared-launch flight isolates airborne behavior; it does not establish
 that ramps produce the same takeoff at every rate.
+
+Three previous pitch/translation endpoint-closeness assertions were removed
+with the source-frame phase compensation they tested. Java fixture comparisons,
+same-rate replay checks and concrete glitch regressions remain strict.
 
 Other ignored reports include temporary causal exclusions and diagnostic-only
 rates above 240 Hz. Run them by exact name only when their question is relevant;
@@ -112,3 +119,23 @@ physics. Start with a reported problem and the current code.
 
 The [rough-road recovery investigation](rough-road-recovery.md) contains a short
 authored-road tilt/self-righting report and rejected adaptation trials.
+
+## Motion discontinuity checks
+
+```sh
+cargo test -p nfm-content --test physics_continuity -- --nocapture
+```
+
+These ordinary tests run the real ECS schedule with original stage/car content
+at 20, 21, 60, 120 and 240 Hz in both rule modes. They deliberately fail on a
+suspected glitch and print the seed/scenario plus a short per-tick trace. They
+also test the alarm itself with injected teleports, a single-tick half turn,
+a multi-tick flip, wrapped angles, resets and a smooth commanded trick.
+The matrix uses a fixed seed for reproduction; deterministic reproduction does
+not imply an identical path across tick rates. It is a bounded scenario suite,
+not exhaustive driving or collision coverage. Add new short scenarios when
+playtesting exposes another interaction.
+
+Large collision-induced rotations can still trip these deliberately conservative
+alarms. Inspect each trace before deciding whether it is a bug or an intentional
+response. Never exempt all collisions, ramps or landings to make the suite pass.

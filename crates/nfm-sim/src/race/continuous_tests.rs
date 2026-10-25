@@ -43,41 +43,19 @@ fn body() -> Body {
     }
 }
 
-fn airborne_maneuver(hz: u32, bits: u8) -> ([f32; 3], [f32; 2]) {
-    let mut sim = simulation(hz);
-    let car = sim.entities[0];
-    sim.world
-        .get_mut::<crate::components::VehicleBody>(car)
-        .unwrap()
-        .y = -12_000.0;
-    sim.world
-        .get_mut::<crate::components::VehiclePhysics>(car)
-        .unwrap()
-        .scy = [-20.0; 4];
-    for tick in 0..hz {
-        // `handb` starts the airborne stunt latch. Like the original control,
-        // it is a one-shot press: the maneuver continues after release.
-        let input = if tick == 0 {
-            bits | Input::HANDBRAKE
-        } else {
-            bits
-        };
-        sim.step([Input::from_bits(input).unwrap()]);
-    }
-    let car = &sim.snapshot().cars[0];
-    (
-        [car.body.x, car.body.y, car.body.z],
-        [car.physics.pxy, car.physics.pzy],
-    )
-}
-
 #[test]
 fn continuous_pose_has_no_hidden_fractional_remainder() {
     let mut body = body();
     let mut dynamics = VehicleDynamics::for_geometry(body.geometry, TORNADO);
     let mut integration = Integration::default();
     let mut random = PhysicsRandom::default();
-    let mut step = legacy_physics::MotionStep::new(Step { scale: 0.25 }, &mut integration);
+    let mut step = legacy_physics::MotionStep::new(
+        Step {
+            scale: 0.25,
+            ..Step::SOURCE
+        },
+        &mut integration,
+    );
 
     legacy_physics::advance_motion(
         &mut dynamics,
@@ -92,7 +70,6 @@ fn continuous_pose_has_no_hidden_fractional_remainder() {
 
     assert_ne!(body.x.fract(), 0.0);
     assert!(body.x.is_finite() && body.y.is_finite() && body.z.is_finite());
-    assert_eq!(integration.previous_heading, 0.0);
 }
 
 #[test]
@@ -180,9 +157,9 @@ fn unsupported_wheels_retain_java_velocity_alignment() {
         &mut step,
     );
 
-    // Java's uncompressed-wheel minimum response is one degree per authored
-    // update. It applies without contact when vertical velocities differ.
-    assert!((dynamics.pxy - Step::at(120).scale).abs() < 0.00001);
+    // Java's uncompressed-wheel fallback is a one-degree correction, not an
+    // angular rate. It also applies without contact when velocities differ.
+    assert_eq!(dynamics.pxy, 1.0);
     assert_eq!(dynamics.pzy, 0.0);
 }
 
@@ -218,28 +195,76 @@ fn partial_support_arms_speed_reconciliation_at_every_rate() {
 
 #[test]
 fn partial_contact_transfers_horizontal_traction_without_vertical_grip() {
-    for timing in [
-        Step::SOURCE,
-        Step::at(20),
-        Step::at(21),
-        Step::at(59),
-        Step::at(120),
-        Step::at(240),
+    for mode in [
+        legacy_physics::PhysicsMode::Legacy,
+        legacy_physics::PhysicsMode::Revised,
     ] {
-        let run = |supported| {
-            let mut body = body();
-            body.y = -12_000.0;
-            let mut physics = VehicleDynamics::for_geometry(body.geometry, TORNADO);
-            physics.speed = 200.0;
-            physics.scx = [50.0; 4];
-            physics.scz = [100.0; 4];
-            physics.scy = [-40.0; 4];
-            physics.wtouch = supported;
-            physics.mtouch = false;
-            let mut integration = Integration::default();
-            let mut rng = PhysicsRandom::default();
+        for timing in [
+            Step::SOURCE,
+            Step::at(20),
+            Step::at(21),
+            Step::at(59),
+            Step::at(120),
+            Step::at(240),
+        ] {
+            let timing = timing.in_mode(mode);
+            let run = |supported| {
+                let mut body = body();
+                body.y = -12_000.0;
+                let mut physics = VehicleDynamics::for_geometry(body.geometry, TORNADO);
+                physics.speed = 200.0;
+                physics.scx = [50.0; 4];
+                physics.scz = [100.0; 4];
+                physics.scy = [-40.0; 4];
+                physics.wtouch = supported;
+                physics.mtouch = false;
+                let mut integration = Integration::default();
+                let mut rng = PhysicsRandom::default();
+                legacy_physics::advance_motion(
+                    &mut physics,
+                    &mut body,
+                    Input::NEUTRAL,
+                    TORNADO,
+                    &[],
+                    &[],
+                    &mut rng,
+                    &mut legacy_physics::MotionStep::new(timing, &mut integration),
+                );
+                (physics, body, integration, rng)
+            };
+            let (mut partial, mut body, mut integration, mut rng) = run(true);
+            let (airborne, _, _, mut airborne_rng) = run(false);
+            if mode == legacy_physics::PhysicsMode::Legacy {
+                assert_eq!(partial.scx, airborne.scx, "reference keeps Java's gate");
+                assert_eq!(partial.scz, airborne.scz);
+            } else {
+                assert!(
+                    partial.scx[0] < airborne.scx[0],
+                    "contact must correct sliding"
+                );
+                assert!(
+                    partial.scz[0] > airborne.scz[0],
+                    "contact must transfer drive"
+                );
+            }
+            assert_eq!(
+                partial.scy, airborne.scy,
+                "partial contact must not damp takeoff"
+            );
+            assert_eq!(
+                partial.speed, airborne.speed,
+                "partial traction must not add scalar drag"
+            );
+            assert_eq!(
+                rng.random().to_bits(),
+                airborne_rng.random().to_bits(),
+                "partial traction must not add effect/roughness random draws"
+            );
+            assert!(!partial.mtouch && !partial.wtouch);
+            assert_eq!(partial.skid, 2, "partial contact still arms reconciliation");
+            let horizontal = (partial.scx, partial.scz);
             legacy_physics::advance_motion(
-                &mut physics,
+                &mut partial,
                 &mut body,
                 Input::NEUTRAL,
                 TORNADO,
@@ -248,54 +273,12 @@ fn partial_contact_transfers_horizontal_traction_without_vertical_grip() {
                 &mut rng,
                 &mut legacy_physics::MotionStep::new(timing, &mut integration),
             );
-            (physics, body, integration, rng)
-        };
-        let (mut partial, mut body, mut integration, mut rng) = run(true);
-        let (airborne, _, _, mut airborne_rng) = run(false);
-        if timing.scale == 1.0 {
-            assert_eq!(partial.scx, airborne.scx, "reference keeps Java's gate");
-            assert_eq!(partial.scz, airborne.scz);
-        } else {
-            assert!(
-                partial.scx[0] < airborne.scx[0],
-                "contact must correct sliding"
-            );
-            assert!(
-                partial.scz[0] > airborne.scz[0],
-                "contact must transfer drive"
+            assert_eq!(
+                (partial.scx, partial.scz),
+                horizontal,
+                "flight must not retain traction"
             );
         }
-        assert_eq!(
-            partial.scy, airborne.scy,
-            "partial contact must not damp takeoff"
-        );
-        assert_eq!(
-            partial.speed, airborne.speed,
-            "partial traction must not add scalar drag"
-        );
-        assert_eq!(
-            rng.random().to_bits(),
-            airborne_rng.random().to_bits(),
-            "partial traction must not add effect/roughness random draws"
-        );
-        assert!(!partial.mtouch && !partial.wtouch);
-        assert_eq!(partial.skid, 2, "partial contact still arms reconciliation");
-        let horizontal = (partial.scx, partial.scz);
-        legacy_physics::advance_motion(
-            &mut partial,
-            &mut body,
-            Input::NEUTRAL,
-            TORNADO,
-            &[],
-            &[],
-            &mut rng,
-            &mut legacy_physics::MotionStep::new(timing, &mut integration),
-        );
-        assert_eq!(
-            (partial.scx, partial.scz),
-            horizontal,
-            "flight must not retain traction"
-        );
     }
 }
 
@@ -501,84 +484,6 @@ fn moderate_two_wheel_landing_settles_upright_at_high_rate() {
     );
 }
 
-#[test]
-fn airborne_directional_controls_keep_their_translation_at_high_rates() {
-    for bits in [
-        Input::LEFT,
-        Input::RIGHT,
-        Input::UP,
-        Input::DOWN,
-        Input::UP | Input::DOWN,
-    ] {
-        let (reference_position, reference_angles) = airborne_maneuver(30, bits);
-        let (neutral_position, _) = airborne_maneuver(30, 0);
-        let reference_position: [f32; 3] =
-            std::array::from_fn(|axis| reference_position[axis] - neutral_position[axis]);
-        let hz = 120;
-        let (position, attitude) = airborne_maneuver(hz, bits);
-        let (neutral_position, _) = airborne_maneuver(hz, 0);
-        let control_translation: [f32; 3] =
-            std::array::from_fn(|axis| position[axis] - neutral_position[axis]);
-        let translation_error = control_translation
-            .into_iter()
-            .zip(reference_position)
-            .map(|(actual, expected)| (actual - expected).abs())
-            .fold(0.0_f32, f32::max);
-        // Preserve the existing 30-to-120 Hz translation bound. The broader
-        // pitch comparison below includes 20 Hz; reconstruction translation
-        // retains a separate phase-dependent sampling error.
-        assert!(
-            translation_error < 20.0,
-            "{hz} Hz {bits}: {translation_error}"
-        );
-        assert!((attitude[0] - reference_angles[0]).abs() < 30.0);
-        assert!((attitude[1] - reference_angles[1]).abs() < 30.0);
-    }
-}
-
-#[test]
-fn forward_air_control_rotation_stays_close_across_tick_rates() {
-    let (_, reference) = airborne_maneuver(20, Input::UP);
-    for hz in [30, 59, 60, 120, 144, 240] {
-        let (_, attitude) = airborne_maneuver(hz, Input::UP);
-        assert!(
-            (attitude[1] - reference[1]).abs() < 0.5,
-            "{hz} Hz pitch: {attitude:?}, 20 Hz: {reference:?}"
-        );
-    }
-}
-
-#[test]
-fn forward_flip_translation_stays_within_inversion_sampling_error() {
-    // The original inversion decision changes the reconstruction offset across
-    // the wheel-anchor midpoint. Keep that discrete rule: allow one coarser
-    // tick of its origin shift instead of requiring exact path integration.
-    let geometry = simulation(20).snapshot().cars[0].body.geometry;
-    let anchor_midpoint = geometry.keyz.iter().sum::<i32>() as f32 / 4.0;
-    let inversion_shift = 2.0 * anchor_midpoint.abs();
-    for (coarse, fine) in [(20, 30), (20, 120), (30, 120), (60, 120), (120, 240)] {
-        let (reference, _) = airborne_maneuver(coarse, Input::UP);
-        let (actual, _) = airborne_maneuver(fine, Input::UP);
-        let error = actual
-            .into_iter()
-            .zip(reference)
-            .map(|(a, b)| (a - b) * (a - b))
-            .sum::<f32>()
-            .sqrt();
-        let sampling_bound = inversion_shift * Step::at(coarse).scale;
-        assert!(
-            error < sampling_bound,
-            "{coarse}/{fine} Hz flip origin differed by {error} cm; one inversion sample is {sampling_bound} cm"
-        );
-        // Vertical drift varies smoothly even across an inversion; it should
-        // remain close independently of the horizontal origin discontinuity.
-        assert!(
-            (actual[1] - reference[1]).abs() < 1.0,
-            "{coarse}/{fine} Hz flip height: {actual:?} vs {reference:?}"
-        );
-    }
-}
-
 fn ground_impact(step: Step, roll: f32, pitch: f32) -> (f32, f32, bool) {
     let mut body = body();
     body.y = -800.0;
@@ -629,7 +534,14 @@ fn single_axis_ground_response_stays_near_java_at_reference_cadence() {
     ] {
         let reference = ground_impact(Step::SOURCE, roll, pitch);
         for scale in [0.999_999, 1.000_001] {
-            let actual = ground_impact(Step { scale }, roll, pitch);
+            let actual = ground_impact(
+                Step {
+                    scale,
+                    ..Step::SOURCE
+                },
+                roll,
+                pitch,
+            );
             assert!(
                 (actual.0 - reference.0).abs() < 0.1,
                 "{roll},{pitch}, {scale}: impulse {actual:?}, Java {reference:?}"
@@ -653,7 +565,14 @@ fn combined_ground_response_exposes_remaining_java_difference() {
         (150.0, 20.0, [56.672_554, 228.0], [56.868_6, 229.250_81]),
     ] {
         let reference = ground_impact(Step::SOURCE, roll, pitch);
-        let actual = ground_impact(Step { scale: 0.999_999 }, roll, pitch);
+        let actual = ground_impact(
+            Step {
+                scale: 0.999_999,
+                ..Step::SOURCE
+            },
+            roll,
+            pitch,
+        );
         for (value, recorded) in [reference.0, reference.1]
             .into_iter()
             .zip(source)
@@ -664,7 +583,14 @@ fn combined_ground_response_exposes_remaining_java_difference() {
                 "{roll},{pitch}: {reference:?}, {actual:?}"
             );
         }
-        let adjacent = ground_impact(Step { scale: 1.000_001 }, roll, pitch);
+        let adjacent = ground_impact(
+            Step {
+                scale: 1.000_001,
+                ..Step::SOURCE
+            },
+            roll,
+            pitch,
+        );
         assert!((actual.0 - adjacent.0).abs() < 0.01);
         assert!((actual.1 - adjacent.1).abs() < 0.01);
         assert!(reference.2 && actual.2 && adjacent.2);
@@ -725,7 +651,13 @@ fn ramp_compression_alignment_stays_continuous_at_the_source_timestep() {
                 std::slice::from_ref(&tracker),
                 &[],
                 &mut random,
-                &mut legacy_physics::MotionStep::new(Step { scale }, &mut integration),
+                &mut legacy_physics::MotionStep::new(
+                    Step {
+                        scale,
+                        ..Step::SOURCE
+                    },
+                    &mut integration,
+                ),
             );
             angles.push([dynamics.pxy, dynamics.pzy]);
         }

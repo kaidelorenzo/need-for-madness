@@ -25,6 +25,7 @@ pub struct RaceDefinition {
     cars: Vec<Arc<CarDefinition>>,
     seed: u64,
     tick_hz: u32,
+    physics: crate::legacy_physics::PhysicsMode,
     fingerprint: [u8; 32],
     drivers: Vec<Driver>,
     ai_profiles: Vec<Arc<crate::ai::config::Profile>>,
@@ -52,6 +53,7 @@ impl RaceDefinition {
             cars,
             seed,
             tick_hz: crate::race::TICK_HZ,
+            physics: crate::legacy_physics::PhysicsMode::default(),
             fingerprint: [0; 32],
         };
         definition.refresh_labels();
@@ -206,7 +208,18 @@ impl RaceDefinition {
     pub fn humans(&self) -> PlayerCount {
         PlayerCount::new(self.cars.len() - self.bot_count()).expect("validated human roster")
     }
-    /// Set the fixed simulation frequency, including the legacy timestep adaptation.
+    /// Select behavior rules independently of simulation frequency.
+    #[must_use]
+    pub fn with_physics(mut self, physics: crate::legacy_physics::PhysicsMode) -> Self {
+        self.physics = physics;
+        self.fingerprint = self.hash();
+        self
+    }
+    #[must_use]
+    pub fn physics(&self) -> crate::legacy_physics::PhysicsMode {
+        self.physics
+    }
+    /// Set the fixed simulation frequency.
     /// # Errors
     /// Rejects rates outside 20..=240 Hz.
     pub fn with_tick_hz(mut self, tick_hz: u32) -> Result<Self, ModelError> {
@@ -258,10 +271,14 @@ impl RaceDefinition {
     }
     fn hash(&self) -> [u8; 32] {
         let mut hash = ContentHash(blake3::Hasher::new());
-        hash.bytes(b"NFM race content v14");
+        hash.bytes(b"NFM race content v15");
         self.hash_drivers(&mut hash);
         hash.bytes(&self.seed.to_le_bytes());
         hash.bytes(&self.tick_hz.to_le_bytes());
+        hash.int(match self.physics {
+            crate::legacy_physics::PhysicsMode::Legacy => 0,
+            crate::legacy_physics::PhysicsMode::Revised => 1,
+        });
         let track = &self.track;
         hash.bytes(track.name.as_bytes());
         hash.int(i64::from(track.laps));

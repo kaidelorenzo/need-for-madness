@@ -119,10 +119,7 @@ fn report_single_rough_kick() {
                 c.physics.mtouch = false;
                 c.physics.wtouch = false;
             }
-            let mut integration = Integration {
-                rough_cooldown: 1000.0,
-                ..Default::default()
-            };
+            let mut integration = Integration::default();
             let mut rng = PhysicsRandom::new(0);
             let mut elapsed = 0.0_f32;
             // Exactly two source intervals: no final-sample time mismatch.
@@ -135,12 +132,13 @@ fn report_single_rough_kick() {
                     &mut c.body,
                     Input::from_bits(Input::UP).unwrap(),
                     TORNADO,
-                    &[tracker(3)],
+                    &[tracker(0)],
                     &[],
                     &mut rng,
                     &mut MotionStep::new(
                         Step {
                             scale: dt * LEGACY_UPDATES_PER_SECOND,
+                            ..Step::SOURCE
                         },
                         &mut integration,
                     ),
@@ -226,13 +224,7 @@ fn feedback(skid: u8, hz: u32, reset_enabled: bool, power_decay: bool) -> Feedba
                     physics.scz.iter().sum::<f32>() / 4.0,
                 )
             };
-            let mut clock_probe = simulation
-                .world
-                .get::<IntegrationState>(entity)
-                .unwrap()
-                .0
-                .clone();
-            totals.bursts += MotionStep::new(Step::at(hz), &mut clock_probe).rough_bursts(eligible);
+            totals.bursts += u32::from(eligible);
             simulation.step([Input::from_bits(Input::UP).unwrap()]);
             let snapshot = simulation.snapshot();
             let c = &snapshot.cars[0];

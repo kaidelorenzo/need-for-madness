@@ -18,10 +18,7 @@ fn report_contact_margin_kicks() {
                         "diagonal" => [-kick, 0.0, 0.0, -kick],
                         _ => [-kick; 4],
                     };
-                    let mut integration = Integration {
-                        rough_cooldown: 1000.0,
-                        ..Default::default()
-                    };
+                    let mut integration = Integration::default();
                     let mut rng = PhysicsRandom::new(0);
                     let nominal = if hz == 0 {
                         1.0
@@ -38,13 +35,14 @@ fn report_contact_margin_kicks() {
                         #[allow(clippy::cast_possible_truncation)] // Bounded timestep.
                         let step = Step {
                             scale: scale as f32,
+                            ..Step::SOURCE
                         };
                         advance_motion(
                             &mut c.physics,
                             &mut c.body,
                             Input::from_bits(Input::UP).unwrap(),
                             TORNADO,
-                            &[tracker(grade)],
+                            &[tracker(if grade == 3 || grade == 4 { 0 } else { grade })],
                             &[],
                             &mut rng,
                             &mut MotionStep::new(step, &mut integration),

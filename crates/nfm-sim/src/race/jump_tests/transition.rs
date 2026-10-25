@@ -90,6 +90,7 @@ fn report_incline_transition() {
                         &[Input::NEUTRAL],
                         Step {
                             scale: scale as f32,
+                            ..Step::SOURCE
                         },
                     );
                 }

@@ -68,6 +68,7 @@ pub(super) fn run_window(
                 &input,
                 Step {
                     scale: scale as f32,
+                    ..Step::SOURCE
                 },
             );
             elapsed += scale;

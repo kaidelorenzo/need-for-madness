@@ -897,7 +897,9 @@ and release builds when checking cross-platform behavior.
 ## Development
 
 For physics work, use the [physics testing and playtesting workflow](docs/physics-testing.md).
-`just physics-check` runs regressions and checked-in source fixtures;
+`just physics-check` runs regressions, checked-in source fixtures, and per-tick
+motion alarms for position jumps and sudden flips. The [current baseline audit](docs/physics-audit.md)
+records known failing high-rate scenarios and the shared `race.physics` rule modes;
 `just physics-report` prints optional cross-rate observations without endpoint
 matching budgets. Handling changes should start with a concrete playtesting problem.
 

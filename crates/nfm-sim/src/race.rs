@@ -357,6 +357,7 @@ impl Simulation {
         *simulation.world.resource_mut::<SimulationRandom>() =
             SimulationRandom(PhysicsRandom::new(definition.seed()));
         simulation.world.resource_mut::<TickRate>().0 = definition.tick_hz();
+        simulation.world.insert_resource(definition.physics());
         simulation.world.resource_mut::<HumanCount>().0 = definition.humans().get();
         for (id, driver) in definition.drivers().iter().enumerate() {
             if *driver == crate::definition::Driver::Ai {
@@ -410,6 +411,7 @@ impl Simulation {
         world.insert_resource(SimulationRandom(PhysicsRandom::default()));
         world.insert_resource(Frame::default());
         world.insert_resource(TickRate(TICK_HZ));
+        world.init_resource::<crate::legacy_physics::PhysicsMode>();
         world.insert_resource(FixedStep(crate::legacy_physics::Step::SOURCE));
         world.insert_resource(HumanCount(players.get()));
         world.init_resource::<crate::ai::Perception>();
@@ -485,7 +487,8 @@ impl Simulation {
     /// Panics before advancing if inputs do not match the frozen human roster.
     /// AI inputs are generated inside the tick schedule.
     pub fn step(&mut self, inputs: impl AsRef<[Input]>) {
-        let timing = crate::legacy_physics::Step::at(self.world.resource::<TickRate>().0);
+        let timing = crate::legacy_physics::Step::at(self.world.resource::<TickRate>().0)
+            .in_mode(*self.world.resource::<crate::legacy_physics::PhysicsMode>());
         self.step_with_timing(inputs.as_ref(), timing);
     }
     /// Advance exactly one original `Mad.drive` update.

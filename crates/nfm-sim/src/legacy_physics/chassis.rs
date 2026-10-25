@@ -12,25 +12,6 @@ pub(super) struct Orientation {
     pub roll: f32,
     pub pitch: f32,
 }
-/// Scale the translation implicit in Java's wheel-anchor reconstruction once
-/// by elapsed time. Average the two orientations, retaining the inversion flag
-/// already chosen by Mad.drive for this tick. Contact projection is untouched.
-/// Reconstruction already adds a full update of this offset: `dt - 1` scales
-/// its recurring part while leaving the orientation/contact geometry immediate.
-/// Time is measured in authored updates; no angular-path solver is needed.
-pub(super) fn drift_correction(
-    geometry: Geometry,
-    grat: i32,
-    inverted: bool,
-    before: Orientation,
-    after: Orientation,
-    dt: f32,
-) -> [f32; 3] {
-    let first = drift(geometry, before, grat, inverted);
-    let last = drift(geometry, after, grat, inverted);
-    std::array::from_fn(|axis| first[axis].midpoint(last[axis]) * (dt - 1.0))
-}
-
 pub(super) fn reconstruct(
     geometry: Geometry,
     grat: i32,
@@ -68,24 +49,9 @@ pub(super) fn reconstruct(
     [reconstructed_x, reconstructed_y, reconstructed_z]
 }
 
-fn drift(geometry: Geometry, orientation: Orientation, grat: i32, inverted: bool) -> [f32; 3] {
-    let Orientation {
-        heading,
-        roll,
-        pitch,
-    } = orientation;
-    let mut x = geometry.keyx.map(|value| value as f32);
-    let mut y = [grat as f32; 4];
-    let mut z = geometry.keyz.map(|value| value as f32);
-    rot(&mut x, &mut y, 0.0, 0.0, roll);
-    rot(&mut y, &mut z, 0.0, 0.0, pitch);
-    rot(&mut x, &mut z, 0.0, 0.0, heading);
-    reconstruct(geometry, grat, orientation, inverted, &x, &y, &z)
-}
-
 /// Original Mad.drive compression/minimum-degree candidates, shared by gameplay
-/// and source checks. These are per-source-update angular steering commands;
-/// the caller applies the elapsed-time conversion after selecting a candidate.
+/// and source checks. These are geometric corrections, including Java's
+/// minimum one-degree correction; they are not angular velocities.
 /// [Java calculation](https://github.com/catb0t/need-for-madness-source/blob/f0874f99c6630085da1d57a51874f68a712a8908/Mad.java#L1270).
 pub(super) fn source_alignment(
     geometry: Geometry,

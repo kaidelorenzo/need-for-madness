@@ -6,8 +6,8 @@ are diagnostic observations, not targets for tuning constants.
 
 See the [systematic physics audit](physics-audit.md) for a routine map,
 judgments on each deviation, fixes and measured unresolved cases. The
-[physics and AI follow-up](physics-ai-review.md) records current research and
-recommended experiments without changing the handling baseline.
+[physics and AI follow-up](physics-ai-review.md) records earlier research; the
+current audit supersedes its baseline conclusions.
 
 ## Contents
 
@@ -36,9 +36,8 @@ that reference to make a comparison pass.
   `legacy_physics/stunts.rs` retains stunt power and capsized recovery as the
   post-repair phase. The original `bumproad.rad` has zero-height trackers: its
   visible lumps were represented physically only by `skid(3)` wheel impulses in
-  Java. Stage loading now derives immutable wheel-support triangles from those
-  same rough-road polygons, so modern 3D presentation cannot expose the old
-  render/physics intersection while the authored random roughness remains.
+  Java. Stage loading derives immutable wheel-support triangles from those
+  same rough-road polygons; revised mode opts into this added collision model.
 - `legacy_physics/collision.rs` follows `Mad.colide`, including directed dominance/caught state,
   the multiplayer collision envelope and multiplier, and wheel impulse order.
 - `legacy_physics/damage.rs` follows the physical portions of `Mad.regx`, `Mad.regy`, and
@@ -82,115 +81,30 @@ chassis pose, steering, heading, and stunt angles are continuous values, so
 small ticks never alternate between zero- and one-unit updates.
 Authored stage/model data and discrete gameplay counters remain integral.
 
-Operations are classified by time semantics rather than uniformly multiplied by
-the tick duration. Continuous rates are scaled and proportional damping uses its
-equivalent exponential decay. Java gravity updates velocity before position;
-its exact continuous extension is `dv/dt = 7`, `dy/dt = v + 3.5`, which both
-matches one source update and remains independent of how that interval is
-partitioned. Air-control rate growth uses the same increment-then-integrate
-extension: `angle = current_rate * dt + (current_rate - previous_rate) * (1 - dt) / 2`.
-This preserves the source update at `dt = 1` without making pitch accumulate
-faster at lower configured rates. Initial control engagement remains an immediate
-rate change; pitch/yaw/roll and the release-latched air-control branch share the
-same adapter. Constraints are projected on every configured tick. Car-to-car
-contact is tested every configured tick. Collision projection, restitution,
-push/lift transfer, and deformation are discrete responses and are never scaled
-by elapsed time. A higher-rate simulation observes the collision sooner and at
-shallower penetration, then applies the same complete response as the source.
-This rule also applies to horizontal ground and sloped trackers; only forces and
-rates outside collision resolution use elapsed time. Configured-step wall
-contact resolves the complete rigid chassis normal velocity when its first wheel
-hits. Only inward velocity contributed solely by the current tick's actual
-drive/grip increment becomes resting contact; independent incoming momentum
-remains an impact, including slow collisions. The [contact review](physics-contacts.md)
-explains this distinction and the remaining qualification limits. The direct
-source-step path retains Java's per-wheel operation order for oracle comparison.
-Grip uses continuous heading change per unit time rather than a difference
-between adjacent quantized snapshots.
+Operations are classified by purpose rather than uniformly multiplied by tick
+duration. Explicit rates and elapsed clocks scale; collision impulses, contact
+projections, compression heuristics and discrete transitions do not. Gravity
+uses source-ordered Euler integration, without source-frame phase compensation.
+The [current baseline audit](physics-audit.md) lists all retained conversions,
+removed workarounds, selectable rule differences and known failing regressions.
 
-Protocol 44 separates horizontal traction from vertical settling. Any wheel
-support enables the configured horizontal velocity controller, matching steering's
-existing eligibility. Full support still gates vertical grip, rough-road bursts
-and speed reconciliation. No support is retained through a timer. The heading-rate
-sample advances during flight too, so landing does not interpret an accumulated
-air turn as one tick's angular velocity. The source-step oracle retains Java's
-original gates and heading history. See [traction and settling](physics-traction.md)
-for the behavior checks and remaining limits.
+`[race] physics = "legacy"` defaults to source-shaped contact rules.
+`physics = "revised"` enables partial-wheel horizontal traction and the added
+rough-road mesh/support rules. Both integrate at the configured rate. The mode
+is shared with peers and included in the content fingerprint. It is independent
+of tick rate. Neither setting guarantees glitch-free high-rate handling.
 
-Java represents a sloped tracker by rotating each wheel into the tracker's local
-two-dimensional frame. Penetration is the local collision-axis distance beyond
-the plane. The solver subtracts that distance, divided by Java's angle-dependent
-softness, from the wheel's vertical velocity; clamps the local wheel coordinate
-to the plane; and rotates the point back into world space. The port preserves
-that ordering and formula. It deliberately does not multiply the response by
-the tick duration: it is collision projection/restitution, not a force applied
-over time. Shorter ticks naturally produce a smaller correction because they
-detect a shallower penetration.
+The source five-unit contact skin, compression/minimum-degree calculation,
+chassis reconstruction, visual relaxation and per-contacted-wheel wall response
+are unscaled in the baseline. Rough kicks use the original supported-wheel loop
+and velocity assignments without a cooldown or probability remapping. Higher
+rates can expose bugs in those discrete rules. Future fixes should change the
+rule explicitly in revised mode, not introduce another speculative rate factor.
 
-Authored random pulses are evaluated on every configured tick. Their probability
-is converted from the source's per-update probability to an equal elapsed-time
-rate, while dependent random draws remain on the deterministic rollback stream.
-There is no separate legacy event clock. Stunt travel,
-landing/capsize/destruction timers, power decay, contact stabilization, motion
-heading, and minimum chassis drift advance from elapsed time every tick.
-Chassis alignment uses Java's wheel-compression/velocity rule for every contact
-kind, including ramps, walls, flat ground, and unsupported flight. Candidate
-angles retain Java's narrowing before strongest-pair selection. The configured-step adapter scales both the compression-derived command and
-one-degree fallback by elapsed authored time, after selecting the strongest
-source candidate. Neither command is an exact geometric constraint: Java uses
-wheel compression to request an angular step, without rotating the projected
-wheel points to match it. Applying that complete step six times as often caused
-ordinary ramp entries to overturn at 120 Hz. The source-step path retains its
-original arithmetic. See the [ramp-entry investigation](ramp-entry.md) for the
-reported gameplay failure, the change, and remaining cases.
-The former geometric ramp/wall fitting branch has been removed rather than
-retuned. `legacy_physics/chassis.rs` keeps the mapped Java calculations beside
-reconstruction.
-Support bookkeeping retains Java's condition at every configured rate: losing
-full support arms driving-speed reconciliation on renewed full support, even
-when some wheels remain in contact. Higher rates can observe more of these
-transitions. Changing that trigger requires separate handling evidence; cross-rate
-jump agreement alone does not justify suppressing partial-contact transitions.
-
-Follow-up: trace Java's driving-speed reconciliation on ramps before adapting
-this rule. Ground driving resolves scalar `speed` into horizontal and vertical
-wheel velocity using chassis pitch, but reconciliation derives `speed` from
-average horizontal wheel velocity projected along the car's heading. Investigate
-whether repeated partial-support transitions compound this asymmetry at higher
-rates. Record support flags, reconciliation events, pitch, scalar speed and wheel
-velocities through the stage-26 approach at 20 and 120 Hz, and compare with Java.
-Any proposed change should also check skid recovery, sideways/backward landings
-and uneven surfaces; preserve the existing trigger until that evidence justifies
-an adaptation.
-
-The four wheel points are local values reconstructed and discarded during every
-update, as in `Mad.drive`; the simulation does not retain a second hidden set of
-wheel positions beside the authoritative chassis pose. The original
-reconstruction creates a small translation from the model's off-center wheel
-anchors even without velocity or contact. That per-update translation is an
-authored motion rate. The adapter averages the offset at the start and end
-physical orientations using Java's inversion flag for the current tick, then
-scales that average by elapsed time. The ending orientation includes contact
-alignment and ground snapping, matching the pose used for reconstruction; sampling
-before contact omitted part of this tick's rotation (corrected in protocol 32). There are no angular subdivisions, quadrature rules,
-inversion-boundary splits, or separate endpoint-bias corrections. The source-step path
-retains Java's original reconstruction arithmetic.
-Contact projection remains immediate. During a
-partial landing, reconstruction also enforces the modern rough-road mesh's
-unilateral support constraint using physical wheel angles. Presentation angles
-never feed back into wheel contact or authoritative chassis position.
-The source's five-unit horizontal contact skin is preserved on ordinary ground
-and horizontal trackers. Only configured rough-road contact releases separating
-wheels within the skin, to retain its adapted upward kicks. This exception
-remains under review with the rough-road model. Source-reference execution retains Java's unconditional contact-skin test
-on rough roads as well. The continuous vehicle state and elapsed-time
-history are rollback state.
-The protocol requires identical rates. GGRS prediction uses a rate-scaled window
-of 8–60 frames, about 250 ms, and waits for missing inputs at its limit.
-The supported range is 20–240 Hz. Rough-road kicks retain their original velocity
-assignment and four-choice grouping, scheduled by an elapsed-time cooldown.
-The [contact review](physics-contacts.md) records the cadence rationale and the
-still-unqualified rate dependence of rough-road driving.
+The four wheel points are constructed and discarded every update, as in Java;
+there is no secondary wheel-position integrator. Continuous pose and elapsed
+clock state participate in rollback. Supported tick rates are 20–240 Hz; peers
+must agree on both tick rate and physics mode.
 
 The cadence comes from pinned
 [`GameSparker.run`](https://github.com/catb0t/need-for-madness-source/blob/f0874f99c6630085da1d57a51874f68a712a8908/GameSparker.java#L1703):
@@ -218,12 +132,10 @@ ramp takeoff. Previous pitch, range, steering and wall-damage percentage budgets
 are no longer pass/fail targets. Historical measurements remain in the linked
 investigation notes. See [the testing workflow](physics-testing.md).
 
-A separate forward-flip reconstruction regression bounds origin drift using the
-coarser tick's inversion-dependent anchor offset. Such checks should explain a
-specific rule's expected time semantics; they do not qualify overall handling.
-A near-source-step regression checks Java compression alignment on both tracker
-rotation axes, including partial support. These qualify the tested cases, not
-complete-race or all-car equivalence to Java.
+Per-tick continuity tests detect gross translation jumps, orientation snaps and
+rapid uncommanded flips on actual tracks. These currently fail on reproducible
+ramp inversions. A near-source-step regression separately checks Java compression
+alignment on both tracker axes; it does not qualify high-rate contact behavior.
 
 After an intentional rollback-state encoding change, refresh the reviewed stage
 replay checksums with `cargo run -p nfm-content --example update-stage1-state`
@@ -300,21 +212,17 @@ the checkpoint/repair predicates extracted from `Mad.drive`. These cover the
 legacy integer divisions and float/double conversion points, including custom
 car boundary values and capsized mixed-car collisions.
 
-Fingerprint format v10 includes elapsed contact, stunt, destruction, and power
-timers in addition to every AI behavior instance’s memory and the remaining
-elapsed-time integration state. Version 10 adds pending wall-speed reconciliation;
-version 9 adds the rough-road event cooldown;
-AI route initialization, recovery anchors/attempts and chained-stunt counts remain included.
-It no longer serializes a duplicate set of
-airborne wheel positions. The 2,000-tick practice regression fingerprint is updated
-only after review of intentional solver changes; it is currently
-`7331219634065885741` (protocol-50 chassis angular-rate conversion).
-The stage-1 recording checks its human-only payload after every tick. AI tests
-compare complete state across GGRS replay and test race completion independently;
-they do not assert original-Java AI equivalence. Existing movement, RNG, damage,
-and collision fixtures remain unchanged. Wire protocol version 31 includes the
-fixed tick rate and AI controller layout/version in pre-race content agreement
-and rejects earlier builds.
+The state fingerprint includes every elapsed contact/stunt/destruction/power
+clock and every AI behavior instance's memory. Removed heading-history,
+rough-cooldown and wall-reconciliation state no longer participates. The reviewed
+120 Hz practice replay hash is `10652365501533196482`; the stage-1 source-update
+recording ends at `11607370957086350854`. These are Rust regression baselines,
+not original Java measurements. Refresh them only after reviewing an intentional
+solver or state-encoding change.
+
+Race-content fingerprint v15 includes the explicit physics rule mode. Wire
+protocol 61 rejects previous builds. The independent Java movement, RNG, damage,
+collision, statistics and format fixtures remain unchanged.
 
 The movement harness holds power at 98 each tick and isolates movement from
 recording/UI, stunt reward bookkeeping, and damage meshes. Its Java fixtures
