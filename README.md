@@ -940,10 +940,10 @@ made.
 ## Navigation and power HUD
 
 While your car is alive, `Tab` cycles **Race guidance → Other cars → Off**; the
-top-center arrow label shows only the mode and key reminder. After you are wasted, Tab
+top-center arrow label shows race guidance, the targeted car’s name, or off, plus a key reminder. After you are wasted, Tab
 cycles camera subjects instead and leaves navigation in its current mode. The arrow keeps a constant size in logical pixels,
 independent of target visibility and bearing. Route arrows are gold; car-targeting
-arrows are blue. In the F3 details overlay, unique bot models are named directly (for example, “Tornado
+arrows are blue. Both the arrow label and F3 details overlay name unique bot models directly (for example, “Tornado
 Shark”); duplicate bot models retain their bot names, and humans retain their
 nicknames. The camera-relative arrow points
 along the authored race route toward the next required checkpoint, or at the

@@ -1,7 +1,7 @@
 //! A local camera-relative compass. Target selection never affects driving.
 mod route;
 use super::{AuxiliaryHud, CameraSettings, RaceCamera, world_position};
-use crate::race::Race;
+use crate::race::{Race, RaceSettings};
 use bevy::{ecs::system::SystemParam, prelude::*};
 use nfm_config::Navigation;
 use nfm_sim::race::{CarSnapshot, Track};
@@ -20,13 +20,6 @@ impl NavigationSettings {
     }
     pub(super) fn opponent(&self) -> Option<usize> {
         self.opponent.filter(|_| self.mode == Navigation::Opponent)
-    }
-    fn label(&self) -> &'static str {
-        match self.mode {
-            Navigation::Checkpoint => "Race guidance",
-            Navigation::Opponent => "Other cars",
-            Navigation::Off => "Off",
-        }
     }
     pub(super) fn reset(&mut self) {
         *self = Self::new(self.mode);
@@ -156,6 +149,7 @@ fn bearing(camera: &Transform, delta: Vec3) -> f32 {
 pub(super) fn update(
     race: Res<Race>,
     track: Res<Track>,
+    roster: Option<Res<RaceSettings>>,
     input: (Res<ButtonInput<KeyCode>>, Res<crate::input::Prompts>),
     settings: (
         ResMut<NavigationSettings>,
@@ -228,8 +222,20 @@ pub(super) fn update(
             transform.rotation = Rot2::radians(bearing(pose, *position - origin));
         }
     }
+    let mode = match settings.mode {
+        Navigation::Checkpoint => "Race guidance",
+        Navigation::Opponent => settings.opponent().map_or("No other cars", |index| {
+            super::identity::roster_label(
+                &race.definition,
+                index,
+                roster
+                    .as_ref()
+                    .map_or(&[], |settings| settings.options.cars.as_slice()),
+            )
+        }),
+        Navigation::Off => "Off",
+    };
     for mut label in &mut visuals.labels {
-        let mode = settings.label();
         let hint = if race.local_wasted() {
             ""
         } else if prompts.controller() {
@@ -274,6 +280,10 @@ mod tests {
             error: None,
             start: StartSequence::Running,
         });
+        world.insert_resource(RaceSettings {
+            options: nfm_content::RaceOptions::default(),
+            humans: PlayerCount::default(),
+        });
         world.insert_resource(Track::default());
         world.insert_resource(CameraSettings::default());
         world.insert_resource(NavigationSettings::new(Navigation::Opponent));
@@ -301,10 +311,10 @@ mod tests {
                 world
                     .get::<Text>(label)
                     .unwrap()
-                    .contains("Other cars | Tab")
+                    .contains("Tornado Shark | Tab")
             );
         }
-        assert_eq!(world.get::<Text>(label).unwrap().0, "Other cars | Tab");
+        assert_eq!(world.get::<Text>(label).unwrap().0, "Tornado Shark | Tab");
         assert!(
             !world
                 .get::<Text>(label)
@@ -313,13 +323,13 @@ mod tests {
                 .any(|line| line.ends_with(" m"))
         );
         assert_eq!(world.get::<BackgroundColor>(part).unwrap().0, CAR_COLOR);
-        for mode in ["Off | Tab", "Race guidance | Tab", "Other cars | Tab"] {
+        for mode in ["Off | Tab", "Race guidance | Tab", "Tornado Shark | Tab"] {
             let mut keys = world.resource_mut::<ButtonInput<KeyCode>>();
             keys.reset_all();
             keys.press(KeyCode::Tab);
             world.run_system_once(update).unwrap();
             assert!(world.get::<Text>(label).unwrap().starts_with(mode));
-            let expected = if mode.starts_with("Other cars") {
+            let expected = if mode.starts_with("Tornado Shark") {
                 CAR_COLOR
             } else {
                 ROUTE_COLOR
