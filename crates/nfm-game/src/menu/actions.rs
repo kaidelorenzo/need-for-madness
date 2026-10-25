@@ -624,7 +624,7 @@ pub(super) fn apply(
                 action if action.is_room_action(*page) => {
                     control.room(action, &mut page, *selection)?;
                 }
-                Action::Rejoin if matches!(*page, Page::Home | Page::Lobby) => {
+                Action::Rejoin if *page == Page::Lobby => {
                     control.rejoin(&mut page, &mut selection)?;
                 }
                 Action::NetworkStart => control.network_start(&mut page, &mut commands)?,

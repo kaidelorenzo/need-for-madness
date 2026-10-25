@@ -2841,6 +2841,15 @@ fn menu_rejoin_restores_the_player_using_a_session_ticket() {
     let mut returning = home_app();
     returning.insert_resource(saved);
     returning.update();
+    assert!(
+        !returning
+            .world_mut()
+            .query::<&navigation::Control>()
+            .iter(returning.world())
+            .any(|control| control.intent == navigation::Intent::Menu(Action::Rejoin))
+    );
+    returning.insert_resource(Page::Lobby);
+    returning.update();
     activate(&mut returning, navigation::Intent::Menu(Action::Rejoin));
     pump_apps(&mut [&mut host, &mut returning], |a| {
         room_view(a[0]) == room_view(a[1])
@@ -2900,6 +2909,7 @@ fn creator_can_rejoin_an_empty_private_server_room() {
     drop(creator);
     let mut returning = home_app();
     returning.insert_resource(saved);
+    returning.insert_resource(Page::Lobby);
     returning.update();
     activate(&mut returning, navigation::Intent::Menu(Action::Rejoin));
     wait(&mut returning, |w| {
@@ -3007,6 +3017,7 @@ fn p2p_menu_spectators_join_before_and_during_racing_and_return() {
     });
     let mut watcher = home_app();
     watcher.insert_resource(saved);
+    watcher.insert_resource(Page::Lobby);
     watcher.update();
     activate(&mut watcher, navigation::Intent::Menu(Action::Rejoin));
     pump_apps(

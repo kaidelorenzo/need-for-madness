@@ -205,12 +205,6 @@ impl Context<'_> {
                 .map(|choice| Spec::new(choice.option_label(*page), Intent::Choose(*choice)))
                 .collect();
             if *page == Page::Home {
-                if self.last_lobby.target.is_some() {
-                    specs.push(Spec::new(
-                        "Rejoin previous lobby",
-                        Intent::Menu(Action::Rejoin),
-                    ));
-                }
                 specs.push(Spec::new("Settings", Intent::Settings));
                 specs.push(Spec::new("Controls", Intent::Menu(Action::Controls)));
                 specs.push(Spec::back("Quit", Intent::Menu(Action::Back)));

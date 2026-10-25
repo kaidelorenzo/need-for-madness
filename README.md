@@ -655,8 +655,8 @@ open room transfers ownership to another participant; a creator disconnect durin
 a race returns the remaining group to its room. Empty rooms release their sockets
 and authority. The server keeps running when players leave.
 
-Disconnected guests can use **Rejoin previous lobby** on the main menu, or
-**Retry rejoin** after a failed attempt. The reconnect ticket stays in memory for
+The main menu has no Rejoin action. A disconnected lobby offers **Retry rejoin**
+when recovery needs another attempt. The reconnect ticket stays in memory for
 this process only. Restarting the application forgets it. The host reserves a
 disconnected player's slot for two minutes after detecting the disconnect.
 Rejoining restores identity, nickname, car and paint, with readiness reset.
