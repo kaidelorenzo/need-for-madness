@@ -135,6 +135,12 @@ fn sample(
             bits |= bit;
         }
     }
+    if tricking
+        && controller.pressed(GamepadButton::South)
+        && controller.pressed(GamepadButton::East)
+    {
+        bits |= Input::UP | Input::DOWN;
+    }
     local.0 = Input::from_bits(bits).expect("known controls");
 }
 
@@ -429,6 +435,27 @@ mod tests {
                 expected,
                 "grounded={grounded}, state={state}, pushed={pushed}, bumper={bumper}"
             );
+        }
+        {
+            let mut race = app.world_mut().resource_mut::<crate::race::Race>();
+            let physics = &mut race.current.cars[0].physics;
+            physics.mtouch = false;
+            physics.wtouch = false;
+            physics.loop_state = 2;
+        }
+        for (south, east, expected) in [
+            (true, true, Input::UP | Input::DOWN),
+            (true, false, 0),
+            (false, true, 0),
+            (false, false, 0),
+        ] {
+            for (button, pressed) in [(South, south), (East, east), (DPadDown, false)] {
+                app.world_mut().write_message(RawGamepadEvent::Button(
+                    RawGamepadButtonChangedEvent::new(pad, button, f32::from(pressed)),
+                ));
+            }
+            app.update();
+            assert_eq!(app.world().resource::<LocalInput>().0.bits(), expected);
         }
     }
 

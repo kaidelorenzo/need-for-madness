@@ -147,7 +147,8 @@ Native controllers work alongside the keyboard, with hot-plug support. Any
 connected controller drives the single local player using digital controls,
 preserving the existing physics and network input format. Use the right bumper
 to enter trick mode in the air. During airborne tricks, D-pad Up/Down replace the
-bottom/right face buttons; those face buttons are ignored until trick mode ends.
+bottom/right face buttons. Each face button alone is ignored during tricks;
+holding both together sends Up + Down for the flying mechanic.
 Ground handbraking retains normal acceleration/braking.
 
 | Controller | Action |
@@ -157,6 +158,7 @@ Ground handbraking retains normal acceleration/braking.
 | Left stick | Move menu focus |
 | Bottom face button (A/Cross) | Accelerate outside airborne trick mode; confirm in menus |
 | Right face button (B/Circle) | Brake-reverse outside airborne trick mode; back in menus |
+| Bottom + right face buttons | Up + Down together during tricks |
 | Left face button (X/Square) | Toggle race and network details |
 | Top face button | Cycle camera view in races |
 | View/Select | Cycle navigation while alive; cycle cars after being wasted |

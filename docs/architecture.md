@@ -236,7 +236,8 @@ frame after Bevy's input systems. Driving combines it with keyboard state before
 fixed simulation ticks and uses the same digital `nfm_sim::Input` bits. The
 D-pad Left/Right steer. Outside airborne trick mode, the bottom/right face buttons
 map to Up/Down for acceleration/braking. During airborne tricks, D-pad Up/Down
-replace those face buttons. Sampling uses the local car's existing trick state,
+replace individual face buttons; holding both face buttons together sends both
+Up and Down for the flying mechanic. Sampling uses the local car's existing trick state,
 including valid airborne entry on the current bumper press, so held throttle does
 not pitch the car on entry. Ground handbraking retains the driving buttons.
 The right bumper maps to handbrake/trick mode. UI actions
