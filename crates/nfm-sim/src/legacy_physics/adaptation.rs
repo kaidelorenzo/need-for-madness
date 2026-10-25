@@ -27,6 +27,7 @@ impl Step {
 /// Elapsed-time state which has no natural home in a single source counter.
 #[derive(Clone, Debug, Default, PartialEq)]
 pub struct Integration {
+    /// Last movement pass's contact, retained for the next AI sensing phase.
     pub(crate) wall_contact: bool,
     pub(crate) wall_speed_reconciliation: bool,
     pub(crate) previous_heading: f32,
@@ -198,7 +199,7 @@ impl<'a> MotionStep<'a> {
         previous - heading
     }
     pub fn record_wall_contact(&mut self, contact: bool) {
-        self.state.wall_contact |= contact;
+        self.state.wall_contact = contact;
     }
     pub fn arm_wall_speed_reconciliation(&mut self) {
         self.state.wall_speed_reconciliation = true;

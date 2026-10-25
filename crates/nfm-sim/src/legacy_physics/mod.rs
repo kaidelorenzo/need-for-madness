@@ -45,7 +45,6 @@ pub(crate) fn finish_stunts(
         step.scale,
         integration,
     );
-    integration.wall_contact = false;
 }
 
 /// Physical reset from Java's repair path; race limits and entry latches belong to rules.

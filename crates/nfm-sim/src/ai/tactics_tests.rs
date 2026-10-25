@@ -495,8 +495,12 @@ fn default_racer_routes_around_a_solid_blocker_and_replays() {
         sim.restore(&state);
         let mut replay = replay(&sim, &definition);
         let mut passed = false;
+        let mut sensed_contact = false;
         for _ in 0..hz * 10 {
+            let contact = sim.snapshot().cars[1].integration.wall_contact;
             sim.step([Input::NEUTRAL]);
+            assert_eq!(sim.ai_observations()[1].contact.wall, contact);
+            sensed_contact |= contact;
             replay.step([Input::NEUTRAL]).unwrap();
             let state = sim.snapshot();
             assert_eq!(state, replay.snapshot());
@@ -521,6 +525,10 @@ fn default_racer_routes_around_a_solid_blocker_and_replays() {
             "{hz} Hz remained stuck: x={} z={}",
             sim.snapshot().cars[1].body.x,
             sim.snapshot().cars[1].body.z
+        );
+        assert!(
+            sensed_contact,
+            "contact-based avoidance must actually sense the collision"
         );
         assert!(replay.state.rollbacks > 0);
     }

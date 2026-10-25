@@ -40,6 +40,15 @@ pub(super) fn apply(ctx: &Context<'_>, config: &Obstacles, blocked: &mut bool, p
         .wall_detour(ctx.me.position, end, margin as f32)
     {
         plan.target = [waypoint[0] as i32, waypoint[2] as i32];
+        let (toward, _) = direction(ctx.me.position, plan.target);
+        let along =
+            toward[0] * f64::from(ctx.me.velocity[0]) + toward[1] * f64::from(ctx.me.velocity[2]);
+        // Escaping a closed corridor can require turning back. Brake before
+        // that reversal, rather than accelerating toward the wall while trying
+        // to steer to a waypoint behind the car.
+        if along < 0.0 {
+            limit_for_clearance(ctx, plan, forward_clearance);
+        }
         return;
     }
     let angle = f64::from(config.avoidance_angle).to_radians();
@@ -72,12 +81,15 @@ pub(super) fn apply(ctx: &Context<'_>, config: &Obstacles, blocked: &mut bool, p
             best_progress = progress;
         }
     }
-    // A blocked look-ahead ray is not an immediate collision. Advance through
-    // the available corridor and brake for its end using this car's actual
-    // reverse-button deceleration, reserving one simulation tick of reaction.
+    plan.target = aim(ctx.me.position, best.0, best.1.max(1.0));
+    limit_for_clearance(ctx, plan, best.1);
+}
+
+fn limit_for_clearance(ctx: &Context<'_>, plan: &mut Plan, available: f64) {
+    // Advance through the available corridor and brake for its end using this
+    // car's reverse-button deceleration, reserving one tick of reaction.
     let reaction =
         f64::from(ctx.me.speed.abs()) * f64::from(LEGACY_UPDATES_PER_SECOND) / f64::from(ctx.hz);
-    let remaining = (best.1 - reaction).max(0.0);
-    plan.target = aim(ctx.me.position, best.0, best.1.max(1.0));
+    let remaining = (available - reaction).max(0.0);
     plan.limit(libm::sqrt(2.0 * f64::from(ctx.me.braking()) * remaining) as f32);
 }

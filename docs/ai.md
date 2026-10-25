@@ -57,12 +57,18 @@ detours around racing boundaries while still escaping actual blockages. Each
 obstacle policy retains a rollback-saved blocked flag until its forward path
 clears. Custom profiles can use predictive avoidance (`contact_only = false`,
 the policy default).
-When a segment is blocked, a six-node visibility graph finds a clear local path
-around the first blocking collider's inflated corners. All edges are checked
-against solid colliders; ramps remain support surfaces and cars remain traffic.
+When a segment is blocked, a bounded visibility graph finds a clear local path
+around inflated collider corners. If adjoining solids obstruct those corners,
+the search includes their corners too, up to eight blockers. Every edge is
+checked against all solid colliders; ramps remain support surfaces and cars
+remain traffic. The last movement pass's wall-contact flag survives stunt
+bookkeeping so the next AI tick can activate contact-based avoidance; movement
+replaces the flag on each tick rather than accumulating old contacts.
 The planner recomputes a stable shortest path as the car moves; it adds no timers
 or mutable waypoint queue. If no clear local path exists, the bounded steering
-probes and distance-based braking remain available.
+probes and distance-based braking remain available. A detour that initially
+points against the car's travel direction retains the same stopping-distance
+limit, allowing a controlled turn back rather than accelerating into the dead end.
 Wall avoidance uses the nearest hit distance and the car's actual braking
 strength when all candidate paths are obstructed, allowing approach through a
 clear corridor rather than stopping as soon as its end enters the lookahead.
@@ -405,7 +411,7 @@ Nearby repair rings and sharply misaligned targets use corner speed.
 | --- | --- |
 | `corners` | `braking` 4, `preview_angle` 25°. Looks beyond the immediate route target and computes a braking envelope before bends; `slow_distance` reserves approach room. The braking value is an estimate, not a change to the car's brakes. |
 | `traffic` | `horizon_ms` 750 (1–3000), `clearance` 240, `pass_offset` 600. Predicts closest approach from actual relative motion for oncoming cars only, chooses the nearest conflict and creates a bounded steering dodge without reducing speed. Centered encounters choose the driver’s own right. |
-| `obstacles` | `contact_only` false (true in advanced presets); `horizon_ms` 1000 (1–3000), `clearance` 180, `avoidance_angle` 35°. Sweeps a footprint-expanded segment against vertical track collision volumes. A bounded visibility graph finds a local detour around the first blocking solid. If unavailable, tries turns of the configured angle and twice that angle (capped at 80°); stops when neither side is locally clear. Allows escape from an inflated safety skin. Ramps are not treated as walls. |
+| `obstacles` | `contact_only` false (true in advanced presets); `horizon_ms` 1000 (1–3000), `clearance` 180, `avoidance_angle` 35°. Sweeps a footprint-expanded segment against vertical track collision volumes. A bounded visibility graph finds a local detour around the first blocking solid and adjoining blockers. If unavailable, tries turns of the configured angle and twice that angle (capped at 80°); stops when neither side is locally clear. Allows escape from an inflated safety skin. Ramps are not treated as walls. |
 | `stability` | `countersteer` 35% (0–100), `handbrake_turns` true (false in the advanced racer), `handbrake_angle` 75°, `handbrake_min_speed` 80. Optional sideways-velocity compensation and handbrake turns. Place before obstacles to check the corrected path. |
 
 ## Ownership and extension

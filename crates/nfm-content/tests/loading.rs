@@ -645,3 +645,46 @@ fn title_index_reads_headers_without_models_or_music_and_respects_overrides() {
     std::fs::write(root.path().join("untitled.txt"), "// no title\n").unwrap();
     assert_eq!(catalog.stage_title("untitled.txt").unwrap(), None);
 }
+
+#[test]
+fn nimi_clears_the_stretch_wall_and_its_adjoining_rails() {
+    use nfm_sim::{ai::config::Profile, definition::RaceDefinition, input::Input};
+    for hz in [21, 120] {
+        let original = RaceOptions {
+            stage: "16".into(),
+            cars: vec!["2000tornados".into(), "nimi".into()],
+            bots: 1,
+            ai: vec![Profile::advanced_racer()],
+            tick_hz: hz,
+            ..Default::default()
+        }
+        .load(PlayerCount::new(1).unwrap())
+        .unwrap();
+        let mut track = original.track().clone();
+        track.grid[0].x = 100_000; // Isolate navigation from a parked human.
+        let definition = RaceDefinition::new(track, original.cars().to_vec(), 0)
+            .unwrap()
+            .with_bots(1)
+            .unwrap()
+            .with_ai_profiles(&[Profile::advanced_racer()])
+            .unwrap()
+            .with_tick_hz(hz)
+            .unwrap();
+        let mut simulation = Simulation::from_definition(&definition);
+        let mut passed = false;
+        for _ in 0..hz * 90 {
+            simulation.step([Input::NEUTRAL]);
+            if simulation.snapshot().cars[1].body.z > 320_000.0 {
+                passed = true;
+                break;
+            }
+        }
+        let snapshot = simulation.snapshot();
+        let car = &snapshot.cars[1];
+        assert!(
+            passed,
+            "{hz} Hz Nimi stuck before the wall exit: x={} z={} speed={}",
+            car.body.x, car.body.z, car.physics.speed
+        );
+    }
+}
