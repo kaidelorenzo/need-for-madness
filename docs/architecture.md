@@ -318,12 +318,14 @@ reminder outside countdowns and completed races. Stage selection shows advice
 adapted from Java's stage-specific loading hints, omitting scripted-opponent and
 disabled-guidance claims that do not apply to our random lineup.
 
-Display policy lives outside the simulation. A separate UI camera renders the
-HUD and size warning; below the logical 960×540 minimum the race camera is
-inactive and the HUD is removed from layout. The warning is an opaque full-window
+Display policy lives outside the simulation. The single camera renders the
+world and UI; below the logical 960×540 minimum, world geometry is culled and
+the HUD is removed from layout. The warning is an opaque full-window
 UI root. OS scaling comes from winit's window resolution without an override;
-UI sizes and the threshold share logical units. F11 uses Bevy's borderless
-fullscreen mode and current-monitor selection. Display changes never pause or
+UI sizes and the threshold share logical units. Settings owns the fullscreen
+preference; display systems apply it on the current monitor. Wayland uses
+borderless fullscreen, while other supported platforms request exclusive
+fullscreen at native resolution and the highest advertised refresh rate. Display changes never pause or
 modify the rollback simulation. Optical zoom uses the square root of the
 OS scale factor and adjusts the default 75-degree vertical FOV using the tangent
 ratio. There is no independent zoom preference. System scaling expresses the

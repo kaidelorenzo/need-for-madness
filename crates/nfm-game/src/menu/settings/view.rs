@@ -1,9 +1,5 @@
 use super::{Panel, Store, Values};
-use bevy::{
-    camera::Hdr,
-    prelude::*,
-    window::{MonitorSelection, PrimaryWindow, WindowMode},
-};
+use bevy::{camera::Hdr, prelude::*};
 #[derive(Component)]
 pub(super) struct Root;
 #[derive(Component)]
@@ -84,7 +80,6 @@ pub(super) fn apply(
     values: Res<Values>,
     mut rendering: Option<ResMut<crate::presentation::RenderingSettings>>,
     mut commands: Commands,
-    mut windows: Query<&mut Window, With<PrimaryWindow>>,
     cameras: Query<(Entity, Has<Hdr>), With<crate::presentation::RaceCamera>>,
 ) {
     if !values.is_changed() {
@@ -92,12 +87,6 @@ pub(super) fn apply(
     }
     if let Some(rendering) = rendering.as_deref_mut() {
         rendering.hdr = values.display.hdr;
-    }
-    for mut window in &mut windows {
-        if matches!(window.mode, WindowMode::Windowed) == values.display.fullscreen {
-            window.mode =
-                crate::display::window_mode(values.display.fullscreen, MonitorSelection::Current);
-        }
     }
     for (entity, hdr) in &cameras {
         if hdr == values.display.hdr {

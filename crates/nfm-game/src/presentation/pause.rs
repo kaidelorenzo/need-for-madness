@@ -162,7 +162,7 @@ fn controls(race: &Race, camera: &CameraSettings, controller: bool) -> String {
         )
     } else {
         format!(
-            "WASD / arrows: drive\nSpace: handbrake / tricks\nV: camera ({})\nZ / X: look left / right\nTab: {selection}\nM / N: music / effects mute\nF11: fullscreen\nR: restart (all players agree online)\nF3: race and network details\nEsc: pause menu",
+            "WASD / arrows: drive\nSpace: handbrake / tricks\nV: camera ({})\nZ / X: look left / right\nTab: {selection}\nM / N: music / effects mute\nR: restart (all players agree online)\nF3: race and network details\nEsc: pause menu",
             camera.label()
         )
     }

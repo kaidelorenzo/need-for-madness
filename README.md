@@ -112,8 +112,8 @@ HDR here controls the rendering pipeline, rather than the monitor's HDR mode.
 
 Local preferences live in the per-user `menu.toml` settings file, beside
 `progress.toml`. Every launch loads it, including config-file launches. Settings
-page edits save nickname and display/audio preferences atomically;
-F11 also saves fullscreen changes. Advanced preferences such as window size,
+page edits save nickname and display/audio preferences atomically.
+Advanced preferences such as window size,
 initial camera/navigation modes and menu songs can be edited in that same file.
 See [Settings](docs/settings.md) for the format and locations.
 
@@ -483,7 +483,8 @@ Rendering uses FIFO presentation with Bevy/wgpu's default maximum frame latency
 of two, allowing CPU and GPU work to overlap. Physics retains its
 independently configured tick rate. FreeSync/variable refresh depends on monitor,
 driver, and desktop support and settings.
-`F11` toggles fullscreen on the current monitor and saves that preference.
+The Settings page controls fullscreen on the current monitor and saves the
+preference in `menu.toml`.
 On Wayland, fullscreen is borderless: the desktop compositor controls the display
 resolution and refresh rate. On other supported platforms, the game requests
 exclusive fullscreen at the monitor's native resolution and highest advertised
@@ -501,7 +502,7 @@ camera_view = "chase" # "chase", "orbit", or "trackside"; V cycles at runtime.
 ```
 
 Below **960×540 logical pixels**, only a “Window too small” message appears;
-the 3D scene and race HUD are hidden. Resize or use F11 to restore the game view.
+the 3D scene and race HUD are hidden. Resize to restore the game view.
 The simulation and networking continue while this message is visible. The HUD
 wraps within the available width. Window dimensions are not clamped, so even a
 small initial window can display the message.

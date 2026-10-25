@@ -2422,6 +2422,91 @@ fn settings_key(app: &mut App, key_code: KeyCode) {
     }
 }
 #[test]
+fn fullscreen_settings_keep_button_window_and_save_in_sync() {
+    use bevy::window::{PrimaryWindow, WindowMode};
+    let mut app = home_app();
+    let directory = tempfile::tempdir().unwrap();
+    let path = directory.path().join("menu.toml");
+    let (store, _) = settings::Store::open(path.clone());
+    app.insert_resource(store);
+    let window = app
+        .world_mut()
+        .spawn((Window::default(), PrimaryWindow))
+        .id();
+    crate::display::install_fullscreen(&mut app);
+    let check = |app: &mut App, fullscreen: bool| {
+        assert_eq!(
+            app.world()
+                .resource::<settings::Values>()
+                .display
+                .fullscreen,
+            fullscreen
+        );
+        assert_eq!(
+            !matches!(
+                app.world().get::<Window>(window).unwrap().mode,
+                WindowMode::Windowed
+            ),
+            fullscreen,
+        );
+        let (_, saved) = settings::Store::open(path.clone());
+        assert_eq!(saved.display.fullscreen, fullscreen);
+        if app.world().resource::<settings::Panel>().open {
+            let label = if fullscreen {
+                "Fullscreen: On"
+            } else {
+                "Fullscreen: Off"
+            };
+            assert!(
+                app.world_mut()
+                    .query::<&Text>()
+                    .iter(app.world())
+                    .any(|text| text.starts_with(label))
+            );
+        }
+    };
+    let toggle = |app: &mut App| {
+        activate(
+            app,
+            navigation::Intent::Setting(settings::Row::Fullscreen, true),
+        );
+    };
+    activate(&mut app, navigation::Intent::Settings);
+    check(&mut app, true);
+    toggle(&mut app);
+    check(&mut app, false);
+    settings_key(&mut app, KeyCode::F11);
+    check(&mut app, false);
+    toggle(&mut app);
+    check(&mut app, true);
+    let selected_mode = app.world().get::<Window>(window).unwrap().mode;
+    // Unrelated preferences must not reset the selected monitor/video mode.
+    activate(
+        &mut app,
+        navigation::Intent::Setting(settings::Row::Hdr, true),
+    );
+    assert_eq!(
+        app.world().get::<Window>(window).unwrap().mode,
+        selected_mode
+    );
+    check(&mut app, true);
+    toggle(&mut app);
+    check(&mut app, false);
+    activate(&mut app, navigation::Intent::CloseSettings);
+    open_mode(&mut app);
+    wait(&mut app, ready);
+    start_race(&mut app);
+    wait(&mut app, World::contains_resource::<Race>);
+    check(&mut app, false);
+    return_to_menu(&mut app);
+    check(&mut app, false);
+    activate(&mut app, navigation::Intent::Settings);
+    check(&mut app, false);
+    toggle(&mut app);
+    check(&mut app, true);
+}
+
+#[test]
 fn settings_modal_preserves_preview_and_changes_only_local_preferences_and_future_rules() {
     use bevy::camera::Hdr;
     let mut config = crate::default_game_config();

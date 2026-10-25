@@ -44,8 +44,8 @@ volume = 0.7
 ```
 
 The main-menu Settings page edits nickname, fullscreen, HDR and music/effects volume. Changes apply immediately and save atomically,
-including when the program was launched with a race config. F11 also persists
-fullscreen changes. Initial window size, camera/navigation defaults and menu
+including when the program was launched with a race config. Fullscreen is
+controlled through Settings. Initial window size, camera/navigation defaults and menu
 music choices can be edited in the file while the game is closed; the file is
 loaded at startup. Runtime camera/navigation switches and mute hotkeys remain
 session controls.

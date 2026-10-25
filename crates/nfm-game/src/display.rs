@@ -29,6 +29,7 @@ pub(super) fn window_mode(fullscreen: bool, monitor: MonitorSelection) -> Window
 pub(super) struct DisplayPlugin;
 impl Plugin for DisplayPlugin {
     fn build(&self, app: &mut App) {
+        install_fullscreen(app);
         app.add_plugins(bevy::diagnostic::FrameTimeDiagnosticsPlugin::default())
             .add_systems(Startup, (setup, performance::setup))
             .add_systems(
@@ -36,11 +37,6 @@ impl Plugin for DisplayPlugin {
                 performance::update.run_if(bevy::time::common_conditions::on_real_timer(
                     std::time::Duration::from_millis(100),
                 )),
-            )
-            .add_systems(Update, toggle_fullscreen)
-            .add_systems(
-                Update,
-                prefer_high_refresh_fullscreen.after(toggle_fullscreen),
             )
             .add_systems(
                 PostUpdate,
@@ -175,27 +171,27 @@ fn prefer_high_refresh_fullscreen(
     }
 }
 
-fn toggle_fullscreen(
-    keys: Res<ButtonInput<KeyCode>>,
-    menu: Option<Res<crate::menu::Page>>,
-    mut preferences: Option<ResMut<crate::menu::settings::Values>>,
+pub(crate) fn install_fullscreen(app: &mut App) {
+    // Resolve the monitor's video mode in the same schedule as the preference
+    // change, so winit receives one final request rather than two transitions.
+    app.add_systems(
+        PostUpdate,
+        (apply_fullscreen, prefer_high_refresh_fullscreen)
+            .chain()
+            .before(bevy::camera::CameraUpdateSystems),
+    );
+}
+
+fn apply_fullscreen(
+    preferences: Res<crate::menu::settings::Values>,
     mut windows: Query<&mut Window, With<PrimaryWindow>>,
-    mut store: Option<ResMut<crate::menu::settings::Store>>,
 ) {
-    if menu.is_none()
-        && keys.just_pressed(KeyCode::F11)
-        && let Ok(mut window) = windows.single_mut()
-    {
-        window.mode = window_mode(
-            matches!(window.mode, WindowMode::Windowed),
-            MonitorSelection::Current,
-        );
-        if let Some(preferences) = preferences.as_deref_mut() {
-            preferences.display.fullscreen = !matches!(window.mode, WindowMode::Windowed);
-            if let Some(store) = store.as_deref_mut() {
-                store.save(preferences);
-            }
+    for mut window in &mut windows {
+        let fullscreen = !matches!(window.mode, WindowMode::Windowed);
+        if fullscreen == preferences.display.fullscreen {
+            continue;
         }
+        window.mode = window_mode(preferences.display.fullscreen, MonitorSelection::Current);
         debug!(
             mode = ?window.mode,
             physical_size = ?window.physical_size(),
@@ -299,6 +295,38 @@ mod tests {
         .unwrap();
         assert_eq!(mode.physical_size, UVec2::new(3840, 2160));
         assert_eq!(mode.refresh_rate_millihertz, 120_000);
+        let mut app = App::new();
+        app.init_resource::<ButtonInput<KeyCode>>()
+            .insert_resource(crate::menu::settings::Values::new(
+                nfm_config::Settings::default(),
+            ))
+            .init_resource::<crate::menu::settings::Store>();
+        install_fullscreen(&mut app);
+        let monitor = app.world_mut().spawn(monitor_with_modes(vec![mode])).id();
+        let window = app
+            .world_mut()
+            .spawn((Window::default(), PrimaryWindow, OnMonitor(monitor)))
+            .id();
+        app.update();
+        let expected = if cfg!(target_os = "linux") {
+            WindowMode::BorderlessFullscreen(MonitorSelection::Current)
+        } else {
+            WindowMode::Fullscreen(
+                MonitorSelection::Entity(monitor),
+                VideoModeSelection::Specific(mode),
+            )
+        };
+        assert_eq!(app.world().get::<Window>(window).unwrap().mode, expected);
+        app.world_mut()
+            .resource_mut::<crate::menu::settings::Values>()
+            .display
+            .hdr = false;
+        app.update();
+        assert_eq!(
+            app.world().get::<Window>(window).unwrap().mode,
+            expected,
+            "unrelated preferences must preserve the selected video mode"
+        );
     }
 
     #[test]
@@ -313,39 +341,6 @@ mod tests {
         assert!(too_small(&window));
         window.resolution.set_scale_factor(1.0);
         assert!(!too_small(&window));
-    }
-    #[test]
-    fn fullscreen_shortcut_toggles_current_monitor_mode() {
-        let mut app = App::new();
-        app.init_resource::<ButtonInput<KeyCode>>()
-            .add_systems(Update, toggle_fullscreen);
-        let window = app
-            .world_mut()
-            .spawn((Window::default(), PrimaryWindow))
-            .id();
-        app.world_mut()
-            .resource_mut::<ButtonInput<KeyCode>>()
-            .press(KeyCode::F11);
-        app.update();
-        assert_eq!(
-            app.world().get::<Window>(window).unwrap().mode,
-            if cfg!(target_os = "linux") {
-                WindowMode::BorderlessFullscreen(MonitorSelection::Current)
-            } else {
-                WindowMode::Fullscreen(MonitorSelection::Current, VideoModeSelection::Current)
-            }
-        );
-        app.world_mut()
-            .resource_mut::<ButtonInput<KeyCode>>()
-            .reset_all();
-        app.world_mut()
-            .resource_mut::<ButtonInput<KeyCode>>()
-            .press(KeyCode::F11);
-        app.update();
-        assert_eq!(
-            app.world().get::<Window>(window).unwrap().mode,
-            WindowMode::Windowed
-        );
     }
     #[test]
     fn undersized_window_hides_race_and_restores_it_on_resize() {
