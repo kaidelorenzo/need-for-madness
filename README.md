@@ -147,12 +147,12 @@ Native controllers work alongside the keyboard, with hot-plug support. Any
 connected controller drives the single local player using digital controls,
 preserving the existing physics and network input format. Hold the bottom and
 right face buttons together for Up + Down; use the right bumper to enter trick
-mode in the air. D-pad Up/Down affect airborne tricks only, never ground driving.
+mode in the air. D-pad Up/Down are used only for menu navigation.
 
 | Controller | Action |
 | --- | --- |
 | D-pad left/right | Steer; move menu focus |
-| D-pad up/down | Up/Down during airborne tricks only; move menu focus |
+| D-pad up/down | Move menu focus |
 | Left stick | Move menu focus |
 | Bottom face button (A/Cross) | Accelerate / Up; confirm in menus |
 | Right face button (B/Circle) | Brake-reverse / Down; back in menus |
@@ -379,7 +379,7 @@ result is confirmed (and server-verified in authoritative mode); network deliver
 continues so all clients can finish reconciling. The end screen
 shows the confirmed final standings, including human nicknames and finish/waste
 status. Unique bot models use their car name; bots sharing a model keep their
-distinct labels. Use the mouse wheel to scroll larger rosters. Human opponents have fading
+distinct labels. The standings grow to show the complete roster. Human opponents have fading
 nameplates with paint-color accents; bots only show them when another bot uses
 the same car model. Navigation, spectating and winner messages use the
 same shared names. After your car

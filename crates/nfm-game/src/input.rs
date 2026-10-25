@@ -100,7 +100,6 @@ fn clear(mut local: ResMut<LocalInput>) {
 fn sample(
     keys: Res<ButtonInput<KeyCode>>,
     controller: Res<ControllerInput>,
-    race: Option<Res<crate::race::Race>>,
     mut local: ResMut<LocalInput>,
 ) {
     let mut bits = sampled_input(&keys).bits();
@@ -113,26 +112,6 @@ fn sample(
     ] {
         if controller.pressed(button) {
             bits |= bit;
-        }
-    }
-    // D-pad pitch must never become throttle/brake on the ground. Accept it
-    // during an active trick or while entering trick mode in the air. Face
-    // buttons retain Java's combined drive/air controls, including Up + Down.
-    let tricking = race.as_ref().is_some_and(|race| {
-        race.mode.player().is_some_and(|player| {
-            let physics = &race.current.cars[player].physics;
-            !physics.wtouch
-                && (physics.loop_state == 2 || controller.pressed(GamepadButton::RightTrigger))
-        })
-    });
-    if tricking {
-        for (button, bit) in [
-            (GamepadButton::DPadUp, Input::UP),
-            (GamepadButton::DPadDown, Input::DOWN),
-        ] {
-            if controller.pressed(button) {
-                bits |= bit;
-            }
         }
     }
     local.0 = Input::from_bits(bits).expect("known controls");
@@ -352,66 +331,6 @@ mod tests {
                 .pressed(GamepadButton::South)
         );
         assert!(!app.world().resource::<LocalInput>().0.pressed(Input::UP));
-    }
-
-    #[test]
-    fn dpad_pitch_is_only_enabled_in_airborne_tricks() {
-        use bevy::input::gamepad::{RawGamepadButtonChangedEvent, RawGamepadEvent};
-        let (mut app, pad) = controller_app();
-        let definition = std::sync::Arc::new(nfm_sim::definition::RaceDefinition::practice(
-            nfm_sim::roster::PlayerCount::default(),
-        ));
-        let simulation = nfm_sim::race::Simulation::from_definition(&definition);
-        let snapshot = simulation.snapshot();
-        app.insert_resource(crate::race::Race {
-            mode: crate::race::Mode::Offline(Box::new(simulation)),
-            previous: snapshot.clone(),
-            current: snapshot,
-            definition,
-            error: None,
-            start: crate::race::StartSequence::Running,
-        });
-        // Pitch is separate from driving: neither D-pad direction drives on
-        // the ground, even with the handbrake held. Trick entry works on the
-        // first airborne frame, and pitch remains available after releasing RB.
-        for (supported, loop_state, bumper, direction, expected) in [
-            (true, 0, false, GamepadButton::DPadUp, 0),
-            (true, 0, false, GamepadButton::DPadDown, 0),
-            (true, 0, true, GamepadButton::DPadUp, Input::HANDBRAKE),
-            (false, 0, false, GamepadButton::DPadUp, 0),
-            (
-                false,
-                0,
-                true,
-                GamepadButton::DPadUp,
-                Input::UP | Input::HANDBRAKE,
-            ),
-            (false, 2, false, GamepadButton::DPadUp, Input::UP),
-            (false, 2, false, GamepadButton::DPadDown, Input::DOWN),
-        ] {
-            {
-                let mut race = app.world_mut().resource_mut::<crate::race::Race>();
-                race.current.cars[0].physics.wtouch = supported;
-                race.current.cars[0].physics.loop_state = loop_state;
-            }
-            for (button, value) in [
-                (direction, 1.0),
-                (GamepadButton::RightTrigger, if bumper { 1.0 } else { 0.0 }),
-            ] {
-                app.world_mut().write_message(RawGamepadEvent::Button(
-                    RawGamepadButtonChangedEvent::new(pad, button, value),
-                ));
-            }
-            app.update();
-            assert_eq!(app.world().resource::<LocalInput>().0.bits(), expected);
-            for button in [direction, GamepadButton::RightTrigger] {
-                app.world_mut().write_message(RawGamepadEvent::Button(
-                    RawGamepadButtonChangedEvent::new(pad, button, 0.0),
-                ));
-            }
-            app.update();
-            assert_eq!(app.world().resource::<LocalInput>().0, Input::NEUTRAL);
-        }
     }
 
     #[test]

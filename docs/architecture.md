@@ -234,8 +234,8 @@ Controller input uses Bevy's native `bevy_gilrs` backend on Windows, Wayland/Lin
 and macOS. `ControllerInput` merges connected gamepad button state once per display
 frame after Bevy's input systems. Driving combines it with keyboard state before
 fixed simulation ticks and uses the same digital `nfm_sim::Input` bits. The
-D-pad directions are digital: Left/Right steer, while Up/Down are enabled only
-for airborne trick control. The bottom/right face buttons map to Up/Down for
+D-pad Left/Right steer; D-pad Up/Down are reserved for menu navigation.
+The bottom/right face buttons map directly to Up/Down for
 acceleration/braking and can be held together for the combined airborne mechanic.
 The right bumper maps to handbrake/trick mode. UI actions
 consume the same pressed/just-pressed state without synthesizing keyboard events.

@@ -1,9 +1,6 @@
-//! Final, confirmed classification, with scrolling for large rosters.
+//! Final, confirmed classification sized to the complete roster.
 use super::result::ResultOverlay;
-use bevy::{
-    input::mouse::{MouseScrollUnit, MouseWheel},
-    prelude::*,
-};
+use bevy::prelude::*;
 use nfm_sim::{
     definition::RaceDefinition,
     race::{Outcome, Snapshot},
@@ -22,13 +19,10 @@ pub(super) fn spawn(panel: &mut ChildSpawnerCommands) {
     panel
         .spawn((
             Standings,
-            ScrollPosition::default(),
             Node {
                 display: Display::None,
-                max_height: px(200),
                 width: percent(90),
                 max_width: px(700),
-                overflow: Overflow::scroll_y(),
                 flex_shrink: 0.0,
                 margin: UiRect::top(px(16)),
                 ..default()
@@ -59,7 +53,7 @@ pub(super) fn spawn(panel: &mut ChildSpawnerCommands) {
             margin: UiRect::top(px(8)),
             ..default()
         },
-        Text::new("R | Request restart (everyone must agree)\nScroll | More drivers"),
+        Text::new("R | Request restart (everyone must agree)"),
         TextFont {
             font_size: bevy::text::FontSize::Px(18.0),
             ..default()
@@ -96,35 +90,17 @@ pub(super) fn classification(
 }
 pub(super) fn update(
     results: Query<&ResultOverlay>,
-    mut wheel: MessageReader<MouseWheel>,
-    mut lists: Query<(&mut Node, &ComputedNode, &mut ScrollPosition), With<Standings>>,
+    mut lists: Query<&mut Node, With<Standings>>,
     mut footers: Query<&mut Node, (With<StandingsFooter>, Without<Standings>)>,
     mut rows: Query<(&mut Text, &mut Rows)>,
 ) {
     let standings = results.single().ok().and_then(ResultOverlay::standings);
-    let delta = wheel
-        .read()
-        .map(|event| {
-            event.y
-                * match event.unit {
-                    MouseScrollUnit::Line => 28.0,
-                    MouseScrollUnit::Pixel => 1.0,
-                }
-        })
-        .sum::<f32>();
-    for (mut node, computed, mut scroll) in &mut lists {
+    for mut node in &mut lists {
         node.display = if standings.is_some() {
             Display::Flex
         } else {
             Display::None
         };
-        if standings.is_some() {
-            let maximum = (computed.content_size().y - computed.size().y).max(0.0)
-                * computed.inverse_scale_factor();
-            scroll.y = (scroll.y - delta).clamp(0.0, maximum);
-        } else {
-            scroll.y = 0.0;
-        }
     }
     for (mut text, mut rows) in &mut rows {
         let round = standings.map(|(round, _)| round);
