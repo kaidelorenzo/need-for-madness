@@ -144,6 +144,7 @@ fn activated(event: On<Activate>, mut presses: MessageWriter<Press>) {
 
 #[derive(bevy::ecs::system::SystemParam)]
 struct Context<'w> {
+    race_defaults: Res<'w, super::Defaults>,
     page: Option<Res<'w, Page>>,
     network: Option<Res<'w, NetworkMenu>>,
     campaigns: Res<'w, Campaigns>,
@@ -210,7 +211,6 @@ impl Context<'_> {
                         Intent::Menu(Action::Rejoin),
                     ));
                 }
-                specs.push(Spec::new("Edit nickname", Intent::Menu(Action::Nickname)));
                 specs.push(Spec::new("Settings", Intent::Settings));
                 specs.push(Spec::new("Controls", Intent::Menu(Action::Controls)));
                 specs.push(Spec::back("Quit", Intent::Menu(Action::Back)));
@@ -226,6 +226,9 @@ impl Context<'_> {
                 .as_ref()
                 .is_some_and(|d| d.connected() && !d.pending());
             return vec![visibility_spec(network.listed), create, back];
+        }
+        if *page == Page::RoomDetails {
+            return selected_room_specs(network);
         }
         if *page == Page::Rooms {
             return room_specs(network);
@@ -296,6 +299,9 @@ impl Context<'_> {
                     .is_some_and(|scene| scene.selection.car == selection.car),
             ));
         }
+        if page == Page::Tracks && network.choice.single_player() {
+            specs.extend(rate_specs(self.race_defaults.race.tick_hz));
+        }
         if page == Page::Tracks && network.choice == Choice::Freeplay {
             specs.push(self.preset_spec());
         }
@@ -313,18 +319,7 @@ impl Context<'_> {
                 specs.push(visibility_spec(view.listed));
             }
             if view.kind == nfm_net::lobby::Kind::Casual {
-                for (suffix, next) in [("-", false), ("+", true)] {
-                    let mut spec = Spec::new(
-                        format!("Simulation: {} Hz {suffix}", view.settings.tick_hz),
-                        Intent::Menu(Action::TickRate(next)),
-                    );
-                    spec.enabled = if next {
-                        view.settings.tick_hz < 240
-                    } else {
-                        view.settings.tick_hz > 20
-                    };
-                    specs.push(spec);
-                }
+                specs.extend(rate_specs(view.settings.tick_hz));
             }
             for (label, action) in [
                 (format!("Bots: {}", view.settings.bots), Action::Bots),
@@ -456,8 +451,7 @@ impl Context<'_> {
     }
     fn settings(&self) -> Vec<Spec> {
         use settings::Row;
-        let rate = self.values.tick_hz;
-        let mut specs = Vec::new();
+        let mut specs = vec![Spec::new("Edit nickname", Intent::Menu(Action::Nickname))];
         for row in Row::ALL {
             let label = match row {
                 Row::Fullscreen => format!(
@@ -479,7 +473,6 @@ impl Context<'_> {
                         self.values.effects_volume() * 100.0
                     )
                 }
-                Row::TickRate => format!("Simulation tick rate: {rate} Hz"),
             };
             if matches!(row, Row::Fullscreen | Row::Hdr) {
                 specs.push(Spec::new(label, Intent::Setting(row, true)));
@@ -590,25 +583,57 @@ fn room_specs(network: &NetworkMenu) -> Vec<Spec> {
     let mut specs = vec![host, key];
     if let Some(directory) = &network.directory {
         for room in &directory.rooms {
-            let mut join = Spec::new(
+            let join = Spec::new(
                 format!(
-                    "Join room {:08X} ({}/{}){}",
+                    "Room {:08X} ({}/{}){}",
                     room.id & u64::from(u32::MAX),
                     room.players,
                     room.capacity,
                     if room.racing { " - racing" } else { "" }
                 ),
-                Intent::Menu(Action::JoinRoom(room.id)),
+                Intent::Menu(Action::SelectRoom(room.id)),
             );
-            join.enabled = !room.racing && room.players < room.capacity;
             specs.push(join);
-            specs.push(Spec::new(
-                format!("Spectate room {:08X}", room.id & u64::from(u32::MAX)),
-                Intent::Menu(Action::SpectateRoom(room.id)),
-            ));
         }
     } else {
         specs.push(Spec::new("Retry connection", Intent::Menu(Action::Confirm)));
+    }
+    specs.push(Spec::back("Back", Intent::Menu(Action::Back)));
+    specs
+}
+
+fn rate_specs(rate: u32) -> Vec<Spec> {
+    [("-", false), ("+", true)]
+        .into_iter()
+        .map(|(suffix, next)| {
+            let mut spec = Spec::new(
+                format!("Simulation: {rate} Hz {suffix}"),
+                Intent::Menu(Action::TickRate(next)),
+            );
+            spec.enabled = if next { rate < 240 } else { rate > 20 };
+            spec
+        })
+        .collect()
+}
+
+fn selected_room_specs(network: &NetworkMenu) -> Vec<Spec> {
+    let room = network.selected_room.and_then(|id| network.room(id));
+    let mut specs = Vec::new();
+    if let Some(room) = room {
+        let mut join = Spec::new("Join race", Intent::Menu(Action::JoinRoom(room.id)));
+        join.enabled = !room.racing && room.players < room.capacity;
+        if !join.enabled {
+            join.label.push_str(if room.racing {
+                " (race in progress)"
+            } else {
+                " (room full)"
+            });
+        }
+        specs.push(join);
+        specs.push(Spec::new(
+            "Spectate",
+            Intent::Menu(Action::SpectateRoom(room.id)),
+        ));
     }
     specs.push(Spec::back("Back", Intent::Menu(Action::Back)));
     specs
@@ -619,18 +644,13 @@ fn text_specs(page: Page, network: &NetworkMenu) -> Vec<Spec> {
         let key = network.room_key.trim().replace('-', "");
         let valid = key.len() == 32 && key.bytes().all(|b| b.is_ascii_hexdigit());
         let mut specs = vec![Spec::new(&network.room_key, Intent::Entry)];
-        for (label, action) in [
-            ("Join room", Action::JoinRoomKey),
-            ("Spectate room", Action::SpectateRoomKey),
-        ] {
-            let mut spec = Spec::new(label, Intent::Menu(action));
-            spec.enabled = valid
-                && network
-                    .directory
-                    .as_ref()
-                    .is_some_and(|d| d.connected() && !d.pending());
-            specs.push(spec);
-        }
+        let mut find = Spec::new("Find room", Intent::Menu(Action::FindRoomKey));
+        find.enabled = valid
+            && network
+                .directory
+                .as_ref()
+                .is_some_and(|d| d.connected() && !d.pending());
+        specs.push(find);
         specs.push(Spec::back("Cancel", Intent::Menu(Action::Back)));
         return specs;
     }
@@ -650,9 +670,6 @@ fn text_specs(page: Page, network: &NetworkMenu) -> Vec<Spec> {
     );
     confirm.enabled = !joining || network.can_join();
     let mut specs = vec![Spec::new(entry, Intent::Entry), confirm];
-    if joining && network.choice == Choice::Server {
-        specs.push(Spec::new("Controls", Intent::Menu(Action::Controls)));
-    }
     specs.push(Spec::back("Cancel", Intent::Menu(Action::Back)));
     specs
 }

@@ -1,11 +1,9 @@
-//! Local preferences and a modal keyboard/controller settings page. Race rules
-//! change only in the menu; the lobby host distributes them with the next race.
+//! Local preferences and a modal keyboard/controller settings page.
+//! Shared race rules belong to track selection and lobby setup.
 #![allow(clippy::needless_pass_by_value)]
 mod storage;
 mod view;
-use super::Defaults;
-use crate::race::{Race, RacePlugin};
-use bevy::{ecs::system::SystemParam, prelude::*};
+use bevy::prelude::*;
 pub(crate) use storage::Store;
 
 #[derive(Resource, Clone, Debug, PartialEq, Deref, DerefMut)]
@@ -43,12 +41,6 @@ impl Values {
                     ((self.effects_volume() * 20.0).round() + step).clamp(0.0, 20.0) / 20.0;
                 self.effects.enabled = true;
             }
-            Row::TickRate => {
-                self.tick_hz = self
-                    .tick_hz
-                    .saturating_add_signed(if next { 1 } else { -1 })
-                    .clamp(20, 240);
-            }
         }
     }
 }
@@ -59,16 +51,9 @@ pub(super) enum Row {
     Hdr,
     Music,
     Effects,
-    TickRate,
 }
 impl Row {
-    pub(super) const ALL: [Self; 5] = [
-        Self::Fullscreen,
-        Self::Hdr,
-        Self::Music,
-        Self::Effects,
-        Self::TickRate,
-    ];
+    pub(super) const ALL: [Self; 4] = [Self::Fullscreen, Self::Hdr, Self::Music, Self::Effects];
 }
 #[derive(Resource, Default)]
 pub(crate) struct Panel {
@@ -79,12 +64,9 @@ impl Panel {
         self.open = true;
     }
 }
-pub(super) fn install(app: &mut App, tick_hz: u32) {
+pub(super) fn install(app: &mut App) {
     if !app.world().contains_resource::<Values>() {
-        app.insert_resource(Values::new(nfm_config::Settings {
-            tick_hz,
-            ..default()
-        }));
+        app.insert_resource(Values::new(nfm_config::Settings::default()));
     }
     app.add_message::<Change>()
         .init_resource::<Panel>()
@@ -104,28 +86,6 @@ pub(super) fn install(app: &mut App, tick_hz: u32) {
         .add_systems(OnEnter(crate::race::RacePhase::Menu), close)
         .add_systems(OnExit(crate::race::RacePhase::Menu), close);
 }
-#[derive(SystemParam)]
-pub(super) struct Context<'w> {
-    race: Option<Res<'w, Race>>,
-    defaults: ResMut<'w, Defaults>,
-    launch: ResMut<'w, RacePlugin>,
-}
-impl Context<'_> {
-    pub(super) fn rate_locked(&self) -> bool {
-        self.race.is_some()
-    }
-    pub(super) fn rate(&self, fallback: u32) -> u32 {
-        self.race
-            .as_ref()
-            .map_or(fallback, |race| race.definition.tick_hz())
-    }
-    fn set_rate(&mut self, rate: u32) {
-        self.defaults.race.tick_hz = rate;
-        if let nfm_config::LaunchMode::Offline { race } = &mut self.launch.launch {
-            race.tick_hz = rate;
-        }
-    }
-}
 #[derive(Message, Clone, Copy)]
 pub(super) enum Change {
     Adjust(Row, bool),
@@ -135,7 +95,6 @@ pub(super) fn input(
     mut changes: MessageReader<Change>,
     mut panel: ResMut<Panel>,
     mut values: ResMut<Values>,
-    mut context: Context,
     mut store: ResMut<Store>,
 ) {
     if !panel.open {
@@ -147,17 +106,8 @@ pub(super) fn input(
             panel.open = false;
             return;
         };
-        if row == Row::TickRate && context.rate_locked() {
-            continue;
-        }
         let mut updated = values.clone();
-        if row == Row::TickRate {
-            updated.tick_hz = context.rate(values.tick_hz);
-        }
         updated.adjust(row, next);
-        if row == Row::TickRate {
-            context.set_rate(updated.tick_hz);
-        }
         if *values != updated {
             store.save(&updated);
         }

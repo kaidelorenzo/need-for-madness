@@ -73,12 +73,12 @@ mod tests {
         edited.music.volume = 0.2;
         edited.music.main_menu = nfm_config::MenuTrack::Nfm1Cars;
         edited.navigation = nfm_config::Navigation::Opponent;
-        edited.tick_hz = 21;
+        edited.nickname = Some("Road Runner".into());
         store.save(&edited);
         assert!(store.error.is_none());
         let text = std::fs::read_to_string(&path).unwrap();
         let fields: toml::Table = toml::from_str(&text).unwrap();
-        for forbidden in ["race", "player", "client", "paint", "nickname", "progress"] {
+        for forbidden in ["race", "player", "client", "paint", "tick_hz", "progress"] {
             assert!(!fields.contains_key(forbidden));
         }
         let (_, restored) = Store::open(path);

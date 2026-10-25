@@ -322,6 +322,7 @@ fn lobby_text(
                 prompts.navigation(false, if page == Page::Home { "quit" } else { "back" })
             }),
         },
+        Page::RoomDetails => room_role_text(label, network),
         Page::Rooms => match label {
             Label::Mode => "SERVER ROOMS".into(),
             Label::Context => format!("Server: {}", network.address),
@@ -392,6 +393,28 @@ fn lobby_text(
     };
     Some(content)
 }
+fn room_role_text(label: &Label, network: &super::network::NetworkMenu) -> String {
+    match label {
+        Label::Mode => "SELECT ROOM ROLE".into(),
+        Label::Context => "JOIN OR SPECTATE".into(),
+        Label::Title => network
+            .selected_room
+            .and_then(|id| network.room(id))
+            .map_or_else(
+                || "Room no longer available".into(),
+                |room| {
+                    format!(
+                        "Room {:08X} ({}/{})",
+                        room.id & u64::from(u32::MAX),
+                        room.players,
+                        room.capacity
+                    )
+                },
+            ),
+        Label::Hint => network.error.clone().unwrap_or_default(),
+    }
+}
+
 fn room_entry_text(page: Page, label: &Label, network: &super::network::NetworkMenu) -> String {
     match label {
         Label::Mode => "SERVER ROOMS".into(),

@@ -2,34 +2,27 @@
 use crate::Error;
 use serde::{Deserialize, Serialize};
 
-#[derive(Clone, Debug, PartialEq, Serialize, Deserialize)]
+#[derive(Clone, Debug, Default, PartialEq, Serialize, Deserialize)]
 #[serde(default, deny_unknown_fields)]
 pub struct Settings {
-    /// Default for races started from the menu; explicit race configs own their rate.
-    pub tick_hz: u32,
+    /// Local player identity, shared across races.
+    pub nickname: Option<String>,
     pub display: Display,
     pub music: Music,
     pub effects: Effects,
     pub navigation: Navigation,
-}
-impl Default for Settings {
-    fn default() -> Self {
-        Self {
-            tick_hz: nfm_sim::race::TICK_HZ,
-            display: Display::default(),
-            music: Music::default(),
-            effects: Effects::default(),
-            navigation: Navigation::default(),
-        }
-    }
 }
 impl Settings {
     /// # Errors
     /// Rejects malformed TOML, unknown fields and invalid preference values.
     pub fn parse(source: &str) -> Result<Self, Error> {
         let settings: Self = toml::from_str(source)?;
-        if !(20..=240).contains(&settings.tick_hz) {
-            return Err(Error::Invalid("settings tick_hz must be 20..240"));
+        if settings
+            .nickname
+            .as_deref()
+            .is_some_and(|name| !nfm_sim::player::valid_nickname(name))
+        {
+            return Err(Error::Invalid("nickname must be 1..24 characters"));
         }
         if settings.display.width == 0 || settings.display.height == 0 {
             return Err(Error::Invalid("display dimensions must be positive"));

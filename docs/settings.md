@@ -10,15 +10,16 @@ server. It sits beside `progress.toml`, outside the repository:
   `directories::ProjectDirs`; the same directory used for campaign progress.
 
 A missing file uses defaults. Omitted fields also use defaults. Unknown fields,
-invalid sizes/volumes and tick rates outside 20–240 are rejected; the game falls
+invalid sizes/volumes and nicknames are rejected; the game falls
 back to defaults and shows the error on the Settings page. Loading never rewrites
 a bad file. An explicit settings edit can replace it with the current format.
+Remove any old top-level `tick_hz` field; simulation rate now belongs to race setup.
 
-This is a preferences file. It contains no player identity, paint, browsing
-history, campaign progress, lobby credentials or cached content.
+This file stores local preferences and the player nickname. It contains no paint,
+browsing history, campaign progress, lobby credentials or cached content.
 
 ```toml
-tick_hz = 120 # Default for races started from the menu.
+nickname = "Road Runner" # Optional; omitted uses an automatic player name.
 navigation = "checkpoint" # "checkpoint", "opponent", or "off".
 
 [display]
@@ -41,8 +42,7 @@ enabled = true
 volume = 0.7
 ```
 
-The main-menu Settings page edits fullscreen, HDR, music/effects volume and the
-default simulation tick rate. Changes apply immediately and save atomically,
+The main-menu Settings page edits nickname, fullscreen, HDR and music/effects volume. Changes apply immediately and save atomically,
 including when the program was launched with a race config. F11 also persists
 fullscreen changes. Initial window size, camera/navigation defaults and menu
 music choices can be edited in the file while the game is closed; the file is
@@ -52,12 +52,14 @@ session controls.
 Launch files contain race/session information: track, cars, player selections,
 bots, game rules, content paths and server/P2P connection details. They cannot
 contain `[client.display]`, `[client.music]`, `[client.effects]` or
-`client.navigation`. Local preferences are never sent to other players or written
-back into a launch file.
+`client.navigation`. Presentation preferences are never sent to other players or written back into a
+launch file. The nickname is shared as part of the player roster; it cannot be
+overridden in launch `[player]` settings.
 
 Simulation tick rate is a shared rule. An explicit launch `race.tick_hz` selects
 that configured race's rate; dedicated rooms use the server's configured rate,
-and P2P rooms agree on their room setting. The saved `tick_hz` supplies the default
-for new menu races and P2P rooms you host. Returning from a configured race to the
-menu uses the saved default for subsequent races, preserving the current race's
-rate until it ends.
+and P2P rooms agree on their room setting. Singleplayer track selection offers
+Simulation +/- controls. P2P hosts use the same controls in the lobby; dedicated
+rooms retain the server rate. Rates support 20–240 Hz and default to 120 Hz.
+The current menu selection lasts for the session and is never saved in `menu.toml`.
+Changing it cannot alter a running race.

@@ -722,22 +722,26 @@ changing rendered frames.
 
 ## Local settings and multiplayer session lifetime
 
-`menu::settings::Values` owns local display/audio preferences and the default
-pre-race simulation rate. Its modal page blocks menu/game navigation while open;
+`menu::settings::Values` owns local display/audio/navigation preferences and the
+player nickname. Its modal page blocks menu/game navigation while open;
 offline races remain paused and online races continue. Display changes update the
-existing window/camera; audio changes update existing voices. No simulation state
-or frame pacing is derived from these presentation preferences. Simulation-rate
-edits go through the solo launch defaults or the host lobby's validated settings
-API and are disabled during races and for guests.
+existing window/camera; audio changes update existing voices. Nickname editing
+opens from Settings and returns there on save or cancel. It persists globally and
+is included in player roster synchronization.
 
-`nfm-config::Settings` describes local display/audio/navigation preferences and
-the default tick rate for menu races, separately from the launch `Config` schema.
-`menu::settings::Values` wraps that one settings value for ECS use; no second
-serialized preference model or merge layer is maintained. Every graphical
-launch loads it from `menu.toml`, and Settings edits atomically save the same
-value. Launch files never contain or override presentation preferences. An explicit
-`race.tick_hz` remains part of that configured race's shared rules; returning to
-the menu uses the saved default for subsequent races.
+`nfm-config::Settings` is the single serialized preference model. Every graphical
+launch loads it from `menu.toml`, and explicit Settings edits save it atomically.
+Launch files cannot contain presentation preferences or a player nickname.
+Simulation tick rate belongs to race setup: singleplayer track selection, P2P
+host lobby settings, or dedicated server configuration. The menu rate starts at
+120 Hz and lasts for the session; it is not a local saved preference. Rates cannot
+change during a race, and guests cannot override a host/server rate.
+
+Server room browsing shows one button per room. Selecting it opens role selection
+with Join race and Spectate. Key lookup opens the same page for private rooms.
+Join race is disabled for full/running rooms; spectating remains available.
+The directory continues updating while role selection is open, and disappeared
+public rooms show an unavailable message.
 
 Menu selections, paint and reconnect tickets stay in memory. Campaign progress
 and verified content caches are separate; caches do not become local catalog

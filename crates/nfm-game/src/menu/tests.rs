@@ -20,10 +20,7 @@ fn app_with_browser(
     initially_open: bool,
     browser: browse::Browser,
 ) -> App {
-    let preferences = nfm_config::Settings {
-        tick_hz: config.race.tick_hz,
-        ..default()
-    };
+    let preferences = nfm_config::Settings::default();
     app_with_preferences(config, initially_open, browser, preferences)
 }
 fn app_with_preferences(
@@ -1001,7 +998,19 @@ fn server_menu_browses_creates_and_joins_independent_rooms() {
         .unwrap()
         .rooms[0]
         .id;
-    action(&mut second, Action::JoinRoom(id));
+    activate(
+        &mut second,
+        navigation::Intent::Menu(Action::SelectRoom(id)),
+    );
+    assert_eq!(*second.world().resource::<Page>(), Page::RoomDetails);
+    assert!(
+        second
+            .world()
+            .resource::<network::NetworkMenu>()
+            .lobby
+            .is_none()
+    );
+    choose_room_role(&mut second, false);
     action(&mut other, Action::HostRoom);
     action(&mut other, Action::Visibility);
     action(&mut other, Action::CreateRoom);
@@ -1287,7 +1296,11 @@ fn interactive_lobbies_share_content_and_return_in_both_modes() {
                 .unwrap()
                 .rooms[0]
                 .id;
-            action(&mut guest, Action::JoinRoom(room));
+            activate(
+                &mut guest,
+                navigation::Intent::Menu(Action::SelectRoom(room)),
+            );
+            choose_room_role(&mut guest, false);
             host.world()
                 .resource::<network::NetworkMenu>()
                 .lobby
@@ -1559,15 +1572,17 @@ fn address_entry_uses_keyboard_text_and_backspace() {
 }
 
 #[test]
-fn home_identity_editor_applies_to_single_player() {
+fn settings_identity_editor_applies_to_single_player() {
     let mut app = home_app();
     wait(&mut app, ready);
+    activate(&mut app, navigation::Intent::Settings);
     activate(&mut app, navigation::Intent::Menu(Action::Nickname));
     app.world_mut()
         .resource_mut::<network::NetworkMenu>()
         .nickname = "Shark".into();
     action(&mut app, Action::Confirm);
     assert_eq!(*app.world().resource::<Page>(), Page::Home);
+    activate(&mut app, navigation::Intent::CloseSettings);
     open_mode(&mut app);
     action(&mut app, Action::Confirm);
     change_paint(&mut app);
@@ -2408,11 +2423,7 @@ fn settings_modal_preserves_preview_and_changes_only_local_preferences_and_futur
         .single(app.world())
         .unwrap();
     assert!(!app.world().entity(camera).contains::<Hdr>());
-    activate(
-        &mut app,
-        navigation::Intent::Setting(settings::Row::TickRate, true),
-    );
-    assert_eq!(app.world().resource::<Defaults>().race.tick_hz, 22);
+    assert_eq!(app.world().resource::<Defaults>().race.tick_hz, 21);
     assert_eq!(
         app.world()
             .resource::<RacePlugin>()
@@ -2420,7 +2431,7 @@ fn settings_modal_preserves_preview_and_changes_only_local_preferences_and_futur
             .selection()
             .unwrap()
             .tick_hz,
-        22
+        21
     );
     settings_key(&mut app, KeyCode::Escape);
     assert!(!app.world().resource::<settings::Panel>().open);
@@ -2432,7 +2443,7 @@ fn settings_modal_preserves_preview_and_changes_only_local_preferences_and_futur
     wait(&mut app, ready);
     start_race(&mut app);
     wait(&mut app, World::contains_resource::<Race>);
-    assert_eq!(app.world().resource::<Race>().definition.tick_hz(), 22);
+    assert_eq!(app.world().resource::<Race>().definition.tick_hz(), 21);
     return_to_menu(&mut app);
     assert_eq!(*app.world().resource::<Page>(), Page::Home);
     activate(&mut app, navigation::Intent::Settings);
@@ -2562,7 +2573,7 @@ fn private_room_keys_public_visibility_and_live_spectators() {
         .world_mut()
         .resource_mut::<network::NetworkMenu>()
         .room_key = "0".repeat(32);
-    action(&mut watcher, Action::SpectateRoomKey);
+    action(&mut watcher, Action::FindRoomKey);
     pump_apps(&mut [&mut host, &mut watcher], |a| {
         a[1].world()
             .resource::<network::NetworkMenu>()
@@ -2580,7 +2591,8 @@ fn private_room_keys_public_visibility_and_live_spectators() {
         .world_mut()
         .resource_mut::<network::NetworkMenu>()
         .room_key = key.to_ascii_uppercase();
-    action(&mut watcher, Action::SpectateRoomKey);
+    action(&mut watcher, Action::FindRoomKey);
+    choose_room_role(&mut watcher, true);
     pump_apps(&mut [&mut host, &mut watcher], |a| {
         room_view(a[1]).is_some_and(|v| v.spectators.len() == 1) && ready(a[1].world())
     });
@@ -2663,7 +2675,8 @@ fn private_room_keys_public_visibility_and_live_spectators() {
         .resource_mut::<network::NetworkMenu>()
         .room_key
         .clone_from(&key);
-    action(&mut late, Action::SpectateRoomKey);
+    action(&mut late, Action::FindRoomKey);
+    choose_room_role(&mut late, true);
     pump_apps(&mut [&mut host, &mut watcher, &mut late], |a| {
         a[2].world()
             .get_resource::<Race>()
@@ -3091,7 +3104,8 @@ fn player_row_transfers_host_controls_and_the_new_host_can_run_races() {
                 .world_mut()
                 .resource_mut::<network::NetworkMenu>()
                 .room_key = room_view(&host).unwrap().room_key.clone().unwrap();
-            action(&mut guest, Action::JoinRoomKey);
+            action(&mut guest, Action::FindRoomKey);
+            choose_room_role(&mut guest, false);
             pump_apps(&mut [&mut host, &mut guest], |a| {
                 a.iter()
                     .all(|a| room_view(a).is_some_and(|v| v.members.len() == 2) && ready(a.world()))
@@ -3223,7 +3237,8 @@ fn three_player_room(dedicated: bool) -> (App, App, App, Option<TestRoomServer>)
     a.world_mut()
         .resource_mut::<network::NetworkMenu>()
         .room_key = key.clone();
-    action(&mut a, Action::JoinRoomKey);
+    action(&mut a, Action::FindRoomKey);
+    choose_room_role(&mut a, false);
     pump_apps(&mut [&mut host, &mut a], |apps| {
         apps.iter()
             .all(|a| room_view(a).is_some_and(|v| v.members.len() == 2))
@@ -3233,7 +3248,8 @@ fn three_player_room(dedicated: bool) -> (App, App, App, Option<TestRoomServer>)
     b.world_mut()
         .resource_mut::<network::NetworkMenu>()
         .room_key = key;
-    action(&mut b, Action::JoinRoomKey);
+    action(&mut b, Action::FindRoomKey);
+    choose_room_role(&mut b, false);
     pump_apps(&mut [&mut host, &mut a, &mut b], |apps| {
         apps.iter()
             .all(|a| room_view(a).is_some_and(|v| v.members.len() == 3) && ready(a.world()))
@@ -3512,7 +3528,7 @@ mod region_tests;
 #[test]
 fn p2p_room_rate_controls_are_owned_shared_and_clear_readiness() {
     let (mut host, mut guest, _) = casual_lobby();
-    let preference = host.world().resource::<settings::Values>().tick_hz;
+    let preference = host.world().resource::<Defaults>().race.tick_hz;
     for app in [&mut host, &mut guest] {
         let mut menu = app.world_mut().resource_mut::<network::NetworkMenu>();
         let lobby = menu.lobby.as_mut().unwrap();
@@ -3551,10 +3567,7 @@ fn p2p_room_rate_controls_are_owned_shared_and_clear_readiness() {
             })
         })
     });
-    assert_eq!(
-        host.world().resource::<settings::Values>().tick_hz,
-        preference
-    );
+    assert_eq!(host.world().resource::<Defaults>().race.tick_hz, preference);
     activate(&mut host, navigation::Intent::Menu(Action::TickRate(false)));
     pump_apps(&mut [&mut host, &mut guest], |apps| {
         apps.iter()
@@ -3683,17 +3696,22 @@ fn downloaded_models_are_scoped_to_the_room_unless_locally_installed() {
 }
 
 #[test]
-fn nickname_and_controls_belong_on_home_and_controls_remain_in_pause() {
+fn nickname_belongs_in_settings_and_controls_remain_on_home_and_in_pause() {
     use navigation::{Control, Intent};
     let mut app = home_app();
+    let directory = tempfile::tempdir().unwrap();
+    let path = directory.path().join("menu.toml");
+    let (store, _) = settings::Store::open(path.clone());
+    app.insert_resource(store);
     let has = |app: &mut App, action| {
         app.world_mut()
             .query::<&Control>()
             .iter(app.world())
             .any(|c| c.intent == Intent::Menu(action))
     };
-    assert!(has(&mut app, Action::Nickname));
+    assert!(!has(&mut app, Action::Nickname));
     assert!(has(&mut app, Action::Controls));
+    activate(&mut app, Intent::Settings);
     activate(&mut app, Intent::Menu(Action::Nickname));
     app.world_mut()
         .resource_mut::<network::NetworkMenu>()
@@ -3704,6 +3722,20 @@ fn nickname_and_controls_belong_on_home_and_controls_remain_in_pause() {
         app.world().resource::<LocalPlayer>().0.nickname.as_deref(),
         Some("Driver")
     );
+    assert!(app.world().resource::<settings::Panel>().open);
+    let (_, saved) = settings::Store::open(path);
+    assert_eq!(saved.nickname.as_deref(), Some("Driver"));
+    activate(&mut app, Intent::Menu(Action::Nickname));
+    app.world_mut()
+        .resource_mut::<network::NetworkMenu>()
+        .nickname = "Unsaved".into();
+    settings_key(&mut app, KeyCode::Escape);
+    assert!(app.world().resource::<settings::Panel>().open);
+    assert_eq!(
+        app.world().resource::<LocalPlayer>().0.nickname.as_deref(),
+        Some("Driver")
+    );
+    activate(&mut app, Intent::CloseSettings);
     open_mode(&mut app);
     wait(&mut app, ready);
     action(&mut app, Action::Confirm);
@@ -3717,6 +3749,7 @@ fn nickname_and_controls_belong_on_home_and_controls_remain_in_pause() {
 fn clipboard_paste_uses_the_focused_entry_and_keeps_session_text() {
     use navigation::Intent;
     let mut app = home_app();
+    activate(&mut app, Intent::Settings);
     activate(&mut app, Intent::Menu(Action::Nickname));
     app.world_mut()
         .non_send_mut::<crate::clipboard::Clipboard>()
@@ -3810,27 +3843,31 @@ fn lobby_preview_shares_painted_grid_and_keeps_the_guest_position_at_launch() {
 }
 
 #[test]
-fn settings_page_saves_hdr_and_rate_and_restores_them_before_menu_races() {
+fn race_rate_is_session_local_and_settings_save_only_preferences() {
     use navigation::Intent;
     let directory = tempfile::tempdir().unwrap();
     let path = directory.path().join("menu.toml");
     let mut config = crate::default_game_config();
     config.race.tick_hz = 21;
-    let (store, mut preferences) = settings::Store::open(path.clone());
-    preferences.tick_hz = 21;
+    let (store, preferences) = settings::Store::open(path.clone());
     let mut app = app_with_preferences(config, true, browse::Browser::default(), preferences);
     app.insert_resource(store);
     wait(&mut app, ready);
     activate(&mut app, Intent::Settings);
     activate(&mut app, Intent::Setting(settings::Row::Hdr, true));
-    activate(&mut app, Intent::Setting(settings::Row::TickRate, true));
     activate(&mut app, Intent::Setting(settings::Row::Music, false));
     assert!(!app.world().resource::<settings::Values>().display.hdr);
+    activate(&mut app, Intent::CloseSettings);
+    open_mode(&mut app);
+    activate(&mut app, Intent::Menu(Action::TickRate(true)));
     assert_eq!(app.world().resource::<Defaults>().race.tick_hz, 22);
+    start_race(&mut app);
+    wait(&mut app, World::contains_resource::<Race>);
+    assert_eq!(app.world().resource::<Race>().definition.tick_hz(), 22);
     let text = std::fs::read_to_string(&path).unwrap();
     let saved: toml::Table = toml::from_str(&text).unwrap();
     assert_eq!(saved["display"]["hdr"].as_bool(), Some(false));
-    assert_eq!(saved["tick_hz"].as_integer(), Some(22));
+    assert!(!saved.contains_key("tick_hz"));
     drop(app);
 
     let fresh = crate::default_game_config();
@@ -3838,7 +3875,7 @@ fn settings_page_saves_hdr_and_rate_and_restores_them_before_menu_races() {
     let mut app = app_with_preferences(fresh, true, browse::Browser::default(), preferences);
     app.insert_resource(store);
     assert!(!app.world().resource::<settings::Values>().display.hdr);
-    assert_eq!(app.world().resource::<settings::Values>().tick_hz, 22);
+    assert_eq!(app.world().resource::<Defaults>().race.tick_hz, 120);
     assert_eq!(
         app.world().resource::<settings::Values>().music_volume(),
         0.55
@@ -3847,7 +3884,7 @@ fn settings_page_saves_hdr_and_rate_and_restores_them_before_menu_races() {
     wait(&mut app, ready);
     start_race(&mut app);
     wait(&mut app, World::contains_resource::<Race>);
-    assert_eq!(app.world().resource::<Race>().definition.tick_hz(), 22);
+    assert_eq!(app.world().resource::<Race>().definition.tick_hz(), 120);
 }
 
 #[test]
@@ -3857,7 +3894,7 @@ fn configured_races_use_shared_preferences_and_settings_edits_persist() {
     let path = directory.path().join("menu.toml");
     std::fs::write(
         &path,
-        "tick_hz=144\n[display]\nhdr=false\n[music]\nvolume=0.25\nmain_menu='nfm1_cars'",
+        "[display]\nhdr=false\n[music]\nvolume=0.25\nmain_menu='nfm1_cars'",
     )
     .unwrap();
     let (store, preferences) = settings::Store::open(path.clone());
@@ -3873,13 +3910,12 @@ fn configured_races_use_shared_preferences_and_settings_edits_persist() {
         0.25
     );
     return_to_menu(&mut app);
-    assert_eq!(app.world().resource::<Defaults>().race.tick_hz, 144);
+    assert_eq!(app.world().resource::<Defaults>().race.tick_hz, 21);
     activate(&mut app, Intent::Settings);
     activate(&mut app, Intent::Setting(settings::Row::Hdr, true));
     activate(&mut app, Intent::Setting(settings::Row::Effects, false));
     let (_, saved) = settings::Store::open(path);
     assert!(saved.display.hdr);
-    assert_eq!(saved.tick_hz, 144);
     assert_eq!(saved.music.main_menu, nfm_config::MenuTrack::Nfm1Cars);
     assert_eq!(saved.music.volume, 0.25);
     assert_eq!(saved.effects.volume, 0.65);
@@ -3888,5 +3924,22 @@ fn configured_races_use_shared_preferences_and_settings_edits_persist() {
     wait(&mut app, ready);
     start_race(&mut app);
     wait(&mut app, World::contains_resource::<Race>);
-    assert_eq!(app.world().resource::<Race>().definition.tick_hz(), 144);
+    assert_eq!(app.world().resource::<Race>().definition.tick_hz(), 21);
+}
+
+fn choose_room_role(app: &mut App, spectating: bool) {
+    wait(app, |world| *world.resource::<Page>() == Page::RoomDetails);
+    let id = app
+        .world()
+        .resource::<network::NetworkMenu>()
+        .selected_room
+        .unwrap();
+    activate(
+        app,
+        navigation::Intent::Menu(if spectating {
+            Action::SpectateRoom(id)
+        } else {
+            Action::JoinRoom(id)
+        }),
+    );
 }

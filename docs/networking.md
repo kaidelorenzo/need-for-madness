@@ -607,8 +607,9 @@ that planned handoff protocol.
 
 Campaign progress is saved separately from local preferences in `menu.toml`.
 Every graphical launch reads that settings file, including config launches.
-Display/audio/navigation preferences stay local; the saved tick rate is a default
-for future menu races. Explicit launch/room tick rates remain shared race rules.
+Display/audio/navigation preferences stay local. The saved nickname is shared in
+the player roster. Tick rate is configured per race/room and is never saved as a
+local preference. Dedicated rooms use the server rate.
 Menu choices, paint and reconnect credentials are session-only. Old `settings.toml`
 and `rejoin.bin` files are ignored; launch files remain read-only inputs.
 

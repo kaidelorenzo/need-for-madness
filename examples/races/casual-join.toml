@@ -4,7 +4,6 @@ mode = "join"
 host = "127.0.0.1:7000"
 
 [player]
-nickname = "Guest"
 car = "king"
 
 [player.paint]

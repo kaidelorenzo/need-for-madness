@@ -45,7 +45,7 @@ pub(crate) enum MenuSetup {
 impl Plugin for MenuPlugin {
     fn build(&self, app: &mut App) {
         let launch = app.world().resource::<crate::race::RacePlugin>();
-        let mut defaults = Defaults {
+        let defaults = Defaults {
             race: launch
                 .launch
                 .selection()
@@ -65,8 +65,7 @@ impl Plugin for MenuPlugin {
         if self.initially_open {
             app.insert_state(RacePhase::Menu);
         }
-        settings::install(app, defaults.race.tick_hz);
-        defaults.race.tick_hz = app.world().resource::<settings::Values>().tick_hz;
+        settings::install(app);
         navigation::install(app);
         app.insert_resource(library::Library::new(defaults.assets.as_deref()));
         campaign::install(app);
@@ -171,6 +170,7 @@ pub(crate) enum Page {
     Connection,
     Rooms,
     HostRoom,
+    RoomDetails,
     RoomKey,
     Tracks,
     Address,
@@ -236,8 +236,8 @@ enum Action {
     EnterRoomKey,
     CopyRoomKey,
     Rejoin,
-    JoinRoomKey,
-    SpectateRoomKey,
+    FindRoomKey,
+    SelectRoom(u64),
     JoinRoom(u64),
     SpectateRoom(u64),
     TransferHost(u64),
@@ -256,15 +256,14 @@ impl Action {
     }
     fn is_room_action(self, page: Page) -> bool {
         match self {
-            Self::HostRoom | Self::EnterRoomKey | Self::JoinRoom(_) | Self::SpectateRoom(_) => {
-                page == Page::Rooms
-            }
+            Self::HostRoom | Self::EnterRoomKey | Self::SelectRoom(_) => page == Page::Rooms,
+            Self::JoinRoom(_) | Self::SpectateRoom(_) => page == Page::RoomDetails,
             Self::CreateRoom => page == Page::HostRoom,
             Self::CopyRoomKey | Self::Bots | Self::Laps | Self::Capacity | Self::TickRate(_) => {
                 page == Page::Lobby
             }
             Self::Visibility => matches!(page, Page::HostRoom | Page::Lobby),
-            Self::JoinRoomKey | Self::SpectateRoomKey => page == Page::RoomKey,
+            Self::FindRoomKey => page == Page::RoomKey,
             _ => false,
         }
     }
@@ -307,6 +306,7 @@ fn music(
         | Page::Connection
         | Page::Rooms
         | Page::HostRoom
+        | Page::RoomDetails
         | Page::RoomKey
         | Page::Address => MenuTheme::Home,
         Page::Starting | Page::Nickname | Page::Paint | Page::Controls => return,

@@ -124,7 +124,8 @@ fn setup_room(
         .unwrap()
         .rooms[0]
         .id;
-    action(&mut guest, Action::JoinRoom(id));
+    activate(&mut guest, navigation::Intent::Menu(Action::SelectRoom(id)));
+    choose_room_role(&mut guest, false);
     regional_wait(
         services,
         &mut [&mut host, &mut guest, &mut browser],

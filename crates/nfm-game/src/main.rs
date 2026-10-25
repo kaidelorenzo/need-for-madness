@@ -23,9 +23,7 @@ fn main() -> Result<AppExit, Box<dyn std::error::Error>> {
         .transpose()?
         .unwrap_or_else(default_game_config);
     let (settings_store, settings) = menu::settings::Store::load();
-    if no_config {
-        config.race.tick_hz = settings.tick_hz;
-    }
+    config.player.nickname.clone_from(&settings.nickname);
     let show_menu = no_config || config.client.connect.is_some();
     let nfm_config::GameConfig {
         launch,

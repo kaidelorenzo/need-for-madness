@@ -141,7 +141,7 @@ fn defaults_and_repository_examples_load() {
     let defaults = Config::parse("").unwrap();
     assert_eq!(defaults.race, RaceOptions::default());
     assert_eq!(defaults.race.tick_hz, 120);
-    assert_eq!(Settings::default().tick_hz, 120);
+    assert_eq!(Settings::default().nickname, None);
     assert_eq!(defaults.server.bind, "0.0.0.0:3456".parse().unwrap());
     assert!(defaults.server.http_bind.is_none());
     let local = Config::parse("[server]\nbind = '127.0.0.1:3456'").unwrap();
@@ -454,7 +454,8 @@ fn normalized_launch_modes_own_only_the_settings_they_choose() {
 #[test]
 fn local_player_choices_apply_offline_and_remain_available_to_joiners() {
     use nfm_sim::race::PlayerId;
-    let player = "[player]\nnickname='Road Runner'\ncar='king'\n[player.paint]\nprimary=[20, 80, 240]\nsecondary=[240, 40, 20]\n";
+    let player =
+        "[player]\ncar='king'\n[player.paint]\nprimary=[20, 80, 240]\nsecondary=[240, 40, 20]\n";
     let config = Config::parse_client(&format!("[race]\nbots=1\n{player}"))
         .unwrap()
         .into_game()
@@ -466,7 +467,7 @@ fn local_player_choices_apply_offline_and_remain_available_to_joiners() {
         .load(nfm_sim::roster::PlayerCount::new(1).unwrap())
         .unwrap();
     assert_eq!(race.cars, ["king", "2000tornados"]);
-    assert_eq!(definition.name(PlayerId(0)), "Road Runner");
+    assert_eq!(definition.name(PlayerId(0)), "Player 1");
     assert_eq!(definition.name(PlayerId(1)), "Bot 1");
     assert_eq!(definition.paint(PlayerId(0)).primary, Some([20, 80, 240]));
     assert_eq!(definition.paint(PlayerId(1)).primary, None);
@@ -474,10 +475,11 @@ fn local_player_choices_apply_offline_and_remain_available_to_joiners() {
         .unwrap()
         .into_game()
         .unwrap();
-    assert_eq!(joined.player.nickname.as_deref(), Some("Road Runner"));
+    assert_eq!(joined.player.nickname, None);
     assert_eq!(joined.player.car.as_deref(), Some("king"));
     assert!(joined.launch.selection().is_none());
     for invalid in [
+        "nickname='Road Runner'",
         "nickname=''",
         "nickname=' leading'",
         "nickname='abcdefghijklmnopqrstuvwxyz'",
@@ -658,4 +660,22 @@ fn launch_files_reject_preferences_and_settings_files_reject_race_data() {
     ] {
         assert!(Settings::parse(source).is_err(), "{source}");
     }
+}
+
+#[test]
+fn nickname_is_a_local_preference_and_tick_rate_is_only_a_race_rule() {
+    let settings = Settings::parse("nickname='Road Runner'").unwrap();
+    assert_eq!(settings.nickname.as_deref(), Some("Road Runner"));
+    assert!(Settings::parse("tick_hz=120").is_err());
+    for name in ["", " leading", "abcdefghijklmnopqrstuvwxyz"] {
+        assert!(Settings::parse(&format!("nickname='{name}'")).is_err());
+    }
+    assert!(Config::parse_client("[player]\nnickname='Road Runner'").is_err());
+    assert_eq!(
+        Config::parse_client("[race]\ntick_hz=144")
+            .unwrap()
+            .race
+            .tick_hz,
+        144
+    );
 }

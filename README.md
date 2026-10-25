@@ -23,7 +23,7 @@ Copy a preset from [examples/races](examples/races/) to a
 personal location, edit it, and pass its path to override settings. An explicit
 missing or invalid file is an error; it does not silently fall back to defaults.
 Both binaries accept the same file format: `[race]` contains simulation settings,
-`[player]` chooses your nickname, car and paint, `[client]` selects offline play
+`[player]` chooses your car and paint, `[client]` selects offline play
 or an online connection, and `[server]` configures
 the authority. In server-authoritative play, the room creator chooses the race and the server
 validates and runs it; in casual P2P, the host player chooses it. Joining players receive the settings
@@ -61,12 +61,14 @@ Category buttons switch NFM1, NFM2 and Custom tracks,
 or NFM and Custom cars. Car selection shows six labeled rating bars. The last
 track, car, paint and category choices are remembered only within the current session.
 
+Selecting a server room opens Join race / Spectate choices; full or running rooms
+remain available to spectators. Entering a private room key opens the same choices.
 Menu actions use buttons, with text fields for addresses and nicknames. Arrows,
 D-pad or left stick move focus; Enter,
 Space or the bottom face button activates; mouse clicks also work. Escape or
 the right face button activates the current Back, Cancel or Leave button;
 Escape quits from the main menu. Lobby buttons change bots, laps, capacity,
-readiness, car, paint and nickname. P2P owners can adjust the room simulation
+readiness, car and paint. Nickname editing lives in Settings. P2P owners can adjust the room simulation
 rate with the Simulation +/- buttons (20–240 Hz); every change clears readiness.
 The shared rate is displayed to all room members. Capacity defaults to seven.
 The host starts once at least two humans are ready. Track, rules and membership changes clear
@@ -102,14 +104,15 @@ HDR here controls the rendering pipeline, rather than the monitor's HDR mode.
 
 Local preferences live in the per-user `menu.toml` settings file, beside
 `progress.toml`. Every launch loads it, including config-file launches. Settings
-page edits save display/audio preferences and the default menu tick rate atomically;
+page edits save nickname and display/audio preferences atomically;
 F11 also saves fullscreen changes. Advanced preferences such as window size,
 initial camera/navigation modes and menu songs can be edited in that same file.
 See [Settings](docs/settings.md) for the format and locations.
 
 Launch configs describe races, players, content and connections; they cannot
 contain display, audio or navigation preferences. An explicit `race.tick_hz` is a
-rule for that configured race, separate from the saved default for menu races.
+rule for that configured race. Singleplayer track selection and P2P lobby setup
+offer session-only tick-rate controls.
 Supplied launch files are never rewritten. Campaign progress remains separate;
 menu selections, paint and reconnect tickets remain session-only. Old
 `settings.toml` and `rejoin.bin` files are ignored. Downloaded custom content
@@ -204,7 +207,7 @@ size policy without advancing physics. Car assets are prefetched while browsing.
 
 Single-player menu races use one human and six randomly selected, distinct AI
 cars with their original colors. The no-config menu defaults to 120 Hz until
-changed in Settings. Config-file launches use their explicit `race.tick_hz`.
+changed on track selection. Config-file launches use their explicit `race.tick_hz`.
 Menu races use a random mix of advanced racers and aggressive wasters when
 `race.ai` is omitted.
 With two or more bots, both roles are present. Explicit profiles still override
@@ -299,7 +302,6 @@ P2P all use the same choices):
 
 ```toml
 [player]
-nickname = "Road Runner"
 car = "king"
 
 [player.paint]
@@ -307,6 +309,7 @@ primary = [40, 100, 240]
 secondary = [240, 80, 40]
 ```
 
+Set the nickname in Settings or the top-level `nickname` field of `menu.toml`.
 Nicknames are 1–24 characters, without surrounding whitespace or control
 characters. Missing nicknames become “Player N”; bots get distinct “Bot N” names.
 Duplicate nicknames receive stable player-number suffixes in the HUD. Car keys

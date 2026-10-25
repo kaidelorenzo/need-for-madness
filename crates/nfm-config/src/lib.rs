@@ -26,8 +26,27 @@ pub enum Error {
 pub struct Config {
     pub race: RaceOptions,
     pub client: Client,
+    #[serde(deserialize_with = "launch_player")]
     pub player: nfm_sim::player::PlayerSelection,
     pub server: Server,
+}
+
+// Launch files own car/paint choices; nickname belongs to local Settings.
+fn launch_player<'de, D: serde::Deserializer<'de>>(
+    deserializer: D,
+) -> Result<nfm_sim::player::PlayerSelection, D::Error> {
+    #[derive(Default, Deserialize)]
+    #[serde(default, deny_unknown_fields)]
+    struct Selection {
+        car: Option<String>,
+        paint: Option<nfm_sim::definition::CarPaint>,
+    }
+    let selection = Selection::deserialize(deserializer)?;
+    Ok(nfm_sim::player::PlayerSelection {
+        car: selection.car,
+        paint: selection.paint,
+        nickname: None,
+    })
 }
 
 #[derive(Debug, Default, Deserialize)]

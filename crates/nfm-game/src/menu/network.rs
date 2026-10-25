@@ -90,6 +90,8 @@ pub(super) struct NetworkMenu {
     pub address: String,
     pub listed: bool,
     pub room_key: String,
+    pub selected_room: Option<u64>,
+    pub private_room: Option<nfm_net::rooms::Room>,
     pub nickname: String,
     pub modal_parent: Page,
     pub error: Option<String>,
@@ -191,6 +193,14 @@ impl NetworkMenu {
         self.directory = Some(nfm_net::rooms::Client::connect(self.join_address()?)?);
         Ok(())
     }
+    pub fn room(&self, id: u64) -> Option<&nfm_net::rooms::Room> {
+        self.directory
+            .as_ref()?
+            .rooms
+            .iter()
+            .find(|room| room.id == id)
+            .or_else(|| self.private_room.as_ref().filter(|room| room.id == id))
+    }
     pub fn join_room(
         &mut self,
         id: u64,
@@ -199,13 +209,7 @@ impl NetworkMenu {
         library: &super::library::Library,
         spectating: bool,
     ) -> Result<(), Box<dyn std::error::Error>> {
-        let directory = self.directory.as_ref().ok_or("not connected to server")?;
-        let room = directory
-            .rooms
-            .iter()
-            .find(|r| r.id == id)
-            .ok_or("room no longer exists")?
-            .clone();
+        let room = self.room(id).ok_or("room no longer exists")?.clone();
         self.join_invitation(room, selection, player, library, spectating)
     }
     pub fn join_invitation(
@@ -613,6 +617,31 @@ impl NetworkMenu {
             }
         }
     }
+    fn poll_invitation(
+        &mut self,
+        page: &mut Page,
+        selection: Selection,
+        player: &PlayerSelection,
+        library: &super::library::Library,
+    ) {
+        let invitation = self
+            .directory
+            .as_mut()
+            .and_then(nfm_net::rooms::Client::take_invitation);
+        let Some((room, spectating)) = invitation else {
+            return;
+        };
+        if *page == Page::RoomKey {
+            self.selected_room = Some(room.id);
+            self.private_room = Some(room);
+            *page = Page::RoomDetails;
+        } else if *page == Page::HostRoom {
+            match self.join_invitation(room, selection, player, library, spectating) {
+                Ok(()) => *page = Page::Lobby,
+                Err(error) => self.error = Some(error.to_string()),
+            }
+        }
+    }
     fn poll_loading_spectator(&mut self, page: &mut Page) {
         // A watcher may still be loading when the players return to the lobby.
         // Keep polling the reliable channel throughout that transition.
@@ -674,16 +703,7 @@ pub(super) fn poll(
 ) {
     let (status, scene, player, defaults) = preview;
     network.poll_directory();
-    let created = network
-        .directory
-        .as_mut()
-        .and_then(nfm_net::rooms::Client::take_invitation);
-    if let Some((room, spectating)) = created {
-        match network.join_invitation(room, *selection, &player.0, &library, spectating) {
-            Ok(()) => *page = Page::Lobby,
-            Err(error) => network.error = Some(error.to_string()),
-        }
-    }
+    network.poll_invitation(&mut page, *selection, &player.0, &library);
     network.poll_loading_spectator(&mut page);
     if network.launch.is_some() {
         if !network.installed {

@@ -9,7 +9,6 @@ connect = "127.0.0.1:3456"
 # assets = "/path/to/local/content"
 
 [player]
-nickname = "Driver"
 car = "king"
 
 [player.paint]

@@ -492,13 +492,13 @@ mod tests {
     fn offline_player_custom_car_loads_under_the_local_asset_root() {
         let root = Path::new(env!("CARGO_MANIFEST_DIR")).join("../../assets");
         let source = format!(
-            "[race]\nstage='practice'\nassets='{}'\n[player]\nnickname='Custom Driver'\ncar='cars/simple.rad'",
+            "[race]\nstage='practice'\nassets='{}'\n[player]\ncar='cars/simple.rad'",
             root.display()
         );
-        let config = nfm_config::Config::parse_client(&source)
-            .unwrap()
-            .into_game()
-            .unwrap();
+        let mut config = nfm_config::Config::parse_client(&source).unwrap();
+        let settings = nfm_config::Settings::parse("nickname='Custom Driver'").unwrap();
+        config.player.nickname = settings.nickname;
+        let config = config.into_game().unwrap();
         let LaunchMode::Offline { mut race } = config.launch else {
             panic!("offline selection");
         };

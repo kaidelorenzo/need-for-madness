@@ -7,6 +7,10 @@ type Result<T> = std::result::Result<T, Box<dyn std::error::Error>>;
 #[derive(SystemParam)]
 pub(super) struct Control<'w> {
     launch: ResMut<'w, RacePlugin>,
+    defaults: ResMut<'w, super::Defaults>,
+    settings_panel: ResMut<'w, super::settings::Panel>,
+    preferences: ResMut<'w, super::settings::Values>,
+    settings_store: ResMut<'w, super::settings::Store>,
     player: ResMut<'w, LocalPlayer>,
     phase: ResMut<'w, NextState<RacePhase>>,
     plan: Option<Res<'w, LaunchPlan>>,
@@ -20,6 +24,24 @@ pub(super) struct Control<'w> {
     clipboard: NonSendMut<'w, crate::clipboard::Clipboard>,
 }
 impl Control<'_> {
+    fn edit_nickname(&mut self, page: &mut Page) {
+        self.settings_panel.open = false;
+        self.network.nickname = self.player.0.nickname.clone().unwrap_or_default();
+        self.network.modal_parent = *page;
+        *page = Page::Nickname;
+    }
+    fn set_rate(&mut self, next: bool) {
+        let rate = self
+            .defaults
+            .race
+            .tick_hz
+            .saturating_add_signed(if next { 1 } else { -1 })
+            .clamp(20, 240);
+        self.defaults.race.tick_hz = rate;
+        if let nfm_config::LaunchMode::Offline { race } = &mut self.launch.launch {
+            race.tick_hz = rate;
+        }
+    }
     fn rejoin(&mut self, page: &mut Page, selection: &mut Selection) -> Result<()> {
         let saved = self.last_lobby.target.as_ref().ok_or("no previous lobby")?;
         let lobby = nfm_net::lobby::Lobby::rejoin(&saved.ticket)?;
@@ -192,12 +214,16 @@ impl Control<'_> {
                     Page::Connection
                 }
             }
-            Page::HostRoom | Page::RoomKey => Page::Rooms,
+            Page::HostRoom | Page::RoomKey | Page::RoomDetails => Page::Rooms,
             Page::Rooms => {
                 self.network.directory = None;
                 Page::Address
             }
-            Page::Nickname | Page::Controls => self.network.modal_parent,
+            Page::Nickname => {
+                self.settings_panel.show();
+                self.network.modal_parent
+            }
+            Page::Controls => self.network.modal_parent,
             Page::Tracks => Page::Singleplayer,
             Page::Singleplayer | Page::Multiplayer => Page::Home,
             Page::Connection => Page::Multiplayer,
@@ -250,7 +276,7 @@ impl Control<'_> {
                 self.open_lobby(selection)?;
                 *page = Page::Lobby;
             }
-            Page::RoomKey => self.room(Action::JoinRoomKey, page, *selection)?,
+            Page::RoomKey => self.room(Action::FindRoomKey, page, *selection)?,
             Page::Rooms if self.network.directory.is_none() => self.network.browse_server()?,
             Page::Tracks
                 if preview_ready
@@ -373,17 +399,23 @@ impl Control<'_> {
                 self.clipboard.set_text(key)?;
             }
             Action::EnterRoomKey => {
+                self.network.private_room = None;
                 self.network.room_key.clear();
                 self.network.error = None;
                 *page = Page::RoomKey;
             }
-            Action::JoinRoomKey | Action::SpectateRoomKey => {
+            Action::FindRoomKey => {
                 let key = self.network.room_key.clone();
                 self.network
                     .directory
                     .as_mut()
                     .ok_or("not connected to server")?
-                    .find(&key, action == Action::SpectateRoomKey)?;
+                    .find(&key, false)?;
+            }
+            Action::SelectRoom(id) => {
+                self.network.private_room = None;
+                self.network.selected_room = Some(id);
+                *page = Page::RoomDetails;
             }
             Action::JoinRoom(id) | Action::SpectateRoom(id) => {
                 self.network.join_room(
@@ -445,8 +477,13 @@ impl Control<'_> {
             return Err("Nickname must be at most 24 characters".into());
         }
         self.player.0.nickname = (!nickname.is_empty()).then(|| nickname.to_owned());
+        self.preferences
+            .nickname
+            .clone_from(&self.player.0.nickname);
+        self.settings_store.save(&self.preferences);
         self.network
             .select(selection, &self.player.0, false, &self.library)?;
+        self.settings_panel.show();
         *page = self.network.modal_parent;
         Ok(())
     }
@@ -558,12 +595,7 @@ pub(super) fn apply(
                     control.network.modal_parent = *page;
                     *page = Page::Controls;
                 }
-                Action::Nickname if *page == Page::Home => {
-                    control.network.nickname =
-                        control.player.0.nickname.clone().unwrap_or_default();
-                    control.network.modal_parent = *page;
-                    *page = Page::Nickname;
-                }
+                Action::Nickname if control.settings_panel.open => control.edit_nickname(&mut page),
                 action if action.is_paint_action(*page) => {
                     control.paint_action(action, &mut page, &mut selection, scene.as_deref())?;
                 }
@@ -573,6 +605,11 @@ pub(super) fn apply(
                 Action::TransferHost(target) if *page == Page::Lobby => {
                     let defaults = control.race_defaults()?;
                     control.network.transfer_host(target, &defaults)?;
+                }
+                Action::TickRate(next)
+                    if *page == Page::Tracks && control.network.choice.single_player() =>
+                {
+                    control.set_rate(next);
                 }
                 Action::Ready if *page == Page::Cars => control.toggle_ready(&selection)?,
                 Action::ResetProgress if matches!(*page, Page::Tracks | Page::Cars) => {
