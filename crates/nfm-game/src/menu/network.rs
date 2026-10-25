@@ -88,8 +88,8 @@ impl Choice {
 pub(super) struct NetworkMenu {
     pub choice: Choice,
     pub address: String,
-    resolving: Option<PendingAddress>,
-    resolved: Option<(String, Choice, SocketAddr)>,
+    connecting: Option<PendingConnection>,
+    connected: Option<(String, Choice, nfm_runtime::TcpStream)>,
     pub listed: bool,
     pub room_key: String,
     pub selected_room: Option<u64>,
@@ -106,10 +106,10 @@ pub(super) struct NetworkMenu {
     cached_generation: Option<(u64, u64)>,
     cache: Option<cache::Pending>,
 }
-struct PendingAddress {
+struct PendingConnection {
     input: String,
     choice: Choice,
-    lookup: nfm_net::address::Resolution,
+    attempt: nfm_net::address::Connecting,
 }
 /// The reliable lobby channel outlives individual gameplay sessions.
 #[derive(Resource)]
@@ -190,66 +190,74 @@ impl NetworkMenu {
         matches!(
             self.choice,
             Choice::Server | Choice::JoinCasual | Choice::SpectateCasual
-        ) && self.resolving.is_none()
+        ) && self.connecting.is_none()
             && self.endpoint().is_ok()
     }
-    pub fn resolving(&self) -> bool {
-        self.resolving.is_some()
+    pub fn connecting(&self) -> bool {
+        self.connecting.is_some()
     }
-    pub fn cancel_resolution(&mut self) {
-        self.resolving = None;
-        self.resolved = None;
+    pub fn cancel_connection(&mut self) {
+        self.connecting = None;
+        self.connected = None;
     }
     pub fn join_address(&self) -> nfm_net::Result<SocketAddr> {
         if let nfm_net::address::Address::Socket(address) = self.endpoint()? {
             return Ok(address);
         }
-        self.resolved_address()
-            .ok_or(nfm_net::Error::Setup("hostname has not been resolved"))
+        self.connected_address()
+            .ok_or(nfm_net::Error::Setup("hostname has not been connected"))
     }
-    pub fn resolved_address(&self) -> Option<SocketAddr> {
-        self.resolved
+    pub fn connected_address(&self) -> Option<SocketAddr> {
+        self.connected
             .as_ref()
             .filter(|(input, choice, _)| input == &self.address && *choice == self.choice)
-            .map(|(_, _, address)| *address)
+            .and_then(|(_, _, stream)| stream.peer_addr().ok())
     }
     /// Return true once the entered endpoint is ready for connection.
-    pub fn prepare_address(&mut self) -> nfm_net::Result<bool> {
+    pub fn prepare_connection(&mut self) -> nfm_net::Result<bool> {
         if self.join_address().is_ok() {
             return Ok(true);
         }
-        if self.resolving.is_none() {
-            self.resolving = Some(PendingAddress {
+        if self.connecting.is_none() {
+            self.connecting = Some(PendingConnection {
                 input: self.address.clone(),
                 choice: self.choice,
-                lookup: self.endpoint()?.resolve()?,
+                attempt: self.endpoint()?.connect()?,
             });
         }
         Ok(false)
     }
-    fn poll_address(&mut self, page: Page, actions: &mut MessageWriter<Action>) {
-        let Some(pending) = self.resolving.as_mut() else {
+    fn poll_connection(&mut self, page: Page, actions: &mut MessageWriter<Action>) {
+        let Some(pending) = self.connecting.as_mut() else {
             return;
         };
         if page != Page::Address || pending.input != self.address || pending.choice != self.choice {
-            self.cancel_resolution();
+            self.cancel_connection();
             return;
         }
-        let Some(result) = pending.lookup.poll() else {
+        let Some(result) = pending.attempt.poll() else {
             return;
         };
-        let pending = self.resolving.take().unwrap();
+        let pending = self.connecting.take().unwrap();
         match result {
-            Ok(address) => {
-                self.resolved = Some((pending.input, pending.choice, address));
-                actions.write(Action::AddressReady);
+            Ok(stream) => {
+                self.connected = Some((pending.input, pending.choice, stream));
+                actions.write(Action::Connected);
             }
-            Err(error) => self.error = Some(format!("Cannot resolve address: {error}")),
+            Err(error) => self.error = Some(format!("Cannot connect: {error}")),
         }
     }
 
+    fn take_connection(&mut self) -> Option<nfm_runtime::TcpStream> {
+        self.connected_address()?;
+        self.connected.take().map(|(_, _, stream)| stream)
+    }
     pub fn browse_server(&mut self) -> Result<(), Box<dyn std::error::Error>> {
-        self.directory = Some(nfm_net::rooms::Client::connect(self.join_address()?)?);
+        self.directory = Some(if let Some(stream) = self.take_connection() {
+            nfm_net::rooms::Client::from_stream(stream)?
+        } else {
+            nfm_net::rooms::Client::connect(self.join_address()?)?
+        });
         Ok(())
     }
     pub fn room(&self, id: u64) -> Option<&nfm_net::rooms::Room> {
@@ -382,6 +390,8 @@ impl NetworkMenu {
                 },
                 player,
             )?
+        } else if let Some(stream) = self.take_connection() {
+            Lobby::from_stream(stream, player, self.choice == Choice::SpectateCasual)?
         } else if self.choice == Choice::SpectateCasual {
             Lobby::spectate(self.join_address()?, player)?
         } else {
@@ -761,7 +771,7 @@ pub(super) fn poll(
     mut library: ResMut<super::library::Library>,
 ) {
     let (status, scene, player, defaults) = preview;
-    network.poll_address(*page, &mut actions);
+    network.poll_connection(*page, &mut actions);
     network.poll_directory();
     network.poll_invitation(&mut page, *selection, &player.0, &library);
     network.poll_loading_spectator(&mut page);

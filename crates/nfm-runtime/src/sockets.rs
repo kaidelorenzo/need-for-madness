@@ -17,6 +17,11 @@ impl TcpStream {
     pub fn local_addr(&self) -> io::Result<SocketAddr> {
         self.socket.local_addr()
     }
+    /// # Errors
+    /// Reports failure to inspect the connected remote endpoint.
+    pub fn peer_addr(&self) -> io::Result<SocketAddr> {
+        self.socket.peer_addr()
+    }
 }
 impl Read for TcpStream {
     fn read(&mut self, bytes: &mut [u8]) -> io::Result<usize> {
@@ -174,6 +179,22 @@ pub async fn connect(address: SocketAddr, retry: bool) -> io::Result<TcpStream> 
     .await
 }
 
+/// Let Tokio resolve the hostname and try the returned addresses in order.
+/// # Errors
+/// Reports resolution/connection errors or expiration of the overall deadline.
+pub async fn connect_host(host: String, port: u16) -> io::Result<TcpStream> {
+    dial((host.as_str(), port)).await
+}
+async fn dial(address: impl tokio::net::ToSocketAddrs) -> io::Result<TcpStream> {
+    let socket = tokio::time::timeout(
+        std::time::Duration::from_secs(10),
+        tokio::net::TcpStream::connect(address),
+    )
+    .await
+    .map_err(|_| io::Error::new(io::ErrorKind::TimedOut, "connection timed out"))??;
+    adapt_stream(socket)
+}
+
 impl Ready for TcpListener {
     fn poll_ready(&mut self, cx: &mut Context<'_>) -> Poll<()> {
         let _guard = self.runtime.enter();
@@ -188,5 +209,27 @@ impl Ready for TcpListener {
                 Poll::Ready(())
             }
         }
+    }
+}
+
+#[cfg(test)]
+mod dial_tests {
+    use super::*;
+    #[test]
+    fn tokio_tries_the_next_address_when_the_first_connection_fails() {
+        super::super::block_on(async {
+            let listener = TcpListener::bind("127.0.0.1:0").unwrap();
+            let unavailable = tokio::net::TcpSocket::new_v6().unwrap();
+            unavailable.bind("[::1]:0".parse().unwrap()).unwrap();
+            let first = unavailable.local_addr().unwrap();
+            let connected = dial(&[first, listener.local_addr().unwrap()][..])
+                .await
+                .unwrap();
+            assert_eq!(
+                connected.peer_addr().unwrap(),
+                listener.local_addr().unwrap()
+            );
+        })
+        .unwrap();
     }
 }

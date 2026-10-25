@@ -382,7 +382,7 @@ impl Lobby {
         local: u64,
         key: String,
     ) -> Result<Self> {
-        Self::join_inner(host, selection, local, false, Some(key))
+        Self::join_inner(host, selection, local, false, Some(key), None)
     }
     /// # Errors
     /// Reports unavailable endpoints or invalid selections.
@@ -392,18 +392,49 @@ impl Lobby {
         local: u64,
         key: String,
     ) -> Result<Self> {
-        Self::join_inner(host, selection, local, true, Some(key))
+        Self::join_inner(host, selection, local, true, Some(key), None)
     }
     /// # Errors
     /// Reports invalid choices, endpoint or connection worker creation failures.
     pub fn join(host: SocketAddr, selection: PlayerSelection) -> Result<Self> {
-        Self::join_inner(host, selection, crate::identity::new_nonce()?, false, None)
+        Self::join_inner(
+            host,
+            selection,
+            crate::identity::new_nonce()?,
+            false,
+            None,
+            None,
+        )
     }
     /// Watch a casual host without joining its rollback roster.
     /// # Errors
     /// Reports invalid addresses or unavailable setup endpoints.
     pub fn spectate(host: SocketAddr, selection: PlayerSelection) -> Result<Self> {
-        Self::join_inner(host, selection, crate::identity::new_nonce()?, true, None)
+        Self::join_inner(
+            host,
+            selection,
+            crate::identity::new_nonce()?,
+            true,
+            None,
+            None,
+        )
+    }
+    /// Join or spectate over an already connected control channel.
+    /// # Errors
+    /// Reports invalid selections or endpoint/socket failures.
+    pub fn from_stream(
+        stream: nfm_runtime::TcpStream,
+        selection: PlayerSelection,
+        spectating: bool,
+    ) -> Result<Self> {
+        Self::join_inner(
+            stream.peer_addr()?,
+            selection,
+            crate::identity::new_nonce()?,
+            spectating,
+            None,
+            Some(stream),
+        )
     }
     /// Restore a previously issued lobby identity. Driving resumes only before a race.
     /// # Errors
@@ -415,6 +446,7 @@ impl Lobby {
             ticket.local,
             ticket.spectating,
             ticket.key.clone(),
+            None,
         )?;
         if let Role::Guest(guest) = &mut lobby.role {
             guest.identity = guest::Identity::Rejoin(ticket.credential.clone());
@@ -453,6 +485,7 @@ impl Lobby {
         local: u64,
         spectating: bool,
         key: Option<String>,
+        mut stream: Option<nfm_runtime::TcpStream>,
     ) -> Result<Self> {
         if !crate::config::reachable(host) {
             return Err(Error::Setup("invalid lobby address"));
@@ -472,6 +505,7 @@ impl Lobby {
                     selection.clone(),
                     spectating,
                     key.clone(),
+                    &mut stream,
                 )?)),
                 local,
                 host,

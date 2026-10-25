@@ -96,7 +96,7 @@ fn update(
         }
         let value = text.value().to_string();
         if value != network.address {
-            network.cancel_resolution();
+            network.cancel_connection();
             network.address.clone_from(&value);
             field.0 = value;
             network.error = None;

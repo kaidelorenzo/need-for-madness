@@ -5,7 +5,7 @@ mod sockets;
 pub use futures::future::RemoteHandle as Task;
 #[cfg(feature = "http")]
 pub use http::{Health, serve_http};
-pub use sockets::{TcpListener, TcpStream, UdpSocket, connect, stream};
+pub use sockets::{TcpListener, TcpStream, UdpSocket, connect, connect_host, stream};
 use std::{future::Future, io, sync::OnceLock, time::Duration};
 fn runtime() -> io::Result<&'static tokio::runtime::Runtime> {
     static RUNTIME: OnceLock<io::Result<tokio::runtime::Runtime>> = OnceLock::new();
@@ -35,20 +35,6 @@ pub fn spawn<T: Send + 'static>(
 pub fn block_on<T>(future: impl Future<Output = T>) -> io::Result<T> {
     Ok(runtime()?.block_on(future))
 }
-/// Resolve a hostname without blocking the caller's thread.
-/// # Errors
-/// Reports lookup failures through the operating system resolver.
-pub async fn resolve(host: String, port: u16) -> io::Result<Vec<std::net::SocketAddr>> {
-    let _ = runtime()?;
-    let addresses = tokio::time::timeout(
-        Duration::from_secs(10),
-        tokio::net::lookup_host((host.as_str(), port)),
-    )
-    .await
-    .map_err(|_| io::Error::new(io::ErrorKind::TimedOut, "hostname lookup timed out"))??;
-    Ok(addresses.collect())
-}
-
 /// Timer construction is confined to the runtime adapter.
 /// # Panics
 /// Panics if executor creation fails. Applications first use `block_on` or a

@@ -386,8 +386,8 @@ fn lobby_text(
 }
 fn address_hint(network: &super::network::NetworkMenu, prompts: crate::input::Prompts) -> String {
     network.error.clone().unwrap_or_else(|| {
-        let message = if network.resolving() {
-            "Resolving hostname..."
+        let message = if network.connecting() {
+            "Connecting..."
         } else if network.address.trim().is_empty() {
             "Enter a hostname or IP address to enable Connect"
         } else if !network.can_join() {

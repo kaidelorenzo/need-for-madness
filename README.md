@@ -65,8 +65,8 @@ Selecting a server room opens Join race / Spectate choices; full or running room
 remain available to spectators. Entering a private room key opens the same choices.
 Address entry accepts hostnames, IPv4 and IPv6: `race.example.org`,
 `192.168.1.10:3456`, `::1`, or `[::1]:3456`. Omitted ports default to 3456
-for dedicated servers and 7000 for P2P. Hostname lookup runs after Connect without
-blocking the menu; editing the address or going Back cancels the lookup.
+for dedicated servers and 7000 for P2P. Tokio resolves hostnames and tries their addresses after Connect without blocking
+the menu; editing the address or going Back cancels the connection attempt.
 The native address text field supports mouse selection, Left/Right, Home/End,
 word navigation, Shift-selection, Delete/Backspace, and standard system
 copy/cut/paste shortcuts (Ctrl on Windows/Linux, Cmd on macOS).

@@ -123,7 +123,7 @@ fn native_address_editing_keeps_the_cursor_selection_and_system_clipboard() {
 }
 
 #[test]
-fn server_hostname_resolves_after_connect_and_can_be_cancelled() {
+fn server_hostname_connects_asynchronously_and_can_be_cancelled() {
     let server = TestRoomServer::new();
     let mut app = address_app(network::Choice::Server);
     app.world_mut()
@@ -131,7 +131,7 @@ fn server_hostname_resolves_after_connect_and_can_be_cancelled() {
         .address = format!("localhost:{}", server.address.port());
     action(&mut app, Action::Confirm);
     assert_eq!(*app.world().resource::<Page>(), Page::Address);
-    assert!(app.world().resource::<network::NetworkMenu>().resolving());
+    assert!(app.world().resource::<network::NetworkMenu>().connecting());
     wait(&mut app, |w| {
         w.resource::<network::NetworkMenu>()
             .directory
@@ -148,7 +148,7 @@ fn server_hostname_resolves_after_connect_and_can_be_cancelled() {
     for _ in 0..5 {
         app.update();
     }
-    assert!(!app.world().resource::<network::NetworkMenu>().resolving());
+    assert!(!app.world().resource::<network::NetworkMenu>().connecting());
     assert!(
         app.world()
             .resource::<network::NetworkMenu>()
@@ -156,7 +156,7 @@ fn server_hostname_resolves_after_connect_and_can_be_cancelled() {
             .is_none()
     );
     assert_eq!(*app.world().resource::<Page>(), Page::Multiplayer);
-    action(&mut app, Action::AddressReady);
+    action(&mut app, Action::Connected);
     assert_eq!(*app.world().resource::<Page>(), Page::Multiplayer);
 }
 

@@ -217,7 +217,7 @@ enum Action {
     PreviousCategory,
     NextCategory,
     Confirm,
-    AddressReady,
+    Connected,
     Back,
     Launch,
     Ready,

@@ -237,6 +237,18 @@ impl Client {
         if !crate::config::reachable(address) {
             return Err(Error::Setup("invalid server address"));
         }
+        Self::new(address, Some(Wire::connect(address)?), None)
+    }
+    /// # Errors
+    /// Reports endpoint inspection or identity allocation failure.
+    pub fn from_stream(stream: nfm_runtime::TcpStream) -> Result<Self> {
+        Self::new(stream.peer_addr()?, None, Some(Wire::new(stream)))
+    }
+    fn new(
+        address: SocketAddr,
+        connecting: Option<nfm_runtime::Task<Result<Wire>>>,
+        wire: Option<Wire>,
+    ) -> Result<Self> {
         Ok(Self {
             advertised: None,
             redirect: None,
@@ -246,8 +258,8 @@ impl Client {
             nonce: crate::identity::new_nonce()?,
             rooms: Vec::new(),
             error: None,
-            connecting: Some(Wire::connect(address)?),
-            wire: None,
+            connecting,
+            wire,
             invitation: None,
             pending: false,
             heard: Instant::now(),

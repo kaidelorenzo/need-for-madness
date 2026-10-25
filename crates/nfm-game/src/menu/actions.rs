@@ -195,7 +195,7 @@ impl Control<'_> {
             Page::Cars => self.car_parent(),
             Page::Paint => Page::Cars,
             Page::Address => {
-                self.network.cancel_resolution();
+                self.network.cancel_connection();
                 self.network.address.clear();
                 self.network.error = None;
                 if self.network.choice == network::Choice::Server {
@@ -273,7 +273,7 @@ impl Control<'_> {
                 }
             }
             Page::Address if self.network.can_join() => {
-                if self.network.prepare_address()? {
+                if self.network.prepare_connection()? {
                     if self.network.choice == network::Choice::Server {
                         self.network.browse_server()?;
                         *page = Page::Rooms;
@@ -591,8 +591,8 @@ pub(super) fn apply(
                 Action::Confirm => {
                     control.confirm(&mut page, &mut selection, preview_ready, &mut commands)?;
                 }
-                Action::AddressReady
-                    if *page == Page::Address && control.network.resolved_address().is_some() =>
+                Action::Connected
+                    if *page == Page::Address && control.network.connected_address().is_some() =>
                 {
                     control.confirm(&mut page, &mut selection, preview_ready, &mut commands)?;
                 }

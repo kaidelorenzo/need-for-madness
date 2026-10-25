@@ -52,8 +52,9 @@ impl Guest {
         selection: PlayerSelection,
         spectating: bool,
         key: Option<String>,
+        stream: &mut Option<nfm_runtime::TcpStream>,
     ) -> Result<Self> {
-        Ok(Self {
+        let mut guest = Self {
             directory: None,
             relocated: None,
             relocation: None,
@@ -70,7 +71,11 @@ impl Guest {
             notice: None,
             outgoing_state: None,
             state: None,
-            connecting: Some(Channel::connect(host)?),
+            connecting: if stream.is_some() {
+                None
+            } else {
+                Some(Channel::connect(host)?)
+            },
             channel: None,
             endpoint,
             selection,
@@ -87,7 +92,11 @@ impl Guest {
             shared: std::collections::BTreeSet::default(),
             received_assets: std::collections::BTreeMap::default(),
             requests: std::collections::VecDeque::new(),
-        })
+        };
+        if let Some(stream) = stream.take() {
+            guest.install_channel(Channel::new(stream))?;
+        }
+        Ok(guest)
     }
     pub(super) fn redirect(&mut self, address: SocketAddr) -> Result<()> {
         self.connecting = Some(Channel::connect_retry(address)?);
@@ -270,17 +279,20 @@ impl Guest {
     fn finish_connecting(&mut self) -> Result<()> {
         if let Some(result) = self.connecting.as_mut().and_then(FutureExt::now_or_never) {
             self.connecting = None;
-            let mut channel = result?;
-            channel.queue(&Frame::Hello {
-                endpoint: self.endpoint,
-                selection: self.selection.clone(),
-                spectating: self.spectating,
-                key: self.key.clone(),
-                credential: self.identity.credential().to_owned(),
-                rejoining: matches!(self.identity, Identity::Rejoin(_)),
-            })?;
-            self.channel = Some(channel);
+            self.install_channel(result?)?;
         }
+        Ok(())
+    }
+    fn install_channel(&mut self, mut channel: Channel) -> Result<()> {
+        channel.queue(&Frame::Hello {
+            endpoint: self.endpoint,
+            selection: self.selection.clone(),
+            spectating: self.spectating,
+            key: self.key.clone(),
+            credential: self.identity.credential().to_owned(),
+            rejoining: matches!(self.identity, Identity::Rejoin(_)),
+        })?;
+        self.channel = Some(channel);
         Ok(())
     }
     fn receive(&mut self, now: Instant) -> Result<()> {

@@ -743,13 +743,14 @@ Connect availability cannot reset the cursor. The window-bound clipboard adapter
 handles queued copy/cut/paste edits in order, retaining GNOME Wayland support.
 Other text fields retain their existing menu input behavior.
 
-`nfm-net::address::Address` validates endpoint syntax without I/O. A hostname is
-resolved only on Connect, using a cancellable task on the shared runtime and a
-ten-second DNS timeout. Literal IPs connect immediately. Pending results are
-scoped to the input and connection mode; edits or leaving address entry discard
-them. Dual-stack names prefer IPv4 to match the default dedicated listener;
-IPv6 literals and IPv6-only names retain their IPv6 endpoint. The launch-file
-socket-address schema is unchanged.
+`nfm-net::address::Address` supplies default ports and checks only endpoint syntax
+without I/O. On Connect, a cancellable task delegates hostname resolution and
+connection fallback to Tokio's `TcpStream::connect`, under one ten-second overall
+deadline. Tokio tries the resolver's addresses in order, without an application
+IPv4/IPv6 preference. The successful stream and its actual peer address are handed
+to the room browser or P2P lobby directly. Edits or leaving address entry discard
+pending connections; late completion cannot navigate a different screen. Literal
+IP behavior and the launch-file socket-address schema are unchanged.
 
 Server room browsing shows one button per room. Selecting it opens role selection
 with Join race and Spectate. Key lookup opens the same page for private rooms.

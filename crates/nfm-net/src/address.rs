@@ -11,7 +11,8 @@ pub enum Address {
 impl Address {
     /// IPv6 ports use brackets; bare IPv6 always uses the supplied default port.
     /// # Errors
-    /// Rejects malformed hosts, unspecified addresses, and zero ports.
+    /// Rejects malformed endpoint syntax, unspecified IPs, and zero ports.
+    /// Hostname validity is left to the resolver.
     pub fn parse(value: &str, default_port: u16) -> Result<Self> {
         let value = value.trim();
         if let Ok(address) = value.parse::<SocketAddr>() {
@@ -32,23 +33,15 @@ impl Address {
             ),
             None => (value, default_port),
         };
-        let name = host.strip_suffix('.').unwrap_or(host);
+        // Validate only the endpoint envelope here. DNS naming and lookup belong
+        // to the operating system through Tokio, including local naming schemes.
         if port == 0
-            || name.is_empty()
-            || name.len() > 253
-            || name.split('.').any(|label| {
-                label.is_empty()
-                    || label.len() > 63
-                    || !label.starts_with(|c: char| c.is_ascii_alphanumeric())
-                    || !label.ends_with(|c: char| c.is_ascii_alphanumeric())
-                    || !label
-                        .bytes()
-                        .all(|c| c.is_ascii_alphanumeric() || c == b'-')
-            })
-            || name.bytes().all(|c| c.is_ascii_digit() || c == b'.')
+            || host.is_empty()
+            || host.contains([':', '/', '[', ']'])
+            || host.chars().any(|c| c.is_whitespace() || c.is_control())
         {
             return Err(Error::Setup(
-                "enter a hostname or IP address; use [IPv6]:port for an IPv6 port",
+                "enter a host and optional port; use [IPv6]:port",
             ));
         }
         Ok(Self::Host {
@@ -62,34 +55,23 @@ impl Address {
         }
         Ok(Self::Socket(address))
     }
-    /// Start resolving on the shared I/O runtime.
+    /// Connect using Tokio's resolver and address fallback.
     /// # Errors
     /// Reports runtime initialization failure.
-    pub fn resolve(self) -> Result<Resolution> {
-        Ok(Resolution(nfm_runtime::spawn(async move {
-            let addresses = match self {
-                Self::Socket(address) => vec![address],
-                Self::Host { name, port } => nfm_runtime::resolve(name, port).await?,
-            };
-            // Prefer IPv4 for dual-stack names: the default dedicated listener is IPv4.
-            let mut addresses: Vec<_> = addresses
-                .into_iter()
-                .filter(|a| crate::config::reachable(*a))
-                .collect();
-            addresses.sort_by_key(SocketAddr::is_ipv6);
-            addresses.dedup();
-            addresses
-                .into_iter()
-                .next()
-                .ok_or_else(|| std::io::Error::other("hostname resolved to no reachable addresses"))
+    pub fn connect(self) -> Result<Connecting> {
+        Ok(Connecting(nfm_runtime::spawn(async move {
+            match self {
+                Self::Socket(address) => nfm_runtime::connect(address, false).await,
+                Self::Host { name, port } => nfm_runtime::connect_host(name, port).await,
+            }
         })?))
     }
 }
 
-pub struct Resolution(nfm_runtime::Task<std::io::Result<SocketAddr>>);
-impl Resolution {
+pub struct Connecting(nfm_runtime::Task<std::io::Result<nfm_runtime::TcpStream>>);
+impl Connecting {
     /// Poll once without blocking the game loop. Consume the result only once.
-    pub fn poll(&mut self) -> Option<Result<SocketAddr>> {
+    pub fn poll(&mut self) -> Option<Result<nfm_runtime::TcpStream>> {
         (&mut self.0)
             .now_or_never()
             .map(|result| result.map_err(Error::from))
@@ -141,10 +123,6 @@ mod tests {
             "host:65536",
             "https://host",
             "foo bar",
-            "-host",
-            "host-",
-            "a..b",
-            "256.300.1.1",
             "[::oops]",
             "foo:12:34",
         ] {
@@ -152,17 +130,19 @@ mod tests {
         }
     }
     #[test]
-    fn localhost_resolves_without_external_dns() {
-        let mut lookup = Address::parse("localhost:3456", 7000)
+    fn localhost_connects_using_tokios_address_fallback() {
+        let listener = nfm_runtime::TcpListener::bind("127.0.0.1:0").unwrap();
+        let port = listener.local_addr().unwrap().port();
+        let mut lookup = Address::parse(&format!("localhost:{port}"), 7000)
             .unwrap()
-            .resolve()
+            .connect()
             .unwrap();
         let until = std::time::Instant::now() + std::time::Duration::from_secs(3);
         loop {
             if let Some(result) = lookup.poll() {
-                let address = result.unwrap();
+                let address = result.unwrap().peer_addr().unwrap();
                 assert!(address.ip().is_loopback());
-                assert_eq!(address.port(), 3456);
+                assert_eq!(address.port(), port);
                 break;
             }
             assert!(std::time::Instant::now() < until);
