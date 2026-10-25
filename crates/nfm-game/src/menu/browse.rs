@@ -186,7 +186,6 @@ impl Browser {
         &mut self,
         selection: &mut Selection,
         page: Page,
-        next: bool,
         library: &Library,
         campaigns: &mut Campaigns,
         choice: Choice,
@@ -204,8 +203,7 @@ impl Browser {
             self.saved.cars.get(&self.saved.car_group).cloned()
         } else {
             let groups = [TrackGroup::Nfm1, TrackGroup::Nfm2, TrackGroup::Custom];
-            self.saved.track_group =
-                groups[(self.saved.track_group.slot() + if next { 1 } else { 2 }) % 3];
+            self.saved.track_group = groups[(self.saved.track_group.slot() + 1) % 3];
             if campaigns
                 .preset
                 .is_some_and(|edition| match self.saved.track_group {
@@ -341,7 +339,6 @@ mod tests {
         browser.category(
             &mut selection,
             Page::Tracks,
-            true,
             &library,
             &mut campaigns,
             Choice::Freeplay,
@@ -360,7 +357,6 @@ mod tests {
         browser.category(
             &mut selection,
             Page::Tracks,
-            true,
             &library,
             &mut campaigns,
             Choice::Freeplay,
@@ -369,7 +365,6 @@ mod tests {
         browser.category(
             &mut selection,
             Page::Tracks,
-            true,
             &library,
             &mut campaigns,
             Choice::Freeplay,
@@ -378,7 +373,6 @@ mod tests {
         browser.category(
             &mut selection,
             Page::Tracks,
-            true,
             &library,
             &mut campaigns,
             Choice::Freeplay,
@@ -387,7 +381,6 @@ mod tests {
         browser.category(
             &mut selection,
             Page::Cars,
-            true,
             &library,
             &mut campaigns,
             Choice::Freeplay,
@@ -396,7 +389,6 @@ mod tests {
         browser.category(
             &mut selection,
             Page::Cars,
-            false,
             &library,
             &mut campaigns,
             Choice::Freeplay,
@@ -410,14 +402,7 @@ mod tests {
         let mut browser = Browser::default();
         let mut selection = Selection::default();
         for page in [Page::Tracks, Page::Cars] {
-            browser.category(
-                &mut selection,
-                page,
-                true,
-                &library,
-                &mut campaigns,
-                Choice::Nfm1,
-            );
+            browser.category(&mut selection, page, &library, &mut campaigns, Choice::Nfm1);
             assert!(!browser.empty(page, &library, &campaigns, Choice::Nfm1));
         }
         assert_eq!(browser.groups(), (TrackGroup::Nfm1, CarGroup::Nfm));

@@ -59,7 +59,6 @@ pub(super) struct Editor {
     pub channel: Channel,
     pub hex: String,
     original: CarPaint,
-    pub replace_on_input: bool,
 }
 impl Editor {
     pub fn title(&self, paint: Option<CarPaint>) -> String {
@@ -83,7 +82,6 @@ impl Editor {
     }
     pub fn refresh(&mut self, paint: Option<CarPaint>) {
         self.hex = hex(self.color(paint));
-        self.replace_on_input = true;
     }
     pub fn parsed(&self) -> Option<[u8; 3]> {
         let text = self.hex.trim().strip_prefix('#').unwrap_or(self.hex.trim());

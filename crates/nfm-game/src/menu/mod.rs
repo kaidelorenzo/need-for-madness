@@ -1,7 +1,6 @@
 //! Shared keyboard menu and lobby flow. Previews never advance race simulation.
 #![allow(clippy::needless_pass_by_value)]
 mod actions;
-mod address_entry;
 mod browse;
 mod camera;
 mod campaign;
@@ -11,6 +10,7 @@ mod navigation;
 mod network;
 mod opponents;
 mod paint;
+mod text_entry;
 pub(crate) use network::{PreparedLobby, Session as LobbySession};
 mod preview;
 pub(crate) mod rejoin;
@@ -214,8 +214,7 @@ struct LaunchPlan(
 enum Action {
     Previous,
     Next,
-    PreviousCategory,
-    NextCategory,
+    CycleCategory,
     Confirm,
     Connected,
     Back,

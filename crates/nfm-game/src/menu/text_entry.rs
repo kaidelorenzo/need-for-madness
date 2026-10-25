@@ -8,6 +8,27 @@ use bevy::{
 #[derive(Component)]
 pub(super) struct Field(pub String);
 
+pub(super) fn limit(page: Page) -> usize {
+    match page {
+        Page::Paint => 7,
+        Page::Nickname => 24,
+        Page::Address => 320,
+        _ => 128,
+    }
+}
+fn value<'a>(
+    page: Page,
+    network: &'a mut NetworkMenu,
+    paint: &'a mut super::paint::Editor,
+) -> &'a mut String {
+    match page {
+        Page::Address => &mut network.address,
+        Page::RoomKey => &mut network.room_key,
+        Page::Paint => &mut paint.hex,
+        _ => &mut network.nickname,
+    }
+}
+
 pub(super) fn install(app: &mut App) {
     if !app.is_plugin_added::<bevy::text::TextPlugin>() {
         app.add_plugins(bevy::text::TextPlugin);
@@ -75,31 +96,37 @@ impl Editing<'_> {
 fn update(
     page: Option<Res<Page>>,
     mut network: Option<ResMut<NetworkMenu>>,
+    mut paint: ResMut<super::paint::Editor>,
     mut fields: Query<(&mut EditableText, &mut Field)>,
     mut editing: Editing,
 ) {
     let Some(network) = network
         .as_deref_mut()
-        .filter(|_| page.as_deref() == Some(&Page::Address))
+        .filter(|_| page.as_deref().is_some_and(|page| page.accepts_text()))
     else {
         return;
     };
+    let page = **page.as_ref().unwrap();
     for (mut text, mut field) in &mut fields {
-        if field.0 != network.address {
-            text.editor_mut().set_text(&network.address);
+        let source = value(page, network, &mut paint);
+        if field.0 != *source {
+            text.editor_mut().set_text(source);
             text.pending_edits.clear();
             text.queue_edit(TextEdit::TextEnd(false));
-            field.0.clone_from(&network.address);
+            field.0.clone_from(source);
         }
-        if let Err(error) = editing.apply(&mut text) {
-            network.error = Some(format!("Clipboard unavailable: {error}"));
-        }
-        let value = text.value().to_string();
-        if value != network.address {
-            network.cancel_connection();
-            network.address.clone_from(&value);
-            field.0 = value;
+        let error = editing.apply(&mut text).err();
+        let entered = text.value().to_string();
+        if entered != *value(page, network, &mut paint) {
+            if page == Page::Address {
+                network.cancel_connection();
+            }
+            value(page, network, &mut paint).clone_from(&entered);
+            field.0 = entered;
             network.error = None;
+        }
+        if let Some(error) = error {
+            network.error = Some(format!("Clipboard unavailable: {error}"));
         }
     }
 }

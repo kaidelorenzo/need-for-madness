@@ -60,11 +60,11 @@ fn app_with_preferences(
     app.add_systems(
         PostUpdate,
         (
-            bevy::ui::widget::update_editable_text_styles,
-            address_tests::shape_editors,
-        )
-            .chain()
-            .after(bevy::text::EditableTextSystems),
+            bevy::ui::widget::update_editable_text_styles
+                .after(bevy::text::load_font_assets_into_font_collection)
+                .before(bevy::text::EditableTextSystems),
+            address_tests::shape_editors.after(bevy::text::EditableTextSystems),
+        ),
     );
     app.finish();
     app.cleanup();
@@ -404,7 +404,7 @@ fn buttons_replace_menu_shortcuts_and_failed_previews_cannot_launch() {
     action(&mut app, Action::Confirm);
     assert_eq!(*app.world().resource::<Page>(), Page::Tracks);
     assert!(!app.world().contains_resource::<Race>());
-    action(&mut app, Action::PreviousCategory);
+    action(&mut app, Action::CycleCategory);
     wait(&mut app, ready);
     assert_eq!(
         *app.world().resource::<State<RacePhase>>().get(),
@@ -1374,8 +1374,8 @@ fn interactive_lobbies_share_content_and_return_in_both_modes() {
             std::thread::sleep(Duration::from_millis(1));
         }
         if custom {
-            action(&mut host, Action::NextCategory);
-            action(&mut host, Action::NextCategory);
+            action(&mut host, Action::CycleCategory);
+            action(&mut host, Action::CycleCategory);
         } else {
             action(&mut host, Action::Next);
         }
@@ -1385,7 +1385,7 @@ fn interactive_lobbies_share_content_and_return_in_both_modes() {
         action(
             &mut guest,
             if custom {
-                Action::NextCategory
+                Action::CycleCategory
             } else {
                 Action::Next
             },
@@ -2238,10 +2238,14 @@ fn bundled_stage_music_can_be_overridden_by_the_same_file_metadata() {
 fn empty_categories_hide_the_previous_preview_and_cannot_start_a_race() {
     let mut app = app();
     wait(&mut app, ready);
-    action(&mut app, Action::NextCategory);
+    let category = button(&mut app, navigation::Intent::Menu(Action::CycleCategory));
+    assert!(caption(&app, category).starts_with("Category: NFM1"));
+    activate(&mut app, navigation::Intent::Menu(Action::CycleCategory));
     wait(&mut app, ready);
     assert_eq!(app.world().resource::<Selection>().stage, 10);
-    action(&mut app, Action::NextCategory);
+    let category = button(&mut app, navigation::Intent::Menu(Action::CycleCategory));
+    assert!(caption(&app, category).starts_with("Category: NFM2"));
+    action(&mut app, Action::CycleCategory);
     assert!(matches!(
         *app.world().resource::<PreviewStatus>(),
         PreviewStatus::Failed(_)
@@ -2257,10 +2261,10 @@ fn empty_categories_hide_the_previous_preview_and_cannot_start_a_race() {
     action(&mut app, Action::Confirm);
     assert!(!app.world().contains_resource::<LaunchPlan>());
     assert_eq!(*app.world().resource::<Page>(), Page::Tracks);
-    action(&mut app, Action::PreviousCategory);
+    action(&mut app, Action::CycleCategory);
     wait(&mut app, ready);
     action(&mut app, Action::Confirm);
-    action(&mut app, Action::NextCategory);
+    action(&mut app, Action::CycleCategory);
     action(&mut app, Action::Confirm);
     assert_eq!(*app.world().resource::<Page>(), Page::Cars);
     action(&mut app, Action::Back);
@@ -3613,6 +3617,8 @@ fn independent_hex_paint_controls_preview_and_restore_originals() {
     };
 
     let mut app = app();
+    app.world_mut()
+        .spawn((Window::default(), bevy::window::PrimaryWindow));
     wait(&mut app, ready);
     action(&mut app, Action::Confirm);
     let root = app.world().resource::<preview::Scene>().root;
@@ -3621,6 +3627,8 @@ fn independent_hex_paint_controls_preview_and_restore_originals() {
     assert!(caption(&app, button).contains("Original"));
     activate(&mut app, primary);
     assert_eq!(*app.world().resource::<Page>(), Page::Paint);
+    let field = self::button(&mut app, navigation::Intent::Entry);
+    assert!(app.world().get::<bevy::text::EditableText>(field).is_some());
     // Clicking the entry focuses it without accidentally applying or closing.
     activate(&mut app, navigation::Intent::Entry);
     assert_eq!(*app.world().resource::<Page>(), Page::Paint);
@@ -3634,6 +3642,7 @@ fn independent_hex_paint_controls_preview_and_restore_originals() {
     });
     app.update();
     assert_eq!(app.world().resource::<paint::Editor>().hex, "1a2b3c");
+    assert!(app.world().get::<bevy::text::EditableText>(field).is_some());
     activate(&mut app, navigation::Intent::Menu(Action::Confirm));
     assert_eq!(
         app.world().resource::<Selection>().paint.unwrap().primary,
@@ -3779,19 +3788,15 @@ fn nickname_belongs_in_settings_and_controls_remain_on_home_and_in_pause() {
 fn clipboard_paste_uses_the_focused_entry_and_keeps_session_text() {
     use navigation::Intent;
     let mut app = home_app();
+    app.world_mut()
+        .spawn((Window::default(), bevy::window::PrimaryWindow));
     activate(&mut app, Intent::Settings);
     activate(&mut app, Intent::Menu(Action::Nickname));
     app.world_mut()
         .non_send_mut::<crate::clipboard::Clipboard>()
         .set_text("A racer\n".into())
         .unwrap();
-    app.world_mut()
-        .resource_mut::<ButtonInput<KeyCode>>()
-        .press(KeyCode::ControlLeft);
-    app.world_mut()
-        .resource_mut::<ButtonInput<KeyCode>>()
-        .press(KeyCode::KeyV);
-    app.world_mut().run_system_once(input::paste).unwrap();
+    address_tests::command(&mut app, KeyCode::KeyV, "v");
     assert_eq!(
         app.world().resource::<network::NetworkMenu>().nickname,
         "A racer"

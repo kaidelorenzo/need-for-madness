@@ -57,8 +57,8 @@ Lobbies reuse the existing track preview and animated car-selection camera.
 Use **Left/Right** or controller **LB/RB** to browse the previous/next track or car,
 including held-key repeat. Track titles update immediately from a lightweight
 content index; the preview stays blank while the selected track loads.
-Category buttons switch NFM1, NFM2 and Custom tracks,
-or NFM and Custom cars. Car selection shows six labeled rating bars. The last
+The category button shows the current category; activate it to cycle through
+NFM1, NFM2 and Custom tracks, or NFM and Custom cars. Car selection shows six labeled rating bars. The last
 track, car, paint and category choices are remembered only within the current session.
 
 Selecting a server room opens Join race / Spectate choices; full or running rooms
@@ -67,7 +67,7 @@ Address entry accepts hostnames, IPv4 and IPv6: `race.example.org`,
 `192.168.1.10:3456`, `::1`, or `[::1]:3456`. Omitted ports default to 3456
 for dedicated servers and 7000 for P2P. Tokio resolves hostnames and tries their addresses after Connect without blocking
 the menu; editing the address or going Back cancels the connection attempt.
-The native address text field supports mouse selection, Left/Right, Home/End,
+The native text fields support mouse selection, Left/Right, Home/End,
 word navigation, Shift-selection, Delete/Backspace, and standard system
 copy/cut/paste shortcuts (Ctrl on Windows/Linux, Cmd on macOS).
 

@@ -3,7 +3,6 @@ use super::{
     Action, Page,
     campaign::Campaigns,
     navigation::{Control, Intent, Press},
-    network::NetworkMenu,
     settings::Panel,
 };
 use bevy::{
@@ -59,7 +58,6 @@ pub(super) fn read(
         Res<Campaigns>,
         Res<crate::race::RaceUi>,
     ),
-    (mut network, mut paint): (Option<ResMut<NetworkMenu>>, ResMut<super::paint::Editor>),
     mut widgets: (Query<(Entity, &Control, &TabIndex)>, DirectionalNavigation),
     mut writers: (MessageWriter<Action>, MessageWriter<Press>),
     mut events: MessageReader<KeyboardInput>,
@@ -92,18 +90,6 @@ pub(super) fn read(
         .read()
         .filter(|event| event.state == ButtonState::Pressed)
     {
-        if editing
-            && page.as_deref() != Some(&Page::Address)
-            && let Some(network) = network.as_deref_mut()
-        {
-            edit_text(
-                event,
-                page.as_deref().copied(),
-                &devices.keys,
-                network,
-                &mut paint,
-            );
-        }
         if !event.repeat {
             match event.key_code {
                 KeyCode::ArrowUp => focus_taps[0] += 1,
@@ -151,44 +137,6 @@ pub(super) fn read(
             writers.1.write(Press(entity));
         }
     }
-}
-fn edit_text(
-    event: &KeyboardInput,
-    page: Option<Page>,
-    keys: &ButtonInput<KeyCode>,
-    network: &mut NetworkMenu,
-    paint: &mut super::paint::Editor,
-) {
-    let shortcut = keys.any_pressed([
-        KeyCode::ControlLeft,
-        KeyCode::ControlRight,
-        KeyCode::SuperLeft,
-        KeyCode::SuperRight,
-    ]);
-    if page == Some(Page::Paint)
-        && paint.replace_on_input
-        && !shortcut
-        && (event.key_code == KeyCode::Backspace
-            || event
-                .text
-                .as_ref()
-                .is_some_and(|text| text.chars().any(|c| !c.is_control())))
-    {
-        paint.hex.clear();
-        paint.replace_on_input = false;
-    }
-    let (value, limit) = match page {
-        Some(Page::Paint) => (&mut paint.hex, 7),
-        Some(Page::RoomKey) => (&mut network.room_key, 128),
-        _ => (&mut network.nickname, 24),
-    };
-    if event.key_code == KeyCode::Backspace {
-        value.pop();
-    } else if !shortcut && let Some(text) = &event.text {
-        let remaining = limit - value.chars().count().min(limit);
-        value.extend(text.chars().filter(|c| !c.is_control()).take(remaining));
-    }
-    network.error = None;
 }
 fn focus_endpoints(controls: &Query<(Entity, &Control, &TabIndex)>) -> [Option<Entity>; 2] {
     let enabled = || controls.iter().filter(|(_, control, _)| control.enabled);
@@ -255,55 +203,6 @@ fn navigate(
         move_focus(navigation, usize::from(direction >= 0), endpoints);
     }
 }
-/// Paste through the window-bound native clipboard, including GNOME Wayland.
-pub(super) fn paste(
-    keys: Res<ButtonInput<KeyCode>>,
-    page: Option<Res<Page>>,
-    focus: Res<bevy::input_focus::InputFocus>,
-    controls: Query<&Control>,
-    mut network: Option<ResMut<NetworkMenu>>,
-    clipboard: NonSend<crate::clipboard::Clipboard>,
-    mut paint: ResMut<super::paint::Editor>,
-) {
-    if page.as_deref() == Some(&Page::Address)
-        || !keys.just_pressed(KeyCode::KeyV)
-        || !keys.any_pressed([
-            KeyCode::ControlLeft,
-            KeyCode::ControlRight,
-            KeyCode::SuperLeft,
-            KeyCode::SuperRight,
-        ])
-        || !focus
-            .get()
-            .and_then(|e| controls.get(e).ok())
-            .is_some_and(|c| c.intent == Intent::Entry)
-    {
-        return;
-    }
-    let (Some(page), Some(network)) = (page, network.as_deref_mut()) else {
-        return;
-    };
-    let text = match clipboard.read() {
-        Ok(text) => text,
-        Err(error) => {
-            network.error = Some(format!("Cannot paste: {error}"));
-            return;
-        }
-    };
-    if *page == Page::Paint && paint.replace_on_input {
-        paint.hex.clear();
-        paint.replace_on_input = false;
-    }
-    let (value, limit) = match *page {
-        Page::RoomKey => (&mut network.room_key, 128),
-        Page::Nickname => (&mut network.nickname, 24),
-        Page::Paint => (&mut paint.hex, 7),
-        _ => return,
-    };
-    let remaining = limit - value.chars().count().min(limit);
-    value.extend(text.chars().filter(|c| !c.is_control()).take(remaining));
-}
-
 fn move_focus(
     navigation: &mut DirectionalNavigation,
     direction: usize,

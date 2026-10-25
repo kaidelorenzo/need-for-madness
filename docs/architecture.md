@@ -737,11 +737,12 @@ host lobby settings, or dedicated server configuration. The menu rate starts at
 120 Hz and lasts for the session; it is not a local saved preference. Rates cannot
 change during a race, and guests cannot override a host/server rate.
 
-Address entry uses Bevy's `TextInput`/`EditableText`, including native cursor,
+All menu text fields use Bevy's `TextInput`/`EditableText`, including native cursor,
 selection, mouse and IME handling. Its entity survives validation changes so
 Connect availability cannot reset the cursor. The window-bound clipboard adapter
 handles queued copy/cut/paste edits in order, retaining GNOME Wayland support.
-Other text fields retain their existing menu input behavior.
+Color entry starts with its current hex value selected. No cursor glyph is appended
+to text; Bevy positions and renders the caret.
 
 `nfm-net::address::Address` supplies default ports and checks only endpoint syntax
 without I/O. On Connect, a cancellable task delegates hostname resolution and

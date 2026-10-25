@@ -133,7 +133,7 @@ impl Control<'_> {
                 .empty(page, &self.library, &self.campaigns, self.network.choice)
         })
     }
-    fn category(&mut self, page: Page, selection: &mut Selection, next: bool) -> Result<()> {
+    fn category(&mut self, page: Page, selection: &mut Selection) -> Result<()> {
         if page == Page::Lobby
             && !self
                 .network
@@ -146,7 +146,6 @@ impl Control<'_> {
         self.browser.category(
             selection,
             page,
-            next,
             &self.library,
             &mut self.campaigns,
             self.network.choice,
@@ -569,11 +568,11 @@ pub(super) fn apply(
                     selection.set_if_neq(next);
                     result?;
                 }
-                Action::PreviousCategory | Action::NextCategory
+                Action::CycleCategory
                     if matches!(*page, Page::Tracks | Page::Cars | Page::Lobby) =>
                 {
                     let mut next = *selection;
-                    control.category(*page, &mut next, action == Action::NextCategory)?;
+                    control.category(*page, &mut next)?;
                     selection.set_if_neq(next);
                 }
                 Action::Back => {

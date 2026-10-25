@@ -30,7 +30,7 @@ fn tap(app: &mut App, code: KeyCode, logical: Key, text: Option<&str>) {
     key(app, code, logical.clone(), text, ButtonState::Pressed);
     key(app, code, logical, None, ButtonState::Released);
 }
-fn command(app: &mut App, code: KeyCode, character: &str) {
+pub(super) fn command(app: &mut App, code: KeyCode, character: &str) {
     let (modifier, logical) = if cfg!(target_os = "macos") {
         (KeyCode::SuperLeft, Key::Super)
     } else {
@@ -49,7 +49,7 @@ fn native_address_editing_keeps_the_cursor_selection_and_system_clipboard() {
     let mut app = address_app(network::Choice::Server);
     let entity = app
         .world_mut()
-        .query_filtered::<Entity, With<address_entry::Field>>()
+        .query_filtered::<Entity, With<text_entry::Field>>()
         .single(app.world())
         .unwrap();
     tap(
@@ -60,7 +60,7 @@ fn native_address_editing_keeps_the_cursor_selection_and_system_clipboard() {
     );
     assert_eq!(value(&app), "example.org:7000");
     assert!(
-        app.world().get::<address_entry::Field>(entity).is_some(),
+        app.world().get::<text_entry::Field>(entity).is_some(),
         "validation must preserve the editor entity"
     );
     tap(&mut app, KeyCode::Home, Key::Home, None);
@@ -119,7 +119,7 @@ fn native_address_editing_keeps_the_cursor_selection_and_system_clipboard() {
     tap(&mut app, KeyCode::Home, Key::Home, None);
     tap(&mut app, KeyCode::Delete, Key::Delete, None);
     assert_eq!(value(&app), "::1]:3456");
-    assert!(app.world().get::<address_entry::Field>(entity).is_some());
+    assert!(app.world().get::<text_entry::Field>(entity).is_some());
 }
 
 #[test]

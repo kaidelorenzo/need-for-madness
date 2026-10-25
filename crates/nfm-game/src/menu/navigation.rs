@@ -82,7 +82,7 @@ struct Layout {
 
 pub(super) fn install(app: &mut App) {
     crate::clipboard::install(app);
-    super::address_entry::install(app);
+    super::text_entry::install(app);
     if !app.is_plugin_added::<InputFocusPlugin>() {
         app.add_plugins(InputFocusPlugin);
     }
@@ -104,7 +104,7 @@ pub(super) fn install(app: &mut App) {
         .add_systems(Startup, spawn)
         .add_systems(
             Update,
-            (super::input::read, super::input::paste, dispatch)
+            (super::input::read, dispatch)
                 .chain()
                 .after(crate::race::handle_controls)
                 .before(super::actions::apply)
@@ -277,12 +277,8 @@ impl Context<'_> {
             specs.extend(self.directions(page, network.choice, selection));
             if network.choice.edition().is_none() {
                 specs.push(Spec::new(
-                    "Previous category",
-                    Intent::Menu(Action::PreviousCategory),
-                ));
-                specs.push(Spec::new(
-                    "Next category",
-                    Intent::Menu(Action::NextCategory),
+                    format!("Category: {}", self.browser.label(page, network.choice)),
+                    Intent::Menu(Action::CycleCategory),
                 ));
             }
         }
@@ -687,6 +683,7 @@ fn pause_specs(page: crate::race::PausePage, host: bool) -> Vec<Spec> {
 struct Roots<'w, 's> {
     main: Single<'w, 's, Entity, With<Root>>,
     players: Option<Single<'w, 's, Entity, With<super::ui::PlayerList>>>,
+    captions: Query<'w, 's, (Entity, &'static Caption)>,
 }
 
 fn sync(
@@ -701,30 +698,19 @@ fn sync(
     let Roots {
         main: root,
         players,
+        captions,
     } = roots;
     let view = context.view();
     let specs = context.specs();
     if layout.view == view && layout.specs == specs {
         return;
     }
-    // Keep the live address editor, cursor and selection when validation changes
-    // the Connect button. Rebuilding the page on each keystroke loses all three.
-    if view == Some(View::Screen(Page::Address)) && layout.view == view {
-        for spec in &specs {
-            if let Some((entity, _)) = controls.iter().find(|(_, c)| c.intent == spec.intent) {
-                commands.entity(entity).insert(Control {
-                    intent: spec.intent,
-                    view: view.unwrap(),
-                    enabled: spec.enabled,
-                    back: spec.back,
-                });
-                if spec.enabled {
-                    commands.entity(entity).remove::<InteractionDisabled>();
-                } else {
-                    commands.entity(entity).insert(InteractionDisabled);
-                }
-            }
-        }
+    // Keep native text fields alive while values, validation and labels change.
+    if let Some(view @ View::Screen(page)) = view
+        && page.accepts_text()
+        && layout.view == Some(view)
+    {
+        refresh_controls(&mut commands, &specs, &controls, &captions, &mut map, view);
         layout.specs = specs;
         return;
     }
@@ -778,6 +764,55 @@ fn sync(
     }
     layout.view = view;
     layout.specs = specs;
+}
+
+fn refresh_controls(
+    commands: &mut Commands,
+    specs: &[Spec],
+    controls: &Query<(Entity, &Control)>,
+    captions: &Query<(Entity, &Caption)>,
+    map: &mut DirectionalNavigationMap,
+    view: View,
+) {
+    map.neighbors.clear();
+    let mut enabled = Vec::new();
+    for spec in specs {
+        let Some((entity, _)) = controls.iter().find(|(_, c)| c.intent == spec.intent) else {
+            continue;
+        };
+        commands.entity(entity).insert(Control {
+            intent: spec.intent,
+            view,
+            enabled: spec.enabled,
+            back: spec.back,
+        });
+        if spec.enabled {
+            enabled.push(entity);
+            commands.entity(entity).remove::<InteractionDisabled>();
+        } else {
+            commands.entity(entity).insert(InteractionDisabled);
+        }
+        for (label, caption) in captions
+            .iter()
+            .filter(|(_, caption)| caption.button == entity)
+        {
+            commands.entity(label).insert((
+                Caption {
+                    label: spec.label.clone(),
+                    intent: caption.intent,
+                    back: caption.back,
+                    button: entity,
+                },
+                TextColor(if spec.enabled {
+                    Color::WHITE
+                } else {
+                    Color::srgb(0.4, 0.43, 0.47)
+                }),
+            ));
+        }
+    }
+    map.add_looping_edges(&enabled, CompassOctant::South);
+    map.add_looping_edges(&enabled, CompassOctant::East);
 }
 
 fn player_parent(
@@ -851,17 +886,24 @@ fn spawn_control(
     if !spec.enabled {
         button.insert(InteractionDisabled);
     }
-    if entry && view == View::Screen(Page::Address) {
+    if entry {
+        let View::Screen(page) = view else {
+            unreachable!("text fields belong to menu screens");
+        };
+        let mut text = bevy::text::EditableText::new(&spec.label);
+        if page == Page::Paint {
+            text.queue_edit(bevy::text::TextEdit::SelectAll);
+        }
         button.insert((
             bevy::ui_widgets::TextInput,
             bevy::text::EditableText {
-                max_characters: Some(320),
+                max_characters: Some(super::text_entry::limit(page)),
                 allow_newlines: false,
                 visible_lines: Some(1.0),
                 visible_width: Some(22.0),
-                ..bevy::text::EditableText::new(&spec.label)
+                ..text
             },
-            super::address_entry::Field(spec.label.clone()),
+            super::text_entry::Field(spec.label.clone()),
             bevy::text::TextCursorStyle::default(),
             TextLayout::no_wrap(),
             TextFont {
@@ -996,14 +1038,6 @@ fn captions(
     mut labels: Query<(&Caption, &mut Text)>,
 ) {
     for (caption, mut text) in &mut labels {
-        if caption.intent == Intent::Entry {
-            text.set_if_neq(Text::new(if focus.get() == Some(caption.button) {
-                format!("{} |", caption.label)
-            } else {
-                caption.label.clone()
-            }));
-            continue;
-        }
         let hint = match caption.intent {
             Intent::Menu(Action::Previous) => Some(prompts.previous()),
             Intent::Menu(Action::Next) => Some(prompts.next()),
