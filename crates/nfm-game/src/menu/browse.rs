@@ -23,9 +23,9 @@ impl TrackGroup {
     }
     fn label(self) -> &'static str {
         match self {
-            Self::Nfm1 => "NFM1",
-            Self::Nfm2 => "NFM2",
-            Self::Custom => "CUSTOM",
+            Self::Nfm1 => "NFM 1",
+            Self::Nfm2 => "NFM 2",
+            Self::Custom => "Custom",
         }
     }
 }
@@ -40,7 +40,7 @@ impl CarGroup {
         (car >= 16) == (self == Self::Custom)
     }
     fn label(self) -> &'static str {
-        if self == Self::Nfm { "NFM" } else { "CUSTOM" }
+        if self == Self::Nfm { "NFM" } else { "Custom" }
     }
 }
 #[derive(Clone, Debug, Default, PartialEq, Eq)]

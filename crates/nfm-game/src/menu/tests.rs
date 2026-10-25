@@ -2239,12 +2239,12 @@ fn empty_categories_hide_the_previous_preview_and_cannot_start_a_race() {
     let mut app = app();
     wait(&mut app, ready);
     let category = button(&mut app, navigation::Intent::Menu(Action::CycleCategory));
-    assert!(caption(&app, category).starts_with("Category: NFM1"));
+    assert!(caption(&app, category).starts_with("Category: NFM 1"));
     activate(&mut app, navigation::Intent::Menu(Action::CycleCategory));
     wait(&mut app, ready);
     assert_eq!(app.world().resource::<Selection>().stage, 10);
     let category = button(&mut app, navigation::Intent::Menu(Action::CycleCategory));
-    assert!(caption(&app, category).starts_with("Category: NFM2"));
+    assert!(caption(&app, category).starts_with("Category: NFM 2"));
     action(&mut app, Action::CycleCategory);
     assert!(matches!(
         *app.world().resource::<PreviewStatus>(),

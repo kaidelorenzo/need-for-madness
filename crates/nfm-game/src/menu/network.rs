@@ -52,8 +52,8 @@ impl Choice {
     pub fn label(self) -> &'static str {
         match self {
             Self::Freeplay => "Freeplay",
-            Self::Nfm1 => "NFM1 campaign",
-            Self::Nfm2 => "NFM2 campaign",
+            Self::Nfm1 => "NFM 1 campaign",
+            Self::Nfm2 => "NFM 2 campaign",
             Self::Server => "Join server",
             Self::JoinCasual => "Peer-to-peer / Join",
             Self::SpectateCasual => "Peer-to-peer / Spectate",

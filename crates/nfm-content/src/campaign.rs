@@ -26,8 +26,8 @@ impl Edition {
     #[must_use]
     pub const fn label(self) -> &'static str {
         match self {
-            Self::Nfm1 => "NFM1",
-            Self::Nfm2 => "NFM2",
+            Self::Nfm1 => "NFM 1",
+            Self::Nfm2 => "NFM 2",
         }
     }
     /// Zero-based campaign index to the multiplayer edition's asset number.
