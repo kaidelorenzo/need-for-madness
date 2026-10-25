@@ -95,7 +95,10 @@ fn update(
         ),
         RacePhase::Loading => "Loading track and cars...".into(),
         RacePhase::ReceivingSettings => "Receiving race settings and content...".into(),
-        _ => status
+        RacePhase::Menu | RacePhase::Preparing => "Preparing race...".into(),
+        RacePhase::Synchronizing => "Synchronizing race...".into(),
+        RacePhase::Racing => "Starting race...".into(),
+        RacePhase::Connecting => status
             .as_ref()
             .filter(|s| !s.0.is_empty())
             .map_or_else(|| "Connecting...".into(), |s| s.0.clone()),

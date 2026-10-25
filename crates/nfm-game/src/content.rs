@@ -552,6 +552,7 @@ mod tests {
         app.finish();
         app.cleanup();
         app.update();
+        app.update();
         assert!(!app.world().contains_resource::<RaceSettings>());
         assert!(!app.world().contains_resource::<Race>());
         assert_eq!(

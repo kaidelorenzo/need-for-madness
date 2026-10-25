@@ -536,7 +536,7 @@ impl Control<'_> {
         } else {
             self.launch.launch = nfm_config::LaunchMode::Offline { race: options };
         }
-        self.phase.set_if_different(RacePhase::Connecting);
+        self.phase.set_if_different(RacePhase::Preparing);
         Ok(())
     }
 }

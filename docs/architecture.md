@@ -93,7 +93,8 @@ pure stage parser as the synchronous catalog. Explicit local custom files have
 readers rooted at their selected parent directories.
 
 Without a config, `MenuPlugin` starts in `RacePhase::Menu` and owns local track
-and human-car choices, plus normal/casual host and join intent. Configured launches begin at `Connecting` and bypass it.
+and human-car choices, plus normal/casual host and join intent. Configured launches begin at `Preparing` and bypass it. Offline startup moves
+straight to `Loading`; `Connecting` is reserved for actual network setup.
 Keyboard and controller shortcuts feed menu action messages; the overlay is passive and has no
 pointer picking or tab focus. Preview assets load asynchronously
 through the ordinary content loaders. Track changes replace a disposable scene

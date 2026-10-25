@@ -1873,6 +1873,7 @@ fn escape_cancels_configured_startup_before_a_race_exists() {
             server: server.local_addr().unwrap(),
         };
     app.update();
+    app.update();
     assert_eq!(
         *app.world().resource::<State<RacePhase>>().get(),
         RacePhase::Connecting
@@ -3977,4 +3978,36 @@ fn choose_room_role(app: &mut App, spectating: bool) {
             Action::JoinRoom(id)
         }),
     );
+}
+
+#[test]
+fn singleplayer_startup_never_enters_connection_or_network_agreement_phases() {
+    for from_menu in [false, true] {
+        let mut app = launch_app(from_menu);
+        if from_menu {
+            open_mode(&mut app);
+            wait(&mut app, ready);
+            start_race(&mut app);
+        }
+        wait(&mut app, |world| {
+            let phase = world.resource::<State<RacePhase>>().get();
+            assert!(
+                !matches!(
+                    phase,
+                    RacePhase::Connecting | RacePhase::ReceivingSettings | RacePhase::Synchronizing
+                ),
+                "offline startup entered {phase:?}"
+            );
+            world.contains_resource::<Race>()
+        });
+        app.update();
+        assert_eq!(
+            *app.world().resource::<State<RacePhase>>().get(),
+            RacePhase::Racing
+        );
+        assert!(matches!(
+            app.world().resource::<Race>().mode,
+            crate::race::Mode::Offline(_)
+        ));
+    }
 }

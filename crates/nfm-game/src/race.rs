@@ -260,7 +260,7 @@ impl Plugin for RacePlugin {
                     .run_if(not(in_state(RacePhase::Menu))),
             )
             .add_systems(
-                OnEnter(RacePhase::Connecting),
+                OnEnter(RacePhase::Preparing),
                 startup::begin
                     .run_if(not(resource_exists::<startup::Startup>))
                     .run_if(not(resource_exists::<Race>)),

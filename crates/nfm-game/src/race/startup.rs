@@ -15,6 +15,7 @@ use std::{error::Error, sync::Arc};
 pub(crate) enum RacePhase {
     Menu,
     #[default]
+    Preparing,
     Connecting,
     ReceivingSettings,
     Loading,
@@ -126,6 +127,7 @@ fn prepare(
             let connection = Connection::casual_host(*bind, *advertise, *players, player.clone())?;
             info!(address = %connection.local_addr()?, "casual setup waiting for player selections");
             commands.insert_resource(Startup::Receiving(connection));
+            phase.set_if_different(RacePhase::Connecting);
             return Ok(());
         }
         LaunchMode::ServerBrowser { .. } => {
@@ -136,6 +138,7 @@ fn prepare(
                 *server,
                 player.clone(),
             )?));
+            phase.set_if_different(RacePhase::Connecting);
             return Ok(());
         }
         LaunchMode::CasualJoin {
@@ -149,6 +152,7 @@ fn prepare(
                 *advertise,
                 player.clone(),
             )?));
+            phase.set_if_different(RacePhase::Connecting);
             return Ok(());
         }
     };
