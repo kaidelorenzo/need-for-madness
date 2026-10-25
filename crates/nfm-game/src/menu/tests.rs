@@ -3984,13 +3984,24 @@ fn choose_room_role(app: &mut App, spectating: bool) {
 fn singleplayer_startup_never_enters_connection_or_network_agreement_phases() {
     for from_menu in [false, true] {
         let mut app = launch_app(from_menu);
-        if from_menu {
+        let preview = if from_menu {
             open_mode(&mut app);
             wait(&mut app, ready);
+            let root = app.world().resource::<preview::Scene>().root;
             start_race(&mut app);
-        }
-        wait(&mut app, |world| {
-            let phase = world.resource::<State<RacePhase>>().get();
+            Some(root)
+        } else {
+            app.update();
+            None
+        };
+        let overlay = app
+            .world_mut()
+            .query_filtered::<Entity, With<crate::presentation::StartupOverlay>>()
+            .single(app.world())
+            .unwrap();
+        let deadline = Instant::now() + Duration::from_secs(20);
+        loop {
+            let phase = app.world().resource::<State<RacePhase>>().get();
             assert!(
                 !matches!(
                     phase,
@@ -3998,8 +4009,25 @@ fn singleplayer_startup_never_enters_connection_or_network_agreement_phases() {
                 ),
                 "offline startup entered {phase:?}"
             );
-            world.contains_resource::<Race>()
-        });
+            if from_menu {
+                assert_eq!(
+                    app.world().get::<Visibility>(overlay),
+                    Some(&Visibility::Hidden),
+                    "the visible track preview must not be covered during {phase:?}"
+                );
+            }
+            if app.world().contains_resource::<Race>() {
+                break;
+            }
+            if let Some(root) = preview {
+                assert!(
+                    app.world().get_entity(root).is_ok(),
+                    "keep the preview until its race replacement is ready"
+                );
+            }
+            app.update();
+            assert!(Instant::now() < deadline);
+        }
         app.update();
         assert_eq!(
             *app.world().resource::<State<RacePhase>>().get(),
@@ -4009,5 +4037,8 @@ fn singleplayer_startup_never_enters_connection_or_network_agreement_phases() {
             app.world().resource::<Race>().mode,
             crate::race::Mode::Offline(_)
         ));
+        if let Some(root) = preview {
+            assert!(app.world().get_entity(root).is_err());
+        }
     }
 }

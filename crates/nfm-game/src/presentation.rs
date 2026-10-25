@@ -20,6 +20,8 @@ mod power;
 mod standings;
 mod startup;
 pub(super) use navigation::NavigationSettings;
+#[cfg(test)]
+pub(crate) use startup::StartupOverlay;
 mod effects;
 mod network;
 mod repair;

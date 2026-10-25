@@ -10,7 +10,7 @@ use bevy::{
 };
 
 #[derive(Component)]
-struct Overlay;
+pub(crate) struct StartupOverlay;
 #[derive(Component)]
 struct Status;
 
@@ -21,7 +21,7 @@ pub(super) fn install(app: &mut App) {
 fn spawn(mut commands: Commands) {
     commands
         .spawn((
-            Overlay,
+            StartupOverlay,
             AuxiliaryHud,
             Visibility::Hidden,
             GlobalZIndex(60),
@@ -69,15 +69,24 @@ fn spawn(mut commands: Commands) {
         });
 }
 fn update(
-    phase: Res<State<RacePhase>>,
+    progress: (Res<State<RacePhase>>, Option<Res<StartupStatus>>),
     race: Option<Res<Race>>,
     launch: Res<RacePlugin>,
-    status: Option<Res<StartupStatus>>,
     prompts: Res<Prompts>,
-    mut roots: Query<&mut Visibility, With<Overlay>>,
+    stage: Query<&Visibility, (With<super::StageVisual>, Without<StartupOverlay>)>,
+    mut roots: Query<&mut Visibility, With<StartupOverlay>>,
     mut labels: Query<&mut Text, With<Status>>,
 ) {
-    let visible = race.is_none() && *phase.get() != RacePhase::Menu;
+    let (phase, status) = progress;
+    // The menu keeps its final grid view until race presentation replaces it.
+    // Local asset loading should leave that view unobstructed; errors still get
+    // the actionable overlay, as do launches without an existing track view.
+    let local_preview = matches!(launch.launch, nfm_config::LaunchMode::Offline { .. })
+        && matches!(phase.get(), RacePhase::Preparing | RacePhase::Loading)
+        && stage
+            .iter()
+            .any(|visibility| *visibility != Visibility::Hidden);
+    let visible = race.is_none() && *phase.get() != RacePhase::Menu && !local_preview;
     for mut root in &mut roots {
         *root = if visible {
             Visibility::Inherited

@@ -95,6 +95,9 @@ readers rooted at their selected parent directories.
 Without a config, `MenuPlugin` starts in `RacePhase::Menu` and owns local track
 and human-car choices, plus normal/casual host and join intent. Configured launches begin at `Preparing` and bypass it. Offline startup moves
 straight to `Loading`; `Connecting` is reserved for actual network setup.
+Menu-launched offline races keep their final grid preview visible during local
+preparation/loading, without a full-screen startup panel. Errors still show an
+actionable overlay; direct launches retain loading feedback when no preview exists.
 Keyboard and controller shortcuts feed menu action messages; the overlay is passive and has no
 pointer picking or tab focus. Preview assets load asynchronously
 through the ordinary content loaders. Track changes replace a disposable scene
