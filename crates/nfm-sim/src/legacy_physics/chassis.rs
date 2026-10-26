@@ -191,6 +191,66 @@ fn wheel_orientation(heading: f32, points: [[f32; 4]; 3]) -> Option<(f64, f64)> 
     ))
 }
 
+/// Fit contact displacement about the chassis origin, retaining the wheel
+/// offset's moment arm. An axle direction alone cannot describe contact torque
+/// when its span is vertical: compressing that span leaves its direction intact.
+pub(super) fn singular_contact_alignment(
+    orientation: Orientation,
+    origin: [f32; 3],
+    before: [[f32; 4]; 3],
+    after: [[f32; 4]; 3],
+) -> (f32, f32) {
+    if before == after {
+        return (0.0, 0.0);
+    }
+    let local = |points: [[f32; 4]; 3]| {
+        let [mut x, mut y, mut z] =
+            std::array::from_fn(|axis| points[axis].map(|point| point - origin[axis]));
+        rot(&mut x, &mut z, 0.0, 0.0, -orientation.heading);
+        rot(&mut y, &mut z, 0.0, 0.0, -orientation.pitch);
+        [x, y, z]
+    };
+    let [mut bx, mut by, mut bz] = local(before);
+    let [ax, mut ay, mut az] = local(after);
+    let lateral =
+        |p: [f32; 4]| f64::from(p[1]) + f64::from(p[3]) - f64::from(p[0]) - f64::from(p[2]);
+    // Direction fitting loses the contact rotation only when a vertical span
+    // shortens without gaining a transverse component. Use the chassis moment
+    // arm to resolve that rank-deficient constraint; ordinary directional
+    // alignment remains responsible for all nondegenerate spans.
+    let roll_singular =
+        lateral(bx) == 0.0 && lateral(ax) == 0.0 && lateral(ay).abs() < lateral(by).abs();
+    let fit = |x: [f32; 4], y: [f32; 4], u: [f32; 4], v: [f32; 4]| {
+        let mut cross = 0.0;
+        let mut dot = 0.0;
+        for k in 0..4 {
+            cross += f64::from(x[k]) * f64::from(v[k]) - f64::from(y[k]) * f64::from(u[k]);
+            dot += f64::from(x[k]) * f64::from(u[k]) + f64::from(y[k]) * f64::from(v[k]);
+        }
+        libm::atan2(cross, dot).to_degrees() as f32
+    };
+    let roll = if roll_singular {
+        fit(bx, by, ax, ay)
+    } else {
+        0.0
+    };
+    rot(&mut bx, &mut by, 0.0, 0.0, roll);
+    rot(&mut by, &mut bz, 0.0, 0.0, orientation.pitch);
+    rot(&mut ay, &mut az, 0.0, 0.0, orientation.pitch);
+    let forward =
+        |p: [f32; 4]| f64::from(p[0]) + f64::from(p[1]) - f64::from(p[2]) - f64::from(p[3]);
+    let pitch_singular =
+        forward(bz) == 0.0 && forward(az) == 0.0 && forward(ay).abs() < forward(by).abs();
+    (
+        if pitch_singular {
+            fit(by, bz, ay, az)
+        } else {
+            0.0
+        },
+        roll,
+    )
+}
+
 // Retain the source's wheel indices and arithmetic names for parity review.
 #[allow(
     clippy::too_many_arguments,

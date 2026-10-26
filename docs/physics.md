@@ -97,7 +97,8 @@ of tick rate. Neither setting guarantees glitch-free high-rate handling.
 The source five-unit contact skin, compression/minimum-degree calculation,
 chassis reconstruction, visual relaxation and per-contacted-wheel wall response
 are unscaled in legacy mode. Revised mode corrects wheel orientation and the
-inverse wheel transform geometrically; it does not scale those corrections. Rough kicks use the original supported-wheel loop
+inverse wheel transform geometrically, including a chassis-offset contact fit
+when a vertical axle direction cannot resolve compression; it does not scale those corrections. Rough kicks use the original supported-wheel loop
 and velocity assignments without a cooldown or probability remapping. Higher
 rates can expose bugs in those discrete rules. Future fixes should change the
 rule explicitly in revised mode, not introduce another speculative rate factor.

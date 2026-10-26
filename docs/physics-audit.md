@@ -215,14 +215,14 @@ hashes remain unchanged.
 The broader track matrix no longer reports rapid inversions in revised mode.
 After the wheel-motion follow-up, the standard/table ramp sweep also passes
 in revised mode. The broader matrix still flags Nimi wall-position
-jumps (currently stage 1 at 60 Hz). The combined-landing matrix still has a failing case; the full stage-26
+jumps (currently stage 1 at 60 Hz). The combined-landing matrix now passes; the full stage-26
 trick-jump scenario now passes after the reconstruction correction. These observations do not justify relaxing limits or
 claiming all ramp behavior is fixed. Legacy remains the
 original comparison path and retains its known failures.
 
 Revised is now the default. Select `[race] physics = "legacy"` for comparison.
 These are shared physics choices, so all network participants must use the new
-build (protocol 64, content fingerprint v18). Playtesting is
+build (protocol 65, content fingerprint v19). Playtesting is
 still needed to judge handling; passing these checks does not require matching
 Java pitch, trajectory or jump distance.
 
@@ -314,9 +314,43 @@ also replay through GGRS at 120/240 Hz. A 96-case single-step fully supported
 rough-road check retains the legacy vertical kicks and RNG state. The 90-case
 rough-ground recovery matrix still passes.
 
-The older combined-landing matrix now reaches its separately failing exact-90°
-side case: the wheel geometry remains vertical and cannot resolve the falling
-upper wheels into a roll. This failed to settle before this fix too; releasing
-unsupported velocities also exposes their accumulation in this singular pose.
-It needs its own contact/geometry investigation. No angle nudge or exact-side
-exception was added to this fix.
+This exposed an exact-90° side case in the revised direction solver: the wheel
+geometry remained vertical and could not resolve falling upper wheels into a
+roll. Bug 5 below addresses that separate geometric degeneracy.
+
+## Bug 5: a vertical axle cannot turn from direction alone
+
+A neutral Tornado Shark landing at exactly 90° roll remained on its side. The
+unsupported wheels kept accumulating gravity while the rigid chassis could not
+realize their motion. The named motion regression failed at 20 Hz before the
+fix; the same failure also affected higher rates. This is a blind spot in the
+revised axle-direction calculation, rather than a fresh claim of a Java bug.
+Java's compression/minimum-degree heuristic can incidentally turn out of this
+pose; revised mode deliberately removed that arbitrary minimum in Bug 1.
+
+Contact can shorten a vertical axle without changing its direction. Normalizing
+the span therefore discards the deformation that should turn the car. The
+wheel plane is offset from the chassis origin: the contact displacement has a
+moment arm even though the axle direction stays vertical.
+
+Revised mode now retains the unconstrained wheel points and their translated
+chassis origin for the current pass. When contact compresses a vertical span
+without a transverse component, `singular_contact_alignment` fits the projected
+points about that origin. Its planar least-squares angle is `atan2(sum cross,
+sum dot)`. The offset determines the direction and the contact displacement
+determines the amount. The same rule resolves roll and pitch degeneracies;
+ordinary direction fitting still handles nondegenerate spans. No angle threshold,
+minimum turn, time multiplier, damping, random choice, or persistent state was
+introduced. The fit is restricted to the missing degree of freedom so ordinary
+ramp/landing geometry retains direction fitting.
+
+Actual simulation checks in `jump_tests/side_support.rs` cover the original side landing at 20/21/60/120/240 Hz,
+216 side/near-side cases across headings and translated world positions, and 18
+vertical/near-vertical pitch cases. They require upright full-wheel support for
+half a second, bounded wheel velocities and no unexplained single-tick half-flips.
+Airborne and zero-offset controls verify that the solver does not invent a turn
+without a contact moment. Exact-side replay matches GGRS rollback at 120/240 Hz.
+The existing combined-landing matrix, 48-case hovering-axle sweep and 90-case
+rough-road recovery matrix pass without relaxing their limits. The source path
+and Java fixtures remain unchanged. AI, wall-response and explicit legacy ramp
+failures remain separate work.

@@ -604,6 +604,12 @@ impl Mad {
             x[k] += mean(self.scx) * dt;
             z[k] += mean(self.scz) * dt;
         }
+        let moved_points = [x, y, z];
+        let moved_origin = [
+            body.x + mean(self.scx) * dt,
+            body.y + mean(self.scy) * dt,
+            body.z + mean(self.scz) * dt,
+        ];
         let mut n22 = 1;
         for t in trackers {
             if t.zy.abs() != 90
@@ -1011,8 +1017,18 @@ impl Mad {
             // A tiny displacement must produce a tiny signed rotation, not
             // Java's minimum one-degree step or a compression magnitude.
             let (pitch, roll) = chassis::geometry_alignment(body.xz, rigid_points, [x, y, z]);
-            self.pzy += pitch;
-            self.pxy += roll;
+            let (contact_pitch, contact_roll) = chassis::singular_contact_alignment(
+                Orientation {
+                    heading: body.xz,
+                    roll: self.pxy,
+                    pitch: self.pzy,
+                },
+                moved_origin,
+                moved_points,
+                [x, y, z],
+            );
+            self.pzy += pitch + contact_pitch;
+            self.pxy += roll + contact_roll;
         } else {
             let (pitch, roll) = chassis::source_alignment(body.geometry, self.scy, [x, y, z]);
             if zyinv {

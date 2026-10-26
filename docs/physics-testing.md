@@ -164,7 +164,11 @@ vertical grip is conditional on actual wheel support. `contacts` also contains a
 48-case ordinary oblique-landing sweep, 120/240 Hz GGRS replay checks and a
 96-case supported rough-kick ordering check. An optional
 `trace_rear_first_landing` prints heights, velocities and contact state without
-setting cross-rate trajectory targets. The older combined-landing matrix still
-fails its exact-90° side case, which also failed before this change. Its
-singular geometry and unsupported velocity accumulation remain unqualified,
-along with the wall/AI issues listed in the current audit.
+setting cross-rate trajectory targets. The exact-90° side case now passes too:
+a rank-deficient contact fit retains the chassis offset's moment arm. The named
+side regression checks bounded velocities, no sudden half-flips and sustained
+upright wheel support at 20–240 Hz; nearby-angle/headings/translated-position
+sweeps and pitch cases exercise the same rule. Airborne and zero-offset controls
+exclude a forced tipping nudge, and 120/240 Hz GGRS replay checks cover recovery.
+The combined-landing matrix now passes. Wall/AI and explicit legacy-ramp issues
+remain listed in the current audit.

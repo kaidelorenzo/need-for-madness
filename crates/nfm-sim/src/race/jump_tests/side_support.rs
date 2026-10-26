@@ -1,0 +1,154 @@
+//! Real car-motion regressions for singular vertical-span contact.
+use super::{
+    contacts::{before_contact, definition, flat_angle, flat_ground_wheel_heights},
+    *,
+};
+
+fn check_edge_landing(hz: u32, roll: f32, pitch: f32, heading: f32, origin: [f32; 2]) {
+    let definition = definition().with_tick_hz(hz).unwrap();
+    let mut simulation = Simulation::from_definition(&definition);
+    let mut initial = before_contact(&definition, roll, pitch);
+    initial.cars[0].body.xz = heading;
+    initial.cars[0].body.x += origin[0];
+    initial.cars[0].body.z += origin[1];
+    simulation.restore(&initial);
+    let mut stable = 0;
+    for tick in 0..hz * 6 {
+        let before = simulation.snapshot();
+        simulation.step([Input::NEUTRAL]);
+        let state = simulation.snapshot();
+        let car = &state.cars[0];
+        assert!(
+            car.physics.scy.iter().all(|v| v.abs() < 200.0),
+            "{hz} Hz {roll}/{pitch} heading {heading} built hidden fall speed at tick {tick}: {:?}",
+            car.physics.scy,
+        );
+        let previous = &before.cars[0];
+        let self_righted =
+            previous.integration.capsized_time > 0.0 && car.integration.capsized_time == 0.0;
+        for (a, b) in [
+            (previous.physics.pxy, car.physics.pxy),
+            (previous.physics.pzy, car.physics.pzy),
+        ] {
+            let change = (b - a + 180.0).rem_euclid(360.0) - 180.0;
+            assert!(
+                self_righted || change.abs() < 90.0,
+                "{hz} Hz {roll}/{pitch} heading {heading} snapped at tick {tick}: {a} -> {b}"
+            );
+        }
+        if flat_angle(car.physics.pxy) < 10.0
+            && flat_angle(car.physics.pzy) < 10.0
+            && !car.physics.capsized
+            && car.physics.wtouch
+            && car.physics.scy.iter().all(|v| v.abs() < 7.0)
+            && flat_ground_wheel_heights(car)
+                .iter()
+                .all(|height| (250.0 - height).abs() < 5.0)
+        {
+            stable += 1;
+        } else {
+            stable = 0;
+        }
+        if stable >= hz / 2 {
+            break;
+        }
+    }
+    assert!(
+        stable >= hz / 2,
+        "{hz} Hz {roll}/{pitch} heading {heading} never left its edge"
+    );
+}
+
+#[test]
+fn exact_side_landing_leaves_the_edge_without_building_hidden_fall_speed() {
+    for hz in [20, 21, 60, 120, 240] {
+        check_edge_landing(hz, 90.0, 0.0, 0.0, [0.0, 0.0]);
+    }
+}
+
+#[test]
+fn side_landing_recovery_handles_nearby_angles_and_headings() {
+    for hz in [21, 120, 240] {
+        for roll in [89.9, 90.0, 90.1, -89.9, -90.0, -90.1] {
+            for heading in [0.0, 37.0, 45.0, 90.0, 137.0, 180.0] {
+                for origin in [[0.0, 0.0], [250_000.0, 300_000.0]] {
+                    check_edge_landing(hz, roll, 0.0, heading, origin);
+                }
+            }
+        }
+    }
+}
+
+#[test]
+fn vertical_pitch_landings_do_not_accumulate_hidden_fall_speed() {
+    for hz in [21, 120, 240] {
+        for pitch in [89.9, 90.0, 90.1, -89.9, -90.0, -90.1] {
+            check_edge_landing(hz, 0.0, pitch, 0.0, [0.0, 0.0]);
+        }
+    }
+}
+
+#[test]
+fn side_contact_turns_from_the_chassis_offset_without_an_airborne_nudge() {
+    for hz in [21, 120, 240] {
+        for roll in [-90.0, 90.0] {
+            for (height, offset) in [(185.0, 44), (-2000.0, 44), (185.0, 0)] {
+                let definition = definition().with_tick_hz(hz).unwrap();
+                let mut simulation = Simulation::from_definition(&definition);
+                let entity = simulation.entities[0];
+                {
+                    let mut body = simulation.world.get_mut::<VehicleBody>(entity).unwrap();
+                    body.xy = roll;
+                    body.y = height;
+                    body.geometry.grat = offset;
+                }
+                {
+                    let mut physics = simulation.world.get_mut::<VehiclePhysics>(entity).unwrap();
+                    physics.pxy = roll;
+                    physics.mtouch = false;
+                    physics.wtouch = false;
+                }
+                simulation.step([Input::NEUTRAL]);
+                let state = simulation.snapshot();
+                let car = &state.cars[0];
+                if height > 0.0 && offset != 0 {
+                    assert!(car.physics.wtouch);
+                    assert!(
+                        (car.physics.pxy - roll) * roll > 0.0,
+                        "{hz} Hz side contact did not turn toward the chassis mass offset"
+                    );
+                } else {
+                    assert!(
+                        (car.physics.pxy - roll).abs() < 0.0001,
+                        "{hz} Hz invented side rotation without a contact moment"
+                    );
+                }
+            }
+        }
+    }
+}
+
+#[test]
+fn exact_side_landings_replay_through_ggrs() {
+    for hz in [120, 240] {
+        let definition = definition().with_tick_hz(hz).unwrap();
+        let mut state = before_contact(&definition, 90.0, 0.0);
+        state.frame = 0;
+        let mut reference = Simulation::from_definition(&definition);
+        reference.restore(&state);
+        let mut predicted = Simulation::from_definition(&definition);
+        predicted.restore(&state);
+        let mut replay = crate::rollback::SyncTest::new(predicted).unwrap();
+        for tick in 0..hz * 6 {
+            reference.step([Input::NEUTRAL]);
+            replay.step([Input::NEUTRAL]).unwrap();
+            assert_eq!(
+                reference.snapshot(),
+                replay.snapshot(),
+                "{hz} Hz tick {tick}"
+            );
+        }
+        assert!(replay.state.rollbacks > 0);
+        assert!(replay.state.replayed_frames > 0);
+    }
+}

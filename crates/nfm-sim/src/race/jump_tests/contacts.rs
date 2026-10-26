@@ -20,11 +20,11 @@ const POSES: [(&str, f32, f32); 15] = [
     ("inverted_pitch", 0.0, 180.0),
 ];
 
-fn definition() -> RaceDefinition {
+pub(super) fn definition() -> RaceDefinition {
     RaceDefinition::new(Track::default(), vec![CarDefinition::tornado()], 0).unwrap()
 }
 
-fn before_contact(definition: &RaceDefinition, roll: f32, pitch: f32) -> Snapshot {
+pub(super) fn before_contact(definition: &RaceDefinition, roll: f32, pitch: f32) -> Snapshot {
     let mut simulation = Simulation::from_definition(definition);
     let entity = simulation.entities[0];
     {
@@ -52,12 +52,12 @@ fn before_contact(definition: &RaceDefinition, roll: f32, pitch: f32) -> Snapsho
     panic!("{roll}/{pitch} did not reach the ground");
 }
 
-fn flat_angle(angle: f32) -> f32 {
+pub(super) fn flat_angle(angle: f32) -> f32 {
     let angle = angle.rem_euclid(180.0);
     angle.min(180.0 - angle)
 }
 
-fn flat_ground_wheel_heights(car: &CarSnapshot) -> [f32; 4] {
+pub(super) fn flat_ground_wheel_heights(car: &CarSnapshot) -> [f32; 4] {
     use crate::legacy_physics::{cos, sin};
     let roll = car.physics.pxy;
     let pitch = car.physics.pzy;
