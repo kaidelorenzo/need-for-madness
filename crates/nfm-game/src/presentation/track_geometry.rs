@@ -1,4 +1,5 @@
 //! CPU-only stage geometry preparation, separate from main-world asset registration.
+use super::road_material::{StageMaterial, layer_depth_bias};
 use super::{
     FinishOverlay, ModelSurface, OverviewScenery, checkpoint_art_material, checkpoint_art_mesh,
     finish_surface_mesh, glass_material, ground_material, has_renderable_polygon,
@@ -31,24 +32,30 @@ struct SurfaceGeometry {
     layer: u16,
 }
 
-// Raster depth ordering separates painter-style artwork without lifting adjacent
-// road faces and opening cracks. Bevy uses positive bias toward the camera.
-fn layer_depth_bias(layer: u16) -> f32 {
-    f32::from(layer) * 4.0
-}
-
 struct TrackMaterials {
-    handles: Vec<Handle<StandardMaterial>>,
+    handles: Vec<Handle<StageMaterial>>,
     layers: std::collections::BTreeMap<(usize, u16), usize>,
 }
 impl TrackMaterials {
-    fn new(materials: &mut Assets<StandardMaterial>, night: bool) -> Self {
+    fn new(materials: &mut Assets<StageMaterial>, night: bool) -> Self {
         Self {
             handles: vec![
-                materials.add(track_material()),
-                materials.add(glass_material()),
-                materials.add(light_material(LightChannel::Front, night)),
-                materials.add(light_material(LightChannel::Rear, night)),
+                materials.add(StageMaterial {
+                    base: track_material(),
+                    ..default()
+                }),
+                materials.add(StageMaterial {
+                    base: glass_material(),
+                    ..default()
+                }),
+                materials.add(StageMaterial {
+                    base: light_material(LightChannel::Front, night),
+                    ..default()
+                }),
+                materials.add(StageMaterial {
+                    base: light_material(LightChannel::Rear, night),
+                    ..default()
+                }),
             ],
             layers: std::collections::BTreeMap::new(),
         }
@@ -57,7 +64,7 @@ impl TrackMaterials {
         &mut self,
         surface: usize,
         layer: u16,
-        materials: &mut Assets<StandardMaterial>,
+        materials: &mut Assets<StageMaterial>,
     ) -> usize {
         *self.layers.entry((surface, layer)).or_insert_with(|| {
             if layer == 0 {
@@ -67,7 +74,7 @@ impl TrackMaterials {
                 .get(&self.handles[surface])
                 .expect("surface material exists")
                 .clone();
-            material.depth_bias = layer_depth_bias(layer);
+            material.base.depth_bias = layer_depth_bias(layer);
             let index = self.handles.len();
             self.handles.push(materials.add(material));
             index
@@ -153,7 +160,7 @@ fn add_to_batch(
 fn spawn_batches(
     commands: &mut ChildSpawnerCommands,
     meshes: &mut Assets<Mesh>,
-    materials: &[Handle<StandardMaterial>],
+    materials: &[Handle<StageMaterial>],
     batches: std::collections::BTreeMap<BatchKey, Mesh>,
     overview_root: Entity,
 ) {
@@ -279,6 +286,7 @@ impl TrackGeometry {
         commands: &mut ChildSpawnerCommands,
         meshes: &mut Assets<Mesh>,
         materials: &mut Assets<StandardMaterial>,
+        stage_materials: &mut Assets<StageMaterial>,
         track: &Track,
     ) {
         let TrackGeometry {
@@ -286,7 +294,8 @@ impl TrackGeometry {
             objects,
             ground,
         } = self;
-        let mut surface_materials = TrackMaterials::new(materials, track.atmosphere.lights_on);
+        let mut surface_materials =
+            TrackMaterials::new(stage_materials, track.atmosphere.lights_on);
         let checkpoint_art_material = materials.add(checkpoint_art_material());
         // One visibility owner keeps the menu's overview transition cheap and
         // makes every decorative chunk inherit the same state.
@@ -317,8 +326,11 @@ impl TrackGeometry {
                         entity.insert(ChildOf(overview_root));
                     }
                 } else {
-                    let material =
-                        surface_materials.layer_slot(surface.surface, surface.layer, materials);
+                    let material = surface_materials.layer_slot(
+                        surface.surface,
+                        surface.layer,
+                        stage_materials,
+                    );
                     add_to_batch(
                         &mut batches,
                         BatchKey::new(position, material, overview_scenery),
@@ -514,30 +526,35 @@ mod tests {
         let mut world = World::new();
         world.init_resource::<Assets<Mesh>>();
         world.init_resource::<Assets<StandardMaterial>>();
+        world.init_resource::<Assets<StageMaterial>>();
         world
             .run_system_once(
                 move |mut commands: Commands,
                       mut meshes: ResMut<Assets<Mesh>>,
-                      mut materials: ResMut<Assets<StandardMaterial>>| {
+                      mut materials: ResMut<Assets<StandardMaterial>>,
+                      mut stage_materials: ResMut<Assets<StageMaterial>>| {
                     commands.spawn_empty().with_children(|parent| {
-                        geometry
-                            .take()
-                            .unwrap()
-                            .spawn(parent, &mut meshes, &mut materials, &track);
+                        geometry.take().unwrap().spawn(
+                            parent,
+                            &mut meshes,
+                            &mut materials,
+                            &mut stage_materials,
+                            &track,
+                        );
                     });
                 },
             )
             .unwrap();
         let handles = world
-            .query::<&MeshMaterial3d<StandardMaterial>>()
+            .query::<&MeshMaterial3d<StageMaterial>>()
             .iter(&world)
             .map(|handle| handle.0.clone())
             .collect::<Vec<_>>();
-        let materials = world.resource::<Assets<StandardMaterial>>();
+        let materials = world.resource::<Assets<StageMaterial>>();
         assert!(
             handles
                 .iter()
-                .any(|handle| (materials.get(handle).unwrap().depth_bias
+                .any(|handle| (materials.get(handle).unwrap().base.depth_bias
                     - layer_depth_bias(top_layer))
                 .abs()
                     < f32::EPSILON),

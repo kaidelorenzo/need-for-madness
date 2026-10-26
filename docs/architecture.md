@@ -442,8 +442,16 @@ exceptions. Inspect the bounded inventory with
 
 Static opaque/emissive stage artwork retains its **authored vertex positions**,
 including sloped ramp markings. Coplanar model-local layers and world-space
-horizontal overlap layers render through Bevy's `StandardMaterial::depth_bias`.
-These are raster depth units, not physical height offsets. Lifting each polygon
+horizontal overlap layers render through `StageMaterial`, an
+`ExtendedMaterial<StandardMaterial, RoadDepth>`. The base material carries the
+layer's constant depth bias; the extension adds slope-scaled polygon offset.
+Float-depth constant bias alone depends on each triangle's depth exponent, so
+large road triangles and small marking triangles can receive different offsets
+and reverse their intended ordering. Coplanar faces share the depth gradient;
+adding a tenth of a pixel's depth change per layer keeps that ordering stable
+at grazing views. The extension uses Bevy's standard shaders and introduces no
+shader uniforms or extra render passes. These are raster depth adjustments,
+not physical height offsets. Lifting each polygon
 independently previously opened seams between connected road faces: the Stretch
 junction had 18 adjacent base-face mismatches and some artwork lifted by 32 cm.
 Horizontal non-glass stage polygons—road bases, road markings, starting markers,

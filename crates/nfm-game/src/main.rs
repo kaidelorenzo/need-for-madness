@@ -69,6 +69,7 @@ fn main() -> Result<AppExit, Box<dyn std::error::Error>> {
     .add_plugins((
         content::ContentPlugin,
         race::RacePlugin { launch, assets },
+        MaterialPlugin::<presentation::StageMaterial>::default(),
         presentation::PresentationPlugin,
         display::DisplayPlugin,
         soundtrack,

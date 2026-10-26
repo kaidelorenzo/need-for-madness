@@ -195,6 +195,7 @@ pub(super) fn request(
 pub(super) struct PreviewRender<'w, 's> {
     meshes: ResMut<'w, Assets<Mesh>>,
     materials: ResMut<'w, Assets<StandardMaterial>>,
+    stage_materials: ResMut<'w, Assets<presentation::StageMaterial>>,
     car_assets: ResMut<'w, presentation::CarRenderAssets>,
     camera: Single<'w, 's, Entity, With<presentation::RaceCamera>>,
 }
@@ -301,6 +302,7 @@ fn install(
     let PreviewRender {
         meshes,
         materials,
+        stage_materials,
         car_assets,
         camera,
     } = render;
@@ -325,7 +327,14 @@ fn install(
             if let Some(scene) = existing {
                 commands.entity(scene.root).despawn();
             }
-            presentation::spawn_world_with_geometry(commands, meshes, materials, track, geometry)
+            presentation::spawn_world_with_geometry(
+                commands,
+                meshes,
+                materials,
+                stage_materials,
+                track,
+                geometry,
+            )
         };
     if !reuse_track {
         presentation::configure_camera(commands, camera, track);

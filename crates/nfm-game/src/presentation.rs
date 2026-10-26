@@ -10,7 +10,9 @@ mod wheels;
 use wheels::{WheelVisual, wheel_rotation};
 #[cfg(test)]
 mod mesh_audit;
+mod road_material;
 mod track_geometry;
+pub(super) use road_material::StageMaterial;
 mod triangulation;
 pub(super) use track_geometry::TrackGeometry;
 use triangulation::{polygon_normal, triangulate_polygon};
@@ -98,6 +100,7 @@ impl Plugin for PresentationPlugin {
         app.init_resource::<crate::input::Prompts>()
             .init_resource::<CameraSettings>();
         app.init_resource::<CarRenderAssets>();
+        app.init_resource::<Assets<StageMaterial>>();
         app.init_resource::<camera::LookInput>();
         app.init_resource::<effects::EffectObserver>();
         app.init_resource::<network::DisplayOptions>();
@@ -238,10 +241,17 @@ pub(super) fn setup(
     mut meshes: ResMut<Assets<Mesh>>,
     mut materials: ResMut<Assets<StandardMaterial>>,
     track: Res<Track>,
+    mut stage_materials: ResMut<Assets<StageMaterial>>,
     race: Res<Race>,
     camera: Single<Entity, With<RaceCamera>>,
 ) {
-    spawn_world(&mut commands, &mut meshes, &mut materials, &track);
+    spawn_world(
+        &mut commands,
+        &mut meshes,
+        &mut materials,
+        &mut stage_materials,
+        &track,
+    );
     configure_camera(&mut commands, *camera, &track);
     commands
         .entity(*camera)
@@ -309,15 +319,17 @@ pub(super) fn spawn_world(
     commands: &mut Commands,
     meshes: &mut Assets<Mesh>,
     materials: &mut Assets<StandardMaterial>,
+    stage_materials: &mut Assets<StageMaterial>,
     track: &Track,
 ) -> Entity {
-    spawn_world_with_geometry(commands, meshes, materials, track, None)
+    spawn_world_with_geometry(commands, meshes, materials, stage_materials, track, None)
 }
 
 pub(super) fn spawn_world_with_geometry(
     commands: &mut Commands,
     meshes: &mut Assets<Mesh>,
     materials: &mut Assets<StandardMaterial>,
+    stage_materials: &mut Assets<StageMaterial>,
     track: &Track,
     geometry: Option<TrackGeometry>,
 ) -> Entity {
@@ -334,7 +346,14 @@ pub(super) fn spawn_world_with_geometry(
         .with_children(|children| {
             spawn_clouds(children, meshes, materials, track);
             effects::sky::spawn(children, meshes, materials, track);
-            spawn_track(children, meshes, materials, track, geometry);
+            spawn_track(
+                children,
+                meshes,
+                materials,
+                stage_materials,
+                track,
+                geometry,
+            );
             spawn_mountains(children, meshes, materials, track);
             repair::spawn(children, meshes, materials, track);
             children.spawn((
@@ -491,13 +510,14 @@ fn spawn_track(
     commands: &mut ChildSpawnerCommands,
     meshes: &mut Assets<Mesh>,
     materials: &mut Assets<StandardMaterial>,
+    stage_materials: &mut Assets<StageMaterial>,
     track: &Track,
     geometry: Option<TrackGeometry>,
 ) {
     if !track.objects.is_empty() {
         geometry
             .unwrap_or_else(|| TrackGeometry::prepare(track))
-            .spawn(commands, meshes, materials, track);
+            .spawn(commands, meshes, materials, stage_materials, track);
         return;
     }
     let ground = materials.add(Color::srgb(0.37, 0.43, 0.32));
