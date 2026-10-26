@@ -145,26 +145,32 @@ pub(super) fn flight(definition: &RaceDefinition, launch: &Snapshot) -> (f32, f3
 #[test]
 fn stage_26_trick_jump_replays_exactly_through_ggrs() {
     let stage = stage_26();
-    for hz in [20, 120] {
-        let definition = RaceDefinition::new(stage.clone(), vec![CarDefinition::tornado()], 0)
-            .unwrap()
-            .with_tick_hz(hz)
-            .unwrap();
-        let mut reference = approach(&definition);
-        let mut replay = crate::rollback::SyncTest::new(approach(&definition)).unwrap();
-        for _ in 0..hz * 6 {
-            let trick = if reference.snapshot().cars[0].body.z >= 25_000.0 {
-                Input::HANDBRAKE
-            } else {
-                0
-            };
-            let input = Input::from_bits(Input::UP | trick).unwrap();
-            reference.step([input]);
-            replay.step([input]).unwrap();
-            assert_eq!(reference.snapshot(), replay.snapshot());
+    for physics in [
+        crate::legacy_physics::PhysicsMode::Legacy,
+        crate::legacy_physics::PhysicsMode::Revised,
+    ] {
+        for hz in [20, 120] {
+            let definition = RaceDefinition::new(stage.clone(), vec![CarDefinition::tornado()], 0)
+                .unwrap()
+                .with_physics(physics)
+                .with_tick_hz(hz)
+                .unwrap();
+            let mut reference = approach(&definition);
+            let mut replay = crate::rollback::SyncTest::new(approach(&definition)).unwrap();
+            for _ in 0..hz * 6 {
+                let trick = if reference.snapshot().cars[0].body.z >= 25_000.0 {
+                    Input::HANDBRAKE
+                } else {
+                    0
+                };
+                let input = Input::from_bits(Input::UP | trick).unwrap();
+                reference.step([input]);
+                replay.step([input]).unwrap();
+                assert_eq!(reference.snapshot(), replay.snapshot());
+            }
+            assert!(replay.state.rollbacks > 0);
+            assert!(replay.state.replayed_frames > 0);
         }
-        assert!(replay.state.rollbacks > 0);
-        assert!(replay.state.replayed_frames > 0);
     }
 }
 

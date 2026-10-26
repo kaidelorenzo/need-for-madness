@@ -902,7 +902,10 @@ and release builds when checking cross-platform behavior.
 For physics work, use the [physics testing and playtesting workflow](docs/physics-testing.md).
 `just physics-check` runs regressions, checked-in source fixtures, and per-tick
 motion alarms for position jumps and sudden flips. The [current baseline audit](docs/physics-audit.md)
-records known failing high-rate scenarios and the shared `race.physics` rule modes;
+records known failing high-rate scenarios and the shared `race.physics` rule modes.
+Set `[race] physics = "revised"` to try the signed contact-alignment fix; `legacy`
+remains the default comparison path. The stage-1 rapid ramp-flip regression passes
+in revised mode, while other contact problems remain under investigation.
 `just physics-report` prints optional cross-rate observations without endpoint
 matching budgets. Handling changes should start with a concrete playtesting problem.
 

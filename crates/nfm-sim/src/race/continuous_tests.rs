@@ -164,6 +164,40 @@ fn unsupported_wheels_retain_java_velocity_alignment() {
 }
 
 #[test]
+fn revised_contact_alignment_preserves_airborne_motion_without_contact() {
+    let definition = RaceDefinition::new(
+        super::Track::default(),
+        vec![crate::car::CarDefinition::tornado()],
+        0,
+    )
+    .unwrap()
+    .with_tick_hz(120)
+    .unwrap();
+    let mut legacy = super::Simulation::from_definition(&definition);
+    let revised_definition = definition.with_physics(legacy_physics::PhysicsMode::Revised);
+    let mut revised = super::Simulation::from_definition(&revised_definition);
+    let mut initial = legacy.snapshot();
+    initial.cars[0].body.y = -100_000.0;
+    initial.cars[0].physics.scy = [-30.0, -10.0, 10.0, 30.0];
+    legacy.restore(&initial);
+    revised.restore(&initial);
+    for tick in 0..240 {
+        let input = if tick < 120 {
+            Input::NEUTRAL
+        } else {
+            Input::from_bits(Input::UP | Input::HANDBRAKE | Input::LEFT).unwrap()
+        };
+        legacy.step([input]);
+        revised.step([input]);
+        let expected = legacy.snapshot();
+        let actual = revised.snapshot();
+        assert!(!actual.cars[0].physics.wtouch, "fixture reached a surface");
+        assert_eq!(expected, actual, "airborne behavior changed at tick {tick}");
+        assert_eq!(expected.digest(), actual.digest());
+    }
+}
+
+#[test]
 fn partial_support_arms_speed_reconciliation_at_every_rate() {
     for hz in [20, 30, 59, 60, 120, 144, 240] {
         let mut body = body();

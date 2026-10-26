@@ -603,6 +603,7 @@ impl Mad {
             x[k] += mean(self.scx) * dt;
             z[k] += mean(self.scz) * dt;
         }
+        let integrated_points = [x, y, z];
         let mut n22 = 1;
         for t in trackers {
             if t.zy.abs() != 90
@@ -778,6 +779,7 @@ impl Mad {
             // https://github.com/catb0t/need-for-madness-source/blob/f0874f99c6630085da1d57a51874f68a712a8908/Mad.java#L873
             self.skid = 2;
         }
+        let pre_contact_velocity = self.scy;
         let mut ground_count = 0;
         let mut mesh_contact = false;
         let surfaces = if step.revised() { surfaces } else { &[] };
@@ -985,7 +987,13 @@ impl Mad {
         // https://github.com/catb0t/need-for-madness-source/blob/f0874f99c6630085da1d57a51874f68a712a8908/Mad.java#L1274
         // Compression and the one-degree minimum are geometric/contact
         // heuristics. Keep them unscaled; redesigns belong to explicit rules.
-        let (pitch, roll) = chassis::source_alignment(body.geometry, self.scy, [x, y, z]);
+        let (pitch, roll) = if step.revised() {
+            // Preserve source free-flight alignment; contacts contribute their
+            // actual signed geometric change rather than another compression turn.
+            chassis::source_alignment(body.geometry, pre_contact_velocity, integrated_points)
+        } else {
+            chassis::source_alignment(body.geometry, self.scy, [x, y, z])
+        };
         if zyinv {
             self.pzy -= pitch;
         } else {
@@ -995,6 +1003,11 @@ impl Mad {
             self.pxy += roll;
         } else {
             self.pxy -= roll;
+        }
+        if step.revised() {
+            let (pitch, roll) = chassis::contact_alignment(body.xz, integrated_points, [x, y, z]);
+            self.pzy += pitch;
+            self.pxy += roll;
         }
         if ground_count == 4 {
             let mut n114 = 0;

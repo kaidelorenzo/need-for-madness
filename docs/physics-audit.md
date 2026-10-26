@@ -16,16 +16,16 @@ alarms fail. Do not use this revision as a claim of glitch-free physics.
 
 `[race] physics = "legacy"` is the default. It means source-shaped rules with
 elapsed-time integration, not literal frame-by-frame Java parity at every Hz.
-`physics = "revised"` explicitly enables the existing partial-wheel horizontal
-traction, rough-road support mesh, separating-wheel rough contact skin, and mesh
-penetration projection. These four rules are independent of tick rate, including
+`physics = "revised"` enables signed contact-geometry alignment, partial-wheel
+horizontal traction, rough-road support mesh, separating-wheel rough contact skin,
+and mesh penetration projection. These rules are independent of tick rate, including
 at the authored timestep. Neither mode retains the removed numeric workarounds.
 Future rule fixes should be added deliberately to this branch, with a short
 reproducer, rather than implicitly activated by choosing a higher frequency.
 
 The rule mode is a shared race option: manifests and lobby settings carry it,
 content fingerprints distinguish it, and dedicated servers pin it to their race
-defaults. Protocol 61 rejects older builds; there is no compatibility adapter.
+defaults. Protocol 62 rejects older builds; there is no compatibility adapter.
 No additional menu settings or secondary physics scheduler are introduced.
 
 ## Retained time conversions
@@ -86,7 +86,7 @@ solver pipeline.
 - Original car geometry, statistics, tracker transforms and pile geometry have
   independent Java fixtures. Modern format validation rejects malformed content;
   generated visual wheels, effects and repair presentation differ from Java.
-- Revised mode's four contact/traction rules are intentional model differences,
+- Revised mode's contact/traction rules are intentional model differences,
   not necessary timestep conversions. They remain unqualified as a complete
   handling solution.
 
@@ -123,8 +123,9 @@ The translation alarm permits velocity-integrated travel plus one car diameter
 of geometric correction. It detects gross teleports; it is not a precise
 contact-error budget. These thresholds never compare trajectories across rates.
 
-The new authored-track matrix already detects flips on stages 1, 2 and 26 in
-both modes at some higher rates. Existing landing, wall escape, rough support,
+The authored-track matrix detects rapid flips on stages 1, 2 and 26 in legacy
+mode. Revised contact alignment clears those rapid-flip cases in this matrix; a
+wall-position discontinuity remains flagged. Existing landing, wall escape, rough support,
 air-motion and AI scenarios also expose unresolved behavior. Obsolete phase-compensation endpoint budgets were removed and optional-rule
 tests now select their mode explicitly. Concrete gameplay failures remain
 failing; no Java fixture or trajectory constant has been tuned to clear them.
@@ -183,18 +184,40 @@ need not shrink proportionally with a smaller movement step. This is a flaw in
 the inherited rule, not a transcription error or a reason to multiply its output
 by a fitted timestep factor.
 
-**Proposed revised rule (not implemented yet):** derive signed pitch/roll
-corrections from the change in the wheel geometry after integration/contact,
-using directional wheel vectors (for example signed `atan2(cross, dot)`), rather
-than infer rotation magnitude from lost axle length and direction from velocity.
-Compare against the current rigid wheel orientation so already-resolved tilt is
-not added again. For the measured second tick this should correct 17° toward
-11.8°, rather than increase it to 36°. Preserve existing contact projection,
-restitution, wheel velocity updates and Java legacy behavior. Do not snap to a
-track's nominal ramp angle: wheels can straddle ground and ramp, and airborne
-wheel motion must still influence orientation.
+### Revised implementation and results
 
-Before adopting this local replacement, verify the named regression unchanged,
-then test both axle sides, oblique approaches, table ramps, asymmetric landings
-and airborne rotation. The proposal still needs those implementation checks and
-playtesting; it is not yet a proven general contact solution.
+Revised mode now keeps the source alignment calculation on the unconstrained
+integrated wheel points, then adds only the signed orientation change caused by
+contact projection. Front/rear and left/right axle centers define pitch and roll
+in the current heading frame. Angles come from `atan2` of those directions,
+without inferring a turn from lost axle length or multiplying a correction by
+tick duration. There is no new persistent state or physics substep.
+
+Contact defines axle lines, not a new front/rear identity. A wall can fold the
+projected span through zero. The first prototype interpreted that as a half-turn;
+the retained implementation chooses the closest line orientation (modulo 180°)
+and leaves a fully collapsed axle undefined. This is axis ambiguity resolution,
+not a tuned rotation cap. A real stage-1 Nimi boundary test reproduces the
+prototype's unwanted inversion and protects against reintroducing it.
+
+The original stage-1 reproducer is unchanged: both its 21 Hz control and 120 Hz
+regression now pass. Twelve nearby offset/oblique approaches at 21, 120 and
+240 Hz pass the same upright-entry check. Unit cases cover signed tilt reduction,
+heading, inverted poses and collapsed/reversed spans. Exact snapshot/digest tests
+verify that no-contact airborne behavior is preserved; GGRS replay covers both
+modes through the stage-26 jump. Independent Java fixtures and the legacy replay
+hashes remain unchanged.
+
+The broader track matrix no longer reports rapid inversions in revised mode.
+It still flags a stage-1 Nimi wall-position jump at 60 Hz. Longer standard/table
+ramp tests also remain failing in revised mode: some cars gradually overturn
+later in the approach/flight rather than producing the original rapid entry
+flip. These are open observations and regressions, not justification for
+relaxing limits or claiming all ramp behavior is fixed. Legacy remains the
+original comparison path and retains its known failures.
+
+Enable the change with `[race] physics = "revised"`. This changes shared physics,
+so all network participants must use the new build (protocol 62, content
+fingerprint v16). The default stays `legacy` during qualification. Playtesting is
+still needed to judge handling; passing these checks does not require matching
+Java pitch, trajectory or jump distance.

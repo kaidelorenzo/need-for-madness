@@ -25,7 +25,7 @@
 pub enum PhysicsMode {
     #[default]
     Legacy,
-    /// Existing optional partial-wheel traction and rough-mesh contact rules.
+    /// Revised contact alignment, partial-wheel traction and rough-mesh support.
     Revised,
 }
 

@@ -163,14 +163,14 @@ fn drive_controlled(
     result
 }
 
-#[test]
-fn standard_and_table_ramp_entries_remain_upright_and_clear_the_obstacle() {
+fn check_standard_and_table_ramps(mode: crate::legacy_physics::PhysicsMode) {
     let mut failures = Vec::new();
     for id in [26, 28] {
         let track = ramp_track(id);
         for hz in [20, 21, 30, 60, 120, 144, 240] {
             let definition = RaceDefinition::new(track.clone(), vec![CarDefinition::tornado()], 0)
                 .unwrap()
+                .with_physics(mode)
                 .with_tick_hz(hz)
                 .unwrap();
             for speed in [100.0, 282.0] {
@@ -185,6 +185,15 @@ fn standard_and_table_ramp_entries_remain_upright_and_clear_the_obstacle() {
         }
     }
     assert!(failures.is_empty(), "{}", failures.join("\n"));
+}
+
+#[test]
+fn standard_and_table_ramp_entries_remain_upright_and_clear_the_obstacle() {
+    check_standard_and_table_ramps(crate::legacy_physics::PhysicsMode::Legacy);
+}
+#[test]
+fn revised_standard_and_table_ramp_entries_remain_upright_and_clear_the_obstacle() {
+    check_standard_and_table_ramps(crate::legacy_physics::PhysicsMode::Revised);
 }
 
 #[test]

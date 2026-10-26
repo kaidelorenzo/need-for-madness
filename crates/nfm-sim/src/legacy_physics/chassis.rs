@@ -112,6 +112,62 @@ pub(super) fn source_alignment(
     (pitch, roll)
 }
 
+/// Signed orientation change caused by contact projection. Measure directions,
+/// not axle shortening: compression alone has no rotation direction.
+/// The input points already include movement, so this correction is not a rate.
+pub(super) fn contact_alignment(
+    heading: f32,
+    before: [[f32; 4]; 3],
+    after: [[f32; 4]; 3],
+) -> (f32, f32) {
+    if before == after {
+        return (0.0, 0.0);
+    }
+    let Some((before_pitch, before_roll)) = wheel_orientation(heading, before) else {
+        return (0.0, 0.0);
+    };
+    let Some((after_pitch, after_roll)) = wheel_orientation(heading, after) else {
+        // A collapsed axle cannot define an orientation. Leave the current pose
+        // alone rather than invent a turn from atan2(0, 0).
+        return (0.0, 0.0);
+    };
+    // Contact defines axle lines, not a new front/rear identity. A wall can
+    // compress a span through zero and reverse its endpoints; that is not a
+    // half-turn of the rigid chassis. Choose the closest line orientation.
+    let difference = |a: f64, b: f64| ((b - a + 90.0).rem_euclid(180.0) - 90.0) as f32;
+    (
+        difference(before_pitch, after_pitch),
+        difference(before_roll, after_roll),
+    )
+}
+
+fn wheel_orientation(heading: f32, points: [[f32; 4]; 3]) -> Option<(f64, f64)> {
+    // Front 0/1, rear 2/3, left 0/2, right 1/3. Axle centers reduce the
+    // influence of a single wheel while retaining unequal/oblique support.
+    let forward: [f64; 3] = points
+        .map(|p| (f64::from(p[0]) + f64::from(p[1]) - f64::from(p[2]) - f64::from(p[3])) * 0.5);
+    let lateral: [f64; 3] = points
+        .map(|p| (f64::from(p[1]) + f64::from(p[3]) - f64::from(p[0]) - f64::from(p[2])) * 0.5);
+    let c = f64::from(cos(heading));
+    let s = f64::from(sin(heading));
+    let forward_z = forward[2] * c - forward[0] * s;
+    if forward[1] == 0.0 && forward_z == 0.0 {
+        return None;
+    }
+    let pitch = libm::atan2(-forward[1], forward_z);
+    // Undo heading, then pitch, in the reverse of Mad.drive's wheel rotations.
+    let lateral_x = lateral[0] * c + lateral[2] * s;
+    let lateral_z = lateral[2] * c - lateral[0] * s;
+    let lateral_y = lateral[1] * libm::cos(pitch) + lateral_z * libm::sin(pitch);
+    if lateral_x == 0.0 && lateral_y == 0.0 {
+        return None;
+    }
+    Some((
+        pitch.to_degrees(),
+        libm::atan2(lateral_y, lateral_x).to_degrees(),
+    ))
+}
+
 // Retain the source's wheel indices and arithmetic names for parity review.
 #[allow(
     clippy::too_many_arguments,
@@ -165,6 +221,48 @@ pub(super) fn rot(a: &mut [f32; 4], b: &mut [f32; 4], x: f32, y: f32, angle: f32
 #[cfg(test)]
 mod tests {
     use super::*;
+
+    fn points(heading: f32, pitch: f32, roll: f32) -> [[f32; 4]; 3] {
+        let mut x = [-65.0, 65.0, -65.0, 65.0];
+        let mut y = [0.0; 4];
+        let mut z = [55.0, 55.0, -147.0, -147.0];
+        rot(&mut x, &mut y, 0.0, 0.0, roll);
+        rot(&mut y, &mut z, 0.0, 0.0, pitch);
+        rot(&mut x, &mut z, 0.0, 0.0, heading);
+        [x, y, z]
+    }
+
+    #[test]
+    fn contact_geometry_can_remove_excess_tilt_at_any_heading_or_inversion() {
+        for heading in [0.0, 35.0, 90.0, 179.0] {
+            for pitch in [17.0, 80.0, 123.0, 180.0] {
+                for roll in [-35.0, 0.0, 140.0] {
+                    let before = points(heading, pitch, roll);
+                    let after = points(heading, pitch - 5.0, roll + 3.0);
+                    let (dp, dr) = contact_alignment(heading, before, after);
+                    assert!(
+                        (dp + 5.0).abs() < 0.001,
+                        "pitch {heading}/{pitch}/{roll}: {dp}"
+                    );
+                    assert!(
+                        (dr - 3.0).abs() < 0.001,
+                        "roll {heading}/{pitch}/{roll}: {dr}"
+                    );
+                    assert_eq!(contact_alignment(heading, before, before), (0.0, 0.0));
+                }
+            }
+        }
+    }
+
+    #[test]
+    fn compressed_collapsed_or_reversed_level_axles_do_not_invent_a_flip() {
+        let before = points(0.0, 0.0, 0.0);
+        for scale in [0.5, 0.0, -0.5] {
+            let mut after = before;
+            after[2] = after[2].map(|z| z * scale);
+            assert_eq!(contact_alignment(0.0, before, after), (0.0, 0.0));
+        }
+    }
 
     #[test]
     fn source_candidates_keep_the_signed_minimum_and_compression_narrowing() {

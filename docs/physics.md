@@ -89,9 +89,9 @@ The [current baseline audit](physics-audit.md) lists all retained conversions,
 removed workarounds, selectable rule differences and known failing regressions.
 
 `[race] physics = "legacy"` defaults to source-shaped contact rules.
-`physics = "revised"` enables partial-wheel horizontal traction and the added
-rough-road mesh/support rules. Both integrate at the configured rate. The mode
-is shared with peers and included in the content fingerprint. It is independent
+`physics = "revised"` enables signed contact-geometry alignment, partial-wheel
+horizontal traction and the added rough-road mesh/support rules. Both integrate
+at the configured rate. The mode is shared with peers and included in the content fingerprint. It is independent
 of tick rate. Neither setting guarantees glitch-free high-rate handling.
 
 The source five-unit contact skin, compression/minimum-degree calculation,
@@ -220,8 +220,8 @@ recording ends at `11607370957086350854`. These are Rust regression baselines,
 not original Java measurements. Refresh them only after reviewing an intentional
 solver or state-encoding change.
 
-Race-content fingerprint v15 includes the explicit physics rule mode. Wire
-protocol 61 rejects previous builds. The independent Java movement, RNG, damage,
+Race-content fingerprint v16 includes the explicit physics rule mode. Wire
+protocol 62 rejects previous builds. The independent Java movement, RNG, damage,
 collision, statistics and format fixtures remain unchanged.
 
 The movement harness holds power at 98 each tick and isolates movement from
