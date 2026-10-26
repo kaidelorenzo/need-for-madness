@@ -1466,7 +1466,6 @@ fn is_stage_ground_polygon(polygon: &nfm_sim::model::Polygon) -> bool {
         return false;
     };
     polygon.material != nfm_sim::model::PolygonMaterial::Glass
-        && polygon.light == nfm_sim::model::LightChannel::None
         && polygon.vertices.iter().all(|vertex| vertex[1] == first[1])
         && polygon_normal(polygon).is_some_and(|normal| normal.y.abs() > 0.999)
 }
@@ -1476,7 +1475,7 @@ fn is_track_surface_polygon(polygon: &nfm_sim::model::Polygon, surface: ModelSur
         return false;
     }
 
-    surface != ModelSurface::Opaque || !is_stage_ground_polygon(polygon)
+    !is_stage_ground_polygon(polygon)
 }
 
 fn track_surface_mesh(
@@ -1498,13 +1497,14 @@ fn track_ground_mesh(
     polygons: &[nfm_sim::model::Polygon],
     offsets: &[Vec3],
     ground_shadow_color: [u8; 3],
+    surface: ModelSurface,
 ) -> Mesh {
     stage_polygon_mesh_selected(
         polygons,
         Some(offsets),
         ground_shadow_color,
         None,
-        is_stage_ground_polygon,
+        |polygon| is_stage_ground_polygon(polygon) && surface.includes(polygon),
     )
 }
 
@@ -2065,7 +2065,12 @@ mod tests {
             nfm_sim::model::Model::parse_object(include_str!("../../../assets/models/tree6.rad"))
                 .unwrap();
         let offsets = coplanar_offsets(model.polygons());
-        let mesh = track_ground_mesh(model.polygons(), &offsets, shadow_color);
+        let mesh = track_ground_mesh(
+            model.polygons(),
+            &offsets,
+            shadow_color,
+            ModelSurface::Opaque,
+        );
         let Some(VertexAttributeValues::Float32x4(colors)) =
             mesh.attribute(bevy::prelude::Mesh::ATTRIBUTE_COLOR)
         else {
@@ -2224,6 +2229,59 @@ mod tests {
             .unwrap_or(0);
         assert!(highest > 0, "start-grid markings need an overlay layer");
         assert!(highest <= 4, "unexpected coplanar layer count: {highest}");
+    }
+
+    #[test]
+    fn road_artwork_does_not_share_depth_across_materials() {
+        use bevy::prelude::Quat;
+        for stage in ["1", "2", "3", "26"] {
+            let track = nfm_content::Catalog::embedded().stage(stage).unwrap();
+            let offsets = stage_ground_offsets(&track);
+            let mut footprints = Vec::new();
+            for (object_index, object) in track.objects.iter().enumerate() {
+                for (polygon_index, polygon) in object.model.polygons().iter().enumerate() {
+                    let horizontal_light = polygon.light != nfm_sim::model::LightChannel::None
+                        && polygon
+                            .vertices
+                            .iter()
+                            .all(|v| v[1] == polygon.vertices[0][1]);
+                    if !is_stage_ground_polygon(polygon) && !horizontal_light {
+                        continue;
+                    }
+                    let footprint = stage_polygon_footprint(
+                        polygon,
+                        world_position(object.position),
+                        Quat::from_rotation_y((object.yaw as f32).to_radians()),
+                        0,
+                    );
+                    let rendered_height =
+                        footprint.elevation + offsets[object_index][polygon_index].y;
+                    footprints.push((object_index, polygon_index, footprint, rendered_height));
+                }
+            }
+            let mut conflicts = 0;
+            for (index, (object_a, polygon_a, a, rendered_a)) in footprints.iter().enumerate() {
+                for (object_b, polygon_b, b, rendered_b) in &footprints[..index] {
+                    if (rendered_a - rendered_b).abs() < 0.001 && ground_footprints_overlap(a, b) {
+                        conflicts += 1;
+                        if conflicts <= 5 {
+                            println!(
+                                "GROUND_CONFLICT stage={stage} a={object_a}/{polygon_a} b={object_b}/{polygon_b} source_heights={}/{} rendered={rendered_a}/{rendered_b}",
+                                a.elevation, b.elevation
+                            );
+                        }
+                    }
+                }
+            }
+            println!(
+                "GROUND_SUMMARY stage={stage} polygons={} conflicts={conflicts}",
+                footprints.len()
+            );
+            assert_eq!(
+                conflicts, 0,
+                "stage {stage} has road artwork sharing its support's depth"
+            );
+        }
     }
 
     #[test]

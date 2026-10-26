@@ -427,9 +427,13 @@ Player slots select configured paint overrides, applied only to semantic paint
 channels while damaged vertex geometry continues to update normally.
 Track mesh construction gives later overlapping coplanar polygons a small visual
 layer offset, preserving RAD road markings without changing source geometry or
-ordinary collision. All opaque horizontal stage polygons—including road bases,
-road markings, starting markers, and checkpoint ground bars—use this same ground
-layer path. A world-space overlap pass follows authored polygon and stage-object
+ordinary collision. All non-glass horizontal stage polygons—including road bases,
+road markings, starting markers, checkpoint ground bars and lighted road
+reflectors—use this same ground layer path. Material selection is independent:
+opaque and emissive ground artwork keep their original material slots while
+sharing world-space depth ordering. Otherwise a model-local reflector offset can
+coincide with an independently layered road surface and produce colored fragments.
+Prepared ground meshes are still batched by spatial chunk and material. A world-space overlap pass follows authored polygon and stage-object
 order while placing larger supporting surfaces before smaller details. Ground
 artwork on objects declared by `chk(...)`, and explicit `gshadow` footprints,
 form the final overlay class. Every overlapping layer receives a small geometric

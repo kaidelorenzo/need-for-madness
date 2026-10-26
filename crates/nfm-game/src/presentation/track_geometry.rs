@@ -15,9 +15,10 @@ pub(crate) struct TrackGeometry {
     objects: Vec<ObjectGeometry>,
     ground: Mesh,
 }
+
 struct ObjectGeometry {
     surfaces: [Option<usize>; ModelSurface::COUNT],
-    ground: Option<usize>,
+    ground: [Option<usize>; ModelSurface::COUNT],
     checkpoint_art: Option<usize>,
     finish: Option<usize>,
     checkpoint_index: Option<usize>,
@@ -127,16 +128,21 @@ impl TrackGeometry {
                     })
                 })
             });
-            let ground_mesh =
-                has_renderable_polygon(object.model.polygons(), is_stage_ground_polygon).then(
-                    || {
-                        add(track_ground_mesh(
-                            object.model.polygons(),
-                            &ground_offsets[object_index],
-                            ground_shadow_color,
-                        ))
-                    },
-                );
+            // Horizontal light/reflector artwork shares world-space layering
+            // with road bases, but retains its own lighting material.
+            let ground_mesh = ModelSurface::ALL.map(|surface| {
+                has_renderable_polygon(object.model.polygons(), |polygon| {
+                    is_stage_ground_polygon(polygon) && surface.includes(polygon)
+                })
+                .then(|| {
+                    add(track_ground_mesh(
+                        object.model.polygons(),
+                        &ground_offsets[object_index],
+                        ground_shadow_color,
+                        surface,
+                    ))
+                })
+            });
             let checkpoint_art_mesh = checkpoint_index
                 .filter(|_| has_renderable_polygon(object.model.polygons(), is_checkpoint_art))
                 .map(|_| {
@@ -228,13 +234,15 @@ impl TrackGeometry {
                     );
                 }
             }
-            if let Some(mesh) = geometry.ground {
-                add_to_batch(
-                    &mut batches,
-                    BatchKey::new(position, ModelSurface::Opaque as usize, overview_scenery),
-                    &prepared_meshes[mesh],
-                    transform,
-                );
+            for (surface_index, mesh) in geometry.ground.into_iter().enumerate() {
+                if let Some(mesh) = mesh {
+                    add_to_batch(
+                        &mut batches,
+                        BatchKey::new(position, surface_index, overview_scenery),
+                        &prepared_meshes[mesh],
+                        transform,
+                    );
+                }
             }
             if let Some(mesh) = geometry.checkpoint_art {
                 let handle = loose_handles
@@ -277,5 +285,60 @@ impl TrackGeometry {
         }
         spawn_batches(commands, meshes, &surface_materials, batches, overview_root);
         spawn_ground(commands, meshes, materials, ground);
+    }
+}
+
+#[cfg(test)]
+mod tests {
+    use super::*;
+    use bevy::{color::ColorToComponents, mesh::VertexAttributeValues};
+
+    #[test]
+    fn road_reflectors_keep_their_color_and_light_material_in_the_ground_layers() {
+        let model = std::sync::Arc::new(
+            nfm_sim::model::Model::parse_object(include_str!("../../../../assets/models/road.rad"))
+                .unwrap(),
+        );
+        let lamps = model
+            .polygons()
+            .iter()
+            .filter(|polygon| polygon.light == LightChannel::Front)
+            .collect::<Vec<_>>();
+        assert!(lamps.iter().all(|polygon| polygon.vertices.len() == 4));
+        let color = lamps
+            .first()
+            .expect("original road fixture contains reflectors")
+            .color;
+        assert!(lamps.iter().all(|polygon| polygon.color == color));
+        let expected_color = Color::srgb_u8(color[0], color[1], color[2])
+            .to_linear()
+            .to_f32_array();
+        let track = Track {
+            objects: vec![nfm_sim::stage::PlacedObject {
+                model: model.clone(),
+                position: [0, 250, 0],
+                yaw: 0,
+                boundary: false,
+            }],
+            ..Default::default()
+        };
+        let geometry = TrackGeometry::prepare(&track);
+        let road = &geometry.objects[0];
+        let mesh = &geometry.meshes[road.ground[ModelSurface::FrontLight as usize]
+            .expect("horizontal reflectors must keep their light-material slot")];
+        assert_eq!(mesh.count_vertices(), lamps.len() * 6);
+        let Some(VertexAttributeValues::Float32x4(colors)) = mesh.attribute(Mesh::ATTRIBUTE_COLOR)
+        else {
+            panic!("reflector mesh needs vertex colors");
+        };
+        for color in colors {
+            for (actual, expected) in color.iter().zip(expected_color) {
+                assert!((actual - expected).abs() < f32::EPSILON);
+            }
+        }
+        assert!(
+            road.surfaces[ModelSurface::FrontLight as usize].is_none(),
+            "reflectors must not be duplicated by the model-local surface cache"
+        );
     }
 }
