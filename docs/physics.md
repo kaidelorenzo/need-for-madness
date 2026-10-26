@@ -90,7 +90,8 @@ removed workarounds, selectable rule differences and known failing regressions.
 
 `[race] physics = "revised"` is the default. It uses signed wheel-geometry
 alignment, inverse-consistent chassis reconstruction, partial-wheel traction,
-rough-road mesh/support, contact-conditioned vertical grip and partial-contact self-righting. `physics = "legacy"` selects the source-shaped comparison rules. Both integrate
+rough-road mesh/support, contact-conditioned vertical grip, one-sided wall nonpenetration independent
+of impact eligibility, and partial-contact self-righting. `physics = "legacy"` selects the source-shaped comparison rules. Both integrate
 at the configured rate. The mode is shared with peers and included in the content fingerprint. It is independent
 of tick rate. Neither setting guarantees glitch-free high-rate handling.
 
@@ -135,8 +136,8 @@ are no longer pass/fail targets. Historical measurements remain in the linked
 investigation notes. See [the testing workflow](physics-testing.md).
 
 Per-tick continuity tests detect gross translation jumps, orientation snaps and
-rapid uncommanded flips on actual tracks. Legacy ramp inversions and a revised
-wall-position jump remain flagged. A near-source-step regression separately
+rapid uncommanded flips on actual tracks. The revised stage/car/rate sweep
+passes; legacy ramp inversions remain flagged. A near-source-step regression separately
 checks Java compression alignment on both tracker axes; it does not qualify high-rate contact behavior.
 
 After an intentional rollback-state encoding change, refresh the reviewed stage

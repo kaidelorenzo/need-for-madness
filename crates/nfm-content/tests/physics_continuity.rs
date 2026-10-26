@@ -152,6 +152,81 @@ fn contact_projection_does_not_flip_nimi_against_the_stage_one_boundary() {
 }
 
 #[test]
+fn nimi_does_not_teleport_at_the_stage_one_wall_at_60_hz() {
+    let definition = RaceOptions {
+        stage: "1".into(),
+        cars: vec!["nimi".into()],
+        tick_hz: 60,
+        physics: PhysicsMode::Revised,
+        seed: 0,
+        ..Default::default()
+    }
+    .load(PlayerCount::new(1).unwrap())
+    .unwrap();
+    let mut simulation = Simulation::from_definition(&definition);
+    let throttle = Input::from_bits(Input::UP).unwrap();
+    let mut trace = MotionTrace::new(60);
+    let mut reached_wall = false;
+    for _ in 0..60 * 12 {
+        simulation.step([throttle]);
+        let state = simulation.snapshot();
+        reached_wall |= state.cars[0].body.z > 39_000.0;
+        trace
+            .observe(&state, &state.cars[0], throttle)
+            .unwrap_or_else(|error| panic!("Nimi stage-1 wall: {error}"));
+    }
+    assert!(reached_wall);
+}
+
+#[test]
+#[ignore = "bounded observation of Nimi's stage-1 wall contacts"]
+fn trace_nimi_stage_one_wall() {
+    let definition = RaceOptions {
+        stage: "1".into(),
+        cars: vec!["nimi".into()],
+        tick_hz: 60,
+        physics: PhysicsMode::Revised,
+        seed: 0,
+        ..Default::default()
+    }
+    .load(PlayerCount::new(1).unwrap())
+    .unwrap();
+    let mut simulation = Simulation::from_definition(&definition);
+    for _ in 0..565 {
+        simulation.step([Input::from_bits(Input::UP).unwrap()]);
+        let state = simulation.snapshot();
+        let car = &state.cars[0];
+        if state.frame == 540 {
+            println!(
+                "MODEL radius={} geometry={:?}",
+                car.body.max_radius, car.body.geometry
+            );
+            for wall in &definition.track().trackers {
+                if (wall.xy.abs() == 90 || wall.zy.abs() == 90)
+                    && (f64::from(car.body.x) - f64::from(wall.x)).abs()
+                        < f64::from(wall.radx) + 1000.0
+                    && (f64::from(car.body.z) - f64::from(wall.z)).abs()
+                        < f64::from(wall.radz) + 1000.0
+                {
+                    println!("WALL {wall:?}");
+                }
+            }
+        }
+        if state.frame >= 540 {
+            println!(
+                "WALL_TICK tick={} pos={:?} angles={:?} drive={} vx={:?} vz={:?}",
+                state.frame,
+                car.continuous_world_position(),
+                car.continuous_world_angles(),
+                car.physics.speed,
+                car.physics.scx,
+                car.physics.scz
+            );
+        }
+    }
+}
+
+#[test]
 fn revised_stage_one_ramp_entries_remain_upright_from_oblique_approaches() {
     for hz in [21, 120, 240] {
         for x in [-150, 150] {

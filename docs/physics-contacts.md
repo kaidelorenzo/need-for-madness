@@ -1,5 +1,9 @@
 # Rough-road and wall response review
 
+This is a historical investigation. Some wall and rough-road adaptations below
+were subsequently removed or replaced. The [current audit](physics-audit.md)
+describes the selectable legacy/revised rules and their verified behavior.
+
 This follows the [physics audit](physics-audit.md) against multiplayer Java
 [`f0874f9`](https://github.com/catb0t/need-for-madness-source/tree/f0874f99c6630085da1d57a51874f68a712a8908).
 Java is a behavior reference, not a trajectory to fit with empirical constants.
@@ -11,7 +15,7 @@ The numeric tables below describe that review's earlier baseline. See the
 measurements of the earlier full-support-only controller. The subsequent
 [rough-road feedback investigation](rough-road-feedback.md) separates physical
 traction from scalar speed and tests the contact-skin exception.
-The current [protocol-44 controller](physics-traction.md) permits horizontal
+The later [protocol-44 controller](physics-traction.md) permits horizontal
 traction during partial contact; those earlier numeric tables are historical.
 
 ## Rough-road kicks

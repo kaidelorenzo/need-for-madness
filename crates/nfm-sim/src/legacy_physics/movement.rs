@@ -886,12 +886,32 @@ impl Mad {
                             self.scy[k] -= (self.scy[k] * n60).abs();
                         }
                     }
-                    if self.wall_collision(t, k, &mut z, body, cd, rng, b3, true) {
+                    if self.wall_collision(
+                        t,
+                        k,
+                        &mut z,
+                        body,
+                        cd,
+                        rng,
+                        b3,
+                        true,
+                        step.revised().then_some(&rigid_points[2]),
+                    ) {
                         handled[k] = true;
                         wall_hit = true;
                         wall_contact |= !t.notwall;
                     }
-                    if self.wall_collision(t, k, &mut x, body, cd, rng, b3, false) {
+                    if self.wall_collision(
+                        t,
+                        k,
+                        &mut x,
+                        body,
+                        cd,
+                        rng,
+                        b3,
+                        false,
+                        step.revised().then_some(&rigid_points[0]),
+                    ) {
                         handled[k] = true;
                         wall_hit = true;
                         wall_contact |= !t.notwall;
@@ -1231,7 +1251,8 @@ fn consume_dust(rng: &mut PhysicsRandom, wheel: usize, x: f32, z: f32, tilt: f32
 impl Mad {
     #[allow(clippy::too_many_arguments)]
     // Four cardinal branches extracted without changing their projection order.
-    // Restitution and projection are independent of timestep.
+    // Restitution and projection are independent of timestep. None preserves
+    // source eligibility; start-of-step points enable revised contact constraints.
     // https://github.com/catb0t/need-for-madness-source/blob/f0874f99c6630085da1d57a51874f68a712a8908/Mad.java#L988
     fn wall_collision(
         &mut self,
@@ -1243,6 +1264,7 @@ impl Mad {
         rng: &mut PhysicsRandom,
         grounded: bool,
         z_axis: bool,
+        previous_positions: Option<&[f32; 4]>,
     ) -> bool {
         let (angle, center, radius, speed) = if z_axis {
             (t.zy, t.z, t.radz, self.scz[k])
@@ -1260,7 +1282,20 @@ impl Mad {
             positions[k] > boundary
         };
         let inward = if sign < 0 { speed < 0.0 } else { speed > 0.0 };
-        if !penetrated || (!inward && radius != 287) {
+        let eligible = if let Some(previous) = previous_positions {
+            // Authored wall trackers are one-sided. A separating wheel that
+            // started outside still needs a positional constraint; a wheel
+            // arriving from the open back must not be snapped to the front.
+            inward
+                || if sign < 0 {
+                    previous[k] >= boundary
+                } else {
+                    previous[k] <= boundary
+                }
+        } else {
+            inward || radius == 287
+        };
+        if !penetrated || !eligible {
             return false;
         }
         for other in 0..4 {
@@ -1275,6 +1310,13 @@ impl Mad {
             }
         }
         positions[k] = boundary;
+        // A separating wheel can still penetrate because all wheel points
+        // move horizontally with the mean wheel velocity (Mad.drive L680).
+        // Nonpenetration is a positional constraint, independent of whether
+        // the contacted wheel needs a new impact impulse.
+        if previous_positions.is_some() && !inward {
+            return true;
+        }
         let mut n66 = ((cos(self.pxy).abs() + cos(self.pzy).abs()) / 4.0).min(0.3);
         if grounded {
             n66 = 0.0;

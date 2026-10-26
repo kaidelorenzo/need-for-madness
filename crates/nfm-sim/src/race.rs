@@ -785,3 +785,5 @@ mod rough_recovery_tests;
 mod tests;
 #[cfg(test)]
 mod timestep_tests;
+#[cfg(test)]
+mod wall_contact_tests;

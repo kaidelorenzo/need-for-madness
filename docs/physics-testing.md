@@ -172,3 +172,12 @@ sweeps and pitch cases exercise the same rule. Airborne and zero-offset controls
 exclude a forced tipping nudge, and 120/240 Hz GGRS replay checks cover recovery.
 The combined-landing matrix now passes. Wall/AI and explicit legacy-ramp issues
 remain listed in the current audit.
+
+Wall constraints have a named authored regression,
+`nimi_does_not_teleport_at_the_stage_one_wall_at_60_hz`, and short actual-simulation
+cases in `race/wall_contact_tests.rs`. Those cover all four normals and five
+rates, positional-only contact, open-back arrivals and GGRS replay. The optional
+`trace_nimi_stage_one_wall` report prints a bounded contact window without model
+polygon dumps. The 30 revised cases in the broad authored-track motion sweep
+now pass; its legacy inversion alarms remain. Wall escape and AI scenarios are
+still separate failing checks. The motion limits are unchanged.

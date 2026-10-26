@@ -126,9 +126,9 @@ of geometric correction. It detects gross teleports; it is not a precise
 contact-error budget. These thresholds never compare trajectories across rates.
 
 The authored-track matrix detects rapid flips on stages 1, 2 and 26 in legacy
-mode. Revised contact alignment clears those rapid-flip cases in this matrix; a
-wall-position discontinuity remains flagged. Existing landing, wall escape, rough support,
-air-motion and AI scenarios also expose unresolved behavior. Obsolete phase-compensation endpoint budgets were removed and optional-rule
+mode. Revised contact alignment and wall constraints clear those inversion and
+position-jump cases in this matrix. Wall escape and AI scenarios still expose
+unresolved behavior. Obsolete phase-compensation endpoint budgets were removed and optional-rule
 tests now select their mode explicitly. Concrete gameplay failures remain
 failing; no Java fixture or trajectory constant has been tuned to clear them.
 
@@ -214,15 +214,15 @@ hashes remain unchanged.
 
 The broader track matrix no longer reports rapid inversions in revised mode.
 After the wheel-motion follow-up, the standard/table ramp sweep also passes
-in revised mode. The broader matrix still flags Nimi wall-position
-jumps (currently stage 1 at 60 Hz). The combined-landing matrix now passes; the full stage-26
+in revised mode. The revised authored-track motion matrix now passes; the legacy cases retain
+four inversion alarms. The combined-landing matrix now passes; the full stage-26
 trick-jump scenario now passes after the reconstruction correction. These observations do not justify relaxing limits or
 claiming all ramp behavior is fixed. Legacy remains the
 original comparison path and retains its known failures.
 
 Revised is now the default. Select `[race] physics = "legacy"` for comparison.
 These are shared physics choices, so all network participants must use the new
-build (protocol 65, content fingerprint v19). Playtesting is
+build (protocol 66, content fingerprint v20). Playtesting is
 still needed to judge handling; passing these checks does not require matching
 Java pitch, trajectory or jump distance.
 
@@ -354,3 +354,42 @@ The existing combined-landing matrix, 48-case hovering-axle sweep and 90-case
 rough-road recovery matrix pass without relaxing their limits. The source path
 and Java fixtures remain unchanged. AI, wall-response and explicit legacy ramp
 failures remain separate work.
+
+## Bug 6: separating wheels allow chassis penetration before a late wall snap
+
+The stage-1 Nimi throttle run at 60 Hz jumped backward about 272 solver units
+(2.72 m) at tick 556, despite normal wheel velocities corresponding to only a few
+units of travel. Front wheels had bounced outward, but rear wheels still drove
+the chassis forward: Java moves every wheel point horizontally with the mean
+wheel velocity. Its wall branch instead checks the contacted wheel's individual
+velocity and skips contact when that wheel separates (except for radius 287).
+The front points could therefore enter the wall for several updates. When grip
+turned their velocities inward again, the accumulated overlap was projected
+out at once. Source per-wheel shifts amplified that delayed correction.
+
+Revised mode separates positional eligibility from impact response. A penetrated
+wheel is constrained if it is inward-moving or started on the wall's allowed
+side. Separating contact receives projection without restitution, impact damage,
+impact RNG draws, or a newly armed skid state. The start-of-step rigid wheel
+points supply sidedness; no persistent contact cache or timer is added. This
+also replaces Java's radius-287 exception in revised mode with a geometric rule.
+One-sidedness matters: unconditionally projecting separating points caused cars
+arriving from the open back to jump to the solid face, so those arrivals remain
+unconstrained. Genuine inward impacts retain the source force, projection,
+damage and RNG formulas. Legacy mode retains the complete original gate.
+
+The actual authored Nimi run has a named regression and unchanged gross-motion
+limits. A short custom-wall simulation fails before the fix with about 46 cm of
+penetration in one step; after it, all four wall normals at 20/21/60/120/240 Hz
+stay outside. Separate runs at tracker radii 100, 287 and 600 verify that positional-only
+contact adds no impulse or damage and that open-back separating arrivals retain
+their integrated motion.
+The same scenarios replay through GGRS at 120/240 Hz. The existing 30 revised
+stage/car/rate cases in the 15-second authored-track motion sweep now pass.
+Its remaining alarms are the four legacy inversions. The 48 ordinary-landings,
+90 rough recoveries, vertical-span cases and extracted Java fixtures still pass.
+
+This fixes delayed positional constraint enforcement, not the whole wall model.
+The source per-wheel projection scheme remains, and the separate high-rate
+wall-escape test still fails. No collision impulses were scaled, no correction
+was clamped to fit a test budget, and no motion threshold was relaxed.
