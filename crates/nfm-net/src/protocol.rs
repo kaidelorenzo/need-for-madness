@@ -5,7 +5,7 @@ use serde::{
     de::{Error as _, SeqAccess, Visitor},
 };
 use std::{fmt, net::SocketAddr};
-pub const VERSION: u8 = 69;
+pub const VERSION: u8 = 70;
 pub const MAX_MANIFEST_PARTS: u16 = 32768;
 pub const MAX_MANIFEST_BYTES: usize = PAYLOAD_BYTES * MAX_MANIFEST_PARTS as usize;
 pub const MAX_PACKET: usize = 1200;
@@ -401,7 +401,7 @@ mod tests {
             }
             .encode()
             .unwrap(),
-            b"NFMR\x45\x0c\x09\x00\x00\x00"
+            b"NFMR\x46\x0c\x09\x00\x00\x00"
         );
     }
     #[test]

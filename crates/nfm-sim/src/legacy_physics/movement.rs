@@ -607,6 +607,7 @@ impl Mad {
         // Keep pre-grip momentum separate from this pass's drive correction.
         // Resting wall pressure must not manufacture another impact each tick.
         let incoming_velocity = [self.scx, self.scz];
+        let incoming_vertical = self.scy;
         let moved_points = [x, y, z];
         let moved_origin = [
             body.x + mean(self.scx) * dt,
@@ -808,9 +809,17 @@ impl Mad {
         for k in 0..4 {
             let ground = surface_height(surfaces, x[k], z[k]);
             if touches_horizontal_surface(y[k], ground, self.scy[k], !step.revised()) {
+                mesh_contact |= ground < 250.0;
+                // Penetration repair is still necessary for a separating
+                // point, but it must not acquire support or absorb its rebound
+                // through tyre grip. Same-tick rough impulses retain their source
+                // ordering; incoming_vertical records the pre-grip momentum.
+                if step.revised() && incoming_vertical[k] < 0.0 && self.scy[k] < 0.0 {
+                    y[k] = ground;
+                    continue;
+                }
                 ground_count += 1;
                 settle_supported_wheel(&mut self.scy[k], &mut vertical_grip[k]);
-                mesh_contact |= ground < 250.0;
                 self.wtouch = true;
                 self.gtouch = true;
                 if !b3 && self.scy[k] != 7.0 * dt {
@@ -870,6 +879,10 @@ impl Mad {
                         )
                     {
                         handled[k] = true;
+                        if step.revised() && incoming_vertical[k] < 0.0 && self.scy[k] < 0.0 {
+                            y[k] = t.y as f32;
+                            continue;
+                        }
                         n55 += 1;
                         settle_supported_wheel(&mut self.scy[k], &mut vertical_grip[k]);
                         self.wtouch = true;
@@ -1095,12 +1108,16 @@ impl Mad {
                 }
                 if *physical < 190.0 && *physical > 170.0 {
                     *physical = 180.0;
-                    *visual = 180.0;
+                    if !step.revised() {
+                        *visual = 180.0;
+                    }
                     n114 += 1;
                 }
                 if *physical > 350.0 || *physical < 10.0 {
                     *physical = 0.0;
-                    *visual = 0.0;
+                    if !step.revised() {
+                        *visual = 0.0;
+                    }
                     n114 += 1;
                 }
             }
@@ -1140,7 +1157,7 @@ impl Mad {
                 .fold(0.0_f32, f32::max);
             body.y -= penetration.max(0.0);
         }
-        if self.speed.abs() > 10.0 || !self.mtouch {
+        if !step.revised() && (self.speed.abs() > 10.0 || !self.mtouch) {
             for (physical, visual) in [(self.pxy, &mut body.xy), (self.pzy, &mut body.zy)] {
                 if (physical - *visual).abs() >= 4.0 {
                     let correction =
@@ -1169,12 +1186,20 @@ impl Mad {
                 self.tilt = 0.0;
             }
             // Bank is a pose offset, not an angular velocity.
-            body.xy += self.tilt as i32 as f32;
+            if !step.revised() {
+                body.xy += self.tilt as i32 as f32;
+            }
             if self.gtouch {
                 body.y -= (self.tilt / 1.5) as i32 as f32;
             }
         } else if self.tilt != 0.0 {
             self.tilt = 0.0;
+        }
+        if step.revised() {
+            // Contact settles the physical chassis, not the lagging body pose.
+            // Bank is part of the target pose, so it cannot accumulate each tick.
+            body.xy = chassis::follow_orientation(body.xy, self.pxy + self.tilt as i32 as f32, dt);
+            body.zy = chassis::follow_orientation(body.zy, self.pzy, dt);
         }
         if self.wtouch && (n22 == 1 || n22 == 2) {
             let (scale, offset) = if n22 == 2 { (6.0, 3.0) } else { (4.0, 2.0) };

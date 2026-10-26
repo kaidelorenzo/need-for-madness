@@ -72,6 +72,18 @@ pub(super) fn reconstruct_rigid(
     ]
 }
 
+/// Follow the physical orientation over elapsed authored time. Java halves
+/// the remaining error and removes another two degrees per update. Writing
+/// that as `remaining + 4 = (error + 4) * 2^-time` preserves its easing while
+/// avoiding a whole update's visual correction at every high-frequency tick.
+/// Contact does not bypass this follower. Angles use the closest full turn.
+/// [Source follower](https://github.com/catb0t/need-for-madness-source/blob/f0874f99c6630085da1d57a51874f68a712a8908/Mad.java#L1438).
+pub(super) fn follow_orientation(current: f32, target: f32, elapsed: f32) -> f32 {
+    let error = (target - current + 180.0).rem_euclid(360.0) - 180.0;
+    let remaining = ((error.abs() + 4.0) * libm::exp2f(-elapsed) - 4.0).max(0.0);
+    target - error.signum() * remaining
+}
+
 /// Original Mad.drive compression/minimum-degree candidates, shared by gameplay
 /// and source checks. These are geometric corrections, including Java's
 /// minimum one-degree correction; they are not angular velocities.
@@ -313,6 +325,21 @@ mod tests {
         rot(&mut y, &mut z, 0.0, 0.0, pitch);
         rot(&mut x, &mut z, 0.0, 0.0, heading);
         [x, y, z]
+    }
+
+    #[test]
+    fn body_following_has_the_same_elapsed_response_when_subdivided() {
+        for (start, target) in [(30.0, 0.0), (-90.0, 45.0), (359.0, 5.0)] {
+            let one = follow_orientation(start, target, 1.0);
+            let mut divided = start;
+            for _ in 0..12 {
+                divided = follow_orientation(divided, target, 1.0 / 12.0);
+            }
+            assert!((one - divided).abs() < 0.001, "{one} vs {divided}");
+        }
+        assert_eq!(follow_orientation(30.0, 0.0, 1.0), 13.0);
+        assert_eq!(follow_orientation(2.0, 0.0, 1.0), 0.0);
+        assert_eq!(follow_orientation(30.0, 0.0, 0.0), 30.0);
     }
 
     #[test]

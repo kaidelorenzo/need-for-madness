@@ -90,7 +90,7 @@ removed workarounds, selectable rule differences and known failing regressions.
 
 `[race] physics = "revised"` is the default. It uses signed wheel-geometry
 alignment, inverse-consistent chassis reconstruction, car-based ground restitution, partial-wheel traction,
-rough-road mesh/support, contact-conditioned vertical grip, one-sided wall nonpenetration independent
+rough-road mesh/support, contact-conditioned vertical grip, elapsed-time body following, one-sided wall nonpenetration independent
 of impact eligibility, resting wall force constraints, and partial-contact self-righting. `physics = "legacy"` selects the source-shaped comparison rules. Both integrate
 at the configured rate. The mode is shared with peers and included in the content fingerprint. It is independent
 of tick rate. Neither setting guarantees glitch-free high-rate handling.
@@ -102,6 +102,20 @@ intentional handling difference at every rate: a car rotating between axle
 impacts should not change the material coefficient halfway through its landing.
 See the [landing follow-up](physics-audit.md#revised-ground-restitution) for
 measurements, regression coverage and the remaining contact/pose mismatch.
+
+Revised separates horizontal overlap repair from force contact. A wheel that
+was already rebounding upward keeps its outgoing momentum when a small residual
+overlap is projected out; that repair does not apply tyre grip or reacquire
+driving support. Source-ordered rough impulses generated during the current
+update retain their existing handling.
+
+Full contact settles the physical wheel pose without forcing the lagging body
+orientation flat. Revised follows that target over elapsed authored time,
+including when stationary, and treats steering bank as a target offset rather
+than adding it repeatedly. The shared body pose also participates in source
+collision/damage calculations, so this follower remains deterministic simulation
+state rather than local render smoothing. Legacy retains its original follower
+and full-contact snap. See audit bugs 9 and 10 for the motion regressions.
 
 The source five-unit contact skin, compression/minimum-degree calculation,
 chassis reconstruction, visual relaxation and per-contacted-wheel wall response

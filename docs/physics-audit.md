@@ -31,7 +31,7 @@ reproducer, rather than implicitly activated by choosing a higher frequency.
 
 The rule mode is a shared race option: manifests and lobby settings carry it,
 content fingerprints distinguish it, and dedicated servers pin it to their race
-defaults. Protocol 69 rejects older builds; there is no compatibility adapter.
+defaults. Protocol 70 rejects older builds; there is no compatibility adapter.
 No additional menu settings or secondary physics scheduler are introduced.
 
 ## Retained time conversions
@@ -693,7 +693,7 @@ and its known-failing reproducer remains ignored. This change reduces excess
 bounce and accumulated rotation; it does not establish that all fast angular
 motion is fixed. Complete angled-landings, rough recovery and ramp checks still
 qualify the retained solver, and playtesting should assess its revised feel.
-The content fingerprint is v23 and wire protocol is 69 so builds using different
+The content fingerprint is v24 and wire protocol is 70 so builds using different
 rebound rules cannot silently share a race.
 
 Validation: the complete `nfm-sim` library suite with `legacy-oracle` has 154
@@ -702,3 +702,81 @@ Legacy ramp-entry check). Running the suite with those five baseline failures
 excluded also passes all 33 integration tests, including Java fixtures and
 rollback. The content continuity run retains the same four Legacy inversion
 alarms; every Revised stage/car/rate case passes. Protocol tests and Clippy pass.
+
+
+## Bug 9: overlap repair absorbs an outgoing rebound
+
+A separating point can still overlap its support after the preceding chassis
+fit. The horizontal-support loop correctly projects the overlap out, but it also
+consumed the prepared tyre-grip correction and reacquired driving support.
+Vertical grip approaches the driving target, usually zero on flat ground, so
+this can reduce or completely cancel a weak rebound. Smaller tick displacements
+make residual overlaps more likely to persist into another update. This is
+separate from the tilt-dependent restitution issue: increasing restitution to
+overpower that damping would hide the unwanted contact force.
+
+Revised now performs position repair alone when pre-grip vertical momentum and
+the current wheel velocity both indicate separation. It does not consume grip,
+produce another impact event or count that repair as support. Newly generated
+rough impulses retain their original source ordering. Both the ground/rough
+support path and elevated horizontal trackers use the same distinction.
+
+`correcting_a_small_overlap_does_not_absorb_an_outgoing_rebound` starts the real
+simulation with a two-centimeter overlap, prior driving support and upward
+velocities of 2, 6 or 12 authored units. It covers 20/21/60/120/240 Hz on the
+ground and a raised platform, excluding cases where gravity has already ended
+the rebound. Outgoing speed must change only by gravity, support must release,
+and sufficiently strong rebounds must move the actual car away on the following
+step. Before the fix, the 120 Hz / -12 case returned -8.195 instead of -10.789;
+weaker cases can be clamped to zero. The revised cases pass without altering
+restitution, gravity or penetration-repair distance.
+
+The earlier corner velocity/pose mismatch remains open; this force/repair
+separation does not claim to solve that geometry problem.
+
+## Bug 10: full contact bypasses body following
+
+The source full-contact block snaps the physical angle near 0/180 degrees and
+writes that same value directly into the visible body angle. Revised geometric
+alignment can already settle the physical wheel pose while the visible body is
+still following it. The subsequent full-contact assignment then bypasses that
+follower regardless of the visible error. In a reproducer with a flat physical
+chassis and 30 degrees of visible pitch, acquiring four-wheel support at 60 Hz
+changed visible pitch directly to zero in one update.
+
+Revised keeps physical support alignment but allows the body follower to finish.
+It runs even when a stationary car acquires full support. The source large-error
+update is `remaining = error / 2 - 2`; its elapsed-time extension is
+`remaining = max(0, (abs(error) + 4) * exp2(-elapsed) - 4)`, with signed shortest-turn
+angles. This preserves the source easing instead of applying a whole authored
+update's chase correction at every high-frequency tick. The two/four-degree
+terms come from the source follower, not an angular-velocity ceiling. Legacy
+keeps its integer chase and direct full-contact assignments.
+
+Steering bank is included in the followed target pose. Repeatedly adding that
+pose offset after an elapsed-time follower would otherwise accumulate roll.
+`full_wheel_contact_does_not_teleport_a_lagging_visible_body_flat` verifies real
+contact keeps the physical chassis settled while the body approaches it at
+60/120/240 Hz. A separate subdivision check verifies the follower gives the
+same constant-target result over the same elapsed interval. Existing maximum
+steering/body-rock, landing recovery, rough-kick ordering and rollback checks
+remain part of qualification. Because source collision/damage uses the shared
+body angles, the content fingerprint is v24 and protocol is 70.
+
+The proposed landing-coefficient latch was also tested and discarded: it
+restored stronger bounce but increased the 120 Hz rear-first 45-degree case's
+rotation to about 160 degrees, versus about 150 before the restitution change
+and 78 with the retained base coefficient. The retained fixes address support
+and body-following behavior without adding landing episode state or timers.
+
+
+Validation for bugs 9/10: all new motion/follower regressions pass. With
+`legacy-oracle`, the library has 157 passes and the same five baseline failures
+(four AI checks and the explicit Legacy ramp entry). Excluding those five also
+passes all 33 integration tests, including Java fixtures and rollback. Content
+continuity retains only the four known Legacy inversion alarms; all Revised
+stage/car/rate cases pass. The game suite passed 237 tests, with one regional
+lobby timeout that passed separately on an isolated retry; one diagnostic is
+ignored. Clippy and protocol tests pass. Road-flicker validation is numerical
+and headless here; the slope-bias change still needs a visual check on the
+player's GPU.

@@ -431,3 +431,96 @@ fn staggered_landings_do_not_gain_a_tilt_dependent_rebound_bonus() {
         }
     }
 }
+
+#[test]
+fn correcting_a_small_overlap_does_not_absorb_an_outgoing_rebound() {
+    for hz in [20, 21, 60, 120, 240] {
+        let dt = LEGACY_UPDATES_PER_SECOND / hz as f32;
+        for velocity in [-2.0, -6.0, -12.0] {
+            let expected = velocity + 7.0 * dt;
+            if expected >= 0.0 {
+                continue;
+            } // Gravity already ended this rebound.
+            for elevated in [false, true] {
+                let mut track = Track::default();
+                let ground = if elevated { -250 } else { 250 };
+                if elevated {
+                    track.trackers.push(Tracker {
+                        x: 0,
+                        y: ground,
+                        z: 0,
+                        radx: 10000,
+                        rady: 1000,
+                        radz: 10000,
+                        xy: 0,
+                        zy: 0,
+                        skid: 0,
+                        damage: 1,
+                        notwall: false,
+                    });
+                }
+                let definition = RaceDefinition::new(track, vec![CarDefinition::tornado()], 0)
+                    .unwrap()
+                    .with_tick_hz(hz)
+                    .unwrap();
+                let mut simulation = Simulation::from_definition(&definition);
+                let entity = simulation.entities[0];
+                {
+                    let mut body = simulation.world.get_mut::<VehicleBody>(entity).unwrap();
+                    body.y = ground as f32 - body.geometry.grat as f32 + 2.0;
+                }
+                {
+                    let mut physics = simulation.world.get_mut::<VehiclePhysics>(entity).unwrap();
+                    physics.scy = [velocity; 4];
+                    physics.mtouch = true;
+                    physics.wtouch = true;
+                }
+                simulation.step([Input::NEUTRAL]);
+                let after = simulation.snapshot();
+                for v in after.cars[0].physics.scy {
+                    assert!(
+                        (v - expected).abs() < 0.0001,
+                        "{hz} Hz elevated={elevated}: rebound {v}, expected {expected}"
+                    );
+                }
+                assert!(
+                    !after.cars[0].physics.wtouch,
+                    "overlap repair must not reacquire driving support"
+                );
+                if expected + 7.0 * dt < 0.0 {
+                    simulation.step([Input::NEUTRAL]);
+                    assert!(
+                        simulation.snapshot().cars[0].body.y < after.cars[0].body.y,
+                        "the actual car must leave the surface after repair"
+                    );
+                }
+            }
+        }
+    }
+}
+
+#[test]
+fn full_wheel_contact_does_not_teleport_a_lagging_visible_body_flat() {
+    for hz in [60, 120, 240] {
+        let definition = contacts::definition().with_tick_hz(hz).unwrap();
+        let mut simulation = Simulation::from_definition(&definition);
+        let entity = simulation.entities[0];
+        simulation.world.get_mut::<VehicleBody>(entity).unwrap().zy = 30.0;
+        {
+            let mut physics = simulation.world.get_mut::<VehiclePhysics>(entity).unwrap();
+            physics.scy = [10.0; 4];
+            physics.mtouch = false;
+            physics.wtouch = false;
+        }
+        simulation.step([Input::NEUTRAL]);
+        let after = simulation.snapshot();
+        let car = &after.cars[0];
+        assert!(car.physics.mtouch);
+        assert!(car.physics.pzy.abs() < 0.001);
+        assert!(
+            car.body.zy > 15.0 && car.body.zy < 30.0,
+            "{hz} Hz: visible pitch {} snapped to the settled chassis",
+            car.body.zy
+        );
+    }
+}
