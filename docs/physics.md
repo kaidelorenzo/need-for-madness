@@ -89,11 +89,19 @@ The [current baseline audit](physics-audit.md) lists all retained conversions,
 removed workarounds, selectable rule differences and known failing regressions.
 
 `[race] physics = "revised"` is the default. It uses signed wheel-geometry
-alignment, inverse-consistent chassis reconstruction, partial-wheel traction,
+alignment, inverse-consistent chassis reconstruction, car-based ground restitution, partial-wheel traction,
 rough-road mesh/support, contact-conditioned vertical grip, one-sided wall nonpenetration independent
 of impact eligibility, resting wall force constraints, and partial-contact self-righting. `physics = "legacy"` selects the source-shaped comparison rules. Both integrate
 at the configured rate. The mode is shared with peers and included in the content fingerprint. It is independent
 of tick rate. Neither setting guarantees glitch-free high-rate handling.
+
+Revised ground restitution uses the car's base `bounce` coefficient, with the
+source minimum, on both the ground plane and elevated horizontal trackers.
+Legacy retains Java's additional tilt-dependent bounce bonus. This is an
+intentional handling difference at every rate: a car rotating between axle
+impacts should not change the material coefficient halfway through its landing.
+See the [landing follow-up](physics-audit.md#revised-ground-restitution) for
+measurements, regression coverage and the remaining contact/pose mismatch.
 
 The source five-unit contact skin, compression/minimum-degree calculation,
 chassis reconstruction, visual relaxation and per-contacted-wheel wall response

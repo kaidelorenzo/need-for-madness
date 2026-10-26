@@ -24,7 +24,7 @@
 #[serde(rename_all = "snake_case")]
 pub enum PhysicsMode {
     Legacy,
-    /// Geometric wheel alignment, rough support and partial-contact recovery.
+    /// Geometric alignment, material restitution, rough support and recovery.
     #[default]
     Revised,
 }

@@ -6,11 +6,15 @@ Reviewed against multiplayer Java commit
 traction, rough-road and contact investigations. Those documents remain evidence
 of experiments, not specifications for the current solver.
 
-The baseline now converts explicit rates and durations. It leaves contact rules,
+This document records the initial baseline and the subsequent Revised fixes.
+The latest landing change is [Revised ground restitution](#revised-ground-restitution);
+[physics.md](physics.md) summarizes the current modes.
+
+The initial baseline converted explicit rates and durations. It left contact rules,
 geometric heuristics, event responses and thresholds in their original form.
-This removes speculative compensations; **it does not resolve the resulting
-high-rate gameplay defects**. Several existing regressions and the new motion
-alarms fail. Do not use this revision as a claim of glitch-free physics.
+That removed speculative compensations without resolving high-rate gameplay
+defects. The fixes and remaining failures below qualify the current solver;
+this audit is not a claim of glitch-free physics.
 
 ## Rules and configuration
 
@@ -27,7 +31,7 @@ reproducer, rather than implicitly activated by choosing a higher frequency.
 
 The rule mode is a shared race option: manifests and lobby settings carry it,
 content fingerprints distinguish it, and dedicated servers pin it to their race
-defaults. Protocol 63 rejects older builds; there is no compatibility adapter.
+defaults. Protocol 69 rejects older builds; there is no compatibility adapter.
 No additional menu settings or secondary physics scheduler are introduced.
 
 ## Retained time conversions
@@ -629,3 +633,72 @@ strength does not address that contract. The original movement/traction/air
 control rules need not be replaced wholesale, but a replacement chassis-contact
 boundary must be qualified as a unit. No new tuning constants, physics mode,
 network version or runtime rule is introduced by this investigation.
+
+
+### Revised ground restitution
+
+Following the contact/pose investigation above, replacement chassis-contact
+prototypes were tested against the complete landing, ramp and recovery checks.
+A persistent rigid-chassis linear/angular velocity model passed the isolated
+corner-rebound probe, but changed the handling substantially: one version took
+roughly 258 degrees of rotation in the 120 Hz rear-first 45-degree observation,
+versus 150 in the existing solver, and failed vertical/rough recovery cases.
+Simultaneous contact constraints removed wheel-order bias without resolving
+those handling regressions. Variants using a geometric center of mass, wheel
+masses or roof contacts also introduced ramp/recovery failures. These prototypes
+were discarded; their passing corner probe was insufficient qualification.
+
+The retained change is smaller: **Revised uses the car's base restitution for
+horizontal support**, `max(1.1, cd.bounce) - 1`. Both the base ground/rough support
+loop and elevated horizontal trackers use this rule. Legacy preserves
+[Mad.drive L904–L912](https://github.com/catb0t/need-for-madness-source/blob/f0874f99c6630085da1d57a51874f68a712a8908/Mad.java#L904)
+and its tilt bonus, including the corresponding elevated-tracker response.
+Slope penetration feedback and wall response are unchanged.
+
+The source bonus changes restitution as the chassis rotates. With staggered
+axle contacts, the first impact changes the attitude used for the next impact;
+wheel rebounds therefore differ even before accounting for elapsed gravity.
+Coarse updates often process those contacts at one attitude. This makes the
+bonus sensitive to contact sampling, rather than an acceleration or another
+quantity that should be multiplied by elapsed time. Revised now treats the
+coefficient as a property of the car. This deliberately changes 21 Hz handling
+as well as 120 Hz handling; preserving the bonus at the source rate and fading
+it by tick frequency would introduce another artificial rate-dependent rule.
+The source minimum and each car's base handling value remain intact.
+
+One-second neutral Tornado Shark drops, starting from the same source-derived
+pre-impact state (zero horizontal speed), show the following accumulated
+physical pitch/roll travel. These measurements assess the change, not desired
+endpoints or assertions that every different trajectory is a glitch:
+
+| Landing pose | Before, 21 Hz | Revised, 21 Hz | Before, 120 Hz | Revised, 120 Hz |
+| --- | ---: | ---: | ---: | ---: |
+| Rear-first 20° | 46.60° | 45.61° | 74.53° | 40.01° |
+| Rear-first 45° | 84.27° | 70.23° | 149.70° | 78.34° |
+| Side-first 20° | 20.00° | 20.00° | 105.89° | 43.60° |
+| Roll 40° / pitch 20° | 179.40° | 82.53° | 217.32° | 84.01° |
+
+`staggered_landings_do_not_gain_a_tilt_dependent_rebound_bonus` drives actual
+landings at 20, 21, 60, 120 and 240 Hz over all four poses, on both the ground
+and a raised horizontal platform. It observes impact speeds, then measures the
+actual rigid wheel-centroid motion in a free-flight probe. Upward rebound must
+not exceed the car's base restitution times the largest incoming wheel speed;
+gravity between impacts can reduce it. The regression fails before the change
+(first failure: 20 Hz, 45-degree rear landing, measured upward centroid speed
+36.67 versus the material bound 27.31) and passes all 40 revised scenarios.
+This checks excessive outgoing motion, rather than a chosen landing distance.
+
+The isolated corner's stored-velocity/pose inconsistency remains unresolved,
+and its known-failing reproducer remains ignored. This change reduces excess
+bounce and accumulated rotation; it does not establish that all fast angular
+motion is fixed. Complete angled-landings, rough recovery and ramp checks still
+qualify the retained solver, and playtesting should assess its revised feel.
+The content fingerprint is v23 and wire protocol is 69 so builds using different
+rebound rules cannot silently share a race.
+
+Validation: the complete `nfm-sim` library suite with `legacy-oracle` has 154
+passes and the same five pre-existing failures (four AI checks and the explicit
+Legacy ramp-entry check). Running the suite with those five baseline failures
+excluded also passes all 33 integration tests, including Java fixtures and
+rollback. The content continuity run retains the same four Legacy inversion
+alarms; every Revised stage/car/rate case passes. Protocol tests and Clippy pass.

@@ -341,3 +341,93 @@ fn an_isolated_corner_rebound_moves_the_contact_point_outward() {
         "the stored upward rebound moved the actual chassis contact point farther into its surface"
     );
 }
+
+/// An oblique landing can touch one axle several ticks before the other. The
+/// rebound's upward motion must come from the car's restitution, not an extra
+/// coefficient that changes as those intervening contacts rotate the chassis.
+/// Measure the actual rigid wheel centroid in free flight, so a stored wheel
+/// velocity alone cannot satisfy this regression.
+#[test]
+fn staggered_landings_do_not_gain_a_tilt_dependent_rebound_bonus() {
+    for hz in [20, 21, 60, 120, 240] {
+        for (roll, pitch) in [(0.0, 20.0), (0.0, 45.0), (20.0, 0.0), (40.0, 20.0)] {
+            for elevated in [false, true] {
+                let base = contacts::definition();
+                let mut initial = before_contact(&base, roll, pitch);
+                let mut track = Track::default();
+                if elevated {
+                    track.trackers.push(Tracker {
+                        x: 0,
+                        y: -250,
+                        z: 0,
+                        radx: 10_000,
+                        rady: 1_000,
+                        radz: 10_000,
+                        xy: 0,
+                        zy: 0,
+                        skid: 0,
+                        damage: 1,
+                        notwall: false,
+                    });
+                    initial.cars[0].body.y -= 500.0;
+                }
+                let car = CarDefinition::tornado();
+                let restitution = (car.spec().bounce - 1.0).max(0.1);
+                let definition = RaceDefinition::new(track, vec![car], 0)
+                    .unwrap()
+                    .with_tick_hz(hz)
+                    .unwrap();
+                let dt = LEGACY_UPDATES_PER_SECOND / hz as f32;
+                let mut simulation = Simulation::from_definition(&definition);
+                simulation.restore(&initial);
+                let mut impact_speed = 0.0_f32;
+                let mut touched = [false; 4];
+                let mut rebound = None;
+                for _ in 0..hz {
+                    let before = simulation.snapshot();
+                    simulation.step([Input::NEUTRAL]);
+                    let after = simulation.snapshot();
+                    let physics = &after.cars[0].physics;
+                    for (k, touched) in touched.iter_mut().enumerate() {
+                        let incoming = before.cars[0].physics.scy[k] + 7.0 * dt;
+                        if incoming > 0.0 && physics.scy[k] < 0.0 {
+                            impact_speed = impact_speed.max(incoming);
+                            *touched = true;
+                        }
+                    }
+                    if touched.into_iter().all(|t| t)
+                        && !physics.wtouch
+                        && physics.scy.into_iter().all(|v| v < 0.0)
+                    {
+                        rebound = Some(after);
+                        break;
+                    }
+                }
+                let mut rebound = rebound.expect("all four wheels must complete the landing");
+                // Remove further contacts without altering the outgoing motion.
+                rebound.cars[0].body.y -= 10_000.0;
+                simulation.restore(&rebound);
+                let before = contacts::flat_ground_wheel_heights(&rebound.cars[0])
+                    .into_iter()
+                    .sum::<f32>()
+                    / 4.0;
+                simulation.step([Input::NEUTRAL]);
+                let after = simulation.snapshot();
+                assert!(!after.cars[0].physics.wtouch);
+                let after = contacts::flat_ground_wheel_heights(&after.cars[0])
+                    .into_iter()
+                    .sum::<f32>()
+                    / 4.0;
+                let upward_speed = (before - after) / dt;
+                // World-coordinate subtraction at 10,000 cm introduces small
+                // binary32 error. This is a motion bound, not a Java
+                // endpoint or a cross-rate angle/landing-distance target.
+                assert!(
+                    upward_speed <= restitution * impact_speed + 0.02,
+                    "{hz} Hz {roll}/{pitch} elevated={elevated}: centroid rebounded at {upward_speed}, material permits {}",
+                    restitution * impact_speed,
+                );
+            }
+        }
+    }
+}

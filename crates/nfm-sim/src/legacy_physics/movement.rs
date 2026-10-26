@@ -824,7 +824,17 @@ impl Mad {
                     );
                 }
                 y[k] = ground;
-                let n45 = ((sin(self.pxy).abs() + sin(self.pzy).abs()) / 3.0).min(0.4);
+                // Restitution is a car property in Revised. Java's tilt bonus
+                // changes between staggered axle impacts as the pose changes,
+                // leaving an extra velocity difference at finer timesteps.
+                // It is an event rule, not a rate to multiply by elapsed time.
+                // Legacy keeps Mad.drive L904-L912 unchanged:
+                // https://github.com/catb0t/need-for-madness-source/blob/f0874f99c6630085da1d57a51874f68a712a8908/Mad.java#L904
+                let n45 = if step.revised() {
+                    0.0
+                } else {
+                    ((sin(self.pxy).abs() + sin(self.pzy).abs()) / 3.0).min(0.4)
+                };
                 let n46 = (n45 + cd.bounce).max(1.1);
                 self.regy(k, (self.scy[k] * n46).abs(), body, cd, rng);
                 if self.scy[k] > 0.0 {
@@ -877,7 +887,12 @@ impl Mad {
                             );
                         }
                         y[k] = t.y as f32;
-                        let n59 = ((sin(self.pxy).abs() + sin(self.pzy).abs()) / 3.0).min(0.4);
+                        // The same material response as the base ground plane.
+                        let n59 = if step.revised() {
+                            0.0
+                        } else {
+                            ((sin(self.pxy).abs() + sin(self.pzy).abs()) / 3.0).min(0.4)
+                        };
                         let n60 = (n59 + cd.bounce).max(1.1);
                         self.regy(k, (self.scy[k] * n60).abs(), body, cd, rng);
                         if self.scy[k] > 0.0 {
