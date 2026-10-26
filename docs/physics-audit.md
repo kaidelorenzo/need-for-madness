@@ -568,3 +568,64 @@ is the smallest sound replacement. Do not implement one solely from the earlier
 axle-velocity observation, and do not add a rate-dependent restitution multiplier
 or a cap fitted to the measured landing angles. No runtime solver changes are
 included in this investigation.
+
+
+### Contact/pose consistency investigation
+
+The ignored actual-motion reproducer
+`an_isolated_corner_rebound_moves_the_contact_point_outward` isolates a single
+Tornado Shark corner landing on a raised horizontal patch at 120 Hz. All four
+wheels initially descend at the same speed. After the source-shaped impact, the
+contact corner's stored vertical velocity is -8.242 authored units (upward).
+A one-tick free-flight probe from that snapshot removes the raised patch so a
+second positional correction cannot hide the outgoing motion. Gravity leaves
+the stored velocity upward (-7.031), yet the actual rigid contact point moves
+from y=-249.718 to -248.792: **0.926 cm inward**, with positive y pointing down.
+This is a motion inconsistency, not an assertion that a different Java endpoint
+is a glitch. The repro intentionally fails and stays ignored pending a qualified
+fix. The other landing regressions are unchanged.
+
+The runtime advances all wheel points horizontally by the mean velocity, but
+vertically by each wheel's independent velocity. Revised fits a rigid chassis
+to the resulting/projected patch. That fit discards stretching and warping,
+while the stored velocity changes still describe unconstrained wheel motion.
+For a rigid edge r, the unconstrained length rate is `r dot delta_v / length`;
+the per-tick angled trace now reports that strain alongside pose and velocities.
+It is an observation of the fit's input, not an energy-creation oracle. This
+mismatch offers a mechanism for repeated correction after a nominal rebound;
+it does not establish that it explains every high-rate landing difference.
+
+Experiments were disposable and **none are adopted**:
+
+- Fitting all wheel velocities to rigid motion and integrating individual
+  horizontal velocities reduces several angled rebounds, but changes the
+  source's separate yaw/grip model and breaks wall/support/recovery checks.
+- Fitting only normal velocity changes preserves the source horizontal model
+  and can reduce the 120 Hz rear-first 45-degree case's accumulated rotation
+  from roughly 150 to 63 degrees. That improvement is insufficient evidence:
+  projection changes the effective response at contact. On the isolated corner,
+  its stored post-impact velocity becomes +4.121 (still inward), and actual
+  inward motion is unchanged. For a level rectangular patch, the corner response
+  factor is 3/4; projecting a nominal 100 -> -20 point bounce alone instead
+  yields +10 at that contact. This is not preserving the original restitution.
+- A further prototype linearizes the existing chassis fit, accounts for its
+  effective normal response and solves the four contact inequalities using
+  finite active-set enumeration. It makes the corner probe move outward
+  (y=-249.718 -> -250.926), with upward stored velocity still about -8.242.
+  However, it worsens several complete angled landings and traps near-vertical
+  recovery cases. Matching local outgoing contact velocity alone does not make
+  the complete source/revised hybrid coherent.
+
+The rough-road experiments also demonstrate why continuous ground contact is
+not an adequate diagnosis by itself: some rejected cases stay upright for over
+four seconds with hundreds of supported ticks, yet hop too frequently to achieve
+half a second of uninterrupted contact. Existing recovery assertions were not
+relaxed to accept a prototype.
+
+The next implementation must align **position constraints, the velocity state,
+and contact response**, including the source recovery lever arm. Simply adding
+an angular ceiling, projecting velocities after the fact, or rescaling bounce
+strength does not address that contract. The original movement/traction/air
+control rules need not be replaced wholesale, but a replacement chassis-contact
+boundary must be qualified as a unit. No new tuning constants, physics mode,
+network version or runtime rule is introduced by this investigation.

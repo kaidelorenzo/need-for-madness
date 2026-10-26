@@ -210,3 +210,13 @@ fixtures run in the ordinary Rust physics integration test without a JDK.
 from contact generation: identical residual axle velocities run far above every
 surface. Its regular Revised regression checks that this smooth motion does not
 accelerate with the number of simulation updates.
+
+
+The opt-in reproducer
+`just physics-report an_isolated_corner_rebound_moves_the_contact_point_outward`
+currently **fails intentionally**. It records one actual raised-corner impact,
+then probes its outgoing chassis motion without another support projection.
+This separates a stored wheel rebound from the direction the rigid car really
+moves. Keep it ignored until a qualified contact fix passes it; passing that
+single case is not enough to replace the broad landing/recovery checks.
+`trace_angled_landing` also reports the unconstrained wheel patch's edge strain.

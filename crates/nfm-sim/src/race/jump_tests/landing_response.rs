@@ -123,6 +123,23 @@ fn report_landing_response() {
     }
 }
 
+/// The source advances every point horizontally by the mean wheel velocity,
+/// but vertically by its own velocity. For an edge r, d|r|/dt = r·dv/|r|.
+/// A rigid edge has zero length rate. This observes the unconstrained motion
+/// supplied to the pose fit; it is not, by itself, an energy or glitch oracle.
+fn wheel_patch_strain(car: &CarSnapshot) -> f32 {
+    let heights = contacts::flat_ground_wheel_heights(car);
+    let geometry = car.body.geometry;
+    [(0, 1), (0, 2), (1, 3), (2, 3)]
+        .map(|(a, b)| {
+            let length = ((geometry.keyx[a] - geometry.keyx[b]) as f32)
+                .hypot((geometry.keyz[a] - geometry.keyz[b]) as f32);
+            ((heights[a] - heights[b]) * (car.physics.scy[a] - car.physics.scy[b]) / length).abs()
+        })
+        .into_iter()
+        .fold(0.0, f32::max)
+}
+
 #[test]
 #[ignore = "per-tick angled contact trace"]
 fn trace_angled_landing() {
@@ -139,7 +156,7 @@ fn trace_angled_landing() {
             let a = &before.cars[0];
             let b = &after.cars[0];
             println!(
-                "ANGLE_TRACE hz={hz} tick={tick} pitch={:.2}->{:.2} y={:.2}->{:.2} scy={:?}->{:?} mtouch={} wtouch={}",
+                "ANGLE_TRACE hz={hz} tick={tick} pitch={:.2}->{:.2} y={:.2}->{:.2} scy={:?}->{:?} mtouch={} wtouch={} edge_strain={:.3}",
                 a.physics.pzy,
                 b.physics.pzy,
                 a.body.y,
@@ -147,7 +164,8 @@ fn trace_angled_landing() {
                 a.physics.scy,
                 b.physics.scy,
                 b.physics.mtouch,
-                b.physics.wtouch
+                b.physics.wtouch,
+                wheel_patch_strain(b)
             );
         }
     }
@@ -251,4 +269,75 @@ fn report_airborne_rebound_rotation() {
             println!("AIRBORNE_REBOUND mode={mode:?} hz={hz} degrees_per_second={rate:.2}");
         }
     }
+}
+
+#[test]
+#[ignore = "known Revised contact/pose mismatch: stored corner rebound still moves inward"]
+fn an_isolated_corner_rebound_moves_the_contact_point_outward() {
+    let car = CarDefinition::tornado();
+    let geometry = car.geometry();
+    let track = Track {
+        trackers: vec![Tracker {
+            x: geometry.keyx[0],
+            y: -250,
+            z: geometry.keyz[0],
+            radx: 10,
+            rady: 100,
+            radz: 10,
+            xy: 0,
+            zy: 0,
+            skid: 0,
+            damage: 1,
+            notwall: false,
+        }],
+        ..Track::default()
+    };
+    let definition = RaceDefinition::new(track, vec![car.clone()], 0)
+        .unwrap()
+        .with_tick_hz(120)
+        .unwrap();
+    let mut impact = Simulation::from_definition(&definition);
+    let entity = impact.entities[0];
+    {
+        let mut body = impact.world.get_mut::<VehicleBody>(entity).unwrap();
+        body.x = 0.0;
+        body.z = 0.0;
+        body.y = -300.0;
+    }
+    {
+        let mut physics = impact.world.get_mut::<VehiclePhysics>(entity).unwrap();
+        physics.scy = [40.0; 4];
+        physics.mtouch = false;
+        physics.wtouch = false;
+    }
+    impact.step([Input::NEUTRAL]);
+    let rebound = impact.snapshot();
+    assert!(
+        rebound.cars[0].physics.wtouch,
+        "the raised patch must catch only the first corner"
+    );
+    // Remove the patch for one probe tick so another positional projection
+    // cannot hide the direction of the post-impact chassis motion.
+    let free_definition = RaceDefinition::new(Track::default(), vec![car], 0)
+        .unwrap()
+        .with_tick_hz(120)
+        .unwrap();
+    let mut free = Simulation::from_definition(&free_definition);
+    free.restore(&rebound);
+    free.step([Input::NEUTRAL]);
+    let after = free.snapshot();
+    let before_y = contacts::flat_ground_wheel_heights(&rebound.cars[0])[0];
+    let after_y = contacts::flat_ground_wheel_heights(&after.cars[0])[0];
+    println!(
+        "CORNER_RESPONSE point_y={before_y:.6}->{after_y:.6} stored_velocity={:.6}->{:.6}",
+        rebound.cars[0].physics.scy[0], after.cars[0].physics.scy[0]
+    );
+    assert!(
+        rebound.cars[0].physics.scy[0] < 0.0 && after.cars[0].physics.scy[0] < 0.0,
+        "gravity must not reverse the stored rebound during the probe"
+    );
+    assert!(
+        after_y < before_y,
+        "the stored upward rebound moved the actual chassis contact point farther into its surface"
+    );
 }
