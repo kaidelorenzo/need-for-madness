@@ -4,6 +4,7 @@ mod actions;
 mod browse;
 mod camera;
 mod campaign;
+pub(crate) use campaign::ContinueCampaign;
 mod input;
 mod library;
 mod navigation;
@@ -320,9 +321,9 @@ fn enter(
     defaults: Res<Defaults>,
     settings: Option<Res<crate::race::RaceSettings>>,
     player: Res<crate::race::LocalPlayer>,
-    mut library: ResMut<library::Library>,
-    mut browser: ResMut<browse::Browser>,
+    (mut library, mut browser): (ResMut<library::Library>, ResMut<browse::Browser>),
     mut server: ResMut<InitialServer>,
+    continuation: campaign::Continuation,
 ) {
     *library = library::Library::new(defaults.assets.as_deref());
     let options = settings
@@ -345,6 +346,9 @@ fn enter(
     if settings.is_none() {
         browser.restore(&mut selection, &library);
     }
+    let next_campaign = continuation.select(&mut selection);
+    commands.remove_resource::<ContinueCampaign>();
+    commands.remove_resource::<campaign::Active>();
     commands.insert_resource(selection);
     commands.insert_resource(crate::race::RacePlugin {
         launch: nfm_config::LaunchMode::Offline {
@@ -352,7 +356,12 @@ fn enter(
         },
         assets: defaults.assets.clone(),
     });
-    if let Some(address) = server.0.take() {
+    if let Some(choice) = next_campaign {
+        let mut network = network::NetworkMenu::default();
+        network.choice = choice;
+        commands.insert_resource(network);
+        commands.insert_resource(Page::Cars);
+    } else if let Some(address) = server.0.take() {
         let mut network = network::NetworkMenu::default();
         network.choice = network::Choice::Server;
         network.address = address.to_string();
@@ -367,6 +376,10 @@ fn enter(
     }
     commands.insert_resource(PreviewStatus::default());
     commands.insert_resource(camera::Journey::default());
-    commands.insert_resource(crate::audio::MenuTheme::default());
+    commands.insert_resource(if next_campaign.is_some() {
+        crate::audio::MenuTheme::Cars
+    } else {
+        crate::audio::MenuTheme::default()
+    });
     commands.remove_resource::<preview::Scene>();
 }

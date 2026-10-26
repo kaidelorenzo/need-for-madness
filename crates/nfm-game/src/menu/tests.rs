@@ -3731,6 +3731,7 @@ fn a_two_driver_race_can_handoff_with_the_leaving_hosts_vote() {
 }
 
 mod address_tests;
+mod campaign_tests;
 mod region_tests;
 
 #[test]

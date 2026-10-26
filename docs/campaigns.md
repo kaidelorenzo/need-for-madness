@@ -11,7 +11,10 @@ car unlock thresholds are the reference:
 [xtGraphics.sortcars](https://github.com/catb0t/need-for-madness-source/blob/f0874f99c6630085da1d57a51874f68a712a8908/xtGraphics.java#L7055),
 [car unlocks](https://github.com/catb0t/need-for-madness-source/blob/f0874f99c6630085da1d57a51874f68a712a8908/xtGraphics.java#L5306).
 
-Win the next unlocked stage by racing or wasting to advance. Previously cleared
+Win the next unlocked stage by racing or wasting to advance. After the result,
+press Enter or controller Confirm to open car selection for the following stage,
+keeping your car and paint. The final campaign result returns to the main menu;
+the pause menu’s explicit main-menu exit always returns home. Previously cleared
 stages remain replayable. NFM1 initially offers the first five models, then
 unlocks MAX Revenge, Lead Oxide, EL KING, Radical One and DR Monstaa after stages
 2, 4, 6, 8 and 10. NFM2 initially offers the first eight models, then unlocks

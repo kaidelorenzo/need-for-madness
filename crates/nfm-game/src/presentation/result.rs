@@ -220,11 +220,7 @@ pub(super) fn animate(
         .message()
         .expect("visible result has a message");
     detail.set_if_neq(Text::new(if snapshot.race.outcome.is_finished() {
-        format!(
-            "{}\n{}: return to main menu",
-            message.detail,
-            prompts.select()
-        )
+        format!("{}\n{}: continue", message.detail, prompts.select())
     } else {
         message.detail.clone()
     }));

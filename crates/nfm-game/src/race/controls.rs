@@ -59,7 +59,7 @@ pub(crate) fn update(
     (keys, controller): (Res<ButtonInput<KeyCode>>, Res<ControllerInput>),
     race: Option<Res<Race>>,
     mut ui: ResMut<RaceUi>,
-    mut phase: ResMut<NextState<RacePhase>>,
+    (mut commands, mut phase): (Commands, ResMut<NextState<RacePhase>>),
     (mut restart, mut actions): (ResMut<RestartRequest>, MessageReader<PauseAction>),
     mut time: ResMut<Time<Virtual>>,
     (mut lobby, settings): (
@@ -87,6 +87,7 @@ pub(crate) fn update(
         && (keys.just_pressed(KeyCode::Enter)
             || controller.just_pressed_action(crate::input::PromptAction::Select))
     {
+        commands.insert_resource(crate::menu::ContinueCampaign);
         time.unpause();
         phase.set(RacePhase::Menu);
         return;
@@ -214,6 +215,7 @@ mod tests {
             NextState::Pending(RacePhase::Menu)
         ));
         assert!(!world.resource::<RaceUi>().is_open());
+        assert!(world.contains_resource::<crate::menu::ContinueCampaign>());
     }
 
     #[test]
@@ -225,6 +227,7 @@ mod tests {
         assert!(!world.resource::<Time<Virtual>>().is_paused());
         press(&mut world, KeyCode::Escape);
         choose(&mut world, PauseChoice::MainMenu);
+        assert!(!world.contains_resource::<crate::menu::ContinueCampaign>());
         assert!(matches!(
             world.resource::<NextState<RacePhase>>(),
             NextState::Pending(RacePhase::Menu)

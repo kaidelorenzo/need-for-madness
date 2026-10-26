@@ -38,6 +38,25 @@ impl Default for Campaigns {
         }
     }
 }
+/// Acknowledging race results may continue a campaign; an explicit menu exit does not.
+#[derive(Resource)]
+pub(crate) struct ContinueCampaign;
+
+#[derive(bevy::ecs::system::SystemParam)]
+pub(super) struct Continuation<'w> {
+    requested: Option<Res<'w, ContinueCampaign>>,
+    active: Option<Res<'w, Active>>,
+    race: Option<Res<'w, Race>>,
+}
+impl Continuation<'_> {
+    pub(super) fn select(&self, selection: &mut Selection) -> Option<Choice> {
+        self.requested.as_ref()?;
+        self.active
+            .as_ref()?
+            .next_selection(self.race.as_ref()?, selection)
+    }
+}
+
 #[derive(Resource)]
 pub(super) struct Active {
     pub edition: Edition,
@@ -128,6 +147,21 @@ impl Campaigns {
         }
     }
 }
+impl Active {
+    pub(super) fn next_selection(&self, race: &Race, selection: &mut Selection) -> Option<Choice> {
+        let snapshot = race.official_snapshot()?;
+        if !matches!(snapshot.race.outcome, nfm_sim::race::Outcome::Won { player, .. } if player.0 == 0)
+        {
+            return None;
+        }
+        selection.stage = self.edition.stage(self.index + 1)? - 1;
+        Some(match self.edition {
+            Edition::Nfm1 => Choice::Nfm1,
+            Edition::Nfm2 => Choice::Nfm2,
+        })
+    }
+}
+
 pub(super) fn active(edition: Edition, stage: usize) -> Active {
     Active {
         edition,
