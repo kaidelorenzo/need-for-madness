@@ -152,3 +152,49 @@ the simplified physics. They remain Rust regression hashes,
 not Java measurements. No independent Java fixture was rewritten. A fresh oracle
 run in this cloud workspace currently needs a JDK (`javac` is unavailable); the
 checked-in extracted-Java fixtures run successfully in the Rust suite.
+
+## Bug 1: ramp compression adds rotation in the wrong direction
+
+The dedicated tests `stage_one_first_ramp_does_not_invert_tornado_shark_*` drive
+Tornado Shark with throttle only to the first stage-1 ramp, then inspect 250 ms
+of motion in revised mode. The 21 Hz control passes. The 120 Hz test fails at
+tick 360: physical pitch progresses 0°, 17°, 36°, 67°, 123°. This fails on actual
+chassis inversion, independently of the delayed capsized flag or visual smoothing.
+The broad motion matrix is retained as exploration; this named regression covers
+one reported gameplay failure. Passing does not require matching Java pitch,
+trajectory or jump distance. The source-rate control is diagnostic evidence, not
+an acceptance trajectory. Its inputs and upright criterion must stay fixed
+when evaluating the fix.
+
+Temporary internal tracing (removed after the investigation) localized the
+feedback to `chassis::source_alignment`, matching Java's compression heuristic.
+At entry, projected front/rear wheel coordinates imply about 5.2° pitch, but the
+source `acos(distance/rest_length)` rule adds 17°. On the following tick, current
+pitch is 17° and projected wheel geometry implies about 11.8°. The source instead
+adds another 19°, producing 36°. Subsequent ground projection shortens the wheel
+pair further, producing still larger additions. The sign comes from relative
+vertical velocities, not the signed discrepancy in wheel geometry. The relevant
+corrections here are the compression branch, not its separate one-degree fallback.
+
+At low Hz the car advances much farther between these operations. At high Hz it
+receives multiple large, self-amplifying corrections while crossing the same
+ramp entry. `acos` of wheel-pair shortening is not a signed angular error and
+need not shrink proportionally with a smaller movement step. This is a flaw in
+the inherited rule, not a transcription error or a reason to multiply its output
+by a fitted timestep factor.
+
+**Proposed revised rule (not implemented yet):** derive signed pitch/roll
+corrections from the change in the wheel geometry after integration/contact,
+using directional wheel vectors (for example signed `atan2(cross, dot)`), rather
+than infer rotation magnitude from lost axle length and direction from velocity.
+Compare against the current rigid wheel orientation so already-resolved tilt is
+not added again. For the measured second tick this should correct 17° toward
+11.8°, rather than increase it to 36°. Preserve existing contact projection,
+restitution, wheel velocity updates and Java legacy behavior. Do not snap to a
+track's nominal ramp angle: wheels can straddle ground and ramp, and airborne
+wheel motion must still influence orientation.
+
+Before adopting this local replacement, verify the named regression unchanged,
+then test both axle sides, oblique approaches, table ramps, asymmetric landings
+and airborne rotation. The proposal still needs those implementation checks and
+playtesting; it is not yet a proven general contact solution.

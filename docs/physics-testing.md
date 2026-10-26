@@ -139,3 +139,10 @@ playtesting exposes another interaction.
 Large collision-induced rotations can still trip these deliberately conservative
 alarms. Inspect each trace before deciding whether it is a bug or an intentional
 response. Never exempt all collisions, ramps or landings to make the suite pass.
+
+Each confirmed bug also gets its own short, named simulation regression asserting
+the unwanted motion does not occur. The stage-1 ramp inversion now has separate
+21 Hz and 120 Hz tests: the source-rate control passes and the high-rate case
+fails before its fix. A broad matrix alarm or arithmetic-only unit test does not
+replace that gameplay reproducer. Keep its input sequence and motion limits
+unchanged while evaluating a proposed fix.

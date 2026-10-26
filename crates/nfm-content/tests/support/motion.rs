@@ -11,6 +11,7 @@ struct Sample {
     input: u8,
     position: [f64; 3],
     angles: [f32; 3],
+    physical_angles: [f32; 2],
     rotation: [f64; 4],
     velocity: f64,
     support: (bool, bool),
@@ -24,11 +25,12 @@ impl std::fmt::Display for Sample {
     fn fmt(&self, f: &mut std::fmt::Formatter<'_>) -> std::fmt::Result {
         write!(
             f,
-            "tick={} input={:#04x} pos={:?} angles={:?} speed={:.1} support={:?} loop={} capsized={} capcnt={} repairs={} round={}",
+            "tick={} input={:#04x} pos={:?} angles={:?} physical_pitch_roll={:?} speed={:.1} support={:?} loop={} capsized={} capcnt={} repairs={} round={}",
             self.tick,
             self.input,
             self.position,
             self.angles,
+            self.physical_angles,
             self.velocity,
             self.support,
             self.loop_state,
@@ -60,6 +62,7 @@ impl Sample {
             input: input.bits(),
             position: car.continuous_world_position().map(f64::from),
             angles,
+            physical_angles: [car.physics.pzy, car.physics.pxy],
             rotation: orientation(angles),
             velocity,
             support: (car.physics.wtouch, car.physics.mtouch),
@@ -73,6 +76,7 @@ impl Sample {
     fn finite(&self) -> bool {
         self.position.iter().all(|v| v.is_finite())
             && self.angles.iter().all(|v| v.is_finite())
+            && self.physical_angles.iter().all(|v| v.is_finite())
             && self.velocity.is_finite()
     }
 }
@@ -80,6 +84,14 @@ impl Sample {
 pub struct MotionTrace {
     hz: u32,
     history: VecDeque<Sample>,
+}
+impl std::fmt::Display for MotionTrace {
+    fn fmt(&self, f: &mut std::fmt::Formatter<'_>) -> std::fmt::Result {
+        for sample in &self.history {
+            writeln!(f, "{sample}")?;
+        }
+        Ok(())
+    }
 }
 impl MotionTrace {
     pub fn new(hz: u32) -> Self {
@@ -104,14 +116,8 @@ impl MotionTrace {
         }
         let problem = self.check(&sample, f64::from(car.body.max_radius));
         if let Some(problem) = problem {
-            let history = self
-                .history
-                .iter()
-                .map(ToString::to_string)
-                .collect::<Vec<_>>()
-                .join("\n");
             return Err(format!(
-                "{problem}; {} Hz, player {:?}\n{history}\n{sample}",
+                "{problem}; {} Hz, player {:?}\n{self}{sample}",
                 self.hz, car.id
             ));
         }
