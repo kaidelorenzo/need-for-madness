@@ -6,6 +6,8 @@ mod camera;
 mod car_assets;
 mod lights;
 pub(super) use car_assets::CarRenderAssets;
+mod wheels;
+use wheels::{WheelVisual, wheel_rotation};
 mod track_geometry;
 pub(super) use track_geometry::TrackGeometry;
 mod camera_shake;
@@ -119,6 +121,7 @@ impl Plugin for PresentationPlugin {
                     sync_cars,
                     nameplates::spawn.run_if(resource_added::<Race>),
                     present,
+                    wheels::animate,
                 )
                     .chain(),
                 (effects::emit, effects::animate).chain(),
@@ -176,13 +179,6 @@ pub(super) struct CarVisual(PlayerId);
 #[derive(Component)]
 struct FinishOverlay {
     checkpoint: usize,
-}
-#[derive(Component)]
-pub(super) struct WheelVisual {
-    car: PlayerId,
-    steering: bool,
-    radius: f32,
-    roll: f32,
 }
 #[derive(Component)]
 pub(super) struct CarSurface;
@@ -648,15 +644,17 @@ pub(super) fn spawn_car(
                 semantics.casts_shadow,
             );
             lights::spawn(car, definition.model().polygons());
-            for wheel in snapshot.wheels.iter() {
+            for (index, wheel) in snapshot.wheels.iter().enumerate() {
                 let parts = assets.wheel(meshes, wheel, rims);
                 let radius = parts.radius;
                 let mut wheel_entity = car.spawn((
                     WheelVisual {
                         car: snapshot.id,
+                        index,
                         steering: wheel.steering,
                         radius,
                         roll: 0.0,
+                        angular_speed: 0.0,
                     },
                     Mesh3d(parts.tire),
                     MeshMaterial3d(tire.clone()),
@@ -813,10 +811,8 @@ fn rotation(car: &nfm_sim::race::CarSnapshot) -> Quat {
 }
 pub(super) fn present(
     race: Res<Race>,
-    time: Res<Time>,
     fixed: Res<Time<Fixed>>,
     mut cars: Query<(&CarVisual, &mut Transform, &mut VisualModel), Without<WheelVisual>>,
-    mut wheels: Query<(&mut WheelVisual, &mut Transform), Without<CarVisual>>,
     mut meshes: ResMut<Assets<Mesh>>,
     mut surfaces: Query<(&Mesh3d, &mut Visibility), With<CarSurface>>,
 ) {
@@ -865,32 +861,8 @@ pub(super) fn present(
             model.damage = damage;
         }
     }
-    for (mut wheel, mut transform) in &mut wheels {
-        let id = usize::from(wheel.car.0);
-        let Some(new) = race.current.cars.get(id) else {
-            continue;
-        };
-        let old = race.previous.cars.get(id).unwrap_or(new);
-        let alpha = race.interpolation(fixed.overstep_fraction());
-        let steering = old.body.wxz + (new.body.wxz - old.body.wxz) * alpha;
-        let speed = old.physics.speed + (new.physics.speed - old.physics.speed) * alpha;
-        let distance =
-            speed * LEGACY_SCALE * nfm_sim::race::LEGACY_UPDATES_PER_SECOND * time.delta_secs();
-        wheel.roll = (wheel.roll - distance / wheel.radius).rem_euclid(std::f32::consts::TAU);
-        transform.rotation = wheel_rotation(steering, wheel.roll, wheel.steering);
-    }
 }
 
-fn wheel_rotation(steering_degrees: f32, roll_radians: f32, steering: bool) -> Quat {
-    let steering = if steering {
-        Quat::from_rotation_y(steering_degrees.to_radians())
-    } else {
-        Quat::IDENTITY
-    };
-    steering
-        * Quat::from_rotation_z(std::f32::consts::FRAC_PI_2)
-        * Quat::from_rotation_y(roll_radians)
-}
 fn countdown_hud(
     race: Res<Race>,
     session: Option<Res<crate::menu::LobbySession>>,

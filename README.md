@@ -486,6 +486,10 @@ Wheel geometry and car materials are shared across cars and previews; lamp
 emission follows the stage's night flag.
 Each wheel uses a tire mesh and a combined cap/spoke mesh; enclosed hub geometry
 is omitted. Body meshes remain per car so damage and repair stay independent.
+Wheel spin follows each solver wheel's velocity along its steered rolling
+direction, divided by tire radius, with interpolation between simulation ticks.
+Airborne or overturned wheels retain their last spin rate. This is visual only;
+the physics does not model tire RPM or throttle-driven wheelspin.
 Opaque static track geometry is baked into 64-meter material chunks, reducing
 render-item preparation while retaining useful frustum culling. Transparent and
 animated surfaces stay separate for correct sorting and visibility changes.
