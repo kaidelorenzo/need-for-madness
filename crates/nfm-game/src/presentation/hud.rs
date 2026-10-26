@@ -8,7 +8,27 @@ use std::fmt::Write as _;
 #[derive(Component)]
 pub(super) struct Details;
 
+#[derive(Component)]
+pub(super) struct Wasted;
+
 pub(super) fn spawn(commands: &mut Commands) {
+    commands.spawn((
+        Wasted,
+        RacePresentation,
+        Text::new(""),
+        TextFont {
+            font_size: bevy::text::FontSize::Px(24.0),
+            ..default()
+        },
+        TextColor(Color::WHITE),
+        Visibility::Inherited,
+        Node {
+            position_type: PositionType::Absolute,
+            top: px(34),
+            right: px(22),
+            ..default()
+        },
+    ));
     commands.spawn((
         Details,
         AuxiliaryHud,
@@ -44,6 +64,7 @@ pub(super) struct Settings<'w> {
     roster: Option<Res<'w, crate::race::RaceSettings>>,
 }
 type DetailsFilter = (With<Details>, Without<RaceHud>);
+type WastedFilter = (With<Wasted>, Without<Details>, Without<RaceHud>);
 
 pub(super) fn update(
     race: Res<Race>,
@@ -146,6 +167,32 @@ pub(super) fn update(
     }
 }
 
+pub(super) fn update_wasted(
+    race: Res<Race>,
+    mut wasted: Query<(&mut Text, &mut Visibility), WastedFilter>,
+) {
+    let player = race.mode.player().unwrap_or(0);
+    // Match Java's opponent count; spectators have no car to exclude. Use
+    // confirmed destruction state so rollback predictions cannot flash a waste.
+    let exclude = (!race.is_spectator()).then_some(player);
+    let opponents = race.current.cars.len() - usize::from(exclude.is_some());
+    let destroyed = race.official_snapshot().map_or(0, |snapshot| {
+        snapshot
+            .cars
+            .iter()
+            .filter(|car| Some(usize::from(car.id.0)) != exclude && car.physics.is_destroyed())
+            .count()
+    });
+    for (mut text, mut visibility) in &mut wasted {
+        text.set_if_neq(Text::new(format!("WASTED {destroyed} / {opponents}")));
+        visibility.set_if_neq(if opponents == 0 {
+            Visibility::Hidden
+        } else {
+            Visibility::Inherited
+        });
+    }
+}
+
 fn append_navigation(
     status: &mut String,
     navigation: &super::NavigationSettings,
@@ -180,9 +227,8 @@ mod tests {
     use bevy::ecs::system::RunSystemOnce;
     use nfm_sim::{definition::RaceDefinition, race::Simulation, roster::PlayerCount};
 
-    #[test]
-    fn race_progress_stays_visible_and_details_are_opt_in() {
-        let definition = RaceDefinition::practice(PlayerCount::new(1).unwrap());
+    fn world(players: usize) -> World {
+        let definition = RaceDefinition::practice(PlayerCount::new(players).unwrap());
         let simulation = Simulation::from_definition(&definition);
         let snapshot = simulation.snapshot();
         let mut world = World::new();
@@ -203,6 +249,12 @@ mod tests {
         world.init_resource::<crate::input::Prompts>();
         world.init_resource::<crate::race::RaceUi>();
         world.init_resource::<crate::input::ControllerInput>();
+        world
+    }
+
+    #[test]
+    fn race_progress_stays_visible_and_details_are_opt_in() {
+        let mut world = world(1);
         let progress = world.spawn((RaceHud, Text::new(""))).id();
         world
             .run_system_once(|mut commands: Commands| spawn(&mut commands))
@@ -211,9 +263,18 @@ mod tests {
             .run_system_once(super::super::navigation::update)
             .unwrap();
         world.run_system_once(update).unwrap();
+        world.run_system_once(update_wasted).unwrap();
         let text = &world.get::<Text>(progress).unwrap().0;
         assert!(text.contains("POSITION 1 / 1    LAP 1 /"));
         assert!(!text.contains("Speed") && !text.contains("Drive"));
+        let counter = world
+            .query_filtered::<Entity, With<Wasted>>()
+            .single(&world)
+            .unwrap();
+        assert_eq!(
+            *world.get::<Visibility>(counter).unwrap(),
+            Visibility::Hidden
+        );
         let panel = world
             .query_filtered::<Entity, With<Details>>()
             .single(&world)
@@ -232,5 +293,51 @@ mod tests {
         world.resource_mut::<network::DisplayOptions>().details = false;
         world.run_system_once(update).unwrap();
         assert_eq!(*world.get::<Visibility>(panel).unwrap(), Visibility::Hidden);
+    }
+
+    #[test]
+    fn wasted_count_tracks_opponents_including_when_viewing_another_car_and_resets() {
+        let mut world = world(3);
+        world
+            .run_system_once(|mut commands: Commands| spawn(&mut commands))
+            .unwrap();
+        {
+            let mut race = world.resource_mut::<Race>();
+            race.current.cars[0].physics.dest = true;
+            race.current.cars[1].physics.dest = true;
+        }
+        world.run_system_once(update_wasted).unwrap();
+        let counter = world
+            .query_filtered::<Entity, With<Wasted>>()
+            .single(&world)
+            .unwrap();
+        assert_eq!(world.get::<Text>(counter).unwrap().0, "WASTED 1 / 2");
+        assert_eq!(
+            *world.get::<Visibility>(counter).unwrap(),
+            Visibility::Inherited
+        );
+        world.resource_mut::<CameraSettings>().spectated_player = Some(nfm_sim::race::PlayerId(2));
+        world.run_system_once(update_wasted).unwrap();
+        assert_eq!(world.get::<Text>(counter).unwrap().0, "WASTED 1 / 2");
+        {
+            let mut race = world.resource_mut::<Race>();
+            for car in &mut race.current.cars {
+                car.physics.dest = false;
+            }
+            race.current.race.restart.round += 1;
+        }
+        world.run_system_once(update_wasted).unwrap();
+        assert_eq!(world.get::<Text>(counter).unwrap().0, "WASTED 0 / 2");
+        {
+            let mut race = world.resource_mut::<Race>();
+            race.mode = Mode::Spectating {
+                received: std::time::Instant::now(),
+                interval: 0.1,
+            };
+            race.current.cars[0].physics.dest = true;
+            race.current.cars[1].physics.dest = true;
+        }
+        world.run_system_once(update_wasted).unwrap();
+        assert_eq!(world.get::<Text>(counter).unwrap().0, "WASTED 2 / 3");
     }
 }

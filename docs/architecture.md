@@ -440,20 +440,25 @@ the previously omitted Tornado Shark side-vent outlines without car-specific
 exceptions. Inspect the bounded inventory with
 `cargo test -p nfm-game report_authored_triangle_coverage -- --ignored --nocapture`.
 
-Track mesh construction gives later overlapping coplanar polygons a small visual
-layer offset, preserving RAD road markings without changing source geometry or
-ordinary collision. All non-glass horizontal stage polygons—including road bases,
-road markings, starting markers, checkpoint ground bars and lighted road
-reflectors—use this same ground layer path. Material selection is independent:
-opaque and emissive ground artwork keep their original material slots while
-sharing world-space depth ordering. Otherwise a model-local reflector offset can
-coincide with an independently layered road surface and produce colored fragments.
-Prepared ground meshes are still batched by spatial chunk and material. A
-world-space overlap pass follows authored polygon and stage-object order while placing larger supporting surfaces before smaller details. Ground
-artwork on objects declared by `chk(...)`, and explicit `gshadow` footprints,
-form the final overlay class. Every overlapping layer receives a small geometric
-offset. This prevents separately placed road pieces from fighting without
-material-order ladders or model-name, color, or coordinate exceptions.
+Static opaque/emissive stage artwork retains its **authored vertex positions**,
+including sloped ramp markings. Coplanar model-local layers and world-space
+horizontal overlap layers render through Bevy's `StandardMaterial::depth_bias`.
+These are raster depth units, not physical height offsets. Lifting each polygon
+independently previously opened seams between connected road faces: the Stretch
+junction had 18 adjacent base-face mismatches and some artwork lifted by 32 cm.
+Horizontal non-glass stage polygons—road bases, road markings, starting markers,
+checkpoint ground bars and lighted reflectors—share this world-space layer path.
+Car/glass geometry and the separately oriented checkpoint/finish lettering retain
+their existing model-local separation.
+
+The overlap pass places larger supporting surfaces before smaller details and
+uses authored polygon/object order to break ties. Ground artwork on objects
+declared by `chk(...)`, and explicit `gshadow` footprints, form the final overlay
+class. Meshes are grouped by surface and depth layer, then batched by spatial
+chunk and material. One cached material per `(surface, layer)` retains opaque
+and light properties without changing the road geometry. Prepared-mesh regressions
+cover the Stretch junction, its actual material batches, sloped ramp markings,
+and shared depth ordering across materials on stages 1/2/3/16/26. Collision data is unaffected.
 Rough-road objects are the exception: stage loading derives
 immutable wheel-support triangles from their original visible polygons, and the
 result is part of content agreement. Wheel child entities interpolate the snapshot steering angle and keep

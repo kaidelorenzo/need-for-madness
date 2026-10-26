@@ -143,7 +143,7 @@ fn start_race(services: &mut [&mut nfm_server::Service], apps: &mut [&mut App]) 
     regional_wait(services, apps, |apps| {
         apps[..2]
             .iter()
-            .all(|a| room_view(a).is_some_and(nfm_net::lobby::View::can_start))
+            .all(|a| room_view(a).is_some_and(nfm_net::lobby::View::can_start) && ready(a.world()))
     });
     action(apps[0], Action::Confirm);
     regional_wait(services, apps, |apps| {

@@ -194,7 +194,10 @@ The race HUD shows power, damage, and full-power duration bars, navigation,
 position and lap. Cleared checkpoints show a brief “Checkpoint!” announcement
 (except the race finish). Landed stunts show their trick names, and brief
 announcements identify wasted opponents. Below 45 power, a grounded car receives
-a reminder to perform a stunt. FPS remains visible. Race results and final standings appear
+a reminder to perform a stunt. FPS remains visible, with a **WASTED x / opponents**
+counter below it (confirmed results online). The count excludes your own car and
+remains tied to your opponents while spectating; a spectator-only client counts
+all cars. Solo races hide the counter. Race results and final standings appear
 when appropriate. F3 (controller Create/View/Select button) toggles speed, checkpoint
 progress, restart votes, network information and camera mode. Online
 race details show server RTT or per-peer RTT in casual mode, plus dropped input

@@ -47,9 +47,8 @@ use nfm_sim::{
 };
 
 const LEGACY_SCALE: f32 = 0.01;
-// Painter-authored surfaces can differ by a few legacy coordinate units even
-// when one is visibly intended to cover the other. Four world centimetres is
-// enough to establish stable depth ordering without visibly floating markings.
+// Car/glass and checkpoint-facing artwork retain model-local separation.
+// Static opaque/emissive stage artwork uses material depth bias to keep seams flat.
 const COPLANAR_LAYER_HEIGHT: f32 = 0.04;
 const CAR_LIGHT_SURFACE_OFFSET: f32 = 0.01;
 const OVERLAY_PLANE_TOLERANCE: f32 = 0.05;
@@ -166,6 +165,7 @@ impl Plugin for PresentationPlugin {
             (
                 navigation::update,
                 hud::update.after(navigation::update),
+                hud::update_wasted,
                 nameplates::update,
             )
                 .after(bevy::camera::CameraUpdateSystems)
@@ -1273,16 +1273,16 @@ fn stage_polygon_footprint(
     }
 }
 
-fn stage_ground_offsets(track: &Track) -> Vec<Vec<Vec3>> {
-    let mut offsets = track
+fn stage_ground_layers(track: &Track) -> Vec<Vec<u16>> {
+    let mut layers = track
         .objects
         .iter()
-        .map(|object| coplanar_offsets(object.model.polygons()))
+        .map(|object| coplanar_layers(object.model.polygons()))
         .collect::<Vec<_>>();
     let mut ordered = Vec::new();
     for (object_index, object) in track.objects.iter().enumerate() {
         let polygons = object.model.polygons();
-        let local_layers = coplanar_layers(polygons);
+        let local_layers = &layers[object_index];
         let position = world_position(object.position);
         let rotation = Quat::from_rotation_y((object.yaw as f32).to_radians());
         let checkpoint = placed_checkpoint_index(track, object).is_some();
@@ -1322,11 +1322,10 @@ fn stage_ground_offsets(track: &Track) -> Vec<Vec<Vec3>> {
             .max()
             .unwrap_or(footprint.layer)
             .max(footprint.layer);
-        offsets[object_index][polygon_index] =
-            Vec3::Y * f32::from(footprint.layer) * COPLANAR_LAYER_HEIGHT;
+        layers[object_index][polygon_index] = footprint.layer;
         previous.push(footprint);
     }
-    offsets
+    layers
 }
 
 #[cfg(test)]
@@ -1389,21 +1388,6 @@ fn track_surface_mesh(
         ground_shadow_color,
         None,
         |polygon| is_track_surface_polygon(polygon, surface),
-    )
-}
-
-fn track_ground_mesh(
-    polygons: &[nfm_sim::model::Polygon],
-    offsets: &[Vec3],
-    ground_shadow_color: [u8; 3],
-    surface: ModelSurface,
-) -> Mesh {
-    stage_polygon_mesh_selected(
-        polygons,
-        Some(offsets),
-        ground_shadow_color,
-        None,
-        |polygon| is_stage_ground_polygon(polygon) && surface.includes(polygon),
     )
 }
 
@@ -1666,8 +1650,8 @@ mod tests {
         ground_footprints_overlap, ground_material, has_surface, is_checkpoint_model,
         is_finish_overlay, is_stage_ground_polygon, light_material, model_center, painted_color,
         placed_checkpoint_index, polygon_center, pose_rotation, rim_material, scenery_ground_mesh,
-        stage_ground_offsets, stage_ground_shadow_color, stage_polygon_footprint,
-        track_ground_mesh, track_mesh, weathered_color, wheel_rotation, world_position,
+        stage_ground_layers, stage_ground_shadow_color, stage_polygon_footprint, track_mesh,
+        weathered_color, wheel_rotation, world_position,
     };
 
     #[test]
@@ -1971,12 +1955,12 @@ mod tests {
         let model =
             nfm_sim::model::Model::parse_object(include_str!("../../../assets/models/tree6.rad"))
                 .unwrap();
-        let offsets = coplanar_offsets(model.polygons());
-        let mesh = track_ground_mesh(
+        let mesh = super::stage_polygon_mesh_selected(
             model.polygons(),
-            &offsets,
+            None,
             shadow_color,
-            ModelSurface::Opaque,
+            None,
+            is_stage_ground_polygon,
         );
         let Some(VertexAttributeValues::Float32x4(colors)) =
             mesh.attribute(bevy::prelude::Mesh::ATTRIBUTE_COLOR)
@@ -2141,9 +2125,9 @@ mod tests {
     #[test]
     fn road_artwork_does_not_share_depth_across_materials() {
         use bevy::prelude::Quat;
-        for stage in ["1", "2", "3", "26"] {
+        for stage in ["1", "2", "3", "16", "26"] {
             let track = nfm_content::Catalog::embedded().stage(stage).unwrap();
-            let offsets = stage_ground_offsets(&track);
+            let layers = stage_ground_layers(&track);
             let mut footprints = Vec::new();
             for (object_index, object) in track.objects.iter().enumerate() {
                 for (polygon_index, polygon) in object.model.polygons().iter().enumerate() {
@@ -2161,15 +2145,14 @@ mod tests {
                         Quat::from_rotation_y((object.yaw as f32).to_radians()),
                         0,
                     );
-                    let rendered_height =
-                        footprint.elevation + offsets[object_index][polygon_index].y;
-                    footprints.push((object_index, polygon_index, footprint, rendered_height));
+                    let layer = layers[object_index][polygon_index];
+                    footprints.push((object_index, polygon_index, footprint, layer));
                 }
             }
             let mut conflicts = 0;
             for (index, (object_a, polygon_a, a, rendered_a)) in footprints.iter().enumerate() {
                 for (object_b, polygon_b, b, rendered_b) in &footprints[..index] {
-                    if (rendered_a - rendered_b).abs() < 0.001 && ground_footprints_overlap(a, b) {
+                    if rendered_a == rendered_b && ground_footprints_overlap(a, b) {
                         conflicts += 1;
                         if conflicts <= 5 {
                             println!(
@@ -2189,26 +2172,6 @@ mod tests {
                 "stage {stage} has road artwork sharing its support's depth"
             );
         }
-    }
-
-    #[test]
-    fn sloped_takeoff_markings_are_separated_from_the_ramp_surface() {
-        let model =
-            nfm_sim::model::Model::parse_object(include_str!("../../../assets/models/takeoff.rad"))
-                .unwrap();
-        let offsets = coplanar_offsets(model.polygons());
-        let marking_offsets = model
-            .polygons()
-            .iter()
-            .zip(offsets)
-            .filter(|(polygon, _)| polygon.surface.legacy_shading == -14)
-            .map(|(_, offset)| offset)
-            .collect::<Vec<_>>();
-        assert_ne!(marking_offsets, []);
-        assert!(
-            marking_offsets.iter().all(|offset| offset.y > 0.0),
-            "every takeoff marking must be separated above its road surface"
-        );
     }
 
     #[test]
@@ -2278,7 +2241,7 @@ mod tests {
             "the road shares the decal's legacy shading and geometry metadata"
         );
         assert_eq!(placed_checkpoint_index(&track, road), None);
-        let offsets = stage_ground_offsets(&track);
+        let layers = stage_ground_layers(&track);
         let mut checked = 0;
         for (checkpoint_index, checkpoint) in track.objects.iter().enumerate() {
             if placed_checkpoint_index(&track, checkpoint).is_none() {
@@ -2297,7 +2260,7 @@ mod tests {
                     bevy::prelude::Quat::from_rotation_y((checkpoint.yaw as f32).to_radians()),
                     0,
                 );
-                let mut highest_overlapping_ground = f32::NEG_INFINITY;
+                let mut highest_overlapping_ground = None::<u16>;
                 for (object_index, object) in track.objects.iter().enumerate() {
                     if object_index == checkpoint_index {
                         continue;
@@ -2313,15 +2276,18 @@ mod tests {
                             0,
                         );
                         if ground_footprints_overlap(&checkpoint_footprint, &footprint) {
-                            highest_overlapping_ground = highest_overlapping_ground
-                                .max(offsets[object_index][polygon_index].y);
+                            let layer = layers[object_index][polygon_index];
+                            highest_overlapping_ground = Some(
+                                highest_overlapping_ground
+                                    .map_or(layer, |previous| previous.max(layer)),
+                            );
                         }
                     }
                 }
-                let checkpoint_offset = offsets[checkpoint_index][checkpoint_polygon_index].y;
+                let checkpoint_offset = layers[checkpoint_index][checkpoint_polygon_index];
                 assert!(
-                    checkpoint_offset >= highest_overlapping_ground + COPLANAR_LAYER_HEIGHT,
-                    "checkpoint {checkpoint_index} ground ({checkpoint_offset}) must be geometrically separated above every overlapping stage polygon ({highest_overlapping_ground})"
+                    highest_overlapping_ground.is_none_or(|layer| checkpoint_offset > layer),
+                    "checkpoint {checkpoint_index} ground layer ({checkpoint_offset}) must sort above overlapping stage layers ({highest_overlapping_ground:?})"
                 );
             }
         }

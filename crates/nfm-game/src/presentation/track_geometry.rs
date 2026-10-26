@@ -3,9 +3,9 @@ use super::{
     FinishOverlay, ModelSurface, OverviewScenery, checkpoint_art_material, checkpoint_art_mesh,
     finish_surface_mesh, glass_material, ground_material, has_renderable_polygon,
     is_checkpoint_art, is_finish_overlay, is_stage_ground_polygon, is_track_surface_polygon,
-    light_material, placed_checkpoint_index, scenery_ground_mesh, stage_ground_offsets,
-    stage_ground_shadow_color, track_bounds, track_ground_mesh, track_material, track_surface_mesh,
-    world_position,
+    light_material, placed_checkpoint_index, scenery_ground_mesh, stage_ground_layers,
+    stage_ground_shadow_color, stage_polygon_mesh_selected, track_bounds, track_material,
+    track_surface_mesh, world_position,
 };
 use bevy::prelude::*;
 use nfm_sim::{model::LightChannel, race::Track};
@@ -17,11 +17,96 @@ pub(crate) struct TrackGeometry {
 }
 
 struct ObjectGeometry {
-    surfaces: [Option<usize>; ModelSurface::COUNT],
-    ground: [Option<usize>; ModelSurface::COUNT],
+    surfaces: Vec<SurfaceGeometry>,
+    ground: Vec<SurfaceGeometry>,
     checkpoint_art: Option<usize>,
     finish: Option<usize>,
     checkpoint_index: Option<usize>,
+}
+
+#[derive(Clone, Copy)]
+struct SurfaceGeometry {
+    mesh: usize,
+    surface: usize,
+    layer: u16,
+}
+
+// Raster depth ordering separates painter-style artwork without lifting adjacent
+// road faces and opening cracks. Bevy uses positive bias toward the camera.
+fn layer_depth_bias(layer: u16) -> f32 {
+    f32::from(layer) * 4.0
+}
+
+struct TrackMaterials {
+    handles: Vec<Handle<StandardMaterial>>,
+    layers: std::collections::BTreeMap<(usize, u16), usize>,
+}
+impl TrackMaterials {
+    fn new(materials: &mut Assets<StandardMaterial>, night: bool) -> Self {
+        Self {
+            handles: vec![
+                materials.add(track_material()),
+                materials.add(glass_material()),
+                materials.add(light_material(LightChannel::Front, night)),
+                materials.add(light_material(LightChannel::Rear, night)),
+            ],
+            layers: std::collections::BTreeMap::new(),
+        }
+    }
+    fn layer_slot(
+        &mut self,
+        surface: usize,
+        layer: u16,
+        materials: &mut Assets<StandardMaterial>,
+    ) -> usize {
+        *self.layers.entry((surface, layer)).or_insert_with(|| {
+            if layer == 0 {
+                return surface;
+            }
+            let mut material = materials
+                .get(&self.handles[surface])
+                .expect("surface material exists")
+                .clone();
+            material.depth_bias = layer_depth_bias(layer);
+            let index = self.handles.len();
+            self.handles.push(materials.add(material));
+            index
+        })
+    }
+}
+
+fn prepare_layers(
+    polygons: &[nfm_sim::model::Polygon],
+    layers: &[u16],
+    shadow_color: [u8; 3],
+    include: impl Fn(&nfm_sim::model::Polygon) -> bool,
+    add: &mut impl FnMut(Mesh) -> usize,
+) -> Vec<SurfaceGeometry> {
+    let mut groups = std::collections::BTreeMap::<(usize, u16), Vec<_>>::new();
+    for (index, polygon) in polygons.iter().enumerate() {
+        if !include(polygon) {
+            continue;
+        }
+        let surface = ModelSurface::ALL
+            .into_iter()
+            .position(|surface| surface.includes(polygon))
+            .expect("polygon has one surface material");
+        groups
+            .entry((surface, layers[index]))
+            .or_default()
+            .push(polygon.clone());
+    }
+    groups
+        .into_iter()
+        .filter_map(|((surface, layer), polygons)| {
+            let mesh = stage_polygon_mesh_selected(&polygons, None, shadow_color, None, |_| true);
+            (mesh.count_vertices() > 0).then(|| SurfaceGeometry {
+                mesh: add(mesh),
+                surface,
+                layer,
+            })
+        })
+        .collect()
 }
 
 /// Keep static draw preparation bounded without turning the entire stage into
@@ -68,7 +153,7 @@ fn add_to_batch(
 fn spawn_batches(
     commands: &mut ChildSpawnerCommands,
     meshes: &mut Assets<Mesh>,
-    materials: &[Handle<StandardMaterial>; ModelSurface::COUNT],
+    materials: &[Handle<StandardMaterial>],
     batches: std::collections::BTreeMap<BatchKey, Mesh>,
     overview_root: Entity,
 ) {
@@ -109,40 +194,53 @@ impl TrackGeometry {
         };
         let mut cache = std::collections::HashMap::new();
         let ground_shadow_color = stage_ground_shadow_color(track);
-        let ground_offsets = stage_ground_offsets(track);
+        let ground_layers = stage_ground_layers(track);
         for (object_index, object) in track.objects.iter().enumerate() {
             // Pointer identity is only a disposable render-cache key, never a simulation input.
             let checkpoint_index = placed_checkpoint_index(track, object);
             let key = std::sync::Arc::as_ptr(&object.model) as usize;
-            let surface_meshes = *cache.entry(key).or_insert_with(|| {
-                ModelSurface::ALL.map(|surface| {
-                    has_renderable_polygon(object.model.polygons(), |polygon| {
-                        is_track_surface_polygon(polygon, surface)
-                    })
-                    .then(|| {
-                        add(track_surface_mesh(
-                            object.model.polygons(),
-                            surface,
-                            ground_shadow_color,
-                        ))
-                    })
-                })
-            });
-            // Horizontal light/reflector artwork shares world-space layering
-            // with road bases, but retains its own lighting material.
-            let ground_mesh = ModelSurface::ALL.map(|surface| {
-                has_renderable_polygon(object.model.polygons(), |polygon| {
-                    is_stage_ground_polygon(polygon) && surface.includes(polygon)
-                })
-                .then(|| {
-                    add(track_ground_mesh(
-                        object.model.polygons(),
-                        &ground_offsets[object_index],
+            let surface_meshes = cache
+                .entry(key)
+                .or_insert_with(|| {
+                    let polygons = object.model.polygons();
+                    let local_layers = super::coplanar_layers(polygons);
+                    let mut surfaces = prepare_layers(
+                        polygons,
+                        &local_layers,
                         ground_shadow_color,
-                        surface,
-                    ))
+                        |polygon| {
+                            polygon.material != nfm_sim::model::PolygonMaterial::Glass
+                                && !is_stage_ground_polygon(polygon)
+                                && !is_checkpoint_art(polygon)
+                                && !is_finish_overlay(polygon)
+                        },
+                        &mut add,
+                    );
+                    if has_renderable_polygon(polygons, |polygon| {
+                        is_track_surface_polygon(polygon, ModelSurface::Glass)
+                    }) {
+                        surfaces.push(SurfaceGeometry {
+                            mesh: add(track_surface_mesh(
+                                polygons,
+                                ModelSurface::Glass,
+                                ground_shadow_color,
+                            )),
+                            surface: ModelSurface::Glass as usize,
+                            layer: 0,
+                        });
+                    }
+                    surfaces
                 })
-            });
+                .clone();
+            // All static opaque/emissive artwork uses render depth, including
+            // sloped markings where roads transition onto ramps.
+            let ground_mesh = prepare_layers(
+                object.model.polygons(),
+                &ground_layers[object_index],
+                ground_shadow_color,
+                is_stage_ground_polygon,
+                &mut add,
+            );
             let checkpoint_art_mesh = checkpoint_index
                 .filter(|_| has_renderable_polygon(object.model.polygons(), is_checkpoint_art))
                 .map(|_| {
@@ -188,13 +286,7 @@ impl TrackGeometry {
             objects,
             ground,
         } = self;
-        let night = track.atmosphere.lights_on;
-        let surface_materials = [
-            materials.add(track_material()),
-            materials.add(glass_material()),
-            materials.add(light_material(LightChannel::Front, night)),
-            materials.add(light_material(LightChannel::Rear, night)),
-        ];
+        let mut surface_materials = TrackMaterials::new(materials, track.atmosphere.lights_on);
         let checkpoint_art_material = materials.add(checkpoint_art_material());
         // One visibility owner keeps the menu's overview transition cheap and
         // makes every decorative chunk inherit the same state.
@@ -209,16 +301,15 @@ impl TrackGeometry {
             let transform =
                 Transform::from_translation(position).with_rotation(Quat::from_rotation_y(yaw));
             let overview_scenery = object.boundary || object.model.semantics().decorative;
-            for (surface_index, mesh) in geometry.surfaces.into_iter().enumerate() {
-                let Some(mesh) = mesh else { continue };
-                if surface_index == ModelSurface::Glass as usize {
+            for surface in geometry.surfaces.into_iter().chain(geometry.ground) {
+                if surface.surface == ModelSurface::Glass as usize {
                     let handle = loose_handles
-                        .entry(mesh)
-                        .or_insert_with(|| meshes.add(prepared_meshes[mesh].clone()))
+                        .entry(surface.mesh)
+                        .or_insert_with(|| meshes.add(prepared_meshes[surface.mesh].clone()))
                         .clone();
                     let mut entity = commands.spawn((
                         Mesh3d(handle),
-                        MeshMaterial3d(surface_materials[surface_index].clone()),
+                        MeshMaterial3d(surface_materials.handles[surface.surface].clone()),
                         transform,
                         bevy::light::NotShadowCaster,
                     ));
@@ -226,20 +317,12 @@ impl TrackGeometry {
                         entity.insert(ChildOf(overview_root));
                     }
                 } else {
+                    let material =
+                        surface_materials.layer_slot(surface.surface, surface.layer, materials);
                     add_to_batch(
                         &mut batches,
-                        BatchKey::new(position, surface_index, overview_scenery),
-                        &prepared_meshes[mesh],
-                        transform,
-                    );
-                }
-            }
-            for (surface_index, mesh) in geometry.ground.into_iter().enumerate() {
-                if let Some(mesh) = mesh {
-                    add_to_batch(
-                        &mut batches,
-                        BatchKey::new(position, surface_index, overview_scenery),
-                        &prepared_meshes[mesh],
+                        BatchKey::new(position, material, overview_scenery),
+                        &prepared_meshes[surface.mesh],
                         transform,
                     );
                 }
@@ -283,7 +366,13 @@ impl TrackGeometry {
                 }
             }
         }
-        spawn_batches(commands, meshes, &surface_materials, batches, overview_root);
+        spawn_batches(
+            commands,
+            meshes,
+            &surface_materials.handles,
+            batches,
+            overview_root,
+        );
         spawn_ground(commands, meshes, materials, ground);
     }
 }
@@ -324,21 +413,180 @@ mod tests {
         };
         let geometry = TrackGeometry::prepare(&track);
         let road = &geometry.objects[0];
-        let mesh = &geometry.meshes[road.ground[ModelSurface::FrontLight as usize]
-            .expect("horizontal reflectors must keep their light-material slot")];
-        assert_eq!(mesh.count_vertices(), lamps.len() * 6);
-        let Some(VertexAttributeValues::Float32x4(colors)) = mesh.attribute(Mesh::ATTRIBUTE_COLOR)
-        else {
-            panic!("reflector mesh needs vertex colors");
-        };
-        for color in colors {
-            for (actual, expected) in color.iter().zip(expected_color) {
-                assert!((actual - expected).abs() < f32::EPSILON);
+        let reflectors = road
+            .ground
+            .iter()
+            .filter(|ground| ground.surface == ModelSurface::FrontLight as usize)
+            .collect::<Vec<_>>();
+        assert!(
+            !reflectors.is_empty(),
+            "reflectors keep their light material"
+        );
+        assert_eq!(
+            reflectors
+                .iter()
+                .map(|ground| geometry.meshes[ground.mesh].count_vertices())
+                .sum::<usize>(),
+            lamps.len() * 6
+        );
+        for ground in reflectors {
+            let mesh = &geometry.meshes[ground.mesh];
+            let Some(VertexAttributeValues::Float32x4(colors)) =
+                mesh.attribute(Mesh::ATTRIBUTE_COLOR)
+            else {
+                panic!("reflector mesh needs colors");
+            };
+            for color in colors {
+                for (actual, expected) in color.iter().zip(expected_color) {
+                    assert!((actual - expected).abs() < f32::EPSILON);
+                }
             }
         }
         assert!(
-            road.surfaces[ModelSurface::FrontLight as usize].is_none(),
+            !road
+                .surfaces
+                .iter()
+                .any(|surface| surface.surface == ModelSurface::FrontLight as usize),
             "reflectors must not be duplicated by the model-local surface cache"
         );
+    }
+
+    fn stretch_junction() -> Track {
+        let mut track = nfm_content::Catalog::embedded().stage("16").unwrap();
+        track
+            .objects
+            .retain(|object| (160_000..180_000).contains(&object.position[2]) && !object.boundary);
+        track
+    }
+
+    #[test]
+    fn stretch_junction_ground_meshes_keep_authored_elevations() {
+        let track = stretch_junction();
+        let geometry = TrackGeometry::prepare(&track);
+        let mut checked = 0;
+        let mut top_layer = 0;
+        for (object, prepared) in track.objects.iter().zip(&geometry.objects) {
+            let heights = object
+                .model
+                .polygons()
+                .iter()
+                .filter(|p| is_stage_ground_polygon(p))
+                .map(|p| super::super::model_position(p.vertices[0]).y)
+                .collect::<Vec<_>>();
+            for ground in &prepared.ground {
+                let Some(VertexAttributeValues::Float32x3(positions)) =
+                    geometry.meshes[ground.mesh].attribute(Mesh::ATTRIBUTE_POSITION)
+                else {
+                    panic!("ground mesh needs positions");
+                };
+                for position in positions {
+                    assert!(
+                        heights
+                            .iter()
+                            .any(|height| (position[1] - height).abs() < 1e-6),
+                        "render layering lifted a junction vertex away from its authored surface: {position:?}"
+                    );
+                    checked += 1;
+                }
+                top_layer = top_layer.max(ground.layer);
+            }
+        }
+        assert!(checked > 100, "must inspect the authored junction meshes");
+        assert!(
+            top_layer > 1,
+            "junction must still resolve overlapping artwork"
+        );
+    }
+
+    #[test]
+    fn junction_batches_use_material_depth_ordering_without_lifting_meshes() {
+        use bevy::ecs::system::RunSystemOnce;
+        let track = stretch_junction();
+        let geometry = TrackGeometry::prepare(&track);
+        let top_layer = geometry
+            .objects
+            .iter()
+            .flat_map(|object| &object.ground)
+            .map(|ground| ground.layer)
+            .max()
+            .unwrap();
+        let mut geometry = Some(geometry);
+        let mut world = World::new();
+        world.init_resource::<Assets<Mesh>>();
+        world.init_resource::<Assets<StandardMaterial>>();
+        world
+            .run_system_once(
+                move |mut commands: Commands,
+                      mut meshes: ResMut<Assets<Mesh>>,
+                      mut materials: ResMut<Assets<StandardMaterial>>| {
+                    commands.spawn_empty().with_children(|parent| {
+                        geometry
+                            .take()
+                            .unwrap()
+                            .spawn(parent, &mut meshes, &mut materials, &track);
+                    });
+                },
+            )
+            .unwrap();
+        let handles = world
+            .query::<&MeshMaterial3d<StandardMaterial>>()
+            .iter(&world)
+            .map(|handle| handle.0.clone())
+            .collect::<Vec<_>>();
+        let materials = world.resource::<Assets<StandardMaterial>>();
+        assert!(
+            handles
+                .iter()
+                .any(|handle| (materials.get(handle).unwrap().depth_bias
+                    - layer_depth_bias(top_layer))
+                .abs()
+                    < f32::EPSILON),
+            "highest authored overlap layer must survive mesh batching"
+        );
+        assert!(layer_depth_bias(top_layer) > layer_depth_bias(0));
+    }
+
+    #[test]
+    fn static_ramp_markings_keep_authored_geometry_and_depth_ordering() {
+        let model = std::sync::Arc::new(
+            nfm_sim::model::Model::parse_object(include_str!(
+                "../../../../assets/models/takeoff.rad"
+            ))
+            .unwrap(),
+        );
+        let expected = model
+            .polygons()
+            .iter()
+            .flat_map(|p| &p.vertices)
+            .map(|vertex| super::super::model_position(*vertex))
+            .collect::<Vec<_>>();
+        let track = Track {
+            objects: vec![nfm_sim::stage::PlacedObject {
+                model,
+                position: [0, 250, 0],
+                yaw: 0,
+                boundary: false,
+            }],
+            ..Default::default()
+        };
+        let geometry = TrackGeometry::prepare(&track);
+        let object = &geometry.objects[0];
+        assert!(
+            object.surfaces.iter().any(|surface| surface.layer > 0),
+            "sloped artwork needs ordered depth"
+        );
+        for surface in object.surfaces.iter().chain(&object.ground) {
+            let Some(VertexAttributeValues::Float32x3(positions)) =
+                geometry.meshes[surface.mesh].attribute(Mesh::ATTRIBUTE_POSITION)
+            else {
+                panic!("ramp needs positions");
+            };
+            assert!(
+                positions
+                    .iter()
+                    .all(|position| expected.contains(&Vec3::from_array(*position))),
+                "ramp artwork must not open seams by lifting vertices"
+            );
+        }
     }
 }
