@@ -48,6 +48,9 @@ fn four_wheel_movement_matches_java_reference() {
         ("rough:4:8", include_str!("fixtures/rough4_slot8.csv")),
         ("rough:3:11", include_str!("fixtures/rough3_slot11.csv")),
         ("rough:4:11", include_str!("fixtures/rough4_slot11.csv")),
+        ("landing:0:20", include_str!("fixtures/landing_pitch20.csv")),
+        ("landing:0:45", include_str!("fixtures/landing_pitch45.csv")),
+        ("landing:20:0", include_str!("fixtures/landing_roll20.csv")),
         ("drop:0:0", include_str!("fixtures/drop_upright.csv")),
         ("drop:0:20", include_str!("fixtures/drop_pitch20.csv")),
         ("drop:0:60", include_str!("fixtures/drop_pitch60.csv")),
@@ -139,7 +142,7 @@ fn four_wheel_movement_matches_java_reference() {
             dynamics.pzy = 45.0;
             dynamics.scy = [80.0; 4];
         }
-        if scenario.starts_with("drop:") {
+        if scenario.starts_with("drop:") || scenario.starts_with("landing:") {
             let angles = scenario
                 .split(':')
                 .skip(1)

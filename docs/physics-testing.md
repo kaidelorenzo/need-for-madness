@@ -200,3 +200,13 @@ tick at a time. `just physics-report report_landing_contact_timing` varies
 initial height across the contact margin and reports half-second angular travel
 and the first airborne rebound's axle-velocity difference. These reports help
 separate a repeatable contact-response issue from a single sampling phase.
+
+
+`just oracle` now also verifies three short angled-landing Java fixtures with
+wheel velocities, not only rendered/physical angles. They capture first contact,
+rebound and early settling from the original movement function. The checked-in
+fixtures run in the ordinary Rust physics integration test without a JDK.
+`just physics-report report_airborne_rebound_rotation` isolates the later tumble
+from contact generation: identical residual axle velocities run far above every
+surface. Its regular Revised regression checks that this smooth motion does not
+accelerate with the number of simulation updates.

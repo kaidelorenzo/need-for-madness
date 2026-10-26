@@ -510,3 +510,61 @@ restitution per tick is not justified by these results. A possible next
 redesign is a coherent multi-wheel landing response; its momentum transfer,
 recovery and motion regressions need qualification before adoption. No further
 runtime physics changes are made by this follow-up investigation.
+
+
+### Why Java's landing looks calmer: source execution, not only a rate comparison
+
+Fresh execution of the pinned Java movement oracle reproduces all existing
+fixtures. Three new 24-frame cases record **wheel velocity bits as well as
+pose** for 20/45-degree rear-first and 20-degree side-first drops. Rust's source
+entry point passes those checks. These are movement-boundary checks; the oracle
+stubs rendering and excludes later race/stunt logic as before.
+
+The previous Revised 21-versus-120 comparison is not a complete explanation of
+Java's behavior. In Java's 20-degree rear-first drop, the first contact turns the
+physical pitch from 20 to 2 degrees; the next step turns it to 1 degree. After
+both axle impacts, their vertical velocities differ by about **5.44**, not the
+0.70 observed in Revised at 21 Hz. Java then turns only one degree per update
+through much of the airborne rebound. Revised at 120 Hz leaves about 8.60 of
+axle-velocity difference in the corresponding equal-state case. Thus restitution
+feedback contributes, but does not alone explain the visible rotation difference.
+
+[Mad.drive's angle calculation](https://github.com/catb0t/need-for-madness-source/blob/f0874f99c6630085da1d57a51874f68a712a8908/Mad.java#L1274)
+uses `acos(current axle length / rest length)`, signed by wheel vertical
+velocities, rather than the axle's change in direction. A shortening axle can
+produce a strong leveling turn; an approximately full-length or stretched axle
+usually produces exactly one degree, regardless of velocity-difference magnitude.
+The strongest pair supplies each chassis angle. Subsequent all-wheel leveling
+and vertical grip help the car settle. This combination is the source behavior,
+not ordinary integration of an angular momentum vector.
+
+Neither part of that angular heuristic extends directly to smaller timesteps.
+For an inclined axle, a small differential displacement can shorten its span
+by an amount proportional to `dt`. Near full length, `acos(1 - c*dt)` varies
+approximately as `sqrt(dt)`, so repeating it more frequently does not preserve
+angular speed. The stretched-span fallback is one degree **per call**. In an
+isolated airborne actual-simulation case with identical axle velocities, Legacy
+therefore rotates at 20, 21, 60, 120 and 240 degrees/s at those respective rates.
+Revised's existing direction fit produces approximately 26.87–26.99 degrees/s
+across the same rates. A regular regression protects this short uninterrupted
+free-flight case; no cross-rate landing endpoint is asserted.
+
+An ablation replacing only Revised's direction fit with the source angle rule
+(retaining Revised contact and reconstruction) makes high-rate angular travel
+worse. Conversely, extending post-reconstruction nonpenetration projection from
+rough mesh to ordinary ground does not remove the residual axle-velocity mismatch
+or materially improve the 120 Hz cases. Both experiments were reverted. This
+rules out restoring the complete angle heuristic or merely adding that projection
+as a solution to the reported landing response.
+
+**Design boundary for the next change:** keep the continuous wheel-direction fit;
+address how a landing generates translation and rotational wheel motion. Java's
+calmer result depends partly on coarse contact sampling and partly on an angular
+heuristic that limits many rebound turns. A revised contact response must make
+those effects intentional and consistent in time, while retaining asymmetric
+landings, rebounds and recovery. The evidence does not yet establish that a new
+multi-wheel impulse solver, a shared landing coefficient or a suspension model
+is the smallest sound replacement. Do not implement one solely from the earlier
+axle-velocity observation, and do not add a rate-dependent restitution multiplier
+or a cap fitted to the measured landing angles. No runtime solver changes are
+included in this investigation.

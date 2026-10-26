@@ -199,3 +199,56 @@ fn report_landing_contact_timing() {
         }
     }
 }
+
+// Keep a residual axle-velocity difference far from all surfaces. This isolates
+// the post-impact tumble from restitution, acquisition margins and new contacts.
+fn airborne_rebound_rate(mode: PhysicsMode, hz: u32) -> f32 {
+    let definition = contacts::definition()
+        .with_tick_hz(hz)
+        .unwrap()
+        .with_physics(mode);
+    let mut sim = Simulation::from_definition(&definition);
+    let entity = sim.entities[0];
+    {
+        let mut body = sim.world.get_mut::<VehicleBody>(entity).unwrap();
+        body.y = -10000.0;
+        body.zy = -20.0;
+    }
+    {
+        let mut physics = sim.world.get_mut::<VehiclePhysics>(entity).unwrap();
+        physics.pzy = -20.0;
+        physics.scy = [0.0, 0.0, -5.0, -5.0];
+        physics.mtouch = false;
+        physics.wtouch = false;
+    }
+    for _ in 0..hz / 4 {
+        sim.step([Input::NEUTRAL]);
+    }
+    let state = sim.snapshot();
+    let car = &state.cars[0];
+    assert!(!car.physics.wtouch);
+    let seconds = (hz / 4) as f32 / hz as f32;
+    angle_delta(-20.0, car.physics.pzy) / seconds
+}
+
+#[test]
+fn revised_airborne_rebound_does_not_accelerate_with_tick_rate() {
+    let rates = [20, 21, 60, 120, 240].map(|hz| airborne_rebound_rate(PhysicsMode::Revised, hz));
+    assert!(rates.iter().all(|rate| rate.is_finite() && *rate < 0.0));
+    let slowest = rates.into_iter().fold(f32::INFINITY, f32::min);
+    let fastest = rates.into_iter().fold(f32::NEG_INFINITY, f32::max);
+    // Less than 0.5 degrees/s spread in a short, uninterrupted free-flight
+    // window. Java's per-frame fallback instead spreads from 20 to 240 deg/s.
+    assert!(fastest - slowest < 0.5, "rebound rotation rates: {rates:?}");
+}
+
+#[test]
+#[ignore = "isolate rebound rotation from later ground impacts"]
+fn report_airborne_rebound_rotation() {
+    for mode in [PhysicsMode::Legacy, PhysicsMode::Revised] {
+        for hz in [20, 21, 60, 120, 240] {
+            let rate = airborne_rebound_rate(mode, hz);
+            println!("AIRBORNE_REBOUND mode={mode:?} hz={hz} degrees_per_second={rate:.2}");
+        }
+    }
+}
