@@ -175,6 +175,7 @@ fn stage_26_trick_jump_replays_exactly_through_ggrs() {
 }
 
 mod contacts;
+mod landing_response;
 mod local;
 mod qualification;
 mod side_support;

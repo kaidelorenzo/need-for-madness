@@ -186,3 +186,11 @@ additionally requires driving along the wall rather than jittering in place.
 Real 0.5-unit impacts remain covered, and the pressure escape replays through
 GGRS. AI and explicit legacy-ramp checks still fail. The motion limits are
 unchanged.
+
+
+For excessive landing motion, `jump_tests::landing_response` contains ordinary
+flat-ground separation regressions, including an actual impact followed by a
+rebound. Run `just physics-report report_landing_response` for a short report of
+physical/body angular travel, peak angular rates and upward velocity. It uses
+common pre-impact states rather than complete jump distances. Its rate-to-rate
+measurements are diagnostic observations, not parity requirements.

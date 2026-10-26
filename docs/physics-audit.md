@@ -16,7 +16,7 @@ alarms fail. Do not use this revision as a claim of glitch-free physics.
 
 `[race] physics = "revised"` is the default for clients, servers and rooms. It
 enables signed wheel-geometry alignment, partial-wheel horizontal traction,
-rough-road support mesh, separating-wheel rough contact skin, mesh penetration
+rough-road support mesh, separating-wheel horizontal contact skin, mesh penetration
 projection, an inverse-consistent chassis reconstruction and partial-contact
 self-righting. `physics = "legacy"` retains
 source-shaped rules with elapsed-time integration; it is not literal Java
@@ -431,3 +431,45 @@ steering escape replays through GGRS at 120/240 Hz. The authored-track motion
 sweep still clears all revised cases; its four legacy inversions remain.
 No new clocks, rollback fields, fitted constants or timestep multipliers were
 added. The normal force constraint is applied at every configured tick.
+
+
+## Bug 8: a separating rebound reacquires the flat-ground contact margin
+
+A Tornado Shark with upward wheel velocity could not leave ordinary flat ground
+at 120/240 Hz. Java's five-unit acquisition margin projected its wheel points
+back to the surface even while they were separating. A smaller timestep makes
+an otherwise valid upward displacement more likely to remain inside this margin.
+The same defect reproduces over two actual ticks: land with downward wheel
+velocity, receive the original restitution impulse, then fail to move upward.
+Both named motion regressions fail at 120 Hz before the fix and pass at
+20/21/60/120/240 Hz afterward.
+
+Revised movement now applies its existing rough-ground separating-contact rule
+to ordinary ground and horizontal trackers too. In the acquisition margin, an
+upward-moving wheel does not acquire contact. Actual penetration is still
+projected regardless of velocity. The five-unit margin, gravity, restitution,
+orientation fitting and body following are unchanged; there is no new tolerance,
+time multiplier or bounce-strength adjustment. Legacy retains Java's branch.
+The shared physics fingerprint is v22 and the network protocol is 68.
+
+This is a contact-release fix, **not a complete fix for excessive landing spin**.
+The optional `report_landing_response` uses common pre-impact Tornado states,
+neutral input, four orientations, stationary/forward motion, and one-second
+windows to separate physical rotation, body rotation and upward velocity.
+It compares the source-shaped Rust path at 21/120 Hz with Revised at both rates;
+it does not execute Java or assert cross-rate trajectory equality.
+
+For example, the stationary rear-first 20-degree case at 120 Hz originally
+travelled about 89 degrees physically in one second, versus 46 at 21 Hz.
+Contact release reduces that to about 75 degrees, but the 45-degree and side
+cases do not improve consistently. Peak upward mean wheel velocity is not
+consistently larger at 120 Hz. Physical angular response and the source's
+per-update body-following/snap logic still need separate investigation.
+These measurements are observations, not target values for fitting constants.
+
+
+Validation: 152 simulation unit tests pass; the same four AI failures and one
+explicit Legacy ramp-entry failure remain. The source fixtures and GGRS
+integration tests pass, as do protocol tests and Clippy. The authored-track
+motion sweep still clears all 30 Revised cases and reports only the same four
+Legacy inversion alarms. The existing landing/recovery limits were not changed.

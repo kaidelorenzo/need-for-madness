@@ -807,12 +807,7 @@ impl Mad {
         let surfaces = if step.revised() { surfaces } else { &[] };
         for k in 0..4 {
             let ground = surface_height(surfaces, x[k], z[k]);
-            if touches_horizontal_surface(
-                y[k],
-                ground,
-                self.scy[k],
-                !step.revised() || !matches!(n22, 3 | 4),
-            ) {
+            if touches_horizontal_surface(y[k], ground, self.scy[k], !step.revised()) {
                 ground_count += 1;
                 settle_supported_wheel(&mut self.scy[k], &mut vertical_grip[k]);
                 mesh_contact |= ground < 250.0;
@@ -861,7 +856,7 @@ impl Mad {
                             y[k],
                             t.y as f32,
                             self.scy[k],
-                            !step.revised() || !matches!(t.skid, 3 | 4),
+                            !step.revised(),
                         )
                     {
                         handled[k] = true;
@@ -1216,8 +1211,9 @@ fn settle_supported_wheel(velocity: &mut f32, grip: &mut Option<f32>) {
     }
 }
 
-/// Java acquires its five-unit skin regardless of velocity. Only revised
-/// rough-road contact releases separating wheels to retain its adapted kicks.
+/// Java acquires its five-unit skin regardless of velocity. Revised contact
+/// releases separating wheels: a shorter step must not pin a real rebound
+/// merely because its upward displacement still lies inside that geometric skin.
 fn touches_horizontal_surface(
     position: f32,
     surface: f32,
