@@ -91,7 +91,7 @@ removed workarounds, selectable rule differences and known failing regressions.
 `[race] physics = "revised"` is the default. It uses signed wheel-geometry
 alignment, inverse-consistent chassis reconstruction, partial-wheel traction,
 rough-road mesh/support, contact-conditioned vertical grip, one-sided wall nonpenetration independent
-of impact eligibility, and partial-contact self-righting. `physics = "legacy"` selects the source-shaped comparison rules. Both integrate
+of impact eligibility, resting wall force constraints, and partial-contact self-righting. `physics = "legacy"` selects the source-shaped comparison rules. Both integrate
 at the configured rate. The mode is shared with peers and included in the content fingerprint. It is independent
 of tick rate. Neither setting guarantees glitch-free high-rate handling.
 

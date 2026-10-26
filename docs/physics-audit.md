@@ -127,8 +127,8 @@ contact-error budget. These thresholds never compare trajectories across rates.
 
 The authored-track matrix detects rapid flips on stages 1, 2 and 26 in legacy
 mode. Revised contact alignment and wall constraints clear those inversion and
-position-jump cases in this matrix. Wall escape and AI scenarios still expose
-unresolved behavior. Obsolete phase-compensation endpoint budgets were removed and optional-rule
+position-jump cases in this matrix. Wall escape now passes after the pressure
+fix below; AI scenarios still expose unresolved behavior. Obsolete phase-compensation endpoint budgets were removed and optional-rule
 tests now select their mode explicitly. Concrete gameplay failures remain
 failing; no Java fixture or trajectory constant has been tuned to clear them.
 
@@ -222,7 +222,7 @@ original comparison path and retains its known failures.
 
 Revised is now the default. Select `[race] physics = "legacy"` for comparison.
 These are shared physics choices, so all network participants must use the new
-build (protocol 66, content fingerprint v20). Playtesting is
+build (protocol 67, content fingerprint v21). Playtesting is
 still needed to judge handling; passing these checks does not require matching
 Java pitch, trajectory or jump distance.
 
@@ -390,6 +390,44 @@ Its remaining alarms are the four legacy inversions. The 48 ordinary-landings,
 90 rough recoveries, vertical-span cases and extracted Java fixtures still pass.
 
 This fixes delayed positional constraint enforcement, not the whole wall model.
-The source per-wheel projection scheme remains, and the separate high-rate
-wall-escape test still fails. No collision impulses were scaled, no correction
+The source per-wheel projection scheme remains. The separate high-rate
+wall-escape failure is addressed by Bug 7 below. No collision impulses were scaled, no correction
 was clamped to fit a test budget, and no motion threshold was relaxed.
+
+## Bug 7: drive pressure repeatedly resets speed against a wall
+
+A correctly placed stationary Tornado Shark, with its front axle on a wall,
+only moved about 9 cm along it at 120 Hz while holding full throttle and full
+steering for three seconds (about 3 cm at 240 Hz). The same controls drive away
+near the source rate. This is a real control stall, not just a misleading
+clearance measurement. A named motion regression requires moving farther than
+one car width during that three-second interval; it failed before the change.
+The older four-face escape test also failed, despite granting three seconds to
+reach its unchanged 100-unit clearance limit.
+
+Horizontal grip pushes stopped front wheels inward. Treating that drive-created
+velocity as a fresh collision reflects it and arms `skid = 2`, which reconciles
+driving speed to the restricted wheel motion on the next tick. Repeating this
+at high rates holds speed low, and the source speed-dependent steering barely
+turns the car. This couples a continuous force to a new discrete impact every
+update. It is not a reason to increase steering strength or scale restitution.
+
+Revised movement now retains the wheel velocities immediately before horizontal
+grip in the same local wall-contact context as the start-of-step positions.
+A constrained wheel with no inward pre-grip momentum has its drive-created
+normal velocity set to zero, without restitution, impact damage/RNG or arming
+another speed reconciliation. Genuine inward momentum retains the source
+impact response. No speed threshold is used: an actual 0.5-unit incoming impact
+still bounces, even with throttle applied. This restores the force/impact
+distinction discussed in the historical contact review, but does not restore its
+all-wheel impact response or any rate-dependent impulse adjustment. Legacy mode
+keeps the complete Java branch and fixtures.
+
+The original escape test now passes for both steering directions against all
+four wall faces at 20/30/59/120/144/240 Hz, with unchanged inputs, duration and
+clearance threshold. The clean-contact motion regression passes at 21/120/240
+Hz. Stationary-pressure versus slow-impact checks pass at 20–240 Hz, and the
+steering escape replays through GGRS at 120/240 Hz. The authored-track motion
+sweep still clears all revised cases; its four legacy inversions remain.
+No new clocks, rollback fields, fitted constants or timestep multipliers were
+added. The normal force constraint is applied at every configured tick.

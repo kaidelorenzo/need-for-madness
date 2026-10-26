@@ -604,6 +604,9 @@ impl Mad {
             x[k] += mean(self.scx) * dt;
             z[k] += mean(self.scz) * dt;
         }
+        // Keep pre-grip momentum separate from this pass's drive correction.
+        // Resting wall pressure must not manufacture another impact each tick.
+        let incoming_velocity = [self.scx, self.scz];
         let moved_points = [x, y, z];
         let moved_origin = [
             body.x + mean(self.scx) * dt,
@@ -895,7 +898,10 @@ impl Mad {
                         rng,
                         b3,
                         true,
-                        step.revised().then_some(&rigid_points[2]),
+                        step.revised().then_some(WallMotion {
+                            previous: &rigid_points[2],
+                            incoming: &incoming_velocity[1],
+                        }),
                     ) {
                         handled[k] = true;
                         wall_hit = true;
@@ -910,7 +916,10 @@ impl Mad {
                         rng,
                         b3,
                         false,
-                        step.revised().then_some(&rigid_points[0]),
+                        step.revised().then_some(WallMotion {
+                            previous: &rigid_points[0],
+                            incoming: &incoming_velocity[0],
+                        }),
                     ) {
                         handled[k] = true;
                         wall_hit = true;
@@ -1248,11 +1257,18 @@ fn consume_dust(rng: &mut PhysicsRandom, wheel: usize, x: f32, z: f32, tilt: f32
     }
 }
 
+#[derive(Clone, Copy)]
+struct WallMotion<'a> {
+    previous: &'a [f32; 4],
+    /// Wheel velocity before horizontal grip applies drive/steering forces.
+    incoming: &'a [f32; 4],
+}
+
 impl Mad {
     #[allow(clippy::too_many_arguments)]
     // Four cardinal branches extracted without changing their projection order.
     // Restitution and projection are independent of timestep. None preserves
-    // source eligibility; start-of-step points enable revised contact constraints.
+    // source eligibility; pre-grip motion enables revised constraints/impacts.
     // https://github.com/catb0t/need-for-madness-source/blob/f0874f99c6630085da1d57a51874f68a712a8908/Mad.java#L988
     fn wall_collision(
         &mut self,
@@ -1264,7 +1280,7 @@ impl Mad {
         rng: &mut PhysicsRandom,
         grounded: bool,
         z_axis: bool,
-        previous_positions: Option<&[f32; 4]>,
+        motion: Option<WallMotion<'_>>,
     ) -> bool {
         let (angle, center, radius, speed) = if z_axis {
             (t.zy, t.z, t.radz, self.scz[k])
@@ -1282,15 +1298,15 @@ impl Mad {
             positions[k] > boundary
         };
         let inward = if sign < 0 { speed < 0.0 } else { speed > 0.0 };
-        let eligible = if let Some(previous) = previous_positions {
+        let eligible = if let Some(motion) = motion {
             // Authored wall trackers are one-sided. A separating wheel that
             // started outside still needs a positional constraint; a wheel
             // arriving from the open back must not be snapped to the front.
             inward
                 || if sign < 0 {
-                    previous[k] >= boundary
+                    motion.previous[k] >= boundary
                 } else {
-                    previous[k] <= boundary
+                    motion.previous[k] <= boundary
                 }
         } else {
             inward || radius == 287
@@ -1314,8 +1330,19 @@ impl Mad {
         // move horizontally with the mean wheel velocity (Mad.drive L680).
         // Nonpenetration is a positional constraint, independent of whether
         // the contacted wheel needs a new impact impulse.
-        if previous_positions.is_some() && !inward {
-            return true;
+        if let Some(motion) = motion {
+            if !inward {
+                return true;
+            }
+            if motion.incoming[k] * sign as f32 <= 0.0 {
+                // Drive force into a stopped contact is not a new impact.
+                if z_axis {
+                    self.scz[k] = 0.0;
+                } else {
+                    self.scx[k] = 0.0;
+                }
+                return true;
+            }
         }
         let mut n66 = ((cos(self.pxy).abs() + cos(self.pzy).abs()) / 4.0).min(0.3);
         if grounded {

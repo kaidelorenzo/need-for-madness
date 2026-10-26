@@ -179,5 +179,10 @@ cases in `race/wall_contact_tests.rs`. Those cover all four normals and five
 rates, positional-only contact, open-back arrivals and GGRS replay. The optional
 `trace_nimi_stage_one_wall` report prints a bounded contact window without model
 polygon dumps. The 30 revised cases in the broad authored-track motion sweep
-now pass; its legacy inversion alarms remain. Wall escape and AI scenarios are
-still separate failing checks. The motion limits are unchanged.
+now pass; its legacy inversion alarms remain. Wall escape also passes after
+separating drive pressure from incoming collision momentum. Its original
+three-second/100-unit clearance test is unchanged; a clean-contact scenario
+additionally requires driving along the wall rather than jittering in place.
+Real 0.5-unit impacts remain covered, and the pressure escape replays through
+GGRS. AI and explicit legacy-ramp checks still fail. The motion limits are
+unchanged.

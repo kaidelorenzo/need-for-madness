@@ -561,7 +561,9 @@ fn half_pipe_slopes_fully_resolve_contact_at_every_tick_rate() {
 fn steering_away_from_a_wall_works_across_tick_rates() {
     let mut results = Vec::new();
     // These are the four inward faces produced by Track::boundary. Place the
-    // Tornado's leading axle exactly on each face with no incoming momentum.
+    // Tornado near each face with no incoming momentum. The historical 27-unit
+    // placement overlaps the current scaled model slightly; clean face contact
+    // is covered separately in wall_contact_tests.
     let contacts = [
         (0.0, -27.0, 0.0, 0, 600, 0, 90, 2),
         (0.0, 27.0, 180.0, 0, -600, 0, -90, 3),

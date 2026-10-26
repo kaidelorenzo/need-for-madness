@@ -202,3 +202,114 @@ fn separating_wall_contacts_replay_through_ggrs() {
         }
     }
 }
+
+fn resting_wall_driver(hz: u32) -> Simulation {
+    let mut simulation = separating_wheel_impact(hz, true, 1, 600);
+    let entity = simulation.entities[0];
+    {
+        let mut body = simulation.world.get_mut::<VehicleBody>(entity).unwrap();
+        body.z = -(body.geometry.keyz.into_iter().max().unwrap() as f32);
+    }
+    {
+        let mut physics = simulation.world.get_mut::<VehiclePhysics>(entity).unwrap();
+        physics.scx = [0.0; 4];
+        physics.scz = [0.0; 4];
+        physics.mtouch = true;
+        physics.wtouch = true;
+    }
+    simulation
+}
+
+#[test]
+fn a_resting_car_can_drive_along_a_wall_instead_of_jittering_in_place() {
+    for hz in [21, 120, 240] {
+        let mut simulation = resting_wall_driver(hz);
+        let width = simulation.snapshot().cars[0].body.geometry.keyx;
+        let width = (width.into_iter().max().unwrap() - width.into_iter().min().unwrap()) as f32;
+        let mut progress = 0.0_f32;
+        for _ in 0..hz * 3 {
+            simulation.step([Input::from_bits(Input::UP | Input::LEFT).unwrap()]);
+            progress = progress.max(simulation.snapshot().cars[0].body.x.abs());
+        }
+        assert!(
+            progress > width,
+            "{hz} Hz full throttle/steering only jittered {progress} units along the wall (car width {width})"
+        );
+    }
+}
+
+#[test]
+fn wall_pressure_does_not_bounce_but_a_real_slow_impact_does() {
+    for hz in [20, 21, 60, 120, 240] {
+        for incoming in [0.0, 0.5] {
+            let mut simulation = resting_wall_driver(hz);
+            let entity = simulation.entities[0];
+            {
+                let mut physics = simulation.world.get_mut::<VehiclePhysics>(entity).unwrap();
+                physics.speed = incoming;
+                physics.scz.fill(incoming);
+            }
+            simulation.step([Input::from_bits(Input::UP).unwrap()]);
+            let state = simulation.snapshot();
+            let car = &state.cars[0];
+            let bounced = car.physics.scz.iter().any(|v| *v < 0.0);
+            assert_eq!(
+                bounced,
+                incoming > 0.0,
+                "{hz} Hz incoming={incoming} misclassified drive pressure versus impact: {:?}",
+                car.physics.scz
+            );
+            assert_eq!(
+                car.physics.skid == 2,
+                incoming > 0.0,
+                "{hz} Hz incoming={incoming} incorrectly armed impact speed reconciliation"
+            );
+        }
+    }
+}
+
+#[test]
+fn steering_off_a_resting_wall_replays_through_ggrs() {
+    for hz in [120, 240] {
+        let mut reference = resting_wall_driver(hz);
+        let mut replay = crate::rollback::SyncTest::new(resting_wall_driver(hz)).unwrap();
+        for tick in 0..hz * 3 {
+            let input = [Input::from_bits(Input::UP | Input::LEFT).unwrap()];
+            reference.step(input);
+            replay.step(input).unwrap();
+            assert_eq!(
+                reference.snapshot(),
+                replay.snapshot(),
+                "{hz} Hz pressure recovery diverged at tick {tick}"
+            );
+        }
+        assert!(replay.state.rollbacks > 0);
+        assert!(replay.state.replayed_frames > 0);
+    }
+}
+
+#[test]
+#[ignore = "bounded diagnosis of steering while pressed against a wall"]
+fn trace_resting_wall_driver() {
+    for hz in [21, 120, 240] {
+        let mut simulation = resting_wall_driver(hz);
+        for tick in 0..hz * 3 {
+            simulation.step([Input::from_bits(Input::UP | Input::LEFT).unwrap()]);
+            if tick % (hz / 4).max(1) == 0 || tick == hz * 3 - 1 {
+                let state = simulation.snapshot();
+                let car = &state.cars[0];
+                println!(
+                    "PRESS hz={hz} tick={tick} x={:.3} z={:.3} yaw={:.4} steer={:.3} speed={:.3} skid={} vx={:?} vz={:?}",
+                    car.body.x,
+                    car.body.z,
+                    car.body.xz,
+                    car.body.wxz,
+                    car.physics.speed,
+                    car.physics.skid,
+                    car.physics.scx,
+                    car.physics.scz
+                );
+            }
+        }
+    }
+}
