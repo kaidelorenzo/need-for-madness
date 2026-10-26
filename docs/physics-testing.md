@@ -159,7 +159,12 @@ recovery limits or motion assertions were relaxed to pass the fixes.
 
 Configured-duration contact probes now carry the race definition's physics mode
 into each clipped measurement step; the explicit source-reference path remains
-legacy. The revised combined-landing matrix still reports a rear-first 45°
-landing at 240 Hz retaining about 24° pitch after settling. That remains a
-separate failing contact regression, along with the wall/AI issues listed in the
-current audit.
+legacy. The rear-first 45°/240 Hz hovering-axle regression now passes:
+vertical grip is conditional on actual wheel support. `contacts` also contains a
+48-case ordinary oblique-landing sweep, 120/240 Hz GGRS replay checks and a
+96-case supported rough-kick ordering check. An optional
+`trace_rear_first_landing` prints heights, velocities and contact state without
+setting cross-rate trajectory targets. The older combined-landing matrix still
+fails its exact-90° side case, which also failed before this change. Its
+singular geometry and unsupported velocity accumulation remain unqualified,
+along with the wall/AI issues listed in the current audit.

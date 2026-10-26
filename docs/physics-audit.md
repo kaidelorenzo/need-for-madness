@@ -214,15 +214,15 @@ hashes remain unchanged.
 
 The broader track matrix no longer reports rapid inversions in revised mode.
 After the wheel-motion follow-up, the standard/table ramp sweep also passes
-in revised mode. The broader matrix still flags a stage-2 Nimi wall-position
-jump at 120 Hz. The combined-landing matrix still has a failing case; the full stage-26
+in revised mode. The broader matrix still flags Nimi wall-position
+jumps (currently stage 1 at 60 Hz). The combined-landing matrix still has a failing case; the full stage-26
 trick-jump scenario now passes after the reconstruction correction. These observations do not justify relaxing limits or
 claiming all ramp behavior is fixed. Legacy remains the
 original comparison path and retains its known failures.
 
 Revised is now the default. Select `[race] physics = "legacy"` for comparison.
 These are shared physics choices, so all network participants must use the new
-build (protocol 63, content fingerprint v17). Playtesting is
+build (protocol 64, content fingerprint v18). Playtesting is
 still needed to judge handling; passing these checks does not require matching
 Java pitch, trajectory or jump distance.
 
@@ -284,3 +284,39 @@ failing slow oblique 240 Hz launch regression passes, as does the revised
 standard/table-ramp sweep and complete stage-26 trick-jump test. Independent
 Java fixtures and the explicit legacy replay hash still pass. The old source
 reconstruction remains in legacy mode for comparison.
+
+## Bug 4: partial-contact grip holds an axle in the air
+
+The rear-first 45° landing at 240 Hz finished with one axle about 82 solver
+units (82 cm) above the flat ground and all four vertical velocities zero.
+Java's `cntouch` timeout promotes prolonged partial contact to `mtouch`. The
+vertical traction branch then approaches the slope-following target for all
+four wheels, including the unsupported ones. At rest that target is zero.
+Gravity moves them briefly before grip cancels their velocity. That remaining
+per-step movement shrinks quadratically with timestep, so the apparent settling
+rate falls as the update frequency increases. This is a force/contact eligibility
+bug rather than a reason to scale a geometric constant.
+
+Revised mode prepares the original vertical grip correction in the source wheel
+loop but consumes it only when that wheel acquires ground, horizontal-tracker,
+or slope support in the same movement pass. Overlapping trackers cannot apply
+it twice. Unsupported wheels retain gravity. The timed driving-support latch,
+horizontal traction, bounce impulses, five-unit skin, self-righting delay and
+legacy path are unchanged. Rough-road velocity assignments still override any
+earlier grip for their selected wheel, retaining Java's ordered assignment
+semantics. There is no persistent contact cache, new timer or fitted damping.
+
+The named one-axle reproducer fails before this change and passes afterward.
+A four-rate one-tick tilted-support test also verifies that an unsupported axle
+retains downward velocity and descends. A 48-case ordinary oblique-landing sweep checks that every wheel reaches the
+flat plane and stays there for half a second at 20–240 Hz. Rear-first landings
+also replay through GGRS at 120/240 Hz. A 96-case single-step fully supported
+rough-road check retains the legacy vertical kicks and RNG state. The 90-case
+rough-ground recovery matrix still passes.
+
+The older combined-landing matrix now reaches its separately failing exact-90°
+side case: the wheel geometry remains vertical and cannot resolve the falling
+upper wheels into a roll. This failed to settle before this fix too; releasing
+unsupported velocities also exposes their accumulation in this singular pose.
+It needs its own contact/geometry investigation. No angle nudge or exact-side
+exception was added to this fix.

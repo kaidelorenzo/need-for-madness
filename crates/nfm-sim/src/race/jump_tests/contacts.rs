@@ -57,6 +57,213 @@ fn flat_angle(angle: f32) -> f32 {
     angle.min(180.0 - angle)
 }
 
+fn flat_ground_wheel_heights(car: &CarSnapshot) -> [f32; 4] {
+    use crate::legacy_physics::{cos, sin};
+    let roll = car.physics.pxy;
+    let pitch = car.physics.pzy;
+    std::array::from_fn(|k| {
+        let y = car.body.geometry.keyx[k] as f32 * sin(roll)
+            + car.body.geometry.grat as f32 * cos(roll);
+        car.body.y + y * cos(pitch) - car.body.geometry.keyz[k] as f32 * sin(pitch)
+    })
+}
+
+#[test]
+fn neutral_rear_first_landing_does_not_balance_on_one_axle() {
+    let definition = definition().with_tick_hz(240).unwrap();
+    let state = before_contact(&definition, 0.0, 45.0);
+    let mut simulation = Simulation::from_definition(&definition);
+    simulation.restore(&state);
+    for _ in 0..240 * 4 {
+        simulation.step([Input::NEUTRAL]);
+    }
+    let state = simulation.snapshot();
+    let car = &state.cars[0];
+    let heights = flat_ground_wheel_heights(car);
+    assert!(
+        heights.iter().all(|y| (250.0 - y).abs() < 5.0),
+        "neutral landing left an axle hovering: heights={heights:?}, pitch={}, velocity={:?}",
+        car.physics.pzy,
+        car.physics.scy,
+    );
+}
+
+#[test]
+fn vertical_grip_does_not_cancel_gravity_above_the_ground() {
+    use crate::legacy_physics::{cos, sin};
+    for hz in [20, 21, 120, 240] {
+        let definition = definition().with_tick_hz(hz).unwrap();
+        let mut simulation = Simulation::from_definition(&definition);
+        let entity = simulation.entities[0];
+        {
+            let mut body = simulation.world.get_mut::<VehicleBody>(entity).unwrap();
+            body.zy = -25.0;
+            body.y = 250.0 - body.geometry.grat as f32 * cos(body.zy)
+                + body.geometry.keyz[0] as f32 * sin(body.zy);
+        }
+        {
+            let mut physics = simulation.world.get_mut::<VehiclePhysics>(entity).unwrap();
+            physics.pzy = -25.0;
+            // Reproduce the source latch after prolonged partial support.
+            physics.mtouch = true;
+            physics.wtouch = true;
+        }
+        let before = flat_ground_wheel_heights(&simulation.snapshot().cars[0]);
+        assert!((250.0 - before[0]).abs() < 0.001 && before[2] < 200.0);
+        simulation.step([Input::NEUTRAL]);
+        let state = simulation.snapshot();
+        let car = &state.cars[0];
+        let after = flat_ground_wheel_heights(car);
+        assert!(car.physics.wtouch);
+        assert!(car.physics.scy[2] > 0.0 && car.physics.scy[3] > 0.0);
+        assert!(
+            after[2] > before[2] && after[3] > before[3],
+            "{hz} Hz: suspended axle did not descend"
+        );
+    }
+}
+
+#[test]
+fn oblique_landings_bring_unsupported_wheels_down_across_tick_rates() {
+    for (roll, pitch) in [
+        (0.0, 20.0),
+        (0.0, 45.0),
+        (0.0, 60.0),
+        (20.0, 0.0),
+        (60.0, 0.0),
+        (40.0, 20.0),
+    ] {
+        for hz in [20, 21, 30, 59, 60, 120, 144, 240] {
+            let definition = definition().with_tick_hz(hz).unwrap();
+            let mut simulation = Simulation::from_definition(&definition);
+            simulation.restore(&before_contact(&definition, roll, pitch));
+            for _ in 0..hz * 4 {
+                simulation.step([Input::NEUTRAL]);
+            }
+            for _ in 0..hz / 2 {
+                simulation.step([Input::NEUTRAL]);
+                let state = simulation.snapshot();
+                let car = &state.cars[0];
+                let heights = flat_ground_wheel_heights(car);
+                assert!(
+                    heights.iter().all(|y| (250.0 - y).abs() < 5.0),
+                    "{roll}/{pitch} at {hz} Hz did not remain supported: {heights:?}",
+                );
+            }
+        }
+    }
+}
+
+#[test]
+fn rear_first_landing_replays_through_ggrs() {
+    for hz in [120, 240] {
+        let definition = definition().with_tick_hz(hz).unwrap();
+        let mut state = before_contact(&definition, 0.0, 45.0);
+        // Start GGRS at frame zero with the physical pre-impact state.
+        state.frame = 0;
+        let mut reference = Simulation::from_definition(&definition);
+        reference.restore(&state);
+        let mut predicted = Simulation::from_definition(&definition);
+        predicted.restore(&state);
+        let mut replay = crate::rollback::SyncTest::new(predicted).unwrap();
+        for tick in 0..hz * 4 {
+            reference.step([Input::NEUTRAL]);
+            replay.step([Input::NEUTRAL]).unwrap();
+            assert_eq!(
+                reference.snapshot(),
+                replay.snapshot(),
+                "{hz} Hz tick {tick}"
+            );
+        }
+        assert!(replay.state.rollbacks > 0);
+        assert!(replay.state.replayed_frames > 0);
+    }
+}
+
+#[test]
+fn supported_rough_road_grip_keeps_the_source_kick_order() {
+    use crate::legacy_physics::PhysicsMode;
+    for skid in [3, 4] {
+        let track = Track {
+            trackers: vec![Tracker {
+                x: 0,
+                y: 250,
+                z: 0,
+                radx: 100_000,
+                rady: 0,
+                radz: 100_000,
+                xy: 0,
+                zy: 0,
+                skid,
+                damage: 1,
+                notwall: false,
+            }],
+            ..Track::default()
+        };
+        for hz in [21, 120, 240] {
+            for seed in 0..16 {
+                let definition =
+                    RaceDefinition::new(track.clone(), vec![CarDefinition::tornado()], seed)
+                        .unwrap()
+                        .with_tick_hz(hz)
+                        .unwrap();
+                let mut legacy = Simulation::from_definition(
+                    &definition.clone().with_physics(PhysicsMode::Legacy),
+                );
+                let mut revised =
+                    Simulation::from_definition(&definition.with_physics(PhysicsMode::Revised));
+                for sim in [&mut legacy, &mut revised] {
+                    let entity = sim.entities[0];
+                    let mut body = sim.world.get_mut::<VehicleBody>(entity).unwrap();
+                    body.x = 0.0;
+                    body.z = 0.0;
+                    body.y = 250.0 - body.geometry.grat as f32;
+                    let mut physics = sim.world.get_mut::<VehiclePhysics>(entity).unwrap();
+                    physics.mtouch = true;
+                    physics.wtouch = true;
+                    physics.speed = 200.0;
+                    physics.scz = [200.0; 4];
+                }
+                legacy.step([Input::NEUTRAL]);
+                revised.step([Input::NEUTRAL]);
+                let source = legacy.snapshot();
+                let actual = revised.snapshot();
+                assert_eq!(
+                    source.cars[0].physics.scy, actual.cars[0].physics.scy,
+                    "skid {skid} hz {hz} seed {seed}"
+                );
+                assert_eq!(source.random, actual.random);
+            }
+        }
+    }
+}
+
+#[test]
+#[ignore = "per-tick contact investigation; not a cross-rate trajectory target"]
+fn trace_rear_first_landing() {
+    for hz in [21, 120, 240] {
+        let definition = definition().with_tick_hz(hz).unwrap();
+        let mut simulation = Simulation::from_definition(&definition);
+        simulation.restore(&before_contact(&definition, 0.0, 45.0));
+        for tick in 0..hz * 4 {
+            simulation.step([Input::NEUTRAL]);
+            let state = simulation.snapshot();
+            let car = &state.cars[0];
+            if tick % (hz / 10).max(1) == 0 {
+                println!(
+                    "CONTACT hz={hz} tick={tick} pitch={:.3} full={} any={} clock={:.3} heights={:?} vy={:?}",
+                    car.physics.pzy,
+                    car.physics.mtouch,
+                    car.physics.wtouch,
+                    car.integration.ground_contact_time,
+                    flat_ground_wheel_heights(car),
+                    car.physics.scy,
+                );
+            }
+        }
+    }
+}
+
 #[test]
 fn shared_state_landings_settle_across_tick_rates() {
     let definition = definition();

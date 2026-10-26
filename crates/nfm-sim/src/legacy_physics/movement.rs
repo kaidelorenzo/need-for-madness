@@ -616,6 +616,11 @@ impl Mad {
         }
         let mut b3 = false;
         let full_support = self.mtouch;
+        // The source's full-support latch is also granted after prolonged
+        // partial contact. Revised vertical grip must wait for this pass's
+        // actual wheel contact; otherwise it cancels gravity in mid-air.
+        // Each wheel consumes its correction once, even on overlapping trackers.
+        let mut vertical_grip = [None; 4];
         let heading_change = self.txz - body.xz;
         let traction = full_support || (step.revised() && previous_wheel_support);
         if traction {
@@ -664,7 +669,13 @@ impl Mad {
                 // vertical settling. Removing this correction to retain kicks
                 // would also change ordinary ramp/landing behavior.
                 if full_support {
-                    approach(&mut self.scy[k], n28, n25 * dt);
+                    if step.revised() {
+                        let mut settled = self.scy[k];
+                        approach(&mut settled, n28, n25 * dt);
+                        vertical_grip[k] = Some(settled - self.scy[k]);
+                    } else {
+                        approach(&mut self.scy[k], n28, n25 * dt);
+                    }
                 }
                 // Partial support adds only horizontal correction. Keep the
                 // original full-support skid/roughness cadence and RNG draws.
@@ -731,6 +742,9 @@ impl Mad {
                             (f64::from(scale * rng.random() * (self.speed / cd.swits[2] as f32))
                                 * (f64::from(cd.bounce) - 0.3)) as f32;
                         self.scy[wheel] = target;
+                        // This assignment overrides any earlier grip for the
+                        // selected wheel in Java's ordered wheel loop too.
+                        vertical_grip[wheel] = None;
                     }
                 }
             }
@@ -791,6 +805,7 @@ impl Mad {
                 !step.revised() || !matches!(n22, 3 | 4),
             ) {
                 ground_count += 1;
+                settle_supported_wheel(&mut self.scy[k], &mut vertical_grip[k]);
                 mesh_contact |= ground < 250.0;
                 self.wtouch = true;
                 self.gtouch = true;
@@ -842,6 +857,7 @@ impl Mad {
                     {
                         handled[k] = true;
                         n55 += 1;
+                        settle_supported_wheel(&mut self.scy[k], &mut vertical_grip[k]);
                         self.wtouch = true;
                         self.gtouch = true;
                         // Mad.drive L954: elevated horizontal trackers consume
@@ -883,10 +899,12 @@ impl Mad {
                         let mut n93 = t.z as f32
                             + ((y[k] - t.y as f32) * sin(angle) + (z[k] - t.z as f32) * cos(angle));
                         if n93 > t.z as f32 && n93 < (t.z + 200) as f32 {
+                            settle_supported_wheel(&mut self.scy[k], &mut vertical_grip[k]);
                             self.scy[k] -= (n93 - t.z as f32) / divisor;
                             n93 = t.z as f32;
                         }
                         if n93 > (t.z - 30) as f32 {
+                            settle_supported_wheel(&mut self.scy[k], &mut vertical_grip[k]);
                             if t.skid == 2 {
                                 n54 += 1;
                             } else {
@@ -919,10 +937,12 @@ impl Mad {
                         let mut n98 = t.x as f32
                             + ((y[k] - t.y as f32) * sin(angle) + (x[k] - t.x as f32) * cos(angle));
                         if n98 > t.x as f32 && n98 < (t.x + 200) as f32 {
+                            settle_supported_wheel(&mut self.scy[k], &mut vertical_grip[k]);
                             self.scy[k] -= (n98 - t.x as f32) / divisor;
                             n98 = t.x as f32;
                         }
                         if n98 > (t.x - 30) as f32 {
+                            settle_supported_wheel(&mut self.scy[k], &mut vertical_grip[k]);
                             if t.skid == 2 {
                                 n54 += 1;
                             } else {
@@ -1140,6 +1160,14 @@ fn approach(value: &mut f32, target: f32, step: f32) {
         }
     } else {
         *value = target;
+    }
+}
+
+/// Apply a prepared vertical traction correction only once contact exists.
+/// Unsupported wheels retain gravity; no extra persistent contact state is needed.
+fn settle_supported_wheel(velocity: &mut f32, grip: &mut Option<f32>) {
+    if let Some(delta) = grip.take() {
+        *velocity += delta;
     }
 }
 
