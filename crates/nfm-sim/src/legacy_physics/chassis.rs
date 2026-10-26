@@ -49,6 +49,29 @@ pub(super) fn reconstruct(
     [reconstructed_x, reconstructed_y, reconstructed_z]
 }
 
+/// Inverse of the wheel construction in Mad.drive. The wheel layout is not
+/// centered on the model origin, so its complete rotated offset must be removed
+/// from the projected centroid. Omitting it creates pose-dependent translation
+/// on every tick even when every horizontal wheel velocity is zero.
+pub(super) fn reconstruct_rigid(
+    geometry: Geometry,
+    grat: i32,
+    orientation: Orientation,
+    points: [[f32; 4]; 3],
+) -> [f32; 3] {
+    let mut x = geometry.keyx.map(|v| v as f32);
+    let mut y = [grat as f32; 4];
+    let mut z = geometry.keyz.map(|v| v as f32);
+    rot(&mut x, &mut y, 0.0, 0.0, orientation.roll);
+    rot(&mut y, &mut z, 0.0, 0.0, orientation.pitch);
+    rot(&mut x, &mut z, 0.0, 0.0, orientation.heading);
+    [
+        mean(points[0]) - mean(x),
+        mean(points[1]) - mean(y),
+        mean(points[2]) - mean(z),
+    ]
+}
+
 /// Original Mad.drive compression/minimum-degree candidates, shared by gameplay
 /// and source checks. These are geometric corrections, including Java's
 /// minimum one-degree correction; they are not angular velocities.
@@ -112,10 +135,10 @@ pub(super) fn source_alignment(
     (pitch, roll)
 }
 
-/// Signed orientation change caused by contact projection. Measure directions,
+/// Signed orientation change caused by wheel motion and contact. Measure directions,
 /// not axle shortening: compression alone has no rotation direction.
-/// The input points already include movement, so this correction is not a rate.
-pub(super) fn contact_alignment(
+/// Movement already integrates velocity over time; this correction is not a rate.
+pub(super) fn geometry_alignment(
     heading: f32,
     before: [[f32; 4]; 3],
     after: [[f32; 4]; 3],
@@ -239,7 +262,7 @@ mod tests {
                 for roll in [-35.0, 0.0, 140.0] {
                     let before = points(heading, pitch, roll);
                     let after = points(heading, pitch - 5.0, roll + 3.0);
-                    let (dp, dr) = contact_alignment(heading, before, after);
+                    let (dp, dr) = geometry_alignment(heading, before, after);
                     assert!(
                         (dp + 5.0).abs() < 0.001,
                         "pitch {heading}/{pitch}/{roll}: {dp}"
@@ -248,7 +271,7 @@ mod tests {
                         (dr - 3.0).abs() < 0.001,
                         "roll {heading}/{pitch}/{roll}: {dr}"
                     );
-                    assert_eq!(contact_alignment(heading, before, before), (0.0, 0.0));
+                    assert_eq!(geometry_alignment(heading, before, before), (0.0, 0.0));
                 }
             }
         }
@@ -260,7 +283,7 @@ mod tests {
         for scale in [0.5, 0.0, -0.5] {
             let mut after = before;
             after[2] = after[2].map(|z| z * scale);
-            assert_eq!(contact_alignment(0.0, before, after), (0.0, 0.0));
+            assert_eq!(geometry_alignment(0.0, before, after), (0.0, 0.0));
         }
     }
 

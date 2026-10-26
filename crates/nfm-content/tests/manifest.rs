@@ -337,14 +337,14 @@ fn assert_invalid_music_bundles_are_rejected(text: &str, humans: PlayerCount) {
 }
 
 #[test]
-fn physics_rules_default_to_legacy_and_change_content_agreement() {
+fn physics_rules_default_to_revised_and_change_content_agreement() {
     use nfm_sim::legacy_physics::PhysicsMode;
     let humans = PlayerCount::new(1).unwrap();
     let mut options = RaceOptions::default();
-    assert_eq!(options.physics, PhysicsMode::Legacy);
-    let legacy = options.load(humans).unwrap();
-    options.physics = PhysicsMode::Revised;
+    assert_eq!(options.physics, PhysicsMode::Revised);
     let revised = options.load(humans).unwrap();
+    options.physics = PhysicsMode::Legacy;
+    let legacy = options.load(humans).unwrap();
     assert_ne!(legacy.fingerprint(), revised.fingerprint());
     assert_eq!(revised.physics(), PhysicsMode::Revised);
 }

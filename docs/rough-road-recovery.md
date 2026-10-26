@@ -1,39 +1,47 @@
-# Rough-road recovery at higher simulation rates
+# Rough-road landing and self-righting
 
-The current baseline retains the original chassis candidate selection and the
-existing elapsed-time scaling. No recovery tuning was merged from this investigation.
+Revised physics is the default. The current behavior is described in the
+[physics audit](physics-audit.md#bug-2-poor-recovery-after-a-rough-ground-landing).
+The earlier scaling trials below are historical and do not describe the current
+solver.
 
-Reproduce the report without a renderer or AI:
+The regression uses the authored `bumproad.rad` collision mesh, Tornado Shark,
+seed zero, a drop from solver Y = -100, 135° roll and forward wheel speed 50.
+Neutral inputs must recover half a second of sustained supported upright motion
+within six seconds. It checks the actual ECS simulation and car pose, not a
+match against another timestep or a Java trajectory.
 
 ```sh
-cargo test -p nfm-sim --lib report_rough_ground_recovery -- --ignored --nocapture
+cargo test -p nfm-sim --all-features rough_road_overturned_landing
+cargo test -p nfm-sim --all-features tiny_residual_wheel_motion
+cargo test -p nfm-sim --all-features revised_recovery_counts
 ```
 
-The diagnostic loads the authored `bumproad.rad` model, including its generated
-support triangles, and places Tornado Shark at five roll angles with initial
-forward speeds of 0, 50 and 150 solver units. Each case runs five simulated
-seconds at 21 or 120 Hz with neutral controls and seed zero. The reported settling
-time is the first tick with `mtouch` and an upright capsized flag; it does not
-claim sustained stable contact. The timer column measures accumulated supported
-capsized time in original update units.
+The source rule converted negligible wheel-velocity differences into a minimum
+one-degree angular step. Revised mode now derives rotation from the actual
+integrated/projected wheel geometry. The chassis origin is also reconstructed as the inverse of its wheel transform,
+removing tilt-dependent movement unrelated to wheel velocity. The recovery clock
+additionally accepts real partial support instead of requiring the driving full-support latch. Its
+supported-time delay, start-speed threshold and half-roll remain unchanged.
+No upright pose reset, freeze period or recovery-specific force tuning is added.
+The unchanged 21 Hz and 120 Hz car-motion regressions pass. A 90-case matrix
+checks both inverted orientations, three slow speeds, three seeds and
+20/21/60/120/240 Hz against the same six-second recovery criterion.
 
-For a stationary, initially tilted car, first supported upright contact was:
+Optional measurements and a per-tick trace remain available:
 
-| Initial roll | 21 Hz | 120 Hz |
-| --- | ---: | ---: |
-| 30 degrees | 0.095 s | 0.475 s |
-| 60 degrees | 0.143 s | 0.475 s |
-| 90 degrees | 0.190 s | 0.475 s |
+```sh
+cargo test -p nfm-sim --lib report_rough_landing_recovery -- --ignored --nocapture
+cargo test -p nfm-sim --lib trace_rough_road_self_righting -- --ignored --nocapture
+```
 
-The 120 Hz cases reach the existing ten-source-update partial-contact timeout
-before being classified as fully supported. This reproduces delayed settling,
-but does not establish which specific gameplay incident was reported.
-
-The automatic self-righting timer is separate. Stationary 135- and 180-degree
-cases recover at both rates; moving cars can remain intermittently supported
-on the bumpy model. More frequent contact sampling changes which frames advance
-that timer. It is not justified to shorten the timer to compensate for a different
-contact or rotation trajectory.
+The report includes 21/120/240 Hz, 135°/180° rolls, several slow launch speeds and
+three seeds. These observations are not trajectory acceptance targets. The slow
+oblique 240 Hz case originally ejected the car far above its drop height; its
+named regression now passes after correcting chassis reconstruction. Separate
+motion tests check that tiny wheel velocities do not create visible rotation
+and that a tilted free-falling car does not move against its wheel velocities.
+Other collision/landing scenarios remain under investigation.
 
 ## Rejected trials
 
@@ -51,8 +59,8 @@ consistently improve recovery: some moving, capsized bumpy-road cases accumulate
 less recovery time. That local approximation does not establish a sound extension
 of the complete solver, so it was also reverted.
 
-Next work should distinguish contact-induced wheel compression from motion-induced
-wheel displacement before changing their response. Any retained adjustment needs
+Those trials were superseded by signed wheel geometry and the partial-support
+recovery rule above. Further work must identify a reproduced motion defect. Any retained adjustment needs
 a mechanical explanation and checks for tilted settling, supported capsized
 recovery, ramp entry and trick engagement. The report is diagnostic, not an
 assertion that trajectories at different rates must coincide.

@@ -146,3 +146,20 @@ the unwanted motion does not occur. The stage-1 ramp inversion now has separate
 fails before its fix. A broad matrix alarm or arithmetic-only unit test does not
 replace that gameplay reproducer. Keep its input sequence and motion limits
 unchanged while evaluating a proposed fix.
+
+Rough-road recovery now has named inverted-landing regressions and a 90-case
+motion matrix in `rough_recovery_tests`. Additional car-motion regressions catch
+visible rotation from tiny residual wheel velocities, tilted free-fall pose drift,
+and the excessive 240 Hz launch. All use motion properties within a run.
+The original stage-26 takeoff check now requires an actual upward launch and
+retains its airborne/forward-motion checks; its historical `vy < -150` magnitude
+budget was not a glitch criterion and has been removed. Complete-jump tests still
+require the car to clear the ramp and land. None of the new rough-landing inputs,
+recovery limits or motion assertions were relaxed to pass the fixes.
+
+Configured-duration contact probes now carry the race definition's physics mode
+into each clipped measurement step; the explicit source-reference path remains
+legacy. The revised combined-landing matrix still reports a rear-first 45°
+landing at 240 Hz retaining about 24° pitch after settling. That remains a
+separate failing contact regression, along with the wall/AI issues listed in the
+current audit.

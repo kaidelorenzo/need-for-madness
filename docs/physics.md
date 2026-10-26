@@ -88,15 +88,16 @@ uses source-ordered Euler integration, without source-frame phase compensation.
 The [current baseline audit](physics-audit.md) lists all retained conversions,
 removed workarounds, selectable rule differences and known failing regressions.
 
-`[race] physics = "legacy"` defaults to source-shaped contact rules.
-`physics = "revised"` enables signed contact-geometry alignment, partial-wheel
-horizontal traction and the added rough-road mesh/support rules. Both integrate
+`[race] physics = "revised"` is the default. It uses signed wheel-geometry
+alignment, inverse-consistent chassis reconstruction, partial-wheel traction,
+rough-road mesh/support and partial-contact self-righting. `physics = "legacy"` selects the source-shaped comparison rules. Both integrate
 at the configured rate. The mode is shared with peers and included in the content fingerprint. It is independent
 of tick rate. Neither setting guarantees glitch-free high-rate handling.
 
 The source five-unit contact skin, compression/minimum-degree calculation,
 chassis reconstruction, visual relaxation and per-contacted-wheel wall response
-are unscaled in the baseline. Rough kicks use the original supported-wheel loop
+are unscaled in legacy mode. Revised mode corrects wheel orientation and the
+inverse wheel transform geometrically; it does not scale those corrections. Rough kicks use the original supported-wheel loop
 and velocity assignments without a cooldown or probability remapping. Higher
 rates can expose bugs in those discrete rules. Future fixes should change the
 rule explicitly in revised mode, not introduce another speculative rate factor.
@@ -133,9 +134,9 @@ are no longer pass/fail targets. Historical measurements remain in the linked
 investigation notes. See [the testing workflow](physics-testing.md).
 
 Per-tick continuity tests detect gross translation jumps, orientation snaps and
-rapid uncommanded flips on actual tracks. These currently fail on reproducible
-ramp inversions. A near-source-step regression separately checks Java compression
-alignment on both tracker axes; it does not qualify high-rate contact behavior.
+rapid uncommanded flips on actual tracks. Legacy ramp inversions and a revised
+wall-position jump remain flagged. A near-source-step regression separately
+checks Java compression alignment on both tracker axes; it does not qualify high-rate contact behavior.
 
 After an intentional rollback-state encoding change, refresh the reviewed stage
 replay checksums with `cargo run -p nfm-content --example update-stage1-state`
@@ -220,8 +221,8 @@ recording ends at `11607370957086350854`. These are Rust regression baselines,
 not original Java measurements. Refresh them only after reviewing an intentional
 solver or state-encoding change.
 
-Race-content fingerprint v16 includes the explicit physics rule mode. Wire
-protocol 62 rejects previous builds. The independent Java movement, RNG, damage,
+Race-content fingerprint v17 includes the explicit physics rule mode. Wire
+protocol 63 rejects previous builds. The independent Java movement, RNG, damage,
 collision, statistics and format fixtures remain unchanged.
 
 The movement harness holds power at 98 each tick and isolates movement from

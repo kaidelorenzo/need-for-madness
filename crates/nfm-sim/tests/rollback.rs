@@ -83,6 +83,7 @@ fn complete_a_race_without_a_renderer() {
 fn canonical_replay_fingerprint() {
     let definition =
         nfm_sim::definition::RaceDefinition::practice(nfm_sim::roster::PlayerCount::default())
+            .with_physics(nfm_sim::legacy_physics::PhysicsMode::Legacy)
             .with_tick_hz(120)
             .unwrap();
     let mut simulation = Simulation::from_definition(&definition);
@@ -91,7 +92,7 @@ fn canonical_replay_fingerprint() {
     }
     assert_eq!(
         simulation.snapshot().digest(),
-        // Canonical 120 Hz practice replay using the frame-indexed controls
+        // Canonical legacy-mode 120 Hz practice replay using the frame-indexed controls
         // above. Keep the cadence explicit when validating the full snapshot.
         10_652_365_501_533_196_482,
         "canonical replay changed"

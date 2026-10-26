@@ -36,8 +36,10 @@ fn stage_26_ramp_driving_takes_off_without_trick_input() {
         unreachable!()
     };
     assert!(
-        coarse_vertical < -150.0 && high_vertical < -150.0,
-        "ramp launch vertical velocity: 20 Hz {coarse_vertical}, 120 Hz {high_vertical}"
+        // The gameplay invariant is an upward takeoff, not the old solver's
+        // measured minimum launch speed. Complete-jump tests check landing.
+        coarse_vertical < 0.0 && high_vertical < 0.0,
+        "ramp did not launch upward: 20 Hz {coarse_vertical}, 120 Hz {high_vertical}"
     );
     assert!(
         coarse_forward > 0.0 && high_forward > 0.0,

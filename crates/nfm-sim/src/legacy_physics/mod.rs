@@ -45,6 +45,9 @@ pub(crate) fn finish_stunts(
         step.scale,
         integration,
     );
+    if step.mode == PhysicsMode::Revised {
+        dynamics.recover_from_partial_support(body, spec, step.scale, integration);
+    }
 }
 
 /// Physical reset from Java's repair path; race limits and entry latches belong to rules.

@@ -14,18 +14,20 @@ alarms fail. Do not use this revision as a claim of glitch-free physics.
 
 ## Rules and configuration
 
-`[race] physics = "legacy"` is the default. It means source-shaped rules with
-elapsed-time integration, not literal frame-by-frame Java parity at every Hz.
-`physics = "revised"` enables signed contact-geometry alignment, partial-wheel
-horizontal traction, rough-road support mesh, separating-wheel rough contact skin,
-and mesh penetration projection. These rules are independent of tick rate, including
+`[race] physics = "revised"` is the default for clients, servers and rooms. It
+enables signed wheel-geometry alignment, partial-wheel horizontal traction,
+rough-road support mesh, separating-wheel rough contact skin, mesh penetration
+projection, an inverse-consistent chassis reconstruction and partial-contact
+self-righting. `physics = "legacy"` retains
+source-shaped rules with elapsed-time integration; it is not literal Java
+frame-by-frame parity at every Hz. These rules are independent of tick rate, including
 at the authored timestep. Neither mode retains the removed numeric workarounds.
 Future rule fixes should be added deliberately to this branch, with a short
 reproducer, rather than implicitly activated by choosing a higher frequency.
 
 The rule mode is a shared race option: manifests and lobby settings carry it,
 content fingerprints distinguish it, and dedicated servers pin it to their race
-defaults. Protocol 62 rejects older builds; there is no compatibility adapter.
+defaults. Protocol 63 rejects older builds; there is no compatibility adapter.
 No additional menu settings or secondary physics scheduler are introduced.
 
 ## Retained time conversions
@@ -186,12 +188,14 @@ by a fitted timestep factor.
 
 ### Revised implementation and results
 
-Revised mode now keeps the source alignment calculation on the unconstrained
-integrated wheel points, then adds only the signed orientation change caused by
-contact projection. Front/rear and left/right axle centers define pitch and roll
-in the current heading frame. Angles come from `atan2` of those directions,
-without inferring a turn from lost axle length or multiplying a correction by
-tick duration. There is no new persistent state or physics substep.
+Revised mode uses signed wheel geometry for both movement-induced rotation and
+contact projection. The initial ramp fix preserved the source free-flight
+compression/minimum-degree rule; the rough-recovery investigation below found
+that this could still destabilize nearly stationary uneven support. The current
+rule compares the rigid wheel geometry before movement with the final projected
+points. Velocity integration already supplies elapsed time, so the resulting
+geometric correction gets no additional timestep multiplier. There is no new
+persistent orientation state or physics substep.
 
 Contact defines axle lines, not a new front/rear identity. A wall can fold the
 projected span through zero. The first prototype interpreted that as a half-turn;
@@ -203,21 +207,80 @@ prototype's unwanted inversion and protects against reintroducing it.
 The original stage-1 reproducer is unchanged: both its 21 Hz control and 120 Hz
 regression now pass. Twelve nearby offset/oblique approaches at 21, 120 and
 240 Hz pass the same upright-entry check. Unit cases cover signed tilt reduction,
-heading, inverted poses and collapsed/reversed spans. Exact snapshot/digest tests
-verify that no-contact airborne behavior is preserved; GGRS replay covers both
+heading, inverted poses and collapsed/reversed spans. Uniform-translation and
+tiny-wheel-motion tests check that rotation comes from actual geometry; GGRS replay covers both
 modes through the stage-26 jump. Independent Java fixtures and the legacy replay
 hashes remain unchanged.
 
 The broader track matrix no longer reports rapid inversions in revised mode.
-It still flags a stage-1 Nimi wall-position jump at 60 Hz. Longer standard/table
-ramp tests also remain failing in revised mode: some cars gradually overturn
-later in the approach/flight rather than producing the original rapid entry
-flip. These are open observations and regressions, not justification for
-relaxing limits or claiming all ramp behavior is fixed. Legacy remains the
+After the wheel-motion follow-up, the standard/table ramp sweep also passes
+in revised mode. The broader matrix still flags a stage-2 Nimi wall-position
+jump at 120 Hz. The combined-landing matrix still has a failing case; the full stage-26
+trick-jump scenario now passes after the reconstruction correction. These observations do not justify relaxing limits or
+claiming all ramp behavior is fixed. Legacy remains the
 original comparison path and retains its known failures.
 
-Enable the change with `[race] physics = "revised"`. This changes shared physics,
-so all network participants must use the new build (protocol 62, content
-fingerprint v16). The default stays `legacy` during qualification. Playtesting is
+Revised is now the default. Select `[race] physics = "legacy"` for comparison.
+These are shared physics choices, so all network participants must use the new
+build (protocol 63, content fingerprint v17). Playtesting is
 still needed to judge handling; passing these checks does not require matching
 Java pitch, trajectory or jump distance.
+
+## Bug 2: poor recovery after a rough-ground landing
+
+A named car-motion test drops Tornado Shark onto the authored bumpy-road model
+at 135° roll and a forward wheel speed of 50, with neutral inputs. It must regain
+at least half a second of supported upright motion within six seconds. The
+21 Hz control passed before the fix; at 120 Hz it never achieved supported
+upright motion. The test's inputs, time limit and upright requirement were kept
+unchanged throughout the investigation.
+
+Two interacting rules prevented recovery. First, a tiny difference in wheel
+vertical velocities could command a whole degree of rotation on every tick,
+even when it described negligible wheel movement. A separate simulation test
+with ±0.001 wheel velocities reproduces that visible rotation without contact;
+the revised geometric rule makes it stay below one degree over half a second at
+21, 120 and 240 Hz. The old exact cross-mode airborne-equivalence check was
+replaced: changing this inherited wheel-motion rule is intentional. Java source
+fixtures and same-mode replay remain strict.
+
+Second, the recovery timer only counted the driving solver's full-support latch.
+The roof could be in real partial contact for hundreds of ticks without enough
+of those ticks qualifying. Revised mode now lets any actual support count toward
+the original delay. Unsupported time pauses the clock, upright episodes clear
+it, and full-support ticks are not counted twice. The original start-speed test,
+30 authored-update delay and half-roll recovery operation remain intact. No
+recovery freeze, shortened timeout, extra clearance reset or pose override was
+retained. A timer-policy test covers pauses in flight and exact supported time.
+
+The unchanged 21/120 Hz landing regressions pass. The final recovery matrix
+covers 90 cases: 20/21/60/120/240 Hz, 135°/180° rolls, initial speeds 0/25/50 and
+three seeds. Every case regains at least half a second of supported upright motion
+within six seconds. The stationary and slow oblique 240 Hz gross-launch checks
+also pass after the reconstruction fix below. These are bounded handling checks,
+not a qualification of every surface, car, speed or contact phase. See
+[rough-road recovery](rough-road-recovery.md).
+
+## Bug 3: a tilted chassis moves against its wheel velocities
+
+The rough-road report also exposed an excessive launch at 240 Hz. An isolated
+free-fall test makes the error clearer: a tilted car with zero horizontal wheel
+velocity drifted horizontally, and could move upward while every vertical wheel
+velocity pointed downward. At 21 Hz, its origin rose about 25.7 solver units in
+the very first update despite downward velocities. Higher rates repeated the
+position error more frequently. This is not a trajectory difference or a timer.
+
+The wheel layout is off-center relative to the model origin. The source
+reconstruction does not subtract its complete rotated offset from the projected
+wheel centroid. Revised mode now explicitly inverts wheel construction: rotate
+the local anchors and ground offset with the same roll/pitch/heading operations,
+then subtract their centroid from the projected world centroid. This replaces
+the erroneous geometry instead of scaling its drift or adding a midpoint bias.
+There is no additional pose history or integration clock.
+
+The unchanged free-fall regression now has downward-only vertical movement and
+no uncommanded horizontal translation at 21, 120 and 240 Hz. The previously
+failing slow oblique 240 Hz launch regression passes, as does the revised
+standard/table-ramp sweep and complete stage-26 trick-jump test. Independent
+Java fixtures and the explicit legacy replay hash still pass. The old source
+reconstruction remains in legacy mode for comparison.

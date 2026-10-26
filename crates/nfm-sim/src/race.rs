@@ -780,6 +780,8 @@ mod rate_reports;
 #[cfg(test)]
 mod rough_diagnostics;
 #[cfg(test)]
+mod rough_recovery_tests;
+#[cfg(test)]
 mod tests;
 #[cfg(test)]
 mod timestep_tests;

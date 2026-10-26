@@ -903,9 +903,12 @@ For physics work, use the [physics testing and playtesting workflow](docs/physic
 `just physics-check` runs regressions, checked-in source fixtures, and per-tick
 motion alarms for position jumps and sudden flips. The [current baseline audit](docs/physics-audit.md)
 records known failing high-rate scenarios and the shared `race.physics` rule modes.
-Set `[race] physics = "revised"` to try the signed contact-alignment fix; `legacy`
-remains the default comparison path. The stage-1 rapid ramp-flip regression passes
-in revised mode, while other contact problems remain under investigation.
+Revised physics is the default for clients, servers and new rooms. Set
+`[race] physics = "legacy"` for the Java-shaped comparison path. Revised mode uses
+signed wheel geometry, consistent chassis reconstruction and partial-contact
+self-righting; the stage-1 ramp-flip and rough-landing recovery regressions pass
+across the tested rates. Other contact
+problems remain under investigation.
 `just physics-report` prints optional cross-rate observations without endpoint
 matching budgets. Handling changes should start with a concrete playtesting problem.
 

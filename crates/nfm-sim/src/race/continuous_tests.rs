@@ -164,36 +164,27 @@ fn unsupported_wheels_retain_java_velocity_alignment() {
 }
 
 #[test]
-fn revised_contact_alignment_preserves_airborne_motion_without_contact() {
-    let definition = RaceDefinition::new(
-        super::Track::default(),
-        vec![crate::car::CarDefinition::tornado()],
-        0,
-    )
-    .unwrap()
-    .with_tick_hz(120)
-    .unwrap();
-    let mut legacy = super::Simulation::from_definition(&definition);
-    let revised_definition = definition.with_physics(legacy_physics::PhysicsMode::Revised);
-    let mut revised = super::Simulation::from_definition(&revised_definition);
-    let mut initial = legacy.snapshot();
-    initial.cars[0].body.y = -100_000.0;
-    initial.cars[0].physics.scy = [-30.0, -10.0, 10.0, 30.0];
-    legacy.restore(&initial);
-    revised.restore(&initial);
-    for tick in 0..240 {
-        let input = if tick < 120 {
-            Input::NEUTRAL
-        } else {
-            Input::from_bits(Input::UP | Input::HANDBRAKE | Input::LEFT).unwrap()
-        };
-        legacy.step([input]);
-        revised.step([input]);
-        let expected = legacy.snapshot();
-        let actual = revised.snapshot();
-        assert!(!actual.cars[0].physics.wtouch, "fixture reached a surface");
-        assert_eq!(expected, actual, "airborne behavior changed at tick {tick}");
-        assert_eq!(expected.digest(), actual.digest());
+fn uniform_airborne_translation_does_not_create_rotation() {
+    let mut sim = simulation(120);
+    let entity = sim.entities[0];
+    sim.world
+        .get_mut::<crate::components::VehicleBody>(entity)
+        .unwrap()
+        .y = -10_000.0;
+    {
+        let mut physics = sim
+            .world
+            .get_mut::<crate::components::VehiclePhysics>(entity)
+            .unwrap();
+        physics.scy = [-20.0; 4];
+        physics.scz = [100.0; 4];
+    }
+    for _ in 0..120 {
+        sim.step([Input::NEUTRAL]);
+        let car = &sim.snapshot().cars[0];
+        assert!(!car.physics.wtouch);
+        assert_eq!(car.physics.pxy, 0.0);
+        assert_eq!(car.physics.pzy, 0.0);
     }
 }
 
