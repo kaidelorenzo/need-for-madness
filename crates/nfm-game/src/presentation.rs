@@ -8,8 +8,12 @@ mod lights;
 pub(super) use car_assets::CarRenderAssets;
 mod wheels;
 use wheels::{WheelVisual, wheel_rotation};
+#[cfg(test)]
+mod mesh_audit;
 mod track_geometry;
+mod triangulation;
 pub(super) use track_geometry::TrackGeometry;
+use triangulation::{polygon_normal, triangulate_polygon};
 mod camera_shake;
 pub(super) use camera::{CameraSettings, RaceCamera, follow_transform};
 mod announcements;
@@ -1033,98 +1037,6 @@ fn polygon_mesh_selected_with_options(
     .with_computed_normals()
 }
 
-fn triangulate_polygon(polygon: &nfm_sim::model::Polygon) -> Vec<[usize; 3]> {
-    let Some(normal) = polygon_normal(polygon) else {
-        return Vec::new();
-    };
-    let absolute = normal.abs();
-    let dominant_axis = if absolute.x >= absolute.y && absolute.x >= absolute.z {
-        0
-    } else if absolute.y >= absolute.z {
-        1
-    } else {
-        2
-    };
-    let points = polygon
-        .vertices
-        .iter()
-        .map(|vertex| {
-            let point = model_position(*vertex);
-            match dominant_axis {
-                0 => Vec2::new(point.y, point.z),
-                1 => Vec2::new(point.x, point.z),
-                _ => Vec2::new(point.x, point.y),
-            }
-        })
-        .collect::<Vec<_>>();
-    let signed_area = points
-        .iter()
-        .zip(points.iter().cycle().skip(1))
-        .map(|(a, b)| a.x * b.y - b.x * a.y)
-        .sum::<f32>();
-    let orientation = signed_area.signum();
-    if orientation == 0.0 {
-        return Vec::new();
-    }
-
-    let cross = |a: Vec2, b: Vec2, c: Vec2| (b - a).perp_dot(c - a);
-    let mut remaining = (0..points.len()).collect::<Vec<_>>();
-    let mut triangles = Vec::with_capacity(points.len().saturating_sub(2));
-    while remaining.len() > 3 {
-        let mut ear = None;
-        for cursor in 0..remaining.len() {
-            let previous = remaining[(cursor + remaining.len() - 1) % remaining.len()];
-            let current = remaining[cursor];
-            let next = remaining[(cursor + 1) % remaining.len()];
-            let a = points[previous];
-            let b = points[current];
-            let c = points[next];
-            if orientation * cross(a, b, c) <= f32::EPSILON {
-                continue;
-            }
-            let contains_vertex = remaining.iter().copied().any(|candidate| {
-                if candidate == previous || candidate == current || candidate == next {
-                    return false;
-                }
-                let point = points[candidate];
-                orientation * cross(a, b, point) > f32::EPSILON
-                    && orientation * cross(b, c, point) > f32::EPSILON
-                    && orientation * cross(c, a, point) > f32::EPSILON
-            });
-            if !contains_vertex {
-                ear = Some((cursor, [previous, current, next]));
-                break;
-            }
-        }
-        let Some((cursor, triangle)) = ear else {
-            let redundant = (0..remaining.len()).find(|&cursor| {
-                let previous = remaining[(cursor + remaining.len() - 1) % remaining.len()];
-                let current = remaining[cursor];
-                let next = remaining[(cursor + 1) % remaining.len()];
-                let duplicate = points[current].distance_squared(points[previous]) <= f32::EPSILON
-                    || points[current].distance_squared(points[next]) <= f32::EPSILON;
-                duplicate
-                    || cross(points[previous], points[current], points[next]).abs() <= f32::EPSILON
-            });
-            let Some(cursor) = redundant else {
-                // Self-intersecting source polygon: omit it instead of creating
-                // fan triangles outside its authored boundary.
-                return Vec::new();
-            };
-            remaining.remove(cursor);
-            continue;
-        };
-        triangles.push(triangle);
-        remaining.remove(cursor);
-    }
-    if let [a, b, c] = remaining.as_slice()
-        && cross(points[*a], points[*b], points[*c]).abs() > f32::EPSILON
-    {
-        triangles.push([*a, *b, *c]);
-    }
-    triangles
-}
-
 fn has_renderable_polygon(
     polygons: &[nfm_sim::model::Polygon],
     include: impl Fn(&nfm_sim::model::Polygon) -> bool,
@@ -1151,19 +1063,6 @@ fn stage_polygon_mesh_selected(
         },
         include,
     )
-}
-
-fn polygon_normal(polygon: &nfm_sim::model::Polygon) -> Option<Vec3> {
-    let origin = model_position(*polygon.vertices.first()?);
-    for index in 1..polygon.vertices.len().saturating_sub(1) {
-        let first = model_position(polygon.vertices[index]) - origin;
-        let second = model_position(polygon.vertices[index + 1]) - origin;
-        let normal = first.cross(second);
-        if normal.length_squared() > f32::EPSILON {
-            return Some(normal.normalize());
-        }
-    }
-    None
 }
 
 fn separated_on_axis(a: &nfm_sim::model::Polygon, b: &nfm_sim::model::Polygon, axis: Vec3) -> bool {
@@ -1899,15 +1798,23 @@ mod tests {
             other => panic!("unexpected position attribute: {other:?}"),
         };
 
-        let before = positions(&before);
-        let after = positions(&after);
-        for (actual, expected) in before[0].into_iter().zip([-1.0, 0.5, -2.0]) {
+        // Tessellators may reorder triangle corners. Inspect the uniquely
+        // leftmost authored vertex rather than a particular buffer slot.
+        let leftmost = |vertices: Vec<[f32; 3]>| {
+            vertices
+                .into_iter()
+                .min_by(|a, b| a[0].total_cmp(&b[0]))
+                .unwrap()
+        };
+        let before = leftmost(positions(&before));
+        let after = leftmost(positions(&after));
+        for (actual, expected) in before.into_iter().zip([-1.0, 0.5, -2.0]) {
             assert!((actual - expected).abs() < f32::EPSILON);
         }
-        for (actual, expected) in after[0].into_iter().zip([-0.4, 0.5, -2.0]) {
+        for (actual, expected) in after.into_iter().zip([-0.4, 0.5, -2.0]) {
             assert!((actual - expected).abs() < 1e-6);
         }
-        assert!((before[0][0] - after[0][0]).abs() > 0.5);
+        assert!((before[0] - after[0]).abs() > 0.5);
     }
 
     #[test]

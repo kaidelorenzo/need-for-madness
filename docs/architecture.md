@@ -425,6 +425,21 @@ evaluated within ordinary ticks; simulation timing never depends on a wall clock
 The renderer consumes loaded object models and snapshot car geometry/wheels.
 Player slots select configured paint overrides, applied only to semantic paint
 channels while damaged vertex geometry continues to update normally.
+RAD models provide polygon outlines rather than GPU triangle indices. The
+CPU-only presentation adapter projects each outline into 2D and delegates
+triangulation to [`earcutr`](https://crates.io/crates/earcutr), the Rust port of
+Mapbox Earcut. A whole-outline Newell normal and raw integer coordinates in f64
+avoid losing small faces or choosing a plane from a misleading first corner.
+Mildly warped faces can use another simple projection. The adapter checks area
+deviation and restores the original winding; vertices and simulation geometry
+are unchanged. This runs when loading or rebuilding meshes, not every render frame.
+
+Regressions cover checkpoint lettering, small faces, complex car panels and
+outline coverage across all 84 built-in car/object models. Earcut also restores
+the previously omitted Tornado Shark side-vent outlines without car-specific
+exceptions. Inspect the bounded inventory with
+`cargo test -p nfm-game report_authored_triangle_coverage -- --ignored --nocapture`.
+
 Track mesh construction gives later overlapping coplanar polygons a small visual
 layer offset, preserving RAD road markings without changing source geometry or
 ordinary collision. All non-glass horizontal stage polygons—including road bases,
@@ -433,8 +448,8 @@ reflectors—use this same ground layer path. Material selection is independent:
 opaque and emissive ground artwork keep their original material slots while
 sharing world-space depth ordering. Otherwise a model-local reflector offset can
 coincide with an independently layered road surface and produce colored fragments.
-Prepared ground meshes are still batched by spatial chunk and material. A world-space overlap pass follows authored polygon and stage-object
-order while placing larger supporting surfaces before smaller details. Ground
+Prepared ground meshes are still batched by spatial chunk and material. A
+world-space overlap pass follows authored polygon and stage-object order while placing larger supporting surfaces before smaller details. Ground
 artwork on objects declared by `chk(...)`, and explicit `gshadow` footprints,
 form the final overlay class. Every overlapping layer receives a small geometric
 offset. This prevents separately placed road pieces from fighting without
@@ -442,7 +457,8 @@ material-order ladders or model-name, color, or coordinate exceptions.
 Rough-road objects are the exception: stage loading derives
 immutable wheel-support triangles from their original visible polygons, and the
 result is part of content agreement. Wheel child entities interpolate the snapshot steering angle and keep
-presentation-only roll state derived from vehicle speed. Their modern tire, hub,
+presentation-only roll state derived from each wheel's rolling velocity,
+retaining its spin in flight. Their modern tire, hub,
 spoke, and cap meshes use the model's authored rim color, size, and depth. Car
 and stage models split opaque, transparent glass, front-light, and rear-light
 polygons into separate meshes. Glass uses a blended reflective material; lights
