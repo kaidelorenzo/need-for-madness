@@ -473,3 +473,40 @@ explicit Legacy ramp-entry failure remain. The source fixtures and GGRS
 integration tests pass, as do protocol tests and Clippy. The authored-track
 motion sweep still clears all 30 Revised cases and reports only the same four
 Legacy inversion alarms. The existing landing/recovery limits were not changed.
+
+
+### Follow-up: angled landing response
+
+The user's report is Tornado Shark landing off-level at 120 Hz. The short
+`trace_angled_landing` follows the physical wheel velocities and pose through
+first rear-axle and front-axle impact. In the 20-degree rear-first case, Revised
+at 21 Hz exits these impacts with front/rear vertical velocities only about
+0.7 authored velocity units apart. At 120 Hz the difference is about 8.6.
+The subsequent airborne rotation follows this residual velocity difference;
+it is not solely the body-following filter.
+
+The source normal-velocity response is equivalent to restitution
+`max(1.1, cd.bounce + min(0.4, (abs(sin(roll)) + abs(sin(pitch))) / 3)) - 1`.
+It is applied independently to each incoming wheel. The first axle's impact
+changes the attitude seen by the second axle. Finer sampling changes that
+second attitude, hence its restitution, and also separates contacts that a
+coarse step processes together. This feedback is not an explicit rate that
+should simply be multiplied by elapsed time.
+
+A 126-case timing report covers rear-first 20/45-degree and side-first
+20-degree poses at 21/120 Hz, moving the initial height through a five-unit
+interval in quarter-unit increments. At 120 Hz the three residual axle-velocity
+difference ranges are approximately 8.6–9.7, 15.9–16.9 and 8.9–10.7; at 21 Hz
+they are 0.7–1.9, 4.1–5.0 and zero. This is a persistent rate difference in
+these short cases, not an isolated initial-height coincidence. These are
+Revised-to-Revised observations from the actual simulation, not fresh Java
+oracle results or blanket glitch assertions.
+
+A temporary experiment removed only the angle-dependent contribution on flat
+ground. It reduced the 120 Hz axle-velocity mismatch in all three cases, but
+changed source-rate behavior too and did not eliminate sequential-contact
+rotation. That experiment was reverted. Lowering bounce globally or scaling
+restitution per tick is not justified by these results. A possible next
+redesign is a coherent multi-wheel landing response; its momentum transfer,
+recovery and motion regressions need qualification before adoption. No further
+runtime physics changes are made by this follow-up investigation.

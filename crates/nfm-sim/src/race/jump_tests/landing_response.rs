@@ -122,3 +122,80 @@ fn report_landing_response() {
         }
     }
 }
+
+#[test]
+#[ignore = "per-tick angled contact trace"]
+fn trace_angled_landing() {
+    let base = contacts::definition();
+    let initial = before_contact(&base, 0.0, 20.0);
+    for hz in [21, 120] {
+        let definition = base.clone().with_tick_hz(hz).unwrap();
+        let mut sim = Simulation::from_definition(&definition);
+        sim.restore(&initial);
+        for tick in 0..hz / 2 {
+            let before = sim.snapshot();
+            sim.step([Input::NEUTRAL]);
+            let after = sim.snapshot();
+            let a = &before.cars[0];
+            let b = &after.cars[0];
+            println!(
+                "ANGLE_TRACE hz={hz} tick={tick} pitch={:.2}->{:.2} y={:.2}->{:.2} scy={:?}->{:?} mtouch={} wtouch={}",
+                a.physics.pzy,
+                b.physics.pzy,
+                a.body.y,
+                b.body.y,
+                a.physics.scy,
+                b.physics.scy,
+                b.physics.mtouch,
+                b.physics.wtouch
+            );
+        }
+    }
+}
+
+#[test]
+#[ignore = "contact timing sensitivity observations"]
+fn report_landing_contact_timing() {
+    for (roll, pitch) in [(0.0, 20.0), (0.0, 45.0), (20.0, 0.0)] {
+        let base = contacts::definition();
+        let initial = before_contact(&base, roll, pitch);
+        for hz in [21, 120] {
+            let definition = base.clone().with_tick_hz(hz).unwrap();
+            let mut least = f32::INFINITY;
+            let mut most = 0.0_f32;
+            let mut spin_min = f32::INFINITY;
+            let mut spin_max = 0.0_f32;
+            for offset in 0..=20 {
+                let mut sim = Simulation::from_definition(&definition);
+                let mut initial = initial.clone();
+                initial.cars[0].body.y += offset as f32 * 0.25;
+                sim.restore(&initial);
+                let mut travel = 0.0;
+                let mut rebound_spin = None;
+                for _ in 0..hz / 2 {
+                    let before = sim.snapshot();
+                    sim.step([Input::NEUTRAL]);
+                    let after = sim.snapshot();
+                    let a = &before.cars[0].physics;
+                    let b = &after.cars[0].physics;
+                    travel += angle_delta(a.pxy, b.pxy).hypot(angle_delta(a.pzy, b.pzy));
+                    if rebound_spin.is_none() && !b.wtouch && b.scy.iter().all(|v| *v < 0.0) {
+                        let spin = (b.scy[0] + b.scy[1] - b.scy[2] - b.scy[3])
+                            .abs()
+                            .max((b.scy[0] + b.scy[2] - b.scy[1] - b.scy[3]).abs())
+                            / 2.0;
+                        rebound_spin = Some(spin);
+                    }
+                }
+                let spin = rebound_spin.expect("angled impact must produce an airborne rebound");
+                spin_min = spin_min.min(spin);
+                spin_max = spin_max.max(spin);
+                least = least.min(travel);
+                most = most.max(travel);
+            }
+            println!(
+                "CONTACT_TIMING roll={roll} pitch={pitch} hz={hz} travel={least:.2}..{most:.2} axle_velocity_difference={spin_min:.2}..{spin_max:.2}"
+            );
+        }
+    }
+}

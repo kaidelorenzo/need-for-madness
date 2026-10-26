@@ -194,3 +194,9 @@ rebound. Run `just physics-report report_landing_response` for a short report of
 physical/body angular travel, peak angular rates and upward velocity. It uses
 common pre-impact states rather than complete jump distances. Its rate-to-rate
 measurements are diagnostic observations, not parity requirements.
+
+`just physics-report trace_angled_landing` exposes the first axle impacts one
+tick at a time. `just physics-report report_landing_contact_timing` varies
+initial height across the contact margin and reports half-second angular travel
+and the first airborne rebound's axle-velocity difference. These reports help
+separate a repeatable contact-response issue from a single sampling phase.
