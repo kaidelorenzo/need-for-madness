@@ -134,7 +134,8 @@ impl Navigation {
             config.waypoint_radius,
             config.corridor_width,
         );
-        let ([x, z], next) = if self.initialized {
+        let direct = [x, z];
+        let ([mut x, mut z], mut next) = if self.initialized {
             pursuit::target(
                 ctx.track,
                 self.route,
@@ -147,6 +148,23 @@ impl Navigation {
         } else {
             ([x, z], None)
         };
+        // A lookahead target is a direct steering chord, not permission to
+        // cut through a wall between route segments. Retain the authored
+        // approach when that chord is blocked; obstacle planning still owns
+        // detours around a blocked route itself.
+        if [x, z] != direct
+            && ctx
+                .geometry()
+                .wall_clearance(
+                    ctx.me.position,
+                    [x as f32, ctx.me.position[1], z as f32],
+                    ctx.me.radius,
+                )
+                .is_some()
+        {
+            [x, z] = direct;
+            next = pursuit::continuation(ctx.track, self.route);
+        }
         DriveGoal {
             target: [x, ctx.me.position[1] as i32, z],
             next,

@@ -187,17 +187,30 @@ it. A required gate is held until the race rules clear it. Corner preview never
 authorizes skipping a checkpoint. Tracks without route markers use checkpoint
 guidance.
 
-`lookahead_ms` (0–2000, default 0; 450 in the advanced presets) anticipates bends
+`lookahead_ms` (0–2000, default 0; 450 in the advanced presets) previews the route
 using current speed and a time horizon. It blends the steering target into the
 outgoing route, stopping at the required checkpoint. After a wide turn, or a
 collision that throws the car off-road, it aims forward along the current leg
 with a lateral-distance-sized merge horizon. This avoids snapping sideways
-toward the nearest marker. Nearby straight sections retain direct alignment
-with their markers, including ramp approaches. A car past an intermediate bend
+toward the nearest marker. Straight sections use the same preview through
+intermediate markers: aiming at each close marker instead creates abrupt
+bearing changes and repeated steering reversals. The target remains on the
+road centerline, including ramp approaches. If the direct preview chord crosses
+a solid wall, navigation retains the authored approach instead of cutting through
+the obstacle; the driving obstacle planner still owns detours. A car past an intermediate bend
 and facing along the outgoing segment can rejoin even outside the corridor;
 this never skips a required gate. The matching
 corner preview follows the blended target. Zero keeps direct waypoint aiming.
 This is steering geometry, not an increase in grip or simulation speed.
+
+The Lead Oxide straight-line regression starts with lateral and heading offsets
+on both sides, at 21, 60, 120 and 240 Hz. It requires the driver to settle without
+repeated left/right steering reversals while maintaining racing speed, and
+checks identical snapshot hashes through GGRS replay. It runs with:
+
+```sh
+cargo test -p nfm-sim --features legacy-oracle lead_oxide_settles
+```
 
 ### Repairs
 

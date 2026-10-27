@@ -441,3 +441,121 @@ fn racer_rejoins_the_next_road_after_being_knocked_wide_past_a_corner() {
         assert!(replay.state.rollbacks > 0);
     }
 }
+
+fn long_straight() -> Track {
+    use crate::{
+        race::{Axis, Checkpoint},
+        stage::RoutePoint,
+    };
+    Track {
+        trackers: vec![],
+        checkpoints: vec![
+            Checkpoint {
+                x: 0,
+                z: 200_000,
+                y: 250,
+                axis: Axis::Z,
+            },
+            Checkpoint {
+                x: 10_000,
+                z: 0,
+                y: 250,
+                axis: Axis::Z,
+            },
+        ],
+        route: (0..=40)
+            .map(|i| RoutePoint {
+                position: [0, 250, i * 5000],
+                kind: i8::from(i == 40),
+            })
+            .chain([RoutePoint {
+                position: [10_000, 250, 0],
+                kind: 1,
+            }])
+            .collect(),
+        ..Track::default()
+    }
+}
+
+#[test]
+fn lead_oxide_settles_its_steering_on_a_straight() {
+    let lead = std::sync::Arc::new(
+        CarDefinition::from_rad(
+            include_str!("../../../../assets/models/leadoxide.rad"),
+            crate::car::BUILTIN_SPECS[6],
+        )
+        .unwrap(),
+    );
+    for hz in [21, 60, 120, 240] {
+        let track = long_straight();
+        let definition = RaceDefinition::new(track, vec![lead.clone(); 2], 0)
+            .unwrap()
+            .with_bots(1)
+            .unwrap()
+            .with_ai_profiles(&[config::Profile::advanced_racer()])
+            .unwrap()
+            .with_tick_hz(hz)
+            .unwrap();
+        for side in [-1.0, 1.0] {
+            let mut sim = start(&definition, |state| {
+                let car = &mut state.cars[1];
+                car.body.x = 200.0 * side;
+                car.body.xz = 10.0 * side;
+                car.physics.speed = 250.0;
+                car.physics.power = 98.0;
+                car.physics.scx = [-43.4 * side; 4];
+                car.physics.scz = [246.2; 4];
+                car.physics.txz = 10.0 * side;
+            });
+            let mut replay_sim = Simulation::from_definition(&definition);
+            replay_sim.restore(&sim.snapshot());
+            let mut replay = SyncTest::new(replay_sim).unwrap();
+            let mut minimum = f32::INFINITY;
+            let mut maximum = f32::NEG_INFINITY;
+            let mut changes = 0;
+            let mut last = 0;
+            for tick in 0..hz * 10 {
+                sim.step([Input::NEUTRAL]);
+                replay.step([Input::NEUTRAL]).unwrap();
+                assert_eq!(sim.snapshot().digest(), replay.snapshot().digest());
+                let snapshot = sim.snapshot();
+                let car = &snapshot.cars[1];
+                if tick >= hz * 5 {
+                    minimum = minimum.min(car.body.x);
+                    maximum = maximum.max(car.body.x);
+                    let steering = if car.body.wxz > 0.01 {
+                        1
+                    } else if car.body.wxz < -0.01 {
+                        -1
+                    } else {
+                        0
+                    };
+                    if steering != 0 && last != 0 && steering != last {
+                        changes += 1;
+                    }
+                    if steering != 0 {
+                        last = steering;
+                    }
+                }
+            }
+            println!(
+                "STRAIGHT hz={hz} side={side} lateral={minimum:.1}..{maximum:.1} changes={changes} yaw={}",
+                sim.snapshot().cars[1].body.xz
+            );
+            assert!(
+                maximum - minimum < 300.0,
+                "{hz} Hz sustained swerving spans {} cm",
+                maximum - minimum
+            );
+            assert!(
+                changes <= 2,
+                "{hz} Hz repeated steering reversals: {changes}"
+            );
+            assert!(
+                sim.snapshot().cars[1].physics.speed > 200.0,
+                "settle at racing speed"
+            );
+            assert!(replay.state.rollbacks > 0);
+        }
+    }
+}

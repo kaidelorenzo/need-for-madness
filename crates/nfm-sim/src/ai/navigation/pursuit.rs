@@ -14,36 +14,18 @@ pub(super) fn target(
     if milliseconds == 0 {
         return (target, continuation(track, route));
     }
-    // Keep direct cross-track correction on straight sections, including
-    // ramp approaches. Only blend toward the outgoing leg at a bend.
+    // Preview through intermediate markers on straight sections as well as
+    // bends, so passing a marker cannot suddenly reverse the steering target.
     let previous = (1..=points.len())
         .map(|offset| (route + points.len() - offset) % points.len())
         .find(|&index| points[index].kind != -3)
         .unwrap_or(route);
-    let next = (1..points.len())
-        .map(|offset| (route + offset) % points.len())
-        .find(|&index| points[index].kind != -3)
-        .unwrap_or(route);
     let previous = crate::world::position(points[previous].position);
-    let next = crate::world::position(points[next].position);
-    let incoming = [
-        f64::from(target[0]) - f64::from(previous[0]),
-        f64::from(target[1]) - f64::from(previous[2]),
-    ];
     // Away from the road, join it at a shallow forward angle instead of
     // steering directly at a marker behind the nearest point on the road.
     // Clamp to this segment's end: a required gate is never bypassed.
     if let Some(rejoin) = rejoin(position, previous, target, speed, milliseconds, corridor) {
         return (rejoin, continuation(track, route));
-    }
-    let outgoing = [
-        f64::from(next[0]) - f64::from(target[0]),
-        f64::from(next[2]) - f64::from(target[1]),
-    ];
-    if (incoming[0] * outgoing[1] - incoming[1] * outgoing[0]).abs() < 1.0
-        && incoming[0] * outgoing[0] + incoming[1] * outgoing[1] >= 0.0
-    {
-        return (target, continuation(track, route));
     }
     let mut remaining =
         f64::from(speed.abs()) * f64::from(LEGACY_UPDATES_PER_SECOND) * f64::from(milliseconds)
@@ -112,7 +94,7 @@ fn rejoin(
         (f64::from(start[2]) + direction[1] * ahead) as i32,
     ])
 }
-fn continuation(track: &Track, route: usize) -> Option<[i32; 3]> {
+pub(super) fn continuation(track: &Track, route: usize) -> Option<[i32; 3]> {
     let points = track.racing_route();
     (1..points.len())
         .map(|offset| (route + offset) % points.len())
@@ -158,7 +140,7 @@ mod tests {
         }
     }
     #[test]
-    fn anticipates_a_bend_but_keeps_direct_alignment_on_straights() {
+    fn anticipates_bends_and_previews_past_intermediate_straight_markers() {
         let mut track = track();
         let aim = target(&track, 1, [0., 0., -800.], 100., 500, [0, -1000]);
         assert!((800..900).contains(&aim[0]));
@@ -168,9 +150,11 @@ mod tests {
             Some([1000, 0, -1000])
         );
         track.route[2].position = [0, 250, 2000];
-        assert_eq!(
-            target(&track, 1, [300., 0., -800.], 100., 500, [0, -1000]),
-            [0, -1000]
+        let aim = target(&track, 1, [300., 0., -800.], 100., 500, [0, -1000]);
+        assert_eq!(aim[0], 0);
+        assert!(
+            aim[1] < -1600,
+            "look past the close straight marker: {aim:?}"
         );
     }
     #[test]
