@@ -248,8 +248,12 @@ pub(super) fn update(
 // A quiet state indicator rather than instructions for each recovery gate.
 fn recovery_prompt(car: &nfm_sim::race::CarSnapshot) -> Option<&'static str> {
     let physics = &car.physics;
-    (physics.loop_state == -1 && !physics.mtouch && !physics.wtouch && !physics.is_destroyed())
-        .then_some("Recovery")
+    (physics.loop_state == -1
+        && car.body.y < 100.0
+        && !physics.mtouch
+        && !physics.wtouch
+        && !physics.is_destroyed())
+    .then_some("Recovery")
 }
 
 fn low_power_prompt(car: &VehicleDynamics) -> bool {
@@ -433,7 +437,7 @@ mod tests {
     }
 
     #[test]
-    fn recovery_hint_only_identifies_airborne_recovery() {
+    fn recovery_hint_appears_only_above_the_recovery_rotation_threshold() {
         let mut car = snapshot().cars.remove(0);
         car.physics.mtouch = false;
         car.physics.wtouch = false;
@@ -443,7 +447,7 @@ mod tests {
         assert_eq!(recovery_prompt(&car), None);
         car.physics.loop_state = -1;
         car.body.y = 100.0;
-        assert_eq!(recovery_prompt(&car), Some("Recovery"));
+        assert_eq!(recovery_prompt(&car), None);
         car.body.y = 99.0;
         assert_eq!(recovery_prompt(&car), Some("Recovery"));
         car.physics.pu = true;

@@ -1495,61 +1495,97 @@ fn stage_ground_shadow_color(track: &Track) -> [u8; 3] {
         .map(|channel| u8::try_from(u32::from(channel) * 925 / 1000).expect("shadow is <= 235"))
 }
 
+/// Java Medium.newpolys/groundpolys uses irregular octagons at 1200 source
+/// units (12 m), with a shaded center and lighter surrounding patch.
+/// Here the patches tessellate a single plane: no coplanar overlays, extra
+/// materials, or changes to the collision surface.
 #[allow(clippy::cast_possible_truncation, clippy::cast_sign_loss)]
 fn scenery_ground_mesh(center: Vec2, size: Vec2, track: &Track) -> Mesh {
-    const TILES: usize = 32;
+    const SPACING: f32 = 12.0;
     let palette = stage_ground_palette(track);
     let min = center - size / 2.0;
-    let tile = size / TILES as f32;
-    let mut positions = Vec::with_capacity(TILES * TILES * 6);
-    let mut colors = Vec::with_capacity(positions.capacity());
-    for z in 0..TILES {
-        for x in 0..TILES {
-            let mut x0 = min.x + x as f32 * tile.x;
-            let mut x1 = x0 + tile.x;
-            let mut z0 = min.y + z as f32 * tile.y;
-            let mut z1 = z0 + tile.y;
-            // Continue the outer tiles beyond the camera's far plane. Keeping
-            // the same vertex colors avoids a visible rectangular seam between
-            // authored terrain and a differently shaded backdrop plane.
-            if x == 0 {
-                x0 -= 20_000.0;
+    let columns = (size.x / SPACING).ceil().max(1.0) as u32;
+    let rows = (size.y / SPACING).ceil().max(1.0) as u32;
+    let mut positions = Vec::new();
+    let mut colors = Vec::new();
+    let linear = |rgb: [f32; 3]| {
+        Color::srgb(rgb[0] / 255.0, rgb[1] / 255.0, rgb[2] / 255.0)
+            .to_linear()
+            .to_f32_array()
+    };
+    let base = palette.base.map(f32::from);
+    // Corners and edge midpoints form a shared boundary between adjacent
+    // cells. All boundary vertices use the base color, avoiding grid seams.
+    let boundary = [
+        Vec2::new(0.0, 0.0),
+        Vec2::new(0.0, 0.5),
+        Vec2::new(0.0, 1.0),
+        Vec2::new(0.5, 1.0),
+        Vec2::new(1.0, 1.0),
+        Vec2::new(1.0, 0.5),
+        Vec2::new(1.0, 0.0),
+        Vec2::new(0.5, 0.0),
+    ];
+    for z in 0..rows {
+        for x in 0..columns {
+            let origin = min + Vec2::new(x as f32, z as f32) * SPACING;
+            let noise = |salt| scenery_noise(track.scenery.mountain_seed ^ salt, x, z);
+            let patch_center =
+                origin + Vec2::new(0.35 + 0.3 * noise(1), 0.35 + 0.3 * noise(2)) * SPACING;
+            let edge = boundary.map(|p| origin + p * SPACING);
+            let mut outer = edge;
+            let mut inner = edge;
+            for k in 0..8 {
+                let radius = 0.55 + 0.35 * noise(10 + u32::try_from(k).expect("eight corners"));
+                outer[k] = patch_center.lerp(edge[k], radius);
+                inner[k] = patch_center.lerp(outer[k], 0.6);
             }
-            if x == TILES - 1 {
-                x1 += 20_000.0;
+            let shade = 0.97 + 0.03 * noise(3);
+            let patch = std::array::from_fn(|c| f32::from(palette.patch[c]) * shade);
+            let shoulder = std::array::from_fn(|c| f32::midpoint(base[c], patch[c]));
+            let mut triangle = |points: [Vec2; 3], rgb: [[f32; 3]; 3]| {
+                positions.extend(points.map(|p| [p.x, -0.05, p.y]));
+                colors.extend(rgb.map(linear));
+            };
+            for k in 0..8 {
+                let next = (k + 1) % 8;
+                for (outside, inside, outside_color, inside_color) in [
+                    (edge, outer, base, shoulder),
+                    (outer, inner, shoulder, patch),
+                ] {
+                    triangle(
+                        [outside[k], outside[next], inside[next]],
+                        [outside_color, outside_color, inside_color],
+                    );
+                    triangle(
+                        [outside[k], inside[next], inside[k]],
+                        [outside_color, inside_color, inside_color],
+                    );
+                }
+                triangle([patch_center, inner[k], inner[next]], [patch; 3]);
             }
-            if z == 0 {
-                z0 -= 20_000.0;
-            }
-            if z == TILES - 1 {
-                z1 += 20_000.0;
-            }
-            let shade = 0.97
-                + scenery_noise(
-                    track.scenery.mountain_seed,
-                    u32::try_from(x).expect("small ground grid"),
-                    u32::try_from(z).expect("small ground grid"),
-                ) * 0.03;
-            let color: [u8; 3] = std::array::from_fn(|channel| {
-                f32::midpoint(
-                    f32::from(palette.patch[channel]) * shade,
-                    f32::from(palette.base[channel]),
-                )
-                .round() as u8
-            });
-            let color = Color::srgb_u8(color[0], color[1], color[2])
-                .to_linear()
-                .to_f32_array();
-            positions.extend([
-                [x0, -0.05, z0],
-                [x1, -0.05, z1],
-                [x1, -0.05, z0],
-                [x0, -0.05, z0],
-                [x0, -0.05, z1],
-                [x1, -0.05, z1],
-            ]);
-            colors.extend([color; 6]);
         }
+    }
+    // Flat base-colored strips surround the detailed region without
+    // stretching its patches or overlapping their coplanar triangles.
+    let max = min + Vec2::new(columns as f32, rows as f32) * SPACING;
+    let far_min = min - Vec2::splat(20_000.0);
+    let far_max = max + Vec2::splat(20_000.0);
+    for (lo, hi) in [
+        (far_min, Vec2::new(min.x, far_max.y)),
+        (Vec2::new(max.x, far_min.y), far_max),
+        (Vec2::new(min.x, far_min.y), Vec2::new(max.x, min.y)),
+        (Vec2::new(min.x, max.y), Vec2::new(max.x, far_max.y)),
+    ] {
+        positions.extend([
+            [lo.x, -0.05, lo.y],
+            [lo.x, -0.05, hi.y],
+            [hi.x, -0.05, hi.y],
+            [lo.x, -0.05, lo.y],
+            [hi.x, -0.05, hi.y],
+            [hi.x, -0.05, lo.y],
+        ]);
+        colors.extend([linear(base); 6]);
     }
     Mesh::new(
         PrimitiveTopology::TriangleList,
@@ -2392,7 +2428,35 @@ mod tests {
             other => panic!("unexpected ground color attribute: {other:?}"),
         };
         assert_eq!(colors(&first), colors(&second));
-        assert_eq!(colors(&first).len(), 32 * 32 * 6);
+        let Some(VertexAttributeValues::Float32x3(positions)) =
+            first.attribute(Mesh::ATTRIBUTE_POSITION)
+        else {
+            panic!("ground needs positions");
+        };
+        let mut area = 0.0_f64;
+        for triangle in positions.as_chunks::<3>().0 {
+            let [a, b, c] =
+                [triangle[0], triangle[1], triangle[2]].map(bevy::prelude::Vec3::from_array);
+            assert!((a.y + 0.05).abs() < 1e-6);
+            let normal = (b - a).cross(c - a);
+            assert!(
+                normal.y > 0.0,
+                "all patches face upward without folded triangles"
+            );
+            area += f64::from(normal.y) / 2.0;
+        }
+        let side = 17.0_f64 * 12.0 + 40_000.0;
+        assert!(
+            (area / (side * side) - 1.0).abs() < 1e-6,
+            "patch triangles tile the ground without gaps or overlapping layers"
+        );
+        let values = colors(&first);
+        assert!(values.iter().any(|color| {
+            color
+                .iter()
+                .zip(values[0])
+                .any(|(a, b)| (a - b).abs() > 1e-6)
+        }));
     }
 
     #[test]
