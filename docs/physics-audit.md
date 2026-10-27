@@ -48,7 +48,7 @@ boundary, not another replacement solver or a promise of closer endpoints.
 
 ## Source rules retained unchanged
 
-Ground's five-centimetre contact skin; full/partial support eligibility; airborne
+Ground's five-centimetre contact skin (scaled only experimentally); full/partial support eligibility; airborne
 trick/recovery latches; source wall eligibility and ordered projection; speed
 reconciliation on contact; angle-dependent ground/wall restitution; geometric
 thresholds; discrete state transitions; source reconstruction; and full-contact
@@ -97,3 +97,28 @@ qualify the combined experimental scalings as an improvement. In particular,
 scaling the complete compression correction can double-count timestep effects
 already present in the point movement. Further analysis should isolate these
 rules rather than add correction factors to obtain a preferred endpoint.
+
+
+## Isolated contact-reach update
+
+The next qualification isolates one impact and its following update, rather
+than requiring unrelated race/AI behavior to pass. A flat Tornado Shark impact
+leaves every stored wheel velocity pointing upward, yet at 120/240 Hz the
+baseline's five-unit contact reach projects the actual body back to its prior
+height and reacquires support. A passing reproduction test records that defect.
+
+The experiment now interprets this reach as a per-authored-update allowance:
+`5 * dt` on both the base floor and raised horizontal trackers. This is a scaling
+hypothesis, not a claim about the original author's intent. Restitution, damage,
+projection, and contact eligibility remain unchanged. No velocity-direction
+exception or alternative contact solver is added.
+
+Two-update impact tests check actual body movement and support release at 20,
+21, 59, 60, 120, 144 and 240 Hz on both kinds of support. A two-second grounded
+throttle check retains stable support at all those rates. These local checks,
+not whole-race outcomes, qualify this change. Broader failures remain independent
+investigations; the earlier aggregate sweep records the pre-change experiment.
+
+```sh
+cargo test -p nfm-sim contact_scaling_tests
+```

@@ -796,3 +796,6 @@ mod tests;
 mod timestep_tests;
 #[cfg(test)]
 mod wall_contact_tests;
+
+#[cfg(test)]
+mod contact_scaling_tests;

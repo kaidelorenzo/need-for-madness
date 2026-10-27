@@ -778,7 +778,11 @@ impl Mad {
         let mut ground_count = 0;
         for k in 0..4 {
             let ground = 250.0;
-            if y[k] > ground - 5.0 {
+            // Trial: interpret Java's five-unit speculative reach as an
+            // authored update allowance. Keep its equivalent velocity threshold as
+            // the tick shrinks, rather than growing the number of updates a
+            // genuine rebound spends inside that reach.
+            if y[k] > ground - step.adjustment(5.0) {
                 ground_count += 1;
                 self.wtouch = true;
                 self.gtouch = true;
@@ -818,7 +822,11 @@ impl Mad {
                     && y[k] > (t.y - t.rady) as f32
                     && y[k] < (t.y + t.rady) as f32
                 {
-                    if t.xy == 0 && t.zy == 0 && t.y != 250 && y[k] > t.y as f32 - 5.0 {
+                    if t.xy == 0
+                        && t.zy == 0
+                        && t.y != 250
+                        && y[k] > t.y as f32 - step.adjustment(5.0)
+                    {
                         handled[k] = true;
                         n55 += 1;
                         self.wtouch = true;

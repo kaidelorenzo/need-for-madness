@@ -120,7 +120,8 @@ Let `dt = (1100 / 53) / tick_hz`. These are the current classifications:
 | Zero-mean rough visual rocking | Original random angle | Amplitude multiplied by `sqrt(dt)` |
 | Repeated bank addition | Original angle addition | Addition multiplied by `dt` |
 | Car-to-car push/lift contributions | Full ordered source response | Contributions multiplied by `dt` |
-| Ground/wall restitution, contact skin, projection, thresholds and state transitions | Original event/geometric rule | Same |
+| Speculative flat-ground contact reach | Five source units | Five units multiplied by `dt` |
+| Ground/wall restitution, projection, other thresholds and state transitions | Original event/geometric rule | Same |
 
 The right column contains hypotheses, not qualified fixes. In particular,
 compression already depends on integrated movement, rough kicks overwrite
