@@ -4,8 +4,10 @@
 #![allow(clippy::needless_pass_by_value, clippy::cast_precision_loss)]
 mod camera;
 mod car_assets;
+mod ground;
 mod lights;
 pub(super) use car_assets::CarRenderAssets;
+use ground::scenery_ground_mesh;
 mod wheels;
 use wheels::{WheelVisual, wheel_rotation};
 #[cfg(test)]
@@ -1473,14 +1475,6 @@ fn track_bounds(track: &Track) -> (Vec2, Vec2) {
     })
 }
 
-fn scenery_noise(seed: u32, x: u32, z: u32) -> f32 {
-    let mut value = seed ^ x.wrapping_mul(0x9E37_79B9) ^ z.wrapping_mul(0x85EB_CA6B) ^ 0xC2B2_AE35;
-    value ^= value >> 16;
-    value = value.wrapping_mul(0x7FEB_352D);
-    value ^= value >> 15;
-    f32::from((value & 0xffff) as u16) / f32::from(u16::MAX)
-}
-
 fn stage_ground_palette(track: &Track) -> nfm_sim::scenery::GroundPalette {
     nfm_sim::scenery::ground_palette(
         track.ground,
@@ -1495,107 +1489,6 @@ fn stage_ground_shadow_color(track: &Track) -> [u8; 3] {
     stage_ground_palette(track)
         .base
         .map(|channel| u8::try_from(u32::from(channel) * 925 / 1000).expect("shadow is <= 235"))
-}
-
-/// Java Medium.newpolys/groundpolys uses irregular octagons at 1200 source
-/// units (12 m), with a shaded center and lighter surrounding patch.
-/// Here the patches tessellate a single plane: no coplanar overlays, extra
-/// materials, or changes to the collision surface.
-#[allow(clippy::cast_possible_truncation, clippy::cast_sign_loss)]
-fn scenery_ground_mesh(center: Vec2, size: Vec2, track: &Track) -> Mesh {
-    const SPACING: f32 = 12.0;
-    let palette = stage_ground_palette(track);
-    let min = center - size / 2.0;
-    let columns = (size.x / SPACING).ceil().max(1.0) as u32;
-    let rows = (size.y / SPACING).ceil().max(1.0) as u32;
-    let mut positions = Vec::new();
-    let mut colors = Vec::new();
-    let linear = |rgb: [f32; 3]| {
-        Color::srgb(rgb[0] / 255.0, rgb[1] / 255.0, rgb[2] / 255.0)
-            .to_linear()
-            .to_f32_array()
-    };
-    let base = palette.base.map(f32::from);
-    // Corners and edge midpoints form a shared boundary between adjacent
-    // cells. All boundary vertices use the base color, avoiding grid seams.
-    let boundary = [
-        Vec2::new(0.0, 0.0),
-        Vec2::new(0.0, 0.5),
-        Vec2::new(0.0, 1.0),
-        Vec2::new(0.5, 1.0),
-        Vec2::new(1.0, 1.0),
-        Vec2::new(1.0, 0.5),
-        Vec2::new(1.0, 0.0),
-        Vec2::new(0.5, 0.0),
-    ];
-    for z in 0..rows {
-        for x in 0..columns {
-            let origin = min + Vec2::new(x as f32, z as f32) * SPACING;
-            let noise = |salt| scenery_noise(track.scenery.mountain_seed ^ salt, x, z);
-            let patch_center =
-                origin + Vec2::new(0.35 + 0.3 * noise(1), 0.35 + 0.3 * noise(2)) * SPACING;
-            let edge = boundary.map(|p| origin + p * SPACING);
-            let mut outer = edge;
-            let mut inner = edge;
-            for k in 0..8 {
-                let radius = 0.55 + 0.35 * noise(10 + u32::try_from(k).expect("eight corners"));
-                outer[k] = patch_center.lerp(edge[k], radius);
-                inner[k] = patch_center.lerp(outer[k], 0.6);
-            }
-            let shade = 0.97 + 0.03 * noise(3);
-            let patch = std::array::from_fn(|c| f32::from(palette.patch[c]) * shade);
-            let shoulder = std::array::from_fn(|c| f32::midpoint(base[c], patch[c]));
-            let mut triangle = |points: [Vec2; 3], rgb: [[f32; 3]; 3]| {
-                positions.extend(points.map(|p| [p.x, -0.05, p.y]));
-                colors.extend(rgb.map(linear));
-            };
-            for k in 0..8 {
-                let next = (k + 1) % 8;
-                for (outside, inside, outside_color, inside_color) in [
-                    (edge, outer, base, shoulder),
-                    (outer, inner, shoulder, patch),
-                ] {
-                    triangle(
-                        [outside[k], outside[next], inside[next]],
-                        [outside_color, outside_color, inside_color],
-                    );
-                    triangle(
-                        [outside[k], inside[next], inside[k]],
-                        [outside_color, inside_color, inside_color],
-                    );
-                }
-                triangle([patch_center, inner[k], inner[next]], [patch; 3]);
-            }
-        }
-    }
-    // Flat base-colored strips surround the detailed region without
-    // stretching its patches or overlapping their coplanar triangles.
-    let max = min + Vec2::new(columns as f32, rows as f32) * SPACING;
-    let far_min = min - Vec2::splat(20_000.0);
-    let far_max = max + Vec2::splat(20_000.0);
-    for (lo, hi) in [
-        (far_min, Vec2::new(min.x, far_max.y)),
-        (Vec2::new(max.x, far_min.y), far_max),
-        (Vec2::new(min.x, far_min.y), Vec2::new(max.x, min.y)),
-        (Vec2::new(min.x, max.y), Vec2::new(max.x, far_max.y)),
-    ] {
-        positions.extend([
-            [lo.x, -0.05, lo.y],
-            [lo.x, -0.05, hi.y],
-            [hi.x, -0.05, hi.y],
-            [lo.x, -0.05, lo.y],
-            [hi.x, -0.05, hi.y],
-            [hi.x, -0.05, lo.y],
-        ]);
-        colors.extend([linear(base); 6]);
-    }
-    Mesh::new(
-        PrimitiveTopology::TriangleList,
-        RenderAssetUsages::MAIN_WORLD | RenderAssetUsages::RENDER_WORLD,
-    )
-    .with_inserted_attribute(Mesh::ATTRIBUTE_POSITION, positions)
-    .with_inserted_attribute(Mesh::ATTRIBUTE_COLOR, colors)
-    .with_computed_normals()
 }
 
 fn spawn_mountains(
@@ -2429,36 +2322,25 @@ mod tests {
             Some(VertexAttributeValues::Float32x4(values)) => values.clone(),
             other => panic!("unexpected ground color attribute: {other:?}"),
         };
-        assert_eq!(colors(&first), colors(&second));
-        let Some(VertexAttributeValues::Float32x3(positions)) =
-            first.attribute(Mesh::ATTRIBUTE_POSITION)
-        else {
-            panic!("ground needs positions");
-        };
-        let mut area = 0.0_f64;
-        for triangle in positions.as_chunks::<3>().0 {
-            let [a, b, c] =
-                [triangle[0], triangle[1], triangle[2]].map(bevy::prelude::Vec3::from_array);
-            assert!((a.y + 0.05).abs() < 1e-6);
-            let normal = (b - a).cross(c - a);
-            assert!(
-                normal.y > 0.0,
-                "all patches face upward without folded triangles"
-            );
-            area += f64::from(normal.y) / 2.0;
+        for (a, b) in first.iter().zip(&second) {
+            assert_eq!(colors(a), colors(b));
+            let Some(VertexAttributeValues::Float32x3(positions)) =
+                a.attribute(Mesh::ATTRIBUTE_POSITION)
+            else {
+                panic!("ground needs positions");
+            };
+            for triangle in positions.as_chunks::<3>().0 {
+                let [a, b, c] = triangle.map(bevy::prelude::Vec3::from_array);
+                assert!((a.y + 0.05).abs() < 1e-6);
+                assert!((b - a).cross(c - a).y > 0.0, "ground triangles face upward");
+            }
         }
-        let side = 17.0_f64 * 12.0 + 40_000.0;
         assert!(
-            (area / (side * side) - 1.0).abs() < 1e-6,
-            "patch triangles tile the ground without gaps or overlapping layers"
-        );
-        let values = colors(&first);
-        assert!(values.iter().any(|color| {
-            color
+            colors(&first[0])[0]
                 .iter()
-                .zip(values[0])
+                .zip(colors(&first[2])[0])
                 .any(|(a, b)| (a - b).abs() > 1e-6)
-        }));
+        );
     }
 
     #[test]

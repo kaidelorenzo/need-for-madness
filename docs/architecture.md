@@ -463,6 +463,15 @@ faces by area/source order. This lets a joining road cover paint on the road
 underneath; globally promoting every small polygon exposes both branches'
 join lines. Checkpoint and ground-shadow overlays remain above the roads.
 
+Decorative ground uses Java-style scattered, smoothed octagons at a 12 m
+placement density. Centers jitter independently and outlines overlap adjacent
+cells; there are no visible cell borders or radial color gradients. Base ground,
+expanded shoulders and inner patches form three static mesh batches, ordered
+with negative depth biases below road artwork. All vertices retain the same
+height. Same-layer patches share their color to avoid coplanar shading flicker;
+Java's optional 0–3% per-patch brightness variation is omitted. Placement uses a
+local seeded generator and never consumes simulation randomness.
+
 The overlap pass places larger supporting surfaces before smaller details and
 uses authored polygon/object order to break ties. Ground artwork on objects
 declared by `chk(...)`, and explicit `gshadow` footprints, form the final overlay

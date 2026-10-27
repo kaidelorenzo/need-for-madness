@@ -14,7 +14,7 @@ use nfm_sim::{model::LightChannel, race::Track};
 pub(crate) struct TrackGeometry {
     meshes: Vec<Mesh>,
     objects: Vec<ObjectGeometry>,
-    ground: Mesh,
+    ground: [Mesh; 3],
 }
 
 struct ObjectGeometry {
@@ -179,15 +179,19 @@ fn spawn_batches(
 fn spawn_ground(
     commands: &mut ChildSpawnerCommands,
     meshes: &mut Assets<Mesh>,
-    materials: &mut Assets<StandardMaterial>,
-    ground: Mesh,
+    materials: &mut Assets<StageMaterial>,
+    ground: [Mesh; 3],
 ) {
-    commands.spawn((
-        Mesh3d(meshes.add(ground)),
-        MeshMaterial3d(materials.add(ground_material([255; 3]))),
-        // The terrain surrounds the course and is only viewed from above.
-        bevy::light::NotShadowCaster,
-    ));
+    for (layer, mesh) in ground.into_iter().enumerate() {
+        let mut base = ground_material([255; 3]);
+        // All decorative layers stay behind the road's first (zero) layer.
+        base.depth_bias = [-12.0, -8.0, -4.0][layer];
+        commands.spawn((
+            Mesh3d(meshes.add(mesh)),
+            MeshMaterial3d(materials.add(StageMaterial { base, ..default() })),
+            bevy::light::NotShadowCaster,
+        ));
+    }
 }
 
 impl TrackGeometry {
@@ -385,7 +389,7 @@ impl TrackGeometry {
             batches,
             overview_root,
         );
-        spawn_ground(commands, meshes, materials, ground);
+        spawn_ground(commands, meshes, stage_materials, ground);
     }
 }
 
