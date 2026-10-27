@@ -44,10 +44,7 @@ impl Profile {
                     slow_distance: 1200,
                     steering_deadzone: 3,
                     policies: vec![
-                        DrivingPolicy::Obstacles(Obstacles {
-                            contact_only: true,
-                            ..Obstacles::default()
-                        }),
+                        DrivingPolicy::Obstacles(Obstacles::default()),
                         DrivingPolicy::Traffic(Traffic {
                             horizon_ms: 1000,
                             ..Traffic::default()

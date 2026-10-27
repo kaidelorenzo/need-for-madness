@@ -16,6 +16,8 @@ mod combat;
 pub mod config;
 mod driving;
 mod navigation;
+#[cfg(test)]
+mod obstacle_tests;
 pub mod perception;
 mod planning;
 mod prediction;

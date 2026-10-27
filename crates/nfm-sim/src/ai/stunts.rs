@@ -2,6 +2,7 @@
 //! Shared terrain forecasts inform timing; ordinary trick inputs provide airborne navigation.
 mod attitude;
 mod navigation;
+mod obstacles;
 use super::{
     Context, DriveGoal,
     config::{Maneuver, Stunts},
@@ -41,13 +42,19 @@ impl StuntMemory {
         if ctx.grounded() {
             return None;
         }
+        let forecast = ctx.geometry().landing(ctx.me);
+        // Obstacle clearance takes priority over starting a scoring maneuver.
+        // Balanced pitch inputs preserve the fixed-pose forecast; tilted/spinning
+        // cars continue through the existing attitude/landing controller.
+        if let Some(control) = self.avoid_wall(ctx, config, forecast) {
+            return Some(control);
+        }
         let point_intercept =
             goal.is_some_and(|goal| matches!(goal.kind, super::GoalKind::Repair(_)));
         let height = clearance(ctx);
         if height < 150.0 && self.maneuver.is_none() && stable_flight(ctx, 5.0, 0.5) {
             return None;
         }
-        let forecast = ctx.geometry().landing(ctx.me);
         let airtime_ms = remaining_time(ctx, forecast, height);
         let navigation =
             forecast.and_then(|landing| navigation::maneuver(ctx, config, goal, landing));
@@ -132,6 +139,24 @@ impl StuntMemory {
             forecast.map_or([0., 1., 0.], |landing| landing.surface.normal),
         );
         Some(navigation::assist(ctx, config, goal, forecast, control))
+    }
+
+    fn avoid_wall(
+        &mut self,
+        ctx: &Context<'_>,
+        config: &Stunts,
+        forecast: Option<super::perception::Landing>,
+    ) -> Option<Input> {
+        if !stable_flight(ctx, 15.0, 0.5) {
+            return None;
+        }
+        let control = obstacles::control(ctx, config, forecast?)?;
+        self.maneuver = None;
+        self.remaining = 0;
+        self.attempted = true;
+        self.landing = true;
+        self.landing_pose = None;
+        Some(control)
     }
 
     pub fn digest(&self, d: &mut Digest) {

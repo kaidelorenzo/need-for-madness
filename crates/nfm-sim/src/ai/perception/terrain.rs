@@ -1,7 +1,9 @@
 //! Read-only support geometry for AI estimates; never resolves or modifies collisions.
 use crate::race::{LEGACY_UPDATES_PER_SECOND, Track};
 use std::collections::BTreeMap;
+mod jumps;
 mod path;
+pub use jumps::RampJump;
 pub(super) use path::detour;
 const CELL: f32 = 2_000.0;
 #[derive(Clone, Copy, Debug, PartialEq, Eq)]
@@ -124,15 +126,12 @@ impl TerrainIndex {
     ) -> Option<Landing> {
         // Fixed query resolution, independent of the simulation/render frequency.
         const STEP: f32 = 1.0 / 40.0;
-        let point = |seconds: f32| {
-            let time = seconds * LEGACY_UPDATES_PER_SECOND;
-            let held = seconds.min(hold_seconds) * LEGACY_UPDATES_PER_SECOND;
-            [
-                position[0] + velocity[0] * time + translation[0] * held,
-                position[1] + velocity[1] * time - 3.5 * time * time - wheel_offset
-                    + translation[1] * held,
-                position[2] + velocity[2] * time + translation[2] * held,
-            ]
+        let trajectory =
+            super::flight::Trajectory::new(position, velocity, translation, hold_seconds);
+        let point = |seconds| {
+            let mut point = trajectory.at(seconds);
+            point[1] -= wheel_offset;
+            point
         };
         let mut previous = point(0.0);
         for step in 1..=320 {
@@ -221,32 +220,57 @@ pub struct WallHit {
     pub tracker: usize,
     pub distance: f32,
 }
+/// Match the solver's finite, one-sided cardinal faces before inflating a
+/// safety volume. Degenerate volumes cannot pass Mad.drive's strict AABB test.
+pub(super) fn approaches_wall(
+    wall: &crate::legacy_physics::Tracker,
+    origin: [f64; 3],
+    motion: [f64; 3],
+    margin: f64,
+) -> bool {
+    if wall.radx <= 0 || wall.rady <= 0 || wall.radz <= 0 {
+        return false;
+    }
+    [
+        (wall.xy, 0, wall.x, wall.radx, false),
+        (wall.zy, 2, wall.z, wall.radz, true),
+    ]
+    .into_iter()
+    .any(|(angle, axis, center, radius, flip)| {
+        if angle.abs() != 90 {
+            return false;
+        }
+        let source_sign = if angle < 0 { -1 } else { 1 };
+        let sign = f64::from(if flip { -source_sign } else { source_sign });
+        let boundary = f64::from(center - source_sign * radius) * if flip { -1.0 } else { 1.0 };
+        sign * motion[axis] > 0.0 && sign * (origin[axis] - boundary) <= margin
+    })
+}
 pub(super) fn wall_clearance(
     track: &Track,
     origin: [f32; 3],
     end: [f32; 3],
     margin: f32,
 ) -> Option<WallHit> {
-    let delta = [f64::from(end[0] - origin[0]), f64::from(end[2] - origin[2])];
-    let length = libm::sqrt(delta[0] * delta[0] + delta[1] * delta[1]);
+    let delta =
+        std::array::from_fn::<_, 3, _>(|axis| f64::from(end[axis]) - f64::from(origin[axis]));
+    let length = libm::sqrt(delta[0] * delta[0] + delta[2] * delta[2]);
     track
         .trackers
         .iter()
         .enumerate()
         .filter_map(|(index, wall)| {
-            if wall.xy.abs() != 90 && wall.zy.abs() != 90 {
+            if !approaches_wall(wall, origin.map(f64::from), delta, f64::from(margin)) {
                 return None;
             }
             let center = crate::world::position([wall.x, wall.y, wall.z]);
-            if (origin[1] - center[1] as f32).abs() > wall.rady as f32 + margin {
-                return None;
-            }
             let fraction = hit_fraction(
-                [f64::from(origin[0]), f64::from(origin[2])],
+                origin.map(f64::from),
                 delta,
-                [f64::from(center[0]), f64::from(center[2])],
+                center.map(f64::from),
                 [
                     f64::from(wall.radx) + f64::from(margin),
+                    f64::from(wall.rady) + f64::from(margin),
                     f64::from(wall.radz) + f64::from(margin),
                 ],
             )?;
@@ -262,21 +286,27 @@ pub(super) fn wall_clearance(
         })
 }
 fn hit_fraction(
-    origin: [f64; 2],
-    delta: [f64; 2],
-    center: [f64; 2],
-    extent: [f64; 2],
+    origin: [f64; 3],
+    delta: [f64; 3],
+    center: [f64; 3],
+    extent: [f64; 3],
 ) -> Option<f64> {
-    let relative = [origin[0] - center[0], origin[1] - center[1]];
-    if relative[0].abs() < extent[0] && relative[1].abs() < extent[1] {
+    let relative = std::array::from_fn::<_, 3, _>(|axis| origin[axis] - center[axis]);
+    if relative.iter().zip(extent).all(|(v, e)| v.abs() < e) {
         // An inflated safety volume can contain a car that has not physically
         // collided. Permit movement out through the nearest face; otherwise
         // every ray reports blocked and recovery cannot leave the safety skin.
-        let axis = usize::from(extent[1] - relative[1].abs() < extent[0] - relative[0].abs());
+        let axis = (0..3)
+            .min_by(|&a, &b| {
+                (extent[a] - relative[a].abs())
+                    .total_cmp(&(extent[b] - relative[b].abs()))
+                    .then(a.cmp(&b))
+            })
+            .expect("three axes");
         return (relative[axis] * delta[axis] <= 0.0).then_some(0.0);
     }
     let (mut enter, mut exit) = (0.0_f64, 1.0_f64);
-    for axis in 0..2 {
+    for axis in 0..3 {
         let low = center[axis] - extent[axis] - origin[axis];
         let high = center[axis] + extent[axis] - origin[axis];
         if delta[axis].abs() < 1e-9 {

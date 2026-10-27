@@ -51,27 +51,39 @@ It attempts safe stunts whenever
 power is below the physics maximum of 98. Full power must still be earned by
 landing tricks; it is never granted by the controller. The optional `corners`
 planner remains available for profiles that deliberately brake for turns.
-The advanced presets follow the authored route and activate solid-obstacle
-planning after wall contact (`contact_only = true`). This avoids speculative
-detours around racing boundaries while still escaping actual blockages. Each
-obstacle policy retains a rollback-saved blocked flag until its forward path
-clears. Custom profiles can use predictive avoidance (`contact_only = false`,
-the policy default).
-When a segment is blocked, a bounded visibility graph finds a clear local path
-around inflated collider corners. If adjoining solids obstruct those corners,
-the search includes their corners too, up to eight blockers. Every edge is
-checked against all solid colliders; ramps remain support surfaces and cars
-remain traffic. The last movement pass's wall-contact flag survives stunt
-bookkeeping so the next AI tick can activate contact-based avoidance; movement
-replaces the flag on each tick rather than accumulating old contacts.
-The planner recomputes a stable shortest path as the car moves; it adds no timers
-or mutable waypoint queue. If no clear local path exists, the bounded steering
-probes and distance-based braking remain available. A detour that initially
-points against the car's travel direction retains the same stopping-distance
-limit, allowing a controlled turn back rather than accelerating into the dead end.
-Wall avoidance uses the nearest hit distance and the car's actual braking
-strength when all candidate paths are obstructed, allowing approach through a
-clear corridor rather than stopping as soon as its end enters the lookahead.
+The advanced presets follow the authored route and use predictive solid-obstacle
+planning (`contact_only = false`). They inspect the intended path and current
+momentum before a collision. Profiles can still deliberately choose reactive
+avoidance with `contact_only = true`.
+
+A bounded **directed** visibility graph finds a clear local path around inflated
+collider corners, including adjoining blockers up to eight solids. Wall queries
+respect the authored one-sided face: a ramp's back face does not become an
+obstruction to driving up it. Empty tracker volumes stay empty after safety
+inflation. Sweeps use the height at the crossing, including rising ramp approaches.
+Cars remain traffic, rather than static obstacles.
+
+Each obstacle policy saves one detour waypoint in rollback state, keeping its
+chosen side while the leg remains clear and the original path stays blocked.
+It replans when the leg is blocked, the corner is reached, or the direct route
+clears. Arrival includes one simulation step's travel distance, so a coarse tick
+cannot make a fast car continually turn back toward an overrun corner. There is
+no timed waypoint queue or stage/car-specific detour code. A changed goal with
+a clear direct approach releases the old detour.
+
+A rising ramp on the intended line can take precedence over a ground detour
+when its current-speed launch predicts a clear arc and supported landing beyond
+the wall. The query rejects insufficient range, incompatible entrance height,
+blocked ramp approaches and obstructed arcs. It does not grant an extra jump,
+acceleration, power or checkpoint progress. This remains a geometric estimate,
+not a full contact simulation of the approach.
+
+When no clear path exists, bounded steering probes and distance-based braking
+remain available. Current momentum toward a wall can also require braking while
+the steering target itself is clear. Limits use the car's ordinary braking
+strength and one tick of reaction; they do not stop at the first distant warning.
+The last movement pass's wall-contact flag is still available for recovery and
+reactive profiles, replaced each tick rather than accumulating stale contacts.
 Traffic planning keeps the racing line through stopped, slower and crossing cars.
 Only cars moving predominantly against the intended direction (within 45 degrees
 of head-on) trigger a dodge, and only when actual relative motion predicts a
@@ -410,6 +422,22 @@ reserving this boost when only the landing margin remains. It is independent of
 power rewards. The source solver lets Left/Right overwrite Up's horizontal
 translation, so rolls do not secretly receive an additive forward boost.
 
+Before a new scoring maneuver, a near-upright, slowly rotating car checks its
+whole predicted flight for wall collisions. If neutral flight is blocked, the
+controller tests balanced Up+Down lift/forward boost over a quarter, half or all
+of the remaining hold budget. The budget comes from `maneuver_ms` and the landing
+margin. Only a candidate with a supported landing forecast and a clear arc is
+accepted. It applies one ordinary input and forecasts again next tick; no
+persistent force or scripted takeoff is added. Cars already tumbling continue
+through attitude recovery instead of trusting a fixed-pose estimate.
+
+Landing, interception and wall-flight queries share one ballistic trajectory
+implementation. Wall checks analytically intersect horizontal crossing intervals
+with the complete vertical parabola, including its apex and input release.
+They cannot miss a thin wall merely because sample endpoints are clear. Future
+car collisions, changing attitude and actual ramp contact remain outside this
+estimate; whole-race reliability still requires playtesting.
+
 ### Driving
 
 `drive` synthesizes one ordinary input after planning. It steers toward the
@@ -424,7 +452,7 @@ Nearby repair rings and sharply misaligned targets use corner speed.
 | --- | --- |
 | `corners` | `braking` 4, `preview_angle` 25°. Looks beyond the immediate route target and computes a braking envelope before bends; `slow_distance` reserves approach room. The braking value is an estimate, not a change to the car's brakes. |
 | `traffic` | `horizon_ms` 750 (1–3000), `clearance` 240, `pass_offset` 600. Predicts closest approach from actual relative motion for oncoming cars only, chooses the nearest conflict and creates a bounded steering dodge without reducing speed. Centered encounters choose the driver’s own right. |
-| `obstacles` | `contact_only` false (true in advanced presets); `horizon_ms` 1000 (1–3000), `clearance` 180, `avoidance_angle` 35°. Sweeps a footprint-expanded segment against vertical track collision volumes. A bounded visibility graph finds a local detour around the first blocking solid and adjoining blockers. If unavailable, tries turns of the configured angle and twice that angle (capped at 80°); stops when neither side is locally clear. Allows escape from an inflated safety skin. Ramps are not treated as walls. |
+| `obstacles` | `contact_only` false, including advanced presets; `horizon_ms` 1000 (1–3000), `clearance` 180, `avoidance_angle` 35°. Sweeps a footprint-expanded segment against finite one-sided walls. A directed visibility graph commits to a local detour, or retains a viable ramp launch. If unavailable, tries turns of the configured angle and twice that angle (capped at 80°); stops when neither side is locally clear. Allows escape from an inflated safety skin. Ramps are not treated as walls. |
 | `stability` | `countersteer` 35% (0–100), `handbrake_turns` true (false in the advanced racer), `handbrake_angle` 75°, `handbrake_min_speed` 80. Optional sideways-velocity compensation and handbrake turns. Place before obstacles to check the corrected path. |
 
 ## Ownership and extension
@@ -649,3 +677,37 @@ sharp turns or low power can invalidate that estimate. Repair detours do not
 plan a global path. Landing estimates do not sample future terrain. Better racing
 lines, learned track-specific speed profiles, pack tactics and terrain-aware
 landing prediction can build on these boundaries after representative playtests.
+
+
+## Proactive obstacle qualification
+
+```sh
+cargo test -p nfm-sim obstacle_tests
+cargo test -p nfm-sim --all-features perception
+cargo test -p nfm-sim --all-features default_racer_routes_around
+cargo test -p nfm-content --test loading nimi_clears
+cargo test -p nfm-content --test loading report_stretch_obstacle_navigation -- --ignored --nocapture
+```
+
+The headless scenarios use ordinary race ticks and inputs. Racers and aggressors
+steer around a tall wall before contact, with exact detour-memory replay in both
+physics modes. Natural ramp jumps and balanced airborne lift clear real walls at
+20, 21, 59, 120, 144 and 240 Hz. The lift scenario isolates obstacle decisions
+from route-progress rewards, checks a subsequent upright landing, and compares
+every GGRS snapshot. Query tests reject tall walls, low-speed/incorrect-level
+launches and an overhead obstruction on the approach. Geometry tests cover thin
+walls, apex collisions, release timing, directed front/back visibility, changing
+height and degenerate trackers.
+
+The full Stretch Nimi scenario passes at 21/120 Hz in both physics modes. The old
+default-racer test required a collision before avoidance; it now requires passing
+without contact, retaining its solid-clearance and replay assertions. The corridor
+fixture's left wall was also oriented toward the interior, matching its intended
+closed-corridor geometry under one-sided queries.
+
+The broad run has 166 passing, 23 failing and 32 ignored simulation-library tests.
+Content retains three baseline landing, two race/AI and one baseline continuity
+failure. Existing experimental landing/ramp/recovery and Java source checks pass;
+this work changes AI decisions and estimates, not the physics rules. Race-content
+fingerprint v34 and wire protocol 80 prevent mixing the changed decisions with
+older builds. No new dependencies or AI-specific physics bonuses are introduced.

@@ -26,9 +26,14 @@ impl DrivingMemory {
         for memory in &self.0 {
             match memory {
                 planning::PolicyMemory::Stateless => d.byte(0),
-                planning::PolicyMemory::Obstacles { blocked } => {
+                planning::PolicyMemory::Obstacles { blocked, waypoint } => {
                     d.byte(1);
                     d.flag(*blocked);
+                    d.flag(waypoint.is_some());
+                    if let Some(point) = waypoint {
+                        d.i32(point[0]);
+                        d.i32(point[1]);
+                    }
                 }
             }
         }
@@ -320,7 +325,7 @@ mod tests {
                     radx: 100,
                     rady: 1000,
                     radz: 10_000,
-                    xy: 90,
+                    xy: -90,
                     zy: 0,
                     skid: 0,
                     damage: 3,

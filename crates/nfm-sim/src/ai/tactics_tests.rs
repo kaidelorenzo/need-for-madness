@@ -505,8 +505,8 @@ fn default_racer_routes_around_a_solid_blocker_and_replays() {
             let state = sim.snapshot();
             assert_eq!(state, replay.snapshot());
             let car = &state.cars[1];
-            // Contact-based avoidance may touch the near face first. It must
-            // exit past the far face around a side, rather than through the wall.
+            // Proactive avoidance must pass around the far face, not through
+            // the solid collider or by waiting for a collision first.
             if (6300.0..6800.0).contains(&car.body.z) {
                 assert!(
                     car.body.x.abs() > 600.0,
@@ -527,8 +527,8 @@ fn default_racer_routes_around_a_solid_blocker_and_replays() {
             sim.snapshot().cars[1].body.z
         );
         assert!(
-            sensed_contact,
-            "contact-based avoidance must actually sense the collision"
+            !sensed_contact,
+            "proactive avoidance should clear this blocker without contact"
         );
         assert!(replay.state.rollbacks > 0);
     }

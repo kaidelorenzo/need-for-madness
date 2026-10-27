@@ -1,8 +1,10 @@
 //! Direct chassis translation in Mad.drive, in source branch order. This local
 //! estimate assumes a fixed pose; angular evolution remains solver-owned.
 //! <https://github.com/catb0t/need-for-madness-source/blob/f0874f99c6630085da1d57a51874f68a712a8908/Mad.java#L409>
+mod path;
 use super::Observation;
 use crate::input::Input;
+pub(super) use path::Trajectory;
 
 /// Closest predicted body-center approach to a point in canonical coordinates.
 /// This is a short fixed-pose ballistic estimate, not a collision-free path.
@@ -29,18 +31,8 @@ pub(super) fn approach(
     }
     let horizon = horizon_seconds.min(8.0);
     let shift = translation(car, input);
-    let point = |seconds: f32| {
-        let updates = seconds * crate::race::LEGACY_UPDATES_PER_SECOND;
-        let held = seconds.min(hold_seconds.max(0.0)) * crate::race::LEGACY_UPDATES_PER_SECOND;
-        std::array::from_fn(|axis| {
-            car.position[axis] + car.velocity[axis] * updates + shift[axis] * held
-                - if axis == 1 {
-                    3.5 * updates * updates
-                } else {
-                    0.0
-                }
-        })
-    };
+    let trajectory = Trajectory::new(car.position, car.velocity, shift, hold_seconds);
+    let point = |seconds| trajectory.at(seconds);
     let mut best = (0.0, f32::INFINITY);
     let (mut start, mut end, mut samples) = (0.0, horizon, 32);
     // Search both sides of the ballistic arc, then refine the best interval.

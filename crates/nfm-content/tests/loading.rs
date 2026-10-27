@@ -659,29 +659,9 @@ fn experimental_nimi_clears_the_stretch_wall_and_its_adjoining_rails() {
 }
 
 fn check_nimi_stretch_wall(experimental: bool) {
-    use nfm_sim::{ai::config::Profile, definition::RaceDefinition, input::Input};
+    use nfm_sim::input::Input;
     for hz in [21, 120] {
-        let original = RaceOptions {
-            stage: "16".into(),
-            cars: vec!["2000tornados".into(), "nimi".into()],
-            bots: 1,
-            ai: vec![Profile::advanced_racer()],
-            tick_hz: hz,
-            ..Default::default()
-        }
-        .load(PlayerCount::new(1).unwrap())
-        .unwrap();
-        let mut track = original.track().clone();
-        track.grid[0].x = 100_000; // Isolate navigation from a parked human.
-        let definition = RaceDefinition::new(track, original.cars().to_vec(), 0)
-            .unwrap()
-            .with_bots(1)
-            .unwrap()
-            .with_ai_profiles(&[Profile::advanced_racer()])
-            .unwrap()
-            .with_tick_hz(hz)
-            .unwrap()
-            .with_experimental_scaling(experimental);
+        let definition = stretch_wall_race(hz, experimental);
         let mut simulation = Simulation::from_definition(&definition);
         let mut passed = false;
         for _ in 0..hz * 90 {
@@ -698,5 +678,57 @@ fn check_nimi_stretch_wall(experimental: bool) {
             "{hz} Hz Nimi stuck before the wall exit: x={} z={} speed={}",
             car.body.x, car.body.z, car.physics.speed
         );
+    }
+}
+
+fn stretch_wall_race(hz: u32, experimental: bool) -> nfm_sim::definition::RaceDefinition {
+    use nfm_sim::{ai::config::Profile, definition::RaceDefinition};
+    let original = RaceOptions {
+        stage: "16".into(),
+        cars: vec!["2000tornados".into(), "nimi".into()],
+        bots: 1,
+        ai: vec![Profile::advanced_racer()],
+        tick_hz: hz,
+        ..Default::default()
+    }
+    .load(PlayerCount::new(1).unwrap())
+    .unwrap();
+    let mut track = original.track().clone();
+    track.grid[0].x = 100_000; // Isolate navigation from a parked human.
+    RaceDefinition::new(track, original.cars().to_vec(), 0)
+        .unwrap()
+        .with_bots(1)
+        .unwrap()
+        .with_ai_profiles(&[Profile::advanced_racer()])
+        .unwrap()
+        .with_tick_hz(hz)
+        .unwrap()
+        .with_experimental_scaling(experimental)
+}
+
+#[test]
+#[ignore = "bounded full-track obstacle planning trace"]
+fn report_stretch_obstacle_navigation() {
+    for hz in [21, 120] {
+        let definition = stretch_wall_race(hz, true);
+        let mut sim = Simulation::from_definition(&definition);
+        for tick in 0..hz * 90 {
+            sim.step([nfm_sim::input::Input::NEUTRAL]);
+            if tick % (hz * 5) == 0 || tick == hz * 90 - 1 {
+                let snapshot = sim.snapshot();
+                let car = &snapshot.cars[1];
+                println!(
+                    "STRETCH hz={hz} tick={tick} x={:.1} z={:.1} y={:.1} yaw={:.1} speed={:.1} checkpoint={} wall={} ai={:?}",
+                    car.body.x,
+                    car.body.z,
+                    car.body.y,
+                    car.body.xz,
+                    car.physics.speed,
+                    car.progress.next_checkpoint,
+                    sim.ai_observations()[1].contact.wall,
+                    car.ai
+                );
+            }
+        }
     }
 }

@@ -11,7 +11,7 @@ use crate::{
 use bevy_ecs::prelude::*;
 pub use flight::FlightApproach;
 pub use route::{RoadAhead, RoutePosition};
-pub use terrain::{Landing, Surface, SurfaceKind, WallHit};
+pub use terrain::{Landing, RampJump, Surface, SurfaceKind, WallHit};
 
 // These independent solver facts can coexist; an exclusive enum would lose information.
 #[allow(clippy::struct_excessive_bools)]
@@ -153,7 +153,8 @@ impl TrackView<'_> {
         self.surface_below([foot[0], foot[1], foot[2]])
             .map(|s| (foot[1] - s.position[1]).max(0.0))
     }
-    /// Swept horizontal clearance against walls; ramps remain support surfaces.
+    /// Swept segment clearance against finite walls, including changing height;
+    /// distance is horizontal. Ramps remain support surfaces.
     #[must_use]
     pub fn wall_clearance(self, origin: [f32; 3], end: [f32; 3], radius: f32) -> Option<WallHit> {
         terrain::wall_clearance(self.track, origin, end, radius)
@@ -163,6 +164,52 @@ impl TrackView<'_> {
     #[must_use]
     pub fn wall_detour(self, origin: [f32; 3], end: [f32; 3], margin: f32) -> Option<[f32; 3]> {
         terrain::detour(self.track, origin, end, margin)
+    }
+    /// Check the entire fixed-pose ballistic arc against finite wall volumes,
+    /// including input release and the apex. Unknown/invalid horizons are unsafe.
+    #[must_use]
+    pub fn flight_is_clear(
+        self,
+        car: &Observation,
+        input: Input,
+        hold_seconds: f32,
+        horizon_seconds: f32,
+        margin: f32,
+    ) -> bool {
+        hold_seconds.is_finite()
+            && horizon_seconds.is_finite()
+            && margin.is_finite()
+            && (0.0..=8.0).contains(&hold_seconds)
+            && horizon_seconds > 0.0
+            && horizon_seconds <= 8.0
+            && car
+                .position
+                .iter()
+                .chain(&car.velocity)
+                .all(|v| v.is_finite())
+            && margin >= 0.0
+            && flight::Trajectory::new(
+                car.position,
+                car.velocity,
+                flight::translation(car, input),
+                hold_seconds,
+            )
+            .is_clear(self.track, horizon_seconds, margin)
+    }
+    /// A rising ramp on this approach whose same-speed ballistic launch clears
+    /// the blocking wall and reaches a supported landing beyond it. An estimate,
+    /// not permission to jump from flat ground or skip required checkpoints.
+    #[must_use]
+    pub fn ramp_jump(
+        self,
+        car: &Observation,
+        target: [f32; 3],
+        wall: WallHit,
+        margin: f32,
+    ) -> Option<RampJump> {
+        self.index
+            .terrain
+            .ramp_jump(self.track, car, target, wall, margin)
     }
     /// Ballistic forecast with current horizontal velocity, no future inputs or car collisions.
     #[must_use]

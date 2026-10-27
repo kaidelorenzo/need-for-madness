@@ -906,6 +906,11 @@ and release builds when checking cross-platform behavior.
 
 ## Development
 
+Advanced AI profiles proactively route around walls and keep viable ramp jumps.
+Near-upright airborne cars can use balanced lift/boost to clear an obstruction.
+These are ordinary player inputs, with no physics bonuses; see the
+[AI composition and qualification](docs/ai.md#proactive-obstacle-qualification).
+
 For physics work, use the [physics testing and playtesting workflow](docs/physics-testing.md).
 `just physics-check` runs regressions, checked-in source fixtures, and per-tick
 motion alarms for position jumps and sudden flips. The [current baseline audit](docs/physics-audit.md)

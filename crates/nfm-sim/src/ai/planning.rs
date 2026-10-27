@@ -12,12 +12,18 @@ use super::{
 #[derive(Clone, Debug, PartialEq, Eq)]
 pub(super) enum PolicyMemory {
     Stateless,
-    Obstacles { blocked: bool },
+    Obstacles {
+        blocked: bool,
+        waypoint: Option<[i32; 2]>,
+    },
 }
 impl PolicyMemory {
     pub fn new(policy: &DrivingPolicy) -> Self {
         match policy {
-            DrivingPolicy::Obstacles(_) => Self::Obstacles { blocked: false },
+            DrivingPolicy::Obstacles(_) => Self::Obstacles {
+                blocked: false,
+                waypoint: None,
+            },
             _ => Self::Stateless,
         }
     }
@@ -64,10 +70,10 @@ pub(super) fn apply(
         DrivingPolicy::Corners(config) => corners::apply(ctx, driving, goal, config, plan),
         DrivingPolicy::Traffic(config) => traffic::apply(ctx, goal, config, plan),
         DrivingPolicy::Obstacles(config) => {
-            let PolicyMemory::Obstacles { blocked } = memory else {
+            let PolicyMemory::Obstacles { blocked, waypoint } = memory else {
                 unreachable!("validated policy layout");
             };
-            obstacles::apply(ctx, config, blocked, plan);
+            obstacles::apply(ctx, config, blocked, waypoint, plan);
         }
         DrivingPolicy::Stability(config) => stability::apply(ctx, config, plan),
     }

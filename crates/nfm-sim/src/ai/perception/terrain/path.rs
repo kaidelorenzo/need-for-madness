@@ -1,5 +1,6 @@
 //! A bounded visibility graph around blocking solid colliders.
 //! Discover adjoining blockers from failed visibility edges, without route timers.
+//! Edges are directed: the source walls have different front/back behavior.
 use super::{Track, wall_clearance};
 
 const MAX_BLOCKERS: usize = 8;
@@ -27,7 +28,10 @@ pub(in crate::ai::perception) fn detour(
         let mut edges = vec![vec![f32::INFINITY; points.len()]; points.len()];
         let mut discovered = Vec::new();
         for a in 0..points.len() {
-            for b in a + 1..points.len() {
+            for b in 0..points.len() {
+                if a == b {
+                    continue;
+                }
                 if let Some(hit) = wall_clearance(track, points[a], points[b], margin) {
                     if !blockers.contains(&hit.tracker) && !discovered.contains(&hit.tracker) {
                         discovered.push(hit.tracker);
@@ -37,7 +41,6 @@ pub(in crate::ai::perception) fn detour(
                     let dz = points[a][2] - points[b][2];
                     let cost = libm::sqrtf(dx * dx + dz * dz);
                     edges[a][b] = cost;
-                    edges[b][a] = cost;
                 }
             }
         }

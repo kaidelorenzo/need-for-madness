@@ -222,8 +222,8 @@ recording ends at `11607370957086350854`. These are Rust regression baselines,
 not original Java measurements. Refresh them only after reviewing an intentional
 solver or state-encoding change.
 
-Race-content fingerprint v33 includes the current experimental rules. Wire
-protocol 79 rejects previous builds. Existing Java movement, RNG, damage,
+Race-content fingerprint v34 includes the current experimental rules and AI
+planning decisions. Wire protocol 80 rejects previous builds. Existing Java movement, RNG, damage,
 collision, statistics and format fixtures remain unchanged; 244 complete
 source wall-movement updates were added for independent qualification.
 

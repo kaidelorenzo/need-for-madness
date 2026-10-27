@@ -2,11 +2,18 @@
 //! Ramps remain navigation surfaces; this planner does not classify them as walls.
 use super::{Context, Plan, aim, direction};
 use crate::{ai::config::Obstacles, race::LEGACY_UPDATES_PER_SECOND};
-pub(super) fn apply(ctx: &Context<'_>, config: &Obstacles, blocked: &mut bool, plan: &mut Plan) {
+pub(super) fn apply(
+    ctx: &Context<'_>,
+    config: &Obstacles,
+    blocked: &mut bool,
+    waypoint: &mut Option<[i32; 2]>,
+    plan: &mut Plan,
+) {
     *blocked |= ctx.me.contact.wall;
     if config.contact_only && !*blocked {
         return;
     }
+    let margin = f64::from(config.clearance) + f64::from(ctx.me.radius);
     let (forward, distance) = direction(ctx.me.position, plan.target);
     let probe = (f64::from(ctx.me.speed.abs())
         * f64::from(LEGACY_UPDATES_PER_SECOND)
@@ -14,43 +21,123 @@ pub(super) fn apply(ctx: &Context<'_>, config: &Obstacles, blocked: &mut bool, p
         / 1000.0
         + 300.0)
         .min(distance);
-    let margin = f64::from(config.clearance) + f64::from(ctx.me.radius);
-    let clearance = |direction: [f64; 2]| {
-        let end = [
-            ctx.me.position[0] + (direction[0] * probe) as f32,
+    let endpoint = |toward: [f64; 2]| {
+        [
+            ctx.me.position[0] + (toward[0] * probe) as f32,
             ctx.me.position[1],
-            ctx.me.position[2] + (direction[1] * probe) as f32,
-        ];
-        ctx.geometry()
-            .wall_clearance(ctx.me.position, end, margin as f32)
+            ctx.me.position[2] + (toward[1] * probe) as f32,
+        ]
+    };
+    let view = ctx.geometry();
+    let hit = view.wall_clearance(ctx.me.position, endpoint(forward), margin as f32);
+    let clearance = |toward: [f64; 2]| {
+        view.wall_clearance(ctx.me.position, endpoint(toward), margin as f32)
             .map_or(probe, |hit| f64::from(hit.distance))
     };
-    let forward_clearance = clearance(forward);
-    if forward_clearance >= probe {
-        *blocked = false;
-        return;
-    }
+    let forward_clearance = hit.map_or(probe, |hit| f64::from(hit.distance));
     let end = [
         plan.target[0] as f32,
         ctx.me.position[1],
         plan.target[1] as f32,
     ];
-    if let Some(waypoint) = ctx
-        .geometry()
-        .wall_detour(ctx.me.position, end, margin as f32)
+    if let Some(wall) = hit
+        && super::heading_error(ctx.me.pose, plan.target).unsigned_abs()
+            <= u32::from(config.avoidance_angle)
+        && view.ramp_jump(ctx.me, end, wall, margin as f32).is_some()
     {
-        plan.target = [waypoint[0] as i32, waypoint[2] as i32];
-        let (toward, _) = direction(ctx.me.position, plan.target);
-        let along =
-            toward[0] * f64::from(ctx.me.velocity[0]) + toward[1] * f64::from(ctx.me.velocity[2]);
-        // Escaping a closed corridor can require turning back. Brake before
-        // that reversal, rather than accelerating toward the wall while trying
-        // to steer to a waypoint behind the car.
-        if along < 0.0 {
-            limit_for_clearance(ctx, plan, forward_clearance);
+        *waypoint = None;
+        *blocked = false;
+        return;
+    }
+    // Check actual momentum as well as the requested line: a sideways skid can
+    // hit a wall even when the steering target itself has a clear corridor.
+    let seconds = f32::from(config.horizon_ms) / 1000.0;
+    let moving = [
+        ctx.me.position[0] + ctx.me.velocity[0] * LEGACY_UPDATES_PER_SECOND * seconds,
+        ctx.me.position[1],
+        ctx.me.position[2] + ctx.me.velocity[2] * LEGACY_UPDATES_PER_SECOND * seconds,
+    ];
+    let momentum = view.wall_clearance(ctx.me.position, moving, margin as f32);
+    if follow_waypoint(ctx, end, margin as f32, waypoint, plan) {
+        if let Some(hit) = momentum {
+            limit_for_clearance(ctx, plan, f64::from(hit.distance));
         }
         return;
     }
+    if forward_clearance >= probe {
+        *blocked = false;
+        if let Some(hit) = momentum {
+            limit_for_clearance(ctx, plan, f64::from(hit.distance));
+        }
+        return;
+    }
+    if let Some(detour) = view.wall_detour(ctx.me.position, end, margin as f32) {
+        plan.target = [detour[0] as i32, detour[2] as i32];
+        *waypoint = Some(plan.target);
+        let (toward, _) = direction(ctx.me.position, plan.target);
+        let along =
+            toward[0] * f64::from(ctx.me.velocity[0]) + toward[1] * f64::from(ctx.me.velocity[2]);
+        if along < 0.0 {
+            limit_for_clearance(ctx, plan, forward_clearance);
+        } else if let Some(hit) = momentum {
+            limit_for_clearance(ctx, plan, f64::from(hit.distance));
+        }
+        return;
+    }
+    sample_directions(
+        ctx,
+        config,
+        plan,
+        forward,
+        forward_clearance,
+        probe,
+        clearance,
+    );
+}
+
+fn follow_waypoint(
+    ctx: &Context<'_>,
+    end: [f32; 3],
+    margin: f32,
+    waypoint: &mut Option<[i32; 2]>,
+    plan: &mut Plan,
+) -> bool {
+    let view = ctx.geometry();
+    if let Some(point) = *waypoint {
+        let (_, remaining) = direction(ctx.me.position, point);
+        let travel = libm::sqrt(
+            f64::from(ctx.me.velocity[0]).powi(2) + f64::from(ctx.me.velocity[2]).powi(2),
+        ) * f64::from(LEGACY_UPDATES_PER_SECOND)
+            / f64::from(ctx.hz);
+        // A coarse tick can cross a waypoint between observations. Capture
+        // within one movement step instead of turning back to an overrun corner.
+        if remaining > f64::from(ctx.me.radius).max(travel)
+            && view.wall_clearance(ctx.me.position, end, margin).is_some()
+            && view
+                .wall_clearance(
+                    ctx.me.position,
+                    [point[0] as f32, ctx.me.position[1], point[1] as f32],
+                    margin,
+                )
+                .is_none()
+        {
+            plan.target = point;
+            return true;
+        }
+        *waypoint = None;
+    }
+    false
+}
+
+fn sample_directions(
+    ctx: &Context<'_>,
+    config: &Obstacles,
+    plan: &mut Plan,
+    forward: [f64; 2],
+    forward_clearance: f64,
+    probe: f64,
+    clearance: impl Fn([f64; 2]) -> f64,
+) {
     let angle = f64::from(config.avoidance_angle).to_radians();
     let preferred = if ctx.me.id.0.is_multiple_of(2) {
         -1.0

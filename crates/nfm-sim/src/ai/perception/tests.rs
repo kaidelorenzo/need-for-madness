@@ -224,3 +224,81 @@ fn wall_queries_share_the_driver_clearance_model_and_ignore_other_levels() {
             .is_none()
     );
 }
+
+#[test]
+fn swept_wall_queries_use_the_height_at_the_crossing() {
+    let mut track = track();
+    track.trackers.push(crate::legacy_physics::Tracker {
+        x: 0,
+        y: 0,
+        z: 4000,
+        radx: 1000,
+        rady: 1000,
+        radz: 100,
+        xy: 0,
+        zy: 90,
+        skid: 0,
+        damage: 1,
+        notwall: false,
+    });
+    let index = TrackIndex::new(&track);
+    let view = index.view(&track);
+    assert!(
+        view.wall_clearance([0., 3000., 0.], [0., 0., -5000.], 100.)
+            .is_some()
+    );
+    assert!(
+        view.wall_clearance([0., 0., 0.], [0., 3000., -5000.], 100.)
+            .is_none()
+    );
+}
+
+#[test]
+fn wall_visibility_is_directed_and_empty_trackers_do_not_become_obstacles() {
+    for z_axis in [false, true] {
+        for sign in [-1, 1] {
+            let barrier = crate::legacy_physics::Tracker {
+                x: if z_axis { 0 } else { sign * 600 },
+                y: -5000,
+                z: if z_axis { sign * 600 } else { 0 },
+                radx: if z_axis { 1000 } else { 600 },
+                rady: 7100,
+                radz: if z_axis { 600 } else { 1000 },
+                xy: if z_axis { 0 } else { sign * 90 },
+                zy: if z_axis { sign * 90 } else { 0 },
+                skid: 0,
+                damage: 1,
+                notwall: false,
+            };
+            let mut track = track();
+            track.trackers = vec![barrier];
+            let axis = if z_axis { 2 } else { 0 };
+            let inward = if z_axis { -sign as f32 } else { sign as f32 };
+            let mut front = [0.0; 3];
+            front[axis] = -inward * 1000.0;
+            let mut back = [0.0; 3];
+            back[axis] = inward * 1000.0;
+            let index = TrackIndex::new(&track);
+            let view = index.view(&track);
+            assert!(view.wall_clearance(front, back, 100.0).is_some());
+            assert!(view.wall_clearance(back, front, 100.0).is_none());
+            assert!(view.wall_detour(front, back, 100.0).is_some());
+            assert!(view.wall_detour(back, front, 100.0).is_none());
+            for zero_axis in 0..3 {
+                let mut empty = track.clone();
+                match zero_axis {
+                    0 => empty.trackers[0].radx = 0,
+                    1 => empty.trackers[0].rady = 0,
+                    _ => empty.trackers[0].radz = 0,
+                }
+                let index = TrackIndex::new(&empty);
+                assert!(
+                    index
+                        .view(&empty)
+                        .wall_clearance(front, back, 100.0)
+                        .is_none()
+                );
+            }
+        }
+    }
+}
