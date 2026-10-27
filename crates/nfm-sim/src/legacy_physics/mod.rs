@@ -8,6 +8,7 @@ mod movement;
 mod random;
 mod stunts;
 mod trig;
+mod walls;
 pub use adaptation::Integration;
 pub(crate) use adaptation::{ExperimentalScaling, MotionStep, Step};
 pub(crate) use collision::collide;
@@ -97,3 +98,6 @@ impl Body {
 
 #[cfg(test)]
 mod experimental_tests;
+
+#[cfg(all(test, feature = "legacy-oracle"))]
+mod wall_source_tests;

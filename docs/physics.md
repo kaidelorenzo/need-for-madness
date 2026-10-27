@@ -128,9 +128,13 @@ Let `dt = (1100 / 53) / tick_hz`. These are the current classifications:
 | Air-control growth and release bounds | Original pre-update guards | Clamp integrated changes to existing bounds |
 | Down-release eligibility | Java checks Up momentum | Check Down momentum |
 | Speculative flat-ground contact reach | Five source units | Five units multiplied by `dt` |
-| Ground/wall restitution, projection, other thresholds and state transitions | Original event/geometric rule | Same |
+| Cardinal wall geometry | Source velocity-gated, radius-287 exception | Front-side geometric entry, rigid patch/pose projection against finite faces |
+| Cardinal wall drive pressure | Source impact response | Constrain drive-only inward velocity without a new impact |
+| Cardinal wall shared translation | Source per-wheel impulse only | Complete shared mean rebound with the same restitution factor, preserving velocity differences |
+| Restitution coefficients, other thresholds and state transitions | Original event/geometric rule | Same coefficients; explicit source-bug fixes described above |
 
-The right column contains hypotheses, not qualified fixes. In particular,
+The right column includes hypotheses and fixes with limited qualification; see
+the [audit](physics-audit.md) and [wall investigation](wall-contact.md). In particular,
 rough kicks overwrite
 velocity rather than adding force, and scaling contact contributions can weaken
 new collisions and change damage thresholds. These are deliberately isolated
@@ -138,7 +142,7 @@ for measurement and playtesting rather than treated as correct by construction.
 No restitution coefficient is scaled or reduced to hide excessive rotation.
 
 Pure scaling coefficients are identities at an authored update (`dt=1`). The
-experimental air-control bounds/guards and origin reconstruction deliberately
+experimental control, reconstruction, clearance and wall fixes deliberately
 also change that rate: they address source defects. Java boundary fixtures still
 exercise the unchanged baseline. Round-trip geometry and actual free-fall tests
 verify the corrected coordinate transform; constant fractional compression-rate
@@ -218,9 +222,10 @@ recording ends at `11607370957086350854`. These are Rust regression baselines,
 not original Java measurements. Refresh them only after reviewing an intentional
 solver or state-encoding change.
 
-Race-content fingerprint v17 includes the explicit physics rule mode. Wire
-protocol 63 rejects previous builds. The independent Java movement, RNG, damage,
-collision, statistics and format fixtures remain unchanged.
+Race-content fingerprint v33 includes the current experimental rules. Wire
+protocol 79 rejects previous builds. Existing Java movement, RNG, damage,
+collision, statistics and format fixtures remain unchanged; 244 complete
+source wall-movement updates were added for independent qualification.
 
 The movement harness holds power at 98 each tick and isolates movement from
 recording/UI, stunt reward bookkeeping, and damage meshes. Its Java fixtures

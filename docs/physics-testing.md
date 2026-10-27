@@ -249,3 +249,19 @@ The trace records five updates from first contact for a Tornado Shark drop at
 20, 120 and 240 Hz, including actual origin, physical angles, independently
 observed probe heights and stored wheel velocities. Do not interpret a passing
 horizontal-clearance test as qualification of walls, slopes or presentation.
+
+
+For the current [cardinal-wall investigation](wall-contact.md):
+
+```sh
+cargo test -p nfm-sim --all-features wall_motion_and_source_defects
+cargo test -p nfm-sim --all-features wall_contact_tests::experimental_
+cargo test -p nfm-sim --all-features wall_contacts_replay
+cargo test -p nfm-sim --all-features steering_off_a_resting_wall_replays
+cargo test -p nfm-content --test loading experimental_nimi_clears
+```
+
+The Java movement trace proves original defects at its authored update boundary.
+Configured-rate regressions exercise the opt-in fixes independently of known
+baseline failures. The ignored `trace_resting_wall_driver` report prints both
+flag values at 21, 120 and 240 Hz over the same three-second input sequence.

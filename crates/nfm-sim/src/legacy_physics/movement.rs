@@ -397,6 +397,18 @@ impl Mad {
         } else {
             body.geometry.grat
         };
+        let mut wall_step = step.experimental().then(|| {
+            super::walls::WallStep::new(chassis::wheel_points(
+                body.geometry,
+                grat,
+                Orientation {
+                    heading: body.xz,
+                    roll: self.pxy,
+                    pitch: self.pzy,
+                },
+                [body.x, body.y, body.z],
+            ))
+        });
         let (mut n4, mut n5, mut n6) = (0.0, 0.0, 0.0);
         if self.mtouch {
             self.loop_state = 0;
@@ -619,6 +631,9 @@ impl Mad {
         }
         let mut b3 = false;
         let full_support = self.mtouch;
+        if let Some(wall) = &mut wall_step {
+            wall.before_grip(self.scx, self.scz);
+        }
         let heading_change = step.rate_from_change(self.txz - body.xz);
         if full_support {
             // Bounded tyre velocity correction: the correction is a rate,
@@ -821,7 +836,7 @@ impl Mad {
         let mut handled = [false; 4];
         let mut wall_hit = false;
         let mut wall_contact = false;
-        for t in trackers {
+        for (tracker_index, t) in trackers.iter().enumerate() {
             let mut n54 = 0;
             let mut n55 = 0;
             for k in 0..4 {
@@ -863,12 +878,32 @@ impl Mad {
                             self.scy[k] -= (self.scy[k] * n60).abs();
                         }
                     }
-                    if self.wall_collision(t, k, &mut z, body, cd, rng, b3, true) {
+                    if self.wall_collision(
+                        t,
+                        k,
+                        &mut z,
+                        body,
+                        cd,
+                        rng,
+                        b3,
+                        true,
+                        wall_step.as_mut().map(|wall| (tracker_index, wall)),
+                    ) {
                         handled[k] = true;
                         wall_hit = true;
                         wall_contact |= !t.notwall;
                     }
-                    if self.wall_collision(t, k, &mut x, body, cd, rng, b3, false) {
+                    if self.wall_collision(
+                        t,
+                        k,
+                        &mut x,
+                        body,
+                        cd,
+                        rng,
+                        b3,
+                        false,
+                        wall_step.as_mut().map(|wall| (tracker_index, wall)),
+                    ) {
                         handled[k] = true;
                         wall_hit = true;
                         wall_contact |= !t.notwall;
@@ -1062,6 +1097,14 @@ impl Mad {
                 horizontal_support,
             );
         }
+        if let Some(wall) = &wall_step {
+            let support_offset = if self.capsized {
+                cd.flipy + self.squash
+            } else {
+                body.geometry.grat
+            };
+            wall.constrain(body, support_offset, self.pzy, self.pxy, trackers);
+        }
         if self.speed.abs() > 10.0 || !self.mtouch {
             for (physical, visual) in [(self.pxy, &mut body.xy), (self.pzy, &mut body.zy)] {
                 if step.experimental() && !step.is_source_step() {
@@ -1157,8 +1200,8 @@ fn consume_dust(rng: &mut PhysicsRandom, wheel: usize, x: f32, z: f32, tilt: f32
 
 impl Mad {
     #[allow(clippy::too_many_arguments)]
-    // Four cardinal branches extracted without changing their projection order.
-    // Restitution and projection are independent of timestep. Source eligibility and ordered projection remain unchanged.
+    // The baseline retains the four ordered Java branches. The opt-in path
+    // separates one-sided geometry, drive pressure and genuine impact response.
     // https://github.com/catb0t/need-for-madness-source/blob/f0874f99c6630085da1d57a51874f68a712a8908/Mad.java#L988
     fn wall_collision(
         &mut self,
@@ -1170,12 +1213,33 @@ impl Mad {
         rng: &mut PhysicsRandom,
         grounded: bool,
         z_axis: bool,
+        wall_step: Option<(usize, &mut super::walls::WallStep)>,
     ) -> bool {
         let (angle, center, radius, speed) = if z_axis {
             (t.zy, t.z, t.radz, self.scz[k])
         } else {
             (t.xy, t.x, t.radx, self.scx[k])
         };
+        if let Some((index, wall)) = wall_step {
+            if !wall.project(index, t, k, positions, z_axis) {
+                return false;
+            }
+            let sign = if angle < 0 { -1.0 } else { 1.0 };
+            if sign * speed > 0.0 {
+                if sign * wall.incoming(k, z_axis) > 0.0 {
+                    let incoming_mean = sign * mean(if z_axis { self.scz } else { self.scx });
+                    let factor =
+                        self.wall_impact(t, k, body, cd, rng, grounded, z_axis, sign, speed);
+                    let velocities = if z_axis { &mut self.scz } else { &mut self.scx };
+                    super::walls::rebound_translation(velocities, sign, incoming_mean, factor);
+                } else if z_axis {
+                    self.scz[k] = 0.0;
+                } else {
+                    self.scx[k] = 0.0;
+                }
+            }
+            return true;
+        }
         if angle.abs() != 90 {
             return false;
         }
@@ -1203,6 +1267,23 @@ impl Mad {
             }
         }
         positions[k] = boundary;
+        self.wall_impact(t, k, body, cd, rng, grounded, z_axis, sign as f32, speed);
+        true
+    }
+
+    #[allow(clippy::too_many_arguments)]
+    fn wall_impact(
+        &mut self,
+        t: &Tracker,
+        k: usize,
+        body: &mut Body,
+        cd: CarSpec,
+        rng: &mut PhysicsRandom,
+        grounded: bool,
+        z_axis: bool,
+        sign: f32,
+        speed: f32,
+    ) -> f32 {
         let mut n66 = ((cos(self.pxy).abs() + cos(self.pzy).abs()) / 4.0).min(0.3);
         if grounded {
             n66 = 0.0;
@@ -1213,14 +1294,14 @@ impl Mad {
         if t.skid == 5 {
             let _ = rng.random() > rng.random();
         }
-        let force = -(sign as f32) * (speed * n67 * t.damage as f32).abs();
+        let force = -sign * (speed * n67 * t.damage as f32).abs();
         self.reg_horizontal(k, force, body, cd, rng, z_axis);
         if z_axis {
-            self.scz[k] -= sign as f32 * (speed * n67).abs();
+            self.scz[k] -= sign * (speed * n67).abs();
         } else {
-            self.scx[k] -= sign as f32 * (speed * n67).abs();
+            self.scx[k] -= sign * (speed * n67).abs();
         }
         self.skid = 2;
-        true
+        n67
     }
 }

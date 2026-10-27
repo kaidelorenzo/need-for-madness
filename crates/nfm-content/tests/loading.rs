@@ -650,6 +650,15 @@ fn title_index_reads_headers_without_models_or_music_and_respects_overrides() {
 
 #[test]
 fn nimi_clears_the_stretch_wall_and_its_adjoining_rails() {
+    check_nimi_stretch_wall(false);
+}
+
+#[test]
+fn experimental_nimi_clears_the_stretch_wall_and_its_adjoining_rails() {
+    check_nimi_stretch_wall(true);
+}
+
+fn check_nimi_stretch_wall(experimental: bool) {
     use nfm_sim::{ai::config::Profile, definition::RaceDefinition, input::Input};
     for hz in [21, 120] {
         let original = RaceOptions {
@@ -671,7 +680,8 @@ fn nimi_clears_the_stretch_wall_and_its_adjoining_rails() {
             .with_ai_profiles(&[Profile::advanced_racer()])
             .unwrap()
             .with_tick_hz(hz)
-            .unwrap();
+            .unwrap()
+            .with_experimental_scaling(experimental);
         let mut simulation = Simulation::from_definition(&definition);
         let mut passed = false;
         for _ in 0..hz * 90 {

@@ -54,7 +54,7 @@ boundary, not another replacement solver or a promise of closer endpoints.
 ## Source rules retained unchanged
 
 Ground's five-centimetre contact skin (scaled only experimentally); full/partial support eligibility; airborne
-trick/recovery latches; source wall eligibility and ordered projection; speed
+trick/recovery latches; baseline source wall eligibility and ordered projection; speed
 reconciliation on contact; angle-dependent ground/wall restitution; geometric
 thresholds; discrete state transitions; baseline source reconstruction; and full-contact
 orientation resets remain source-shaped. Restitution is not time-scaled.
@@ -342,3 +342,29 @@ checks pass. This establishes horizontal physical-probe clearance for these
 scenarios, not complete slope/wall contact correctness or identical bounce feel
 across rates. Lagging render orientation and mesh bodywork are separate from
 these physical support probes. Wall response remains the next investigation.
+
+
+## Cardinal wall investigation
+
+The [current wall investigation](wall-contact.md) independently executes complete
+Java movement updates and confirms missed geometric constraints, radius-287
+separating impulses/back-side snaps, and the wheel/mean-translation mismatch.
+Its experimental changes separate geometric entry and rigid clearance from
+pressure and impact response. Genuine impacts retain the source restitution
+factor and collision-yaw velocity differences while completing the shared mean
+rebound. Pure drive pressure no longer becomes a new impact at every small tick.
+
+The source test checks all 244 newly added Java updates exactly. Existing source
+fixtures remain unchanged. The focused experimental wall scenarios pass,
+including 504 rotated/translated cases, perpendicular walls, finite wall ends,
+28 fast impacts and GGRS replay with both flag values. Experimental Nimi clears
+the complete Stretch wall-and-rails scenario at 21 and 120 Hz. This does not
+qualify every broad-phase, sloped or overlapping-wall case; see that report's
+limits and playtesting guidance.
+
+The broad run reports 157 passing, 23 failing and 32 ignored simulation-library
+tests. Content still reports three baseline landing, four baseline race/AI and
+one baseline continuity failure; the additional experimental Nimi scenario
+passes separately. The 5,208 experimental landings, 84 ramp approaches and 90
+slow rough-recovery scenarios remain passing. Fresh Java fixture regeneration
+verification, workspace Clippy and protocol checks pass. The flag stays opt-in.

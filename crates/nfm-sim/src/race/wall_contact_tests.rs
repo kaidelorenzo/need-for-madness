@@ -2,7 +2,13 @@
 use super::*;
 use crate::definition::RaceDefinition;
 
-fn separating_wheel_impact(hz: u32, z_axis: bool, sign: i32, radius: i32) -> Simulation {
+fn separating_wheel_impact(
+    hz: u32,
+    z_axis: bool,
+    sign: i32,
+    radius: i32,
+    experimental: bool,
+) -> Simulation {
     let wall = Tracker {
         x: if z_axis { 0 } else { sign * radius },
         y: -5000,
@@ -23,7 +29,8 @@ fn separating_wheel_impact(hz: u32, z_axis: bool, sign: i32, radius: i32) -> Sim
     let definition = RaceDefinition::new(track, vec![CarDefinition::tornado()], 0)
         .unwrap()
         .with_tick_hz(hz)
-        .unwrap();
+        .unwrap()
+        .with_experimental_scaling(experimental);
     let mut simulation = Simulation::from_definition(&definition);
     let entity = simulation.entities[0];
     let direction = sign as f32;
@@ -69,10 +76,19 @@ fn separating_wheel_impact(hz: u32, z_axis: bool, sign: i32, radius: i32) -> Sim
 
 #[test]
 fn separating_wheels_do_not_let_the_chassis_drift_through_a_wall() {
+    check_separating_wheels_do_not_let_the_chassis_drift_through_a_wall(false);
+}
+
+#[test]
+fn experimental_separating_wheels_do_not_let_the_chassis_drift_through_a_wall() {
+    check_separating_wheels_do_not_let_the_chassis_drift_through_a_wall(true);
+}
+
+fn check_separating_wheels_do_not_let_the_chassis_drift_through_a_wall(experimental: bool) {
     for hz in [20, 21, 60, 120, 240] {
         for z_axis in [false, true] {
             for sign in [-1, 1] {
-                let mut simulation = separating_wheel_impact(hz, z_axis, sign, 600);
+                let mut simulation = separating_wheel_impact(hz, z_axis, sign, 600, experimental);
                 let direction = sign as f32;
                 for _ in 0..3 {
                     simulation.step([Input::NEUTRAL]);
@@ -100,11 +116,21 @@ fn separating_wheels_do_not_let_the_chassis_drift_through_a_wall() {
 
 #[test]
 fn resolving_separating_contact_does_not_add_an_impact_impulse() {
+    check_resolving_separating_contact_does_not_add_an_impact_impulse(false);
+}
+
+#[test]
+fn experimental_resolving_separating_contact_does_not_add_an_impact_impulse() {
+    check_resolving_separating_contact_does_not_add_an_impact_impulse(true);
+}
+
+fn check_resolving_separating_contact_does_not_add_an_impact_impulse(experimental: bool) {
     for hz in [20, 21, 60, 120, 240] {
         for z_axis in [false, true] {
             for sign in [-1, 1] {
                 for radius in [100, 287, 600] {
-                    let mut simulation = separating_wheel_impact(hz, z_axis, sign, radius);
+                    let mut simulation =
+                        separating_wheel_impact(hz, z_axis, sign, radius, experimental);
                     let before = simulation.snapshot();
                     simulation.step([Input::NEUTRAL]);
                     let state = simulation.snapshot();
@@ -136,11 +162,21 @@ fn resolving_separating_contact_does_not_add_an_impact_impulse() {
 
 #[test]
 fn a_separating_car_on_the_open_back_is_not_snapped_to_the_front() {
+    check_a_separating_car_on_the_open_back_is_not_snapped_to_the_front(false);
+}
+
+#[test]
+fn experimental_a_separating_car_on_the_open_back_is_not_snapped_to_the_front() {
+    check_a_separating_car_on_the_open_back_is_not_snapped_to_the_front(true);
+}
+
+fn check_a_separating_car_on_the_open_back_is_not_snapped_to_the_front(experimental: bool) {
     for hz in [20, 21, 60, 120, 240] {
         for z_axis in [false, true] {
             for sign in [-1, 1] {
                 for radius in [100, 287, 600] {
-                    let mut simulation = separating_wheel_impact(hz, z_axis, sign, radius);
+                    let mut simulation =
+                        separating_wheel_impact(hz, z_axis, sign, radius, experimental);
                     let entity = simulation.entities[0];
                     let direction = sign as f32;
                     {
@@ -179,32 +215,40 @@ fn a_separating_car_on_the_open_back_is_not_snapped_to_the_front() {
 
 #[test]
 fn separating_wall_contacts_replay_through_ggrs() {
-    for hz in [120, 240] {
-        for z_axis in [false, true] {
-            for sign in [-1, 1] {
-                let mut reference = separating_wheel_impact(hz, z_axis, sign, 600);
-                let mut replay =
-                    crate::rollback::SyncTest::new(separating_wheel_impact(hz, z_axis, sign, 600))
-                        .unwrap();
-                for tick in 0..hz * 2 {
-                    let input = [Input::from_bits(Input::UP).unwrap()];
-                    reference.step(input);
-                    replay.step(input).unwrap();
-                    assert_eq!(
-                        reference.snapshot(),
-                        replay.snapshot(),
-                        "{hz} Hz axis_z={z_axis} sign={sign} tick={tick}"
-                    );
+    for experimental in [false, true] {
+        for hz in [20, 21, 120, 240] {
+            for z_axis in [false, true] {
+                for sign in [-1, 1] {
+                    let mut reference =
+                        separating_wheel_impact(hz, z_axis, sign, 600, experimental);
+                    let mut replay = crate::rollback::SyncTest::new(separating_wheel_impact(
+                        hz,
+                        z_axis,
+                        sign,
+                        600,
+                        experimental,
+                    ))
+                    .unwrap();
+                    for tick in 0..hz * 2 {
+                        let input = [Input::from_bits(Input::UP).unwrap()];
+                        reference.step(input);
+                        replay.step(input).unwrap();
+                        assert_eq!(
+                            reference.snapshot(),
+                            replay.snapshot(),
+                            "{hz} Hz axis_z={z_axis} sign={sign} tick={tick}"
+                        );
+                    }
+                    assert!(replay.state.rollbacks > 0);
+                    assert!(replay.state.replayed_frames > 0);
                 }
-                assert!(replay.state.rollbacks > 0);
-                assert!(replay.state.replayed_frames > 0);
             }
         }
     }
 }
 
-fn resting_wall_driver(hz: u32) -> Simulation {
-    let mut simulation = separating_wheel_impact(hz, true, 1, 600);
+fn resting_wall_driver(hz: u32, experimental: bool) -> Simulation {
+    let mut simulation = separating_wheel_impact(hz, true, 1, 600, experimental);
     let entity = simulation.entities[0];
     {
         let mut body = simulation.world.get_mut::<VehicleBody>(entity).unwrap();
@@ -222,8 +266,17 @@ fn resting_wall_driver(hz: u32) -> Simulation {
 
 #[test]
 fn a_resting_car_can_drive_along_a_wall_instead_of_jittering_in_place() {
+    check_a_resting_car_can_drive_along_a_wall_instead_of_jittering_in_place(false);
+}
+
+#[test]
+fn experimental_a_resting_car_can_drive_along_a_wall_instead_of_jittering_in_place() {
+    check_a_resting_car_can_drive_along_a_wall_instead_of_jittering_in_place(true);
+}
+
+fn check_a_resting_car_can_drive_along_a_wall_instead_of_jittering_in_place(experimental: bool) {
     for hz in [21, 120, 240] {
-        let mut simulation = resting_wall_driver(hz);
+        let mut simulation = resting_wall_driver(hz, experimental);
         let width = simulation.snapshot().cars[0].body.geometry.keyx;
         let width = (width.into_iter().max().unwrap() - width.into_iter().min().unwrap()) as f32;
         let mut progress = 0.0_f32;
@@ -240,9 +293,18 @@ fn a_resting_car_can_drive_along_a_wall_instead_of_jittering_in_place() {
 
 #[test]
 fn wall_pressure_does_not_bounce_but_a_real_slow_impact_does() {
+    check_wall_pressure_does_not_bounce_but_a_real_slow_impact_does(false);
+}
+
+#[test]
+fn experimental_wall_pressure_does_not_bounce_but_a_real_slow_impact_does() {
+    check_wall_pressure_does_not_bounce_but_a_real_slow_impact_does(true);
+}
+
+fn check_wall_pressure_does_not_bounce_but_a_real_slow_impact_does(experimental: bool) {
     for hz in [20, 21, 60, 120, 240] {
         for incoming in [0.0, 0.5] {
-            let mut simulation = resting_wall_driver(hz);
+            let mut simulation = resting_wall_driver(hz, experimental);
             let entity = simulation.entities[0];
             {
                 let mut physics = simulation.world.get_mut::<VehiclePhysics>(entity).unwrap();
@@ -270,44 +332,282 @@ fn wall_pressure_does_not_bounce_but_a_real_slow_impact_does() {
 
 #[test]
 fn steering_off_a_resting_wall_replays_through_ggrs() {
-    for hz in [120, 240] {
-        let mut reference = resting_wall_driver(hz);
-        let mut replay = crate::rollback::SyncTest::new(resting_wall_driver(hz)).unwrap();
-        for tick in 0..hz * 3 {
-            let input = [Input::from_bits(Input::UP | Input::LEFT).unwrap()];
-            reference.step(input);
-            replay.step(input).unwrap();
-            assert_eq!(
-                reference.snapshot(),
-                replay.snapshot(),
-                "{hz} Hz pressure recovery diverged at tick {tick}"
-            );
+    for experimental in [false, true] {
+        for hz in [20, 21, 120, 240] {
+            let mut reference = resting_wall_driver(hz, experimental);
+            let mut replay =
+                crate::rollback::SyncTest::new(resting_wall_driver(hz, experimental)).unwrap();
+            for tick in 0..hz * 3 {
+                let input = [Input::from_bits(Input::UP | Input::LEFT).unwrap()];
+                reference.step(input);
+                replay.step(input).unwrap();
+                assert_eq!(
+                    reference.snapshot(),
+                    replay.snapshot(),
+                    "{hz} Hz pressure recovery diverged at tick {tick}"
+                );
+            }
+            assert!(replay.state.rollbacks > 0);
+            assert!(replay.state.replayed_frames > 0);
         }
-        assert!(replay.state.rollbacks > 0);
-        assert!(replay.state.replayed_frames > 0);
     }
 }
 
 #[test]
 #[ignore = "bounded diagnosis of steering while pressed against a wall"]
 fn trace_resting_wall_driver() {
-    for hz in [21, 120, 240] {
-        let mut simulation = resting_wall_driver(hz);
-        for tick in 0..hz * 3 {
-            simulation.step([Input::from_bits(Input::UP | Input::LEFT).unwrap()]);
-            if tick % (hz / 4).max(1) == 0 || tick == hz * 3 - 1 {
-                let state = simulation.snapshot();
-                let car = &state.cars[0];
-                println!(
-                    "PRESS hz={hz} tick={tick} x={:.3} z={:.3} yaw={:.4} steer={:.3} speed={:.3} skid={} vx={:?} vz={:?}",
-                    car.body.x,
-                    car.body.z,
-                    car.body.xz,
-                    car.body.wxz,
-                    car.physics.speed,
-                    car.physics.skid,
-                    car.physics.scx,
+    for experimental in [false, true] {
+        for hz in [21, 120, 240] {
+            let mut simulation = resting_wall_driver(hz, experimental);
+            for tick in 0..hz * 3 {
+                simulation.step([Input::from_bits(Input::UP | Input::LEFT).unwrap()]);
+                if tick % (hz / 4).max(1) == 0 || tick == hz * 3 - 1 {
+                    let state = simulation.snapshot();
+                    let car = &state.cars[0];
+                    println!(
+                        "PRESS experimental={experimental} hz={hz} tick={tick} x={:.3} z={:.3} yaw={:.4} steer={:.3} speed={:.3} skid={} vx={:?} vz={:?}",
+                        car.body.x,
+                        car.body.z,
+                        car.body.xz,
+                        car.body.wxz,
+                        car.physics.speed,
+                        car.physics.skid,
+                        car.physics.scx,
+                        car.physics.scz
+                    );
+                }
+            }
+        }
+    }
+}
+
+#[test]
+fn experimental_a_real_wall_impact_rebounds_the_translating_chassis() {
+    for hz in [20, 21, 59, 60, 120, 144, 240] {
+        for z_axis in [false, true] {
+            for sign in [-1, 1] {
+                let mut sim = separating_wheel_impact(hz, z_axis, sign, 600, true);
+                let entity = sim.entities[0];
+                {
+                    let mut physics = sim.world.get_mut::<VehiclePhysics>(entity).unwrap();
+                    if z_axis {
+                        physics.scz.fill(sign as f32 * 100.0);
+                    } else {
+                        physics.scx.fill(sign as f32 * 100.0);
+                    }
+                }
+                sim.step([Input::NEUTRAL]);
+                let snapshot = sim.snapshot();
+                let car = &snapshot.cars[0];
+                let velocities = if z_axis {
                     car.physics.scz
+                } else {
+                    car.physics.scx
+                };
+                let normal_mean = sign as f32 * velocities.into_iter().sum::<f32>() / 4.0;
+                assert!(
+                    normal_mean < 0.0,
+                    "{hz} Hz z_axis={z_axis} sign={sign} wall impact left chassis translating inward: {velocities:?}"
+                );
+            }
+        }
+    }
+}
+
+fn physical_wall_distances(car: &CarSnapshot, z_axis: bool, sign: i32, boundary: f32) -> [f64; 4] {
+    let (sr, cr) = f64::from(car.physics.pxy).to_radians().sin_cos();
+    let (sp, cp) = f64::from(car.physics.pzy).to_radians().sin_cos();
+    let (sh, ch) = f64::from(car.body.xz).to_radians().sin_cos();
+    let height = if car.physics.capsized {
+        crate::legacy_physics::TORNADO.flipy + car.physics.squash
+    } else {
+        car.body.geometry.grat
+    };
+    std::array::from_fn(|k| {
+        let x = f64::from(car.body.geometry.keyx[k]) * cr - f64::from(height) * sr;
+        let y = f64::from(car.body.geometry.keyx[k]) * sr + f64::from(height) * cr;
+        let z = y * sp + f64::from(car.body.geometry.keyz[k]) * cp;
+        let normal = if z_axis {
+            f64::from(car.body.z) + x * sh + z * ch
+        } else {
+            f64::from(car.body.x) + x * ch - z * sh
+        };
+        f64::from(sign) * (normal - f64::from(boundary))
+    })
+}
+
+#[test]
+#[expect(
+    clippy::cast_possible_truncation,
+    reason = "Install finite centimetre-scale fixtures in the f32 solver pose"
+)]
+fn experimental_wall_clearance_survives_rotation_and_translated_tracks() {
+    for hz in [20, 21, 59, 60, 120, 144, 240] {
+        for z_axis in [false, true] {
+            for sign in [-1, 1] {
+                for radius in [100, 287, 600] {
+                    for (heading, pitch, roll) in
+                        [(0.0, 0.0, 0.0), (45.0, 20.0, 10.0), (170.0, 0.0, 180.0)]
+                    {
+                        for boundary in [0.0, 300_000.0] {
+                            let mut sim = separating_wheel_impact(hz, z_axis, sign, radius, true);
+                            let entity = sim.entities[0];
+                            {
+                                let mut body = sim.world.get_mut::<VehicleBody>(entity).unwrap();
+                                body.x = 0.0;
+                                body.z = 0.0;
+                                body.y = -500.0;
+                                body.xz = heading;
+                                body.zy = pitch;
+                                body.xy = roll;
+                            }
+                            {
+                                let mut physics =
+                                    sim.world.get_mut::<VehiclePhysics>(entity).unwrap();
+                                physics.pzy = pitch;
+                                physics.pxy = roll;
+                                physics.capsized = roll.abs() > 90.0;
+                                if z_axis {
+                                    physics.scz.fill(sign as f32 * 100.0);
+                                } else {
+                                    physics.scx.fill(sign as f32 * 100.0);
+                                }
+                            }
+                            let snapshot = sim.snapshot();
+                            let extent =
+                                physical_wall_distances(&snapshot.cars[0], z_axis, sign, 0.0)
+                                    .into_iter()
+                                    .fold(f64::NEG_INFINITY, f64::max);
+                            let origin = boundary - sign as f32 * (extent as f32 + 1.0);
+                            {
+                                let mut body = sim.world.get_mut::<VehicleBody>(entity).unwrap();
+                                if z_axis {
+                                    body.z = origin;
+                                } else {
+                                    body.x = origin;
+                                }
+                            }
+                            {
+                                let mut track = sim.world.resource_mut::<Track>();
+                                if z_axis {
+                                    track.trackers[0].z += boundary as i32;
+                                } else {
+                                    track.trackers[0].x += boundary as i32;
+                                }
+                            }
+                            for tick in 0..4 {
+                                sim.step([Input::NEUTRAL]);
+                                let snapshot = sim.snapshot();
+                                let distances = physical_wall_distances(
+                                    &snapshot.cars[0],
+                                    z_axis,
+                                    sign,
+                                    boundary,
+                                );
+                                assert!(
+                                    distances.into_iter().all(|v| v <= 0.1),
+                                    "{hz} Hz z={z_axis} sign={sign} radius={radius} pose={heading}/{pitch}/{roll} boundary={boundary} tick={tick}: {distances:?}"
+                                );
+                            }
+                        }
+                    }
+                }
+            }
+        }
+    }
+}
+
+#[test]
+fn experimental_a_finite_wall_does_not_block_motion_past_its_end() {
+    for hz in [20, 21, 120, 240] {
+        for z_axis in [false, true] {
+            for sign in [-1, 1] {
+                let mut sim = separating_wheel_impact(hz, z_axis, sign, 600, true);
+                let entity = sim.entities[0];
+                {
+                    let mut track = sim.world.resource_mut::<Track>();
+                    if z_axis {
+                        track.trackers[0].radx = 10;
+                    } else {
+                        track.trackers[0].radz = 10;
+                    }
+                }
+                {
+                    let mut body = sim.world.get_mut::<VehicleBody>(entity).unwrap();
+                    if z_axis {
+                        body.x = 1000.0;
+                    } else {
+                        body.z = 1000.0;
+                    }
+                }
+                {
+                    let mut physics = sim.world.get_mut::<VehiclePhysics>(entity).unwrap();
+                    if z_axis {
+                        physics.scz.fill(sign as f32 * 100.0);
+                    } else {
+                        physics.scx.fill(sign as f32 * 100.0);
+                    }
+                }
+                let before = sim.snapshot();
+                sim.step([Input::NEUTRAL]);
+                let after = sim.snapshot();
+                let a = &before.cars[0];
+                let b = &after.cars[0];
+                let displacement = if z_axis {
+                    b.body.z - a.body.z
+                } else {
+                    b.body.x - a.body.x
+                };
+                let expected = sign as f32 * 100.0 * LEGACY_UPDATES_PER_SECOND / hz as f32;
+                assert!(
+                    (displacement - expected).abs() < 0.01,
+                    "{hz} Hz z={z_axis} sign={sign} passed wall end but moved {displacement} vs {expected}"
+                );
+                assert_eq!(b.physics.hitmag, 0);
+                assert!(
+                    if z_axis { b.physics.scz } else { b.physics.scx }
+                        .iter()
+                        .all(|v| (*v - sign as f32 * 100.0).abs() < 0.001)
+                );
+            }
+        }
+    }
+}
+
+#[test]
+fn experimental_perpendicular_walls_keep_both_rigid_clearances() {
+    for hz in [20, 21, 59, 60, 120, 144, 240] {
+        let mut sim = separating_wheel_impact(hz, false, 1, 600, true);
+        let entity = sim.entities[0];
+        {
+            let mut body = sim.world.get_mut::<VehicleBody>(entity).unwrap();
+            body.z = -56.0;
+            body.y = -500.0;
+        }
+        {
+            let mut physics = sim.world.get_mut::<VehiclePhysics>(entity).unwrap();
+            physics.scx.fill(100.0);
+            physics.scz.fill(100.0);
+        }
+        {
+            let mut track = sim.world.resource_mut::<Track>();
+            let mut other = track.trackers[0].clone();
+            other.x = 0;
+            other.z = 600;
+            other.radx = 10_000;
+            other.radz = 600;
+            other.xy = 0;
+            other.zy = 90;
+            track.trackers.push(other);
+        }
+        for _ in 0..4 {
+            sim.step([Input::NEUTRAL]);
+            let snapshot = sim.snapshot();
+            for z_axis in [false, true] {
+                let distances = physical_wall_distances(&snapshot.cars[0], z_axis, 1, 0.0);
+                assert!(
+                    distances.into_iter().all(|v| v <= 0.1),
+                    "{hz} Hz corner z={z_axis}: {distances:?}"
                 );
             }
         }

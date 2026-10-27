@@ -914,7 +914,7 @@ The engine retains Java's contact/reconstruction rules and angle-dependent
 bounce. Confident elapsed-time rates apply at every tick frequency. Set
 `[race] experimental_scaling = true` to try the additional unqualified scaling
 rules, nonlinear compression conversion, origin reconstruction, horizontal
-landing-clearance and air-control boundary fixes; the default is false. This flag
+landing-clearance, cardinal-wall contact and air-control boundary fixes; the default is false. This flag
 is shared with multiplayer peers.
 The former Revised solver has been removed; known motion failures remain
 visible in the tests rather than being hidden by reduced restitution.

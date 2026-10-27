@@ -77,6 +77,16 @@ fn wheel_offsets(geometry: Geometry, grat: i32, orientation: Orientation) -> [[f
     [x, y, z]
 }
 
+pub(super) fn wheel_points(
+    geometry: Geometry,
+    grat: i32,
+    orientation: Orientation,
+    origin: [f32; 3],
+) -> [[f32; 4]; 3] {
+    let local = wheel_offsets(geometry, grat, orientation);
+    std::array::from_fn(|axis| local[axis].map(|v| v + origin[axis]))
+}
+
 /// Keep the rigid pose on the permitted side of the horizontal support planes
 /// after alignment changes its shape relative to the projected wheel patch.
 /// Source coordinates point down: each plane gives an upper bound on origin y.
