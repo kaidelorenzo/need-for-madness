@@ -121,6 +121,8 @@ Let `dt = (1100 / 53) / tick_hz`. These are the current classifications:
 | Zero-mean rough visual rocking | Original random angle | Amplitude multiplied by `sqrt(dt)` |
 | Repeated bank addition | Original angle addition | Addition multiplied by `dt` |
 | Car-to-car push/lift contributions | Full ordered source response | Contributions multiplied by `dt` |
+| Air-control growth and release bounds | Original pre-update guards | Clamp integrated changes to existing bounds |
+| Down-release eligibility | Java checks Up momentum | Check Down momentum |
 | Speculative flat-ground contact reach | Five source units | Five units multiplied by `dt` |
 | Ground/wall restitution, projection, other thresholds and state transitions | Original event/geometric rule | Same |
 
@@ -131,8 +133,10 @@ new collisions and change damage thresholds. These are deliberately isolated
 for measurement and playtesting rather than treated as correct by construction.
 No restitution coefficient is scaled or reduced to hide excessive rotation.
 
-At an authored update (`dt=1`) the scaling experiment is an identity. Tests
-check identical physics/body/timer/RNG state through 300 ordered updates and
+Pure scaling coefficients are identities at an authored update (`dt=1`). The
+experimental air-control bound/guard fixes intentionally also change that
+rate: they correct source bugs, not just high-rate sampling. Tests check
+identical physics/body/timer/RNG state through 300 ordered ground updates and
 verify Java's angle-dependent rebound at several rates with either flag. GGRS
 checks both configurations at 21, 120 and 240 Hz. This establishes reproducibility,
 not identical trajectories or glitch-free handling across rates.

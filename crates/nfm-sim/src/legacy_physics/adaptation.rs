@@ -87,6 +87,22 @@ impl<'a> MotionStep<'a> {
     pub fn rate_from_change(&self, amount: f32) -> f32 {
         amount / self.timing.experimental_factor()
     }
+    /// Bound an already integrated air-control change. The source tests the
+    /// bound before adding/subtracting, allowing a tick-sized overshoot.
+    pub fn air_growth(&self, value: f32) -> f32 {
+        if self.experimental() {
+            value.min(20.0)
+        } else {
+            value
+        }
+    }
+    pub fn air_release(&self, value: f32, floor: f32) -> f32 {
+        if self.experimental() {
+            value.max(floor)
+        } else {
+            value
+        }
+    }
     pub fn scale(&self) -> f32 {
         self.timing.scale
     }

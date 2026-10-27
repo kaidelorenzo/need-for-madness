@@ -448,49 +448,59 @@ impl Mad {
                         self.ucomp *= cd.airs;
                     }
                     if self.ucomp < 20.0 {
-                        self.ucomp += ((0.5 * f64::from(cd.airs)) as f32) * dt;
+                        self.ucomp =
+                            step.air_growth(self.ucomp + ((0.5 * f64::from(cd.airs)) as f32) * dt);
                     }
                     n4 = -(cd.airc as f32) * sin(body.xz) * n2 as f32;
                     n5 = cd.airc as f32 * cos(body.xz) * n2 as f32;
                 } else if self.ucomp != 0.0 && self.ucomp > -2.0 {
-                    self.ucomp -= ((0.5 * f64::from(cd.airs)) as f32) * dt;
+                    self.ucomp = step
+                        .air_release(self.ucomp - ((0.5 * f64::from(cd.airs)) as f32) * dt, -2.0);
                 }
+                // Java tests ucomp while releasing dcomp. Keep the source
+                // comparison in baseline; the experiment uses its own state.
+                let down_release = if step.experimental() {
+                    self.dcomp > -2.0
+                } else {
+                    self.ucomp > -2.0
+                };
                 if down {
                     if self.dcomp == 0.0 {
                         self.dcomp = (10.0 + (self.scy[0] + 50.0) / 20.0).clamp(5.0, 10.0);
                         self.dcomp *= cd.airs;
                     }
                     if self.dcomp < 20.0 {
-                        self.dcomp += ((0.5 * f64::from(cd.airs)) as f32) * dt;
+                        self.dcomp =
+                            step.air_growth(self.dcomp + ((0.5 * f64::from(cd.airs)) as f32) * dt);
                     }
                     n6 = -(cd.airc as f32);
-                } else if self.dcomp != 0.0 && self.ucomp > -2.0 {
-                    // The source checks ucomp here, even though it updates dcomp.
-                    self.dcomp -= ((0.5 * f64::from(cd.airs)) as f32) * dt;
+                } else if self.dcomp != 0.0 && down_release {
+                    self.dcomp = step
+                        .air_release(self.dcomp - ((0.5 * f64::from(cd.airs)) as f32) * dt, -2.0);
                 }
                 if left {
                     if self.lcomp == 0.0 {
                         self.lcomp = 5.0;
                     }
                     if self.lcomp < 20.0 {
-                        self.lcomp += (2.0 * cd.airs) * dt;
+                        self.lcomp = step.air_growth(self.lcomp + (2.0 * cd.airs) * dt);
                     }
                     n4 = -(cd.airc as f32) * cos(body.xz) * n as f32;
                     n5 = -(cd.airc as f32) * sin(body.xz) * n as f32;
                 } else if self.lcomp > 0.0 {
-                    self.lcomp -= (2.0 * cd.airs) * dt;
+                    self.lcomp = step.air_release(self.lcomp - (2.0 * cd.airs) * dt, 0.0);
                 }
                 if right {
                     if self.rcomp == 0.0 {
                         self.rcomp = 5.0;
                     }
                     if self.rcomp < 20.0 {
-                        self.rcomp += (2.0 * cd.airs) * dt;
+                        self.rcomp = step.air_growth(self.rcomp + (2.0 * cd.airs) * dt);
                     }
                     n4 = cd.airc as f32 * cos(body.xz) * n as f32;
                     n5 = cd.airc as f32 * sin(body.xz) * n as f32;
                 } else if self.rcomp > 0.0 {
-                    self.rcomp -= (2.0 * cd.airs) * dt;
+                    self.rcomp = step.air_release(self.rcomp - (2.0 * cd.airs) * dt, 0.0);
                 }
                 self.rotate_air_controls(body, zyinv, step);
             } else {
@@ -509,12 +519,12 @@ impl Mad {
                                     *comp = 5.0 * cd.airs;
                                 }
                                 if *comp < 20.0 {
-                                    *comp += (2.0 * cd.airs) * dt;
+                                    *comp = step.air_growth(*comp + (2.0 * cd.airs) * dt);
                                 }
                             }
                         } else {
                             if *comp > 0.0 {
-                                *comp -= (2.0 * cd.airs) * dt;
+                                *comp = step.air_release(*comp - (2.0 * cd.airs) * dt, 0.0);
                             }
                             *latch = false;
                         }

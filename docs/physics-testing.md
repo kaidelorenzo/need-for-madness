@@ -194,6 +194,21 @@ cargo test -p nfm-content --test manifest experimental_scaling
 ```
 
 Both configurations must retain Java's angle-dependent impact coefficient.
-The experiment must be an identity at the authored update, reproduce exactly
+Pure scaling coefficients must be identities at the authored update; separately
+documented source bug fixes can deliberately differ there. Both paths must reproduce exactly
 under rollback at a fixed configured rate, and change the content fingerprint.
 No test may silently replace Java fixture data to bless a new result.
+
+
+For isolated air-control behavior:
+
+```sh
+cargo test -p nfm-sim air_control_tests
+```
+
+These actual free-flight scenarios cover 20, 21, 59, 60, 120, 144 and 240 Hz.
+They reproduce stuck/runaway Down release, residual roll/recovery rotation from
+crossing zero, and held-control overshoot, then check the experimental fix using
+actual pitch/roll changes. Simultaneous Up+Down remains balanced through release.
+A dedicated GGRS scenario exercises those changing control fields and compares
+every replayed snapshot. Broader race regressions do not gate these local fixes.

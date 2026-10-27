@@ -64,8 +64,9 @@ asset interpretation, not as an added vehicle contact model.
 
 - Java fixture data is unchanged. Those fixtures cover extracted routines at
   the source update boundary, not complete-race or cross-rate parity.
-- A 300-update comparison verifies that enabling the experiment at an authored
-  step is an identity, including physics, body, RNG and timing state.
+- A 300-update ground-control comparison verifies pure scaling identity at an
+  authored step, including physics, body, RNG and timing state. Explicit
+  source-bug corrections are tested separately at authored time as well.
 - Angled impact checks verify the original tilt-dependent rebound coefficient
   with either flag at 21, 60, 120 and 240 Hz.
 - GGRS replays compare every snapshot in both configurations at 21, 120 and
@@ -173,3 +174,62 @@ after choosing the local rules; they are observations, not fitted targets.
 The remaining side-on difference and tumble/rotation behavior still need their
 own short investigations. A smaller endpoint difference does not qualify them,
 and a regression in another aspect does not veto the isolated fixes above.
+
+
+## Air-control rate-boundary audit
+
+Additional inspection found a source typo and finite-step boundary errors:
+
+- Down release checks `ucomp > -2` while updating `dcomp`. If Up has already
+  settled, Down can stay stuck. If Up is zero, Down can instead decay without
+  bound after crossing zero, accelerating pitch with no input.
+- Left/Right release and recovery controls subtract a timed increment while
+  positive, but do not clamp its final step. A small remaining value can become
+  negative and stay there, producing permanent uncommanded rotation.
+- Growth tests the upper bound before adding the increment, allowing the final
+  value and angular rate to exceed the existing limit by a tick-sized amount.
+
+The experimental path checks Down's own state and clamps already-integrated
+changes to the bounds already present in Java: growth from below to 20,
+Left/Right/recovery release to zero, and trick pitch release to -2. It adds no
+new rate multiplier or tuned bound. Initial car-specific control impulses above
+20 are preserved; only growth that starts below the limit is clamped. Java's
+small negative pitch-release allowance remains; the claim is bounded release,
+not complete elimination of all post-release angular motion.
+
+These changes deliberately fix behavior at low rates and at an authored update,
+so they are exceptions to the scaling-only identity property. The baseline
+remains source-shaped and Java fixture data is unchanged. A separate authored
+step test verifies the intended Down guard difference using actual pitch.
+
+Before the fixes, the short free-flight tests fail already at 20 Hz:
+held Up reaches 20.418867; Down remains stuck at 4 after Up has settled;
+released Down reaches about -21.17 degrees per authored update after two seconds;
+a small released roll input leaves about 1.975 degrees per authored update of
+permanent rotation. Tests verify actual car rotation, not only component values.
+
+The corrected scenarios pass at 20–240 Hz, including combined Up+Down and GGRS
+rollback of active airborne controls. They are retained independently of broader
+ramp, wall, race-completion or recovery results.
+
+## Hardest remaining failures after the air-control audit
+
+The full simulation/content run remains non-green. The following ranking weighs
+visible severity and how often a problem occurs, not merely the number of red
+test names. Baseline-only tests are identified separately from experimental
+results. This run predates the final additional airborne replay test; runtime
+physics is the same.
+
+| Priority | Test / configuration | Observed failure |
+| --- | --- | --- |
+| 1: most abrupt visible failure | `experimental_standard_and_table_ramp_entries_remain_upright_and_clear_the_obstacle`, experimental on | 12/84 approach cases overturn: 2 at 120 Hz, 4 at 144 Hz, 6 at 240 Hz. Worst observed body rotation is 145.39 degrees in one tick on `dramp15` (object 28), 240 Hz, speed 100, approach phase 70. Baseline has 34/84 failing cases. |
+| 2: most widespread consistency alarm | `neutral_landings_have_no_motion_or_penetration_alarms` | Experimental: 3,426/5,208 cases first fail support-point penetration, plus 318 no-contact fixture alarms. Baseline: 3,205 penetration and 304 fixture alarms. These are first-alarm observations, not counts of established visible glitches; the 0.1 cm numerical tolerance is unchanged. |
+| 3: recovery still breaks down | `slow_inverted_landings_recover_across_rough_contact_phases`, experimental on | The 240 Hz, 180-degree, zero-speed, seed-1 drop never regains half a second of upright support within six seconds. Its largest recovery clock is only 0.08648 authored updates; it ends about 22.85 m above the ground, rather than settling. |
+| 4: wall traversal can block a race | `a_resting_car_can_drive_along_a_wall_instead_of_jittering_in_place` and `separating_wheels_do_not_let_the_chassis_drift_through_a_wall`, baseline | At 120 Hz full throttle/steering produces only 9.05 cm of travel along a wall in three seconds, versus a 130 cm car width. The separating-contact test already observes 45.70 cm penetration at 20 Hz. Nimi also fails its full Stretch wall-exit scenario. |
+
+The authored-track continuity sweep reports seven failing baseline scenarios
+and four experimental scenarios. Race-completion and AI failures are useful
+end-to-end signals, but should not gate isolated control/geometry corrections.
+The next strongest local investigation is the table-ramp rotation step, followed
+by reconstruction/contact consistency and rough support/recovery. Low-rate
+wall failures remain in scope; they are not dismissed as Java behavior.

@@ -11,7 +11,7 @@ fn body() -> Body {
 }
 
 #[test]
-fn experimental_scaling_is_identity_at_an_authored_update() {
+fn experimental_scaling_is_identity_for_authored_ground_updates() {
     let mut baseline = VehicleDynamics::default();
     let mut experimental = baseline.clone();
     let mut a = body();
@@ -118,4 +118,39 @@ fn experimental_corrections_and_noise_use_separate_scalings() {
     assert!((baseline.adjustment(8.0) - 8.0).abs() < 1e-6);
     assert!((baseline.noise(8.0) - 8.0).abs() < 1e-6);
     assert!((baseline.rate_from_change(8.0) - 8.0).abs() < 1e-6);
+}
+
+#[test]
+fn experimental_down_release_deliberately_fixes_the_source_guard_at_authored_time() {
+    let mut pitches = Vec::new();
+    for enabled in [false, true] {
+        let mut body = body();
+        body.y = -1_000_000.0;
+        let mut physics = VehicleDynamics {
+            loop_state: 2,
+            ucomp: -2.0,
+            dcomp: 4.0,
+            ..Default::default()
+        };
+        let mut integration = Integration::default();
+        advance_motion(
+            &mut physics,
+            &mut body,
+            Input::NEUTRAL,
+            TORNADO,
+            &[],
+            &mut PhysicsRandom::new(0),
+            &mut MotionStep::new(
+                Step::SOURCE.with_experimental_scaling(enabled),
+                &mut integration,
+            ),
+        );
+        let expected = if enabled { 3.5 } else { 4.0 };
+        assert!((physics.dcomp - expected).abs() < 1e-6);
+        pitches.push(physics.pzy);
+    }
+    assert!(
+        pitches[1] < pitches[0],
+        "the guard fix must change actual pitch response too"
+    );
 }
