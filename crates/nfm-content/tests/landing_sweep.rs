@@ -98,7 +98,7 @@ impl std::fmt::Display for Landing {
     clippy::cast_possible_truncation,
     reason = "Place a bounded fixture from the independent f64 observer into the solver's f32 pose"
 )]
-fn run(car: &Arc<CarDefinition>, case: Landing) -> Result<(), (&'static str, String)> {
+fn falling(car: &Arc<CarDefinition>, case: Landing) -> RollbackState {
     let definition = RaceDefinition::new(flat_track(), vec![car.clone()], 0)
         .unwrap()
         .with_experimental_scaling(case.experimental_scaling)
@@ -129,7 +129,12 @@ fn run(car: &Arc<CarDefinition>, case: Landing) -> Result<(), (&'static str, Str
     // Install a controlled fixture through the public rollback boundary. The
     // simulation's internal ECS state remains private; every following request
     // still executes its ordinary race schedule.
-    let mut simulation = load(simulation, &start);
+    load(simulation, &start)
+}
+
+fn run(car: &Arc<CarDefinition>, case: Landing) -> Result<(), (&'static str, String)> {
+    let mut simulation = falling(car, case);
+    let start = simulation.snapshot();
     let mut trace = MotionTrace::new(case.hz);
     trace
         .observe(&start, &start.cars[0], Input::NEUTRAL)
@@ -165,8 +170,7 @@ fn run(car: &Arc<CarDefinition>, case: Landing) -> Result<(), (&'static str, Str
     Ok(())
 }
 
-#[test]
-fn neutral_landings_have_no_motion_or_penetration_alarms() {
+fn check_neutral_landings(experimental_scaling: bool) {
     let catalog = Catalog::embedded();
     let mut alarms = BTreeMap::<_, (usize, String, String)>::new();
     let mut cases = 0;
@@ -187,25 +191,23 @@ fn neutral_landings_have_no_motion_or_penetration_alarms() {
             for (pitch, roll) in poses {
                 for descent in [10.0, 40.0, 100.0] {
                     for forward in [0.0, 180.0] {
-                        for experimental_scaling in [false, true] {
-                            let case = Landing {
-                                experimental_scaling,
-                                model,
-                                hz,
-                                pitch,
-                                roll,
-                                descent,
-                                forward,
-                            };
-                            cases += 1;
-                            if let Err((kind, detail)) = run(&car, case) {
-                                let entry = alarms.entry((experimental_scaling, kind)).or_insert((
-                                    0,
-                                    case.to_string(),
-                                    detail,
-                                ));
-                                entry.0 += 1;
-                            }
+                        let case = Landing {
+                            experimental_scaling,
+                            model,
+                            hz,
+                            pitch,
+                            roll,
+                            descent,
+                            forward,
+                        };
+                        cases += 1;
+                        if let Err((kind, detail)) = run(&car, case) {
+                            let entry = alarms.entry((experimental_scaling, kind)).or_insert((
+                                0,
+                                case.to_string(),
+                                detail,
+                            ));
+                            entry.0 += 1;
                         }
                     }
                 }
@@ -217,6 +219,16 @@ fn neutral_landings_have_no_motion_or_penetration_alarms() {
         alarms.is_empty(),
         "{cases} landing cases; counts and first reproducible case by alarm:\n{alarms:#?}"
     );
+}
+
+#[test]
+fn neutral_landings_have_no_motion_or_penetration_alarms() {
+    check_neutral_landings(false);
+}
+
+#[test]
+fn experimental_neutral_landings_have_no_motion_or_penetration_alarms() {
+    check_neutral_landings(true);
 }
 
 // Saved inputs from the first sweep; no expected Java endpoints are recorded.
@@ -232,6 +244,25 @@ fn side_first_tornado_stays_above_ground_after_contact() {
         forward: 0.0,
     };
     run(&Catalog::embedded().car(case.model).unwrap(), case).unwrap();
+}
+
+#[test]
+fn experimental_side_first_tornado_retains_floor_clearance_after_reconstruction() {
+    let car = Catalog::embedded().car("2000tornados").unwrap();
+    for hz in RATES {
+        for roll in [-30.0, 30.0, -75.0, 75.0] {
+            let case = Landing {
+                experimental_scaling: true,
+                model: "2000tornados",
+                hz,
+                pitch: 0.0,
+                roll,
+                descent: 10.0,
+                forward: 0.0,
+            };
+            run(&car, case).unwrap_or_else(|(kind, detail)| panic!("{case}: {kind}: {detail}"));
+        }
+    }
 }
 
 #[test]
@@ -393,4 +424,187 @@ fn report_corner_rebound_motion() {
         }
     }
     println!("CORNER_SUMMARY contradictions={contradictions}/{cases}");
+}
+
+#[test]
+#[ignore = "bounded side-first contact trace; geometry, pose and wheel response"]
+fn report_side_first_contact_reconstruction() {
+    let car = Catalog::embedded().car("2000tornados").unwrap();
+    for hz in [20, 120, 240] {
+        let case = Landing {
+            experimental_scaling: true,
+            model: "2000tornados",
+            hz,
+            pitch: 0.0,
+            roll: -30.0,
+            descent: 10.0,
+            forward: 0.0,
+        };
+        let mut sim = falling(&car, case);
+        let mut contact_frames = 0;
+        for _ in 0..hz {
+            let before = sim.snapshot();
+            advance(&mut sim);
+            let after = sim.snapshot();
+            let a = &before.cars[0];
+            let b = &after.cars[0];
+            if b.physics.wtouch || contact_frames > 0 {
+                println!(
+                    "SIDE hz={hz} tick={} y={:.4}->{:.4} pitch={:.4}->{:.4} roll={:.4}->{:.4} support={}/{} heights={:?}->{:?} vy={:?}->{:?}",
+                    after.frame,
+                    a.body.y,
+                    b.body.y,
+                    a.physics.pzy,
+                    b.physics.pzy,
+                    a.physics.pxy,
+                    b.physics.pxy,
+                    b.physics.wtouch,
+                    b.physics.mtouch,
+                    support_heights(a, car.spec().flipy),
+                    support_heights(b, car.spec().flipy),
+                    a.physics.scy,
+                    b.physics.scy
+                );
+                contact_frames += 1;
+                if contact_frames == 5 {
+                    break;
+                }
+            }
+        }
+    }
+}
+
+#[test]
+fn experimental_partial_raised_support_does_not_become_an_infinite_floor() {
+    let car = Catalog::embedded().car("2000tornados").unwrap();
+    for hz in RATES {
+        let mut track = flat_track();
+        track.trackers.push(nfm_sim::legacy_physics::Tracker {
+            x: 80,
+            y: -250,
+            z: 0,
+            radx: 20,
+            rady: 1000,
+            radz: 1000,
+            xy: 0,
+            zy: 0,
+            skid: 0,
+            damage: 1,
+            notwall: false,
+        });
+        let definition = RaceDefinition::new(track, vec![car.clone()], 0)
+            .unwrap()
+            .with_experimental_scaling(true)
+            .with_tick_hz(hz)
+            .unwrap();
+        let simulation = Simulation::from_definition(&definition);
+        let mut start = simulation.snapshot();
+        let vehicle = &mut start.cars[0];
+        vehicle.body.x = 0.0;
+        vehicle.body.z = 0.0;
+        vehicle.body.y = -350.0;
+        vehicle.body.xy = -30.0;
+        vehicle.physics.pxy = -30.0;
+        vehicle.physics.scy = [40.0; 4];
+        vehicle.physics.mtouch = false;
+        vehicle.physics.wtouch = false;
+        let mut sim = load(simulation, &start);
+        let impact = (0..hz)
+            .find_map(|_| {
+                advance(&mut sim);
+                let snapshot = sim.snapshot();
+                snapshot.cars[0].physics.wtouch.then_some(snapshot)
+            })
+            .expect("raised patch must receive the higher side of the falling car");
+        let vehicle = &impact.cars[0];
+        let heights = support_heights(vehicle, car.spec().flipy);
+        // Only the +x pair strikes this small raised patch. The -x pair is
+        // allowed below its height; it must not be projected onto a fake plane.
+        assert!(
+            heights[1] <= -249.9 && heights[3] <= -249.9,
+            "{hz} Hz: {heights:?}"
+        );
+        assert!(
+            heights[0] > -249.9 && heights[2] > -249.9,
+            "{hz} Hz: {heights:?}"
+        );
+        assert!(vehicle.physics.scy[1] < 0.0 && vehicle.physics.scy[3] < 0.0);
+        assert!(vehicle.physics.scy[0] > 0.0 && vehicle.physics.scy[2] > 0.0);
+        assert!(!vehicle.physics.mtouch);
+    }
+}
+
+#[test]
+fn experimental_side_landing_keeps_rebound_and_can_leave_support() {
+    let car = Catalog::embedded().car("2000tornados").unwrap();
+    for hz in RATES {
+        let case = Landing {
+            experimental_scaling: true,
+            model: "2000tornados",
+            hz,
+            pitch: 0.0,
+            roll: -30.0,
+            descent: 100.0,
+            forward: 0.0,
+        };
+        let mut sim = falling(&car, case);
+        let mut impacted = false;
+        let mut released = false;
+        for _ in 0..hz {
+            let before = sim.snapshot();
+            advance(&mut sim);
+            let after = sim.snapshot();
+            let vehicle = &after.cars[0];
+            if !impacted && vehicle.physics.wtouch {
+                assert!(vehicle.physics.scy.iter().any(|v| *v < 0.0));
+                // The first, partial side impact must retain a tilted pose;
+                // position correction must not replace it with flat alignment.
+                assert!(!vehicle.physics.mtouch);
+                assert!(vehicle.physics.pxy.to_radians().sin().abs() > 0.1);
+                impacted = true;
+            }
+            if impacted && !vehicle.physics.wtouch {
+                released |= vehicle.body.y < before.cars[0].body.y;
+            }
+        }
+        assert!(
+            impacted && released,
+            "{hz} Hz side landing lost its rebound"
+        );
+    }
+}
+
+#[test]
+fn experimental_side_landing_projection_replays_through_ggrs() {
+    let car = Catalog::embedded().car("2000tornados").unwrap();
+    for hz in [20, 21, 120, 240] {
+        let case = Landing {
+            experimental_scaling: true,
+            model: "2000tornados",
+            hz,
+            pitch: 0.0,
+            roll: -30.0,
+            descent: 10.0,
+            forward: 0.0,
+        };
+        let mut sim = falling(&car, case);
+        let cell = GameStateCell::default();
+        sim.apply(vec![GgrsRequest::SaveGameState {
+            cell: cell.clone(),
+            frame: 0,
+        }])
+        .unwrap();
+        let expected: Vec<_> = (0..hz)
+            .map(|_| {
+                advance(&mut sim);
+                sim.snapshot()
+            })
+            .collect();
+        sim.apply(vec![GgrsRequest::LoadGameState { cell, frame: 0 }])
+            .unwrap();
+        for snapshot in expected {
+            advance(&mut sim);
+            assert_eq!(sim.snapshot(), snapshot, "{hz} Hz side-contact rollback");
+        }
+    }
 }

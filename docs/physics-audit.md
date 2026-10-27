@@ -255,7 +255,7 @@ and four experimental scenarios. Race-completion and AI failures are useful
 end-to-end signals, but should not gate isolated control/geometry corrections.
 Low-rate wall failures remain in scope; they are not dismissed as Java behavior.
 
-## Current qualification after reconstruction/compression changes
+## Qualification after reconstruction/compression changes (before clearance fix)
 
 The simulation library reports 147 passing, 23 failing and 32 ignored tests.
 The content targets still report three landing-sweep failures, four loading/AI
@@ -281,3 +281,64 @@ Other remaining local defects include the nearly vertical car balancing on its
 edge, minimum-degree rotation from tiny residual wheel motion (about 1.98 degrees
 at 21 Hz in its reproducer), and source wall projection/escape. The wall failures
 also occur at low rates and need general contact fixes, not merely rate scaling.
+
+
+## Horizontal landing clearance after alignment
+
+The saved side-first Tornado Shark drop reproduces 16.204 cm of penetration at
+20 Hz, tick 3, with the previous experimental path. The wheel pass projects the
+individual temporary probes to the floor. Alignment then changes their relative
+heights, and rebuilding a rigid car about their mean puts its low side below
+the floor again. The projected temporary patch is not necessarily a valid rigid
+pose. Correcting the anchor centroid alone cannot enforce clearance.
+
+The experimental reconstruction now retains horizontal support constraints.
+For each rigid support probe, its height is `origin_y + rotated_offset_y`.
+Downward-positive coordinates require:
+
+```
+origin_y <= support_surface_y - rotated_offset_y
+```
+
+Choose the tightest of these bounds, or leave the origin unchanged if it already
+satisfies them. This is the minimum upward translation at the selected
+orientation. The global base floor bounds all probes. An elevated horizontal
+tracker bounds only the probes that contacted it in the existing ordered pass;
+it does not become an infinite raised floor. An impact that squashes the roof
+uses its updated support offset for the clearance check.
+
+The correction is positional only. It leaves Java's alignment, bounce
+coefficient, wheel velocities, damage/RNG calls, and contact latches intact.
+There is no additional impulse, damping, rotation cap, support timer or fitted
+separation margin. It runs behind `experimental_scaling` at low and high rates;
+it addresses a general source inconsistency rather than a time-based rate.
+This narrow geometric constraint appeared among older Revised experiments, but
+none of their velocity/restitution changes are restored with it.
+
+### Qualification
+
+- The saved drop is extended to 28 cases: both sides at 30/75 degrees across
+  seven rates from 20 through 240 Hz. It fails before the fix and passes after.
+- All 5,208 experimental neutral landings now pass their existing independent
+  support-height and motion checks, down from 4,144 penetration alarms. The two
+  flags now have separate sweep tests so baseline failures cannot obscure this
+  result. The baseline's 3,205 penetration and 304 fixture alarms are unchanged.
+- Additional actual-simulation tests verify a side impact stays tilted and can
+  leave support on its rebound. A small elevated patch allows the uncontacted
+  side below the patch height, retains partial support and rebounds only the
+  contacting wheels. Existing angle-dependent restitution checks still pass.
+- GGRS save/load replay compares every side-landing snapshot at 20, 21, 120 and
+  240 Hz. Existing configured-rate replay and Java fixtures pass unchanged.
+- All 84 experimental ramp entries and 90 slow overturned rough-recovery cases
+  still pass. The authored-track continuity matrix now has no experimental
+  alarms; its seven baseline scenarios still fail. Its dedicated experimental
+  Nimi stage-1 position-jump regression also passes.
+
+The full run remains non-green: 147 simulation-library tests pass, 23 fail and
+32 are ignored. Content still reports three baseline landing failures, four
+race/AI failures and one baseline continuity failure. No motion tolerance,
+fixture data or restitution value was adjusted. Workspace Clippy and protocol
+checks pass. This establishes horizontal physical-probe clearance for these
+scenarios, not complete slope/wall contact correctness or identical bounce feel
+across rates. Lagging render orientation and mesh bodywork are separate from
+these physical support probes. Wall response remains the next investigation.

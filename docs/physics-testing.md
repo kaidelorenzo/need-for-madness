@@ -80,7 +80,7 @@ snapshot/advance adapter. It loads original car geometry and handling through
 `Catalog`, with no graphics, sockets or mocked physics. The normal
 `just physics-check` command includes it automatically.
 
-The 10,416-case matrix covers:
+The 10,416-case matrix, split into baseline and experimental tests, covers:
 
 - Tornado Shark (`2000tornados`), La Vita Crab (`lescrab`), Nimi and Masheen.
 - 20, 21, 59, 60, 120, 144 and 240 Hz, with experimental scaling off and on.
@@ -228,3 +228,24 @@ motion, inverse coordinate transforms, the nonlinear rate conversion, 84 ramp
 approaches and 90 rough-contact recovery cases. The saved 240 Hz table-ramp
 regression also runs in the normal simulation suite. They do not require a
 whole race or AI outcome to pass before retaining a justified local fix.
+
+
+For the horizontal landing reconstruction fix:
+
+```sh
+cargo test -p nfm-content --test landing_sweep experimental_
+```
+
+This runs the 5,208-case experimental matrix separately from known baseline
+failures, the saved side-first clearance regression, partial raised-support and
+rebound checks, and exact side-contact snapshot replay. Support-height tolerance
+remains 0.1 cm. For a bounded contact trace:
+
+```sh
+cargo test -p nfm-content --test landing_sweep report_side_first_contact_reconstruction -- --ignored --nocapture
+```
+
+The trace records five updates from first contact for a Tornado Shark drop at
+20, 120 and 240 Hz, including actual origin, physical angles, independently
+observed probe heights and stored wheel velocities. Do not interpret a passing
+horizontal-clearance test as qualification of walls, slopes or presentation.

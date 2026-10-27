@@ -59,17 +59,45 @@ pub(super) fn reconstruct_origin(
     orientation: Orientation,
     points: [[f32; 4]; 3],
 ) -> [f32; 3] {
-    let mut local_x = geometry.keyx.map(|v| v as f32);
-    let mut local_y = [grat as f32; 4];
-    let mut local_z = geometry.keyz.map(|v| v as f32);
-    rot(&mut local_x, &mut local_y, 0.0, 0.0, orientation.roll);
-    rot(&mut local_y, &mut local_z, 0.0, 0.0, orientation.pitch);
-    rot(&mut local_x, &mut local_z, 0.0, 0.0, orientation.heading);
+    let [local_x, local_y, local_z] = wheel_offsets(geometry, grat, orientation);
     [
         mean(points[0]) - mean(local_x),
         mean(points[1]) - mean(local_y),
         mean(points[2]) - mean(local_z),
     ]
+}
+
+fn wheel_offsets(geometry: Geometry, grat: i32, orientation: Orientation) -> [[f32; 4]; 3] {
+    let mut x = geometry.keyx.map(|v| v as f32);
+    let mut y = [grat as f32; 4];
+    let mut z = geometry.keyz.map(|v| v as f32);
+    rot(&mut x, &mut y, 0.0, 0.0, orientation.roll);
+    rot(&mut y, &mut z, 0.0, 0.0, orientation.pitch);
+    rot(&mut x, &mut z, 0.0, 0.0, orientation.heading);
+    [x, y, z]
+}
+
+/// Keep the rigid pose on the permitted side of the horizontal support planes
+/// after alignment changes its shape relative to the projected wheel patch.
+/// Source coordinates point down: each plane gives an upper bound on origin y.
+/// Take the tightest bound, moving only as far as necessary. This does not
+/// change wheel velocities, restitution, orientation or contact eligibility.
+/// The base floor applies everywhere; an elevated surface constrains only the
+/// wheel that contacted it in the source pass, not an infinite raised floor.
+pub(super) fn supported_height(
+    geometry: Geometry,
+    grat: i32,
+    orientation: Orientation,
+    origin_y: f32,
+    surfaces: [f32; 4],
+) -> f32 {
+    let [_, y, _] = wheel_offsets(geometry, grat, orientation);
+    surfaces
+        .into_iter()
+        .zip(y)
+        .fold(origin_y, |origin, (surface, offset)| {
+            origin.min(surface - offset)
+        })
 }
 
 /// Follow the physical orientation over elapsed authored time. Java halves

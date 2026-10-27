@@ -87,9 +87,11 @@ candidates, full-support reset, chassis reconstruction, angle-dependent bounce
 bonus and recovery eligibility remain source-shaped.
 
 The former Revised solver has been removed. Its alternate geometry fit,
-restitution reduction, partial-wheel traction, overlap/velocity separation,
-rigid-shape floor projection and partial-contact self-righting are not retained
-behind another name. Git history through `9040afa` records those experiments.
+restitution reduction, partial-wheel traction, overlap/velocity separation and
+partial-contact self-righting are not retained. The experimental origin inverse
+and horizontal-clearance constraint are small geometric corrections independently
+qualified below; they do not restore that solver's velocity or bounce changes.
+Git history through `9040afa` records the earlier experiments.
 
 ### Experimental scaling
 
@@ -114,6 +116,7 @@ Let `dt = (1100 / 53) / tick_hz`. These are the current classifications:
 | Repeated 1% speed decay | `0.99^dt`, retaining source arithmetic at `dt=1` | Same |
 | Compression-to-angle response | Original candidate | Normalize fractional axle length as `ratio^(1/dt)`, evaluate original response, integrate by `dt` |
 | Wheel-to-body reconstruction | Original anchor subtraction | Subtract the complete rotated anchor centroid |
+| Horizontal clearance after alignment | Average of projected points can rebuild below the surface | Minimum upward translation keeping rigid support probes above their floor/contacted horizontal surfaces |
 | Nearly-rigid one-degree fallback | One degree per update | One degree multiplied by `dt` |
 | Body and motion-heading relaxation | Original update | Exponential response over elapsed time; angular slew multiplied by `dt` |
 | Heading-change grip penalty | Original per-update difference | Divide observed difference by `dt` |

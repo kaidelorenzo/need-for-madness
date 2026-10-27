@@ -786,6 +786,7 @@ impl Mad {
             self.skid = 2;
         }
         let mut ground_count = 0;
+        let mut horizontal_support = [250.0_f32; 4];
         for k in 0..4 {
             let ground = 250.0;
             // Trial: interpret Java's five-unit speculative reach as an
@@ -854,6 +855,7 @@ impl Mad {
                             );
                         }
                         y[k] = t.y as f32;
+                        horizontal_support[k] = horizontal_support[k].min(y[k]);
                         let n59 = ((sin(self.pxy).abs() + sin(self.pzy).abs()) / 3.0).min(0.4);
                         let n60 = (n59 + cd.bounce).max(1.1);
                         self.regy(k, (self.scy[k] * n60).abs(), body, cd, rng);
@@ -1046,6 +1048,20 @@ impl Mad {
         body.x = step.source_integer(position[0] + n4 * dt);
         body.y = step.source_integer(position[1] + n6 * dt);
         body.z = step.source_integer(position[2] + n5 * dt);
+        if step.experimental() {
+            let support_offset = if self.capsized {
+                cd.flipy + self.squash
+            } else {
+                body.geometry.grat
+            };
+            body.y = chassis::supported_height(
+                body.geometry,
+                support_offset,
+                final_orientation,
+                body.y,
+                horizontal_support,
+            );
+        }
         if self.speed.abs() > 10.0 || !self.mtouch {
             for (physical, visual) in [(self.pxy, &mut body.xy), (self.pzy, &mut body.zy)] {
                 if step.experimental() && !step.is_source_step() {
