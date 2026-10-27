@@ -332,3 +332,19 @@ fn custom_handling_matches_the_original_java_conversion() {
         assert_eq!(definition.spec(), expected, "stats={:?}", &columns[..5]);
     }
 }
+
+#[test]
+fn model_wide_outline_flags_suppress_existing_and_later_faces() {
+    let source = include_str!("../../../assets/models/2000tornados.rad");
+    for flag in ["stonecold", "newstone"] {
+        for flagged in [format!("{flag}\n{source}"), format!("{source}\n{flag}")] {
+            let model = nfm_sim::model::Model::parse_car(&flagged).unwrap();
+            assert!(
+                model
+                    .polygons()
+                    .iter()
+                    .all(|polygon| !polygon.surface.outline)
+            );
+        }
+    }
+}

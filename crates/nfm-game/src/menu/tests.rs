@@ -50,6 +50,7 @@ fn app_with_preferences(
         ))
         .init_resource::<Assets<Mesh>>()
         .init_resource::<Assets<StandardMaterial>>()
+        .init_resource::<Assets<crate::presentation::CarMaterial>>()
         .insert_resource(LocalPlayer(player))
         .add_plugins((
             ContentPlugin,

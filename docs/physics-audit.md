@@ -368,3 +368,27 @@ one baseline continuity failure; the additional experimental Nimi scenario
 passes separately. The 5,208 experimental landings, 84 ramp approaches and 90
 slow rough-recovery scenarios remain passing. Fresh Java fixture regeneration
 verification, workspace Clippy and protocol checks pass. The flag stays opt-in.
+
+
+## Authored-motion compression response
+
+The opt-in compression conversion now measures constrained endpoint motion over
+the authored response interval, rather than exponentiating a short step's axle
+length. It uses each pair's closest separation during that interval, retaining
+Java's signed inverse-trig response, one-degree fallback and strongest-pair
+selection. Contact correction contributes only up to this tick's opposing normal
+travel; old overlap remains positional. It adds no impulse, persistent wheel
+state, extra collision query or secondary simulation clock. The source path and
+independent Java movement/velocity fixtures remain unchanged.
+
+See the [function analysis, equations and qualification](physics-testing.md#authored-motion-prototype).
+Actual free-flight and overlap regressions cover motion independent of contact
+sampling and prevent large geometric overlap from becoming an angular rate.
+The existing experimental landing, ramp, rough recovery, wall and replay checks
+remain active. Whole-jump rebound height still varies; the conversion has not
+been calibrated to a Java endpoint, and playtesting is still needed.
+
+The same build adds [authored car outlines](car-outlines.md) in presentation.
+Model-wide no-outline intent now survives RAD decoding. Effective polygon flags
+already participate in content agreement; content fingerprint v36 and wire
+protocol 82 reject mixed builds. No compatibility path was added.

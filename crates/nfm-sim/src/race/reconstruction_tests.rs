@@ -70,3 +70,71 @@ fn experimental_free_fall_follows_velocity_independently_of_body_orientation() {
         }
     }
 }
+
+#[test]
+fn unequal_free_wheel_velocities_do_not_overrotate_the_chassis_in_one_step() {
+    for hz in [20, 21, 59, 60, 120, 144, 240] {
+        for roll in [20.0, 40.0, 60.0, 85.0] {
+            let mut sim = free_fall(hz, true, 0.0, roll);
+            let entity = sim.entities[0];
+            sim.world.get_mut::<VehiclePhysics>(entity).unwrap().scy = [143.0, -75.0, 143.0, -75.0];
+            let before = sim.snapshot();
+            sim.step([Input::NEUTRAL]);
+            let after = sim.snapshot();
+            let change = after.cars[0].physics.pxy - before.cars[0].physics.pxy;
+            let dt = LEGACY_UPDATES_PER_SECOND / hz as f32;
+            // The closest separation of this purely rolling pair over the
+            // authored response interval corresponds to at most its bank angle.
+            // This is an input-geometry bound, not a fixed angular speed cap.
+            assert!(
+                change < 0.0 && change.abs() <= roll * dt + 0.001,
+                "{hz} Hz roll={roll}: uncommanded free-flight change {change}"
+            );
+            assert!(!after.cars[0].physics.wtouch);
+        }
+    }
+}
+
+#[test]
+fn existing_ground_overlap_does_not_become_an_angular_velocity() {
+    for hz in [20, 21, 59, 60, 120, 144, 240] {
+        for roll in [-70.0, -40.0, -20.0, 20.0, 40.0, 70.0] {
+            let mut impacts = Vec::new();
+            for overlap in [3.0, 10.0] {
+                let mut sim = free_fall(hz, true, 0.0, roll);
+                let entity = sim.entities[0];
+                {
+                    let mut body = sim.world.get_mut::<VehicleBody>(entity).unwrap();
+                    let lowest = body
+                        .geometry
+                        .keyx
+                        .into_iter()
+                        .map(|x| {
+                            x as f32 * crate::legacy_physics::sin(roll)
+                                + body.geometry.grat as f32 * crate::legacy_physics::cos(roll)
+                        })
+                        .fold(f32::NEG_INFINITY, f32::max);
+                    body.y = 250.0 - lowest + overlap;
+                }
+                sim.step([Input::NEUTRAL]);
+                let state = sim.snapshot();
+                assert!(state.cars[0].physics.wtouch);
+                impacts.push(state.cars[0].physics.clone());
+            }
+            let dt = LEGACY_UPDATES_PER_SECOND / hz as f32;
+            // Both setups must project the same arriving normal motion. Their
+            // different pre-existing overlaps require different translations,
+            // not different angular rates. Allow one authored degree of source
+            // inverse-trig narrowing at a floating-point integer boundary.
+            assert!(
+                (impacts[0].pxy - impacts[1].pxy).abs() <= dt * 1.01,
+                "{hz} Hz roll={roll}: extra overlap changed rotation {:?}",
+                impacts.iter().map(|p| p.pxy).collect::<Vec<_>>()
+            );
+            assert_eq!(
+                impacts[0].scy.map(f32::to_bits),
+                impacts[1].scy.map(f32::to_bits)
+            );
+        }
+    }
+}

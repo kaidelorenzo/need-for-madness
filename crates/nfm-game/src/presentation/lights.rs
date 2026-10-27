@@ -1,6 +1,6 @@
 //! Night driving lights, attached to authored lamp geometry rather than car-specific offsets.
 use super::{CarVisual, RaceCamera, model_position};
-use bevy::prelude::*;
+use bevy::{ecs::system::SystemParam, prelude::*};
 use nfm_sim::{
     model::{LightChannel, Polygon, PolygonMaterial},
     race::Track,
@@ -71,18 +71,28 @@ fn center(polygons: &[Polygon], channel: LightChannel) -> Option<Vec3> {
     }
     (count > 0.0).then(|| sum / count)
 }
+#[derive(SystemParam)]
+pub(super) struct View<'w, 's> {
+    camera: Query<'w, 's, &'static Transform, With<RaceCamera>>,
+    window: Query<'w, 's, &'static Window, With<bevy::window::PrimaryWindow>>,
+}
+
 /// Visibility inherits from the car, so loading placeholders and despawns also own the lights.
 pub(super) fn update(
     track: Option<Res<Track>>,
     assets: Res<super::CarRenderAssets>,
-    mut materials: ResMut<Assets<StandardMaterial>>,
-    camera: Query<&Transform, With<RaceCamera>>,
+    mut materials: ResMut<Assets<super::CarMaterial>>,
+    view: View,
     cars: Query<&Transform, (With<CarVisual>, Without<RaceCamera>)>,
     mut lights: Query<(&ChildOf, &mut Visibility), With<DrivingLight>>,
 ) {
     let night = track.is_some_and(|track| track.atmosphere.lights_on);
-    assets.update_lights(&mut materials, night);
-    let camera = camera.single().ok();
+    let scale = view
+        .window
+        .single()
+        .map_or(1.0, |window| window.resolution.scale_factor());
+    assets.update_lights(&mut materials, night, scale);
+    let camera = view.camera.single().ok();
     for (parent, mut visibility) in &mut lights {
         // Nighttime emissive lamp faces remain visible at any distance. Only nearby cars
         // contribute dynamic lighting, keeping large rosters inexpensive.
@@ -111,7 +121,7 @@ mod tests {
         .unwrap();
         let mut world = World::new();
         world.init_resource::<super::super::CarRenderAssets>();
-        world.init_resource::<Assets<StandardMaterial>>();
+        world.init_resource::<Assets<super::super::CarMaterial>>();
         let polygons = model.polygons().to_vec();
         world
             .run_system_once(move |mut commands: Commands| {

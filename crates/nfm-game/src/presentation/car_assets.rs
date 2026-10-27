@@ -1,19 +1,19 @@
 //! Reusable car parts. Damaged body meshes remain owned by each car.
-use super::{LEGACY_SCALE, ModelSurface, car_surface_materials, rim_material};
+use super::{CarMaterial, LEGACY_SCALE, ModelSurface, car_surface_materials, rim_material};
 use bevy::prelude::*;
 use nfm_sim::model::{RimStyle, Wheel};
 use std::collections::HashMap;
 
 #[derive(Resource, Default)]
 pub(crate) struct CarRenderAssets {
-    surfaces: Option<[Handle<StandardMaterial>; ModelSurface::COUNT]>,
+    surfaces: Option<[Handle<CarMaterial>; ModelSurface::COUNT]>,
     tire: Option<Handle<StandardMaterial>>,
     rims: HashMap<[u8; 3], Handle<StandardMaterial>>,
     wheels: HashMap<WheelKey, WheelMeshes>,
 }
 
 pub(super) struct CarMaterials {
-    pub surfaces: [Handle<StandardMaterial>; ModelSurface::COUNT],
+    pub surfaces: [Handle<CarMaterial>; ModelSurface::COUNT],
     pub tire: Handle<StandardMaterial>,
     pub rim: Handle<StandardMaterial>,
 }
@@ -33,10 +33,24 @@ pub(super) struct WheelMeshes {
 }
 
 impl CarRenderAssets {
-    pub(super) fn update_lights(&self, materials: &mut Assets<StandardMaterial>, night: bool) {
+    pub(super) fn update_lights(
+        &self,
+        materials: &mut Assets<CarMaterial>,
+        night: bool,
+        scale: f32,
+    ) {
         let Some(surfaces) = &self.surfaces else {
             return;
         };
+        for handle in surfaces {
+            if materials
+                .get(handle)
+                .is_some_and(|material| material.extension.settings.y.to_bits() != scale.to_bits())
+                && let Some(mut material) = materials.get_mut(handle)
+            {
+                material.extension.settings.y = scale;
+            }
+        }
         for (surface, channel) in [
             (
                 ModelSurface::FrontLight,
@@ -49,31 +63,32 @@ impl CarRenderAssets {
             // Do not mark the shared asset changed or upload it every frame.
             if materials
                 .get(handle)
-                .is_some_and(|material| material.emissive != emission)
+                .is_some_and(|material| material.base.emissive != emission)
                 && let Some(mut material) = materials.get_mut(handle)
             {
-                material.emissive = emission;
+                material.base.emissive = emission;
+                material.extension.settings.z = f32::from(u8::from(night));
             }
         }
     }
     pub(super) fn materials(
         &mut self,
-        materials: &mut Assets<StandardMaterial>,
+        materials: (&mut Assets<StandardMaterial>, &mut Assets<CarMaterial>),
         rims: RimStyle,
     ) -> CarMaterials {
         CarMaterials {
             surfaces: self
                 .surfaces
-                .get_or_insert_with(|| car_surface_materials(materials))
+                .get_or_insert_with(|| car_surface_materials(materials.1))
                 .clone(),
             tire: self
                 .tire
-                .get_or_insert_with(|| materials.add(Color::srgb(0.035, 0.035, 0.035)))
+                .get_or_insert_with(|| materials.0.add(Color::srgb(0.035, 0.035, 0.035)))
                 .clone(),
             rim: self
                 .rims
                 .entry(rims.color)
-                .or_insert_with(|| materials.add(rim_material(rims.color)))
+                .or_insert_with(|| materials.0.add(rim_material(rims.color)))
                 .clone(),
         }
     }
@@ -159,28 +174,44 @@ mod tests {
     fn shared_lamp_faces_follow_day_and_night_without_replacing_materials() {
         use bevy::color::LinearRgba;
         let mut materials = Assets::<StandardMaterial>::default();
+        let mut car_materials = Assets::<CarMaterial>::default();
         let mut assets = CarRenderAssets::default();
         let surfaces = assets
-            .materials(&mut materials, RimStyle::default())
+            .materials((&mut materials, &mut car_materials), RimStyle::default())
             .surfaces;
         let front = &surfaces[ModelSurface::FrontLight as usize];
         let rear = &surfaces[ModelSurface::RearLight as usize];
         let count = materials.len();
-        assert_eq!(materials.get(front).unwrap().emissive, LinearRgba::BLACK);
-        assert_eq!(materials.get(rear).unwrap().emissive, LinearRgba::BLACK);
-        assets.update_lights(&mut materials, true);
-        let front_glow = materials.get(front).unwrap().emissive;
-        let rear_glow = materials.get(rear).unwrap().emissive;
+        assert_eq!(
+            car_materials.get(front).unwrap().base.emissive,
+            LinearRgba::BLACK
+        );
+        assert_eq!(
+            car_materials.get(rear).unwrap().base.emissive,
+            LinearRgba::BLACK
+        );
+        assets.update_lights(&mut car_materials, true, 2.0);
+        assert!(surfaces.iter().all(|handle| {
+            (car_materials.get(handle).unwrap().extension.settings.y - 2.0).abs() < f32::EPSILON
+        }));
+        let front_glow = car_materials.get(front).unwrap().base.emissive;
+        let rear_glow = car_materials.get(rear).unwrap().base.emissive;
         assert_ne!(front_glow, LinearRgba::BLACK);
         assert_ne!(rear_glow, LinearRgba::BLACK);
         assert_ne!(front_glow, rear_glow);
         let another = assets
-            .materials(&mut materials, RimStyle::default())
+            .materials((&mut materials, &mut car_materials), RimStyle::default())
             .surfaces;
         assert_eq!(surfaces, another);
-        assets.update_lights(&mut materials, false);
-        assert_eq!(materials.get(front).unwrap().emissive, LinearRgba::BLACK);
-        assert_eq!(materials.get(rear).unwrap().emissive, LinearRgba::BLACK);
+        assets.update_lights(&mut car_materials, false, 1.0);
+        assert_eq!(
+            car_materials.get(front).unwrap().base.emissive,
+            LinearRgba::BLACK
+        );
+        assert_eq!(
+            car_materials.get(rear).unwrap().base.emissive,
+            LinearRgba::BLACK
+        );
         assert_eq!(materials.len(), count);
     }
 
@@ -191,18 +222,20 @@ mod tests {
         let mut world = World::new();
         world.init_resource::<Assets<Mesh>>();
         world.init_resource::<Assets<StandardMaterial>>();
+        world.init_resource::<Assets<CarMaterial>>();
         world.init_resource::<CarRenderAssets>();
         world
             .run_system_once(
                 move |mut commands: Commands,
                       mut meshes: ResMut<Assets<Mesh>>,
                       mut materials: ResMut<Assets<StandardMaterial>>,
+                      mut car_materials: ResMut<Assets<CarMaterial>>,
                       mut assets: ResMut<CarRenderAssets>| {
                     for car in &snapshot.cars {
                         super::super::spawn_car(
                             &mut commands,
                             &mut meshes,
-                            &mut materials,
+                            (&mut materials, &mut car_materials),
                             car,
                             &definition.cars()[usize::from(car.id.0)],
                             CarPaint::default(),
@@ -232,9 +265,10 @@ mod tests {
             body_meshes.len(),
             "damage must never mutate another car's body"
         );
+        assert_eq!(world.resource::<Assets<StandardMaterial>>().len(), 2);
         assert_eq!(
-            world.resource::<Assets<StandardMaterial>>().len(),
-            ModelSurface::COUNT + 2
+            world.resource::<Assets<CarMaterial>>().len(),
+            ModelSurface::COUNT
         );
         let mut unique_parts = std::collections::HashSet::new();
         for mesh in wheels.iter(&world) {
@@ -251,6 +285,7 @@ mod tests {
         let mut assets = CarRenderAssets::default();
         let mut meshes = Assets::default();
         let mut materials = Assets::default();
+        let mut car_materials = Assets::<CarMaterial>::default();
         let mut wheel = Wheel {
             center: [0; 3],
             width: 20,
@@ -260,13 +295,13 @@ mod tests {
         };
         let mut rims = RimStyle::default();
         let first = assets.wheel(&mut meshes, &wheel, rims);
-        let first_materials = assets.materials(&mut materials, rims);
+        let first_materials = assets.materials((&mut materials, &mut car_materials), rims);
         wheel.center = [100, 20, -100];
         wheel.width = -20;
         wheel.steering = true;
         rims.color = [255, 0, 0];
         let repainted = assets.wheel(&mut meshes, &wheel, rims);
-        let repainted_materials = assets.materials(&mut materials, rims);
+        let repainted_materials = assets.materials((&mut materials, &mut car_materials), rims);
         assert_eq!(first.tire, repainted.tire);
         assert_eq!(first.rim, repainted.rim);
         assert_eq!(first_materials.surfaces, repainted_materials.surfaces);

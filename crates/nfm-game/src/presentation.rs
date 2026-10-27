@@ -4,6 +4,8 @@
 #![allow(clippy::needless_pass_by_value, clippy::cast_precision_loss)]
 mod camera;
 mod car_assets;
+mod car_outline;
+pub(crate) use car_outline::CarMaterial;
 mod ground;
 mod lights;
 pub(super) use car_assets::CarRenderAssets;
@@ -102,6 +104,7 @@ impl Plugin for PresentationPlugin {
         app.init_resource::<crate::input::Prompts>()
             .init_resource::<CameraSettings>();
         app.init_resource::<CarRenderAssets>();
+        car_outline::install(app);
         app.init_resource::<Assets<StageMaterial>>();
         app.init_resource::<camera::LookInput>();
         app.init_resource::<effects::EffectObserver>();
@@ -588,7 +591,10 @@ pub(super) fn sync_cars(
     known: Query<(Entity, &CarVisual)>,
     mut commands: Commands,
     mut meshes: ResMut<Assets<Mesh>>,
-    mut materials: ResMut<Assets<StandardMaterial>>,
+    mut materials: (
+        ResMut<Assets<StandardMaterial>>,
+        ResMut<Assets<CarMaterial>>,
+    ),
 ) {
     let mut present = vec![false; race.current.cars.len()];
     for (entity, car) in &known {
@@ -603,7 +609,7 @@ pub(super) fn sync_cars(
             spawn_car(
                 &mut commands,
                 &mut meshes,
-                &mut materials,
+                (&mut materials.0, &mut materials.1),
                 car,
                 &race.definition.cars()[usize::from(car.id.0)],
                 race.definition.paint(car.id),
@@ -615,7 +621,7 @@ pub(super) fn sync_cars(
 pub(super) fn spawn_car(
     commands: &mut Commands,
     meshes: &mut Assets<Mesh>,
-    materials: &mut Assets<StandardMaterial>,
+    materials: (&mut Assets<StandardMaterial>, &mut Assets<CarMaterial>),
     snapshot: &nfm_sim::race::CarSnapshot,
     definition: &nfm_sim::car::CarDefinition,
     paint: CarPaint,
@@ -688,7 +694,7 @@ pub(super) fn spawn_car(
 fn spawn_car_surfaces(
     car: &mut ChildSpawnerCommands,
     surface_meshes: [Option<Handle<Mesh>>; ModelSurface::COUNT],
-    surface_materials: [Handle<StandardMaterial>; ModelSurface::COUNT],
+    surface_materials: [Handle<CarMaterial>; ModelSurface::COUNT],
     casts_shadow: bool,
 ) {
     for ((mesh, material), surface) in surface_meshes
@@ -724,14 +730,20 @@ fn car_surface_meshes(
 }
 
 fn car_surface_materials(
-    materials: &mut Assets<StandardMaterial>,
-) -> [Handle<StandardMaterial>; ModelSurface::COUNT] {
+    materials: &mut Assets<CarMaterial>,
+) -> [Handle<CarMaterial>; ModelSurface::COUNT] {
     [
-        materials.add(car_material()),
-        materials.add(glass_material()),
-        materials.add(light_material(nfm_sim::model::LightChannel::Front, false)),
-        materials.add(light_material(nfm_sim::model::LightChannel::Rear, false)),
+        car_material(),
+        glass_material(),
+        light_material(nfm_sim::model::LightChannel::Front, false),
+        light_material(nfm_sim::model::LightChannel::Rear, false),
     ]
+    .map(|base| {
+        materials.add(CarMaterial {
+            base,
+            extension: default(),
+        })
+    })
 }
 
 fn car_material() -> StandardMaterial {
@@ -923,9 +935,17 @@ fn car_mesh(
     damage: f32,
 ) -> Mesh {
     let offsets = car_surface_offsets(polygons);
-    polygon_mesh_selected(polygons, paint, Some(&offsets), damage, |polygon| {
-        surface.includes(polygon)
-    })
+    polygon_mesh_selected_with_options(
+        polygons,
+        PolygonMeshOptions {
+            paint,
+            polygon_offsets: Some(&offsets),
+            damage,
+            outlines: true,
+            ..default()
+        },
+        |polygon| surface.includes(polygon),
+    )
 }
 
 fn car_surface_offsets(polygons: &[nfm_sim::model::Polygon]) -> Vec<Vec3> {
@@ -949,25 +969,14 @@ fn polygon_mesh(
     paint: Option<CarPaint>,
     polygon_offsets: Option<&[Vec3]>,
 ) -> Mesh {
-    polygon_mesh_selected(polygons, paint, polygon_offsets, 0.0, |_| true)
-}
-
-fn polygon_mesh_selected(
-    polygons: &[nfm_sim::model::Polygon],
-    paint: Option<CarPaint>,
-    polygon_offsets: Option<&[Vec3]>,
-    damage: f32,
-    include: impl Fn(&nfm_sim::model::Polygon) -> bool,
-) -> Mesh {
     polygon_mesh_selected_with_options(
         polygons,
         PolygonMeshOptions {
             paint,
             polygon_offsets,
-            damage,
-            ..Default::default()
+            ..default()
         },
-        include,
+        |_| true,
     )
 }
 
@@ -978,6 +987,7 @@ struct PolygonMeshOptions<'a> {
     damage: f32,
     ground_shadow_color: Option<[u8; 3]>,
     front_direction: Option<Vec3>,
+    outlines: bool,
 }
 
 fn polygon_mesh_selected_with_options(
@@ -992,6 +1002,8 @@ fn polygon_mesh_selected_with_options(
     );
     let mut positions = Vec::new();
     let mut colors = Vec::new();
+    let mut barycentric = Vec::new();
+    let mut edge_masks = Vec::new();
     for (index, polygon) in polygons.iter().enumerate() {
         if !include(polygon) {
             continue;
@@ -1026,6 +1038,15 @@ fn polygon_mesh_selected_with_options(
                     triangle.swap(1, 2);
                 }
             }
+            if options.outlines {
+                let mask = car_outline::edge_mask(
+                    triangle,
+                    polygon.vertices.len(),
+                    polygon.surface.outline,
+                );
+                barycentric.extend([[1.0, 0.0], [0.0, 1.0], [0.0, 0.0]]);
+                edge_masks.extend([[f32::from(mask), 0.0]; 3]);
+            }
             for index in triangle {
                 let v = polygon.vertices[index];
                 positions.push((model_position(v) + polygon_offset).to_array());
@@ -1033,13 +1054,18 @@ fn polygon_mesh_selected_with_options(
             }
         }
     }
-    Mesh::new(
+    let mut mesh = Mesh::new(
         PrimitiveTopology::TriangleList,
         RenderAssetUsages::MAIN_WORLD | RenderAssetUsages::RENDER_WORLD,
     )
     .with_inserted_attribute(Mesh::ATTRIBUTE_POSITION, positions)
     .with_inserted_attribute(Mesh::ATTRIBUTE_COLOR, colors)
-    .with_computed_normals()
+    .with_computed_normals();
+    if options.outlines {
+        mesh.insert_attribute(Mesh::ATTRIBUTE_UV_0, barycentric);
+        mesh.insert_attribute(Mesh::ATTRIBUTE_UV_1, edge_masks);
+    }
+    mesh
 }
 
 fn has_renderable_polygon(
@@ -1749,6 +1775,7 @@ mod tests {
         world.init_resource::<Time<Fixed>>();
         world.init_resource::<Assets<Mesh>>();
         world.init_resource::<Assets<StandardMaterial>>();
+        world.init_resource::<Assets<super::CarMaterial>>();
         world.init_resource::<super::CarRenderAssets>();
         let car = snapshot.cars[0].clone();
         let model = definition.cars()[0].clone();
@@ -1757,11 +1784,12 @@ mod tests {
                 move |mut commands: Commands,
                       mut meshes: ResMut<Assets<Mesh>>,
                       mut materials: ResMut<Assets<StandardMaterial>>,
+                      mut car_materials: ResMut<Assets<super::CarMaterial>>,
                       mut car_assets: ResMut<super::CarRenderAssets>| {
                     super::spawn_car(
                         &mut commands,
                         &mut meshes,
-                        &mut materials,
+                        (&mut materials, &mut car_materials),
                         &car,
                         &model,
                         CarPaint::default(),

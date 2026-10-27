@@ -1,6 +1,7 @@
 # Car polygon outlines: source investigation
 
-This is an implementation proposal, not an enabled rendering feature.
+Car body outlines now render in previews and races. The source investigation
+below explains the visual rules; the implementation and qualification follow.
 
 ## What Java draws
 
@@ -43,43 +44,70 @@ already changes the same polygon vertices used by fill and stroke.
 The RAD loader retains per-polygon `SurfaceSemantics::outline`, light channels
 and original polygon vertices. The renderer triangulates those polygons into
 unindexed Bevy triangle meshes, grouped into opaque, glass and light surfaces.
-It currently ignores outline intent. Model-wide `stonecold` and `newstone` are
-accepted but discarded, so those semantics need explicit preservation before
-claiming complete authored-flag support.
+The car renderer consumes outline intent. Model-wide `stonecold` and `newstone`
+now suppress all model polygon outlines, including polygons preceding the flag.
+The effective per-polygon flag is already part of content agreement.
 
 The generated wheel meshes use a modern procedural layout. Java's wheels have
 their own generated planes, some marked `solo`. Drawing every procedural wheel
 triangle would introduce spokes/diagonals unrelated to the authored body panels.
 Keep wheel-edge treatment a separate visual decision.
 
-## Recommended first prototype
+## Material implementation
 
-Keep ordinary Bevy meshes and extend the car material with an antialiased
-boundary treatment in the existing surface pass. Bevy 0.20 provides
-`ExtendedMaterial<StandardMaterial, Extension>` / `MaterialExtension` for this.
-The current unindexed triangle layout can carry barycentric coordinates and
-an edge mask: mark an edge only when its two polygon indices are consecutive
-in the original closed outline. Triangulation diagonals remain unmarked.
+Ordinary Bevy meshes use `ExtendedMaterial<StandardMaterial, CarOutline>`.
+The existing car surface pass draws antialiased inset boundaries, without an
+extra scene camera, line mesh, depth offset or outline render pass. Wheels keep
+their existing procedural material; track materials are unchanged.
 
-A fragment shader can measure screen-space distance to the marked edges using
-interpolation derivatives, then blend a thin dark border over the shaded face.
-This uses the surface's own depth, positions and damage deformation, avoiding
-an extra overlay mesh with a guessed world-space offset. Restrict the extension
-to car surfaces; do not change track materials or add a second scene camera.
-Fade undersized distant outlines smoothly rather than copying the source's
-abrupt distance cutoff. Multiply the desired logical stroke width by the
-window scale factor when evaluating framebuffer-pixel distances.
+The unindexed triangle layout carries barycentric coordinates in UV0 and a
+constant three-bit edge mask in UV1. Car models have vertex paint and no texture
+UV mapping. An edge is marked only when its polygon indices are consecutive in
+the original closed outline. Triangulation diagonals stay unmarked, including
+when damage makes a face concave and it is triangulated again. Damaged/repaired
+surface meshes rebuild these attributes alongside the actual vertex positions.
 
-This proposal still needs a visual prototype. An inset fragment border is not
-identical to Java's centered stroke: shared edges and silhouettes can have
-different apparent widths. Glass requires checking its existing transparency
-and depth behavior; an opaque black frame must not become see-through just
-because the panel is glass. Preserve night-light edge colors, and ensure HDR
-and SDR apply the intended final dark color. Do not present the prototype as
-finished until these cases are checked.
+The shader measures framebuffer-pixel distance to each enabled edge using
+barycentric derivatives. Its 1.25-logical-pixel inset is multiplied by the current
+window scale factor. Ordinary borders are black. Lit lamp borders use half the
+original sRGB channels, converted back to linear color before rendering. This
+conversion runs only for lit-border materials. Glass borders raise their alpha
+toward opaque as coverage increases, rather than inheriting the glass panel's
+transparency. Lighting, fog, exposure and the existing HDR/SDR processing remain
+in the normal PBR path. Border coverage fades on very small projected triangles
+to avoid turning distant thin panels solid black.
 
-Qualification should include a quad with no diagonal, concave panels, authored
-no-outline faces, distant/moving cars, damage and repair, glass, night lights,
-shared panel seams, silhouettes, 100%/200% scaling and HDR on/off. CPU geometry
-checks can verify the edge mask; actual GPU screenshots and rotation tests are
-needed to assess line quality and temporal flicker.
+Shared car materials are cached across the roster. DPI/night updates change
+those materials only when their values change. The mesh, material, visibility,
+normal depth testing and damage lifetime belong to the existing car entities.
+No renderer output feeds the simulation. Physics/content changes in the same
+build advance the race fingerprint to v36 and wire protocol to 82.
+
+## Qualification and remaining visual work
+
+CPU geometry tests cover quad and concave perimeter coverage, missing diagonal
+edges, no-outline faces and model-wide flags. Existing damage, repair, shared
+asset, preview and menu schedule tests pass with the extended materials.
+
+A real Vulkan offscreen test compiles the material and reads back rendered
+images. It checks opaque and glass borders, absence of a quad's triangulation
+seam, half-color night-light edges in HDR/SDR, and increased stroke footprint
+at 200% scale. The same test also captures the original Tornado with its actual
+opaque, glass, lamp and wheel materials. It can use hardware Vulkan or a
+software implementation such as SwiftShader:
+
+```sh
+cargo test -p nfm-game quad_and_concave_panel
+cargo test -p nfm-sim --test cars model_wide_outline_flags
+cargo test -p nfm-game authored_quad_renders -- --ignored --nocapture
+```
+
+Render captures go to the system temporary directory on the currently supported
+desktop platforms. The test requires a working Vulkan driver and is ignored in
+the default suite; geometry and menu tests run normally.
+
+An inset border is not identical to Java's centered stroke: shared panel edges
+and silhouettes can have different apparent widths. Impact/repair-colored
+outline flashes and procedural wheel outlines are not implemented. Real moving
+cars, grazing angles, damaged faces and different GPU drivers still need visual
+playtesting; static offscreen images do not establish flicker-free motion.

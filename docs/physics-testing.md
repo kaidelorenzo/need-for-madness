@@ -292,7 +292,7 @@ impact's source restitution and exact GGRS replay. They also reject unexplained
 wheel-velocity changes between impacts. Neither test requires matching Java's
 bounce height.
 
-The shared pre-impact 90-degree drop currently produces these observations:
+Before the authored-motion prototype, the shared pre-impact 90-degree drop produced these observations:
 
 | Experimental rate | Maximum support clearance | Roll before opposite-side impact | Opposite-side outgoing vertical velocity |
 | --- | --- | --- | --- |
@@ -320,9 +320,9 @@ scaling was made for this investigation. General sloped/corner contact and
 other car geometries remain separate qualification work.
 
 
-### Compression between contacts: local function analysis
+### Compression between contacts: investigation of the previous normalization
 
-`chassis::report_between_contact_rotation_response` now isolates a wheel pair
+`chassis::report_between_contact_rotation_response` isolates a wheel pair
 from floor projection, contact timing, restitution, origin reconstruction and
 render following:
 
@@ -335,7 +335,7 @@ velocities `[143, -75, 143, -75]`, representative of the first side rebound.
 Each sample begins at the same geometry and velocities. This is a controlled
 local query, not an assertion that a car must stay at that pose or velocity.
 
-| Roll | Java map of one authored displacement | Current 120 Hz map, divided by `dt` | Current 240 Hz map, divided by `dt` |
+| Roll | Java map of one authored displacement | Previous 120 Hz map, divided by `dt` | Previous 240 Hz map, divided by `dt` |
 | --- | --- | --- | --- |
 | 85 degrees | -46 degrees/update | -81 degrees/update | -80 degrees/update |
 | 60 degrees | -17 degrees/update | -77 degrees/update | -77 degrees/update |
@@ -353,11 +353,11 @@ strongest candidate on each axis. A pair whose endpoint length is at least
 `0.9998` of rest length gets the signed one-degree fallback. This is a nonlinear
 per-update response rule, not the measured change of the pair's orientation.
 
-The current experiment replaces a short step's ratio `r` by `r^(1/dt)` before
+The previous experiment replaced a short step's ratio `r` by `r^(1/dt)` before
 evaluating the original map and multiplying the result by `dt`. That assumes
-multiplicative/exponential length retention. The existing
+multiplicative/exponential length retention. The former
 `constant_fractional_compression_rate_has_constant_angular_response` test
-verifies that assumption's arithmetic; it does not prove it describes wheel
+verified that assumption's arithmetic; it does not prove it describes wheel
 motion. For constant relative endpoint velocity `v`, the actual pair is
 `e(t) = e(0) + v*t`, and its squared length is
 `dot(e,e) + 2*t*dot(e,v) + t*t*dot(v,v)`. Its endpoint length is not exponential.
@@ -369,19 +369,74 @@ shortening over several smaller intervals. Exponentiating those short-step
 lengths does not reconstruct the source's finite-displacement response and
 can produce a much stronger angular response per elapsed time, as above.
 
-This identifies a limitation of the current normalization; it does not prove
+This identifies a limitation of that normalization; it does not prove
 that every additional high-rate rotation is a gameplay defect. Java also has
 an endpoint-sampling limitation. Restitution, contact timing and contact-only
 geometric correction must remain separate from any rotational rate conversion.
 
-A useful next prototype is to evaluate the source nonlinear response from a
-relative endpoint displacement expressed over the authored interval, then
-integrate that angular response at the configured rate. Between contacts this
-can come directly from relative velocities. At contact, displacement also
-contains position corrections, which must not be blindly extrapolated into a
-large artificial velocity. Preserve the four-pair source structure and keep
-this behind the experimental flag. First qualify short free-flight rotation
-and single/partial contacts, then run landing continuity, ramp, rough recovery
-and rollback checks. Do not change restitution or fit a multiplier to recover
-the table's bounce heights. No production physics behavior changes in this
-investigation.
+### Authored-motion prototype
+
+The experimental path now keeps three transient wheel patches: the rigid start,
+free integrated motion, and contact-corrected result. For each wheel, separate
+movement during this tick from pre-existing overlap and speculative reach:
+
+```text
+d = free - start
+c = corrected - free
+portion = clamp(-dot(d,c) / dot(c,c), 0, 1)    # zero when c is zero
+constrained_motion = d + portion*c
+authored_endpoint = start + constrained_motion / dt
+```
+
+The portion uses the actual correction direction as the contact normal. It
+accepts only correction opposing this tick's travel and never more than the
+actual correction. Extra overlap removal stays a position correction; it does
+not become a velocity divided by a small `dt`. The source solver still performs
+its complete geometric projection and event restitution. These derived values
+supply only the angular response; they never overwrite wheel velocities.
+
+Excluding all contact correction from the rate would lose ramp following.
+Directly adding a geometric orientation fit would flatten some angled landings
+and introduce large rotation jumps. Projecting the movement against the actual
+contact correction keeps its motion contribution while separating positional
+cleanup. No shadow wheel state, additional physics update, collision query or
+random draw is introduced. This local authored-interval response is not a
+prediction of future collisions or a hidden lower-rate simulation clock.
+
+For each of Java's four pairs, consider the segment from its starting separation
+vector to its authored endpoint separation. Use the minimum length reached
+on that segment. For edge `e` and relative displacement `v`, the closest time is
+`clamp(-dot(e,v) / dot(v,v), 0, 1)`; zero relative displacement uses the start.
+Feed that length ratio into Java's signed `acos`/one-degree response, retain the
+strongest-pair choice, then multiply the resulting authored angle by `dt`.
+The ordinary path still evaluates Java's actual final wheel patch unchanged.
+
+The closest-length step addresses a source limitation too: a strongly moving
+pair can shorten and then re-expand within one authored interval. Using only
+the endpoint would miss compression and stall rotation. This also happens in
+an endpoint-only motion-normalization prototype; its 120 Hz side-drop rebound
+was lost. The closest-length version with constrained motion retains rebound and real
+ramp tilt without adding an impulse or fitting a restitution multiplier. It is an intentional opt-in change at
+all rates, not a claim of exact Java trajectories.
+
+The local pair report now prints the motion-normalized response. For the same
+input velocity, its per-authored-time response is independent of tick rate;
+40-degree bank requests 40 degrees per authored interval rather than the old
+120 Hz request of 68 degrees. That follows the pair geometry and closest
+approach, not a fixed angular speed ceiling. An actual free-flight regression
+covers four bank angles at seven rates, measuring physical rotation under the
+same unequal wheel velocities. It fails with the previous normalization.
+
+The experimental 5,208-case neutral-landing sweep, side rebound/clearance,
+source restitution, 84 standard/table ramp approaches, stage-one oblique ramp
+entries, 90 rough-recovery scenarios and rollback checks pass. A new actual
+simulation test covers 42 angle/rate combinations with two different existing
+ground overlaps: the extra overlap may change positional correction, but must
+not create a different angular response or wheel velocity.
+
+Current side-drop support clearances at 21/60/120/240 Hz are approximately
+301/240/186/158 cm, versus the previous normalization's 303/205/182/166 cm.
+These remain observations, not cross-rate acceptance limits. Side-drop clearance still varies with rate; the new
+model is not calibrated to restore a particular Java bounce height. Static
+boundaries and exact same-rate replay are correctness checks; driving feel,
+contact sequences and nonlinear cross-rate differences still need playtesting.

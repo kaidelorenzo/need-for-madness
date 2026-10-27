@@ -597,6 +597,7 @@ impl Mad {
         rot(&mut x, &mut y, body.x, body.y, self.pxy);
         rot(&mut y, &mut z, body.y, body.z, self.pzy);
         rot(&mut x, &mut z, body.x, body.z, body.xz);
+        let alignment_start = [x, y, z];
         let n15 = mean(self.scx) as i32;
         let n16 = mean(self.scz) as i32;
         for k in 0..4 {
@@ -619,6 +620,7 @@ impl Mad {
             x[k] += mean(self.scx) * dt;
             z[k] += mean(self.scz) * dt;
         }
+        let alignment_free = [x, y, z];
         let mut n22 = 1;
         for t in trackers {
             if t.zy.abs() != 90
@@ -1018,11 +1020,18 @@ impl Mad {
         // ramps, walls, flat ground, and flight. Preserve its narrowing and
         // strongest-pair selection at the source boundary.
         // https://github.com/catb0t/need-for-madness-source/blob/f0874f99c6630085da1d57a51874f68a712a8908/Mad.java#L1274
-        // The temporary axle is rebuilt every update. Experimental conversion
-        // normalizes its per-step shortening before Java's nonlinear response,
-        // then integrates that response over the configured step.
-        let (pitch, roll) =
-            chassis::source_alignment(body.geometry, self.scy, [x, y, z], step.adjustment(1.0));
+        let (pitch, roll) = if step.experimental() {
+            chassis::motion_alignment(
+                body.geometry,
+                self.scy,
+                alignment_start,
+                alignment_free,
+                [x, y, z],
+                dt,
+            )
+        } else {
+            chassis::source_alignment(body.geometry, self.scy, [x, y, z], 1.0)
+        };
         if zyinv {
             self.pzy -= pitch;
         } else {

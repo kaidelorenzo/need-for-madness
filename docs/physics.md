@@ -114,7 +114,7 @@ Let `dt = (1100 / 53) / tick_hz`. These are the current classifications:
 | Steering buildup/centering and trick rotation rates | Multiply by `dt` | Same |
 | Stunt, power reserve, capsize, destruction and skid clocks | Accumulate elapsed authored time | Same |
 | Repeated 1% speed decay | `0.99^dt`, retaining source arithmetic at `dt=1` | Same |
-| Compression-to-angle response | Original candidate | Normalize fractional axle length as `ratio^(1/dt)`, evaluate original response, integrate by `dt` |
+| Compression-to-angle response | Original candidate | Express constrained endpoint motion over the authored interval, exclude pre-existing overlap from that rate, evaluate closest pair compression and integrate by `dt` |
 | Wheel-to-body reconstruction | Original anchor subtraction | Subtract the complete rotated anchor centroid |
 | Horizontal clearance after alignment | Average of projected points can rebuild below the surface | Minimum upward translation keeping rigid support probes above their floor/contacted horizontal surfaces |
 | Nearly-rigid one-degree fallback | One degree per update | One degree multiplied by `dt` |
@@ -222,8 +222,8 @@ recording ends at `11607370957086350854`. These are Rust regression baselines,
 not original Java measurements. Refresh them only after reviewing an intentional
 solver or state-encoding change.
 
-Race-content fingerprint v35 includes the current experimental rules and AI
-planning decisions. Wire protocol 81 rejects previous builds. Existing Java movement, RNG, damage,
+Race-content fingerprint v36 includes the current experimental rules and AI
+planning decisions. Wire protocol 82 rejects previous builds. Existing Java movement, RNG, damage,
 collision, statistics and format fixtures remain unchanged; 244 complete
 source wall-movement updates were added for independent qualification.
 

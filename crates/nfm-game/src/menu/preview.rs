@@ -195,6 +195,7 @@ pub(super) fn request(
 pub(super) struct PreviewRender<'w, 's> {
     meshes: ResMut<'w, Assets<Mesh>>,
     materials: ResMut<'w, Assets<StandardMaterial>>,
+    car_materials: ResMut<'w, Assets<presentation::CarMaterial>>,
     stage_materials: ResMut<'w, Assets<presentation::StageMaterial>>,
     car_assets: ResMut<'w, presentation::CarRenderAssets>,
     camera: Single<'w, 's, Entity, With<presentation::RaceCamera>>,
@@ -303,6 +304,7 @@ fn install(
         meshes,
         materials,
         stage_materials,
+        car_materials,
         car_assets,
         camera,
     } = render;
@@ -351,7 +353,7 @@ fn install(
     let car_entity = presentation::spawn_car(
         commands,
         meshes,
-        materials,
+        (materials, car_materials),
         snapshot,
         &car,
         selection.paint.unwrap_or_default(),
@@ -400,6 +402,7 @@ pub(super) struct LineupWork<'w> {
 pub(super) struct LineupRender<'w> {
     meshes: ResMut<'w, Assets<Mesh>>,
     materials: ResMut<'w, Assets<StandardMaterial>>,
+    car_materials: ResMut<'w, Assets<presentation::CarMaterial>>,
     car_assets: ResMut<'w, presentation::CarRenderAssets>,
     library: Res<'w, super::library::Library>,
 }
@@ -452,7 +455,7 @@ pub(super) fn spawn_lineup(
         let entity = presentation::spawn_car(
             &mut commands,
             &mut render.meshes,
-            &mut render.materials,
+            (&mut render.materials, &mut render.car_materials),
             car,
             &definition.cars()[usize::from(car.id.0)],
             definition.paint(car.id),

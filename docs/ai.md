@@ -718,5 +718,5 @@ The broad run has 166 passing, 23 failing and 32 ignored simulation-library test
 Content retains three baseline landing, two race/AI and one baseline continuity
 failure. Existing experimental landing/ramp/recovery and Java source checks pass;
 this work changes AI decisions and estimates, not the physics rules. Race-content
-fingerprint v35 and wire protocol 81 prevent mixing the changed decisions with
+fingerprint v36 and wire protocol 82 prevent mixing the changed decisions with
 older builds. No new dependencies or AI-specific physics bonuses are introduced.

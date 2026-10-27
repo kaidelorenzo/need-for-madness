@@ -122,11 +122,86 @@ pub(super) fn follow_orientation(current: f32, target: f32, elapsed: f32) -> f32
     target - error.signum() * remaining
 }
 
-/// Source compression-to-angle response. `elapsed=1` is the unchanged Java
-/// boundary. For experimental substeps, normalize the fractional shortening to
-/// authored time before the nonlinear map, then integrate its narrowed response.
-/// This is an exponential length-retention hypothesis, not an exact conversion
-/// of constant wheel velocities; see docs/physics-testing.md and the local pair report.
+/// Convert constrained endpoint motion, not endpoint length, to the source
+/// response interval. Only correction opposing this step's actual normal travel
+/// enters that motion; excess correction remains positional.
+/// Evaluate the closest pair separation over the interval so compression followed
+/// by re-expansion is not missed. This changes neither wheel velocities nor RNG.
+#[allow(
+    clippy::float_cmp,
+    reason = "Preserve Java's exact equal-wheel-velocity eligibility test"
+)]
+pub(super) fn motion_alignment(
+    geometry: Geometry,
+    velocity: [f32; 4],
+    start: [[f32; 4]; 3],
+    free: [[f32; 4]; 3],
+    corrected: [[f32; 4]; 3],
+    elapsed: f32,
+) -> (f32, f32) {
+    let mut authored = start;
+    for wheel in 0..4 {
+        let displacement: [f64; 3] =
+            std::array::from_fn(|axis| f64::from(free[axis][wheel] - start[axis][wheel]));
+        let correction: [f64; 3] =
+            std::array::from_fn(|axis| f64::from(corrected[axis][wheel] - free[axis][wheel]));
+        let length_squared = correction.into_iter().map(|v| v * v).sum::<f64>();
+        // Only correction opposing this step's actual normal travel belongs
+        // to its constrained motion. The remainder (including excess overlap
+        // or speculative reach) stays positional, rather than becoming a large
+        // velocity when divided by a small dt.
+        let portion = if length_squared > 0.0 {
+            (-displacement
+                .into_iter()
+                .zip(correction)
+                .map(|(a, b)| a * b)
+                .sum::<f64>()
+                / length_squared)
+                .clamp(0.0, 1.0)
+        } else {
+            0.0
+        };
+        for axis in 0..3 {
+            authored[axis][wheel] +=
+                ((displacement[axis] + correction[axis] * portion) / f64::from(elapsed)) as f32;
+        }
+    }
+    let candidate = |i: usize, j: usize, key: [i32; 4]| {
+        if velocity[i] == velocity[j] {
+            return 0.0;
+        }
+        let edge: [f64; 3] = std::array::from_fn(|axis| f64::from(start[axis][i] - start[axis][j]));
+        let motion: [f64; 3] = std::array::from_fn(|axis| {
+            f64::from(authored[axis][i] - authored[axis][j]) - edge[axis]
+        });
+        let dot = |a: [f64; 3], b: [f64; 3]| a.into_iter().zip(b).map(|(a, b)| a * b).sum::<f64>();
+        let speed_squared = dot(motion, motion);
+        let closest = if speed_squared > 0.0 {
+            (-dot(edge, motion) / speed_squared).clamp(0.0, 1.0)
+        } else {
+            0.0
+        };
+        let separation = std::array::from_fn(|axis| edge[axis] + motion[axis] * closest);
+        let ratio =
+            libm::sqrt(dot(separation, separation)) / f64::from(key[i].abs() + key[j].abs());
+        angle_response(velocity[j], velocity[i], ratio, elapsed)
+    };
+    let strongest = |a: f32, b: f32| if b.abs() > a.abs() { b } else { a };
+    (
+        strongest(
+            candidate(0, 2, geometry.keyz),
+            candidate(1, 3, geometry.keyz),
+        ),
+        strongest(
+            candidate(0, 1, geometry.keyx),
+            candidate(2, 3, geometry.keyx),
+        ),
+    )
+}
+
+/// Evaluate Java's four compression candidates and strongest-pair selection.
+/// `elapsed=1` retains its exact source narrowing; configured responses integrate
+/// the same authored-interval angle over elapsed time.
 /// [Java calculation](https://github.com/catb0t/need-for-madness-source/blob/f0874f99c6630085da1d57a51874f68a712a8908/Mad.java#L1270).
 pub(super) fn source_alignment(
     geometry: Geometry,
@@ -211,27 +286,29 @@ fn wheel_angle(
     if a == b {
         return 0.0;
     }
-    let sign = if a < b { -1 } else { 1 };
     let dx = x[i] - x[j];
     let dy = y[i] - y[j];
     let dz = z[i] - z[j];
     let ratio =
         libm::sqrt(f64::from(dz * dz + dy * dy + dx * dx)) / f64::from(key[i].abs() + key[j].abs());
-    // The rigid axle is rebuilt each update: shortening measures only this
-    // step's fractional compression. Normalize that response to authored time
-    // before evaluating Java's nonlinear angle map, then integrate the angle.
-    let authored_ratio = if elapsed == 1.0 {
-        ratio
-    } else {
-        libm::pow(ratio, 1.0 / f64::from(elapsed))
-    };
-    if authored_ratio >= 0.9998 {
+    angle_response(a, b, ratio, elapsed)
+}
+
+#[allow(
+    clippy::float_cmp,
+    reason = "Java explicitly suppresses rotation when the two stored wheel velocities are equal"
+)]
+fn angle_response(a: f32, b: f32, ratio: f64, elapsed: f32) -> f32 {
+    if a == b {
+        return 0.0;
+    }
+    let sign = if a < b { -1 } else { 1 };
+    if ratio >= 0.9998 {
         sign as f32 * elapsed
     } else {
         // Java narrows the double candidate directly, before selecting the
         // strongest pair. An intermediate float can round across an integer.
-        ((libm::acos(authored_ratio) / 0.017_453_292_519_943_295 * f64::from(sign)) as i32 as f32)
-            * elapsed
+        ((libm::acos(ratio) / 0.017_453_292_519_943_295 * f64::from(sign)) as i32 as f32) * elapsed
     }
 }
 
@@ -290,28 +367,34 @@ mod tests {
     }
 
     #[test]
-    fn constant_fractional_compression_rate_has_constant_angular_response() {
-        let x = [0.0; 4];
-        let y = [0.0; 4];
-        let key = [100, 100, -100, -100];
-        for retained in [0.99_f64, 0.95, 0.8] {
-            let reference_z = [100.0 * retained as f32, 0.0, -100.0 * retained as f32, 0.0];
-            let reference = wheel_angle(1.0, 0.0, &x, &y, &reference_z, 0, 2, key, 1.0);
+    fn constant_endpoint_velocity_has_the_same_authored_angular_response() {
+        let geometry = crate::car::CarDefinition::tornado().geometry();
+        let velocity = [143.0, -75.0, 143.0, -75.0];
+        for roll in [8.0, 20.0, 40.0, 60.0, 85.0] {
+            let start = wheel_offsets(
+                geometry,
+                geometry.grat,
+                Orientation {
+                    heading: 0.0,
+                    pitch: 0.0,
+                    roll,
+                },
+            );
+            let moved = |dt| {
+                let mut points = start;
+                for (y, speed) in points[1].iter_mut().zip(velocity) {
+                    *y += speed * dt;
+                }
+                points
+            };
+            let reference =
+                motion_alignment(geometry, velocity, start, moved(1.0), moved(1.0), 1.0);
             for hz in [20, 21, 59, 60, 120, 144, 240] {
                 let dt = crate::race::LEGACY_UPDATES_PER_SECOND / hz as f32;
-                // This checks the assumed exponential length model only; real
-                // constant-velocity wheel pairs need not follow that model.
-                // Same fractional shortening per unit time, sampled over a
-                // shorter interval. Holding displacement fixed would instead
-                // increase the compression rate as the timestep shrinks.
-                let fraction = libm::pow(retained, f64::from(dt)) as f32;
-                let z = [100.0 * fraction, 0.0, -100.0 * fraction, 0.0];
-                let change = wheel_angle(1.0, 0.0, &x, &y, &z, 0, 2, key, dt);
-                assert!(
-                    (change / dt - reference).abs() < 0.001,
-                    "{hz} Hz retention={retained}: angular rate {} vs {reference}",
-                    change / dt
-                );
+                let free = moved(dt);
+                let actual = motion_alignment(geometry, velocity, start, free, free, dt);
+                assert!((actual.0 / dt - reference.0).abs() < 0.001);
+                assert!((actual.1 / dt - reference.1).abs() < 0.001);
             }
         }
     }
@@ -363,12 +446,13 @@ mod tests {
             for hz in [21, 60, 120, 240] {
                 let dt = crate::race::LEGACY_UPDATES_PER_SECOND / hz as f32;
                 let points = moved(dt);
-                let normalized = source_alignment(geometry, velocity, points, dt).1 / dt;
+                let normalized =
+                    motion_alignment(geometry, velocity, original, points, points, dt).1 / dt;
                 let [x, y, z] = points;
                 let distance = (x[0] - x[1]).hypot(y[0] - y[1]).hypot(z[0] - z[1]);
                 let ratio = distance / (geometry.keyx[0].abs() + geometry.keyx[1].abs()) as f32;
                 println!(
-                    "PAIR_RESPONSE roll={roll} hz={hz} ratio={ratio:.6} normalized_degrees_per_authored_update={normalized:.3} java_authored_displacement_response={authored:.3}"
+                    "PAIR_RESPONSE roll={roll} hz={hz} ratio={ratio:.6} motion_degrees_per_authored_update={normalized:.3} java_authored_displacement_response={authored:.3}"
                 );
             }
         }

@@ -19,8 +19,7 @@ art polish remain separate work.
 
 `GameSparker` enables the stage-26 sky effect independently of the stage text;
 the content loader preserves that mapping. Night/sky-effect flags participate in
-content agreement. The current wire version is 27; all multiplayer participants
-must use a matching build.
+content agreement. All multiplayer participants must use a matching build.
 
 ## Presentation ownership
 
@@ -46,6 +45,6 @@ not replace visual testing of appearance, transparency sorting or performance on
 target GPUs.
 
 
-Car polygon borders are not yet rendered. See the [source investigation and
-material proposal](car-outlines.md) for Java's actual outline rules and the
-remaining visual qualification work.
+Car polygon borders render in previews and races. See the [source rules and
+material implementation](car-outlines.md) for authored edge masks, DPI sizing,
+night/glass treatment and remaining visual qualification work.

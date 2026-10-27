@@ -144,6 +144,7 @@ struct Decoder {
     semantics: ModelSemantics,
     road: bool,
     wheel_shading: i32,
+    no_outlines: bool,
 }
 impl Model {
     pub(crate) fn generated(polygons: Vec<Polygon>) -> Self {
@@ -209,6 +210,7 @@ impl Model {
             semantics: ModelSemantics::default(),
             road: false,
             wheel_shading: 0,
+            no_outlines: false,
         };
         for (index, line) in source.lines().enumerate() {
             decoder.line(line.trim(), index + 1)?;
@@ -218,6 +220,11 @@ impl Model {
                 source.lines().count(),
                 "expected closed polygons and exactly four wheels",
             ));
+        }
+        if decoder.no_outlines {
+            for polygon in &mut decoder.polygons {
+                polygon.surface.outline = false;
+            }
         }
         let max_radius = max_radius(&decoder.polygons);
         Ok(Self {
@@ -350,7 +357,7 @@ impl Decoder {
                     return Err(error("custom handling blocks need a separate decoder"));
                 }
                 "w" => self.wheel(values(line, number)?, number)?,
-                "disp" | "disline" | "grounded" | "newstone" | "stonecold" => {}
+                "disp" | "disline" | "grounded" => {}
                 _ => return Err(error("unsupported RAD command")),
             }
         }
@@ -396,6 +403,7 @@ impl Decoder {
             }
             "shadow" => self.semantics.casts_shadow = true,
             "decorative" => self.semantics.decorative = true,
+            "newstone" | "stonecold" => self.no_outlines = true,
             "road" => self.road = true,
             "notroad" => self.road = false,
             "noOutline" => {

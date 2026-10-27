@@ -82,7 +82,7 @@ pub(in crate::menu) fn update(
         let entity = presentation::spawn_car(
             &mut commands,
             &mut render.meshes,
-            &mut render.materials,
+            (&mut render.materials, &mut render.car_materials),
             &snapshot,
             definition,
             player.paint.unwrap_or_default(),
