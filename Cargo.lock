@@ -3863,6 +3863,7 @@ dependencies = [
  "base64",
  "blake3",
  "directories",
+ "ggrs",
  "nfm-sim",
  "serde",
  "tempfile",

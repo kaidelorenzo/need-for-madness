@@ -69,6 +69,52 @@ list names with `cargo test -p nfm-sim --all-features --lib -- --list --ignored`
 A successful report establishes execution, not equivalent feel. Existing finite
 state checks and scenario completion checks still apply.
 
+## Landing sweep
+
+```sh
+cargo test -p nfm-content --test landing_sweep
+```
+
+This fast, headless suite runs the real race schedule through its public GGRS
+snapshot/advance adapter. It loads original car geometry and handling through
+`Catalog`, with no graphics, sockets or mocked physics. The normal
+`just physics-check` command includes it automatically.
+
+The 5,208-case matrix covers:
+
+- Tornado Shark (`2000tornados`), La Vita Crab (`lescrab`), Nimi and Masheen.
+- 20, 21, 59, 60, 120, 144 and 240 Hz.
+- A 5×5 pitch/roll grid plus six side-on, inverted and steep combined poses.
+- Initial downward velocities 10/40/100 and forward velocities 0/180, in authored
+  units; seed 0 and neutral input throughout.
+
+Each car starts 20 cm above its first support point and runs for two seconds on
+a flat floor. The probe checks finite state, actual body displacement, physical
+and visible orientation jumps, rapid uncommanded inversions and penetration of
+physical support points. An independent f64 transform observes those points;
+0.1 cm allows for float pose and interpolated source-trig error. It does not
+require identical trajectories or a particular final landing position. Existing
+longer recovery tests retain their upright/stable-support requirements.
+
+Another 180 cases start with a small floor overlap and an outgoing rebound.
+They check release of support, gravity-only changes in outgoing velocity and
+actual rigid-centroid motion. Saved, short reproducers cover the mild side-first
+Tornado penetration and the legitimate timed Nimi self-righting event that an
+older exact-angle event detector misclassified.
+
+Investigate the separate corner velocity/pose mismatch with:
+
+```sh
+cargo test -p nfm-content --test landing_sweep report_corner_rebound_motion -- --ignored --nocapture
+```
+
+That report isolates each of four corners on a small raised patch for all four
+cars at 21/120/240 Hz, then removes the patch for one actual free-flight probe.
+It reports stored corner velocity and actual point displacement. This is a
+known-issue observation, not an assertion that the contact model is qualified.
+The existing ignored `an_isolated_corner_rebound_moves_the_contact_point_outward`
+regression remains the explicit failing test for that unresolved inconsistency.
+
 ## Playtesting loop
 
 1. Play the current baseline. Compare 21 Hz with Java when useful, then play the

@@ -31,7 +31,7 @@ reproducer, rather than implicitly activated by choosing a higher frequency.
 
 The rule mode is a shared race option: manifests and lobby settings carry it,
 content fingerprints distinguish it, and dedicated servers pin it to their race
-defaults. Protocol 70 rejects older builds; there is no compatibility adapter.
+defaults. Protocol 71 rejects older builds; there is no compatibility adapter.
 No additional menu settings or secondary physics scheduler are introduced.
 
 ## Retained time conversions
@@ -780,3 +780,83 @@ lobby timeout that passed separately on an isolated retry; one diagnostic is
 ignored. Clippy and protocol tests pass. Road-flicker validation is numerical
 and headless here; the slope-bias change still needs a visual check on the
 player's GPU.
+
+
+## Bug 11: the rigid fit reintroduces ground penetration
+
+The landing sweep's original 3,000-case upright matrix reported support-point
+penetration in 2,780 cases. These are violations of the geometric constraint,
+not 2,780 independently established visible glitches. The first saved case is
+Tornado Shark, 20 Hz, pitch 0°, roll -30°, initial descent 10, no forward speed,
+seed 0. Two ticks after starting just above contact, the physical rigid support
+point is 1.896 cm below the floor even though the temporary wheel points were
+already projected out.
+
+Fitting/reconstructing the rigid shape can discard part of a temporary wheel
+patch's correction. Revised now reapplies the ground constraint to the actual
+rigid support points after reconstruction, translating the body upward by the
+largest positive penetration. The same correction previously applied only to
+rough meshes under partial support. Its scope now includes the base floor and
+full support. There is no tick-rate multiplier, angular correction, velocity
+change or new persisted state in this repair. Elevated tracker response is not
+replaced, and Legacy remains source-shaped.
+
+The expanded [landing suite](physics-testing.md#landing-sweep) passes all 5,208
+landings and 180 rebound cases. The new focused Tornado test preserves the
+original failing inputs without a Java endpoint target.
+
+Qualification also exposed a misleading old test proxy: near-vertical Tornado
+cases briefly reach virtual upper-wheel velocities around 209–211.5 while
+actual motion remains continuous and the car satisfies the existing six-second
+recovery and half-second stable-support requirements. A fixed 200-unit internal
+velocity limit was replaced with an actual displacement budget and finite-state
+check. Rotation and recovery requirements remain unchanged. A broader
+contact-orientation fit was tested instead, but introduced a 26 cm wall
+penetration and was discarded; it is not part of the retained solver.
+
+The shared motion observer now checks physical orientation as well as the
+lagging visible body. Its intentional self-right exception uses the source's
+counter reset, support and post-stunt capsized flag. An exact 180-degree visible
+angle delta was an invalid event marker because ordinary following happens in
+that same tick: the Nimi 240 Hz reproducer moves about 179.7 degrees during its
+scripted half-roll. Tests still reject ordinary contact snaps and natural clock
+resets that do not identify that explicit operation.
+
+### Corner motion remains inconsistent
+
+The expanded isolated-corner report shows a stored-upward/actual-inward
+contradiction in 44 of 48 probes: all twelve Tornado, Crab and Nimi cases, plus
+eight Masheen cases. In the other four Masheen probes (21 Hz), gravity reverses
+the weak stored rebound during the probe, so they do not meet the contradiction
+condition. The floor repair cannot hide the result: these probes remove the
+raised patch and take place far above the base floor.
+
+For a level rectangular wheel layout, linearizing the direction fit explains
+why simply reversing one stored wheel velocity is insufficient. Actual corner
+normal velocity is approximately 3/4 of that corner's stored velocity, plus
+1/4 of each adjacent corner and minus 1/4 of the opposite corner. With uniform
+incoming velocity V and restitution e=0.2 at one corner, this is
+`V * (1 - 0.75 * (1 + e)) = 0.1 * V` inward before adding probe gravity,
+although the stored corner velocity is `-0.2 * V`. The geometric fit discards
+patch deformation; the source-shaped velocity response still describes it.
+
+Increasing bounce above a threshold can conceal this mismatch without fixing
+its representation. A replacement must make contact response and actual rigid
+motion agree while preserving complete landing, wall, ramp and recovery
+behavior. The known failing corner regression stays ignored rather than being
+weakened or declared fixed by the new nonpenetration check.
+
+The semantic content fingerprint is v25 and protocol is 71. The full source
+fixtures and same-rate rollback remain independent checks of Legacy fidelity
+and deterministic execution, respectively.
+
+
+Validation (2026-10-27): the expanded landing target passes eight tests with the
+corner report deliberately ignored. It covers 5,208 drops and 180 outgoing
+rebound/overlap cases. The full `physics-check` equivalent was run without
+filtering failures: simulation has 157 passes and the same four AI failures plus
+the Legacy ramp-entry failure; all source-fixture and rollback integration tests
+pass. Content loading's 19 tests pass. Content continuity passes every Revised
+case; checking physical orientation additionally exposes three Legacy-only
+inversions, for seven Legacy alarms in that aggregate test. The Legacy runtime
+was not changed. Clippy and protocol tests pass.

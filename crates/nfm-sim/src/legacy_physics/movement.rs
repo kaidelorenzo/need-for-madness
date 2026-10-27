@@ -804,12 +804,10 @@ impl Mad {
             self.skid = 2;
         }
         let mut ground_count = 0;
-        let mut mesh_contact = false;
         let surfaces = if step.revised() { surfaces } else { &[] };
         for k in 0..4 {
             let ground = surface_height(surfaces, x[k], z[k]);
             if touches_horizontal_surface(y[k], ground, self.scy[k], !step.revised()) {
-                mesh_contact |= ground < 250.0;
                 // Penetration repair is still necessary for a separating
                 // point, but it must not acquire support or absorb its rebound
                 // through tyre grip. Same-tick rough impulses retain their source
@@ -1148,9 +1146,11 @@ impl Mad {
         body.x = step.source_integer(position[0] + n4 * dt);
         body.y = step.source_integer(position[1] + n6 * dt);
         body.z = step.source_integer(position[2] + n5 * dt);
-        // Extra support belongs only to the added rough-road mesh. Applying
-        // this projection to ordinary flat ground changed Java's landing arc.
-        if step.revised() && mesh_contact && !self.mtouch {
+        // The rigid fit can put a corner below the already-projected wheel
+        // patch. Restore the unilateral ground constraint on the actual shape,
+        // not just on that temporary patch. This changes position only: a
+        // penetration repair must not manufacture velocity or angular impulse.
+        if step.revised() {
             let penetration = rigid_wheel_points(body, grat, self.pxy, self.pzy)
                 .into_iter()
                 .map(|[x, y, z]| y - surface_height(surfaces, x, z))

@@ -17,3 +17,6 @@ nfm-sim.workspace = true
 
 [lints]
 workspace = true
+
+[dev-dependencies]
+ggrs.workspace = true

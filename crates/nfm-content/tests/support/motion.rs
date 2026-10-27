@@ -13,6 +13,7 @@ struct Sample {
     angles: [f32; 3],
     physical_angles: [f32; 2],
     rotation: [f64; 4],
+    physical_rotation: [f64; 4],
     velocity: f64,
     support: (bool, bool),
     loop_state: i32,
@@ -64,6 +65,7 @@ impl Sample {
             angles,
             physical_angles: [car.physics.pzy, car.physics.pxy],
             rotation: orientation(angles),
+            physical_rotation: orientation([car.body.xz, car.physics.pzy, -car.physics.pxy]),
             velocity,
             support: (car.physics.wtouch, car.physics.mtouch),
             loop_state: car.physics.loop_state,
@@ -138,8 +140,12 @@ impl MotionTrace {
                 + 1.0
                 + f64::from(LEGACY_UPDATES_PER_SECOND) / f64::from(self.hz)
                 >= 30.0
-            && (f64::from(sample.angles[2] - previous.angles[2]).rem_euclid(360.0) - 180.0).abs()
-                < 0.001;
+            // The solver leaves its capsized flag set until the next movement
+            // pass after the scripted half-roll. Natural recovery clears it.
+            // Pose deltas also include this tick's ordinary body following, so
+            // an exact 180-degree comparison misclassifies real self-righting.
+            && sample.capsized
+            && sample.support.0;
         if sample.round != previous.round || sample.repairs != previous.repairs || self_right {
             self.history.clear();
             return None;
@@ -165,6 +171,13 @@ impl MotionTrace {
         if rotation > 90.0 {
             return Some(format!("rotation jump {rotation:.1} degrees in one tick"));
         }
+        let physical_rotation =
+            rotation_distance(previous.physical_rotation, sample.physical_rotation);
+        if physical_rotation > 90.0 {
+            return Some(format!(
+                "physical rotation jump {physical_rotation:.1} degrees in one tick"
+            ));
+        }
         // Without trick controls, going from upright to inverted in <=125ms is
         // suspicious even if each individual tick rotates less than 90 degrees.
         if self
@@ -173,8 +186,8 @@ impl MotionTrace {
             .all(|old| old.input & Input::HANDBRAKE == 0)
             && sample.input & Input::HANDBRAKE == 0
             && let Some(old) = self.history.front()
-            && up(old.rotation) > 0.7
-            && up(sample.rotation) < -0.7
+            && ((up(old.rotation) > 0.7 && up(sample.rotation) < -0.7)
+                || (up(old.physical_rotation) > 0.7 && up(sample.physical_rotation) < -0.7))
         {
             return Some("uncommanded upright-to-inverted flip within 125ms".into());
         }
@@ -216,7 +229,7 @@ mod tests {
     fn alarms_detect_translation_rotation_and_multi_tick_flips() {
         let snapshot = Simulation::default().snapshot();
         let base = Sample::new(&snapshot, &snapshot.cars[0], Input::NEUTRAL);
-        for kind in 0..3 {
+        for kind in 0..4 {
             let mut trace = MotionTrace::new(120);
             trace.history.push_back(base.clone());
             let mut next = base.clone();
@@ -224,13 +237,14 @@ mod tests {
             match kind {
                 0 => next.position[0] += 10_000.0,
                 1 => next.rotation = orientation([0.0, 180.0, 0.0]),
-                _ => {
+                2 => {
                     next.rotation = orientation([0.0, 80.0, 0.0]);
                     assert!(trace.check(&next, 200.0).is_none());
                     trace.history.push_back(next.clone());
                     next.tick += 1;
                     next.rotation = orientation([0.0, 160.0, 0.0]);
                 }
+                _ => next.physical_rotation = orientation([0.0, 180.0, 0.0]),
             }
             assert!(trace.check(&next, 200.0).is_some(), "missing alarm {kind}");
         }
@@ -279,7 +293,9 @@ mod tests {
             } else {
                 // Capsized is intentionally still stale in the post-stunt snapshot.
                 after.capsized = true;
-                after.angles[2] = 180.0;
+                after.support.0 = true;
+                // Ordinary following and the scripted half-roll share a tick.
+                after.angles[2] = 179.7;
                 after.rotation = orientation(after.angles);
             }
             assert!(trace.check(&after, 200.0).is_none());
@@ -293,6 +309,21 @@ mod tests {
         assert!(trace.check(&after, 200.0).is_some());
         after.rotation = base.rotation;
         after.velocity = f64::NAN;
+        assert!(trace.check(&after, 200.0).is_some());
+    }
+    #[test]
+    fn natural_capsize_clock_reset_does_not_exempt_a_motion_snap() {
+        let snapshot = Simulation::default().snapshot();
+        let mut before = Sample::new(&snapshot, &snapshot.cars[0], Input::NEUTRAL);
+        before.capsized = true;
+        before.capcnt = 29;
+        let mut trace = MotionTrace::new(120);
+        trace.history.push_back(before.clone());
+        let mut after = before;
+        after.tick += 1;
+        after.capsized = false;
+        after.capcnt = 0;
+        after.rotation = orientation([0.0, 0.0, 180.0]);
         assert!(trace.check(&after, 200.0).is_some());
     }
 }

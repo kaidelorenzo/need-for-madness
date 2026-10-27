@@ -90,7 +90,7 @@ removed workarounds, selectable rule differences and known failing regressions.
 
 `[race] physics = "revised"` is the default. It uses signed wheel-geometry
 alignment, inverse-consistent chassis reconstruction, car-based ground restitution, partial-wheel traction,
-rough-road mesh/support, contact-conditioned vertical grip, elapsed-time body following, one-sided wall nonpenetration independent
+rough-road mesh/support, final rigid-shape ground nonpenetration, contact-conditioned vertical grip, elapsed-time body following, one-sided wall nonpenetration independent
 of impact eligibility, resting wall force constraints, and partial-contact self-righting. `physics = "legacy"` selects the source-shaped comparison rules. Both integrate
 at the configured rate. The mode is shared with peers and included in the content fingerprint. It is independent
 of tick rate. Neither setting guarantees glitch-free high-rate handling.
@@ -107,7 +107,10 @@ Revised separates horizontal overlap repair from force contact. A wheel that
 was already rebounding upward keeps its outgoing momentum when a small residual
 overlap is projected out; that repair does not apply tyre grip or reacquire
 driving support. Source-ordered rough impulses generated during the current
-update retain their existing handling.
+update retain their existing handling. After reconstruction, the ground
+constraint is also checked against the actual rigid support points, because
+fitting the temporary wheel patch can otherwise reintroduce penetration. This
+final position repair does not change outgoing velocities or add rotation.
 
 Full contact settles the physical wheel pose without forcing the lagging body
 orientation flat. Revised follows that target over elapsed authored time,
