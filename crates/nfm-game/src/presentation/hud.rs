@@ -12,24 +12,25 @@ pub(super) struct Details;
 pub(super) struct Wasted;
 
 pub(super) fn spawn(commands: &mut Commands) {
-    commands.spawn((
-        Wasted,
-        RacePresentation,
-        Text::new(""),
-        TextFont {
-            font_size: bevy::text::FontSize::Px(24.0),
-            ..default()
-        },
-        TextColor(Color::WHITE),
-        Visibility::Inherited,
-        Node {
-            position_type: PositionType::Absolute,
-            // Reserve the top-right rows for FPS and soundtrack information.
-            top: px(80),
-            right: px(22),
-            ..default()
-        },
-    ));
+    // Race counters share one layout row; diagnostics/music retain the rows above.
+    commands
+        .spawn((
+            RacePresentation,
+            Node {
+                position_type: PositionType::Absolute,
+                top: px(80),
+                left: px(22),
+                right: px(22),
+                justify_content: JustifyContent::SpaceBetween,
+                align_items: AlignItems::Start,
+                column_gap: px(24),
+                ..default()
+            },
+        ))
+        .with_children(|row| {
+            row.spawn((RaceHud, counter_label()));
+            row.spawn((Wasted, counter_label()));
+        });
     commands.spawn((
         Details,
         AuxiliaryHud,
@@ -53,6 +54,21 @@ pub(super) fn spawn(commands: &mut Commands) {
             ..default()
         },
     ));
+}
+
+fn counter_label() -> impl Bundle {
+    (
+        Text::default(),
+        TextFont {
+            font_size: bevy::text::FontSize::Px(24.0),
+            ..default()
+        },
+        TextColor(Color::WHITE),
+        Node {
+            flex_shrink: 0.0,
+            ..default()
+        },
+    )
 }
 
 /// Local presentation preferences never enter race snapshots.
@@ -256,9 +272,12 @@ mod tests {
     #[test]
     fn race_progress_stays_visible_and_details_are_opt_in() {
         let mut world = world(1);
-        let progress = world.spawn((RaceHud, Text::new(""))).id();
         world
             .run_system_once(|mut commands: Commands| spawn(&mut commands))
+            .unwrap();
+        let progress = world
+            .query_filtered::<Entity, With<RaceHud>>()
+            .single(&world)
             .unwrap();
         world
             .run_system_once(super::super::navigation::update)

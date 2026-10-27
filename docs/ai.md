@@ -412,10 +412,12 @@ height, orientation, maneuver-count and landing-time budgets as power tricks.
 The advanced presets permit both roll directions and backflips. Short flights
 still prioritize landing; this is local correction, not global airborne pathfinding.
 
-During stable flight, the controller can hold **Up and Down together** in trick
-mode. Up supplies forward chassis translation; Down supplies lift, while their
-pitch effects balance. A short input-aware forecast compares this hold against
-the current control and enables it only when it improves projected route
+During stable flight, the controller compares **Up**, **Down**, and **Up+Down**
+in trick mode. Up supplies forward chassis translation; Down supplies lift.
+Together their pitch effects balance; individual directions also rotate pitch,
+so their fixed-pose navigation forecasts are limited to 100 ms and reassessed
+each tick. Attitude and landing corrections retain priority. A short input-aware
+forecast compares each hold against the current control and enables it only when it improves projected route
 progress (without materially worsening lateral error), or approaches a repair/
 combat target. It never replaces a pitch, roll or landing correction, and stops
 reserving this boost when only the landing margin remains. It is independent of
@@ -425,11 +427,18 @@ translation, so rolls do not secretly receive an additive forward boost.
 Before a new scoring maneuver, a near-upright, slowly rotating car checks its
 whole predicted flight for wall collisions. If neutral flight is blocked, the
 controller tests balanced Up+Down lift/forward boost over a quarter, half or all
-of the remaining hold budget. The budget comes from `maneuver_ms` and the landing
-margin. Only a candidate with a supported landing forecast and a clear arc is
+of the remaining hold budget, then individual Up and Down holds if needed.
+Individual holds are capped at 100 ms because pitch evolution is not modeled.
+The budget comes from `maneuver_ms` and the landing margin. Only a candidate with a supported landing forecast and a clear arc is
 accepted. It applies one ordinary input and forecasts again next tick; no
 persistent force or scripted takeoff is added. Cars already tumbling continue
 through attitude recovery instead of trusting a fixed-pose estimate.
+
+Individual-direction coverage checks that repair interception selects Up alone
+or Down alone when the combined movement misses the target. Real simulation
+steps at 21/120 Hz verify each input's translation direction and accompanying
+pitch rotation in both heading frames and equivalent upright poses. These
+checks do not qualify the fixed-pose forecast as an angular rollout.
 
 Landing, interception and wall-flight queries share one ballistic trajectory
 implementation. Wall checks analytically intersect horizontal crossing intervals
@@ -709,5 +718,5 @@ The broad run has 166 passing, 23 failing and 32 ignored simulation-library test
 Content retains three baseline landing, two race/AI and one baseline continuity
 failure. Existing experimental landing/ramp/recovery and Java source checks pass;
 this work changes AI decisions and estimates, not the physics rules. Race-content
-fingerprint v34 and wire protocol 80 prevent mixing the changed decisions with
+fingerprint v35 and wire protocol 81 prevent mixing the changed decisions with
 older builds. No new dependencies or AI-specific physics bonuses are introduced.

@@ -261,23 +261,6 @@ pub(super) fn setup(
     effects::prepare(&mut commands, &mut meshes, &mut materials, &race.definition);
     commands.spawn((
         Text::new(""),
-        RaceHud,
-        RacePresentation,
-        TextFont {
-            font_size: bevy::text::FontSize::Px(24.0),
-            ..default()
-        },
-        TextColor(Color::WHITE),
-        Node {
-            position_type: PositionType::Absolute,
-            top: px(18),
-            left: px(22),
-            right: px(22),
-            ..default()
-        },
-    ));
-    commands.spawn((
-        Text::new(""),
         CountdownHud,
         RacePresentation,
         TextFont {

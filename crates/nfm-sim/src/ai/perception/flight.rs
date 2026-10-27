@@ -95,7 +95,7 @@ mod tests {
     use crate::{definition::RaceDefinition, race::Simulation, roster::PlayerCount};
 
     #[test]
-    fn translation_estimates_match_real_combined_inputs_in_both_heading_frames() {
+    fn translation_estimates_match_real_inputs_in_both_heading_frames() {
         for hz in [21, 120] {
             let definition = RaceDefinition::practice(PlayerCount::new(1).unwrap())
                 .with_tick_hz(hz)
@@ -120,14 +120,37 @@ mod tests {
                     sim.step([Input::from_bits(Input::HANDBRAKE).unwrap()]);
                     let observation = sim.ai_observations()[0].clone();
                     let baseline = sim.snapshot().cars[0].body.world_pose().position;
-                    for lateral in [0, Input::LEFT, Input::RIGHT] {
-                        let input =
-                            Input::from_bits(Input::HANDBRAKE | Input::UP | Input::DOWN | lateral)
-                                .unwrap();
+                    for buttons in [
+                        Input::UP,
+                        Input::DOWN,
+                        Input::UP | Input::DOWN,
+                        Input::UP | Input::DOWN | Input::LEFT,
+                        Input::UP | Input::DOWN | Input::RIGHT,
+                    ] {
+                        let input = Input::from_bits(Input::HANDBRAKE | buttons).unwrap();
                         sim.restore(&launch);
                         sim.step([input]);
-                        let actual = sim.snapshot().cars[0].body.world_pose().position;
+                        let snapshot = sim.snapshot();
+                        let actual = snapshot.cars[0].body.world_pose().position;
                         let shift = translation(&observation, input);
+                        if buttons == Input::UP || buttons == Input::DOWN {
+                            // A single pitch input changes the anchor-to-body
+                            // offset too. Verify actual movement and rotation,
+                            // rather than treating the fixed-pose forecast as exact.
+                            let axis = if buttons == Input::DOWN {
+                                1
+                            } else if shift[0].abs() > shift[2].abs() {
+                                0
+                            } else {
+                                2
+                            };
+                            assert!(
+                                (actual[axis] - baseline[axis]) * shift[axis] > 0.0,
+                                "{hz} Hz {input:?} did not translate in its intended direction"
+                            );
+                            assert!((snapshot.cars[0].physics.pzy - pitch).abs() > 0.0);
+                            continue;
+                        }
                         for axis in 0..3 {
                             let expected =
                                 shift[axis] * crate::race::LEGACY_UPDATES_PER_SECOND / hz as f32;

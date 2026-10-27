@@ -53,7 +53,7 @@ pub(super) fn maneuver(
         .map(|(maneuver, _)| maneuver)
 }
 
-/// Compare a brief balanced pitch hold with the existing control. Up+Down can
+/// Compare brief pitch holds with the existing control. Up+Down can
 /// provide lift and (without lateral input) forward translation while their
 /// pitch rates balance. Never replace a requested pitch/landing correction.
 pub(super) fn assist(
@@ -82,19 +82,34 @@ pub(super) fn assist(
     if matches!(goal.kind, GoalKind::Repair(_)) {
         return intercept(ctx, goal, control, hold.min(0.1), landing.seconds);
     }
-    let candidate = super::input(control.bits() | Input::UP | Input::DOWN);
     let view = ctx.geometry();
-    let Some(baseline) = view.landing_with_air_input(ctx.me, control, hold) else {
+    let Some(mut best_landing) = view.landing_with_air_input(ctx.me, control, hold) else {
         return control;
     };
-    let Some(projected) = view.landing_with_air_input(ctx.me, candidate, hold) else {
-        return control;
-    };
-    if improves(ctx, goal, baseline, projected) {
-        candidate
-    } else {
-        control
+    let mut best = control;
+    for buttons in [Input::UP | Input::DOWN, Input::UP, Input::DOWN] {
+        let candidate = super::input(control.bits() | buttons);
+        // Single directions rotate pitch as well as translating the chassis.
+        let duration = if buttons == Input::UP | Input::DOWN {
+            hold
+        } else {
+            hold.min(0.1)
+        };
+        if let Some(projected) = view.landing_with_air_input(ctx.me, candidate, duration)
+            && improves(ctx, goal, best_landing, projected)
+            && view.flight_is_clear(
+                ctx.me,
+                candidate,
+                duration,
+                projected.seconds,
+                ctx.me.radius.max(ctx.me.wheel_offset),
+            )
+        {
+            best = candidate;
+            best_landing = projected;
+        }
     }
+    best
 }
 
 fn intercept(ctx: &Context<'_>, goal: DriveGoal, control: Input, hold: f32, horizon: f32) -> Input {
@@ -106,6 +121,7 @@ fn intercept(ctx: &Context<'_>, goal: DriveGoal, control: Input, hold: f32, hori
     for buttons in [
         Input::UP | Input::DOWN,
         Input::DOWN,
+        Input::UP,
         Input::UP | Input::DOWN | Input::LEFT,
         Input::UP | Input::DOWN | Input::RIGHT,
     ] {
@@ -139,5 +155,63 @@ fn improves(ctx: &Context<'_>, goal: DriveGoal, baseline: Landing, candidate: La
             x * x + z * z
         };
         distance(candidate) < distance(baseline)
+    }
+}
+
+#[cfg(test)]
+mod tests {
+    use super::*;
+    use crate::{definition::RaceDefinition, race::Simulation, roster::PlayerCount};
+
+    #[test]
+    fn interception_can_choose_forward_or_lift_without_the_other() {
+        let definition = RaceDefinition::practice(PlayerCount::new(1).unwrap());
+        let mut sim = Simulation::from_definition(&definition);
+        let mut state = sim.snapshot();
+        state.cars[0].body.y = -2000.0;
+        state.cars[0].physics.mtouch = false;
+        state.cars[0].physics.wtouch = false;
+        state.cars[0].physics.gtouch = false;
+        sim.restore(&state);
+        sim.step([Input::NEUTRAL]);
+        let observation = &sim.ai_observations()[0];
+        let index = crate::ai::perception::TrackIndex::new(definition.track());
+        let ctx = Context {
+            progress: &state.cars[0].progress,
+            track: definition.track(),
+            hz: 120,
+            index: &index,
+            race: &state.race,
+            cars: std::slice::from_ref(observation),
+            me: observation,
+        };
+        for buttons in [Input::UP, Input::DOWN] {
+            // Put a repair target on exactly one candidate's short trajectory.
+            // Extra forward travel or extra lift should miss it.
+            let strength = observation.handling.airc as f32;
+            let direction = if buttons == Input::UP {
+                [0.0, 0.0, -strength]
+            } else {
+                [0.0, strength, 0.0]
+            };
+            let updates = 0.1 * crate::race::LEGACY_UPDATES_PER_SECOND;
+            let target = std::array::from_fn(|axis| {
+                (observation.position[axis]
+                    + (observation.velocity[axis] + direction[axis]) * updates
+                    - if axis == 1 {
+                        3.5 * updates * updates
+                    } else {
+                        0.0
+                    }) as i32
+            });
+            let goal = DriveGoal {
+                target,
+                kind: GoalKind::Repair(0),
+                next: None,
+                speed_limit: None,
+            };
+            let chosen = intercept(&ctx, goal, super::super::input(Input::HANDBRAKE), 0.1, 0.2);
+            assert_eq!(chosen.bits(), Input::HANDBRAKE | buttons);
+        }
     }
 }

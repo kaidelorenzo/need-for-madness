@@ -1,4 +1,4 @@
-//! Keep a natural jump clear of solid walls using balanced pitch lift/boost.
+//! Keep a natural jump clear of solid walls using pitch lift/boost.
 //! No ground jump, extra impulse, attitude teleport or full-pose rollout.
 use super::super::{Context, config::Stunts, input};
 use crate::input::Input;
@@ -18,12 +18,21 @@ pub(super) fn control(
     if budget <= 0.0 {
         return None;
     }
-    let candidate = input(Input::HANDBRAKE | Input::UP | Input::DOWN);
-    for hold in [budget / 4.0, budget / 2.0, budget] {
-        if let Some(projected) = view.landing_with_air_input(ctx.me, candidate, hold)
-            && view.flight_is_clear(ctx.me, candidate, hold, projected.seconds, margin)
-        {
-            return Some(candidate);
+    // Try balanced movement first. Individual directions also pitch the car;
+    // keep their fixed-pose forecast brief and let attitude feedback reassess.
+    for buttons in [Input::UP | Input::DOWN, Input::UP, Input::DOWN] {
+        let candidate = input(Input::HANDBRAKE | buttons);
+        let duration = if buttons == Input::UP | Input::DOWN {
+            budget
+        } else {
+            budget.min(0.1)
+        };
+        for hold in [duration / 4.0, duration / 2.0, duration] {
+            if let Some(projected) = view.landing_with_air_input(ctx.me, candidate, hold)
+                && view.flight_is_clear(ctx.me, candidate, hold, projected.seconds, margin)
+            {
+                return Some(candidate);
+            }
         }
     }
     None
