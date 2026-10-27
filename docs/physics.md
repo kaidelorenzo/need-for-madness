@@ -112,7 +112,8 @@ Let `dt = (1100 / 53) / tick_hz`. These are the current classifications:
 | Steering buildup/centering and trick rotation rates | Multiply by `dt` | Same |
 | Stunt, power reserve, capsize, destruction and skid clocks | Accumulate elapsed authored time | Same |
 | Repeated 1% speed decay | `0.99^dt`, retaining source arithmetic at `dt=1` | Same |
-| Compression/minimum-degree orientation corrections | Original candidate | Candidate multiplied by `dt` |
+| Geometry-derived compression correction | Original candidate | Same |
+| Nearly-rigid one-degree fallback | One degree per update | One degree multiplied by `dt` |
 | Body and motion-heading relaxation | Original update | Exponential response over elapsed time; angular slew multiplied by `dt` |
 | Heading-change grip penalty | Original per-update difference | Divide observed difference by `dt` |
 | Slope penetration feedback | Original displacement/divisor | Divide that velocity correction by `dt` |
@@ -124,7 +125,7 @@ Let `dt = (1100 / 53) / tick_hz`. These are the current classifications:
 | Ground/wall restitution, projection, other thresholds and state transitions | Original event/geometric rule | Same |
 
 The right column contains hypotheses, not qualified fixes. In particular,
-compression already depends on integrated movement, rough kicks overwrite
+rough kicks overwrite
 velocity rather than adding force, and scaling contact contributions can weaken
 new collisions and change damage thresholds. These are deliberately isolated
 for measurement and playtesting rather than treated as correct by construction.

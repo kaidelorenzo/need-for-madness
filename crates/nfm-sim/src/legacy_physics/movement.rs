@@ -971,11 +971,10 @@ impl Mad {
         // ramps, walls, flat ground, and flight. Preserve its narrowing and
         // strongest-pair selection without scaling the correction.
         // https://github.com/catb0t/need-for-madness-source/blob/f0874f99c6630085da1d57a51874f68a712a8908/Mad.java#L1274
-        // Compression and the one-degree minimum are geometric/contact
-        // heuristics. Only the experimental flag treats their correction as
-        // an authored per-update angular rate; baseline preserves Java.
-        let (pitch, roll) = chassis::source_alignment(body.geometry, self.scy, [x, y, z]);
-        let (pitch, roll) = (step.adjustment(pitch), step.adjustment(roll));
+        // Keep the geometry-derived candidate unscaled. Only the fixed
+        // one-degree fallback is an experimental per-update clock adaptation.
+        let (pitch, roll) =
+            chassis::source_alignment(body.geometry, self.scy, [x, y, z], step.adjustment(1.0));
         if zyinv {
             self.pzy -= pitch;
         } else {

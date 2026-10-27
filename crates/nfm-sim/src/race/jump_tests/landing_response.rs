@@ -271,11 +271,11 @@ fn report_airborne_rebound_rotation() {
 
 // Measure actual support clearance after impact, not a raw wheel velocity or
 // visible-body lag. Use the active roof offset when the solver is capsized.
-fn side_landing_clearance(roll: f32, mode: bool, hz: u32) -> (f32, f32) {
+fn side_landing_clearance(roll: f32, experimental_scaling: bool, hz: u32) -> (f32, f32) {
     let base = contacts::definition();
     let initial = before_contact(&base, roll, 0.0);
     let definition = base
-        .with_experimental_scaling(mode)
+        .with_experimental_scaling(experimental_scaling)
         .with_tick_hz(hz)
         .unwrap();
     let mut sim = Simulation::from_definition(&definition);
@@ -321,10 +321,11 @@ fn side_first_impact_rebounds_beyond_the_contact_skin() {
 #[ignore = "side-landing gameplay observations, not cross-rate targets"]
 fn report_side_landing_clearance() {
     for roll in [20.0, 45.0, 60.0, 90.0] {
-        for (mode, hz) in [(false, 21), (true, 21), (true, 120)] {
-            let (clearance, airborne_seconds) = side_landing_clearance(roll, mode, hz);
+        for (experimental_scaling, hz) in [(false, 21), (true, 21), (true, 120)] {
+            let (clearance, airborne_seconds) =
+                side_landing_clearance(roll, experimental_scaling, hz);
             println!(
-                "SIDE_CLEARANCE roll={roll} mode={mode:?} hz={hz} clearance_cm={clearance:.2} airborne_seconds={airborne_seconds:.3}"
+                "SIDE_CLEARANCE roll={roll} experimental_scaling={experimental_scaling:?} hz={hz} clearance_cm={clearance:.2} airborne_seconds={airborne_seconds:.3}"
             );
         }
     }

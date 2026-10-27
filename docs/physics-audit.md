@@ -30,7 +30,8 @@ commands and interpreting failures.
 It defaults off. The flag is included in content agreement, the server's race
 defaults and P2P room settings; peers cannot mix configurations in one race.
 
-- Scale source compression/minimum-degree corrections as angular rates.
+- Scale only the fixed nearly-rigid orientation fallback as an angular rate;
+  retain the geometry-derived compression candidate unchanged.
 - Extend body/heading relaxation over elapsed time, and scale repeated bank
   additions. Source full-contact resets still run unchanged.
 - Normalize the observed inter-update heading difference for the grip penalty.
@@ -122,3 +123,53 @@ investigations; the earlier aggregate sweep records the pre-change experiment.
 ```sh
 cargo test -p nfm-sim contact_scaling_tests
 ```
+
+
+## Isolated compression and fallback update
+
+The initial experiment multiplied the complete source alignment candidate by
+`dt`. That mixed a clock-driven constant with a geometric angle. The source's
+`acos(axle_length / authored_length)` already consumes the moved/projected point
+geometry. Identical compression must produce the same correction independently
+of the fallback clock. A 150/200 span produces Java's narrowed 41-degree candidate;
+scaling it again at 240 Hz reduced that candidate to about 3.5 degrees.
+
+The experiment now supplies `1 * dt` only to the almost-rigid branch that otherwise
+returns one degree every update. The compression branch retains its source
+arithmetic, integer narrowing, sign selection and strongest-pair rule. This is
+not a new alignment model, a cap or a trajectory fit. Unit function-analysis
+checks cover both identical-compression geometry and equal-time fallback
+accumulation at 20, 21, 59, 60, 120, 144 and 240 Hz. The existing actual-simulation
+free-flight rebound-rate check remains a separate angular observation.
+
+This local correction is retained without requiring complete-race or unrelated
+landing/AI regressions to pass. It does not qualify the rest of the source
+compression heuristic or all angled landings.
+
+
+An actual one-tick side-contact regression constructs the same moved wheel
+patch at each rate by choosing the incoming velocity for a twenty-centimetre
+step. It verifies partial contact, mixed incoming/rebounding wheel velocities,
+and a nontrivial compression correction. The experimental correction must match
+the baseline geometric correction for that same patch. Reintroducing the old
+whole-candidate multiplier fails already at 20 Hz (physical roll 9.245283 instead
+of 10 degrees); the corrected implementation passes at all seven rates. This
+isolates a dimensional error, not a requirement for matching whole trajectories
+or proof that every small angular difference is a gameplay glitch.
+
+
+Post-change one-second side-drop observations (Tornado Shark, seed zero,
+neutral input) are recorded below. Baseline is the source-shaped Rust path at
+21 Hz, not an independently executed complete Java drop. These were collected
+after choosing the local rules; they are observations, not fitted targets.
+
+| Initial roll | Baseline 21 Hz clearance | Experimental 21 Hz | Experimental 120 Hz |
+| --- | ---: | ---: | ---: |
+| 20 degrees | 100.30 cm | 100.30 cm | 92.50 cm |
+| 45 degrees | 145.65 cm | 145.74 cm | 142.27 cm |
+| 60 degrees | 192.41 cm | 192.51 cm | 162.73 cm |
+| 90 degrees | 302.18 cm | 302.26 cm | 179.38 cm |
+
+The remaining side-on difference and tumble/rotation behavior still need their
+own short investigations. A smaller endpoint difference does not qualify them,
+and a regression in another aspect does not veto the isolated fixes above.

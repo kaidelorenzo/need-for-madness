@@ -122,3 +122,49 @@ fn scaled_contact_reach_retains_resting_support_while_driving() {
         }
     }
 }
+
+#[test]
+fn identical_side_contact_geometry_keeps_its_compression_correction() {
+    for hz in [20, 21, 59, 60, 120, 144, 240] {
+        let dt = LEGACY_UPDATES_PER_SECOND / hz as f32;
+        let mut angles = Vec::new();
+        for experimental in [false, true] {
+            let mut sim = flat_impact(hz, experimental, false);
+            let entity = sim.entities[0];
+            {
+                let mut body = sim.world.get_mut::<VehicleBody>(entity).unwrap();
+                body.xy = 30.0;
+                // Same moved/projected wheel patch at each rate, not the same
+                // complete trajectory: the low side starts one cm above ground
+                // and descends twenty cm during this update.
+                body.y = 249.0
+                    - body.geometry.grat as f32 * crate::legacy_physics::cos(30.0)
+                    - 65.0 * crate::legacy_physics::sin(30.0);
+            }
+            {
+                let mut physics = sim.world.get_mut::<VehiclePhysics>(entity).unwrap();
+                physics.pxy = 30.0;
+                physics.scy = [20.0 / dt - 7.0 * dt; 4];
+            }
+            sim.step([Input::NEUTRAL]);
+            let snapshot = sim.snapshot();
+            let physics = &snapshot.cars[0].physics;
+            assert!(
+                physics.wtouch && !physics.mtouch,
+                "exercise partial side contact"
+            );
+            assert!(physics.scy.iter().any(|v| *v < 0.0) && physics.scy.iter().any(|v| *v > 0.0));
+            assert!(
+                (physics.pxy - 30.0).abs() > 5.0,
+                "exercise compression, not the one-degree fallback"
+            );
+            angles.push(physics.pxy);
+        }
+        assert!(
+            (angles[0] - angles[1]).abs() < 0.001,
+            "{hz} Hz identical contact geometry: baseline {} vs experimental {}",
+            angles[0],
+            angles[1]
+        );
+    }
+}

@@ -62,13 +62,15 @@ pub(super) fn follow_orientation(current: f32, target: f32, elapsed: f32) -> f32
 }
 
 /// Original Mad.drive compression/minimum-degree candidates, shared by gameplay
-/// and source checks. These are geometric corrections, including Java's
-/// minimum one-degree correction; they are not angular velocities.
+/// and source checks. Compression is geometric. The almost-rigid branch's
+/// fixed one-degree fallback is passed separately so an experimental clock
+/// adaptation cannot multiply the compression angle a second time.
 /// [Java calculation](https://github.com/catb0t/need-for-madness-source/blob/f0874f99c6630085da1d57a51874f68a712a8908/Mad.java#L1270).
 pub(super) fn source_alignment(
     geometry: Geometry,
     vertical_velocity: [f32; 4],
     points: [[f32; 4]; 3],
+    fallback_angle: f32,
 ) -> (f32, f32) {
     let [x, y, z] = points;
     let pitch_a = wheel_angle(
@@ -80,6 +82,7 @@ pub(super) fn source_alignment(
         0,
         2,
         geometry.keyz,
+        fallback_angle,
     );
     let pitch_b = wheel_angle(
         vertical_velocity[3],
@@ -90,6 +93,7 @@ pub(super) fn source_alignment(
         1,
         3,
         geometry.keyz,
+        fallback_angle,
     );
     let roll_a = wheel_angle(
         vertical_velocity[1],
@@ -100,6 +104,7 @@ pub(super) fn source_alignment(
         0,
         1,
         geometry.keyx,
+        fallback_angle,
     );
     let roll_b = wheel_angle(
         vertical_velocity[3],
@@ -110,6 +115,7 @@ pub(super) fn source_alignment(
         2,
         3,
         geometry.keyx,
+        fallback_angle,
     );
     let pitch = if pitch_b.abs() > pitch_a.abs() {
         pitch_b
@@ -138,6 +144,7 @@ fn wheel_angle(
     i: usize,
     j: usize,
     key: [i32; 4],
+    fallback_angle: f32,
 ) -> f32 {
     if a == b {
         return 0.0;
@@ -149,7 +156,7 @@ fn wheel_angle(
     let ratio =
         libm::sqrt(f64::from(dz * dz + dy * dy + dx * dx)) / f64::from(key[i].abs() + key[j].abs());
     if ratio >= 0.9998 {
-        sign as f32
+        sign as f32 * fallback_angle
     } else {
         // Java narrows the double candidate directly, before selecting the
         // strongest pair. An intermediate float can round across an integer.
@@ -200,11 +207,49 @@ mod tests {
         let rigid = [100.0, 0.0, -100.0, 0.0];
         let key = [100, 100, -100, -100];
         for (a, b, sign) in [(1.0, 0.0, 1.0), (0.0, 1.0, -1.0)] {
-            let correction = wheel_angle(a, b, &x, &y, &compressed, 0, 2, key);
-            let drift = wheel_angle(a, b, &x, &y, &rigid, 0, 2, key);
+            let correction = wheel_angle(a, b, &x, &y, &compressed, 0, 2, key, 1.0);
+            let drift = wheel_angle(a, b, &x, &y, &rigid, 0, 2, key, 1.0);
             assert!((correction - sign).abs() < f32::EPSILON);
             assert!((drift - sign).abs() < f32::EPSILON);
         }
-        assert_eq!(wheel_angle(1.0, 1.0, &x, &y, &compressed, 0, 2, key), 0.0);
+        assert_eq!(
+            wheel_angle(1.0, 1.0, &x, &y, &compressed, 0, 2, key, 1.0),
+            0.0
+        );
+    }
+
+    #[test]
+    fn compression_remains_geometric_when_the_fallback_clock_changes() {
+        let x = [0.0; 4];
+        let y = [0.0; 4];
+        let compressed = [75.0, 0.0, -75.0, 0.0];
+        let key = [100, 100, -100, -100];
+        for hz in [20, 21, 59, 60, 120, 144, 240] {
+            let dt = crate::race::LEGACY_UPDATES_PER_SECOND / hz as f32;
+            let angle = wheel_angle(1.0, 0.0, &x, &y, &compressed, 0, 2, key, dt);
+            // acos(150/200), narrowed by Java, is a 41-degree compression
+            // candidate. Identical geometry must not turn that into 3.5 degrees
+            // merely because the fallback's clock is running at 240 Hz.
+            assert!((angle - 41.0).abs() < f32::EPSILON, "{hz} Hz: {angle}");
+        }
+    }
+
+    #[test]
+    fn nearly_rigid_fallback_accumulates_over_time_instead_of_tick_count() {
+        let x = [0.0; 4];
+        let y = [0.0; 4];
+        let rigid = [100.0, 0.0, -100.0, 0.0];
+        let key = [100, 100, -100, -100];
+        for hz in [20, 21, 59, 60, 120, 144, 240] {
+            let dt = crate::race::LEGACY_UPDATES_PER_SECOND / hz as f32;
+            let mut accumulated = 0.0;
+            for _ in 0..hz * 4 {
+                accumulated += wheel_angle(1.0, 0.0, &x, &y, &rigid, 0, 2, key, dt);
+            }
+            assert!(
+                (accumulated - 4.0 * crate::race::LEGACY_UPDATES_PER_SECOND).abs() < 0.01,
+                "{hz} Hz fallback accumulated {accumulated}"
+            );
+        }
     }
 }
