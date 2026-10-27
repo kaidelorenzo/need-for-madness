@@ -83,13 +83,18 @@ pub(super) fn spawn(commands: &mut Commands) {
                 (Line::Trick, Color::srgb(0.4, 0.8, 1.0)),
                 (Line::Wasted, Color::srgb(1.0, 0.5, 0.3)),
                 (Line::LowPower, Color::srgb(1.0, 0.82, 0.2)),
-                (Line::Recovery, Color::srgb(1.0, 0.82, 0.2)),
+                (Line::Recovery, Color::srgba(0.8, 0.84, 0.88, 0.75)),
             ] {
+                let font_size = if matches!(&line, Line::Recovery) {
+                    16.0
+                } else {
+                    24.0
+                };
                 parent.spawn((
                     line,
                     Text::new(""),
                     TextFont {
-                        font_size: bevy::text::FontSize::Px(24.0),
+                        font_size: bevy::text::FontSize::Px(font_size),
                         ..default()
                     },
                     TextColor(color),
@@ -240,20 +245,11 @@ pub(super) fn update(
     }
 }
 
-// These are the Mad.drive recovery gates, not a clearance estimate: the
-// source tests body.y against a fixed world height even on elevated tracks.
+// A quiet state indicator rather than instructions for each recovery gate.
 fn recovery_prompt(car: &nfm_sim::race::CarSnapshot) -> Option<&'static str> {
     let physics = &car.physics;
-    if physics.loop_state != -1 || physics.mtouch || physics.wtouch || physics.is_destroyed() {
-        return None;
-    }
-    Some(if car.body.y >= 100.0 {
-        "Recovery: too low for aerial rotation"
-    } else if physics.pl || physics.pr || physics.pu || physics.pd {
-        "Recovery: release and press held directions"
-    } else {
-        "Recovery: aerial rotation available"
-    })
+    (physics.loop_state == -1 && !physics.mtouch && !physics.wtouch && !physics.is_destroyed())
+        .then_some("Recovery")
 }
 
 fn low_power_prompt(car: &VehicleDynamics) -> bool {
@@ -437,7 +433,7 @@ mod tests {
     }
 
     #[test]
-    fn recovery_hint_tracks_contact_height_and_direction_latches() {
+    fn recovery_hint_only_identifies_airborne_recovery() {
         let mut car = snapshot().cars.remove(0);
         car.physics.mtouch = false;
         car.physics.wtouch = false;
@@ -447,20 +443,11 @@ mod tests {
         assert_eq!(recovery_prompt(&car), None);
         car.physics.loop_state = -1;
         car.body.y = 100.0;
-        assert_eq!(
-            recovery_prompt(&car),
-            Some("Recovery: too low for aerial rotation")
-        );
+        assert_eq!(recovery_prompt(&car), Some("Recovery"));
         car.body.y = 99.0;
-        assert_eq!(
-            recovery_prompt(&car),
-            Some("Recovery: aerial rotation available")
-        );
+        assert_eq!(recovery_prompt(&car), Some("Recovery"));
         car.physics.pu = true;
-        assert_eq!(
-            recovery_prompt(&car),
-            Some("Recovery: release and press held directions")
-        );
+        assert_eq!(recovery_prompt(&car), Some("Recovery"));
         car.physics.wtouch = true;
         assert_eq!(recovery_prompt(&car), None);
         car.physics.wtouch = false;
