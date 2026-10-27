@@ -76,13 +76,13 @@ The follow-up [rotation-scaling investigation](landing-rotation-scaling.md)
 isolates the fixed fallback from compression feedback without changing production
 physics.
 
-## Removed landing experiments
+## Removed landing experiments (historical baseline)
 
-Both flags use the original five-unit ground/elevated-horizontal contact reach,
-compression-derived candidates, equal-velocity rotation guards, integer angle
-narrowing, strongest-pair selection and angle-dependent restitution. The later
-[fixed-fallback follow-up](landing-rotation-scaling.md#implemented-follow-up-fixed-fallback-only)
-scales only the nearly-rigid angular slew under the experimental flag.
+At this removal revision, both flags retained source compression candidates
+and integer angle narrowing. The subsequent
+[response-clock implementation](compression-response-clock.md) converts free-motion
+compression and changes separating-contact eligibility under the experimental
+flag. The ordinary source path remains unchanged.
 
 Removed from production:
 

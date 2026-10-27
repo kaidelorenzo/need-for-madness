@@ -99,15 +99,86 @@ pub(super) fn follow_orientation(current: f32, target: f32, elapsed: f32) -> f32
     target - error.signum() * remaining
 }
 
+/// Java's speculative horizontal reach is geometric, not a contact constraint
+/// on a probe already outside the surface and separating. Preserve actual
+/// penetration even during outward motion. The ordinary path keeps its source
+/// test exactly; no threshold is scaled or inferred from a configured rate.
+pub(super) fn horizontal_contact(
+    height: f32,
+    surface: f32,
+    separating: bool,
+    experimental: bool,
+) -> bool {
+    height > surface - 5.0 && (!experimental || height >= surface || !separating)
+}
+
+/// Express free-motion squared shortening as an angular response over elapsed
+/// authored time. Contact projection contributes its geometric change once,
+/// without receiving the free-motion clock. This does not move any probe or
+/// change its velocity. Source candidate signs and strongest-pair ties remain.
+/// See docs/compression-response-clock.md for the derivation and qualification.
+#[allow(clippy::float_cmp, reason = "Retain Java's equal-wheel-velocity guard")]
+pub(super) fn experimental_alignment(
+    geometry: Geometry,
+    vertical_velocity: [f32; 4],
+    free: [[f32; 4]; 3],
+    corrected: [[f32; 4]; 3],
+    elapsed: f32,
+) -> (f32, f32) {
+    let ratio_squared = |points: [[f32; 4]; 3], i: usize, j: usize, rest: f64| {
+        points
+            .into_iter()
+            .map(|axis| {
+                let difference = f64::from(axis[i]) - f64::from(axis[j]);
+                difference * difference
+            })
+            .sum::<f64>()
+            / (rest * rest)
+    };
+    let candidate = |i: usize, j: usize, key: [i32; 4]| {
+        if vertical_velocity[i] == vertical_velocity[j] {
+            return 0.0;
+        }
+        let rest = f64::from(key[i].abs() + key[j].abs());
+        let free_ratio = ratio_squared(free, i, j, rest);
+        let corrected_ratio = ratio_squared(corrected, i, j, rest);
+        let free_shortening = 1.0 - free_ratio;
+        let projection_shortening = free_ratio - corrected_ratio;
+        let shortening = f64::from(elapsed) * free_shortening + projection_shortening;
+        // A nonnegative squared separation has at most unit shortening.
+        // asin(sqrt(shortening)) is acos(sqrt(1-shortening)), evaluated without
+        // cancellation near the rigid limit. Retain fractional angles here;
+        // per-tick integer narrowing would destroy the continuous-time limit.
+        let compression =
+            libm::asin(libm::sqrt(shortening.clamp(0.0, 1.0))) / 0.017_453_292_519_943_295;
+        let magnitude = (compression as f32).max(elapsed);
+        let sign = if vertical_velocity[j] < vertical_velocity[i] {
+            -1.0
+        } else {
+            1.0
+        };
+        magnitude * sign
+    };
+    let strongest = |a: f32, b: f32| if b.abs() > a.abs() { b } else { a };
+    (
+        strongest(
+            candidate(0, 2, geometry.keyz),
+            candidate(1, 3, geometry.keyz),
+        ),
+        strongest(
+            candidate(0, 1, geometry.keyx),
+            candidate(2, 3, geometry.keyx),
+        ),
+    )
+}
+
 /// Evaluate Java's four compression candidates and strongest-pair selection.
-/// Keep compression and its narrowing unchanged. Only the nearly-rigid
-/// fallback receives an explicit angular slew for this step.
+/// Keep the complete source candidate and its integer narrowing unchanged.
 /// [Java calculation](https://github.com/catb0t/need-for-madness-source/blob/f0874f99c6630085da1d57a51874f68a712a8908/Mad.java#L1270).
 pub(super) fn source_alignment(
     geometry: Geometry,
     vertical_velocity: [f32; 4],
     points: [[f32; 4]; 3],
-    fallback_degrees: f32,
 ) -> (f32, f32) {
     let [x, y, z] = points;
     let pitch_a = wheel_angle(
@@ -119,7 +190,6 @@ pub(super) fn source_alignment(
         0,
         2,
         geometry.keyz,
-        fallback_degrees,
     );
     let pitch_b = wheel_angle(
         vertical_velocity[3],
@@ -130,7 +200,6 @@ pub(super) fn source_alignment(
         1,
         3,
         geometry.keyz,
-        fallback_degrees,
     );
     let roll_a = wheel_angle(
         vertical_velocity[1],
@@ -141,7 +210,6 @@ pub(super) fn source_alignment(
         0,
         1,
         geometry.keyx,
-        fallback_degrees,
     );
     let roll_b = wheel_angle(
         vertical_velocity[3],
@@ -152,7 +220,6 @@ pub(super) fn source_alignment(
         2,
         3,
         geometry.keyx,
-        fallback_degrees,
     );
     let pitch = if pitch_b.abs() > pitch_a.abs() {
         pitch_b
@@ -181,7 +248,6 @@ fn wheel_angle(
     i: usize,
     j: usize,
     key: [i32; 4],
-    fallback_degrees: f32,
 ) -> f32 {
     if a == b {
         return 0.0;
@@ -191,20 +257,20 @@ fn wheel_angle(
     let dz = z[i] - z[j];
     let ratio =
         libm::sqrt(f64::from(dz * dz + dy * dy + dx * dx)) / f64::from(key[i].abs() + key[j].abs());
-    angle_response(a, b, ratio, fallback_degrees)
+    angle_response(a, b, ratio)
 }
 
 #[allow(
     clippy::float_cmp,
     reason = "Java explicitly suppresses rotation when the two stored wheel velocities are equal"
 )]
-fn angle_response(a: f32, b: f32, ratio: f64, fallback_degrees: f32) -> f32 {
+fn angle_response(a: f32, b: f32, ratio: f64) -> f32 {
     if a == b {
         return 0.0;
     }
     let sign = if a < b { -1 } else { 1 };
     if ratio >= 0.9998 {
-        sign as f32 * fallback_degrees
+        sign as f32
     } else {
         // Java narrows the double candidate directly, before selecting the
         // strongest pair. An intermediate float can round across an integer.
@@ -255,34 +321,48 @@ mod tests {
         let rigid = [100.0, 0.0, -100.0, 0.0];
         let key = [100, 100, -100, -100];
         for (a, b, sign) in [(1.0, 0.0, 1.0), (0.0, 1.0, -1.0)] {
-            let correction = wheel_angle(a, b, &x, &y, &compressed, 0, 2, key, 1.0);
-            let drift = wheel_angle(a, b, &x, &y, &rigid, 0, 2, key, 1.0);
+            let correction = wheel_angle(a, b, &x, &y, &compressed, 0, 2, key);
+            let drift = wheel_angle(a, b, &x, &y, &rigid, 0, 2, key);
             assert!((correction - sign).abs() < f32::EPSILON);
             assert!((drift - sign).abs() < f32::EPSILON);
         }
-        assert_eq!(
-            wheel_angle(1.0, 1.0, &x, &y, &compressed, 0, 2, key, 1.0),
-            0.0
-        );
+        assert_eq!(wheel_angle(1.0, 1.0, &x, &y, &compressed, 0, 2, key), 0.0);
     }
 
     #[test]
-    fn fallback_clock_leaves_compression_and_equal_velocity_guards_unchanged() {
+    fn experimental_clock_keeps_projection_geometric_and_equal_velocity_guarded() {
+        let geometry = crate::car::CarDefinition::tornado().geometry();
+        let free = wheel_points(
+            geometry,
+            geometry.grat,
+            Orientation {
+                heading: 0.0,
+                roll: 0.0,
+                pitch: 0.0,
+            },
+            [0.0; 3],
+        );
+        let mut projected = free;
+        // Shorten both transverse pairs by the same geometric amount, without
+        // a free-motion contribution. Rate conversion must not weaken this event.
+        projected[0][1] -= 20.0;
+        projected[0][3] -= 20.0;
+        let reference =
+            experimental_alignment(geometry, [10.0, -10.0, 10.0, -10.0], free, projected, 1.0);
+        assert!(reference.1 < -20.0);
         for hz in [20, 21, 59, 60, 120, 144, 240] {
-            let elapsed = crate::race::LEGACY_UPDATES_PER_SECOND / hz as f32;
-            for (a, b, sign) in [(1.0, 0.0, 1.0), (0.0, 1.0, -1.0)] {
-                for ratio in [0.8, 0.9997] {
-                    assert_eq!(
-                        angle_response(a, b, ratio, elapsed),
-                        angle_response(a, b, ratio, 1.0)
-                    );
-                }
-                for ratio in [0.9998, 1.0, 1.2] {
-                    assert_eq!(angle_response(a, b, ratio, elapsed), sign * elapsed);
-                }
-            }
-            assert_eq!(angle_response(1.0, 1.0, 0.8, elapsed), 0.0);
-            assert_eq!(angle_response(1.0, 1.0, 1.0, elapsed), 0.0);
+            let dt = crate::race::LEGACY_UPDATES_PER_SECOND / hz as f32;
+            let actual =
+                experimental_alignment(geometry, [10.0, -10.0, 10.0, -10.0], free, projected, dt);
+            assert!((actual.1 - reference.1).abs() < 0.001);
+            assert_eq!(
+                experimental_alignment(geometry, [10.0; 4], free, projected, dt),
+                (0.0, 0.0)
+            );
+            assert_eq!(
+                experimental_alignment(geometry, [10.0, -10.0, 10.0, -10.0], free, free, dt),
+                (0.0, -dt)
+            );
         }
     }
 

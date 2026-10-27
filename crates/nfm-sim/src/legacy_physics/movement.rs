@@ -597,6 +597,7 @@ impl Mad {
         rot(&mut x, &mut y, body.x, body.y, self.pxy);
         rot(&mut y, &mut z, body.y, body.z, self.pzy);
         rot(&mut x, &mut z, body.x, body.z, body.xz);
+        let free_start_y = y;
         let n15 = mean(self.scx) as i32;
         let n16 = mean(self.scz) as i32;
         for k in 0..4 {
@@ -619,6 +620,7 @@ impl Mad {
             x[k] += mean(self.scx) * dt;
             z[k] += mean(self.scz) * dt;
         }
+        let free_alignment_points = [x, y, z];
         let mut n22 = 1;
         for t in trackers {
             if t.zy.abs() != 90
@@ -804,7 +806,12 @@ impl Mad {
         for k in 0..4 {
             let ground = 250.0;
             // Geometric source contact reach, independent of the tick duration.
-            if y[k] > ground - 5.0 {
+            if chassis::horizontal_contact(
+                y[k],
+                ground,
+                free_alignment_points[1][k] < free_start_y[k],
+                step.experimental(),
+            ) {
                 ground_count += 1;
                 self.wtouch = true;
                 self.gtouch = true;
@@ -844,7 +851,16 @@ impl Mad {
                     && y[k] > (t.y - t.rady) as f32
                     && y[k] < (t.y + t.rady) as f32
                 {
-                    if t.xy == 0 && t.zy == 0 && t.y != 250 && y[k] > t.y as f32 - 5.0 {
+                    if t.xy == 0
+                        && t.zy == 0
+                        && t.y != 250
+                        && chassis::horizontal_contact(
+                            y[k],
+                            t.y as f32,
+                            free_alignment_points[1][k] < free_start_y[k],
+                            step.experimental(),
+                        )
+                    {
                         handled[k] = true;
                         n55 += 1;
                         self.wtouch = true;
@@ -1009,10 +1025,17 @@ impl Mad {
         // ramps, walls, flat ground, and flight. Preserve its narrowing and
         // strongest-pair selection at the source boundary.
         // https://github.com/catb0t/need-for-madness-source/blob/f0874f99c6630085da1d57a51874f68a712a8908/Mad.java#L1274
-        // Treat only the fixed nearly-rigid fallback as an authored angular
-        // slew in the experiment. Geometric compression is not scaled again.
-        let (pitch, roll) =
-            chassis::source_alignment(body.geometry, self.scy, [x, y, z], step.adjustment(1.0));
+        let (pitch, roll) = if step.experimental() {
+            chassis::experimental_alignment(
+                body.geometry,
+                self.scy,
+                free_alignment_points,
+                [x, y, z],
+                dt,
+            )
+        } else {
+            chassis::source_alignment(body.geometry, self.scy, [x, y, z])
+        };
         if zyinv {
             self.pzy -= pitch;
         } else {

@@ -140,7 +140,7 @@ fn existing_ground_overlap_does_not_become_an_angular_velocity() {
 }
 
 #[test]
-fn experimental_ground_response_retains_source_contact_and_restitution_rules() {
+fn approaching_ground_impacts_retain_source_contact_and_restitution_rules() {
     for hz in [20, 21, 60, 120, 240] {
         for roll in [0.0, 30.0, 60.0, 90.0] {
             for speed in [0.0, 80.0, 400.0] {
@@ -211,5 +211,152 @@ fn report_free_fall_pair_rotation() {
                 );
             }
         }
+    }
+}
+
+#[test]
+fn gentle_free_compression_follows_the_derived_continuous_rate() {
+    let difference = 5.0_f64;
+    for roll in [20.0, 45.0, 85.0] {
+        for hz in [20, 21, 59, 60, 120, 144, 240] {
+            let mut sim = free_fall(hz, true, 0.0, roll);
+            let entity = sim.entities[0];
+            sim.world.get_mut::<VehiclePhysics>(entity).unwrap().scy = [143.0, 138.0, 143.0, 138.0];
+            let geometry = sim.world.get::<VehicleBody>(entity).unwrap().geometry;
+            sim.step([Input::NEUTRAL]);
+            let state = sim.snapshot();
+            let car = &state.cars[0];
+            assert!(!car.physics.wtouch);
+            let rate = f64::from(roll - car.physics.pxy) * f64::from(hz);
+            assert_free_compression_rate(rate, roll, difference, geometry, hz);
+        }
+    }
+}
+
+#[test]
+fn an_outgoing_rebound_is_not_pinned_inside_the_speculative_ground_reach() {
+    for surface in [250, -200] {
+        let mut track = Track::default();
+        track.trackers.clear();
+        if surface != 250 {
+            track.trackers.push(crate::legacy_physics::Tracker {
+                x: 0,
+                y: surface,
+                z: 0,
+                radx: 1000,
+                rady: 100,
+                radz: 1000,
+                xy: 0,
+                zy: 0,
+                skid: 0,
+                damage: 0,
+                notwall: false,
+            });
+        }
+        for hz in [20, 21, 59, 60, 120, 144, 240] {
+            let definition =
+                RaceDefinition::new(track.clone(), vec![crate::car::CarDefinition::tornado()], 0)
+                    .unwrap()
+                    .with_tick_hz(hz)
+                    .unwrap()
+                    .with_experimental_scaling(true);
+            let mut sim = Simulation::from_definition(&definition);
+            let entity = sim.entities[0];
+            {
+                let mut body = sim.world.get_mut::<VehicleBody>(entity).unwrap();
+                body.x = 0.0;
+                body.z = 0.0;
+                body.y = surface as f32 - body.geometry.grat as f32;
+            }
+            {
+                let mut physics = sim.world.get_mut::<VehiclePhysics>(entity).unwrap();
+                physics.scy = [-20.0; 4];
+                physics.mtouch = false;
+                physics.wtouch = false;
+            }
+            let before = sim.snapshot();
+            sim.step([Input::NEUTRAL]);
+            let after = sim.snapshot();
+            let car = &after.cars[0];
+            assert!(
+                car.body.y < before.cars[0].body.y,
+                "{hz} Hz surface={surface} pinned an outgoing rebound"
+            );
+            assert!(
+                !car.physics.wtouch && !car.physics.mtouch,
+                "{hz} Hz surface={surface} recaptured an outgoing rebound"
+            );
+            let expected = -20.0 + 7.0 * LEGACY_UPDATES_PER_SECOND / hz as f32;
+            assert!(
+                car.physics
+                    .scy
+                    .into_iter()
+                    .all(|v| (v - expected).abs() < 0.0001)
+            );
+        }
+    }
+}
+
+fn assert_free_compression_rate(
+    rate: f64,
+    roll: f32,
+    difference: f64,
+    geometry: crate::legacy_physics::Geometry,
+    hz: u32,
+) {
+    let dt = f64::from(LEGACY_UPDATES_PER_SECOND) / f64::from(hz);
+    let rest = f64::from(geometry.keyx[0].abs() + geometry.keyx[1].abs());
+    let closing = difference / rest;
+    let a = 2.0 * libm::sin(f64::from(roll) * std::f64::consts::PI / 180.0) * closing;
+    let b = closing * closing;
+    let conversion = f64::from(LEGACY_UPDATES_PER_SECOND) * 180.0 / std::f64::consts::PI;
+    // asin(x) lies between x and x/sqrt(1-x²). Include finite endpoint
+    // travel, independently of the implementation's pair-distance calculation.
+    let lower = libm::sqrt(a - b * dt) * conversion;
+    let upper = libm::sqrt(a) * conversion / libm::sqrt(1.0 - a * dt * dt);
+    // Source f32 position/trig resolution, not a cross-rate trajectory budget.
+    let resolution = upper * 0.001;
+    assert!(
+        rate >= lower - resolution && rate <= upper + resolution,
+        "{hz} Hz roll={roll}: rate {rate} outside analytic [{lower},{upper}]"
+    );
+}
+
+#[test]
+fn the_first_airborne_step_after_a_side_impact_obeys_the_response_clock() {
+    for hz in [60, 120, 144, 240] {
+        let mut sim = free_fall(hz, true, 0.0, 90.0);
+        let entity = sim.entities[0];
+        sim.world.get_mut::<VehicleBody>(entity).unwrap().y = -800.0;
+        sim.world.get_mut::<VehiclePhysics>(entity).unwrap().scy = [80.0; 4];
+        let mut first = None;
+        for _ in 0..hz {
+            sim.step([Input::NEUTRAL]);
+            let state = sim.snapshot();
+            if state.cars[0].physics.wtouch {
+                first = Some(state);
+                break;
+            }
+        }
+        let first = first.expect("drop must hit the floor");
+        let before = &first.cars[0];
+        assert!(!before.physics.mtouch);
+        assert!(before.physics.scy[0] > 0.0 && before.physics.scy[1] < 0.0);
+        sim.step([Input::NEUTRAL]);
+        let state = sim.snapshot();
+        let after = &state.cars[0];
+        assert!(
+            !after.physics.wtouch,
+            "fixture must isolate an actual free-motion step"
+        );
+        let rate = f64::from(before.physics.pxy - after.physics.pxy) * f64::from(hz);
+        let difference = f64::from(before.physics.scy[0] - before.physics.scy[1]);
+        assert_free_compression_rate(
+            rate,
+            before.physics.pxy,
+            difference,
+            before.body.geometry,
+            hz,
+        );
     }
 }

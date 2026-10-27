@@ -1,5 +1,9 @@
 # Whole-bounce rotation and response timing
 
+These are measurements of the fallback-only revision. See the current
+[compression-response clock](compression-response-clock.md) for the subsequent
+implementation, new observations and remaining qualification.
+
 This measures the engine after the fixed-fallback clock change (`557e887`).
 It adds observations and a source-reference regression, not a new physics rule.
 

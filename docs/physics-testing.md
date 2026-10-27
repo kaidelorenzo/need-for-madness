@@ -222,11 +222,11 @@ cargo test -p nfm-content --test landing_sweep
 ```
 
 The coordinate round trip and unforced free-fall checks remain active. The
-experimental flag now uses the same compression-derived response and five-unit
-ground reach as the ordinary engine, with only the fixed angular fallback scaled
-by elapsed time. A 180-case first-impact regression checks contact eligibility
-and restitution; branch-specific tests preserve compression and equal-velocity
-guards. Actual-simulation reproducers for angular overresponse and overlap
+experimental flag now uses the [squared-shortening response clock](compression-response-clock.md)
+and retains the five-unit reach for approaching probes. A 180-case first-impact
+regression checks approaching-contact eligibility and restitution. Independent
+analytic-rate bounds, actual post-impact free motion, equal-velocity guards and
+outgoing-contact release have focused regressions. Actual-simulation reproducers for angular overresponse and overlap
 sensitivity remain active known failures after removing their speculative fix. The old helper-only normalization tests were removed with that model.
 Landing penetration, rebound and ramp regressions retain their assertions and
 remain active, including failures exposed by the removal. See the
@@ -251,8 +251,8 @@ flag values at 21, 120 and 240 Hz over the same three-second input sequence.
 
 The current [rotation-scaling investigation](landing-rotation-scaling.md)
 contains the isolated free-flight diagnostic, nonlinear branch analysis and
-temporary scaling-trial results. Its follow-up implements only the fixed
-fallback slew behind the experimental flag.
+temporary scaling-trial results. Its first follow-up implemented the fixed fallback slew. The current
+[squared-shortening clock](compression-response-clock.md) extends the experiment.
 
 ## Historical side-impact rebound investigations
 

@@ -89,8 +89,9 @@ bonus and recovery eligibility remain source-shaped.
 The former Revised solver has been removed. Its alternate geometry fit,
 restitution reduction, partial-wheel traction, overlap/velocity separation and
 partial-contact self-righting are not retained. The experimental origin inverse
-and horizontal-clearance constraint are small geometric corrections independently
-qualified below; they do not restore that solver's velocity or bounce changes.
+remains a coordinate correction; the post-alignment horizontal-clearance
+constraint was removed. The current response clock and contact eligibility
+changes are documented separately below.
 Git history through `9040afa` records the earlier experiments.
 
 ### Experimental scaling
@@ -114,10 +115,10 @@ Let `dt = (1100 / 53) / tick_hz`. These are the current classifications:
 | Steering buildup/centering and trick rotation rates | Multiply by `dt` | Same |
 | Stunt, power reserve, capsize, destruction and skid clocks | Accumulate elapsed authored time | Same |
 | Repeated 1% speed decay | `0.99^dt`, retaining source arithmetic at `dt=1` | Same |
-| Compression-to-angle response | Original candidate | Same original candidate; speculative angular normalization removed |
+| Compression-to-angle response | Original candidate | Derived squared-shortening clock for free motion; retain geometric projection contribution and fractional candidate angles |
 | Wheel-to-body reconstruction | Original anchor subtraction | Subtract the complete rotated anchor centroid |
 | Horizontal clearance after alignment | Average of projected points can rebuild below the surface | Same; experimental post-alignment height correction removed |
-| Nearly-rigid one-degree fallback | One degree per update | Angular slew: one degree multiplied by `dt`; compression-derived candidates unchanged |
+| Nearly-rigid one-degree fallback | One degree per update | Minimum angular slew: one degree multiplied by `dt` |
 | Body and motion-heading relaxation | Original update | Exponential response over elapsed time; angular slew multiplied by `dt` |
 | Heading-change grip penalty | Original per-update difference | Divide observed difference by `dt` |
 | Slope penetration feedback | Original displacement/divisor | Divide that velocity correction by `dt` |
@@ -127,11 +128,14 @@ Let `dt = (1100 / 53) / tick_hz`. These are the current classifications:
 | Car-to-car push/lift contributions | Full ordered source response | Contributions multiplied by `dt` |
 | Air-control growth and release bounds | Original pre-update guards | Clamp integrated changes to existing bounds |
 | Down-release eligibility | Java checks Up momentum | Check Down momentum |
-| Speculative flat-ground contact reach | Five source units | Same geometric reach |
+| Speculative flat-ground contact reach | Five source units | Same reach; probes above the surface and separating do not reacquire contact |
 | Cardinal wall geometry | Source velocity-gated, radius-287 exception | Front-side geometric entry, rigid patch/pose projection against finite faces |
 | Cardinal wall drive pressure | Source impact response | Constrain drive-only inward velocity without a new impact |
 | Cardinal wall shared translation | Source per-wheel impulse only | Complete shared mean rebound with the same restitution factor, preserving velocity differences |
 | Restitution coefficients, other thresholds and state transitions | Original event/geometric rule | Same coefficients; explicit source-bug fixes described above |
+
+The current [compression-response clock](compression-response-clock.md) derives
+the free-motion conversion and documents the separating-contact fix.
 
 The right column includes hypotheses and fixes with limited qualification; see
 the [audit](physics-audit.md) and [wall investigation](wall-contact.md). In particular,
@@ -142,8 +146,9 @@ for measurement and playtesting rather than treated as correct by construction.
 No restitution coefficient is scaled or reduced to hide excessive rotation.
 
 Pure scaling coefficients are identities at an authored update (`dt=1`). The
-experimental control, reconstruction and wall fixes deliberately
-also change that rate: they address source defects. Java boundary fixtures still
+experimental control, reconstruction and wall fixes, separating-contact
+eligibility and fractional angular candidates deliberately also change that
+rate. Java boundary fixtures still
 exercise the unchanged baseline. Round-trip geometry and actual free-fall tests
 verify the corrected coordinate transform. The compression-normalization and
 horizontal-clearance experiments were removed after the Java contact-grouping

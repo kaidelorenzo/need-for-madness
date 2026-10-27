@@ -1,5 +1,9 @@
 # Landing rotation: separating the two source branches
 
+This page records the investigation and first fallback-only follow-up. The
+current [compression-response clock](compression-response-clock.md) implements
+the subsequent derived free-motion conversion and separating-contact fix.
+
 This follows the [contact-grouping investigation](landing-contact-grouping.md).
 It investigates the current source-shaped response after the speculative
 angular model, height correction and contact-margin scaling were removed in
