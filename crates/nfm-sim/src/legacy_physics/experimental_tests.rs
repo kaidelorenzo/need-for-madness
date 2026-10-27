@@ -11,59 +11,6 @@ fn body() -> Body {
 }
 
 #[test]
-fn experimental_scaling_is_identity_for_authored_ground_updates() {
-    let mut baseline = VehicleDynamics::default();
-    let mut experimental = baseline.clone();
-    let mut a = body();
-    let mut b = a.clone();
-    let mut ia = Integration::default();
-    let mut ib = ia.clone();
-    let mut ra = PhysicsRandom::new(42);
-    let mut rb = ra.clone();
-    for frame in 0..300 {
-        let input = Input::from_bits(
-            Input::UP
-                | if frame % 100 < 50 {
-                    Input::LEFT
-                } else {
-                    Input::RIGHT
-                },
-        )
-        .unwrap();
-        advance_motion(
-            &mut baseline,
-            &mut a,
-            input,
-            TORNADO,
-            &[],
-            &mut ra,
-            &mut MotionStep::new(Step::SOURCE, &mut ia),
-        );
-        advance_motion(
-            &mut experimental,
-            &mut b,
-            input,
-            TORNADO,
-            &[],
-            &mut rb,
-            &mut MotionStep::new(Step::SOURCE.with_experimental_scaling(true), &mut ib),
-        );
-        finish_stunts(&mut baseline, &mut a, TORNADO, Step::SOURCE, &mut ia);
-        finish_stunts(
-            &mut experimental,
-            &mut b,
-            TORNADO,
-            Step::SOURCE.with_experimental_scaling(true),
-            &mut ib,
-        );
-        assert_eq!(baseline, experimental, "physics at source update {frame}");
-        assert_eq!(a, b, "body at source update {frame}");
-        assert_eq!(ia, ib);
-        assert_eq!(ra, rb);
-    }
-}
-
-#[test]
 fn angled_ground_impacts_keep_the_java_rebound_with_either_flag() {
     for hz in [21, 60, 120, 240] {
         for enabled in [false, true] {

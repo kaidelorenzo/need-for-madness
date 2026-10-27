@@ -49,6 +49,29 @@ pub(super) fn reconstruct(
     [reconstructed_x, reconstructed_y, reconstructed_z]
 }
 
+/// Invert Mad.drive's actual wheel construction. The model origin need not be
+/// the wheel centroid (Tornado's front/rear anchors average to z=-46). Subtract
+/// the complete rotated anchor centroid, not just its rest-frame coordinates.
+/// This is a coordinate correction, not a force, damping term or tick multiplier.
+pub(super) fn reconstruct_origin(
+    geometry: Geometry,
+    grat: i32,
+    orientation: Orientation,
+    points: [[f32; 4]; 3],
+) -> [f32; 3] {
+    let mut local_x = geometry.keyx.map(|v| v as f32);
+    let mut local_y = [grat as f32; 4];
+    let mut local_z = geometry.keyz.map(|v| v as f32);
+    rot(&mut local_x, &mut local_y, 0.0, 0.0, orientation.roll);
+    rot(&mut local_y, &mut local_z, 0.0, 0.0, orientation.pitch);
+    rot(&mut local_x, &mut local_z, 0.0, 0.0, orientation.heading);
+    [
+        mean(points[0]) - mean(local_x),
+        mean(points[1]) - mean(local_y),
+        mean(points[2]) - mean(local_z),
+    ]
+}
+
 /// Follow the physical orientation over elapsed authored time. Java halves
 /// the remaining error and removes another two degrees per update. Writing
 /// that as `remaining + 4 = (error + 4) * 2^-time` preserves its easing while
@@ -61,16 +84,15 @@ pub(super) fn follow_orientation(current: f32, target: f32, elapsed: f32) -> f32
     target - error.signum() * remaining
 }
 
-/// Original Mad.drive compression/minimum-degree candidates, shared by gameplay
-/// and source checks. Compression is geometric. The almost-rigid branch's
-/// fixed one-degree fallback is passed separately so an experimental clock
-/// adaptation cannot multiply the compression angle a second time.
+/// Source compression-to-angle response. `elapsed=1` is the unchanged Java
+/// boundary. For experimental substeps, normalize the fractional shortening to
+/// authored time before the nonlinear map, then integrate its narrowed response.
 /// [Java calculation](https://github.com/catb0t/need-for-madness-source/blob/f0874f99c6630085da1d57a51874f68a712a8908/Mad.java#L1270).
 pub(super) fn source_alignment(
     geometry: Geometry,
     vertical_velocity: [f32; 4],
     points: [[f32; 4]; 3],
-    fallback_angle: f32,
+    elapsed: f32,
 ) -> (f32, f32) {
     let [x, y, z] = points;
     let pitch_a = wheel_angle(
@@ -82,7 +104,7 @@ pub(super) fn source_alignment(
         0,
         2,
         geometry.keyz,
-        fallback_angle,
+        elapsed,
     );
     let pitch_b = wheel_angle(
         vertical_velocity[3],
@@ -93,7 +115,7 @@ pub(super) fn source_alignment(
         1,
         3,
         geometry.keyz,
-        fallback_angle,
+        elapsed,
     );
     let roll_a = wheel_angle(
         vertical_velocity[1],
@@ -104,7 +126,7 @@ pub(super) fn source_alignment(
         0,
         1,
         geometry.keyx,
-        fallback_angle,
+        elapsed,
     );
     let roll_b = wheel_angle(
         vertical_velocity[3],
@@ -115,7 +137,7 @@ pub(super) fn source_alignment(
         2,
         3,
         geometry.keyx,
-        fallback_angle,
+        elapsed,
     );
     let pitch = if pitch_b.abs() > pitch_a.abs() {
         pitch_b
@@ -144,7 +166,7 @@ fn wheel_angle(
     i: usize,
     j: usize,
     key: [i32; 4],
-    fallback_angle: f32,
+    elapsed: f32,
 ) -> f32 {
     if a == b {
         return 0.0;
@@ -155,12 +177,21 @@ fn wheel_angle(
     let dz = z[i] - z[j];
     let ratio =
         libm::sqrt(f64::from(dz * dz + dy * dy + dx * dx)) / f64::from(key[i].abs() + key[j].abs());
-    if ratio >= 0.9998 {
-        sign as f32 * fallback_angle
+    // The rigid axle is rebuilt each update: shortening measures only this
+    // step's fractional compression. Normalize that response to authored time
+    // before evaluating Java's nonlinear angle map, then integrate the angle.
+    let authored_ratio = if elapsed == 1.0 {
+        ratio
+    } else {
+        libm::pow(ratio, 1.0 / f64::from(elapsed))
+    };
+    if authored_ratio >= 0.9998 {
+        sign as f32 * elapsed
     } else {
         // Java narrows the double candidate directly, before selecting the
         // strongest pair. An intermediate float can round across an integer.
-        (libm::acos(ratio) / 0.017_453_292_519_943_295 * f64::from(sign)) as i32 as f32
+        ((libm::acos(authored_ratio) / 0.017_453_292_519_943_295 * f64::from(sign)) as i32 as f32)
+            * elapsed
     }
 }
 
@@ -219,18 +250,27 @@ mod tests {
     }
 
     #[test]
-    fn compression_remains_geometric_when_the_fallback_clock_changes() {
+    fn constant_fractional_compression_rate_has_constant_angular_response() {
         let x = [0.0; 4];
         let y = [0.0; 4];
-        let compressed = [75.0, 0.0, -75.0, 0.0];
         let key = [100, 100, -100, -100];
-        for hz in [20, 21, 59, 60, 120, 144, 240] {
-            let dt = crate::race::LEGACY_UPDATES_PER_SECOND / hz as f32;
-            let angle = wheel_angle(1.0, 0.0, &x, &y, &compressed, 0, 2, key, dt);
-            // acos(150/200), narrowed by Java, is a 41-degree compression
-            // candidate. Identical geometry must not turn that into 3.5 degrees
-            // merely because the fallback's clock is running at 240 Hz.
-            assert!((angle - 41.0).abs() < f32::EPSILON, "{hz} Hz: {angle}");
+        for retained in [0.99_f64, 0.95, 0.8] {
+            let reference_z = [100.0 * retained as f32, 0.0, -100.0 * retained as f32, 0.0];
+            let reference = wheel_angle(1.0, 0.0, &x, &y, &reference_z, 0, 2, key, 1.0);
+            for hz in [20, 21, 59, 60, 120, 144, 240] {
+                let dt = crate::race::LEGACY_UPDATES_PER_SECOND / hz as f32;
+                // Same fractional shortening per unit time, sampled over a
+                // shorter interval. Holding displacement fixed would instead
+                // increase the compression rate as the timestep shrinks.
+                let fraction = libm::pow(retained, f64::from(dt)) as f32;
+                let z = [100.0 * fraction, 0.0, -100.0 * fraction, 0.0];
+                let change = wheel_angle(1.0, 0.0, &x, &y, &z, 0, 2, key, dt);
+                assert!(
+                    (change / dt - reference).abs() < 0.001,
+                    "{hz} Hz retention={retained}: angular rate {} vs {reference}",
+                    change / dt
+                );
+            }
         }
     }
 
@@ -250,6 +290,47 @@ mod tests {
                 (accumulated - 4.0 * crate::race::LEGACY_UPDATES_PER_SECOND).abs() < 0.01,
                 "{hz} Hz fallback accumulated {accumulated}"
             );
+        }
+    }
+
+    #[test]
+    fn origin_reconstruction_inverts_translated_and_rotated_asymmetric_wheel_layouts() {
+        let geometry = Geometry {
+            keyx: [-60, 80, -60, 80],
+            keyz: [90, 90, -150, -150],
+            grat: 44,
+        };
+        for origin in [[0.0; 3], [-3000.0, -1000.0, 5000.0]] {
+            for heading in [0.0, 45.0, 123.0] {
+                for pitch in [0.0, 30.0, 120.0, -85.0] {
+                    for roll in [0.0, 20.0, 180.0] {
+                        for grat in [44, -50] {
+                            let mut x = geometry.keyx.map(|v| v as f32 + origin[0]);
+                            let mut y = [grat as f32 + origin[1]; 4];
+                            let mut z = geometry.keyz.map(|v| v as f32 + origin[2]);
+                            rot(&mut x, &mut y, origin[0], origin[1], roll);
+                            rot(&mut y, &mut z, origin[1], origin[2], pitch);
+                            rot(&mut x, &mut z, origin[0], origin[2], heading);
+                            let recovered = reconstruct_origin(
+                                geometry,
+                                grat,
+                                Orientation {
+                                    heading,
+                                    roll,
+                                    pitch,
+                                },
+                                [x, y, z],
+                            );
+                            for axis in 0..3 {
+                                assert!(
+                                    (recovered[axis] - origin[axis]).abs() < 0.002,
+                                    "origin={origin:?} heading={heading} pitch={pitch} roll={roll} grat={grat}: {recovered:?}"
+                                );
+                            }
+                        }
+                    }
+                }
+            }
         }
     }
 }

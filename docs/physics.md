@@ -112,7 +112,8 @@ Let `dt = (1100 / 53) / tick_hz`. These are the current classifications:
 | Steering buildup/centering and trick rotation rates | Multiply by `dt` | Same |
 | Stunt, power reserve, capsize, destruction and skid clocks | Accumulate elapsed authored time | Same |
 | Repeated 1% speed decay | `0.99^dt`, retaining source arithmetic at `dt=1` | Same |
-| Geometry-derived compression correction | Original candidate | Same |
+| Compression-to-angle response | Original candidate | Normalize fractional axle length as `ratio^(1/dt)`, evaluate original response, integrate by `dt` |
+| Wheel-to-body reconstruction | Original anchor subtraction | Subtract the complete rotated anchor centroid |
 | Nearly-rigid one-degree fallback | One degree per update | One degree multiplied by `dt` |
 | Body and motion-heading relaxation | Original update | Exponential response over elapsed time; angular slew multiplied by `dt` |
 | Heading-change grip penalty | Original per-update difference | Divide observed difference by `dt` |
@@ -134,11 +135,13 @@ for measurement and playtesting rather than treated as correct by construction.
 No restitution coefficient is scaled or reduced to hide excessive rotation.
 
 Pure scaling coefficients are identities at an authored update (`dt=1`). The
-experimental air-control bound/guard fixes intentionally also change that
-rate: they correct source bugs, not just high-rate sampling. Tests check
-identical physics/body/timer/RNG state through 300 ordered ground updates and
-verify Java's angle-dependent rebound at several rates with either flag. GGRS
-checks both configurations at 21, 120 and 240 Hz. This establishes reproducibility,
+experimental air-control bounds/guards and origin reconstruction deliberately
+also change that rate: they address source defects. Java boundary fixtures still
+exercise the unchanged baseline. Round-trip geometry and actual free-fall tests
+verify the corrected coordinate transform; constant fractional compression-rate
+checks exercise the nonlinear conversion. Actual ramp and rough-recovery
+scenarios qualify those changes separately from whole-race outcomes. GGRS checks
+both configurations at 21, 120 and 240 Hz. This establishes reproducibility,
 not identical trajectories or glitch-free handling across rates.
 
 ## Determinism

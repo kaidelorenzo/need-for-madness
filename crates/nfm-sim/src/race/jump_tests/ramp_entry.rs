@@ -60,15 +60,13 @@ impl Default for EntryControls {
         }
     }
 }
-fn drive_controlled(
+fn approach_state(
     definition: &RaceDefinition,
     speed: f32,
     phase: f32,
     x: f32,
     yaw: f32,
-    source: bool,
-    controls: EntryControls,
-) -> Entry {
+) -> Simulation {
     let mut simulation = Simulation::from_definition(definition);
     let entity = simulation.entities[0];
     {
@@ -90,6 +88,19 @@ fn drive_controlled(
         physics.mtouch = true;
         physics.wtouch = true;
     }
+    simulation
+}
+
+fn drive_controlled(
+    definition: &RaceDefinition,
+    speed: f32,
+    phase: f32,
+    x: f32,
+    yaw: f32,
+    source: bool,
+    controls: EntryControls,
+) -> Entry {
+    let mut simulation = approach_state(definition, speed, phase, x, yaw);
     let mut result = Entry {
         pitch: 0.0,
         roll: 0.0,
@@ -475,4 +486,76 @@ fn orientation([yaw, pitch, roll]: [f32; 3]) -> [f64; 4] {
         cy * cx * sz - sy * sx * cz,
         cy * cx * cz + sy * sx * sz,
     ]
+}
+
+#[test]
+#[ignore = "bounded ramp rotation research: peak body/solver state window"]
+fn trace_peak_experimental_ramp_rotation() {
+    for hz in [21, 120, 240] {
+        let definition = RaceDefinition::new(ramp_track(28), vec![CarDefinition::tornado()], 0)
+            .unwrap()
+            .with_tick_hz(hz)
+            .unwrap()
+            .with_experimental_scaling(true);
+        let mut sim = approach_state(&definition, 100.0, 70.0, 0.0, 0.0);
+        let input = Input::from_bits(Input::UP).unwrap();
+        let mut history = std::collections::VecDeque::new();
+        let mut peak = 0.0_f64;
+        let mut peak_window = String::new();
+        for tick in 0..hz * 6 {
+            let before = sim.snapshot();
+            sim.step([input]);
+            let after = sim.snapshot();
+            let a = &before.cars[0];
+            let b = &after.cars[0];
+            let pa = orientation(a.continuous_world_angles());
+            let pb = orientation(b.continuous_world_angles());
+            let dot = pa
+                .iter()
+                .zip(pb)
+                .map(|(x, y)| x * y)
+                .sum::<f64>()
+                .abs()
+                .clamp(0.0, 1.0);
+            let jump = (2.0 * libm::acos(dot)).to_degrees();
+            let physical = (b.physics.pzy - a.physics.pzy + 180.0).rem_euclid(360.0) - 180.0;
+            history.push_back(format!("RAMP_TICK hz={hz} tick={tick} z={:.2} y={:.2} body_pitch={:.3}->{:.3} solver_pitch={:.3}->{:.3} solver_roll={:.3}->{:.3} physical_delta={physical:.3} jump={jump:.3} support={}/{} speed={:.3} vy={:?}",
+                b.body.z,b.body.y,a.body.zy,b.body.zy,a.physics.pzy,b.physics.pzy,a.physics.pxy,b.physics.pxy,
+                b.physics.wtouch,b.physics.mtouch,b.physics.speed,b.physics.scy));
+            if history.len() > 6 {
+                history.pop_front();
+            }
+            let roll = (b.physics.pxy - a.physics.pxy + 180.0).rem_euclid(360.0) - 180.0;
+            let scripted = a.integration.capsized_time > 0.0
+                && b.integration.capsized_time == 0.0
+                && roll.abs() > 150.0
+                && b.physics.speed == 0.0;
+            if jump > peak && !scripted {
+                peak = jump;
+                peak_window = history.iter().cloned().collect::<Vec<_>>().join("\n");
+            }
+            if b.body.z > 14_000.0 {
+                break;
+            }
+        }
+        println!("RAMP_PEAK hz={hz} body_jump={peak:.3}\n{peak_window}");
+    }
+}
+
+#[test]
+fn throttle_only_table_ramp_does_not_reproduce_the_saved_240_hz_flip() {
+    let definition = RaceDefinition::new(ramp_track(28), vec![CarDefinition::tornado()], 0)
+        .unwrap()
+        .with_tick_hz(240)
+        .unwrap()
+        .with_experimental_scaling(true);
+    let entry = drive(&definition, 100.0, 70.0, 0.0, false);
+    assert!(
+        !entry.overturned && !entry.backwards && entry.exit_z > 14_000.0,
+        "saved table-ramp case flipped or reversed: {entry:?}"
+    );
+    assert!(
+        entry.max_rotation_step < 90.0,
+        "saved abrupt rotation: {entry:?}"
+    );
 }

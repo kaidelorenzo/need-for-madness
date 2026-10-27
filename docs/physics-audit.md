@@ -1,7 +1,8 @@
 # Physics scaling audit
 
-The active engine retains Java's source-shaped movement, impact, contact,
-compression/alignment and reconstruction rules. The former Revised solver was
+The ordinary engine retains Java's source-shaped movement, impact, contact,
+compression/alignment and reconstruction rules. Experimental deviations are
+listed below. The former Revised solver was
 removed after playtesting showed that its reduced restitution suppressed too
 much side-landing bounce. Source control through `9040afa` preserves the earlier
 implementation and investigations; those qualification results do not describe
@@ -30,8 +31,11 @@ commands and interpreting failures.
 It defaults off. The flag is included in content agreement, the server's race
 defaults and P2P room settings; peers cannot mix configurations in one race.
 
-- Scale only the fixed nearly-rigid orientation fallback as an angular rate;
-  retain the geometry-derived compression candidate unchanged.
+- Normalize per-step fractional axle compression to authored time before the
+  nonlinear source response, then integrate its angular change. Scale the fixed
+  nearly-rigid fallback as an angular rate.
+- Reconstruct the model origin by subtracting the complete rotated wheel-anchor
+  centroid. This is a general coordinate bug fix, not a time scaling.
 - Extend body/heading relaxation over elapsed time, and scale repeated bank
   additions. Source full-contact resets still run unchanged.
 - Normalize the observed inter-update heading difference for the grip penalty.
@@ -52,7 +56,7 @@ boundary, not another replacement solver or a promise of closer endpoints.
 Ground's five-centimetre contact skin (scaled only experimentally); full/partial support eligibility; airborne
 trick/recovery latches; source wall eligibility and ordered projection; speed
 reconciliation on contact; angle-dependent ground/wall restitution; geometric
-thresholds; discrete state transitions; source reconstruction; and full-contact
+thresholds; discrete state transitions; baseline source reconstruction; and full-contact
 orientation resets remain source-shaped. Restitution is not time-scaled.
 
 The added mesh-support collision path, alternative rigid fit, partial-wheel
@@ -64,9 +68,9 @@ asset interpretation, not as an added vehicle contact model.
 
 - Java fixture data is unchanged. Those fixtures cover extracted routines at
   the source update boundary, not complete-race or cross-rate parity.
-- A 300-update ground-control comparison verifies pure scaling identity at an
-  authored step, including physics, body, RNG and timing state. Explicit
-  source-bug corrections are tested separately at authored time as well.
+- Pure rate conversions retain their source boundary. General source-bug
+  corrections are tested with coordinate/control invariants, including at low
+  rates. Whole-state identity with the buggy reconstruction is not required.
 - Angled impact checks verify the original tilt-dependent rebound coefficient
   with either flag at 21, 60, 120 and 240 Hz.
 - GGRS replays compare every snapshot in both configurations at 21, 120 and
@@ -126,55 +130,72 @@ cargo test -p nfm-sim contact_scaling_tests
 ```
 
 
-## Isolated compression and fallback update
+## Compression clock: revised interpretation
 
-The initial experiment multiplied the complete source alignment candidate by
-`dt`. That mixed a clock-driven constant with a geometric angle. The source's
-`acos(axle_length / authored_length)` already consumes the moved/projected point
-geometry. Identical compression must produce the same correction independently
-of the fallback clock. A 150/200 span produces Java's narrowed 41-degree candidate;
-scaling it again at 240 Hz reduced that candidate to about 3.5 degrees.
+Two earlier trials were incomplete: multiplying the complete candidate by `dt`,
+and then scaling only the one-degree fallback. The latter assumed that identical
+compressed geometry should imply identical correction at every rate. But this
+axle is rebuilt rigid every update: its shortening measures the current step,
+not a persistent deformation. Holding shortening fixed over a shorter step
+increases its implied compression rate. The old static-patch assertion tested
+that assumption rather than rate-invariant physics and has been replaced.
 
-The experiment now supplies `1 * dt` only to the almost-rigid branch that otherwise
-returns one degree every update. The compression branch retains its source
-arithmetic, integer narrowing, sign selection and strongest-pair rule. This is
-not a new alignment model, a cap or a trajectory fit. Unit function-analysis
-checks cover both identical-compression geometry and equal-time fallback
-accumulation at 20, 21, 59, 60, 120, 144 and 240 Hz. The existing actual-simulation
-free-flight rebound-rate check remains a separate angular observation.
+Java maps the shortened length ratio `r` to `acos(r)`, narrows that angle to an
+integer, and chooses the strongest pair. Near a rigid axle,
+`acos(1 - epsilon)` grows as `sqrt(2 * epsilon)`. If shortening is proportional
+to the timestep, applying that angle every tick increases angular response per
+second as roughly `1 / sqrt(dt)`. Simply multiplying the resulting angle by
+`dt` instead makes it too weak as the timestep shrinks.
 
-This local correction is retained without requiring complete-race or unrelated
-landing/AI regressions to pass. It does not qualify the rest of the source
-compression heuristic or all angled landings.
+The experimental conversion now uses fractional retention over authored time:
 
+```
+r_authored = r^(1/dt)
+angle_step = dt * JavaResponse(r_authored)
+```
 
-An actual one-tick side-contact regression constructs the same moved wheel
-patch at each rate by choosing the incoming velocity for a twenty-centimetre
-step. It verifies partial contact, mixed incoming/rebounding wheel velocities,
-and a nontrivial compression correction. The experimental correction must match
-the baseline geometric correction for that same patch. Reintroducing the old
-whole-candidate multiplier fails already at 20 Hz (physical roll 9.245283 instead
-of 10 degrees); the corrected implementation passes at all seven rates. This
-isolates a dimensional error, not a requirement for matching whole trajectories
-or proof that every small angular difference is a gameplay glitch.
+This retains Java's response curve, threshold, integer narrowing, sign and
+strongest-pair selection. At `dt=1` the original calculation runs directly.
+There is no fitted rate multiplier, angular ceiling or new bounce coefficient.
+Constant fractional compression-rate checks cover 20, 21, 59, 60, 120, 144 and
+240 Hz; equal-time checks retain the nearly-rigid fallback test. Fractional
+retention is still a modeling hypothesis: actual compression also depends on
+projection and contact order. Playtesting must qualify the resulting feel.
 
+## General reconstruction defect
 
-Post-change one-second side-drop observations (Tornado Shark, seed zero,
-neutral input) are recorded below. Baseline is the source-shaped Rust path at
-21 Hz, not an independently executed complete Java drop. These were collected
-after choosing the local rules; they are observations, not fitted targets.
+Tornado Shark's longitudinal wheel anchors average to -46 cm, not zero. Java's
+reconstruction subtracts rest-frame anchor components without fully rotating
+that offset. A pitched car with zero horizontal wheel velocity consequently
+moves over 6 cm horizontally in a single update, already at 20 Hz. Repeating
+that displacement more frequently amplifies the defect on ramps and rough
+recovery. This is not an acceleration that should merely receive a multiplier.
 
-| Initial roll | Baseline 21 Hz clearance | Experimental 21 Hz | Experimental 120 Hz |
-| --- | ---: | ---: | ---: |
-| 20 degrees | 100.30 cm | 100.30 cm | 92.50 cm |
-| 45 degrees | 145.65 cm | 145.74 cm | 142.27 cm |
-| 60 degrees | 192.41 cm | 192.51 cm | 162.73 cm |
-| 90 degrees | 302.18 cm | 302.26 cm | 179.38 cm |
+The experimental path subtracts the complete rotated anchor centroid from the
+moved wheel centroid, the inverse of the existing wheel construction. It changes
+coordinates only: no new impulse, damping, floor projection or support rule.
+A round-trip check covers translated asymmetric layouts, headings, pitch/roll
+and both upright/roof offsets. Actual half-second free-fall simulations check
+zero horizontal drift and vertical gravity integration at seven rates. A
+baseline reproducer keeps the original unforced translation visible.
 
-The remaining side-on difference and tumble/rotation behavior still need their
-own short investigations. A smaller endpoint difference does not qualify them,
-and a regression in another aspect does not veto the isolated fixes above.
+The previous 300-update whole-state identity comparison was removed: a general
+coordinate correction intentionally changes that trajectory, even at authored
+time. The untouched baseline still runs the original Java fixtures. This small
+inverse-transform correction was also present among former Revised experiments;
+its qualification here does not restore their alternate contact solver.
 
+With reconstruction alone, the saved 240 Hz ramp's largest visible rotation
+step falls from 145.39 degrees to about 4.48 degrees, but 11 of 84 approaches
+still fail. Adding the compression-clock conversion passes all 84 experimental
+standard/table-ramp entries at 20, 21, 30, 60, 120, 144 and 240 Hz, with existing
+completion, overturn and motion thresholds unchanged. A focused regression
+retains the formerly failing `dramp15`, speed-100, phase-70, 240 Hz approach.
+
+The 90-case slow inverted rough-contact recovery sweep passes with the origin
+fix alone and with both fixes. No righting impulse, reduced kick or changed
+recovery timer was needed for that failure. This does not qualify all rough
+landings or the remaining minimum-degree rotation under tiny residual motion.
 
 ## Air-control rate-boundary audit
 
@@ -212,9 +233,11 @@ The corrected scenarios pass at 20–240 Hz, including combined Up+Down and GGRS
 rollback of active airborne controls. They are retained independently of broader
 ramp, wall, race-completion or recovery results.
 
-## Hardest remaining failures after the air-control audit
+## Historical failure ranking after the air-control audit
 
-The full simulation/content run remains non-green. The following ranking weighs
+This ranking predates the reconstruction/compression fixes above. Ramp and slow
+inverted recovery entries are now passing. The full run remains non-green;
+see the current qualification below. The following historical ranking weighs
 visible severity and how often a problem occurs, not merely the number of red
 test names. Baseline-only tests are identified separately from experimental
 results. This run predates the final additional airborne replay test; runtime
@@ -230,6 +253,31 @@ physics is the same.
 The authored-track continuity sweep reports seven failing baseline scenarios
 and four experimental scenarios. Race-completion and AI failures are useful
 end-to-end signals, but should not gate isolated control/geometry corrections.
-The next strongest local investigation is the table-ramp rotation step, followed
-by reconstruction/contact consistency and rough support/recovery. Low-rate
-wall failures remain in scope; they are not dismissed as Java behavior.
+Low-rate wall failures remain in scope; they are not dismissed as Java behavior.
+
+## Current qualification after reconstruction/compression changes
+
+The simulation library reports 147 passing, 23 failing and 32 ignored tests.
+The content targets still report three landing-sweep failures, four loading/AI
+failures and two continuity failures. Java source fixtures, configured-rate GGRS
+replay, manifest isolation, protocol checks and workspace Clippy pass. No fixture
+data or motion-alarm tolerances were refreshed.
+
+The experimental ramp matrix now passes all 84 cases; slow inverted rough
+recovery passes all 90 cases. Authored-track continuity failures drop from four
+experimental scenarios to one: Nimi at the stage-1 wall, 60 Hz, moving 271.8 cm
+against a 265.9 cm alarm. Seven baseline scenarios still fail.
+
+The broad landing penetration probe regresses: 4,144 of 5,208 experimental cases
+first trip its unchanged 0.1 cm support-point tolerance, versus 3,426 before
+these changes. Its experimental no-contact fixture alarms disappear; baseline
+counts remain 3,205 penetration and 304 fixture alarms. These observations do
+not establish the number of visible glitches, and the local ramp/recovery gains
+do not qualify the complete landing solver. Keep the justified local fixes and
+investigate projection/reconstruction consistency next, rather than tuning them
+to make a whole-suite total look better.
+
+Other remaining local defects include the nearly vertical car balancing on its
+edge, minimum-degree rotation from tiny residual wheel motion (about 1.98 degrees
+at 21 Hz in its reproducer), and source wall projection/escape. The wall failures
+also occur at low rates and need general contact fixes, not merely rate scaling.

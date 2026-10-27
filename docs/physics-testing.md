@@ -212,3 +212,19 @@ crossing zero, and held-control overshoot, then check the experimental fix using
 actual pitch/roll changes. Simultaneous Up+Down remains balanced through release.
 A dedicated GGRS scenario exercises those changing control fields and compares
 every replayed snapshot. Broader race regressions do not gate these local fixes.
+
+
+For reconstruction and compression-clock qualification:
+
+```sh
+cargo test -p nfm-sim reconstruction
+cargo test -p nfm-sim constant_fractional_compression_rate
+cargo test -p nfm-sim experimental_standard_and_table_ramp_entries
+cargo test -p nfm-sim slow_inverted_landings_recover
+```
+
+These cover an actual unforced translation reproducer, corrected free-fall
+motion, inverse coordinate transforms, the nonlinear rate conversion, 84 ramp
+approaches and 90 rough-contact recovery cases. The saved 240 Hz table-ramp
+regression also runs in the normal simulation suite. They do not require a
+whole race or AI outcome to pass before retaining a justified local fix.

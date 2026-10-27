@@ -979,10 +979,11 @@ impl Mad {
         ));
         // Mad.drive L1274-L1368 uses the same compression candidates for
         // ramps, walls, flat ground, and flight. Preserve its narrowing and
-        // strongest-pair selection without scaling the correction.
+        // strongest-pair selection at the source boundary.
         // https://github.com/catb0t/need-for-madness-source/blob/f0874f99c6630085da1d57a51874f68a712a8908/Mad.java#L1274
-        // Keep the geometry-derived candidate unscaled. Only the fixed
-        // one-degree fallback is an experimental per-update clock adaptation.
+        // The temporary axle is rebuilt every update. Experimental conversion
+        // normalizes its per-step shortening before Java's nonlinear response,
+        // then integrates that response over the configured step.
         let (pitch, roll) =
             chassis::source_alignment(body.geometry, self.scy, [x, y, z], step.adjustment(1.0));
         if zyinv {
@@ -1037,8 +1038,11 @@ impl Mad {
             roll: self.pxy,
             pitch: self.pzy,
         };
-        let position =
-            chassis::reconstruct(body.geometry, grat, final_orientation, zyinv, &x, &y, &z);
+        let position = if step.experimental() {
+            chassis::reconstruct_origin(body.geometry, grat, final_orientation, [x, y, z])
+        } else {
+            chassis::reconstruct(body.geometry, grat, final_orientation, zyinv, &x, &y, &z)
+        };
         body.x = step.source_integer(position[0] + n4 * dt);
         body.y = step.source_integer(position[1] + n6 * dt);
         body.z = step.source_integer(position[2] + n5 * dt);
