@@ -265,3 +265,56 @@ The Java movement trace proves original defects at its authored update boundary.
 Configured-rate regressions exercise the opt-in fixes independently of known
 baseline failures. The ignored `trace_resting_wall_driver` report prints both
 flag values at 21, 120 and 240 Hz over the same three-second input sequence.
+
+
+## Side-impact rebound investigation
+
+The Java `Runner` now records all twelve wheel velocities for every `drop:`
+scenario, including the 90-degree side drop. The original fourteen columns are
+unchanged. This adds 23,040 independently generated velocity values across eight
+240-update traces. Reproduce and compare with:
+
+```sh
+cargo run -p nfm-tools -- oracle
+cargo test -p nfm-sim --all-features --test physics four_wheel_movement_matches_java_reference
+cargo test -p nfm-sim --all-features angled_impacts_rebound_beyond_the_contact_skin
+cargo test -p nfm-sim --all-features side_impact_restitution_is_an_event_response
+cargo test -p nfm-sim --all-features trace_side_rebound -- --ignored --nocapture
+cargo test -p nfm-sim --all-features report_side_landing_clearance -- --ignored --nocapture
+```
+
+The previous ignored claim that the experimental side drop could not clear five
+centimetres is obsolete after the earlier reconstruction/clearance fixes. Its
+replacement is active: 48 actual simulations cover both sides, four angles and
+six rates from 20 through 240 Hz, requiring rebound beyond the configured contact
+skin and time genuinely out of contact. Twelve additional side drops check each
+impact's source restitution and exact GGRS replay. They also reject unexplained
+wheel-velocity changes between impacts. Neither test requires matching Java's
+bounce height.
+
+The shared pre-impact 90-degree drop currently produces these observations:
+
+| Experimental rate | Maximum support clearance | Roll before opposite-side impact | Opposite-side outgoing vertical velocity |
+| --- | --- | --- | --- |
+| 21 Hz | 303.00 cm | 39.60 degrees | -61.80 source units/update |
+| 60 Hz | 204.90 cm | 12.52 degrees | -40.98 source units/update |
+| 120 Hz | 182.21 cm | 8.02 degrees | -37.40 source units/update |
+| 240 Hz | 166.07 cm | 3.95 degrees | -33.97 source units/update |
+
+Source vertical coordinates point down. These are diagnostic measurements,
+not desired endpoints or assertions. The independent Java drop has successive
+impacts at 90 and 38 degrees, with opposite-side outgoing velocity -60.78.
+At 120 Hz the first side's outgoing velocity is already close to the source;
+the second side contacts later in the evolving rotation, at a much smaller
+angle. Java's unchanged angle-dependent coefficient then yields a smaller
+rebound. The per-impact test verifies that no extra timestep multiplier or
+repeated restitution is responsible in this short scenario.
+
+The next question is the coupled compression-to-angle update between those
+contacts: why its fractional-length normalization and repeated reconstruction
+produce the smaller second-impact angle, and whether that causes undesirable
+motion in play. Contact timing and gravity integration also differ. This trace
+does not establish that the angular conversion is wrong, or that identical
+bounce heights are necessary. No restitution change or additional physics
+scaling was made for this investigation. General sloped/corner contact and
+other car geometries remain separate qualification work.

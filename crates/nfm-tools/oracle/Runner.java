@@ -31,7 +31,7 @@ class Runner {
    Control c=new Control();c.up=(bits&1)!=0;c.down=(bits&2)!=0;c.left=(bits&4)!=0;c.right=(bits&8)!=0;c.handb=(bits&16)!=0;
    mad.power=98;mad.drive(c,body,t,cp);
    System.out.printf("%d,%d,%d,%d,%d,%d,%d,%08x,%d,%d,%d,%d,%d,%d",bits,body.x,body.y,body.z,body.xz,body.xy,body.zy,Float.floatToRawIntBits(mad.speed),mad.pxy,mad.pzy,mad.mtouch?1:0,mad.wtouch?1:0,body.wxz,m.cntrn);
-   if(scenario.startsWith("rough:")||scenario.startsWith("landing:"))for(float[] velocities:new float[][]{mad.scx,mad.scy,mad.scz})for(float value:velocities)System.out.printf(",%08x",Float.floatToRawIntBits(value));
+   if(scenario.startsWith("rough:")||scenario.startsWith("landing:")||scenario.startsWith("drop:"))for(float[] velocities:new float[][]{mad.scx,mad.scy,mad.scz})for(float value:velocities)System.out.printf(",%08x",Float.floatToRawIntBits(value));
    System.out.println();
   }
  }

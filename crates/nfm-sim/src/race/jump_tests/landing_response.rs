@@ -308,25 +308,139 @@ fn side_landing_clearance(roll: f32, experimental_scaling: bool, hz: u32) -> (f3
 }
 
 #[test]
-#[ignore = "known weak side rebound: actual support never clears the five-cm contact skin"]
-fn side_first_impact_rebounds_beyond_the_contact_skin() {
-    let (clearance, _) = side_landing_clearance(90.0, true, 120);
-    assert!(
-        clearance > 5.0,
-        "side-first rebound only cleared {clearance:.2} cm"
-    );
+fn angled_impacts_rebound_beyond_the_contact_skin_at_every_rate() {
+    for hz in [20, 21, 59, 120, 144, 240] {
+        for roll in [-90.0, -60.0, -45.0, -20.0, 20.0, 45.0, 60.0, 90.0] {
+            let (clearance, airborne_seconds) = side_landing_clearance(roll, true, hz);
+            let skin = 5.0 * LEGACY_UPDATES_PER_SECOND / hz as f32;
+            assert!(
+                clearance > skin && airborne_seconds > 0.0,
+                "{hz} Hz roll={roll}: rebound={clearance:.2} cm, contact skin={skin:.2}, airborne={airborne_seconds:.3} s"
+            );
+        }
+    }
+}
+
+#[test]
+fn side_impact_restitution_is_an_event_response_and_replays_at_every_rate() {
+    use crate::{legacy_physics::sin, rollback::SyncTest};
+    let base = contacts::definition();
+    for hz in [20, 21, 59, 120, 144, 240] {
+        for roll in [-90.0, 90.0] {
+            let mut initial = before_contact(&base, roll, 0.0);
+            initial.frame = 0;
+            let definition = base
+                .clone()
+                .with_tick_hz(hz)
+                .unwrap()
+                .with_experimental_scaling(true);
+            let make_sim = || {
+                let mut sim = Simulation::from_definition(&definition);
+                sim.restore(&initial);
+                sim
+            };
+            let mut sim = make_sim();
+            let mut replay = SyncTest::new(make_sim()).unwrap();
+            let mut reflected = [false; 4];
+            for _ in 0..hz / 2 {
+                let before = sim.snapshot();
+                sim.step([Input::NEUTRAL]);
+                replay.step([Input::NEUTRAL]).unwrap();
+                let after = sim.snapshot();
+                assert_eq!(after, replay.snapshot());
+                let a = &before.cars[0].physics;
+                let b = &after.cars[0].physics;
+                // This short flight has no support-driven grip or rough-road
+                // forces. Every wheel either free-falls or receives the source
+                // angle-dependent impact impulse exactly once on entry.
+                assert!(!a.mtouch);
+                let factor = (definition.cars()[0].spec().bounce
+                    + ((sin(a.pxy).abs() + sin(a.pzy).abs()) / 3.0).min(0.4))
+                .max(1.1);
+                for (wheel, seen) in reflected.iter_mut().enumerate() {
+                    let incoming = a.scy[wheel] + 7.0 * LEGACY_UPDATES_PER_SECOND / hz as f32;
+                    if incoming > 0.0 && b.scy[wheel] < 0.0 {
+                        let expected = incoming - (incoming * factor).abs();
+                        assert!(
+                            (b.scy[wheel] - expected).abs() < 0.001,
+                            "{hz} Hz roll={roll} wheel={wheel}: impact velocity {} != {expected}",
+                            b.scy[wheel]
+                        );
+                        *seen = true;
+                    } else {
+                        assert!(
+                            (b.scy[wheel] - incoming).abs() < 0.001,
+                            "{hz} Hz roll={roll} wheel={wheel}: unexpected non-impact velocity change"
+                        );
+                    }
+                }
+            }
+            assert!(
+                reflected.into_iter().all(|seen| seen),
+                "{hz} Hz roll={roll}: both sides must impact"
+            );
+            assert!(replay.state.rollbacks > 0);
+        }
+    }
 }
 
 #[test]
 #[ignore = "side-landing gameplay observations, not cross-rate targets"]
 fn report_side_landing_clearance() {
     for roll in [20.0, 45.0, 60.0, 90.0] {
-        for (experimental_scaling, hz) in [(false, 21), (true, 21), (true, 120)] {
+        for (experimental_scaling, hz) in [
+            (false, 21),
+            (false, 120),
+            (true, 21),
+            (true, 60),
+            (true, 120),
+            (true, 240),
+        ] {
             let (clearance, airborne_seconds) =
                 side_landing_clearance(roll, experimental_scaling, hz);
             println!(
                 "SIDE_CLEARANCE roll={roll} experimental_scaling={experimental_scaling:?} hz={hz} clearance_cm={clearance:.2} airborne_seconds={airborne_seconds:.3}"
             );
+        }
+    }
+}
+
+#[test]
+#[ignore = "bounded side-impact motion and contact trace"]
+fn trace_side_rebound() {
+    let base = contacts::definition();
+    let initial = before_contact(&base, 90.0, 0.0);
+    for (experimental, hz) in [
+        (false, 21),
+        (true, 21),
+        (true, 60),
+        (true, 120),
+        (true, 240),
+    ] {
+        let definition = base
+            .clone()
+            .with_tick_hz(hz)
+            .unwrap()
+            .with_experimental_scaling(experimental);
+        let mut sim = Simulation::from_definition(&definition);
+        sim.restore(&initial);
+        for tick in 0..hz / 2 {
+            let before = sim.snapshot();
+            sim.step([Input::NEUTRAL]);
+            let state = sim.snapshot();
+            let car = &state.cars[0];
+            if car.physics.wtouch {
+                println!(
+                    "SIDE_IMPACT experimental={experimental} hz={hz} seconds={:.4} incoming_roll={:.3} outgoing_roll={:.3} y={:.3} before_vy={:?} after_vy={:?} full={}",
+                    (tick + 1) as f32 / hz as f32,
+                    before.cars[0].physics.pxy,
+                    car.physics.pxy,
+                    car.body.y,
+                    before.cars[0].physics.scy,
+                    car.physics.scy,
+                    car.physics.mtouch
+                );
+            }
         }
     }
 }

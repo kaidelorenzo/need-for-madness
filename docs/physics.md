@@ -233,7 +233,11 @@ cover flat acceleration/turning/braking, a ramp, a wall, handbrake-enabled air
 controls, and a rear-first hard landing. The source-reference path retains Java's integer narrowing, while the live
 configured path retains fractions. Tests now compare all 240 updates of each
 movement fixture plus eight complete angled-drop fixtures and six rough-road
-traces (4,560 total frames), with pose/angle tolerance 0.001, exact scalar speed bits and contact flags. Six
+traces (4,560 total frames), with pose/angle tolerance 0.001, exact scalar speed
+bits and contact flags. All eight drop fixtures also record all 12 wheel-velocity
+components, compared bit-for-bit except equivalent signed zero. The checker
+requires these columns; it cannot silently skip velocity checks on an old fixture.
+Six
 isolated branch fixtures additionally check wheel velocity bits and the next RNG
 sample. Ten extracted Java stunt cases check power/reward, reserve, recovery and
 travel boundaries. Configured-rate tests separately measure continuous behavior.

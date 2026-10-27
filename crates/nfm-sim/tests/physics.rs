@@ -194,7 +194,15 @@ fn four_wheel_movement_matches_java_reference() {
                 [num(10) != 0, num(11) != 0],
                 "{scenario} contact at frame {frame}"
             );
-            if f.len() > 14 {
+            let records_wheels = scenario.starts_with("rough:")
+                || scenario.starts_with("landing:")
+                || scenario.starts_with("drop:");
+            assert_eq!(
+                f.len(),
+                if records_wheels { 26 } else { 14 },
+                "{scenario} fixture columns at frame {frame}"
+            );
+            if records_wheels {
                 // Java integer targets produce +0 while continuous float
                 // targets can produce -0. Compare their physical zero equally;
                 // every nonzero wheel velocity must match bit-for-bit.
