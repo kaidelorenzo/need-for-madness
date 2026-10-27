@@ -44,3 +44,8 @@ verify event coverage, one-shot suppression, continuous wreck fire, expiration,
 budget limits, restart cleanup, sky animation and content flags. These checks do
 not replace visual testing of appearance, transparency sorting or performance on
 target GPUs.
+
+
+Car polygon borders are not yet rendered. See the [source investigation and
+material proposal](car-outlines.md) for Java's actual outline rules and the
+remaining visual qualification work.

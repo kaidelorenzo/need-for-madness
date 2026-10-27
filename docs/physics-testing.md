@@ -318,3 +318,70 @@ does not establish that the angular conversion is wrong, or that identical
 bounce heights are necessary. No restitution change or additional physics
 scaling was made for this investigation. General sloped/corner contact and
 other car geometries remain separate qualification work.
+
+
+### Compression between contacts: local function analysis
+
+`chassis::report_between_contact_rotation_response` now isolates a wheel pair
+from floor projection, contact timing, restitution, origin reconstruction and
+render following:
+
+```sh
+cargo test -p nfm-sim --all-features report_between_contact_rotation_response -- --ignored --nocapture
+```
+
+It uses the actual Tornado anchor layout, fixed physical roll, and wheel vertical
+velocities `[143, -75, 143, -75]`, representative of the first side rebound.
+Each sample begins at the same geometry and velocities. This is a controlled
+local query, not an assertion that a car must stay at that pose or velocity.
+
+| Roll | Java map of one authored displacement | Current 120 Hz map, divided by `dt` | Current 240 Hz map, divided by `dt` |
+| --- | --- | --- | --- |
+| 85 degrees | -46 degrees/update | -81 degrees/update | -80 degrees/update |
+| 60 degrees | -17 degrees/update | -77 degrees/update | -77 degrees/update |
+| 40 degrees | -1 degree/update | -68 degrees/update | -69 degrees/update |
+| 20 degrees | -1 degree/update | -45 degrees/update | -51 degrees/update |
+
+The actual integrated change is the last two columns multiplied by `dt`.
+These rows explain why the smaller second-impact angle cannot be attributed
+solely to resolving the floor contact at a different instant.
+
+Java rebuilds an initially rigid pair, moves its endpoints, measures its final
+length, and converts shortening to an angle using `acos(length / rest_length)`.
+It chooses direction from post-response wheel velocities and selects the
+strongest candidate on each axis. A pair whose endpoint length is at least
+`0.9998` of rest length gets the signed one-degree fallback. This is a nonlinear
+per-update response rule, not the measured change of the pair's orientation.
+
+The current experiment replaces a short step's ratio `r` by `r^(1/dt)` before
+evaluating the original map and multiplying the result by `dt`. That assumes
+multiplicative/exponential length retention. The existing
+`constant_fractional_compression_rate_has_constant_angular_response` test
+verifies that assumption's arithmetic; it does not prove it describes wheel
+motion. For constant relative endpoint velocity `v`, the actual pair is
+`e(t) = e(0) + v*t`, and its squared length is
+`dot(e,e) + 2*t*dot(e,v) + t*t*dot(v,v)`. Its endpoint length is not exponential.
+
+With large opposite vertical velocities, a coarse authored update can shorten
+the pair and then lengthen it again within the same update. Java sees only the
+final length and may take the one-degree fallback. Fine updates see continued
+shortening over several smaller intervals. Exponentiating those short-step
+lengths does not reconstruct the source's finite-displacement response and
+can produce a much stronger angular response per elapsed time, as above.
+
+This identifies a limitation of the current normalization; it does not prove
+that every additional high-rate rotation is a gameplay defect. Java also has
+an endpoint-sampling limitation. Restitution, contact timing and contact-only
+geometric correction must remain separate from any rotational rate conversion.
+
+A useful next prototype is to evaluate the source nonlinear response from a
+relative endpoint displacement expressed over the authored interval, then
+integrate that angular response at the configured rate. Between contacts this
+can come directly from relative velocities. At contact, displacement also
+contains position corrections, which must not be blindly extrapolated into a
+large artificial velocity. Preserve the four-pair source structure and keep
+this behind the experimental flag. First qualify short free-flight rotation
+and single/partial contacts, then run landing continuity, ramp, rough recovery
+and rollback checks. Do not change restitution or fit a multiplier to recover
+the table's bounce heights. No production physics behavior changes in this
+investigation.

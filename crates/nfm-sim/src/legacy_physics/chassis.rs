@@ -125,6 +125,8 @@ pub(super) fn follow_orientation(current: f32, target: f32, elapsed: f32) -> f32
 /// Source compression-to-angle response. `elapsed=1` is the unchanged Java
 /// boundary. For experimental substeps, normalize the fractional shortening to
 /// authored time before the nonlinear map, then integrate its narrowed response.
+/// This is an exponential length-retention hypothesis, not an exact conversion
+/// of constant wheel velocities; see docs/physics-testing.md and the local pair report.
 /// [Java calculation](https://github.com/catb0t/need-for-madness-source/blob/f0874f99c6630085da1d57a51874f68a712a8908/Mad.java#L1270).
 pub(super) fn source_alignment(
     geometry: Geometry,
@@ -297,6 +299,8 @@ mod tests {
             let reference = wheel_angle(1.0, 0.0, &x, &y, &reference_z, 0, 2, key, 1.0);
             for hz in [20, 21, 59, 60, 120, 144, 240] {
                 let dt = crate::race::LEGACY_UPDATES_PER_SECOND / hz as f32;
+                // This checks the assumed exponential length model only; real
+                // constant-velocity wheel pairs need not follow that model.
                 // Same fractional shortening per unit time, sampled over a
                 // shorter interval. Holding displacement fixed would instead
                 // increase the compression rate as the timestep shrinks.
@@ -328,6 +332,45 @@ mod tests {
                 (accumulated - 4.0 * crate::race::LEGACY_UPDATES_PER_SECOND).abs() < 0.01,
                 "{hz} Hz fallback accumulated {accumulated}"
             );
+        }
+    }
+
+    /// Controlled free-flight pairs isolate normalization from contact timing,
+    /// floor projection, origin reconstruction, restitution and visual lag.
+    #[test]
+    #[ignore = "local compression response analysis; values are observations, not parity targets"]
+    fn report_between_contact_rotation_response() {
+        let geometry = crate::car::CarDefinition::tornado().geometry();
+        let velocity = [143.0, -75.0, 143.0, -75.0];
+        for roll in [85.0, 60.0, 40.0, 20.0, 8.0] {
+            let original = wheel_offsets(
+                geometry,
+                geometry.grat,
+                Orientation {
+                    heading: 0.0,
+                    pitch: 0.0,
+                    roll,
+                },
+            );
+            let moved = |dt| {
+                let mut points = original;
+                for (y, speed) in points[1].iter_mut().zip(velocity) {
+                    *y += speed * dt;
+                }
+                points
+            };
+            let authored = source_alignment(geometry, velocity, moved(1.0), 1.0).1;
+            for hz in [21, 60, 120, 240] {
+                let dt = crate::race::LEGACY_UPDATES_PER_SECOND / hz as f32;
+                let points = moved(dt);
+                let normalized = source_alignment(geometry, velocity, points, dt).1 / dt;
+                let [x, y, z] = points;
+                let distance = (x[0] - x[1]).hypot(y[0] - y[1]).hypot(z[0] - z[1]);
+                let ratio = distance / (geometry.keyx[0].abs() + geometry.keyx[1].abs()) as f32;
+                println!(
+                    "PAIR_RESPONSE roll={roll} hz={hz} ratio={ratio:.6} normalized_degrees_per_authored_update={normalized:.3} java_authored_displacement_response={authored:.3}"
+                );
+            }
         }
     }
 
