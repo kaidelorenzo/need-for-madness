@@ -102,7 +102,7 @@ impl Service {
         listed: bool,
     ) -> Result<Lobby> {
         settings.tick_hz = self.defaults.tick_hz;
-        settings.physics = self.defaults.physics;
+        settings.experimental_scaling = self.defaults.experimental_scaling;
         let bind = SocketAddr::new(self.config.bind.ip(), 0);
         if self.config.bind.port() == 0 {
             return Ok(Lobby::dedicated(bind, settings, owner, key, listed)?);
@@ -194,7 +194,7 @@ mod tests {
             },
             RaceOptions {
                 tick_hz: 21,
-                physics: nfm_sim::legacy_physics::PhysicsMode::Revised,
+                experimental_scaling: true,
                 ..Default::default()
             },
         )
@@ -213,10 +213,7 @@ mod tests {
                 .unwrap();
             let settings = &room.view().unwrap().settings;
             assert_eq!(settings.tick_hz, 21);
-            assert_eq!(
-                settings.physics,
-                nfm_sim::legacy_physics::PhysicsMode::Revised
-            );
+            assert!(settings.experimental_scaling);
         }
     }
 }

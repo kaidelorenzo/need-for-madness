@@ -80,10 +80,10 @@ snapshot/advance adapter. It loads original car geometry and handling through
 `Catalog`, with no graphics, sockets or mocked physics. The normal
 `just physics-check` command includes it automatically.
 
-The 5,208-case matrix covers:
+The 10,416-case matrix covers:
 
 - Tornado Shark (`2000tornados`), La Vita Crab (`lescrab`), Nimi and Masheen.
-- 20, 21, 59, 60, 120, 144 and 240 Hz.
+- 20, 21, 59, 60, 120, 144 and 240 Hz, with experimental scaling off and on.
 - A 5×5 pitch/roll grid plus six side-on, inverted and steep combined poses.
 - Initial downward velocities 10/40/100 and forward velocities 0/180, in authored
   units; seed 0 and neutral input throughout.
@@ -112,8 +112,8 @@ That report isolates each of four corners on a small raised patch for all four
 cars at 21/120/240 Hz, then removes the patch for one actual free-flight probe.
 It reports stored corner velocity and actual point displacement. This is a
 known-issue observation, not an assertion that the contact model is qualified.
-The existing ignored `an_isolated_corner_rebound_moves_the_contact_point_outward`
-regression remains the explicit failing test for that unresolved inconsistency.
+The earlier Revised-specific corner regression was removed with that solver;
+this report remains available for observing the active source-shaped rules.
 
 ## Playtesting loop
 
@@ -153,7 +153,7 @@ blanket removal of tests that compare rates.
   fixtures and known limitations.
 - [Systematic audit](physics-audit.md): source comparison and intentional deviations.
 - [Grip and support](grip-and-support.md) and [traction](physics-traction.md): recent
-  contact investigations and the current baseline.
+  historical contact investigations; use the current audit for active rules.
 - [Rough-road feedback](rough-road-feedback.md), [margin](rough-road-margin.md),
   and [contact cycle](rough-road-cycle.md): historical experiments, including
   rejected adjustments.
@@ -170,99 +170,30 @@ authored-road tilt/self-righting report and rejected adaptation trials.
 
 ```sh
 cargo test -p nfm-content --test physics_continuity -- --nocapture
+cargo test -p nfm-content --test landing_sweep -- --nocapture
 ```
 
-These ordinary tests run the real ECS schedule with original stage/car content
-at 20, 21, 60, 120 and 240 Hz in both rule modes. They deliberately fail on a
-suspected glitch and print the seed/scenario plus a short per-tick trace. They
-also test the alarm itself with injected teleports, a single-tick half turn,
-a multi-tick flip, wrapped angles, resets and a smooth commanded trick.
-The matrix uses a fixed seed for reproduction; deterministic reproduction does
-not imply an identical path across tick rates. It is a bounded scenario suite,
-not exhaustive driving or collision coverage. Add new short scenarios when
-playtesting exposes another interaction.
+The continuity sweep runs original stages/cars at 20, 21, 60, 120 and 240 Hz
+with `experimental_scaling` off and on. The short landing sweep also tests both
+flags. Their motion/penetration thresholds have not been relaxed to obtain a
+passing result. A failure reports the flag and reproducing inputs.
 
-Large collision-induced rotations can still trip these deliberately conservative
-alarms. Inspect each trace before deciding whether it is a bug or an intentional
-response. Never exempt all collisions, ramps or landings to make the suite pass.
+The former Revised implementation and its success claims are historical.
+Tests that specifically required its alternate restitution, partial-contact
+traction, support-mesh collision, full-contact presentation policy or overlap
+repair were removed with that implementation. Gameplay checks for abrupt
+motion, separation, wall escape and recovery remain, including known failures.
+Do not infer that every difference from Java or every failed check is an
+unwanted gameplay glitch: investigate the short trace and playtest its effect.
 
-Each confirmed bug also gets its own short, named simulation regression asserting
-the unwanted motion does not occur. The stage-1 ramp inversion now has separate
-21 Hz and 120 Hz tests: the source-rate control passes and the high-rate case
-fails before its fix. A broad matrix alarm or arithmetic-only unit test does not
-replace that gameplay reproducer. Keep its input sequence and motion limits
-unchanged while evaluating a proposed fix.
+For the experimental boundary and deterministic replay:
 
-Rough-road recovery now has named inverted-landing regressions and a 90-case
-motion matrix in `rough_recovery_tests`. Additional car-motion regressions catch
-visible rotation from tiny residual wheel velocities, tilted free-fall pose drift,
-and the excessive 240 Hz launch. All use motion properties within a run.
-The original stage-26 takeoff check now requires an actual upward launch and
-retains its airborne/forward-motion checks; its historical `vy < -150` magnitude
-budget was not a glitch criterion and has been removed. Complete-jump tests still
-require the car to clear the ramp and land. None of the new rough-landing inputs,
-recovery limits or motion assertions were relaxed to pass the fixes.
+```sh
+cargo test -p nfm-sim experimental
+cargo test -p nfm-content --test manifest experimental_scaling
+```
 
-Configured-duration contact probes now carry the race definition's physics mode
-into each clipped measurement step; the explicit source-reference path remains
-legacy. The rear-first 45°/240 Hz hovering-axle regression now passes:
-vertical grip is conditional on actual wheel support. `contacts` also contains a
-48-case ordinary oblique-landing sweep, 120/240 Hz GGRS replay checks and a
-96-case supported rough-kick ordering check. An optional
-`trace_rear_first_landing` prints heights, velocities and contact state without
-setting cross-rate trajectory targets. The exact-90° side case now passes too:
-a rank-deficient contact fit retains the chassis offset's moment arm. The named
-side regression checks bounded velocities, no sudden half-flips and sustained
-upright wheel support at 20–240 Hz; nearby-angle/headings/translated-position
-sweeps and pitch cases exercise the same rule. Airborne and zero-offset controls
-exclude a forced tipping nudge, and 120/240 Hz GGRS replay checks cover recovery.
-The combined-landing matrix now passes. Wall/AI and explicit legacy-ramp issues
-remain listed in the current audit.
-
-Wall constraints have a named authored regression,
-`nimi_does_not_teleport_at_the_stage_one_wall_at_60_hz`, and short actual-simulation
-cases in `race/wall_contact_tests.rs`. Those cover all four normals and five
-rates, positional-only contact, open-back arrivals and GGRS replay. The optional
-`trace_nimi_stage_one_wall` report prints a bounded contact window without model
-polygon dumps. The 30 revised cases in the broad authored-track motion sweep
-now pass; its legacy inversion alarms remain. Wall escape also passes after
-separating drive pressure from incoming collision momentum. Its original
-three-second/100-unit clearance test is unchanged; a clean-contact scenario
-additionally requires driving along the wall rather than jittering in place.
-Real 0.5-unit impacts remain covered, and the pressure escape replays through
-GGRS. AI and explicit legacy-ramp checks still fail. The motion limits are
-unchanged.
-
-
-For excessive landing motion, `jump_tests::landing_response` contains ordinary
-flat-ground separation regressions, including an actual impact followed by a
-rebound. Run `just physics-report report_landing_response` for a short report of
-physical/body angular travel, peak angular rates and upward velocity. It uses
-common pre-impact states rather than complete jump distances. Its rate-to-rate
-measurements are diagnostic observations, not parity requirements.
-
-`just physics-report trace_angled_landing` exposes the first axle impacts one
-tick at a time. `just physics-report report_landing_contact_timing` varies
-initial height across the contact margin and reports half-second angular travel
-and the first airborne rebound's axle-velocity difference. These reports help
-separate a repeatable contact-response issue from a single sampling phase.
-
-
-`just oracle` now also verifies three short angled-landing Java fixtures with
-wheel velocities, not only rendered/physical angles. They capture first contact,
-rebound and early settling from the original movement function. The checked-in
-fixtures run in the ordinary Rust physics integration test without a JDK.
-`just physics-report report_airborne_rebound_rotation` isolates the later tumble
-from contact generation: identical residual axle velocities run far above every
-surface. Its regular Revised regression checks that this smooth motion does not
-accelerate with the number of simulation updates.
-
-
-The opt-in reproducer
-`just physics-report an_isolated_corner_rebound_moves_the_contact_point_outward`
-currently **fails intentionally**. It records one actual raised-corner impact,
-then probes its outgoing chassis motion without another support projection.
-This separates a stored wheel rebound from the direction the rigid car really
-moves. Keep it ignored until a qualified contact fix passes it; passing that
-single case is not enough to replace the broad landing/recovery checks.
-`trace_angled_landing` also reports the unconstrained wheel patch's edge strain.
+Both configurations must retain Java's angle-dependent impact coefficient.
+The experiment must be an identity at the authored update, reproduce exactly
+under rollback at a fixed configured rate, and change the content fingerprint.
+No test may silently replace Java fixture data to bless a new result.

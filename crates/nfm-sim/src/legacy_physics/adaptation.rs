@@ -9,36 +9,21 @@
     clippy::unused_self
 )]
 
-/// Select behavior rules independently of the fixed simulation frequency.
-#[derive(
-    Clone,
-    Copy,
-    Debug,
-    Default,
-    PartialEq,
-    Eq,
-    serde::Serialize,
-    serde::Deserialize,
-    bevy_ecs::prelude::Resource,
-)]
-#[serde(rename_all = "snake_case")]
-pub enum PhysicsMode {
-    Legacy,
-    /// Geometric alignment, material restitution, rough support and recovery.
-    #[default]
-    Revised,
-}
+/// Shared opt-in for unqualified timestep adaptations. The ordinary engine
+/// retains Java's contact rules and only scales established elapsed-time rates.
+#[derive(Clone, Copy, Default, bevy_ecs::prelude::Resource)]
+pub(crate) struct ExperimentalScaling(pub bool);
 
 #[derive(Clone, Copy)]
 pub(crate) struct Step {
     pub scale: f32,
-    pub(crate) mode: PhysicsMode,
+    pub experimental_scaling: bool,
 }
 
 impl Step {
     pub const SOURCE: Self = Self {
         scale: 1.0,
-        mode: PhysicsMode::Legacy,
+        experimental_scaling: false,
     };
 
     pub fn at(hz: u32) -> Self {
@@ -47,8 +32,16 @@ impl Step {
             ..Self::SOURCE
         }
     }
-    pub fn in_mode(mut self, mode: PhysicsMode) -> Self {
-        self.mode = mode;
+    /// Speculative per-update impulses/corrections are isolated from rates.
+    pub fn experimental_factor(self) -> f32 {
+        if self.experimental_scaling {
+            self.scale
+        } else {
+            1.0
+        }
+    }
+    pub fn with_experimental_scaling(mut self, enabled: bool) -> Self {
+        self.experimental_scaling = enabled;
         self
     }
 }
@@ -78,8 +71,21 @@ impl<'a> MotionStep<'a> {
         Self { timing, state }
     }
 
-    pub fn revised(&self) -> bool {
-        self.timing.mode == PhysicsMode::Revised
+    pub fn experimental(&self) -> bool {
+        self.timing.experimental_scaling
+    }
+    pub fn adjustment(&self, amount: f32) -> f32 {
+        amount * self.timing.experimental_factor()
+    }
+    pub fn noise(&self, amount: f32) -> f32 {
+        if self.experimental() {
+            amount * libm::sqrtf(self.scale())
+        } else {
+            amount
+        }
+    }
+    pub fn rate_from_change(&self, amount: f32) -> f32 {
+        amount / self.timing.experimental_factor()
     }
     pub fn scale(&self) -> f32 {
         self.timing.scale

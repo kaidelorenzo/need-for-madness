@@ -909,13 +909,13 @@ and release builds when checking cross-platform behavior.
 For physics work, use the [physics testing and playtesting workflow](docs/physics-testing.md).
 `just physics-check` runs regressions, checked-in source fixtures, and per-tick
 motion alarms for position jumps and sudden flips. The [current baseline audit](docs/physics-audit.md)
-records known failing high-rate scenarios and the shared `race.physics` rule modes.
-Revised physics is the default for clients, servers and new rooms. Set
-`[race] physics = "legacy"` for the Java-shaped comparison path. Revised mode uses
-signed wheel geometry, consistent chassis reconstruction and partial-contact
-self-righting; the stage-1 ramp-flip and rough-landing recovery regressions pass
-across the tested rates. Other contact
-problems remain under investigation.
+records the time-scaling classification and known high-rate scenarios.
+The engine retains Java's contact/reconstruction rules and angle-dependent
+bounce. Confident elapsed-time rates apply at every tick frequency. Set
+`[race] experimental_scaling = true` to try the additional unqualified scaling
+rules; the default is false. This flag is shared with multiplayer peers.
+The former Revised solver has been removed; known motion failures remain
+visible in the tests rather than being hidden by reduced restitution.
 `just physics-report` prints optional cross-rate observations without endpoint
 matching budgets. Handling changes should start with a concrete playtesting problem.
 

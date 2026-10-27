@@ -357,7 +357,11 @@ impl Simulation {
         *simulation.world.resource_mut::<SimulationRandom>() =
             SimulationRandom(PhysicsRandom::new(definition.seed()));
         simulation.world.resource_mut::<TickRate>().0 = definition.tick_hz();
-        simulation.world.insert_resource(definition.physics());
+        simulation
+            .world
+            .insert_resource(crate::legacy_physics::ExperimentalScaling(
+                definition.experimental_scaling(),
+            ));
         simulation.world.resource_mut::<HumanCount>().0 = definition.humans().get();
         for (id, driver) in definition.drivers().iter().enumerate() {
             if *driver == crate::definition::Driver::Ai {
@@ -411,7 +415,7 @@ impl Simulation {
         world.insert_resource(SimulationRandom(PhysicsRandom::default()));
         world.insert_resource(Frame::default());
         world.insert_resource(TickRate(TICK_HZ));
-        world.init_resource::<crate::legacy_physics::PhysicsMode>();
+        world.init_resource::<crate::legacy_physics::ExperimentalScaling>();
         world.insert_resource(FixedStep(crate::legacy_physics::Step::SOURCE));
         world.insert_resource(HumanCount(players.get()));
         world.init_resource::<crate::ai::Perception>();
@@ -488,7 +492,11 @@ impl Simulation {
     /// AI inputs are generated inside the tick schedule.
     pub fn step(&mut self, inputs: impl AsRef<[Input]>) {
         let timing = crate::legacy_physics::Step::at(self.world.resource::<TickRate>().0)
-            .in_mode(*self.world.resource::<crate::legacy_physics::PhysicsMode>());
+            .with_experimental_scaling(
+                self.world
+                    .resource::<crate::legacy_physics::ExperimentalScaling>()
+                    .0,
+            );
         self.step_with_timing(inputs.as_ref(), timing);
     }
     /// Advance exactly one original `Mad.drive` update.
@@ -679,7 +687,6 @@ fn drive(
             controls.0[usize::from(id.0)],
             roster.0[usize::from(id.0)].spec(),
             &track.trackers,
-            &track.surfaces,
             &mut random,
             &mut motion_step,
         );
@@ -719,6 +726,7 @@ fn advance_frame(mut frame: ResMut<Frame>) {
 }
 
 fn collide(
+    step: Res<FixedStep>,
     roster: Res<CarRoster>,
     mut random: ResMut<SimulationRandom>,
     mut cars: Query<(
@@ -755,6 +763,7 @@ fn collide(
                     roster.0[usize::from(other_id.0)].spec(),
                 ],
                 &mut random,
+                step.0.experimental_factor(),
             );
         }
     }

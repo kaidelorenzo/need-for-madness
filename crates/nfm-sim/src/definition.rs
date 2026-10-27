@@ -25,7 +25,7 @@ pub struct RaceDefinition {
     cars: Vec<Arc<CarDefinition>>,
     seed: u64,
     tick_hz: u32,
-    physics: crate::legacy_physics::PhysicsMode,
+    experimental_scaling: bool,
     fingerprint: [u8; 32],
     drivers: Vec<Driver>,
     ai_profiles: Vec<Arc<crate::ai::config::Profile>>,
@@ -53,7 +53,7 @@ impl RaceDefinition {
             cars,
             seed,
             tick_hz: crate::race::TICK_HZ,
-            physics: crate::legacy_physics::PhysicsMode::default(),
+            experimental_scaling: false,
             fingerprint: [0; 32],
         };
         definition.refresh_labels();
@@ -208,16 +208,16 @@ impl RaceDefinition {
     pub fn humans(&self) -> PlayerCount {
         PlayerCount::new(self.cars.len() - self.bot_count()).expect("validated human roster")
     }
-    /// Select behavior rules independently of simulation frequency.
+    /// Opt into unqualified per-update scaling experiments.
     #[must_use]
-    pub fn with_physics(mut self, physics: crate::legacy_physics::PhysicsMode) -> Self {
-        self.physics = physics;
+    pub fn with_experimental_scaling(mut self, experimental_scaling: bool) -> Self {
+        self.experimental_scaling = experimental_scaling;
         self.fingerprint = self.hash();
         self
     }
     #[must_use]
-    pub fn physics(&self) -> crate::legacy_physics::PhysicsMode {
-        self.physics
+    pub fn experimental_scaling(&self) -> bool {
+        self.experimental_scaling
     }
     /// Set the fixed simulation frequency.
     /// # Errors
@@ -271,14 +271,11 @@ impl RaceDefinition {
     }
     fn hash(&self) -> [u8; 32] {
         let mut hash = ContentHash(blake3::Hasher::new());
-        hash.bytes(b"NFM race content v26");
+        hash.bytes(b"NFM race content v27");
         self.hash_drivers(&mut hash);
         hash.bytes(&self.seed.to_le_bytes());
         hash.bytes(&self.tick_hz.to_le_bytes());
-        hash.int(match self.physics {
-            crate::legacy_physics::PhysicsMode::Legacy => 0,
-            crate::legacy_physics::PhysicsMode::Revised => 1,
-        });
+        hash.int(i64::from(self.experimental_scaling));
         let track = &self.track;
         hash.bytes(track.name.as_bytes());
         hash.int(i64::from(track.laps));

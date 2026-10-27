@@ -70,7 +70,7 @@ pub(super) fn run_window(
                     scale: scale as f32,
                     ..Step::SOURCE
                 }
-                .in_mode(definition.physics()),
+                .with_experimental_scaling(definition.experimental_scaling()),
             );
             elapsed += scale;
         }

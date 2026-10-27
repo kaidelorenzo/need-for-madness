@@ -43,7 +43,6 @@ fn report_contact_margin_kicks() {
                             Input::from_bits(Input::UP).unwrap(),
                             TORNADO,
                             &[tracker(if grade == 3 || grade == 4 { 0 } else { grade })],
-                            &[],
                             &mut rng,
                             &mut MotionStep::new(step, &mut integration),
                         );

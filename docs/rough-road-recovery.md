@@ -1,9 +1,8 @@
 # Rough-road landing and self-righting
 
-Revised physics is the default. The current behavior is described in the
-[physics audit](physics-audit.md#bug-2-poor-recovery-after-a-rough-ground-landing).
-The earlier scaling trials below are historical and do not describe the current
-solver.
+This is a historical investigation of the removed Revised solver and earlier
+scaling trials. It does not describe the active engine. See the current
+[physics audit](physics-audit.md) for source-shaped rules and experimental scaling.
 
 The regression uses the authored `bumproad.rad` collision mesh, Tornado Shark,
 seed zero, a drop from solver Y = -100, 135° roll and forward wheel speed 50.

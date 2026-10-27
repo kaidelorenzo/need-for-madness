@@ -1,6 +1,6 @@
 //! Authored rough-road landings, independent of Java trajectory matching.
 use super::*;
-use crate::{definition::RaceDefinition, legacy_physics::PhysicsMode};
+use crate::definition::RaceDefinition;
 
 fn road() -> Track {
     let object = crate::catalog::OBJECT_NAMES
@@ -23,7 +23,7 @@ fn road() -> Track {
 fn landing(hz: u32, roll: f32, speed: f32, random_seed: u64) -> Simulation {
     let definition = RaceDefinition::new(road(), vec![CarDefinition::tornado()], random_seed)
         .unwrap()
-        .with_physics(PhysicsMode::Revised)
+        .with_experimental_scaling(true)
         .with_tick_hz(hz)
         .unwrap();
     let mut sim = Simulation::from_definition(&definition);
@@ -172,7 +172,7 @@ fn tiny_residual_wheel_motion_does_not_rotate_the_car_visibly() {
     for hz in [21, 120, 240] {
         let definition = RaceDefinition::new(Track::default(), vec![CarDefinition::tornado()], 0)
             .unwrap()
-            .with_physics(PhysicsMode::Revised)
+            .with_experimental_scaling(true)
             .with_tick_hz(hz)
             .unwrap();
         let mut sim = Simulation::from_definition(&definition);
@@ -230,7 +230,7 @@ fn tilted_free_fall_follows_wheel_velocity_without_pose_drift() {
     for hz in [21, 120, 240] {
         let definition = RaceDefinition::new(Track::default(), vec![CarDefinition::tornado()], 0)
             .unwrap()
-            .with_physics(PhysicsMode::Revised)
+            .with_experimental_scaling(true)
             .with_tick_hz(hz)
             .unwrap();
         let mut sim = Simulation::from_definition(&definition);

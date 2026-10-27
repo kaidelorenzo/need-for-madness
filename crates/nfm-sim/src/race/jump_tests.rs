@@ -145,14 +145,11 @@ pub(super) fn flight(definition: &RaceDefinition, launch: &Snapshot) -> (f32, f3
 #[test]
 fn stage_26_trick_jump_replays_exactly_through_ggrs() {
     let stage = stage_26();
-    for physics in [
-        crate::legacy_physics::PhysicsMode::Legacy,
-        crate::legacy_physics::PhysicsMode::Revised,
-    ] {
+    for physics in [false, true] {
         for hz in [20, 120] {
             let definition = RaceDefinition::new(stage.clone(), vec![CarDefinition::tornado()], 0)
                 .unwrap()
-                .with_physics(physics)
+                .with_experimental_scaling(physics)
                 .with_tick_hz(hz)
                 .unwrap();
             let mut reference = approach(&definition);

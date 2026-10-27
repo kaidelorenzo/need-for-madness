@@ -30,7 +30,6 @@ fn burst(seed: u64) -> (CarSnapshot, PhysicsRandom) {
         Input::from_bits(Input::UP).unwrap(),
         TORNADO,
         &[tracker(3)],
-        &[],
         &mut random,
         &mut MotionStep::new(Step::SOURCE, &mut integration),
     );
@@ -83,7 +82,6 @@ fn run(seed: u64, clock: Clock, updates: u32, trace: bool) {
             Input::from_bits(Input::UP).unwrap(),
             TORNADO,
             &[tracker(0)],
-            &[],
             &mut random,
             &mut MotionStep::new(timing, &mut integration),
         );

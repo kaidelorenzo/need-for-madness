@@ -1,6 +1,5 @@
 //! Short landing observations separate physical response from body following.
 use super::{contacts::before_contact, *};
-use crate::legacy_physics::PhysicsMode;
 
 fn angle_delta(before: f32, after: f32) -> f32 {
     (after - before + 180.0).rem_euclid(360.0) - 180.0
@@ -72,13 +71,12 @@ fn report_landing_response() {
         let base = contacts::definition();
         let state = before_contact(&base, roll, pitch);
         for speed in [0.0, 180.0] {
-            for (mode, hz) in [
-                (PhysicsMode::Legacy, 21),
-                (PhysicsMode::Legacy, 120),
-                (PhysicsMode::Revised, 21),
-                (PhysicsMode::Revised, 120),
-            ] {
-                let definition = base.clone().with_tick_hz(hz).unwrap().with_physics(mode);
+            for (mode, hz) in [(false, 21), (false, 120), (true, 21), (true, 120)] {
+                let definition = base
+                    .clone()
+                    .with_tick_hz(hz)
+                    .unwrap()
+                    .with_experimental_scaling(mode);
                 let mut simulation = Simulation::from_definition(&definition);
                 let mut state = state.clone();
                 state.cars[0].physics.speed = speed;
@@ -220,11 +218,11 @@ fn report_landing_contact_timing() {
 
 // Keep a residual axle-velocity difference far from all surfaces. This isolates
 // the post-impact tumble from restitution, acquisition margins and new contacts.
-fn airborne_rebound_rate(mode: PhysicsMode, hz: u32) -> f32 {
+fn airborne_rebound_rate(mode: bool, hz: u32) -> f32 {
     let definition = contacts::definition()
         .with_tick_hz(hz)
         .unwrap()
-        .with_physics(mode);
+        .with_experimental_scaling(mode);
     let mut sim = Simulation::from_definition(&definition);
     let entity = sim.entities[0];
     {
@@ -250,8 +248,8 @@ fn airborne_rebound_rate(mode: PhysicsMode, hz: u32) -> f32 {
 }
 
 #[test]
-fn revised_airborne_rebound_does_not_accelerate_with_tick_rate() {
-    let rates = [20, 21, 60, 120, 240].map(|hz| airborne_rebound_rate(PhysicsMode::Revised, hz));
+fn experimental_airborne_rebound_does_not_accelerate_with_tick_rate() {
+    let rates = [20, 21, 60, 120, 240].map(|hz| airborne_rebound_rate(true, hz));
     assert!(rates.iter().all(|rate| rate.is_finite() && *rate < 0.0));
     let slowest = rates.into_iter().fold(f32::INFINITY, f32::min);
     let fastest = rates.into_iter().fold(f32::NEG_INFINITY, f32::max);
@@ -263,7 +261,7 @@ fn revised_airborne_rebound_does_not_accelerate_with_tick_rate() {
 #[test]
 #[ignore = "isolate rebound rotation from later ground impacts"]
 fn report_airborne_rebound_rotation() {
-    for mode in [PhysicsMode::Legacy, PhysicsMode::Revised] {
+    for mode in [false, true] {
         for hz in [20, 21, 60, 120, 240] {
             let rate = airborne_rebound_rate(mode, hz);
             println!("AIRBORNE_REBOUND mode={mode:?} hz={hz} degrees_per_second={rate:.2}");
@@ -271,266 +269,15 @@ fn report_airborne_rebound_rotation() {
     }
 }
 
-#[test]
-#[ignore = "known Revised contact/pose mismatch: stored corner rebound still moves inward"]
-fn an_isolated_corner_rebound_moves_the_contact_point_outward() {
-    let car = CarDefinition::tornado();
-    let geometry = car.geometry();
-    let track = Track {
-        trackers: vec![Tracker {
-            x: geometry.keyx[0],
-            y: -250,
-            z: geometry.keyz[0],
-            radx: 10,
-            rady: 100,
-            radz: 10,
-            xy: 0,
-            zy: 0,
-            skid: 0,
-            damage: 1,
-            notwall: false,
-        }],
-        ..Track::default()
-    };
-    let definition = RaceDefinition::new(track, vec![car.clone()], 0)
-        .unwrap()
-        .with_tick_hz(120)
-        .unwrap();
-    let mut impact = Simulation::from_definition(&definition);
-    let entity = impact.entities[0];
-    {
-        let mut body = impact.world.get_mut::<VehicleBody>(entity).unwrap();
-        body.x = 0.0;
-        body.z = 0.0;
-        body.y = -300.0;
-    }
-    {
-        let mut physics = impact.world.get_mut::<VehiclePhysics>(entity).unwrap();
-        physics.scy = [40.0; 4];
-        physics.mtouch = false;
-        physics.wtouch = false;
-    }
-    impact.step([Input::NEUTRAL]);
-    let rebound = impact.snapshot();
-    assert!(
-        rebound.cars[0].physics.wtouch,
-        "the raised patch must catch only the first corner"
-    );
-    // Remove the patch for one probe tick so another positional projection
-    // cannot hide the direction of the post-impact chassis motion.
-    let free_definition = RaceDefinition::new(Track::default(), vec![car], 0)
-        .unwrap()
-        .with_tick_hz(120)
-        .unwrap();
-    let mut free = Simulation::from_definition(&free_definition);
-    free.restore(&rebound);
-    free.step([Input::NEUTRAL]);
-    let after = free.snapshot();
-    let before_y = contacts::flat_ground_wheel_heights(&rebound.cars[0])[0];
-    let after_y = contacts::flat_ground_wheel_heights(&after.cars[0])[0];
-    println!(
-        "CORNER_RESPONSE point_y={before_y:.6}->{after_y:.6} stored_velocity={:.6}->{:.6}",
-        rebound.cars[0].physics.scy[0], after.cars[0].physics.scy[0]
-    );
-    assert!(
-        rebound.cars[0].physics.scy[0] < 0.0 && after.cars[0].physics.scy[0] < 0.0,
-        "gravity must not reverse the stored rebound during the probe"
-    );
-    assert!(
-        after_y < before_y,
-        "the stored upward rebound moved the actual chassis contact point farther into its surface"
-    );
-}
-
-/// An oblique landing can touch one axle several ticks before the other. The
-/// rebound's upward motion must come from the car's restitution, not an extra
-/// coefficient that changes as those intervening contacts rotate the chassis.
-/// Measure the actual rigid wheel centroid in free flight, so a stored wheel
-/// velocity alone cannot satisfy this regression.
-#[test]
-fn staggered_landings_do_not_gain_a_tilt_dependent_rebound_bonus() {
-    for hz in [20, 21, 60, 120, 240] {
-        for (roll, pitch) in [(0.0, 20.0), (0.0, 45.0), (20.0, 0.0), (40.0, 20.0)] {
-            for elevated in [false, true] {
-                let base = contacts::definition();
-                let mut initial = before_contact(&base, roll, pitch);
-                let mut track = Track::default();
-                if elevated {
-                    track.trackers.push(Tracker {
-                        x: 0,
-                        y: -250,
-                        z: 0,
-                        radx: 10_000,
-                        rady: 1_000,
-                        radz: 10_000,
-                        xy: 0,
-                        zy: 0,
-                        skid: 0,
-                        damage: 1,
-                        notwall: false,
-                    });
-                    initial.cars[0].body.y -= 500.0;
-                }
-                let car = CarDefinition::tornado();
-                let restitution = (car.spec().bounce - 1.0).max(0.1);
-                let definition = RaceDefinition::new(track, vec![car], 0)
-                    .unwrap()
-                    .with_tick_hz(hz)
-                    .unwrap();
-                let dt = LEGACY_UPDATES_PER_SECOND / hz as f32;
-                let mut simulation = Simulation::from_definition(&definition);
-                simulation.restore(&initial);
-                let mut impact_speed = 0.0_f32;
-                let mut touched = [false; 4];
-                let mut rebound = None;
-                for _ in 0..hz {
-                    let before = simulation.snapshot();
-                    simulation.step([Input::NEUTRAL]);
-                    let after = simulation.snapshot();
-                    let physics = &after.cars[0].physics;
-                    for (k, touched) in touched.iter_mut().enumerate() {
-                        let incoming = before.cars[0].physics.scy[k] + 7.0 * dt;
-                        if incoming > 0.0 && physics.scy[k] < 0.0 {
-                            impact_speed = impact_speed.max(incoming);
-                            *touched = true;
-                        }
-                    }
-                    if touched.into_iter().all(|t| t)
-                        && !physics.wtouch
-                        && physics.scy.into_iter().all(|v| v < 0.0)
-                    {
-                        rebound = Some(after);
-                        break;
-                    }
-                }
-                let mut rebound = rebound.expect("all four wheels must complete the landing");
-                // Remove further contacts without altering the outgoing motion.
-                rebound.cars[0].body.y -= 10_000.0;
-                simulation.restore(&rebound);
-                let before = contacts::flat_ground_wheel_heights(&rebound.cars[0])
-                    .into_iter()
-                    .sum::<f32>()
-                    / 4.0;
-                simulation.step([Input::NEUTRAL]);
-                let after = simulation.snapshot();
-                assert!(!after.cars[0].physics.wtouch);
-                let after = contacts::flat_ground_wheel_heights(&after.cars[0])
-                    .into_iter()
-                    .sum::<f32>()
-                    / 4.0;
-                let upward_speed = (before - after) / dt;
-                // World-coordinate subtraction at 10,000 cm introduces small
-                // binary32 error. This is a motion bound, not a Java
-                // endpoint or a cross-rate angle/landing-distance target.
-                assert!(
-                    upward_speed <= restitution * impact_speed + 0.02,
-                    "{hz} Hz {roll}/{pitch} elevated={elevated}: centroid rebounded at {upward_speed}, material permits {}",
-                    restitution * impact_speed,
-                );
-            }
-        }
-    }
-}
-
-#[test]
-fn correcting_a_small_overlap_does_not_absorb_an_outgoing_rebound() {
-    for hz in [20, 21, 60, 120, 240] {
-        let dt = LEGACY_UPDATES_PER_SECOND / hz as f32;
-        for velocity in [-2.0, -6.0, -12.0] {
-            let expected = velocity + 7.0 * dt;
-            if expected >= 0.0 {
-                continue;
-            } // Gravity already ended this rebound.
-            for elevated in [false, true] {
-                let mut track = Track::default();
-                let ground = if elevated { -250 } else { 250 };
-                if elevated {
-                    track.trackers.push(Tracker {
-                        x: 0,
-                        y: ground,
-                        z: 0,
-                        radx: 10000,
-                        rady: 1000,
-                        radz: 10000,
-                        xy: 0,
-                        zy: 0,
-                        skid: 0,
-                        damage: 1,
-                        notwall: false,
-                    });
-                }
-                let definition = RaceDefinition::new(track, vec![CarDefinition::tornado()], 0)
-                    .unwrap()
-                    .with_tick_hz(hz)
-                    .unwrap();
-                let mut simulation = Simulation::from_definition(&definition);
-                let entity = simulation.entities[0];
-                {
-                    let mut body = simulation.world.get_mut::<VehicleBody>(entity).unwrap();
-                    body.y = ground as f32 - body.geometry.grat as f32 + 2.0;
-                }
-                {
-                    let mut physics = simulation.world.get_mut::<VehiclePhysics>(entity).unwrap();
-                    physics.scy = [velocity; 4];
-                    physics.mtouch = true;
-                    physics.wtouch = true;
-                }
-                simulation.step([Input::NEUTRAL]);
-                let after = simulation.snapshot();
-                for v in after.cars[0].physics.scy {
-                    assert!(
-                        (v - expected).abs() < 0.0001,
-                        "{hz} Hz elevated={elevated}: rebound {v}, expected {expected}"
-                    );
-                }
-                assert!(
-                    !after.cars[0].physics.wtouch,
-                    "overlap repair must not reacquire driving support"
-                );
-                if expected + 7.0 * dt < 0.0 {
-                    simulation.step([Input::NEUTRAL]);
-                    assert!(
-                        simulation.snapshot().cars[0].body.y < after.cars[0].body.y,
-                        "the actual car must leave the surface after repair"
-                    );
-                }
-            }
-        }
-    }
-}
-
-#[test]
-fn full_wheel_contact_does_not_teleport_a_lagging_visible_body_flat() {
-    for hz in [60, 120, 240] {
-        let definition = contacts::definition().with_tick_hz(hz).unwrap();
-        let mut simulation = Simulation::from_definition(&definition);
-        let entity = simulation.entities[0];
-        simulation.world.get_mut::<VehicleBody>(entity).unwrap().zy = 30.0;
-        {
-            let mut physics = simulation.world.get_mut::<VehiclePhysics>(entity).unwrap();
-            physics.scy = [10.0; 4];
-            physics.mtouch = false;
-            physics.wtouch = false;
-        }
-        simulation.step([Input::NEUTRAL]);
-        let after = simulation.snapshot();
-        let car = &after.cars[0];
-        assert!(car.physics.mtouch);
-        assert!(car.physics.pzy.abs() < 0.001);
-        assert!(
-            car.body.zy > 15.0 && car.body.zy < 30.0,
-            "{hz} Hz: visible pitch {} snapped to the settled chassis",
-            car.body.zy
-        );
-    }
-}
-
 // Measure actual support clearance after impact, not a raw wheel velocity or
 // visible-body lag. Use the active roof offset when the solver is capsized.
-fn side_landing_clearance(roll: f32, mode: PhysicsMode, hz: u32) -> (f32, f32) {
+fn side_landing_clearance(roll: f32, mode: bool, hz: u32) -> (f32, f32) {
     let base = contacts::definition();
     let initial = before_contact(&base, roll, 0.0);
-    let definition = base.with_physics(mode).with_tick_hz(hz).unwrap();
+    let definition = base
+        .with_experimental_scaling(mode)
+        .with_tick_hz(hz)
+        .unwrap();
     let mut sim = Simulation::from_definition(&definition);
     sim.restore(&initial);
     let mut contacted = false;
@@ -563,7 +310,7 @@ fn side_landing_clearance(roll: f32, mode: PhysicsMode, hz: u32) -> (f32, f32) {
 #[test]
 #[ignore = "known weak side rebound: actual support never clears the five-cm contact skin"]
 fn side_first_impact_rebounds_beyond_the_contact_skin() {
-    let (clearance, _) = side_landing_clearance(90.0, PhysicsMode::Revised, 120);
+    let (clearance, _) = side_landing_clearance(90.0, true, 120);
     assert!(
         clearance > 5.0,
         "side-first rebound only cleared {clearance:.2} cm"
@@ -574,11 +321,7 @@ fn side_first_impact_rebounds_beyond_the_contact_skin() {
 #[ignore = "side-landing gameplay observations, not cross-rate targets"]
 fn report_side_landing_clearance() {
     for roll in [20.0, 45.0, 60.0, 90.0] {
-        for (mode, hz) in [
-            (PhysicsMode::Legacy, 21),
-            (PhysicsMode::Revised, 21),
-            (PhysicsMode::Revised, 120),
-        ] {
+        for (mode, hz) in [(false, 21), (true, 21), (true, 120)] {
             let (clearance, airborne_seconds) = side_landing_clearance(roll, mode, hz);
             println!(
                 "SIDE_CLEARANCE roll={roll} mode={mode:?} hz={hz} clearance_cm={clearance:.2} airborne_seconds={airborne_seconds:.3}"

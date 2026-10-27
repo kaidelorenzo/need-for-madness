@@ -41,7 +41,7 @@ fn shares_all_peers_invalidates_readiness_and_commits_the_same_roster() {
             "127.0.0.1:0".parse().unwrap(),
             kind,
             Settings {
-                physics: nfm_sim::legacy_physics::PhysicsMode::Revised,
+                experimental_scaling: true,
                 ..Settings::default()
             },
             PlayerSelection::default(),

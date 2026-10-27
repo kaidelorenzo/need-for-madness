@@ -83,7 +83,7 @@ fn complete_a_race_without_a_renderer() {
 fn canonical_replay_fingerprint() {
     let definition =
         nfm_sim::definition::RaceDefinition::practice(nfm_sim::roster::PlayerCount::default())
-            .with_physics(nfm_sim::legacy_physics::PhysicsMode::Legacy)
+            .with_experimental_scaling(false)
             .with_tick_hz(120)
             .unwrap();
     let mut simulation = Simulation::from_definition(&definition);
@@ -92,9 +92,9 @@ fn canonical_replay_fingerprint() {
     }
     assert_eq!(
         simulation.snapshot().digest(),
-        // Canonical legacy-mode 120 Hz practice replay using the frame-indexed controls
+        // Canonical baseline 120 Hz practice replay using the frame-indexed controls
         // above. Keep the cadence explicit when validating the full snapshot.
-        10_652_365_501_533_196_482,
+        15_722_545_978_439_244_131,
         "canonical replay changed"
     );
 }
@@ -150,4 +150,31 @@ fn rollback_restores_wall_damage_and_geometry() {
         "scenario must exercise actual collision deformation"
     );
     assert_eq!(session.snapshot(), reference.snapshot());
+}
+
+#[test]
+fn experimental_scaling_replays_every_tick_and_is_distinct_from_baseline() {
+    use nfm_sim::{definition::RaceDefinition, roster::PlayerCount};
+    for hz in [21, 120, 240] {
+        let base = RaceDefinition::practice(PlayerCount::new(2).unwrap())
+            .with_tick_hz(hz)
+            .unwrap();
+        let mut fingerprints = Vec::new();
+        for enabled in [false, true] {
+            let definition = base.clone().with_experimental_scaling(enabled);
+            let mut reference = Simulation::from_definition(&definition);
+            let mut replay = SyncTest::new(Simulation::from_definition(&definition)).unwrap();
+            for frame in 0..hz * 4 {
+                reference.step(controls(frame));
+                replay.step(controls(frame)).unwrap();
+                assert_eq!(reference.snapshot(), replay.snapshot());
+            }
+            assert!(replay.state.rollbacks > 0);
+            fingerprints.push(reference.snapshot().digest());
+        }
+        assert_ne!(
+            fingerprints[0], fingerprints[1],
+            "flag must exercise real physics at {hz} Hz"
+        );
+    }
 }

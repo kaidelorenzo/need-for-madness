@@ -63,7 +63,6 @@ fn continuous_pose_has_no_hidden_fractional_remainder() {
         Input::from_bits(Input::UP | Input::HANDBRAKE).unwrap(),
         TORNADO,
         &[],
-        &[],
         &mut random,
         &mut step,
     );
@@ -152,7 +151,6 @@ fn unsupported_wheels_retain_java_velocity_alignment() {
         Input::NEUTRAL,
         TORNADO,
         &[],
-        &[],
         &mut random,
         &mut step,
     );
@@ -207,7 +205,6 @@ fn partial_support_arms_speed_reconciliation_at_every_rate() {
             Input::NEUTRAL,
             TORNADO,
             &[],
-            &[],
             &mut random,
             &mut step,
         );
@@ -215,95 +212,6 @@ fn partial_support_arms_speed_reconciliation_at_every_rate() {
             dynamics.skid, 2,
             "{hz} Hz partial support must arm reconciliation"
         );
-    }
-}
-
-#[test]
-fn partial_contact_transfers_horizontal_traction_without_vertical_grip() {
-    for mode in [
-        legacy_physics::PhysicsMode::Legacy,
-        legacy_physics::PhysicsMode::Revised,
-    ] {
-        for timing in [
-            Step::SOURCE,
-            Step::at(20),
-            Step::at(21),
-            Step::at(59),
-            Step::at(120),
-            Step::at(240),
-        ] {
-            let timing = timing.in_mode(mode);
-            let run = |supported| {
-                let mut body = body();
-                body.y = -12_000.0;
-                let mut physics = VehicleDynamics::for_geometry(body.geometry, TORNADO);
-                physics.speed = 200.0;
-                physics.scx = [50.0; 4];
-                physics.scz = [100.0; 4];
-                physics.scy = [-40.0; 4];
-                physics.wtouch = supported;
-                physics.mtouch = false;
-                let mut integration = Integration::default();
-                let mut rng = PhysicsRandom::default();
-                legacy_physics::advance_motion(
-                    &mut physics,
-                    &mut body,
-                    Input::NEUTRAL,
-                    TORNADO,
-                    &[],
-                    &[],
-                    &mut rng,
-                    &mut legacy_physics::MotionStep::new(timing, &mut integration),
-                );
-                (physics, body, integration, rng)
-            };
-            let (mut partial, mut body, mut integration, mut rng) = run(true);
-            let (airborne, _, _, mut airborne_rng) = run(false);
-            if mode == legacy_physics::PhysicsMode::Legacy {
-                assert_eq!(partial.scx, airborne.scx, "reference keeps Java's gate");
-                assert_eq!(partial.scz, airborne.scz);
-            } else {
-                assert!(
-                    partial.scx[0] < airborne.scx[0],
-                    "contact must correct sliding"
-                );
-                assert!(
-                    partial.scz[0] > airborne.scz[0],
-                    "contact must transfer drive"
-                );
-            }
-            assert_eq!(
-                partial.scy, airborne.scy,
-                "partial contact must not damp takeoff"
-            );
-            assert_eq!(
-                partial.speed, airborne.speed,
-                "partial traction must not add scalar drag"
-            );
-            assert_eq!(
-                rng.random().to_bits(),
-                airborne_rng.random().to_bits(),
-                "partial traction must not add effect/roughness random draws"
-            );
-            assert!(!partial.mtouch && !partial.wtouch);
-            assert_eq!(partial.skid, 2, "partial contact still arms reconciliation");
-            let horizontal = (partial.scx, partial.scz);
-            legacy_physics::advance_motion(
-                &mut partial,
-                &mut body,
-                Input::NEUTRAL,
-                TORNADO,
-                &[],
-                &[],
-                &mut rng,
-                &mut legacy_physics::MotionStep::new(timing, &mut integration),
-            );
-            assert_eq!(
-                (partial.scx, partial.scz),
-                horizontal,
-                "flight must not retain traction"
-            );
-        }
     }
 }
 
@@ -401,7 +309,6 @@ fn source_rate_rear_landing_preserves_java_gravity_order() {
         &mut body,
         Input::from_bits(Input::UP).unwrap(),
         TORNADO,
-        &[],
         &[],
         &mut random,
         &mut step,
@@ -530,7 +437,6 @@ fn ground_impact(step: Step, roll: f32, pitch: f32) -> (f32, f32, bool) {
             &mut body,
             Input::NEUTRAL,
             TORNADO,
-            &[],
             &[],
             &mut rng,
             &mut legacy_physics::MotionStep::new(step, &mut integration),
@@ -674,7 +580,6 @@ fn ramp_compression_alignment_stays_continuous_at_the_source_timestep() {
                 Input::NEUTRAL,
                 TORNADO,
                 std::slice::from_ref(&tracker),
-                &[],
                 &mut random,
                 &mut legacy_physics::MotionStep::new(
                     Step {

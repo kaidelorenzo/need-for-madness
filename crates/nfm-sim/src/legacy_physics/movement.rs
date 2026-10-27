@@ -23,7 +23,6 @@ use super::chassis::{self, Orientation, mean, rot};
 use super::random::PhysicsRandom;
 use super::trig::{cos, sin};
 use crate::input::Input;
-use crate::stage::DriveSurface;
 
 #[derive(Clone, Copy, Debug, PartialEq)]
 pub struct CarSpec {
@@ -227,13 +226,6 @@ pub struct Tracker {
     pub notwall: bool,
 }
 
-fn surface_height(surfaces: &[DriveSurface], x: f32, z: f32) -> f32 {
-    surfaces
-        .iter()
-        .filter_map(|surface| surface.height_at(x, z))
-        .fold(250.0_f32, f32::min)
-}
-
 impl Mad {
     #[must_use]
     pub fn for_geometry(geometry: Geometry, cd: CarSpec) -> Self {
@@ -340,7 +332,6 @@ impl Mad {
             body,
             cd,
             trackers,
-            &[],
             rng,
             &mut MotionStep::new(crate::legacy_physics::Step::SOURCE, &mut integration),
         )
@@ -363,7 +354,6 @@ impl Mad {
         body: &mut Body,
         cd: CarSpec,
         trackers: &[Tracker],
-        surfaces: &[DriveSurface],
         rng: &mut PhysicsRandom,
         step: &mut MotionStep<'_>,
     ) -> bool {
@@ -411,7 +401,6 @@ impl Mad {
         if self.mtouch {
             self.loop_state = 0;
         }
-        let previous_wheel_support = self.wtouch;
         if self.wtouch {
             if self.loop_state == 2 || self.loop_state == -1 {
                 self.loop_state = -1;
@@ -566,9 +555,14 @@ impl Mad {
                 }
             }
             if (self.mxz - self.cxz).abs() < 30.0 {
-                self.cxz += ((self.mxz - self.cxz) / 4.0) as i32 as f32;
+                let error = self.mxz - self.cxz;
+                self.cxz += if step.experimental() && !step.is_source_step() {
+                    error * (1.0 - libm::powf(0.75, dt))
+                } else {
+                    (error / 4.0) as i32 as f32
+                };
             } else {
-                self.cxz += if self.cxz > self.mxz { -10.0 } else { 10.0 };
+                self.cxz += step.adjustment(if self.cxz > self.mxz { -10.0 } else { 10.0 });
             }
         }
         let (mut x, mut y, mut z) = ([0.0; 4], [0.0; 4], [0.0; 4]);
@@ -581,7 +575,6 @@ impl Mad {
         rot(&mut x, &mut y, body.x, body.y, self.pxy);
         rot(&mut y, &mut z, body.y, body.z, self.pzy);
         rot(&mut x, &mut z, body.x, body.z, body.xz);
-        let rigid_points = [x, y, z];
         let n15 = mean(self.scx) as i32;
         let n16 = mean(self.scz) as i32;
         for k in 0..4 {
@@ -604,16 +597,6 @@ impl Mad {
             x[k] += mean(self.scx) * dt;
             z[k] += mean(self.scz) * dt;
         }
-        // Keep pre-grip momentum separate from this pass's drive correction.
-        // Resting wall pressure must not manufacture another impact each tick.
-        let incoming_velocity = [self.scx, self.scz];
-        let incoming_vertical = self.scy;
-        let moved_points = [x, y, z];
-        let moved_origin = [
-            body.x + mean(self.scx) * dt,
-            body.y + mean(self.scy) * dt,
-            body.z + mean(self.scz) * dt,
-        ];
         let mut n22 = 1;
         for t in trackers {
             if t.zy.abs() != 90
@@ -626,16 +609,10 @@ impl Mad {
         }
         let mut b3 = false;
         let full_support = self.mtouch;
-        // The source's full-support latch is also granted after prolonged
-        // partial contact. Revised vertical grip must wait for this pass's
-        // actual wheel contact; otherwise it cancels gravity in mid-air.
-        // Each wheel consumes its correction once, even on overlapping trackers.
-        let mut vertical_grip = [None; 4];
-        let heading_change = self.txz - body.xz;
-        let traction = full_support || (step.revised() && previous_wheel_support);
-        if traction {
+        let heading_change = step.rate_from_change(self.txz - body.xz);
+        if full_support {
             // Bounded tyre velocity correction: the correction is a rate,
-            // while Java's heading-change penalty remains its original rule.
+            // while its heading-change penalty is normalized only experimentally.
             let mut n25 = cd.grip - heading_change.abs() * self.speed / 250.0;
             if handb {
                 n25 -= heading_change.abs() * 4.0;
@@ -644,7 +621,11 @@ impl Mad {
                 if self.skid != 2 {
                     self.skid = 1;
                 }
-                self.speed -= self.speed / 100.0 * dt;
+                if step.is_source_step() {
+                    self.speed -= self.speed / 100.0;
+                } else {
+                    self.speed *= libm::powf(0.99, dt);
+                }
             } else if full_support && self.skid == 1 {
                 self.skid = 2;
             }
@@ -678,17 +659,8 @@ impl Mad {
                 // The pitch target supplies slope-following motion as well as
                 // vertical settling. Removing this correction to retain kicks
                 // would also change ordinary ramp/landing behavior.
-                if full_support {
-                    if step.revised() {
-                        let mut settled = self.scy[k];
-                        approach(&mut settled, n28, n25 * dt);
-                        vertical_grip[k] = Some(settled - self.scy[k]);
-                    } else {
-                        approach(&mut self.scy[k], n28, n25 * dt);
-                    }
-                }
-                // Partial support adds only horizontal correction. Keep the
-                // original full-support skid/roughness cadence and RNG draws.
+                approach(&mut self.scy[k], n28, n25 * dt);
+                // Preserve source full-support skid/roughness cadence and RNG draws.
                 if !full_support {
                     continue;
                 }
@@ -742,7 +714,8 @@ impl Mad {
                 } else if self.dcnt != 0 {
                     self.dcnt = step.decay_skid_counter();
                 }
-                // A rough-contact velocity assignment, not a timed impulse source.
+                // Unqualified experiment: treat each repeated one-sided rough kick
+                // as a per-update velocity contribution. Baseline retains assignment.
                 // https://github.com/catb0t/need-for-madness-source/blob/f0874f99c6630085da1d57a51874f68a712a8908/Mad.java#L836
                 if n22 == 3 || n22 == 4 {
                     {
@@ -751,10 +724,9 @@ impl Mad {
                         let target =
                             (f64::from(scale * rng.random() * (self.speed / cd.swits[2] as f32))
                                 * (f64::from(cd.bounce) - 0.3)) as f32;
-                        self.scy[wheel] = target;
+                        self.scy[wheel] = step.adjustment(target);
                         // This assignment overrides any earlier grip for the
                         // selected wheel in Java's ordered wheel loop too.
-                        vertical_grip[wheel] = None;
                     }
                 }
             }
@@ -804,20 +776,10 @@ impl Mad {
             self.skid = 2;
         }
         let mut ground_count = 0;
-        let surfaces = if step.revised() { surfaces } else { &[] };
         for k in 0..4 {
-            let ground = surface_height(surfaces, x[k], z[k]);
-            if touches_horizontal_surface(y[k], ground, self.scy[k], !step.revised()) {
-                // Penetration repair is still necessary for a separating
-                // point, but it must not acquire support or absorb its rebound
-                // through tyre grip. Same-tick rough impulses retain their source
-                // ordering; incoming_vertical records the pre-grip momentum.
-                if step.revised() && incoming_vertical[k] < 0.0 && self.scy[k] < 0.0 {
-                    y[k] = ground;
-                    continue;
-                }
+            let ground = 250.0;
+            if y[k] > ground - 5.0 {
                 ground_count += 1;
-                settle_supported_wheel(&mut self.scy[k], &mut vertical_grip[k]);
                 self.wtouch = true;
                 self.gtouch = true;
                 if !b3 && self.scy[k] != 7.0 * dt {
@@ -831,17 +793,7 @@ impl Mad {
                     );
                 }
                 y[k] = ground;
-                // Restitution is a car property in Revised. Java's tilt bonus
-                // changes between staggered axle impacts as the pose changes,
-                // leaving an extra velocity difference at finer timesteps.
-                // It is an event rule, not a rate to multiply by elapsed time.
-                // Legacy keeps Mad.drive L904-L912 unchanged:
-                // https://github.com/catb0t/need-for-madness-source/blob/f0874f99c6630085da1d57a51874f68a712a8908/Mad.java#L904
-                let n45 = if step.revised() {
-                    0.0
-                } else {
-                    ((sin(self.pxy).abs() + sin(self.pzy).abs()) / 3.0).min(0.4)
-                };
+                let n45 = ((sin(self.pxy).abs() + sin(self.pzy).abs()) / 3.0).min(0.4);
                 let n46 = (n45 + cd.bounce).max(1.1);
                 self.regy(k, (self.scy[k] * n46).abs(), body, cd, rng);
                 if self.scy[k] > 0.0 {
@@ -866,23 +818,9 @@ impl Mad {
                     && y[k] > (t.y - t.rady) as f32
                     && y[k] < (t.y + t.rady) as f32
                 {
-                    if t.xy == 0
-                        && t.zy == 0
-                        && t.y != 250
-                        && touches_horizontal_surface(
-                            y[k],
-                            t.y as f32,
-                            self.scy[k],
-                            !step.revised(),
-                        )
-                    {
+                    if t.xy == 0 && t.zy == 0 && t.y != 250 && y[k] > t.y as f32 - 5.0 {
                         handled[k] = true;
-                        if step.revised() && incoming_vertical[k] < 0.0 && self.scy[k] < 0.0 {
-                            y[k] = t.y as f32;
-                            continue;
-                        }
                         n55 += 1;
-                        settle_supported_wheel(&mut self.scy[k], &mut vertical_grip[k]);
                         self.wtouch = true;
                         self.gtouch = true;
                         // Mad.drive L954: elevated horizontal trackers consume
@@ -898,50 +836,19 @@ impl Mad {
                             );
                         }
                         y[k] = t.y as f32;
-                        // The same material response as the base ground plane.
-                        let n59 = if step.revised() {
-                            0.0
-                        } else {
-                            ((sin(self.pxy).abs() + sin(self.pzy).abs()) / 3.0).min(0.4)
-                        };
+                        let n59 = ((sin(self.pxy).abs() + sin(self.pzy).abs()) / 3.0).min(0.4);
                         let n60 = (n59 + cd.bounce).max(1.1);
                         self.regy(k, (self.scy[k] * n60).abs(), body, cd, rng);
                         if self.scy[k] > 0.0 {
                             self.scy[k] -= (self.scy[k] * n60).abs();
                         }
                     }
-                    if self.wall_collision(
-                        t,
-                        k,
-                        &mut z,
-                        body,
-                        cd,
-                        rng,
-                        b3,
-                        true,
-                        step.revised().then_some(WallMotion {
-                            previous: &rigid_points[2],
-                            incoming: &incoming_velocity[1],
-                        }),
-                    ) {
+                    if self.wall_collision(t, k, &mut z, body, cd, rng, b3, true) {
                         handled[k] = true;
                         wall_hit = true;
                         wall_contact |= !t.notwall;
                     }
-                    if self.wall_collision(
-                        t,
-                        k,
-                        &mut x,
-                        body,
-                        cd,
-                        rng,
-                        b3,
-                        false,
-                        step.revised().then_some(WallMotion {
-                            previous: &rigid_points[0],
-                            incoming: &incoming_velocity[0],
-                        }),
-                    ) {
+                    if self.wall_collision(t, k, &mut x, body, cd, rng, b3, false) {
                         handled[k] = true;
                         wall_hit = true;
                         wall_contact |= !t.notwall;
@@ -955,12 +862,10 @@ impl Mad {
                         let mut n93 = t.z as f32
                             + ((y[k] - t.y as f32) * sin(angle) + (z[k] - t.z as f32) * cos(angle));
                         if n93 > t.z as f32 && n93 < (t.z + 200) as f32 {
-                            settle_supported_wheel(&mut self.scy[k], &mut vertical_grip[k]);
-                            self.scy[k] -= (n93 - t.z as f32) / divisor;
+                            self.scy[k] -= step.rate_from_change((n93 - t.z as f32) / divisor);
                             n93 = t.z as f32;
                         }
                         if n93 > (t.z - 30) as f32 {
-                            settle_supported_wheel(&mut self.scy[k], &mut vertical_grip[k]);
                             if t.skid == 2 {
                                 n54 += 1;
                             } else {
@@ -993,12 +898,10 @@ impl Mad {
                         let mut n98 = t.x as f32
                             + ((y[k] - t.y as f32) * sin(angle) + (x[k] - t.x as f32) * cos(angle));
                         if n98 > t.x as f32 && n98 < (t.x + 200) as f32 {
-                            settle_supported_wheel(&mut self.scy[k], &mut vertical_grip[k]);
-                            self.scy[k] -= (n98 - t.x as f32) / divisor;
+                            self.scy[k] -= step.rate_from_change((n98 - t.x as f32) / divisor);
                             n98 = t.x as f32;
                         }
                         if n98 > (t.x - 30) as f32 {
-                            settle_supported_wheel(&mut self.scy[k], &mut vertical_grip[k]);
                             if t.skid == 2 {
                                 n54 += 1;
                             } else {
@@ -1061,36 +964,19 @@ impl Mad {
         // strongest-pair selection without scaling the correction.
         // https://github.com/catb0t/need-for-madness-source/blob/f0874f99c6630085da1d57a51874f68a712a8908/Mad.java#L1274
         // Compression and the one-degree minimum are geometric/contact
-        // heuristics. Keep them unscaled; redesigns belong to explicit rules.
-        if step.revised() {
-            // Both wheel movement and contact projection describe geometry.
-            // A tiny displacement must produce a tiny signed rotation, not
-            // Java's minimum one-degree step or a compression magnitude.
-            let (pitch, roll) = chassis::geometry_alignment(body.xz, rigid_points, [x, y, z]);
-            let (contact_pitch, contact_roll) = chassis::singular_contact_alignment(
-                Orientation {
-                    heading: body.xz,
-                    roll: self.pxy,
-                    pitch: self.pzy,
-                },
-                moved_origin,
-                moved_points,
-                [x, y, z],
-            );
-            self.pzy += pitch + contact_pitch;
-            self.pxy += roll + contact_roll;
+        // heuristics. Only the experimental flag treats their correction as
+        // an authored per-update angular rate; baseline preserves Java.
+        let (pitch, roll) = chassis::source_alignment(body.geometry, self.scy, [x, y, z]);
+        let (pitch, roll) = (step.adjustment(pitch), step.adjustment(roll));
+        if zyinv {
+            self.pzy -= pitch;
         } else {
-            let (pitch, roll) = chassis::source_alignment(body.geometry, self.scy, [x, y, z]);
-            if zyinv {
-                self.pzy -= pitch;
-            } else {
-                self.pzy += pitch;
-            }
-            if n3 == 0 {
-                self.pxy += roll;
-            } else {
-                self.pxy -= roll;
-            }
+            self.pzy += pitch;
+        }
+        if n3 == 0 {
+            self.pxy += roll;
+        } else {
+            self.pxy -= roll;
         }
         if ground_count == 4 {
             let mut n114 = 0;
@@ -1106,16 +992,12 @@ impl Mad {
                 }
                 if *physical < 190.0 && *physical > 170.0 {
                     *physical = 180.0;
-                    if !step.revised() {
-                        *visual = 180.0;
-                    }
+                    *visual = 180.0;
                     n114 += 1;
                 }
                 if *physical > 350.0 || *physical < 10.0 {
                     *physical = 0.0;
-                    if !step.revised() {
-                        *visual = 0.0;
-                    }
+                    *visual = 0.0;
                     n114 += 1;
                 }
             }
@@ -1138,28 +1020,16 @@ impl Mad {
             roll: self.pxy,
             pitch: self.pzy,
         };
-        let position = if step.revised() {
-            chassis::reconstruct_rigid(body.geometry, grat, final_orientation, [x, y, z])
-        } else {
-            chassis::reconstruct(body.geometry, grat, final_orientation, zyinv, &x, &y, &z)
-        };
+        let position =
+            chassis::reconstruct(body.geometry, grat, final_orientation, zyinv, &x, &y, &z);
         body.x = step.source_integer(position[0] + n4 * dt);
         body.y = step.source_integer(position[1] + n6 * dt);
         body.z = step.source_integer(position[2] + n5 * dt);
-        // The rigid fit can put a corner below the already-projected wheel
-        // patch. Restore the unilateral ground constraint on the actual shape,
-        // not just on that temporary patch. This changes position only: a
-        // penetration repair must not manufacture velocity or angular impulse.
-        if step.revised() {
-            let penetration = rigid_wheel_points(body, grat, self.pxy, self.pzy)
-                .into_iter()
-                .map(|[x, y, z]| y - surface_height(surfaces, x, z))
-                .fold(0.0_f32, f32::max);
-            body.y -= penetration.max(0.0);
-        }
-        if !step.revised() && (self.speed.abs() > 10.0 || !self.mtouch) {
+        if self.speed.abs() > 10.0 || !self.mtouch {
             for (physical, visual) in [(self.pxy, &mut body.xy), (self.pzy, &mut body.zy)] {
-                if (physical - *visual).abs() >= 4.0 {
+                if step.experimental() && !step.is_source_step() {
+                    *visual = chassis::follow_orientation(*visual, physical, dt);
+                } else if (physical - *visual).abs() >= 4.0 {
                     let correction =
                         (2.0 + (physical - *visual).abs() / 2.0) * (physical - *visual).signum();
                     *visual += correction as i32 as f32;
@@ -1186,20 +1056,12 @@ impl Mad {
                 self.tilt = 0.0;
             }
             // Bank is a pose offset, not an angular velocity.
-            if !step.revised() {
-                body.xy += self.tilt as i32 as f32;
-            }
+            body.xy += step.adjustment(self.tilt as i32 as f32);
             if self.gtouch {
                 body.y -= (self.tilt / 1.5) as i32 as f32;
             }
         } else if self.tilt != 0.0 {
             self.tilt = 0.0;
-        }
-        if step.revised() {
-            // Contact settles the physical chassis, not the lagging body pose.
-            // Bank is part of the target pose, so it cannot accumulate each tick.
-            body.xy = chassis::follow_orientation(body.xy, self.pxy + self.tilt as i32 as f32, dt);
-            body.zy = chassis::follow_orientation(body.zy, self.pzy, dt);
         }
         if self.wtouch && (n22 == 1 || n22 == 2) {
             let (scale, offset) = if n22 == 2 { (6.0, 3.0) } else { (4.0, 2.0) };
@@ -1211,8 +1073,8 @@ impl Mad {
                 rng.random() * scale * self.speed / cd.swits[2] as f32
                     - offset * self.speed / cd.swits[2] as f32,
             ) * (f64::from(cd.bounce) - 0.3)) as f32;
-            body.zy += rock_z as i32 as f32;
-            body.xy += rock_x as i32 as f32;
+            body.zy += step.noise(rock_z as i32 as f32);
+            body.xy += step.noise(rock_x as i32 as f32);
         }
         if self.hitmag >= cd.maxmag && !self.dest {
             let destruction_time = step.add_destruction_time(dt);
@@ -1243,43 +1105,6 @@ fn approach(value: &mut f32, target: f32, step: f32) {
     }
 }
 
-/// Apply a prepared vertical traction correction only once contact exists.
-/// Unsupported wheels retain gravity; no extra persistent contact state is needed.
-fn settle_supported_wheel(velocity: &mut f32, grip: &mut Option<f32>) {
-    if let Some(delta) = grip.take() {
-        *velocity += delta;
-    }
-}
-
-/// Java acquires its five-unit skin regardless of velocity. Revised contact
-/// releases separating wheels: a shorter step must not pin a real rebound
-/// merely because its upward displacement still lies inside that geometric skin.
-fn touches_horizontal_surface(
-    position: f32,
-    surface: f32,
-    velocity: f32,
-    source_skin: bool,
-) -> bool {
-    let contact_edge = surface - 5.0;
-    position > surface || (position > contact_edge && (source_skin || velocity >= 0.0))
-}
-
-fn rigid_wheel_points(body: &Body, grat: i32, roll: f32, pitch: f32) -> [[f32; 3]; 4] {
-    std::array::from_fn(|wheel| {
-        let local_x = body.geometry.keyx[wheel] as f32;
-        let local_z = body.geometry.keyz[wheel] as f32;
-        let rolled_x = local_x * cos(roll) - grat as f32 * sin(roll);
-        let rolled_y = local_x * sin(roll) + grat as f32 * cos(roll);
-        let pitched_y = rolled_y * cos(pitch) - local_z * sin(pitch);
-        let pitched_z = rolled_y * sin(pitch) + local_z * cos(pitch);
-        [
-            body.x + rolled_x * cos(body.xz) - pitched_z * sin(body.xz),
-            body.y + pitched_y,
-            body.z + rolled_x * sin(body.xz) + pitched_z * cos(body.xz),
-        ]
-    })
-}
-
 // Preserve the shared-stream draw made by ContO.dust without storing particles in physics.
 fn consume_dust(rng: &mut PhysicsRandom, wheel: usize, x: f32, z: f32, tilt: f32, capsized: bool) {
     let blocked = (tilt as i32 > 5 && (wheel == 0 || wheel == 2))
@@ -1293,18 +1118,10 @@ fn consume_dust(rng: &mut PhysicsRandom, wheel: usize, x: f32, z: f32, tilt: f32
     }
 }
 
-#[derive(Clone, Copy)]
-struct WallMotion<'a> {
-    previous: &'a [f32; 4],
-    /// Wheel velocity before horizontal grip applies drive/steering forces.
-    incoming: &'a [f32; 4],
-}
-
 impl Mad {
     #[allow(clippy::too_many_arguments)]
     // Four cardinal branches extracted without changing their projection order.
-    // Restitution and projection are independent of timestep. None preserves
-    // source eligibility; pre-grip motion enables revised constraints/impacts.
+    // Restitution and projection are independent of timestep. Source eligibility and ordered projection remain unchanged.
     // https://github.com/catb0t/need-for-madness-source/blob/f0874f99c6630085da1d57a51874f68a712a8908/Mad.java#L988
     fn wall_collision(
         &mut self,
@@ -1316,7 +1133,6 @@ impl Mad {
         rng: &mut PhysicsRandom,
         grounded: bool,
         z_axis: bool,
-        motion: Option<WallMotion<'_>>,
     ) -> bool {
         let (angle, center, radius, speed) = if z_axis {
             (t.zy, t.z, t.radz, self.scz[k])
@@ -1334,19 +1150,7 @@ impl Mad {
             positions[k] > boundary
         };
         let inward = if sign < 0 { speed < 0.0 } else { speed > 0.0 };
-        let eligible = if let Some(motion) = motion {
-            // Authored wall trackers are one-sided. A separating wheel that
-            // started outside still needs a positional constraint; a wheel
-            // arriving from the open back must not be snapped to the front.
-            inward
-                || if sign < 0 {
-                    motion.previous[k] >= boundary
-                } else {
-                    motion.previous[k] <= boundary
-                }
-        } else {
-            inward || radius == 287
-        };
+        let eligible = inward || radius == 287;
         if !penetrated || !eligible {
             return false;
         }
@@ -1362,24 +1166,6 @@ impl Mad {
             }
         }
         positions[k] = boundary;
-        // A separating wheel can still penetrate because all wheel points
-        // move horizontally with the mean wheel velocity (Mad.drive L680).
-        // Nonpenetration is a positional constraint, independent of whether
-        // the contacted wheel needs a new impact impulse.
-        if let Some(motion) = motion {
-            if !inward {
-                return true;
-            }
-            if motion.incoming[k] * sign as f32 <= 0.0 {
-                // Drive force into a stopped contact is not a new impact.
-                if z_axis {
-                    self.scz[k] = 0.0;
-                } else {
-                    self.scx[k] = 0.0;
-                }
-                return true;
-            }
-        }
         let mut n66 = ((cos(self.pxy).abs() + cos(self.pzy).abs()) / 4.0).min(0.3);
         if grounded {
             n66 = 0.0;

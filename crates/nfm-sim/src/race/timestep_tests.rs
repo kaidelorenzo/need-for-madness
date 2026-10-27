@@ -225,58 +225,6 @@ fn higher_rate_resolves_ground_contact_on_configured_ticks() {
 }
 
 #[test]
-fn bump_road_surface_impulses_are_not_missed_at_arbitrary_rates() {
-    let bump_track = || Track {
-        trackers: vec![Tracker {
-            x: 0,
-            y: 250,
-            z: 0,
-            radx: 840,
-            rady: 0,
-            radz: 1_960,
-            xy: 0,
-            zy: 0,
-            skid: 3,
-            damage: 1,
-            notwall: false,
-        }],
-        ..Track::default()
-    };
-    for hz in [30, 59, 120, 144, 240] {
-        // The center tracker from bumproad.rad. Its zero vertical radius is
-        // intentional: Java reads skid(3) by X/Z region and uses randomized
-        // wheel impulses over the global ground rather than polygon collision.
-        let track = bump_track();
-        let definition = RaceDefinition::new(track, vec![CarDefinition::tornado()], 0)
-            .unwrap()
-            .with_tick_hz(hz)
-            .unwrap();
-        let mut sim = Simulation::from_definition(&definition);
-        let mut strongest_lift = 0.0_f32;
-        let mut minimum_y = f32::MAX;
-        for _ in 0..hz {
-            sim.step([input(Input::UP)]);
-            minimum_y = minimum_y.min(sim.snapshot().cars[0].body.y);
-            strongest_lift = strongest_lift.min(
-                sim.snapshot().cars[0]
-                    .physics
-                    .scy
-                    .into_iter()
-                    .fold(0.0_f32, f32::min),
-            );
-        }
-        assert!(
-            (-40.0..-1.0).contains(&strongest_lift),
-            "{hz} Hz missed the bump-road surface impulses: {strongest_lift}"
-        );
-        assert!(
-            minimum_y < 206.0,
-            "{hz} Hz rough-surface kick did not lift the chassis: {minimum_y}"
-        );
-    }
-}
-
-#[test]
 fn rough_road_motion_and_random_stream_replay_at_every_rate() {
     for hz in [20, 30, 59, 60, 120, 144, 240] {
         for skid in [3, 4] {
@@ -384,47 +332,6 @@ fn report_rough_road_rate_ensemble() {
                 speed_sum / 40.0
             );
         }
-    }
-}
-
-#[test]
-fn derived_drive_surface_supports_every_wheel_at_arbitrary_rates() {
-    let surfaces = vec![
-        crate::stage::DriveSurface {
-            vertices: [
-                [-1_000, 180, -1_000],
-                [1_000, 180, -1_000],
-                [1_000, 180, 1_000],
-            ],
-        },
-        crate::stage::DriveSurface {
-            vertices: [
-                [-1_000, 180, -1_000],
-                [1_000, 180, 1_000],
-                [-1_000, 180, 1_000],
-            ],
-        },
-    ];
-    for hz in [30, 59, 120, 144, 240] {
-        let track = Track {
-            trackers: Vec::new(),
-            surfaces: surfaces.clone(),
-            ..Track::default()
-        };
-        let definition = RaceDefinition::new(track, vec![CarDefinition::tornado()], 0)
-            .unwrap()
-            .with_physics(crate::legacy_physics::PhysicsMode::Revised)
-            .with_tick_hz(hz)
-            .unwrap();
-        let mut sim = Simulation::from_definition(&definition);
-        for _ in 0..hz / 2 {
-            sim.step([Input::NEUTRAL]);
-        }
-        assert!(
-            sim.snapshot().cars[0].body.y <= 137.0,
-            "{hz} Hz wheels fell through the derived surface: {}",
-            sim.snapshot().cars[0].body.y
-        );
     }
 }
 

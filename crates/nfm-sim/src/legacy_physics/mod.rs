@@ -8,8 +8,8 @@ mod movement;
 mod random;
 mod stunts;
 mod trig;
-pub use adaptation::{Integration, PhysicsMode};
-pub(crate) use adaptation::{MotionStep, Step};
+pub use adaptation::Integration;
+pub(crate) use adaptation::{ExperimentalScaling, MotionStep, Step};
 pub(crate) use collision::collide;
 pub use movement::{Body, CarSpec, Geometry, Mad as VehicleDynamics, TORNADO, Tracker};
 pub use random::PhysicsRandom;
@@ -23,11 +23,10 @@ pub(crate) fn advance_motion(
     input: crate::input::Input,
     spec: CarSpec,
     trackers: &[Tracker],
-    surfaces: &[crate::stage::DriveSurface],
     random: &mut PhysicsRandom,
     step: &mut MotionStep<'_>,
 ) {
-    let contact = dynamics.advance_motion(input, body, spec, trackers, surfaces, random, step);
+    let contact = dynamics.advance_motion(input, body, spec, trackers, random, step);
     step.record_wall_contact(contact);
 }
 
@@ -45,9 +44,6 @@ pub(crate) fn finish_stunts(
         step.scale,
         integration,
     );
-    if step.mode == PhysicsMode::Revised {
-        dynamics.recover_from_partial_support(body, spec, step.scale, integration);
-    }
 }
 
 /// Physical reset from Java's repair path; race limits and entry latches belong to rules.
@@ -98,3 +94,6 @@ impl Body {
         }
     }
 }
+
+#[cfg(test)]
+mod experimental_tests;

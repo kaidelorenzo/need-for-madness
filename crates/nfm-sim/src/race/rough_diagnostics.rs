@@ -82,7 +82,6 @@ fn report_rough_road_mechanisms() {
                             Input::from_bits(Input::UP).unwrap(),
                             TORNADO,
                             &[tracker(skid)],
-                            &[],
                             &mut rng,
                             &mut MotionStep::new(Step::at(hz), &mut integration),
                         );
@@ -133,7 +132,6 @@ fn report_single_rough_kick() {
                     Input::from_bits(Input::UP).unwrap(),
                     TORNADO,
                     &[tracker(0)],
-                    &[],
                     &mut rng,
                     &mut MotionStep::new(
                         Step {

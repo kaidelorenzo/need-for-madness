@@ -89,41 +89,6 @@ fn neutral_rear_first_landing_does_not_balance_on_one_axle() {
 }
 
 #[test]
-fn vertical_grip_does_not_cancel_gravity_above_the_ground() {
-    use crate::legacy_physics::{cos, sin};
-    for hz in [20, 21, 120, 240] {
-        let definition = definition().with_tick_hz(hz).unwrap();
-        let mut simulation = Simulation::from_definition(&definition);
-        let entity = simulation.entities[0];
-        {
-            let mut body = simulation.world.get_mut::<VehicleBody>(entity).unwrap();
-            body.zy = -25.0;
-            body.y = 250.0 - body.geometry.grat as f32 * cos(body.zy)
-                + body.geometry.keyz[0] as f32 * sin(body.zy);
-        }
-        {
-            let mut physics = simulation.world.get_mut::<VehiclePhysics>(entity).unwrap();
-            physics.pzy = -25.0;
-            // Reproduce the source latch after prolonged partial support.
-            physics.mtouch = true;
-            physics.wtouch = true;
-        }
-        let before = flat_ground_wheel_heights(&simulation.snapshot().cars[0]);
-        assert!((250.0 - before[0]).abs() < 0.001 && before[2] < 200.0);
-        simulation.step([Input::NEUTRAL]);
-        let state = simulation.snapshot();
-        let car = &state.cars[0];
-        let after = flat_ground_wheel_heights(car);
-        assert!(car.physics.wtouch);
-        assert!(car.physics.scy[2] > 0.0 && car.physics.scy[3] > 0.0);
-        assert!(
-            after[2] > before[2] && after[3] > before[3],
-            "{hz} Hz: suspended axle did not descend"
-        );
-    }
-}
-
-#[test]
 fn oblique_landings_bring_unsupported_wheels_down_across_tick_rates() {
     for (roll, pitch) in [
         (0.0, 20.0),
@@ -177,64 +142,6 @@ fn rear_first_landing_replays_through_ggrs() {
         }
         assert!(replay.state.rollbacks > 0);
         assert!(replay.state.replayed_frames > 0);
-    }
-}
-
-#[test]
-fn supported_rough_road_grip_keeps_the_source_kick_order() {
-    use crate::legacy_physics::PhysicsMode;
-    for skid in [3, 4] {
-        let track = Track {
-            trackers: vec![Tracker {
-                x: 0,
-                y: 250,
-                z: 0,
-                radx: 100_000,
-                rady: 0,
-                radz: 100_000,
-                xy: 0,
-                zy: 0,
-                skid,
-                damage: 1,
-                notwall: false,
-            }],
-            ..Track::default()
-        };
-        for hz in [21, 120, 240] {
-            for seed in 0..16 {
-                let definition =
-                    RaceDefinition::new(track.clone(), vec![CarDefinition::tornado()], seed)
-                        .unwrap()
-                        .with_tick_hz(hz)
-                        .unwrap();
-                let mut legacy = Simulation::from_definition(
-                    &definition.clone().with_physics(PhysicsMode::Legacy),
-                );
-                let mut revised =
-                    Simulation::from_definition(&definition.with_physics(PhysicsMode::Revised));
-                for sim in [&mut legacy, &mut revised] {
-                    let entity = sim.entities[0];
-                    let mut body = sim.world.get_mut::<VehicleBody>(entity).unwrap();
-                    body.x = 0.0;
-                    body.z = 0.0;
-                    body.y = 250.0 - body.geometry.grat as f32;
-                    let mut physics = sim.world.get_mut::<VehiclePhysics>(entity).unwrap();
-                    physics.mtouch = true;
-                    physics.wtouch = true;
-                    physics.speed = 200.0;
-                    physics.scz = [200.0; 4];
-                }
-                legacy.step([Input::NEUTRAL]);
-                revised.step([Input::NEUTRAL]);
-                let source = legacy.snapshot();
-                let actual = revised.snapshot();
-                assert_eq!(
-                    source.cars[0].physics.scy, actual.cars[0].physics.scy,
-                    "skid {skid} hz {hz} seed {seed}"
-                );
-                assert_eq!(source.random, actual.random);
-            }
-        }
     }
 }
 

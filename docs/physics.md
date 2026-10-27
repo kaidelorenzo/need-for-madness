@@ -36,8 +36,8 @@ that reference to make a comparison pass.
   `legacy_physics/stunts.rs` retains stunt power and capsized recovery as the
   post-repair phase. The original `bumproad.rad` has zero-height trackers: its
   visible lumps were represented physically only by `skid(3)` wheel impulses in
-  Java. Stage loading derives immutable wheel-support triangles from those
-  same rough-road polygons; revised mode opts into this added collision model.
+  Java. Derived support triangles remain available to AI perception, but are
+  not added as a second vehicle collision model.
 - `legacy_physics/collision.rs` follows `Mad.colide`, including directed dominance/caught state,
   the multiplayer collision envelope and multiplier, and wheel impulse order.
 - `legacy_physics/damage.rs` follows the physical portions of `Mad.regx`, `Mad.regy`, and
@@ -81,101 +81,59 @@ chassis pose, steering, heading, and stunt angles are continuous values, so
 small ticks never alternate between zero- and one-unit updates.
 Authored stage/model data and discrete gameplay counters remain integral.
 
-Operations are classified by purpose rather than uniformly multiplied by tick
-duration. Explicit rates and elapsed clocks scale; collision impulses, contact
-projections, compression heuristics and discrete transitions do not. Gravity
-uses source-ordered Euler integration, without source-frame phase compensation.
-The [current baseline audit](physics-audit.md) lists all retained conversions,
-removed workarounds, selectable rule differences and known failing regressions.
+Operations are classified by purpose. Established rates and elapsed clocks scale
+in the ordinary engine. Java's contact skin, eligibility, projection, compression
+candidates, full-support reset, chassis reconstruction, angle-dependent bounce
+bonus and recovery eligibility remain source-shaped.
 
-`[race] physics = "revised"` is the default. It uses signed wheel-geometry
-alignment, inverse-consistent chassis reconstruction, car-based ground restitution, partial-wheel traction,
-rough-road mesh/support, final rigid-shape ground nonpenetration, contact-conditioned vertical grip, elapsed-time body following, one-sided wall nonpenetration independent
-of impact eligibility, resting wall force constraints, and partial-contact self-righting. `physics = "legacy"` selects the source-shaped comparison rules. Both integrate
-at the configured rate. The mode is shared with peers and included in the content fingerprint. It is independent
-of tick rate. Neither setting guarantees glitch-free high-rate handling.
+The former Revised solver has been removed. Its alternate geometry fit,
+restitution reduction, partial-wheel traction, overlap/velocity separation,
+rigid-shape floor projection and partial-contact self-righting are not retained
+behind another name. Git history through `9040afa` records those experiments.
 
-Revised ground restitution uses the car's base `bounce` coefficient, with the
-source minimum, on both the ground plane and elevated horizontal trackers.
-Legacy retains Java's additional tilt-dependent bounce bonus. This is an
-intentional handling difference at every rate: a car rotating between axle
-impacts should not change the material coefficient halfway through its landing.
-See the [landing follow-up](physics-audit.md#revised-ground-restitution) for
-measurements, regression coverage and the remaining contact/pose mismatch.
+### Experimental scaling
 
-Revised separates horizontal overlap repair from force contact. A wheel that
-was already rebounding upward keeps its outgoing momentum when a small residual
-overlap is projected out; that repair does not apply tyre grip or reacquire
-driving support. Source-ordered rough impulses generated during the current
-update retain their existing handling. After reconstruction, the ground
-constraint is also checked against the actual rigid support points, because
-fitting the temporary wheel patch can otherwise reintroduce penetration. This
-final position repair does not change outgoing velocities or add rotation.
+```toml
+[race]
+tick_hz = 120
+experimental_scaling = true
+```
 
-Full contact settles the physical wheel pose without forcing the lagging body
-orientation flat. Revised follows that target over elapsed authored time,
-including when stationary, and treats steering bank as a target offset rather
-than adding it repeatedly. The shared body pose also participates in source
-collision/damage calculations, so this follower remains deterministic simulation
-state rather than local render smoothing. Legacy retains its original follower
-and full-contact snap. See audit bugs 9 and 10 for the motion regressions.
+The flag defaults to **false**. It is a race setting, included in content
+agreement, dedicated-server defaults and P2P room synchronization. There are no
+`legacy`/`revised` mode aliases or compatibility paths. Every fixed tick still
+executes the whole engine; there is no hidden authored-rate sub-loop.
 
-The source five-unit contact skin, compression/minimum-degree calculation,
-chassis reconstruction, visual relaxation and per-contacted-wheel wall response
-are unscaled in legacy mode. Revised mode corrects wheel orientation and the
-inverse wheel transform geometrically, including a chassis-offset contact fit
-when a vertical axle direction cannot resolve compression; it does not scale those corrections. Rough kicks use the original supported-wheel loop
-and velocity assignments without a cooldown or probability remapping. Higher
-rates can expose bugs in those discrete rules. Future fixes should change the
-rule explicitly in revised mode, not introduce another speculative rate factor.
+Let `dt = (1100 / 53) / tick_hz`. These are the current classifications:
 
-The four wheel points are constructed and discarded every update, as in Java;
-there is no secondary wheel-position integrator. Continuous pose and elapsed
-clock state participate in rollback. Supported tick rates are 20–240 Hz; peers
-must agree on both tick rate and physics mode.
+| Operation | Ordinary engine | Experimental flag |
+| --- | --- | --- |
+| Movement, gravity, acceleration, braking, grip and air-control rates | Multiply by `dt` | Same |
+| Steering buildup/centering and trick rotation rates | Multiply by `dt` | Same |
+| Stunt, power reserve, capsize, destruction and skid clocks | Accumulate elapsed authored time | Same |
+| Repeated 1% speed decay | `0.99^dt`, retaining source arithmetic at `dt=1` | Same |
+| Compression/minimum-degree orientation corrections | Original candidate | Candidate multiplied by `dt` |
+| Body and motion-heading relaxation | Original update | Exponential response over elapsed time; angular slew multiplied by `dt` |
+| Heading-change grip penalty | Original per-update difference | Divide observed difference by `dt` |
+| Slope penetration feedback | Original displacement/divisor | Divide that velocity correction by `dt` |
+| Repeated one-sided rough wheel kicks | Original velocity assignment | Assignment amplitude multiplied by `dt` |
+| Zero-mean rough visual rocking | Original random angle | Amplitude multiplied by `sqrt(dt)` |
+| Repeated bank addition | Original angle addition | Addition multiplied by `dt` |
+| Car-to-car push/lift contributions | Full ordered source response | Contributions multiplied by `dt` |
+| Ground/wall restitution, contact skin, projection, thresholds and state transitions | Original event/geometric rule | Same |
 
-The cadence comes from pinned
-[`GameSparker.run`](https://github.com/catb0t/need-for-madness-source/blob/f0874f99c6630085da1d57a51874f68a712a8908/GameSparker.java#L1703):
-its race controller measures 11 loop iterations and adjusts toward 530 ms, after
-initializing the race delay near 47 ms. The modern engine uses that stable target
-and does not reproduce the old wall-clock feedback loop.
+The right column contains hypotheses, not qualified fixes. In particular,
+compression already depends on integrated movement, rough kicks overwrite
+velocity rather than adding force, and scaling contact contributions can weaken
+new collisions and change damage thresholds. These are deliberately isolated
+for measurement and playtesting rather than treated as correct by construction.
+No restitution coefficient is scaled or reduced to hide excessive rotation.
 
-This is an adaptation of the original discrete solver, not a claim that different
-integration rates produce identical trajectories. Configured-rate tests exercise
-20, 21, 30, 59, 60, 120, 144 and 240 Hz. They check concrete rules and regressions:
-flat-ground support, finite driving/braking, elapsed timers, contact resolution,
-wall damage and escape, landing recovery, and deterministic replay/rollback.
-The exact single-update Java fixtures remain separate.
-
-Stage 26 has a focused Tornado Shark scenario at full speed/power. Independent
-approaches must clear the ramp and land within the scenario's eight-second
-window. A GGRS test replays the approach and jump at 20 and 120 Hz and compares
-full state at each tick within each rate. These are completion and rollback
-checks, not cross-rate trajectory matching.
-
-The optional `just physics-report` restores a real 21-Hz launch into simulations
-at other supported rates and prints flight time, range and one-second pitch.
-Sharing the launch isolates airborne integration; it does not prove equivalent
-ramp takeoff. Previous pitch, range, steering and wall-damage percentage budgets
-are no longer pass/fail targets. Historical measurements remain in the linked
-investigation notes. See [the testing workflow](physics-testing.md).
-
-Per-tick continuity tests detect gross translation jumps, orientation snaps and
-rapid uncommanded flips on actual tracks. The revised stage/car/rate sweep
-passes; legacy ramp inversions remain flagged. A near-source-step regression separately
-checks Java compression alignment on both tracker axes; it does not qualify high-rate contact behavior.
-
-After an intentional rollback-state encoding change, refresh the reviewed stage
-replay checksums with `cargo run -p nfm-content --example update-stage1-state`
-and inspect the fixture diff before committing it.
-
-Higher-rate handling remains experimental. The stage-1 recording predates the
-continuous-pose migration and remains a deterministic replay/content-loading
-fixture, not a completion or Java-parity oracle. Focused Java fixtures establish
-source behavior, while separate headless tests establish race completion.
-Further surface/airborne behavior work is needed before claiming near-identical
-complete-race handling across rates. Java source links remain pinned beside the
-adapted routines.
+At an authored update (`dt=1`) the scaling experiment is an identity. Tests
+check identical physics/body/timer/RNG state through 300 ordered updates and
+verify Java's angle-dependent rebound at several rates with either flag. GGRS
+checks both configurations at 21, 120 and 240 Hz. This establishes reproducibility,
+not identical trajectories or glitch-free handling across rates.
 
 ## Determinism
 
@@ -279,51 +237,13 @@ recorded results are part of this project.
 
 ## Remaining scope
 
-The foundation loads all bundled original cars and stages, custom RAD handling,
-object collisions, checkpoints, repairs, and deterministic race outcomes.
-The application can select these for local or input-only network races.
+The source fixtures qualify specific routines at the authored boundary, not a
+complete race or every high-rate interaction. The restored source-shaped
+contact rules expose known discontinuities, weak separation inside the contact
+skin, difficult wall escape and rough-landed recovery cases. Motion tests remain
+active and may fail; the experimental flag is not a guarantee that they pass.
 
-Rendering uses Bevy meshes with original body/object geometry and wheel sizes.
-Modern generated wheel assemblies retain the RAD rim color, size, and depth;
-they intentionally do not reproduce the original painter's wheel polygons.
-Cars and stage objects use separate modern opaque, transparent glass, and
-emissive light surfaces. Authoritative damage geometry is paired with
-presentation-only progressive paint wear, while snapshot-driven sparks, dust,
-repair pulses, fire, and smoke are disposable render entities. Stage-authored
-fog and cloud parameters drive modern distance fog and procedural clouds.
-Original color, texture, and seeded mountain algorithms supply palettes and
-silhouettes to modern Bevy terrain and horizon meshes without reviving the Java
-painter. Repair stations add elapsed-time emissive rings and deterministic
-visual lightning around the original models; authoritative repair entry and
-limits remain in race rules.
-Original soundtrack and sound effect samples are played separately through Bevy
-audio with a new presentation controller. Procedural piles retain original
-seeded geometry and collisions with simplified presentation colors. The new
-deterministic AI takes behavioral inspiration from Java without porting its
-controller.
-Modular policies now cover repair seeking, combat pursuit, and planned stunts;
-[AI design](ai.md) describes their current heuristics and limits.
-
-Loading the complete asset corpus and passing focused Java fixtures does not
-establish exhaustive original-game replay equivalence. Broad stunt combinations,
-all original race scenarios, mixed-architecture multiplayer qualification, and
-Internet NAT traversal remain outside that claim.
-
-## Angled ground-contact regressions
-
-The audit restored Java's airborne alignment and integer compression candidates,
-restored ordinary ground's contact skin and confined added partial support to the
-rough-road mesh. Six single-axis/upright/inverted drops near source cadence stay
-within 0.1 upward-velocity units and 5 cm of the Java-reference step. All eight
-source-path drop traces separately match the newly executed Java fixtures.
-
-Combined-angle handling remains unqualified. The 40-degree roll / 20-degree
-pitch configured drop near source cadence rises about 110 cm after first contact
-versus 151 cm in Java. The test explicitly records this remaining discrepancy;
-it does not classify it as parity. Ramp takeoff, rough-road adaptations and wall
-response also remain under review. See the [audit](physics-audit.md) for evidence
-and the complete list of retained differences.
-
-The stage-1 input recording is unchanged; reviewed Rust source-path state hashes
-are regenerated after restoring integer arithmetic and reference bookkeeping.
-Those hashes establish replay repeatability, not independent Java race parity.
+Cross-platform state-hash qualification and gameplay tuning require running the
+suite and playtesting on target machines. Use [the testing workflow](physics-testing.md)
+and [current classification audit](physics-audit.md) rather than historical Revised
+results when assessing the current code.

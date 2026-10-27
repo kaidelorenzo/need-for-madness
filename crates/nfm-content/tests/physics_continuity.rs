@@ -3,7 +3,7 @@
 mod motion;
 use motion::MotionTrace;
 use nfm_content::RaceOptions;
-use nfm_sim::{input::Input, legacy_physics::PhysicsMode, race::Simulation, roster::PlayerCount};
+use nfm_sim::{input::Input, race::Simulation, roster::PlayerCount};
 
 #[test]
 fn authored_tracks_have_no_abrupt_motion_under_throttle() {
@@ -11,12 +11,12 @@ fn authored_tracks_have_no_abrupt_motion_under_throttle() {
     for stage in [1, 2, 26] {
         for hz in [20, 21, 60, 120, 240] {
             for model in ["2000tornados", "nimi"] {
-                for physics in [PhysicsMode::Legacy, PhysicsMode::Revised] {
+                for experimental_scaling in [false, true] {
                     let definition = RaceOptions {
                         stage: stage.to_string(),
                         cars: vec![model.into()],
                         tick_hz: hz,
-                        physics,
+                        experimental_scaling,
                         seed: 0,
                         ..Default::default()
                     }
@@ -35,7 +35,7 @@ fn authored_tracks_have_no_abrupt_motion_under_throttle() {
                         if let Err(problem) = trace.observe(&snapshot, &snapshot.cars[0], throttle)
                         {
                             failures.push(format!(
-                                "stage {stage}, car {model}, seed=0, {physics:?}: {problem}"
+                                "stage {stage}, car {model}, seed=0, {experimental_scaling:?}: {problem}"
                             ));
                             break;
                         }
@@ -63,7 +63,7 @@ fn stage_one_first_ramp_entry_with_grid(hz: u32, grid: Vec<nfm_sim::stage::GridP
         cars: vec!["2000tornados".into()],
         tick_hz: hz,
         grid,
-        physics: PhysicsMode::Revised,
+        experimental_scaling: true,
         seed: 0,
         ..Default::default()
     }
@@ -123,7 +123,7 @@ fn contact_projection_does_not_flip_nimi_against_the_stage_one_boundary() {
     let definition = RaceOptions {
         tick_hz: 20,
         cars: vec!["nimi".into()],
-        physics: PhysicsMode::Revised,
+        experimental_scaling: true,
         seed: 0,
         ..Default::default()
     }
@@ -157,7 +157,7 @@ fn nimi_does_not_teleport_at_the_stage_one_wall_at_60_hz() {
         stage: "1".into(),
         cars: vec!["nimi".into()],
         tick_hz: 60,
-        physics: PhysicsMode::Revised,
+        experimental_scaling: true,
         seed: 0,
         ..Default::default()
     }
@@ -185,7 +185,7 @@ fn trace_nimi_stage_one_wall() {
         stage: "1".into(),
         cars: vec!["nimi".into()],
         tick_hz: 60,
-        physics: PhysicsMode::Revised,
+        experimental_scaling: true,
         seed: 0,
         ..Default::default()
     }
@@ -227,7 +227,7 @@ fn trace_nimi_stage_one_wall() {
 }
 
 #[test]
-fn revised_stage_one_ramp_entries_remain_upright_from_oblique_approaches() {
+fn experimental_stage_one_ramp_entries_remain_upright_from_oblique_approaches() {
     for hz in [21, 120, 240] {
         for x in [-150, 150] {
             for yaw in [-2, 2] {

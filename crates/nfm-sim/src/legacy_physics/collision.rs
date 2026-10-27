@@ -27,8 +27,9 @@ pub fn collide(
     ids: [usize; 2],
     specs: [CarSpec; 2],
     rng: &mut PhysicsRandom,
+    impulse_scale: f32,
 ) -> bool {
-    collide_inner(a, body, b, other, ids, specs, rng)
+    collide_inner(a, body, b, other, ids, specs, rng, impulse_scale)
 }
 
 #[allow(clippy::too_many_arguments, clippy::too_many_lines)]
@@ -40,6 +41,7 @@ fn collide_inner(
     ids: [usize; 2],
     specs: [CarSpec; 2],
     rng: &mut PhysicsRandom,
+    impulse_scale: f32,
 ) -> bool {
     let mut contact = false;
     let [self_id, other_id] = ids;
@@ -80,28 +82,40 @@ fn collide_inner(
             if (distance(ax[j], bx[k], ay[j], by[k], az[j], bz[k]) as f32) < radius {
                 contact = true;
                 if (a.scx[j] * cd.moment).abs() > (b.scx[k] * target_spec.moment).abs() {
-                    let n6 = (b.scx[k] * cd.revpush as f32).clamp(-300.0, 300.0);
-                    let n7 = (a.scx[j] * cd.push as f32).clamp(-300.0, 300.0);
+                    let n6 = (b.scx[k] * cd.revpush as f32).clamp(-300.0, 300.0) * impulse_scale;
+                    let n7 = (a.scx[j] * cd.push as f32).clamp(-300.0, 300.0) * impulse_scale;
                     b.scx[k] += n7;
                     a.scx[j] -= n6;
-                    a.scy[j] -= cd.revlift as f32;
+                    a.scy[j] -= cd.revlift as f32 * impulse_scale;
                     b.reg_horizontal(k, n7 * cd.moment * 1.27, other, target_spec, rng, false);
                     a.reg_horizontal(j, -n6 * cd.moment * 1.27, body, cd, rng, false);
-                    b.regy(k, (cd.revlift * 7) as f32, other, target_spec, rng);
+                    b.regy(
+                        k,
+                        (cd.revlift * 7) as f32 * impulse_scale,
+                        other,
+                        target_spec,
+                        rng,
+                    );
                     let _spark = rng.random() > rng.random();
                 }
                 if (a.scz[j] * cd.moment).abs() > (b.scz[k] * target_spec.moment).abs() {
-                    let n12 = (b.scz[k] * cd.revpush as f32).clamp(-300.0, 300.0);
-                    let n13 = (a.scz[j] * cd.push as f32).clamp(-300.0, 300.0);
+                    let n12 = (b.scz[k] * cd.revpush as f32).clamp(-300.0, 300.0) * impulse_scale;
+                    let n13 = (a.scz[j] * cd.push as f32).clamp(-300.0, 300.0) * impulse_scale;
                     b.scz[k] += n13;
                     a.scz[j] -= n12;
-                    a.scy[j] -= cd.revlift as f32;
+                    a.scy[j] -= cd.revlift as f32 * impulse_scale;
                     b.reg_horizontal(k, n13 * cd.moment * 1.27, other, target_spec, rng, true);
                     a.reg_horizontal(j, -n12 * cd.moment * 1.27, body, cd, rng, true);
-                    b.regy(k, (cd.revlift * 7) as f32, other, target_spec, rng);
+                    b.regy(
+                        k,
+                        (cd.revlift * 7) as f32 * impulse_scale,
+                        other,
+                        target_spec,
+                        rng,
+                    );
                     let _spark = rng.random() > rng.random();
                 }
-                b.scy[k] -= cd.lift as f32;
+                b.scy[k] -= cd.lift as f32 * impulse_scale;
             }
         }
     }
@@ -206,6 +220,7 @@ mod tests {
                 [0, 1],
                 [TORNADO; 2],
                 &mut rng,
+                1.0,
             );
             collide(
                 &mut b,
@@ -215,6 +230,7 @@ mod tests {
                 [1, 0],
                 [TORNADO; 2],
                 &mut rng,
+                1.0,
             );
             let f: Vec<_> = line.split(',').collect();
             assert_eq!(
@@ -314,6 +330,7 @@ mod tests {
                     [0, 1],
                     [BUILTIN_SPECS[0], BUILTIN_SPECS[1]],
                     &mut rng,
+                    1.0,
                 );
                 collide(
                     &mut b,
@@ -323,6 +340,7 @@ mod tests {
                     [1, 0],
                     [BUILTIN_SPECS[1], BUILTIN_SPECS[0]],
                     &mut rng,
+                    1.0,
                 );
                 let fields = lines[scenario * 12 + step].split(',').collect::<Vec<_>>();
                 assert_eq!(
@@ -396,6 +414,7 @@ mod tests {
             [0, 1],
             [TORNADO; 2],
             &mut rng,
+            1.0,
         ));
         let velocities = [
             first.scx, first.scy, first.scz, second.scx, second.scy, second.scz,
@@ -409,6 +428,7 @@ mod tests {
             [0, 1],
             [TORNADO; 2],
             &mut rng,
+            1.0,
         ));
         assert_ne!(
             [
@@ -429,6 +449,7 @@ mod tests {
             [1, 0],
             [TORNADO; 2],
             &mut rng,
+            1.0,
         );
 
         assert!(first.dominate[1]);

@@ -51,6 +51,7 @@ fn flat_track() -> Track {
 
 #[derive(Clone, Copy, Debug)]
 struct Landing {
+    experimental_scaling: bool,
     model: &'static str,
     hz: u32,
     pitch: f32,
@@ -81,8 +82,14 @@ impl std::fmt::Display for Landing {
     fn fmt(&self, f: &mut std::fmt::Formatter<'_>) -> std::fmt::Result {
         write!(
             f,
-            "car={} hz={} pitch={} roll={} descent={} forward={} seed=0",
-            self.model, self.hz, self.pitch, self.roll, self.descent, self.forward
+            "car={} hz={} pitch={} roll={} descent={} forward={} seed=0 experimental_scaling={}",
+            self.model,
+            self.hz,
+            self.pitch,
+            self.roll,
+            self.descent,
+            self.forward,
+            self.experimental_scaling
         )
     }
 }
@@ -94,6 +101,7 @@ impl std::fmt::Display for Landing {
 fn run(car: &Arc<CarDefinition>, case: Landing) -> Result<(), (&'static str, String)> {
     let definition = RaceDefinition::new(flat_track(), vec![car.clone()], 0)
         .unwrap()
+        .with_experimental_scaling(case.experimental_scaling)
         .with_tick_hz(case.hz)
         .unwrap();
     let simulation = Simulation::from_definition(&definition);
@@ -179,18 +187,25 @@ fn neutral_landings_have_no_motion_or_penetration_alarms() {
             for (pitch, roll) in poses {
                 for descent in [10.0, 40.0, 100.0] {
                     for forward in [0.0, 180.0] {
-                        let case = Landing {
-                            model,
-                            hz,
-                            pitch,
-                            roll,
-                            descent,
-                            forward,
-                        };
-                        cases += 1;
-                        if let Err((kind, detail)) = run(&car, case) {
-                            let entry = alarms.entry(kind).or_insert((0, case.to_string(), detail));
-                            entry.0 += 1;
+                        for experimental_scaling in [false, true] {
+                            let case = Landing {
+                                experimental_scaling,
+                                model,
+                                hz,
+                                pitch,
+                                roll,
+                                descent,
+                                forward,
+                            };
+                            cases += 1;
+                            if let Err((kind, detail)) = run(&car, case) {
+                                let entry = alarms.entry((experimental_scaling, kind)).or_insert((
+                                    0,
+                                    case.to_string(),
+                                    detail,
+                                ));
+                                entry.0 += 1;
+                            }
                         }
                     }
                 }
@@ -206,8 +221,9 @@ fn neutral_landings_have_no_motion_or_penetration_alarms() {
 
 // Saved inputs from the first sweep; no expected Java endpoints are recorded.
 #[test]
-fn side_first_tornado_does_not_reintroduce_ground_overlap_during_rigid_fit() {
+fn side_first_tornado_stays_above_ground_after_contact() {
     let case = Landing {
+        experimental_scaling: false,
         model: "2000tornados",
         hz: 20,
         pitch: 0.0,
@@ -221,6 +237,7 @@ fn side_first_tornado_does_not_reintroduce_ground_overlap_during_rigid_fit() {
 #[test]
 fn timed_nimi_self_righting_is_not_labeled_a_contact_snap() {
     let case = Landing {
+        experimental_scaling: false,
         model: "nimi",
         hz: 240,
         pitch: 0.0,

@@ -127,7 +127,6 @@ fn wall_impulse_deformation_projection_and_rng_match_java_at_every_rate() {
                 &mut random,
                 grounded,
                 z_axis,
-                None, // Java fixture: unchanged legacy response.
             ));
             let floats = positions
                 .into_iter()
@@ -211,7 +210,6 @@ fn wall_impulses_are_not_reclassified_using_the_source_of_incoming_velocity() {
                 &mut PhysicsRandom::default(),
                 true,
                 true,
-                None,
             );
             assert!(dynamics.scz[0] < 0.0);
             assert_eq!(dynamics.skid, 2);

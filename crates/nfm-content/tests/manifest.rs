@@ -25,7 +25,7 @@ fn portable_settings_preserve_all_race_choices_and_content_hash() {
             ..Profile::default()
         }],
         tick_hz: 120,
-        physics: nfm_sim::legacy_physics::PhysicsMode::Revised,
+        experimental_scaling: true,
         seed: u64::MAX,
         laps: Some(3),
         repair_limit: RepairLimit::Limited(2),
@@ -86,7 +86,8 @@ fn invalid_remote_settings_are_rejected_before_content_io() {
         "cars = ['king', 'king', 'king']",
         "bots = 255",
         "tick_hz = 0",
-        "physics = 'unknown'",
+        "physics = 'revised'",
+        "experimental_scaling = 'yes'",
         "laps = 0",
         "bots = 0\nai = [{}]",
         "paint = [{}, {}, {}]",
@@ -337,14 +338,13 @@ fn assert_invalid_music_bundles_are_rejected(text: &str, humans: PlayerCount) {
 }
 
 #[test]
-fn physics_rules_default_to_revised_and_change_content_agreement() {
-    use nfm_sim::legacy_physics::PhysicsMode;
+fn experimental_scaling_is_opt_in_and_changes_content_agreement() {
     let humans = PlayerCount::new(1).unwrap();
     let mut options = RaceOptions::default();
-    assert_eq!(options.physics, PhysicsMode::Revised);
-    let revised = options.load(humans).unwrap();
-    options.physics = PhysicsMode::Legacy;
-    let legacy = options.load(humans).unwrap();
-    assert_ne!(legacy.fingerprint(), revised.fingerprint());
-    assert_eq!(revised.physics(), PhysicsMode::Revised);
+    assert!(!options.experimental_scaling);
+    let baseline = options.load(humans).unwrap();
+    options.experimental_scaling = true;
+    let experimental = options.load(humans).unwrap();
+    assert_ne!(baseline.fingerprint(), experimental.fingerprint());
+    assert!(experimental.experimental_scaling());
 }

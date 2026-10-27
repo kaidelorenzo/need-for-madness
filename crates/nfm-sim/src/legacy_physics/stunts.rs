@@ -133,31 +133,8 @@ impl Mad {
             }
         }
     }
-    /// The driving full-support latch is not required for an overturned car
-    /// resting on uneven ground. Count real partial contact as supported time.
-    pub(super) fn recover_from_partial_support(
-        &mut self,
-        body: &mut Body,
-        cd: CarSpec,
-        dt: f32,
-        integration: &mut crate::legacy_physics::Integration,
-    ) {
-        if self.mtouch || self.dest {
-            return; // The full-support branch already ran this tick.
-        }
-        if !self.capsized {
-            self.capcnt = 0;
-            integration.capsized_time = 0.0;
-        } else if self.wtouch {
-            if self.trcnt != 0 {
-                self.reset_stunt(integration);
-            }
-            self.self_right(body, cd, dt, integration);
-        }
-    }
-
     // Mad.drive L1794. Preserve the original low-speed condition, supported
-    // delay and half-roll; revised mode also allows partial support to count.
+    // delay and half-roll.
     fn self_right(
         &mut self,
         body: &mut Body,
@@ -308,42 +285,6 @@ mod tests {
 mod recovery_tests {
     use super::*;
     use crate::legacy_physics::{Integration, TORNADO};
-    #[test]
-    fn revised_recovery_counts_contact_once_and_pauses_in_flight() {
-        use crate::legacy_physics::{PhysicsMode, Step, finish_stunts};
-        for hz in [21, 120, 240] {
-            let mut body = crate::race::Simulation::default().snapshot().cars[0]
-                .body
-                .clone();
-            body.xy = 180.0;
-            let mut physics = Mad {
-                capsized: true,
-                wtouch: true,
-                pxy: 180.0,
-                ..Mad::default()
-            };
-            let mut integration = crate::legacy_physics::Integration::default();
-            let step = Step::at(hz).in_mode(PhysicsMode::Revised);
-            finish_stunts(&mut physics, &mut body, TORNADO, step, &mut integration);
-            assert!((integration.capsized_time - step.scale).abs() < 0.00001);
-            physics.wtouch = false;
-            for _ in 0..hz * 2 {
-                finish_stunts(&mut physics, &mut body, TORNADO, step, &mut integration);
-                assert_eq!(integration.capsized_time, step.scale);
-                assert_eq!(body.xy, 180.0, "self-righted while airborne");
-            }
-            physics.wtouch = true;
-            let mut contact_time = step.scale;
-            while contact_time + step.scale < 30.0 {
-                finish_stunts(&mut physics, &mut body, TORNADO, step, &mut integration);
-                contact_time += step.scale;
-                assert_eq!(body.xy, 180.0, "recovery occurred before supported delay");
-            }
-            finish_stunts(&mut physics, &mut body, TORNADO, step, &mut integration);
-            assert_eq!(body.xy, 360.0);
-            assert_eq!(integration.capsized_time, 0.0);
-        }
-    }
 
     #[test]
     fn upright_contact_clears_fractional_self_righting_time() {
