@@ -597,7 +597,6 @@ impl Mad {
         rot(&mut x, &mut y, body.x, body.y, self.pxy);
         rot(&mut y, &mut z, body.y, body.z, self.pzy);
         rot(&mut x, &mut z, body.x, body.z, body.xz);
-        let alignment_start = [x, y, z];
         let n15 = mean(self.scx) as i32;
         let n16 = mean(self.scz) as i32;
         for k in 0..4 {
@@ -620,7 +619,6 @@ impl Mad {
             x[k] += mean(self.scx) * dt;
             z[k] += mean(self.scz) * dt;
         }
-        let alignment_free = [x, y, z];
         let mut n22 = 1;
         for t in trackers {
             if t.zy.abs() != 90
@@ -803,14 +801,10 @@ impl Mad {
             self.skid = 2;
         }
         let mut ground_count = 0;
-        let mut horizontal_support = [250.0_f32; 4];
         for k in 0..4 {
             let ground = 250.0;
-            // Trial: interpret Java's five-unit speculative reach as an
-            // authored update allowance. Keep its equivalent velocity threshold as
-            // the tick shrinks, rather than growing the number of updates a
-            // genuine rebound spends inside that reach.
-            if y[k] > ground - step.adjustment(5.0) {
+            // Geometric source contact reach, independent of the tick duration.
+            if y[k] > ground - 5.0 {
                 ground_count += 1;
                 self.wtouch = true;
                 self.gtouch = true;
@@ -850,11 +844,7 @@ impl Mad {
                     && y[k] > (t.y - t.rady) as f32
                     && y[k] < (t.y + t.rady) as f32
                 {
-                    if t.xy == 0
-                        && t.zy == 0
-                        && t.y != 250
-                        && y[k] > t.y as f32 - step.adjustment(5.0)
-                    {
+                    if t.xy == 0 && t.zy == 0 && t.y != 250 && y[k] > t.y as f32 - 5.0 {
                         handled[k] = true;
                         n55 += 1;
                         self.wtouch = true;
@@ -872,7 +862,6 @@ impl Mad {
                             );
                         }
                         y[k] = t.y as f32;
-                        horizontal_support[k] = horizontal_support[k].min(y[k]);
                         let n59 = ((sin(self.pxy).abs() + sin(self.pzy).abs()) / 3.0).min(0.4);
                         let n60 = (n59 + cd.bounce).max(1.1);
                         self.regy(k, (self.scy[k] * n60).abs(), body, cd, rng);
@@ -1020,18 +1009,9 @@ impl Mad {
         // ramps, walls, flat ground, and flight. Preserve its narrowing and
         // strongest-pair selection at the source boundary.
         // https://github.com/catb0t/need-for-madness-source/blob/f0874f99c6630085da1d57a51874f68a712a8908/Mad.java#L1274
-        let (pitch, roll) = if step.experimental() {
-            chassis::motion_alignment(
-                body.geometry,
-                self.scy,
-                alignment_start,
-                alignment_free,
-                [x, y, z],
-                dt,
-            )
-        } else {
-            chassis::source_alignment(body.geometry, self.scy, [x, y, z], 1.0)
-        };
+        // Keep the source event response in both modes. Contact grouping must
+        // be understood independently before another angular adaptation.
+        let (pitch, roll) = chassis::source_alignment(body.geometry, self.scy, [x, y, z]);
         if zyinv {
             self.pzy -= pitch;
         } else {
@@ -1092,20 +1072,6 @@ impl Mad {
         body.x = step.source_integer(position[0] + n4 * dt);
         body.y = step.source_integer(position[1] + n6 * dt);
         body.z = step.source_integer(position[2] + n5 * dt);
-        if step.experimental() {
-            let support_offset = if self.capsized {
-                cd.flipy + self.squash
-            } else {
-                body.geometry.grat
-            };
-            body.y = chassis::supported_height(
-                body.geometry,
-                support_offset,
-                final_orientation,
-                body.y,
-                horizontal_support,
-            );
-        }
         if let Some(wall) = &wall_step {
             let support_offset = if self.capsized {
                 cd.flipy + self.squash

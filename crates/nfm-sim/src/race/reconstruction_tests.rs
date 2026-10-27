@@ -138,3 +138,52 @@ fn existing_ground_overlap_does_not_become_an_angular_velocity() {
         }
     }
 }
+
+#[test]
+fn experimental_ground_response_retains_source_contact_and_rotation_rules() {
+    for hz in [20, 21, 60, 120, 240] {
+        for roll in [0.0, 30.0, 60.0, 90.0] {
+            for speed in [0.0, 80.0, 400.0] {
+                // Includes the original five-unit speculative contact reach,
+                // actual overlap, and fast impacts. Origin reconstruction and
+                // visual following are separate from this one-step response.
+                for overlap in [-2.5, 0.0, 10.0] {
+                    let responses: Vec<_> = [false, true]
+                        .into_iter()
+                        .map(|experimental| {
+                            let mut sim = free_fall(hz, experimental, 0.0, roll);
+                            let entity = sim.entities[0];
+                            {
+                                let mut body = sim.world.get_mut::<VehicleBody>(entity).unwrap();
+                                let lowest = body
+                                    .geometry
+                                    .keyx
+                                    .into_iter()
+                                    .map(|x| {
+                                        x as f32 * crate::legacy_physics::sin(roll)
+                                            + body.geometry.grat as f32
+                                                * crate::legacy_physics::cos(roll)
+                                    })
+                                    .fold(f32::NEG_INFINITY, f32::max);
+                                body.y = 250.0 - lowest + overlap;
+                            }
+                            sim.world.get_mut::<VehiclePhysics>(entity).unwrap().scy = [speed; 4];
+                            sim.step([Input::NEUTRAL]);
+                            sim.snapshot().cars[0].physics.clone()
+                        })
+                        .collect();
+                    let source = &responses[0];
+                    let experimental = &responses[1];
+                    assert_eq!(
+                        source.scy.map(f32::to_bits),
+                        experimental.scy.map(f32::to_bits)
+                    );
+                    assert_eq!(source.pxy.to_bits(), experimental.pxy.to_bits());
+                    assert_eq!(source.pzy.to_bits(), experimental.pzy.to_bits());
+                    assert_eq!(source.wtouch, experimental.wtouch);
+                    assert_eq!(source.mtouch, experimental.mtouch);
+                }
+            }
+        }
+    }
+}

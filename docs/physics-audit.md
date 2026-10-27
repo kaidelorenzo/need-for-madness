@@ -2,7 +2,12 @@
 
 The ordinary engine retains Java's source-shaped movement, impact, contact,
 compression/alignment and reconstruction rules. Experimental deviations are
-listed below. The former Revised solver was
+listed below. **The compression-normalization, post-contact support-height and
+scaled ground-margin experiments have been removed.** See the current
+[Java contact-grouping investigation](landing-contact-grouping.md); later
+qualification tables on this page describe their historical revisions.
+
+The former Revised solver was
 removed after playtesting showed that its reduced restitution suppressed too
 much side-landing bounce. Source control through `9040afa` preserves the earlier
 implementation and investigations; those qualification results do not describe
@@ -31,9 +36,8 @@ commands and interpreting failures.
 It defaults off. The flag is included in content agreement, the server's race
 defaults and P2P room settings; peers cannot mix configurations in one race.
 
-- Normalize per-step fractional axle compression to authored time before the
-  nonlinear source response, then integrate its angular change. Scale the fixed
-  nearly-rigid fallback as an angular rate.
+- Compression response and its fixed one-degree fallback now retain the source
+  calculation in both modes. Earlier angular normalization was removed.
 - Reconstruct the model origin by subtracting the complete rotated wheel-anchor
   centroid. This is a general coordinate bug fix, not a time scaling.
 - Extend body/heading relaxation over elapsed time, and scale repeated bank
@@ -370,7 +374,7 @@ slow rough-recovery scenarios remain passing. Fresh Java fixture regeneration
 verification, workspace Clippy and protocol checks pass. The flag stays opt-in.
 
 
-## Authored-motion compression response
+## Authored-motion compression response (removed experiment)
 
 The opt-in compression conversion now measures constrained endpoint motion over
 the authored response interval, rather than exponentiating a short step's axle

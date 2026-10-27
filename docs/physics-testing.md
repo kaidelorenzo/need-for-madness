@@ -214,41 +214,21 @@ A dedicated GGRS scenario exercises those changing control fields and compares
 every replayed snapshot. Broader race regressions do not gate these local fixes.
 
 
-For reconstruction and compression-clock qualification:
+For coordinate reconstruction and the restored ground-response boundary:
 
 ```sh
 cargo test -p nfm-sim reconstruction
-cargo test -p nfm-sim constant_fractional_compression_rate
-cargo test -p nfm-sim experimental_standard_and_table_ramp_entries
-cargo test -p nfm-sim slow_inverted_landings_recover
+cargo test -p nfm-content --test landing_sweep
 ```
 
-These cover an actual unforced translation reproducer, corrected free-fall
-motion, inverse coordinate transforms, the nonlinear rate conversion, 84 ramp
-approaches and 90 rough-contact recovery cases. The saved 240 Hz table-ramp
-regression also runs in the normal simulation suite. They do not require a
-whole race or AI outcome to pass before retaining a justified local fix.
-
-
-For the horizontal landing reconstruction fix:
-
-```sh
-cargo test -p nfm-content --test landing_sweep experimental_
-```
-
-This runs the 5,208-case experimental matrix separately from known baseline
-failures, the saved side-first clearance regression, partial raised-support and
-rebound checks, and exact side-contact snapshot replay. Support-height tolerance
-remains 0.1 cm. For a bounded contact trace:
-
-```sh
-cargo test -p nfm-content --test landing_sweep report_side_first_contact_reconstruction -- --ignored --nocapture
-```
-
-The trace records five updates from first contact for a Tornado Shark drop at
-20, 120 and 240 Hz, including actual origin, physical angles, independently
-observed probe heights and stored wheel velocities. Do not interpret a passing
-horizontal-clearance test as qualification of walls, slopes or presentation.
+The coordinate round trip and unforced free-fall checks remain active. The
+experimental flag now uses the same compression response and five-unit ground
+reach as the ordinary engine; a 180-case first-impact regression checks that
+boundary. Actual-simulation reproducers for angular overresponse and overlap
+sensitivity remain active known failures after removing their speculative fix. The old helper-only normalization tests were removed with that model.
+Landing penetration, rebound and ramp regressions retain their assertions and
+remain active, including failures exposed by the removal. See the
+[current investigation](landing-contact-grouping.md).
 
 
 For the current [cardinal-wall investigation](wall-contact.md):
@@ -267,7 +247,13 @@ baseline failures. The ignored `trace_resting_wall_driver` report prints both
 flag values at 21, 120 and 240 Hz over the same three-second input sequence.
 
 
-## Side-impact rebound investigation
+## Historical side-impact rebound investigations
+
+The compression-normalization and post-contact clearance implementations below
+have been removed. Their numeric tables describe earlier commits, not current
+qualification. See [the current landing-contact investigation](landing-contact-grouping.md)
+for the reproducible Java angle/speed/impact-phase sweep.
+
 
 The Java `Runner` now records all twelve wheel velocities for every `drop:`
 scenario, including the 90-degree side drop. The original fourteen columns are
@@ -322,13 +308,11 @@ other car geometries remain separate qualification work.
 
 ### Compression between contacts: investigation of the previous normalization
 
-`chassis::report_between_contact_rotation_response` isolates a wheel pair
+The removed `chassis::report_between_contact_rotation_response` isolated a wheel pair
 from floor projection, contact timing, restitution, origin reconstruction and
 render following:
 
-```sh
-cargo test -p nfm-sim --all-features report_between_contact_rotation_response -- --ignored --nocapture
-```
+The corresponding source and runnable report are preserved in commit `8ea1d55`.
 
 It uses the actual Tornado anchor layout, fixed physical roll, and wheel vertical
 velocities `[143, -75, 143, -75]`, representative of the first side rebound.

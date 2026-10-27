@@ -114,10 +114,10 @@ Let `dt = (1100 / 53) / tick_hz`. These are the current classifications:
 | Steering buildup/centering and trick rotation rates | Multiply by `dt` | Same |
 | Stunt, power reserve, capsize, destruction and skid clocks | Accumulate elapsed authored time | Same |
 | Repeated 1% speed decay | `0.99^dt`, retaining source arithmetic at `dt=1` | Same |
-| Compression-to-angle response | Original candidate | Express constrained endpoint motion over the authored interval, exclude pre-existing overlap from that rate, evaluate closest pair compression and integrate by `dt` |
+| Compression-to-angle response | Original candidate | Same original candidate; speculative angular normalization removed |
 | Wheel-to-body reconstruction | Original anchor subtraction | Subtract the complete rotated anchor centroid |
-| Horizontal clearance after alignment | Average of projected points can rebuild below the surface | Minimum upward translation keeping rigid support probes above their floor/contacted horizontal surfaces |
-| Nearly-rigid one-degree fallback | One degree per update | One degree multiplied by `dt` |
+| Horizontal clearance after alignment | Average of projected points can rebuild below the surface | Same; experimental post-alignment height correction removed |
+| Nearly-rigid one-degree fallback | One degree per update | Same original event response |
 | Body and motion-heading relaxation | Original update | Exponential response over elapsed time; angular slew multiplied by `dt` |
 | Heading-change grip penalty | Original per-update difference | Divide observed difference by `dt` |
 | Slope penetration feedback | Original displacement/divisor | Divide that velocity correction by `dt` |
@@ -127,7 +127,7 @@ Let `dt = (1100 / 53) / tick_hz`. These are the current classifications:
 | Car-to-car push/lift contributions | Full ordered source response | Contributions multiplied by `dt` |
 | Air-control growth and release bounds | Original pre-update guards | Clamp integrated changes to existing bounds |
 | Down-release eligibility | Java checks Up momentum | Check Down momentum |
-| Speculative flat-ground contact reach | Five source units | Five units multiplied by `dt` |
+| Speculative flat-ground contact reach | Five source units | Same geometric reach |
 | Cardinal wall geometry | Source velocity-gated, radius-287 exception | Front-side geometric entry, rigid patch/pose projection against finite faces |
 | Cardinal wall drive pressure | Source impact response | Constrain drive-only inward velocity without a new impact |
 | Cardinal wall shared translation | Source per-wheel impulse only | Complete shared mean rebound with the same restitution factor, preserving velocity differences |
@@ -142,12 +142,13 @@ for measurement and playtesting rather than treated as correct by construction.
 No restitution coefficient is scaled or reduced to hide excessive rotation.
 
 Pure scaling coefficients are identities at an authored update (`dt=1`). The
-experimental control, reconstruction, clearance and wall fixes deliberately
+experimental control, reconstruction and wall fixes deliberately
 also change that rate: they address source defects. Java boundary fixtures still
 exercise the unchanged baseline. Round-trip geometry and actual free-fall tests
-verify the corrected coordinate transform; constant fractional compression-rate
-checks exercise the nonlinear conversion. Actual ramp and rough-recovery
-scenarios qualify those changes separately from whole-race outcomes. GGRS checks
+verify the corrected coordinate transform. The compression-normalization and
+horizontal-clearance experiments were removed after the Java contact-grouping
+investigation; see [landing contacts](landing-contact-grouping.md). Existing
+ramp, landing and rough-recovery regressions remain and expose unresolved issues. GGRS checks
 both configurations at 21, 120 and 240 Hz. This establishes reproducibility,
 not identical trajectories or glitch-free handling across rates.
 

@@ -135,6 +135,7 @@ fn verify_cases(temp: &Path, root: &Path, write: bool) -> Result<()> {
         ("Runner", Some("wall"), "wall"),
         ("Runner", Some("air"), "air"),
         ("Runner", Some("rear"), "rear_landing"),
+        ("LandingSweepRunner", None, "landing_contact_sweep"),
         ("RandomRunner", None, "random"),
         ("DamageRunner", None, "damage"),
         ("CollisionRunner", None, "collision"),
@@ -231,6 +232,10 @@ fn write_runners(temp: &Path) -> Result<()> {
         ("RulesRunner", include_str!("../oracle/RulesRunner.java")),
         ("Stubs", include_str!("../oracle/Stubs.java")),
         ("Runner", include_str!("../oracle/Runner.java")),
+        (
+            "LandingSweepRunner",
+            include_str!("../oracle/LandingSweepRunner.java"),
+        ),
         ("BranchRunner", include_str!("../oracle/BranchRunner.java")),
         ("StuntRunner", include_str!("../oracle/StuntRunner.java")),
         ("WallRunner", include_str!("../oracle/WallRunner.java")),
