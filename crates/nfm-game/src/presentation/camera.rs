@@ -117,6 +117,7 @@ struct Subject {
     position: Vec3,
     heading: f32,
     initial_heading: f32,
+    moving: bool,
 }
 #[derive(Default)]
 enum ViewState {
@@ -201,7 +202,9 @@ pub(crate) struct RaceCamera {
 impl RaceCamera {
     fn pose(&mut self, subject: Subject, mode: CameraView, look: f32, dt: f32) -> Transform {
         if self.subject == Some(subject.key) {
-            self.yaw = follow_motion_yaw(self.yaw, subject.heading, dt);
+            if subject.moving {
+                self.yaw = follow_motion_yaw(self.yaw, subject.heading, dt);
+            }
             if self.view.mode() != mode {
                 self.view = ViewState::new(mode, &subject);
                 self.look = 0.0;
@@ -264,6 +267,14 @@ pub(super) fn update(
                 alpha,
             ),
             initial_heading: current.world_motion_yaw().to_radians(),
+            // At rest, the source motion heading becomes zero. It no longer
+            // describes a direction for the camera to follow. Ignore residual
+            // motion below roughly one centimetre per second.
+            moving: {
+                let x = current.physics.scx.iter().sum::<f32>() / 4.0;
+                let z = current.physics.scz.iter().sum::<f32>() / 4.0;
+                x.hypot(z) > 0.05
+            },
         };
         if rig.subject != Some(subject.key) {
             *shake = ImpactShake::default();
@@ -312,7 +323,26 @@ mod tests {
             position,
             heading: 0.0,
             initial_heading: 0.0,
+            moving: true,
         }
+    }
+
+    #[test]
+    fn stopping_holds_chase_heading_until_motion_resumes() {
+        let mut camera = RaceCamera::default();
+        let mut moving = subject(Vec3::ZERO);
+        moving.initial_heading = 90_f32.to_radians();
+        moving.heading = moving.initial_heading;
+        camera.pose(moving, CameraView::Chase, 0.0, 0.01);
+        let heading = camera.yaw;
+        for _ in 0..240 {
+            let mut stopped = subject(Vec3::ZERO);
+            stopped.moving = false;
+            camera.pose(stopped, CameraView::Chase, 0.0, 1.0 / 120.0);
+        }
+        assert_eq!(camera.yaw, heading);
+        camera.pose(subject(Vec3::ZERO), CameraView::Chase, 0.0, 0.1);
+        assert!(camera.yaw < heading);
     }
 
     #[test]
