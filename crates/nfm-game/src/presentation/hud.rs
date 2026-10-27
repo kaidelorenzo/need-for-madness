@@ -24,7 +24,8 @@ pub(super) fn spawn(commands: &mut Commands) {
         Visibility::Inherited,
         Node {
             position_type: PositionType::Absolute,
-            top: px(34),
+            // Reserve the top-right rows for FPS and soundtrack information.
+            top: px(80),
             right: px(22),
             ..default()
         },
