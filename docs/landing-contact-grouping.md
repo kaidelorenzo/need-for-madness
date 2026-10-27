@@ -72,6 +72,10 @@ capture the angle dependence more directly, but needs an explicit physical
 response interval independent of the configured tick. This investigation does
 not choose that interval, add a threshold, or introduce a hidden 20 Hz loop.
 
+The follow-up [rotation-scaling investigation](landing-rotation-scaling.md)
+isolates the fixed fallback from compression feedback without changing production
+physics.
+
 ## Removed landing experiments
 
 Both flags now use the original five-unit ground/elevated-horizontal contact

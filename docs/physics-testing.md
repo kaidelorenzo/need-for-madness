@@ -247,6 +247,10 @@ baseline failures. The ignored `trace_resting_wall_driver` report prints both
 flag values at 21, 120 and 240 Hz over the same three-second input sequence.
 
 
+The current [rotation-scaling investigation](landing-rotation-scaling.md)
+contains the isolated free-flight diagnostic, nonlinear branch analysis and
+temporary scaling-trial results. It introduces no production physics change.
+
 ## Historical side-impact rebound investigations
 
 The compression-normalization and post-contact clearance implementations below

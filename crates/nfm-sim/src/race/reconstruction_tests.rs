@@ -187,3 +187,30 @@ fn experimental_ground_response_retains_source_contact_and_rotation_rules() {
         }
     }
 }
+
+/// Start each sample at the same geometry and wheel velocities, far from any
+/// surface. This separates the compression map's timestep dependence from
+/// collision grouping, subsequent contacts and visual interpolation.
+#[test]
+#[ignore = "isolated source compression response observations, not trajectory targets"]
+fn report_free_fall_pair_rotation() {
+    for difference in [5.0, 50.0, 218.0] {
+        for roll in [20.0, 45.0, 85.0] {
+            for hz in [20, 21, 60, 120, 240] {
+                let mut sim = free_fall(hz, true, 0.0, roll);
+                let entity = sim.entities[0];
+                sim.world.get_mut::<VehiclePhysics>(entity).unwrap().scy =
+                    [143.0, 143.0 - difference, 143.0, 143.0 - difference];
+                sim.step([Input::NEUTRAL]);
+                let state = sim.snapshot();
+                let car = &state.cars[0];
+                assert!(!car.physics.wtouch);
+                let angle = car.physics.pxy - roll;
+                println!(
+                    "FREE_PAIR velocity_difference={difference} roll={roll} hz={hz} angle_degrees={angle:.3} instantaneous_degrees_per_second={:.3}",
+                    angle * hz as f32
+                );
+            }
+        }
+    }
+}
