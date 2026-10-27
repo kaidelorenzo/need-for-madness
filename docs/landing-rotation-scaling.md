@@ -142,3 +142,14 @@ protocol checks and Clippy pass. The full simulation library reports 167 passing
 new failing test names. The real-content landing sweep remains seven passing,
 six failing and two ignored. Existing compression/landing issues are unresolved;
 this small change does not qualify the complete high-rate physics engine.
+
+
+## Follow-up: measure the entire rebound
+
+The [whole-bounce investigation](whole-bounce-rotation.md) measures net rotation,
+total physical/visible angular travel and returning-contact response separately.
+The 90-degree side case turns about 103 degrees before touching down again in
+both Java and current Rust, despite the substantial difference in impact timing
+and rebound height. A combined-angle case differs more. These observations
+replace any inference that early flattening necessarily means excess total
+rotation over the whole rebound.

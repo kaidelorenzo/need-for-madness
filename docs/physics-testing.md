@@ -431,3 +431,19 @@ These remain observations, not cross-rate acceptance limits. Side-drop clearance
 model is not calibrated to restore a particular Java bounce height. Static
 boundaries and exact same-rate replay are correctness checks; driving feel,
 contact sequences and nonlinear cross-rate differences still need playtesting.
+
+
+## Complete rebound observations
+
+See [whole-bounce rotation](whole-bounce-rotation.md) for the observation window,
+Java validation and selected-branch investigation. Run:
+
+```sh
+cargo test -p nfm-sim --all-features report_whole_bounce_rotation -- --ignored --nocapture
+cargo test -p nfm-sim --all-features trace_whole_side_bounce -- --ignored --nocapture
+cargo test -p nfm-sim --all-features source_whole_bounce_rotation_matches_the_java_trace
+```
+
+Reports distinguish angular travel from signed net orientation change, and
+separate the return impact from the preceding flight. Their clearance, duration
+and rotation observations are not cross-rate pass/fail budgets.
