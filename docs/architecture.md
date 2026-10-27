@@ -457,7 +457,11 @@ junction had 18 adjacent base-face mismatches and some artwork lifted by 32 cm.
 Horizontal non-glass stage polygons—road bases, road markings, starting markers,
 checkpoint ground bars and lighted reflectors—share this world-space layer path.
 Car/glass geometry and the separately oriented checkpoint/finish lettering retain
-their existing model-local separation.
+their existing model-local separation. Ground layering keeps each road object's
+surface and markings together in authored object order, then orders its local
+faces by area/source order. This lets a joining road cover paint on the road
+underneath; globally promoting every small polygon exposes both branches'
+join lines. Checkpoint and ground-shadow overlays remain above the roads.
 
 The overlap pass places larger supporting surfaces before smaller details and
 uses authored polygon/object order to break ties. Ground artwork on objects

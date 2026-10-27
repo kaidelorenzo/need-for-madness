@@ -524,3 +524,65 @@ fn full_wheel_contact_does_not_teleport_a_lagging_visible_body_flat() {
         );
     }
 }
+
+// Measure actual support clearance after impact, not a raw wheel velocity or
+// visible-body lag. Use the active roof offset when the solver is capsized.
+fn side_landing_clearance(roll: f32, mode: PhysicsMode, hz: u32) -> (f32, f32) {
+    let base = contacts::definition();
+    let initial = before_contact(&base, roll, 0.0);
+    let definition = base.with_physics(mode).with_tick_hz(hz).unwrap();
+    let mut sim = Simulation::from_definition(&definition);
+    sim.restore(&initial);
+    let mut contacted = false;
+    let mut clearance = 0.0_f32;
+    let mut airborne_ticks = 0;
+    for _ in 0..hz {
+        sim.step([Input::NEUTRAL]);
+        let snapshot = sim.snapshot();
+        let car = &snapshot.cars[0];
+        contacted |= car.physics.wtouch;
+        if contacted {
+            let mut observed = car.clone();
+            if car.physics.capsized {
+                observed.body.geometry.grat =
+                    definition.cars()[0].spec().flipy + car.physics.squash;
+            }
+            let lowest = contacts::flat_ground_wheel_heights(&observed)
+                .into_iter()
+                .fold(f32::NEG_INFINITY, f32::max);
+            clearance = clearance.max(250.0 - lowest);
+            if !car.physics.wtouch {
+                airborne_ticks += 1;
+            }
+        }
+    }
+    assert!(contacted, "drop must reach the floor");
+    (clearance, airborne_ticks as f32 / hz as f32)
+}
+
+#[test]
+#[ignore = "known weak side rebound: actual support never clears the five-cm contact skin"]
+fn side_first_impact_rebounds_beyond_the_contact_skin() {
+    let (clearance, _) = side_landing_clearance(90.0, PhysicsMode::Revised, 120);
+    assert!(
+        clearance > 5.0,
+        "side-first rebound only cleared {clearance:.2} cm"
+    );
+}
+
+#[test]
+#[ignore = "side-landing gameplay observations, not cross-rate targets"]
+fn report_side_landing_clearance() {
+    for roll in [20.0, 45.0, 60.0, 90.0] {
+        for (mode, hz) in [
+            (PhysicsMode::Legacy, 21),
+            (PhysicsMode::Revised, 21),
+            (PhysicsMode::Revised, 120),
+        ] {
+            let (clearance, airborne_seconds) = side_landing_clearance(roll, mode, hz);
+            println!(
+                "SIDE_CLEARANCE roll={roll} mode={mode:?} hz={hz} clearance_cm={clearance:.2} airborne_seconds={airborne_seconds:.3}"
+            );
+        }
+    }
+}

@@ -1322,14 +1322,16 @@ fn stage_ground_layers(track: &Track) -> Vec<Vec<u16>> {
     }
     // A checkpoint can straddle several separately authored road objects, some
     // of which contain tiny horizontal edge caps. Declared checkpoint and
-    // ground-shadow artwork therefore follows every supporting surface. Area
-    // and source order resolve overlaps within those semantic classes.
+    // ground-shadow artwork therefore follows every supporting surface. Keep
+    // each road object together: its asphalt must be able to cover markings
+    // on the underlying road, rather than promoting every small marking above
+    // every road surface at a junction.
     ordered.sort_by(
         |(a_shadow, a_object, a_polygon, a), (b_shadow, b_object, b_polygon, b)| {
             a_shadow
                 .cmp(b_shadow)
-                .then_with(|| b.area.total_cmp(&a.area))
                 .then_with(|| a_object.cmp(b_object))
+                .then_with(|| b.area.total_cmp(&a.area))
                 .then_with(|| a_polygon.cmp(b_polygon))
         },
     );

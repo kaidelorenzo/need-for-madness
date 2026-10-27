@@ -860,3 +860,39 @@ pass. Content loading's 19 tests pass. Content continuity passes every Revised
 case; checking physical orientation additionally exposes three Legacy-only
 inversions, for seven Legacy alarms in that aggregate test. The Legacy runtime
 was not changed. Clippy and protocol tests pass.
+
+### Side-landing bounce follow-up
+
+Playtesting still reports weak side-first rebounds. The ignored
+`report_side_landing_clearance` observation runs neutral Tornado Shark drops
+at 20, 45, 60 and 90 degrees of roll. It measures actual rigid support clearance
+above flat ground after the first contact, using the active underside/roof
+support offset, rather than stored upward wheel velocities. It also records
+time without contact. These observations are not Java endpoint requirements.
+
+| Initial roll | Legacy 21 Hz clearance | Revised 21 Hz | Revised 120 Hz |
+| --- | ---: | ---: | ---: |
+| 20 degrees | 100.30 cm | 44.62 cm | 53.94 cm |
+| 45 degrees | 145.65 cm | 45.45 cm | 49.05 cm |
+| 60 degrees | 192.41 cm | 47.68 cm | 41.00 cm |
+| 90 degrees | 302.18 cm | 24.46 cm | 1.03 cm |
+
+Restoring Java's angle-dependent restitution bonus improves bounce, but the
+5,208-case landing sweep then reports four physical rotation alarms; its first
+reproducer is Nimi, 20 Hz, pitch 65 degrees, roll 75 degrees, descent 100,
+forward speed zero, seed zero (95.5 degrees in one update). The experiment was
+reverted. Neither the reduced coefficient nor blindly restoring the original
+bonus constitutes a qualified side-contact solution. Actual contact-point
+response and the rigid reconstruction/velocity mismatch remain open work;
+stronger raw wheel rebounds alone cannot establish a correct fix.
+
+Run the observation with:
+
+```sh
+cargo test -p nfm-sim report_side_landing_clearance -- --ignored --nocapture
+```
+
+`side_first_impact_rebounds_beyond_the_contact_skin` is an explicitly ignored,
+known-failing reproducer: at 120 Hz this side-first drop never moves the lowest
+active support point beyond the existing five-centimetre contact skin. Its
+criterion asks for a visible rebound rather than an exact Java trajectory.

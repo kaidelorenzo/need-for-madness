@@ -511,6 +511,65 @@ mod tests {
     }
 
     #[test]
+    fn joining_roads_can_cover_the_underlying_roads_markings() {
+        let track = stretch_junction();
+        let layers = stage_ground_layers(&track);
+        let footprints = track
+            .objects
+            .iter()
+            .map(|object| {
+                object
+                    .model
+                    .polygons()
+                    .iter()
+                    .enumerate()
+                    .filter(|(_, polygon)| is_stage_ground_polygon(polygon))
+                    .map(|(index, polygon)| {
+                        (
+                            index,
+                            super::super::stage_polygon_footprint(
+                                polygon,
+                                super::super::world_position(object.position),
+                                Quat::from_rotation_y((object.yaw as f32).to_radians()),
+                                0,
+                            ),
+                        )
+                    })
+                    .collect::<Vec<_>>()
+            })
+            .collect::<Vec<_>>();
+        let mut covered = 0;
+        for (top, top_polygons) in footprints.iter().enumerate() {
+            if track.objects[top].position[2] != 170_000 {
+                continue;
+            }
+            for (surface, road) in top_polygons {
+                let color = track.objects[top].model.polygons()[*surface].color;
+                if !matches!(color, [145, 145, 145] | [150, 150, 150]) {
+                    continue;
+                }
+                for (bottom, bottom_polygons) in footprints[..top].iter().enumerate() {
+                    if track.objects[bottom].position[2] != 170_000 {
+                        continue;
+                    }
+                    for (marking, paint) in bottom_polygons {
+                        if track.objects[bottom].model.polygons()[*marking].color == [180, 180, 180]
+                            && super::super::ground_footprints_overlap(road, paint)
+                        {
+                            assert!(
+                                layers[top][*surface] > layers[bottom][*marking],
+                                "road {top}/{surface} must cover underlying marking {bottom}/{marking}"
+                            );
+                            covered += 1;
+                        }
+                    }
+                }
+            }
+        }
+        assert!(covered > 0, "exercise actual overlapping junction markings");
+    }
+
+    #[test]
     fn junction_batches_use_material_depth_ordering_without_lifting_meshes() {
         use bevy::ecs::system::RunSystemOnce;
         let track = stretch_junction();
