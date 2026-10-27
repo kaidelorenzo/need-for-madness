@@ -3,7 +3,8 @@
 This follows the [contact-grouping investigation](landing-contact-grouping.md).
 It investigates the current source-shaped response after the speculative
 angular model, height correction and contact-margin scaling were removed in
-`2e775a7`. **No production physics change is made by this investigation.**
+`2e775a7`. The investigation itself did not change production physics. Its
+follow-up implements only the fixed fallback clock, as described below.
 
 ## Source calculation
 
@@ -118,3 +119,26 @@ source boundary, and qualify short free-flight/contact cases before judging
 complete bounces. Neither different bounce height nor more rotation alone
 establishes a gameplay glitch. No speed threshold, collision delay, restitution
 multiplier, contact grouping or replacement chassis solver was introduced here.
+
+## Implemented follow-up: fixed fallback only
+
+With `[race] experimental_scaling = true`, the fixed fallback is now signed
+`dt` degrees instead of signed one degree. The ordinary engine and authored
+source update retain the original correction. Equal-velocity guards, geometric
+compression, integer inverse-trig narrowing, contact reach, restitution and
+candidate selection are unchanged. The source endpoint-sampling limitation is
+intentionally retained; no compensation for it was added.
+
+The existing actual airborne regression now passes at 20/21/60/120/240 Hz.
+Branch checks also cover 59/144 Hz, both signs, the ratio threshold, extended
+pairs and a compressed candidate that narrows to one degree (which must remain
+unscaled). Existing side-impact rollback/restitution checks cover the adapted
+movement. Content fingerprint v38 and protocol 84 reject mixed physics builds.
+
+Follow-up validation: Java oracle regeneration/comparison, four source integration
+checks, the source contact-grouping regression, side-impact rollback/restitution,
+protocol checks and Clippy pass. The full simulation library reports 167 passing,
+28 failing and 33 ignored tests, resolving the fallback-rate regression with no
+new failing test names. The real-content landing sweep remains seven passing,
+six failing and two ignored. Existing compression/landing issues are unresolved;
+this small change does not qualify the complete high-rate physics engine.

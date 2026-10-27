@@ -36,8 +36,10 @@ commands and interpreting failures.
 It defaults off. The flag is included in content agreement, the server's race
 defaults and P2P room settings; peers cannot mix configurations in one race.
 
-- Compression response and its fixed one-degree fallback now retain the source
-  calculation in both modes. Earlier angular normalization was removed.
+- Compression-derived candidates retain the source calculation in both modes.
+  Only the fixed nearly-rigid fallback is multiplied by authored elapsed time
+  under the experimental flag; see [the isolated investigation](landing-rotation-scaling.md).
+  Earlier compression normalization remains removed.
 - Reconstruct the model origin by subtracting the complete rotated wheel-anchor
   centroid. This is a general coordinate bug fix, not a time scaling.
 - Extend body/heading relaxation over elapsed time, and scale repeated bank

@@ -78,9 +78,11 @@ physics.
 
 ## Removed landing experiments
 
-Both flags now use the original five-unit ground/elevated-horizontal contact
-reach, compression candidates, equal-velocity rotation guards, integer angle
-narrowing, strongest-pair selection and angle-dependent restitution.
+Both flags use the original five-unit ground/elevated-horizontal contact reach,
+compression-derived candidates, equal-velocity rotation guards, integer angle
+narrowing, strongest-pair selection and angle-dependent restitution. The later
+[fixed-fallback follow-up](landing-rotation-scaling.md#implemented-follow-up-fixed-fallback-only)
+scales only the nearly-rigid angular slew under the experimental flag.
 
 Removed from production:
 
@@ -97,7 +99,7 @@ explicitly experimental rough-road/slope/car-collision scalings. Those are not
 claimed to be qualified by this landing sweep.
 
 A 180-case simulation regression compares ordinary and experimental first-step
-contact eligibility, rebound velocities and physical rotation over several
+contact eligibility and rebound velocities over several
 rates, angles, speeds and overlaps. Actual landing/rebound/ramp tests keep their
 existing assertions. Removal exposes known missing behavior rather than proving
 landings fixed; the angular/overlap reproducers also remain active as known failures pending
@@ -107,7 +109,7 @@ redesign. Historical qualification in `physics-audit.md` and
 Content fingerprint v37 and wire protocol 83 reject builds with the retired
 experimental solver. No compatibility branch is retained.
 
-## Validation after removal
+## Historical validation immediately after removal
 
 Java oracle verification, all four existing Rust movement/source integration
 checks, the 9,728-case Rust source grouping check, protocol checks, formatting

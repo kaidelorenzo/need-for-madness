@@ -100,12 +100,14 @@ pub(super) fn follow_orientation(current: f32, target: f32, elapsed: f32) -> f32
 }
 
 /// Evaluate Java's four compression candidates and strongest-pair selection.
-/// Retain the source event response and exact candidate narrowing at every rate.
+/// Keep compression and its narrowing unchanged. Only the nearly-rigid
+/// fallback receives an explicit angular slew for this step.
 /// [Java calculation](https://github.com/catb0t/need-for-madness-source/blob/f0874f99c6630085da1d57a51874f68a712a8908/Mad.java#L1270).
 pub(super) fn source_alignment(
     geometry: Geometry,
     vertical_velocity: [f32; 4],
     points: [[f32; 4]; 3],
+    fallback_degrees: f32,
 ) -> (f32, f32) {
     let [x, y, z] = points;
     let pitch_a = wheel_angle(
@@ -117,6 +119,7 @@ pub(super) fn source_alignment(
         0,
         2,
         geometry.keyz,
+        fallback_degrees,
     );
     let pitch_b = wheel_angle(
         vertical_velocity[3],
@@ -127,6 +130,7 @@ pub(super) fn source_alignment(
         1,
         3,
         geometry.keyz,
+        fallback_degrees,
     );
     let roll_a = wheel_angle(
         vertical_velocity[1],
@@ -137,6 +141,7 @@ pub(super) fn source_alignment(
         0,
         1,
         geometry.keyx,
+        fallback_degrees,
     );
     let roll_b = wheel_angle(
         vertical_velocity[3],
@@ -147,6 +152,7 @@ pub(super) fn source_alignment(
         2,
         3,
         geometry.keyx,
+        fallback_degrees,
     );
     let pitch = if pitch_b.abs() > pitch_a.abs() {
         pitch_b
@@ -175,6 +181,7 @@ fn wheel_angle(
     i: usize,
     j: usize,
     key: [i32; 4],
+    fallback_degrees: f32,
 ) -> f32 {
     if a == b {
         return 0.0;
@@ -184,20 +191,20 @@ fn wheel_angle(
     let dz = z[i] - z[j];
     let ratio =
         libm::sqrt(f64::from(dz * dz + dy * dy + dx * dx)) / f64::from(key[i].abs() + key[j].abs());
-    angle_response(a, b, ratio)
+    angle_response(a, b, ratio, fallback_degrees)
 }
 
 #[allow(
     clippy::float_cmp,
     reason = "Java explicitly suppresses rotation when the two stored wheel velocities are equal"
 )]
-fn angle_response(a: f32, b: f32, ratio: f64) -> f32 {
+fn angle_response(a: f32, b: f32, ratio: f64, fallback_degrees: f32) -> f32 {
     if a == b {
         return 0.0;
     }
     let sign = if a < b { -1 } else { 1 };
     if ratio >= 0.9998 {
-        sign as f32
+        sign as f32 * fallback_degrees
     } else {
         // Java narrows the double candidate directly, before selecting the
         // strongest pair. An intermediate float can round across an integer.
@@ -248,12 +255,35 @@ mod tests {
         let rigid = [100.0, 0.0, -100.0, 0.0];
         let key = [100, 100, -100, -100];
         for (a, b, sign) in [(1.0, 0.0, 1.0), (0.0, 1.0, -1.0)] {
-            let correction = wheel_angle(a, b, &x, &y, &compressed, 0, 2, key);
-            let drift = wheel_angle(a, b, &x, &y, &rigid, 0, 2, key);
+            let correction = wheel_angle(a, b, &x, &y, &compressed, 0, 2, key, 1.0);
+            let drift = wheel_angle(a, b, &x, &y, &rigid, 0, 2, key, 1.0);
             assert!((correction - sign).abs() < f32::EPSILON);
             assert!((drift - sign).abs() < f32::EPSILON);
         }
-        assert_eq!(wheel_angle(1.0, 1.0, &x, &y, &compressed, 0, 2, key), 0.0);
+        assert_eq!(
+            wheel_angle(1.0, 1.0, &x, &y, &compressed, 0, 2, key, 1.0),
+            0.0
+        );
+    }
+
+    #[test]
+    fn fallback_clock_leaves_compression_and_equal_velocity_guards_unchanged() {
+        for hz in [20, 21, 59, 60, 120, 144, 240] {
+            let elapsed = crate::race::LEGACY_UPDATES_PER_SECOND / hz as f32;
+            for (a, b, sign) in [(1.0, 0.0, 1.0), (0.0, 1.0, -1.0)] {
+                for ratio in [0.8, 0.9997] {
+                    assert_eq!(
+                        angle_response(a, b, ratio, elapsed),
+                        angle_response(a, b, ratio, 1.0)
+                    );
+                }
+                for ratio in [0.9998, 1.0, 1.2] {
+                    assert_eq!(angle_response(a, b, ratio, elapsed), sign * elapsed);
+                }
+            }
+            assert_eq!(angle_response(1.0, 1.0, 0.8, elapsed), 0.0);
+            assert_eq!(angle_response(1.0, 1.0, 1.0, elapsed), 0.0);
+        }
     }
 
     #[test]

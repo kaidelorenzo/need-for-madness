@@ -117,7 +117,7 @@ Let `dt = (1100 / 53) / tick_hz`. These are the current classifications:
 | Compression-to-angle response | Original candidate | Same original candidate; speculative angular normalization removed |
 | Wheel-to-body reconstruction | Original anchor subtraction | Subtract the complete rotated anchor centroid |
 | Horizontal clearance after alignment | Average of projected points can rebuild below the surface | Same; experimental post-alignment height correction removed |
-| Nearly-rigid one-degree fallback | One degree per update | Same original event response |
+| Nearly-rigid one-degree fallback | One degree per update | Angular slew: one degree multiplied by `dt`; compression-derived candidates unchanged |
 | Body and motion-heading relaxation | Original update | Exponential response over elapsed time; angular slew multiplied by `dt` |
 | Heading-change grip penalty | Original per-update difference | Divide observed difference by `dt` |
 | Slope penetration feedback | Original displacement/divisor | Divide that velocity correction by `dt` |

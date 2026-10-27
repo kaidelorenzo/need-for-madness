@@ -140,13 +140,14 @@ fn existing_ground_overlap_does_not_become_an_angular_velocity() {
 }
 
 #[test]
-fn experimental_ground_response_retains_source_contact_and_rotation_rules() {
+fn experimental_ground_response_retains_source_contact_and_restitution_rules() {
     for hz in [20, 21, 60, 120, 240] {
         for roll in [0.0, 30.0, 60.0, 90.0] {
             for speed in [0.0, 80.0, 400.0] {
                 // Includes the original five-unit speculative contact reach,
                 // actual overlap, and fast impacts. Origin reconstruction and
-                // visual following are separate from this one-step response.
+                // visual following are separate from this one-step response. The
+                // fixed angular fallback deliberately uses elapsed time.
                 for overlap in [-2.5, 0.0, 10.0] {
                     let responses: Vec<_> = [false, true]
                         .into_iter()
@@ -178,8 +179,6 @@ fn experimental_ground_response_retains_source_contact_and_rotation_rules() {
                         source.scy.map(f32::to_bits),
                         experimental.scy.map(f32::to_bits)
                     );
-                    assert_eq!(source.pxy.to_bits(), experimental.pxy.to_bits());
-                    assert_eq!(source.pzy.to_bits(), experimental.pzy.to_bits());
                     assert_eq!(source.wtouch, experimental.wtouch);
                     assert_eq!(source.mtouch, experimental.mtouch);
                 }

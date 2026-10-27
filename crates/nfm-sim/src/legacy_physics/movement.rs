@@ -1009,9 +1009,10 @@ impl Mad {
         // ramps, walls, flat ground, and flight. Preserve its narrowing and
         // strongest-pair selection at the source boundary.
         // https://github.com/catb0t/need-for-madness-source/blob/f0874f99c6630085da1d57a51874f68a712a8908/Mad.java#L1274
-        // Keep the source event response in both modes. Contact grouping must
-        // be understood independently before another angular adaptation.
-        let (pitch, roll) = chassis::source_alignment(body.geometry, self.scy, [x, y, z]);
+        // Treat only the fixed nearly-rigid fallback as an authored angular
+        // slew in the experiment. Geometric compression is not scaled again.
+        let (pitch, roll) =
+            chassis::source_alignment(body.geometry, self.scy, [x, y, z], step.adjustment(1.0));
         if zyinv {
             self.pzy -= pitch;
         } else {
