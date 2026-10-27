@@ -47,6 +47,7 @@ pub(super) enum Line {
     Trick,
     Wasted,
     LowPower,
+    Recovery,
 }
 
 pub(super) fn install(app: &mut App) {
@@ -82,6 +83,7 @@ pub(super) fn spawn(commands: &mut Commands) {
                 (Line::Trick, Color::srgb(0.4, 0.8, 1.0)),
                 (Line::Wasted, Color::srgb(1.0, 0.5, 0.3)),
                 (Line::LowPower, Color::srgb(1.0, 0.82, 0.2)),
+                (Line::Recovery, Color::srgb(1.0, 0.82, 0.2)),
             ] {
                 parent.spawn((
                     line,
@@ -203,6 +205,15 @@ pub(super) fn update(
         && !race.is_finished()
         && race.start_label().is_none()
         && race.error.is_none();
+    let recovery = if !race.is_finished()
+        && race.start_label().is_none()
+        && race.error.is_none()
+        && !race.is_spectator()
+    {
+        recovery_prompt(car)
+    } else {
+        None
+    };
     for (line, mut text) in &mut lines {
         let value = match line {
             Line::Checkpoint if !race.is_finished() => notices
@@ -222,10 +233,27 @@ pub(super) fn update(
             Line::LowPower if prompt && notices.trick.is_none() => {
                 "Power low, perform a stunt!".into()
             }
+            Line::Recovery => recovery.unwrap_or_default().into(),
             Line::Checkpoint | Line::LowPower => String::new(),
         };
         text.set_if_neq(Text::new(value));
     }
+}
+
+// These are the Mad.drive recovery gates, not a clearance estimate: the
+// source tests body.y against a fixed world height even on elevated tracks.
+fn recovery_prompt(car: &nfm_sim::race::CarSnapshot) -> Option<&'static str> {
+    let physics = &car.physics;
+    if physics.loop_state != -1 || physics.mtouch || physics.wtouch || physics.is_destroyed() {
+        return None;
+    }
+    Some(if car.body.y >= 100.0 {
+        "Recovery: too low for aerial rotation"
+    } else if physics.pl || physics.pr || physics.pu || physics.pd {
+        "Recovery: release and press held directions"
+    } else {
+        "Recovery: aerial rotation available"
+    })
 }
 
 fn low_power_prompt(car: &VehicleDynamics) -> bool {
@@ -406,6 +434,41 @@ mod tests {
         notices.elapse(4.1);
         assert!(notices.trick.is_none());
         assert!(notices.wasted.is_empty());
+    }
+
+    #[test]
+    fn recovery_hint_tracks_contact_height_and_direction_latches() {
+        let mut car = snapshot().cars.remove(0);
+        car.physics.mtouch = false;
+        car.physics.wtouch = false;
+        car.physics.loop_state = 0;
+        assert_eq!(recovery_prompt(&car), None);
+        car.physics.loop_state = 2;
+        assert_eq!(recovery_prompt(&car), None);
+        car.physics.loop_state = -1;
+        car.body.y = 100.0;
+        assert_eq!(
+            recovery_prompt(&car),
+            Some("Recovery: too low for aerial rotation")
+        );
+        car.body.y = 99.0;
+        assert_eq!(
+            recovery_prompt(&car),
+            Some("Recovery: aerial rotation available")
+        );
+        car.physics.pu = true;
+        assert_eq!(
+            recovery_prompt(&car),
+            Some("Recovery: release and press held directions")
+        );
+        car.physics.wtouch = true;
+        assert_eq!(recovery_prompt(&car), None);
+        car.physics.wtouch = false;
+        car.physics.mtouch = true;
+        assert_eq!(recovery_prompt(&car), None);
+        car.physics.mtouch = false;
+        car.physics.dest = true;
+        assert_eq!(recovery_prompt(&car), None);
     }
 
     #[test]
