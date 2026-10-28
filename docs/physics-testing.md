@@ -491,3 +491,8 @@ snapping and reconstruction depth. It does not gate on cross-rate endpoints.
 The [playtest impulse regressions](playtest-impulses.md) cover weak car impacts
 and inverse-timestep launches from static slope overlap. Its reports drive
 authored dirt ramps and log flat-ground landing impulses separately from grip.
+
+The [high-fall ghost-contact regression](high-fall-ghost-contact.md) checks a
+conservative rigid swept-reach bound. It currently fails on a second upward
+impulse while the rigid car remains above the floor. This is a reproduced
+physics defect, distinct from descriptive cross-rate endpoint differences.

@@ -68,7 +68,7 @@ parity claims. The low-rate source path is unchanged. Reports also include the
 standard ramp and both larger dirt ramps at two approach speeds. Removing the
 conversion changes their launches too; no special case selects a track/model.
 
-## Delayed second kick on flat ground: unresolved
+## Delayed second kick on flat ground: initial low-speed investigation
 
 The report separates free integration, grip correction and actual collision
 impulses, and compares physical and visually followed support heights. It runs
@@ -81,6 +81,11 @@ upward impulse after the car has fully separated and is moving away. They do
 not reproduce or dismiss the reported playtesting symptom. No landing change
 was added to hide it; active trick inputs, the exact landing pose, and the
 rendered trajectory remain avenues for a closer reproduction.
+
+The [higher-fall follow-up](high-fall-ghost-contact.md) now reproduces a
+remote last-corner impulse at downward velocity 220. It adds a failing
+regression and identifies inconsistent virtual-point/rigid-body motion; no
+landing fix has yet been implemented.
 
 ## Reproduction
 

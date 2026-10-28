@@ -3,7 +3,7 @@ use super::*;
 use crate::legacy_physics::{Step, contact_trace};
 use std::io::Write;
 
-fn simulation(case: &matrix_metrics::Case, hz: u32) -> Simulation {
+fn simulation(case: &matrix_metrics::Case, hz: u32, experimental: bool) -> Simulation {
     let text = std::fs::read_to_string(
         std::path::Path::new(env!("CARGO_MANIFEST_DIR"))
             .join("../../assets/models/2000tornados.rad"),
@@ -14,7 +14,7 @@ fn simulation(case: &matrix_metrics::Case, hz: u32) -> Simulation {
         .unwrap()
         .with_tick_hz(hz)
         .unwrap()
-        .with_experimental_scaling(true);
+        .with_experimental_scaling(experimental);
     let mut sim = Simulation::from_definition(&definition);
     let mut initial = sim.snapshot();
     case.install(&mut initial.cars[0], false);
@@ -96,7 +96,7 @@ fn report_contact_projection_rotation() {
                 Step::at(240).with_experimental_scaling(true),
             ),
         ] {
-            let mut sim = simulation(case, hz);
+            let mut sim = simulation(case, hz, mode.starts_with("experimental"));
             let count = (hz * 3).div_ceil(5);
             for tick in 1..=count {
                 let mut candidates = Vec::new();
@@ -163,73 +163,154 @@ fn report_contact_projection_rotation() {
 }
 
 #[test]
+fn a_high_fall_cannot_rebound_from_a_floor_the_rigid_car_does_not_reach() {
+    let cases = matrix_metrics::Case::all();
+    let mut case = selected_case(&cases, 7, 0).clone();
+    case.descent = 220.0;
+    case.forward = 282.0;
+    let mut sim = simulation(&case, 120, true);
+    let clearance = |car: &CarSnapshot| {
+        250.0
+            - matrix_metrics::support_heights(car, crate::car::BUILTIN_SPECS[0].flipy)
+                .into_iter()
+                .fold(f64::NEG_INFINITY, f64::max)
+    };
+    for tick in 1..=72 {
+        let before = sim.snapshot();
+        let phases = contact_trace::capture(|| sim.step([Input::NEUTRAL]));
+        let after = sim.snapshot();
+        let car = &before.cars[0];
+        let next = &after.cars[0];
+        let geometry = car.body.geometry;
+        let radius = (0..4)
+            .map(|k| {
+                f64::from(geometry.keyx[k])
+                    .hypot(f64::from(geometry.keyz[k]))
+                    .hypot(f64::from(geometry.grat))
+            })
+            .fold(0.0_f64, f64::max);
+        let mut previous = [car.physics.pxy, car.physics.pzy];
+        let mut angular_path = 0.0_f64;
+        for pose in phases
+            .iter()
+            .map(|s| s.pose)
+            .chain(std::iter::once([next.physics.pxy, next.physics.pzy]))
+        {
+            for axis in 0..2 {
+                angular_path += f64::from(delta(previous[axis], pose[axis]))
+                    .abs()
+                    .to_radians();
+            }
+            previous = pose;
+        }
+        // A rigid point cannot move vertically farther than the origin's travel
+        // plus radius times the total angular path. The source's five-unit
+        // speculative reach is allowed too; this is not a fitted bounce budget.
+        let reach = f64::from(next.body.y - car.body.y).abs() + radius * angular_path + 5.0;
+        if clearance(car) <= reach || clearance(next) <= 5.0 {
+            continue;
+        }
+        let mean_v = |stage| {
+            phases
+                .iter()
+                .find(|s| s.stage == stage)
+                .unwrap()
+                .velocity
+                .into_iter()
+                .map(f64::from)
+                .sum::<f64>()
+                / 4.0
+        };
+        let impulse = mean_v("projected") - mean_v("collision");
+        sim.restore(&before);
+        sim.step([Input::NEUTRAL]);
+        assert_eq!(sim.snapshot(), after, "replay at tick {tick}");
+        assert!(
+            impulse.abs() < 0.001,
+            "tick {tick}: phantom floor impulse {impulse:.3}; rigid clearance {:.3} cm, maximum reach {reach:.3} cm, after clearance {:.3} cm; wheel rates {:?} -> {:?}",
+            clearance(car),
+            clearance(next),
+            car.physics.scy,
+            next.physics.scy
+        );
+    }
+}
+
+#[test]
 #[ignore = "separate genuine late impulses from rendered/physical support mismatch on flat landings"]
 fn report_delayed_bounce_contacts() {
     let cases = matrix_metrics::Case::all();
     let path = std::env::temp_dir().join("nfm-delayed-bounce.csv");
     let mut out = std::io::BufWriter::new(std::fs::File::create(&path).unwrap());
-    writeln!(out,"pose,mode,speed,tick,body_delta_y,mean_vy,collision_impulse,grip_change,physical_clearance_before,visual_clearance_before,contact,full_before").unwrap();
+    writeln!(out,"pose,descent,mode,speed,tick,body_delta_y,mean_vy,collision_impulse,grip_change,physical_clearance_before,visual_clearance_before,contact,full_before,body_y,roll,pitch,visual_roll,visual_pitch,post_change").unwrap();
     for pose in [0, 1, 2, 4, 7] {
-        let case = selected_case(&cases, pose, 0);
-        for speed in [0.0, 282.0] {
-            for (mode, hz) in [
-                ("source", 21),
-                ("experimental", 21),
-                ("experimental", 120),
-                ("experimental", 240),
-            ] {
-                let mut sim = simulation(case, hz);
-                {
-                    let mut physics = sim
-                        .world
-                        .get_mut::<VehiclePhysics>(sim.entities[0])
-                        .unwrap();
-                    physics.speed = speed;
-                    physics.scz = [speed; 4];
-                }
-                for tick in 1..=(hz * 3).div_ceil(5) {
-                    let before = sim.snapshot().cars.remove(0);
-                    let physical = matrix_metrics::support_heights(
-                        &before,
-                        crate::car::BUILTIN_SPECS[0].flipy,
-                    );
-                    let mut visual = before.clone();
-                    visual.physics.pxy = visual.body.xy;
-                    visual.physics.pzy = visual.body.zy;
-                    let visual = matrix_metrics::support_heights(
-                        &visual,
-                        crate::car::BUILTIN_SPECS[0].flipy,
-                    );
-                    let phases = contact_trace::capture(|| {
-                        if mode == "source" {
-                            sim.step_legacy_reference([Input::NEUTRAL]);
-                        } else {
-                            sim.step([Input::NEUTRAL]);
-                        }
-                    });
-                    let mean_v = |name| {
-                        phases
-                            .iter()
-                            .find(|s| s.stage == name)
-                            .unwrap()
-                            .velocity
-                            .iter()
-                            .sum::<f32>()
-                            / 4.0
-                    };
-                    let after = sim.snapshot().cars.remove(0);
-                    writeln!(
+        for descent in [80.0, 220.0, 600.0] {
+            let mut case = selected_case(&cases, pose, 0).clone();
+            case.descent = descent;
+            for speed in [0.0, 282.0] {
+                for (mode, hz) in [
+                    ("source", 21),
+                    ("ordinary", 120),
+                    ("ordinary", 240),
+                    ("experimental", 21),
+                    ("experimental", 120),
+                    ("experimental", 240),
+                ] {
+                    let mut sim = simulation(&case, hz, mode == "experimental");
+                    {
+                        let mut physics = sim
+                            .world
+                            .get_mut::<VehiclePhysics>(sim.entities[0])
+                            .unwrap();
+                        physics.speed = speed;
+                        physics.scz = [speed; 4];
+                    }
+                    for tick in 1..=(hz * 3).div_ceil(5) {
+                        let before = sim.snapshot().cars.remove(0);
+                        let physical = matrix_metrics::support_heights(
+                            &before,
+                            crate::car::BUILTIN_SPECS[0].flipy,
+                        );
+                        let mut visual = before.clone();
+                        visual.physics.pxy = visual.body.xy;
+                        visual.physics.pzy = visual.body.zy;
+                        let visual = matrix_metrics::support_heights(
+                            &visual,
+                            crate::car::BUILTIN_SPECS[0].flipy,
+                        );
+                        let phases = contact_trace::capture(|| {
+                            if mode == "source" {
+                                sim.step_legacy_reference([Input::NEUTRAL]);
+                            } else {
+                                sim.step([Input::NEUTRAL]);
+                            }
+                        });
+                        let mean_v = |name| {
+                            phases
+                                .iter()
+                                .find(|s| s.stage == name)
+                                .unwrap()
+                                .velocity
+                                .iter()
+                                .sum::<f32>()
+                                / 4.0
+                        };
+                        let after = sim.snapshot().cars.remove(0);
+                        writeln!(
                     out,
-                    "{pose},{mode}{hz},{speed},{tick},{:.6},{:.6},{:.6},{:.6},{:.6},{:.6},{},{}",
+                    "{pose},{descent},{mode}{hz},{speed},{tick},{:.6},{:.6},{:.6},{:.6},{:.6},{:.6},{},{},{:.6},{:.6},{:.6},{:.6},{:.6},{:.6}",
                     after.body.y - before.body.y,
                     mean_v("projected"),
                     mean_v("projected") - mean_v("collision"),
                     mean_v("collision") - mean_v("free"),
                     250.0 - physical.into_iter().fold(f64::NEG_INFINITY, f64::max),
                     250.0 - visual.into_iter().fold(f64::NEG_INFINITY, f64::max),
-                    u8::from(after.physics.wtouch),u8::from(before.physics.mtouch)
+                    u8::from(after.physics.wtouch),u8::from(before.physics.mtouch),
+                    after.body.y,after.physics.pxy,after.physics.pzy,after.body.xy,after.body.zy,
+                    after.physics.scy.iter().sum::<f32>() / 4.0 - mean_v("projected")
                 )
                 .unwrap();
+                    }
                 }
             }
         }
