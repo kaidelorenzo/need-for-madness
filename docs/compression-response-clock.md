@@ -169,3 +169,9 @@ localizes the remaining difference without adding another physics multiplier.
 The [contact-direction follow-up](contact-rotation-direction.md) fixes a separate
 feedback loop in supported contacts. Contact-compression signs now follow the
 projection geometry; free-motion signs and this response clock are unchanged.
+
+The [slanted-landing phase trace](slanted-landing-step-trace.md) identifies a
+large finite-step difference in this clock after a real partial impact. At high
+relative wheel velocities, the endpoint re-expansion term changes which branch
+coarse and fine updates take. Matching the gentle free-motion limit did not
+qualify that regime; a contact-free same-state refinement now isolates it.

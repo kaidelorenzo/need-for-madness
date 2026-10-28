@@ -116,3 +116,7 @@ no production state or logging. Raw traces and full matrix outputs stay in
 
 Enable with `[race] experimental_scaling = true`. The flag still defaults to
 false. Content fingerprint v40 and wire protocol 87 reject mixed physics builds.
+
+The [follow-up phase trace](slanted-landing-step-trace.md) expands this diagnostic
+to Java-verified solver phases and an impact velocity budget. It isolates a
+separate, large free-rotation clock difference after the first partial impact.

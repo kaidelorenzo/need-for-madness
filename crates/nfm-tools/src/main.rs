@@ -100,6 +100,7 @@ fn generate(source: &Path, temp: &Path, root: &Path, write: bool) -> Result<()> 
             "{header}{constructor}{drive}    }}\nvoid sourceStunts(Control control, ContO contO, CheckPoints checkPoints) {{\n{stunts}}}\nvoid sourceWall(Control control, ContO contO, Trackers trackers, int n56, float[] array, float[] array2, float[] array3, boolean b3) {{ int n53=0; boolean b2=false; boolean[] array7=new boolean[4];\n{walls}}}\n{predicates}{damage}{collision}{tail}"
         ),
     )?;
+    traced_drive(temp, drive)?;
     fs::copy(source.join("Trackers.java"), temp.join("Trackers.java"))?;
     car_spec(source, temp)?;
     medium(source, temp)?;
@@ -125,6 +126,43 @@ fn generate(source: &Path, temp: &Path, root: &Path, write: bool) -> Result<()> 
     verify_cases(temp, root, write)
 }
 
+/// Observation-only subclass; each insertion must name one pinned source boundary.
+fn traced_drive(temp: &Path, drive: &str) -> Result<()> {
+    let mut traced = drive.to_owned();
+    for (marker, stage) in [
+        ("        int n22 = 1;", "free"),
+        ("        int n40 = 0;", "collision"),
+        ("        int n102 = 0;", "projected"),
+        ("        if (n40 == 4) {", "aligned"),
+        (
+            "        if (Math.abs(this.speed) > 10.0f || !this.mtouch) {",
+            "reconstructed",
+        ),
+    ] {
+        if traced.matches(marker).count() != 1 {
+            return Err(format!("ambiguous trace boundary {marker}").into());
+        }
+        let points = if stage == "reconstructed" {
+            "null"
+        } else {
+            "new float[][]{array,array3,array2}"
+        };
+        traced = traced.replace(
+            marker,
+            &format!(
+                "        LandingStepRunner.sample(\"{stage}\",this,contO,{points});\n{marker}"
+            ),
+        );
+    }
+    fs::write(
+        temp.join("TracedMad.java"),
+        format!(
+            "class TracedMad extends Mad {{ TracedMad(CarDefine cd,Medium medium) {{super(cd,medium,new Record(),new xtGraphics(),0);}}\n{traced} }}\n}}\n"
+        ),
+    )?;
+    Ok(())
+}
+
 fn verify_cases(temp: &Path, root: &Path, write: bool) -> Result<()> {
     let model_path = root.join("assets/models/2000tornados.rad");
     let model_path = model_path.to_str().ok_or("invalid model path")?;
@@ -138,6 +176,7 @@ fn verify_cases(temp: &Path, root: &Path, write: bool) -> Result<()> {
         ("Runner", Some("air"), "air"),
         ("Runner", Some("rear"), "rear_landing"),
         ("LandingSweepRunner", None, "landing_contact_sweep"),
+        ("LandingStepRunner", Some(model_path), "landing_steps"),
         ("LandingPhaseRunner", None, "landing_contact_phase"),
         (
             "LandingMatrixRunner",
@@ -277,6 +316,10 @@ fn write_runners(temp: &Path) -> Result<()> {
         (
             "LandingMatrixRunner",
             include_str!("../oracle/LandingMatrixRunner.java"),
+        ),
+        (
+            "LandingStepRunner",
+            include_str!("../oracle/LandingStepRunner.java"),
         ),
     ];
     for (name, text) in templates {

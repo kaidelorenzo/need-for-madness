@@ -516,38 +516,181 @@ fn slanted_simulation(hz: u32) -> Simulation {
     simulation
 }
 
+fn slanted_step_trace(mode: &str) -> Vec<crate::legacy_physics::contact_trace::Sample> {
+    use crate::legacy_physics::{Step, contact_trace};
+    let hz = if mode == "source" || mode == "experimental_source_step" {
+        21
+    } else {
+        120
+    };
+    let mut simulation = slanted_simulation(hz);
+    let mut initial = simulation.snapshot();
+    initial.cars[0].body.polygons = Arc::from([]);
+    simulation.restore(&initial);
+    let steps = if hz == 21 { 12 } else { 70 };
+    contact_trace::capture(|| {
+        for _ in 0..steps {
+            simulation
+                .world
+                .get_mut::<VehiclePhysics>(simulation.entities[0])
+                .unwrap()
+                .power = 98.0;
+            if mode == "source" {
+                simulation.step_legacy_reference([Input::NEUTRAL]);
+            } else if mode == "experimental_source_step" {
+                simulation.step_with_timing(
+                    &[Input::NEUTRAL],
+                    Step::SOURCE.with_experimental_scaling(true),
+                );
+            } else {
+                simulation.step([Input::NEUTRAL]);
+            }
+            let state = simulation.snapshot();
+            let car = &state.cars[0];
+            let grat = if car.physics.capsized {
+                crate::car::BUILTIN_SPECS[0].flipy + car.physics.squash
+            } else {
+                car.body.geometry.grat
+            };
+            contact_trace::record("final", &car.physics, &car.body, grat, None);
+        }
+    })
+}
+
 #[test]
-#[ignore = "per-stage slanted contact diagnostics; writes a bounded TSV in /tmp"]
+fn slanted_solver_phases_match_java_before_comparing_tick_rates() {
+    let source = include_str!("../../../tests/fixtures/landing_steps.csv");
+    assert_eq!(
+        source.lines().next().unwrap(),
+        crate::legacy_physics::contact_trace::HEADER
+    );
+    let actual = slanted_step_trace("source");
+    let expected: Vec<_> = source.lines().skip(1).collect();
+    assert_eq!(actual.len(), expected.len());
+    for (index, (sample, line)) in actual.iter().zip(expected).enumerate() {
+        let tick = index / 7 + 1;
+        let row = sample.row(tick);
+        let observed: Vec<_> = row.split(',').collect();
+        let reference: Vec<_> = line.split(',').collect();
+        assert_eq!(observed.len(), reference.len());
+        assert_eq!(&observed[..2], &reference[..2]);
+        for (column, (a, b)) in observed[2..].iter().zip(&reference[2..]).enumerate() {
+            let difference = (a.parse::<f64>().unwrap() - b.parse::<f64>().unwrap()).abs();
+            assert!(
+                difference < 0.002,
+                "tick={tick} stage={} column={} expected={b} observed={a}",
+                sample.stage,
+                column + 2
+            );
+        }
+    }
+}
+
+fn impact_ledger(
+    mode: &str,
+    trace: &[crate::legacy_physics::contact_trace::Sample],
+    writer: &mut impl std::io::Write,
+    budget: &mut impl std::io::Write,
+) {
+    let hz = if mode == "experimental_120" {
+        120.0
+    } else {
+        1100.0 / 53.0
+    };
+    let mut seen = 0_u8;
+    let mean_v = |s: &crate::legacy_physics::contact_trace::Sample| {
+        s.velocity.iter().map(|v| f64::from(*v)).sum::<f64>() / 4.0
+    };
+    let mut changes = [0.0; 4];
+    let mut initial = 0.0;
+    let (frames, remainder) = trace.as_chunks::<7>();
+    assert_eq!(remainder.len(), 0, "incomplete solver phase trace");
+    for (index, frame) in frames.iter().enumerate() {
+        let [
+            entry,
+            free,
+            collision,
+            projected,
+            _,
+            reconstructed,
+            final_state,
+        ] = frame;
+        if index == 0 {
+            initial = mean_v(entry);
+        }
+        for (sum, change) in changes.iter_mut().zip([
+            mean_v(free) - mean_v(entry),
+            mean_v(collision) - mean_v(free),
+            mean_v(projected) - mean_v(collision),
+            mean_v(final_state) - mean_v(projected),
+        ]) {
+            *sum += change;
+        }
+        for wheel in 0..4 {
+            let incoming = collision.velocity[wheel];
+            let outgoing = projected.velocity[wheel];
+            if incoming > 0.0 && outgoing < 0.0 {
+                seen |= 1 << wheel;
+                let mean = |s: &crate::legacy_physics::contact_trace::Sample| {
+                    s.points[1].iter().sum::<f32>() / 4.0
+                };
+                let tick = index + 1;
+                let time_ms = tick as f64 / hz * 1000.0;
+                let [roll, pitch] = collision.pose;
+                let free_y = free.points[1][wheel];
+                let restitution = -outgoing / incoming;
+                let impulse = outgoing - incoming;
+                let projected_y = mean(projected);
+                let reconstructed_y = mean(reconstructed);
+                writeln!(writer,"{mode},{tick},{time_ms:.6},{wheel},{roll:.6},{pitch:.6},{free_y:.6},{incoming:.6},{outgoing:.6},{restitution:.6},{impulse:.6},{projected_y:.6},{reconstructed_y:.6}").unwrap();
+            }
+        }
+        if seen == 15 {
+            let end = mean_v(final_state);
+            let reconstructed = initial + changes.iter().sum::<f64>();
+            assert!(
+                (end - reconstructed).abs() < 0.002,
+                "{mode}: velocity ledger does not close"
+            );
+            writeln!(
+                budget,
+                "{mode},{},{initial:.6},{:.6},{:.6},{:.6},{:.6},{end:.6}",
+                index + 1,
+                changes[0],
+                changes[1],
+                changes[2],
+                changes[3]
+            )
+            .unwrap();
+            break;
+        }
+    }
+    assert_eq!(seen, 15, "{mode}: incomplete initial contact wave");
+}
+
+#[test]
+#[ignore = "phase-by-phase source and high-rate comparison, writes a bounded CSV in /tmp"]
 fn report_slanted_contact_stages() {
     use std::io::Write;
-    let path = std::env::temp_dir().join("nfm-slanted-contact.tsv");
+    let path = std::env::temp_dir().join("nfm-slanted-steps.csv");
     let mut output = std::io::BufWriter::new(std::fs::File::create(&path).unwrap());
     writeln!(
         output,
-        "hz\ttick\tbefore\tcorrection\tafter\tvy\tfree\tprojected\treconstructed"
+        "mode,{}",
+        crate::legacy_physics::contact_trace::HEADER
     )
     .unwrap();
-    for hz in [21, 60, 120, 240] {
-        let mut simulation = slanted_simulation(hz);
-        let trace = crate::legacy_physics::contact_trace::capture(|| {
-            for _ in 0..hz * 3 {
-                simulation.step([Input::NEUTRAL]);
-            }
-        });
-        for (tick, s) in trace.into_iter().enumerate() {
-            writeln!(
-                output,
-                "{hz}\t{}\t{:?}\t{:?}\t{:?}\t{:?}\t{:?}\t{:?}\t{:?}",
-                tick + 1,
-                s.before,
-                s.correction,
-                s.after,
-                s.vertical_velocity,
-                s.free,
-                s.projected,
-                s.reconstructed
-            )
-            .unwrap();
+    let mut ledger =
+        std::io::BufWriter::new(std::fs::File::create(path.with_extension("impacts.csv")).unwrap());
+    writeln!(ledger,"mode,tick,time_ms,wheel,roll,pitch,free_y,incoming,outgoing,restitution,impulse_y,mean_projected_y,mean_reconstructed_y").unwrap();
+    let mut budget =
+        std::io::BufWriter::new(std::fs::File::create(path.with_extension("budget.csv")).unwrap());
+    writeln!(budget,"mode,last_tick,initial_mean_vy,free_change,traction_change,contact_change,post_change,final_mean_vy").unwrap();
+    for mode in ["source", "experimental_source_step", "experimental_120"] {
+        let trace = slanted_step_trace(mode);
+        impact_ledger(mode, &trace, &mut ledger, &mut budget);
+        for (index, sample) in trace.iter().enumerate() {
+            writeln!(output, "{mode},{}", sample.row(index / 7 + 1)).unwrap();
         }
     }
     println!("{}", path.display());
@@ -592,4 +735,49 @@ fn a_separating_supported_corner_does_not_amplify_its_penetration() {
         checked,
         "saved landing did not reach the separating partial-contact state"
     );
+}
+
+#[test]
+#[ignore = "isolate the free-motion response immediately after Java's first partial impact"]
+fn report_post_impact_free_rotation_subdivision() {
+    use crate::legacy_physics::{Step, contact_trace};
+    let mut original = slanted_simulation(21);
+    let mut start = original.snapshot();
+    start.cars[0].body.polygons = Arc::from([]);
+    original.restore(&start);
+    original.step_legacy_reference([Input::NEUTRAL]);
+    let mut post = original.snapshot();
+    post.cars[0].body.y -= 1000.0;
+    for divisions in [1_u16, 2, 6, 12, 24] {
+        let mut simulation = slanted_simulation(120);
+        simulation.restore(&post);
+        let step = Step {
+            scale: 1.0 / f32::from(divisions),
+            experimental_scaling: true,
+        };
+        let trace = contact_trace::capture(|| {
+            for _ in 0..divisions {
+                simulation.step_with_timing(&[Input::NEUTRAL], step);
+            }
+        });
+        assert!(
+            trace
+                .iter()
+                .filter(|s| s.stage == "projected")
+                .all(|s| !s.support[1])
+        );
+        let projected = trace.iter().find(|s| s.stage == "projected").unwrap();
+        let aligned = trace.iter().find(|s| s.stage == "aligned").unwrap();
+        let first_rate = std::array::from_fn::<_, 2, _>(|axis| {
+            (aligned.pose[axis] - projected.pose[axis]) * f32::from(divisions)
+        });
+        let state = simulation.snapshot();
+        let car = &state.cars[0];
+        println!(
+            "FREE_REFINEMENT subdivisions={divisions} first_roll_pitch_rate={first_rate:?} roll={:.6} pitch={:.6} mean_vy={:.6}",
+            car.physics.pxy,
+            car.physics.pzy,
+            car.physics.scy.iter().sum::<f32>() / 4.0
+        );
+    }
 }

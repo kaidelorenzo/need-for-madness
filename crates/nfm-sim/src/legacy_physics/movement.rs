@@ -397,6 +397,8 @@ impl Mad {
         } else {
             body.geometry.grat
         };
+        #[cfg(test)]
+        super::contact_trace::record("entry", self, body, grat, None);
         let mut wall_step = step.experimental().then(|| {
             super::walls::WallStep::new(chassis::wheel_points(
                 body.geometry,
@@ -621,6 +623,8 @@ impl Mad {
             z[k] += mean(self.scz) * dt;
         }
         let free_alignment_points = [x, y, z];
+        #[cfg(test)]
+        super::contact_trace::record("free", self, body, grat, Some(free_alignment_points));
         let mut n22 = 1;
         for t in trackers {
             if t.zy.abs() != 90
@@ -802,6 +806,8 @@ impl Mad {
             // https://github.com/catb0t/need-for-madness-source/blob/f0874f99c6630085da1d57a51874f68a712a8908/Mad.java#L873
             self.skid = 2;
         }
+        #[cfg(test)]
+        super::contact_trace::record("collision", self, body, grat, Some([x, y, z]));
         let mut ground_count = 0;
         for k in 0..4 {
             let ground = 250.0;
@@ -1026,7 +1032,7 @@ impl Mad {
         // strongest-pair selection at the source boundary.
         // https://github.com/catb0t/need-for-madness-source/blob/f0874f99c6630085da1d57a51874f68a712a8908/Mad.java#L1274
         #[cfg(test)]
-        let alignment_before = [self.pxy, self.pzy];
+        super::contact_trace::record("projected", self, body, grat, Some([x, y, z]));
         let (pitch, roll) = if step.experimental() {
             chassis::experimental_alignment(
                 body.geometry,
@@ -1059,6 +1065,8 @@ impl Mad {
         } else {
             self.pxy -= roll;
         }
+        #[cfg(test)]
+        super::contact_trace::record("aligned", self, body, grat, Some([x, y, z]));
         if ground_count == 4 {
             let mut n114 = 0;
             for (physical, visual) in [(&mut self.pzy, &mut body.zy), (&mut self.pxy, &mut body.xy)]
@@ -1106,16 +1114,6 @@ impl Mad {
         } else {
             chassis::reconstruct(body.geometry, grat, final_orientation, zyinv, &x, &y, &z)
         };
-        #[cfg(test)]
-        super::contact_trace::record(|| super::contact_trace::Alignment {
-            before: alignment_before,
-            correction: [roll, pitch],
-            after: [self.pxy, self.pzy],
-            vertical_velocity: self.scy,
-            free: free_alignment_points,
-            projected: [x, y, z],
-            reconstructed: chassis::wheel_points(body.geometry, grat, final_orientation, position),
-        });
         body.x = step.source_integer(position[0] + n4 * dt);
         body.y = step.source_integer(position[1] + n6 * dt);
         body.z = step.source_integer(position[2] + n5 * dt);
@@ -1127,6 +1125,8 @@ impl Mad {
             };
             wall.constrain(body, support_offset, self.pzy, self.pxy, trackers);
         }
+        #[cfg(test)]
+        super::contact_trace::record("reconstructed", self, body, grat, None);
         if self.speed.abs() > 10.0 || !self.mtouch {
             for (physical, visual) in [(self.pxy, &mut body.xy), (self.pzy, &mut body.zy)] {
                 if step.experimental() && !step.is_source_step() {

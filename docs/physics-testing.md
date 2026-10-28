@@ -473,3 +473,7 @@ descriptive; acceptance failures concern actual motion, not endpoint parity.
 The [contact-rotation direction investigation](contact-rotation-direction.md) adds
 a staged free/projected/reconstructed trace and a saved separating-corner motion
 regression, alongside the broad landing matrix.
+
+The [slanted-landing phase trace](slanted-landing-step-trace.md) checks each solver
+phase against Java, writes an initial-impact velocity budget, and isolates the
+post-impact free-rotation response over equal elapsed time without new contact.
