@@ -215,20 +215,22 @@ fn report_free_fall_pair_rotation() {
 }
 
 #[test]
-fn gentle_free_compression_follows_the_derived_continuous_rate() {
-    let difference = 5.0_f64;
-    for roll in [20.0, 45.0, 85.0] {
-        for hz in [20, 21, 59, 60, 120, 144, 240] {
-            let mut sim = free_fall(hz, true, 0.0, roll);
-            let entity = sim.entities[0];
-            sim.world.get_mut::<VehiclePhysics>(entity).unwrap().scy = [143.0, 138.0, 143.0, 138.0];
-            let geometry = sim.world.get::<VehicleBody>(entity).unwrap().geometry;
-            sim.step([Input::NEUTRAL]);
-            let state = sim.snapshot();
-            let car = &state.cars[0];
-            assert!(!car.physics.wtouch);
-            let rate = f64::from(roll - car.physics.pxy) * f64::from(hz);
-            assert_free_compression_rate(rate, roll, difference, geometry, hz);
+fn free_compression_uses_the_authored_angular_response_as_a_rate() {
+    for difference in [5.0_f32, 40.0, 135.0] {
+        for roll in [20.0, 45.0, 85.0] {
+            for hz in [20, 21, 59, 60, 120, 144, 240] {
+                let mut sim = free_fall(hz, true, 0.0, roll);
+                let entity = sim.entities[0];
+                sim.world.get_mut::<VehiclePhysics>(entity).unwrap().scy =
+                    [143.0, 143.0 - difference, 143.0, 143.0 - difference];
+                let geometry = sim.world.get::<VehicleBody>(entity).unwrap().geometry;
+                sim.step([Input::NEUTRAL]);
+                let state = sim.snapshot();
+                let car = &state.cars[0];
+                assert!(!car.physics.wtouch);
+                let rate = f64::from(roll - car.physics.pxy) * f64::from(hz);
+                assert_free_compression_rate(rate, roll, f64::from(difference), geometry, hz);
+            }
         }
     }
 }
@@ -304,21 +306,19 @@ fn assert_free_compression_rate(
     geometry: crate::legacy_physics::Geometry,
     hz: u32,
 ) {
-    let dt = f64::from(LEGACY_UPDATES_PER_SECOND) / f64::from(hz);
     let rest = f64::from(geometry.keyx[0].abs() + geometry.keyx[1].abs());
     let closing = difference / rest;
-    let a = 2.0 * libm::sin(f64::from(roll) * std::f64::consts::PI / 180.0) * closing;
-    let b = closing * closing;
-    let conversion = f64::from(LEGACY_UPDATES_PER_SECOND) * 180.0 / std::f64::consts::PI;
-    // asin(x) lies between x and x/sqrt(1-x²). Include finite endpoint
-    // travel, independently of the implementation's pair-distance calculation.
-    let lower = libm::sqrt(a - b * dt) * conversion;
-    let upper = libm::sqrt(a) * conversion / libm::sqrt(1.0 - a * dt * dt);
-    // Source f32 position/trig resolution, not a cross-rate trajectory budget.
-    let resolution = upper * 0.001;
+    let shortening = 2.0 * libm::sin(f64::from(roll).to_radians()) * closing - closing * closing;
+    let authored_angle = libm::asin(libm::sqrt(shortening.clamp(0.0, 1.0)))
+        .to_degrees()
+        .max(1.0);
+    let expected = authored_angle * f64::from(LEGACY_UPDATES_PER_SECOND);
+    // Independent rigid-edge/source-response calculation. Tolerance covers
+    // table-interpolated f32 trigonometry and observing fractional pose changes.
+    let resolution = expected * 0.001;
     assert!(
-        rate >= lower - resolution && rate <= upper + resolution,
-        "{hz} Hz roll={roll}: rate {rate} outside analytic [{lower},{upper}]"
+        (rate - expected).abs() < resolution,
+        "{hz} Hz roll={roll} dv={difference}: {rate} versus authored rate {expected}"
     );
 }
 

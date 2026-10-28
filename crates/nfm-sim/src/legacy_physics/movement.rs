@@ -623,6 +623,7 @@ impl Mad {
             z[k] += mean(self.scz) * dt;
         }
         let free_alignment_points = [x, y, z];
+        let free_alignment_velocity = self.scy;
         #[cfg(test)]
         super::contact_trace::record("free", self, body, grat, Some(free_alignment_points));
         let mut n22 = 1;
@@ -1050,6 +1051,7 @@ impl Mad {
                         if zyinv { -1.0 } else { 1.0 },
                         if n3 == 0 { 1.0 } else { -1.0 },
                     ],
+                    free_velocity: free_alignment_velocity,
                 },
             )
         } else {

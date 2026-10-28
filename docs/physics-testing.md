@@ -222,7 +222,7 @@ cargo test -p nfm-content --test landing_sweep
 ```
 
 The coordinate round trip and unforced free-fall checks remain active. The
-experimental flag now uses the [squared-shortening response clock](compression-response-clock.md)
+experimental flag now uses the [authored angular-rate split](authored-angular-rate.md)
 and retains the five-unit reach for approaching probes. A 180-case first-impact
 regression checks approaching-contact eligibility and restitution. Independent
 analytic-rate bounds, actual post-impact free motion, equal-velocity guards and
@@ -252,7 +252,8 @@ flag values at 21, 120 and 240 Hz over the same three-second input sequence.
 The current [rotation-scaling investigation](landing-rotation-scaling.md)
 contains the isolated free-flight diagnostic, nonlinear branch analysis and
 temporary scaling-trial results. Its first follow-up implemented the fixed fallback slew. The current
-[squared-shortening clock](compression-response-clock.md) extends the experiment.
+[authored angular-rate split](authored-angular-rate.md) supersedes the first
+[squared-shortening clock](compression-response-clock.md).
 
 ## Historical side-impact rebound investigations
 

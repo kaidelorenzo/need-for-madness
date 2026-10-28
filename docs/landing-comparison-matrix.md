@@ -137,3 +137,7 @@ the changed Rust test targets. The new test target has four passing helper
 tests, two ignored diagnostic reports, and two saved motion regressions
 that exposed high-rate behavior. Both pass after the contact-direction fix. The existing landing sweep remains
 at seven passing, six failing, two ignored tests. No thresholds were relaxed.
+
+The later [authored angular-rate investigation](authored-angular-rate.md) records
+the current free-response change, improved isolated rotation and bounce, and
+worse penetration/recovery across this matrix. Earlier tables remain historical.

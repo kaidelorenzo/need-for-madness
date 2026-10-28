@@ -1,7 +1,8 @@
 # Slanted landing: phase-by-phase discrepancy
 
-This investigation changes diagnostics only. Production physics and the
-experimental flag are unchanged. It narrows the remaining bounce-height gap
+This investigation originally changed diagnostics only. The tables below record
+the pre-fix experiment; the resulting [authored angular-rate change](authored-angular-rate.md)
+now replaces its free-response clock. The report commands produce current results. It narrows the remaining bounce-height gap
 after the [contact-direction fix](contact-rotation-direction.md).
 
 ## Check the observation boundary first

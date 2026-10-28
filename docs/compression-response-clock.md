@@ -1,5 +1,9 @@
 # Experimental compression-response clock
 
+Historical derivation: the free-motion law below is superseded by the
+[authored angular-rate split](authored-angular-rate.md). Its measurements describe
+the earlier implementation, not current qualification.
+
 This implements the continuous-response investigation following
 [whole-bounce measurements](whole-bounce-rotation.md). Enable it with
 `[race] experimental_scaling = true`. The ordinary/source path is unchanged.
@@ -81,7 +85,7 @@ the new clock. A separate check isolates geometric projection and the
 zero-response guard for equal vertical velocities.
 
 ```sh
-cargo test -p nfm-sim --all-features gentle_free_compression
+cargo test -p nfm-sim --all-features free_compression_uses_the_authored
 cargo test -p nfm-sim --all-features the_first_airborne_step
 cargo test -p nfm-sim --all-features experimental_clock
 cargo test -p nfm-sim --all-features report_free_fall_pair_rotation -- --ignored --nocapture

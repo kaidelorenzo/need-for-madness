@@ -117,15 +117,18 @@ pub(super) struct AlignmentFrame {
     pub orientation: Orientation,
     /// Map source candidates onto physical pitch/roll, including inverted poses.
     pub signs: [f32; 2],
+    /// Vertical wheel rates used for free integration, before contact/grip.
+    pub free_velocity: [f32; 4],
 }
 
-/// Express free-motion squared shortening as an angular response over elapsed
-/// authored time. Contact projection contributes its geometric change once,
-/// without receiving the free-motion clock. Contact compression follows the
-/// projected edge direction; free motion retains source velocity signs. This
-/// does not move probes or change velocities. Strongest-pair ties remain.
-/// See docs/compression-response-clock.md for the derivation and qualification.
-#[allow(clippy::float_cmp, reason = "Retain Java's equal-wheel-velocity guard")]
+/// Integrate the authored free-motion response as an angular rate. Apply the
+/// observed change caused by contact projection once, without time scaling it.
+/// Pair signs, weak response and strongest-pair selection retain the source
+/// structure. See docs/authored-angular-rate.md for the law and qualification.
+#[allow(
+    clippy::float_cmp,
+    reason = "Source velocity guard and exact identity when projection changes no edge"
+)]
 pub(super) fn experimental_alignment(
     geometry: Geometry,
     vertical_velocity: [f32; 4],
@@ -153,6 +156,7 @@ pub(super) fn experimental_alignment(
         f64::from(cos(frame.orientation.pitch)),
     );
     let axes = [[ch, 0.0, sh], [-cp * sh, -sp, cp * ch]];
+    let sr = f64::from(sin(frame.orientation.roll));
     let candidate = |i: usize, j: usize, key: [i32; 4], axis: usize| {
         if vertical_velocity[i] == vertical_velocity[j] {
             return 0.0;
@@ -160,16 +164,29 @@ pub(super) fn experimental_alignment(
         let rest = f64::from(key[i].abs() + key[j].abs());
         let free_ratio = ratio_squared(free, i, j, rest);
         let corrected_ratio = ratio_squared(corrected, i, j, rest);
-        let free_shortening = 1.0 - free_ratio;
+        let h = f64::from(elapsed);
+        // Wheel velocities use authored-update units. Define the response curve
+        // from local rigid geometry and those rates, independently of h and world
+        // position; do not measure an h-dependent compressed free patch as a rate.
+        let velocity = f64::from(frame.free_velocity[j]) - f64::from(frame.free_velocity[i]);
+        let dx = f64::from(geometry.keyx[j]) - f64::from(geometry.keyx[i]);
+        let dz = f64::from(geometry.keyz[j]) - f64::from(geometry.keyz[i]);
+        let dy = dx * sr * cp - dz * sp;
+        let reference_ratio =
+            (dx * dx + dz * dz + 2.0 * dy * velocity + velocity * velocity) / (rest * rest);
+        let reference_shortening = 1.0 - reference_ratio;
         let projection_shortening = free_ratio - corrected_ratio;
-        let shortening = f64::from(elapsed) * free_shortening + projection_shortening;
-        // A nonnegative squared separation has at most unit shortening.
-        // asin(sqrt(shortening)) is acos(sqrt(1-shortening)), evaluated without
-        // cancellation near the rigid limit. Retain fractional angles here;
-        // per-tick integer narrowing would destroy the continuous-time limit.
-        let compression =
-            libm::asin(libm::sqrt(shortening.clamp(0.0, 1.0))) / 0.017_453_292_519_943_295;
-        let magnitude = (compression as f32).max(elapsed);
+        let free_rate = compression_radians(reference_shortening);
+        // Subtract the unconstrained response from the projected response. This
+        // geometric change is observed in the actual step, not extrapolated from
+        // the authored rate curve. At h=1 this recovers the combined response.
+        let contact_change = if corrected_ratio == free_ratio {
+            0.0
+        } else {
+            compression_radians(1.0 - corrected_ratio) - compression_radians(1.0 - free_ratio)
+        };
+        let rotation = h * free_rate + contact_change;
+        let magnitude = ((rotation / 0.017_453_292_519_943_295) as f32).max(elapsed);
         let mut sign = if vertical_velocity[j] < vertical_velocity[i] {
             -1.0
         } else {
@@ -194,6 +211,12 @@ pub(super) fn experimental_alignment(
             candidate(2, 3, geometry.keyx, 1),
         ),
     )
+}
+
+/// Continuous form of Java's compression angle, before integer narrowing.
+/// The weak unequal-velocity response is applied after composing rate/contact.
+fn compression_radians(shortening: f64) -> f64 {
+    libm::asin(libm::sqrt(shortening.clamp(0.0, 1.0)))
 }
 
 /// An incremental turn changes an edge by `d_edge = axis × edge * d_angle`.
@@ -401,6 +424,7 @@ mod tests {
                 roll: 0.0,
             },
             signs: [1.0, 1.0],
+            free_velocity: [0.0; 4],
         };
         let reference = experimental_alignment(
             geometry,
@@ -454,6 +478,7 @@ mod tests {
                 AlignmentFrame {
                     orientation,
                     signs: [1.0, 1.0],
+                    free_velocity: [0.0; 4],
                 },
             );
             assert!(

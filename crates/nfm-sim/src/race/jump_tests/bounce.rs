@@ -737,10 +737,7 @@ fn a_separating_supported_corner_does_not_amplify_its_penetration() {
     );
 }
 
-#[test]
-#[ignore = "isolate the free-motion response immediately after Java's first partial impact"]
-fn report_post_impact_free_rotation_subdivision() {
-    use crate::legacy_physics::{Step, contact_trace};
+fn post_impact_free_state() -> Snapshot {
     let mut original = slanted_simulation(21);
     let mut start = original.snapshot();
     start.cars[0].body.polygons = Arc::from([]);
@@ -748,6 +745,78 @@ fn report_post_impact_free_rotation_subdivision() {
     original.step_legacy_reference([Input::NEUTRAL]);
     let mut post = original.snapshot();
     post.cars[0].body.y -= 1000.0;
+    post
+}
+
+#[test]
+fn partial_impact_free_rotation_preserves_authored_strength_when_subdivided() {
+    use crate::legacy_physics::Step;
+    let post = post_impact_free_state();
+    for divisions in [1_u16, 2, 6, 12, 24] {
+        let mut simulation = slanted_simulation(120);
+        simulation.restore(&post);
+        let step = Step {
+            scale: 1.0 / f32::from(divisions),
+            experimental_scaling: true,
+        };
+        for _ in 0..divisions {
+            simulation.step_with_timing(&[Input::NEUTRAL], step);
+            assert!(!simulation.snapshot().cars[0].physics.wtouch);
+        }
+        let state = simulation.snapshot();
+        let car = &state.cars[0];
+        // Both source pair responses are in their weak, one-degree-per-authored
+        // update branch throughout this short, contact-free trajectory.
+        assert!(
+            (car.physics.pxy - (post.cars[0].physics.pxy - 1.0)).abs() < 0.001,
+            "{divisions}: roll {}",
+            car.physics.pxy
+        );
+        assert!(
+            (car.physics.pzy - (post.cars[0].physics.pzy - 1.0)).abs() < 0.001,
+            "{divisions}: pitch {}",
+            car.physics.pzy
+        );
+        simulation.restore(&post);
+        for _ in 0..divisions {
+            simulation.step_with_timing(&[Input::NEUTRAL], step);
+        }
+        assert_eq!(state, simulation.snapshot());
+    }
+}
+
+#[test]
+fn authored_free_rotation_is_independent_of_world_position_and_heading() {
+    use crate::legacy_physics::Step;
+    let post = post_impact_free_state();
+    let h = crate::race::LEGACY_UPDATES_PER_SECOND / 120.0;
+    for (x, z) in [(0.0, 0.0), (20000.0, -30000.0), (-20000.0, 30000.0)] {
+        for heading in [0.0, 37.5, 180.0, 271.25] {
+            let mut initial = post.clone();
+            let car = &mut initial.cars[0];
+            car.body.x = x;
+            car.body.z = z;
+            car.body.xz = heading;
+            let mut simulation = slanted_simulation(120);
+            simulation.restore(&initial);
+            simulation.step_with_timing(
+                &[Input::NEUTRAL],
+                Step::at(120).with_experimental_scaling(true),
+            );
+            let after = simulation.snapshot();
+            let physics = &after.cars[0].physics;
+            assert!(!physics.wtouch);
+            assert!((physics.pxy - (initial.cars[0].physics.pxy - h)).abs() < 0.001);
+            assert!((physics.pzy - (initial.cars[0].physics.pzy - h)).abs() < 0.001);
+        }
+    }
+}
+
+#[test]
+#[ignore = "isolate the free-motion response immediately after Java's first partial impact"]
+fn report_post_impact_free_rotation_subdivision() {
+    use crate::legacy_physics::{Step, contact_trace};
+    let post = post_impact_free_state();
     for divisions in [1_u16, 2, 6, 12, 24] {
         let mut simulation = slanted_simulation(120);
         simulation.restore(&post);
