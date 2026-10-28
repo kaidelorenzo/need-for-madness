@@ -38,8 +38,7 @@ fn render_app() -> App {
             .disable::<bevy::gilrs::GilrsPlugin>()
             .disable::<bevy::audio::AudioPlugin>()
             .disable::<bevy::log::LogPlugin>(),
-    )
-    .add_plugins(MaterialPlugin::<CarMaterial>::default());
+    );
     LOG.call_once(|| {
         app.add_plugins(bevy::log::LogPlugin::default());
     });

@@ -70,7 +70,6 @@ fn main() -> Result<AppExit, Box<dyn std::error::Error>> {
         content::ContentPlugin,
         race::RacePlugin { launch, assets },
         MaterialPlugin::<presentation::StageMaterial>::default(),
-        MaterialPlugin::<presentation::CarMaterial>::default(),
         presentation::PresentationPlugin,
         display::DisplayPlugin,
         soundtrack,

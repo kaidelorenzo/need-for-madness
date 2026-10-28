@@ -28,8 +28,13 @@ impl MaterialExtension for CarOutline {
 }
 
 pub(super) fn install(app: &mut App) {
-    if app.get_sub_app(bevy::render::RenderApp).is_some() {
+    if app
+        .world()
+        .contains_resource::<Assets<bevy::shader::Shader>>()
+    {
+        // MaterialPlugin requests its shader during build; embed it before that request.
         bevy::shader::load_shader_library!(app, "car_outline.wesl");
+        app.add_plugins(MaterialPlugin::<CarMaterial>::default());
     }
     app.init_resource::<Assets<CarMaterial>>();
 }
@@ -66,6 +71,38 @@ mod tests {
     use crate::presentation::{ModelSurface, car_mesh, triangulate_polygon};
     use bevy::mesh::VertexAttributeValues;
     use nfm_sim::model::Polygon;
+
+    #[test]
+    fn embedded_outline_loads_before_material_use_without_a_renderer() {
+        use bevy::{
+            asset::LoadState,
+            shader::{Shader, ShaderLoader},
+        };
+        let mut app = App::new();
+        app.add_plugins((MinimalPlugins, bevy::asset::AssetPlugin::default()))
+            .init_asset::<Shader>()
+            .init_asset_loader::<ShaderLoader>()
+            .init_asset::<Mesh>();
+        install(&mut app);
+        assert!(app.is_plugin_added::<MaterialPlugin<CarMaterial>>());
+        let ShaderRef::Path(path) = CarOutline::fragment_shader() else {
+            panic!("outline must refer to its embedded shader");
+        };
+        let handle = app.world().resource::<AssetServer>().load::<Shader>(path);
+        for _ in 0..200 {
+            app.update();
+            match app
+                .world()
+                .resource::<AssetServer>()
+                .load_state(handle.id())
+            {
+                LoadState::Loaded => return,
+                LoadState::Failed(error) => panic!("embedded outline failed: {error}"),
+                _ => std::thread::sleep(std::time::Duration::from_millis(5)),
+            }
+        }
+        panic!("embedded outline did not load");
+    }
 
     #[test]
     fn quad_and_concave_panel_masks_cover_each_authored_edge_once() {
