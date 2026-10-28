@@ -100,23 +100,27 @@ pub(super) fn spawn(mut commands: Commands) {
             });
         });
 }
-pub(super) fn update(
-    menu: (Res<Page>, Res<Selection>, Res<PreviewStatus>),
-    mut texts: Query<(&Label, &mut Text, &mut TextFont)>,
+#[derive(bevy::ecs::system::SystemParam)]
+pub(super) struct Information<'w> {
+    campaigns: Res<'w, super::campaign::Campaigns>,
+    library: Res<'w, super::library::Library>,
+    browser: Res<'w, super::browse::Browser>,
+    prompts: Res<'w, crate::input::Prompts>,
+    pool: Res<'w, super::opponents::Pool>,
+}
+pub(super) fn update_tips(
+    (page, selection): (Res<Page>, Res<Selection>),
     network: Res<super::network::NetworkMenu>,
+    information: Information,
     mut tips: Query<&mut Text, (With<StageTip>, Without<Label>)>,
-    information: (
-        Res<super::campaign::Campaigns>,
-        Res<super::library::Library>,
-        Res<super::browse::Browser>,
-        Res<crate::input::Prompts>,
-    ),
-    paint: Res<super::paint::Editor>,
 ) {
-    let (page, selection, status) = menu;
-    let (campaigns, library, browser, prompts) = information;
+    let Information {
+        campaigns,
+        library,
+        browser,
+        ..
+    } = information;
     let empty = browser.empty(*page, &library, &campaigns, network.choice);
-    let lock_reason = campaigns.lock_reason(network.choice, *selection, &library);
     for mut tip in &mut tips {
         tip.set_if_neq(Text::new(if *page == Page::Tracks && !empty {
             campaigns
@@ -126,12 +130,34 @@ pub(super) fn update(
             ""
         }));
     }
+}
+
+pub(super) fn update(
+    menu: (Res<Page>, Res<Selection>, Res<PreviewStatus>),
+    mut texts: Query<(&Label, &mut Text, &mut TextFont)>,
+    network: Res<super::network::NetworkMenu>,
+    information: Information,
+    paint: Res<super::paint::Editor>,
+) {
+    let (page, selection, status) = menu;
+    let Information {
+        campaigns,
+        library,
+        browser,
+        prompts,
+        pool,
+    } = information;
+    let empty = browser.empty(*page, &library, &campaigns, network.choice);
+    let lock_reason = campaigns.lock_reason(network.choice, *selection, &library);
     for (label, mut value, mut font) in &mut texts {
+        if *page == Page::OpponentPool {
+            value.set_if_neq(Text::new(pool_text(label, &pool, &library, *prompts)));
+            continue;
+        }
+
         if let Some(edition) = campaigns.reset {
             value.set_if_neq(Text::new(reset_text(
-                campaigns
-                    .selected(edition)
-                    .map_or("Campaign", |c| c.name.as_str()),
+                campaigns.selected(edition),
                 label,
                 *prompts,
             )));
@@ -214,6 +240,28 @@ pub(super) fn update(
     }
 }
 
+fn pool_text(
+    label: &Label,
+    pool: &super::opponents::Pool,
+    library: &super::library::Library,
+    prompts: crate::input::Prompts,
+) -> String {
+    match label {
+        Label::Title => "Opponent cars".into(),
+        Label::Context if pool.count(library) == 0 => "No bots — solo race".into(),
+        Label::Context => format!(
+            "{} models enabled | Smaller pools repeat models",
+            pool.count(library)
+        ),
+        Label::Hint => format!(
+            "{}: toggle | {}: back | No enabled cars means a solo race",
+            prompts.select(),
+            prompts.back()
+        ),
+        Label::Mode => "FREEPLAY".into(),
+    }
+}
+
 fn title_font_size(page: Page) -> bevy::text::FontSize {
     bevy::text::FontSize::Px(match page {
         Page::Controls => 16.0,
@@ -236,7 +284,12 @@ fn with_readiness(context: String, page: Page, view: Option<&nfm_net::lobby::Vie
     }
 }
 
-fn reset_text(name: &str, label: &Label, prompts: crate::input::Prompts) -> String {
+fn reset_text(
+    campaign: Option<&nfm_content::campaign::Campaign>,
+    label: &Label,
+    prompts: crate::input::Prompts,
+) -> String {
+    let name = campaign.map_or("Campaign", |c| c.name.as_str());
     match label {
         Label::Title => format!("Reset {name} progress?"),
         Label::Hint => format!(

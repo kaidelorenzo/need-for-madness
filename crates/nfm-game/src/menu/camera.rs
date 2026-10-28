@@ -123,7 +123,7 @@ pub(super) fn update(
         } else {
             let view = if *page == Page::Paint {
                 Page::Cars
-            } else if matches!(*page, Page::Nickname | Page::Controls) {
+            } else if matches!(*page, Page::Nickname | Page::Controls | Page::OpponentPool) {
                 network.modal_parent
             } else {
                 *page

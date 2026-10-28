@@ -159,6 +159,7 @@ struct Context<'w> {
     selection: Option<Res<'w, super::Selection>>,
     last_lobby: Res<'w, super::rejoin::LastLobby>,
     paint: Res<'w, super::paint::Editor>,
+    pool: Res<'w, super::opponents::Pool>,
     scene: Option<Res<'w, super::preview::Scene>>,
 }
 impl Context<'_> {
@@ -236,6 +237,9 @@ impl Context<'_> {
         if *page == Page::Rooms {
             return room_specs(network);
         }
+        if *page == Page::OpponentPool {
+            return self.pool_specs(back);
+        }
         if *page == Page::Paint {
             return self.paint_specs();
         }
@@ -246,6 +250,38 @@ impl Context<'_> {
             return vec![back];
         }
         self.browser(*page, network, back)
+    }
+    fn pool_specs(&self, back: Spec) -> Vec<Spec> {
+        let mut specs = vec![
+            Spec::new("Enable all", Intent::Menu(Action::AllOpponents(true))),
+            Spec::new(
+                "Disable all (solo)",
+                Intent::Menu(Action::AllOpponents(false)),
+            ),
+        ];
+        specs.extend(
+            self.library
+                .cars
+                .iter()
+                .enumerate()
+                .filter(|(_, e)| e.path.is_none())
+                .map(|(index, entry)| {
+                    Spec::new(
+                        format!(
+                            "{}: {}",
+                            entry.label,
+                            if self.pool.enabled(&entry.key) {
+                                "On"
+                            } else {
+                                "Off"
+                            }
+                        ),
+                        Intent::Menu(Action::ToggleOpponent(index)),
+                    )
+                }),
+        );
+        specs.push(back);
+        specs
     }
     fn directions(&self, page: Page, choice: Choice, selection: super::Selection) -> Vec<Spec> {
         let noun = if page == Page::Cars { "car" } else { "track" };
@@ -289,6 +325,15 @@ impl Context<'_> {
                     Intent::Menu(Action::CycleCategory),
                 ));
             }
+        }
+        if matches!(page, Page::Tracks | Page::Cars)
+            && network.choice == Choice::Freeplay
+            && self.campaigns.preset.is_none()
+        {
+            specs.push(Spec::new(
+                format!("Opponent cars: {} enabled", self.pool.count(&self.library)),
+                Intent::Menu(Action::OpponentPool),
+            ));
         }
         if page == Page::Cars {
             specs.extend(car_paint_specs(
@@ -713,9 +758,9 @@ fn sync(
     if layout.view == view && layout.specs == specs {
         return;
     }
-    // Keep native text fields alive while values, validation and labels change.
+    // Preserve editors and toggle-list focus/scroll while their labels change.
     if let Some(view @ View::Screen(page)) = view
-        && page.accepts_text()
+        && (page.accepts_text() || page == Page::OpponentPool)
         && layout.view == Some(view)
     {
         refresh_controls(&mut commands, &specs, &controls, &captions, &mut map, view);

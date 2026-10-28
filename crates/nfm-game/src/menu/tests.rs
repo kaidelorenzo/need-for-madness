@@ -4217,3 +4217,110 @@ fn singleplayer_startup_never_enters_connection_or_network_agreement_phases() {
         }
     }
 }
+
+#[test]
+fn freeplay_opponent_pool_toggles_in_place_and_generates_the_selected_models() {
+    let mut app = app();
+    wait(&mut app, ready);
+    let original = app.world().resource::<preview::Scene>().root;
+    activate(&mut app, navigation::Intent::Menu(Action::OpponentPool));
+    assert_eq!(*app.world().resource::<Page>(), Page::OpponentPool);
+    activate(
+        &mut app,
+        navigation::Intent::Menu(Action::AllOpponents(false)),
+    );
+    let intent = navigation::Intent::Menu(Action::ToggleOpponent(3));
+    let car_button = button(&mut app, intent);
+    activate(&mut app, intent);
+    assert_eq!(car_button, button(&mut app, intent));
+    assert_eq!(app.world().resource::<preview::Scene>().root, original);
+    assert!(
+        app.world()
+            .resource::<opponents::Pool>()
+            .enabled(CAR_NAMES[3])
+    );
+    action(&mut app, Action::Back);
+    assert_eq!(*app.world().resource::<Page>(), Page::Tracks);
+    start_race(&mut app);
+    wait(&mut app, World::contains_resource::<Race>);
+    let options = &app.world().resource::<crate::race::RaceSettings>().options;
+    assert_eq!(options.bots, 6);
+    assert!(options.cars[1..].iter().all(|car| car == CAR_NAMES[3]));
+    assert_eq!(options.ai.len(), 6);
+    return_to_menu(&mut app);
+    assert!(
+        !app.world()
+            .resource::<opponents::Pool>()
+            .enabled(CAR_NAMES[1])
+    );
+}
+
+#[test]
+fn disabling_the_freeplay_pool_launches_a_solo_race_and_back_restores_car_selection() {
+    let mut app = app();
+    wait(&mut app, ready);
+    action(&mut app, Action::Confirm);
+    assert_eq!(*app.world().resource::<Page>(), Page::Cars);
+    activate(&mut app, navigation::Intent::Menu(Action::OpponentPool));
+    activate(
+        &mut app,
+        navigation::Intent::Menu(Action::AllOpponents(false)),
+    );
+    action(&mut app, Action::Back);
+    assert_eq!(*app.world().resource::<Page>(), Page::Cars);
+    start_race(&mut app);
+    wait(&mut app, World::contains_resource::<Race>);
+    let options = &app.world().resource::<crate::race::RaceSettings>().options;
+    assert_eq!(options.bots, 0);
+    assert_eq!(options.cars.len(), 1);
+    assert_eq!(options.ai, []);
+}
+
+#[test]
+fn freeplay_pool_can_spawn_custom_bot_models_with_original_player_paint() {
+    let directory = tempfile::tempdir().unwrap();
+    std::fs::create_dir(directory.path().join("cars")).unwrap();
+    let row = include_str!("../../../nfm-sim/tests/fixtures/custom_car.csv")
+        .lines()
+        .next()
+        .unwrap()
+        .split(',')
+        .collect::<Vec<_>>();
+    let source = format!(
+        "{}\nstat({})\nphysics({})",
+        include_str!("../../../../assets/models/2000tornados.rad"),
+        row[..5].join(","),
+        row[5..21].join(",")
+    );
+    let expected = nfm_sim::car::CarDefinition::custom(&source).unwrap().spec();
+    std::fs::write(directory.path().join("cars/test.rad"), source).unwrap();
+    let mut config = crate::default_game_config();
+    config.race.directory = Some(directory.path().to_owned());
+    let mut app = app_with_config(config, true);
+    open_mode(&mut app);
+    wait(&mut app, ready);
+    activate(&mut app, navigation::Intent::Menu(Action::OpponentPool));
+    activate(
+        &mut app,
+        navigation::Intent::Menu(Action::AllOpponents(false)),
+    );
+    activate(
+        &mut app,
+        navigation::Intent::Menu(Action::ToggleOpponent(16)),
+    );
+    action(&mut app, Action::Back);
+    start_race(&mut app);
+    wait(&mut app, World::contains_resource::<Race>);
+    let options = &app.world().resource::<crate::race::RaceSettings>().options;
+    assert!(options.cars[1..].iter().all(|key| key == "cars/test.rad"));
+    assert_eq!(
+        app.world().resource::<Race>().definition.cars()[1].spec(),
+        expected
+    );
+    assert!(
+        options
+            .paint
+            .iter()
+            .all(|paint| *paint == nfm_sim::definition::CarPaint::default())
+    );
+}

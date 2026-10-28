@@ -19,11 +19,33 @@ pub(super) struct Control<'w> {
     campaigns: ResMut<'w, super::campaign::Campaigns>,
     library: ResMut<'w, super::library::Library>,
     paint: ResMut<'w, super::paint::Editor>,
+    pool: ResMut<'w, super::opponents::Pool>,
     browser: ResMut<'w, super::browse::Browser>,
     last_lobby: ResMut<'w, super::rejoin::LastLobby>,
     clipboard: NonSendMut<'w, crate::clipboard::Clipboard>,
 }
 impl Control<'_> {
+    fn pool_action(&mut self, action: Action, page: &mut Page) {
+        match action {
+            Action::OpponentPool
+                if self.network.choice == network::Choice::Freeplay
+                    && self.campaigns.preset.is_none()
+                    && matches!(*page, Page::Tracks | Page::Cars) =>
+            {
+                self.network.modal_parent = *page;
+                *page = Page::OpponentPool;
+            }
+            Action::ToggleOpponent(index) if *page == Page::OpponentPool => {
+                if let Some(entry) = self.library.cars.get(index).filter(|e| e.path.is_none()) {
+                    self.pool.toggle(&entry.key);
+                }
+            }
+            Action::AllOpponents(enabled) if *page == Page::OpponentPool => {
+                self.pool.select_all(&self.library, enabled);
+            }
+            _ => {}
+        }
+    }
     fn edit_nickname(&mut self, page: &mut Page) {
         self.settings_panel.open = false;
         self.network.nickname = self.player.0.nickname.clone().unwrap_or_default();
@@ -223,7 +245,7 @@ impl Control<'_> {
                 self.settings_panel.show();
                 self.network.modal_parent
             }
-            Page::Controls => self.network.modal_parent,
+            Page::Controls | Page::OpponentPool => self.network.modal_parent,
             Page::Tracks => Page::Singleplayer,
             Page::Singleplayer | Page::Multiplayer => Page::Home,
             Page::Connection => Page::Multiplayer,
@@ -329,15 +351,16 @@ impl Control<'_> {
         commands: &mut Commands,
         selection: &Selection,
     ) -> Result<()> {
-        let options = self
-            .campaigns
-            .options(
-                self.network.choice,
-                selection,
-                &self.race_defaults()?,
-                &self.library,
-            )?
-            .with_players(&[self.library.player(*selection, &self.player.0)])?;
+        let defaults = self.race_defaults()?;
+        let options = if self.network.choice == network::Choice::Freeplay
+            && self.campaigns.preset.is_none()
+        {
+            self.pool.options(*selection, &defaults, &self.library)?
+        } else {
+            self.campaigns
+                .options(self.network.choice, selection, &defaults, &self.library)?
+        }
+        .with_players(&[self.library.player(*selection, &self.player.0)])?;
         if let Some(active) = self
             .campaigns
             .active(self.network.choice, *selection, &self.library)
@@ -616,6 +639,7 @@ pub(super) fn apply(
                 {
                     control.confirm(&mut page, &mut selection, preview_ready, &mut commands)?;
                 }
+                action if action.is_pool_action() => control.pool_action(action, &mut page),
                 Action::Controls => {
                     control.network.modal_parent = *page;
                     *page = Page::Controls;

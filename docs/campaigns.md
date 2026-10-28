@@ -210,3 +210,24 @@ Progress remains a minimal map of campaign IDs to completed-stage counts in
 progress already uses that shape and is preserved without a migration path.
 Invalid counts for installed campaigns follow the usual blank-save reset policy.
 Display/nickname settings and downloaded-content caches are unaffected.
+
+## Freeplay opponent cars
+
+For a random Freeplay race, open **Opponent cars** from track or car selection.
+Each locally available model, including installed custom cars, has an **On/Off**
+button. The list uses the usual mouse, arrow-key and controller navigation;
+Escape/controller Back returns to the screen you came from. **Enable all** and
+**Disable all (solo)** are shortcuts for the whole list. Toggling preserves focus
+and scroll position and does not reload the preview.
+
+Six bots are drawn from the enabled models when Start race is activated. Models
+are distinct when enough choices exist; smaller pools repeat. The player's
+model is excluded when another enabled model is available, but a pool containing
+only the player's model permits a mirror race. Disabling everything launches a
+solo race. Bots keep their original paint, and explicitly configured AI profiles
+are retained. The final roster is ordinary race data, fixed for restarts/replay.
+
+The pool lasts for this game session and is not saved to disk. Downloaded room
+cache entries are not offered unless installed locally. Campaigns and campaign
+practice presets retain their authored boss/rival rosters; return **Race preset**
+to **Random opponents** to edit the pool again.

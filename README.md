@@ -285,7 +285,9 @@ Single-player now offers NFM1 and NFM2 campaigns with separate saves, stage/car
 unlocks and original boss/rival placements, plus unrestricted freeplay. The
 **Reset campaign progress** button resets that campaign after confirmation. In
 freeplay, **Race preset** cycles random lineups and campaign presets, allowing any boss
-race without progress. Car selection shows six handling-derived ratings.
+race without progress. Random Freeplay also has an **Opponent cars** screen
+for toggling the bot model pool, including installed custom cars. An empty pool
+starts a solo race. Car selection shows six handling-derived ratings.
 Both built-in campaigns and custom campaigns use TOML manifests and per-stage
 files for tracks, cars, unlocks, music, messages and AI. Install custom packs in
 `content/campaigns/`; see [campaign authoring](docs/campaigns.md#creating-a-campaign)

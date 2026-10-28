@@ -71,7 +71,8 @@ impl Plugin for MenuPlugin {
         navigation::install(app);
         app.insert_resource(library::Library::new(defaults.assets.as_deref()));
         campaign::install(app);
-        app.init_resource::<browse::Browser>()
+        app.init_resource::<opponents::Pool>()
+            .init_resource::<browse::Browser>()
             .init_resource::<paint::Editor>();
         app.init_resource::<rejoin::LastLobby>().add_systems(
             Update,
@@ -112,6 +113,7 @@ impl Plugin for MenuPlugin {
                     camera::update,
                     camera::atmosphere,
                     ui::update,
+                    ui::update_tips,
                     ui::update_stats,
                 )
                     .chain()
@@ -144,16 +146,11 @@ impl Selection {
         options.stage = (self.stage + 1).to_string();
         // Choose the lineup once at launch, outside the simulation RNG. The
         // finalized roster is ordinary race data, including for restart/replay.
-        let mut opponents: Vec<_> = CAR_NAMES
-            .iter()
-            .enumerate()
-            .filter(|(index, _)| *index != self.car)
-            .map(|(_, name)| (*name).to_owned())
-            .collect();
-        fastrand::shuffle(&mut opponents);
-        options.cars = std::iter::once(CAR_NAMES[self.car].into())
-            .chain(opponents.into_iter().take(6))
-            .collect();
+        options.cars = opponents::draw_cars(
+            CAR_NAMES[self.car],
+            CAR_NAMES.iter().map(|key| (*key).to_owned()).collect(),
+            6,
+        );
         options.bots = 6;
         options.paint.clear();
         if let Some(paint) = self.paint {
@@ -179,6 +176,7 @@ pub(crate) enum Page {
     Nickname,
     Paint,
     Controls,
+    OpponentPool,
     Lobby,
     Cars,
     Starting,
@@ -222,6 +220,9 @@ enum Action {
     Launch,
     Ready,
     Bots,
+    OpponentPool,
+    ToggleOpponent(usize),
+    AllOpponents(bool),
     Laps,
     Capacity,
     TickRate(bool),
@@ -249,6 +250,12 @@ enum Action {
 }
 
 impl Action {
+    fn is_pool_action(self) -> bool {
+        matches!(
+            self,
+            Self::OpponentPool | Self::ToggleOpponent(_) | Self::AllOpponents(_)
+        )
+    }
     fn is_paint_action(self, page: Page) -> bool {
         match self {
             Self::Paint(_) | Self::ResetPaint => page == Page::Cars,
@@ -294,7 +301,7 @@ fn music(
     mut theme: ResMut<crate::audio::MenuTheme>,
 ) {
     use crate::audio::MenuTheme;
-    let page = if matches!(*page, Page::Nickname | Page::Controls) {
+    let page = if matches!(*page, Page::Nickname | Page::Controls | Page::OpponentPool) {
         network.modal_parent
     } else {
         *page
@@ -311,7 +318,9 @@ fn music(
         | Page::RoomDetails
         | Page::RoomKey
         | Page::Address => MenuTheme::Home,
-        Page::Starting | Page::Nickname | Page::Paint | Page::Controls => return,
+        Page::Starting | Page::Nickname | Page::Paint | Page::Controls | Page::OpponentPool => {
+            return;
+        }
     };
     theme.set_if_neq(desired);
 }

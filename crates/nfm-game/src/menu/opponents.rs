@@ -2,6 +2,17 @@
 use nfm_content::RaceOptions;
 use nfm_sim::ai::config::Profile;
 
+/// Draw once at launch; repeat small pools while preferring distinct other models.
+pub(super) fn draw_cars(player: &str, mut candidates: Vec<String>, count: usize) -> Vec<String> {
+    if candidates.iter().any(|car| car != player) {
+        candidates.retain(|car| car != player);
+    }
+    fastrand::shuffle(&mut candidates);
+    std::iter::once(player.to_owned())
+        .chain(candidates.into_iter().cycle().take(count))
+        .collect()
+}
+
 pub(super) fn finalize(options: &mut RaceOptions) -> nfm_content::Result<()> {
     let count = usize::from(options.bots);
     if count == 0 {
@@ -81,5 +92,127 @@ mod tests {
         finalize(&mut options).unwrap();
         assert_eq!(options.ai.len(), 1);
         assert!(options.ai[0].validate().is_ok());
+    }
+}
+
+/// Session-only Freeplay choices, keyed by asset identity rather than menu order.
+#[derive(bevy::prelude::Resource, Default)]
+pub(super) struct Pool {
+    excluded: std::collections::BTreeSet<String>,
+}
+impl Pool {
+    pub fn enabled(&self, key: &str) -> bool {
+        !self.excluded.contains(key)
+    }
+    pub fn toggle(&mut self, key: &str) {
+        if !self.excluded.remove(key) {
+            self.excluded.insert(key.to_owned());
+        }
+    }
+    pub fn select_all(&mut self, library: &super::library::Library, enabled: bool) {
+        self.excluded = if enabled {
+            std::collections::BTreeSet::default()
+        } else {
+            library
+                .cars
+                .iter()
+                .filter(|e| e.path.is_none())
+                .map(|e| e.key.clone())
+                .collect()
+        };
+    }
+    pub fn count(&self, library: &super::library::Library) -> usize {
+        library
+            .cars
+            .iter()
+            .filter(|e| e.path.is_none() && self.enabled(&e.key))
+            .count()
+    }
+    pub fn options(
+        &self,
+        selection: super::Selection,
+        defaults: &RaceOptions,
+        library: &super::library::Library,
+    ) -> nfm_content::Result<RaceOptions> {
+        let mut options = defaults.clone();
+        options
+            .stage
+            .clone_from(&library.stages[selection.stage].key);
+        options.cars = vec![library.cars[selection.car].key.clone()];
+        options.paint = selection.paint.into_iter().collect();
+        self.apply(&mut options, library);
+        finalize(&mut options)?;
+        Ok(options)
+    }
+    fn apply(&self, options: &mut RaceOptions, library: &super::library::Library) {
+        let player = options.cars[0].clone();
+        let cars: Vec<_> = library
+            .cars
+            .iter()
+            .filter(|e| e.path.is_none() && self.enabled(&e.key))
+            .map(|e| e.key.clone())
+            .collect();
+        options.cars = draw_cars(&player, cars, 6);
+        let count = options.cars.len() - 1;
+        options.bots = u16::try_from(count).expect("six bot slots");
+        let paint = options.paint.first().copied();
+        options.paint.clear();
+        if let Some(paint) = paint {
+            options.paint = vec![nfm_sim::definition::CarPaint::default(); count + 1];
+            options.paint[0] = paint;
+        }
+        if options.grid.len() != count + 1 {
+            options.grid.clear();
+        }
+        options.names.clear();
+        // The pool can add custom models even when track and player are bundled.
+        options.directory = Some(library.root.clone());
+    }
+}
+
+#[cfg(test)]
+mod pool_tests {
+    use super::super::{Selection, library::Library};
+    use super::*;
+    #[test]
+    fn a_full_pool_draws_distinct_other_models_and_a_single_model_allows_mirrors() {
+        let directory = tempfile::tempdir().unwrap();
+        let library = Library::new(Some(directory.path()));
+        let mut pool = Pool::default();
+        let options = pool
+            .options(Selection::default(), &RaceOptions::default(), &library)
+            .unwrap();
+        assert_eq!(
+            options
+                .cars
+                .iter()
+                .collect::<std::collections::BTreeSet<_>>()
+                .len(),
+            7
+        );
+        pool.select_all(&library, false);
+        pool.toggle(&library.cars[0].key);
+        let options = pool
+            .options(Selection::default(), &RaceOptions::default(), &library)
+            .unwrap();
+        assert_eq!(options.bots, 6);
+        assert!(options.cars.iter().all(|car| car == &library.cars[0].key));
+        assert_eq!(options.paint, []);
+    }
+    #[test]
+    fn received_models_are_excluded_from_the_local_pool() {
+        let directory = tempfile::tempdir().unwrap();
+        let mut library = Library::new(Some(directory.path()));
+        let mut received = library.cars[0].clone();
+        received.key = "cars/received.rad".into();
+        received.path =
+            Some(bevy::asset::AssetPath::from("cars/received.rad").with_source("received"));
+        library.cars.push(received);
+        let pool = Pool::default();
+        assert_eq!(pool.count(&library), 16);
+        let options = pool
+            .options(Selection::default(), &RaceOptions::default(), &library)
+            .unwrap();
+        assert!(!options.cars.iter().any(|key| key == "cars/received.rad"));
     }
 }
