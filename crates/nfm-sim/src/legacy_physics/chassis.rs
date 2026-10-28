@@ -198,6 +198,14 @@ pub(super) fn experimental_alignment(
                 sign = direction.signum() as f32 * frame.signs[axis];
             }
         }
+        #[cfg(test)]
+        super::contact_trace::record_alignment(super::contact_trace::AlignmentSample {
+            axis,
+            pair: [i, j],
+            free: (h * free_rate).to_degrees() * f64::from(sign * frame.signs[axis]),
+            contact: contact_change.to_degrees() * f64::from(sign * frame.signs[axis]),
+            applied: f64::from(magnitude * sign * frame.signs[axis]),
+        });
         magnitude * sign
     };
     let strongest = |a: f32, b: f32| if b.abs() > a.abs() { b } else { a };

@@ -35,6 +35,34 @@ impl Sample {
 }
 thread_local! {
     static TRACE: RefCell<Option<Vec<Sample>>> = const {RefCell::new(None)};
+    static ALIGNMENT: RefCell<Option<Vec<AlignmentSample>>> = const {RefCell::new(None)};
+}
+
+/// One nonzero wheel-pair candidate, expressed in physical axis directions.
+#[derive(Clone, Copy, Debug)]
+pub(crate) struct AlignmentSample {
+    pub axis: usize,
+    pub pair: [usize; 2],
+    pub free: f64,
+    pub contact: f64,
+    pub applied: f64,
+}
+
+pub(crate) fn record_alignment(sample: AlignmentSample) {
+    ALIGNMENT.with_borrow_mut(|trace| {
+        if let Some(trace) = trace {
+            trace.push(sample);
+        }
+    });
+}
+
+pub(crate) fn capture_alignment(run: impl FnOnce()) -> Vec<AlignmentSample> {
+    ALIGNMENT.with_borrow_mut(|trace| {
+        assert!(trace.is_none());
+        *trace = Some(Vec::new());
+    });
+    run();
+    ALIGNMENT.with_borrow_mut(Option::take).unwrap()
 }
 pub(crate) fn record(
     stage: &'static str,

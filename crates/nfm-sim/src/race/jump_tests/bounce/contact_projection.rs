@@ -1,0 +1,163 @@
+//! Short actual-simulation traces; cross-rate endpoints are observations, not budgets.
+use super::*;
+use crate::legacy_physics::{Step, contact_trace};
+use std::io::Write;
+
+fn simulation(case: &matrix_metrics::Case, hz: u32) -> Simulation {
+    let text = std::fs::read_to_string(
+        std::path::Path::new(env!("CARGO_MANIFEST_DIR"))
+            .join("../../assets/models/2000tornados.rad"),
+    )
+    .unwrap();
+    let car = Arc::new(CarDefinition::from_rad(&text, crate::car::BUILTIN_SPECS[0]).unwrap());
+    let definition = RaceDefinition::new(case.track(), vec![car], 0)
+        .unwrap()
+        .with_tick_hz(hz)
+        .unwrap()
+        .with_experimental_scaling(true);
+    let mut sim = Simulation::from_definition(&definition);
+    let mut initial = sim.snapshot();
+    case.install(&mut initial.cars[0], false);
+    sim.restore(&initial);
+    sim
+}
+
+fn penetration(case: &matrix_metrics::Case, sample: &contact_trace::Sample) -> f64 {
+    (0..4)
+        .map(|k| {
+            let point = std::array::from_fn(|a| f64::from(sample.points[a][k]));
+            -case.plane().normal_clearance(point)
+        })
+        .fold(0.0_f64, f64::max)
+}
+
+fn strongest(
+    candidates: &[contact_trace::AlignmentSample],
+    axis: usize,
+) -> Option<&contact_trace::AlignmentSample> {
+    candidates.iter().filter(|s| s.axis == axis).fold(
+        None::<&contact_trace::AlignmentSample>,
+        |best, next| match best {
+            Some(best) if best.applied.abs() >= next.applied.abs() => Some(best),
+            _ => Some(next),
+        },
+    )
+}
+
+fn selected_case(
+    cases: &[matrix_metrics::Case],
+    pose: usize,
+    surface: usize,
+) -> &matrix_metrics::Case {
+    cases
+        .iter()
+        .find(|c| {
+            c.car == 0
+                && c.pose == pose
+                && c.surface == surface
+                && (c.descent - 80.0).abs() < f32::EPSILON
+                && c.gap == 75
+                && (c.forward - if surface == 3 { 120.0 } else { 0.0 }).abs() < f32::EPSILON
+        })
+        .unwrap()
+}
+
+#[test]
+#[ignore = "decompose free/contact/weak rotation in short landings; writes bounded CSV in /tmp"]
+fn report_contact_projection_rotation() {
+    let path = std::env::temp_dir().join("nfm-contact-rotation.csv");
+    let mut out = std::io::BufWriter::new(std::fs::File::create(&path).unwrap());
+    writeln!(out,"case,mode,tick,time_ms,axis,pair,free_degrees,contact_degrees,weak_degrees,alignment_degrees,snap_degrees,projected_penetration_cm,reconstructed_penetration_cm,contact,full,outgoing_mask").unwrap();
+    let cases = matrix_metrics::Case::all();
+    for (name, pose, surface) in [
+        ("flat", 0, 0),
+        ("bank45", 2, 0),
+        ("side90", 4, 0),
+        ("combined", 7, 0),
+        ("slope15", 7, 3),
+    ] {
+        let case = selected_case(&cases, pose, surface);
+        for (mode, hz, step) in [
+            ("source", 21, Step::SOURCE),
+            ("ordinary21", 21, Step::at(21)),
+            (
+                "experimental21",
+                21,
+                Step::at(21).with_experimental_scaling(true),
+            ),
+            (
+                "experimental120",
+                120,
+                Step::at(120).with_experimental_scaling(true),
+            ),
+            (
+                "experimental240",
+                240,
+                Step::at(240).with_experimental_scaling(true),
+            ),
+        ] {
+            let mut sim = simulation(case, hz);
+            let count = (hz * 3).div_ceil(5);
+            for tick in 1..=count {
+                let mut candidates = Vec::new();
+                let phases = contact_trace::capture(|| {
+                    candidates = contact_trace::capture_alignment(|| {
+                        sim.world
+                            .get_mut::<VehiclePhysics>(sim.entities[0])
+                            .unwrap()
+                            .power = 98.0;
+                        if mode == "source" {
+                            sim.step_legacy_reference([Input::NEUTRAL]);
+                        } else {
+                            sim.step_with_timing(&[Input::NEUTRAL], step);
+                        }
+                    });
+                });
+                let phase = |name| phases.iter().find(|s| s.stage == name).unwrap();
+                let projected = phase("projected");
+                let aligned = phase("aligned");
+                let reconstructed = phase("reconstructed");
+                let outgoing = projected
+                    .velocity
+                    .iter()
+                    .enumerate()
+                    .fold(0_u8, |mask, (k, v)| {
+                        mask | if *v < 0.0 { 1 << k } else { 0 }
+                    });
+                for axis in 0..2 {
+                    let selected = strongest(&candidates, axis);
+                    let pose_axis = 1 - axis;
+                    let applied =
+                        f64::from(delta(projected.pose[pose_axis], aligned.pose[pose_axis]));
+                    let snap = delta(aligned.pose[pose_axis], reconstructed.pose[pose_axis]);
+                    let (pair, free, contact, weak) = selected.map_or_else(
+                        || (String::new(), 0.0, 0.0, 0.0),
+                        |s| {
+                            assert!(
+                                (s.applied - applied).abs() < 0.001,
+                                "{name} {mode} tick {tick} axis {axis}: trace doesn't close"
+                            );
+                            (
+                                format!("{}-{}", s.pair[0], s.pair[1]),
+                                s.free,
+                                s.contact,
+                                s.applied - s.free - s.contact,
+                            )
+                        },
+                    );
+                    let time_ms = f64::from(tick) * f64::from(step.scale) * 1000.0
+                        / f64::from(LEGACY_UPDATES_PER_SECOND);
+                    let decomposition = if mode.starts_with("experimental") {
+                        format!("{free:.6},{contact:.6},{weak:.6}")
+                    } else {
+                        ",,".to_owned()
+                    };
+                    writeln!(out,"{name},{mode},{tick},{time_ms:.6},{axis},{pair},{decomposition},{applied:.6},{snap:.6},{:.6},{:.6},{},{},{outgoing}",
+                        penetration(case, projected),penetration(case, reconstructed),
+                        u8::from(projected.support[1]),u8::from(reconstructed.support[0])).unwrap();
+                }
+            }
+        }
+    }
+    println!("{}", path.display());
+}

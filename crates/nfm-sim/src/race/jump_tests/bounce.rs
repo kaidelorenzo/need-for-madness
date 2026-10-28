@@ -2,6 +2,8 @@
 //! turning a cross-rate trajectory into a pass/fail target.
 use super::{contacts::before_contact, *};
 
+mod contact_projection;
+
 fn delta(before: f32, after: f32) -> f32 {
     (after - before + 180.0).rem_euclid(360.0) - 180.0
 }

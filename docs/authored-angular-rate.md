@@ -86,7 +86,7 @@ At 120 Hz the mean outgoing upward speed becomes 31.02 source units versus
 Java's 29.36. This restores most of the velocity deficit without fitting an
 endpoint, but does not qualify all bounce heights or impact geometry.
 
-**Penetration and recovery regress.** In the 2,160-case controlled matrix at
+**Compared with the preceding experiment, penetration and recovery regress.** In the 2,160-case controlled matrix at
 120 Hz, median maximum penetration increases from 2.91 to 12.63 cm; the 95th
 percentile changes from 50.50 to 50.73 cm. Upright recoveries fall from 1,339 to
 1,316. In 96 authored-ramp cases, the 95th percentile increases from 14.15 to
@@ -94,11 +94,14 @@ percentile changes from 50.50 to 50.73 cm. Upright recoveries fall from 1,339 to
 240 Hz falls from 84 to 74. Motion alarms fall to zero at every measured rate
 for both groups, but absence of an alarm does not imply acceptable contact.
 
-The next investigation is projection/body reconstruction: compare projected
-probe clearance with reconstructed rigid clearance at each impact, keeping the
-now-isolated angular-rate curve fixed. Whether reconstruction explains the
-remaining penetration is still a hypothesis. Do not retune the free response
-to hide a contact defect. This remains experimental and is not enabled by default.
+The follow-up [contact-projection investigation](contact-projection-rotation.md)
+finds no high-rate amplification in five short landing scenarios and makes no
+additional physics change. It also compares these aggregate measures against
+Java and ordinary 21 Hz: overall penetration and stable-contact observations are
+better at experimental 120 Hz, despite the regression against the preceding
+experiment. These descriptive measures are not acceptance criteria. Retain the
+angular-rate improvement; use concrete unwanted gameplay to select further fixes.
+This remains experimental and is not enabled by default.
 
 ## Reproduction
 

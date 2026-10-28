@@ -478,3 +478,12 @@ regression, alongside the broad landing matrix.
 The [slanted-landing phase trace](slanted-landing-step-trace.md) checks each solver
 phase against Java, writes an initial-impact velocity budget, and isolates the
 post-impact free-rotation response over equal elapsed time without new contact.
+
+For the test-only [contact-projection rotation ledger](contact-projection-rotation.md):
+
+```sh
+cargo test -p nfm-sim --lib report_contact_projection_rotation -- --ignored --nocapture
+```
+
+This separates selected free/contact/minimum angular response, full-support
+snapping and reconstruction depth. It does not gate on cross-rate endpoints.
