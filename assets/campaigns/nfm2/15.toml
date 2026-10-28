@@ -1,0 +1,6 @@
+track = "25"
+boss = "drmonster"
+rivals = ["king", "masheen"]
+
+[messages]
+intro = "Win by finishing first or wasting every opponent. Land stunts to replenish your power."

@@ -4,7 +4,7 @@ mod actions;
 mod browse;
 mod camera;
 mod campaign;
-pub(crate) use campaign::ContinueCampaign;
+pub(crate) use campaign::{Active as ActiveCampaign, ContinueCampaign};
 mod input;
 mod library;
 mod navigation;
@@ -321,11 +321,16 @@ fn enter(
     defaults: Res<Defaults>,
     settings: Option<Res<crate::race::RaceSettings>>,
     player: Res<crate::race::LocalPlayer>,
-    (mut library, mut browser): (ResMut<library::Library>, ResMut<browse::Browser>),
+    (mut library, mut browser, mut campaigns): (
+        ResMut<library::Library>,
+        ResMut<browse::Browser>,
+        ResMut<campaign::Campaigns>,
+    ),
     mut server: ResMut<InitialServer>,
     continuation: campaign::Continuation,
 ) {
     *library = library::Library::new(defaults.assets.as_deref());
+    campaigns.discover(&mut library);
     let options = settings
         .as_ref()
         .map_or(&defaults.race, |settings| &settings.options);
@@ -346,7 +351,7 @@ fn enter(
     if settings.is_none() {
         browser.restore(&mut selection, &library);
     }
-    let next_campaign = continuation.select(&mut selection);
+    let next_campaign = continuation.select(&mut selection, &library, &campaigns);
     commands.remove_resource::<ContinueCampaign>();
     commands.remove_resource::<campaign::Active>();
     commands.insert_resource(selection);

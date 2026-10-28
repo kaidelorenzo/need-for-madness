@@ -1,0 +1,30 @@
+id = "nfm1"
+name = "NFM 1"
+bots = 4
+starting_cars = ["2000tornados", "formula7", "canyenaro", "lescrab", "nimi"]
+stages = ["01.toml", "02.toml", "03.toml", "04.toml", "05.toml", "06.toml", "07.toml", "08.toml", "09.toml", "10.toml", "11.toml"]
+
+[[grid]]
+x = 0
+z = -760
+yaw = 0
+
+[[grid]]
+x = -350
+z = -380
+yaw = 0
+
+[[grid]]
+x = 350
+z = -380
+yaw = 0
+
+[[grid]]
+x = 0
+z = 0
+yaw = 0
+
+[[grid]]
+x = 0
+z = 760
+yaw = 0

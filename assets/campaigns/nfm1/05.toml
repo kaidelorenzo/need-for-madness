@@ -1,0 +1,5 @@
+track = "5"
+boss = "king"
+
+[messages]
+intro = "Power helps in a fight too. Refill it before taking on heavier cars."

@@ -1,0 +1,7 @@
+track = "10"
+boss = "drmonster"
+unlock_cars = ["drmonster"]
+rivals = ["king", "radicalone"]
+
+[messages]
+intro = "Win by finishing first or wasting every opponent. Land stunts to replenish your power."

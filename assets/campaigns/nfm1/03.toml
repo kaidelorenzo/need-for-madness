@@ -1,0 +1,5 @@
+track = "3"
+boss = "leadoxide"
+
+[messages]
+intro = "Try wasting your opponents instead of racing. Toggle guidance to find nearby cars."

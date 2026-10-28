@@ -225,6 +225,8 @@ pub struct RaceOptions {
     pub bots: u16,
     /// Ordered goal/control profiles: one shared profile or one per bot.
     pub ai: Vec<nfm_sim::ai::config::Profile>,
+    /// Encounter-specific ambush sites; omitted preserves the track sidecar.
+    pub ambush_spots: Option<Vec<[i32; 3]>>,
     /// Simulation frequency in Hz (20–240).
     pub tick_hz: u32,
     /// Shared opt-in for unqualified timestep-scaling experiments (default false).
@@ -249,6 +251,7 @@ impl Default for RaceOptions {
             seed: 0,
             bots: 0,
             ai: Vec::new(),
+            ambush_spots: None,
             tick_hz: nfm_sim::race::TICK_HZ,
             experimental_scaling: false,
             laps: None,
@@ -353,6 +356,14 @@ impl RaceOptions {
         players: PlayerCount,
     ) -> Result<Arc<RaceDefinition>> {
         apply_stage_effects(&mut track, &self.stage);
+        if let Some(spots) = &self.ambush_spots {
+            if spots.len() > 64 {
+                return Err(ContentError::StageMetadata(
+                    "at most 64 ambush spots".into(),
+                ));
+            }
+            track.ambush_spots.clone_from(spots);
+        }
         let players = PlayerCount::new(players.get() + usize::from(self.bots))?;
         if !self.grid.is_empty() {
             if self.grid.len() != players.get() {

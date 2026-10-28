@@ -110,3 +110,7 @@ and replacement effect sounds are not supported. The ordinary simulation fingerp
 still checks the decoded track, cars, rules and AI on every client before racing.
 Configured server/host setup also packages its custom content; lobby uploads are
 the mechanism for supplying a guest-owned custom car that the host lacks.
+
+Custom singleplayer campaigns are installed under `content/campaigns/`. See
+[campaign authoring](campaigns.md#creating-a-campaign) and the copyable example
+for stage order, boss/rival cars, unlocks, messages, song overrides and AI.

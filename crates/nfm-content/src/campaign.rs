@@ -1,10 +1,10 @@
-//! Campaign rules and reproducible race presets, independent of menu and save I/O.
-//! Original stage mapping, boss slots and unlock thresholds:
-//! <https://github.com/catb0t/need-for-madness-source/blob/f0874f99c6630085da1d57a51874f68a712a8908/xtGraphics.java#L7055>
+//! Campaign data, progression and reproducible race presets.
+mod bundled;
+mod definition;
 use crate::RaceOptions;
+pub use definition::{Campaign, Messages, Stage};
 use nfm_sim::catalog::CAR_NAMES;
 use serde::{Deserialize, Serialize};
-
 #[derive(Clone, Copy, Debug, PartialEq, Eq, Deserialize, Serialize)]
 #[serde(rename_all = "snake_case")]
 pub enum Edition {
@@ -13,197 +13,119 @@ pub enum Edition {
 }
 impl Edition {
     #[must_use]
-    pub const fn len(self) -> usize {
+    pub const fn id(self) -> &'static str {
         match self {
-            Self::Nfm1 => 11,
-            Self::Nfm2 => 17,
+            Self::Nfm1 => "nfm1",
+            Self::Nfm2 => "nfm2",
         }
     }
     #[must_use]
-    pub const fn is_empty(self) -> bool {
-        false
+    pub fn definition(self) -> &'static Campaign {
+        &bundled::CAMPAIGNS[usize::from(self == Self::Nfm2)]
     }
     #[must_use]
-    pub const fn label(self) -> &'static str {
-        match self {
-            Self::Nfm1 => "NFM 1",
-            Self::Nfm2 => "NFM 2",
-        }
+    pub fn len(self) -> usize {
+        self.definition().stages.len()
     }
-    /// Zero-based campaign index to the multiplayer edition's asset number.
+    #[must_use]
+    pub fn is_empty(self) -> bool {
+        self.definition().stages.is_empty()
+    }
+    #[must_use]
+    pub fn label(self) -> &'static str {
+        &self.definition().name
+    }
     #[must_use]
     pub fn stage(self, index: usize) -> Option<usize> {
-        if index >= self.len() {
-            None
-        } else if index + 1 == self.len() {
-            Some(27)
-        } else {
-            Some(index + if self == Self::Nfm1 { 1 } else { 11 })
-        }
+        self.definition().stages.get(index)?.track.parse().ok()
     }
     #[must_use]
     pub fn index(self, stage: usize) -> Option<usize> {
-        (0..self.len()).find(|&index| self.stage(index) == Some(stage))
+        self.definition()
+            .stages
+            .iter()
+            .position(|s| s.track == stage.to_string())
     }
     #[must_use]
     pub fn boss(self, index: usize) -> Option<usize> {
-        if index + 1 >= self.len() {
-            return None;
-        }
-        Some(match self {
-            Self::Nfm1 => [5, 6, 11, 14, 15][index / 2],
-            Self::Nfm2 => 8 + index / 2,
-        })
+        let key = self.definition().stages.get(index)?.boss.as_deref()?;
+        CAR_NAMES.iter().position(|&k| k == key)
     }
     #[must_use]
     pub fn car_available(self, car: usize, completed: usize) -> bool {
-        if car >= CAR_NAMES.len() {
-            return false;
-        }
-        match self {
-            Self::Nfm1 => match car {
-                0..=4 => true,
-                5 => completed >= 2,
-                6 => completed >= 4,
-                11 => completed >= 6,
-                14 => completed >= 8,
-                15 => completed >= 10,
-                _ => false,
-            },
-            Self::Nfm2 => car < 8 || completed >= (car - 7) * 2,
-        }
+        CAR_NAMES
+            .get(car)
+            .is_some_and(|key| self.definition().car_available(key, completed))
     }
-    /// The same preset powers campaign and unrestricted freeplay practice.
     /// # Errors
-    /// Rejects a stage outside this campaign. Custom player keys may use the supplied asset root.
+    /// Rejects invalid stages and unavailable referenced content.
     pub fn race(
         self,
         index: usize,
         player: &str,
         defaults: &RaceOptions,
-    ) -> Result<RaceOptions, &'static str> {
-        let stage = self.stage(index).ok_or("invalid campaign stage")?;
-        let mut options = defaults.clone();
-        options.stage = stage.to_string();
-        options.bots = if self == Self::Nfm1 { 4 } else { 6 };
-        // GameSparker.loadstage moves the fifth NFM1 slot to the front center.
-        // Keep the preset grid in race data so preview and simulation agree.
-        // https://github.com/catb0t/need-for-madness-source/blob/f0874f99c6630085da1d57a51874f68a712a8908/GameSparker.java#L2348
-        options.grid = if self == Self::Nfm1 {
-            [0, -350, 350, 0, 0]
-                .into_iter()
-                .zip([-760, -380, -380, 0, 760])
-                .map(|(x, z)| nfm_sim::stage::GridPosition { x, z, yaw: 0 })
-                .collect()
-        } else {
-            Vec::new()
-        };
-        options.paint.clear();
-        options.names.clear();
-        options.ai.clear();
-        let boss = self.boss(index).filter(|&boss| CAR_NAMES[boss] != player);
-        let mut pool: Vec<_> = CAR_NAMES
-            .iter()
-            .enumerate()
-            .filter(|(slot, key)| {
-                **key != player
-                    && Some(*slot) != boss
-                    && self.car_available(*slot, (index + 1).min(self.len()))
-            })
-            .map(|(slot, _)| slot)
-            .collect();
-        // Stable seed-based ordering; no simulation RNG or wall-clock state.
-        pool.sort_by_key(|&slot| {
-            let mut bytes = options.seed.to_le_bytes().to_vec();
-            bytes.extend(index.to_string().as_bytes());
-            bytes.push(0);
-            bytes.extend(CAR_NAMES[slot].as_bytes());
-            *blake3::hash(&bytes).as_bytes()
-        });
-        let count = usize::from(options.bots);
-        // Mandatory secondary rivals from sortcars (beyond the reserved boss).
-        let rivals: &[usize] = match (self, stage) {
-            (Self::Nfm1, 10) => &[11, 14],
-            (Self::Nfm2, 22) => &[11],
-            (Self::Nfm2, 24) => &[12, 10],
-            (Self::Nfm2, 25) => &[11, 13],
-            (Self::Nfm2, 26) => &[13, 12],
-            _ => &[],
-        };
-        let mut slots: Vec<_> = rivals
-            .iter()
-            .copied()
-            .filter(|&slot| CAR_NAMES[slot] != player && Some(slot) != boss)
-            .collect();
-        let ordinary = count - usize::from(boss.is_some());
-        pool.retain(|slot| !slots.contains(slot));
-        slots.extend(pool.iter().copied().cycle().take(ordinary - slots.len()));
-        if let Some(boss) = boss {
-            slots.push(boss);
-        }
-        options.cars = std::iter::once(player.to_owned())
-            .chain(slots.iter().map(|&slot| CAR_NAMES[slot].into()))
-            .collect();
-        let catalog = options
-            .directory
-            .as_ref()
-            .map_or_else(crate::Catalog::embedded, crate::Catalog::directory);
-        options.ai = catalog
-            .stage_metadata(&options.stage)
-            .map_err(|_| "invalid campaign stage metadata")?
-            .ai
-            .profiles(count);
-        Ok(options)
+    ) -> Result<RaceOptions, String> {
+        self.definition().race(index, player, defaults)
     }
 }
-
 #[derive(Clone, Debug, Default, PartialEq, Eq, Deserialize, Serialize)]
-#[serde(default, deny_unknown_fields)]
+#[serde(transparent)]
 pub struct Progress {
-    nfm1: u8,
-    nfm2: u8,
+    completed: std::collections::BTreeMap<String, usize>,
 }
 impl Progress {
     pub(crate) fn parse(source: &str) -> Result<Self, toml::de::Error> {
         let progress: Self = toml::from_str(source)?;
-        if usize::from(progress.nfm1) > Edition::Nfm1.len()
-            || usize::from(progress.nfm2) > Edition::Nfm2.len()
+        if progress
+            .completed
+            .iter()
+            .any(|(id, count)| !definition::valid_id(id) || *count > 1024)
+            || [Edition::Nfm1, Edition::Nfm2]
+                .iter()
+                .any(|e| progress.completed.get(e.id()).is_some_and(|n| *n > e.len()))
         {
-            return Err(serde::de::Error::custom(
-                "campaign progress exceeds its stage count",
-            ));
+            return Err(serde::de::Error::custom("invalid campaign progress"));
         }
         Ok(progress)
     }
 
     #[must_use]
     pub fn completed(&self, edition: Edition) -> usize {
-        usize::from(match edition {
-            Edition::Nfm1 => self.nfm1,
-            Edition::Nfm2 => self.nfm2,
-        })
-        .min(edition.len())
+        self.completed_campaign(edition.definition())
+    }
+    #[must_use]
+    pub fn completed_campaign(&self, campaign: &Campaign) -> usize {
+        self.completed
+            .get(&campaign.id)
+            .copied()
+            .unwrap_or(0)
+            .min(campaign.stages.len())
+    }
+    #[must_use]
+    pub fn is_valid_for(&self, campaign: &Campaign) -> bool {
+        self.completed
+            .get(&campaign.id)
+            .is_none_or(|count| *count <= campaign.stages.len())
+    }
+    pub fn win_campaign(&mut self, campaign: &Campaign, index: usize) -> bool {
+        if index != self.completed_campaign(campaign) || index >= campaign.stages.len() {
+            return false;
+        }
+        self.completed.insert(campaign.id.clone(), index + 1);
+        true
+    }
+    pub fn reset_campaign(&mut self, id: &str) {
+        self.completed.remove(id);
     }
     #[must_use]
     pub fn stage_available(&self, edition: Edition, index: usize) -> bool {
         index < edition.len() && index <= self.completed(edition)
     }
     pub fn reset(&mut self, edition: Edition) {
-        *self.entry(edition) = 0;
+        self.reset_campaign(edition.id());
     }
-    /// Only winning the next unlocked stage advances this edition.
     pub fn win(&mut self, edition: Edition, index: usize) -> bool {
-        if index != self.completed(edition) || index >= edition.len() {
-            return false;
-        }
-        *self.entry(edition) += 1;
-        true
-    }
-    fn entry(&mut self, edition: Edition) -> &mut u8 {
-        match edition {
-            Edition::Nfm1 => &mut self.nfm1,
-            Edition::Nfm2 => &mut self.nfm2,
-        }
+        self.win_campaign(edition.definition(), index)
     }
 }
 

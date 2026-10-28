@@ -3,7 +3,7 @@ use super::{Selection, network::Choice};
 use crate::race::Race;
 use bevy::prelude::*;
 use nfm_content::{
-    campaign::{Edition, Progress},
+    campaign::{Campaign, Edition, Progress},
     user_data,
 };
 
@@ -11,7 +11,8 @@ use nfm_content::{
 pub(super) struct Campaigns {
     pub progress: Progress,
     pub error: Option<String>,
-    pub reset: Option<Edition>,
+    pub reset: Option<Choice>,
+    pub custom: Vec<std::sync::Arc<Campaign>>,
     pub preset: Option<Edition>,
     path: Option<std::path::PathBuf>,
     writable: bool,
@@ -33,6 +34,7 @@ impl Default for Campaigns {
             error,
             writable,
             reset: None,
+            custom: Vec::new(),
             preset: None,
             path: path.ok(),
         }
@@ -49,27 +51,126 @@ pub(super) struct Continuation<'w> {
     race: Option<Res<'w, Race>>,
 }
 impl Continuation<'_> {
-    pub(super) fn select(&self, selection: &mut Selection) -> Option<Choice> {
+    pub(super) fn select(
+        &self,
+        selection: &mut Selection,
+        library: &super::library::Library,
+        campaigns: &Campaigns,
+    ) -> Option<Choice> {
         self.requested.as_ref()?;
-        self.active
-            .as_ref()?
-            .next_selection(self.race.as_ref()?, selection)
+        let active = self.active.as_ref()?;
+        active.next_selection(self.race.as_ref()?, selection, library)?;
+        match active.campaign.id.as_str() {
+            "nfm1" => Some(Choice::Nfm1),
+            "nfm2" => Some(Choice::Nfm2),
+            id => campaigns
+                .custom
+                .iter()
+                .position(|c| c.id == id)
+                .map(Choice::CustomCampaign),
+        }
     }
 }
 
 #[derive(Resource)]
-pub(super) struct Active {
-    pub edition: Edition,
+pub(crate) struct Active {
+    pub campaign: std::sync::Arc<Campaign>,
     pub index: usize,
     recorded: bool,
 }
 impl Campaigns {
-    pub fn lock_reason(&self, choice: Choice, selection: Selection) -> Option<String> {
-        let edition = choice.edition()?;
-        let index = edition.index(selection.stage + 1)?;
-        if !self.progress.stage_available(edition, index) {
+    pub fn selected(&self, choice: Choice) -> Option<&Campaign> {
+        match choice {
+            Choice::CustomCampaign(index) => {
+                self.custom.get(index).map(std::convert::AsRef::as_ref)
+            }
+            _ => self.edition(choice).map(Edition::definition),
+        }
+    }
+    pub fn discover(&mut self, library: &mut super::library::Library) {
+        let root = library.root.clone();
+        self.custom.clear();
+        let Ok(files) = std::fs::read_dir(root.join("campaigns")) else {
+            return;
+        };
+        let mut paths: Vec<_> = files
+            .filter_map(Result::ok)
+            .filter(|e| e.file_type().is_ok_and(|t| t.is_dir()))
+            .map(|e| e.path())
+            .collect();
+        paths.sort();
+        let mut ids = std::collections::BTreeSet::from(["nfm1".to_owned(), "nfm2".to_owned()]);
+        for path in paths.into_iter().take(128) {
+            let key = path
+                .join("campaign.toml")
+                .strip_prefix(&root)
+                .unwrap()
+                .to_string_lossy()
+                .replace('\\', "/");
+            match Campaign::load(&root, &key) {
+                Ok(campaign) if ids.insert(campaign.id.clone()) => {
+                    match library.include_campaign(&campaign) {
+                        Ok(()) => self.custom.push(campaign.into()),
+                        Err(error) => warn!(%error,"campaign references unavailable content"),
+                    }
+                }
+                Ok(campaign) => warn!(id=%campaign.id,"duplicate campaign id skipped"),
+                Err(error) => warn!(%error,"custom campaign skipped"),
+            }
+        }
+        if self
+            .custom
+            .iter()
+            .any(|campaign| !self.progress.is_valid_for(campaign))
+        {
+            self.progress = Progress::default();
+            let result = self
+                .path
+                .as_ref()
+                .ok_or_else(|| "No save directory available".to_owned())
+                .and_then(|path| user_data::atomic_write(path, b"").map_err(|e| e.to_string()));
+            self.error = result.err();
+            self.writable = self.error.is_none();
+        }
+    }
+    pub fn stage_index(
+        &self,
+        choice: Choice,
+        selection: Selection,
+        library: &super::library::Library,
+    ) -> Option<usize> {
+        let key = &library.stages.get(selection.stage)?.key;
+        self.selected(choice)?
+            .stages
+            .iter()
+            .position(|s| &s.track == key)
+    }
+    pub fn intro(
+        &self,
+        choice: Choice,
+        selection: Selection,
+        library: &super::library::Library,
+    ) -> Option<&str> {
+        let campaign = self.selected(choice)?;
+        let index = self.stage_index(choice, selection, library)?;
+        let intro = campaign.stages[index].messages.intro.as_str();
+        (!intro.is_empty()).then_some(intro)
+    }
+    pub fn lock_reason(
+        &self,
+        choice: Choice,
+        selection: Selection,
+        library: &super::library::Library,
+    ) -> Option<String> {
+        if !choice.is_campaign() {
+            return None;
+        }
+        let campaign = self.selected(choice)?;
+        let index = self.stage_index(choice, selection, library)?;
+        let completed = self.progress.completed_campaign(campaign);
+        if index > completed {
             Some(format!("Locked — win stage {index} to unlock this track"))
-        } else if !edition.car_available(selection.car, self.progress.completed(edition)) {
+        } else if !campaign.car_available(&library.cars[selection.car].key, completed) {
             Some("Locked — choose an unlocked car to race".into())
         } else {
             None
@@ -82,6 +183,7 @@ impl Campaigns {
             path: Some(path),
             error: None,
             reset: None,
+            custom: Vec::new(),
             preset: None,
             writable: true,
         }
@@ -93,17 +195,36 @@ impl Campaigns {
                 .flatten()
         })
     }
-    pub fn begin(&self, choice: Choice, selection: &mut Selection) {
-        if let Some(edition) = self.edition(choice) {
-            if choice.edition().is_some() {
-                let index = self.progress.completed(edition).min(edition.len() - 1);
-                selection.stage = edition.stage(index).unwrap() - 1;
-                if !edition.car_available(selection.car, self.progress.completed(edition)) {
-                    selection.car = 0;
-                }
-            } else if edition.index(selection.stage + 1).is_none() {
-                selection.stage = edition.stage(0).unwrap() - 1;
-            }
+    pub fn begin(
+        &self,
+        choice: Choice,
+        selection: &mut Selection,
+        library: &super::library::Library,
+    ) {
+        let Some(campaign) = self.selected(choice) else {
+            return;
+        };
+        let completed = self.progress.completed_campaign(campaign);
+        let index = if choice.is_campaign() {
+            completed.min(campaign.stages.len() - 1)
+        } else {
+            self.stage_index(choice, *selection, library).unwrap_or(0)
+        };
+        if let Some(stage) = library
+            .stages
+            .iter()
+            .position(|e| e.key == campaign.stages[index].track)
+        {
+            selection.stage = stage;
+        }
+        if choice.is_campaign()
+            && !campaign.car_available(&library.cars[selection.car].key, completed)
+            && let Some(car) = library
+                .cars
+                .iter()
+                .position(|e| campaign.car_available(&e.key, completed))
+        {
+            selection.car = car;
         }
     }
     pub fn options(
@@ -113,19 +234,18 @@ impl Campaigns {
         defaults: &nfm_content::RaceOptions,
         library: &super::library::Library,
     ) -> Result<nfm_content::RaceOptions, Box<dyn std::error::Error>> {
-        let Some(edition) = self.edition(choice) else {
+        let Some(campaign) = self.selected(choice) else {
             return library.options(*selection, defaults).map_err(Into::into);
         };
-        let index = edition
-            .index(selection.stage + 1)
+        let index = self
+            .stage_index(choice, *selection, library)
             .ok_or("stage is not part of this campaign")?;
-        if let Some(reason) = self.lock_reason(choice, *selection) {
+        if let Some(reason) = self.lock_reason(choice, *selection, library) {
             return Err(reason.into());
         }
-        let mut options = edition.race(index, &library.cars[selection.car].key, defaults)?;
-        if selection.car >= 16 {
-            options.directory = Some(library.root.clone());
-        }
+        let mut defaults = defaults.clone();
+        defaults.directory = Some(library.root.clone());
+        let options = campaign.race(index, &library.cars[selection.car].key, &defaults)?;
         Ok(options)
     }
     pub fn save(&mut self) {
@@ -140,38 +260,79 @@ impl Campaigns {
         };
     }
     pub fn reset_confirmed(&mut self) {
-        if let Some(edition) = self.reset.take() {
-            self.progress.reset(edition);
+        if let Some(choice) = self.reset.take() {
+            if let Some(id) = self.selected(choice).map(|c| c.id.clone()) {
+                self.progress.reset_campaign(&id);
+            }
             self.writable = true;
             self.save();
         }
     }
 }
 impl Active {
-    pub(super) fn next_selection(&self, race: &Race, selection: &mut Selection) -> Option<Choice> {
+    pub(super) fn next_selection(
+        &self,
+        race: &Race,
+        selection: &mut Selection,
+        library: &super::library::Library,
+    ) -> Option<()> {
         let snapshot = race.official_snapshot()?;
-        if !matches!(snapshot.race.outcome, nfm_sim::race::Outcome::Won { player, .. } if player.0 == 0)
-        {
+        if !matches!(snapshot.race.outcome,nfm_sim::race::Outcome::Won {player,..} if player.0==0) {
             return None;
         }
-        selection.stage = self.edition.stage(self.index + 1)? - 1;
-        Some(match self.edition {
-            Edition::Nfm1 => Choice::Nfm1,
-            Edition::Nfm2 => Choice::Nfm2,
+        let stage = self.campaign.stages.get(self.index + 1)?;
+        selection.stage = library.stages.iter().position(|e| e.key == stage.track)?;
+        Some(())
+    }
+    pub(crate) fn music(&self) -> Option<crate::content::StageMusic> {
+        self.campaign.stages[self.index]
+            .music
+            .as_ref()
+            .map(|music| match music {
+                nfm_content::stage_metadata::Music::Bundled(n) => {
+                    crate::content::StageMusic::Bundled(*n)
+                }
+                nfm_content::stage_metadata::Music::File(key) => crate::content::StageMusic::File(
+                    bevy::asset::AssetPath::from(key.clone()).with_source("custom"),
+                ),
+            })
+    }
+    pub(crate) fn messages(&self) -> &nfm_content::campaign::Messages {
+        &self.campaign.stages[self.index].messages
+    }
+}
+impl Campaigns {
+    pub fn active(
+        &self,
+        choice: Choice,
+        selection: Selection,
+        library: &super::library::Library,
+    ) -> Option<Active> {
+        if !choice.is_campaign() {
+            return None;
+        }
+        Some(Active {
+            campaign: self.selected(choice)?.clone().into(),
+            index: self.stage_index(choice, selection, library)?,
+            recorded: false,
         })
     }
 }
-
+#[cfg(test)]
 pub(super) fn active(edition: Edition, stage: usize) -> Active {
     Active {
-        edition,
-        index: edition.index(stage).expect("validated campaign stage"),
+        campaign: edition.definition().clone().into(),
+        index: edition.index(stage).unwrap(),
         recorded: false,
     }
 }
 pub(super) fn install(app: &mut App) {
-    app.init_resource::<Campaigns>()
-        .add_systems(Update, record.run_if(resource_exists::<Race>));
+    app.init_resource::<Campaigns>();
+    app.world_mut()
+        .resource_scope(|world, mut campaigns: Mut<Campaigns>| {
+            campaigns.discover(&mut world.resource_mut::<super::library::Library>());
+        });
+    app.add_systems(Update, record.run_if(resource_exists::<Race>));
 }
 fn record(race: Res<Race>, mut active: Option<ResMut<Active>>, mut campaigns: ResMut<Campaigns>) {
     let Some(active) = active.as_deref_mut().filter(|active| !active.recorded) else {
@@ -183,7 +344,10 @@ fn record(race: Res<Race>, mut active: Option<ResMut<Active>>, mut campaigns: Re
     if matches!(snapshot.race.outcome, nfm_sim::race::Outcome::Won { player, .. } if player.0 == 0)
     {
         active.recorded = true;
-        if campaigns.progress.win(active.edition, active.index) {
+        if campaigns
+            .progress
+            .win_campaign(&active.campaign, active.index)
+        {
             campaigns.save();
         }
     }
@@ -243,13 +407,33 @@ mod tests {
             stage: 10,
             ..Default::default()
         };
-        campaigns.begin(Choice::Freeplay, &mut selection);
+        campaigns.begin(
+            Choice::Freeplay,
+            &mut selection,
+            &super::super::library::Library::default(),
+        );
         assert_eq!(selection.stage, 0);
         campaigns.progress.win(Edition::Nfm2, 0);
-        campaigns.reset = Some(Edition::Nfm1);
+        campaigns.reset = Some(Choice::Nfm1);
         campaigns.reset_confirmed();
         let saved = user_data::load_progress(&path).unwrap();
         assert_eq!(saved.completed(Edition::Nfm1), 0);
         assert_eq!(saved.completed(Edition::Nfm2), 1);
+    }
+}
+
+#[cfg(test)]
+mod custom_progress_tests {
+    use super::*;
+    #[test]
+    fn invalid_custom_progress_is_replaced_with_a_blank_save() {
+        let directory = tempfile::tempdir().unwrap();
+        let path = directory.path().join("progress.toml");
+        std::fs::write(&path, "weekend=3\n").unwrap();
+        let mut campaigns = Campaigns::at_path(path.clone());
+        let root = std::path::Path::new(env!("CARGO_MANIFEST_DIR")).join("../../examples/content");
+        campaigns.discover(&mut super::super::library::Library::new(Some(&root)));
+        assert_eq!(campaigns.progress, Progress::default());
+        assert_eq!(std::fs::read(path).unwrap(), b"");
     }
 }

@@ -116,27 +116,29 @@ pub(super) fn update(
     let (page, selection, status) = menu;
     let (campaigns, library, browser, prompts) = information;
     let empty = browser.empty(*page, &library, &campaigns, network.choice);
-    let lock_reason = campaigns.lock_reason(network.choice, *selection);
+    let lock_reason = campaigns.lock_reason(network.choice, *selection, &library);
     for mut tip in &mut tips {
         tip.set_if_neq(Text::new(if *page == Page::Tracks && !empty {
-            super::tips::stage_tip(selection.stage)
+            campaigns
+                .intro(network.choice, *selection, &library)
+                .unwrap_or_else(|| super::tips::stage_tip(selection.stage))
         } else {
             ""
         }));
     }
     for (label, mut value, mut font) in &mut texts {
         if let Some(edition) = campaigns.reset {
-            value.set_if_neq(Text::new(reset_text(edition, label, *prompts)));
+            value.set_if_neq(Text::new(reset_text(
+                campaigns
+                    .selected(edition)
+                    .map_or("Campaign", |c| c.name.as_str()),
+                label,
+                *prompts,
+            )));
             continue;
         }
         if matches!(label, Label::Title) {
-            let size = bevy::text::FontSize::Px(if *page == Page::Controls {
-                16.0
-            } else if *page == Page::Lobby {
-                18.0
-            } else {
-                30.0
-            });
+            let size = title_font_size(*page);
             if font.font_size != size {
                 font.font_size = size;
             }
@@ -212,6 +214,14 @@ pub(super) fn update(
     }
 }
 
+fn title_font_size(page: Page) -> bevy::text::FontSize {
+    bevy::text::FontSize::Px(match page {
+        Page::Controls => 16.0,
+        Page::Lobby => 18.0,
+        _ => 30.0,
+    })
+}
+
 fn with_readiness(context: String, page: Page, view: Option<&nfm_net::lobby::View>) -> String {
     if page == Page::Cars
         && let Some(view) = view
@@ -226,13 +236,9 @@ fn with_readiness(context: String, page: Page, view: Option<&nfm_net::lobby::Vie
     }
 }
 
-fn reset_text(
-    edition: nfm_content::campaign::Edition,
-    label: &Label,
-    prompts: crate::input::Prompts,
-) -> String {
+fn reset_text(name: &str, label: &Label, prompts: crate::input::Prompts) -> String {
     match label {
-        Label::Title => format!("Reset {} progress?", edition.label()),
+        Label::Title => format!("Reset {name} progress?"),
         Label::Hint => format!(
             "Choose Reset campaign to confirm | {}: cancel",
             prompts.back()
@@ -255,8 +261,8 @@ fn mode_label(
     if network.lobby.is_some() {
         return network.choice.label().into();
     }
-    if let Some(edition) = campaigns.edition(network.choice) {
-        let campaign = network.choice.edition().is_some();
+    if let Some(edition) = campaigns.selected(network.choice) {
+        let campaign = network.choice.is_campaign();
         format!(
             "{} {} | {}/{} stages cleared | {}",
             if campaign {
@@ -264,9 +270,9 @@ fn mode_label(
             } else {
                 "FREEPLAY PRESET"
             },
-            edition.label(),
-            campaigns.progress.completed(edition),
-            edition.len(),
+            edition.name,
+            campaigns.progress.completed_campaign(edition),
+            edition.stages.len(),
             if campaign {
                 "Campaign progress"
             } else {

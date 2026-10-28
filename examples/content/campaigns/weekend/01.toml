@@ -1,0 +1,15 @@
+# Track/car keys refer to the content root, not this campaign directory.
+# Custom keys work too: track = "tracks/my-track.txt", boss = "cars/my-boss.rad".
+track = "1"
+music = 8
+boss = "masheen"
+unlock_cars = ["masheen"]
+
+[messages]
+intro = "Keep your power high. The last opponent is waiting for a fight."
+win = "MASHEEN unlocked! Time for the next race."
+loss = "Try keeping your power up before taking on the heavier cars."
+
+[ai]
+roles = ["focused_racer", "racer", "ambusher"]
+ambush_spots = [[0, 0, 4000]]

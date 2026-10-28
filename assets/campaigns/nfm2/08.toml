@@ -1,0 +1,6 @@
+track = "18"
+boss = "king"
+unlock_cars = ["king"]
+
+[messages]
+intro = "Your approach to a ramp changes your flight. Line up the landing before taking off."

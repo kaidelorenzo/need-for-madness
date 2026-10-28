@@ -2169,7 +2169,7 @@ fn campaign_selection_enforces_unlocks_but_freeplay_can_launch_any_boss_preset()
     action(&mut app, Action::ResetProgress);
     assert_eq!(
         app.world().resource::<campaign::Campaigns>().reset,
-        Some(Edition::Nfm1)
+        Some(network::Choice::Nfm1)
     );
     action(&mut app, Action::Back);
     assert_eq!(app.world().resource::<campaign::Campaigns>().reset, None);

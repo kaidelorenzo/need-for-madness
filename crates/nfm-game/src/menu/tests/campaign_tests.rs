@@ -94,7 +94,7 @@ fn campaign_results_continue_at_the_next_stages_car_picker() {
         start_race(&mut app);
         wait(&mut app, World::contains_resource::<Race>);
         let active = app.world().resource::<campaign::Active>();
-        assert_eq!(active.edition, edition);
+        assert_eq!(active.campaign.id, edition.id());
         assert_eq!(active.index, index + 1);
     }
 }
@@ -119,4 +119,82 @@ fn campaign_end_loss_and_explicit_exit_return_home() {
         assert!(!app.world().contains_resource::<ContinueCampaign>());
         assert!(!app.world().contains_resource::<campaign::Active>());
     }
+}
+
+#[test]
+fn custom_campaign_is_discovered_launched_and_continued_through_the_menu() {
+    let directory = tempfile::tempdir().unwrap();
+    let source = std::path::Path::new(env!("CARGO_MANIFEST_DIR")).join("../../examples/content");
+    let mut config = crate::default_game_config();
+    config.race.directory = Some(source.clone());
+    let mut app = app_with_config(config, true);
+    let custom = app.world().resource::<campaign::Campaigns>().custom.clone();
+    assert_eq!(custom.len(), 1);
+    let mut progress = campaign::Campaigns::at_path(directory.path().join("progress.toml"));
+    progress.custom = custom;
+    app.insert_resource(progress);
+    action(&mut app, Action::Confirm);
+    let choice = network::Choice::CustomCampaign(0);
+    activate(&mut app, navigation::Intent::Choose(choice));
+    assert_eq!(*app.world().resource::<Page>(), Page::Tracks);
+    assert_eq!(app.world().resource::<Selection>().stage, 0);
+    wait(&mut app, ready);
+    action(&mut app, Action::Next);
+    assert!(
+        app.world()
+            .resource::<campaign::Campaigns>()
+            .lock_reason(
+                choice,
+                *app.world().resource::<Selection>(),
+                app.world().resource::<library::Library>()
+            )
+            .is_some()
+    );
+    action(&mut app, Action::Previous);
+    wait(&mut app, ready);
+    start_race(&mut app);
+    // Song override is installed at button activation, before camera travel.
+    assert_eq!(
+        app.world().resource::<crate::audio::StageSong>().0,
+        crate::content::StageMusic::Bundled(8)
+    );
+    wait(&mut app, World::contains_resource::<Race>);
+    assert_eq!(
+        app.world()
+            .resource::<crate::race::RaceSettings>()
+            .options
+            .cars
+            .last()
+            .unwrap(),
+        "masheen"
+    );
+    assert_eq!(
+        app.world()
+            .resource::<Race>()
+            .definition
+            .track()
+            .ambush_spots,
+        [[0, 0, 4000]]
+    );
+    finish(&mut app, 0);
+    acknowledge(&mut app);
+    assert_eq!(*app.world().resource::<Page>(), Page::Cars);
+    assert_eq!(app.world().resource::<Selection>().stage, 2);
+    assert_eq!(
+        app.world().resource::<network::NetworkMenu>().choice,
+        choice
+    );
+    let campaigns = app.world().resource::<campaign::Campaigns>();
+    assert_eq!(
+        campaigns.progress.completed_campaign(&campaigns.custom[0]),
+        1
+    );
+    assert!(campaigns.custom[0].car_available("masheen", 1));
+    action(&mut app, Action::ResetProgress);
+    action(&mut app, Action::Confirm);
+    let campaigns = app.world().resource::<campaign::Campaigns>();
+    assert_eq!(
+        campaigns.progress.completed_campaign(&campaigns.custom[0]),
+        0
+    );
 }

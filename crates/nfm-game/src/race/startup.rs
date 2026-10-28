@@ -261,7 +261,7 @@ pub(super) fn finish_loading(
     server: Res<AssetServer>,
     loading: Res<RaceAssets>,
     assets: (Res<Assets<StageAsset>>, Res<Assets<CarAsset>>),
-    settings: Res<RaceSettings>,
+    (settings, campaign): (Res<RaceSettings>, Option<Res<crate::menu::ActiveCampaign>>),
     mut startup: ResMut<Startup>,
     mut phase: ResMut<NextState<RacePhase>>,
 ) {
@@ -275,7 +275,9 @@ pub(super) fn finish_loading(
                     || crate::content::StageMusic::Bundled(1),
                     |stage| stage.music.clone(),
                 );
-            commands.insert_resource(crate::audio::StageSong(song));
+            commands.insert_resource(crate::audio::StageSong(
+                campaign.as_ref().and_then(|c| c.music()).unwrap_or(song),
+            ));
             let result = build(&settings, &mut startup, track, cars);
             match result {
                 Ok(race) => {

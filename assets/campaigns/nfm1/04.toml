@@ -1,0 +1,6 @@
+track = "4"
+boss = "leadoxide"
+unlock_cars = ["leadoxide"]
+
+[messages]
+intro = "Better stunts earn more power. Combine loops, rolls and spins, then land upright."

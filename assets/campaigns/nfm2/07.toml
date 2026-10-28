@@ -1,0 +1,5 @@
+track = "17"
+boss = "king"
+
+[messages]
+intro = "More power makes your car faster and stronger. Land stunts to keep it high!"

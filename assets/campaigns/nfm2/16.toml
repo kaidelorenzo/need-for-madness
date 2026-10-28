@@ -1,0 +1,7 @@
+track = "26"
+boss = "drmonster"
+unlock_cars = ["drmonster"]
+rivals = ["masheen", "audir8"]
+
+[messages]
+intro = "Study the split routes and changing levels. Keep your power high and watch the guidance arrow."

@@ -102,25 +102,37 @@ impl Browser {
         campaigns: &Campaigns,
         choice: Choice,
     ) -> Vec<usize> {
-        let campaign = choice.edition();
+        let campaign = choice
+            .is_campaign()
+            .then(|| campaigns.selected(choice))
+            .flatten();
         match page {
             Page::Cars => (0..library.cars.len())
                 .filter(|&car| {
                     campaign.map_or_else(
                         || self.saved.car_group.contains(car),
-                        |edition| edition.car_available(car, campaigns.progress.completed(edition)),
+                        |campaign| {
+                            campaign.car_available(
+                                &library.cars[car].key,
+                                campaigns.progress.completed_campaign(campaign),
+                            )
+                        },
                     )
                 })
                 .collect(),
-            _ => (0..library.stages.len())
-                .filter(|&stage| {
-                    if let Some(edition) = campaigns.edition(choice) {
-                        edition.index(stage + 1).is_some()
-                    } else {
-                        self.saved.track_group.contains(stage)
-                    }
-                })
-                .collect(),
+            _ => {
+                if let Some(campaign) = campaigns.selected(choice) {
+                    campaign
+                        .stages
+                        .iter()
+                        .filter_map(|s| library.stages.iter().position(|e| e.key == s.track))
+                        .collect()
+                } else {
+                    (0..library.stages.len())
+                        .filter(|&stage| self.saved.track_group.contains(stage))
+                        .collect()
+                }
+            }
         }
     }
     pub fn empty(
@@ -190,7 +202,7 @@ impl Browser {
         campaigns: &mut Campaigns,
         choice: Choice,
     ) {
-        if choice.edition().is_some() {
+        if choice.is_campaign() {
             return;
         }
         self.capture(*selection, library);

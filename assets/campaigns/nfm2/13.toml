@@ -1,0 +1,5 @@
+track = "23"
+boss = "radicalone"
+
+[messages]
+intro = "Heavy cars can win by wasting opponents. Keep enough power to make the hits count."

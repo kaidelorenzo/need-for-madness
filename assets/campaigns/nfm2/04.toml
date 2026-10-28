@@ -1,0 +1,6 @@
+track = "14"
+boss = "policecops"
+unlock_cars = ["policecops"]
+
+[messages]
+intro = "Try wasting your opponents instead of racing. Toggle guidance to find nearby cars."

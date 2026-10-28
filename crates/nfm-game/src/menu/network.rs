@@ -11,6 +11,7 @@ pub(super) enum Choice {
     Freeplay,
     Nfm1,
     Nfm2,
+    CustomCampaign(usize),
     Server,
     JoinCasual,
     SpectateCasual,
@@ -54,6 +55,7 @@ impl Choice {
             Self::Freeplay => "Freeplay",
             Self::Nfm1 => "NFM 1 campaign",
             Self::Nfm2 => "NFM 2 campaign",
+            Self::CustomCampaign(_) => "Custom campaign",
             Self::Server => "Join server",
             Self::JoinCasual => "Peer-to-peer / Join",
             Self::SpectateCasual => "Peer-to-peer / Spectate",
@@ -67,8 +69,11 @@ impl Choice {
             _ => None,
         }
     }
+    pub fn is_campaign(self) -> bool {
+        self.edition().is_some() || matches!(self, Self::CustomCampaign(_))
+    }
     pub fn single_player(self) -> bool {
-        self == Self::Freeplay || self.edition().is_some()
+        self == Self::Freeplay || self.is_campaign()
     }
     pub fn hosting(self) -> bool {
         self == Self::HostCasual

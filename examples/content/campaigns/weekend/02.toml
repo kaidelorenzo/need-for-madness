@@ -1,0 +1,18 @@
+track = "3"
+# Omit music to use the track sidecar, or use "music/my-song.ogg".
+boss = "king"
+unlock_cars = ["king"]
+
+# Full profiles override the role list. One profile applies to every bot;
+# otherwise supply one per bot, with the boss profile last.
+[[profiles]]
+preset = "focused_racer"
+[[profiles]]
+preset = "aggressive"
+[[profiles]]
+preset = "hunter"
+
+[messages]
+intro = "Race or waste: the choice is yours."
+win = "Weekend Madness complete!"
+loss = "The King will be waiting for your rematch."

@@ -1,0 +1,5 @@
+id = "weekend"
+name = "Weekend Madness"
+bots = 3
+starting_cars = ["2000tornados", "lescrab", "nimi"]
+stages = ["01.toml", "02.toml"]

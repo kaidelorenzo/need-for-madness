@@ -205,6 +205,14 @@ impl Context<'_> {
                 .iter()
                 .map(|choice| Spec::new(choice.option_label(*page), Intent::Choose(*choice)))
                 .collect();
+            if *page == Page::Singleplayer {
+                for (index, campaign) in self.campaigns.custom.iter().enumerate() {
+                    specs.push(Spec::new(
+                        &campaign.name,
+                        Intent::Choose(Choice::CustomCampaign(index)),
+                    ));
+                }
+            }
             if *page == Page::Home {
                 specs.push(Spec::new("Settings", Intent::Settings));
                 specs.push(Spec::new("Controls", Intent::Menu(Action::Controls)));
@@ -275,7 +283,7 @@ impl Context<'_> {
         let mut specs = Vec::new();
         if matches!(page, Page::Tracks | Page::Cars) || (page == Page::Lobby && host) {
             specs.extend(self.directions(page, network.choice, selection));
-            if network.choice.edition().is_none() {
+            if !network.choice.is_campaign() {
                 specs.push(Spec::new(
                     format!("Category: {}", self.browser.label(page, network.choice)),
                     Intent::Menu(Action::CycleCategory),
@@ -296,7 +304,7 @@ impl Context<'_> {
         if page == Page::Tracks && network.choice == Choice::Freeplay {
             specs.push(self.preset_spec());
         }
-        if page == Page::Tracks && network.choice.edition().is_some() {
+        if page == Page::Tracks && network.choice.is_campaign() {
             specs.push(Spec::new(
                 "Reset campaign progress",
                 Intent::Menu(Action::ResetProgress),
@@ -358,7 +366,7 @@ impl Context<'_> {
     ) -> Vec<Spec> {
         let locked = self
             .campaigns
-            .lock_reason(network.choice, selection)
+            .lock_reason(network.choice, selection, &self.library)
             .is_some();
         let mut specs = Vec::new();
         let label = if page == Page::Cars {

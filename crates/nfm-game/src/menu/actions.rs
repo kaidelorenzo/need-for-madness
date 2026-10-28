@@ -242,7 +242,8 @@ impl Control<'_> {
     ) -> Result<()> {
         if self.campaigns.reset.is_some() {
             self.campaigns.reset_confirmed();
-            self.campaigns.begin(self.network.choice, selection);
+            self.campaigns
+                .begin(self.network.choice, selection, &self.library);
             return Ok(());
         }
         match *page {
@@ -260,7 +261,8 @@ impl Control<'_> {
             Page::Multiplayer => *page = Page::Connection,
             Page::Singleplayer | Page::Connection => {
                 if self.network.choice.single_player() {
-                    self.campaigns.begin(self.network.choice, selection);
+                    self.campaigns
+                        .begin(self.network.choice, selection, &self.library);
                     *page = Page::Tracks;
                 } else if self.network.choice.hosting() {
                     self.open_lobby(selection)?;
@@ -288,7 +290,7 @@ impl Control<'_> {
                 if preview_ready
                     && self
                         .campaigns
-                        .lock_reason(self.network.choice, *selection)
+                        .lock_reason(self.network.choice, *selection, &self.library)
                         .is_none() =>
             {
                 *page = Page::Cars;
@@ -316,22 +318,38 @@ impl Control<'_> {
                     .select(selection, &self.player.0, false, &self.library)?;
                 *page = Page::Cars;
             }
-            Page::Cars if preview_ready => {
-                let defaults = self.race_defaults()?;
-                Self::start_preview(
-                    page,
-                    commands,
-                    LaunchPlan(
-                        self.campaigns
-                            .options(self.network.choice, selection, &defaults, &self.library)?
-                            .with_players(&[self.library.player(*selection, &self.player.0)])?,
-                        PlayerCount::new(1)?,
-                        0,
-                    ),
-                );
-            }
+            Page::Cars if preview_ready => self.start_offline(page, commands, selection)?,
             _ => {}
         }
+        Ok(())
+    }
+    fn start_offline(
+        &self,
+        page: &mut Page,
+        commands: &mut Commands,
+        selection: &Selection,
+    ) -> Result<()> {
+        let options = self
+            .campaigns
+            .options(
+                self.network.choice,
+                selection,
+                &self.race_defaults()?,
+                &self.library,
+            )?
+            .with_players(&[self.library.player(*selection, &self.player.0)])?;
+        if let Some(active) = self
+            .campaigns
+            .active(self.network.choice, *selection, &self.library)
+        {
+            if let Some(song) = active.music() {
+                commands.insert_resource(crate::audio::StageSong(song));
+            }
+            commands.insert_resource(active);
+        } else {
+            commands.remove_resource::<super::campaign::Active>();
+        }
+        Self::start_preview(page, commands, LaunchPlan(options, PlayerCount::new(1)?, 0));
         Ok(())
     }
     fn open_lobby(&mut self, selection: &Selection) -> Result<()> {
@@ -523,8 +541,11 @@ impl Control<'_> {
     fn finish_launch(&mut self, selection: &Selection, commands: &mut Commands) -> Result<()> {
         let options = self.plan.as_ref().ok_or("missing launch plan")?.0.clone();
         self.player.0 = self.library.player(*selection, &self.player.0);
-        if let Some(edition) = self.network.choice.edition() {
-            commands.insert_resource(super::campaign::active(edition, selection.stage + 1));
+        if let Some(active) = self
+            .campaigns
+            .active(self.network.choice, *selection, &self.library)
+        {
+            commands.insert_resource(active);
         } else {
             commands.remove_resource::<super::campaign::Active>();
         }
@@ -617,7 +638,11 @@ pub(super) fn apply(
                 }
                 Action::Ready if *page == Page::Cars => control.toggle_ready(&selection)?,
                 Action::ResetProgress if matches!(*page, Page::Tracks | Page::Cars) => {
-                    control.campaigns.reset = control.network.choice.edition();
+                    control.campaigns.reset = control
+                        .network
+                        .choice
+                        .is_campaign()
+                        .then_some(control.network.choice);
                 }
                 Action::Preset
                     if *page == Page::Tracks

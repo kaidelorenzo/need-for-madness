@@ -1,0 +1,6 @@
+track = "8"
+boss = "radicalone"
+unlock_cars = ["radicalone"]
+
+[messages]
+intro = "Win by finishing first or wasting every opponent. Land stunts to replenish your power."

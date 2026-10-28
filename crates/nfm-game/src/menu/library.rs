@@ -129,6 +129,65 @@ impl Library {
             }
         }
     }
+    /// Index campaign-referenced assets without loading their scene geometry.
+    pub fn include_campaign(
+        &mut self,
+        campaign: &nfm_content::campaign::Campaign,
+    ) -> Result<(), String> {
+        let catalog = nfm_content::Catalog::directory(&self.root);
+        let mut stages = Vec::new();
+        let mut cars = Vec::new();
+        for stage in &campaign.stages {
+            if let Some(nfm_content::stage_metadata::Music::File(key)) = &stage.music {
+                nfm_content::stage_metadata::check_audio_file(&self.root.join(key))
+                    .map_err(|e| format!("{key}: {e}"))?;
+            }
+            if !self
+                .stages
+                .iter()
+                .chain(&stages)
+                .any(|e| e.key == stage.track)
+            {
+                catalog
+                    .stage_metadata(&stage.track)
+                    .map_err(|e| e.to_string())?;
+                let label = catalog
+                    .stage_title(&stage.track)
+                    .map_err(|e| e.to_string())?
+                    .unwrap_or_else(|| stage.track.clone());
+                stages.push(Entry {
+                    key: stage.track.clone(),
+                    label,
+                    spec: None,
+                    path: None,
+                });
+            }
+        }
+        let keys = campaign
+            .starting_cars
+            .iter()
+            .chain(campaign.stages.iter().flat_map(|s| {
+                s.unlock_cars
+                    .iter()
+                    .chain(&s.rivals)
+                    .chain(s.boss.iter())
+                    .chain(s.opponent_pool.iter().flatten())
+            }));
+        for key in keys {
+            if !self.cars.iter().chain(&cars).any(|e| &e.key == key) {
+                let car = catalog.car(key).map_err(|e| e.to_string())?;
+                cars.push(Entry {
+                    key: key.clone(),
+                    label: crate::content::car_label(key).into(),
+                    spec: Some(car.spec()),
+                    path: None,
+                });
+            }
+        }
+        self.stages.extend(stages);
+        self.cars.extend(cars);
+        Ok(())
+    }
     pub fn stage_label(&self, index: usize) -> &str {
         self.stages
             .get(index)

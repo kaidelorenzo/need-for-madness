@@ -1,6 +1,6 @@
 # Single-player campaigns and freeplay
 
-Choose **Singleplayer** from the main menu, then **NFM1 campaign**, **NFM2 campaign**,
+Choose **Singleplayer** from the main menu, then **NFM 1 campaign**, **NFM 2 campaign**,
 or **Freeplay**. All use the same track/car
 selection, camera transitions, driving physics and composable AI systems.
 
@@ -41,7 +41,7 @@ custom tracks and unrestricted mixed opponents.
 
 Boss and rival car placements follow the original campaigns. Remaining opponents
 use reproducible seed-based selection from the appropriate car pool rather than
-Java's global random generator. AI roles come from each track's metadata;
+Java's global random generator. AI roles come from each track's metadata unless the campaign stage overrides them;
 there are no car-ID rules in campaign AI assignment. Thus an encounter can pair
 M A S H E E N with ambusher or give that same role to La Vita Crab, while another
 slot uses a focused racing profile. Shared track ambush spots work with either
@@ -85,3 +85,128 @@ custom-content directory.
 Original race presets selected with the Race preset button remain available. Switching to an
 incompatible track category clears the preset so custom courses can use the
 ordinary Freeplay lineup.
+
+## Creating a campaign
+
+Copy [`examples/content/campaigns/weekend`](../examples/content/campaigns/weekend)
+into `content/campaigns/weekend/` in your local game-data directory. Restart or
+return to the menu: **Weekend Madness** appears under **Singleplayer**. No Rust
+changes or launch config are needed. Custom campaigns use the same picker,
+transitions, progress awards and reset confirmation as the original campaigns.
+
+A pack consists of a manifest and ordered stage files:
+
+```text
+content/
+  campaigns/weekend/
+    campaign.toml
+    01.toml
+    02.toml
+  tracks/my-track.txt
+  tracks/my-track.toml
+  cars/my-boss.rad
+  music/my-song.ogg
+```
+
+`campaign.toml`:
+
+```toml
+id = "weekend"  # Stable save identity; lowercase letters, digits, - and _.
+name = "Weekend Madness"
+bots = 3
+starting_cars = ["2000tornados", "lescrab", "nimi"]
+stages = ["01.toml", "02.toml"]
+```
+
+Stage filenames are relative to the manifest directory. Track, car and music
+keys are relative to the shared `content/` root. Original tracks use string
+numbers (`"1"`); original cars use model keys such as `"masheen"`. Custom tracks
+and cars use keys such as `"tracks/my-track.txt"` and `"cars/my-boss.rad"`.
+Campaign-referenced custom assets are indexed even outside the ordinary
+`tracks/` and `cars/` directories. Track scenes still load asynchronously when
+selected. A custom track still needs its ordinary music sidecar and custom cars
+still need handling data; see [custom content](custom-content.md).
+
+A stage file can be as short as `track = "1"`. A fuller example:
+
+```toml
+track = "tracks/my-track.txt"
+music = "music/my-song.ogg"  # Or a bundled soundtrack number 1..32.
+boss = "cars/my-boss.rad"
+rivals = ["king"]
+unlock_cars = ["cars/my-boss.rad"]
+# Optional explicit pool for the remaining randomized opponents:
+opponent_pool = ["2000tornados", "lescrab", "nimi", "king"]
+
+[messages]
+intro = "Keep your power up before challenging the boss."
+win = "Boss car unlocked!"
+loss = "Try another approach."
+
+[ai]
+roles = ["focused_racer", "aggressive", "ambusher"]
+ambush_spots = [[1000, 0, -5000]]
+```
+
+Stages unlock sequentially: the first is open immediately, and winning the next
+uncleared stage unlocks its successor and awards `unlock_cars`. Cleared stages
+remain replayable. Each stage currently needs a distinct track key within its
+campaign. Changing the campaign's `id` starts a separate progress record;
+changing its display name preserves progress.
+
+`boss` reserves the last bot slot; `rivals` reserve earlier slots. The remaining
+slots are selected deterministically from `opponent_pool`, or from starting cars
+plus car rewards through the current stage. Explicit rivals/bosses may use cars
+that are still locked to the player. As in the original campaigns, selecting a
+boss car yourself removes its duplicate reservation. Campaigns need 1–15 bots;
+reserved opponents must fit. An optional manifest `[[grid]]` list overrides
+starting positions with one `x`, `z`, `yaw` record per car, player first.
+
+Omit `music` to inherit the track's required song assignment. Overrides begin
+when Start race is activated, before the camera animation, and remain selected
+through race startup. Supported custom audio formats and bounds are the same as
+for track sidecars. Local soundtrack override/mute preferences still apply.
+
+`messages.intro` appears on stage selection. Optional `win` and `loss` replace
+the result detail, while retaining the result title, standings and Continue
+prompt. Omitted/empty messages use ordinary game messages.
+
+Omit `[ai]` to inherit the track encounter. Roles are independent of car models;
+assign them in bot order, boss last. Short role lists repeat. Stage ambush sites
+override track sites for this encounter and are included in the race definition.
+For finer control, supply one full composable profile for all bots, or one per
+bot, using top-level `[[profiles]]` entries:
+
+```toml
+track = "1"
+boss = "masheen"
+
+[[profiles]]
+preset = "focused_racer"
+[[profiles]]
+preset = "aggressive"
+[[profiles]]
+preset = "ambusher"
+```
+
+Profiles override role-based profile selection; `[ai].ambush_spots` can still
+supply shared ambush locations. Profiles support the ordinary goal/controller
+configuration described in [AI configuration](ai.md). There is no separate
+campaign-only AI scripting engine.
+
+Malformed campaigns, duplicate/reserved IDs and missing referenced assets are
+skipped with a file-specific log message. Unknown fields are errors. Limits are
+128 discovered custom campaigns, 1,024 stages per campaign, 128 distinct cars per
+pool, and 2,048 bytes per message. Only your installed content root is scanned;
+received lobby caches do not add campaigns to the menu.
+
+The bundled definitions live in [`assets/campaigns`](../assets/campaigns), with
+the same manifest/stage schema and loader. Their track songs and default AI
+remain in the shared stage sidecars. Original NFM 1/NFM 2 boss schedules, grids,
+rivals and car unlocks are preserved; remaining cars keep seeded selection.
+
+Progress remains a minimal map of campaign IDs to completed-stage counts in
+`progress.toml`, for example `nfm1 = 3` and `weekend = 1`. Existing built-in
+progress already uses that shape and is preserved without a migration path.
+Invalid counts for installed campaigns follow the usual blank-save reset policy.
+Display/nickname settings and downloaded-content caches are unaffected.

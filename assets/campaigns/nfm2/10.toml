@@ -1,0 +1,6 @@
+track = "20"
+boss = "audir8"
+unlock_cars = ["audir8"]
+
+[messages]
+intro = "Forward loops push your car forward in the air. Keep your power high and use the ramps."

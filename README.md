@@ -34,7 +34,7 @@ omit `client.players` because the roster comes from the server or host.
 The runtime uses a typed launch plan and separate local preferences; see
 [application ownership](docs/architecture.md#application-plugins).
 
-Choose **Singleplayer** for **NFM1 campaign**, **NFM2 campaign**, or **Freeplay**.
+Choose **Singleplayer** for **NFM 1 campaign**, **NFM 2 campaign**, or **Freeplay**.
 Choose **Multiplayer**, then **Peer-to-peer** to host or join a casual lobby,
 or **Server** to connect to a separately running `nfm-server`. Use Up/Down and
 Enter (D-pad and bottom face button on a controller). The address field accepts
@@ -286,7 +286,10 @@ unlocks and original boss/rival placements, plus unrestricted freeplay. The
 **Reset campaign progress** button resets that campaign after confirmation. In
 freeplay, **Race preset** cycles random lineups and campaign presets, allowing any boss
 race without progress. Car selection shows six handling-derived ratings.
-See [campaigns and controls](docs/campaigns.md).
+Both built-in campaigns and custom campaigns use TOML manifests and per-stage
+files for tracks, cars, unlocks, music, messages and AI. Install custom packs in
+`content/campaigns/`; see [campaign authoring](docs/campaigns.md#creating-a-campaign)
+and the [example pack](examples/content/campaigns/weekend).
 
 Custom tracks and cars are discoverable in the menu and shared with joining
 clients through lobby setup, including guest-owned cars. Every custom track

@@ -24,6 +24,7 @@ fn portable_settings_preserve_all_race_choices_and_content_hash() {
             goals: vec![Goal::Combat(Combat::default())],
             ..Profile::default()
         }],
+        ambush_spots: Some(vec![[100, 0, 200]]),
         tick_hz: 120,
         experimental_scaling: true,
         seed: u64::MAX,

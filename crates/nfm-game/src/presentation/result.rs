@@ -178,7 +178,10 @@ pub(super) fn prepare(commands: &mut Commands) {
 
 pub(super) fn animate(
     race: Res<Race>,
-    roster: Option<Res<RaceSettings>>,
+    (roster, campaign): (
+        Option<Res<RaceSettings>>,
+        Option<Res<crate::menu::ActiveCampaign>>,
+    ),
     time: Res<Time>,
     prompts: Res<crate::input::Prompts>,
     mut overlays: OverlayQuery,
@@ -220,7 +223,21 @@ pub(super) fn animate(
         .message()
         .expect("visible result has a message");
     detail.set_if_neq(Text::new(if snapshot.race.outcome.is_finished() {
-        format!("{}\n{}: continue", message.detail, prompts.select())
+        let custom = campaign
+            .as_ref()
+            .map(|c| {
+                if matches!(snapshot.race.outcome,Outcome::Won {player,..} if player.0==0) {
+                    &c.messages().win
+                } else {
+                    &c.messages().loss
+                }
+            })
+            .filter(|s| !s.is_empty());
+        format!(
+            "{}\n{}: continue",
+            custom.unwrap_or(&message.detail),
+            prompts.select()
+        )
     } else {
         message.detail.clone()
     }));

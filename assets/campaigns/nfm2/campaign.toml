@@ -1,0 +1,5 @@
+id = "nfm2"
+name = "NFM 2"
+bots = 6
+starting_cars = ["2000tornados", "formula7", "canyenaro", "lescrab", "nimi", "maxrevenge", "leadoxide", "koolkat"]
+stages = ["01.toml", "02.toml", "03.toml", "04.toml", "05.toml", "06.toml", "07.toml", "08.toml", "09.toml", "10.toml", "11.toml", "12.toml", "13.toml", "14.toml", "15.toml", "16.toml", "17.toml"]

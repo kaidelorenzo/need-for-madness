@@ -1,0 +1,5 @@
+track = "1"
+boss = "maxrevenge"
+
+[messages]
+intro = "Pass through every checkpoint in order to complete a lap."

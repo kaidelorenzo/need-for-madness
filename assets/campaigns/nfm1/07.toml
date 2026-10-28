@@ -1,0 +1,5 @@
+track = "7"
+boss = "radicalone"
+
+[messages]
+intro = "Win by finishing first or wasting every opponent. Land stunts to replenish your power."

@@ -1,0 +1,7 @@
+track = "22"
+boss = "masheen"
+unlock_cars = ["masheen"]
+rivals = ["king"]
+
+[messages]
+intro = "Heavy cars can win by wasting opponents. Keep enough power to make the hits count."

@@ -1,0 +1,6 @@
+track = "16"
+boss = "mustang"
+unlock_cars = ["mustang"]
+
+[messages]
+intro = "Win by finishing first or wasting every opponent. Land stunts to replenish your power."
