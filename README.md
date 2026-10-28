@@ -930,8 +930,10 @@ Set `[race] experimental_scaling = false` to use the baseline port for compariso
 This race setting is shared with multiplayer peers.
 The current [coupled landing experiment](docs/coupled-contact-rotation.md) keeps
 contact geometry, impact rates and rebound translation together. It improves
-the saved large-fall rotation and bounce, but smaller-fall bounce and ground
-recovery remain active work items; the full physics suite is not passing.
+the saved large-fall rotation and bounce. The [continuing-support update](docs/continuing-contact-support.md)
+restores supported settling and recovery without losing that improvement.
+Smaller-fall bounce and other failures remain active; the full physics suite is
+not passing.
 The former Revised solver has been removed; known motion failures remain
 visible in the tests rather than being hidden by reduced restitution.
 `just physics-report` prints optional cross-rate observations without endpoint

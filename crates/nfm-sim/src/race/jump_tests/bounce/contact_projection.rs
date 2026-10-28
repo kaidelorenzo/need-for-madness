@@ -75,6 +75,7 @@ fn report_contact_projection_rotation() {
         ("side90", 4, 0),
         ("combined", 7, 0),
         ("slope15", 7, 3),
+        ("bank15_slope15", 1, 3),
     ] {
         let case = selected_case(&cases, pose, surface);
         for (mode, hz, step) in [
@@ -97,7 +98,11 @@ fn report_contact_projection_rotation() {
             ),
         ] {
             let mut sim = simulation(case, hz, mode.starts_with("experimental"));
-            let count = (hz * 3).div_ceil(5);
+            let count = if name == "bank15_slope15" {
+                hz * 3
+            } else {
+                (hz * 3).div_ceil(5)
+            };
             for tick in 1..=count {
                 let mut candidates = Vec::new();
                 let phases = contact_trace::capture(|| {

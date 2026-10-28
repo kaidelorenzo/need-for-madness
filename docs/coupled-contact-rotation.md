@@ -7,6 +7,11 @@ baseline, not a claim of complete physics qualification. The preceding runtime
 is preserved at `e029e31`; `experimental_scaling = false` still runs the ordinary
 source-derived path.
 
+The [continuing-support investigation](continuing-contact-support.md) now limits
+rigid-rate reconciliation and shared rebound to new impacts. This retains the
+large-fall improvement while restoring supported settling and recovery. The
+measurements below remain valid; the original failure inventory is historical.
+
 ## Changes kept together
 
 1. Construct the predicted rigid contact patch for experimental free motion,
@@ -59,7 +64,7 @@ regression pass. The broader reachability/rebound test still fails because
 one 60 Hz smaller fall loses its initial rebound. This is an active failure,
 not a reason to weaken that assertion.
 
-## Remaining work
+## Remaining work at the retained checkpoint
 
 The test suite retains all assertions and currently reports 188 passed,
 25 failed and 44 ignored. Some checks assert the previous angular/contact law;
@@ -104,5 +109,6 @@ Java fixtures, seeded GGRS replay, protocol checks and strict Clippy pass.
 The new slope regression fails intentionally while that issue remains open;
 the existing tests have not been weakened to accommodate this experiment.
 
-Content fingerprint v45 and protocol 92 prevent mixing this experiment with
+The retained checkpoint used content fingerprint v45 and protocol 92. The
+continuing-support update uses v46 / 93 to prevent mixing this experiment with
 older simulations. All multiplayer peers must use the same build.

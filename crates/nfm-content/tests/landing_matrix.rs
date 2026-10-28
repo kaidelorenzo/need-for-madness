@@ -459,6 +459,8 @@ fn a_sloped_landing_does_not_generate_a_quarter_turn_in_one_update() {
         })
         .unwrap();
     let car = Catalog::embedded().car("2000tornados").unwrap();
-    let (_, alarm) = controlled(&case, &car, 21, true, false);
-    assert!(alarm.is_empty(), "Tornado bank15 slope15, 21 Hz: {alarm}");
+    for hz in [21, 60, 120, 240] {
+        let (_, alarm) = controlled(&case, &car, hz, true, false);
+        assert!(alarm.is_empty(), "Tornado bank15 slope15, {hz} Hz: {alarm}");
+    }
 }

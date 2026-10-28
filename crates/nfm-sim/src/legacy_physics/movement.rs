@@ -357,6 +357,7 @@ impl Mad {
         rng: &mut PhysicsRandom,
         step: &mut MotionStep<'_>,
     ) -> bool {
+        let was_touching = self.wtouch;
         let dt = step.scale();
         let up = control.pressed(Input::UP);
         let down = control.pressed(Input::DOWN);
@@ -629,9 +630,12 @@ impl Mad {
             z[k] += mean(self.scz) * dt;
         }
         let free_alignment_velocity = self.scy;
-        // Keep collision points and incoming vertical rates on the same free
-        // trajectory. The former predictor replaced positions but retained old
-        // rates, allowing a downward floor crossing to be treated as separating.
+        // Airborne contacts must use one trajectory for both position and impact
+        // rate. During continuing support, retain the source's compliant wheel
+        // differences: rigid-rate reconciliation would erase settling/recovery
+        // motion and feed positional corrections back as fresh angular motion.
+        // A separating patch immediately returns to the airborne path.
+        let mut continuing_support = false;
         if step.experimental() {
             let orientation = Orientation {
                 heading: body.xz,
@@ -639,14 +643,23 @@ impl Mad {
                 pitch: self.pzy,
             };
             let (pitch, roll) = chassis::free_alignment(body.geometry, self.scy, orientation, dt);
-            if pitch != 0.0 || roll != 0.0 {
+            let rotating = pitch != 0.0 || roll != 0.0;
+            let rigid = if rotating {
                 let predicted = Orientation {
                     heading: body.xz,
                     roll: self.pxy + roll * if n3 == 0 { 1.0 } else { -1.0 },
                     pitch: self.pzy + pitch * if zyinv { -1.0 } else { 1.0 },
                 };
                 let origin = chassis::reconstruct_origin(body.geometry, grat, predicted, [x, y, z]);
-                [x, y, z] = chassis::wheel_points(body.geometry, grat, predicted, origin);
+                chassis::wheel_points(body.geometry, grat, predicted, origin)
+            } else {
+                [x, y, z]
+            };
+            continuing_support = was_touching
+                && chassis::near_support(free_start_points, trackers)
+                && chassis::supported(rigid, free_start_points, trackers);
+            if !continuing_support && rotating {
+                [x, y, z] = rigid;
                 for k in 0..4 {
                     self.scy[k] = (y[k] - free_start_y[k]) / dt;
                 }
@@ -1111,7 +1124,10 @@ impl Mad {
         } else {
             self.pxy -= roll;
         }
-        if step.experimental() {
+        // A new impact couples the requested rebound into translation. During
+        // continuing support that same shift would also lift corners that have
+        // not landed yet, preventing the source patch from settling or recovering.
+        if step.experimental() && !continuing_support {
             chassis::reconcile_floor_rebound(
                 body.geometry,
                 chassis::ContactStep {
