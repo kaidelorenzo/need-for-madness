@@ -32,8 +32,9 @@ commands and interpreting failures.
 
 ## Unqualified experimental scalings
 
-`[race] experimental_scaling = true` opts into all current uncertain trials.
-It defaults off. The flag is included in content agreement, the server's race
+`[race] experimental_scaling = true` enables the current timestep trials and is
+now the default; set it to false for baseline comparisons.
+The flag is included in content agreement, the server's race
 defaults and P2P room settings; peers cannot mix configurations in one race.
 
 - The current [squared-shortening response clock](compression-response-clock.md)

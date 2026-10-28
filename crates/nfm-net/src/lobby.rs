@@ -45,7 +45,7 @@ impl Default for Settings {
             bots: 0,
             laps: None,
             tick_hz: nfm_sim::race::TICK_HZ,
-            experimental_scaling: false,
+            experimental_scaling: true,
             capacity: PlayerCount::new(7).expect("valid default"),
         }
     }

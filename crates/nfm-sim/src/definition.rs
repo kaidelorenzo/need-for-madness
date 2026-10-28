@@ -53,7 +53,7 @@ impl RaceDefinition {
             cars,
             seed,
             tick_hz: crate::race::TICK_HZ,
-            experimental_scaling: false,
+            experimental_scaling: true,
             fingerprint: [0; 32],
         };
         definition.refresh_labels();
@@ -208,7 +208,7 @@ impl RaceDefinition {
     pub fn humans(&self) -> PlayerCount {
         PlayerCount::new(self.cars.len() - self.bot_count()).expect("validated human roster")
     }
-    /// Opt into unqualified per-update scaling experiments.
+    /// Select timestep adaptations (enabled by default), or the baseline port.
     #[must_use]
     pub fn with_experimental_scaling(mut self, experimental_scaling: bool) -> Self {
         self.experimental_scaling = experimental_scaling;

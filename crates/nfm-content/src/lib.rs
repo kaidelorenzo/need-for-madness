@@ -229,7 +229,7 @@ pub struct RaceOptions {
     pub ambush_spots: Option<Vec<[i32; 3]>>,
     /// Simulation frequency in Hz (20–240).
     pub tick_hz: u32,
-    /// Shared opt-in for unqualified timestep-scaling experiments (default false).
+    /// Shared timestep adaptations; enabled by default, false selects the baseline port.
     pub experimental_scaling: bool,
     /// Override the stage lap count (1–15).
     pub laps: Option<u8>,
@@ -253,7 +253,7 @@ impl Default for RaceOptions {
             ai: Vec::new(),
             ambush_spots: None,
             tick_hz: nfm_sim::race::TICK_HZ,
-            experimental_scaling: false,
+            experimental_scaling: true,
             laps: None,
             repair_limit: RepairLimit::Unlimited,
             directory: None,

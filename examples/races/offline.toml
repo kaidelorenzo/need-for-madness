@@ -5,7 +5,7 @@ cars = ["2000tornados", "nimi", "formula7", "king", "radicalone"]
 bots = 4
 tick_hz = 120
 # Opt into unqualified scaling trials; false keeps only established time rates.
-experimental_scaling = false
+experimental_scaling = true
 # Paint slots follow cars: human first, then bots. RGB channels are 0..255.
 # Empty schemes and omitted channels preserve the car's original colors.
 paint = [

@@ -923,11 +923,11 @@ For physics work, use the [physics testing and playtesting workflow](docs/physic
 motion alarms for position jumps and sudden flips. The [current baseline audit](docs/physics-audit.md)
 records the time-scaling classification and known high-rate scenarios.
 The engine retains Java's contact/reconstruction rules and angle-dependent
-bounce. Confident elapsed-time rates apply at every tick frequency. Set
-`[race] experimental_scaling = true` to try the additional unqualified scaling
-rules, nonlinear compression conversion, origin reconstruction, horizontal
-landing-clearance, cardinal-wall contact and air-control boundary fixes; the default is false. This flag
-is shared with multiplayer peers.
+bounce. Confident elapsed-time rates apply at every tick frequency. Experimental
+timestep adaptations are enabled by default, including the authored angular-rate
+response, contact/reconstruction, cardinal-wall and air-control boundary fixes.
+Set `[race] experimental_scaling = false` to use the baseline port for comparison.
+This race setting is shared with multiplayer peers.
 The former Revised solver has been removed; known motion failures remain
 visible in the tests rather than being hidden by reduced restitution.
 `just physics-report` prints optional cross-rate observations without endpoint

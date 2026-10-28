@@ -114,8 +114,8 @@ points. It uses the simulation's single-threaded test schedule and contributes
 no production state or logging. Raw traces and full matrix outputs stay in
 `/tmp`; the report command also writes a Markdown summary.
 
-Enable with `[race] experimental_scaling = true`. The flag still defaults to
-false. Content fingerprint v40 and wire protocol 87 reject mixed physics builds.
+The `[race] experimental_scaling = true` path is now enabled by default. Set
+it to false for baseline comparisons. Content fingerprint v40 and wire protocol 87 reject mixed physics builds.
 
 The [follow-up phase trace](slanted-landing-step-trace.md) expands this diagnostic
 to Java-verified solver phases and an impact velocity budget. It isolates a

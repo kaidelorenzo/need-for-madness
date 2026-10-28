@@ -339,13 +339,14 @@ fn assert_invalid_music_bundles_are_rejected(text: &str, humans: PlayerCount) {
 }
 
 #[test]
-fn experimental_scaling_is_opt_in_and_changes_content_agreement() {
+fn experimental_scaling_is_default_and_opt_out_changes_content_agreement() {
     let humans = PlayerCount::new(1).unwrap();
-    let mut options = RaceOptions::default();
-    assert!(!options.experimental_scaling);
-    let baseline = options.load(humans).unwrap();
-    options.experimental_scaling = true;
+    let mut options: RaceOptions = toml::from_str("").unwrap();
+    assert!(options.experimental_scaling);
     let experimental = options.load(humans).unwrap();
+    options.experimental_scaling = false;
+    let baseline = options.load(humans).unwrap();
     assert_ne!(baseline.fingerprint(), experimental.fingerprint());
     assert!(experimental.experimental_scaling());
+    assert!(!baseline.experimental_scaling());
 }

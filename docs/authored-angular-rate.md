@@ -1,6 +1,6 @@
 # Authored angular response as a rate
 
-The opt-in `[race] experimental_scaling = true` path now separates free angular
+The `[race] experimental_scaling = true` path (now the default) now separates free angular
 response from the geometric change caused by contact projection. The ordinary
 Java port is unchanged. This replaces the free-motion law in
 [compression-response-clock.md](compression-response-clock.md).
@@ -101,7 +101,8 @@ Java and ordinary 21 Hz: overall penetration and stable-contact observations are
 better at experimental 120 Hz, despite the regression against the preceding
 experiment. These descriptive measures are not acceptance criteria. Retain the
 angular-rate improvement; use concrete unwanted gameplay to select further fixes.
-This remains experimental and is not enabled by default.
+This remains experimental, but is now enabled by default. Use
+`[race] experimental_scaling = false` for baseline comparisons.
 
 ## Reproduction
 

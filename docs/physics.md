@@ -102,7 +102,7 @@ tick_hz = 120
 experimental_scaling = true
 ```
 
-The flag defaults to **false**. It is a race setting, included in content
+The flag defaults to **true**; set it to `false` for baseline comparisons. It is a race setting, included in content
 agreement, dedicated-server defaults and P2P room synchronization. There are no
 `legacy`/`revised` mode aliases or compatibility paths. Every fixed tick still
 executes the whole engine; there is no hidden authored-rate sub-loop.

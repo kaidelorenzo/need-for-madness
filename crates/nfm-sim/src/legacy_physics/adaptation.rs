@@ -9,10 +9,16 @@
     clippy::unused_self
 )]
 
-/// Shared opt-in for unqualified timestep adaptations. The ordinary engine
+/// Shared switch for timestep adaptations, enabled by default. The ordinary engine
 /// retains Java's contact rules and only scales established elapsed-time rates.
-#[derive(Clone, Copy, Default, bevy_ecs::prelude::Resource)]
+#[derive(Clone, Copy, bevy_ecs::prelude::Resource)]
 pub(crate) struct ExperimentalScaling(pub bool);
+
+impl Default for ExperimentalScaling {
+    fn default() -> Self {
+        Self(true)
+    }
+}
 
 #[derive(Clone, Copy)]
 pub(crate) struct Step {
