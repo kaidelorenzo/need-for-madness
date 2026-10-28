@@ -133,3 +133,11 @@ ignored; its failing names match the preceding revision after excluding the
 now-fixed ghost-contact regression. Content fingerprint v43 and protocol 90
 prevent mixing physics builds. This qualifies the reproduced remote kick, not
 every possible delayed bounce or all cross-rate landing behavior.
+
+## Whole-rebound qualification
+
+The [height/rotation/velocity follow-up](high-fall-rebound-analysis.md) measures
+the remaining large-fall gap and identifies a smaller-fall regression caused
+by the geometry fix (73 cm to 34 cm). Passing the reachability test did not
+qualify preservation of the earlier bounce-height improvement. See that
+follow-up before treating this landing change as ready for general acceptance.

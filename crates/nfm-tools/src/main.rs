@@ -217,12 +217,17 @@ fn verify_cases(temp: &Path, root: &Path, write: bool) -> Result<()> {
         ("Runner", Some("drop:90:0"), "drop_side"),
         ("Runner", Some("drop:150:20"), "drop_inverted_combined"),
     ];
-    for (class, arg, name) in cases {
+    let cases = cases
+        .into_iter()
+        .map(|(class, arg, name)| (class, arg.into_iter().collect::<Vec<_>>(), name))
+        .chain(std::iter::once((
+            "LandingStepRunner",
+            vec![model_path, "220", "282", "63"],
+            "landing_high_fall_steps",
+        )));
+    for (class, args, name) in cases {
         let mut java = Command::new("java");
-        java.arg("-cp").arg(temp).arg(class);
-        if let Some(arg) = arg {
-            java.arg(arg);
-        }
+        java.arg("-cp").arg(temp).arg(class).args(args);
         let output = command(&mut java)?.replace("\r\n", "\n");
         let path = root.join(format!("crates/nfm-sim/tests/fixtures/{name}.csv"));
         if write {

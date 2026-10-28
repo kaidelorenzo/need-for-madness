@@ -562,11 +562,14 @@ fn slanted_step_trace(mode: &str) -> Vec<crate::legacy_physics::contact_trace::S
 #[test]
 fn slanted_solver_phases_match_java_before_comparing_tick_rates() {
     let source = include_str!("../../../tests/fixtures/landing_steps.csv");
+    assert_java_phases(source, &slanted_step_trace("source"));
+}
+
+fn assert_java_phases(source: &str, actual: &[crate::legacy_physics::contact_trace::Sample]) {
     assert_eq!(
         source.lines().next().unwrap(),
         crate::legacy_physics::contact_trace::HEADER
     );
-    let actual = slanted_step_trace("source");
     let expected: Vec<_> = source.lines().skip(1).collect();
     assert_eq!(actual.len(), expected.len());
     for (index, (sample, line)) in actual.iter().zip(expected).enumerate() {
@@ -590,15 +593,11 @@ fn slanted_solver_phases_match_java_before_comparing_tick_rates() {
 
 fn impact_ledger(
     mode: &str,
+    hz: f64,
     trace: &[crate::legacy_physics::contact_trace::Sample],
     writer: &mut impl std::io::Write,
     budget: &mut impl std::io::Write,
 ) {
-    let hz = if mode == "experimental_120" {
-        120.0
-    } else {
-        1100.0 / 53.0
-    };
     let mut seen = 0_u8;
     let mean_v = |s: &crate::legacy_physics::contact_trace::Sample| {
         s.velocity.iter().map(|v| f64::from(*v)).sum::<f64>() / 4.0
@@ -690,7 +689,12 @@ fn report_slanted_contact_stages() {
     writeln!(budget,"mode,last_tick,initial_mean_vy,free_change,traction_change,contact_change,post_change,final_mean_vy").unwrap();
     for mode in ["source", "experimental_source_step", "experimental_120"] {
         let trace = slanted_step_trace(mode);
-        impact_ledger(mode, &trace, &mut ledger, &mut budget);
+        let hz = if mode == "experimental_120" {
+            120.0
+        } else {
+            1100.0 / 53.0
+        };
+        impact_ledger(mode, hz, &trace, &mut ledger, &mut budget);
         for (index, sample) in trace.iter().enumerate() {
             writeln!(output, "{mode},{}", sample.row(index / 7 + 1)).unwrap();
         }

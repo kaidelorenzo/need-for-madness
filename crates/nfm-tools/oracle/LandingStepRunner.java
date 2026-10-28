@@ -17,10 +17,15 @@ class LandingStepRunner {
   mad.rot(x,y,body.x,body.y,mad.pxy,4);mad.rot(y,z,body.y,body.z,mad.pzy,4);mad.rot(x,z,body.x,body.z,body.xz,4);
   return new float[][]{x,y,z};
  }
- static ContO initialize(Mad mad,ModelRunner model) {
+ // Optional diagnostic arguments: model descent forward ticks roll pitch.
+ // With only the model argument, the checked-in source fixture is unchanged.
+ static ContO initialize(Mad mad,ModelRunner model,String[] args) {
   ContO body=new ContO();body.m=mad.m;body.x=body.y=body.z=0;body.keyx=model.keyx.clone();body.keyz=model.keyz.clone();body.grat=model.ground;body.maxR=model.maxR;
-  body.xy=mad.pxy=40;body.zy=mad.pzy=25;mad.power=98;
-  java.util.Arrays.fill(mad.scy,80);
+  body.xy=mad.pxy=args.length>4?Integer.parseInt(args[4]):40;
+  body.zy=mad.pzy=args.length>5?Integer.parseInt(args[5]):25;mad.power=98;
+  java.util.Arrays.fill(mad.scy,args.length>1?Float.parseFloat(args[1]):80);
+  mad.speed=args.length>2?Float.parseFloat(args[2]):0;
+  java.util.Arrays.fill(mad.scz,mad.speed);
   float distance=0;for(int k=0;k<4;k++)distance+=(float)Math.sqrt(body.keyz[k]*body.keyz[k]+body.keyx[k]*body.keyx[k]);
   mad.forca=distance/10000.0f*(float)(mad.cd.bounce[0]-0.3);
   LandingMatrixRunner.Sample zero=new LandingMatrixRunner.Sample(mad,body);double clearance=Double.POSITIVE_INFINITY;
@@ -30,10 +35,10 @@ class LandingStepRunner {
  public static void main(String[] args)throws Exception {
   ModelRunner model=new ModelRunner();try(java.io.PrintStream sink=new java.io.PrintStream(java.io.OutputStream.nullOutputStream())){model.output=sink;model.run(args[0]);}
   CarDefine cd=new CarDefine();Mad traced=new TracedMad(cd,new Medium());Mad plain=new Mad(cd,new Medium(),new Record(),new xtGraphics(),0);
-  ContO body=initialize(traced,model),controlBody=initialize(plain,model);
+  ContO body=initialize(traced,model,args),controlBody=initialize(plain,model,args);
   Trackers trackers=LandingMatrixRunner.trackers(0);CheckPoints checkpoints=new CheckPoints();
   System.out.println("tick,stage,roll,pitch,x,y,z,vy0,vy1,vy2,vy3,x0,x1,x2,x3,y0,y1,y2,y3,z0,z1,z2,z3,full,contact");
-  for(tick=1;tick<=12;tick++) {
+  for(tick=1;tick<=(args.length>3?Integer.parseInt(args[3]):12);tick++) {
    Control control=new Control();Control plainControl=new Control();traced.power=plain.power=98;sample("entry",traced,body,null);
    traced.drive(control,body,trackers,checkpoints);traced.sourceStunts(control,body,checkpoints);sample("final",traced,body,null);
    plain.drive(plainControl,controlBody,trackers,checkpoints);plain.sourceStunts(plainControl,controlBody,checkpoints);

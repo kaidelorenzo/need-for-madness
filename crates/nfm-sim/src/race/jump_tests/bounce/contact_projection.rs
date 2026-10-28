@@ -352,3 +352,155 @@ fn report_delayed_bounce_contacts() {
     }
     println!("{}", path.display());
 }
+
+#[test]
+#[ignore = "whole high-fall rebound and per-phase wheel/rotation ledger, not endpoint budgets"]
+#[allow(
+    clippy::too_many_lines,
+    clippy::float_cmp,
+    reason = "Keep the bounded diagnostic matrix together; selectors match enumerated literal samples"
+)]
+fn report_high_fall_rebound() {
+    let cases = matrix_metrics::Case::all();
+    let root = std::env::temp_dir();
+    let summary_path = root.join("nfm-high-fall-summary.csv");
+    let trace_path = root.join("nfm-high-fall-phases.csv");
+    let mut summary = std::io::BufWriter::new(std::fs::File::create(&summary_path).unwrap());
+    let mut trace = std::io::BufWriter::new(std::fs::File::create(&trace_path).unwrap());
+    writeln!(
+        summary,
+        "pose,descent,forward,mode,hz,{}",
+        matrix_metrics::METRIC_HEADER
+    )
+    .unwrap();
+    writeln!(
+        trace,
+        "pose,descent,forward,mode,hz,seconds,{}",
+        contact_trace::HEADER
+    )
+    .unwrap();
+    let mut impacts = std::io::BufWriter::new(
+        std::fs::File::create(root.join("nfm-high-fall-impacts.csv")).unwrap(),
+    );
+    writeln!(impacts,"mode,tick,time_ms,wheel,roll,pitch,free_y,incoming,outgoing,restitution,impulse_y,mean_projected_y,mean_reconstructed_y").unwrap();
+    let mut budget = std::io::BufWriter::new(
+        std::fs::File::create(root.join("nfm-high-fall-budget.csv")).unwrap(),
+    );
+    writeln!(budget,"mode,last_tick,initial_mean_vy,free_change,traction_change,contact_change,post_change,final_mean_vy").unwrap();
+    for pose in [0, 1, 2, 4, 7] {
+        for descent in [80.0, 220.0, 600.0] {
+            for forward in [0.0, 282.0] {
+                let mut case = selected_case(&cases, pose, 0).clone();
+                case.descent = descent;
+                case.forward = forward;
+                for (mode, hz) in [
+                    ("source", 21),
+                    ("ordinary", 21),
+                    ("experimental", 21),
+                    ("experimental", 60),
+                    ("experimental", 120),
+                    ("experimental", 240),
+                ] {
+                    let mut sim = simulation(&case, hz, mode == "experimental");
+                    let rate = if mode == "source" {
+                        1100.0 / 53.0
+                    } else {
+                        f64::from(hz)
+                    };
+                    let mut metrics = matrix_metrics::Metrics::default();
+                    let mut selected_trace = Vec::new();
+                    for tick in 1..=hz * 3 {
+                        let before = sim.snapshot().cars.remove(0);
+                        sim.world
+                            .get_mut::<VehiclePhysics>(sim.entities[0])
+                            .unwrap()
+                            .power = 98.0;
+                        let phases = contact_trace::capture(|| {
+                            if mode == "source" {
+                                sim.step_legacy_reference([Input::NEUTRAL]);
+                            } else {
+                                sim.step([Input::NEUTRAL]);
+                            }
+                            record_final_car(&sim.snapshot().cars[0]);
+                        });
+                        if pose == 7 && descent == 220.0 && forward == 282.0 {
+                            selected_trace.extend(phases.iter().cloned());
+                        }
+                        let after = sim.snapshot().cars.remove(0);
+                        metrics.observe(
+                            &matrix_metrics::Sample::new(
+                                &before,
+                                crate::car::BUILTIN_SPECS[0].flipy,
+                            ),
+                            &matrix_metrics::Sample::new(
+                                &after,
+                                crate::car::BUILTIN_SPECS[0].flipy,
+                            ),
+                            tick,
+                            rate,
+                            case.plane(),
+                            &[case.plane()],
+                        );
+                        for phase in phases {
+                            writeln!(
+                                trace,
+                                "{pose},{descent},{forward},{mode},{rate:.9},{:.9},{}",
+                                f64::from(tick) / rate,
+                                phase.row(tick as usize)
+                            )
+                            .unwrap();
+                        }
+                    }
+                    if !selected_trace.is_empty() {
+                        impact_ledger(
+                            &format!("{mode}{hz}"),
+                            rate,
+                            &selected_trace,
+                            &mut impacts,
+                            &mut budget,
+                        );
+                    }
+                    writeln!(
+                        summary,
+                        "{pose},{descent},{forward},{mode},{rate:.9},{}",
+                        metrics.fields().join(",")
+                    )
+                    .unwrap();
+                }
+            }
+        }
+    }
+    println!("{}\n{}", summary_path.display(), trace_path.display());
+}
+
+#[test]
+fn high_fall_solver_phases_match_java_through_the_complete_rebound() {
+    let cases = matrix_metrics::Case::all();
+    let mut case = selected_case(&cases, 7, 0).clone();
+    case.descent = 220.0;
+    case.forward = 282.0;
+    let mut sim = simulation(&case, 21, false);
+    let actual = contact_trace::capture(|| {
+        for _ in 0..63 {
+            sim.world
+                .get_mut::<VehiclePhysics>(sim.entities[0])
+                .unwrap()
+                .power = 98.0;
+            sim.step_legacy_reference([Input::NEUTRAL]);
+            record_final_car(&sim.snapshot().cars[0]);
+        }
+    });
+    assert_java_phases(
+        include_str!("../../../../tests/fixtures/landing_high_fall_steps.csv"),
+        &actual,
+    );
+}
+
+fn record_final_car(car: &CarSnapshot) {
+    let grat = if car.physics.capsized {
+        crate::car::BUILTIN_SPECS[0].flipy + car.physics.squash
+    } else {
+        car.body.geometry.grat
+    };
+    contact_trace::record("final", &car.physics, &car.body, grat, None);
+}
