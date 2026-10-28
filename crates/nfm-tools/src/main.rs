@@ -136,6 +136,7 @@ fn verify_cases(temp: &Path, root: &Path, write: bool) -> Result<()> {
         ("Runner", Some("air"), "air"),
         ("Runner", Some("rear"), "rear_landing"),
         ("LandingSweepRunner", None, "landing_contact_sweep"),
+        ("LandingPhaseRunner", None, "landing_contact_phase"),
         ("RandomRunner", None, "random"),
         ("DamageRunner", None, "damage"),
         ("CollisionRunner", None, "collision"),
@@ -262,6 +263,10 @@ fn write_runners(temp: &Path) -> Result<()> {
             include_str!("../oracle/MixedCollisionRunner.java"),
         ),
         ("TrigRunner", include_str!("../oracle/TrigRunner.java")),
+        (
+            "LandingPhaseRunner",
+            include_str!("../oracle/LandingPhaseRunner.java"),
+        ),
     ];
     for (name, text) in templates {
         fs::write(temp.join(format!("{name}.java")), text)?;

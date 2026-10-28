@@ -155,3 +155,13 @@ matching the earlier baseline failure names. The separating-contact regression
 also covers an elevated horizontal surface at all seven configured rates.
 The remaining failures are retained and are not a qualification of every car,
 track, overlap or contact configuration.
+
+
+## Follow-up: source phase explains the large remaining gap
+
+The [contact-phase investigation](bounce-contact-phase.md) reproduces seven Java
+rebounds with fixed incoming collision velocity and different impact phases.
+It explains the outgoing velocity from the sampled angle and shows that the
+single three-metre fixture is strongly phase-dependent. Step refinement of the
+current model trends toward a lower bounce and reduces phase sensitivity. This
+localizes the remaining difference without adding another physics multiplier.

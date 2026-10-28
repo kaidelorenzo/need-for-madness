@@ -447,3 +447,19 @@ cargo test -p nfm-sim --all-features source_whole_bounce_rotation_matches_the_ja
 Reports distinguish angular travel from signed net orientation change, and
 separate the return impact from the preceding flight. Their clearance, duration
 and rotation observations are not cross-rate pass/fail budgets.
+
+
+## Contact phase and step refinement
+
+The [source contact-phase investigation](bounce-contact-phase.md) isolates why
+coarse Java contacts produce different rebound strengths. It includes a
+Java-backed full-bounce regression and test-only finer-rate probes:
+
+```sh
+cargo test -p nfm-sim --all-features source_bounce_phase_sensitivity_matches_java
+cargo test -p nfm-sim --all-features report_bounce_refinement_limit -- --ignored --nocapture
+cargo test -p nfm-sim --all-features report_impact_phase_refinement -- --ignored --nocapture
+```
+
+These add no production settings or cross-rate endpoint budgets. Higher rates
+in the reports bypass configuration validation only inside the diagnostic tests.

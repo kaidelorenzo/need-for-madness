@@ -18,6 +18,9 @@ struct Sample {
 #[derive(Default)]
 struct Bounce {
     started: bool,
+    first_impact_angle: Option<[f32; 2]>,
+    mean_upward_after_initial_impacts: f32,
+    initial_impact_interval: f32,
     departed: bool,
     reflected: [bool; 4],
     elapsed: f32,
@@ -33,6 +36,9 @@ struct Bounce {
 
 impl Bounce {
     fn advance(&mut self, before: Sample, after: Sample, seconds: f32) -> bool {
+        if !self.started && after.contact {
+            self.first_impact_angle = Some(after.physical);
+        }
         self.started |= after.contact;
         if !self.started {
             return false;
@@ -57,6 +63,8 @@ impl Bounce {
         }
         if !was_complete && self.reflected.into_iter().all(|v| v) {
             self.last_initial_impact_angle = Some(before.physical);
+            self.initial_impact_interval = self.elapsed - seconds;
+            self.mean_upward_after_initial_impacts = -after.velocity.into_iter().sum::<f32>() / 4.0;
         }
         if self.departed && after.contact {
             return true;
@@ -67,7 +75,7 @@ impl Bounce {
 
     fn print(&self, name: &str, source: &str) {
         println!(
-            "WHOLE_BOUNCE case={name} source={source} seconds={:.4} clearance_cm={:.2} physical_net={:?} physical_travel={:?} visual_net={:?} visual_travel={:?} before_return_net={:?} before_return_travel={:?} last_initial_impact_angle={:?}",
+            "WHOLE_BOUNCE case={name} source={source} seconds={:.4} clearance_cm={:.2} physical_net={:?} physical_travel={:?} visual_net={:?} visual_travel={:?} before_return_net={:?} before_return_travel={:?} last_initial_impact_angle={:?} mean_upward_after_initial_impacts={:.5} initial_impact_interval={:.6}",
             self.elapsed,
             self.clearance,
             self.physical_net,
@@ -76,7 +84,9 @@ impl Bounce {
             self.visual_travel,
             self.before_return_net,
             self.before_return_travel,
-            self.last_initial_impact_angle
+            self.last_initial_impact_angle,
+            self.mean_upward_after_initial_impacts,
+            self.initial_impact_interval
         );
     }
 }
@@ -255,4 +265,154 @@ fn source_whole_bounce_rotation_matches_the_java_trace() {
         }
     }
     panic!("source simulation did not complete the reference bounce");
+}
+
+#[test]
+#[ignore = "test-only refinement to inspect the continuous bounce limit"]
+fn report_bounce_refinement_limit() {
+    let base = contacts::definition();
+    let initial = before_contact(&base, 90.0, 0.0);
+    for hz in [120, 240, 480, 960, 1920] {
+        let definition = base
+            .clone()
+            .with_tick_hz(240)
+            .unwrap()
+            .with_experimental_scaling(true);
+        let mut sim = Simulation::from_definition(&definition);
+        sim.restore(&initial);
+        // Diagnostic refinement only. Public race configuration remains 20–240 Hz.
+        sim.world.resource_mut::<TickRate>().0 = hz;
+        let mut bounce = Bounce::default();
+        let mut complete = false;
+        for _ in 0..hz * 3 {
+            let before = sample(&sim.snapshot().cars[0], definition.cars()[0].spec().flipy);
+            sim.step([Input::NEUTRAL]);
+            let after = sample(&sim.snapshot().cars[0], definition.cars()[0].spec().flipy);
+            if bounce.advance(before, after, 1.0 / hz as f32) {
+                complete = true;
+                break;
+            }
+        }
+        assert!(complete, "{hz} Hz refinement did not complete");
+        bounce.print("refinement", &hz.to_string());
+    }
+}
+
+#[test]
+fn source_bounce_phase_sensitivity_matches_java() {
+    for line in include_str!("../../../tests/fixtures/landing_contact_phase.csv")
+        .lines()
+        .skip(1)
+    {
+        let fields: Vec<_> = line.split(',').collect();
+        let number = |i: usize| fields[i].parse::<f64>().unwrap();
+        let base = contacts::definition();
+        let mut sim = Simulation::from_definition(&base);
+        let entity = sim.entities[0];
+        {
+            let mut body = sim.world.get_mut::<VehicleBody>(entity).unwrap();
+            body.y = 180.0 - fields[0].parse::<f32>().unwrap();
+            body.xy = 90.0;
+        }
+        {
+            let mut physics = sim.world.get_mut::<VehiclePhysics>(entity).unwrap();
+            physics.pxy = 90.0;
+            physics.scy = [136.0; 4];
+            physics.mtouch = false;
+            physics.wtouch = false;
+        }
+        let mut bounce = Bounce::default();
+        let mut complete = false;
+        for _ in 0..100 {
+            let before = sample(&sim.snapshot().cars[0], base.cars()[0].spec().flipy);
+            sim.step_legacy_reference([Input::NEUTRAL]);
+            let after = sample(&sim.snapshot().cars[0], base.cars()[0].spec().flipy);
+            if bounce.advance(before, after, 1.0 / LEGACY_UPDATES_PER_SECOND) {
+                complete = true;
+                break;
+            }
+        }
+        assert!(complete, "{line}");
+        assert_eq!(
+            f64::from(bounce.first_impact_angle.unwrap()[0]),
+            number(1),
+            "{line}"
+        );
+        assert_eq!(
+            f64::from(bounce.last_initial_impact_angle.unwrap()[0]),
+            number(2),
+            "{line}"
+        );
+        assert!(
+            (f64::from(bounce.mean_upward_after_initial_impacts) - number(3)).abs() < 0.0001,
+            "{line}"
+        );
+        assert!(
+            (bounce.initial_impact_interval - 1.0 / LEGACY_UPDATES_PER_SECOND).abs() < 0.000_001,
+            "{line}"
+        );
+        // With the first pair reflected at 143 and gravity adding 7 before
+        // the second pair reaches the floor at 150, the unchanged source
+        // angle bonus predicts the measured outgoing mean directly.
+        let bounce_base = f64::from(crate::legacy_physics::TORNADO.bounce) - 1.0;
+        let first_up = 143.0 * (bounce_base + 1.0 / 3.0) - 7.0;
+        let second_up =
+            150.0 * (bounce_base + libm::sin(number(2) * std::f64::consts::PI / 180.0) / 3.0);
+        assert!(
+            (first_up.midpoint(second_up) - number(3)).abs() < 0.0001,
+            "{line}"
+        );
+        assert!((bounce.clearance - number(4)).abs() < 0.01, "{line}");
+        assert_eq!(f64::from(bounce.physical_travel[0]), number(5), "{line}");
+    }
+}
+
+#[test]
+#[ignore = "phase sensitivity with the same sampled incoming impact velocity"]
+fn report_impact_phase_refinement() {
+    let base = contacts::definition();
+    for hz in [21, 120, 240, 960] {
+        let definition = base
+            .clone()
+            .with_tick_hz(hz.min(240))
+            .unwrap()
+            .with_experimental_scaling(true);
+        for gap in [14.0, 30.0, 60.0, 88.0, 110.0, 137.0, 142.0] {
+            let mut sim = Simulation::from_definition(&definition);
+            sim.world.resource_mut::<TickRate>().0 = hz;
+            let entity = sim.entities[0];
+            let h = LEGACY_UPDATES_PER_SECOND / hz as f32;
+            {
+                let mut body = sim.world.get_mut::<VehicleBody>(entity).unwrap();
+                body.y = 180.0 - gap * h;
+                body.xy = 90.0;
+            }
+            {
+                let mut physics = sim.world.get_mut::<VehiclePhysics>(entity).unwrap();
+                physics.pxy = 90.0;
+                physics.scy = [143.0 - 7.0 * h; 4];
+                physics.mtouch = false;
+                physics.wtouch = false;
+            }
+            let mut bounce = Bounce::default();
+            let mut complete = false;
+            for _ in 0..hz * 3 {
+                let before = sample(&sim.snapshot().cars[0], definition.cars()[0].spec().flipy);
+                sim.step([Input::NEUTRAL]);
+                let after = sample(&sim.snapshot().cars[0], definition.cars()[0].spec().flipy);
+                if bounce.advance(before, after, 1.0 / hz as f32) {
+                    complete = true;
+                    break;
+                }
+            }
+            assert!(complete, "{hz} Hz phase={gap}");
+            println!(
+                "PHASE_REFINEMENT hz={hz} source_gap={gap} clearance_cm={:.3} first_roll={:.3} last_roll={:.3} mean_upward={:.5}",
+                bounce.clearance,
+                bounce.first_impact_angle.unwrap()[0],
+                bounce.last_initial_impact_angle.unwrap()[0],
+                bounce.mean_upward_after_initial_impacts
+            );
+        }
+    }
 }
