@@ -115,17 +115,17 @@ Let `dt = (1100 / 53) / tick_hz`. These are the current classifications:
 | Steering buildup/centering and trick rotation rates | Multiply by `dt` | Same |
 | Stunt, power reserve, capsize, destruction and skid clocks | Accumulate elapsed authored time | Same |
 | Repeated 1% speed decay | `0.99^dt`, retaining source arithmetic at `dt=1` | Same |
-| Compression-to-angle response | Original candidate | Derived squared-shortening clock for free motion; retain geometric projection contribution and fractional candidate angles |
+| Compression-to-angle response | Original candidate | Authored angular response integrated as a rate; separate geometric contact correction and fractional angles |
 | Wheel-to-body reconstruction | Original anchor subtraction | Subtract the complete rotated anchor centroid |
 | Horizontal clearance after alignment | Average of projected points can rebuild below the surface | Same; experimental post-alignment height correction removed |
 | Nearly-rigid one-degree fallback | One degree per update | Minimum angular slew: one degree multiplied by `dt` |
 | Body and motion-heading relaxation | Original update | Exponential response over elapsed time; angular slew multiplied by `dt` |
 | Heading-change grip penalty | Original per-update difference | Divide observed difference by `dt` |
-| Slope penetration feedback | Original displacement/divisor | Divide that velocity correction by `dt` |
+| Slope penetration feedback | Original displacement/divisor | Same; overlap is not a measured velocity change |
 | Repeated one-sided rough wheel kicks | Original velocity assignment | Assignment amplitude multiplied by `dt` |
 | Zero-mean rough visual rocking | Original random angle | Amplitude multiplied by `sqrt(dt)` |
 | Repeated bank addition | Original angle addition | Addition multiplied by `dt` |
-| Car-to-car push/lift contributions | Full ordered source response | Contributions multiplied by `dt` |
+| Car-to-car collision response | Original discrete impulses and damage | Same; no timestep multiplier |
 | Air-control growth and release bounds | Original pre-update guards | Clamp integrated changes to existing bounds |
 | Down-release eligibility | Java checks Up momentum | Check Down momentum |
 | Speculative flat-ground contact reach | Five source units | Same reach; probes above the surface and separating do not reacquire contact |
@@ -274,3 +274,7 @@ Cross-platform state-hash qualification and gameplay tuning require running the
 suite and playtesting on target machines. Use [the testing workflow](physics-testing.md)
 and [current classification audit](physics-audit.md) rather than historical Revised
 results when assessing the current code.
+
+The [playtest impulse investigation](playtest-impulses.md) removes the former
+car-impact multiplier and inverse-time slope feedback. The delayed flat-ground
+second-kick report remains unresolved.

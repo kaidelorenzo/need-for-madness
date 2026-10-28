@@ -405,8 +405,9 @@ fn new_car_contact_applies_the_full_impulse_at_every_tick_rate() {
         )
     };
     let low_rate = outcome(30);
-    let high_rate = outcome(120);
-    assert_eq!(high_rate, low_rate);
+    for hz in [20, 21, 60, 120, 144, 240] {
+        assert_eq!(outcome(hz), low_rate, "{hz} Hz collision impulse/damage");
+    }
     assert!(low_rate.1 > 0);
 }
 

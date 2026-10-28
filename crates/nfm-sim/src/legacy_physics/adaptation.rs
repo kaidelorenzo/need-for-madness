@@ -90,7 +90,8 @@ impl<'a> MotionStep<'a> {
             amount
         }
     }
-    pub fn rate_from_change(&self, amount: f32) -> f32 {
+    /// Convert an observed heading displacement, not a geometric penetration, to a rate.
+    pub fn heading_rate_from_change(&self, amount: f32) -> f32 {
         amount / self.timing.experimental_factor()
     }
     /// Bound an already integrated air-control change. The source tests the

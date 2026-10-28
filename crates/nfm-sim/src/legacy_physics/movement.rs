@@ -641,7 +641,7 @@ impl Mad {
         if let Some(wall) = &mut wall_step {
             wall.before_grip(self.scx, self.scz);
         }
-        let heading_change = step.rate_from_change(self.txz - body.xz);
+        let heading_change = step.heading_rate_from_change(self.txz - body.xz);
         if full_support {
             // Bounded tyre velocity correction: the correction is a rate,
             // while its heading-change penalty is normalized only experimentally.
@@ -931,7 +931,9 @@ impl Mad {
                         let mut n93 = t.z as f32
                             + ((y[k] - t.y as f32) * sin(angle) + (z[k] - t.z as f32) * cos(angle));
                         if n93 > t.z as f32 && n93 < (t.z + 200) as f32 {
-                            self.scy[k] -= step.rate_from_change((n93 - t.z as f32) / divisor);
+                            // This feedback already follows the displacement integrated this tick.
+                            // Dividing by dt turns one ramp traversal into repeated full-size kicks.
+                            self.scy[k] -= (n93 - t.z as f32) / divisor;
                             n93 = t.z as f32;
                         }
                         if n93 > (t.z - 30) as f32 {
@@ -967,7 +969,8 @@ impl Mad {
                         let mut n98 = t.x as f32
                             + ((y[k] - t.y as f32) * sin(angle) + (x[k] - t.x as f32) * cos(angle));
                         if n98 > t.x as f32 && n98 < (t.x + 200) as f32 {
-                            self.scy[k] -= step.rate_from_change((n98 - t.x as f32) / divisor);
+                            // Same displacement feedback as the longitudinal slope branch.
+                            self.scy[k] -= (n98 - t.x as f32) / divisor;
                             n98 = t.x as f32;
                         }
                         if n98 > (t.x - 30) as f32 {

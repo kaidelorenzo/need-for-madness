@@ -2,8 +2,12 @@
 use super::*;
 
 fn ramp_track(id: usize) -> Track {
+    parse_track(&format!("set({id},0,9000,0)\nchk(40,0,20000,0)"))
+}
+
+fn parse_track(source: &str) -> Track {
     let root = std::path::Path::new(env!("CARGO_MANIFEST_DIR")).join("../../assets/models");
-    Track::parse_stage(&format!("set({id},0,9000,0)\nchk(40,0,20000,0)"), |id| {
+    Track::parse_stage(source, |id| {
         let name = crate::catalog::OBJECT_NAMES[id - 10];
         let source = std::fs::read_to_string(root.join(format!("{name}.rad"))).unwrap();
         Ok(Arc::new(
@@ -220,6 +224,61 @@ fn report_authored_ramp_entry() {
                         .unwrap();
                 let entry = drive(&definition, speed, 0.0, 0.0, hz == 0);
                 println!("RAMP id={id} speed={speed} hz={hz} {entry:?}");
+            }
+        }
+    }
+}
+
+#[test]
+#[ignore = "compare launch impulses on the authored dirt ramp used by NFM 2 stage 1"]
+fn report_dirt_ramp_launch() {
+    for id in [26, 33, 34, 35] {
+        for (layout, yaw) in [("isolated", 0.0), ("stage11", 0.0), ("stage11", 180.0)] {
+            if layout == "stage11" && id != 33 && id != 35 {
+                continue;
+            }
+            let track = if layout == "isolated" {
+                ramp_track(id)
+            } else {
+                parse_track(include_str!("../../../../../assets/stages/11.txt"))
+            };
+            for speed in [150.0, 282.0] {
+                for (mode, hz) in [
+                    ("source", 21),
+                    ("experimental", 21),
+                    ("experimental", 120),
+                    ("experimental", 240),
+                ] {
+                    let definition =
+                        RaceDefinition::new(track.clone(), vec![CarDefinition::tornado()], 0)
+                            .unwrap()
+                            .with_tick_hz(hz)
+                            .unwrap()
+                            .with_experimental_scaling(true);
+                    let mut sim = approach_state(&definition, speed, 0.0, 0.0, yaw);
+                    if layout == "stage11" {
+                        let mut body = sim.world.get_mut::<VehicleBody>(sim.entities[0]).unwrap();
+                        body.x = if id == 33 { -4550.0 } else { -10220.0 };
+                        let center = if id == 33 { 10000.0 } else { 17000.0 };
+                        body.z = center + if yaw > 0.0 { 4000.0 } else { -4000.0 };
+                    }
+                    let mut height = 0.0_f32;
+                    let mut upward = 0.0_f32;
+                    for _ in 0..hz * 6 {
+                        if mode == "source" {
+                            sim.step_legacy_reference([Input::from_bits(Input::UP).unwrap()]);
+                        } else {
+                            sim.step([Input::from_bits(Input::UP).unwrap()]);
+                        }
+                        let state = sim.snapshot();
+                        let car = &state.cars[0];
+                        height = height.max(250.0 - car.body.y - car.body.geometry.grat as f32);
+                        upward = upward.max(-car.physics.scy.iter().sum::<f32>() / 4.0);
+                    }
+                    println!(
+                        "DIRT id={id} layout={layout} yaw={yaw} {mode} hz={hz} speed={speed} height_cm={height:.3} upward={upward:.3}"
+                    );
+                }
             }
         }
     }

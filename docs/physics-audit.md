@@ -49,12 +49,13 @@ defaults and P2P room settings; peers cannot mix configurations in one race.
 - Extend body/heading relaxation over elapsed time, and scale repeated bank
   additions. Source full-contact resets still run unchanged.
 - Normalize the observed inter-update heading difference for the grip penalty.
-- Convert slope penetration feedback using the current step duration.
+- Slope penetration feedback now retains the source geometric response; the
+  [playtest investigation](playtest-impulses.md) removed its inverse-time conversion.
 - Reduce repeated one-sided rough kick amplitudes linearly with elapsed time;
   scale zero-mean random rocking by its square root.
-- Scale repeated car-to-car push/lift contributions with elapsed time, including
-  the corresponding damage-force inputs. New impacts may consequently weaken;
-  this is a hypothesis requiring qualification.
+- Preserve car-to-car impulses and their damage inputs as discrete source
+  responses. The [playtest investigation](playtest-impulses.md) removed their
+  timestep multiplier after it suppressed impacts below damage thresholds.
 
 These are not presumed correct merely because they are behind a flag.
 Compression can already be timestep-dependent, velocity overwrites differ from
@@ -402,3 +403,10 @@ The same build adds [authored car outlines](car-outlines.md) in presentation.
 Model-wide no-outline intent now survives RAD decoding. Effective polygon flags
 already participate in content agreement; content fingerprint v36 and wire
 protocol 82 reject mixed builds. No compatibility path was added.
+
+## Playtesting after enabling the experiment
+
+[Weak impacts and dirt launches](playtest-impulses.md) isolate two inappropriate
+timestep conversions and remove them. The source car impulse response and slope
+penetration/divisor feedback now run without those multipliers. The delayed
+flat-ground second kick remains under investigation.

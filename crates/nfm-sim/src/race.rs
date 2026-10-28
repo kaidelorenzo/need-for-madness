@@ -726,7 +726,6 @@ fn advance_frame(mut frame: ResMut<Frame>) {
 }
 
 fn collide(
-    step: Res<FixedStep>,
     roster: Res<CarRoster>,
     mut random: ResMut<SimulationRandom>,
     mut cars: Query<(
@@ -763,7 +762,6 @@ fn collide(
                     roster.0[usize::from(other_id.0)].spec(),
                 ],
                 &mut random,
-                step.0.experimental_factor(),
             );
         }
     }

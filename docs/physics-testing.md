@@ -487,3 +487,7 @@ cargo test -p nfm-sim --lib report_contact_projection_rotation -- --ignored --no
 
 This separates selected free/contact/minimum angular response, full-support
 snapping and reconstruction depth. It does not gate on cross-rate endpoints.
+
+The [playtest impulse regressions](playtest-impulses.md) cover weak car impacts
+and inverse-timestep launches from static slope overlap. Its reports drive
+authored dirt ramps and log flat-ground landing impulses separately from grip.

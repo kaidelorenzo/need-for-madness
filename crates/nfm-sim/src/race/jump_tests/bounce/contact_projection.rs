@@ -161,3 +161,78 @@ fn report_contact_projection_rotation() {
     }
     println!("{}", path.display());
 }
+
+#[test]
+#[ignore = "separate genuine late impulses from rendered/physical support mismatch on flat landings"]
+fn report_delayed_bounce_contacts() {
+    let cases = matrix_metrics::Case::all();
+    let path = std::env::temp_dir().join("nfm-delayed-bounce.csv");
+    let mut out = std::io::BufWriter::new(std::fs::File::create(&path).unwrap());
+    writeln!(out,"pose,mode,speed,tick,body_delta_y,mean_vy,collision_impulse,grip_change,physical_clearance_before,visual_clearance_before,contact,full_before").unwrap();
+    for pose in [0, 1, 2, 4, 7] {
+        let case = selected_case(&cases, pose, 0);
+        for speed in [0.0, 282.0] {
+            for (mode, hz) in [
+                ("source", 21),
+                ("experimental", 21),
+                ("experimental", 120),
+                ("experimental", 240),
+            ] {
+                let mut sim = simulation(case, hz);
+                {
+                    let mut physics = sim
+                        .world
+                        .get_mut::<VehiclePhysics>(sim.entities[0])
+                        .unwrap();
+                    physics.speed = speed;
+                    physics.scz = [speed; 4];
+                }
+                for tick in 1..=(hz * 3).div_ceil(5) {
+                    let before = sim.snapshot().cars.remove(0);
+                    let physical = matrix_metrics::support_heights(
+                        &before,
+                        crate::car::BUILTIN_SPECS[0].flipy,
+                    );
+                    let mut visual = before.clone();
+                    visual.physics.pxy = visual.body.xy;
+                    visual.physics.pzy = visual.body.zy;
+                    let visual = matrix_metrics::support_heights(
+                        &visual,
+                        crate::car::BUILTIN_SPECS[0].flipy,
+                    );
+                    let phases = contact_trace::capture(|| {
+                        if mode == "source" {
+                            sim.step_legacy_reference([Input::NEUTRAL]);
+                        } else {
+                            sim.step([Input::NEUTRAL]);
+                        }
+                    });
+                    let mean_v = |name| {
+                        phases
+                            .iter()
+                            .find(|s| s.stage == name)
+                            .unwrap()
+                            .velocity
+                            .iter()
+                            .sum::<f32>()
+                            / 4.0
+                    };
+                    let after = sim.snapshot().cars.remove(0);
+                    writeln!(
+                    out,
+                    "{pose},{mode}{hz},{speed},{tick},{:.6},{:.6},{:.6},{:.6},{:.6},{:.6},{},{}",
+                    after.body.y - before.body.y,
+                    mean_v("projected"),
+                    mean_v("projected") - mean_v("collision"),
+                    mean_v("collision") - mean_v("free"),
+                    250.0 - physical.into_iter().fold(f64::NEG_INFINITY, f64::max),
+                    250.0 - visual.into_iter().fold(f64::NEG_INFINITY, f64::max),
+                    u8::from(after.physics.wtouch),u8::from(before.physics.mtouch)
+                )
+                .unwrap();
+                }
+            }
+        }
+    }
+    println!("{}", path.display());
+}

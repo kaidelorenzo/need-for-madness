@@ -59,12 +59,68 @@ fn experimental_corrections_and_noise_use_separate_scalings() {
     let step = MotionStep::new(timing, &mut integration);
     assert!((step.adjustment(8.0) - 2.0).abs() < 1e-6);
     assert!((step.noise(8.0) - 4.0).abs() < 1e-6);
-    assert!((step.rate_from_change(8.0) - 32.0).abs() < 1e-6);
+    assert!((step.heading_rate_from_change(8.0) - 32.0).abs() < 1e-6);
     let mut integration = Integration::default();
     let baseline = MotionStep::new(timing.with_experimental_scaling(false), &mut integration);
     assert!((baseline.adjustment(8.0) - 8.0).abs() < 1e-6);
     assert!((baseline.noise(8.0) - 8.0).abs() < 1e-6);
-    assert!((baseline.rate_from_change(8.0) - 8.0).abs() < 1e-6);
+    assert!((baseline.heading_rate_from_change(8.0) - 8.0).abs() < 1e-6);
+}
+
+#[test]
+fn static_slope_overlap_does_not_turn_into_an_inverse_timestep_launch() {
+    for longitudinal in [false, true] {
+        let response = |timing: Step| {
+            let mut body = body();
+            body.x = 0.0;
+            body.z = 0.0;
+            body.y =
+                -1000.0 - f32::from(i16::try_from(body.geometry.grat).unwrap()) / cos(30.0) + 20.0;
+            body.xy = if longitudinal { 0.0 } else { 30.0 };
+            body.zy = if longitudinal { 30.0 } else { 0.0 };
+            let mut physics = VehicleDynamics {
+                pxy: body.xy,
+                pzy: body.zy,
+                ..Default::default()
+            };
+            let tracker = Tracker {
+                y: -1000,
+                xy: if longitudinal { 0 } else { 30 },
+                zy: if longitudinal { -30 } else { 0 },
+                radx: 2000,
+                rady: 1000,
+                radz: 2000,
+                x: 0,
+                z: 0,
+                skid: 0,
+                damage: 0,
+                notwall: false,
+            };
+            advance_motion(
+                &mut physics,
+                &mut body,
+                Input::NEUTRAL,
+                TORNADO,
+                &[tracker],
+                &mut PhysicsRandom::new(0),
+                &mut MotionStep::new(timing, &mut Integration::default()),
+            );
+            assert!(physics.wtouch);
+            physics.scy.iter().sum::<f32>() / 4.0 - 7.0 * timing.scale
+        };
+        let native = response(Step::SOURCE.with_experimental_scaling(true));
+        for hz in [21, 60, 120, 240] {
+            let step = Step::at(hz).with_experimental_scaling(true);
+            let actual = response(step);
+            // Same stationary overlap. Only gravity's integrated displacement
+            // differs: g*h²; rotation of the plane and its divisor cannot amplify it.
+            let gravity_displacement_difference = 7.0 * (1.0 - step.scale * step.scale).abs();
+            assert!(
+                (actual - native).abs() <= gravity_displacement_difference + 0.01,
+                "{hz} Hz longitudinal={longitudinal}: overlap feedback {actual} vs {native}"
+            );
+        }
+    }
 }
 
 #[test]
