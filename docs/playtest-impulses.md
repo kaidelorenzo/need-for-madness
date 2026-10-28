@@ -83,9 +83,10 @@ was added to hide it; active trick inputs, the exact landing pose, and the
 rendered trajectory remain avenues for a closer reproduction.
 
 The [higher-fall follow-up](high-fall-ghost-contact.md) now reproduces a
-remote last-corner impulse at downward velocity 220. It adds a failing
-regression and identifies inconsistent virtual-point/rigid-body motion; no
-landing fix has yet been implemented.
+remote last-corner impulse at downward velocity 220. Its fix predicts coherent
+airborne contact geometry while retaining source wheel response near support.
+The exact reproduction and a 120-case reachability/rebound regression now pass.
+See that follow-up for evidence and remaining limits.
 
 ## Reproduction
 
@@ -100,6 +101,6 @@ cargo test -p nfm-sim --lib report_delayed_bounce_contacts -- --ignored --nocapt
 
 The last report writes `nfm-delayed-bounce.csv` in the system temporary directory.
 Maximum height observations are not new assertions. The full simulation library
-reports 195 passed, 12 existing failures and 42 ignored, with no new failing names
-relative to the preceding default-enabled revision. Content fingerprint v42
-and protocol 89 reject mixed physics builds.
+reports 197 passed, 12 existing failures and 42 ignored, with no new failing names
+relative to the preceding revision (excluding the fixed ghost-contact test). Content fingerprint v43
+and protocol 90 reject mixed physics builds.

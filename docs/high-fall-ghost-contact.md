@@ -2,9 +2,8 @@
 
 The larger-fall reproduction establishes a real physics defect. It is not a
 shadow animation: the simulation applies another upward impulse while its
-reconstructed rigid car remains above the floor. This investigation adds
-observations and an active failing regression, without changing production
-physics or the default flag.
+reconstructed rigid car remains above the floor. The experimental path now fixes the inconsistent airborne contact geometry.
+The ordinary source path remains available for comparison.
 
 ## Reproduction and evidence
 
@@ -62,7 +61,7 @@ it is a mismatch between the adapted angular response and the retained source
 point integration. An isolated angular-rate regression cannot qualify that
 coupling by itself.
 
-## Regression and proposed direction
+## Regression and fix
 
 The active test computes a conservative rigid-motion bound:
 
@@ -75,26 +74,62 @@ It includes every observed solver phase and the final physical pose, then adds
 the existing 5 cm contact reach. If the rigid car cannot reach the floor and
 remains clear afterward, a floor collision impulse is a failure. The tolerance
 only covers numeric noise; there is no cross-rate height target or fitted limit.
-The current engine fails at tick 44. Keep this failure visible until fixed.
+The preceding engine fails at tick 44; the fixed path passes.
 
-The next adaptation should make contact-point trajectories and impact velocities
-consistent with the rigid pose actually advanced. This needs qualification of
-initial impulse strength as well as later clearance. Merely ignoring remote
-contacts leaves the incompatible velocity stored and can move the large kick
-to a later genuine contact; merely zeroing it or clipping rebound can erase
-legitimate bounce. No such workaround is implemented here, and this is not a
-reason to tune restitution or undo all of the angular-rate change.
+The experimental solver now predicts its passive angular increment with the
+same authored response function used by final alignment. When no rigid support
+point is inside an existing source support band, it constructs the free contact
+patch from that predicted orientation and the integrated patch centroid. A
+virtual wheel can no longer reach the floor independently of that airborne
+shape. Final alignment still commits the free increment and observed contact
+correction once, in the original solver order.
+
+Near support, retain Java's compliant wheel patch. The boundary uses the existing
+5 cm floor reach, 30 cm sloped-plane reach and authored tracker envelopes;
+there is no new fall-speed threshold, timer or fitted distance. Applying the
+rigid predictor even to supported wheels caused recovery and settling failures
+in an earlier candidate, so it was rejected. A previous-contact flag alone was
+also insufficient: a banked 60 Hz case retained that flag after its rigid
+geometry had left the support band.
+
+Stored wheel velocities, impact restitution and damage calculation are retained.
+An earlier candidate derived impact velocities from rigid-point motion too;
+it removed the ghost contact but nearly erased legitimate rebound, so that
+candidate was rejected. The selected fix changes collision geometry, not bounce
+strength. It introduces no additional rollback state or internal substeps.
+
+For the saved large-fall case at 120 Hz, impacts now occur on ticks 2, 5 and 6
+(16.67, 41.67 and 50 ms), with no remote tick-44 kick. The initial rebound reaches
+mean upward velocity 83.99 source units, versus 103.00 in ordinary 21 Hz Rust;
+this is an observation, not a new acceptance target. At downward velocity 80,
+the corresponding initial upward rate is 22.04 versus 29.36 in ordinary 21 Hz
+Rust: bounce parity remains unfinished. The regression also covers five poses, three fall
+velocities, two forward velocities and four rates (21/60/120/240 Hz), requiring
+both a real rebound and geometrically reachable floor impulses. Snapshot replay
+checks the same state after restoration. Later genuine recontacts remain legal.
+
+A before/after 20,208-row descriptive matrix covers four cars, five support
+surfaces and authored ramps. Ordinary-path rows are unchanged. No new motion
+alarms or nonfinite states appear. Rebound completion within the report window
+changes in both directions (including fewer completed cycles overall), so this
+is not a claim of improved aggregate bounce parity or recovery. Those reports
+remain observations; the acceptance test targets the reproduced unreachable
+floor impulse. The original Java fixture tests and GGRS replay test pass.
 
 ## Reproduction commands
 
 ```sh
 cargo test -p nfm-sim --lib a_high_fall_cannot_rebound -- --nocapture
+cargo test -p nfm-sim --lib floor_impulses_remain_reachable
 cargo test -p nfm-sim --lib report_delayed_bounce_contacts -- --ignored --nocapture
 ```
 
-The first command intentionally fails until the defect is resolved. The second
-writes the bounded `nfm-delayed-bounce.csv` in the system temporary directory.
+The first two commands run the regressions. The last writes the bounded
+`nfm-delayed-bounce.csv` in the system temporary directory.
 It now includes high fall speeds, ordinary high-rate controls, physical/visual
 angles, mean collision/grip/post-solver velocity changes and car height.
-The new assertion adds one known failure to the previous simulation suite;
-no production coefficients, networking protocol or content fingerprint change.
+The simulation library reports 197 passed, 12 pre-existing failures and 42
+ignored; its failing names match the preceding revision after excluding the
+now-fixed ghost-contact regression. Content fingerprint v43 and protocol 90
+prevent mixing physics builds. This qualifies the reproduced remote kick, not
+every possible delayed bounce or all cross-rate landing behavior.

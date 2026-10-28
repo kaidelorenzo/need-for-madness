@@ -87,6 +87,37 @@ pub(super) fn wheel_points(
     std::array::from_fn(|axis| local[axis].map(|v| v + origin[axis]))
 }
 
+/// The source contact patch remains compliant while it is in a support band.
+/// Outside those bands, its free motion must describe the rigid car instead.
+/// These are the same floor/plane reaches and tracker envelopes as Mad.drive.
+pub(super) fn near_support(points: [[f32; 4]; 3], trackers: &[super::Tracker]) -> bool {
+    let [x, y, z] = points;
+    (0..4).any(|k| {
+        y[k] > 245.0
+            || trackers.iter().any(|t| {
+                if t.xy.abs() == 90
+                    || t.zy.abs() == 90
+                    || x[k] <= (t.x - t.radx) as f32
+                    || x[k] >= (t.x + t.radx) as f32
+                    || z[k] <= (t.z - t.radz) as f32
+                    || z[k] >= (t.z + t.radz) as f32
+                    || y[k] <= (t.y - t.rady) as f32
+                    || y[k] >= (t.y + t.rady) as f32
+                {
+                    return false;
+                }
+                if t.xy == 0 && t.zy == 0 {
+                    return y[k] > t.y as f32 - 5.0;
+                }
+                let dy = y[k] - t.y as f32;
+                (t.zy != 0
+                    && dy * cos(t.zy as f32) - (z[k] - t.z as f32) * sin(t.zy as f32) > -30.0)
+                    || (t.xy != 0
+                        && dy * cos(t.xy as f32) - (x[k] - t.x as f32) * sin(t.xy as f32) > -30.0)
+            })
+    })
+}
+
 /// Follow the physical orientation over elapsed authored time. Java halves
 /// the remaining error and removes another two degrees per update. Writing
 /// that as `remaining + 4 = (error + 4) * 2^-time` preserves its easing while
@@ -119,6 +150,62 @@ pub(super) struct AlignmentFrame {
     pub signs: [f32; 2],
     /// Vertical wheel rates used for free integration, before contact/grip.
     pub free_velocity: [f32; 4],
+}
+
+// Velocities retain authored-update units. Evaluate the same response curve
+// for both prediction and final alignment, independently of the actual step.
+fn free_pair_radians(
+    geometry: Geometry,
+    velocity: [f32; 4],
+    orientation: Orientation,
+    pair: [usize; 2],
+    rest: f64,
+) -> f64 {
+    let [i, j] = pair;
+    let dy_rate = f64::from(velocity[j]) - f64::from(velocity[i]);
+    let dx = f64::from(geometry.keyx[j]) - f64::from(geometry.keyx[i]);
+    let dz = f64::from(geometry.keyz[j]) - f64::from(geometry.keyz[i]);
+    let dy = dx * f64::from(sin(orientation.roll)) * f64::from(cos(orientation.pitch))
+        - dz * f64::from(sin(orientation.pitch));
+    compression_radians(
+        1.0 - (dx * dx + dz * dz + 2.0 * dy * dy_rate + dy_rate * dy_rate) / (rest * rest),
+    )
+}
+
+/// Predict the passive angular increment used by `experimental_alignment`.
+/// Contact tests need the same free pose; predicting it does not commit rotation.
+#[allow(clippy::float_cmp)] // Preserve the source's exact equal-velocity guard.
+pub(super) fn free_alignment(
+    geometry: Geometry,
+    velocity: [f32; 4],
+    orientation: Orientation,
+    elapsed: f32,
+) -> (f32, f32) {
+    let candidate = |i: usize, j: usize, key: [i32; 4]| {
+        if velocity[i] == velocity[j] {
+            return 0.0;
+        }
+        let angle = free_pair_radians(
+            geometry,
+            velocity,
+            orientation,
+            [i, j],
+            f64::from(key[i].abs() + key[j].abs()),
+        )
+        .to_degrees() as f32;
+        (angle * elapsed).max(elapsed) * if velocity[j] < velocity[i] { -1.0 } else { 1.0 }
+    };
+    let strongest = |a: f32, b: f32| if b.abs() > a.abs() { b } else { a };
+    (
+        strongest(
+            candidate(0, 2, geometry.keyz),
+            candidate(1, 3, geometry.keyz),
+        ),
+        strongest(
+            candidate(0, 1, geometry.keyx),
+            candidate(2, 3, geometry.keyx),
+        ),
+    )
 }
 
 /// Integrate the authored free-motion response as an angular rate. Apply the
@@ -156,7 +243,6 @@ pub(super) fn experimental_alignment(
         f64::from(cos(frame.orientation.pitch)),
     );
     let axes = [[ch, 0.0, sh], [-cp * sh, -sp, cp * ch]];
-    let sr = f64::from(sin(frame.orientation.roll));
     let candidate = |i: usize, j: usize, key: [i32; 4], axis: usize| {
         if vertical_velocity[i] == vertical_velocity[j] {
             return 0.0;
@@ -165,18 +251,14 @@ pub(super) fn experimental_alignment(
         let free_ratio = ratio_squared(free, i, j, rest);
         let corrected_ratio = ratio_squared(corrected, i, j, rest);
         let h = f64::from(elapsed);
-        // Wheel velocities use authored-update units. Define the response curve
-        // from local rigid geometry and those rates, independently of h and world
-        // position; do not measure an h-dependent compressed free patch as a rate.
-        let velocity = f64::from(frame.free_velocity[j]) - f64::from(frame.free_velocity[i]);
-        let dx = f64::from(geometry.keyx[j]) - f64::from(geometry.keyx[i]);
-        let dz = f64::from(geometry.keyz[j]) - f64::from(geometry.keyz[i]);
-        let dy = dx * sr * cp - dz * sp;
-        let reference_ratio =
-            (dx * dx + dz * dz + 2.0 * dy * velocity + velocity * velocity) / (rest * rest);
-        let reference_shortening = 1.0 - reference_ratio;
         let projection_shortening = free_ratio - corrected_ratio;
-        let free_rate = compression_radians(reference_shortening);
+        let free_rate = free_pair_radians(
+            geometry,
+            frame.free_velocity,
+            frame.orientation,
+            [i, j],
+            rest,
+        );
         // Subtract the unconstrained response from the projected response. This
         // geometric change is observed in the actual step, not extrapolated from
         // the authored rate curve. At h=1 this recovers the combined response.

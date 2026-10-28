@@ -120,3 +120,12 @@ The complete simulation library currently reports 182 passed, 24 failed and
 one prior angular-overresponse failure now passes. The landing sweep remains
 7 passed, 6 failed and 2 ignored. Existing contact failures are retained.
 Content fingerprint v41 and wire protocol 88 prevent mixing simulation versions.
+
+## Airborne contact coupling follow-up
+
+The [large-fall investigation](high-fall-ghost-contact.md) exposed a mismatch
+between this angular clock and independently integrated virtual wheels. The
+experimental path now uses the same passive angular response to predict the
+rigid airborne contact shape. It keeps source compliance near support and
+source impact impulses, then commits the combined angular response once.
+This addresses a reproduced remote second kick without changing restitution.

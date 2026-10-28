@@ -600,6 +600,7 @@ impl Mad {
         rot(&mut y, &mut z, body.y, body.z, self.pzy);
         rot(&mut x, &mut z, body.x, body.z, body.xz);
         let free_start_y = y;
+        let in_support_band = step.experimental() && chassis::near_support([x, y, z], trackers);
         let n15 = mean(self.scx) as i32;
         let n16 = mean(self.scz) as i32;
         for k in 0..4 {
@@ -622,8 +623,32 @@ impl Mad {
             x[k] += mean(self.scx) * dt;
             z[k] += mean(self.scz) * dt;
         }
-        let free_alignment_points = [x, y, z];
         let free_alignment_velocity = self.scy;
+        // The source integrates independent virtual wheels, then reconstructs
+        // a rigid car. With the adapted angular clock, a falling wheel can lag
+        // behind an already rebounding car and collide from far above the floor.
+        // In free flight, use the predicted rigid shape at the integrated centroid
+        // for collision geometry. Retain source compliance inside its existing
+        // support bands, and retain wheel rates for the original impact response.
+        // Final alignment below commits free rotation plus contact correction once.
+        if step.experimental() && !in_support_band {
+            let orientation = Orientation {
+                heading: body.xz,
+                roll: self.pxy,
+                pitch: self.pzy,
+            };
+            let (pitch, roll) = chassis::free_alignment(body.geometry, self.scy, orientation, dt);
+            if pitch != 0.0 || roll != 0.0 {
+                let predicted = Orientation {
+                    heading: body.xz,
+                    roll: self.pxy + roll * if n3 == 0 { 1.0 } else { -1.0 },
+                    pitch: self.pzy + pitch * if zyinv { -1.0 } else { 1.0 },
+                };
+                let origin = chassis::reconstruct_origin(body.geometry, grat, predicted, [x, y, z]);
+                [x, y, z] = chassis::wheel_points(body.geometry, grat, predicted, origin);
+            }
+        }
+        let free_alignment_points = [x, y, z];
         #[cfg(test)]
         super::contact_trace::record("free", self, body, grat, Some(free_alignment_points));
         let mut n22 = 1;

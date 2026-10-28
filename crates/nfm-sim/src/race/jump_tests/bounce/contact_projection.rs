@@ -168,14 +168,37 @@ fn a_high_fall_cannot_rebound_from_a_floor_the_rigid_car_does_not_reach() {
     let mut case = selected_case(&cases, 7, 0).clone();
     case.descent = 220.0;
     case.forward = 282.0;
-    let mut sim = simulation(&case, 120, true);
+    assert_reachable_floor_contacts(&case, 120);
+}
+
+#[test]
+fn floor_impulses_remain_reachable_across_fall_angles_speeds_and_rates() {
+    let cases = matrix_metrics::Case::all();
+    for pose in [0, 1, 2, 4, 7] {
+        for descent in [80.0, 220.0, 600.0] {
+            for forward in [0.0, 282.0] {
+                let mut case = selected_case(&cases, pose, 0).clone();
+                case.descent = descent;
+                case.forward = forward;
+                for hz in [21, 60, 120, 240] {
+                    assert_reachable_floor_contacts(&case, hz);
+                }
+            }
+        }
+    }
+}
+
+fn assert_reachable_floor_contacts(case: &matrix_metrics::Case, hz: u32) {
+    let mut sim = simulation(case, hz, true);
+    let mut impacted = false;
+    let mut rebounded = false;
     let clearance = |car: &CarSnapshot| {
         250.0
             - matrix_metrics::support_heights(car, crate::car::BUILTIN_SPECS[0].flipy)
                 .into_iter()
                 .fold(f64::NEG_INFINITY, f64::max)
     };
-    for tick in 1..=72 {
+    for tick in 1..=(hz * 3).div_ceil(5) {
         let before = sim.snapshot();
         let phases = contact_trace::capture(|| sim.step([Input::NEUTRAL]));
         let after = sim.snapshot();
@@ -207,9 +230,6 @@ fn a_high_fall_cannot_rebound_from_a_floor_the_rigid_car_does_not_reach() {
         // plus radius times the total angular path. The source's five-unit
         // speculative reach is allowed too; this is not a fitted bounce budget.
         let reach = f64::from(next.body.y - car.body.y).abs() + radius * angular_path + 5.0;
-        if clearance(car) <= reach || clearance(next) <= 5.0 {
-            continue;
-        }
         let mean_v = |stage| {
             phases
                 .iter()
@@ -222,18 +242,33 @@ fn a_high_fall_cannot_rebound_from_a_floor_the_rigid_car_does_not_reach() {
                 / 4.0
         };
         let impulse = mean_v("projected") - mean_v("collision");
+        impacted |= impulse < -0.001;
+        rebounded |= impacted && !next.physics.wtouch && next.body.y < car.body.y;
+        if clearance(car) <= reach || clearance(next) <= 5.0 {
+            continue;
+        }
         sim.restore(&before);
         sim.step([Input::NEUTRAL]);
         assert_eq!(sim.snapshot(), after, "replay at tick {tick}");
         assert!(
             impulse.abs() < 0.001,
-            "tick {tick}: phantom floor impulse {impulse:.3}; rigid clearance {:.3} cm, maximum reach {reach:.3} cm, after clearance {:.3} cm; wheel rates {:?} -> {:?}",
+            "pose={} descent={} forward={} {hz} Hz tick {tick}: phantom floor impulse {impulse:.3}; rigid clearance {:.3} cm, maximum reach {reach:.3} cm, after clearance {:.3} cm; wheel rates {:?} -> {:?}",
+            case.pose,
+            case.descent,
+            case.forward,
             clearance(car),
             clearance(next),
             car.physics.scy,
             next.physics.scy
         );
     }
+    assert!(
+        impacted && rebounded,
+        "pose={} descent={} forward={} {hz} Hz: lost the initial rebound",
+        case.pose,
+        case.descent,
+        case.forward
+    );
 }
 
 #[test]
