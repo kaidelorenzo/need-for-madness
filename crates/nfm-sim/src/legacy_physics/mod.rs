@@ -104,3 +104,6 @@ mod wall_source_tests;
 
 #[cfg(all(test, feature = "legacy-oracle"))]
 mod landing_oracle_tests;
+
+#[cfg(test)]
+pub(crate) mod contact_trace;

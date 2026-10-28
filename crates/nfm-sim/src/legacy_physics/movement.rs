@@ -1025,6 +1025,8 @@ impl Mad {
         // ramps, walls, flat ground, and flight. Preserve its narrowing and
         // strongest-pair selection at the source boundary.
         // https://github.com/catb0t/need-for-madness-source/blob/f0874f99c6630085da1d57a51874f68a712a8908/Mad.java#L1274
+        #[cfg(test)]
+        let alignment_before = [self.pxy, self.pzy];
         let (pitch, roll) = if step.experimental() {
             chassis::experimental_alignment(
                 body.geometry,
@@ -1032,6 +1034,17 @@ impl Mad {
                 free_alignment_points,
                 [x, y, z],
                 dt,
+                chassis::AlignmentFrame {
+                    orientation: Orientation {
+                        heading: body.xz,
+                        roll: self.pxy,
+                        pitch: self.pzy,
+                    },
+                    signs: [
+                        if zyinv { -1.0 } else { 1.0 },
+                        if n3 == 0 { 1.0 } else { -1.0 },
+                    ],
+                },
             )
         } else {
             chassis::source_alignment(body.geometry, self.scy, [x, y, z])
@@ -1093,6 +1106,16 @@ impl Mad {
         } else {
             chassis::reconstruct(body.geometry, grat, final_orientation, zyinv, &x, &y, &z)
         };
+        #[cfg(test)]
+        super::contact_trace::record(|| super::contact_trace::Alignment {
+            before: alignment_before,
+            correction: [roll, pitch],
+            after: [self.pxy, self.pzy],
+            vertical_velocity: self.scy,
+            free: free_alignment_points,
+            projected: [x, y, z],
+            reconstructed: chassis::wheel_points(body.geometry, grat, final_orientation, position),
+        });
         body.x = step.source_integer(position[0] + n4 * dt);
         body.y = step.source_integer(position[1] + n6 * dt);
         body.z = step.source_integer(position[2] + n5 * dt);

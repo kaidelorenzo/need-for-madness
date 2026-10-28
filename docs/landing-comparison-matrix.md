@@ -3,7 +3,8 @@
 The broader comparison confirms that high-rate landing differences are not
 confined to the original side-drop fixture. It also separates bounce-height
 differences from actual unstable motion. No production physics changed in this
-investigation.
+initial matrix investigation. The subsequent [contact-direction fix](contact-rotation-direction.md)
+resolves the two saved motion regressions and reports the broader before/after results.
 
 ## Coverage and reproduction
 
@@ -92,13 +93,13 @@ within 125 ms. Immediately before that inversion, pitch and roll deviations
 approximately double on successive supported ticks. At 120 Hz, cumulative
 first-rebound rotation already exceeds a full turn on both axes.
 
-The two active regression tests retain these separate failures. Their motion
+The two active regression tests originally retained these separate failures;
+they now pass with the [contact-direction fix](contact-rotation-direction.md). Their motion
 checks do not require matching Java's bounce height. The trace points to a
 contact/rotation feedback problem; it does not yet prove which equation is
-responsible. The next investigation should isolate this growth across
+responsible. The staged follow-up isolated this growth across
 projection, pair compression, orientation reconstruction and the next tick's
-support geometry, while retaining the full matrix as a check against fitting
-one landing.
+support geometry. The full matrix remains a check against fitting one landing.
 
 ## Measurement limits
 
@@ -133,6 +134,6 @@ one landing.
 
 The Java oracle and the 2,160-case source comparison pass. Clippy passes for
 the changed Rust test targets. The new test target has four passing helper
-tests, two ignored diagnostic reports, and two failing saved motion regressions
-that expose existing high-rate behavior. The existing landing sweep remains
+tests, two ignored diagnostic reports, and two saved motion regressions
+that exposed high-rate behavior. Both pass after the contact-direction fix. The existing landing sweep remains
 at seven passing, six failing, two ignored tests. No thresholds were relaxed.

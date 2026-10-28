@@ -485,3 +485,111 @@ fn source_controlled_landing_matrix_matches_java() {
         "source control mismatches by metric: {mismatches:#?}"
     );
 }
+
+fn slanted_simulation(hz: u32) -> Simulation {
+    let case = matrix_metrics::Case::all()
+        .into_iter()
+        .find(|c| {
+            c.car == 0
+                && c.pose == 7
+                && (c.descent - 80.0).abs() < f32::EPSILON
+                && c.gap == 75
+                && c.surface == 0
+                && c.forward.abs() < f32::EPSILON
+        })
+        .unwrap();
+    let text = std::fs::read_to_string(
+        std::path::Path::new(env!("CARGO_MANIFEST_DIR"))
+            .join("../../assets/models/2000tornados.rad"),
+    )
+    .unwrap();
+    let car = Arc::new(CarDefinition::from_rad(&text, crate::car::BUILTIN_SPECS[0]).unwrap());
+    let definition = RaceDefinition::new(case.track(), vec![car], 0)
+        .unwrap()
+        .with_tick_hz(hz)
+        .unwrap()
+        .with_experimental_scaling(true);
+    let mut simulation = Simulation::from_definition(&definition);
+    let mut initial = simulation.snapshot();
+    case.install(&mut initial.cars[0], true);
+    simulation.restore(&initial);
+    simulation
+}
+
+#[test]
+#[ignore = "per-stage slanted contact diagnostics; writes a bounded TSV in /tmp"]
+fn report_slanted_contact_stages() {
+    use std::io::Write;
+    let path = std::env::temp_dir().join("nfm-slanted-contact.tsv");
+    let mut output = std::io::BufWriter::new(std::fs::File::create(&path).unwrap());
+    writeln!(
+        output,
+        "hz\ttick\tbefore\tcorrection\tafter\tvy\tfree\tprojected\treconstructed"
+    )
+    .unwrap();
+    for hz in [21, 60, 120, 240] {
+        let mut simulation = slanted_simulation(hz);
+        let trace = crate::legacy_physics::contact_trace::capture(|| {
+            for _ in 0..hz * 3 {
+                simulation.step([Input::NEUTRAL]);
+            }
+        });
+        for (tick, s) in trace.into_iter().enumerate() {
+            writeln!(
+                output,
+                "{hz}\t{}\t{:?}\t{:?}\t{:?}\t{:?}\t{:?}\t{:?}\t{:?}",
+                tick + 1,
+                s.before,
+                s.correction,
+                s.after,
+                s.vertical_velocity,
+                s.free,
+                s.projected,
+                s.reconstructed
+            )
+            .unwrap();
+        }
+    }
+    println!("{}", path.display());
+}
+
+#[test]
+fn a_separating_supported_corner_does_not_amplify_its_penetration() {
+    let mut simulation = slanted_simulation(240);
+    let depth = |state: &Snapshot| {
+        matrix_metrics::support_heights(&state.cars[0], crate::car::BUILTIN_SPECS[0].flipy)
+            .into_iter()
+            .fold(250.0, f64::max)
+            - 250.0
+    };
+    let mut checked = false;
+    for _ in 0..720 {
+        let before = simulation.snapshot();
+        let physics = &before.cars[0].physics;
+        if physics.wtouch
+            && physics.scy.iter().all(|v| *v < 0.0)
+            && physics.pxy.abs() < 10.0
+            && physics.pzy.abs() < 10.0
+            && depth(&before) > 0.1
+        {
+            simulation.step([Input::NEUTRAL]);
+            let after = simulation.snapshot();
+            assert!(
+                depth(&after) <= depth(&before) + 0.01,
+                "separating corner penetration grew from {} to {} cm",
+                depth(&before),
+                depth(&after)
+            );
+            simulation.restore(&before);
+            simulation.step([Input::NEUTRAL]);
+            assert_eq!(after, simulation.snapshot());
+            checked = true;
+        } else {
+            simulation.step([Input::NEUTRAL]);
+        }
+    }
+    assert!(
+        checked,
+        "saved landing did not reach the separating partial-contact state"
+    );
+}

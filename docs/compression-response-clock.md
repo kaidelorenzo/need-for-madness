@@ -165,3 +165,7 @@ It explains the outgoing velocity from the sampled angle and shows that the
 single three-metre fixture is strongly phase-dependent. Step refinement of the
 current model trends toward a lower bounce and reduces phase sensitivity. This
 localizes the remaining difference without adding another physics multiplier.
+
+The [contact-direction follow-up](contact-rotation-direction.md) fixes a separate
+feedback loop in supported contacts. Contact-compression signs now follow the
+projection geometry; free-motion signs and this response clock are unchanged.

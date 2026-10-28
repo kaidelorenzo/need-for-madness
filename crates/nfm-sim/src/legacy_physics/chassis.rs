@@ -112,10 +112,18 @@ pub(super) fn horizontal_contact(
     height > surface - 5.0 && (!experimental || height >= surface || !separating)
 }
 
+#[derive(Clone, Copy)]
+pub(super) struct AlignmentFrame {
+    pub orientation: Orientation,
+    /// Map source candidates onto physical pitch/roll, including inverted poses.
+    pub signs: [f32; 2],
+}
+
 /// Express free-motion squared shortening as an angular response over elapsed
 /// authored time. Contact projection contributes its geometric change once,
-/// without receiving the free-motion clock. This does not move any probe or
-/// change its velocity. Source candidate signs and strongest-pair ties remain.
+/// without receiving the free-motion clock. Contact compression follows the
+/// projected edge direction; free motion retains source velocity signs. This
+/// does not move probes or change velocities. Strongest-pair ties remain.
 /// See docs/compression-response-clock.md for the derivation and qualification.
 #[allow(clippy::float_cmp, reason = "Retain Java's equal-wheel-velocity guard")]
 pub(super) fn experimental_alignment(
@@ -124,6 +132,7 @@ pub(super) fn experimental_alignment(
     free: [[f32; 4]; 3],
     corrected: [[f32; 4]; 3],
     elapsed: f32,
+    frame: AlignmentFrame,
 ) -> (f32, f32) {
     let ratio_squared = |points: [[f32; 4]; 3], i: usize, j: usize, rest: f64| {
         points
@@ -135,7 +144,16 @@ pub(super) fn experimental_alignment(
             .sum::<f64>()
             / (rest * rest)
     };
-    let candidate = |i: usize, j: usize, key: [i32; 4]| {
+    let (sh, ch) = (
+        f64::from(sin(frame.orientation.heading)),
+        f64::from(cos(frame.orientation.heading)),
+    );
+    let (sp, cp) = (
+        f64::from(sin(frame.orientation.pitch)),
+        f64::from(cos(frame.orientation.pitch)),
+    );
+    let axes = [[ch, 0.0, sh], [-cp * sh, -sp, cp * ch]];
+    let candidate = |i: usize, j: usize, key: [i32; 4], axis: usize| {
         if vertical_velocity[i] == vertical_velocity[j] {
             return 0.0;
         }
@@ -152,24 +170,53 @@ pub(super) fn experimental_alignment(
         let compression =
             libm::asin(libm::sqrt(shortening.clamp(0.0, 1.0))) / 0.017_453_292_519_943_295;
         let magnitude = (compression as f32).max(elapsed);
-        let sign = if vertical_velocity[j] < vertical_velocity[i] {
+        let mut sign = if vertical_velocity[j] < vertical_velocity[i] {
             -1.0
         } else {
             1.0
         };
+        if projection_shortening > 0.0 {
+            let direction = projection_direction(free, corrected, i, j, axes[axis]);
+            if direction != 0.0 {
+                sign = direction.signum() as f32 * frame.signs[axis];
+            }
+        }
         magnitude * sign
     };
     let strongest = |a: f32, b: f32| if b.abs() > a.abs() { b } else { a };
     (
         strongest(
-            candidate(0, 2, geometry.keyz),
-            candidate(1, 3, geometry.keyz),
+            candidate(0, 2, geometry.keyz, 0),
+            candidate(1, 3, geometry.keyz, 0),
         ),
         strongest(
-            candidate(0, 1, geometry.keyx),
-            candidate(2, 3, geometry.keyx),
+            candidate(0, 1, geometry.keyx, 1),
+            candidate(2, 3, geometry.keyx, 1),
         ),
     )
+}
+
+/// An incremental turn changes an edge by `d_edge = axis × edge * d_angle`.
+/// Choose the direction that reduces distance to the projected edge. Reflected
+/// wheel velocities can disagree with this positional correction and must not
+/// turn a separating contact into an increasing reconstruction penetration.
+fn projection_direction(
+    free: [[f32; 4]; 3],
+    corrected: [[f32; 4]; 3],
+    i: usize,
+    j: usize,
+    axis: [f64; 3],
+) -> f64 {
+    let edge = free.map(|a| f64::from(a[j]) - f64::from(a[i]));
+    let change = std::array::from_fn::<_, 3, _>(|a| {
+        f64::from(corrected[a][j]) - f64::from(corrected[a][i]) - edge[a]
+    });
+    let tangent = [
+        axis[1] * edge[2] - axis[2] * edge[1],
+        axis[2] * edge[0] - axis[0] * edge[2],
+        axis[0] * edge[1] - axis[1] * edge[0],
+    ];
+    change.into_iter().zip(tangent).map(|(d, t)| d * t).sum()
 }
 
 /// Evaluate Java's four compression candidates and strongest-pair selection.
@@ -347,21 +394,71 @@ mod tests {
         // a free-motion contribution. Rate conversion must not weaken this event.
         projected[0][1] -= 20.0;
         projected[0][3] -= 20.0;
-        let reference =
-            experimental_alignment(geometry, [10.0, -10.0, 10.0, -10.0], free, projected, 1.0);
+        let frame = AlignmentFrame {
+            orientation: Orientation {
+                heading: 0.0,
+                pitch: 0.0,
+                roll: 0.0,
+            },
+            signs: [1.0, 1.0],
+        };
+        let reference = experimental_alignment(
+            geometry,
+            [10.0, -10.0, 10.0, -10.0],
+            free,
+            projected,
+            1.0,
+            frame,
+        );
         assert!(reference.1 < -20.0);
         for hz in [20, 21, 59, 60, 120, 144, 240] {
             let dt = crate::race::LEGACY_UPDATES_PER_SECOND / hz as f32;
-            let actual =
-                experimental_alignment(geometry, [10.0, -10.0, 10.0, -10.0], free, projected, dt);
+            let actual = experimental_alignment(
+                geometry,
+                [10.0, -10.0, 10.0, -10.0],
+                free,
+                projected,
+                dt,
+                frame,
+            );
             assert!((actual.1 - reference.1).abs() < 0.001);
             assert_eq!(
-                experimental_alignment(geometry, [10.0; 4], free, projected, dt),
+                experimental_alignment(geometry, [10.0; 4], free, projected, dt, frame),
                 (0.0, 0.0)
             );
             assert_eq!(
-                experimental_alignment(geometry, [10.0, -10.0, 10.0, -10.0], free, free, dt),
+                experimental_alignment(geometry, [10.0, -10.0, 10.0, -10.0], free, free, dt, frame),
                 (0.0, -dt)
+            );
+        }
+    }
+
+    #[test]
+    fn projected_corner_turns_toward_support_despite_outgoing_velocity_order() {
+        let geometry = crate::car::CarDefinition::tornado().geometry();
+        for heading in [0.0, 37.5, 90.0, 180.0, 271.25] {
+            let orientation = Orientation {
+                heading,
+                roll: -25.0,
+                pitch: -20.0,
+            };
+            let free = wheel_points(geometry, geometry.grat, orientation, [0.0; 3]);
+            let mut projected = free;
+            projected[1][0] -= 5.0;
+            let (pitch, roll) = experimental_alignment(
+                geometry,
+                [-1.0, -8.0, -8.0, -8.0],
+                free,
+                projected,
+                0.1,
+                AlignmentFrame {
+                    orientation,
+                    signs: [1.0, 1.0],
+                },
+            );
+            assert!(
+                pitch > 0.0 && roll > 0.0,
+                "{heading}: projection turned away: pitch={pitch} roll={roll}"
             );
         }
     }

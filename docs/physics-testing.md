@@ -469,3 +469,7 @@ The [cross-car landing comparison matrix](landing-comparison-matrix.md) adds
 and small saved coupled-axis motion regressions. Use it to check whether an
 explanation extends beyond one bounce. Its cross-rate measurements are
 descriptive; acceptance failures concern actual motion, not endpoint parity.
+
+The [contact-rotation direction investigation](contact-rotation-direction.md) adds
+a staged free/projected/reconstructed trace and a saved separating-corner motion
+regression, alongside the broad landing matrix.
