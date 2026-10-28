@@ -599,9 +599,13 @@ impl Mad {
         rot(&mut x, &mut y, body.x, body.y, self.pxy);
         rot(&mut y, &mut z, body.y, body.z, self.pzy);
         rot(&mut x, &mut z, body.x, body.z, body.xz);
+        let angular_start = Orientation {
+            heading: body.xz,
+            roll: self.pxy,
+            pitch: self.pzy,
+        };
         let free_start_points = [x, y, z];
         let free_start_y = y;
-        let in_support_band = step.experimental() && chassis::near_support([x, y, z], trackers);
         let n15 = mean(self.scx) as i32;
         let n16 = mean(self.scz) as i32;
         for k in 0..4 {
@@ -625,14 +629,10 @@ impl Mad {
             z[k] += mean(self.scz) * dt;
         }
         let free_alignment_velocity = self.scy;
-        // The source integrates independent virtual wheels, then reconstructs
-        // a rigid car. With the adapted angular clock, a falling wheel can lag
-        // behind an already rebounding car and collide from far above the floor.
-        // In free flight, use the predicted rigid shape at the integrated centroid
-        // for collision geometry. Retain source compliance inside its existing
-        // support bands, and retain wheel rates for the original impact response.
-        // Final alignment below commits free rotation plus contact correction once.
-        if step.experimental() && !in_support_band {
+        // Keep collision points and incoming vertical rates on the same free
+        // trajectory. The former predictor replaced positions but retained old
+        // rates, allowing a downward floor crossing to be treated as separating.
+        if step.experimental() {
             let orientation = Orientation {
                 heading: body.xz,
                 roll: self.pxy,
@@ -647,6 +647,9 @@ impl Mad {
                 };
                 let origin = chassis::reconstruct_origin(body.geometry, grat, predicted, [x, y, z]);
                 [x, y, z] = chassis::wheel_points(body.geometry, grat, predicted, origin);
+                for k in 0..4 {
+                    self.scy[k] = (y[k] - free_start_y[k]) / dt;
+                }
             }
         }
         let free_alignment_points = [x, y, z];
@@ -845,6 +848,7 @@ impl Mad {
         #[cfg(test)]
         super::contact_trace::record("collision", self, body, grat, Some([x, y, z]));
         let mut ground_count = 0;
+        let mut floor_impacts = [false; 4];
         for k in 0..4 {
             let ground = 250.0;
             // Geometric source contact reach, independent of the tick duration.
@@ -872,6 +876,7 @@ impl Mad {
                 let n46 = (n45 + cd.bounce).max(1.1);
                 self.regy(k, (self.scy[k] * n46).abs(), body, cd, rng);
                 if self.scy[k] > 0.0 {
+                    floor_impacts[k] = true;
                     self.scy[k] -= (self.scy[k] * n46).abs();
                 }
             }
@@ -924,6 +929,7 @@ impl Mad {
                         let n60 = (n59 + cd.bounce).max(1.1);
                         self.regy(k, (self.scy[k] * n60).abs(), body, cd, rng);
                         if self.scy[k] > 0.0 {
+                            floor_impacts[k] = true;
                             self.scy[k] -= (self.scy[k] * n60).abs();
                         }
                     }
@@ -1104,6 +1110,23 @@ impl Mad {
             self.pxy += roll;
         } else {
             self.pxy -= roll;
+        }
+        if step.experimental() {
+            chassis::reconcile_floor_rebound(
+                body.geometry,
+                chassis::ContactStep {
+                    start: angular_start,
+                    end: Orientation {
+                        heading: body.xz,
+                        roll: self.pxy,
+                        pitch: self.pzy,
+                    },
+                    support_offset: grat,
+                    elapsed: dt,
+                },
+                floor_impacts,
+                &mut self.scy,
+            );
         }
         #[cfg(test)]
         super::contact_trace::record("aligned", self, body, grat, Some([x, y, z]));

@@ -87,34 +87,17 @@ pub(super) fn wheel_points(
     std::array::from_fn(|axis| local[axis].map(|v| v + origin[axis]))
 }
 
-/// The source contact patch remains compliant while it is in a support band.
-/// Outside those bands, its free motion must describe the rigid car instead.
-/// These are the same floor/plane reaches and tracker envelopes as Mad.drive.
-pub(super) fn near_support(points: [[f32; 4]; 3], trackers: &[super::Tracker]) -> bool {
-    support_band(points, None, trackers)
-}
-
-/// Grip needs current, non-separating support. Geometric overlap repair can
-/// still run while a rebounding point is moving away from the surface.
+/// Grip requires current support with no outward normal motion.
+/// Positional overlap correction remains independent of this force query.
 pub(super) fn supported(
     points: [[f32; 4]; 3],
     previous: [[f32; 4]; 3],
     trackers: &[super::Tracker],
 ) -> bool {
-    support_band(points, Some(previous), trackers)
-}
-
-fn support_band(
-    points: [[f32; 4]; 3],
-    previous: Option<[[f32; 4]; 3]>,
-    trackers: &[super::Tracker],
-) -> bool {
     let [x, y, z] = points;
-    let reached = |depth: f32, before: Option<f32>, reach: f32| {
-        depth > -reach && before.is_none_or(|before| depth >= before)
-    };
+    let reached = |depth: f32, before: f32, reach: f32| depth > -reach && depth >= before;
     (0..4).any(|k| {
-        reached(y[k] - 250.0, previous.map(|p| p[1][k] - 250.0), 5.0)
+        reached(y[k] - 250.0, previous[1][k] - 250.0, 5.0)
             || trackers.iter().any(|t| {
                 if t.xy.abs() == 90
                     || t.zy.abs() == 90
@@ -128,11 +111,7 @@ fn support_band(
                     return false;
                 }
                 if t.xy == 0 && t.zy == 0 {
-                    return reached(
-                        y[k] - t.y as f32,
-                        previous.map(|p| p[1][k] - t.y as f32),
-                        5.0,
-                    );
+                    return reached(y[k] - t.y as f32, previous[1][k] - t.y as f32, 5.0);
                 }
                 let plane_depth = |point: [[f32; 4]; 3], axis: usize, angle: i32, center: i32| {
                     (point[1][k] - t.y as f32) * cos(angle as f32)
@@ -141,13 +120,13 @@ fn support_band(
                 (t.zy != 0
                     && reached(
                         plane_depth(points, 2, t.zy, t.z),
-                        previous.map(|p| plane_depth(p, 2, t.zy, t.z)),
+                        plane_depth(previous, 2, t.zy, t.z),
                         30.0,
                     ))
                     || (t.xy != 0
                         && reached(
                             plane_depth(points, 0, t.xy, t.x),
-                            previous.map(|p| plane_depth(p, 0, t.xy, t.x)),
+                            plane_depth(previous, 0, t.xy, t.x),
                             30.0,
                         ))
             })
@@ -245,7 +224,7 @@ pub(super) fn free_alignment(
 }
 
 /// Integrate the authored free-motion response as an angular rate. Apply the
-/// observed change caused by contact projection once, without time scaling it.
+/// contact compression with the experimental square-root clock correction.
 /// Pair signs, weak response and strongest-pair selection retain the source
 /// structure. See docs/authored-angular-rate.md for the law and qualification.
 #[allow(
@@ -303,6 +282,10 @@ pub(super) fn experimental_alignment(
         } else {
             compression_radians(1.0 - corrected_ratio) - compression_radians(1.0 - free_ratio)
         };
+        // Motion-generated shortening is O(h), while Phi(shortening) is O(sqrt(h)).
+        // This restores an O(h) turn near zero strain. Existing-overlap and
+        // recovery behavior still need qualification; see coupled-contact-rotation.md.
+        let contact_change = libm::sqrt(h) * contact_change;
         let rotation = h * free_rate + contact_change;
         let magnitude = ((rotation / 0.017_453_292_519_943_295) as f32).max(elapsed);
         let mut sign = if vertical_velocity[j] < vertical_velocity[i] {
@@ -487,6 +470,49 @@ pub(super) fn rot(a: &mut [f32; 4], b: &mut [f32; 4], x: f32, y: f32, angle: f32
             a[k] = x + ((n5 - x) * cos(angle) - (n6 - y) * sin(angle));
             b[k] = y + ((n5 - x) * sin(angle) + (n6 - y) * cos(angle));
         }
+    }
+}
+
+/// Motion selected for this contact response, in authored-update units.
+#[derive(Clone, Copy)]
+pub(super) struct ContactStep {
+    pub start: Orientation,
+    pub end: Orientation,
+    pub support_offset: i32,
+    pub elapsed: f32,
+}
+
+/// Propagate contacted corners' requested rebound into shared translation.
+/// Subtract their angular point motion first: less rotation must not leave a
+/// corner carrying an unrelated downward rate. The shift is uniform, retaining
+/// the relative corner rates used by the authored angular response.
+/// This is an experimental closure, not a qualified general contact solver.
+pub(super) fn reconcile_floor_rebound(
+    geometry: Geometry,
+    step: ContactStep,
+    impacts: [bool; 4],
+    velocity: &mut [f32; 4],
+) {
+    let count = impacts.into_iter().filter(|&hit| hit).count();
+    if count == 0 {
+        return;
+    }
+    let before = wheel_points(geometry, step.support_offset, step.start, [0.0; 3])[1];
+    let after = wheel_points(geometry, step.support_offset, step.end, [0.0; 3])[1];
+    let before_mean = mean(before);
+    let after_mean = mean(after);
+    let target = (0..4)
+        .filter(|&k| impacts[k])
+        .map(|k| {
+            let angular_rate = ((after[k] - after_mean) - (before[k] - before_mean)) / step.elapsed;
+            velocity[k] - angular_rate
+        })
+        .sum::<f32>()
+        / count as f32;
+    // A floor reaction can push upward; do not turn it into downward adhesion.
+    let shift = (target - mean(*velocity)).min(0.0);
+    for rate in velocity {
+        *rate += shift;
     }
 }
 

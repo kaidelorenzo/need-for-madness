@@ -444,3 +444,21 @@ fn trace_combined_landing_alarm() {
         let _ = controlled(&case, &car, hz, true, true);
     }
 }
+
+#[test]
+fn a_sloped_landing_does_not_generate_a_quarter_turn_in_one_update() {
+    let case = Case::all()
+        .into_iter()
+        .find(|c| {
+            c.car == 0
+                && c.pose == 1
+                && c.surface == 3
+                && c.gap == 75
+                && (c.descent - 80.0).abs() < f32::EPSILON
+                && (c.forward - 120.0).abs() < f32::EPSILON
+        })
+        .unwrap();
+    let car = Catalog::embedded().car("2000tornados").unwrap();
+    let (_, alarm) = controlled(&case, &car, 21, true, false);
+    assert!(alarm.is_empty(), "Tornado bank15 slope15, 21 Hz: {alarm}");
+}

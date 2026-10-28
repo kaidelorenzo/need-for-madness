@@ -100,3 +100,11 @@ Validation after restoring the production solver: strict Clippy and formatting
 pass. The simulation library reports 201 passed, 12 failed and 44 ignored.
 Eleven failures are unchanged; the twelfth is this newly added reproduction of
 an existing defect. There is no physics fingerprint or protocol change.
+
+## Retained continuation
+
+The [coupled contact experiment](coupled-contact-rotation.md) is now retained
+under experimental physics. The observations above describe the preceding
+runtime and why the prototype was originally set aside. The new implementation
+passes the fresh-crossing reproduction; its recovery and smaller-fall failures
+remain explicit work items rather than being discarded with the improvement.
