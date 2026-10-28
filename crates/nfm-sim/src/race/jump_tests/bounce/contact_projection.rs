@@ -504,3 +504,180 @@ fn record_final_car(car: &CarSnapshot) {
     };
     contact_trace::record("final", &car.physics, &car.body, grat, None);
 }
+
+#[test]
+#[ignore = "sample the first-contact tick phase at fixed incoming speed, not endpoint budgets"]
+#[allow(
+    clippy::cast_possible_truncation,
+    reason = "Narrow diagnostic coordinates and velocities to runtime f32"
+)]
+fn report_landing_tick_phase() {
+    let cases = matrix_metrics::Case::all();
+    let path = std::env::temp_dir().join("nfm-landing-tick-phase.csv");
+    let mut out = std::io::BufWriter::new(std::fs::File::create(&path).unwrap());
+    writeln!(
+        out,
+        "pose,speed,phase,initial_y,mode,hz,{}",
+        matrix_metrics::METRIC_HEADER
+    )
+    .unwrap();
+    for pose in [0, 2, 4, 7] {
+        for incoming in [80.0, 220.0] {
+            for phase in 0..20 {
+                for (mode, hz) in [
+                    ("source", 21),
+                    ("experimental", 21),
+                    ("experimental", 60),
+                    ("experimental", 120),
+                    ("experimental", 240),
+                ] {
+                    let rate = if mode == "source" {
+                        1100.0 / 53.0
+                    } else {
+                        f64::from(hz)
+                    };
+                    let elapsed = (1100.0 / 53.0) / rate;
+                    let gap = incoming * elapsed * (f64::from(phase) + 0.5) / 20.0;
+                    let mut case = selected_case(&cases, pose, 0).clone();
+                    case.descent = (incoming - 7.0 * elapsed) as f32;
+                    case.forward = 282.0;
+                    let mut sim = simulation(&case, hz, mode == "experimental");
+                    let mut start = sim.snapshot();
+                    let heights = matrix_metrics::support_heights(
+                        &start.cars[0],
+                        crate::car::BUILTIN_SPECS[0].flipy,
+                    );
+                    let actual_gap = 250.0 - heights.into_iter().fold(f64::NEG_INFINITY, f64::max);
+                    let y = f64::from(start.cars[0].body.y) + actual_gap - gap;
+                    start.cars[0].body.y = (if mode == "source" { y.floor() } else { y }) as f32;
+                    sim.restore(&start);
+                    let mut metrics = matrix_metrics::Metrics::default();
+                    for tick in 1..=hz * 3 {
+                        let before = sim.snapshot().cars.remove(0);
+                        sim.world
+                            .get_mut::<VehiclePhysics>(sim.entities[0])
+                            .unwrap()
+                            .power = 98.0;
+                        if mode == "source" {
+                            sim.step_legacy_reference([Input::NEUTRAL]);
+                        } else {
+                            sim.step([Input::NEUTRAL]);
+                        }
+                        let after = sim.snapshot().cars.remove(0);
+                        metrics.observe(
+                            &matrix_metrics::Sample::new(
+                                &before,
+                                crate::car::BUILTIN_SPECS[0].flipy,
+                            ),
+                            &matrix_metrics::Sample::new(
+                                &after,
+                                crate::car::BUILTIN_SPECS[0].flipy,
+                            ),
+                            tick,
+                            rate,
+                            case.plane(),
+                            &[case.plane()],
+                        );
+                    }
+                    writeln!(
+                        out,
+                        "{pose},{incoming},{phase},{:.9},{mode},{rate:.9},{}",
+                        start.cars[0].body.y,
+                        metrics.fields().join(",")
+                    )
+                    .unwrap();
+                }
+            }
+        }
+    }
+    println!("{}", path.display());
+}
+
+#[test]
+fn a_departing_rebound_does_not_receive_grip_from_the_previous_contact() {
+    let cases = matrix_metrics::Case::all();
+    for raised in [false, true] {
+        for hz in [20, 21, 60, 120, 240] {
+            let mut case = selected_case(&cases, 0, 0).clone();
+            case.surface = if raised { 4 } else { 0 };
+            case.descent = 220.0;
+            case.forward = 282.0;
+            let mut sim = simulation(&case, hz, true);
+            let mut start = sim.snapshot();
+            start.cars[0].body.x = 0.0;
+            if raised {
+                start.cars[0].body.y -= 550.0;
+            }
+            sim.restore(&start);
+            for _ in 0..hz {
+                sim.step([Input::NEUTRAL]);
+                let car = &sim.snapshot().cars[0];
+                if car.physics.mtouch
+                    && car.physics.wtouch
+                    && car.physics.scy.iter().all(|v| *v < 0.0)
+                {
+                    break;
+                }
+            }
+            let impact = sim.snapshot();
+            assert!(impact.cars[0].physics.mtouch && impact.cars[0].physics.wtouch);
+            assert!(impact.cars[0].physics.scy.iter().all(|v| *v < 0.0));
+            let trace = contact_trace::capture(|| sim.step([Input::NEUTRAL]));
+            let after = sim.snapshot();
+            let free = trace.iter().find(|s| s.stage == "free").unwrap();
+            let grip = trace.iter().find(|s| s.stage == "collision").unwrap();
+            assert_eq!(
+                free.velocity, grip.velocity,
+                "{hz} Hz raised={raised}: unsupported tyre grip absorbed rebound momentum"
+            );
+            assert!(after.cars[0].body.y < impact.cars[0].body.y);
+            assert!(!after.cars[0].physics.wtouch && !after.cars[0].physics.mtouch);
+            sim.restore(&impact);
+            sim.step([Input::NEUTRAL]);
+            assert_eq!(sim.snapshot(), after);
+        }
+    }
+}
+
+#[test]
+#[allow(
+    clippy::cast_possible_truncation,
+    reason = "Install the independently measured plane clearance in runtime coordinates"
+)]
+fn leaving_a_sloped_support_does_not_apply_grip_inside_the_contact_margin() {
+    let cases = matrix_metrics::Case::all();
+    for hz in [20, 21, 60, 120, 240] {
+        let mut case = selected_case(&cases, 0, 0).clone();
+        case.surface = 3;
+        let mut sim = simulation(&case, hz, true);
+        let mut start = sim.snapshot();
+        let car = &mut start.cars[0];
+        car.body.x = 0.0;
+        car.body.z = 0.0;
+        car.body.y = -300.0;
+        car.physics.pzy = 15.0;
+        car.body.zy = 15.0;
+        let points = matrix_metrics::support_points(car, crate::car::BUILTIN_SPECS[0].flipy);
+        let clearance = case.plane().normal_clearance(points[0]);
+        car.body.y += (clearance / f64::from(crate::legacy_physics::cos(15.0))) as f32;
+        car.physics.scy = [-80.0; 4];
+        car.physics.scx = [0.0; 4];
+        car.physics.scz = [0.0; 4];
+        car.physics.speed = 0.0;
+        car.physics.mtouch = true;
+        car.physics.wtouch = true;
+        sim.restore(&start);
+        let trace = contact_trace::capture(|| sim.step([Input::NEUTRAL]));
+        let free = trace.iter().find(|s| s.stage == "free").unwrap();
+        let grip = trace.iter().find(|s| s.stage == "collision").unwrap();
+        assert_eq!(
+            free.velocity, grip.velocity,
+            "{hz} Hz: slope margin applied grip to a departing car"
+        );
+        let after = sim.snapshot();
+        assert!(after.cars[0].body.y < start.cars[0].body.y);
+        sim.restore(&start);
+        sim.step([Input::NEUTRAL]);
+        assert_eq!(sim.snapshot(), after);
+    }
+}

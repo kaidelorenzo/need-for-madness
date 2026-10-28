@@ -166,3 +166,10 @@ comparison, the existing slanted-impact report, formatting and strict Clippy
 checks pass. The simulation library reports 198 passed, 12 pre-existing
 failures and 43 ignored, with the same failing names as before this diagnostic
 change. Production physics and network compatibility are unchanged.
+
+## Contact-phase and support follow-up
+
+The [phase sweep and support fix](contact-phase-and-support.md) samples source
+contact timing at fixed incoming speed, records rejected rotation trials, and
+removes grip applied after leaving support. It improves upright rate agreement
+but does not resolve the angled rebound deficit described here.

@@ -91,9 +91,30 @@ pub(super) fn wheel_points(
 /// Outside those bands, its free motion must describe the rigid car instead.
 /// These are the same floor/plane reaches and tracker envelopes as Mad.drive.
 pub(super) fn near_support(points: [[f32; 4]; 3], trackers: &[super::Tracker]) -> bool {
+    support_band(points, None, trackers)
+}
+
+/// Grip needs current, non-separating support. Geometric overlap repair can
+/// still run while a rebounding point is moving away from the surface.
+pub(super) fn supported(
+    points: [[f32; 4]; 3],
+    previous: [[f32; 4]; 3],
+    trackers: &[super::Tracker],
+) -> bool {
+    support_band(points, Some(previous), trackers)
+}
+
+fn support_band(
+    points: [[f32; 4]; 3],
+    previous: Option<[[f32; 4]; 3]>,
+    trackers: &[super::Tracker],
+) -> bool {
     let [x, y, z] = points;
+    let reached = |depth: f32, before: Option<f32>, reach: f32| {
+        depth > -reach && before.is_none_or(|before| depth >= before)
+    };
     (0..4).any(|k| {
-        y[k] > 245.0
+        reached(y[k] - 250.0, previous.map(|p| p[1][k] - 250.0), 5.0)
             || trackers.iter().any(|t| {
                 if t.xy.abs() == 90
                     || t.zy.abs() == 90
@@ -107,13 +128,28 @@ pub(super) fn near_support(points: [[f32; 4]; 3], trackers: &[super::Tracker]) -
                     return false;
                 }
                 if t.xy == 0 && t.zy == 0 {
-                    return y[k] > t.y as f32 - 5.0;
+                    return reached(
+                        y[k] - t.y as f32,
+                        previous.map(|p| p[1][k] - t.y as f32),
+                        5.0,
+                    );
                 }
-                let dy = y[k] - t.y as f32;
+                let plane_depth = |point: [[f32; 4]; 3], axis: usize, angle: i32, center: i32| {
+                    (point[1][k] - t.y as f32) * cos(angle as f32)
+                        - (point[axis][k] - center as f32) * sin(angle as f32)
+                };
                 (t.zy != 0
-                    && dy * cos(t.zy as f32) - (z[k] - t.z as f32) * sin(t.zy as f32) > -30.0)
+                    && reached(
+                        plane_depth(points, 2, t.zy, t.z),
+                        previous.map(|p| plane_depth(p, 2, t.zy, t.z)),
+                        30.0,
+                    ))
                     || (t.xy != 0
-                        && dy * cos(t.xy as f32) - (x[k] - t.x as f32) * sin(t.xy as f32) > -30.0)
+                        && reached(
+                            plane_depth(points, 0, t.xy, t.x),
+                            previous.map(|p| plane_depth(p, 0, t.xy, t.x)),
+                            30.0,
+                        ))
             })
     })
 }

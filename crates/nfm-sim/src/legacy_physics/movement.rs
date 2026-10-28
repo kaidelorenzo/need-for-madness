@@ -599,6 +599,7 @@ impl Mad {
         rot(&mut x, &mut y, body.x, body.y, self.pxy);
         rot(&mut y, &mut z, body.y, body.z, self.pzy);
         rot(&mut x, &mut z, body.x, body.z, body.xz);
+        let free_start_points = [x, y, z];
         let free_start_y = y;
         let in_support_band = step.experimental() && chassis::near_support([x, y, z], trackers);
         let n15 = mean(self.scx) as i32;
@@ -662,6 +663,15 @@ impl Mad {
             }
         }
         let mut b3 = false;
+        // The source flag describes the preceding contact update. It must not
+        // keep applying tyre grip after the free trajectory has left support.
+        // Source ordering: https://github.com/catb0t/need-for-madness-source/blob/f0874f99c6630085da1d57a51874f68a712a8908/Mad.java#L702
+        if step.experimental()
+            && self.mtouch
+            && !chassis::supported(free_alignment_points, free_start_points, trackers)
+        {
+            self.mtouch = false;
+        }
         let full_support = self.mtouch;
         if let Some(wall) = &mut wall_step {
             wall.before_grip(self.scx, self.scz);
