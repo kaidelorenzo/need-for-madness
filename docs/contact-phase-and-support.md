@@ -163,3 +163,12 @@ The phase report writes `nfm-landing-tick-phase.csv` in the system temporary
 directory. The Java step runner accepts an additional optional gap after
 `model descent forward ticks roll pitch`; existing fixture arguments and
 outputs remain unchanged.
+
+## Early-turn follow-up
+
+The [fresh-crossing reproduction](early-contact-turn.md) exposes a concrete
+inconsistency introduced by rigid prediction: a point crosses down through the
+floor while response still uses its old upward rate. The new active regression
+fails on the current solver. Trial corrections improved selected landings but
+failed broader bounce/recovery checks, so no additional production change was
+retained.

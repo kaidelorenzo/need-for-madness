@@ -681,3 +681,49 @@ fn leaving_a_sloped_support_does_not_apply_grip_inside_the_contact_margin() {
         assert_eq!(sim.snapshot(), after);
     }
 }
+
+#[test]
+fn a_fresh_floor_crossing_cannot_be_resolved_as_a_separating_repair() {
+    let cases = matrix_metrics::Case::all();
+    let mut case = selected_case(&cases, 7, 0).clone();
+    case.descent = 220.0;
+    case.forward = 282.0;
+    let mut sim = simulation(&case, 120, true);
+    let mut contacted = false;
+    for tick in 1..=72 {
+        let before = sim.snapshot();
+        let phases = contact_trace::capture(|| sim.step([Input::NEUTRAL]));
+        let after = sim.snapshot();
+        let stage = |name| phases.iter().find(|s| s.stage == name).unwrap();
+        let entry = stage("entry");
+        let free = stage("free");
+        let incoming = stage("collision");
+        let projected = stage("projected");
+        let corrected: Vec<_> = (0..4)
+            .filter(|&k| free.points[1][k].to_bits() != projected.points[1][k].to_bits())
+            .collect();
+        contacted |= after.cars[0].physics.wtouch;
+        if let [k] = corrected[..]
+            && entry.points[1][k] < 250.0
+            && free.points[1][k] > 250.0
+        {
+            sim.restore(&before);
+            sim.step([Input::NEUTRAL]);
+            assert_eq!(sim.snapshot(), after, "floor crossing must replay exactly");
+            let impulse = projected.velocity.iter().sum::<f32>() / 4.0
+                - incoming.velocity.iter().sum::<f32>() / 4.0;
+            // An actual new downward crossing needs a reaction. A future fix
+            // may remove this false crossing instead; no height/angle is fitted.
+            assert!(
+                impulse < 0.0,
+                "tick {tick} wheel {k}: fresh downward floor crossing {:.3} -> {:.3} cm uses stored upward rate {:.3} and produces no rebound impulse; contact instead turns roll {:.3} -> {:.3} degrees",
+                entry.points[1][k],
+                free.points[1][k],
+                incoming.velocity[k],
+                projected.pose[0],
+                stage("aligned").pose[0]
+            );
+        }
+    }
+    assert!(contacted, "the reproduction must reach the floor");
+}
