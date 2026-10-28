@@ -463,3 +463,9 @@ cargo test -p nfm-sim --all-features report_impact_phase_refinement -- --ignored
 
 These add no production settings or cross-rate endpoint budgets. Higher rates
 in the reports bypass configuration validation only inside the diagnostic tests.
+
+The [cross-car landing comparison matrix](landing-comparison-matrix.md) adds
+2,160 controlled Java cases plus actual ramp approaches, grouped reports,
+and small saved coupled-axis motion regressions. Use it to check whether an
+explanation extends beyond one bounce. Its cross-rate measurements are
+descriptive; acceptance failures concern actual motion, not endpoint parity.

@@ -416,3 +416,72 @@ fn report_impact_phase_refinement() {
         }
     }
 }
+
+mod matrix_metrics {
+    // Shared test-only observations also used by nfm-content's runtime matrix.
+    use crate as nfm_sim;
+    include!("../../../tests/support/landing.rs");
+}
+
+#[test]
+fn source_controlled_landing_matrix_matches_java() {
+    use matrix_metrics::{Case, Metrics, Sample};
+    let cases = Case::all();
+    assert_eq!(cases.len(), 2160);
+    let root = std::path::Path::new(env!("CARGO_MANIFEST_DIR")).join("../../assets/models");
+    let cars: std::collections::BTreeMap<_, _> = [0, 3, 4, 13]
+        .into_iter()
+        .map(|id| {
+            let text = std::fs::read_to_string(
+                root.join(format!("{}.rad", crate::catalog::CAR_NAMES[id])),
+            )
+            .unwrap();
+            (
+                id,
+                Arc::new(CarDefinition::from_rad(&text, crate::car::BUILTIN_SPECS[id]).unwrap()),
+            )
+        })
+        .collect();
+    let mut mismatches = std::collections::BTreeMap::<usize, (usize, String)>::new();
+    for case in cases {
+        let car = &cars[&case.car];
+        let definition = RaceDefinition::new(case.track(), vec![car.clone()], 0).unwrap();
+        let mut sim = Simulation::from_definition(&definition);
+        let mut initial = sim.snapshot();
+        case.install(&mut initial.cars[0], false);
+        sim.restore(&initial);
+        let plane = case.plane();
+        let mut metrics = Metrics::default();
+        for tick in 1..=63 {
+            sim.world
+                .get_mut::<VehiclePhysics>(sim.entities[0])
+                .unwrap()
+                .power = 98.0;
+            let before = Sample::new(&sim.snapshot().cars[0], car.spec().flipy);
+            sim.step_legacy_reference([Input::NEUTRAL]);
+            let after = Sample::new(&sim.snapshot().cars[0], car.spec().flipy);
+            metrics.observe(&before, &after, tick, 1100.0 / 53.0, plane, &[plane]);
+            if !metrics.finite {
+                break;
+            }
+        }
+        let actual = metrics.fields();
+        for (field, (a, b)) in actual.iter().zip(&case.reference).enumerate() {
+            let matches = if a.is_empty() || b.is_empty() {
+                a == b
+            } else {
+                let a = a.parse::<f64>().unwrap();
+                let b = b.parse::<f64>().unwrap();
+                (a - b).abs() < if field == 15 { 0.02 } else { 0.001 }
+            };
+            if !matches {
+                let entry=mismatches.entry(field).or_insert((0,format!("car={} pose={} descent={} gap={} surface={} forward={} expected={b} actual={a}",case.car,matrix_metrics::POSE_NAMES[case.pose],case.descent,case.gap,matrix_metrics::SURFACE_NAMES[case.surface],case.forward)));
+                entry.0 += 1;
+            }
+        }
+    }
+    assert!(
+        mismatches.is_empty(),
+        "source control mismatches by metric: {mismatches:#?}"
+    );
+}

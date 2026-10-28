@@ -10,7 +10,7 @@ use nfm_sim::{
     car::CarDefinition,
     definition::RaceDefinition,
     input::Input,
-    race::{CarSnapshot, LEGACY_UPDATES_PER_SECOND, Simulation, Snapshot, Track},
+    race::{LEGACY_UPDATES_PER_SECOND, Simulation, Snapshot, Track},
 };
 use std::{collections::BTreeMap, sync::Arc};
 
@@ -60,23 +60,13 @@ struct Landing {
     forward: f32,
 }
 
-// Independent f64 geometry observation. Inspect physical support probes, not
-// the lagging body/render orientation. The active roof offset follows the
-// source solver's capsized flag, including damage squash.
-fn support_heights(car: &CarSnapshot, roof: i32) -> [f64; 4] {
-    let (sr, cr) = f64::from(car.physics.pxy).to_radians().sin_cos();
-    let (sp, cp) = f64::from(car.physics.pzy).to_radians().sin_cos();
-    let height = if car.physics.capsized {
-        roof + car.physics.squash
-    } else {
-        car.body.geometry.grat
-    };
-    std::array::from_fn(|k| {
-        f64::from(car.body.y)
-            + (f64::from(car.body.geometry.keyx[k]) * sr + f64::from(height) * cr) * cp
-            - f64::from(car.body.geometry.keyz[k]) * sp
-    })
-}
+#[allow(
+    dead_code,
+    reason = "The comparison matrix shares this geometry observer and uses its other helpers"
+)]
+#[path = "../../nfm-sim/tests/support/landing.rs"]
+mod landing;
+use landing::support_heights;
 
 impl std::fmt::Display for Landing {
     fn fmt(&self, f: &mut std::fmt::Formatter<'_>) -> std::fmt::Result {

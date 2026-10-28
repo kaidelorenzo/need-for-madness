@@ -128,6 +128,8 @@ fn generate(source: &Path, temp: &Path, root: &Path, write: bool) -> Result<()> 
 fn verify_cases(temp: &Path, root: &Path, write: bool) -> Result<()> {
     let model_path = root.join("assets/models/2000tornados.rad");
     let model_path = model_path.to_str().ok_or("invalid model path")?;
+    let model_directory = root.join("assets/models");
+    let model_directory = model_directory.to_str().ok_or("invalid model directory")?;
     let cases = [
         ("AccelerationOracle", None, "acceleration"),
         ("Runner", None, "drive"),
@@ -137,6 +139,11 @@ fn verify_cases(temp: &Path, root: &Path, write: bool) -> Result<()> {
         ("Runner", Some("rear"), "rear_landing"),
         ("LandingSweepRunner", None, "landing_contact_sweep"),
         ("LandingPhaseRunner", None, "landing_contact_phase"),
+        (
+            "LandingMatrixRunner",
+            Some(model_directory),
+            "landing_matrix",
+        ),
         ("RandomRunner", None, "random"),
         ("DamageRunner", None, "damage"),
         ("CollisionRunner", None, "collision"),
@@ -266,6 +273,10 @@ fn write_runners(temp: &Path) -> Result<()> {
         (
             "LandingPhaseRunner",
             include_str!("../oracle/LandingPhaseRunner.java"),
+        ),
+        (
+            "LandingMatrixRunner",
+            include_str!("../oracle/LandingMatrixRunner.java"),
         ),
     ];
     for (name, text) in templates {
