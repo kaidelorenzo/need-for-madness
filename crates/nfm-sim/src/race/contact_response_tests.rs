@@ -137,7 +137,6 @@ fn departing_overlap_replays_through_ggrs() {
 }
 
 #[test]
-#[ignore = "known rebound inconsistency: shared translation uses geometric pose delta as angular velocity; see docs/contact-response-boundaries.md"]
 #[allow(
     clippy::float_cmp,
     reason = "Identify the exact authored floor projection"

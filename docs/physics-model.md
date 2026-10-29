@@ -102,17 +102,15 @@ switch arithmetic conventions.
 
 ## Remaining architectural risks, in priority order
 
-1. **Geometric correction versus dynamic rotation.** Contact projection changes
-   angle, and shared-rebound closure divides that total angle change by elapsed
-   time. Existing-overlap correction can therefore influence inferred angular
-   motion and rebound. Identify which rotation is intended impact response and
-   which is positional overlap repair before choosing another compression scaling.
-   Java intentionally uses compression to generate rotation; do not simply discard
-   all contact rotation as cosmetic. The existing overlap/side-contact failures
-   must remain visible. The [contact-response boundary correction](contact-response-boundaries.md)
-   now preserves authored velocity when a geometric contact applies no velocity
-   response. Shared rebound remains unresolved: replacing its total-pose estimate
-   with dynamic angular rate alone prevented supported settling in a traced trial.
+1. **Dynamic rotation and supported contact.** Geometric contact without a
+   velocity response now preserves integrated authored channels, and shared
+   rebound uses dynamic angular point velocity rather than total pose change
+   divided by elapsed time. Independent kinematic checks and the actual side-impact
+   reproduction pass. However, the authored minimum angular rate remains
+   discontinuous near rest, and small rebounds repeatedly leave support and
+   receive new impacts. Three settling/recovery checks regress. Qualify this
+   interaction rather than restoring geometric corrections as velocity merely
+   because they masked the symptoms. See the [contact-response investigation](contact-response-boundaries.md).
 2. **Physical versus visual pose in car collisions.** `collision::points` still
    reads smoothed `body.xy/body.zy`; bank also adjusts `body.y`. The reference path
    preserves Java, but modern collision geometry needs a clearly defined physical
@@ -156,23 +154,25 @@ no other phase removes unexplained forward velocity. This replaces an accidental
 property of a few earlier trajectories, without increasing an acceptance budget.
 
 See [physics-testing.md](physics-testing.md) for commands. Matching clients and
-servers are required: content fingerprint v55 / protocol 102.
+servers are required: content fingerprint v56 / protocol 103.
 
 ### Verification snapshot
 
 - New gravity/contact properties and all 15 level-drop episodes pass, including
-  replay from each phase. The original side-rebound regression still passes.
+  replay from each phase. The original side-rebound regression and the newly
+  active point-motion check pass.
 - Independent Java regeneration verifies the checked-in fixtures. All four Rust
   Java-reference integration tests and seven replay/rollback tests pass.
 - Manifest, protocol, rough-motion and five wheel-presentation tests pass; strict
   Clippy passes across the affected crates.
-- Full simulation units: 226 pass, 14 pre-existing failures remain, 54 ignored.
-  The landing sweep retains its six pre-existing failures. The seven active
-  landing-matrix checks pass, including the earlier neutral-slanted classifier.
+- Full simulation units: 226 pass, 17 failures (14 pre-existing), 54 ignored.
+  The landing sweep retains its six pre-existing failures. Six active
+  landing-matrix checks pass; the neutral-slanted first-rebound completion check
+  additionally fails at 120 Hz.
 - The 20,208-row descriptive matrix has identical Java and ordinary-path rows
   before/after. Its 9,024 experimental cases have no motion alarms or nonfinite
-  states; penetration counts remain a qualification issue (7,619 cases above
-  0.1 cm, previously 7,617), not a reason to fit response strength.
+  states; penetration counts remain a qualification issue (7,589 cases above
+  0.1 cm, previously 7,619), not a reason to fit response strength.
 
 The scheduled grade-3 five-second report still shows a large rough-road speed
 gap: about 181 at 21 Hz, 149 at 120 Hz and 137 at 240 Hz. This change establishes

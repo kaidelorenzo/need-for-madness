@@ -35,60 +35,111 @@ this nonlinear conversion. A trial using that assumption broke supported
 settling. This revision does not introduce that mapping, alter restitution or
 compression, lift the whole chassis, or change the support bands.
 
-## Shared rebound is still unresolved
+## Rebound uses dynamic angular motion
 
-The shared-floor rebound calculation currently subtracts contact-point motion
-derived from the tick's total pose change. That includes geometric correction,
-so it is not a clean estimate of dynamic angular velocity.
+The previous shared-floor calculation subtracted point motion derived from the
+whole tick's pose change, including geometric correction. It now uses the
+current pose and the authored **dynamic angular rate**. The helper accepts no
+old pose or timestep, so overlap repair cannot become an inferred rate through
+an angle divided by `h`. It runs after the final contact pose is selected.
 
-A second reproduction uses a 59 Hz two-wheel side impact, roll -30°, downward
-rate 100 and 20 cm initial clearance. After impact, lift the saved state clear
-of further contact and observe the next free step. The contacted points move
-upward only 1.56 cm, versus 12.78 cm implied by their reflected rate. This is a
-local response/trajectory inconsistency, not an endpoint comparison with Java.
-The reproducer remains explicitly ignored as a known failing check.
+For a rotated anchor relative to the anchor centroid, its vertical angular
+motion is the derivative of `R_pitch * R_roll * anchor`. The required centroid
+velocity is the mean reflected point velocity minus the mean angular point
+velocity over the impacted points. A uniform velocity shift supplies any upward
+shortfall, preserving the relative channels used by the authored angular law.
+The existing no-downward-adhesion policy and continuing-support gate remain.
+This is an arcade response closure, not a general momentum/inertia solver.
 
-An investigated replacement used the authored dynamic angular rate and the
-standard contact-point velocity derivative instead of pose change divided by
-time. It passed that local reproduction, but tracing the existing front-first
-settling case showed upward corrections every other tick, keeping one axle
-airborne. Nearby-side and inverted rough-recovery cases also failed. This is
-observable unwanted motion, not merely worse agreement with a reference metric.
+A 59 Hz two-wheel side-impact reproduction uses roll -30°, downward rate 100
+and 20 cm initial clearance. After impact, lift the saved state clear of further
+contact and observe the next free step. Previously the contacted points moved
+upward only 1.56 cm, versus 12.78 cm implied by their reflected rate. That check
+now passes and is active. No restitution gain or fitted rotation limit changed.
 
-That candidate is not included. Its failure shows that replacing one angular
-estimate does not resolve the boundary between compliant support, actual new
-impacts and the nonlinear authored wheel channels. A subsequent change needs
-one consistent response model for those states. It must satisfy both the free
-rebound reproduction and supported settling, rather than adding a fitted
-velocity cutoff or restoring total-pose feedback under another name.
+### Why retaining this change is justified despite settling failures
+
+The first investigation set the candidate aside after three additional settling
+and recovery failures. That was insufficient grounds to decide the calculation
+was wrong. A local model can be sound while exposing another model's assumptions.
+
+Two independent checks now establish the narrower claims:
+
+- Point velocities agree with a central derivative of full-precision rotated
+  anchors, independently calculated using asymmetric geometry and source inversion
+  signs, including the exact 90°/270° boundaries. The small numeric tolerance
+  accounts for the engine's interpolated trigonometric table.
+- An active upward correction satisfies mean reflected contact-point motion
+  without changing relative wheel channels. If it is already satisfied, no
+  downward force is added. These are local kinematic properties, not Java endpoint
+  targets or a claim that the complete contact episode is correct.
+
+### The next integration issue: weak rotation and support transitions
+
+The front-first 120 Hz settling trace alternates tiny floor impacts and
+unsupported motion. At ticks 396–398, the contacted axle starts only
+0.17–0.54 cm above the floor, inside the source's 5 cm contact band. Each tick
+chooses rigid prediction, including the intervening tick whose previous contact
+latch is set. The non-separating support predicate rejects that upward motion;
+the following tick has no contact latch and receives a fresh impact response.
+Upward centroid corrections of about 1.21 cm per authored update recur on the
+impact ticks. The car does not settle correctly.
+
+The authored weak angular branch has a relevant discontinuity. For pitch -25°,
+front/rear anchors ±150 cm and channels `[-e, -e, -2e, -2e]`:
+
+| `e` | Pitch rate, degrees/authored update | Front angular vertical rate, cm/authored update |
+| ---: | ---: | ---: |
+| 0 | 0 | 0 |
+| 0.1 | -1 | 2.37271 |
+| 0.001 | -1 | 2.37271 |
+| 0.00001 | -1 | 2.37271 |
+
+Reducing residual wheel motion does not reduce that minimum angular rate.
+The dynamic rebound closure sees this motion; the previous pose-derived estimate
+mixed it with a different geometric correction instead. The rate discontinuity
+and impact/support transition are specific follow-up boundaries to investigate.
+The trace does not yet prove which combination should change, or qualify an
+arbitrary replacement for Java's weak recovery turn.
+
+The dynamic calculation is retained under `experimental_scaling`, with the
+failing settling/recovery checks still enabled. No support grace clock, velocity
+cutoff or fitted damping was added to make those failures disappear. Confidence
+in the local kinematics is stronger; confidence in complete settling remains
+limited until those interactions are resolved.
 
 ## Verification
 
-- Three new active tests cover the extra free rotation, no-impulse identity at
-  20/21/59/120/240 Hz and both bank directions, and GGRS replay of actual overlap
-  episodes at 21/120/240 Hz.
-- Full simulation units: 226 passed, the same 14 existing failures, 54 ignored.
-  The two additional ignored tests are the known rebound inconsistency and a
-  CSV diagnostic for front-first settling. No existing assertion was relaxed.
+- Four actual-simulation contact-response checks pass, including GGRS replay and
+  the previously ignored side-impact check. Two new kinematic properties pass.
+- Full simulation units: 226 passed, 17 failed, 54 ignored. The three additional
+  failures are front-first settling, nearby-angle side recovery, and inverted
+  rough recovery. Existing assertions remain unchanged and enabled.
 - Four Java-reference integration checks, seven replay/rollback checks, nine
-  multiplayer manifest tests and four protocol tests pass. Strict Clippy passes
-  for simulation, networking and content, including their tests. The seven active
-  landing-matrix checks pass; the landing sweep retains its six existing failures.
+  multiplayer manifest checks and four protocol checks pass; strict Clippy passes for simulation, networking and
+  content, including their tests.
+- Landing matrix: six active checks pass; the neutral slanted first-rebound
+  completion check additionally fails at 120 Hz. The landing sweep retains its
+  six existing failures. These are unresolved interaction results, not silently
+  relaxed acceptance criteria.
 - The 20,208-row landing/ramp matrix retains identical Java and ordinary rows.
   Its 9,024 experimental rows contain no motion alarms or nonfinite states.
-  Cases with penetration above 0.1 cm change from 7,617 to 7,619; final up-vector
-  Y above 0.9 changes from 7,810 to 7,813. These are observations, not new budgets.
+  Cases with penetration above 0.1 cm change from 7,619 to 7,589. This does not
+  establish that every contact is correct or that the changes feel right.
 
 Reproduce with:
 
 ```sh
 cargo test -p nfm-sim --lib contact_response_tests
-cargo test -p nfm-sim --lib side_impact_rebound_matches -- --ignored --nocapture
+cargo test -p nfm-sim --lib dynamic_point_rates
+cargo test -p nfm-sim --lib rebound_satisfies
+cargo test -p nfm-sim --lib report_weak_rotation_limit -- --ignored --nocapture
 cargo test -p nfm-sim --lib report_front_landing_response -- --ignored --nocapture
 cargo test -p nfm-sim --all-features --lib
 ```
 
 The CSV diagnostic writes `nfm-front-landing-response.csv` under the system
-temporary directory. Its phase samples distinguish predicted rates, constraint
-response, retained response state, alignment and reconstructed motion.
-Content fingerprint v55 / protocol 102 require matching multiplayer builds.
+temporary directory. Phase samples expose supported-versus-rigid prediction,
+constraint response, retained response state, final pose before rebound,
+rebound velocity and reconstructed motion.
+Content fingerprint v56 / protocol 103 require matching multiplayer builds.

@@ -515,44 +515,62 @@ pub(super) fn resolved_vertical_velocity(
     }
 }
 
-/// Motion selected for this contact response, in authored-update units.
-#[derive(Clone, Copy)]
-pub(super) struct ContactStep {
-    pub start: Orientation,
-    pub end: Orientation,
-    pub support_offset: i32,
-    pub elapsed: f32,
+/// Dynamic point motion from the authored passive angular law, relative to
+/// the wheel-anchor centroid. Rates are centimetres per authored update.
+fn angular_vertical_velocity(
+    geometry: Geometry,
+    pose: Orientation,
+    velocity: [f32; 4],
+) -> [f64; 4] {
+    let inverted = |angle: f32| {
+        let mut angle = angle.abs();
+        while angle > 270.0 {
+            angle -= 360.0;
+        }
+        angle.abs() > 90.0
+    };
+    let pitch_inverted = inverted(pose.pitch);
+    let roll_inverted = inverted(pose.roll) ^ pitch_inverted;
+    let (pitch, roll) = free_alignment(geometry, velocity, pose, 1.0);
+    let pitch_rate = f64::from(pitch * if pitch_inverted { -1.0 } else { 1.0 }).to_radians();
+    let roll_rate = f64::from(roll * if roll_inverted { -1.0 } else { 1.0 }).to_radians();
+    let (sr, cr) = (f64::from(sin(pose.roll)), f64::from(cos(pose.roll)));
+    let (sp, cp) = (f64::from(sin(pose.pitch)), f64::from(cos(pose.pitch)));
+    let mean_x = geometry.keyx.into_iter().map(f64::from).sum::<f64>() / 4.0;
+    let mean_z = geometry.keyz.into_iter().map(f64::from).sum::<f64>() / 4.0;
+    std::array::from_fn(|k| {
+        let x = f64::from(geometry.keyx[k]) - mean_x;
+        let z = f64::from(geometry.keyz[k]) - mean_z;
+        // d(R_pitch * R_roll * anchor).y/dt, relative to the anchor centroid.
+        x * cr * cp * roll_rate - (x * sr * sp + z * cp) * pitch_rate
+    })
 }
 
-/// Propagate contacted corners' requested rebound into shared translation.
-/// Subtract their angular point motion first: less rotation must not leave a
-/// corner carrying an unrelated downward rate. The shift is uniform, retaining
-/// the relative corner rates used by the authored angular response.
-/// This is an experimental closure, not a qualified general contact solver.
+/// Satisfy reflected floor-point motion using translation plus dynamic rotation.
+/// Position repair is not angular velocity. This boundary deliberately accepts
+/// neither a previous pose nor a timestep: uniform translation leaves the
+/// authored angular rate (which uses wheel-rate differences) unchanged.
+/// This is an experimental arcade closure, not an inertia solver.
 pub(super) fn reconcile_floor_rebound(
     geometry: Geometry,
-    step: ContactStep,
+    pose: Orientation,
     impacts: [bool; 4],
+    reflected_velocity: [f32; 4],
     velocity: &mut [f32; 4],
 ) {
     let count = impacts.into_iter().filter(|&hit| hit).count();
     if count == 0 {
         return;
     }
-    let before = wheel_points(geometry, step.support_offset, step.start, [0.0; 3])[1];
-    let after = wheel_points(geometry, step.support_offset, step.end, [0.0; 3])[1];
-    let before_mean = mean(before);
-    let after_mean = mean(after);
+    let angular = angular_vertical_velocity(geometry, pose, *velocity);
     let target = (0..4)
         .filter(|&k| impacts[k])
-        .map(|k| {
-            let angular_rate = ((after[k] - after_mean) - (before[k] - before_mean)) / step.elapsed;
-            velocity[k] - angular_rate
-        })
-        .sum::<f32>()
-        / count as f32;
-    // A floor reaction can push upward; do not turn it into downward adhesion.
-    let shift = (target - mean(*velocity)).min(0.0);
+        .map(|k| f64::from(reflected_velocity[k]) - angular[k])
+        .sum::<f64>()
+        / count as f64;
+    let current = velocity.iter().copied().map(f64::from).sum::<f64>() / 4.0;
+    // A floor reaction can push upward; never add downward adhesion.
+    let shift = (target - current).min(0.0) as f32;
     for rate in velocity {
         *rate += shift;
     }
@@ -561,6 +579,146 @@ pub(super) fn reconcile_floor_rebound(
 #[cfg(test)]
 mod tests {
     use super::*;
+
+    #[test]
+    #[ignore = "characterize the authored weak angular branch near rest"]
+    fn report_weak_rotation_limit() {
+        let geometry = Geometry {
+            keyx: [100, -100, 100, -100],
+            keyz: [150, 150, -150, -150],
+            grat: 40,
+        };
+        let pose = Orientation {
+            heading: 0.0,
+            roll: 0.0,
+            pitch: -25.0,
+        };
+        for epsilon in [0.0, 0.1, 0.001, 0.00001] {
+            let velocity = [-epsilon, -epsilon, -2.0 * epsilon, -2.0 * epsilon];
+            let (pitch, roll) = free_alignment(geometry, velocity, pose, 1.0);
+            let angular = angular_vertical_velocity(geometry, pose, velocity);
+            println!(
+                "epsilon={epsilon:.5} pitch_rate={pitch:.5} roll_rate={roll:.5} front_vertical_rate={:.5}",
+                angular[0]
+            );
+        }
+    }
+
+    #[test]
+    fn dynamic_point_rates_match_independent_rigid_rotation_derivatives() {
+        // Deliberately asymmetric: the model origin is not the anchor centroid.
+        let geometry = Geometry {
+            keyx: [87, -103, 87, -103],
+            keyz: [111, 111, -203, -203],
+            grat: 42,
+        };
+        // Source inversion signs, including the exact 90/270-degree boundaries.
+        for (roll, pitch, roll_sign, pitch_sign) in [
+            (0.0, 0.0, 1.0, 1.0),
+            (-30.0, 25.0, 1.0, 1.0),
+            (90.0, -90.0, 1.0, 1.0),
+            (100.0, 45.0, -1.0, 1.0),
+            (-135.0, -120.0, 1.0, -1.0),
+            (270.0, 270.0, 1.0, -1.0),
+            (280.0, 280.0, 1.0, 1.0),
+            (-450.0, 0.0, 1.0, 1.0),
+        ] {
+            let pose = Orientation {
+                heading: 37.0,
+                roll,
+                pitch,
+            };
+            for velocity in [
+                [100.0; 4],
+                [-40.0, -45.0, -40.0, -45.0],
+                [-20.0, 15.0, 60.0, -35.0],
+            ] {
+                let actual = angular_vertical_velocity(geometry, pose, velocity);
+                let (dp, dr) = free_alignment(geometry, velocity, pose, 1.0);
+                let offsets = |time: f64| {
+                    let roll = (f64::from(roll) + f64::from(dr) * roll_sign * time).to_radians();
+                    let pitch = (f64::from(pitch) + f64::from(dp) * pitch_sign * time).to_radians();
+                    // Independently rotate each full anchor, then subtract the
+                    // moving centroid. No production derivative helper is used.
+                    let y = std::array::from_fn::<_, 4, _>(|k| {
+                        let after_roll = f64::from(geometry.keyx[k]) * roll.sin()
+                            + f64::from(geometry.grat) * roll.cos();
+                        after_roll * pitch.cos() - f64::from(geometry.keyz[k]) * pitch.sin()
+                    });
+                    let center = y.into_iter().sum::<f64>() / 4.0;
+                    y.map(|y| y - center)
+                };
+                let epsilon = 1.0e-5;
+                let before = offsets(-epsilon);
+                let after = offsets(epsilon);
+                for k in 0..4 {
+                    let expected = (after[k] - before[k]) / (2.0 * epsilon);
+                    // The production trig table interpolates degree samples;
+                    // the independent check uses full-precision sin/cos.
+                    assert!(
+                        (actual[k] - expected).abs() < 0.001 * expected.abs().max(1.0),
+                        "roll={roll} pitch={pitch} wheel={k}: {} != {expected}",
+                        actual[k]
+                    );
+                }
+            }
+        }
+    }
+
+    #[test]
+    fn rebound_satisfies_mean_contact_rate_without_changing_angular_channels() {
+        let geometry = Geometry {
+            keyx: [87, -103, 87, -103],
+            keyz: [111, 111, -203, -203],
+            grat: 42,
+        };
+        for (roll, pitch) in [(-30.0, 0.0), (40.0, 25.0), (135.0, -120.0), (0.0, 0.0)] {
+            let pose = Orientation {
+                heading: 0.0,
+                roll,
+                pitch,
+            };
+            for impacts in [
+                [true, false, true, false],
+                [false, true, false, true],
+                [true; 4],
+            ] {
+                let reflected = [-35.0, 80.0, -25.0, 80.0];
+                let mut velocity = reflected;
+                reconcile_floor_rebound(geometry, pose, impacts, reflected, &mut velocity);
+                let angular = angular_vertical_velocity(geometry, pose, velocity);
+                let count = impacts.into_iter().filter(|hit| *hit).count() as f64;
+                let desired = (0..4)
+                    .filter(|&k| impacts[k])
+                    .map(|k| f64::from(reflected[k]))
+                    .sum::<f64>()
+                    / count;
+                let realized = (0..4)
+                    .filter(|&k| impacts[k])
+                    .map(|k| f64::from(mean(velocity)) + angular[k])
+                    .sum::<f64>()
+                    / count;
+                assert!(
+                    realized <= desired + 0.001,
+                    "floor response did not satisfy reflected motion: {realized} > {desired}"
+                );
+                assert!(mean(velocity) <= mean(reflected));
+                if mean(velocity) < mean(reflected) {
+                    assert!(
+                        (realized - desired).abs() < 0.001,
+                        "an active rebound correction must meet the reflected rate: {realized} != {desired}"
+                    );
+                }
+                for k in 1..4 {
+                    assert!(
+                        ((velocity[k] - velocity[0]) - (reflected[k] - reflected[0])).abs()
+                            < 0.0001,
+                        "shared translation changed relative wheel response"
+                    );
+                }
+            }
+        }
+    }
 
     #[test]
     fn per_wheel_support_distinguishes_landing_separation_and_clearance() {

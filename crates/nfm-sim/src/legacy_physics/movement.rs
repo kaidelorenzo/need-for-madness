@@ -613,11 +613,6 @@ impl Mad {
         rot(&mut x, &mut y, body.x, body.y, self.pxy);
         rot(&mut y, &mut z, body.y, body.z, self.pzy);
         rot(&mut x, &mut z, body.x, body.z, body.xz);
-        let angular_start = Orientation {
-            heading: body.xz,
-            roll: self.pxy,
-            pitch: self.pzy,
-        };
         let free_start_points = [x, y, z];
         let free_start_y = y;
         let n15 = mean(self.scx) as i32;
@@ -681,6 +676,20 @@ impl Mad {
         }
         let incoming_point_velocity = self.scy;
         let free_alignment_points = [x, y, z];
+        #[cfg(test)]
+        if step.experimental() {
+            super::contact_trace::record(
+                if continuing_support {
+                    "supported_prediction"
+                } else {
+                    "rigid_prediction"
+                },
+                self,
+                body,
+                grat,
+                Some(free_alignment_points),
+            );
+        }
         #[cfg(test)]
         super::contact_trace::record("free", self, body, grat, Some(free_alignment_points));
         let mut n22 = 1;
@@ -1141,6 +1150,7 @@ impl Mad {
         // https://github.com/catb0t/need-for-madness-source/blob/f0874f99c6630085da1d57a51874f68a712a8908/Mad.java#L1274
         #[cfg(test)]
         super::contact_trace::record("projected", self, body, grat, Some([x, y, z]));
+        let reflected_point_velocity = self.scy;
         // Geometric contact alone is not a velocity response. Commit rigid
         // point rates only when a constraint or controller actually changed them.
         if step.experimental() {
@@ -1186,28 +1196,10 @@ impl Mad {
         } else {
             self.pxy -= roll;
         }
-        // A new impact couples the requested rebound into translation. During
-        // continuing support that same shift would also lift corners that have
-        // not landed yet, preventing the source patch from settling or recovering.
-        if step.experimental() && !continuing_support {
-            chassis::reconcile_floor_rebound(
-                body.geometry,
-                chassis::ContactStep {
-                    start: angular_start,
-                    end: Orientation {
-                        heading: body.xz,
-                        roll: self.pxy,
-                        pitch: self.pzy,
-                    },
-                    support_offset: grat,
-                    elapsed: dt,
-                },
-                floor_impacts,
-                &mut self.scy,
-            );
-        }
         #[cfg(test)]
-        super::contact_trace::record("aligned", self, body, grat, Some([x, y, z]));
+        if !step.experimental() {
+            super::contact_trace::record("aligned", self, body, grat, Some([x, y, z]));
+        }
         if ground_count == 4 {
             let mut n114 = 0;
             for (physical, visual) in [(&mut self.pzy, &mut body.zy), (&mut self.pxy, &mut body.xy)]
@@ -1253,6 +1245,21 @@ impl Mad {
             roll: self.pxy,
             pitch: self.pzy,
         };
+        if step.experimental() {
+            #[cfg(test)]
+            super::contact_trace::record("pose", self, body, grat, Some([x, y, z]));
+            if !continuing_support {
+                chassis::reconcile_floor_rebound(
+                    body.geometry,
+                    final_orientation,
+                    floor_impacts,
+                    reflected_point_velocity,
+                    &mut self.scy,
+                );
+            }
+            #[cfg(test)]
+            super::contact_trace::record("aligned", self, body, grat, Some([x, y, z]));
+        }
         let position = if step.experimental() {
             chassis::reconstruct_origin(body.geometry, grat, final_orientation, [x, y, z])
         } else {
