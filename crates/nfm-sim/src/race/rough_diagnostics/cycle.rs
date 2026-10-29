@@ -20,7 +20,7 @@ impl Clock {
         }
     }
 }
-fn burst(seed: u64) -> (CarSnapshot, PhysicsRandom) {
+pub(super) fn burst(seed: u64) -> (CarSnapshot, PhysicsRandom) {
     let mut c = initial();
     let mut random = PhysicsRandom::new(seed);
     let mut integration = Integration::default();

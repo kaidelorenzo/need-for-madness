@@ -689,6 +689,10 @@ impl Mad {
             self.mtouch = false;
         }
         let full_support = self.mtouch;
+        #[cfg(test)]
+        super::contact_trace::record_drive(super::contact_trace::DriveEvent::Grip {
+            enabled: full_support,
+        });
         if let Some(wall) = &mut wall_step {
             wall.before_grip(self.scx, self.scz);
         }
@@ -840,6 +844,13 @@ impl Mad {
                         if b {
                             projected_speed = -projected_speed;
                         }
+                        #[cfg(test)]
+                        super::contact_trace::record_drive(
+                            super::contact_trace::DriveEvent::Reconciliation {
+                                before: self.speed,
+                                after: projected_speed,
+                            },
+                        );
                         self.speed = projected_speed;
                     }
                     self.skid = 0;

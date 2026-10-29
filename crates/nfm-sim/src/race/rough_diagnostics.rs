@@ -2,7 +2,9 @@
 //! exclusions, never proposed runtime rules or cross-rate acceptance thresholds.
 mod cycle;
 mod skin;
+mod traction;
 use super::*;
+use crate::legacy_physics::contact_trace::{self, DriveEvent};
 use crate::legacy_physics::{
     Integration, MotionStep, PhysicsRandom, Step, TORNADO, advance_motion,
 };
@@ -172,8 +174,22 @@ struct Feedback {
     support_ticks: u32,
     timer_grip_ticks: u32,
     partial_ticks: u32,
+    applied_grip_ticks: u32,
+    reconciliations: u32,
+    reconciliation_loss: f64,
 }
 impl Feedback {
+    fn observe_drive(&mut self, events: &[DriveEvent]) {
+        for event in events {
+            match *event {
+                DriveEvent::Grip { enabled } => self.applied_grip_ticks += u32::from(enabled),
+                DriveEvent::Reconciliation { before, after } => {
+                    self.reconciliations += 1;
+                    self.reconciliation_loss += f64::from(before - after);
+                }
+            }
+        }
+    }
     fn sample(&mut self, c: &CarSnapshot, hz: u32) {
         let [vx, _, vz] = c.physics.wheel_velocity_sum().map(|v| f64::from(v / 4.0));
         self.speed += f64::from(c.physics.speed.abs()) / f64::from(hz);
@@ -223,7 +239,10 @@ fn feedback(skid: u8, hz: u32, reset_enabled: bool, power_decay: bool) -> Feedba
                 )
             };
             totals.bursts += u32::from(eligible);
-            simulation.step([Input::from_bits(Input::UP).unwrap()]);
+            let events = contact_trace::capture_drive(|| {
+                simulation.step([Input::from_bits(Input::UP).unwrap()]);
+            });
+            totals.observe_drive(&events);
             let snapshot = simulation.snapshot();
             let c = &snapshot.cars[0];
             if reconcile
@@ -254,7 +273,7 @@ fn feedback(skid: u8, hz: u32, reset_enabled: bool, power_decay: bool) -> Feedba
 #[ignore = "full-simulation exclusions of speed reconciliation/power decay; not proposed behavior"]
 fn report_rough_road_feedback() {
     println!(
-        "ROUGH_FEEDBACK,skid,hz,reset_enabled,power_decay,mean_speed,mean_power,rms_height,reset_candidates,net_candidate_speed_loss,bursts,full_support_fraction,timer_grip_fraction,mean_horizontal_wheel_speed,travel_z_cm,partial_support_fraction"
+        "ROUGH_FEEDBACK,skid,hz,reset_enabled,power_decay,mean_speed,mean_power,rms_height,reset_candidates,net_candidate_speed_loss,bursts,full_support_fraction,timer_grip_fraction,mean_horizontal_wheel_speed,travel_z_cm,partial_support_fraction,applied_grip_fraction,actual_reconciliations,actual_reconciliation_loss"
     );
     for skid in [3, 4] {
         for hz in [20, 21, 59, 120, 144, 240] {
@@ -262,7 +281,7 @@ fn report_rough_road_feedback() {
                 for power_decay in [true, false] {
                     let m = feedback(skid, hz, reset_enabled, power_decay);
                     println!(
-                        "ROUGH_FEEDBACK,{skid},{hz},{reset_enabled},{power_decay},{:.4},{:.4},{:.4},{},{:.4},{},{:.6},{:.6},{:.4},{:.4},{:.6}",
+                        "ROUGH_FEEDBACK,{skid},{hz},{reset_enabled},{power_decay},{:.4},{:.4},{:.4},{},{:.4},{},{:.6},{:.6},{:.4},{:.4},{:.6},{:.6},{},{:.6}",
                         m.speed / 40.0,
                         m.power / 40.0,
                         (m.height / 40.0).sqrt(),
@@ -273,7 +292,10 @@ fn report_rough_road_feedback() {
                         f64::from(m.timer_grip_ticks) / f64::from(hz * 40),
                         m.wheel_speed / 40.0,
                         m.travel / 8.0,
-                        f64::from(m.partial_ticks) / f64::from(hz * 40)
+                        f64::from(m.partial_ticks) / f64::from(hz * 40),
+                        f64::from(m.applied_grip_ticks) / f64::from(hz * 40),
+                        m.reconciliations,
+                        m.reconciliation_loss
                     );
                 }
             }

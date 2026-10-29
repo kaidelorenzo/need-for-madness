@@ -5,6 +5,11 @@ This addresses the report that the green rough road appears inactive at 120 Hz.
 The existing experimental flag contains the rate-aware sampling; the ordinary
 source path and native source update retain their original behavior.
 
+The [matched-burst traction investigation](rough-road-reacquisition.md) now
+isolates an additional speed-reconciliation timing problem. It also corrects
+the simple total-grip-time hypothesis: continuous high-rate road gets comparable
+actual grip-enabled time, but substantially more reset events.
+
 ## Source intent and the error
 
 The green center of `bumproad.rad` is surface grade 3. In

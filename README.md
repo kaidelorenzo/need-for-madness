@@ -944,7 +944,8 @@ matching budgets. Handling changes should start with a concrete playtesting prob
 list the short-window and rebound differences to watch while playtesting.
 The [rough-road correction](docs/rough-road-velocity-clock.md) separates assigned
 kick strength from the sampling frequency; high-rate rough-road traction remains
-an active difference.
+an active difference. The [reacquisition trace](docs/rough-road-reacquisition.md)
+reproduces a short-window acceleration loss in the grip/speed-reset handoff.
 
 Development builds optimize workspace code at level 1 and dependencies at level 2,
 so ordinary `cargo run` is suitable for interactive development. For performance

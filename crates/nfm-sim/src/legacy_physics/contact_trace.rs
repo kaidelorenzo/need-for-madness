@@ -12,6 +12,8 @@ pub(crate) struct Sample {
     pub pose: [f32; 2],
     pub origin: [f32; 3],
     pub velocity: [f32; 4],
+    pub forward_velocity: [f32; 4],
+    pub speed: f32,
     pub points: [[f32; 4]; 3],
     pub support: [bool; 2],
 }
@@ -35,7 +37,30 @@ impl Sample {
 }
 thread_local! {
     static TRACE: RefCell<Option<Vec<Sample>>> = const {RefCell::new(None)};
+    static DRIVE: RefCell<Option<Vec<DriveEvent>>> = const {RefCell::new(None)};
     static ALIGNMENT: RefCell<Option<Vec<AlignmentSample>>> = const {RefCell::new(None)};
+}
+
+/// Decisions which cannot be inferred from the preceding contact latch alone.
+#[derive(Clone, Copy, Debug)]
+pub(crate) enum DriveEvent {
+    Grip { enabled: bool },
+    Reconciliation { before: f32, after: f32 },
+}
+pub(crate) fn record_drive(event: DriveEvent) {
+    DRIVE.with_borrow_mut(|trace| {
+        if let Some(trace) = trace {
+            trace.push(event);
+        }
+    });
+}
+pub(crate) fn capture_drive(run: impl FnOnce()) -> Vec<DriveEvent> {
+    DRIVE.with_borrow_mut(|trace| {
+        assert!(trace.is_none());
+        *trace = Some(Vec::new());
+    });
+    run();
+    DRIVE.with_borrow_mut(Option::take).unwrap()
 }
 
 /// One nonzero wheel-pair candidate, expressed in physical axis directions.
@@ -78,6 +103,8 @@ pub(crate) fn record(
                 pose: [mad.pxy, mad.pzy],
                 origin: [body.x, body.y, body.z],
                 velocity: mad.scy,
+                forward_velocity: mad.scz,
+                speed: mad.speed,
                 points: points.unwrap_or_else(|| {
                     chassis::wheel_points(
                         body.geometry,
