@@ -55,6 +55,12 @@ arithmetic. Experimental flight intentionally differs from that coarse
 trajectory, including at one authored update. Preserving a coarse sample is not
 worth giving the rest of the engine a second meaning for velocity.
 
+The experimental slope feedback now extends the authored normal-velocity
+retention as `r^h`, with gravity integrated over contacting time. Existing overlap
+keeps its single source geometric correction; plane projection and support order
+are unchanged. See [ramp damping](ramp-damping-candidate.md) for the derivation,
+component qualification and the still-unresolved full-ramp differences.
+
 ## Ordered phases
 
 1. Read agreed inputs; generate deterministic AI inputs from authoritative state.
@@ -89,7 +95,7 @@ Future phase changes need a complete interaction test, not just one endpoint.
 | Car impulses and damage | Discrete source velocity/deformation changes, without a timestep multiplier. | Java reference checks; repeated-contact lifecycle remains unqualified. |
 | Floor restitution | Source angle-dependent coefficient applied to the actual arriving velocity. | Level impacts/departure/whole drop cycles; arbitrary tilted contacts not fully qualified. |
 | Contact reaches and envelopes | Geometric lengths and predicates, not rates. | Preserve source reach; moving-away and raised-plane checks exist; wall/edge failures remain. |
-| Ramp penetration feedback | Source depth/divisor velocity correction, not an inferred incoming velocity. | Empirical contact law; its repeated application needs qualification, not a reflexive `1/h` or `h` multiplier. |
+| Ramp penetration feedback | Source `depth/divisor` ordinarily; experimental `r^h` motion damping with contacting-time gravity and the source geometric overlap correction. | Fixed-pose retention, entry, both axes, source controls and full-ramp traces pass; contact direction/reconstruction remain unqualified. |
 | Free passive rotation | Authored nonlinear rate law, integrated over elapsed time. | Dedicated rate tests; not a rigid-body momentum model. |
 | Contact rotation | Geometric projection contribution with the existing experimental square-root clock correction. | Unqualified for existing overlap; do not call this a proven continuous angular law. |
 | Body reconstruction | Coordinate inverse of rotated wheel anchors. | Coordinate checks exist; projection/clearance failures remain. |
@@ -159,7 +165,7 @@ no other phase removes unexplained forward velocity. This replaces an accidental
 property of a few earlier trajectories, without increasing an acceptance budget.
 
 See [physics-testing.md](physics-testing.md) for commands. Matching clients and
-servers are required: content fingerprint v59 / protocol 106.
+servers are required: content fingerprint v60 / protocol 107.
 
 ### Verification snapshot
 
@@ -170,7 +176,7 @@ servers are required: content fingerprint v59 / protocol 106.
   Java-reference integration tests and seven replay/rollback tests pass.
 - Manifest, protocol, rough-motion and five wheel-presentation tests pass; strict
   Clippy passes across the affected crates.
-- Full simulation units: 237 pass, 13 existing failures, 55 ignored. Near-rest
+- Full simulation units: 242 pass, 13 existing failures, 57 ignored. Near-rest
   drift, front-first settling, nearby-side recovery and inverted rough-recovery
   regressions now pass. No new failure names were introduced.
   The landing sweep retains its six pre-existing failures. Six active
@@ -178,8 +184,9 @@ servers are required: content fingerprint v59 / protocol 106.
   additionally fails at 120 Hz.
 - The 20,208-row descriptive matrix has identical Java and ordinary-path rows
   before/after. Its 9,024 experimental cases have no motion alarms or nonfinite
-  states; penetration counts remain a qualification issue (7,507 cases above
-  0.1 cm, previously 7,589), not a reason to fit response strength.
+  states. After the slope damping change, 1,821 experimental rows change;
+  7,514 cases exceed 0.1 cm penetration (previously 7,507). These counts remain
+  a qualification issue, not a reason to fit response strength.
 
 Earlier rough-road reports still identify substantial rate-dependent speed
 variation. The near-rest change does not qualify traction, ramp response or

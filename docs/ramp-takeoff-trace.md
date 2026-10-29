@@ -1,5 +1,8 @@
 # Ramp takeoff: velocity and support history
 
+The later [damping candidate](ramp-damping-candidate.md) implements the motion
+retention extension and records its qualification and remaining limits.
+
 Investigation at `3484745` (model v59, protocol 106), after the
 [mixed-contact snap fix](ramp-contact-ownership.md). This follow-up changes
 observations and independent reference coverage, **not runtime physics**.

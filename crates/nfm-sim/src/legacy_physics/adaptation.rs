@@ -176,6 +176,57 @@ impl<'a> MotionStep<'a> {
         }
     }
 
+    /// Extend the slope's authored retention `r = 1 - normal_y / divisor`
+    /// over elapsed time. Solve the corresponding normal damping with constant
+    /// gravity, rather than dividing the entire geometric overlap by dt.
+    /// Position projection and source support tests remain in Mad.drive order.
+    /// [Source feedback](https://github.com/catb0t/need-for-madness-source/blob/f0874f99c6630085da1d57a51874f68a712a8908/Mad.java#L1184).
+    /// See docs/ramp-damping-candidate.md for the derivation and limits.
+    pub fn slope_feedback(
+        &self,
+        depth: f32,
+        start_depth: f32,
+        normal_y: f32,
+        divisor: f32,
+        acceleration: f32,
+    ) -> f32 {
+        let fraction = f64::from(normal_y) / f64::from(divisor);
+        if !(self.experimental() && fraction > 0.0 && fraction < 1.0) {
+            // Overhanging/degenerate source planes have no upward-facing
+            // relaxation model; retain their original response, not a clamped r.
+            return depth / divisor;
+        }
+        let h = f64::from(self.scale());
+        let c = f64::from(normal_y);
+        let gravity = f64::from(acceleration);
+        let start = f64::from(start_depth);
+        // Infer the free trajectory's initial normal rate. This is the same
+        // geometry which the source feedback observes, before applying its kick.
+        let initial = (f64::from(depth) - start) / h - gravity * c * h * 0.5;
+        let entry = if start < 0.0 {
+            let root = libm::sqrt(initial * initial - 2.0 * gravity * c * start);
+            // Stable positive root of start + initial*t + g*c*t²/2 = 0.
+            if initial >= 0.0 {
+                -2.0 * start / (initial + root)
+            } else {
+                (root - initial) / (gravity * c)
+            }
+        } else {
+            0.0
+        };
+        let duration = (h - entry).max(0.0);
+        let incoming = initial + gravity * c * entry;
+        let rate = -libm::log1p(-fraction);
+        let fade = -libm::expm1(-rate * duration);
+        // Only motion damping follows the clock. Preserve the source's
+        // pre-existing geometric correction once; it is not a spring load.
+        let correction = fade / c * incoming
+            + gravity * (duration - fade / rate)
+            + start.max(0.0) / f64::from(divisor);
+        // A unilateral ramp may push out but cannot pull a separating point in.
+        correction.max(0.0) as f32
+    }
+
     pub fn adjustment(&self, amount: f32) -> f32 {
         amount * self.timing.experimental_factor()
     }

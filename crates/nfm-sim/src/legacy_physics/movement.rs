@@ -1052,9 +1052,15 @@ impl Mad {
                         let observed = (n93 - t.z as f32, self.scy[k]);
                         if n93 > t.z as f32 && n93 < (t.z + 200) as f32 {
                             horizontal_planes[k] = None;
-                            // This feedback already follows the displacement integrated this tick.
-                            // Dividing by dt turns one ramp traversal into repeated full-size kicks.
-                            self.scy[k] -= (n93 - t.z as f32) / divisor;
+                            let start_depth = (free_start_y[k] - t.y as f32) * sin(angle)
+                                + (free_start_points[2][k] - t.z as f32) * cos(angle);
+                            self.scy[k] -= step.slope_feedback(
+                                n93 - t.z as f32,
+                                start_depth,
+                                sin(angle),
+                                divisor,
+                                7.0,
+                            );
                             n93 = t.z as f32;
                         }
                         #[cfg(test)]
@@ -1104,8 +1110,15 @@ impl Mad {
                         let observed = (n98 - t.x as f32, self.scy[k]);
                         if n98 > t.x as f32 && n98 < (t.x + 200) as f32 {
                             horizontal_planes[k] = None;
-                            // Same displacement feedback as the longitudinal slope branch.
-                            self.scy[k] -= (n98 - t.x as f32) / divisor;
+                            let start_depth = (free_start_y[k] - t.y as f32) * sin(angle)
+                                + (free_start_points[0][k] - t.x as f32) * cos(angle);
+                            self.scy[k] -= step.slope_feedback(
+                                n98 - t.x as f32,
+                                start_depth,
+                                sin(angle),
+                                divisor,
+                                7.0,
+                            );
                             n98 = t.x as f32;
                         }
                         #[cfg(test)]
