@@ -3,6 +3,8 @@
 Historical investigation: measurements and proposed next steps belong to the
 revisions recorded below. Use the [current testing and playtesting workflow](physics-testing.md)
 to decide what to investigate; cross-rate agreement is not an acceptance target.
+The later [ramp-contact investigation](ramp-contact-ownership.md) adds an independent
+Java entry fixture and corrects stale flat-ground snapping in the current model.
 
 A complete jump can contain compensating errors. Improving one operation may
 make the final landing look worse until another operation is corrected. We now

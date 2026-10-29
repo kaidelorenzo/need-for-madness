@@ -93,6 +93,7 @@ Future phase changes need a complete interaction test, not just one endpoint.
 | Free passive rotation | Authored nonlinear rate law, integrated over elapsed time. | Dedicated rate tests; not a rigid-body momentum model. |
 | Contact rotation | Geometric projection contribution with the existing experimental square-root clock correction. | Unqualified for existing overlap; do not call this a proven continuous angular law. |
 | Body reconstruction | Coordinate inverse of rotated wheel anchors. | Coordinate checks exist; projection/clearance failures remain. |
+| Flat-ground angle snap | Original thresholds, with final shared horizontal-plane provenance required in the experimental path. | Authored ramp entry and rotated entry/replay checks; ordinary source fixture unchanged. |
 | Visual bank, rocking and following | Presentation offsets/noise/easing. | Current storage/feedback boundaries are not completely separated. |
 
 Source comparison arithmetic is explicit: baseline source-sized execution keeps
@@ -108,6 +109,8 @@ switch arithmetic conventions.
    one-degree discontinuity and restoring settling and rough recovery. The
    geometric compression law, its square-root clock and equal-velocity guard
    still need qualification, particularly at existing overlap and ramp entry.
+   [Mixed ramp/floor snapping](ramp-contact-ownership.md) now rejects a stale
+   floor count after a ramp projection, preserving the generated entry turn.
    This is not yet a general rigid contact model. See the
    [contact-response investigation](contact-response-boundaries.md).
 2. **Physical versus visual pose in car collisions.** `collision::points` still
@@ -153,7 +156,7 @@ no other phase removes unexplained forward velocity. This replaces an accidental
 property of a few earlier trajectories, without increasing an acceptance budget.
 
 See [physics-testing.md](physics-testing.md) for commands. Matching clients and
-servers are required: content fingerprint v58 / protocol 105.
+servers are required: content fingerprint v59 / protocol 106.
 
 ### Verification snapshot
 
@@ -164,7 +167,7 @@ servers are required: content fingerprint v58 / protocol 105.
   Java-reference integration tests and seven replay/rollback tests pass.
 - Manifest, protocol, rough-motion and five wheel-presentation tests pass; strict
   Clippy passes across the affected crates.
-- Full simulation units: 235 pass, 13 existing failures, 54 ignored. Near-rest
+- Full simulation units: 237 pass, 13 existing failures, 55 ignored. Near-rest
   drift, front-first settling, nearby-side recovery and inverted rough-recovery
   regressions now pass. No new failure names were introduced.
   The landing sweep retains its six pre-existing failures. Six active

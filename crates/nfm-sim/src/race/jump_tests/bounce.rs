@@ -1,6 +1,7 @@
 //! Observe one complete rebound, including the next ground contact, without
 //! turning a cross-rate trajectory into a pass/fail target.
 use super::{contacts::before_contact, *};
+use crate::legacy_physics::contact_trace::assert_java_phases;
 
 mod contact_projection;
 
@@ -563,34 +564,6 @@ fn slanted_step_trace(mode: &str) -> Vec<crate::legacy_physics::contact_trace::S
 fn slanted_solver_phases_match_java_before_comparing_tick_rates() {
     let source = include_str!("../../../tests/fixtures/landing_steps.csv");
     assert_java_phases(source, &slanted_step_trace("source"));
-}
-
-fn assert_java_phases(source: &str, actual: &[crate::legacy_physics::contact_trace::Sample]) {
-    assert_eq!(
-        source.lines().next().unwrap(),
-        crate::legacy_physics::contact_trace::HEADER
-    );
-    let expected: Vec<_> = source.lines().skip(1).collect();
-    assert_eq!(actual.len(), expected.len());
-    // The pinned Java fixture has seven stages per tick. Live experimental
-    // reports below instead group completed ticks by their final-state marker.
-    for (index, (sample, line)) in actual.iter().zip(expected).enumerate() {
-        let tick = index / 7 + 1;
-        let row = sample.row(tick);
-        let observed: Vec<_> = row.split(',').collect();
-        let reference: Vec<_> = line.split(',').collect();
-        assert_eq!(observed.len(), reference.len());
-        assert_eq!(&observed[..2], &reference[..2]);
-        for (column, (a, b)) in observed[2..].iter().zip(&reference[2..]).enumerate() {
-            let difference = (a.parse::<f64>().unwrap() - b.parse::<f64>().unwrap()).abs();
-            assert!(
-                difference < 0.002,
-                "tick={tick} stage={} column={} expected={b} observed={a}",
-                sample.stage,
-                column + 2
-            );
-        }
-    }
 }
 
 fn contact_ticks(

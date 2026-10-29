@@ -39,6 +39,34 @@ thread_local! {
     static TRACE: RefCell<Option<Vec<Sample>>> = const {RefCell::new(None)};
     static DRIVE: RefCell<Option<Vec<DriveEvent>>> = const {RefCell::new(None)};
     static ALIGNMENT: RefCell<Option<Vec<AlignmentSample>>> = const {RefCell::new(None)};
+    static SLOPES: RefCell<Option<Vec<SlopeSample>>> = const {RefCell::new(None)};
+}
+
+#[derive(Clone, Copy, Debug)]
+pub(crate) struct SlopeSample {
+    pub tracker: usize,
+    pub wheel: usize,
+    pub axis: usize,
+    pub slope: i32,
+    pub depth: f32,
+    pub divisor: f32,
+    pub incoming: f32,
+    pub outgoing: f32,
+}
+pub(crate) fn record_slope(sample: SlopeSample) {
+    SLOPES.with_borrow_mut(|trace| {
+        if let Some(trace) = trace {
+            trace.push(sample);
+        }
+    });
+}
+pub(crate) fn capture_slopes(run: impl FnOnce()) -> Vec<SlopeSample> {
+    SLOPES.with_borrow_mut(|trace| {
+        assert!(trace.is_none());
+        *trace = Some(Vec::new());
+    });
+    run();
+    SLOPES.with_borrow_mut(Option::take).unwrap()
 }
 
 /// Decisions which cannot be inferred from the preceding contact latch alone.
@@ -146,4 +174,30 @@ pub(crate) fn supported_wheel_count(
     chassis::supporting_wheels(points, Some(previous), trackers)
         .filter(|supported| *supported)
         .count()
+}
+
+/// Compare an ordinary source-path trace with the frozen seven-phase Java fixture.
+pub(crate) fn assert_java_phases(source: &str, actual: &[Sample]) {
+    assert_eq!(source.lines().next().unwrap(), HEADER);
+    let expected: Vec<_> = source.lines().skip(1).collect();
+    assert_eq!(actual.len(), expected.len());
+    // The pinned Java fixture has seven stages per tick. Live experimental
+    // reports instead group completed ticks by their final-state marker.
+    for (index, (sample, line)) in actual.iter().zip(expected).enumerate() {
+        let tick = index / 7 + 1;
+        let row = sample.row(tick);
+        let observed: Vec<_> = row.split(',').collect();
+        let reference: Vec<_> = line.split(',').collect();
+        assert_eq!(observed.len(), reference.len());
+        assert_eq!(&observed[..2], &reference[..2]);
+        for (column, (a, b)) in observed[2..].iter().zip(&reference[2..]).enumerate() {
+            let difference = (a.parse::<f64>().unwrap() - b.parse::<f64>().unwrap()).abs();
+            assert!(
+                difference < 0.002,
+                "tick={tick} stage={} column={} expected={b} observed={a}",
+                sample.stage,
+                column + 2
+            );
+        }
+    }
 }

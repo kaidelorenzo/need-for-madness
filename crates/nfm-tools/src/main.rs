@@ -179,6 +179,7 @@ fn verify_cases(temp: &Path, root: &Path, write: bool) -> Result<()> {
         ("Runner", Some("kick:12"), "rough_small_kick12"),
         ("LandingSweepRunner", None, "landing_contact_sweep"),
         ("LandingStepRunner", Some(model_path), "landing_steps"),
+        ("RampStepRunner", Some(model_path), "ramp_steps"),
         ("LandingPhaseRunner", None, "landing_contact_phase"),
         (
             "LandingMatrixRunner",
@@ -327,6 +328,10 @@ fn write_runners(temp: &Path) -> Result<()> {
         (
             "LandingStepRunner",
             include_str!("../oracle/LandingStepRunner.java"),
+        ),
+        (
+            "RampStepRunner",
+            include_str!("../oracle/RampStepRunner.java"),
         ),
     ];
     for (name, text) in templates {

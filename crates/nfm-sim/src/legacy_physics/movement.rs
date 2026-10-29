@@ -919,6 +919,10 @@ impl Mad {
         #[cfg(test)]
         super::contact_trace::record("collision", self, body, grat, Some([x, y, z]));
         let mut ground_count = 0;
+        // Snap-to-flat needs the final support patch, not a count from before
+        // later ramp projections. Entries are discarded when a slope moves a
+        // previously horizontal contact. Heights identify a shared flat plane.
+        let mut horizontal_planes = [None; 4];
         let mut floor_impacts = [false; 4];
         for k in 0..4 {
             let ground = 250.0;
@@ -943,6 +947,7 @@ impl Mad {
                     );
                 }
                 y[k] = ground;
+                horizontal_planes[k] = Some(250);
                 let n45 = ((sin(self.pxy).abs() + sin(self.pzy).abs()) / 3.0).min(0.4);
                 let n46 = (n45 + cd.bounce).max(1.1);
                 self.regy(k, (self.scy[k] * n46).abs(), body, cd, rng);
@@ -996,6 +1001,7 @@ impl Mad {
                             );
                         }
                         y[k] = t.y as f32;
+                        horizontal_planes[k] = Some(t.y);
                         let n59 = ((sin(self.pxy).abs() + sin(self.pzy).abs()) / 3.0).min(0.4);
                         let n60 = (n59 + cd.bounce).max(1.1);
                         self.regy(k, (self.scy[k] * n60).abs(), body, cd, rng);
@@ -1042,12 +1048,26 @@ impl Mad {
                             + ((y[k] - t.y as f32) * cos(angle) - (z[k] - t.z as f32) * sin(angle));
                         let mut n93 = t.z as f32
                             + ((y[k] - t.y as f32) * sin(angle) + (z[k] - t.z as f32) * cos(angle));
+                        #[cfg(test)]
+                        let observed = (n93 - t.z as f32, self.scy[k]);
                         if n93 > t.z as f32 && n93 < (t.z + 200) as f32 {
+                            horizontal_planes[k] = None;
                             // This feedback already follows the displacement integrated this tick.
                             // Dividing by dt turns one ramp traversal into repeated full-size kicks.
                             self.scy[k] -= (n93 - t.z as f32) / divisor;
                             n93 = t.z as f32;
                         }
+                        #[cfg(test)]
+                        super::contact_trace::record_slope(super::contact_trace::SlopeSample {
+                            tracker: tracker_index,
+                            wheel: k,
+                            axis: 2,
+                            slope: t.zy,
+                            depth: observed.0,
+                            divisor,
+                            incoming: observed.1,
+                            outgoing: self.scy[k],
+                        });
                         if n93 > (t.z - 30) as f32 {
                             if t.skid == 2 {
                                 n54 += 1;
@@ -1080,11 +1100,25 @@ impl Mad {
                             + ((y[k] - t.y as f32) * cos(angle) - (x[k] - t.x as f32) * sin(angle));
                         let mut n98 = t.x as f32
                             + ((y[k] - t.y as f32) * sin(angle) + (x[k] - t.x as f32) * cos(angle));
+                        #[cfg(test)]
+                        let observed = (n98 - t.x as f32, self.scy[k]);
                         if n98 > t.x as f32 && n98 < (t.x + 200) as f32 {
+                            horizontal_planes[k] = None;
                             // Same displacement feedback as the longitudinal slope branch.
                             self.scy[k] -= (n98 - t.x as f32) / divisor;
                             n98 = t.x as f32;
                         }
+                        #[cfg(test)]
+                        super::contact_trace::record_slope(super::contact_trace::SlopeSample {
+                            tracker: tracker_index,
+                            wheel: k,
+                            axis: 0,
+                            slope: t.xy,
+                            depth: observed.0,
+                            divisor,
+                            incoming: observed.1,
+                            outgoing: self.scy[k],
+                        });
                         if n98 > (t.x - 30) as f32 {
                             if t.skid == 2 {
                                 n54 += 1;
@@ -1200,7 +1234,14 @@ impl Mad {
         if !step.experimental() {
             super::contact_trace::record("aligned", self, body, grat, Some([x, y, z]));
         }
-        if ground_count == 4 {
+        let shared_flat_patch = horizontal_planes[0].is_some()
+            && horizontal_planes
+                .iter()
+                .all(|plane| *plane == horizontal_planes[0]);
+        // Mad.drive L1369-L1425 assumes its earlier floor count still describes
+        // the final contacts. Keep that source path; experimental motion must
+        // not erase a ramp-generated turn using stale flat-ground contacts.
+        if ground_count == 4 && (!step.experimental() || shared_flat_patch) {
             let mut n114 = 0;
             for (physical, visual) in [(&mut self.pzy, &mut body.zy), (&mut self.pxy, &mut body.xy)]
             {
