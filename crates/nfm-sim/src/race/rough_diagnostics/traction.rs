@@ -4,27 +4,27 @@ use crate::legacy_physics::contact_trace::{self, DriveEvent};
 use std::{fmt::Write as _, io::Write};
 
 #[derive(Clone, Copy, Debug)]
-enum Clock {
+pub(super) enum Clock {
     Source,
     Baseline21,
     Experimental(u32),
 }
 impl Clock {
-    fn hz(self) -> f64 {
+    pub(super) fn hz(self) -> f64 {
         match self {
             Self::Source => f64::from(LEGACY_UPDATES_PER_SECOND),
             Self::Baseline21 => 21.0,
             Self::Experimental(hz) => f64::from(hz),
         }
     }
-    fn step(self) -> Step {
+    pub(super) fn step(self) -> Step {
         match self {
             Self::Source => Step::SOURCE,
             Self::Baseline21 => Step::at(21),
             Self::Experimental(hz) => Step::at(hz).with_experimental_scaling(true),
         }
     }
-    fn name(self) -> String {
+    pub(super) fn name(self) -> String {
         match self {
             Self::Source => "source".into(),
             Self::Baseline21 => "baseline21".into(),

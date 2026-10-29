@@ -59,6 +59,9 @@ remains about 198.86. Body-lift RMS changes from 17.78 to 26.02 cm at 120 Hz,
 versus about 29.40 cm at scheduled 21 Hz. These observations do not establish
 correct handling or justify strength tuning. A physical-speed gap remains;
 playtesting should judge whether the spacing and damping feel appropriate.
+The [subsequent traction trace](scheduled-rough-traction.md) finds less supported
+acceleration rather than direct forward momentum loss, and isolates small hops
+that the coarse source clock does not resolve.
 
 The full simulation suite still has the same 14 existing failures (212 pass,
 48 ignored). This option does not resolve the outstanding physics investigations.

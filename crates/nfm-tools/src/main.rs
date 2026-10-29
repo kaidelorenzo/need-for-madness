@@ -175,6 +175,8 @@ fn verify_cases(temp: &Path, root: &Path, write: bool) -> Result<()> {
         ("Runner", Some("wall"), "wall"),
         ("Runner", Some("air"), "air"),
         ("Runner", Some("rear"), "rear_landing"),
+        ("Runner", Some("kick:6"), "rough_small_kick6"),
+        ("Runner", Some("kick:12"), "rough_small_kick12"),
         ("LandingSweepRunner", None, "landing_contact_sweep"),
         ("LandingStepRunner", Some(model_path), "landing_steps"),
         ("LandingPhaseRunner", None, "landing_contact_phase"),

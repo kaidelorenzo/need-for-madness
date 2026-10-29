@@ -42,6 +42,8 @@ fn four_wheel_movement_matches_java_reference() {
         ("wall", include_str!("fixtures/wall.csv")),
         ("air", include_str!("fixtures/air.csv")),
         ("rear", include_str!("fixtures/rear_landing.csv")),
+        ("kick:6", include_str!("fixtures/rough_small_kick6.csv")),
+        ("kick:12", include_str!("fixtures/rough_small_kick12.csv")),
         ("rough:3:0", include_str!("fixtures/rough3_tornado.csv")),
         ("rough:4:0", include_str!("fixtures/rough4_tornado.csv")),
         ("rough:3:8", include_str!("fixtures/rough3_slot8.csv")),
@@ -155,6 +157,14 @@ fn four_wheel_movement_matches_java_reference() {
             dynamics.pzy = angles[1];
             dynamics.scy = [80.0; 4];
         }
+        if let Some(kick) = scenario.strip_prefix("kick:") {
+            body.x = 0.0;
+            dynamics.speed = 200.0;
+            dynamics.mtouch = true;
+            dynamics.wtouch = true;
+            dynamics.scz = [200.0; 4];
+            dynamics.scy = [-kick.parse::<f32>().unwrap(); 4];
+        }
         for (frame, line) in csv.lines().enumerate() {
             let f: Vec<_> = line.split(',').collect();
             let num = |i: usize| f[i].parse::<i32>().unwrap();
@@ -196,7 +206,8 @@ fn four_wheel_movement_matches_java_reference() {
             );
             let records_wheels = scenario.starts_with("rough:")
                 || scenario.starts_with("landing:")
-                || scenario.starts_with("drop:");
+                || scenario.starts_with("drop:")
+                || scenario.starts_with("kick:");
             assert_eq!(
                 f.len(),
                 if records_wheels { 26 } else { 14 },
