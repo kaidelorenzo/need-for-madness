@@ -97,7 +97,7 @@ Future phase changes need a complete interaction test, not just one endpoint.
 | Contact reaches and envelopes | Geometric lengths and predicates, not rates. | Preserve source reach; moving-away and raised-plane checks exist; wall/edge failures remain. |
 | Ramp penetration feedback | Source `depth/divisor` ordinarily; experimental `r^h` motion damping with contacting-time gravity and the source geometric overlap correction. | Fixed-pose retention, entry, both axes, source controls and full-ramp traces pass; contact direction/reconstruction remain unqualified. |
 | Free passive rotation | Authored nonlinear rate law, integrated over elapsed time. | Dedicated rate tests; not a rigid-body momentum model. |
-| Contact rotation | Geometric projection contribution with the existing experimental square-root clock correction. | Unqualified for existing overlap; do not call this a proven continuous angular law. |
+| Contact rotation | A continuing full projected patch fits its plane normal; partial/impact contacts retain the existing compression response and square-root clock. | Full-patch geometry and replay are qualified; partial-contact rotation remains unqualified as a continuous angular law. |
 | Body reconstruction | Coordinate inverse of rotated wheel anchors. | Coordinate checks exist; projection/clearance failures remain. |
 | Flat-ground angle snap | Original thresholds, with final shared horizontal-plane provenance required in the experimental path. | Authored ramp entry and rotated entry/replay checks; ordinary source fixture unchanged. |
 | Visual bank, rocking and following | Presentation offsets/noise/easing. | Current storage/feedback boundaries are not completely separated. |
@@ -114,9 +114,12 @@ switch arithmetic conventions.
    A size-relative weak fallback now tends to zero at rest, removing the passive
    one-degree discontinuity and restoring settling and rough recovery. The
    geometric compression law, its square-root clock and equal-velocity guard
-   still need qualification, particularly at existing overlap and ramp entry.
+   still need qualification, particularly at existing overlap and partial ramp contact.
    [Mixed ramp/floor snapping](ramp-contact-ownership.md) now rejects a stale
    floor count after a ramp projection, preserving the generated entry turn.
+   [Full-patch support fitting](support-plane-fit.md) now aligns the rigid anchor
+   plane with its fully projected support patch; partial/impact rotation stays
+   on the existing model. This avoids recreating overlap during reconstruction.
    The [takeoff trace](ramp-takeoff-trace.md) isolates a stretched-pair angular
    blind spot and a contact-feedback velocity gap; speed resets do not explain
    the main vertical difference in the equal-time climbing window.
@@ -165,7 +168,7 @@ no other phase removes unexplained forward velocity. This replaces an accidental
 property of a few earlier trajectories, without increasing an acceptance budget.
 
 See [physics-testing.md](physics-testing.md) for commands. Matching clients and
-servers are required: content fingerprint v60 / protocol 107.
+servers are required: content fingerprint v61 / protocol 108.
 
 ### Verification snapshot
 
@@ -176,7 +179,7 @@ servers are required: content fingerprint v60 / protocol 107.
   Java-reference integration tests and seven replay/rollback tests pass.
 - Manifest, protocol, rough-motion and five wheel-presentation tests pass; strict
   Clippy passes across the affected crates.
-- Full simulation units: 242 pass, 13 existing failures, 57 ignored. Near-rest
+- Full simulation units: 245 pass, 13 existing failures, 57 ignored. Near-rest
   drift, front-first settling, nearby-side recovery and inverted rough-recovery
   regressions now pass. No new failure names were introduced.
   The landing sweep retains its six pre-existing failures. Six active
@@ -184,8 +187,8 @@ servers are required: content fingerprint v60 / protocol 107.
   additionally fails at 120 Hz.
 - The 20,208-row descriptive matrix has identical Java and ordinary-path rows
   before/after. Its 9,024 experimental cases have no motion alarms or nonfinite
-  states. After the slope damping change, 1,821 experimental rows change;
-  7,514 cases exceed 0.1 cm penetration (previously 7,507). These counts remain
+  states. After full-patch support fitting, 1,630 experimental rows change;
+  7,428 cases exceed 0.1 cm penetration (previously 7,514). These counts remain
   a qualification issue, not a reason to fit response strength.
 
 Earlier rough-road reports still identify substantial rate-dependent speed

@@ -923,6 +923,7 @@ impl Mad {
         // later ramp projections. Entries are discarded when a slope moves a
         // previously horizontal contact. Heights identify a shared flat plane.
         let mut horizontal_planes = [None; 4];
+        let mut sloped_planes = [None; 4];
         let mut floor_impacts = [false; 4];
         for k in 0..4 {
             let ground = 250.0;
@@ -1002,6 +1003,7 @@ impl Mad {
                         }
                         y[k] = t.y as f32;
                         horizontal_planes[k] = Some(t.y);
+                        sloped_planes[k] = None;
                         let n59 = ((sin(self.pxy).abs() + sin(self.pzy).abs()) / 3.0).min(0.4);
                         let n60 = (n59 + cd.bounce).max(1.1);
                         self.regy(k, (self.scy[k] * n60).abs(), body, cd, rng);
@@ -1052,6 +1054,7 @@ impl Mad {
                         let observed = (n93 - t.z as f32, self.scy[k]);
                         if n93 > t.z as f32 && n93 < (t.z + 200) as f32 {
                             horizontal_planes[k] = None;
+                            sloped_planes[k] = Some((tracker_index, 2));
                             let start_depth = (free_start_y[k] - t.y as f32) * sin(angle)
                                 + (free_start_points[2][k] - t.z as f32) * cos(angle);
                             self.scy[k] -= step.slope_feedback(
@@ -1110,6 +1113,7 @@ impl Mad {
                         let observed = (n98 - t.x as f32, self.scy[k]);
                         if n98 > t.x as f32 && n98 < (t.x + 200) as f32 {
                             horizontal_planes[k] = None;
+                            sloped_planes[k] = Some((tracker_index, 0));
                             let start_depth = (free_start_y[k] - t.y as f32) * sin(angle)
                                 + (free_start_points[0][k] - t.x as f32) * cos(angle);
                             self.scy[k] -= step.slope_feedback(
@@ -1210,6 +1214,38 @@ impl Mad {
             super::contact_trace::record("response", self, body, grat, Some([x, y, z]));
         }
 
+        let shared_flat_patch = horizontal_planes[0].is_some()
+            && horizontal_planes
+                .iter()
+                .all(|plane| *plane == horizontal_planes[0]);
+        let shared_slope_patch = sloped_planes[0].is_some()
+            && sloped_planes.iter().all(|plane| *plane == sloped_planes[0]);
+        // A positional fit needs a continuing, fully constrained patch. Partial
+        // contact, separating rebounds, mixed planes and walls retain the
+        // authored impact/compression response instead of snapping to a plane.
+        let support_normal = if continuing_support && full_support && !wall_hit {
+            if shared_flat_patch {
+                Some([0.0, 1.0, 0.0])
+            } else if shared_slope_patch {
+                let (index, axis) = sloped_planes[0].unwrap();
+                let angle = if axis == 2 {
+                    trackers[index].zy
+                } else {
+                    trackers[index].xy
+                } as f32;
+                (cos(angle) > 0.0).then(|| {
+                    if axis == 2 {
+                        [0.0, cos(angle), -sin(angle)]
+                    } else {
+                        [-sin(angle), cos(angle), 0.0]
+                    }
+                })
+            } else {
+                None
+            }
+        } else {
+            None
+        };
         let (pitch, roll) = if step.experimental() {
             chassis::experimental_alignment(
                 body.geometry,
@@ -1228,6 +1264,7 @@ impl Mad {
                         if n3 == 0 { 1.0 } else { -1.0 },
                     ],
                     free_velocity: free_alignment_velocity,
+                    support_normal,
                 },
             )
         } else {
@@ -1247,10 +1284,6 @@ impl Mad {
         if !step.experimental() {
             super::contact_trace::record("aligned", self, body, grat, Some([x, y, z]));
         }
-        let shared_flat_patch = horizontal_planes[0].is_some()
-            && horizontal_planes
-                .iter()
-                .all(|plane| *plane == horizontal_planes[0]);
         // Mad.drive L1369-L1425 assumes its earlier floor count still describes
         // the final contacts. Keep that source path; experimental motion must
         // not erase a ramp-generated turn using stale flat-ground contacts.

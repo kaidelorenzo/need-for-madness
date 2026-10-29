@@ -97,7 +97,7 @@ pub(crate) fn capture_drive(run: impl FnOnce()) -> Vec<DriveEvent> {
     DRIVE.with_borrow_mut(Option::take).unwrap()
 }
 
-/// One nonzero wheel-pair candidate, expressed in physical axis directions.
+/// A wheel-pair or full-patch orientation observation in physical axis directions.
 #[derive(Clone, Copy, Debug)]
 pub(crate) struct AlignmentSample {
     pub axis: usize,
@@ -105,6 +105,7 @@ pub(crate) struct AlignmentSample {
     pub free: f64,
     pub contact: f64,
     pub applied: f64,
+    pub support_fit: bool,
 }
 
 pub(crate) fn record_alignment(sample: AlignmentSample) {

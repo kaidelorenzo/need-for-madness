@@ -420,12 +420,6 @@ fn report_impact_phase_refinement() {
     }
 }
 
-mod matrix_metrics {
-    // Shared test-only observations also used by nfm-content's runtime matrix.
-    use crate as nfm_sim;
-    include!("../../../tests/support/landing.rs");
-}
-
 #[test]
 fn source_controlled_landing_matrix_matches_java() {
     use matrix_metrics::{Case, Metrics, Sample};

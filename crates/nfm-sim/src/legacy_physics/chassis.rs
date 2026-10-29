@@ -187,6 +187,8 @@ pub(super) struct AlignmentFrame {
     pub signs: [f32; 2],
     /// Vertical wheel rates used for free integration, before contact/grip.
     pub free_velocity: [f32; 4],
+    /// A continuing full patch projected onto one support plane, without walls.
+    pub support_normal: Option<[f32; 3]>,
 }
 
 // Velocities retain authored-update units. Evaluate the same response curve
@@ -258,10 +260,10 @@ pub(super) fn free_alignment(
     )
 }
 
-/// Integrate the authored free-motion response as an angular rate. Apply the
-/// contact compression with the experimental square-root clock correction.
-/// Pair signs, weak response and strongest-pair selection retain the source
-/// structure. See docs/authored-angular-rate.md for the law and qualification.
+/// Fit an eligible full support patch; otherwise retain the authored free
+/// angular rate and impact/compression response with its square-root clock.
+/// The impact branch preserves source pair signs, weak response and selection.
+/// See docs/support-plane-fit.md and docs/authored-angular-rate.md.
 #[allow(
     clippy::float_cmp,
     reason = "Source velocity guard and exact identity when projection changes no edge"
@@ -274,6 +276,10 @@ pub(super) fn experimental_alignment(
     elapsed: f32,
     frame: AlignmentFrame,
 ) -> (f32, f32) {
+    if let Some(normal) = frame.support_normal {
+        let (pitch, roll) = supported_alignment(frame.orientation, normal);
+        return (pitch * frame.signs[0], roll * frame.signs[1]);
+    }
     let ratio_squared = |points: [[f32; 4]; 3], i: usize, j: usize, rest: f64| {
         points
             .into_iter()
@@ -342,6 +348,7 @@ pub(super) fn experimental_alignment(
             free: (h * free_rate).to_degrees() * f64::from(sign * frame.signs[axis]),
             contact: contact_change.to_degrees() * f64::from(sign * frame.signs[axis]),
             applied: f64::from(magnitude * sign * frame.signs[axis]),
+            support_fit: false,
         });
         magnitude * sign
     };
@@ -356,6 +363,62 @@ pub(super) fn experimental_alignment(
             candidate(2, 3, geometry.keyx, 1),
         ),
     )
+}
+
+/// A continuing full patch on one plane constrains the body's normal. Preserve
+/// heading and choose the plane orientation/Euler representation nearest the
+/// current car, so roof support does not turn into an automatic upright reset.
+/// This is positional fitting, not angular momentum or a timestep-dependent gain.
+fn supported_alignment(orientation: Orientation, normal: [f32; 3]) -> (f32, f32) {
+    let (sh, ch) = (
+        f64::from(sin(orientation.heading)),
+        f64::from(cos(orientation.heading)),
+    );
+    let (sr, cr) = (
+        f64::from(sin(orientation.roll)),
+        f64::from(cos(orientation.roll)),
+    );
+    let (sp, cp) = (
+        f64::from(sin(orientation.pitch)),
+        f64::from(cos(orientation.pitch)),
+    );
+    let [nx, ny, nz] = normal.map(f64::from);
+    let local = [nx * ch + nz * sh, ny, -nx * sh + nz * ch];
+    let current = [-sr, cr * cp, cr * sp];
+    let polarity = if local
+        .into_iter()
+        .zip(current)
+        .map(|(a, b)| a * b)
+        .sum::<f64>()
+        < 0.0
+    {
+        -1.0
+    } else {
+        1.0
+    };
+    let [x, y, z] = local.map(|v| v * polarity);
+    let branch = if cr < 0.0 { -1.0 } else { 1.0 };
+    let roll = libm::atan2(-x, branch * libm::hypot(y, z)).to_degrees();
+    let pitch = libm::atan2(branch * z, branch * y).to_degrees();
+    let delta = |target: f64, current: f32| {
+        ((target - f64::from(current) + 180.0).rem_euclid(360.0) - 180.0) as f32
+    };
+    let result = (
+        delta(pitch, orientation.pitch),
+        delta(roll, orientation.roll),
+    );
+    #[cfg(test)]
+    for (axis, pair, angle) in [(0, [0, 2], result.0), (1, [0, 1], result.1)] {
+        super::contact_trace::record_alignment(super::contact_trace::AlignmentSample {
+            axis,
+            pair,
+            free: 0.0,
+            contact: f64::from(angle),
+            applied: f64::from(angle),
+            support_fit: true,
+        });
+    }
+    result
 }
 
 /// Continuous form of Java's compression angle, before integer narrowing.
@@ -871,6 +934,7 @@ mod tests {
             },
             signs: [1.0, 1.0],
             free_velocity: [0.0; 4],
+            support_normal: None,
         };
         let reference = experimental_alignment(
             geometry,
@@ -925,6 +989,7 @@ mod tests {
                     orientation,
                     signs: [1.0, 1.0],
                     free_velocity: [0.0; 4],
+                    support_normal: None,
                 },
             );
             assert!(
@@ -970,6 +1035,62 @@ mod tests {
                             }
                         }
                     }
+                }
+            }
+        }
+    }
+    #[test]
+    fn full_support_normal_fit_preserves_heading_and_the_existing_upside() {
+        for heading in [0.0, 37.5, 90.0, 180.0, 271.25] {
+            for (roll, pitch) in [
+                (0.0, 22.0),
+                (180.0, 0.0),
+                (0.0, 180.0),
+                (-175.0, 165.0),
+                (35.0, 80.0),
+                (-80.0, -60.0),
+            ] {
+                let frame = Orientation {
+                    heading,
+                    roll,
+                    pitch,
+                };
+                for normal in [
+                    [0.0, 1.0, 0.0],
+                    [0.0, cos(30.0), sin(30.0)],
+                    [-sin(15.0), cos(15.0), 0.0],
+                ] {
+                    let (dp, dr) = supported_alignment(frame, normal);
+                    let axis = |r: f32, p: f32| {
+                        let (sr, cr) = (
+                            f64::from(r).to_radians().sin(),
+                            f64::from(r).to_radians().cos(),
+                        );
+                        let (sp, cp) = (
+                            f64::from(p).to_radians().sin(),
+                            f64::from(p).to_radians().cos(),
+                        );
+                        let (sh, ch) = (
+                            f64::from(heading).to_radians().sin(),
+                            f64::from(heading).to_radians().cos(),
+                        );
+                        [-sr * ch - cr * sp * sh, cr * cp, -sr * sh + cr * sp * ch]
+                    };
+                    let before = axis(roll, pitch);
+                    let after = axis(roll + dr, pitch + dp);
+                    let dot = |a: [f64; 3], b: [f64; 3]| {
+                        a.into_iter().zip(b).map(|(a, b)| a * b).sum::<f64>()
+                    };
+                    let normal = normal.map(f64::from);
+                    let alignment = dot(after, normal) / libm::sqrt(dot(normal, normal));
+                    assert!(
+                        (alignment.abs() - 1.0).abs() < 0.00001,
+                        "{heading} {roll} {pitch}: plane normal not fitted"
+                    );
+                    assert!(
+                        dot(before, after) >= -0.00001,
+                        "{heading} {roll} {pitch}: support flipped the car's upside"
+                    );
                 }
             }
         }

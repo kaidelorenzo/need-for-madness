@@ -1,5 +1,8 @@
 # Ramp takeoff: velocity and support history
 
+The [full-patch fit](support-plane-fit.md) subsequently corrects rigid pose on an
+eligible fully projected support plane while retaining the impact response.
+
 The later [damping candidate](ramp-damping-candidate.md) implements the motion
 retention extension and records its qualification and remaining limits.
 

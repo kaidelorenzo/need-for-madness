@@ -180,3 +180,9 @@ mod side_support;
 mod transition;
 
 mod ramp_entry;
+
+mod matrix_metrics {
+    // Shared independent geometry for landing and supported-ramp regressions.
+    use crate as nfm_sim;
+    include!("../../tests/support/landing.rs");
+}

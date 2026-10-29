@@ -1,5 +1,8 @@
 # Experimental ramp motion damping
 
+The later [support-plane fit](support-plane-fit.md) addresses one reconstruction
+case without changing this damping law.
+
 Model v60 / protocol 107 extends the slope's motion damping using elapsed time.
 It is active under the existing `[race] experimental_scaling = true` option;
 ordinary/source execution keeps the original `depth / divisor` feedback.
