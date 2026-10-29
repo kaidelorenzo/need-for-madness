@@ -91,7 +91,7 @@ pub(super) fn wheel_points(
 /// Outside those bands, its free motion must describe the rigid car instead.
 /// These are the same floor/plane reaches and tracker envelopes as Mad.drive.
 pub(super) fn near_support(points: [[f32; 4]; 3], trackers: &[super::Tracker]) -> bool {
-    support_band(points, None, trackers)
+    supporting_wheels(points, None, trackers).any(|supported| supported)
 }
 
 /// Grip needs current, non-separating support. Geometric overlap repair can
@@ -101,19 +101,20 @@ pub(super) fn supported(
     previous: [[f32; 4]; 3],
     trackers: &[super::Tracker],
 ) -> bool {
-    support_band(points, Some(previous), trackers)
+    supporting_wheels(points, Some(previous), trackers).any(|supported| supported)
 }
 
-fn support_band(
+/// The same geometric support query for each wheel, with optional separating-motion rejection.
+pub(super) fn supporting_wheels(
     points: [[f32; 4]; 3],
     previous: Option<[[f32; 4]; 3]>,
     trackers: &[super::Tracker],
-) -> bool {
+) -> impl Iterator<Item = bool> + '_ {
     let [x, y, z] = points;
     let reached = |depth: f32, before: Option<f32>, reach: f32| {
         depth > -reach && before.is_none_or(|before| depth >= before)
     };
-    (0..4).any(|k| {
+    (0..4).map(move |k| {
         reached(y[k] - 250.0, previous.map(|p| p[1][k] - 250.0), 5.0)
             || trackers.iter().any(|t| {
                 if t.xy.abs() == 90
@@ -540,6 +541,18 @@ pub(super) fn reconcile_floor_rebound(
 #[cfg(test)]
 mod tests {
     use super::*;
+
+    #[test]
+    fn per_wheel_support_distinguishes_landing_separation_and_clearance() {
+        let before = [[0.0; 4], [250.0, 249.0, 230.0, 250.0], [0.0; 4]];
+        let after = [[0.0; 4], [250.0, 250.0, 231.0, 249.0], [0.0; 4]];
+        let support: Vec<_> = supporting_wheels(after, Some(before), &[]).collect();
+        assert_eq!(support, [true, true, false, false]);
+        assert!(supported(after, before, &[]));
+        let rising = [[0.0; 4], [249.0; 4], [0.0; 4]];
+        assert!(near_support(rising, &[]));
+        assert!(!supported(rising, [[0.0; 4], [250.0; 4], [0.0; 4]], &[]));
+    }
 
     #[test]
     fn body_following_has_the_same_elapsed_response_when_subdivided() {

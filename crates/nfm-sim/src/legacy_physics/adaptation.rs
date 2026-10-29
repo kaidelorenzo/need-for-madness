@@ -146,6 +146,21 @@ impl<'a> MotionStep<'a> {
         self.state.drive_reconciliation = None;
     }
 
+    /// Fractional flow of Java's kick-then-drift gravity update. The native map
+    /// is v' = v + g, y' = y + v + g. Its constant-acceleration interpolation
+    /// is y(h) = y + v*h + g*h*(h+1)/2. Ordinary semi-implicit substeps omit
+    /// g*h*(1-h)/2, resolving extra small hops that the source map suppresses.
+    /// This shifts positions only; stored wheel rates retain their source units.
+    /// [Source gravity kick](https://github.com/catb0t/need-for-madness-source/blob/f0874f99c6630085da1d57a51874f68a712a8908/Mad.java#L648).
+    pub fn gravity_position_offset(&self, acceleration: f32) -> f32 {
+        if self.experimental() {
+            let h = self.scale();
+            acceleration * 0.5 * h * (1.0 - h)
+        } else {
+            0.0
+        }
+    }
+
     pub fn adjustment(&self, amount: f32) -> f32 {
         amount * self.timing.experimental_factor()
     }

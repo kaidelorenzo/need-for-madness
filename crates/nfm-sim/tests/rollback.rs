@@ -84,6 +84,7 @@ fn canonical_replay_fingerprint() {
     let definition =
         nfm_sim::definition::RaceDefinition::practice(nfm_sim::roster::PlayerCount::default())
             .with_experimental_scaling(false)
+            .with_scheduled_roughness(false)
             .with_tick_hz(120)
             .unwrap();
     let mut simulation = Simulation::from_definition(&definition);
@@ -93,8 +94,9 @@ fn canonical_replay_fingerprint() {
     assert_eq!(
         simulation.snapshot().digest(),
         // Canonical baseline 120 Hz practice replay using the frame-indexed controls
-        // above. Keep the cadence explicit when validating the full snapshot.
-        15_722_545_978_439_244_131,
+        // above, both experiments disabled. Includes the roughness-phase field
+        // added with scheduling, even though its baseline value remains zero.
+        3_382_297_275_295_504_433,
         "canonical replay changed"
     );
 }

@@ -48,13 +48,15 @@ fn experimental_free_fall_follows_velocity_independently_of_body_orientation() {
         for (pitch, roll) in [(30.0, 0.0), (-30.0, 0.0), (60.0, 45.0), (135.0, 180.0)] {
             let mut sim = free_fall(hz, true, pitch, roll);
             let dt = LEGACY_UPDATES_PER_SECOND / hz as f32;
-            let mut expected_y = -10_000.0_f64;
-            for _ in 0..hz / 2 {
+            for tick in 1..=hz / 2 {
                 sim.step([Input::NEUTRAL]);
                 let snapshot = sim.snapshot();
                 let car = &snapshot.cars[0];
                 assert!(!car.physics.wtouch && !car.physics.mtouch);
-                expected_y += f64::from(car.physics.scy[0]) * f64::from(dt);
+                // The source kick-then-drift map is interpolated over authored
+                // time. Orientation must not add translation to that curve.
+                let time = f64::from(tick) * f64::from(dt);
+                let expected_y = -10_000.0 + 7.0 * time * (time + 1.0) / 2.0;
                 assert!(
                     car.body.x.abs() < 0.05 && car.body.z.abs() < 0.05,
                     "{hz} Hz {pitch}/{roll}: no input/velocity but moved x={} z={}",

@@ -634,9 +634,11 @@ impl Mad {
                 self.scz[k] = (n16 - 200) as f32;
             }
         }
+        let gravity_offset = step.gravity_position_offset(7.0);
         for k in 0..4 {
-            // Semi-implicit Euler: gravity changes velocity; velocity advances position.
-            y[k] += self.scy[k] * dt;
+            // Fractional source gravity flow; at one authored update the extra
+            // displacement is zero and this is Java's kick-then-drift step.
+            y[k] += self.scy[k] * dt + gravity_offset;
             x[k] += mean(self.scx) * dt;
             z[k] += mean(self.scz) * dt;
         }
@@ -672,7 +674,9 @@ impl Mad {
             if !continuing_support && rotating {
                 [x, y, z] = rigid;
                 for k in 0..4 {
-                    self.scy[k] = (y[k] - free_start_y[k]) / dt;
+                    // Rigid fitting must not feed the gravity interpolation's
+                    // position offset back into the stored source wheel rates.
+                    self.scy[k] = (y[k] - free_start_y[k] - gravity_offset) / dt;
                 }
             }
         }

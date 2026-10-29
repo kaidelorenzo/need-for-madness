@@ -136,3 +136,14 @@ pub(crate) fn capture(run: impl FnOnce()) -> Vec<Sample> {
     run();
     TRACE.with_borrow_mut(Option::take).unwrap()
 }
+
+/// Observe per-wheel geometric eligibility without changing solver decisions.
+pub(crate) fn supported_wheel_count(
+    points: [[f32; 4]; 3],
+    previous: [[f32; 4]; 3],
+    trackers: &[super::Tracker],
+) -> usize {
+    chassis::supporting_wheels(points, Some(previous), trackers)
+        .filter(|supported| *supported)
+        .count()
+}

@@ -1,6 +1,8 @@
 # Where scheduled rough-road acceleration diverges
 
-Investigation after `b1401fd`. No runtime physics changes are made here. The
+Investigation after `b1401fd`. No runtime physics changes were made in this
+investigation. A subsequent [authored gravity-flow experiment](authored-gravity-flow.md)
+addresses the integration-order difference described below. The
 scheduled disturbance clock remains enabled by default and grip remains a
 bounded velocity correction multiplied by elapsed time.
 

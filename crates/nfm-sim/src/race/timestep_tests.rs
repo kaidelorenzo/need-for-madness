@@ -345,7 +345,8 @@ fn a_supported_rough_update_preserves_the_ordered_source_burst() {
                 .unwrap()
                 .with_tick_hz(hz)
                 .unwrap()
-                .with_experimental_scaling(experimental);
+                .with_experimental_scaling(experimental)
+                .with_scheduled_roughness(false);
             let mut sim = Simulation::from_definition(&definition);
             let mut start = sim.snapshot();
             let c = &mut start.cars[0];

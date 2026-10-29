@@ -711,36 +711,38 @@ fn a_separating_supported_corner_does_not_amplify_its_penetration() {
             .fold(250.0, f64::max)
             - 250.0
     };
-    let mut checked = false;
-    for _ in 0..720 {
-        let before = simulation.snapshot();
-        let physics = &before.cars[0].physics;
-        if physics.wtouch
-            && physics.scy.iter().all(|v| *v < 0.0)
-            && physics.pxy.abs() < 10.0
-            && physics.pzy.abs() < 10.0
-            && depth(&before) > 0.1
-        {
-            simulation.step([Input::NEUTRAL]);
-            let after = simulation.snapshot();
-            assert!(
-                depth(&after) <= depth(&before) + 0.01,
-                "separating corner penetration grew from {} to {} cm",
-                depth(&before),
-                depth(&after)
-            );
-            simulation.restore(&before);
-            simulation.step([Input::NEUTRAL]);
-            assert_eq!(after, simulation.snapshot());
-            checked = true;
-        } else {
-            simulation.step([Input::NEUTRAL]);
-        }
-    }
+    // Freeze the observed partial-contact state instead of requiring a later
+    // integrator to revisit it along exactly the same three-second trajectory.
+    let mut before = simulation.snapshot();
+    let car = &mut before.cars[0];
+    car.body.x = -29.120_926;
+    car.body.y = 201.081_7;
+    car.body.z = 21.793_377;
+    car.body.xz = 0.0;
+    car.body.xy = -1.154_169_6;
+    car.body.zy = -4.401_601_3;
+    car.physics.pxy = -1.091_712;
+    car.physics.pzy = -4.401_601_3;
+    car.physics.scy = [-0.113_016_07, -0.126_485_4, -0.716_154_4, -2.972_56];
+    car.physics.mtouch = false;
+    car.physics.wtouch = true;
+    car.integration.ground_contact_time = 0.345_911_95;
     assert!(
-        checked,
-        "saved landing did not reach the separating partial-contact state"
+        depth(&before) > 0.1,
+        "saved separating patch must penetrate"
     );
+    simulation.restore(&before);
+    simulation.step([Input::NEUTRAL]);
+    let after = simulation.snapshot();
+    assert!(
+        depth(&after) <= depth(&before) + 0.01,
+        "separating corner penetration grew from {} to {} cm",
+        depth(&before),
+        depth(&after)
+    );
+    simulation.restore(&before);
+    simulation.step([Input::NEUTRAL]);
+    assert_eq!(after, simulation.snapshot());
 }
 
 fn post_impact_free_state() -> Snapshot {

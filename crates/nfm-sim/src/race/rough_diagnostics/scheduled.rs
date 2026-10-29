@@ -214,3 +214,47 @@ fn scheduled_rough_acceleration_is_accounted_for_by_supported_grip() {
         }
     }
 }
+
+#[test]
+#[ignore = "per-wheel support opportunities in the unchanged production trajectory"]
+fn report_partial_support_opportunities() {
+    println!(
+        "SUPPORT_OPPORTUNITY,hz,grip_fraction,mean_supported_wheel_fraction,unused_supported_wheel_fraction,unsupported_grip_fraction,full_contact_fraction"
+    );
+    for hz in [21, 120, 240] {
+        let mut enabled_ticks = 0;
+        let mut corners = 0;
+        let mut unused_corners = 0;
+        let mut unsupported_grip = 0;
+        let mut full_ticks = 0;
+        for seed in 0..8 {
+            let mut sim = simulation(seed, hz);
+            for _ in 0..hz * 5 {
+                let (phases, events) = observe(&mut sim);
+                let entry = phases.iter().find(|p| p.stage == "entry").unwrap();
+                let free = phases.iter().find(|p| p.stage == "free").unwrap();
+                let count =
+                    contact_trace::supported_wheel_count(free.points, entry.points, &[tracker(3)]);
+                let enabled = events
+                    .iter()
+                    .any(|e| matches!(e, DriveEvent::Grip { enabled: true }));
+                enabled_ticks += u32::from(enabled);
+                corners += u32::try_from(count).unwrap();
+                if !enabled {
+                    unused_corners += u32::try_from(count).unwrap();
+                }
+                unsupported_grip += u32::from(enabled && count == 0);
+                full_ticks += u32::from(count == 4);
+            }
+        }
+        let time = f64::from(hz * 40);
+        println!(
+            "SUPPORT_OPPORTUNITY,{hz},{:.9},{:.9},{:.9},{:.9},{:.9}",
+            f64::from(enabled_ticks) / time,
+            f64::from(corners) / (4.0 * time),
+            f64::from(unused_corners) / (4.0 * time),
+            f64::from(unsupported_grip) / time,
+            f64::from(full_ticks) / time
+        );
+    }
+}
