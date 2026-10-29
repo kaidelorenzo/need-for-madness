@@ -942,9 +942,10 @@ visible in the tests rather than being hidden by reduced restitution.
 matching budgets. Handling changes should start with a concrete playtesting problem.
 [Current Java / 21 Hz / 120 Hz measurements](docs/physics-playtesting-differences.md)
 list the short-window and rebound differences to watch while playtesting.
-The [rough-road correction](docs/rough-road-velocity-clock.md) separates assigned
-kick strength from the sampling frequency; high-rate rough-road traction remains
-an active difference. The [reacquisition trace](docs/rough-road-reacquisition.md)
+The rough-road path retains unscaled velocity targets and all four ordered
+source assignments. The [sampling experiment](docs/rough-road-velocity-clock.md)
+was removed because average event frequency does not preserve burst behavior;
+high-rate rough-road traction remains an active difference. The [reacquisition trace](docs/rough-road-reacquisition.md)
 reproduces a short-window acceleration loss. The [drive-speed handoff](docs/drive-speed-handoff.md)
 now preserves pending traction across fine ticks and improves physical speed on
 rough ground; remaining contact-sequence and bounce differences stay visible.

@@ -9,6 +9,24 @@ and a focused playtesting checklist, see
 [the comparison notes](physics-playtesting-differences.md). Short landing/ramp
 reports use whole production ticks and print their actual sample timestamps.
 
+## Adaptation criteria
+
+Technical adaptation is the goal; measurements guide the investigation rather
+than define an endpoint to fit. Justify a change from the purpose and units of
+the source operation, its ordering, and its interactions with surrounding state.
+A better height, speed or rotation measurement does not by itself establish that
+the model is correct. Likewise, a worse measurement does not by itself invalidate
+a coherent adjustment; investigate the coupled effects.
+
+Preserve ordered source operations until there is a justified reason to change
+them. In particular, matching an average number of random assignments does not
+preserve their grouping, overwrite behavior or interaction with grip.
+
+Future alternative terrain/physics behaviors should be explicitly opt-in under a
+separate flag from the baseline adaptation. Add such a flag only when there is a
+concrete alternative to compare; do not silently incorporate another sampling
+scheme into the baseline or retain an unused placeholder setting.
+
 ## What each check establishes
 
 | Check | Purpose | What a failure means |

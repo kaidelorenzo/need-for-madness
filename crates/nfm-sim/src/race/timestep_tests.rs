@@ -336,6 +336,42 @@ fn rough_road_still_perturbs_body_motion_at_high_tick_rates() {
 }
 
 #[test]
+fn a_supported_rough_update_preserves_the_ordered_source_burst() {
+    let track = super::rough_recovery_tests::road();
+    for hz in [21, 60, 120, 240] {
+        let mut states = Vec::new();
+        for experimental in [false, true] {
+            let definition = RaceDefinition::new(track.clone(), vec![CarDefinition::tornado()], 17)
+                .unwrap()
+                .with_tick_hz(hz)
+                .unwrap()
+                .with_experimental_scaling(experimental);
+            let mut sim = Simulation::from_definition(&definition);
+            let mut start = sim.snapshot();
+            let c = &mut start.cars[0];
+            c.body.x = 0.0;
+            c.body.z = 0.0;
+            c.physics.speed = 200.0;
+            c.physics.scz = [200.0; 4];
+            c.physics.mtouch = true;
+            c.physics.wtouch = true;
+            sim.restore(&start);
+            sim.step([Input::NEUTRAL]);
+            states.push(sim.snapshot());
+        }
+        assert!(states[0].cars[0].physics.scy.iter().any(|v| *v < 0.0));
+        assert_eq!(
+            states[1].cars[0].physics.scy, states[0].cars[0].physics.scy,
+            "{hz} Hz: the burst must keep the same ordered velocity assignments"
+        );
+        assert_eq!(
+            states[1].random, states[0].random,
+            "{hz} Hz: the adaptation must not skip assignments or add sampling draws"
+        );
+    }
+}
+
+#[test]
 #[ignore = "rough-road rate report; ride measurements are observations, not parity targets"]
 fn report_rough_road_rate_ensemble() {
     let car = CarDefinition::tornado();

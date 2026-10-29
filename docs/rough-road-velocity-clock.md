@@ -1,4 +1,33 @@
-# Rough-road velocity targets and sampling clock
+# Rough-road velocity targets and sampling clock (historical experiment)
+
+**Current status:** probabilistic sampling was removed after `da0f34a`.
+The supported wheel loop now performs all four ordered source assignments, with
+unscaled velocity targets and no extra sampling draw. Grip remains interleaved
+with those assignments exactly as in Java. Matching average event frequency was
+not sufficient justification for changing that grouping and overwrite behavior.
+No replacement sampling model or unused flag was added. Future deliberate
+alternatives must be separately opt-in; see [the adaptation criteria](physics-testing.md#adaptation-criteria).
+
+The observations below describe the earlier sampling experiment, not the current
+runtime. Current removal uses content fingerprint v50 / protocol 97.
+
+## Removal observations
+
+The existing drive-speed handoff is retained. In the five-second, eight-seed
+grade-3 report, physical horizontal speed changes from 177.25 to 92.59 at 120 Hz
+when thinning is removed; default21 changes from 195.80 to 198.86. Body-lift RMS
+changes from 13.54 to 17.78 cm at 120 Hz, versus 29.84 cm at default21.
+These substantial changes expose remaining frame dependence in the original
+rough response. They are not used to select another sampling probability or
+reintroduce thinning. This is a source-faithful baseline, not completed arbitrary-
+rate rough-road adaptation.
+
+`a_supported_rough_update_preserves_the_ordered_source_burst` runs the real
+`bumproad` model at 21/60/120/240 Hz and verifies equal resulting wheel rates and
+RNG state between baseline and adapted paths for a supported rough update.
+The body-motion and replay regressions remain enabled.
+
+## Historical implementation
 
 Physics revision following `a8737d2`, content fingerprint v48 / protocol 95.
 This addresses the report that the green rough road appears inactive at 120 Hz.

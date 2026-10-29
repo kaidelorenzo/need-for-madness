@@ -4,6 +4,10 @@ Implementation following `1caf2fa`, under the existing default experimental flag
 This addresses the [rough-road reacquisition investigation](rough-road-reacquisition.md).
 The ordinary source-derived path retains its original reset.
 
+The later [ordered-burst restoration](rough-road-velocity-clock.md#removal-observations)
+removes probabilistic rough sampling while retaining this handoff. The report
+numbers below describe the earlier sampling checkpoint.
+
 ## Source operation and adaptation
 
 [Mad.drive L854–L867](https://github.com/catb0t/need-for-madness-source/blob/f0874f99c6630085da1d57a51874f68a712a8908/Mad.java#L854)
