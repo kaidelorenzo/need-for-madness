@@ -815,6 +815,9 @@ mod wall_contact_tests;
 mod contact_scaling_tests;
 
 #[cfg(test)]
+mod contact_response_tests;
+
+#[cfg(test)]
 mod air_control_tests;
 
 #[cfg(test)]

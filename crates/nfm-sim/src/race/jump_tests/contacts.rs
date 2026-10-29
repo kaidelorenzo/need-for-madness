@@ -23,6 +23,27 @@ const POSES: [(&str, f32, f32); 15] = [
     ("inverted_pitch", 0.0, 180.0),
 ];
 
+#[test]
+#[ignore = "per-phase response investigation; writes a CSV under the temporary directory"]
+fn report_front_landing_response() {
+    use crate::legacy_physics::contact_trace;
+    use std::fmt::Write;
+    let definition = definition().with_tick_hz(120).unwrap();
+    let state = before_contact(&definition, 0.0, -20.0);
+    let mut sim = Simulation::from_definition(&definition);
+    sim.restore(&state);
+    let mut report = String::from(contact_trace::HEADER);
+    report.push('\n');
+    for tick in 0..480 {
+        for phase in contact_trace::capture(|| sim.step([Input::NEUTRAL])) {
+            writeln!(report, "{}", phase.row(tick)).unwrap();
+        }
+    }
+    let path = std::env::temp_dir().join("nfm-front-landing-response.csv");
+    std::fs::write(&path, report).unwrap();
+    println!("{}", path.display());
+}
+
 pub(super) fn definition() -> RaceDefinition {
     RaceDefinition::new(Track::default(), vec![CarDefinition::tornado()], 0).unwrap()
 }

@@ -109,7 +109,10 @@ switch arithmetic conventions.
    which is positional overlap repair before choosing another compression scaling.
    Java intentionally uses compression to generate rotation; do not simply discard
    all contact rotation as cosmetic. The existing overlap/side-contact failures
-   must remain visible.
+   must remain visible. The [contact-response boundary correction](contact-response-boundaries.md)
+   now preserves authored velocity when a geometric contact applies no velocity
+   response. Shared rebound remains unresolved: replacing its total-pose estimate
+   with dynamic angular rate alone prevented supported settling in a traced trial.
 2. **Physical versus visual pose in car collisions.** `collision::points` still
    reads smoothed `body.xy/body.zy`; bank also adjusts `body.y`. The reference path
    preserves Java, but modern collision geometry needs a clearly defined physical
@@ -153,7 +156,7 @@ no other phase removes unexplained forward velocity. This replaces an accidental
 property of a few earlier trajectories, without increasing an acceptance budget.
 
 See [physics-testing.md](physics-testing.md) for commands. Matching clients and
-servers are required: content fingerprint v54 / protocol 101.
+servers are required: content fingerprint v55 / protocol 102.
 
 ### Verification snapshot
 
@@ -163,13 +166,13 @@ servers are required: content fingerprint v54 / protocol 101.
   Java-reference integration tests and seven replay/rollback tests pass.
 - Manifest, protocol, rough-motion and five wheel-presentation tests pass; strict
   Clippy passes across the affected crates.
-- Full simulation units: 223 pass, 14 pre-existing failures remain, 52 ignored.
+- Full simulation units: 226 pass, 14 pre-existing failures remain, 54 ignored.
   The landing sweep retains its six pre-existing failures. The seven active
   landing-matrix checks pass, including the earlier neutral-slanted classifier.
 - The 20,208-row descriptive matrix has identical Java and ordinary-path rows
   before/after. Its 9,024 experimental cases have no motion alarms or nonfinite
-  states; penetration counts remain a qualification issue (7,617 cases above
-  0.1 cm, previously 7,643), not a reason to fit response strength.
+  states; penetration counts remain a qualification issue (7,619 cases above
+  0.1 cm, previously 7,617), not a reason to fit response strength.
 
 The scheduled grade-3 five-second report still shows a large rough-road speed
 gap: about 181 at 21 Hz, 149 at 120 Hz and 137 at 240 Hz. This change establishes

@@ -1,6 +1,9 @@
 # Rebound rotation fed back through collision prediction
 
 This follows the [continuing-support correction](continuing-contact-support.md).
+The later [contact-response boundary correction](contact-response-boundaries.md)
+extends velocity retention to geometric contacts that apply no velocity response.
+The measurements below describe the earlier checkpoint.
 It addresses a concrete playtest report: a tilted car appears to turn flat at
 touchdown and continues turning after bouncing clear of the surface.
 

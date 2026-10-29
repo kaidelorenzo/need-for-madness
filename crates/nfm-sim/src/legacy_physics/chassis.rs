@@ -495,6 +495,26 @@ pub(super) fn rot(a: &mut [f32; 4], b: &mut [f32; 4], x: f32, y: f32, angle: f32
     }
 }
 
+/// Preserve the authored state when the contact pass changed only geometry.
+/// A genuine velocity response retains the source-shaped point response. The
+/// authored channels and rigid predictor are not linear coordinates of one
+/// another, so adding their per-component difference is not an inverse mapping.
+#[allow(
+    clippy::float_cmp,
+    reason = "Exact identity distinguishes no velocity response without suppressing small impulses"
+)]
+pub(super) fn resolved_vertical_velocity(
+    integrated: [f32; 4],
+    incoming: [f32; 4],
+    outgoing: [f32; 4],
+) -> [f32; 4] {
+    if outgoing == incoming {
+        integrated
+    } else {
+        outgoing
+    }
+}
+
 /// Motion selected for this contact response, in authored-update units.
 #[derive(Clone, Copy)]
 pub(super) struct ContactStep {
