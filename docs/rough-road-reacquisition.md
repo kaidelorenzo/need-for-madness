@@ -4,6 +4,10 @@ Runtime under investigation: `4b5e69a`. This update adds test-only observers,
 reports and a failing reproduction; it does **not** change gameplay physics.
 It follows the [rough velocity/sampling correction](rough-road-velocity-clock.md).
 
+The subsequent [drive-speed handoff implementation](drive-speed-handoff.md)
+fixes the isolated regression while retaining the original reset at the source
+boundary. Measurements below describe the investigation checkpoint.
+
 ## Conclusion
 
 The remaining high-rate slowdown is not simply a weak kick, lower power, or less

@@ -689,6 +689,9 @@ impl Mad {
             self.mtouch = false;
         }
         let full_support = self.mtouch;
+        if self.skid != 2 {
+            step.cancel_drive_reconciliation();
+        }
         #[cfg(test)]
         super::contact_trace::record_drive(super::contact_trace::DriveEvent::Grip {
             enabled: full_support,
@@ -835,6 +838,7 @@ impl Mad {
                     libm::acos(cosine) / 0.017_453_292_519_943_295 * n39
                 });
                 if self.skid == 2 {
+                    let mut complete = true;
                     if !self.capsized {
                         n29 /= 4.0;
                         n30 /= 4.0;
@@ -844,16 +848,33 @@ impl Mad {
                         if b {
                             projected_speed = -projected_speed;
                         }
+                        // Per-axis grip bounds project onto the driving axis.
+                        // Keep this handoff with the source's speed reset rather
+                        // than changing ordinary horizontal or vertical grip.
+                        let grip_rate = n25 * (sin(body.xz).abs() + cos(body.xz).abs());
+                        let target_reached = mean(self.scx) == n26 && mean(self.scz) == n27;
+                        let (speed, finished) = step.reconcile_drive_speed(
+                            self.speed,
+                            projected_speed,
+                            grip_rate,
+                            target_reached,
+                        );
+                        complete = finished;
                         #[cfg(test)]
                         super::contact_trace::record_drive(
                             super::contact_trace::DriveEvent::Reconciliation {
                                 before: self.speed,
-                                after: projected_speed,
+                                after: speed,
+                                complete,
                             },
                         );
-                        self.speed = projected_speed;
+                        self.speed = speed;
+                    } else {
+                        step.cancel_drive_reconciliation();
                     }
-                    self.skid = 0;
+                    if complete {
+                        self.skid = 0;
+                    }
                 }
                 // Mad.drive disables rough-road visual kicks once a capsized car
                 // has no horizontal wheel motion. Without this, the modern
@@ -1210,6 +1231,9 @@ impl Mad {
             self.cntouch = 0;
             step.clear_ground_contact_time();
         }
+        if !self.wtouch || self.capsized {
+            step.cancel_drive_reconciliation();
+        }
         let final_orientation = Orientation {
             heading: body.xz,
             roll: self.pxy,
@@ -1417,8 +1441,8 @@ impl Mad {
             n66 = 0.0;
         }
         let n67 = ((f64::from(n66) + (f64::from(cd.bounce) - 0.2)) as f32).max(1.1);
-        // One collision response. Restitution, damage and speed reconciliation
-        // are discrete rules; none is a velocity rate or a timestep multiplier.
+        // Restitution and damage are collision events, not velocity rates.
+        // Arm drive-speed reconciliation separately from this reflection.
         if t.skid == 5 {
             let _ = rng.random() > rng.random();
         }

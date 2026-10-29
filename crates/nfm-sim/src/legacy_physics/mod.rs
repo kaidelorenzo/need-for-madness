@@ -60,6 +60,7 @@ pub(crate) fn repair_vehicle(
     dynamics.cntdest = 0;
     dynamics.dest = false;
     integration.destruction_time = 0.0;
+    integration.drive_reconciliation = None;
     body.polygons = pristine.clone();
 }
 

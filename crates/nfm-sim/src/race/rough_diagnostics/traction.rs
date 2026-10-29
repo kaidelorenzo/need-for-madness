@@ -88,6 +88,7 @@ fn run(seed: u64, clock: Clock, out: &mut impl Write) {
                 index: tick,
                 car: &car,
                 partial_time: integration.ground_contact_time,
+                remaining: integration.drive_reconciliation,
                 events: &events,
                 phases: &phases,
             },
@@ -101,6 +102,7 @@ struct Tick<'a> {
     index: u32,
     car: &'a CarSnapshot,
     partial_time: f32,
+    remaining: Option<f32>,
     events: &'a [DriveEvent],
     phases: &'a [contact_trace::Sample],
 }
@@ -116,6 +118,7 @@ fn write_tick(out: &mut impl Write, sample: Tick<'_>) {
         index: tick,
         car,
         partial_time,
+        remaining,
         events,
         phases,
     } = sample;
@@ -133,7 +136,11 @@ fn write_tick(out: &mut impl Write, sample: Tick<'_>) {
         })
         .unwrap();
     let reset = events.iter().find_map(|e| match e {
-        DriveEvent::Reconciliation { before, after } => Some((*before, *after)),
+        DriveEvent::Reconciliation {
+            before,
+            after,
+            complete,
+        } => Some((*before, *after, *complete)),
         DriveEvent::Grip { .. } => None,
     });
     let mask = (0..4).fold(0_u8, |mask, k| {
@@ -177,10 +184,15 @@ fn write_tick(out: &mut impl Write, sample: Tick<'_>) {
     ] {
         write!(row, ",{value:.9}").unwrap();
     }
-    if let Some((before, after)) = reset {
-        write!(row, ",{before:.9},{after:.9}").unwrap();
+    if let Some(remaining) = remaining {
+        write!(row, ",{remaining:.9}").unwrap();
     } else {
-        row.push_str(",,");
+        row.push(',');
+    }
+    if let Some((before, after, complete)) = reset {
+        write!(row, ",{before:.9},{after:.9},{}", u8::from(complete)).unwrap();
+    } else {
+        row.push_str(",,,");
     }
     for points in [free.points[1], projected.points[1], reconstructed.points[1]] {
         for y in points {
@@ -195,7 +207,7 @@ fn write_tick(out: &mut impl Write, sample: Tick<'_>) {
 fn report_shared_rough_burst_traction() {
     let path = std::env::temp_dir().join("nfm-shared-rough-traction.csv");
     let mut out = std::io::BufWriter::new(std::fs::File::create(&path).unwrap());
-    writeln!(out,"seed,mode,hz,tick,seconds,entry_full,entry_any,grip_enabled,contact_mask,after_full,after_any,scalar_before_grip,scalar_after_grip,forward_before_grip,forward_after_grip,grip_forward_delta,vertical_before_grip,vertical_after_grip,vertical_after_contact,vertical_after_alignment,body_y,body_z,roll,pitch,partial_clock,reset_before,reset_after,free_y0,free_y1,free_y2,free_y3,projected_y0,projected_y1,projected_y2,projected_y3,rigid_y0,rigid_y1,rigid_y2,rigid_y3").unwrap();
+    writeln!(out,"seed,mode,hz,tick,seconds,entry_full,entry_any,grip_enabled,contact_mask,after_full,after_any,scalar_before_grip,scalar_after_grip,forward_before_grip,forward_after_grip,grip_forward_delta,vertical_before_grip,vertical_after_grip,vertical_after_contact,vertical_after_alignment,body_y,body_z,roll,pitch,partial_clock,handoff_remaining,reset_before,reset_after,reset_complete,free_y0,free_y1,free_y2,free_y3,projected_y0,projected_y1,projected_y2,projected_y3,rigid_y0,rigid_y1,rigid_y2,rigid_y3").unwrap();
     for seed in 0..8 {
         for clock in [
             Clock::Source,
@@ -216,9 +228,33 @@ fn report_shared_rough_burst_traction() {
     reason = "One bounded authored interval observed at the nearest complete configured tick"
 )]
 fn continuous_reacquisition(clock: Clock) -> (f64, f64) {
+    reacquisition_case(
+        clock,
+        230.0,
+        200.0,
+        0.0,
+        Input::from_bits(Input::UP).unwrap(),
+    )
+}
+
+#[allow(
+    clippy::cast_possible_truncation,
+    clippy::cast_sign_loss,
+    reason = "Bounded diagnostic window"
+)]
+fn reacquisition_case(
+    clock: Clock,
+    requested: f32,
+    forward: f32,
+    heading: f32,
+    input: Input,
+) -> (f64, f64) {
     let mut car = initial();
-    car.physics.speed = 230.0;
-    car.physics.scz = [200.0; 4];
+    car.body.xz = heading;
+    car.physics.txz = heading;
+    car.physics.speed = requested;
+    car.physics.scx = [-forward * crate::legacy_physics::sin(heading); 4];
+    car.physics.scz = [forward * crate::legacy_physics::cos(heading); 4];
     car.physics.scy = [0.0; 4];
     car.physics.skid = 2;
     let mut random = PhysicsRandom::new(0);
@@ -231,7 +267,7 @@ fn continuous_reacquisition(clock: Clock) -> (f64, f64) {
             advance_motion(
                 &mut car.physics,
                 &mut car.body,
-                Input::from_bits(Input::UP).unwrap(),
+                input,
                 TORNADO,
                 &[tracker(0)],
                 &mut random,
@@ -250,7 +286,11 @@ fn continuous_reacquisition(clock: Clock) -> (f64, f64) {
         assert_eq!(car.physics.pxy, 0.0);
         assert_eq!(car.physics.pzy, 0.0);
     }
-    (f64::from(ticks) / clock.hz(), mean(car.physics.scz))
+    (
+        f64::from(ticks) / clock.hz(),
+        -mean(car.physics.scx) * f64::from(crate::legacy_physics::sin(heading))
+            + mean(car.physics.scz) * f64::from(crate::legacy_physics::cos(heading)),
+    )
 }
 
 #[test]
@@ -286,4 +326,155 @@ fn continuous_support_reacquisition_does_not_lose_most_grip_at_high_rate() {
             "{hz} Hz: full support and throttle for {time:.6}s produced wheel speed {speed:.3}, versus source {source_speed:.3} after {source_time:.6}s; reconciliation discarded the remaining drive demand after the first short grip step"
         );
     }
+}
+
+#[test]
+fn supported_reacquisition_handles_reverse_and_rotated_headings() {
+    for heading in [0.0, 45.0, 90.0, 180.0, 270.0] {
+        for (requested, wheel, bits) in [(230.0, 200.0, Input::UP), (-160.0, -130.0, Input::DOWN)] {
+            let input = Input::from_bits(bits).unwrap();
+            let (_, source) = reacquisition_case(Clock::Source, requested, wheel, heading, input);
+            let quantum = f64::from(
+                crate::legacy_physics::sin(heading).abs()
+                    + crate::legacy_physics::cos(heading).abs(),
+            );
+            for hz in [60, 120, 240] {
+                let (_, actual) =
+                    reacquisition_case(Clock::Experimental(hz), requested, wheel, heading, input);
+                assert!(
+                    (actual - source).abs() <= quantum + 0.01,
+                    "{hz} Hz heading={heading} requested={requested}: wheel speed {actual} versus source {source}"
+                );
+            }
+        }
+    }
+}
+
+fn handoff_definition(hz: u32) -> crate::definition::RaceDefinition {
+    crate::definition::RaceDefinition::new(
+        Track {
+            trackers: vec![tracker(0)],
+            ..Track::default()
+        },
+        vec![CarDefinition::tornado()],
+        0,
+    )
+    .unwrap()
+    .with_tick_hz(hz)
+    .unwrap()
+}
+fn handoff_start(definition: &crate::definition::RaceDefinition) -> Simulation {
+    let mut sim = Simulation::from_definition(definition);
+    let mut start = sim.snapshot();
+    let c = &mut start.cars[0];
+    c.body.x = 0.0;
+    c.body.z = 0.0;
+    c.physics.speed = 230.0;
+    c.physics.scz = [200.0; 4];
+    c.physics.scy = [0.0; 4];
+    c.physics.mtouch = true;
+    c.physics.wtouch = true;
+    c.physics.skid = 2;
+    sim.restore(&start);
+    sim
+}
+fn pending_handoff(definition: &crate::definition::RaceDefinition) -> Simulation {
+    let mut sim = handoff_start(definition);
+    sim.step([Input::from_bits(Input::UP).unwrap()]);
+    assert!(
+        sim.snapshot().cars[0]
+            .integration
+            .drive_reconciliation
+            .is_some()
+    );
+    sim
+}
+
+#[test]
+fn pending_drive_handoff_is_hashed_and_restored_through_rollback() {
+    for hz in [120, 240] {
+        let definition = handoff_definition(hz);
+        let mut reference = handoff_start(&definition);
+        let mut replay = crate::rollback::SyncTest::new(handoff_start(&definition)).unwrap();
+        for tick in 0..hz / 3 {
+            let input = Input::from_bits(Input::UP).unwrap();
+            reference.step([input]);
+            replay.step([input]).unwrap();
+            let checkpoint = reference.snapshot();
+            assert_eq!(checkpoint, replay.snapshot());
+            if tick == 0 {
+                assert!(
+                    checkpoint.cars[0]
+                        .integration
+                        .drive_reconciliation
+                        .is_some()
+                );
+                let mut changed = checkpoint.clone();
+                changed.cars[0].integration.drive_reconciliation = None;
+                assert_ne!(checkpoint.digest(), changed.digest());
+                changed.cars[0].integration.drive_reconciliation = checkpoint.cars[0]
+                    .integration
+                    .drive_reconciliation
+                    .map(|remaining| remaining + 1.0);
+                assert_ne!(checkpoint.digest(), changed.digest());
+                let mut restored = Simulation::from_definition(&definition);
+                restored.restore(&checkpoint);
+                assert_eq!(restored.snapshot(), checkpoint);
+            }
+        }
+        assert!(
+            reference.snapshot().cars[0]
+                .integration
+                .drive_reconciliation
+                .is_none()
+        );
+        assert!(replay.state.rollbacks > 0 && replay.state.replayed_frames > 0);
+    }
+}
+
+#[test]
+fn partial_contact_pauses_drive_handoff_and_airborne_or_repair_cancels_it() {
+    let definition = handoff_definition(120);
+    let mut sim = pending_handoff(&definition);
+    let mut partial = sim.snapshot();
+    let remaining = partial.cars[0].integration.drive_reconciliation;
+    let c = &mut partial.cars[0];
+    c.physics.mtouch = false;
+    c.physics.wtouch = true;
+    c.physics.pxy = 20.0;
+    c.body.xy = 20.0;
+    c.physics.scy = [0.0; 4];
+    c.body.y = 250.0
+        - (65.0 * crate::legacy_physics::sin(20.0)
+            + c.body.geometry.grat as f32 * crate::legacy_physics::cos(20.0));
+    sim.restore(&partial);
+    sim.step([Input::NEUTRAL]);
+    let after = sim.snapshot();
+    assert!(after.cars[0].physics.wtouch && !after.cars[0].physics.mtouch);
+    assert_eq!(
+        after.cars[0].integration.drive_reconciliation, remaining,
+        "unsupported traction must not consume or replenish the handoff"
+    );
+    let mut airborne = after;
+    airborne.cars[0].body.y = -1000.0;
+    airborne.cars[0].physics.mtouch = false;
+    airborne.cars[0].physics.wtouch = false;
+    sim.restore(&airborne);
+    sim.step([Input::NEUTRAL]);
+    assert!(!sim.snapshot().cars[0].physics.wtouch);
+    assert!(
+        sim.snapshot().cars[0]
+            .integration
+            .drive_reconciliation
+            .is_none()
+    );
+    let c = &mut partial.cars[0];
+    let pristine = c.body.polygons.clone();
+    crate::legacy_physics::repair_vehicle(
+        &mut c.physics,
+        &mut c.body,
+        &mut c.integration,
+        &pristine,
+    );
+    assert!(c.integration.drive_reconciliation.is_none());
 }

@@ -183,8 +183,12 @@ impl Feedback {
         for event in events {
             match *event {
                 DriveEvent::Grip { enabled } => self.applied_grip_ticks += u32::from(enabled),
-                DriveEvent::Reconciliation { before, after } => {
-                    self.reconciliations += 1;
+                DriveEvent::Reconciliation {
+                    before,
+                    after,
+                    complete,
+                } => {
+                    self.reconciliations += u32::from(complete);
                     self.reconciliation_loss += f64::from(before - after);
                 }
             }

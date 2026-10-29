@@ -158,6 +158,10 @@ fn digest_race(d: &mut Digest, race: &crate::race::RaceState) {
 
 fn digest_integration(d: &mut Digest, integration: &crate::legacy_physics::Integration) {
     d.float(integration.ground_contact_time);
+    d.flag(integration.drive_reconciliation.is_some());
+    if let Some(remaining) = integration.drive_reconciliation {
+        d.float(remaining);
+    }
     d.float(integration.skid_time);
     d.float(integration.stunt_surface_time);
     d.float(integration.stunt_landing_time);

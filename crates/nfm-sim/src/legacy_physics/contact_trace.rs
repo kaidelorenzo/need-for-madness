@@ -44,8 +44,14 @@ thread_local! {
 /// Decisions which cannot be inferred from the preceding contact latch alone.
 #[derive(Clone, Copy, Debug)]
 pub(crate) enum DriveEvent {
-    Grip { enabled: bool },
-    Reconciliation { before: f32, after: f32 },
+    Grip {
+        enabled: bool,
+    },
+    Reconciliation {
+        before: f32,
+        after: f32,
+        complete: bool,
+    },
 }
 pub(crate) fn record_drive(event: DriveEvent) {
     DRIVE.with_borrow_mut(|trace| {

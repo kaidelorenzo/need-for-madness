@@ -58,6 +58,9 @@ pub struct Integration {
     /// Last movement pass's contact, retained for the next AI sensing phase.
     pub(crate) wall_contact: bool,
     pub(crate) ground_contact_time: f32,
+    /// Remaining forward traction capacity for a pending drive-speed handoff,
+    /// in authored velocity units. Pauses across partial support.
+    pub(crate) drive_reconciliation: Option<f32>,
     pub(crate) skid_time: f32,
     pub(crate) stunt_surface_time: f32,
     pub(crate) stunt_landing_time: f32,
@@ -80,6 +83,39 @@ impl<'a> MotionStep<'a> {
     pub fn experimental(&self) -> bool {
         self.timing.experimental_scaling
     }
+    /// Keep untransferred drive demand within the remaining source grip budget.
+    /// Java transfers one update's grip, then synchronizes driving speed with
+    /// the wheels. Fine steps consume that same capacity instead of discarding
+    /// it after the first fractional correction. No wheel impulse is added here.
+    /// [Source reset](https://github.com/catb0t/need-for-madness-source/blob/f0874f99c6630085da1d57a51874f68a712a8908/Mad.java#L854).
+    pub fn reconcile_drive_speed(
+        &mut self,
+        requested: f32,
+        physical: f32,
+        grip_rate: f32,
+        target_reached: bool,
+    ) -> (f32, bool) {
+        if !self.experimental() {
+            self.cancel_drive_reconciliation();
+            return (physical, true);
+        }
+        let elapsed = self.scale();
+        let remaining = self.state.drive_reconciliation.get_or_insert(grip_rate);
+        *remaining = (*remaining - grip_rate * elapsed).max(0.0);
+        if *remaining == 0.0 || target_reached {
+            self.cancel_drive_reconciliation();
+            (physical, true)
+        } else {
+            (
+                physical + (requested - physical).clamp(-*remaining, *remaining),
+                false,
+            )
+        }
+    }
+    pub fn cancel_drive_reconciliation(&mut self) {
+        self.state.drive_reconciliation = None;
+    }
+
     pub fn adjustment(&self, amount: f32) -> f32 {
         amount * self.timing.experimental_factor()
     }
