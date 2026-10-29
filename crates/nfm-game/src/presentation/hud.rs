@@ -158,7 +158,9 @@ pub(super) fn update(
         }
         let result = race.official_snapshot().unwrap_or(&race.current);
         let votes = result.race.restart.votes.len();
-        if votes > 0 || restart.0 == Some(race.current.race.restart.round) {
+        if matches!(race.mode, crate::race::Mode::Network(_))
+            && (votes > 0 || restart.0 == Some(race.current.race.restart.round))
+        {
             let _ = write!(
                 status,
                 "\nRestart: {votes}/{} agreed{}",

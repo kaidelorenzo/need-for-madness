@@ -93,6 +93,7 @@ type FooterFilter = (With<StandingsFooter>, Without<Standings>, Without<Rows>);
 pub(super) fn update(
     results: Query<&ResultOverlay>,
     prompts: Res<crate::input::Prompts>,
+    race: Res<crate::race::Race>,
     mut lists: Query<&mut Node, With<Standings>>,
     mut footers: Query<(&mut Node, &mut Text), FooterFilter>,
     mut rows: Query<(&mut Text, &mut Rows)>,
@@ -113,8 +114,13 @@ pub(super) fn update(
         }
     }
     for (mut node, mut text) in &mut footers {
+        let action = if matches!(race.mode, crate::race::Mode::Offline(_)) {
+            "Restart race"
+        } else {
+            "Request restart (everyone must agree)"
+        };
         text.set_if_neq(Text::new(format!(
-            "{} | Request restart (everyone must agree online)",
+            "{} | {action}",
             prompts.action(crate::input::PromptAction::Restart)
         )));
         node.display = if standings.is_some() {

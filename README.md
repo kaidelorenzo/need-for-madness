@@ -932,6 +932,8 @@ The current [coupled landing experiment](docs/coupled-contact-rotation.md) keeps
 contact geometry, impact rates and rebound translation together. It improves
 the saved large-fall rotation and bounce. The [continuing-support update](docs/continuing-contact-support.md)
 restores supported settling and recovery without losing that improvement.
+The [rebound rotation correction](docs/rebound-rotation-feedback.md) prevents
+collision prediction from repeatedly rewriting free-flight angular state.
 Smaller-fall bounce and other failures remain active; the full physics suite is
 not passing.
 The former Revised solver has been removed; known motion failures remain

@@ -62,6 +62,18 @@ fn selected_case(
         .unwrap()
 }
 
+const PROJECTION_CASES: [(&str, usize, usize); 9] = [
+    ("flat", 0, 0),
+    ("bank15", 1, 0),
+    ("bank45", 2, 0),
+    ("nose45", 5, 0),
+    ("rear45", 6, 0),
+    ("side90", 4, 0),
+    ("combined", 7, 0),
+    ("slope15", 7, 3),
+    ("bank15_slope15", 1, 3),
+];
+
 #[test]
 #[ignore = "decompose free/contact/weak rotation in short landings; writes bounded CSV in /tmp"]
 fn report_contact_projection_rotation() {
@@ -69,14 +81,7 @@ fn report_contact_projection_rotation() {
     let mut out = std::io::BufWriter::new(std::fs::File::create(&path).unwrap());
     writeln!(out,"case,mode,tick,time_ms,axis,pair,free_degrees,contact_degrees,weak_degrees,alignment_degrees,snap_degrees,projected_penetration_cm,reconstructed_penetration_cm,contact,full,outgoing_mask").unwrap();
     let cases = matrix_metrics::Case::all();
-    for (name, pose, surface) in [
-        ("flat", 0, 0),
-        ("bank45", 2, 0),
-        ("side90", 4, 0),
-        ("combined", 7, 0),
-        ("slope15", 7, 3),
-        ("bank15_slope15", 1, 3),
-    ] {
+    for (name, pose, surface) in PROJECTION_CASES {
         let case = selected_case(&cases, pose, surface);
         for (mode, hz, step) in [
             ("source", 21, Step::SOURCE),
@@ -731,4 +736,45 @@ fn a_fresh_floor_crossing_cannot_be_resolved_as_a_separating_repair() {
         }
     }
     assert!(contacted, "the reproduction must reach the floor");
+}
+
+#[test]
+fn a_banked_rebound_does_not_accelerate_its_weak_free_rotation() {
+    let cases = matrix_metrics::Case::all();
+    let mut case = selected_case(&cases, 1, 0).clone();
+    case.descent = 220.0;
+    case.forward = 282.0;
+    for hz in [60, 120, 240] {
+        let mut sim = simulation(&case, hz, true);
+        let h = LEGACY_UPDATES_PER_SECOND / hz as f32;
+        let mut impacted = false;
+        let mut observed = 0;
+        for _ in 0..hz / 5 {
+            let before = sim.snapshot();
+            sim.step([Input::NEUTRAL]);
+            let after = sim.snapshot();
+            impacted |= after.cars[0].physics.wtouch;
+            let previous = &before.cars[0];
+            let next = &after.cars[0];
+            if impacted && !previous.physics.wtouch && !next.physics.wtouch {
+                // This banked rebound leaves the wheel pairs extending, so the
+                // authored passive response is its weak one-degree/update turn.
+                // Neutral, contact-free flight must not magnify it every tick.
+                let turn = delta(previous.physics.pxy, next.physics.pxy).abs();
+                assert!(
+                    turn <= h + 0.001,
+                    "{hz} Hz: contact-free rebound turned {turn} degrees in {h} authored updates; roll {} -> {}, wheel rates {:?} -> {:?}",
+                    previous.physics.pxy,
+                    next.physics.pxy,
+                    previous.physics.scy,
+                    next.physics.scy,
+                );
+                sim.restore(&before);
+                sim.step([Input::NEUTRAL]);
+                assert_eq!(sim.snapshot(), after, "free rebound must replay exactly");
+                observed += 1;
+            }
+        }
+        assert!(observed > 0, "{hz} Hz: no free rebound was exercised");
+    }
 }

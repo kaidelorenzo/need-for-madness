@@ -1,6 +1,10 @@
 # Continuing support versus a new impact
 
 This extends the retained [coupled contact experiment](coupled-contact-rotation.md).
+The subsequent [rebound-rotation correction](rebound-rotation-feedback.md)
+separates temporary collision rates from persistent free-flight state. Measurements
+and counts below describe this investigation's checkpoint.
+
 The airborne response stays in place. Both changes below use the existing
 experimental flag; the ordinary Java-derived path is unchanged.
 

@@ -115,7 +115,7 @@ impl Prompts {
     pub fn controls(self) -> String {
         let a = |action| self.action(action);
         format!(
-            "MENUS\n{} / {}: focus buttons (or left stick)\n{}: select | {}: back\n{} / {}: previous / next car or track\n\nDRIVING\n{} / {}: steer\n{}: accelerate | {}: brake / reverse\n{}: handbrake and tricks\n{} / {}: pitch during tricks\n{}: Up + Down during tricks\n{}: camera | {} / {}: look left / right\n{}: navigation target; cycle cars when wasted\n{}: race details | {}: pause menu\n{} / {}: music / effects mute\n{}: request restart (everyone must agree online)",
+            "MENUS\n{} / {}: focus buttons (or left stick)\n{}: select | {}: back\n{} / {}: previous / next car or track\n\nDRIVING\n{} / {}: steer\n{}: accelerate | {}: brake / reverse\n{}: handbrake and tricks\n{} / {}: pitch during tricks\n{}: Up + Down during tricks\n{}: camera | {} / {}: look left / right\n{}: navigation target; cycle cars when wasted\n{}: race details | {}: pause menu\n{} / {}: music / effects mute\n{}: restart race",
             a(Action::MenuUp),
             a(Action::MenuDown),
             self.select(),

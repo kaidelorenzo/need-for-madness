@@ -1063,6 +1063,7 @@ impl Mad {
         if slope_count == 4 {
             self.mtouch = true;
         }
+
         if wall_hit {
             let mut a = (body.xz + 45.0).abs();
             while a > 180.0 {
@@ -1091,6 +1092,18 @@ impl Mad {
         // https://github.com/catb0t/need-for-madness-source/blob/f0874f99c6630085da1d57a51874f68a712a8908/Mad.java#L1274
         #[cfg(test)]
         super::contact_trace::record("projected", self, body, grat, Some([x, y, z]));
+        // The rigid trajectory supplies incoming rates to the contact pass.
+        // Without contact or tyre forces, it must not replace the authored free
+        // angular state: composing that nonlinear conversion every tick creates
+        // artificial rotation toward flat. Retain only actual response changes.
+        if step.experimental()
+            && ground_count == 0
+            && handled.iter().all(|hit| !hit)
+            && !full_support
+        {
+            self.scy = free_alignment_velocity;
+        }
+
         let (pitch, roll) = if step.experimental() {
             chassis::experimental_alignment(
                 body.geometry,
