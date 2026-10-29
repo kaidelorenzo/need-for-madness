@@ -778,3 +778,40 @@ fn a_banked_rebound_does_not_accelerate_its_weak_free_rotation() {
         assert!(observed > 0, "{hz} Hz: no free rebound was exercised");
     }
 }
+
+#[test]
+#[ignore = "first-update comparison from a shared source-generated combined-angle landing"]
+fn report_combined_landing_first_update() {
+    let definition = contacts::definition();
+    let initial = contacts::before_contact(&definition, 40.0, 20.0);
+    for (name, step) in [
+        ("source", Step::SOURCE),
+        ("source_same_contact_phase21", Step::SOURCE),
+        ("baseline21", Step::at(21)),
+        ("default21", Step::at(21).with_experimental_scaling(true)),
+        ("default120", Step::at(120).with_experimental_scaling(true)),
+    ] {
+        let mut sim = Simulation::from_definition(&definition);
+        let mut start = initial.clone();
+        if name == "source_same_contact_phase21" {
+            let h = Step::at(21).scale;
+            let velocity = start.cars[0].physics.scy.iter().sum::<f32>() / 4.0;
+            // Diagnostic only: align the free endpoint to isolate the contact
+            // set from the different duration of one source / 21 Hz update.
+            start.cars[0].body.y += (velocity + 7.0 * h) * h - (velocity + 7.0);
+        }
+        sim.restore(&start);
+        let mut angles = Vec::new();
+        let phases = contact_trace::capture(|| {
+            angles = contact_trace::capture_alignment(|| {
+                sim.step_with_timing(&[Input::NEUTRAL], step);
+            });
+        });
+        for phase in phases {
+            println!("FIRST_UPDATE,{name},{}", phase.row(1));
+        }
+        for angle in angles {
+            println!("FIRST_ANGLE,{name},{angle:?}");
+        }
+    }
+}

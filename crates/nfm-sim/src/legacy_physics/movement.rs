@@ -797,17 +797,20 @@ impl Mad {
                 } else if self.dcnt != 0 {
                     self.dcnt = step.decay_skid_counter();
                 }
-                // Unqualified experiment: treat each repeated one-sided rough kick
-                // as a per-update velocity contribution. Baseline retains assignment.
+                // The source assigns an upward velocity, not a velocity increment.
+                // Movement already integrates that velocity over elapsed time;
+                // scaling this assignment by dt would shrink every rough kick.
                 // https://github.com/catb0t/need-for-madness-source/blob/f0874f99c6630085da1d57a51874f68a712a8908/Mad.java#L836
                 if n22 == 3 || n22 == 4 {
-                    {
+                    // Preserve attempts per supported second as the clock rises.
+                    // At the authored interval every slot samples, as in Java.
+                    if !step.experimental() || dt >= 1.0 || rng.adapted_random() < f64::from(dt) {
                         let wheel = (rng.random() * 4.0) as usize;
                         let scale = if n22 == 3 { -100.0 } else { -150.0 };
                         let target =
                             (f64::from(scale * rng.random() * (self.speed / cd.swits[2] as f32))
                                 * (f64::from(cd.bounce) - 0.3)) as f32;
-                        self.scy[wheel] = step.adjustment(target);
+                        self.scy[wheel] = target;
                         // This assignment overrides any earlier grip for the
                         // selected wheel in Java's ordered wheel loop too.
                     }

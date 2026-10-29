@@ -281,11 +281,66 @@ fn rough_road_motion_and_random_stream_replay_at_every_rate() {
 }
 
 #[test]
+fn rough_road_still_perturbs_body_motion_at_high_tick_rates() {
+    let track = super::rough_recovery_tests::road();
+    let car = CarDefinition::tornado();
+    // Exercise the reported configuration first, then the surrounding rates.
+    for hz in [120, 21, 60, 240] {
+        let mut peak_height = 0.0_f32;
+        let mut peak_wheel_lift = 0.0_f32;
+        for seed in 0..8 {
+            let definition = RaceDefinition::new(track.clone(), vec![car.clone()], seed)
+                .unwrap()
+                .with_tick_hz(hz)
+                .unwrap();
+            let mut sim = Simulation::from_definition(&definition);
+            let mut initial = sim.snapshot();
+            let c = &mut initial.cars[0];
+            c.body.x = 0.0;
+            c.body.z = 0.0;
+            c.physics.speed = 200.0;
+            c.physics.scz = [200.0; 4];
+            c.physics.mtouch = true;
+            c.physics.wtouch = true;
+            let floor_height = initial.cars[0].body.y;
+            sim.restore(&initial);
+            let mut states = Vec::new();
+            for _ in 0..hz * 2 / 5 {
+                sim.step([Input::NEUTRAL]);
+                let state = sim.snapshot();
+                let c = &state.cars[0];
+                peak_height = peak_height.max(floor_height - c.body.y);
+                for v in c.physics.scy {
+                    peak_wheel_lift = peak_wheel_lift.max(-v);
+                }
+                states.push(state);
+            }
+            sim.restore(&initial);
+            for state in states {
+                sim.step([Input::NEUTRAL]);
+                assert_eq!(sim.snapshot(), state, "rough-road motion must replay");
+            }
+        }
+        // A rough burst must survive ordinary grip and move the body farther
+        // than the source's 5 cm contact skin, rather than becoming imperceptible
+        // motion inside that band. This is a presence check, not a fitted height.
+        assert!(
+            peak_wheel_lift > car.spec().grip,
+            "{hz} Hz: rough wheel kicks collapsed to {peak_wheel_lift}"
+        );
+        assert!(
+            peak_height > 5.0,
+            "{hz} Hz: rough-road body lift stayed inside the contact skin: {peak_height} cm"
+        );
+    }
+}
+
+#[test]
 #[ignore = "rough-road rate report; ride measurements are observations, not parity targets"]
 fn report_rough_road_rate_ensemble() {
     let car = CarDefinition::tornado();
     for skid in [3, 4] {
-        for hz in [20, 30, 59, 60, 120, 144, 240] {
+        for hz in [20, 21, 30, 59, 60, 120, 144, 240] {
             let mut squared_height = 0.0_f64;
             let mut peak_lift = 0.0_f32;
             let mut speed_sum = 0.0_f64;

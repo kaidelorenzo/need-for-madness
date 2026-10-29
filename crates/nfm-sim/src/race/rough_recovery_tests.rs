@@ -2,7 +2,7 @@
 use super::*;
 use crate::definition::RaceDefinition;
 
-fn road() -> Track {
+pub(super) fn road() -> Track {
     let object = crate::catalog::OBJECT_NAMES
         .iter()
         .position(|name| *name == "bumproad")

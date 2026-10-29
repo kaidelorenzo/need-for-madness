@@ -102,11 +102,44 @@ is 2.0° at default21 and 8.4° at default120; after four updates it is 5.5° an
 11.0°. These averages identify a useful investigation area, not a promise that
 every ramp will have that difference.
 
+## Follow-up: why the 25° first-update difference happens
+
+The first-update trace now isolates this particular discrepancy. The source's
+48.182 ms step moves corner 2 to Y=245.689; the 21 Hz step moves it to Y=244.019.
+The floor is at 250, with Java's strict contact test `Y > 245`. Source therefore
+handles three corners while baseline21 and default21 handle only two.
+
+With three contacts the rear pair has equal reflected vertical rates, so Java's
+equal-velocity guard suppresses its large compression candidate. With two
+contacts that candidate remains enabled and becomes the strongest pair. Source
+ends the update at roll28°, baseline21 at roll3°, and default21 at roll3.184°.
+
+As a diagnostic only, shift the source initial height by the calculated 1.669 cm
+free-displacement difference. It now gets the same two contacts and also ends at
+roll3°. That leaves about 0.184° between the contact-matched source and default21.
+No initial-height correction or altered contact threshold is added to gameplay.
+
+So the large difference in **this** first update is primarily contact-phase
+sensitivity already present in Java, rather than a 25° error in a rate coefficient.
+The earlier suggestion that the small clock difference could not explain it was
+too strong. This does not explain away the other systematic rebound differences.
+It tells us to compare equal contact sets and nearby phases before choosing a
+purposeful improvement to contact response.
+
+```sh
+cargo test -p nfm-sim --lib report_combined_landing_first_update -- --ignored --nocapture
+```
+
+The green rough-road report also has a concrete follow-up:
+[velocity targets and sampling frequency](rough-road-velocity-clock.md). Its
+incorrect strength scaling is fixed; high-rate rough-road behavior is still not
+qualified as close to the source.
+
 ## Next investigation priorities
 
-1. Explain the combined-angle short-window discrepancy at default21. This is a
-   contact-response difference already near the source rate, not merely high-rate
-   sampling. Compare free motion, projection, selected pair and reconstruction.
+1. Extend the contact-phase check to nearby angles and initial heights. The
+   first combined-angle fork above is explained; determine whether its sensitive
+   pair selection causes a gameplay problem that needs a general adjustment.
 2. Trace the excess smaller-fall rebound at 120 using incoming normal motion,
    impulse, angular response and shared translation together. Preserve the
    free-flight feedback fix and the improved large-fall response.

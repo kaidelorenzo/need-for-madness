@@ -942,6 +942,9 @@ visible in the tests rather than being hidden by reduced restitution.
 matching budgets. Handling changes should start with a concrete playtesting problem.
 [Current Java / 21 Hz / 120 Hz measurements](docs/physics-playtesting-differences.md)
 list the short-window and rebound differences to watch while playtesting.
+The [rough-road correction](docs/rough-road-velocity-clock.md) separates assigned
+kick strength from the sampling frequency; high-rate rough-road traction remains
+an active difference.
 
 Development builds optimize workspace code at level 1 and dependencies at level 2,
 so ordinary `cargo run` is suitable for interactive development. For performance
