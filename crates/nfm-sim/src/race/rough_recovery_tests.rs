@@ -179,9 +179,17 @@ fn tiny_residual_wheel_motion_does_not_rotate_the_car_visibly() {
         let entity = sim.entities[0];
         sim.world.get_mut::<VehicleBody>(entity).unwrap().y = -2_000.0;
         sim.world.get_mut::<VehiclePhysics>(entity).unwrap().scy = [-0.001, 0.001, -0.001, 0.001];
+        let mut predicted = Simulation::from_definition(&definition);
+        predicted.restore(&sim.snapshot());
+        let mut replay = crate::rollback::SyncTest::new(predicted).unwrap();
         for _ in 0..hz.div_ceil(2) {
             sim.step([Input::NEUTRAL]);
+            replay.step([Input::NEUTRAL]).unwrap();
             let snapshot = sim.snapshot();
+            assert!(
+                snapshot == replay.snapshot(),
+                "{hz} Hz tiny-motion replay diverged"
+            );
             let car = &snapshot.cars[0];
             assert!(!car.physics.wtouch, "fixture reached the ground");
             assert!(
@@ -191,6 +199,7 @@ fn tiny_residual_wheel_motion_does_not_rotate_the_car_visibly() {
                 car.physics.pxy
             );
         }
+        assert!(replay.state.rollbacks > 0 && replay.state.replayed_frames > 0);
     }
 }
 

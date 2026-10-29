@@ -209,6 +209,22 @@ fn free_pair_radians(
     )
 }
 
+/// Java guarantees a one-degree turn when unequal wheel motion does not produce
+/// enough pair compression. That gives arbitrarily small residual motion a
+/// finite angular response. Instead use
+/// the slope change from relative travel over an authored update and the source
+/// pair spacing. One degree bounds this *weak fallback*, not the compression
+/// response. No dead zone, new velocity scale or timestep-dependent threshold.
+/// [Source fallback](https://github.com/catb0t/need-for-madness-source/blob/f0874f99c6630085da1d57a51874f68a712a8908/Mad.java#L1274).
+fn weak_pair_rate(velocity: [f32; 4], i: usize, j: usize, rest: f64) -> f32 {
+    libm::atan2(
+        (f64::from(velocity[j]) - f64::from(velocity[i])).abs(),
+        rest,
+    )
+    .to_degrees()
+    .min(1.0) as f32
+}
+
 /// Predict the passive angular increment used by `experimental_alignment`.
 /// Contact tests need the same free pose; predicting it does not commit rotation.
 #[allow(clippy::float_cmp)] // Preserve the source's exact equal-velocity guard.
@@ -222,15 +238,12 @@ pub(super) fn free_alignment(
         if velocity[i] == velocity[j] {
             return 0.0;
         }
-        let angle = free_pair_radians(
-            geometry,
-            velocity,
-            orientation,
-            [i, j],
-            f64::from(key[i].abs() + key[j].abs()),
-        )
-        .to_degrees() as f32;
-        (angle * elapsed).max(elapsed) * if velocity[j] < velocity[i] { -1.0 } else { 1.0 }
+        let rest = f64::from(key[i].abs() + key[j].abs());
+        let angle =
+            free_pair_radians(geometry, velocity, orientation, [i, j], rest).to_degrees() as f32;
+        angle.max(weak_pair_rate(velocity, i, j, rest))
+            * elapsed
+            * if velocity[j] < velocity[i] { -1.0 } else { 1.0 }
     };
     let strongest = |a: f32, b: f32| if b.abs() > a.abs() { b } else { a };
     (
@@ -309,7 +322,8 @@ pub(super) fn experimental_alignment(
         // recovery behavior still need qualification; see coupled-contact-rotation.md.
         let contact_change = libm::sqrt(h) * contact_change;
         let rotation = h * free_rate + contact_change;
-        let magnitude = ((rotation / 0.017_453_292_519_943_295) as f32).max(elapsed);
+        let magnitude = ((rotation / 0.017_453_292_519_943_295) as f32)
+            .max(weak_pair_rate(vertical_velocity, i, j, rest) * elapsed);
         let mut sign = if vertical_velocity[j] < vertical_velocity[i] {
             -1.0
         } else {
@@ -761,6 +775,74 @@ mod tests {
             assert!((drift - sign).abs() < f32::EPSILON);
         }
         assert_eq!(wheel_angle(1.0, 1.0, &x, &y, &compressed, 0, 2, key), 0.0);
+    }
+
+    #[test]
+    fn experimental_passive_response_converges_to_rest_from_both_directions() {
+        let geometry = Geometry {
+            keyx: [100, -100, 100, -100],
+            keyz: [150, 150, -150, -150],
+            grat: 40,
+        };
+        for pitch in [-25.0, 0.0, 25.0, 180.0] {
+            for direction in [-1.0, 1.0] {
+                let pose = Orientation {
+                    heading: 0.0,
+                    roll: 0.0,
+                    pitch,
+                };
+                let mut previous = f32::INFINITY;
+                for epsilon in [0.1, 0.001, 0.00001, 0.000_000_1] {
+                    let velocity = [0.0, 0.0, epsilon * direction, epsilon * direction];
+                    let (response, roll) = free_alignment(geometry, velocity, pose, 1.0);
+                    assert_eq!(roll, 0.0);
+                    assert!(
+                        response.abs() < previous,
+                        "pitch={pitch} sign={direction} residual={epsilon}: response did not diminish: {response} versus {previous}"
+                    );
+                    previous = response.abs();
+                }
+                assert!(
+                    previous < 0.01,
+                    "vanishing relative motion retained a finite passive turn: {previous}"
+                );
+                assert_eq!(free_alignment(geometry, [0.0; 4], pose, 1.0), (0.0, 0.0));
+            }
+        }
+    }
+
+    #[test]
+    fn weak_turn_uses_geometric_motion_instead_of_an_absolute_velocity_threshold() {
+        let geometry = Geometry {
+            keyx: [100, -100, 100, -100],
+            keyz: [150, 150, -150, -150],
+            grat: 40,
+        };
+        let pose = Orientation {
+            heading: 0.0,
+            roll: 0.0,
+            pitch: 0.0,
+        };
+        // For a level, expanding edge the compression angle is zero. Its weak
+        // turn is bounded by the edge's change in slope over an authored update.
+        let velocity = [0.0, 0.0, 0.1, 0.1];
+        let actual = free_alignment(geometry, velocity, pose, 1.0).0;
+        let slope_angle = (0.1_f64 / 300.0).atan().to_degrees() as f32;
+        assert!((actual - slope_angle).abs() < 0.00001);
+        let large = Geometry {
+            keyx: geometry.keyx.map(|v| v * 2),
+            keyz: geometry.keyz.map(|v| v * 2),
+            grat: geometry.grat * 2,
+        };
+        assert_eq!(
+            free_alignment(large, velocity.map(|v| v * 2.0), pose, 1.0).0,
+            actual
+        );
+        assert_eq!(
+            free_alignment(geometry, [0.0, 0.0, 20.0, 20.0], pose, 1.0).0,
+            1.0,
+            "substantial motion must retain the source's one-degree weak response"
+        );
     }
 
     #[test]

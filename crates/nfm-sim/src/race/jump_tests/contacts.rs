@@ -115,6 +115,7 @@ fn neutral_rear_first_landing_does_not_balance_on_one_axle() {
 #[test]
 fn oblique_landings_bring_unsupported_wheels_down_across_tick_rates() {
     for (roll, pitch) in [
+        (0.0, -20.0),
         (0.0, 20.0),
         (0.0, 45.0),
         (0.0, 60.0),

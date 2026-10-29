@@ -1,5 +1,10 @@
 # Authored angular response as a rate
 
+This records the original rate-law checkpoint. The later
+[near-rest correction](contact-response-boundaries.md#continuous-weak-response-near-rest)
+replaces the experimental one-degree minimum with a size-relative weak fallback.
+The [current model](physics-model.md) is the normative contract.
+
 The `[race] experimental_scaling = true` path (now the default) now separates free angular
 response from the geometric change caused by contact projection. The ordinary
 Java port is unchanged. This replaces the free-motion law in

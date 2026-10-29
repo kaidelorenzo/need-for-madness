@@ -74,7 +74,7 @@ Two independent checks now establish the narrower claims:
   downward force is added. These are local kinematic properties, not Java endpoint
   targets or a claim that the complete contact episode is correct.
 
-### The next integration issue: weak rotation and support transitions
+### Weak rotation and support transitions: the failing checkpoint
 
 The front-first 120 Hz settling trace alternates tiny floor impacts and
 unsupported motion. At ticks 396–398, the contacted axle starts only
@@ -102,19 +102,69 @@ and impact/support transition are specific follow-up boundaries to investigate.
 The trace does not yet prove which combination should change, or qualify an
 arbitrary replacement for Java's weak recovery turn.
 
-The dynamic calculation is retained under `experimental_scaling`, with the
-failing settling/recovery checks still enabled. No support grace clock, velocity
-cutoff or fitted damping was added to make those failures disappear. Confidence
-in the local kinematics is stronger; confidence in complete settling remains
-limited until those interactions are resolved.
+### Continuous weak response near rest
+
+Java's fallback also handles stretched wheel pairs, where `acos(length/rest)`
+would be undefined, and nearly rigid pairs affected by integer geometry and
+angle narrowing. The replacement retains a usable turn in that case. Fractional
+experimental coordinates no longer require a one-degree quantum to make progress.
+
+The experimental path now derives the weak response from relative wheel travel
+and the original pair spacing, rather than guaranteeing a nonzero rate for any
+unequal values. Let `u = vy[j] - vy[i]`, in centimetres per authored update, and
+`L = abs(key[i]) + abs(key[j])`, in centimetres:
+
+```text
+weak_rate = min(atan2(abs(u), L) in degrees, 1)
+free_turn = max(authored_compression_rate, weak_rate) * elapsed
+```
+
+`atan2(abs(u), L)` is the angle implied by that relative travel over an authored
+update and the pair's rest span. Scaling both the geometry and motion equally
+leaves this rate unchanged. No new velocity reference, dead zone, relaxation
+clock or per-car tuning is introduced. One degree is retained as the **maximum
+weak fallback**, not as a cap on compression-driven rotation. Meaningful weak
+motion can still produce Java's one-degree turn; vanishing motion approaches zero.
+The sign, strongest-pair selection, geometric projection response and source
+restitution coefficients remain. The same helper supplies the weak fallback
+in free prediction, final alignment and therefore dynamic rebound kinematics.
+The ordinary Java port still guarantees its original signed one-degree response.
+
+For the preceding -25° diagnostic with a 300 cm pair span, the weak pitch rate
+is now -0.01910° at `e=0.1`, -0.00019° at `e=0.001`, and approaches zero with
+`e`. The change targets that finite jump at rest. It does not qualify the
+complete nonlinear compression/contact law as a smooth rigid-body model.
+
+The actual-simulation tiny-motion reproduction previously exceeded 1.97° at
+21 Hz, despite only 0.002 cm per authored update of relative wheel motion.
+It now stays below its existing one-degree alarm throughout half a second at
+21/120/240 Hz and replays exactly through GGRS. No assertion was loosened.
+Front-first, nearby-side, and inverted rough-road recovery checks all pass
+again with the dynamic rebound calculation retained. The saved front-first
+120 Hz trace remains fully supported during its final two seconds, with zero
+shared-rebound corrections, instead of recurring upward kicks on alternate ticks.
+Sustained support now also covers the negative-pitch approach at 20–240 Hz.
+
+The capsize self-righting timer is separate from the weak angular response and
+was not changed. Source code uses the weak turn whenever unequal wheel motion
+fails to shorten a pair sufficiently, rather than only during overturned recovery.
+The new behavior remains under the existing `experimental_scaling` flag.
+
+The high-fall report also had an instrumentation bug: its velocity ledger
+assumed seven samples per tick even after new phase observations were added.
+It now groups ticks by the final-state marker and selects required phases by
+name. A regression verifies that extra diagnostic samples do not change the
+budget in source and experimental runs. The large-fall velocity budgets close
+again without changing their tolerance or the simulation to satisfy them.
 
 ## Verification
 
 - Four actual-simulation contact-response checks pass, including GGRS replay and
-  the previously ignored side-impact check. Two new kinematic properties pass.
-- Full simulation units: 226 passed, 17 failed, 54 ignored. The three additional
-  failures are front-first settling, nearby-angle side recovery, and inverted
-  rough recovery. Existing assertions remain unchanged and enabled.
+  the previously ignored side-impact check. Two kinematic properties and two near-rest response properties pass.
+- Full simulation units: 235 passed, 13 failed, 54 ignored. The tiny-motion
+  failure and the three settling/recovery failures above are resolved; no new
+  failure names appear. A phase-ledger regression was added. Existing assertions
+  remain enabled.
 - Four Java-reference integration checks, seven replay/rollback checks, nine
   multiplayer manifest checks and four protocol checks pass; strict Clippy passes for simulation, networking and
   content, including their tests.
@@ -124,7 +174,7 @@ limited until those interactions are resolved.
   relaxed acceptance criteria.
 - The 20,208-row landing/ramp matrix retains identical Java and ordinary rows.
   Its 9,024 experimental rows contain no motion alarms or nonfinite states.
-  Cases with penetration above 0.1 cm change from 7,619 to 7,589. This does not
+  Cases with penetration above 0.1 cm change from 7,589 to 7,507. This does not
   establish that every contact is correct or that the changes feel right.
 
 Reproduce with:
@@ -142,4 +192,4 @@ The CSV diagnostic writes `nfm-front-landing-response.csv` under the system
 temporary directory. Phase samples expose supported-versus-rigid prediction,
 constraint response, retained response state, final pose before rebound,
 rebound velocity and reconstructed motion.
-Content fingerprint v56 / protocol 103 require matching multiplayer builds.
+Content fingerprint v58 / protocol 105 require matching multiplayer builds.

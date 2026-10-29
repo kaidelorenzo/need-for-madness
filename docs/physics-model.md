@@ -102,15 +102,14 @@ switch arithmetic conventions.
 
 ## Remaining architectural risks, in priority order
 
-1. **Dynamic rotation and supported contact.** Geometric contact without a
-   velocity response now preserves integrated authored channels, and shared
-   rebound uses dynamic angular point velocity rather than total pose change
-   divided by elapsed time. Independent kinematic checks and the actual side-impact
-   reproduction pass. However, the authored minimum angular rate remains
-   discontinuous near rest, and small rebounds repeatedly leave support and
-   receive new impacts. Three settling/recovery checks regress. Qualify this
-   interaction rather than restoring geometric corrections as velocity merely
-   because they masked the symptoms. See the [contact-response investigation](contact-response-boundaries.md).
+1. **Contact rotation and supported motion.** Geometric-only contacts preserve
+   integrated authored velocity, and rebound uses dynamic angular point motion.
+   A size-relative weak fallback now tends to zero at rest, removing the passive
+   one-degree discontinuity and restoring settling and rough recovery. The
+   geometric compression law, its square-root clock and equal-velocity guard
+   still need qualification, particularly at existing overlap and ramp entry.
+   This is not yet a general rigid contact model. See the
+   [contact-response investigation](contact-response-boundaries.md).
 2. **Physical versus visual pose in car collisions.** `collision::points` still
    reads smoothed `body.xy/body.zy`; bank also adjusts `body.y`. The reference path
    preserves Java, but modern collision geometry needs a clearly defined physical
@@ -154,7 +153,7 @@ no other phase removes unexplained forward velocity. This replaces an accidental
 property of a few earlier trajectories, without increasing an acceptance budget.
 
 See [physics-testing.md](physics-testing.md) for commands. Matching clients and
-servers are required: content fingerprint v57 / protocol 104.
+servers are required: content fingerprint v58 / protocol 105.
 
 ### Verification snapshot
 
@@ -165,16 +164,17 @@ servers are required: content fingerprint v57 / protocol 104.
   Java-reference integration tests and seven replay/rollback tests pass.
 - Manifest, protocol, rough-motion and five wheel-presentation tests pass; strict
   Clippy passes across the affected crates.
-- Full simulation units: 228 pass, 17 failures (14 preceding the dynamic rebound change), 54 ignored.
+- Full simulation units: 235 pass, 13 existing failures, 54 ignored. Near-rest
+  drift, front-first settling, nearby-side recovery and inverted rough-recovery
+  regressions now pass. No new failure names were introduced.
   The landing sweep retains its six pre-existing failures. Six active
   landing-matrix checks pass; the neutral-slanted first-rebound completion check
   additionally fails at 120 Hz.
 - The 20,208-row descriptive matrix has identical Java and ordinary-path rows
   before/after. Its 9,024 experimental cases have no motion alarms or nonfinite
-  states; penetration counts remain a qualification issue (7,589 cases above
-  0.1 cm, previously 7,619), not a reason to fit response strength.
+  states; penetration counts remain a qualification issue (7,507 cases above
+  0.1 cm, previously 7,589), not a reason to fit response strength.
 
-The scheduled grade-3 five-second report still shows a large rough-road speed
-gap: about 181 at 21 Hz, 149 at 120 Hz and 137 at 240 Hz. This change establishes
-a simpler state contract, not improved racing speed or completed physics parity.
-Keep these observations visible while qualifying the remaining contact model.
+Earlier rough-road reports still identify substantial rate-dependent speed
+variation. The near-rest change does not qualify traction, ramp response or
+complete Java-like bounce trajectories; those remain separate investigations.

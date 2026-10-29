@@ -572,6 +572,8 @@ fn assert_java_phases(source: &str, actual: &[crate::legacy_physics::contact_tra
     );
     let expected: Vec<_> = source.lines().skip(1).collect();
     assert_eq!(actual.len(), expected.len());
+    // The pinned Java fixture has seven stages per tick. Live experimental
+    // reports below instead group completed ticks by their final-state marker.
     for (index, (sample, line)) in actual.iter().zip(expected).enumerate() {
         let tick = index / 7 + 1;
         let row = sample.row(tick);
@@ -591,6 +593,88 @@ fn assert_java_phases(source: &str, actual: &[crate::legacy_physics::contact_tra
     }
 }
 
+fn contact_ticks(
+    trace: &[crate::legacy_physics::contact_trace::Sample],
+) -> impl Iterator<Item = &[crate::legacy_physics::contact_trace::Sample]> {
+    trace
+        .split_inclusive(|phase| phase.stage == "final")
+        .inspect(|tick| {
+            assert_eq!(tick.first().unwrap().stage, "entry", "missing tick entry");
+            assert_eq!(
+                tick.last().unwrap().stage,
+                "final",
+                "incomplete solver phase trace"
+            );
+        })
+}
+
+#[test]
+fn contact_ledger_is_unchanged_by_extra_diagnostic_phases() {
+    for mode in ["source", "experimental_source_step", "experimental_120"] {
+        use crate::legacy_physics::{Step, contact_trace};
+        // A complete level impact isolates the ledger/parser property from the
+        // slanted observer's separate all-four-corners contact-wave criterion.
+        let definition = RaceDefinition::practice(PlayerCount::new(1).unwrap())
+            .with_tick_hz(120)
+            .unwrap()
+            .with_experimental_scaling(true);
+        let mut simulation = Simulation::from_definition(&definition);
+        let mut initial = simulation.snapshot();
+        initial.cars[0].body.y = 0.0;
+        initial.cars[0].physics.scy = [100.0; 4];
+        initial.cars[0].physics.wtouch = false;
+        initial.cars[0].physics.mtouch = false;
+        simulation.restore(&initial);
+        let trace = contact_trace::capture(|| {
+            for _ in 0..20 {
+                match mode {
+                    "source" => simulation.step_legacy_reference([Input::NEUTRAL]),
+                    "experimental_source_step" => simulation.step_with_timing(
+                        &[Input::NEUTRAL],
+                        Step::SOURCE.with_experimental_scaling(true),
+                    ),
+                    _ => simulation.step([Input::NEUTRAL]),
+                }
+                let state = simulation.snapshot();
+                let car = &state.cars[0];
+                contact_trace::record(
+                    "final",
+                    &car.physics,
+                    &car.body,
+                    car.body.geometry.grat,
+                    None,
+                );
+            }
+        });
+        let hz = if mode == "experimental_120" {
+            120.0
+        } else {
+            1100.0 / 53.0
+        };
+        let (mut expected_impacts, mut expected_budget) = (Vec::new(), Vec::new());
+        impact_ledger(
+            mode,
+            hz,
+            &trace,
+            &mut expected_impacts,
+            &mut expected_budget,
+        );
+        let mut expanded = Vec::new();
+        for phase in trace {
+            expanded.push(phase.clone());
+            if phase.stage == "free" {
+                let mut observation = phase;
+                observation.stage = "additional_observation";
+                expanded.push(observation);
+            }
+        }
+        let (mut actual_impacts, mut actual_budget) = (Vec::new(), Vec::new());
+        impact_ledger(mode, hz, &expanded, &mut actual_impacts, &mut actual_budget);
+        assert_eq!(actual_impacts, expected_impacts);
+        assert_eq!(actual_budget, expected_budget);
+    }
+}
+
 fn impact_ledger(
     mode: &str,
     hz: f64,
@@ -604,18 +688,21 @@ fn impact_ledger(
     };
     let mut changes = [0.0; 4];
     let mut initial = 0.0;
-    let (frames, remainder) = trace.as_chunks::<7>();
-    assert_eq!(remainder.len(), 0, "incomplete solver phase trace");
-    for (index, frame) in frames.iter().enumerate() {
-        let [
-            entry,
-            free,
-            collision,
-            projected,
-            _,
-            reconstructed,
-            final_state,
-        ] = frame;
+    for (index, frame) in contact_ticks(trace).enumerate() {
+        let phase = |name| {
+            frame
+                .iter()
+                .find(|sample| sample.stage == name)
+                .expect("missing named solver phase")
+        };
+        let (entry, free, collision, projected, reconstructed, final_state) = (
+            phase("entry"),
+            phase("free"),
+            phase("collision"),
+            phase("projected"),
+            phase("reconstructed"),
+            phase("final"),
+        );
         if index == 0 {
             initial = mean_v(entry);
         }
@@ -695,8 +782,10 @@ fn report_slanted_contact_stages() {
             1100.0 / 53.0
         };
         impact_ledger(mode, hz, &trace, &mut ledger, &mut budget);
-        for (index, sample) in trace.iter().enumerate() {
-            writeln!(output, "{mode},{}", sample.row(index / 7 + 1)).unwrap();
+        for (index, tick) in contact_ticks(&trace).enumerate() {
+            for sample in tick {
+                writeln!(output, "{mode},{}", sample.row(index + 1)).unwrap();
+            }
         }
     }
     println!("{}", path.display());
