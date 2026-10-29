@@ -7,6 +7,7 @@ mod car_assets;
 mod car_outline;
 pub(crate) use car_outline::CarMaterial;
 mod backdrop;
+pub(crate) use backdrop::BackdropMaterial;
 mod ground;
 mod lights;
 pub(super) use car_assets::CarRenderAssets;
@@ -15,6 +16,8 @@ mod wheels;
 use wheels::{WheelVisual, wheel_rotation};
 #[cfg(test)]
 mod mesh_audit;
+#[cfg(test)]
+mod render_test_support;
 mod road_material;
 mod track_geometry;
 pub(super) use road_material::StageMaterial;
@@ -108,6 +111,7 @@ impl Plugin for PresentationPlugin {
             .init_resource::<CameraSettings>();
         app.init_resource::<CarRenderAssets>();
         car_outline::install(app);
+        backdrop::install(app);
         app.init_resource::<Assets<StageMaterial>>();
         app.init_resource::<camera::LookInput>();
         app.init_resource::<effects::EffectObserver>();
@@ -245,12 +249,14 @@ pub(super) struct CountdownHud;
 #[derive(Component)]
 struct AtmosphereAnchor;
 
+#[allow(clippy::too_many_arguments, reason = "Bevy system resources")]
 pub(super) fn setup(
     mut commands: Commands,
     mut meshes: ResMut<Assets<Mesh>>,
     mut materials: ResMut<Assets<StandardMaterial>>,
     track: Res<Track>,
     mut stage_materials: ResMut<Assets<StageMaterial>>,
+    mut backdrop_materials: ResMut<Assets<BackdropMaterial>>,
     race: Res<Race>,
     camera: Single<Entity, With<RaceCamera>>,
 ) {
@@ -259,6 +265,7 @@ pub(super) fn setup(
         &mut meshes,
         &mut materials,
         &mut stage_materials,
+        &mut backdrop_materials,
         &track,
     );
     configure_camera(&mut commands, *camera, &track);
@@ -312,9 +319,18 @@ pub(super) fn spawn_world(
     meshes: &mut Assets<Mesh>,
     materials: &mut Assets<StandardMaterial>,
     stage_materials: &mut Assets<StageMaterial>,
+    backdrop_materials: &mut Assets<BackdropMaterial>,
     track: &Track,
 ) -> Entity {
-    spawn_world_with_geometry(commands, meshes, materials, stage_materials, track, None)
+    spawn_world_with_geometry(
+        commands,
+        meshes,
+        materials,
+        stage_materials,
+        backdrop_materials,
+        track,
+        None,
+    )
 }
 
 pub(super) fn spawn_world_with_geometry(
@@ -322,6 +338,7 @@ pub(super) fn spawn_world_with_geometry(
     meshes: &mut Assets<Mesh>,
     materials: &mut Assets<StandardMaterial>,
     stage_materials: &mut Assets<StageMaterial>,
+    backdrop_materials: &mut Assets<BackdropMaterial>,
     track: &Track,
     geometry: Option<TrackGeometry>,
 ) -> Entity {
@@ -336,7 +353,7 @@ pub(super) fn spawn_world_with_geometry(
             Visibility::default(),
         ))
         .with_children(|children| {
-            backdrop::spawn(children, meshes, materials, track);
+            backdrop::spawn(children, meshes, backdrop_materials, track);
             effects::sky::spawn(children, meshes, materials, track);
             spawn_track(
                 children,

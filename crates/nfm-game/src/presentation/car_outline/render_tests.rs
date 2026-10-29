@@ -4,49 +4,11 @@ use crate::presentation::ModelSurface;
 use bevy::{
     camera::{Hdr, RenderTarget},
     core_pipeline::tonemapping::Tonemapping,
-    render::{
-        RenderPlugin,
-        settings::{Backends, WgpuSettings},
-        view::screenshot::{Screenshot, ScreenshotCaptured},
-    },
-    window::ExitCondition,
 };
 
-#[derive(Resource, Default)]
-struct Capture(Option<Image>);
-
 fn render_app() -> App {
-    static LOG: std::sync::Once = std::sync::Once::new();
-    let mut app = App::new();
-    app.add_plugins(
-        DefaultPlugins
-            .build()
-            .set(WindowPlugin {
-                primary_window: None,
-                exit_condition: ExitCondition::DontExit,
-                ..default()
-            })
-            .set(RenderPlugin {
-                render_creation: WgpuSettings {
-                    backends: Some(Backends::PRIMARY),
-                    ..default()
-                }
-                .into(),
-                ..default()
-            })
-            .disable::<bevy::winit::WinitPlugin>()
-            .disable::<bevy::gilrs::GilrsPlugin>()
-            .disable::<bevy::audio::AudioPlugin>()
-            .disable::<bevy::log::LogPlugin>(),
-    );
-    LOG.call_once(|| {
-        app.add_plugins(bevy::log::LogPlugin::default());
-    });
-    install(&mut app);
-    app.init_resource::<Capture>()
-        .insert_resource(ClearColor(Color::srgb(0.2, 0.2, 0.2)));
-    app.finish();
-    app.cleanup();
+    let mut app = crate::presentation::render_test_support::app(install);
+    app.insert_resource(ClearColor(Color::srgb(0.2, 0.2, 0.2)));
     app
 }
 
@@ -88,23 +50,7 @@ fn render(hdr: bool, scale: f32, scene: Scene) -> Image {
         Scene::Panel(surface) => panel(&mut app, scale, surface),
         Scene::Car => car(&mut app),
     }
-    for frame in 0..1000 {
-        app.update();
-        if frame == 100 {
-            app.world_mut()
-                .spawn(Screenshot::image(target.clone()))
-                .observe(
-                    |event: On<ScreenshotCaptured>, mut capture: ResMut<Capture>| {
-                        capture.0 = Some(event.image.clone());
-                    },
-                );
-        }
-        if let Some(image) = app.world_mut().resource_mut::<Capture>().0.take() {
-            return image;
-        }
-        std::thread::sleep(std::time::Duration::from_millis(10));
-    }
-    panic!("offscreen outline screenshot was not captured");
+    crate::presentation::render_test_support::capture(&mut app, target)
 }
 
 fn panel(app: &mut App, scale: f32, surface: ModelSurface) {

@@ -8,19 +8,22 @@ use nfm_sim::{
     race::Track,
     scenery,
 };
+mod tint;
+pub(crate) use tint::BackdropMaterial;
+use tint::BackdropTint;
+
+pub(super) fn install(app: &mut App) {
+    tint::install(app);
+}
 
 pub(super) fn spawn(
     commands: &mut ChildSpawnerCommands,
     meshes: &mut Assets<Mesh>,
-    materials: &mut Assets<StandardMaterial>,
+    materials: &mut Assets<BackdropMaterial>,
     track: &Track,
 ) {
     let bounds = bounds(track);
     let mut clouds = Geometry::default();
-    let center = [
-        (bounds[0] as f32 + bounds[1] as f32) / 40.0,
-        (bounds[2] as f32 + bounds[3] as f32) / 40.0,
-    ];
     for cloud in scenery::clouds(
         track.scenery.mountain_seed ^ 0x434c_4f55,
         bounds,
@@ -30,15 +33,6 @@ pub(super) fn spawn(
         track.scenery.color_snap,
     ) {
         let height = track.atmosphere.cloud_height;
-        let distance = Vec3::new(
-            cloud.center[0] as f32 - center[0],
-            height as f32,
-            cloud.center[1] as f32 - center[1],
-        )
-        .length();
-        if distance >= track.atmosphere.fade_from.min(8000) as f32 * 4.5 {
-            continue;
-        }
         let transform = |p: [i32; 3]| {
             layer_position(
                 [
@@ -49,11 +43,7 @@ pub(super) fn spawn(
                 20.0,
             )
         };
-        clouds.face(
-            &cloud.rings[0],
-            cloud_color(cloud.underside, distance, track),
-            transform,
-        );
+        clouds.face(&cloud.rings[0], cloud.underside, transform, None);
         for ring in 0..2 {
             for face in 0..6 {
                 let k = face * 2;
@@ -65,15 +55,17 @@ pub(super) fn spawn(
                     cloud.rings[ring + 1][(k + 1) % 12],
                     cloud.rings[ring + 1][k],
                 ];
-                clouds.face(
-                    &vertices,
-                    cloud_color(cloud.colors[ring][face], distance, track),
-                    transform,
-                );
+                clouds.face(&vertices, cloud.colors[ring][face], transform, None);
             }
         }
     }
-    clouds.spawn(commands, meshes, materials, "Cloud backdrop");
+    clouds.spawn(
+        commands,
+        meshes,
+        materials,
+        "Cloud backdrop",
+        BackdropTint::clouds(track),
+    );
 
     if track.objects.is_empty() {
         return;
@@ -96,11 +88,7 @@ pub(super) fn spawn(
             ]
         };
         let sample = position(mountain.ridge[mountain.ridge.len() / 4][0], 0);
-        let distance = Vec2::new(sample[0] - cx, sample[2] - cz).length();
         for k in 0..mountain.ridge.len() - 1 {
-            let Some(color) = mountain_color(mountain.colors[k], distance, track) else {
-                continue;
-            };
             // The generated ridge is a height relative to Medium.ground=250;
             // the lower row is ground-70, not a second ridge at road height.
             let vertices = [
@@ -109,12 +97,21 @@ pub(super) fn spawn(
                 [mountain.base_x[k + 1], 180, 0],
                 [mountain.base_x[k], 180, 0],
             ];
-            mountains.face(&vertices, color, |p| {
-                layer_position(position(p[0], p[1]), 30.0)
-            });
+            mountains.face(
+                &vertices,
+                mountain.colors[k],
+                |p| layer_position(position(p[0], p[1]), 30.0),
+                Some(layer_position(sample, 30.0)),
+            );
         }
     }
-    mountains.spawn(commands, meshes, materials, "Mountain backdrop");
+    mountains.spawn(
+        commands,
+        meshes,
+        materials,
+        "Mountain backdrop",
+        BackdropTint::mountains(track),
+    );
 }
 
 fn bounds(track: &Track) -> [i32; 4] {
@@ -148,51 +145,12 @@ fn layer_position([x, y, z]: [f32; 3], dilation: f32) -> [f32; 3] {
     ]
 }
 
-// Backdrops have their own distance scale. Baking their source palette at the
-// track center avoids applying road-distance fog to scenery kilometres away.
-// Camera-dependent fog/altitude variation is intentionally not baked into physics.
-fn cloud_color(mut color: [u8; 3], distance: f32, track: &Track) -> [u8; 3] {
-    let fog = scenery::snapped_color(track.atmosphere.fog, track.scenery.color_snap);
-    let density = (u32::from(track.atmosphere.density) * 2 + 1).clamp(1, 30);
-    for band in 1..=16 {
-        if distance > (track.atmosphere.fade_from.min(8000) / 2 * (band + 1)) as f32 {
-            color = std::array::from_fn(|c| {
-                u8::try_from((u32::from(color[c]) * density + u32::from(fog[c])) / (density + 1))
-                    .expect("weighted byte color stays in range")
-            });
-        }
-    }
-    color
-}
-
-#[allow(
-    clippy::cast_possible_truncation,
-    clippy::cast_sign_loss,
-    reason = "Retain Java narrowing of a positive weighted byte-color average"
-)]
-fn mountain_color(color: [u8; 3], distance: f32, track: &Track) -> Option<[u8; 3]> {
-    let blend =
-        distance / 2500.0 + (8000 - track.atmosphere.fade_from.min(8000)) as f32 / 1000.0 - 2.0;
-    if !(0.0..10.0).contains(&blend) {
-        return None;
-    }
-    let blend = blend.max(3.5);
-    let ground = scenery::snapped_color(track.ground, track.scenery.color_snap);
-    let sky = scenery::snapped_color(track.sky, track.scenery.color_snap);
-    let fog = scenery::snapped_color(track.atmosphere.fog, track.scenery.color_snap);
-    Some(std::array::from_fn(|c| {
-        ((f32::from(color[c])
-            + f32::from(ground[c])
-            + f32::from(sky[c]) * blend
-            + f32::from(fog[c]) * blend)
-            / (2.0 + blend * 2.0)) as u8
-    }))
-}
-
 #[derive(Default)]
 struct Geometry {
     positions: Vec<[f32; 3]>,
     colors: Vec<[f32; 4]>,
+    probes_xz: Vec<[f32; 2]>,
+    probes_y: Vec<[f32; 2]>,
 }
 impl Geometry {
     fn face(
@@ -200,6 +158,7 @@ impl Geometry {
         vertices: &[[i32; 3]],
         color: [u8; 3],
         transform: impl Fn([i32; 3]) -> [f32; 3],
+        probe: Option<[f32; 3]>,
     ) {
         let polygon = Polygon {
             vertices: vertices.to_vec(),
@@ -209,6 +168,14 @@ impl Geometry {
             light: default(),
             surface: default(),
         };
+        let probe = probe.unwrap_or_else(|| {
+            (vertices
+                .iter()
+                .map(|p| Vec3::from_array(transform(*p)))
+                .sum::<Vec3>()
+                / vertices.len() as f32)
+                .to_array()
+        });
         let color = Color::srgb_u8(color[0], color[1], color[2])
             .to_linear()
             .to_f32_array();
@@ -216,6 +183,8 @@ impl Geometry {
             for k in triangle {
                 self.positions.push(transform(vertices[k]));
                 self.colors.push(color);
+                self.probes_xz.push([probe[0], probe[2]]);
+                self.probes_y.push([probe[1], 0.0]);
             }
         }
     }
@@ -223,8 +192,9 @@ impl Geometry {
         self,
         commands: &mut ChildSpawnerCommands,
         meshes: &mut Assets<Mesh>,
-        materials: &mut Assets<StandardMaterial>,
+        materials: &mut Assets<BackdropMaterial>,
         name: &'static str,
+        tint: BackdropTint,
     ) {
         if self.positions.is_empty() {
             return;
@@ -235,16 +205,23 @@ impl Geometry {
         )
         .with_inserted_attribute(Mesh::ATTRIBUTE_POSITION, self.positions)
         .with_inserted_attribute(Mesh::ATTRIBUTE_COLOR, self.colors)
+        // Constant per-authored-face samples: fog never changes at an internal
+        // triangulation edge. These untextured meshes use UV channels for data.
+        .with_inserted_attribute(Mesh::ATTRIBUTE_UV_0, self.probes_xz)
+        .with_inserted_attribute(Mesh::ATTRIBUTE_UV_1, self.probes_y)
         .with_computed_normals();
         commands.spawn((
             Name::new(name),
             OverviewScenery,
             Mesh3d(meshes.add(mesh)),
-            MeshMaterial3d(materials.add(StandardMaterial {
-                unlit: true,
-                fog_enabled: false,
-                cull_mode: None,
-                ..default()
+            MeshMaterial3d(materials.add(BackdropMaterial {
+                base: StandardMaterial {
+                    unlit: true,
+                    fog_enabled: false,
+                    cull_mode: None,
+                    ..default()
+                },
+                extension: tint,
             })),
             bevy::light::NotShadowCaster,
             bevy::light::NotShadowReceiver,
@@ -262,13 +239,13 @@ mod tests {
         let track = nfm_content::Catalog::embedded().stage("1").unwrap();
         let mut app = App::new();
         app.init_resource::<Assets<Mesh>>()
-            .init_resource::<Assets<StandardMaterial>>()
+            .init_resource::<Assets<BackdropMaterial>>()
             .insert_resource(track)
             .add_systems(
                 Startup,
                 |mut commands: Commands,
                  mut meshes: ResMut<Assets<Mesh>>,
-                 mut materials: ResMut<Assets<StandardMaterial>>,
+                 mut materials: ResMut<Assets<BackdropMaterial>>,
                  track: Res<Track>| {
                     commands
                         .spawn((Transform::default(), Visibility::default()))
@@ -280,7 +257,7 @@ mod tests {
         app.update();
         let entities: Vec<_> = app
             .world_mut()
-            .query::<(&Name, &Mesh3d, &MeshMaterial3d<StandardMaterial>)>()
+            .query::<(&Name, &Mesh3d, &MeshMaterial3d<BackdropMaterial>)>()
             .iter(app.world())
             .map(|(name, mesh, material)| {
                 (name.as_str().to_owned(), mesh.0.clone(), material.0.clone())
@@ -290,11 +267,11 @@ mod tests {
         for (name, mesh, material) in entities {
             let material = app
                 .world()
-                .resource::<Assets<StandardMaterial>>()
+                .resource::<Assets<BackdropMaterial>>()
                 .get(&material)
                 .unwrap();
-            assert!(material.unlit && !material.fog_enabled);
-            assert_eq!(material.alpha_mode, AlphaMode::Opaque);
+            assert!(material.base.unlit && !material.base.fog_enabled);
+            assert_eq!(material.base.alpha_mode, AlphaMode::Opaque);
             let mesh = app.world().resource::<Assets<Mesh>>().get(&mesh).unwrap();
             let Some(VertexAttributeValues::Float32x3(positions)) =
                 mesh.attribute(Mesh::ATTRIBUTE_POSITION)

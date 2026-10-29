@@ -197,6 +197,7 @@ pub(super) struct PreviewRender<'w, 's> {
     materials: ResMut<'w, Assets<StandardMaterial>>,
     car_materials: ResMut<'w, Assets<presentation::CarMaterial>>,
     stage_materials: ResMut<'w, Assets<presentation::StageMaterial>>,
+    backdrop_materials: ResMut<'w, Assets<presentation::BackdropMaterial>>,
     car_assets: ResMut<'w, presentation::CarRenderAssets>,
     camera: Single<'w, 's, Entity, With<presentation::RaceCamera>>,
 }
@@ -304,6 +305,7 @@ fn install(
         meshes,
         materials,
         stage_materials,
+        backdrop_materials,
         car_materials,
         car_assets,
         camera,
@@ -334,6 +336,7 @@ fn install(
                 meshes,
                 materials,
                 stage_materials,
+                backdrop_materials,
                 track,
                 geometry,
             )
