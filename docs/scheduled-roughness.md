@@ -1,6 +1,6 @@
-# Optional rough-road disturbance clock
+# Rough-road disturbance clock
 
-Enable this separately from `experimental_scaling`, in the existing race table:
+This defaults on independently of `experimental_scaling`, in the race table:
 
 ```toml
 [race]
@@ -8,7 +8,8 @@ tick_hz = 120
 scheduled_roughness = true
 ```
 
-The default is false. This is an alternative to compare while playtesting, not
+Set `scheduled_roughness = false` for per-tick disturbances. This remains an
+experiment to compare while playtesting, not
 an assertion that the arbitrary-rate rough-road model is complete.
 
 ## What runs between disturbances

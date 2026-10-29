@@ -353,15 +353,20 @@ fn experimental_scaling_is_default_and_opt_out_changes_content_agreement() {
 }
 
 #[test]
-fn scheduled_roughness_is_separately_opt_in_and_part_of_content_agreement() {
+fn scheduled_roughness_defaults_on_and_is_part_of_content_agreement() {
     let humans = PlayerCount::new(1).unwrap();
     let mut options = RaceOptions::default();
-    assert!(!options.scheduled_roughness);
+    assert!(options.scheduled_roughness);
     let default = options.load(humans).unwrap();
+    assert!(default.scheduled_roughness());
+    options.scheduled_roughness = false;
+    let baseline = options.load(humans).unwrap();
+    assert!(!baseline.scheduled_roughness());
+    assert_ne!(default.fingerprint(), baseline.fingerprint());
     options.scheduled_roughness = true;
     let scheduled = options.load(humans).unwrap();
     assert!(scheduled.scheduled_roughness());
-    assert_ne!(default.fingerprint(), scheduled.fingerprint());
+    assert_eq!(default.fingerprint(), scheduled.fingerprint());
     options.experimental_scaling = false;
     let independent = options.load(humans).unwrap();
     assert!(independent.scheduled_roughness());

@@ -19,7 +19,7 @@ impl Default for PhysicsOptions {
     fn default() -> Self {
         Self {
             experimental_scaling: true,
-            scheduled_roughness: false,
+            scheduled_roughness: true,
         }
     }
 }

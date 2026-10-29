@@ -55,7 +55,7 @@ impl RaceDefinition {
             seed,
             tick_hz: crate::race::TICK_HZ,
             experimental_scaling: true,
-            scheduled_roughness: false,
+            scheduled_roughness: true,
             fingerprint: [0; 32],
         };
         definition.refresh_labels();
@@ -221,7 +221,7 @@ impl RaceDefinition {
     pub fn experimental_scaling(&self) -> bool {
         self.experimental_scaling
     }
-    /// Opt-in authored-cadence roughness bursts; independent of timestep scaling.
+    /// Authored-cadence roughness bursts; enabled by default, independent of timestep scaling.
     #[must_use]
     pub fn with_scheduled_roughness(mut self, enabled: bool) -> Self {
         self.scheduled_roughness = enabled;

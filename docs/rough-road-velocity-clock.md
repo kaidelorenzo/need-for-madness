@@ -5,7 +5,7 @@ The supported wheel loop now performs all four ordered source assignments, with
 unscaled velocity targets and no extra sampling draw. Grip remains interleaved
 with those assignments exactly as in Java. Matching average event frequency was
 not sufficient justification for changing that grouping and overwrite behavior.
-The baseline has no replacement sampling model. A later, separately opt-in
+The baseline has no replacement sampling model. A later, separately configurable
 [complete-burst scheduling experiment](scheduled-roughness.md) preserves grouping
 while spacing groups in time. Alternatives must be separately opt-in; see [the adaptation criteria](physics-testing.md#adaptation-criteria).
 

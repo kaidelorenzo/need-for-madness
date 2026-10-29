@@ -206,6 +206,7 @@ mod tests {
                 .bind_room(
                     Settings {
                         tick_hz: requested,
+                        scheduled_roughness: false,
                         ..Settings::default()
                     },
                     42,

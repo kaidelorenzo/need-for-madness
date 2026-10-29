@@ -1,4 +1,4 @@
-//! Exercise the opt-in surface response through actual production simulation ticks.
+//! Exercise the scheduled surface response through actual production simulation ticks.
 #[path = "support/motion.rs"]
 mod motion;
 use nfm_content::Catalog;
