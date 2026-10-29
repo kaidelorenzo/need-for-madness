@@ -284,7 +284,7 @@ impl RaceDefinition {
     }
     fn hash(&self) -> [u8; 32] {
         let mut hash = ContentHash(blake3::Hasher::new());
-        hash.bytes(b"NFM race content v56");
+        hash.bytes(b"NFM race content v57");
         self.hash_drivers(&mut hash);
         hash.bytes(&self.seed.to_le_bytes());
         hash.bytes(&self.tick_hz.to_le_bytes());
@@ -380,7 +380,7 @@ impl ContentHash {
         self.bytes(&track.ground);
         self.bytes(&track.atmosphere.fog);
         self.bytes(&track.atmosphere.clouds);
-        self.int(i64::from(track.atmosphere.cloud_coverage));
+        self.int(i64::from(track.atmosphere.cloud_sky_blend));
         self.ints([track.atmosphere.cloud_height, track.atmosphere.fade_from]);
         self.int(i64::from(track.atmosphere.density));
         self.int(i64::from(track.atmosphere.lights_on));
@@ -389,6 +389,12 @@ impl ContentHash {
         self.bytes(&track.scenery.texture);
         self.int(i64::from(track.scenery.texture_blend));
         self.int(i64::from(track.scenery.mountain_seed));
+        for edge in track.scenery.boundaries {
+            self.int(i64::from(edge.is_some()));
+            if let Some(edge) = edge {
+                self.int(i64::from(edge));
+            }
+        }
     }
 
     fn paint(&mut self, paint: CarPaint) {

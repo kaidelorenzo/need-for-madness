@@ -5,6 +5,10 @@
 use bevy::{color::LinearRgba, light::NotShadowCaster, prelude::*};
 use nfm_sim::race::Track;
 
+// Keep stars behind the newly expanded cloud/mountain geometry while preserving
+// their previous angular size. They share the existing camera and depth buffer.
+const STAR_DISTANCE: f32 = super::super::SCENERY_FAR_PLANE * 0.75;
+
 #[derive(Component)]
 pub(crate) struct Star {
     phase: f32,
@@ -19,7 +23,7 @@ pub(crate) fn spawn(
     if !track.atmosphere.lights_on {
         return;
     }
-    let mesh = meshes.add(Sphere::new(0.4));
+    let mesh = meshes.add(Sphere::new(0.4 * STAR_DISTANCE / 250.0));
     let material = materials.add(StandardMaterial {
         base_color: Color::srgb(0.85, 0.9, 1.0),
         emissive: LinearRgba::rgb(1.2, 1.3, 1.5),
@@ -45,7 +49,8 @@ pub(crate) fn spawn(
                     Mesh3d(mesh.clone()),
                     MeshMaterial3d(material.clone()),
                     NotShadowCaster,
-                    Transform::from_translation(direction * 250.0).with_scale(Vec3::splat(size)),
+                    Transform::from_translation(direction * STAR_DISTANCE)
+                        .with_scale(Vec3::splat(size)),
                 ));
             }
         });

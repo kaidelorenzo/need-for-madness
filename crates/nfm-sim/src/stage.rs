@@ -229,10 +229,10 @@ impl Track {
                 self.atmosphere.fog = color.map(|n| u8::try_from(n.clamp(0, 255)).unwrap_or(0));
             }
             "clouds" => {
-                let [r, g, b, coverage, height]: [i32; 5] = values(text, number)?;
+                let [r, g, b, blend, height]: [i32; 5] = values(text, number)?;
                 self.atmosphere.clouds =
                     [r, g, b].map(|n| u8::try_from(n.clamp(0, 255)).unwrap_or(0));
-                self.atmosphere.cloud_coverage = u8::try_from(coverage.clamp(0, 10)).unwrap_or(0);
+                self.atmosphere.cloud_sky_blend = u8::try_from(blend.clamp(0, 10)).unwrap_or(0);
                 self.atmosphere.cloud_height = height.clamp(-20_000, 20_000);
             }
             "fadefrom" => {
@@ -345,6 +345,13 @@ impl Track {
         });
     }
     fn boundary(&mut self, key: &str, count: i32, edge: i32, start: i32, model: &Arc<Model>) {
+        let edge_index = match key {
+            "maxl" => 0,
+            "maxr" => 1,
+            "maxb" => 2,
+            _ => 3,
+        };
+        self.scenery.boundaries[edge_index] = Some(edge);
         let vertical = key == "maxr" || key == "maxl";
         let positive = key == "maxr" || key == "maxt";
         let yaw = match key {

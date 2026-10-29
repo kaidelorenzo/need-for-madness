@@ -238,9 +238,13 @@ order; choosing a different car or paint does not change their slot. The launch
 preview uses the same grid as the race. Single-player starting finalizes and
 displays the full lineup while descending to the driving camera before countdown.
 Track selection includes stage-specific racing and wasting advice adapted from
-Java. The high overview hides perimeter walls, mountains and decorative scenery;
+Java. The high overview hides perimeter walls, cloud/mountain backdrops and decorative scenery;
 driving views restore them. Previews follow system scaling and the minimum-window
 size policy without advancing physics. Car assets are prefetched while browsing.
+
+Clouds and mountains use the original generated polygon scenery with distant
+parallax through the existing Bevy camera; see [scenery rendering](docs/scenery.md)
+for stage parameters and fidelity boundaries.
 
 Single-player menu races use one human and six randomly selected, distinct AI
 cars with their original colors. The no-config menu defaults to 120 Hz until

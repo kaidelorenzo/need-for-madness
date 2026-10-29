@@ -68,7 +68,8 @@ pub struct StageAtmosphere {
     pub sky_flash: bool,
     pub fog: [u8; 3],
     pub clouds: [u8; 3],
-    pub cloud_coverage: u8,
+    /// Weight toward the sky color in `clouds(r,g,b,blend,height)`, not density.
+    pub cloud_sky_blend: u8,
     pub cloud_height: i32,
     pub fade_from: i32,
     pub density: u8,
@@ -80,7 +81,7 @@ impl Default for StageAtmosphere {
             sky_flash: false,
             fog: [143, 186, 212],
             clouds: [255; 3],
-            cloud_coverage: 3,
+            cloud_sky_blend: 3,
             cloud_height: -1200,
             fade_from: 6000,
             density: 4,
@@ -95,6 +96,8 @@ pub struct StageScenery {
     pub texture: [u8; 3],
     pub texture_blend: u8,
     pub mountain_seed: u32,
+    /// Source maxl/maxr/maxb/maxt edges in centimetres; absent edges use object bounds.
+    pub boundaries: [Option<i32>; 4],
 }
 impl Default for StageScenery {
     fn default() -> Self {
@@ -103,6 +106,7 @@ impl Default for StageScenery {
             texture: [94, 110, 82],
             texture_blend: 0,
             mountain_seed: 0,
+            boundaries: [None; 4],
         }
     }
 }

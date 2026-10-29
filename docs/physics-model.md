@@ -154,7 +154,7 @@ no other phase removes unexplained forward velocity. This replaces an accidental
 property of a few earlier trajectories, without increasing an acceptance budget.
 
 See [physics-testing.md](physics-testing.md) for commands. Matching clients and
-servers are required: content fingerprint v56 / protocol 103.
+servers are required: content fingerprint v57 / protocol 104.
 
 ### Verification snapshot
 
@@ -165,7 +165,7 @@ servers are required: content fingerprint v56 / protocol 103.
   Java-reference integration tests and seven replay/rollback tests pass.
 - Manifest, protocol, rough-motion and five wheel-presentation tests pass; strict
   Clippy passes across the affected crates.
-- Full simulation units: 226 pass, 17 failures (14 pre-existing), 54 ignored.
+- Full simulation units: 228 pass, 17 failures (14 preceding the dynamic rebound change), 54 ignored.
   The landing sweep retains its six pre-existing failures. Six active
   landing-matrix checks pass; the neutral-slanted first-rebound completion check
   additionally fails at 120 Hz.

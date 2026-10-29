@@ -6,6 +6,7 @@ mod camera;
 mod car_assets;
 mod car_outline;
 pub(crate) use car_outline::CarMaterial;
+mod backdrop;
 mod ground;
 mod lights;
 pub(super) use car_assets::CarRenderAssets;
@@ -53,6 +54,8 @@ use nfm_sim::{
 };
 
 const LEGACY_SCALE: f32 = 0.01;
+/// Includes the source backdrop expanded into real world coordinates.
+pub(super) const SCENERY_FAR_PLANE: f32 = 20_000.0;
 // Car/glass and checkpoint-facing artwork retain model-local separation.
 // Static opaque/emissive stage artwork uses material depth bias to keep seams flat.
 const COPLANAR_LAYER_HEIGHT: f32 = 0.04;
@@ -238,6 +241,7 @@ pub(super) struct RaceHud;
 pub(super) struct AuxiliaryHud;
 #[derive(Component)]
 pub(super) struct CountdownHud;
+/// Camera-relative stars; cloud and mountain geometry stays in world space.
 #[derive(Component)]
 struct AtmosphereAnchor;
 
@@ -298,7 +302,7 @@ struct StageVisual;
 /// Perimeter and decorative scenery omitted from the high menu overview.
 /// Java also hides decorative objects for `trk == 1`:
 /// <https://github.com/catb0t/need-for-madness-source/blob/f0874f99c6630085da1d57a51874f68a712a8908/ContO.java#L1333>.
-/// Omitting mountains and generated perimeter artwork is a presentation choice.
+/// Omitting the cloud/mountain backdrops and generated perimeter artwork is a presentation choice.
 #[derive(Component)]
 pub(super) struct OverviewScenery;
 
@@ -332,7 +336,7 @@ pub(super) fn spawn_world_with_geometry(
             Visibility::default(),
         ))
         .with_children(|children| {
-            spawn_clouds(children, meshes, materials, track);
+            backdrop::spawn(children, meshes, materials, track);
             effects::sky::spawn(children, meshes, materials, track);
             spawn_track(
                 children,
@@ -342,7 +346,7 @@ pub(super) fn spawn_world_with_geometry(
                 track,
                 geometry,
             );
-            spawn_mountains(children, meshes, materials, track);
+
             repair::spawn(children, meshes, materials, track);
             children.spawn((
                 DirectionalLight {
@@ -378,7 +382,10 @@ pub(super) fn configure_camera(commands: &mut Commands, camera: Entity, track: &
             brightness: 3000.0,
             ..default()
         },
-        Projection::Perspective(PerspectiveProjection::default()),
+        Projection::Perspective(PerspectiveProjection {
+            far: SCENERY_FAR_PLANE,
+            ..default()
+        }),
     ));
 }
 fn spawn_camera(commands: &mut Commands, track: &Track, hdr: bool) -> Entity {
@@ -412,56 +419,6 @@ fn spawn_camera(commands: &mut Commands, track: &Track, hdr: bool) -> Entity {
         camera.insert(Hdr);
     }
     camera.id()
-}
-
-fn spawn_clouds(
-    commands: &mut ChildSpawnerCommands,
-    meshes: &mut Assets<Mesh>,
-    materials: &mut Assets<StandardMaterial>,
-    track: &Track,
-) {
-    let coverage = usize::from(track.atmosphere.cloud_coverage);
-    if coverage == 0 {
-        return;
-    }
-    let mesh = meshes.add(Sphere::new(1.0));
-    let [r, g, b] =
-        nfm_sim::scenery::snapped_color(track.atmosphere.clouds, track.scenery.color_snap);
-    let material = materials.add(StandardMaterial {
-        base_color: Color::srgba_u8(r, g, b, 90 + track.atmosphere.cloud_coverage * 10),
-        alpha_mode: AlphaMode::Blend,
-        unlit: true,
-        cull_mode: None,
-        ..default()
-    });
-    // Java renders the cloud layer after converting world coordinates by 1/20.
-    // Convert that authored height into the modern 1/100 world scale rather
-    // than placing the clouds near the road (the equivalent factor is 5).
-    let height = (-track.atmosphere.cloud_height as f32 * LEGACY_SCALE * 5.0).max(30.0);
-    commands
-        .spawn((
-            AtmosphereAnchor,
-            Transform::from_xyz(0.0, height, 0.0),
-            Visibility::default(),
-        ))
-        .with_children(|sky| {
-            for index in 0..(8 + coverage * 3) {
-                let angle = index as f32 * 2.399_963_1;
-                let radius = 25.0 + (index % 5) as f32 * 8.0;
-                let scale = 7.0 + (index % 4) as f32 * 2.0;
-                sky.spawn((
-                    Mesh3d(mesh.clone()),
-                    MeshMaterial3d(material.clone()),
-                    bevy::light::NotShadowCaster,
-                    Transform::from_xyz(
-                        angle.cos() * radius,
-                        (index % 3) as f32,
-                        angle.sin() * radius,
-                    )
-                    .with_scale(Vec3::new(scale * 1.8, 0.8, scale)),
-                ));
-            }
-        });
 }
 
 fn follow_atmosphere(
@@ -1500,80 +1457,6 @@ fn stage_ground_shadow_color(track: &Track) -> [u8; 3] {
         .map(|channel| u8::try_from(u32::from(channel) * 925 / 1000).expect("shadow is <= 235"))
 }
 
-fn spawn_mountains(
-    commands: &mut ChildSpawnerCommands,
-    meshes: &mut Assets<Mesh>,
-    materials: &mut Assets<StandardMaterial>,
-    track: &Track,
-) {
-    if track.objects.is_empty() || track.scenery.mountain_seed == 0 {
-        return;
-    }
-    let (min, max) = track_bounds(track);
-    let center = (min + max) / 2.0;
-    let half_extent = (max - min) / 2.0;
-    let mountains =
-        nfm_sim::scenery::mountain_strips(track.scenery.mountain_seed, track.scenery.color_snap);
-    let mut positions = Vec::new();
-    let mut colors = Vec::new();
-    for mountain in mountains {
-        let angle = (mountain.angle_degrees as f32).to_radians();
-        // Medium rotated an east-west strip around a northward radius.
-        let tangent = Vec2::new(angle.cos(), angle.sin());
-        let outward = Vec2::new(-tangent.y, tangent.x);
-        // `distance` is authored in legacy world units. The previous
-        // normalization compressed 10,000–20,000 units into 0–20 modern units,
-        // placing the ridge strips on the track like giant walls.
-        let distance = mountain.distance as f32 * LEGACY_SCALE;
-        let origin = center
-            + Vec2::new(
-                outward.x * (half_extent.x + 25.0 + distance),
-                outward.y * (half_extent.y + 25.0 + distance),
-            );
-        for index in 0..mountain.ridge.len() - 1 {
-            let point = |x: i32, y: i32| {
-                let horizontal = origin + tangent * (x as f32 * LEGACY_SCALE);
-                [horizontal.x, -(y as f32) * LEGACY_SCALE, horizontal.y]
-            };
-            let vertices = [
-                point(mountain.ridge[index][0], mountain.ridge[index][1]),
-                point(mountain.ridge[index + 1][0], mountain.ridge[index + 1][1]),
-                point(mountain.base_x[index + 1], 10),
-                point(mountain.ridge[index][0], mountain.ridge[index][1]),
-                point(mountain.base_x[index + 1], 10),
-                point(mountain.base_x[index], 10),
-            ];
-            let color = mountain.colors[index];
-            let color = Color::srgb_u8(color[0], color[1], color[2])
-                .to_linear()
-                .to_f32_array();
-            positions.extend(vertices);
-            colors.extend([color; 6]);
-        }
-    }
-    let mesh = Mesh::new(
-        PrimitiveTopology::TriangleList,
-        RenderAssetUsages::MAIN_WORLD | RenderAssetUsages::RENDER_WORLD,
-    )
-    .with_inserted_attribute(Mesh::ATTRIBUTE_POSITION, positions)
-    .with_inserted_attribute(Mesh::ATTRIBUTE_COLOR, colors)
-    .with_computed_normals();
-    commands.spawn((
-        OverviewScenery,
-        Mesh3d(meshes.add(mesh)),
-        // The ridge backdrop is outside gameplay and should not enter every
-        // moving-camera shadow cascade.
-        bevy::light::NotShadowCaster,
-        MeshMaterial3d(materials.add(StandardMaterial {
-            base_color: Color::WHITE,
-            perceptual_roughness: 1.0,
-            cull_mode: None,
-            double_sided: true,
-            ..default()
-        })),
-    ));
-}
-
 fn ground_material(color: [u8; 3]) -> StandardMaterial {
     StandardMaterial {
         base_color: Color::srgb_u8(color[0], color[1], color[2]),
@@ -2324,6 +2207,7 @@ mod tests {
                 texture_blend: 20,
                 color_snap: [-5, -5, 20],
                 mountain_seed: 99_406,
+                ..Default::default()
             },
             ..nfm_sim::race::Track::default()
         };

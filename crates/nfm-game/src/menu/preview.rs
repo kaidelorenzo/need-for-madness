@@ -344,7 +344,7 @@ fn install(
         commands.entity(camera).insert((
             PreviewCamera,
             Projection::Perspective(PerspectiveProjection {
-                far: 20_000.0,
+                far: presentation::SCENERY_FAR_PLANE,
                 ..default()
             }),
         ));

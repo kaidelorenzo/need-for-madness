@@ -12,6 +12,8 @@
     clippy::manual_midpoint,
     clippy::many_single_char_names
 )]
+mod clouds;
+pub use clouds::{Cloud, clouds};
 
 #[derive(Clone, Copy, Debug, PartialEq, Eq)]
 pub struct GroundPalette {

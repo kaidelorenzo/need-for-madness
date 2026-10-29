@@ -75,7 +75,7 @@ fn all_original_stages_and_car_definitions_load_into_a_simulation() {
             );
             assert_eq!(track.atmosphere.fog, [198, 219, 224]);
             assert_eq!(track.atmosphere.clouds, [255, 255, 255]);
-            assert_eq!(track.atmosphere.cloud_coverage, 3);
+            assert_eq!(track.atmosphere.cloud_sky_blend, 3);
             assert_eq!(track.atmosphere.cloud_height, -1062);
             assert_eq!(track.atmosphere.fade_from, 5000);
             assert_eq!(track.atmosphere.density, 3);
@@ -83,6 +83,10 @@ fn all_original_stages_and_car_definitions_load_into_a_simulation() {
             assert_eq!(track.scenery.texture, [41, 119, 204]);
             assert_eq!(track.scenery.texture_blend, 20);
             assert_eq!(track.scenery.mountain_seed, 99_406);
+            assert_eq!(
+                track.scenery.boundaries,
+                [Some(-15200), Some(4000), Some(-8400), Some(39600)]
+            );
         }
         let mut simulation = Simulation::new(track);
         for _ in 0..240 {
