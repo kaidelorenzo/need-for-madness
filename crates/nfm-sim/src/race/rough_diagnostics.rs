@@ -202,7 +202,13 @@ impl Feedback {
         self.height += f64::from((206.0 - c.body.y).max(0.0)).powi(2) / f64::from(hz);
     }
 }
-fn feedback(skid: u8, hz: u32, reset_enabled: bool, power_decay: bool) -> Feedback {
+fn feedback(
+    skid: u8,
+    hz: u32,
+    reset_enabled: bool,
+    power_decay: bool,
+    scheduled: bool,
+) -> Feedback {
     let mut totals = Feedback::default();
     for seed in 0..8 {
         let mut track = Track {
@@ -216,7 +222,8 @@ fn feedback(skid: u8, hz: u32, reset_enabled: bool, power_decay: bool) -> Feedba
             crate::definition::RaceDefinition::new(track, vec![CarDefinition::tornado()], seed)
                 .unwrap()
                 .with_tick_hz(hz)
-                .unwrap();
+                .unwrap()
+                .with_scheduled_roughness(scheduled);
         let mut simulation = Simulation::from_definition(&definition);
         let entity = simulation.entities[0];
         let starting_z = simulation.world.get::<VehicleBody>(entity).unwrap().z;
@@ -283,7 +290,7 @@ fn report_rough_road_feedback() {
         for hz in [20, 21, 59, 120, 144, 240] {
             for reset_enabled in [true, false] {
                 for power_decay in [true, false] {
-                    let m = feedback(skid, hz, reset_enabled, power_decay);
+                    let m = feedback(skid, hz, reset_enabled, power_decay, false);
                     println!(
                         "ROUGH_FEEDBACK,{skid},{hz},{reset_enabled},{power_decay},{:.4},{:.4},{:.4},{},{:.4},{},{:.6},{:.6},{:.4},{:.4},{:.6},{:.6},{},{:.6}",
                         m.speed / 40.0,
@@ -374,6 +381,29 @@ fn report_rough_ground_recovery() {
                     s.cars[0].physics.scy,
                     s.cars[0].physics.wtouch,
                     s.cars[0].physics.capsized
+                );
+            }
+        }
+    }
+}
+
+#[test]
+#[ignore = "A/B observation of scheduled whole roughness bursts; no endpoint targets"]
+fn report_scheduled_roughness_comparison() {
+    println!(
+        "ROUGH_SCHEDULE,grade,hz,scheduled,mean_scalar_speed,mean_wheel_speed,rms_body_lift_cm,grip_fraction,completed_handoffs"
+    );
+    for grade in [3, 4] {
+        for hz in [20, 21, 60, 120, 240] {
+            for scheduled in [false, true] {
+                let m = feedback(grade, hz, true, true, scheduled);
+                println!(
+                    "ROUGH_SCHEDULE,{grade},{hz},{scheduled},{:.6},{:.6},{:.6},{:.6},{}",
+                    m.speed / 40.0,
+                    m.wheel_speed / 40.0,
+                    (m.height / 40.0).sqrt(),
+                    f64::from(m.applied_grip_ticks) / f64::from(hz * 40),
+                    m.reconciliations
                 );
             }
         }

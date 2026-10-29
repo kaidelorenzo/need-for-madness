@@ -9,14 +9,18 @@
     clippy::unused_self
 )]
 
-/// Shared switch for timestep adaptations, enabled by default. The ordinary engine
-/// retains Java's contact rules and only scales established elapsed-time rates.
+/// Immutable runtime choices, separate from per-vehicle integration state.
 #[derive(Clone, Copy, bevy_ecs::prelude::Resource)]
-pub(crate) struct ExperimentalScaling(pub bool);
-
-impl Default for ExperimentalScaling {
+pub(crate) struct PhysicsOptions {
+    pub experimental_scaling: bool,
+    pub scheduled_roughness: bool,
+}
+impl Default for PhysicsOptions {
     fn default() -> Self {
-        Self(true)
+        Self {
+            experimental_scaling: true,
+            scheduled_roughness: false,
+        }
     }
 }
 
@@ -24,12 +28,14 @@ impl Default for ExperimentalScaling {
 pub(crate) struct Step {
     pub scale: f32,
     pub experimental_scaling: bool,
+    pub scheduled_roughness: bool,
 }
 
 impl Step {
     pub const SOURCE: Self = Self {
         scale: 1.0,
         experimental_scaling: false,
+        scheduled_roughness: false,
     };
 
     pub fn at(hz: u32) -> Self {
@@ -46,6 +52,10 @@ impl Step {
             1.0
         }
     }
+    pub fn with_scheduled_roughness(mut self, enabled: bool) -> Self {
+        self.scheduled_roughness = enabled;
+        self
+    }
     pub fn with_experimental_scaling(mut self, enabled: bool) -> Self {
         self.experimental_scaling = enabled;
         self
@@ -58,6 +68,9 @@ pub struct Integration {
     /// Last movement pass's contact, retained for the next AI sensing phase.
     pub(crate) wall_contact: bool,
     pub(crate) ground_contact_time: f32,
+    /// Fraction of an authored roughness period. Advances even when no burst
+    /// can be applied, so leaving the surface never queues deferred kicks.
+    pub(crate) roughness_phase: f64,
     /// Remaining forward traction capacity for a pending drive-speed handoff,
     /// in authored velocity units. Pauses across partial support.
     pub(crate) drive_reconciliation: Option<f32>,
@@ -83,6 +96,23 @@ impl<'a> MotionStep<'a> {
     pub fn experimental(&self) -> bool {
         self.timing.experimental_scaling
     }
+    /// Whole roughness bursts due this physics tick. This is an explicit
+    /// alternative disturbance clock; normal forces still use the actual dt.
+    #[allow(
+        clippy::cast_sign_loss,
+        reason = "Validated positive step and fractional phase give a nonnegative whole-period count"
+    )]
+    pub fn rough_bursts(&mut self) -> u32 {
+        if !self.timing.scheduled_roughness {
+            self.state.roughness_phase = 0.0;
+            return 1;
+        }
+        let elapsed = self.state.roughness_phase + f64::from(self.scale());
+        let whole = elapsed.floor();
+        self.state.roughness_phase = elapsed - whole;
+        whole as u32
+    }
+
     /// Keep untransferred drive demand within the remaining source grip budget.
     /// Java transfers one update's grip, then synchronizes driving speed with
     /// the wheels. Fine steps consume that same capacity instead of discarding

@@ -35,6 +35,7 @@ pub struct Settings {
     pub laps: Option<u8>,
     pub tick_hz: u32,
     pub experimental_scaling: bool,
+    pub scheduled_roughness: bool,
     pub capacity: PlayerCount,
 }
 impl Default for Settings {
@@ -46,6 +47,7 @@ impl Default for Settings {
             laps: None,
             tick_hz: nfm_sim::race::TICK_HZ,
             experimental_scaling: true,
+            scheduled_roughness: false,
             capacity: PlayerCount::new(7).expect("valid default"),
         }
     }
@@ -57,7 +59,8 @@ impl Settings {
             return Err(Error::Setup("tick rate is fixed by the dedicated server"));
         }
         if view.kind == Kind::Authoritative
-            && self.experimental_scaling != view.settings.experimental_scaling
+            && (self.experimental_scaling != view.settings.experimental_scaling
+                || self.scheduled_roughness != view.settings.scheduled_roughness)
         {
             return Err(Error::Setup(
                 "physics rules are fixed by the dedicated server",

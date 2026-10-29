@@ -231,6 +231,8 @@ pub struct RaceOptions {
     pub tick_hz: u32,
     /// Shared timestep adaptations; enabled by default, false selects the baseline port.
     pub experimental_scaling: bool,
+    /// Opt-in whole roughness bursts at the authored cadence; defaults off.
+    pub scheduled_roughness: bool,
     /// Override the stage lap count (1–15).
     pub laps: Option<u8>,
     /// Per-car repair allowance.
@@ -254,6 +256,7 @@ impl Default for RaceOptions {
             ambush_spots: None,
             tick_hz: nfm_sim::race::TICK_HZ,
             experimental_scaling: true,
+            scheduled_roughness: false,
             laps: None,
             repair_limit: RepairLimit::Unlimited,
             directory: None,
@@ -396,6 +399,7 @@ impl RaceOptions {
             definition
                 .with_tick_hz(self.tick_hz)?
                 .with_experimental_scaling(self.experimental_scaling)
+                .with_scheduled_roughness(self.scheduled_roughness)
                 .with_bots(usize::from(self.bots))?
                 .with_ai_profiles(&self.ai)?
                 .with_paint(&self.paint)?

@@ -27,6 +27,7 @@ fn portable_settings_preserve_all_race_choices_and_content_hash() {
         ambush_spots: Some(vec![[100, 0, 200]]),
         tick_hz: 120,
         experimental_scaling: true,
+        scheduled_roughness: true,
         seed: u64::MAX,
         laps: Some(3),
         repair_limit: RepairLimit::Limited(2),
@@ -349,4 +350,20 @@ fn experimental_scaling_is_default_and_opt_out_changes_content_agreement() {
     assert_ne!(baseline.fingerprint(), experimental.fingerprint());
     assert!(experimental.experimental_scaling());
     assert!(!baseline.experimental_scaling());
+}
+
+#[test]
+fn scheduled_roughness_is_separately_opt_in_and_part_of_content_agreement() {
+    let humans = PlayerCount::new(1).unwrap();
+    let mut options = RaceOptions::default();
+    assert!(!options.scheduled_roughness);
+    let default = options.load(humans).unwrap();
+    options.scheduled_roughness = true;
+    let scheduled = options.load(humans).unwrap();
+    assert!(scheduled.scheduled_roughness());
+    assert_ne!(default.fingerprint(), scheduled.fingerprint());
+    options.experimental_scaling = false;
+    let independent = options.load(humans).unwrap();
+    assert!(independent.scheduled_roughness());
+    assert!(!independent.experimental_scaling());
 }

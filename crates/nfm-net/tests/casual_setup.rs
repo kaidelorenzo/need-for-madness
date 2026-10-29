@@ -96,6 +96,7 @@ fn host_distributes_all_settings_and_waits_for_loaded_guests_before_udp_handoff(
 fn options() -> RaceOptions {
     RaceOptions {
         experimental_scaling: true,
+        scheduled_roughness: true,
         ambush_spots: None,
         grid: Vec::new(),
         names: Vec::new(),

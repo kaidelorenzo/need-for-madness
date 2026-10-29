@@ -347,6 +347,16 @@ impl Mad {
         self.pxy += step.source_integer(step.angle(self.rcomp - self.lcomp));
     }
 
+    /// One source assignment; keep calls inside the ordered wheel loop.
+    /// [Mad.drive](https://github.com/catb0t/need-for-madness-source/blob/f0874f99c6630085da1d57a51874f68a712a8908/Mad.java#L836).
+    fn rough_road_assignment(&mut self, cd: CarSpec, surface: u8, rng: &mut PhysicsRandom) {
+        let wheel = (rng.random() * 4.0) as usize;
+        let scale = if surface == 3 { -100.0 } else { -150.0 };
+        let target = (f64::from(scale * rng.random() * (self.speed / cd.swits[2] as f32))
+            * (f64::from(cd.bounce) - 0.3)) as f32;
+        self.scy[wheel] = target;
+    }
+
     // Original branch ordering and formulas; adaptation supplies units/cadence.
     pub(crate) fn advance_motion(
         &mut self,
@@ -357,6 +367,7 @@ impl Mad {
         rng: &mut PhysicsRandom,
         step: &mut MotionStep<'_>,
     ) -> bool {
+        let rough_bursts = step.rough_bursts();
         let was_touching = self.wtouch;
         let dt = step.scale();
         let up = control.pressed(Input::UP);
@@ -808,18 +819,18 @@ impl Mad {
                 // Movement already integrates that velocity over elapsed time;
                 // scaling this assignment by dt would shrink every rough kick.
                 // https://github.com/catb0t/need-for-madness-source/blob/f0874f99c6630085da1d57a51874f68a712a8908/Mad.java#L836
-                if n22 == 3 || n22 == 4 {
-                    // Preserve the whole ordered burst. Matching average event
-                    // counts by thinning individual assignments would change
-                    // which wheels are disturbed together and overwritten.
-                    let wheel = (rng.random() * 4.0) as usize;
-                    let scale = if n22 == 3 { -100.0 } else { -150.0 };
-                    let target =
-                        (f64::from(scale * rng.random() * (self.speed / cd.swits[2] as f32))
-                            * (f64::from(cd.bounce) - 0.3)) as f32;
-                    self.scy[wheel] = target;
-                    // This assignment overrides any earlier grip for the
-                    // selected wheel in Java's ordered wheel loop too.
+                if (n22 == 3 || n22 == 4) && rough_bursts != 0 {
+                    self.rough_road_assignment(cd, n22, rng);
+                }
+            }
+            // At 20 Hz a tick can straddle two authored burst times. Apply the
+            // extra disturbances without repeating grip, control or collision
+            // updates. At native/finer rates this loop normally has no work.
+            if n22 == 3 || n22 == 4 {
+                for _ in 1..rough_bursts {
+                    for _ in 0..4 {
+                        self.rough_road_assignment(cd, n22, rng);
+                    }
                 }
             }
             if full_support {

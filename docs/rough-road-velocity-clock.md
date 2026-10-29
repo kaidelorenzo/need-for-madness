@@ -5,11 +5,12 @@ The supported wheel loop now performs all four ordered source assignments, with
 unscaled velocity targets and no extra sampling draw. Grip remains interleaved
 with those assignments exactly as in Java. Matching average event frequency was
 not sufficient justification for changing that grouping and overwrite behavior.
-No replacement sampling model or unused flag was added. Future deliberate
-alternatives must be separately opt-in; see [the adaptation criteria](physics-testing.md#adaptation-criteria).
+The baseline has no replacement sampling model. A later, separately opt-in
+[complete-burst scheduling experiment](scheduled-roughness.md) preserves grouping
+while spacing groups in time. Alternatives must be separately opt-in; see [the adaptation criteria](physics-testing.md#adaptation-criteria).
 
 The observations below describe the earlier sampling experiment, not the current
-runtime. Current removal uses content fingerprint v50 / protocol 97.
+runtime. The removal revision used content fingerprint v50 / protocol 97.
 
 ## Removal observations
 

@@ -26,6 +26,7 @@ pub struct RaceDefinition {
     seed: u64,
     tick_hz: u32,
     experimental_scaling: bool,
+    scheduled_roughness: bool,
     fingerprint: [u8; 32],
     drivers: Vec<Driver>,
     ai_profiles: Vec<Arc<crate::ai::config::Profile>>,
@@ -54,6 +55,7 @@ impl RaceDefinition {
             seed,
             tick_hz: crate::race::TICK_HZ,
             experimental_scaling: true,
+            scheduled_roughness: false,
             fingerprint: [0; 32],
         };
         definition.refresh_labels();
@@ -219,6 +221,17 @@ impl RaceDefinition {
     pub fn experimental_scaling(&self) -> bool {
         self.experimental_scaling
     }
+    /// Opt-in authored-cadence roughness bursts; independent of timestep scaling.
+    #[must_use]
+    pub fn with_scheduled_roughness(mut self, enabled: bool) -> Self {
+        self.scheduled_roughness = enabled;
+        self.fingerprint = self.hash();
+        self
+    }
+    #[must_use]
+    pub fn scheduled_roughness(&self) -> bool {
+        self.scheduled_roughness
+    }
     /// Set the fixed simulation frequency.
     /// # Errors
     /// Rejects rates outside 20..=240 Hz.
@@ -271,11 +284,12 @@ impl RaceDefinition {
     }
     fn hash(&self) -> [u8; 32] {
         let mut hash = ContentHash(blake3::Hasher::new());
-        hash.bytes(b"NFM race content v50");
+        hash.bytes(b"NFM race content v51");
         self.hash_drivers(&mut hash);
         hash.bytes(&self.seed.to_le_bytes());
         hash.bytes(&self.tick_hz.to_le_bytes());
         hash.int(i64::from(self.experimental_scaling));
+        hash.int(i64::from(self.scheduled_roughness));
         let track = &self.track;
         hash.bytes(track.name.as_bytes());
         hash.int(i64::from(track.laps));

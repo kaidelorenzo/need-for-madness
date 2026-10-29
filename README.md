@@ -949,6 +949,9 @@ high-rate rough-road traction remains an active difference. The [reacquisition t
 reproduces a short-window acceleration loss. The [drive-speed handoff](docs/drive-speed-handoff.md)
 now preserves pending traction across fine ticks and improves physical speed on
 rough ground; remaining contact-sequence and bounce differences stay visible.
+A separate opt-in `[race] scheduled_roughness = true` schedules complete source
+disturbance groups while ordinary physics keeps running every tick; see
+[the rough-road clock experiment](docs/scheduled-roughness.md) for behavior and limits.
 
 Development builds optimize workspace code at level 1 and dependencies at level 2,
 so ordinary `cargo run` is suitable for interactive development. For performance

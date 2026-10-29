@@ -764,6 +764,7 @@ fn partial_impact_free_rotation_preserves_authored_strength_when_subdivided() {
         let step = Step {
             scale: 1.0 / f32::from(divisions),
             experimental_scaling: true,
+            scheduled_roughness: false,
         };
         for _ in 0..divisions {
             simulation.step_with_timing(&[Input::NEUTRAL], step);
@@ -829,6 +830,7 @@ fn report_post_impact_free_rotation_subdivision() {
         let step = Step {
             scale: 1.0 / f32::from(divisions),
             experimental_scaling: true,
+            scheduled_roughness: false,
         };
         let trace = contact_trace::capture(|| {
             for _ in 0..divisions {

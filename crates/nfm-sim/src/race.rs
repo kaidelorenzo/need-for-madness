@@ -359,9 +359,10 @@ impl Simulation {
         simulation.world.resource_mut::<TickRate>().0 = definition.tick_hz();
         simulation
             .world
-            .insert_resource(crate::legacy_physics::ExperimentalScaling(
-                definition.experimental_scaling(),
-            ));
+            .insert_resource(crate::legacy_physics::PhysicsOptions {
+                experimental_scaling: definition.experimental_scaling(),
+                scheduled_roughness: definition.scheduled_roughness(),
+            });
         simulation.world.resource_mut::<HumanCount>().0 = definition.humans().get();
         for (id, driver) in definition.drivers().iter().enumerate() {
             if *driver == crate::definition::Driver::Ai {
@@ -415,7 +416,7 @@ impl Simulation {
         world.insert_resource(SimulationRandom(PhysicsRandom::default()));
         world.insert_resource(Frame::default());
         world.insert_resource(TickRate(TICK_HZ));
-        world.init_resource::<crate::legacy_physics::ExperimentalScaling>();
+        world.init_resource::<crate::legacy_physics::PhysicsOptions>();
         world.insert_resource(FixedStep(crate::legacy_physics::Step::SOURCE));
         world.insert_resource(HumanCount(players.get()));
         world.init_resource::<crate::ai::Perception>();
@@ -491,12 +492,12 @@ impl Simulation {
     /// Panics before advancing if inputs do not match the frozen human roster.
     /// AI inputs are generated inside the tick schedule.
     pub fn step(&mut self, inputs: impl AsRef<[Input]>) {
+        let physics = *self
+            .world
+            .resource::<crate::legacy_physics::PhysicsOptions>();
         let timing = crate::legacy_physics::Step::at(self.world.resource::<TickRate>().0)
-            .with_experimental_scaling(
-                self.world
-                    .resource::<crate::legacy_physics::ExperimentalScaling>()
-                    .0,
-            );
+            .with_experimental_scaling(physics.experimental_scaling)
+            .with_scheduled_roughness(physics.scheduled_roughness);
         self.step_with_timing(inputs.as_ref(), timing);
     }
     /// Advance exactly one original `Mad.drive` update.
@@ -788,6 +789,8 @@ mod rate_reports;
 mod rough_diagnostics;
 #[cfg(test)]
 mod rough_recovery_tests;
+#[cfg(test)]
+mod scheduled_roughness_tests;
 #[cfg(test)]
 mod tests;
 #[cfg(test)]

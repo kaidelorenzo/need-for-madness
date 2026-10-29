@@ -54,6 +54,7 @@ fn experimental_corrections_and_noise_use_separate_scalings() {
     let timing = Step {
         scale: 0.25,
         experimental_scaling: true,
+        scheduled_roughness: false,
     };
     let mut integration = Integration::default();
     let step = MotionStep::new(timing, &mut integration);

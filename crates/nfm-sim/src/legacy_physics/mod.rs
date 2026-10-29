@@ -10,7 +10,7 @@ mod stunts;
 mod trig;
 mod walls;
 pub use adaptation::Integration;
-pub(crate) use adaptation::{ExperimentalScaling, MotionStep, Step};
+pub(crate) use adaptation::{MotionStep, PhysicsOptions, Step};
 pub(crate) use collision::collide;
 pub use movement::{Body, CarSpec, Geometry, Mad as VehicleDynamics, TORNADO, Tracker};
 pub use random::PhysicsRandom;

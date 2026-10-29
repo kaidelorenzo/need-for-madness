@@ -42,6 +42,7 @@ fn shares_all_peers_invalidates_readiness_and_commits_the_same_roster() {
             kind,
             Settings {
                 experimental_scaling: true,
+                scheduled_roughness: false,
                 ..Settings::default()
             },
             PlayerSelection::default(),

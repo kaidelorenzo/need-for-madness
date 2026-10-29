@@ -103,6 +103,7 @@ impl Service {
     ) -> Result<Lobby> {
         settings.tick_hz = self.defaults.tick_hz;
         settings.experimental_scaling = self.defaults.experimental_scaling;
+        settings.scheduled_roughness = self.defaults.scheduled_roughness;
         let bind = SocketAddr::new(self.config.bind.ip(), 0);
         if self.config.bind.port() == 0 {
             return Ok(Lobby::dedicated(bind, settings, owner, key, listed)?);
@@ -195,6 +196,7 @@ mod tests {
             RaceOptions {
                 tick_hz: 21,
                 experimental_scaling: true,
+                scheduled_roughness: true,
                 ..Default::default()
             },
         )
@@ -214,6 +216,7 @@ mod tests {
             let settings = &room.view().unwrap().settings;
             assert_eq!(settings.tick_hz, 21);
             assert!(settings.experimental_scaling);
+            assert!(settings.scheduled_roughness);
         }
     }
 }

@@ -391,6 +391,7 @@ impl NetworkMenu {
                         .then(|| library.stages[selection.stage].key.clone()),
                     tick_hz: defaults.tick_hz,
                     experimental_scaling: defaults.experimental_scaling,
+                    scheduled_roughness: defaults.scheduled_roughness,
                     laps: defaults.laps,
                     ..Default::default()
                 },
@@ -472,6 +473,7 @@ impl NetworkMenu {
         options.laps = view.settings.laps;
         options.tick_hz = view.settings.tick_hz;
         options.experimental_scaling = view.settings.experimental_scaling;
+        options.scheduled_roughness = view.settings.scheduled_roughness;
         super::opponents::finalize(&mut options)?;
         let mut opponents: Vec<_> = nfm_sim::catalog::CAR_NAMES
             .iter()
