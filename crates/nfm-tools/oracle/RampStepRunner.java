@@ -15,10 +15,11 @@ class RampStepRunner {
   mad.xtpower=200;mad.mtouch=true;mad.wtouch=true;
   return body;
  }
- public static void main(String[] args)throws Exception {
+ public static void main(String[] args)throws Exception { run(args,ramp()); }
+ static void run(String[] args,Trackers trackers)throws Exception {
   ModelRunner model=new ModelRunner();try(java.io.PrintStream sink=new java.io.PrintStream(java.io.OutputStream.nullOutputStream())){model.output=sink;model.run(args[0]);}
   CarDefine cd=new CarDefine();Mad traced=new TracedMad(cd,new Medium());Mad plain=new Mad(cd,new Medium(),new Record(),new xtGraphics(),0);
-  ContO body=initialize(traced,model),controlBody=initialize(plain,model);Trackers trackers=ramp();CheckPoints cp=new CheckPoints();
+  ContO body=initialize(traced,model),controlBody=initialize(plain,model);CheckPoints cp=new CheckPoints();
   System.out.println("tick,stage,roll,pitch,x,y,z,vy0,vy1,vy2,vy3,x0,x1,x2,x3,y0,y1,y2,y3,z0,z1,z2,z3,full,contact");
   for(int tick=1;tick<=36;tick++) {
    LandingStepRunner.tick=tick;Control c=new Control(),p=new Control();c.up=p.up=true;

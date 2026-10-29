@@ -111,6 +111,9 @@ switch arithmetic conventions.
    still need qualification, particularly at existing overlap and ramp entry.
    [Mixed ramp/floor snapping](ramp-contact-ownership.md) now rejects a stale
    floor count after a ramp projection, preserving the generated entry turn.
+   The [takeoff trace](ramp-takeoff-trace.md) isolates a stretched-pair angular
+   blind spot and a contact-feedback velocity gap; speed resets do not explain
+   the main vertical difference in the equal-time climbing window.
    This is not yet a general rigid contact model. See the
    [contact-response investigation](contact-response-boundaries.md).
 2. **Physical versus visual pose in car collisions.** `collision::points` still

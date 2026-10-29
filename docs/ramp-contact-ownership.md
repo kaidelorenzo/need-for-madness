@@ -97,3 +97,8 @@ depth, divisor and vertical rates before/after each response; phase and alignmen
 records distinguish geometric corrections, angular response, snapping and final
 body reconstruction. Content fingerprint v59 / protocol 106 require matching
 multiplayer builds.
+
+The [takeoff follow-up](ramp-takeoff-trace.md) adds independent dirt-ramp coverage,
+speed-reset observations and equal-time velocity budgets. It identifies a
+compression-angle blind spot and a separate contact-feedback gap without changing
+the runtime response.
