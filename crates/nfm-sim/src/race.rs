@@ -434,21 +434,15 @@ impl Simulation {
         world.insert_resource(HumanCount(players.get()));
         world.init_resource::<crate::ai::Perception>();
         world.insert_resource(Controls(vec![Input::NEUTRAL; players.get()]));
-        // Initialize physical rest in the selected velocity convention. Snapshot
-        // restoration never reinitializes rates; they are already canonical state.
-        let timing = crate::legacy_physics::Step::SOURCE
-            .with_experimental_scaling(options.experimental_scaling);
-        let stationary = timing.gravity_source_rate(0.0, 7.0);
         let entities = (0..players.get())
             .map(|id| {
                 let id = PlayerId(u8::try_from(id).expect("validated roster"));
-                let mut car = CarSnapshot::on_grid(
+                let car = CarSnapshot::on_grid(
                     world.resource::<Track>(),
                     &cars[usize::from(id.0)],
                     id,
                     players,
                 );
-                car.physics.scy.fill(stationary);
                 world
                     .spawn((
                         id,

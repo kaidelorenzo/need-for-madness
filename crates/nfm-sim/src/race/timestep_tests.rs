@@ -66,7 +66,7 @@ fn gravity_uses_elapsed_simulation_time() {
         let state = sim.snapshot();
         let car = &state.cars[0];
         let expected_velocity = 14.0 * super::LEGACY_UPDATES_PER_SECOND;
-        let actual = car.physics.motion_velocity(true)[1];
+        let actual = car.physics.motion_velocity()[1];
         assert!(
             (actual - expected_velocity).abs() < 0.001,
             "{hz} Hz gravity motion rate: {actual}"

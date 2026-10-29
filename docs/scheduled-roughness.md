@@ -42,9 +42,12 @@ no group. This is disturbance scheduling, not a hidden physics substep.
 The setting is distributed with race content and selected by the host or dedicated
 server. The phase is part of snapshots and state hashes for rollback. Matching
 builds are required. The setting was introduced with content fingerprint v51 /
-protocol 98; current gravity/contact changes use v53 / protocol 100.
+protocol 98; current physical-state changes use v54 / protocol 101.
 
-## Verification and observations
+## Original scheduler verification and observations
+
+The measurements below record the original scheduling revision. For the current
+linear-motion contract and qualification boundaries, see [the model audit](physics-model.md).
 
 Six simulation regressions cover uninterrupted movement/grip, complete bursts,
 airborne skipping, coarse-step events, exact native-update on/off equivalence,

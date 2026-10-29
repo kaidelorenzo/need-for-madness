@@ -1,4 +1,4 @@
-//! The authored gravity map has a fractional flow, independently of contacts.
+//! Physical velocity, ballistic prediction and fitted endpoint rates agree.
 use super::*;
 mod contact;
 use crate::legacy_physics::{
@@ -31,7 +31,7 @@ fn step(car: &mut CarSnapshot, timing: Step) {
 }
 
 #[test]
-fn fractional_gravity_flow_preserves_authored_samples() {
+fn ballistic_motion_is_consistent_when_subdivided() {
     for velocity in [-80.0, 0.0, 30.0] {
         for divisions in [2_u16, 4, 8, 16] {
             let mut native = airborne([velocity; 4]);
@@ -42,7 +42,7 @@ fn fractional_gravity_flow_preserves_authored_samples() {
             }
             .with_experimental_scaling(true);
             for interval in 1..=16 {
-                step(&mut native, Step::SOURCE);
+                step(&mut native, Step::SOURCE.with_experimental_scaling(true));
                 for _ in 0..divisions {
                     step(&mut fine, timing);
                 }
@@ -60,17 +60,17 @@ fn fractional_gravity_flow_preserves_authored_samples() {
 }
 
 #[test]
-fn production_gravity_steps_follow_the_authored_ballistic_curve() {
+fn production_gravity_steps_follow_constant_acceleration() {
     for hz in [20, 21, 60, 120, 240] {
         let mut car = airborne([-12.0; 4]);
         let timing = Step::at(hz).with_experimental_scaling(true);
         for tick in 1..=hz / 2 {
             step(&mut car, timing);
             let time = f64::from(tick) * f64::from(timing.scale);
-            let expected = -5000.0 - 12.0 * time + 7.0 * time * (time + 1.0) / 2.0;
+            let expected = -5000.0 - 12.0 * time + 7.0 * time * time / 2.0;
             assert!(
                 (f64::from(car.body.y) - expected).abs() < 0.02,
-                "{hz} Hz tick {tick}: y={}, authored curve={expected}",
+                "{hz} Hz tick {tick}: y={}, ballistic curve={expected}",
                 car.body.y
             );
         }
@@ -78,7 +78,7 @@ fn production_gravity_steps_follow_the_authored_ballistic_curve() {
 }
 
 #[test]
-fn rigid_prediction_does_not_turn_gravity_position_offset_into_velocity() {
+fn rigid_prediction_recovers_endpoint_velocity_instead_of_average_travel_rate() {
     for hz in [20, 21, 120, 240] {
         let mut car = airborne([-60.0, -20.0, -60.0, -20.0]);
         car.physics.pxy = 20.0;
@@ -96,7 +96,7 @@ fn rigid_prediction_does_not_turn_gravity_position_offset_into_velocity() {
 }
 
 #[test]
-fn gravity_motion_rate_matches_measured_free_flight_derivative() {
+fn stored_velocity_matches_measured_free_flight_derivative() {
     for hz in [20, 21, 59, 120, 240] {
         let timing = Step::at(hz).with_experimental_scaling(true);
         let mut car = airborne([-12.0; 4]);
@@ -107,11 +107,9 @@ fn gravity_motion_rate_matches_measured_free_flight_derivative() {
             positions.push(car.body.y);
             rates.push(car.physics.scy[0]);
         }
-        let mut integration = Integration::default();
-        let motion = MotionStep::new(timing, &mut integration);
         for tick in 1..24 {
             let derivative = (positions[tick + 1] - positions[tick - 1]) / (2.0 * timing.scale);
-            let contact_rate = motion.gravity_motion_rate(rates[tick], 7.0);
+            let contact_rate = rates[tick];
             assert!(
                 (derivative - contact_rate).abs() < 0.02,
                 "{hz} Hz tick {tick}: measured derivative {derivative}, contact rate {contact_rate}"

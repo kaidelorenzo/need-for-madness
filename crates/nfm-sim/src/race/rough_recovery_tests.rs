@@ -254,7 +254,7 @@ fn tilted_free_fall_follows_wheel_velocity_without_pose_drift() {
             let snapshot = sim.snapshot();
             let car = &snapshot.cars[0];
             assert!(!car.physics.wtouch, "fixture reached a surface");
-            assert!((0..4).all(|wheel| car.physics.wheel_motion_velocity(wheel, true)[1] > 0.0));
+            assert!((0..4).all(|wheel| car.physics.wheel_motion_velocity(wheel)[1] > 0.0));
             assert!(
                 car.body.y >= previous_y - 0.001,
                 "{hz} Hz tilted car rose despite downward wheel velocities at tick {tick}: y={} -> {}, vy={:?}",

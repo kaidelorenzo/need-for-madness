@@ -4,8 +4,9 @@ For the current development process and commands, start with
 [physics testing and playtesting](physics-testing.md). Cross-rate measurements
 are diagnostic observations, not targets for tuning constants.
 
-See the [systematic physics audit](physics-audit.md) for a routine map,
-judgments on each deviation, fixes and measured unresolved cases. The
+See the current [physics model and audit](physics-model.md) for the state
+contract, operation inventory and remaining architectural risks. The
+[historical scaling audit](physics-audit.md) records earlier deviations and measurements. The
 [physics and AI follow-up](physics-ai-review.md) records earlier research; the
 current audit supersedes its baseline conclusions.
 
@@ -111,7 +112,8 @@ Let `dt = (1100 / 53) / tick_hz`. These are the current classifications:
 
 | Operation | Ordinary engine | Experimental flag |
 | --- | --- | --- |
-| Movement, gravity, acceleration, braking, grip and air-control rates | Multiply by `dt` | Same |
+| Gravity, acceleration, braking, grip and air-control velocity changes | Multiply by `dt` | Same velocity units; zero is stationary |
+| Free vertical prediction | Source kick-then-drift | Constant-acceleration travel using instantaneous endpoint velocity |
 | Steering buildup/centering and trick rotation rates | Multiply by `dt` | Same |
 | Stunt, power reserve, capsize, destruction and skid clocks | Accumulate elapsed authored time | Same |
 | Repeated 1% speed decay | `0.99^dt`, retaining source arithmetic at `dt=1` | Same |
@@ -122,7 +124,7 @@ Let `dt = (1100 / 53) / tick_hz`. These are the current classifications:
 | Body and motion-heading relaxation | Original update | Exponential response over elapsed time; angular slew multiplied by `dt` |
 | Heading-change grip penalty | Original per-update difference | Divide observed difference by `dt` |
 | Slope penetration feedback | Original displacement/divisor | Same; overlap is not a measured velocity change |
-| Repeated one-sided rough wheel kicks | Original velocity assignment | Assignment amplitude multiplied by `dt` |
+| Rough wheel kicks | Original unscaled velocity assignment | Same; `scheduled_roughness` independently schedules complete groups |
 | Zero-mean rough visual rocking | Original random angle | Amplitude multiplied by `sqrt(dt)` |
 | Repeated bank addition | Original angle addition | Addition multiplied by `dt` |
 | Car-to-car collision response | Original discrete impulses and damage | Same; no timestep multiplier |
@@ -145,11 +147,11 @@ new collisions and change damage thresholds. These are deliberately isolated
 for measurement and playtesting rather than treated as correct by construction.
 No restitution coefficient is scaled or reduced to hide excessive rotation.
 
-Pure scaling coefficients are identities at an authored update (`dt=1`). The
-experimental control, reconstruction and wall fixes, separating-contact
-eligibility and fractional angular candidates deliberately also change that
-rate. Java boundary fixtures still
-exercise the unchanged baseline. Round-trip geometry and actual free-fall tests
+The experimental linear model deliberately does not preserve Java's coarse
+kick-then-drift trajectory at `dt=1`. It uses one physical velocity convention
+through flight, grip, contact and observations, without a gravity-dependent
+state offset. Modern arithmetic stays fractional at every duration. Java
+boundary fixtures exercise the unchanged baseline. Round-trip geometry and actual free-fall tests
 verify the corrected coordinate transform. The compression-normalization and
 horizontal-clearance experiments were removed after the Java contact-grouping
 investigation; see [landing contacts](landing-contact-grouping.md). Existing

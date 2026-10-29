@@ -38,25 +38,10 @@ impl Step {
         scheduled_roughness: false,
     };
 
-    /// Differentiate the authored gravity flow at the end of the interval.
-    /// Its stored source rate is v(h), but dy/dh = v(h) + g/2. Contact
-    /// restitution must use that motion rate, including when v(h) is negative
-    /// while the point is actually arriving downward. Impulse deltas have the
-    /// same units in both frames, so apply the delta to the stored rate directly.
-    pub fn gravity_motion_rate(self, source_rate: f32, acceleration: f32) -> f32 {
-        if self.experimental_scaling {
-            source_rate + acceleration * 0.5
-        } else {
-            source_rate
-        }
-    }
-
-    /// Express a physical vertical target in the stored source-rate convention.
-    /// In particular, stationary support targets -g/2, not zero, when using
-    /// the authored gravity flow. This prevents grip from creating downwards
-    /// motion that the contact response would turn into a fresh resting bounce.
-    pub fn gravity_source_rate(self, motion_rate: f32, acceleration: f32) -> f32 {
-        motion_rate - self.gravity_motion_rate(0.0, acceleration)
+    /// Only the source comparison path reproduces Java's integer narrowing.
+    /// A modern step does not change arithmetic policy when its duration is one.
+    pub fn uses_source_arithmetic(self) -> bool {
+        !self.experimental_scaling && self.scale.to_bits() == 1.0_f32.to_bits()
     }
 
     pub fn at(hz: u32) -> Self {
@@ -167,26 +152,28 @@ impl<'a> MotionStep<'a> {
         self.state.drive_reconciliation = None;
     }
 
-    /// Fractional flow of Java's kick-then-drift gravity update. The native map
-    /// is v' = v + g, y' = y + v + g. Its constant-acceleration interpolation
-    /// is y(h) = y + v*h + g*h*(h+1)/2. Ordinary semi-implicit substeps omit
-    /// g*h*(1-h)/2, resolving extra small hops that the source map suppresses.
-    /// This shifts positions only; stored wheel rates retain their source units.
-    /// [Source gravity kick](https://github.com/catb0t/need-for-madness-source/blob/f0874f99c6630085da1d57a51874f68a712a8908/Mad.java#L648).
-    pub fn gravity_position_offset(&self, acceleration: f32) -> f32 {
+    /// Predict vertical travel from the velocity after the gravity kick.
+    /// Experimental motion uses constant acceleration: `v_end*h - g*h²/2`.
+    /// The reference path retains Java's original kick-then-drift ordering.
+    pub fn vertical_displacement(&self, endpoint_velocity: f32, acceleration: f32) -> f32 {
+        let h = self.scale();
+        let travel = endpoint_velocity * h;
         if self.experimental() {
-            let h = self.scale();
-            acceleration * 0.5 * h * (1.0 - h)
+            travel - acceleration * h * h * 0.5
         } else {
-            0.0
+            travel
         }
     }
 
-    pub fn gravity_motion_rate(&self, source_rate: f32, acceleration: f32) -> f32 {
-        self.timing.gravity_motion_rate(source_rate, acceleration)
-    }
-    pub fn gravity_source_rate(&self, motion_rate: f32, acceleration: f32) -> f32 {
-        self.timing.gravity_source_rate(motion_rate, acceleration)
+    /// Recover the endpoint velocity from a fitted trajectory, rather than
+    /// treating its average travel rate as a new instantaneous velocity.
+    pub fn vertical_endpoint_velocity(&self, displacement: f32, acceleration: f32) -> f32 {
+        let mean = displacement / self.scale();
+        if self.experimental() {
+            mean + acceleration * self.scale() * 0.5
+        } else {
+            mean
+        }
     }
 
     pub fn adjustment(&self, amount: f32) -> f32 {
@@ -223,8 +210,8 @@ impl<'a> MotionStep<'a> {
         self.timing.scale
     }
 
-    pub fn is_source_step(&self) -> bool {
-        self.timing.scale.to_bits() == 1.0_f32.to_bits()
+    pub fn uses_source_arithmetic(&self) -> bool {
+        self.timing.uses_source_arithmetic()
     }
 
     pub fn add_ground_contact_time(&mut self, amount: f32) {
@@ -283,7 +270,7 @@ impl<'a> MotionStep<'a> {
     /// Retain fractional integrated pose at configured rates so sub-tick motion
     /// is not lost. Reference execution keeps Java's integer pose narrowing.
     pub fn source_integer(&self, value: f32) -> f32 {
-        if self.is_source_step() {
+        if self.uses_source_arithmetic() {
             value as i32 as f32
         } else {
             value
@@ -317,6 +304,24 @@ mod tests {
             assert!((steering - authored).abs() < 0.001);
         }
     }
+    #[test]
+    fn modern_pose_precision_does_not_depend_on_step_duration() {
+        let mut state = Integration::default();
+        let reference = MotionStep::new(Step::SOURCE, &mut state).source_integer(-0.5);
+        assert_eq!(reference, 0.0);
+        for h in [0.125, 0.5, 1.0] {
+            let timing = Step {
+                scale: h,
+                ..Step::SOURCE
+            }
+            .with_experimental_scaling(true);
+            assert_eq!(
+                MotionStep::new(timing, &mut state).source_integer(-0.5),
+                -0.5
+            );
+        }
+    }
+
     #[test]
     fn derived_angles_keep_java_narrowing_independent_of_rate() {
         let mut state = Integration::default();

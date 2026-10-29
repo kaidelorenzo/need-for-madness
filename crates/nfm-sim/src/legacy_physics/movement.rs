@@ -423,6 +423,8 @@ impl Mad {
                 [body.x, body.y, body.z],
             ))
         });
+        // Source n4/n5/n6 are commanded air-translation velocities. They add
+        // travel once over dt, separately from passive wheel momentum.
         let (mut n4, mut n5, mut n6) = (0.0, 0.0, 0.0);
         if self.mtouch {
             self.loop_state = 0;
@@ -592,7 +594,7 @@ impl Mad {
             }
             if (self.mxz - self.cxz).abs() < 30.0 {
                 let error = self.mxz - self.cxz;
-                self.cxz += if step.experimental() && !step.is_source_step() {
+                self.cxz += if step.experimental() {
                     error * (1.0 - libm::powf(0.75, dt))
                 } else {
                     (error / 4.0) as i32 as f32
@@ -634,11 +636,10 @@ impl Mad {
                 self.scz[k] = (n16 - 200) as f32;
             }
         }
-        let gravity_offset = step.gravity_position_offset(7.0);
         for k in 0..4 {
-            // Fractional source gravity flow; at one authored update the extra
-            // displacement is zero and this is Java's kick-then-drift step.
-            y[k] += self.scy[k] * dt + gravity_offset;
+            // Predict travel using the same physical endpoint velocity that
+            // grip, contact and observations use; no velocity-frame offset.
+            y[k] += step.vertical_displacement(self.scy[k], 7.0);
             x[k] += mean(self.scx) * dt;
             z[k] += mean(self.scz) * dt;
         }
@@ -674,9 +675,7 @@ impl Mad {
             if !continuing_support && rotating {
                 [x, y, z] = rigid;
                 for k in 0..4 {
-                    // Rigid fitting must not feed the gravity interpolation's
-                    // position offset back into the stored source wheel rates.
-                    self.scy[k] = (y[k] - free_start_y[k] - gravity_offset) / dt;
+                    self.scy[k] = step.vertical_endpoint_velocity(y[k] - free_start_y[k], 7.0);
                 }
             }
         }
@@ -726,7 +725,7 @@ impl Mad {
                 if self.skid != 2 {
                     self.skid = 1;
                 }
-                if step.is_source_step() {
+                if step.uses_source_arithmetic() {
                     self.speed -= self.speed / 100.0;
                 } else {
                     self.speed *= libm::powf(0.99, dt);
@@ -764,11 +763,7 @@ impl Mad {
                 // The pitch target supplies slope-following motion as well as
                 // vertical settling. Removing this correction to retain kicks
                 // would also change ordinary ramp/landing behavior.
-                approach(
-                    &mut self.scy[k],
-                    step.gravity_source_rate(n28, 7.0),
-                    n25 * dt,
-                );
+                approach(&mut self.scy[k], n28, n25 * dt);
                 // Preserve source full-support skid/roughness cadence and RNG draws.
                 if !full_support {
                     continue;
@@ -940,11 +935,10 @@ impl Mad {
                 y[k] = ground;
                 let n45 = ((sin(self.pxy).abs() + sin(self.pzy).abs()) / 3.0).min(0.4);
                 let n46 = (n45 + cd.bounce).max(1.1);
-                let incoming = step.gravity_motion_rate(self.scy[k], 7.0);
-                self.regy(k, (incoming * n46).abs(), body, cd, rng);
-                if incoming > 0.0 {
+                self.regy(k, (self.scy[k] * n46).abs(), body, cd, rng);
+                if self.scy[k] > 0.0 {
                     floor_impacts[k] = true;
-                    self.scy[k] -= (incoming * n46).abs();
+                    self.scy[k] -= (self.scy[k] * n46).abs();
                 }
             }
         }
@@ -994,11 +988,10 @@ impl Mad {
                         y[k] = t.y as f32;
                         let n59 = ((sin(self.pxy).abs() + sin(self.pzy).abs()) / 3.0).min(0.4);
                         let n60 = (n59 + cd.bounce).max(1.1);
-                        let incoming = step.gravity_motion_rate(self.scy[k], 7.0);
-                        self.regy(k, (incoming * n60).abs(), body, cd, rng);
-                        if incoming > 0.0 {
+                        self.regy(k, (self.scy[k] * n60).abs(), body, cd, rng);
+                        if self.scy[k] > 0.0 {
                             floor_impacts[k] = true;
-                            self.scy[k] -= (incoming * n60).abs();
+                            self.scy[k] -= (self.scy[k] * n60).abs();
                         }
                     }
                     if self.wall_collision(
@@ -1279,7 +1272,7 @@ impl Mad {
         super::contact_trace::record("reconstructed", self, body, grat, None);
         if self.speed.abs() > 10.0 || !self.mtouch {
             for (physical, visual) in [(self.pxy, &mut body.xy), (self.pzy, &mut body.zy)] {
-                if step.experimental() && !step.is_source_step() {
+                if step.experimental() {
                     *visual = chassis::follow_orientation(*visual, physical, dt);
                 } else if (physical - *visual).abs() >= 4.0 {
                     let correction =

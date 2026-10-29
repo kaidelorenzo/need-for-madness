@@ -11,7 +11,7 @@ fn body() -> Body {
 }
 
 #[test]
-fn angled_ground_impacts_keep_restitution_in_the_active_velocity_convention() {
+fn angled_ground_impacts_keep_the_java_restitution_coefficient() {
     for hz in [21, 60, 120, 240] {
         for enabled in [false, true] {
             for angle in [0.0, 20.0, 60.0] {
@@ -37,10 +37,7 @@ fn angled_ground_impacts_keep_restitution_in_the_active_velocity_convention() {
                 );
                 let incoming = 80.0 + 7.0 * timing.scale;
                 let factor = (TORNADO.bounce + (sin(angle).abs() / 3.0).min(0.4)).max(1.1);
-                // The experimental flow has dy/dt = stored_rate + g/2.
-                // Impulse deltas are unchanged by this affine frame conversion.
-                let motion_incoming = incoming + if enabled { 7.0 / 2.0 } else { 0.0 };
-                let expected = incoming - (motion_incoming * factor).abs();
+                let expected = incoming - (incoming * factor).abs();
                 for velocity in physics.scy {
                     assert!(
                         (velocity - expected).abs() < 0.001,

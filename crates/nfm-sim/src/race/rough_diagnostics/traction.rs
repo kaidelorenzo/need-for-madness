@@ -258,9 +258,7 @@ fn reacquisition_case(
     car.physics.skid = 2;
     let mut random = PhysicsRandom::new(0);
     let mut integration = Integration::default();
-    car.physics
-        .scy
-        .fill(MotionStep::new(clock.step(), &mut integration).gravity_source_rate(0.0, 7.0));
+    car.physics.scy = [0.0; 4];
     let ticks = (clock.hz() / f64::from(LEGACY_UPDATES_PER_SECOND))
         .round()
         .max(1.0) as u32;

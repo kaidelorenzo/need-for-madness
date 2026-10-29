@@ -53,9 +53,8 @@ fn experimental_free_fall_follows_velocity_independently_of_body_orientation() {
                 let snapshot = sim.snapshot();
                 let car = &snapshot.cars[0];
                 assert!(!car.physics.wtouch && !car.physics.mtouch);
-                // Fresh-grid cars start at zero physical motion. The stored
-                // source rate is -g/2, so the authored flow reduces to g*t²/2.
-                // Orientation must not add translation to that curve.
+                // Fresh-grid cars start at zero physical velocity.
+                // Orientation must not add translation to the ballistic curve.
                 let time = f64::from(tick) * f64::from(dt);
                 let expected_y = -10_000.0 + 7.0 * time * time / 2.0;
                 assert!(

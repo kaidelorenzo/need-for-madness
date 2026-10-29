@@ -922,41 +922,28 @@ For physics work, use the [physics testing and playtesting workflow](docs/physic
 `just physics-check` runs regressions, checked-in source fixtures, and per-tick
 motion alarms for position jumps and sudden flips. The [current baseline audit](docs/physics-audit.md)
 records the time-scaling classification and known high-rate scenarios.
-The engine retains Java's contact/reconstruction rules and angle-dependent
-bounce. Confident elapsed-time rates apply at every tick frequency. Experimental
-timestep adaptations are enabled by default, including the authored angular-rate
-response, contact/reconstruction, cardinal-wall and air-control boundary fixes.
-Set `[race] experimental_scaling = false` to use the baseline port for comparison.
-This race setting is shared with multiplayer peers.
-The current [coupled landing experiment](docs/coupled-contact-rotation.md) keeps
-contact geometry, impact rates and rebound translation together. It improves
-the saved large-fall rotation and bounce. The [continuing-support update](docs/continuing-contact-support.md)
-restores supported settling and recovery without losing that improvement.
-The [rebound rotation correction](docs/rebound-rotation-feedback.md) prevents
-collision prediction from repeatedly rewriting free-flight angular state.
-Smaller-fall bounce and other failures remain active; the full physics suite is
-not passing.
-The former Revised solver has been removed; known motion failures remain
-visible in the tests rather than being hidden by reduced restitution.
-`just physics-report` prints optional cross-rate observations without endpoint
-matching budgets. Handling changes should start with a concrete playtesting problem.
-[Current Java / 21 Hz / 120 Hz measurements](docs/physics-playtesting-differences.md)
-list the short-window and rebound differences to watch while playtesting.
-The rough-road path retains unscaled velocity targets and all four ordered
-source assignments. The [sampling experiment](docs/rough-road-velocity-clock.md)
-was removed because average event frequency does not preserve burst behavior;
-high-rate rough-road traction remains an active difference. The [reacquisition trace](docs/rough-road-reacquisition.md)
-reproduces a short-window acceleration loss. The [drive-speed handoff](docs/drive-speed-handoff.md)
-now preserves pending traction across fine ticks and improves physical speed on
-rough ground; remaining contact-sequence and bounce differences stay visible.
+Java's source-shaped reference path remains available for comparison. Experimental
+adaptations are enabled by default; set `[race] experimental_scaling = false` for
+the ordinary port. Physics choices are shared with multiplayer peers.
+
+The current [physics model and audit](docs/physics-model.md) defines the state,
+units and operation boundaries. Linear flight, grip, impacts and observations
+use one physical velocity convention; zero means stationary. The earlier
+gravity-dependent velocity offset was removed. Nonlinear contact rotation,
+collision-pose feedback and rough-road traction remain unqualified, and the full
+physics suite is not passing.
+
 The default `[race] scheduled_roughness = true` schedules complete source
-disturbance groups while ordinary physics keeps running every tick; see
-[the rough-road clock experiment](docs/scheduled-roughness.md) for behavior and limits.
-The experimental [authored gravity flow](docs/authored-gravity-flow.md) preserves
-the source ballistic curve when an update is subdivided. The subsequent
-[contact-rate correction](docs/gravity-contact-velocity.md) uses the curve's actual
-velocity for restitution, support targets and motion observations. Broader
-contact and rough-road traction limitations remain.
+rough-road disturbance groups while ordinary physics runs every configured tick.
+See [the rough-road clock notes](docs/scheduled-roughness.md) for its behavior and
+limits. Original velocity targets remain unscaled.
+
+`just physics-report` prints optional observations without cross-rate endpoint
+budgets. Start handling changes with a reproducible playtesting problem, then
+qualify the complete affected interaction and replay. Earlier
+[comparison notes](docs/physics-playtesting-differences.md) and the
+[historical audit](docs/physics-audit.md) record prior revisions; their measured
+gains are not claims about the current model.
 
 Development builds optimize workspace code at level 1 and dependencies at level 2,
 so ordinary `cargo run` is suitable for interactive development. For performance

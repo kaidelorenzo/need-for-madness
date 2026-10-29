@@ -18,11 +18,12 @@ impl Mad {
         body: &mut Body,
         cd: CarSpec,
         wall_contact: bool,
-        dt: f32,
+        timing: super::Step,
         integration: &mut crate::legacy_physics::Integration,
     ) {
+        let dt = timing.scale;
         let travel = |rate: f32| {
-            if dt == 1.0 {
+            if timing.uses_source_arithmetic() {
                 rate as i32 as f32
             } else {
                 rate * dt
@@ -252,7 +253,13 @@ mod tests {
             }
             integration.capsized_time = dynamics.capcnt as f32;
             integration.stunt_landing_time = (dynamics.trcnt - 1).max(0) as f32;
-            dynamics.stunts(&mut body, TORNADO, scenario == 8, 1.0, &mut integration);
+            dynamics.stunts(
+                &mut body,
+                TORNADO,
+                scenario == 8,
+                super::super::Step::SOURCE,
+                &mut integration,
+            );
             assert_eq!(
                 dynamics.power.to_bits(),
                 u32::from_str_radix(fields[1], 16).unwrap(),
@@ -284,12 +291,13 @@ mod tests {
 #[cfg(test)]
 mod recovery_tests {
     use super::*;
-    use crate::legacy_physics::{Integration, TORNADO};
+    use crate::legacy_physics::{Integration, Step, TORNADO};
 
     #[test]
     fn upright_contact_clears_fractional_self_righting_time() {
         for hz in [20, 21, 60, 120, 144, 240] {
-            let dt = crate::race::LEGACY_UPDATES_PER_SECOND / hz as f32;
+            let timing = Step::at(hz);
+            let dt = timing.scale;
             let mut physics = Mad {
                 mtouch: true,
                 capsized: true,
@@ -305,10 +313,10 @@ mod recovery_tests {
                 // Briefly capsized, then upright again before one authored
                 // update elapses. Each episode must start its own timer.
                 physics.capsized = true;
-                physics.stunts(&mut body, TORNADO, false, dt, &mut integration);
-                physics.stunts(&mut body, TORNADO, false, dt, &mut integration);
+                physics.stunts(&mut body, TORNADO, false, timing, &mut integration);
+                physics.stunts(&mut body, TORNADO, false, timing, &mut integration);
                 physics.capsized = false;
-                physics.stunts(&mut body, TORNADO, false, dt, &mut integration);
+                physics.stunts(&mut body, TORNADO, false, timing, &mut integration);
                 assert_eq!(
                     integration.capsized_time, 0.0,
                     "{hz} Hz retained a stale clock"
@@ -320,12 +328,12 @@ mod recovery_tests {
             physics.capsized = true;
             let mut elapsed = 0.0;
             while elapsed + dt < 30.0 {
-                physics.stunts(&mut body, TORNADO, false, dt, &mut integration);
+                physics.stunts(&mut body, TORNADO, false, timing, &mut integration);
                 elapsed += dt;
                 assert_eq!(body.xy, 0.0, "{hz} Hz self-righted too early");
             }
             for _ in 0..2 {
-                physics.stunts(&mut body, TORNADO, false, dt, &mut integration);
+                physics.stunts(&mut body, TORNADO, false, timing, &mut integration);
             }
             assert_eq!(body.xy, 180.0, "{hz} Hz did not self-right after the delay");
         }

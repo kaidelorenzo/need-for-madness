@@ -39,6 +39,7 @@ pub struct Observation {
     /// Human-controlled roster slot (local or remote), derived from ECS ownership.
     pub human: bool,
     pub position: [f32; 3],
+    /// Passive velocity; flight prediction composes commanded trick translation.
     pub velocity: [f32; 3],
     pub pose: WorldPose,
     pub contact: Contact,

@@ -1,6 +1,7 @@
 # Physics development and playtesting
 
-Use this page for the current workflow. Investigation notes record historical
+Use this page for the current workflow. The [physics model and audit](physics-model.md)
+defines the shared state/units contract and identifies unqualified boundaries. Investigation notes record historical
 experiments; their endpoint tables are not acceptance targets. This process does
 not change the physics baseline or require matching trajectories across rates.
 
@@ -26,6 +27,12 @@ Future alternative terrain/physics behaviors should be explicitly opt-in under a
 separate flag from the baseline adaptation. Add such a flag only when there is a
 concrete alternative to compare; do not silently incorporate another sampling
 scheme into the baseline or retain an unused placeholder setting.
+
+Before adding another adaptation, qualify the complete affected interaction:
+flight, touchdown, rebound, recontact and settling, including replay from each
+phase. A correct isolated free-flight formula does not qualify its collision
+model. Preserve invariant tests and source controls; do not preserve an unusual
+state convention just because it matched one coarse sample.
 
 ## What each check establishes
 

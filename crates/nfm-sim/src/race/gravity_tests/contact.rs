@@ -1,4 +1,4 @@
-//! Observe the distinction between stored source rates and interpolated motion.
+//! Contact consumes the same physical velocity used by free flight.
 use super::*;
 use std::io::Write;
 
@@ -42,11 +42,15 @@ fn side_landing(hz: u32) -> Simulation {
 }
 
 #[test]
-#[ignore = "side-impact phase trace: stored source rate, interpolated derivative, actual centroid motion"]
-fn report_side_impact_velocity_convention() {
+#[ignore = "side-impact phase trace: physical velocity, geometry and actual centroid motion"]
+fn report_side_impact_motion() {
     let path = std::env::temp_dir().join("nfm-gravity-contact.csv");
     let mut output = std::io::BufWriter::new(std::fs::File::create(&path).unwrap());
-    writeln!(output,"mode,hz,tick,phase,stored_mean,curve_velocity_mean,point_centroid_y,body_y,roll,full,any,vy0,vy1,vy2,vy3").unwrap();
+    writeln!(
+        output,
+        "mode,hz,tick,phase,mean_velocity,point_centroid_y,body_y,roll,full,any,vy0,vy1,vy2,vy3"
+    )
+    .unwrap();
     for hz in [21, 59, 120, 240] {
         for source in [false, true] {
             if source && hz != 21 {
@@ -63,8 +67,8 @@ fn report_side_impact_velocity_convention() {
                 });
                 for p in phases {
                     let mean = p.velocity.iter().sum::<f32>() / 4.0;
-                    writeln!(output,"{},{hz},{tick},{},{mean:.9},{:.9},{:.9},{:.9},{:.9},{},{},{:.9},{:.9},{:.9},{:.9}",
-                        if source {"source"} else {"experimental"},p.stage,mean+3.5,
+                    writeln!(output,"{},{hz},{tick},{},{mean:.9},{:.9},{:.9},{:.9},{},{},{:.9},{:.9},{:.9},{:.9}",
+                        if source {"source"} else {"experimental"},p.stage,
                         p.points[1].iter().sum::<f32>()/4.0,p.origin[1],p.pose[0],
                         p.support[0],p.support[1],p.velocity[0],p.velocity[1],p.velocity[2],p.velocity[3]).unwrap();
                 }
@@ -75,11 +79,11 @@ fn report_side_impact_velocity_convention() {
 }
 
 #[test]
-fn a_downward_arrival_with_a_negative_source_rate_still_receives_restitution() {
+fn horizontal_impacts_preserve_restitution_and_predict_departure() {
     use crate::legacy_physics::Tracker;
     for hz in [120, 240, 20, 21, 59] {
         for surface in [250, -250] {
-            for start_rate in [-3.6, -2.0, 0.0, 80.0] {
+            for start_rate in [0.0, 6.0, 80.0] {
                 let mut c = airborne([start_rate; 4]);
                 c.body.y = surface as f32 - c.body.geometry.grat as f32;
                 let tracker = Tracker {
@@ -96,7 +100,7 @@ fn a_downward_arrival_with_a_negative_source_rate_still_receives_restitution() {
                     notwall: false,
                 };
                 let timing = Step::at(hz).with_experimental_scaling(true);
-                let incident = start_rate + 7.0 * timing.scale + 3.5;
+                let incident = start_rate + 7.0 * timing.scale;
                 assert!(incident > 0.0);
                 let mut integration = Integration::default();
                 let mut random = PhysicsRandom::new(0);
@@ -115,10 +119,10 @@ fn a_downward_arrival_with_a_negative_source_rate_still_receives_restitution() {
                 );
                 let expected = -(TORNADO.bounce.max(1.1) - 1.0) * incident;
                 for raw in c.physics.scy {
-                    let actual = raw + 3.5;
+                    let actual = raw;
                     assert!(
                         actual < 0.0 && (actual - expected).abs() < 0.001,
-                        "{hz} Hz plane={surface} rate={start_rate}: incoming motion rate={incident}, outgoing motion rate={actual}, expected={expected}; a negative stored rate must not hide an actual downward arrival"
+                        "{hz} Hz plane={surface} rate={start_rate}: incoming motion rate={incident}, outgoing motion rate={actual}, expected={expected}"
                     );
                 }
                 let next_displacement =
@@ -162,7 +166,7 @@ fn fresh_grid_starts_at_physical_rest_and_keeps_support_in_both_modes() {
             .with_experimental_scaling(enabled);
             let mut sim = Simulation::from_definition(&definition);
             let initial = sim.snapshot();
-            assert_eq!(initial.cars[0].physics.motion_velocity(enabled), [0.0; 3]);
+            assert_eq!(initial.cars[0].physics.motion_velocity(), [0.0; 3]);
             let mut restored = Simulation::from_definition(&definition);
             restored.restore(&initial);
             for tick in 0..hz {
@@ -179,8 +183,150 @@ fn fresh_grid_starts_at_physical_rest_and_keeps_support_in_both_modes() {
                     assert_eq!(sim.ai_observations()[0].velocity, [0.0; 3]);
                 }
                 if tick > 0 {
-                    assert!(c.physics.motion_velocity(enabled)[1].abs() < 0.001);
+                    assert!(c.physics.motion_velocity()[1].abs() < 0.001);
                 }
+            }
+        }
+    }
+}
+
+#[test]
+fn upward_flight_is_not_attracted_back_to_horizontal_support() {
+    use crate::legacy_physics::Tracker;
+    for hz in [20, 21, 59, 120, 240] {
+        for surface in [250, -250] {
+            for velocity in [-20.0, -80.0] {
+                let mut c = airborne([velocity; 4]);
+                c.body.y = surface as f32 - c.body.geometry.grat as f32;
+                let start = c.body.y;
+                let timing = Step::at(hz).with_experimental_scaling(true);
+                let tracker = Tracker {
+                    x: 0,
+                    y: surface,
+                    z: 0,
+                    radx: 1000,
+                    rady: 100,
+                    radz: 1000,
+                    xy: 0,
+                    zy: 0,
+                    skid: 0,
+                    damage: 1,
+                    notwall: false,
+                };
+                advance_motion(
+                    &mut c.physics,
+                    &mut c.body,
+                    Input::NEUTRAL,
+                    TORNADO,
+                    &[tracker],
+                    &mut PhysicsRandom::new(0),
+                    &mut MotionStep::new(timing, &mut Integration::default()),
+                );
+                assert!(!c.physics.wtouch);
+                assert!(
+                    (c.body.y
+                        - start
+                        - (velocity * timing.scale + 3.5 * timing.scale * timing.scale))
+                        .abs()
+                        < 0.02
+                );
+                assert!(
+                    c.physics
+                        .scy
+                        .iter()
+                        .all(|v| (*v - (velocity + 7.0 * timing.scale)).abs() < 0.001)
+                );
+            }
+        }
+    }
+}
+
+#[test]
+fn a_level_drop_completes_flight_rebound_and_settling_with_replay_from_each_phase() {
+    for hz in [20, 21, 59, 120, 240] {
+        for velocity in [0.0, 80.0, 200.0] {
+            let definition = crate::definition::RaceDefinition::new(
+                Track::default(),
+                vec![CarDefinition::tornado()],
+                0,
+            )
+            .unwrap()
+            .with_tick_hz(hz)
+            .unwrap()
+            .with_experimental_scaling(true);
+            let mut sim = Simulation::from_definition(&definition);
+            let mut start = sim.snapshot();
+            let c = &mut start.cars[0];
+            c.body.y -= 150.0;
+            c.physics.scy = [velocity; 4];
+            c.physics.mtouch = false;
+            c.physics.wtouch = false;
+            sim.restore(&start);
+            let h = crate::race::LEGACY_UPDATES_PER_SECOND / hz as f32;
+            let mut checkpoints = vec![start];
+            let (mut impacted, mut departed, mut apex) = (false, false, false);
+            for _ in 0..hz * 3 {
+                let before = sim.snapshot();
+                sim.step([Input::NEUTRAL]);
+                let after = sim.snapshot();
+                let a = &before.cars[0];
+                let b = &after.cars[0];
+                if !b.physics.wtouch {
+                    let expected_velocity = a.physics.scy[0] + 7.0 * h;
+                    let expected_travel = a.physics.scy[0] * h + 3.5 * h * h;
+                    assert!(
+                        b.physics
+                            .scy
+                            .iter()
+                            .all(|v| (*v - expected_velocity).abs() < 0.001),
+                        "{hz} Hz initial={velocity}: free flight gained a non-gravity kick"
+                    );
+                    assert!(
+                        (b.body.y - a.body.y - expected_travel).abs() < 0.02,
+                        "{hz} Hz initial={velocity}: free travel disagrees with velocity"
+                    );
+                }
+                if !impacted && b.physics.wtouch {
+                    let incident = a.physics.scy[0] + 7.0 * h;
+                    let outgoing = -(TORNADO.bounce - 1.0) * incident;
+                    assert!(b.physics.scy.iter().all(|v| (*v - outgoing).abs() < 0.001));
+                    impacted = true;
+                    checkpoints.push(after.clone());
+                }
+                if impacted && !departed && !b.physics.wtouch && b.body.y < a.body.y {
+                    departed = true;
+                    checkpoints.push(after.clone());
+                }
+                if departed
+                    && !apex
+                    && !b.physics.wtouch
+                    && a.physics.scy[0] < 0.0
+                    && b.physics.scy[0] >= 0.0
+                {
+                    apex = true;
+                    checkpoints.push(after.clone());
+                }
+            }
+            let end = sim.snapshot();
+            let c = &end.cars[0];
+            assert!(
+                impacted && departed && apex,
+                "{hz} Hz initial={velocity}: missing drop phase"
+            );
+            assert!(c.physics.wtouch && c.physics.mtouch && (c.body.y - 206.0).abs() < 0.01);
+            assert!(c.physics.scy.iter().all(|v| v.abs() < 0.001));
+            checkpoints.push(end.clone());
+            for checkpoint in checkpoints {
+                let mut replay = Simulation::from_definition(&definition);
+                replay.restore(&checkpoint);
+                for _ in checkpoint.frame..end.frame {
+                    replay.step([Input::NEUTRAL]);
+                }
+                assert_eq!(
+                    replay.snapshot(),
+                    end,
+                    "{hz} Hz initial={velocity}: phase replay diverged"
+                );
             }
         }
     }

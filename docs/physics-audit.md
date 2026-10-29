@@ -1,4 +1,8 @@
-# Physics scaling audit
+# Historical physics scaling audit
+
+**Historical record:** start with the current [physics model and audit](physics-model.md).
+The classifications and measurements below describe earlier revisions, including
+removed experiments; they are not the current runtime contract.
 
 The ordinary engine retains Java's source-shaped movement, impact, contact,
 compression/alignment and reconstruction rules. Experimental deviations are

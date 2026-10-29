@@ -1,5 +1,11 @@
 # Contact rates after authored gravity interpolation
 
+**Retired experiment:** the gravity-dependent velocity frame was removed during the
+[physical-state audit](physics-model.md). Current motion has no velocity offset.
+The formulas, API names and results below describe the older revision, not
+requirements for the current runtime. Reproduce them from the corresponding
+source-control revision.
+
 This follows the [authored gravity-flow experiment](authored-gravity-flow.md).
 The position interpolation had changed the relationship between a stored source
 rate and actual motion, but contact still interpreted them as the same quantity.

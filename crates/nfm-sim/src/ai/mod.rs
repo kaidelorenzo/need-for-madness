@@ -163,7 +163,6 @@ pub(crate) struct SensedCar {
 pub(crate) fn sense(
     track: Res<Track>,
     roster: Res<CarRoster>,
-    timing: Res<crate::components::FixedStep>,
     mut view: ResMut<Perception>,
     mut index: ResMut<TrackIndex>,
     cars: Query<SensedCar>,
@@ -195,9 +194,7 @@ pub(crate) fn sense(
             id: *id,
             human: !bot,
             position: pose.position,
-            velocity: crate::world::velocity(
-                physics.motion_velocity(timing.0.experimental_scaling),
-            ),
+            velocity: crate::world::velocity(physics.motion_velocity()),
             pose,
             contact: Contact {
                 wheel_support: physics.wtouch,

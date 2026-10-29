@@ -1,5 +1,11 @@
 # Fractional flow of the authored gravity update
 
+**Retired experiment:** the authored gravity interpolation was removed during the
+[physical-state audit](physics-model.md). Current motion has no velocity offset.
+The formulas, API names and results below describe the older revision, not
+requirements for the current runtime. Reproduce them from the corresponding
+source-control revision.
+
 This experiment follows the [scheduled rough-road traction investigation](scheduled-rough-traction.md).
 The subsequent [contact-rate correction](gravity-contact-velocity.md) completes
 the velocity convention at impacts and stationary support. The measurements and

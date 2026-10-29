@@ -38,13 +38,7 @@ pub(crate) fn finish_stunts(
     step: Step,
     integration: &mut Integration,
 ) {
-    dynamics.stunts(
-        body,
-        spec,
-        integration.wall_contact,
-        step.scale,
-        integration,
-    );
+    dynamics.stunts(body, spec, integration.wall_contact, step, integration);
 }
 
 /// Physical reset from Java's repair path; race limits and entry latches belong to rules.
@@ -73,27 +67,19 @@ impl VehicleDynamics {
     pub fn damage_magnitude(&self) -> i32 {
         self.hitmag
     }
-    /// Wheel motion in legacy axes/units per authored update, correcting the
-    /// stored gravity rate when experimental scaling is enabled.
+    /// Wheel velocity response channel in legacy axes/units per authored update.
+    /// Zero is stationary in every physics mode.
     /// # Panics
     /// Panics if `wheel` is outside 0..4.
     #[must_use]
-    pub fn wheel_motion_velocity(&self, wheel: usize, experimental_scaling: bool) -> [f32; 3] {
-        let timing = Step::SOURCE.with_experimental_scaling(experimental_scaling);
-        [
-            self.scx[wheel],
-            timing.gravity_motion_rate(self.scy[wheel], 7.0),
-            self.scz[wheel],
-        ]
+    pub fn wheel_motion_velocity(&self, wheel: usize) -> [f32; 3] {
+        [self.scx[wheel], self.scy[wheel], self.scz[wheel]]
     }
-    /// Mean wheel motion in legacy axes/units per authored update. Unlike the
-    /// stored rate sum, its vertical component is the gravity curve's derivative.
+    /// Mean passive wheel motion in legacy axes/units per authored update.
+    /// Commanded trick translation is composed separately.
     #[must_use]
-    pub fn motion_velocity(&self, experimental_scaling: bool) -> [f32; 3] {
-        let mut velocity = self.wheel_velocity_sum().map(|v| v / 4.0);
-        let timing = Step::SOURCE.with_experimental_scaling(experimental_scaling);
-        velocity[1] = timing.gravity_motion_rate(velocity[1], 7.0);
-        velocity
+    pub fn motion_velocity(&self) -> [f32; 3] {
+        self.wheel_velocity_sum().map(|v| v / 4.0)
     }
     /// World-axis wheel velocity sums, retaining Java's left-to-right arithmetic.
     #[must_use]
