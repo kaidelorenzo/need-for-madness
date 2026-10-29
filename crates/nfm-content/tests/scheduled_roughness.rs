@@ -1,5 +1,5 @@
 //! Exercise the scheduled surface response through actual production simulation ticks.
-#[path = "support/motion.rs"]
+#[path = "../../nfm-sim/tests/support/motion.rs"]
 mod motion;
 use nfm_content::Catalog;
 use nfm_sim::{

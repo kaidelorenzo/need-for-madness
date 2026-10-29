@@ -1,7 +1,7 @@
 //! Descriptive real-simulation comparison. Endpoint differences are not failures.
 #[path = "../../nfm-sim/tests/support/landing.rs"]
 mod landing;
-#[path = "support/motion.rs"]
+#[path = "../../nfm-sim/tests/support/motion.rs"]
 mod motion;
 #[path = "support/landing_summary.rs"]
 mod summary;

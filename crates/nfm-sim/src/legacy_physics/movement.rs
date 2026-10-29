@@ -639,11 +639,11 @@ impl Mad {
             z[k] += mean(self.scz) * dt;
         }
         let free_alignment_velocity = self.scy;
-        // Airborne contacts must use one trajectory for both position and impact
-        // rate. During continuing support, retain the source's compliant wheel
-        // differences: rigid-rate reconciliation would erase settling/recovery
-        // motion and feed positional corrections back as fresh angular motion.
-        // A separating patch immediately returns to the airborne path.
+        // Geometry follows the extended authored angular clock in every phase.
+        // Continuing support still preserves the authored wheel-rate channels:
+        // replacing them with rigid point rates feeds the nonlinear angular
+        // response back into itself and erases settling/recovery differences.
+        // A new impact uses the rigid trajectory's corresponding point rates.
         let mut continuing_support = false;
         if step.experimental() {
             let orientation = Orientation {
@@ -667,10 +667,12 @@ impl Mad {
             continuing_support = was_touching
                 && chassis::near_support(free_start_points, trackers)
                 && chassis::supported(rigid, free_start_points, trackers);
-            if !continuing_support && rotating {
+            if rotating {
                 [x, y, z] = rigid;
-                for k in 0..4 {
-                    self.scy[k] = step.vertical_endpoint_velocity(y[k] - free_start_y[k], 7.0);
+                if !continuing_support {
+                    for k in 0..4 {
+                        self.scy[k] = step.vertical_endpoint_velocity(y[k] - free_start_y[k], 7.0);
+                    }
                 }
             }
         }
@@ -1287,6 +1289,8 @@ impl Mad {
         // Mad.drive L1369-L1425 assumes its earlier floor count still describes
         // the final contacts. Keep that source path; experimental motion must
         // not erase a ramp-generated turn using stale flat-ground contacts.
+        // This source snap can add to a near-90-degree coarse contact turn;
+        // the active Masheen/edge regression records that separate discontinuity.
         if ground_count == 4 && (!step.experimental() || shared_flat_patch) {
             let mut n114 = 0;
             for (physical, visual) in [(&mut self.pzy, &mut body.zy), (&mut self.pxy, &mut body.xy)]

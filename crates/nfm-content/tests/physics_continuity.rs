@@ -1,5 +1,5 @@
 //! Drive the real game schedule and inspect every tick, rather than compare endpoints.
-#[path = "support/motion.rs"]
+#[path = "../../nfm-sim/tests/support/motion.rs"]
 mod motion;
 use motion::MotionTrace;
 use nfm_content::RaceOptions;

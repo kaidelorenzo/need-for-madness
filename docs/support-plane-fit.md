@@ -1,5 +1,8 @@
 # Rigid pose fitting for a fully projected support patch
 
+The later [continuing-support clock change](continuing-contact-support.md) removes
+a geometry/rate conflation in partial contact while preserving this full-patch fit.
+
 Model v61 / protocol 108 adds an experimental positional fit when a car already
 has full support and all four corners are projected onto one upward-facing
 plane. This is under the existing `experimental_scaling` option. The ordinary

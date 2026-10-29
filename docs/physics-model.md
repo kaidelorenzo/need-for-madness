@@ -61,6 +61,12 @@ keeps its single source geometric correction; plane projection and support order
 are unchanged. See [ramp damping](ramp-damping-candidate.md) for the derivation,
 component qualification and the still-unresolved full-ramp differences.
 
+The [continuing-support clock](continuing-contact-support.md) now predicts the
+same rigid geometry from the authored angular rate in every experimental phase.
+Supported rate channels remain authored; only a new impact uses derived rigid
+point rates. This removes the geometry exception without reintroducing the
+supported velocity-remapping feedback.
+
 ## Ordered phases
 
 1. Read agreed inputs; generate deterministic AI inputs from authoritative state.
@@ -168,7 +174,7 @@ no other phase removes unexplained forward velocity. This replaces an accidental
 property of a few earlier trajectories, without increasing an acceptance budget.
 
 See [physics-testing.md](physics-testing.md) for commands. Matching clients and
-servers are required: content fingerprint v61 / protocol 108.
+servers are required: content fingerprint v62 / protocol 109.
 
 ### Verification snapshot
 
@@ -179,17 +185,19 @@ servers are required: content fingerprint v61 / protocol 108.
   Java-reference integration tests and seven replay/rollback tests pass.
 - Manifest, protocol, rough-motion and five wheel-presentation tests pass; strict
   Clippy passes across the affected crates.
-- Full simulation units: 245 pass, 13 existing failures, 57 ignored. Near-rest
+- Full simulation units: 251 pass, 14 failures, 58 ignored. Near-rest
   drift, front-first settling, nearby-side recovery and inverted rough-recovery
-  regressions now pass. No new failure names were introduced.
+  regressions still pass. Thirteen failures are pre-existing; the additional
+  active Masheen/edge/21 Hz rotation alarm is traced to contact rotation followed
+  by the existing near-flat snap. See the continuing-support investigation.
   The landing sweep retains its six pre-existing failures. Six active
   landing-matrix checks pass; the neutral-slanted first-rebound completion check
   additionally fails at 120 Hz.
 - The 20,208-row descriptive matrix has identical Java and ordinary-path rows
-  before/after. Its 9,024 experimental cases have no motion alarms or nonfinite
-  states. After full-patch support fitting, 1,630 experimental rows change;
-  7,428 cases exceed 0.1 cm penetration (previously 7,514). These counts remain
-  a qualification issue, not a reason to fit response strength.
+  before/after. All 9,024 experimental cases remain finite. One coarse 21 Hz
+  Masheen/edge rotation snap is flagged; no experimental 60/120/240 Hz case
+  alarms. There are 7,363 cases above 0.1 cm penetration (previously 7,428).
+  These counts remain observations, not a reason to fit response strength.
 
 Earlier rough-road reports still identify substantial rate-dependent speed
 variation. The near-rest change does not qualify traction, ramp response or

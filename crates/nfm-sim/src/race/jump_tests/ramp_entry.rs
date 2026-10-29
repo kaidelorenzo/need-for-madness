@@ -2,6 +2,7 @@
 use super::*;
 mod contact_report;
 mod feedback;
+mod prediction;
 
 fn ramp_track(id: usize) -> Track {
     parse_track(&format!("set({id},0,9000,0)\nchk(40,0,20000,0)"))

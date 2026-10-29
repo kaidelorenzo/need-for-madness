@@ -1,6 +1,6 @@
 //! Short, actual-simulation landings. Alarms identify motion defects, not Java
 //! endpoints or matching trajectories at different simulation frequencies.
-#[path = "support/motion.rs"]
+#[path = "../../nfm-sim/tests/support/motion.rs"]
 mod motion;
 use ggrs::{GameStateCell, GgrsRequest, InputStatus};
 use motion::MotionTrace;

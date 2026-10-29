@@ -186,3 +186,8 @@ mod matrix_metrics {
     use crate as nfm_sim;
     include!("../../tests/support/landing.rs");
 }
+
+mod motion_alarms {
+    use crate as nfm_sim;
+    include!("../../tests/support/motion.rs");
+}

@@ -1,5 +1,114 @@
 # Continuing support versus a new impact
 
+## Current geometry/rate boundary (model v62, protocol 109)
+
+The experimental predictor now uses the same extended authored angular clock for
+contact geometry in support and in flight. Continuing support still preserves
+the source wheel-rate response channels, and shared rebound translation still
+only runs for a new impact. The ordinary Java comparison path is unchanged.
+
+The geometry exception and the rate exception were previously kept together.
+Only the rate exception is required to avoid overwriting the nonlinear authored
+angular state. The support query already examined the rigid predicted patch,
+then the continuing branch discarded that geometry and collided a different,
+stretched virtual patch. This was an inconsistency in our extension: the
+support classifier and contact solver were observing different trajectories.
+The rigid prediction was already computed, so reusing it adds no predictor or
+extra simulation work. In one 20 Hz smooth-ramp reproduction, a 202 cm front/rear
+span becomes **239.45 cm** in the supported collision prediction. At 240 Hz,
+repeated stretch makes both free and projected pairs exceed rest length, so the
+compression-angle contribution clamps to zero and the body falls back to its
+weak turn while another axle remains unsupported.
+
+The runtime change is deliberately small: always use the already-computed rigid
+free patch when it rotates. Continue converting its derived point rates only
+outside continuing support. No contact law, restitution, grip strength, source
+support band, angular curve or timestep multiplier changed.
+
+Java intentionally uses compliant virtual probes. This is a consistency change
+to our existing rigid-prediction/angular-clock extension, **not a claim that Java
+used rigid probes**, or that its continuous extension is uniquely defined. The
+chosen clock determines the predicted geometry; no constant was fitted to a
+jump distance. The native-rate consequences remain visible below.
+
+### Verification of the extension
+
+New actual-simulation tests exercise the two ramps and banked/rear-first
+landings on flat and sloped ground at 20/21/60/120/240 Hz. Both fail with the old
+geometry exception and pass with the change. They check:
+
+- A continuing-support contact patch has rigid pair lengths, allowing only an
+  analytically bounded degree-table interpolation error and f32 roundoff.
+- Supported prediction preserves every authored rate bit after the source
+  gravity kick; it does not reintroduce the previous velocity-remapping bug.
+- The scenarios actually exercise nonuniform supported wheel channels.
+
+Independent Java fixtures and exact rollback remain separate controls. The
+shared motion detector moved into `nfm-sim/tests/support` so simulation and
+real-content tests use identical alarms and intentional-reset handling.
+
+### Observations, not endpoint targets
+
+First-airborne upward velocities, in authored units:
+
+| Track element | Java | Before 21 / 120 / 240 Hz | Candidate 21 / 120 / 240 Hz |
+|---|---:|---:|---:|
+| Smooth ramp | 153.50 | 134.37 / 128.30 / 111.62 | 110.07 / 127.15 / 127.22 |
+| Dirt ramp | 75.00 | 73.86 / 65.96 / 67.16 | 78.58 / 61.74 / 67.16 |
+
+The smooth-ramp 120/240 Hz difference narrows substantially. The coarse smooth
+approach moves farther from Java; the existing coarse probe deformation had
+participated in its partial-contact response. We did not compensate with a
+force gain. From the same saved fully supported climbing state, one authored
+update still gives the same 149.79 mean upward rate before/after; the changed
+approach histories involve partial-contact geometry, not a rescaled native
+steady-climb impulse. Full launch agreement remains unresolved.
+
+The full suite reports 251 passes, 14 failures and 58 ignored checks. Thirteen
+failures predate this change. The additional active regression is described
+next; its alarm was not suppressed or its threshold increased. The four Java
+reference integration checks, seven rollback checks, four protocol checks and
+nine manifest checks pass; strict Clippy passes. Existing active landing-matrix/
+sweep failure names are unchanged. The authored-track continuity check fails
+only on unchanged ordinary-path cases; its experimental scenarios pass.
+Scheduled roughness checks pass.
+
+### Newly exposed coarse edge snap
+
+The descriptive matrix has identical Java and ordinary rows before/after;
+7,352 experimental rows change. It retains finite states in all 9,024 experimental cases,
+with **one motion alarm**, at 21 Hz: Masheen, inverted, raised edge, descent 10,
+gap 35, forward 120. No experimental 60/120/240 Hz case alarms. Java and ordinary
+rows are unchanged. There are 7,363 experimental cases above 0.1 cm penetration,
+versus 7,428 before; these counts are not acceptance targets.
+
+The bounded phase trace separates two events:
+
+- Tick 52 performs the original scripted self-right operation (cap counter 29
+  to zero). The unchanged detector correctly recognizes this explicit reset.
+- At tick 63, ordinary contact alignment turns about **88.924°**. [Java's existing near-flat canonicalization](https://github.com/catb0t/need-for-madness-source/blob/f0874f99c6630085da1d57a51874f68a712a8908/Mad.java#L1369) then adds about **1.892°**, giving a visible total
+  **90.816°** and tripping the unchanged 90° alarm. It is not runaway angular
+  rate growth or another geometry-to-velocity conversion.
+
+This is an open coarse-step discontinuity, retained as the active
+`inverted_masheen_edge_recovery_has_no_uncommanded_rotation_snap` regression.
+There is no car-specific exception, angle cap, relaxed motion budget, or
+experimental alteration of the source snap rule. A change to that positional
+cleanup needs its own justification; it must not be hidden in the timestep
+extension to make the matrix green.
+
+```sh
+cargo test -p nfm-sim --lib ramp_entry::prediction
+cargo test -p nfm-sim --lib report_partial_support_edge_clock -- --ignored --nocapture
+```
+
+## Historical investigation
+
+The investigation below records why velocity remapping and shared rebound were
+restricted. Its old geometry exception is superseded above; its rate-channel
+boundary remains in place.
+
+
 This extends the retained [coupled contact experiment](coupled-contact-rotation.md).
 The subsequent [rebound-rotation correction](rebound-rotation-feedback.md)
 separates temporary collision rates from persistent free-flight state. Measurements
@@ -48,7 +157,7 @@ but the 240 Hz oblique settling and broader rough-recovery sweep still failed.
 Restricting shared rebound to new impacts restored those tests too. The contact
 compression clock, restitution formulas and airborne coupling were not reverted.
 
-## Current rule
+## Rule at that checkpoint
 
 A contact continues support only if:
 

@@ -1,4 +1,4 @@
-//! Test-only motion alarms. Bounds describe visible glitches, not cross-Hz parity.
+// Test-only motion alarms. Bounds describe visible glitches, not cross-Hz parity.
 use nfm_sim::{
     input::Input,
     race::{CarSnapshot, LEGACY_UPDATES_PER_SECOND, Snapshot},
