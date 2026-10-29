@@ -1,6 +1,10 @@
 # Fractional flow of the authored gravity update
 
 This experiment follows the [scheduled rough-road traction investigation](scheduled-rough-traction.md).
+The subsequent [contact-rate correction](gravity-contact-velocity.md) completes
+the velocity convention at impacts and stationary support. The measurements and
+qualification below record the earlier position-only experiment.
+
 It is part of `experimental_scaling`; disabling that setting preserves the
 ordinary source-derived integration. Scheduled roughness remains independently
 configurable.

@@ -953,8 +953,10 @@ The default `[race] scheduled_roughness = true` schedules complete source
 disturbance groups while ordinary physics keeps running every tick; see
 [the rough-road clock experiment](docs/scheduled-roughness.md) for behavior and limits.
 The experimental [authored gravity flow](docs/authored-gravity-flow.md) preserves
-the source ballistic curve when an update is subdivided, improving small-hop
-traction without increasing grip strength. Broader contact limitations remain.
+the source ballistic curve when an update is subdivided. The subsequent
+[contact-rate correction](docs/gravity-contact-velocity.md) uses the curve's actual
+velocity for restitution, support targets and motion observations. Broader
+contact and rough-road traction limitations remain.
 
 Development builds optimize workspace code at level 1 and dependencies at level 2,
 so ordinary `cargo run` is suitable for interactive development. For performance

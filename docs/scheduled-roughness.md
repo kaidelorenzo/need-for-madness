@@ -42,7 +42,7 @@ no group. This is disturbance scheduling, not a hidden physics substep.
 The setting is distributed with race content and selected by the host or dedicated
 server. The phase is part of snapshots and state hashes for rollback. Matching
 builds are required. The setting was introduced with content fingerprint v51 /
-protocol 98; the later authored gravity-flow change uses v52 / protocol 99.
+protocol 98; current gravity/contact changes use v53 / protocol 100.
 
 ## Verification and observations
 

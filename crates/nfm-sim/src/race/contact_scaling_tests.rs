@@ -99,7 +99,8 @@ fn scaled_contact_reach_retains_resting_support_while_driving() {
                     .world
                     .get_mut::<VehiclePhysics>(sim.entities[0])
                     .unwrap();
-                physics.scy = [0.0; 4];
+                // Stationary physical motion in the authored gravity frame.
+                physics.scy = [-7.0 / 2.0; 4];
                 physics.mtouch = true;
                 physics.wtouch = true;
             }

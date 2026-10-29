@@ -351,18 +351,19 @@ impl Simulation {
     /// Panics only if the private validated-definition invariant is violated.
     #[must_use]
     pub fn from_definition(definition: &crate::definition::RaceDefinition) -> Self {
-        let mut simulation =
-            Self::with_cars(definition.track().clone(), definition.cars().to_vec())
-                .expect("validated race definition");
+        let options = crate::legacy_physics::PhysicsOptions {
+            experimental_scaling: definition.experimental_scaling(),
+            scheduled_roughness: definition.scheduled_roughness(),
+        };
+        let mut simulation = Self::build(
+            definition.track().clone(),
+            definition.cars().to_vec(),
+            options,
+        )
+        .expect("validated race definition");
         *simulation.world.resource_mut::<SimulationRandom>() =
             SimulationRandom(PhysicsRandom::new(definition.seed()));
         simulation.world.resource_mut::<TickRate>().0 = definition.tick_hz();
-        simulation
-            .world
-            .insert_resource(crate::legacy_physics::PhysicsOptions {
-                experimental_scaling: definition.experimental_scaling(),
-                scheduled_roughness: definition.scheduled_roughness(),
-            });
         simulation.world.resource_mut::<HumanCount>().0 = definition.humans().get();
         for (id, driver) in definition.drivers().iter().enumerate() {
             if *driver == crate::definition::Driver::Ai {
@@ -407,6 +408,18 @@ impl Simulation {
         track: Track,
         cars: Vec<Arc<CarDefinition>>,
     ) -> Result<Self, crate::roster::InvalidPlayerCount> {
+        Self::build(
+            track,
+            cars,
+            crate::legacy_physics::PhysicsOptions::default(),
+        )
+    }
+
+    fn build(
+        track: Track,
+        cars: Vec<Arc<CarDefinition>>,
+        options: crate::legacy_physics::PhysicsOptions,
+    ) -> Result<Self, crate::roster::InvalidPlayerCount> {
         let players = PlayerCount::new(cars.len())?;
         assert!(!track.checkpoints.is_empty(), "a race needs checkpoints");
         assert!(track.laps > 0, "a race needs laps");
@@ -416,20 +429,26 @@ impl Simulation {
         world.insert_resource(SimulationRandom(PhysicsRandom::default()));
         world.insert_resource(Frame::default());
         world.insert_resource(TickRate(TICK_HZ));
-        world.init_resource::<crate::legacy_physics::PhysicsOptions>();
+        world.insert_resource(options);
         world.insert_resource(FixedStep(crate::legacy_physics::Step::SOURCE));
         world.insert_resource(HumanCount(players.get()));
         world.init_resource::<crate::ai::Perception>();
         world.insert_resource(Controls(vec![Input::NEUTRAL; players.get()]));
+        // Initialize physical rest in the selected velocity convention. Snapshot
+        // restoration never reinitializes rates; they are already canonical state.
+        let timing = crate::legacy_physics::Step::SOURCE
+            .with_experimental_scaling(options.experimental_scaling);
+        let stationary = timing.gravity_source_rate(0.0, 7.0);
         let entities = (0..players.get())
             .map(|id| {
                 let id = PlayerId(u8::try_from(id).expect("validated roster"));
-                let car = CarSnapshot::on_grid(
+                let mut car = CarSnapshot::on_grid(
                     world.resource::<Track>(),
                     &cars[usize::from(id.0)],
                     id,
                     players,
                 );
+                car.physics.scy.fill(stationary);
                 world
                     .spawn((
                         id,

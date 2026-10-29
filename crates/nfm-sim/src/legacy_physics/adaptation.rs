@@ -38,6 +38,27 @@ impl Step {
         scheduled_roughness: false,
     };
 
+    /// Differentiate the authored gravity flow at the end of the interval.
+    /// Its stored source rate is v(h), but dy/dh = v(h) + g/2. Contact
+    /// restitution must use that motion rate, including when v(h) is negative
+    /// while the point is actually arriving downward. Impulse deltas have the
+    /// same units in both frames, so apply the delta to the stored rate directly.
+    pub fn gravity_motion_rate(self, source_rate: f32, acceleration: f32) -> f32 {
+        if self.experimental_scaling {
+            source_rate + acceleration * 0.5
+        } else {
+            source_rate
+        }
+    }
+
+    /// Express a physical vertical target in the stored source-rate convention.
+    /// In particular, stationary support targets -g/2, not zero, when using
+    /// the authored gravity flow. This prevents grip from creating downwards
+    /// motion that the contact response would turn into a fresh resting bounce.
+    pub fn gravity_source_rate(self, motion_rate: f32, acceleration: f32) -> f32 {
+        motion_rate - self.gravity_motion_rate(0.0, acceleration)
+    }
+
     pub fn at(hz: u32) -> Self {
         Self {
             scale: crate::race::LEGACY_UPDATES_PER_SECOND / hz as f32,
@@ -159,6 +180,13 @@ impl<'a> MotionStep<'a> {
         } else {
             0.0
         }
+    }
+
+    pub fn gravity_motion_rate(&self, source_rate: f32, acceleration: f32) -> f32 {
+        self.timing.gravity_motion_rate(source_rate, acceleration)
+    }
+    pub fn gravity_source_rate(&self, motion_rate: f32, acceleration: f32) -> f32 {
+        self.timing.gravity_source_rate(motion_rate, acceleration)
     }
 
     pub fn adjustment(&self, amount: f32) -> f32 {

@@ -86,7 +86,9 @@ pub(super) fn emit(
                 emitter.burst(center, seed.rotate_left(5), 16, Kind::Spark);
             }
             if current.physics.wtouch && !previous.physics.wtouch {
-                let landing_speed = previous.physics.scy.iter().sum::<f32>() / 4.0;
+                let landing_speed = previous
+                    .physics
+                    .motion_velocity(race.definition.experimental_scaling())[1];
                 if landing_speed > 30.0 {
                     wheel_burst(&mut emitter, current, seed, Kind::Dust);
                 }

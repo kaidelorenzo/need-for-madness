@@ -764,7 +764,11 @@ impl Mad {
                 // The pitch target supplies slope-following motion as well as
                 // vertical settling. Removing this correction to retain kicks
                 // would also change ordinary ramp/landing behavior.
-                approach(&mut self.scy[k], n28, n25 * dt);
+                approach(
+                    &mut self.scy[k],
+                    step.gravity_source_rate(n28, 7.0),
+                    n25 * dt,
+                );
                 // Preserve source full-support skid/roughness cadence and RNG draws.
                 if !full_support {
                     continue;
@@ -936,10 +940,11 @@ impl Mad {
                 y[k] = ground;
                 let n45 = ((sin(self.pxy).abs() + sin(self.pzy).abs()) / 3.0).min(0.4);
                 let n46 = (n45 + cd.bounce).max(1.1);
-                self.regy(k, (self.scy[k] * n46).abs(), body, cd, rng);
-                if self.scy[k] > 0.0 {
+                let incoming = step.gravity_motion_rate(self.scy[k], 7.0);
+                self.regy(k, (incoming * n46).abs(), body, cd, rng);
+                if incoming > 0.0 {
                     floor_impacts[k] = true;
-                    self.scy[k] -= (self.scy[k] * n46).abs();
+                    self.scy[k] -= (incoming * n46).abs();
                 }
             }
         }
@@ -989,10 +994,11 @@ impl Mad {
                         y[k] = t.y as f32;
                         let n59 = ((sin(self.pxy).abs() + sin(self.pzy).abs()) / 3.0).min(0.4);
                         let n60 = (n59 + cd.bounce).max(1.1);
-                        self.regy(k, (self.scy[k] * n60).abs(), body, cd, rng);
-                        if self.scy[k] > 0.0 {
+                        let incoming = step.gravity_motion_rate(self.scy[k], 7.0);
+                        self.regy(k, (incoming * n60).abs(), body, cd, rng);
+                        if incoming > 0.0 {
                             floor_impacts[k] = true;
-                            self.scy[k] -= (self.scy[k] * n60).abs();
+                            self.scy[k] -= (incoming * n60).abs();
                         }
                     }
                     if self.wall_collision(

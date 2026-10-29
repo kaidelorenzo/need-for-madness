@@ -41,7 +41,7 @@ fn scheduled_roughness_keeps_physics_running_between_whole_bursts() {
         assert!(state.cars[0].body.z > start.cars[0].body.z);
         assert!(state.cars[0].physics.scz[0] >= start.cars[0].physics.scz[0]);
         assert!(state.cars[0].physics.mtouch && state.cars[0].physics.wtouch);
-        assert!(state.cars[0].physics.scy.iter().all(|v| *v == 0.0));
+        assert_eq!(state.cars[0].physics.scy, start.cars[0].physics.scy);
     }
     assert!(
         sim.snapshot().cars[0].physics.scz[0] > start.cars[0].physics.scz[0],

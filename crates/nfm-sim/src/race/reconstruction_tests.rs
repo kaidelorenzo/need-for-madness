@@ -53,10 +53,11 @@ fn experimental_free_fall_follows_velocity_independently_of_body_orientation() {
                 let snapshot = sim.snapshot();
                 let car = &snapshot.cars[0];
                 assert!(!car.physics.wtouch && !car.physics.mtouch);
-                // The source kick-then-drift map is interpolated over authored
-                // time. Orientation must not add translation to that curve.
+                // Fresh-grid cars start at zero physical motion. The stored
+                // source rate is -g/2, so the authored flow reduces to g*t²/2.
+                // Orientation must not add translation to that curve.
                 let time = f64::from(tick) * f64::from(dt);
-                let expected_y = -10_000.0 + 7.0 * time * (time + 1.0) / 2.0;
+                let expected_y = -10_000.0 + 7.0 * time * time / 2.0;
                 assert!(
                     car.body.x.abs() < 0.05 && car.body.z.abs() < 0.05,
                     "{hz} Hz {pitch}/{roll}: no input/velocity but moved x={} z={}",

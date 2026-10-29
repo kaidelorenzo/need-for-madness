@@ -1,5 +1,6 @@
 //! The authored gravity map has a fractional flow, independently of contacts.
 use super::*;
+mod contact;
 use crate::legacy_physics::{
     Integration, MotionStep, PhysicsRandom, Step, TORNADO, advance_motion, contact_trace,
 };
@@ -91,5 +92,30 @@ fn rigid_prediction_does_not_turn_gravity_position_offset_into_velocity() {
             (actual - expected).abs() < 0.02,
             "{hz} Hz: stored vertical rate {actual}, expected {expected}"
         );
+    }
+}
+
+#[test]
+fn gravity_motion_rate_matches_measured_free_flight_derivative() {
+    for hz in [20, 21, 59, 120, 240] {
+        let timing = Step::at(hz).with_experimental_scaling(true);
+        let mut car = airborne([-12.0; 4]);
+        let mut positions = vec![car.body.y];
+        let mut rates = vec![car.physics.scy[0]];
+        for _ in 0..24 {
+            step(&mut car, timing);
+            positions.push(car.body.y);
+            rates.push(car.physics.scy[0]);
+        }
+        let mut integration = Integration::default();
+        let motion = MotionStep::new(timing, &mut integration);
+        for tick in 1..24 {
+            let derivative = (positions[tick + 1] - positions[tick - 1]) / (2.0 * timing.scale);
+            let contact_rate = motion.gravity_motion_rate(rates[tick], 7.0);
+            assert!(
+                (derivative - contact_rate).abs() < 0.02,
+                "{hz} Hz tick {tick}: measured derivative {derivative}, contact rate {contact_rate}"
+            );
+        }
     }
 }
