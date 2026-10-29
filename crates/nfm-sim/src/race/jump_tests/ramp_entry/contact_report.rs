@@ -243,24 +243,7 @@ fn report_takeoff_windows(root: &std::path::Path) {
         let baseline = RaceDefinition::new(ramp_track(id), vec![CarDefinition::tornado()], 0)
             .unwrap()
             .with_experimental_scaling(false);
-        let mut source = approach_state(&baseline, 282.0, 0.0, 0.0, 0.0);
-        let mut windows = Vec::new();
-        for _ in 0..36 {
-            let before = source.snapshot();
-            let contacts = contact_trace::capture_slopes(|| {
-                source.step_legacy_reference([Input::from_bits(Input::UP).unwrap()]);
-            });
-            if windows.is_empty() && contacts.iter().any(|c| c.outgoing < c.incoming) {
-                windows.push(("entry", before));
-            }
-            if windows.len() == 1
-                && contacts.iter().filter(|c| c.outgoing < c.incoming).count() == 4
-            {
-                windows.push(("climb", source.snapshot()));
-                break;
-            }
-        }
-        assert_eq!(windows.len(), 2, "ramp {id} did not reach both windows");
+        let windows = takeoff_windows(&baseline);
         for (name, state) in windows {
             for (mode, subdivisions) in [
                 ("source", 1_u16),
@@ -364,4 +347,25 @@ fn record_final_pose(sim: &Simulation, definition: &RaceDefinition) {
         car.body.geometry.grat
     };
     contact_trace::record("final", &car.physics, &car.body, offset, None);
+}
+
+pub(super) fn takeoff_windows(baseline: &RaceDefinition) -> Vec<(&'static str, Snapshot)> {
+    let mut source = approach_state(baseline, 282.0, 0.0, 0.0, 0.0);
+    let mut windows = Vec::new();
+    for _ in 0..36 {
+        let before = source.snapshot();
+        let contacts = contact_trace::capture_slopes(|| {
+            source.step_legacy_reference([Input::from_bits(Input::UP).unwrap()]);
+        });
+        if windows.is_empty() && contacts.iter().any(|c| c.outgoing < c.incoming) {
+            windows.push(("entry", before));
+        }
+        if windows.len() == 1 && contacts.iter().filter(|c| c.outgoing < c.incoming).count() == 4 {
+            windows.push(("climb", source.snapshot()));
+            break;
+        }
+    }
+    assert_eq!(windows.len(), 2, "ramp did not reach both windows");
+
+    windows
 }

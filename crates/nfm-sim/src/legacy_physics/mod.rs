@@ -116,3 +116,6 @@ mod landing_oracle_tests;
 
 #[cfg(test)]
 pub(crate) mod contact_trace;
+
+#[cfg(test)]
+mod slope_response_tests;
