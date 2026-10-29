@@ -940,6 +940,8 @@ The former Revised solver has been removed; known motion failures remain
 visible in the tests rather than being hidden by reduced restitution.
 `just physics-report` prints optional cross-rate observations without endpoint
 matching budgets. Handling changes should start with a concrete playtesting problem.
+[Current Java / 21 Hz / 120 Hz measurements](docs/physics-playtesting-differences.md)
+list the short-window and rebound differences to watch while playtesting.
 
 Development builds optimize workspace code at level 1 and dependencies at level 2,
 so ordinary `cargo run` is suitable for interactive development. For performance

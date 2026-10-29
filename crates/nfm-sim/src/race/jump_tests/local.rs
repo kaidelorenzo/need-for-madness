@@ -11,7 +11,7 @@ const LOCATIONS: [(&str, f32); 7] = [
     ("steady47", 24_200.0),
     ("exit", 24_500.0),
 ];
-const RATES: [u32; 6] = [30, 60, 120, 240, 480, 960];
+const RATES: [u32; 5] = [21, 30, 60, 120, 240];
 
 struct Window {
     phase: u32,
@@ -82,6 +82,39 @@ pub(super) fn run_window(
     simulation.snapshot()
 }
 
+/// Observe a production trajectory at the nearest complete configured tick.
+/// Unlike `run_window`, this never adds a short final physics update solely
+/// for measurement. Reports print the resulting timestamp beside the target.
+pub(super) fn run_tick_window(
+    definition: &RaceDefinition,
+    state: &Snapshot,
+    updates: u32,
+    hz: Option<u32>,
+    input: Input,
+) -> Snapshot {
+    let Some(hz) = hz else {
+        return run_window(definition, state, updates, None, input);
+    };
+    let definition = definition.clone().with_tick_hz(hz).unwrap();
+    let mut simulation = Simulation::from_definition(&definition);
+    simulation.restore(state);
+    for _ in 0..window_ticks(updates, hz) {
+        simulation.step([input]);
+    }
+    simulation.snapshot()
+}
+
+#[allow(
+    clippy::cast_possible_truncation,
+    clippy::cast_sign_loss,
+    reason = "Bounded diagnostic windows round a positive sample count to whole ticks"
+)]
+pub(super) fn window_ticks(updates: u32, hz: u32) -> u32 {
+    (f64::from(updates) * f64::from(hz) / f64::from(LEGACY_UPDATES_PER_SECOND))
+        .round()
+        .max(1.0) as u32
+}
+
 pub(super) fn errors(actual: &CarSnapshot, reference: &CarSnapshot) -> [f32; 4] {
     let position = [
         actual.body.x - reference.body.x,
@@ -119,7 +152,7 @@ pub(super) fn errors(actual: &CarSnapshot, reference: &CarSnapshot) -> [f32; 4] 
 }
 
 #[test]
-#[ignore = "local diagnostic report; does not assert cross-rate parity"]
+#[ignore = "nearest-whole-tick ramp report; does not assert cross-rate parity"]
 fn report_short_ramp_rates() {
     let definition = RaceDefinition::new(stage_26(), vec![CarDefinition::tornado()], 0)
         .unwrap()
@@ -129,16 +162,16 @@ fn report_short_ramp_rates() {
     let windows = windows(&definition);
     let input = Input::from_bits(Input::UP).unwrap();
     println!(
-        "LOCAL phase window updates hz position_error wheel_velocity_rms_error pitch_error speed_error support_diff"
+        "LOCAL phase window updates hz target_ms actual_ms position_error wheel_velocity_rms_error pitch_error speed_error support_diff"
     );
     for updates in [1, 2, 4] {
         let mut sums = [[0.0; 4]; RATES.len()];
         let mut refinements = [[0.0; 4]; RATES.len() - 1];
         for window in &windows {
-            let reference = run_window(&definition, &window.state, updates, None, input);
+            let reference = run_tick_window(&definition, &window.state, updates, None, input);
             let mut coarser = None;
             for (index, hz) in RATES.into_iter().enumerate() {
-                let actual = run_window(&definition, &window.state, updates, Some(hz), input);
+                let actual = run_tick_window(&definition, &window.state, updates, Some(hz), input);
                 let actual = &actual.cars[0];
                 if let Some(coarser) = &coarser {
                     for (sum, error) in refinements[index - 1]
@@ -158,8 +191,11 @@ fn report_short_ramp_rates() {
                 let [position, velocity, pitch, speed] = error;
                 let support = actual.physics.mtouch != reference.physics.mtouch;
                 println!(
-                    "LOCAL {} {} {updates} {hz} {position:.6} {velocity:.6} {pitch:.6} {speed:.6} {support}",
-                    window.phase, window.name
+                    "LOCAL {} {} {updates} {hz} {:.6} {:.6} {position:.6} {velocity:.6} {pitch:.6} {speed:.6} {support}",
+                    window.phase,
+                    window.name,
+                    f64::from(updates) * 1000.0 / f64::from(LEGACY_UPDATES_PER_SECOND),
+                    f64::from(window_ticks(updates, hz)) * 1000.0 / f64::from(hz)
                 );
             }
         }
@@ -187,7 +223,7 @@ fn report_approach_contacts(definition: &RaceDefinition) {
     println!(
         "APPROACH clock event location seconds z pitch speed forward upward vertical_spread full_support wheel_support"
     );
-    for hz in [None, Some(20), Some(120), Some(240)] {
+    for hz in [None, Some(21), Some(120), Some(240)] {
         let definition = hz.map_or_else(
             || definition.clone(),
             |hz| definition.clone().with_tick_hz(hz).unwrap(),

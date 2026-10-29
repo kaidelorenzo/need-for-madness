@@ -4,6 +4,11 @@ Use this page for the current workflow. Investigation notes record historical
 experiments; their endpoint tables are not acceptance targets. This process does
 not change the physics baseline or require matching trajectories across rates.
 
+For the current measured Java / baseline21 / default21 / default120 differences
+and a focused playtesting checklist, see
+[the comparison notes](physics-playtesting-differences.md). Short landing/ramp
+reports use whole production ticks and print their actual sample timestamps.
+
 ## What each check establishes
 
 | Check | Purpose | What a failure means |
