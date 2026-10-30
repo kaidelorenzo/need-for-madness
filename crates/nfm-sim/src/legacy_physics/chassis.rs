@@ -187,12 +187,17 @@ pub(super) struct AlignmentFrame {
     pub signs: [f32; 2],
     /// Vertical wheel rates used for free integration, before contact/grip.
     pub free_velocity: [f32; 4],
+    /// Source-shaped points before travel, and their pre-existing contact repair.
+    /// The latter follows only the planes actually encountered in this update.
+    pub start: [[f32; 4]; 3],
+    pub geometric: [[f32; 4]; 3],
     /// A continuing full patch projected onto one support plane, without walls.
     pub support_normal: Option<[f32; 3]>,
 }
 
-// Velocities retain authored-update units. Evaluate the same response curve
-// for both prediction and final alignment, independently of the actual step.
+// Velocities retain authored-update units. Evaluate the reference-unit curve
+// independently of the actual step, then integrate it at final alignment.
+// Temporary probe movement remains the source-shaped velocity integration.
 fn free_pair_radians(
     geometry: Geometry,
     velocity: [f32; 4],
@@ -262,9 +267,9 @@ pub(super) fn free_alignment(
 }
 
 /// Fit an eligible full support patch; otherwise retain the authored free
-/// angular rate and impact/compression response with its square-root clock.
-/// The impact branch preserves source pair signs, weak response and selection.
-/// See docs/support-plane-fit.md and docs/authored-angular-rate.md.
+/// angular rate and the contact response in authored displacement units.
+/// The impact branch retains its velocity guard, weak response, pair selection
+/// and existing projection-direction rule. See docs/contact-response-rate.md.
 #[allow(
     clippy::float_cmp,
     reason = "Source velocity guard and exact identity when projection changes no edge"
@@ -316,18 +321,16 @@ pub(super) fn experimental_alignment(
             [i, j],
             rest,
         );
-        // Subtract the unconstrained response from the projected response. This
-        // geometric change is observed in the actual step, not extrapolated from
-        // the authored rate curve. At h=1 this recovers the combined response.
+        // Keep pre-existing geometric repair separate from movement-generated
+        // correction. Normalize displacement before the nonlinear compression
+        // map, rather than multiplying its angle by an asymptotic sqrt(h).
+        // At h=1 this recovers the unrounded source response; a fixed geometric
+        // correction remains geometric as h tends to zero.
         let contact_change = if corrected_ratio == free_ratio {
             0.0
         } else {
-            compression_radians(1.0 - corrected_ratio) - compression_radians(1.0 - free_ratio)
+            contact_pair_turn([i, j], rest, free, corrected, h, frame)
         };
-        // Motion-generated shortening is O(h), while Phi(shortening) is O(sqrt(h)).
-        // This restores an O(h) turn near zero strain. Existing-overlap and
-        // recovery behavior still need qualification; see coupled-contact-rotation.md.
-        let contact_change = libm::sqrt(h) * contact_change;
         let rotation = h * free_rate + contact_change;
         let magnitude = ((rotation / 0.017_453_292_519_943_295) as f32)
             .max(weak_pair_rate(vertical_velocity, i, j, rest) * elapsed);
@@ -364,6 +367,74 @@ pub(super) fn experimental_alignment(
             candidate(2, 3, geometry.keyx, 1),
         ),
     )
+}
+
+/// Extend one contact contribution in displacement units before applying Phi.
+/// Existing geometry is an event; the remaining affine motion defines a rate.
+fn contact_pair_turn(
+    pair: [usize; 2],
+    rest: f64,
+    free: [[f32; 4]; 3],
+    corrected: [[f32; 4]; 3],
+    h: f64,
+    frame: AlignmentFrame,
+) -> f64 {
+    let [i, j] = pair;
+    let edge = |points: [[f32; 4]; 3]| points.map(|a| f64::from(a[j]) - f64::from(a[i]));
+    let start = edge(frame.start);
+    let geometric = edge(frame.geometric);
+    let free_edge = edge(free);
+    let corrected_edge = edge(corrected);
+    let relative_rate = f64::from(frame.free_velocity[j]) - f64::from(frame.free_velocity[i]);
+    let reference_free = [start[0], start[1] + relative_rate, start[2]];
+    let reference_corrected = std::array::from_fn::<_, 3, _>(|a| {
+        let geometric_change = geometric[a] - start[a];
+        let motion_change = corrected_edge[a] - free_edge[a] - geometric_change;
+        reference_free[a] + geometric_change + motion_change / h
+    });
+    let response = |edge: [f64; 3]| {
+        compression_radians(1.0 - edge.into_iter().map(|v| v * v).sum::<f64>() / (rest * rest))
+    };
+    let geometric_turn = response(geometric) - response(start);
+    let contact_rate = response(reference_corrected) - response(reference_free) - geometric_turn;
+    geometric_turn + h * contact_rate
+}
+
+/// Remove existing penetration from an initial probe using an encountered
+/// source slope plane. This is positional repair, never divided by time.
+/// The source's transform/project/inverse-transform order is retained.
+/// [Source projections](https://github.com/catb0t/need-for-madness-source/blob/f0874f99c6630085da1d57a51874f68a712a8908/Mad.java#L1182).
+pub(super) fn project_initial_slope(
+    points: &mut [[f32; 4]; 3],
+    k: usize,
+    tracker: &super::Tracker,
+    axis: usize,
+) {
+    if !within_tracker(points, k, tracker) {
+        return;
+    }
+    let angle = (90 + if axis == 2 { tracker.zy } else { tracker.xy }) as f32;
+    let center = if axis == 2 { tracker.z } else { tracker.x } as f32;
+    let y = points[1][k] - tracker.y as f32;
+    let across = points[axis][k] - center;
+    let depth = y * sin(angle) + across * cos(angle);
+    if depth > 0.0 && depth < 200.0 {
+        let tangent = y * cos(angle) - across * sin(angle);
+        points[1][k] = tracker.y as f32 + tangent * cos(-angle);
+        points[axis][k] = center + tangent * sin(-angle);
+    }
+}
+
+/// A contact entered by motion from outside a finite tracker was not already
+/// constrained at the start of the update. Do not classify its whole projection
+/// as pre-existing overlap against an infinite extension of the surface.
+pub(super) fn within_tracker(points: &[[f32; 4]; 3], k: usize, t: &super::Tracker) -> bool {
+    [(t.x, t.radx), (t.y, t.rady), (t.z, t.radz)]
+        .into_iter()
+        .enumerate()
+        .all(|(axis, (center, radius))| {
+            points[axis][k] > (center - radius) as f32 && points[axis][k] < (center + radius) as f32
+        })
 }
 
 /// A continuing full patch on one plane constrains the body's normal. Preserve
@@ -718,6 +789,8 @@ mod tests {
             },
             signs: [1.0, 1.0],
             free_velocity: [0.0; 4],
+            start: free,
+            geometric: projected,
             support_normal: None,
         };
         let reference = experimental_alignment(
@@ -773,6 +846,8 @@ mod tests {
                     orientation,
                     signs: [1.0, 1.0],
                     free_velocity: [0.0; 4],
+                    start: free,
+                    geometric: projected,
                     support_normal: None,
                 },
             );

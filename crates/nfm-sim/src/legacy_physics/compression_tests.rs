@@ -165,12 +165,146 @@ fn authored_unit_contact_composition_retains_the_virtual_source_response() {
                     orientation: pose,
                     signs: [1.0; 2],
                     free_velocity: [descent; 4],
+                    start: initial,
+                    geometric: initial,
                     support_normal: None,
                 },
             );
             assert!((source.1 - modern.1).abs() < 1.001);
             assert_eq!(source.0, 0.0);
             assert_eq!(modern.0, 0.0);
+        }
+    }
+}
+
+#[test]
+fn affine_contact_motion_has_an_authored_rate_and_existing_overlap_is_geometric() {
+    for half_span in [100, 200] {
+        let geometry = Geometry {
+            keyx: [-half_span, half_span, -half_span, half_span],
+            keyz: [150, 150, -150, -150],
+            grat: 0,
+        };
+        for roll in [15.0, 30.0, 60.0] {
+            let pose = Orientation {
+                heading: 0.0,
+                pitch: 0.0,
+                roll,
+            };
+            let resting = wheel_points(geometry, 0, pose, [0.0; 3]);
+            let floor = resting[1][1];
+            for overlap in [0.0, 8.0] {
+                let mut start = resting;
+                for y in &mut start[1] {
+                    *y += overlap;
+                }
+                let mut geometric = start;
+                for y in &mut geometric[1] {
+                    *y = y.min(floor);
+                }
+                let span = f64::from(half_span * 2);
+                let angle = |points: [[f32; 4]; 3]| {
+                    let length = points
+                        .into_iter()
+                        .map(|a| {
+                            let d = f64::from(a[1]) - f64::from(a[0]);
+                            d * d
+                        })
+                        .sum::<f64>()
+                        .sqrt();
+                    (length / span).clamp(0.0, 1.0).acos().to_degrees()
+                };
+                let geometric_turn = angle(geometric) - angle(start);
+                for descent in [5.0, 20.0] {
+                    let mut reference = start;
+                    for y in &mut reference[1] {
+                        *y = (*y + descent).min(floor);
+                    }
+                    let contact_rate = angle(reference) - angle(geometric);
+                    for elapsed in [1.0, 0.5, 0.125, 0.01] {
+                        let mut free = start;
+                        for y in &mut free[1] {
+                            *y += descent * elapsed;
+                        }
+                        let mut corrected = free;
+                        for y in &mut corrected[1] {
+                            *y = y.min(floor);
+                        }
+                        let (_, actual) = experimental_alignment(
+                            geometry,
+                            [descent, -descent * 0.5, descent, -descent * 0.5],
+                            free,
+                            corrected,
+                            elapsed,
+                            AlignmentFrame {
+                                orientation: pose,
+                                signs: [1.0; 2],
+                                free_velocity: [descent; 4],
+                                start,
+                                geometric,
+                                support_normal: None,
+                            },
+                        );
+                        let expected = -(geometric_turn + f64::from(elapsed) * contact_rate);
+                        assert!(
+                            (f64::from(actual) - expected).abs() < 0.005,
+                            "span={span} roll={roll} overlap={overlap} descent={descent} h={elapsed}: {actual} versus {expected}"
+                        );
+                    }
+                }
+            }
+        }
+    }
+}
+
+#[test]
+fn initial_slope_repair_removes_only_normal_overlap_and_preserves_tangent() {
+    for axis in [0, 2] {
+        for slope in [-60, -30, 15, 45] {
+            let tracker = super::super::Tracker {
+                x: 100,
+                y: -500,
+                z: 300,
+                radx: 1000,
+                rady: 1000,
+                radz: 1000,
+                xy: if axis == 0 { slope } else { 0 },
+                zy: if axis == 2 { slope } else { 0 },
+                skid: 0,
+                damage: 0,
+                notwall: false,
+            };
+            let angle = f64::from(slope).to_radians();
+            let center = f64::from(if axis == 0 { tracker.x } else { tracker.z });
+            for depth in [-20.0, 20.0, 220.0] {
+                let mut points = [[0.0; 4]; 3];
+                points[1][0] =
+                    (f64::from(tracker.y) + depth * angle.cos() + 70.0 * angle.sin()) as f32;
+                points[axis][0] = (center - depth * angle.sin() + 70.0 * angle.cos()) as f32;
+                let before = points;
+                super::project_initial_slope(&mut points, 0, &tracker, axis);
+                if depth < 0.0 || depth >= 200.0 {
+                    assert_eq!(points, before);
+                } else {
+                    let y = f64::from(points[1][0]) - f64::from(tracker.y);
+                    let across = f64::from(points[axis][0]) - center;
+                    assert!((y * angle.cos() - across * angle.sin()).abs() < 0.001);
+                    assert!((y * angle.sin() + across * angle.cos() - 70.0).abs() < 0.001);
+                    let mut outside = before;
+                    let transverse = if axis == 0 { 2 } else { 0 };
+                    outside[transverse][0] = if axis == 0 {
+                        (tracker.z + tracker.radz + 1) as f32
+                    } else {
+                        (tracker.x + tracker.radx + 1) as f32
+                    };
+                    let untouched = outside;
+                    super::project_initial_slope(&mut outside, 0, &tracker, axis);
+                    assert_eq!(
+                        outside, untouched,
+                        "finite tracker's extension is not initial support"
+                    );
+                }
+            }
         }
     }
 }

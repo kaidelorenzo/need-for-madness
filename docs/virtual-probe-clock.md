@@ -1,5 +1,9 @@
 # Source-shaped virtual motion (model v63, protocol 110)
 
+The [v64 contact-rate extension](contact-response-rate.md) retains this predictor
+and replaces the remaining partial-contact square-root multiplier. Measurements
+and counts below describe the v63 checkpoint.
+
 The [compression-operator analysis](compression-operator.md) established that
 Java's temporary probe deformation encodes an angular response. A rigid contact
 predictor was a different model, not a consequence of integrating that response

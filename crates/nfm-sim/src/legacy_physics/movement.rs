@@ -902,6 +902,7 @@ impl Mad {
         // previously horizontal contact. Heights identify a shared flat plane.
         let mut horizontal_planes = [None; 4];
         let mut sloped_planes = [None; 4];
+        let mut geometric_projection = free_start_points;
         for k in 0..4 {
             let ground = 250.0;
             // Geometric source contact reach, independent of the tick duration.
@@ -925,6 +926,16 @@ impl Mad {
                     );
                 }
                 y[k] = ground;
+                if step.experimental()
+                    && chassis::horizontal_contact(
+                        geometric_projection[1][k],
+                        ground,
+                        free_alignment_points[1][k] < free_start_y[k],
+                        true,
+                    )
+                {
+                    geometric_projection[1][k] = ground;
+                }
                 horizontal_planes[k] = Some(250);
                 let n45 = ((sin(self.pxy).abs() + sin(self.pzy).abs()) / 3.0).min(0.4);
                 let n46 = (n45 + cd.bounce).max(1.1);
@@ -978,6 +989,17 @@ impl Mad {
                             );
                         }
                         y[k] = t.y as f32;
+                        if step.experimental()
+                            && chassis::within_tracker(&geometric_projection, k, t)
+                            && chassis::horizontal_contact(
+                                geometric_projection[1][k],
+                                t.y as f32,
+                                free_alignment_points[1][k] < free_start_y[k],
+                                true,
+                            )
+                        {
+                            geometric_projection[1][k] = t.y as f32;
+                        }
                         horizontal_planes[k] = Some(t.y);
                         sloped_planes[k] = None;
                         let n59 = ((sin(self.pxy).abs() + sin(self.pzy).abs()) / 3.0).min(0.4);
@@ -1028,6 +1050,9 @@ impl Mad {
                         #[cfg(test)]
                         let observed = (n93 - t.z as f32, self.scy[k]);
                         if n93 > t.z as f32 && n93 < (t.z + 200) as f32 {
+                            if step.experimental() {
+                                chassis::project_initial_slope(&mut geometric_projection, k, t, 2);
+                            }
                             horizontal_planes[k] = None;
                             sloped_planes[k] = Some((tracker_index, 2));
                             let start_depth = (free_start_y[k] - t.y as f32) * sin(angle)
@@ -1087,6 +1112,9 @@ impl Mad {
                         #[cfg(test)]
                         let observed = (n98 - t.x as f32, self.scy[k]);
                         if n98 > t.x as f32 && n98 < (t.x + 200) as f32 {
+                            if step.experimental() {
+                                chassis::project_initial_slope(&mut geometric_projection, k, t, 0);
+                            }
                             horizontal_planes[k] = None;
                             sloped_planes[k] = Some((tracker_index, 0));
                             let start_depth = (free_start_y[k] - t.y as f32) * sin(angle)
@@ -1233,6 +1261,8 @@ impl Mad {
                         if n3 == 0 { 1.0 } else { -1.0 },
                     ],
                     free_velocity: free_alignment_velocity,
+                    start: free_start_points,
+                    geometric: geometric_projection,
                     support_normal,
                 },
             )

@@ -14,10 +14,16 @@ fn check_supported_prediction(trace: &[contact_trace::Sample], h: f32, context: 
         "{context}: geometry prediction overwrote the authored rate channels"
     );
     for k in 0..4 {
-        let expected = start.points[1][k] + start.velocity[k] * h - 7.0 * h * h * 0.5;
-        let roundoff = 8.0 * f32::EPSILON * expected.abs().max(1.0);
+        let initial = f64::from(start.points[1][k]);
+        let travel = f64::from(start.velocity[k]) * f64::from(h);
+        let gravity = 3.5 * f64::from(h).powi(2);
+        let expected = initial + travel - gravity;
+        // Bound the operands, not the cancelled result: a trajectory passing
+        // through y=0 still has finite f32 multiply/add rounding error.
+        let roundoff =
+            8.0 * f64::from(f32::EPSILON) * (initial.abs() + travel.abs() + gravity).max(1.0);
         assert!(
-            (prediction.points[1][k] - expected).abs() <= roundoff,
+            (f64::from(prediction.points[1][k]) - expected).abs() <= roundoff,
             "{context}: probe {k} left its velocity-integrated trajectory"
         );
     }

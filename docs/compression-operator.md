@@ -6,6 +6,9 @@ physics. The [subsequent predictor simplification](virtual-probe-clock.md)
 restores deforming probe travel and removes rigid rate/rebound conversion.
 Full-patch plane fitting remains a separate experimental choice; its internal
 consistency tests do not establish that it preserves Java's handling.
+The subsequent [contact-rate extension](contact-response-rate.md) normalizes
+movement-generated correction before applying the nonlinear response, replacing
+the square-root angle multiplier discussed below.
 
 ## What the source actually measures
 

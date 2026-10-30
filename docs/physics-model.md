@@ -11,6 +11,8 @@ point for the contact-rotation revision. Java's virtual deformation encodes its
 angular response. The [virtual probe clock](virtual-probe-clock.md) restores that
 prediction and removes rigid rate/rebound conversion. Full-patch fitting remains
 an experimental choice, not a requirement derived from increasing tick frequency.
+The [contact-rate extension](contact-response-rate.md) now separates geometric
+repair from movement-generated contact correction before evaluating compression.
 
 ## State and units
 
@@ -108,7 +110,7 @@ Future phase changes need a complete interaction test, not just one endpoint.
 | Contact reaches and envelopes | Geometric lengths and predicates, not rates. | Preserve source reach; moving-away and raised-plane checks exist; wall/edge failures remain. |
 | Ramp penetration feedback | Source `depth/divisor` ordinarily; experimental `r^h` motion damping with contacting-time gravity and the source geometric overlap correction. | Fixed-pose retention, entry, both axes, source controls and full-ramp traces pass; contact direction/reconstruction remain unqualified. |
 | Free passive rotation | Authored nonlinear rate law, integrated over elapsed time. | Dedicated rate tests; not a rigid-body momentum model. |
-| Contact rotation | A continuing full projected patch fits its plane normal; partial/impact contacts retain the existing compression response and square-root clock. | Full-patch geometry and replay are qualified; partial-contact rotation remains unqualified as a continuous angular law. |
+| Contact rotation | A continuing full projected patch fits its plane normal; partial/impact contacts separate geometric repair from movement-generated displacement and evaluate the authored contact rate before time integration. | Authored-unit, affine-motion and geometric-response properties pass; complete contact episodes remain unqualified. |
 | Body reconstruction | Coordinate inverse of rotated wheel anchors. | Coordinate checks exist; projection/clearance failures remain. |
 | Flat-ground angle snap | Original thresholds, with final shared horizontal-plane provenance required in the experimental path. | Authored ramp entry and rotated entry/replay checks; ordinary source fixture unchanged. |
 | Visual bank, rocking and following | Presentation offsets/noise/easing. | Current storage/feedback boundaries are not completely separated. |
@@ -125,8 +127,9 @@ switch arithmetic conventions.
    rebound correction derived from a separate rigid predictor.
    A size-relative weak fallback now tends to zero at rest, removing the passive
    one-degree discontinuity and restoring settling and rough recovery. The
-   geometric compression law, its square-root clock and equal-velocity guard
-   still need qualification, particularly at existing overlap and partial ramp contact.
+   reference-displacement contact law and equal-velocity guard still need
+   qualification through complete episodes, particularly existing overlap and
+   partial ramp contact. The former square-root angle multiplier is removed.
    [Mixed ramp/floor snapping](ramp-contact-ownership.md) now rejects a stale
    floor count after a ramp projection, preserving the generated entry turn.
    [Full-patch support fitting](support-plane-fit.md) now aligns the rigid anchor
@@ -180,7 +183,7 @@ no other phase removes unexplained forward velocity. This replaces an accidental
 property of a few earlier trajectories, without increasing an acceptance budget.
 
 See [physics-testing.md](physics-testing.md) for commands. Matching clients and
-servers are required: content fingerprint v63 / protocol 110.
+servers are required: content fingerprint v64 / protocol 111.
 
 ### Verification snapshot
 
@@ -193,15 +196,18 @@ servers are required: content fingerprint v63 / protocol 110.
   simulation, content and networking. All seven active landing-matrix checks and
   five scheduled-roughness checks pass. Landing-sweep failures remain at six;
   authored-track continuity fails only on unchanged ordinary-path scenarios.
-- Full simulation units: 259 pass, 12 failures, 57 ignored. Near-rest drift,
+- Full simulation units: 263 pass, 11 existing failures, 57 ignored. Near-rest drift,
   front-first settling, nearby-side recovery and inverted rough-recovery checks
   still pass. The Masheen/edge alarm and approaching/side-impact restitution
-  checks now pass. Eleven failures predate this revision; the additional active
-  rigid-reach floor-impulse failure is discussed in the virtual-probe investigation.
+  checks still pass. The fixed-geometric contact response now passes too. No
+  new failing names are introduced. The active rigid-reach floor-impulse failure
+  remains discussed in the virtual-probe investigation.
 - The 20,208-row descriptive matrix has identical Java and ordinary-path rows
   before/after. All 9,024 experimental cases remain finite with zero motion
   alarms. Endpoint differences remain observations, not a reason to fit response
-  strength. The substantial high-rate bounce deficit is still unresolved.
+  strength. The contact-rate extension improves the saved 120 Hz small/large
+  rebound clearances to 66/830 cm, versus Java's 83/846 cm. A substantial 240 Hz
+  large-fall deficit remains; complete high-rate landing behavior is unqualified.
 
 Earlier rough-road reports still identify substantial rate-dependent speed
 variation. The near-rest change does not qualify traction, ramp response or

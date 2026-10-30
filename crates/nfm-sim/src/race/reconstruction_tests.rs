@@ -268,6 +268,53 @@ fn free_probe_motion_preserves_authored_rates_and_integrates_their_travel() {
 }
 
 #[test]
+fn partial_floor_contact_uses_an_authored_rate_for_the_same_probe_motion() {
+    let roll = 30.0_f32;
+    let descent = 20.0_f32;
+    for hz in [20, 21, 60, 120, 240] {
+        let mut sim = free_fall(hz, true, 0.0, roll);
+        let entity = sim.entities[0];
+        let h = LEGACY_UPDATES_PER_SECOND / hz as f32;
+        let span;
+        {
+            let mut body = sim.world.get_mut::<VehicleBody>(entity).unwrap();
+            let lowest = body
+                .geometry
+                .keyx
+                .into_iter()
+                .map(|x| {
+                    x as f32 * crate::legacy_physics::sin(roll)
+                        + body.geometry.grat as f32 * crate::legacy_physics::cos(roll)
+                })
+                .fold(f32::NEG_INFINITY, f32::max);
+            body.y = 250.0 - lowest;
+            span = f64::from(body.geometry.keyx[0].abs() + body.geometry.keyx[1].abs());
+        }
+        // Fixture only: compensate half-step gravity so actual probe travel is
+        // precisely descent*h at every rate. This isolates the contact clock,
+        // rather than comparing different gravity trajectories or impact phases.
+        sim.world.get_mut::<VehiclePhysics>(entity).unwrap().scy = [descent - 3.5 * h; 4];
+        sim.step([Input::NEUTRAL]);
+        let state = sim.snapshot();
+        let car = &state.cars[0];
+        assert!(car.physics.wtouch && !car.physics.mtouch);
+        let difference = f64::from(descent);
+        let reference_ratio_squared = 1.0
+            + (difference * difference
+                - 2.0 * span * f64::from(roll).to_radians().sin() * difference)
+                / (span * span);
+        let expected = reference_ratio_squared.sqrt().acos().to_degrees();
+        let actual = f64::from(roll - car.physics.pxy) / f64::from(h);
+        // Deterministic degree-table interpolation and f32 world-coordinate
+        // arithmetic differ from this independent full-precision calculation.
+        assert!(
+            (actual - expected).abs() < 0.03,
+            "{hz} Hz: contact rate {actual} versus authored chord response {expected}"
+        );
+    }
+}
+
+#[test]
 fn an_outgoing_rebound_is_not_pinned_inside_the_speculative_ground_reach() {
     for surface in [250, -200] {
         let mut track = Track::default();
