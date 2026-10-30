@@ -927,8 +927,11 @@ For physics work, use the [physics testing and playtesting workflow](docs/physic
 motion alarms for position jumps and sudden flips. The [current baseline audit](docs/physics-audit.md)
 records the time-scaling classification and known high-rate scenarios.
 Java's source-shaped reference path remains available for comparison. Experimental
-adaptations are enabled by default; set `[race] experimental_scaling = false` for
-the ordinary port. Physics choices are shared with multiplayer peers.
+adaptations are enabled by default. `[race] java_bug_fixes = true` separately
+controls repairs to reproduced Java failure modes; it currently gates grip on
+unsupported wheels and also defaults on. Both choices are independent. Set both
+`experimental_scaling` and `java_bug_fixes` to false for ordinary configured-rate
+comparisons. Physics choices are shared with multiplayer peers.
 
 The current [physics model and audit](docs/physics-model.md) defines the state,
 units and operation boundaries. Linear flight, grip, impacts and observations

@@ -358,6 +358,7 @@ impl Simulation {
         let options = crate::legacy_physics::PhysicsOptions {
             experimental_scaling: definition.experimental_scaling(),
             scheduled_roughness: definition.scheduled_roughness(),
+            java_bug_fixes: definition.java_bug_fixes(),
         };
         let mut simulation = Self::build(
             definition.track().clone(),
@@ -514,7 +515,8 @@ impl Simulation {
             .resource::<crate::legacy_physics::PhysicsOptions>();
         let timing = crate::legacy_physics::Step::at(self.world.resource::<TickRate>().0)
             .with_experimental_scaling(physics.experimental_scaling)
-            .with_scheduled_roughness(physics.scheduled_roughness);
+            .with_scheduled_roughness(physics.scheduled_roughness)
+            .with_java_bug_fixes(physics.java_bug_fixes);
         self.step_with_timing(inputs.as_ref(), timing);
     }
     /// Advance exactly one original `Mad.drive` update.

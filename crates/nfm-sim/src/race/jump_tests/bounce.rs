@@ -823,6 +823,7 @@ fn partial_impact_free_rotation_preserves_authored_strength_when_subdivided() {
             authored_dt: 1.0 / f32::from(divisions),
             experimental_scaling: true,
             scheduled_roughness: false,
+            java_bug_fixes: false,
         };
         for _ in 0..divisions {
             simulation.step_with_timing(&[Input::NEUTRAL], step);
@@ -889,6 +890,7 @@ fn report_post_impact_free_rotation_subdivision() {
             authored_dt: 1.0 / f32::from(divisions),
             experimental_scaling: true,
             scheduled_roughness: false,
+            java_bug_fixes: false,
         };
         let trace = contact_trace::capture(|| {
             for _ in 0..divisions {

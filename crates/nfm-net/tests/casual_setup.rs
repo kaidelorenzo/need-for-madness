@@ -97,6 +97,7 @@ fn options() -> RaceOptions {
     RaceOptions {
         experimental_scaling: true,
         scheduled_roughness: true,
+        java_bug_fixes: true,
         ambush_spots: None,
         grid: Vec::new(),
         names: Vec::new(),

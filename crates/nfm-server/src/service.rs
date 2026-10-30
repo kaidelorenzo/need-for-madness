@@ -104,6 +104,7 @@ impl Service {
         settings.tick_hz = self.defaults.tick_hz;
         settings.experimental_scaling = self.defaults.experimental_scaling;
         settings.scheduled_roughness = self.defaults.scheduled_roughness;
+        settings.java_bug_fixes = self.defaults.java_bug_fixes;
         let bind = SocketAddr::new(self.config.bind.ip(), 0);
         if self.config.bind.port() == 0 {
             return Ok(Lobby::dedicated(bind, settings, owner, key, listed)?);
@@ -207,6 +208,7 @@ mod tests {
                     Settings {
                         tick_hz: requested,
                         scheduled_roughness: false,
+                        java_bug_fixes: false,
                         ..Settings::default()
                     },
                     42,
@@ -218,6 +220,7 @@ mod tests {
             assert_eq!(settings.tick_hz, 21);
             assert!(settings.experimental_scaling);
             assert!(settings.scheduled_roughness);
+            assert!(settings.java_bug_fixes);
         }
     }
 }

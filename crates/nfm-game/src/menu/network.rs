@@ -392,6 +392,7 @@ impl NetworkMenu {
                     tick_hz: defaults.tick_hz,
                     experimental_scaling: defaults.experimental_scaling,
                     scheduled_roughness: defaults.scheduled_roughness,
+                    java_bug_fixes: defaults.java_bug_fixes,
                     laps: defaults.laps,
                     ..Default::default()
                 },
@@ -474,6 +475,7 @@ impl NetworkMenu {
         options.tick_hz = view.settings.tick_hz;
         options.experimental_scaling = view.settings.experimental_scaling;
         options.scheduled_roughness = view.settings.scheduled_roughness;
+        options.java_bug_fixes = view.settings.java_bug_fixes;
         super::opponents::finalize(&mut options)?;
         let mut opponents: Vec<_> = nfm_sim::catalog::CAR_NAMES
             .iter()

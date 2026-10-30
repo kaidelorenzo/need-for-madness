@@ -1,8 +1,10 @@
 # Partial support: decomposing the hovering-axle failures
 
-Model v72 / protocol 119 corrects experimental grip eligibility. This is an
+Model v72 / protocol 119 corrected grip eligibility. Model v73 / protocol 120
+separates that repair into `[race] java_bug_fixes`, enabled by default and
+independent of `experimental_scaling`. This is an
 intentional repair to inherited source behavior, not a new time conversion.
-The ordinary source path remains unchanged.
+The exact source-reference step remains unchanged.
 
 ## Reduce the failure to one update
 
@@ -102,15 +104,17 @@ passing the five scenarios cannot establish it.
 cargo test -p nfm-sim --lib report_partial_contact_latch -- --ignored --nocapture
 ```
 
-The report prints latch state and an integer-normalized source handoff. With
-the current per-wheel correction enabled, the 240 Hz car eventually reaches
-full support; excluding that correction reproduces the persistent stall.
+The report prints latch state and an integer-normalized source handoff. Its
+`experimental240` mode leaves `java_bug_fixes` disabled and reproduces the stall;
+`experimental240_fixed` enables the fix and eventually reaches full support.
+No temporary runtime edits are needed for this comparison.
 
 ## Experimental correction
 
 The existing geometric support query now returns a four-element array. The
-movement step computes it once, using the free probe positions and preceding
-positions. It applies the existing bounded traction correction only to supported,
+movement step computes it once when adaptation or bug-fix support is needed,
+using the free probe positions and preceding positions. With `java_bug_fixes`
+enabled, the existing bounded traction correction applies only to supported,
 non-separating wheels. No new reach threshold, weighting factor, rate coefficient,
 event schedule or persistent contact state is introduced.
 
@@ -121,8 +125,9 @@ The historical latch still controls whether driving is ready; the local name
 `drive_ready` now makes that meaning explicit. It is separate from each wheel's
 current support.
 
-The ordinary comparison supplies all four eligibility bits, reproducing Java's
-whole-car correction. Source counter updates, rough-road scheduling/random draws,
+Disabling `java_bug_fixes` bypasses the per-wheel eligibility gate, reproducing
+Java's whole-car correction independently of the timestep adaptation option.
+Source counter updates, rough-road scheduling/random draws,
 contact projection, normal restitution, compression and origin reconstruction
 keep their existing order and formulas. This does not promise identical random
 consumption after a changed contact trajectory. Experimental partial-contact handling
@@ -131,7 +136,9 @@ channels. It does not preserve source-equivalent traction on a hanging axle.
 
 ## Verification and remaining work
 
-All four component checks pass. The unchanged end-to-end tests now also pass for:
+All four original component checks pass. A fifth checks all four combinations
+of `java_bug_fixes` and `experimental_scaling` at native duration. The unchanged
+end-to-end tests now also pass for:
 
 - Rear-first landings that previously balanced on one axle.
 - Sustained support after oblique landings.
@@ -150,7 +157,7 @@ cargo test -p nfm-sim --features legacy-oracle --lib
 cargo test -p nfm-sim --features legacy-oracle --test physics --test rollback
 ```
 
-The full simulation unit suite with `legacy-oracle` reports 296 passes, eight
+The full simulation unit suite with `legacy-oracle` reports 297 passes, eight
 failures and 63 ignored reports, with no new failing names. Four Java-reference
 integration checks, seven rollback/replay checks, four protocol checks, nine
 manifest tests and strict Clippy for all simulation/network targets and features

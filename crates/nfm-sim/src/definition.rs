@@ -27,6 +27,7 @@ pub struct RaceDefinition {
     tick_hz: u32,
     experimental_scaling: bool,
     scheduled_roughness: bool,
+    java_bug_fixes: bool,
     fingerprint: [u8; 32],
     drivers: Vec<Driver>,
     ai_profiles: Vec<Arc<crate::ai::config::Profile>>,
@@ -56,6 +57,7 @@ impl RaceDefinition {
             tick_hz: crate::race::TICK_HZ,
             experimental_scaling: true,
             scheduled_roughness: true,
+            java_bug_fixes: true,
             fingerprint: [0; 32],
         };
         definition.refresh_labels();
@@ -210,7 +212,7 @@ impl RaceDefinition {
     pub fn humans(&self) -> PlayerCount {
         PlayerCount::new(self.cars.len() - self.bot_count()).expect("validated human roster")
     }
-    /// Select timestep adaptations (enabled by default), or the baseline port.
+    /// Select timestep adaptations (enabled by default), independently of Java bug fixes.
     #[must_use]
     pub fn with_experimental_scaling(mut self, experimental_scaling: bool) -> Self {
         self.experimental_scaling = experimental_scaling;
@@ -231,6 +233,17 @@ impl RaceDefinition {
     #[must_use]
     pub fn scheduled_roughness(&self) -> bool {
         self.scheduled_roughness
+    }
+    /// Repairs to reproduced Java failure modes, independent of timestep adaptations.
+    #[must_use]
+    pub fn with_java_bug_fixes(mut self, enabled: bool) -> Self {
+        self.java_bug_fixes = enabled;
+        self.fingerprint = self.hash();
+        self
+    }
+    #[must_use]
+    pub fn java_bug_fixes(&self) -> bool {
+        self.java_bug_fixes
     }
     /// Set the fixed simulation frequency.
     /// # Errors
@@ -284,12 +297,13 @@ impl RaceDefinition {
     }
     fn hash(&self) -> [u8; 32] {
         let mut hash = ContentHash(blake3::Hasher::new());
-        hash.bytes(b"NFM race content v72");
+        hash.bytes(b"NFM race content v73");
         self.hash_drivers(&mut hash);
         hash.bytes(&self.seed.to_le_bytes());
         hash.bytes(&self.tick_hz.to_le_bytes());
         hash.int(i64::from(self.experimental_scaling));
         hash.int(i64::from(self.scheduled_roughness));
+        hash.int(i64::from(self.java_bug_fixes));
         let track = &self.track;
         hash.bytes(track.name.as_bytes());
         hash.int(i64::from(track.laps));

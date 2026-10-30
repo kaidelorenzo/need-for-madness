@@ -220,6 +220,12 @@ fn report_partial_contact_latch() {
             "experimental240",
             Step::at(240).with_experimental_scaling(true),
         ),
+        (
+            "experimental240_fixed",
+            Step::at(240)
+                .with_experimental_scaling(true)
+                .with_java_bug_fixes(true),
+        ),
     ] {
         let mut sim = Simulation::from_definition(&base);
         sim.restore(&state);

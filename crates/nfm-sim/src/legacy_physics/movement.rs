@@ -683,7 +683,7 @@ impl Mad {
         // The source flag describes the preceding contact update. It must not
         // keep applying tyre grip after the free trajectory has left support.
         // Source ordering: https://github.com/catb0t/need-for-madness-source/blob/f0874f99c6630085da1d57a51874f68a712a8908/Mad.java#L702
-        let wheel_support = if step.experimental() {
+        let wheel_support = if step.experimental() || step.java_bug_fixes() {
             chassis::supporting_wheels(free_alignment_points, Some(free_start_points), trackers)
         } else {
             [true; 4]
@@ -754,8 +754,9 @@ impl Mad {
                 // Traction is a road constraint. A hanging/departing wheel must
                 // keep its channels, including gravity, rather than receiving
                 // tyre correction from the historical whole-car drive latch.
-                // The ordinary path keeps all four source corrections.
-                if wheel_support[k] {
+                // Disabling Java bug fixes keeps all four source corrections,
+                // independently of the timestep adaptation option.
+                if !step.java_bug_fixes() || wheel_support[k] {
                     approach(&mut self.scx[k], n26, n25 * dt);
                     approach(&mut self.scz[k], n27, n25 * dt);
                     approach(&mut self.scy[k], n28, n25 * dt);

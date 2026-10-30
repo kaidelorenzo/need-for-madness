@@ -229,10 +229,12 @@ pub struct RaceOptions {
     pub ambush_spots: Option<Vec<[i32; 3]>>,
     /// Simulation frequency in Hz (20–240).
     pub tick_hz: u32,
-    /// Shared timestep adaptations; enabled by default, false selects the baseline port.
+    /// Shared timestep adaptations; enabled by default, independently of Java bug fixes.
     pub experimental_scaling: bool,
     /// Whole roughness bursts at the authored cadence; enabled by default.
     pub scheduled_roughness: bool,
+    /// Repairs to reproduced Java bugs, independent of timestep adaptations.
+    pub java_bug_fixes: bool,
     /// Override the stage lap count (1–15).
     pub laps: Option<u8>,
     /// Per-car repair allowance.
@@ -257,6 +259,7 @@ impl Default for RaceOptions {
             tick_hz: nfm_sim::race::TICK_HZ,
             experimental_scaling: true,
             scheduled_roughness: true,
+            java_bug_fixes: true,
             laps: None,
             repair_limit: RepairLimit::Unlimited,
             directory: None,
@@ -400,6 +403,7 @@ impl RaceOptions {
                 .with_tick_hz(self.tick_hz)?
                 .with_experimental_scaling(self.experimental_scaling)
                 .with_scheduled_roughness(self.scheduled_roughness)
+                .with_java_bug_fixes(self.java_bug_fixes)
                 .with_bots(usize::from(self.bots))?
                 .with_ai_profiles(&self.ai)?
                 .with_paint(&self.paint)?

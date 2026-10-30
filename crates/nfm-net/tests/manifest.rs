@@ -36,6 +36,10 @@ fn mismatched_stage_roster_seed_or_rules_never_start_the_race() {
             ..base.clone()
         },
         RaceOptions {
+            java_bug_fixes: false,
+            ..base.clone()
+        },
+        RaceOptions {
             seed: 77,
             ..base.clone()
         },

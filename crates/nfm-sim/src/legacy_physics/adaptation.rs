@@ -15,12 +15,14 @@
 pub(crate) struct PhysicsOptions {
     pub experimental_scaling: bool,
     pub scheduled_roughness: bool,
+    pub java_bug_fixes: bool,
 }
 impl Default for PhysicsOptions {
     fn default() -> Self {
         Self {
             experimental_scaling: true,
             scheduled_roughness: true,
+            java_bug_fixes: true,
         }
     }
 }
@@ -31,6 +33,7 @@ pub(crate) struct Step {
     pub authored_dt: f32,
     pub experimental_scaling: bool,
     pub scheduled_roughness: bool,
+    pub java_bug_fixes: bool,
 }
 
 impl Step {
@@ -38,6 +41,7 @@ impl Step {
         authored_dt: 1.0,
         experimental_scaling: false,
         scheduled_roughness: false,
+        java_bug_fixes: false,
     };
 
     /// Only the source comparison path reproduces Java's integer narrowing.
@@ -54,6 +58,10 @@ impl Step {
     }
     pub fn with_scheduled_roughness(mut self, enabled: bool) -> Self {
         self.scheduled_roughness = enabled;
+        self
+    }
+    pub fn with_java_bug_fixes(mut self, enabled: bool) -> Self {
+        self.java_bug_fixes = enabled;
         self
     }
     pub fn with_experimental_scaling(mut self, enabled: bool) -> Self {
@@ -96,6 +104,9 @@ impl<'a> MotionStep<'a> {
         Self { timing, state }
     }
 
+    pub fn java_bug_fixes(&self) -> bool {
+        self.timing.java_bug_fixes
+    }
     pub fn experimental(&self) -> bool {
         self.timing.experimental_scaling
     }

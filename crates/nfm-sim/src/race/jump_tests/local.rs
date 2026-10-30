@@ -70,7 +70,9 @@ pub(super) fn run_window(
                     authored_dt: scale as f32,
                     ..Step::SOURCE
                 }
-                .with_experimental_scaling(definition.experimental_scaling()),
+                .with_experimental_scaling(definition.experimental_scaling())
+                .with_java_bug_fixes(definition.java_bug_fixes())
+                .with_scheduled_roughness(definition.scheduled_roughness()),
             );
             elapsed += scale;
         }

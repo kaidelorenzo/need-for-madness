@@ -55,6 +55,7 @@ fn experimental_corrections_and_noise_use_separate_scalings() {
         authored_dt: 0.25,
         experimental_scaling: true,
         scheduled_roughness: false,
+        java_bug_fixes: false,
     };
     let mut integration = Integration::default();
     let mut step = MotionStep::new(timing, &mut integration);

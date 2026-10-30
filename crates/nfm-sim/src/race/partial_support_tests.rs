@@ -62,7 +62,9 @@ fn a_partial_patch_is_not_four_supported_wheels_even_with_the_drive_latch_set() 
     let phases = contact_trace::capture(|| {
         sim.step_with_timing(
             &[Input::NEUTRAL],
-            Step::at(240).with_experimental_scaling(true),
+            Step::at(240)
+                .with_experimental_scaling(true)
+                .with_java_bug_fixes(true),
         );
     });
     let start = phases.iter().find(|p| p.stage == "probe_start").unwrap();
@@ -79,10 +81,18 @@ fn a_partial_patch_is_not_four_supported_wheels_even_with_the_drive_latch_set() 
 #[test]
 fn grip_does_not_cancel_gravity_on_the_unsupported_axle() {
     for timing in [
-        Step::SOURCE.with_experimental_scaling(true),
-        Step::at(21).with_experimental_scaling(true),
-        Step::at(120).with_experimental_scaling(true),
-        Step::at(240).with_experimental_scaling(true),
+        Step::SOURCE
+            .with_experimental_scaling(true)
+            .with_java_bug_fixes(true),
+        Step::at(21)
+            .with_experimental_scaling(true)
+            .with_java_bug_fixes(true),
+        Step::at(120)
+            .with_experimental_scaling(true)
+            .with_java_bug_fixes(true),
+        Step::at(240)
+            .with_experimental_scaling(true)
+            .with_java_bug_fixes(true),
     ] {
         let mut sim = tilted_rest();
         let phases = contact_trace::capture(|| sim.step_with_timing(&[Input::NEUTRAL], timing));
@@ -117,7 +127,9 @@ fn traction_changes_only_supported_wheels_and_keeps_its_authored_rate() {
             physics.scx = [40.0; 4];
             physics.scz = [80.0; 4];
         }
-        let timing = Step::at(hz).with_experimental_scaling(true);
+        let timing = Step::at(hz)
+            .with_experimental_scaling(true)
+            .with_java_bug_fixes(true);
         let phases = contact_trace::capture(|| sim.step_with_timing(&[Input::NEUTRAL], timing));
         let grip = phases.iter().find(|p| p.stage == "collision").unwrap();
         let after = sim.snapshot();
@@ -154,4 +166,26 @@ fn ordinary_source_keeps_its_whole_car_grip_and_equal_channel_rotation_guard() {
         sim.snapshot().cars[0].physics.pzy.to_bits(),
         15.0_f32.to_bits()
     );
+}
+
+#[test]
+fn java_grip_fix_is_independent_of_experimental_timestep_adaptations() {
+    for experimental in [false, true] {
+        for fixed in [false, true] {
+            let mut sim = tilted_rest();
+            let timing = Step::SOURCE
+                .with_experimental_scaling(experimental)
+                .with_java_bug_fixes(fixed);
+            let phases = contact_trace::capture(|| sim.step_with_timing(&[Input::NEUTRAL], timing));
+            let grip = phases.iter().find(|p| p.stage == "collision").unwrap();
+            let expected = if fixed { 7.0_f32 } else { 0.0 };
+            for wheel in [0, 1] {
+                assert_eq!(
+                    grip.velocity[wheel].abs().to_bits(),
+                    expected.to_bits(),
+                    "experimental={experimental}, java_bug_fixes={fixed}"
+                );
+            }
+        }
+    }
 }

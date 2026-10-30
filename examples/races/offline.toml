@@ -4,8 +4,10 @@ stage = "26"
 cars = ["2000tornados", "nimi", "formula7", "king", "radicalone"]
 bots = 4
 tick_hz = 120
-# Opt into unqualified scaling trials; false keeps only established time rates.
+# Experimental timestep adaptations; independent of Java bug fixes.
 experimental_scaling = true
+# Confirmed Java bug fixes are independent and enabled by default.
+java_bug_fixes = true
 # Rough-road clock defaults on; false restores per-tick disturbances.
 # scheduled_roughness = false
 # Paint slots follow cars: human first, then bots. RGB channels are 0..255.

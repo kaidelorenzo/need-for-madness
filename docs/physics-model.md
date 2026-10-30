@@ -1,6 +1,6 @@
 # Physics foundation: state, clocks and source operators
 
-Current model: **v72 / protocol 119**. This page defines the implementation
+Current model: **v73 / protocol 120**. This page defines the implementation
 contract. [Physics testing](physics-testing.md) explains how to check it.
 
 ## State and units
@@ -117,10 +117,14 @@ anchors are lengths or geometry. Projection remains unscaled. Exact inversion
 of the rotated anchor centroid corrects the asymmetric model origin; it is a
 coordinate operation, not a force or a bounce-strength term.
 The [partial-support grip correction](partial-support-grip.md) distinguishes the
-historical driving latch from current support for each wheel. Experimental tyre
-correction only affects supported, non-separating channels, retaining the same
-grip rate and target. Ordinary source motion keeps its whole-car correction.
-This is an intentional source-behavior repair, not a duration conversion.
+historical driving latch from current support for each wheel. With
+`[race] java_bug_fixes = true`, tyre correction only affects supported,
+non-separating channels, retaining the same grip rate and target. Disabling that
+option keeps Java's whole-car correction, independently of `experimental_scaling`.
+Both options default on and participate in shared configuration and fingerprinting.
+The exact source step disables both. This is an intentional source-behavior repair,
+not a duration conversion. The bug-fix option currently gates this reproduced grip
+failure; it does not automatically reclassify other experimental geometry policies.
 The [re-entry fix](contact-reentry.md) directs contact turns from the actual saved
 rigid pose, rather than the deformed free probes. It fixes a direction reversal
 already visible at native and 20/21 Hz durations, without changing angular
@@ -227,11 +231,11 @@ fingerprint includes the additional false sample-validity marker. Omitting
 only that marker reproduces the preceding golden fingerprint.
 
 Whole-game qualification remains unfinished: the simulation suite reports
-**296 passes, 8 failures and 63 ignored reports** with `legacy-oracle` enabled.
+**297 passes, 8 failures and 63 ignored reports** with `legacy-oracle` enabled.
 The [test-contract audit](physics-test-contracts.md) separates these failures
 into AI, unsupported assumptions and gameplay qualification. Five wall/ramp
 checks now explicitly use experimental motion, with their duplicate versions
-removed. Four partial-support boundary checks now pass, as do the five unchanged
+removed. Five partial-support boundary checks now pass, as do the five unchanged
 landing/settling/recovery scenarios they explain. The remaining failures stay active;
 no motion threshold was increased or failing landing marked ignored to make the
 foundation look complete. They include AI, wall, settling/recovery, rebound and
