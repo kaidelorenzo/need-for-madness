@@ -1,5 +1,9 @@
 # Contact compression in authored displacement units
 
+Historical investigation. The [current v68 contract](physics-model.md) defines
+the active architecture and complete slope-controller clock. The measurements
+and intermediate model descriptions below are preserved for comparison.
+
 Model v64 / protocol 111 replaces the experimental partial-contact square-root
 clock. It retains the [source-shaped virtual probes](virtual-probe-clock.md),
 source contact order and restitution, free angular-rate curve, direction rules,

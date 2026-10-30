@@ -341,10 +341,11 @@ impl Mad {
         // Mad.drive: air-control pitch/yaw/roll immediately after comp growth.
         // https://github.com/catb0t/need-for-madness-source/blob/f0874f99c6630085da1d57a51874f68a712a8908/Mad.java#L409
         let pitch = self.dcomp - self.ucomp;
-        self.pzy += step.source_integer(step.angle(pitch * cos(self.pxy)));
+        self.pzy += step.source_integer(step.integrate_angular_rate(pitch * cos(self.pxy)));
         let yaw = pitch * sin(self.pxy);
-        body.xz += step.source_integer(step.angle(if inverted { yaw } else { -yaw }));
-        self.pxy += step.source_integer(step.angle(self.rcomp - self.lcomp));
+        body.xz +=
+            step.source_integer(step.integrate_angular_rate(if inverted { yaw } else { -yaw }));
+        self.pxy += step.source_integer(step.integrate_angular_rate(self.rcomp - self.lcomp));
     }
 
     /// One source assignment; keep calls inside the ordered wheel loop.
@@ -369,7 +370,7 @@ impl Mad {
     ) -> bool {
         let rough_bursts = step.rough_bursts();
         let was_touching = self.wtouch;
-        let dt = step.scale();
+        let dt = step.elapsed();
         let up = control.pressed(Input::UP);
         let down = control.pressed(Input::DOWN);
         let left = control.pressed(Input::LEFT);
@@ -565,12 +566,12 @@ impl Mad {
                 } else {
                     body.wxz / (n12 * 3.0)
                 }) as i32 as f32;
-                body.xz += step.source_integer(step.angle(body.wxz / n12));
+                body.xz += step.source_integer(step.integrate_angular_rate(body.wxz / n12));
             }
             self.wtouch = false;
             self.gtouch = false;
         } else {
-            body.xz += step.angle(self.fxz);
+            body.xz += step.integrate_angular_rate(self.fxz);
         }
         if self.speed > 30.0 || self.speed < -100.0 {
             while (self.mxz - self.cxz).abs() > 180.0 {
@@ -583,12 +584,12 @@ impl Mad {
             if (self.mxz - self.cxz).abs() < 30.0 {
                 let error = self.mxz - self.cxz;
                 self.cxz += if step.experimental() {
-                    error * (1.0 - libm::powf(0.75, dt))
+                    error * (1.0 - super::rates::retention(0.75, dt))
                 } else {
                     (error / 4.0) as i32 as f32
                 };
             } else {
-                self.cxz += step.adjustment(if self.cxz > self.mxz { -10.0 } else { 10.0 });
+                self.cxz += step.legacy_increment(if self.cxz > self.mxz { -10.0 } else { 10.0 });
             }
         }
         let (mut x, mut y, mut z) = ([0.0; 4], [0.0; 4], [0.0; 4]);
@@ -601,28 +602,6 @@ impl Mad {
         rot(&mut x, &mut y, body.x, body.y, self.pxy);
         rot(&mut y, &mut z, body.y, body.z, self.pzy);
         rot(&mut x, &mut z, body.x, body.z, body.xz);
-        let pose = Orientation {
-            heading: body.xz,
-            roll: self.pxy,
-            pitch: self.pzy,
-        };
-        let mut travel = step
-            .take_probe_travel()
-            .filter(|p| step.experimental() && p.support_offset == grat);
-        // The historical intervention explicitly supplies the entire offset;
-        // keep it independent of this saved-state implementation.
-        #[cfg(test)]
-        let diagnostic = super::contact_trace::has_probe_override();
-        #[cfg(not(test))]
-        let diagnostic = false;
-        if diagnostic {
-            travel = None;
-        }
-        if let Some(previous) = travel {
-            let mut points = [x, y, z];
-            previous.apply(&mut points, pose);
-            [x, y, z] = points;
-        }
         #[cfg(test)]
         {
             let mut points = [x, y, z];
@@ -735,7 +714,7 @@ impl Mad {
                 if step.uses_source_arithmetic() {
                     self.speed -= self.speed / 100.0;
                 } else {
-                    self.speed *= libm::powf(0.99, dt);
+                    self.speed *= super::rates::retention(0.99, dt);
                 }
             } else if full_support && self.skid == 1 {
                 self.skid = 2;
@@ -913,7 +892,6 @@ impl Mad {
             // https://github.com/catb0t/need-for-madness-source/blob/f0874f99c6630085da1d57a51874f68a712a8908/Mad.java#L873
             self.skid = 2;
         }
-        let incoming_contact_velocity = self.scy;
         #[cfg(test)]
         super::contact_trace::record("collision", self, body, grat, Some([x, y, z]));
         let mut ground_count = 0;
@@ -960,9 +938,7 @@ impl Mad {
                 let n45 = ((sin(self.pxy).abs() + sin(self.pzy).abs()) / 3.0).min(0.4);
                 let n46 = (n45 + cd.bounce).max(1.1);
                 self.regy(k, (self.scy[k] * n46).abs(), body, cd, rng);
-                if self.scy[k] > 0.0 {
-                    self.scy[k] -= (self.scy[k] * n46).abs();
-                }
+                self.scy[k] = super::impacts::horizontal_rebound(self.scy[k], n46);
             }
         }
         // Original slope transforms. Tracker order is part of the simulation contract.
@@ -1025,9 +1001,7 @@ impl Mad {
                         let n59 = ((sin(self.pxy).abs() + sin(self.pzy).abs()) / 3.0).min(0.4);
                         let n60 = (n59 + cd.bounce).max(1.1);
                         self.regy(k, (self.scy[k] * n60).abs(), body, cd, rng);
-                        if self.scy[k] > 0.0 {
-                            self.scy[k] -= (self.scy[k] * n60).abs();
-                        }
+                        self.scy[k] = super::impacts::horizontal_rebound(self.scy[k], n60);
                     }
                     if self.wall_collision(
                         t,
@@ -1208,7 +1182,7 @@ impl Mad {
             }
             self.nmlt = if a.abs() > 90.0 { 1 } else { -1 };
         }
-        body.xz += step.source_integer(step.angle(
+        body.xz += step.source_integer(step.integrate_angular_rate(
             self.forca
                 * (self.scz[0] * self.nmlt as f32 - self.scz[1] * self.pmlt as f32
                     + self.scz[2] * self.pmlt as f32
@@ -1359,18 +1333,6 @@ impl Mad {
             #[cfg(test)]
             super::contact_trace::record("aligned", self, body, grat, Some([x, y, z]));
         }
-        if step.experimental() && !diagnostic {
-            step.set_probe_travel(super::probe_travel::ProbeTravel::finish(
-                travel,
-                incoming_contact_velocity,
-                self.scy,
-                [x, y, z],
-                body.geometry,
-                grat,
-                final_orientation,
-                full_support,
-            ));
-        }
         let position = if step.experimental() {
             chassis::reconstruct_origin(body.geometry, grat, final_orientation, [x, y, z])
         } else {
@@ -1419,10 +1381,13 @@ impl Mad {
             } else {
                 self.tilt = 0.0;
             }
-            // Bank is a pose offset, not an angular velocity.
-            body.xy += step.adjustment(self.tilt as i32 as f32);
+            // Source bank terms accumulate in the followed body pose. Keep
+            // their authored quantization, then integrate both angular and
+            // kinematic height additions on the same clock. These are not
+            // wheel impulses or geometric contact-projection distances.
+            body.xy += step.legacy_increment(self.tilt as i32 as f32);
             if self.gtouch {
-                body.y -= (self.tilt / 1.5) as i32 as f32;
+                body.y -= step.legacy_increment((self.tilt / 1.5) as i32 as f32);
             }
         } else if self.tilt != 0.0 {
             self.tilt = 0.0;
@@ -1437,8 +1402,8 @@ impl Mad {
                 rng.random() * scale * self.speed / cd.swits[2] as f32
                     - offset * self.speed / cd.swits[2] as f32,
             ) * (f64::from(cd.bounce) - 0.3)) as f32;
-            body.zy += step.noise(rock_z as i32 as f32);
-            body.xy += step.noise(rock_x as i32 as f32);
+            body.zy += step.random_walk_increment(rock_z as i32 as f32);
+            body.xy += step.random_walk_increment(rock_x as i32 as f32);
         }
         if self.hitmag >= cd.maxmag && !self.dest {
             let destruction_time = step.add_destruction_time(dt);

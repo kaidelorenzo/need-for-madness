@@ -89,7 +89,7 @@ fn report_incline_transition() {
                     simulation.step_with_timing(
                         &[Input::NEUTRAL],
                         Step {
-                            scale: scale as f32,
+                            authored_dt: scale as f32,
                             ..Step::SOURCE
                         },
                     );

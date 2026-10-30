@@ -149,7 +149,7 @@ fn wall_impulse_deformation_projection_and_rng_match_java_at_every_rate() {
             assert_eq!(
                 floats, expected,
                 "slot {slot}, normal {normal}, scenario {scenario}, dt {}",
-                timing.scale
+                timing.authored_dt
             );
             assert_eq!(dynamics.hitmag, fields[19].parse().unwrap());
             assert_eq!(dynamics.skid, fields[20].parse().unwrap());
@@ -179,7 +179,7 @@ fn wall_impulse_deformation_projection_and_rng_match_java_at_every_rate() {
 #[test]
 fn wall_impulses_are_not_reclassified_using_the_source_of_incoming_velocity() {
     for hz in [20, 30, 59, 60, 120, 144, 240] {
-        let dt = Step::at(hz).scale;
+        let dt = Step::at(hz).authored_dt;
         for incoming in [0.0, 0.5] {
             let mut body = body();
             let motor = 4.0 * dt;

@@ -1,5 +1,10 @@
 # Experimental landing handoff (model v67)
 
+Historical checkpoint: the [current v68 foundation](physics-model.md) retains
+Java's temporary probes and endpoint response. Persistent-patch/peak behavior
+and the results below are preserved on `experiment/persistent-impact-patch`;
+they are not the current baseline.
+
 `experimental_scaling = true` now includes the formerly separate peak/rate
 rotation candidate and retained virtual-probe travel. This is a runnable
 experimental model, not a claim that arbitrary-rate landings are fully solved.

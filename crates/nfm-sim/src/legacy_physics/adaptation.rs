@@ -2,7 +2,8 @@
 //!
 //! The source solver expresses rates per update. This module turns those into
 //! elapsed-time rates; the vehicle itself owns the resulting continuous pose.
-//! Experimental staggered contacts also save centroid-free virtual probe travel.
+//! Contact probes are temporary geometry; persistent state holds elapsed clocks
+//! and controller capacity, never an extra collision shape.
 #![allow(
     clippy::cast_possible_truncation,
     clippy::cast_precision_loss,
@@ -26,14 +27,15 @@ impl Default for PhysicsOptions {
 
 #[derive(Clone, Copy)]
 pub(crate) struct Step {
-    pub scale: f32,
+    /// Elapsed authored updates, not an impulse-strength multiplier.
+    pub authored_dt: f32,
     pub experimental_scaling: bool,
     pub scheduled_roughness: bool,
 }
 
 impl Step {
     pub const SOURCE: Self = Self {
-        scale: 1.0,
+        authored_dt: 1.0,
         experimental_scaling: false,
         scheduled_roughness: false,
     };
@@ -41,21 +43,13 @@ impl Step {
     /// Only the source comparison path reproduces Java's integer narrowing.
     /// A modern step does not change arithmetic policy when its duration is one.
     pub fn uses_source_arithmetic(self) -> bool {
-        !self.experimental_scaling && self.scale.to_bits() == 1.0_f32.to_bits()
+        !self.experimental_scaling && self.authored_dt.to_bits() == 1.0_f32.to_bits()
     }
 
     pub fn at(hz: u32) -> Self {
         Self {
-            scale: crate::race::LEGACY_UPDATES_PER_SECOND / hz as f32,
+            authored_dt: crate::race::LEGACY_UPDATES_PER_SECOND / hz as f32,
             ..Self::SOURCE
-        }
-    }
-    /// Speculative per-update impulses/corrections are isolated from rates.
-    pub fn experimental_factor(self) -> f32 {
-        if self.experimental_scaling {
-            self.scale
-        } else {
-            1.0
         }
     }
     pub fn with_scheduled_roughness(mut self, enabled: bool) -> Self {
@@ -68,11 +62,9 @@ impl Step {
     }
 }
 
-/// Saved adaptation state: elapsed clocks, controller capacity and experimental
-/// contact deformation, separate from source vehicle dynamics.
+/// Saved elapsed clocks and controller capacity, separate from source dynamics.
 #[derive(Clone, Debug, Default, PartialEq)]
 pub struct Integration {
-    pub(crate) probe_travel: Option<super::probe_travel::ProbeTravel>,
     /// Last movement pass's contact, retained for the next AI sensing phase.
     pub(crate) wall_contact: bool,
     pub(crate) ground_contact_time: f32,
@@ -101,13 +93,6 @@ impl<'a> MotionStep<'a> {
         Self { timing, state }
     }
 
-    pub fn take_probe_travel(&mut self) -> Option<super::probe_travel::ProbeTravel> {
-        self.state.probe_travel.take()
-    }
-    pub fn set_probe_travel(&mut self, travel: Option<super::probe_travel::ProbeTravel>) {
-        self.state.probe_travel = travel;
-    }
-
     pub fn experimental(&self) -> bool {
         self.timing.experimental_scaling
     }
@@ -122,7 +107,7 @@ impl<'a> MotionStep<'a> {
             self.state.roughness_phase = 0.0;
             return 1;
         }
-        let elapsed = self.state.roughness_phase + f64::from(self.scale());
+        let elapsed = self.state.roughness_phase + f64::from(self.elapsed());
         let whole = elapsed.floor();
         self.state.roughness_phase = elapsed - whole;
         whole as u32
@@ -144,7 +129,7 @@ impl<'a> MotionStep<'a> {
             self.cancel_drive_reconciliation();
             return (physical, true);
         }
-        let elapsed = self.scale();
+        let elapsed = self.elapsed();
         let remaining = self.state.drive_reconciliation.get_or_insert(grip_rate);
         *remaining = (*remaining - grip_rate * elapsed).max(0.0);
         if *remaining == 0.0 || target_reached {
@@ -165,21 +150,19 @@ impl<'a> MotionStep<'a> {
     /// Experimental motion uses constant acceleration: `v_end*h - g*h²/2`.
     /// The reference path retains Java's original kick-then-drift ordering.
     pub fn vertical_displacement(&self, endpoint_velocity: f32, acceleration: f32) -> f32 {
-        let h = self.scale();
-        let travel = endpoint_velocity * h;
+        let h = self.elapsed();
         if self.experimental() {
-            travel - acceleration * h * h * 0.5
+            super::rates::accelerated_travel(endpoint_velocity, acceleration, h)
         } else {
-            travel
+            super::rates::integrate(endpoint_velocity, h)
         }
     }
 
     /// Extend the slope's authored retention `r = 1 - normal_y / divisor`
-    /// over elapsed time. Solve the corresponding normal damping with constant
-    /// gravity, rather than dividing the entire geometric overlap by dt.
-    /// Position projection and source support tests remain in Mad.drive order.
+    /// over elapsed time. Solve both damping and its position-error target
+    /// with constant gravity. Geometric projection stays unscaled in Mad.drive.
     /// [Source feedback](https://github.com/catb0t/need-for-madness-source/blob/f0874f99c6630085da1d57a51874f68a712a8908/Mad.java#L1184).
-    /// See docs/ramp-damping-candidate.md for the derivation and limits.
+    /// See docs/physics-model.md for the complete affine-controller contract.
     pub fn slope_feedback(
         &self,
         depth: f32,
@@ -188,56 +171,45 @@ impl<'a> MotionStep<'a> {
         divisor: f32,
         acceleration: f32,
     ) -> f32 {
-        let fraction = f64::from(normal_y) / f64::from(divisor);
-        if !(self.experimental() && fraction > 0.0 && fraction < 1.0) {
-            // Overhanging/degenerate source planes have no upward-facing
-            // relaxation model; retain their original response, not a clamped r.
-            return depth / divisor;
-        }
-        let h = f64::from(self.scale());
-        let c = f64::from(normal_y);
-        let gravity = f64::from(acceleration);
-        let start = f64::from(start_depth);
-        // Infer the free trajectory's initial normal rate. This is the same
-        // geometry which the source feedback observes, before applying its kick.
-        let initial = (f64::from(depth) - start) / h - gravity * c * h * 0.5;
-        let entry = if start < 0.0 {
-            let root = libm::sqrt(initial * initial - 2.0 * gravity * c * start);
-            // Stable positive root of start + initial*t + g*c*t²/2 = 0.
-            if initial >= 0.0 {
-                -2.0 * start / (initial + root)
-            } else {
-                (root - initial) / (gravity * c)
-            }
+        if self.experimental() {
+            super::slopes::velocity_correction(
+                depth,
+                start_depth,
+                normal_y,
+                divisor,
+                acceleration,
+                self.elapsed(),
+            )
         } else {
-            0.0
-        };
-        let duration = (h - entry).max(0.0);
-        let incoming = initial + gravity * c * entry;
-        let rate = -libm::log1p(-fraction);
-        let fade = -libm::expm1(-rate * duration);
-        // Only motion damping follows the clock. Preserve the source's
-        // pre-existing geometric correction once; it is not a spring load.
-        let correction = fade / c * incoming
-            + gravity * (duration - fade / rate)
-            + start.max(0.0) / f64::from(divisor);
-        // A unilateral ramp may push out but cannot pull a separating point in.
-        correction.max(0.0) as f32
+            depth / divisor
+        }
     }
 
-    pub fn adjustment(&self, amount: f32) -> f32 {
-        amount * self.timing.experimental_factor()
-    }
-    pub fn noise(&self, amount: f32) -> f32 {
+    /// Existing authored per-update accumulation, converted only on the
+    /// experimental path. Never use for contact impulses or geometric repairs.
+    pub fn legacy_increment(&self, rate: f32) -> f32 {
         if self.experimental() {
-            amount * libm::sqrtf(self.scale())
+            super::rates::integrate(rate, self.elapsed())
+        } else {
+            rate
+        }
+    }
+    /// Independent per-tick angular noise accumulates as a random walk. Its
+    /// variance, rather than each signed sample, is proportional to duration.
+    pub fn random_walk_increment(&self, amount: f32) -> f32 {
+        if self.experimental() {
+            amount * libm::sqrtf(self.elapsed())
         } else {
             amount
         }
     }
     /// Convert an observed heading displacement, not a geometric penetration, to a rate.
     pub fn heading_rate_from_change(&self, amount: f32) -> f32 {
-        amount / self.timing.experimental_factor()
+        if self.experimental() {
+            amount / self.elapsed()
+        } else {
+            amount
+        }
     }
     /// Bound an already integrated air-control change. The source tests the
     /// bound before adding/subtracting, allowing a tick-sized overshoot.
@@ -255,8 +227,8 @@ impl<'a> MotionStep<'a> {
             value
         }
     }
-    pub fn scale(&self) -> f32 {
-        self.timing.scale
+    pub fn elapsed(&self) -> f32 {
+        self.timing.authored_dt
     }
 
     pub fn uses_source_arithmetic(&self) -> bool {
@@ -274,14 +246,14 @@ impl<'a> MotionStep<'a> {
     }
     pub fn skid_counter(&mut self, skidding: bool) -> i32 {
         if skidding {
-            self.state.skid_time += self.timing.scale;
+            self.state.skid_time += self.timing.authored_dt;
         } else {
             self.state.skid_time = 0.0;
         }
         self.state.skid_time as i32
     }
     pub fn decay_skid_counter(&mut self) -> i32 {
-        self.state.skid_time = (self.state.skid_time - 2.0 * self.timing.scale).max(0.0);
+        self.state.skid_time = (self.state.skid_time - 2.0 * self.timing.authored_dt).max(0.0);
         self.state.skid_time as i32
     }
     pub fn add_destruction_time(&mut self, amount: f32) -> f32 {
@@ -294,17 +266,17 @@ impl<'a> MotionStep<'a> {
     pub fn steering(&self, current: f32, turn: i32, speed: f32, left: bool, right: bool) -> f32 {
         let mut steering = current;
         if right {
-            steering = (steering - turn as f32 * self.timing.scale).max(-36.0);
+            steering = (steering - turn as f32 * self.timing.authored_dt).max(-36.0);
         }
         if left {
-            steering = (steering + turn as f32 * self.timing.scale).min(36.0);
+            steering = (steering + turn as f32 * self.timing.authored_dt).min(36.0);
         }
         if !left && !right {
             let rate = if speed.abs() < 10.0 {
                 1.0
             } else {
                 (turn * 2) as f32
-            } * self.timing.scale;
+            } * self.timing.authored_dt;
             steering = if steering.abs() <= rate {
                 0.0
             } else {
@@ -313,8 +285,8 @@ impl<'a> MotionStep<'a> {
         }
         steering
     }
-    pub fn angle(&self, value: f32) -> f32 {
-        value * self.timing.scale
+    pub fn integrate_angular_rate(&self, rate: f32) -> f32 {
+        super::rates::integrate(rate, self.elapsed())
     }
     /// Retain fractional integrated pose at configured rates so sub-tick motion
     /// is not lost. Reference execution keeps Java's integer pose narrowing.
@@ -345,7 +317,7 @@ mod tests {
             let mut steering = 0.0;
             for _ in 0..hz {
                 let mut step = MotionStep::new(timing, &mut state);
-                step.add_ground_contact_time(step.scale());
+                step.add_ground_contact_time(step.elapsed());
                 steering = step.steering(steering, 1, 0.0, true, false);
             }
             let authored = crate::race::LEGACY_UPDATES_PER_SECOND;
@@ -360,7 +332,7 @@ mod tests {
         assert_eq!(reference, 0.0);
         for h in [0.125, 0.5, 1.0] {
             let timing = Step {
-                scale: h,
+                authored_dt: h,
                 ..Step::SOURCE
             }
             .with_experimental_scaling(true);

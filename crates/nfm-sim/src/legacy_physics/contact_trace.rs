@@ -236,7 +236,3 @@ pub(crate) fn apply_probe_offset(points: &mut [[f32; 4]; 3]) {
         }
     });
 }
-
-pub(crate) fn has_probe_override() -> bool {
-    PROBE_OFFSET.with_borrow(Option::is_some)
-}

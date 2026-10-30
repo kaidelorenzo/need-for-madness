@@ -1,7 +1,12 @@
 # Corner motion and the rigid reconstruction handoff
 
+Historical checkpoint: the [current v68 foundation](physics-model.md) retains
+Java's temporary probes and endpoint response. Persistent-patch/peak behavior
+and the results below are preserved on `experiment/persistent-impact-patch`;
+they are not the current baseline.
+
 Historical investigation: the statements below describe the v64/v66 checkpoints.
-The [current v67 experimental implementation](experimental-landing-handoff.md)
+The [v67 experimental implementation](experimental-landing-handoff.md)
 now includes the peak/rate candidate and saved probe travel behind the existing
 experimental flag.
 

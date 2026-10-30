@@ -35,7 +35,7 @@ fn angled_ground_impacts_keep_the_java_restitution_coefficient() {
                     &mut random,
                     &mut MotionStep::new(timing, &mut integration),
                 );
-                let incoming = 80.0 + 7.0 * timing.scale;
+                let incoming = 80.0 + 7.0 * timing.authored_dt;
                 let factor = (TORNADO.bounce + (sin(angle).abs() / 3.0).min(0.4)).max(1.1);
                 let expected = incoming - (incoming * factor).abs();
                 for velocity in physics.scy {
@@ -52,24 +52,24 @@ fn angled_ground_impacts_keep_the_java_restitution_coefficient() {
 #[test]
 fn experimental_corrections_and_noise_use_separate_scalings() {
     let timing = Step {
-        scale: 0.25,
+        authored_dt: 0.25,
         experimental_scaling: true,
         scheduled_roughness: false,
     };
     let mut integration = Integration::default();
     let step = MotionStep::new(timing, &mut integration);
-    assert!((step.adjustment(8.0) - 2.0).abs() < 1e-6);
-    assert!((step.noise(8.0) - 4.0).abs() < 1e-6);
+    assert!((step.legacy_increment(8.0) - 2.0).abs() < 1e-6);
+    assert!((step.random_walk_increment(8.0) - 4.0).abs() < 1e-6);
     assert!((step.heading_rate_from_change(8.0) - 32.0).abs() < 1e-6);
     let mut integration = Integration::default();
     let baseline = MotionStep::new(timing.with_experimental_scaling(false), &mut integration);
-    assert!((baseline.adjustment(8.0) - 8.0).abs() < 1e-6);
-    assert!((baseline.noise(8.0) - 8.0).abs() < 1e-6);
+    assert!((baseline.legacy_increment(8.0) - 8.0).abs() < 1e-6);
+    assert!((baseline.random_walk_increment(8.0) - 8.0).abs() < 1e-6);
     assert!((baseline.heading_rate_from_change(8.0) - 8.0).abs() < 1e-6);
 }
 
 #[test]
-fn static_slope_overlap_does_not_turn_into_an_inverse_timestep_launch() {
+fn static_slope_overlap_applies_the_affine_controller_without_a_rate_dependent_kick() {
     for longitudinal in [false, true] {
         let response = |timing: Step| {
             let mut body = body();
@@ -107,18 +107,23 @@ fn static_slope_overlap_does_not_turn_into_an_inverse_timestep_launch() {
                 &mut MotionStep::new(timing, &mut Integration::default()),
             );
             assert!(physics.wtouch);
-            physics.scy.iter().sum::<f32>() / 4.0 - 7.0 * timing.scale
+            physics.scy.iter().sum::<f32>() / 4.0 - 7.0 * timing.authored_dt
         };
-        let native = response(Step::SOURCE.with_experimental_scaling(true));
         for hz in [21, 60, 120, 240] {
             let step = Step::at(hz).with_experimental_scaling(true);
             let actual = response(step);
-            // Same stationary overlap. Only gravity's integrated displacement
-            // differs: g*h²; rotation of the plane and its divisor cannot amplify it.
-            let gravity_displacement_difference = 7.0 * (1.0 - step.scale * step.scale).abs();
+            // Static initial vertical channels, no forward travel. The source
+            // construction puts normal depth at 20*cos(30°), while damping
+            // integrates gravity continuously over the contacting interval.
+            let c = f64::from(cos(30.0));
+            let divisor = 1.0 + 20.0 / 30.0;
+            let rate = -(1.0 - c / divisor).ln();
+            let h = f64::from(step.authored_dt);
+            let fade = 1.0 - (-rate * h).exp();
+            let expected = -(20.0 * fade + 7.0 * (h - fade / rate));
             assert!(
-                (actual - native).abs() <= gravity_displacement_difference + 0.01,
-                "{hz} Hz longitudinal={longitudinal}: overlap feedback {actual} vs {native}"
+                (f64::from(actual) - expected).abs() < 0.001,
+                "{hz} Hz longitudinal={longitudinal}: {actual} vs affine flow {expected}"
             );
         }
     }

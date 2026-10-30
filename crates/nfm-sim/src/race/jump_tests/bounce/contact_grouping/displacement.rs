@@ -121,19 +121,11 @@ fn zero_probe_intervention_preserves_each_uncarried_step() {
         direct.restore(&initial);
         intervention.restore(&initial);
         for _ in 0..5 {
-            // This historical intervention replaces the runtime carry. Compare
-            // one uncarried step from identical physical/timer/RNG state.
-            let mut entry = direct.snapshot();
-            entry.cars[0].integration.probe_travel = None;
-            direct.restore(&entry);
-            intervention.restore(&entry);
             direct.step_with_timing(&[Input::NEUTRAL], timing);
             contact_trace::with_probe_offset([[0.0; 4]; 3], || {
                 intervention.step_with_timing(&[Input::NEUTRAL], timing);
             });
-            let mut expected = direct.snapshot();
-            expected.cars[0].integration.probe_travel = None;
-            assert_eq!(expected, intervention.snapshot());
+            assert_eq!(direct.snapshot(), intervention.snapshot());
         }
     }
 }

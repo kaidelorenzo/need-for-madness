@@ -37,7 +37,7 @@ fn ballistic_motion_is_consistent_when_subdivided() {
             let mut native = airborne([velocity; 4]);
             let mut fine = native.clone();
             let timing = Step {
-                scale: 1.0 / f32::from(divisions),
+                authored_dt: 1.0 / f32::from(divisions),
                 ..Step::SOURCE
             }
             .with_experimental_scaling(true);
@@ -66,7 +66,7 @@ fn production_gravity_steps_follow_constant_acceleration() {
         let timing = Step::at(hz).with_experimental_scaling(true);
         for tick in 1..=hz / 2 {
             step(&mut car, timing);
-            let time = f64::from(tick) * f64::from(timing.scale);
+            let time = f64::from(tick) * f64::from(timing.authored_dt);
             let expected = -5000.0 - 12.0 * time + 7.0 * time * time / 2.0;
             assert!(
                 (f64::from(car.body.y) - expected).abs() < 0.02,
@@ -84,7 +84,7 @@ fn virtual_prediction_preserves_the_gravity_kicked_mean_velocity() {
         car.physics.pxy = 20.0;
         car.body.xy = 20.0;
         let timing = Step::at(hz).with_experimental_scaling(true);
-        let expected = -40.0 + 7.0 * timing.scale;
+        let expected = -40.0 + 7.0 * timing.authored_dt;
         let phases = contact_trace::capture(|| step(&mut car, timing));
         let free = phases.iter().find(|p| p.stage == "free").unwrap();
         let actual = free.velocity.iter().sum::<f32>() / 4.0;
@@ -108,7 +108,8 @@ fn stored_velocity_matches_measured_free_flight_derivative() {
             rates.push(car.physics.scy[0]);
         }
         for tick in 1..24 {
-            let derivative = (positions[tick + 1] - positions[tick - 1]) / (2.0 * timing.scale);
+            let derivative =
+                (positions[tick + 1] - positions[tick - 1]) / (2.0 * timing.authored_dt);
             let contact_rate = rates[tick];
             assert!(
                 (derivative - contact_rate).abs() < 0.02,

@@ -138,7 +138,7 @@ fn report_single_rough_kick() {
                     &mut rng,
                     &mut MotionStep::new(
                         Step {
-                            scale: dt * LEGACY_UPDATES_PER_SECOND,
+                            authored_dt: dt * LEGACY_UPDATES_PER_SECOND,
                             ..Step::SOURCE
                         },
                         &mut integration,

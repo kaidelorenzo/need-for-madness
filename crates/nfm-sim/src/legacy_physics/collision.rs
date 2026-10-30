@@ -13,12 +13,13 @@
 )]
 
 use super::{
+    adaptation::Step,
     chassis::rot,
     movement::{Body, CarSpec, Mad},
     random::PhysicsRandom,
 };
 
-#[allow(clippy::too_many_lines)]
+#[allow(clippy::too_many_lines, clippy::too_many_arguments)]
 pub fn collide(
     a: &mut Mad,
     body: &mut Body,
@@ -27,12 +28,21 @@ pub fn collide(
     ids: [usize; 2],
     specs: [CarSpec; 2],
     rng: &mut PhysicsRandom,
+    timing: Step,
 ) -> bool {
-    // Discrete source impulses: scaling them by dt can erase both impact
-    // response and damage below the source thresholds.
+    let [cd, target_spec] = specs;
+    // Conditional momentum transfers keep their discrete source strength and
+    // damage thresholds. In contrast, the unconditional lift below is
+    // applied on every overlapping-pair sample, even with no relative motion.
+    // Interpret its authored per-update accumulation as an acceleration while
+    // contact persists. Actual transfer impulses and damage stay unscaled.
+    let contact_lift = if timing.experimental_scaling {
+        super::rates::integrate(cd.lift as f32, timing.authored_dt)
+    } else {
+        cd.lift as f32
+    };
     let mut contact = false;
     let [self_id, other_id] = ids;
-    let [cd, target_spec] = specs;
     let (ax, ay, az) = points(body, a, cd, a.capsized);
     // The source tests the attacking car's capsized flag for both cars.
     let (bx, by, bz) = points(other, b, target_spec, a.capsized);
@@ -90,7 +100,7 @@ pub fn collide(
                     b.regy(k, (cd.revlift * 7) as f32, other, target_spec, rng);
                     let _spark = rng.random() > rng.random();
                 }
-                b.scy[k] -= cd.lift as f32;
+                b.scy[k] -= contact_lift;
             }
         }
     }
@@ -195,6 +205,7 @@ mod tests {
                 [0, 1],
                 [TORNADO; 2],
                 &mut rng,
+                Step::SOURCE,
             );
             collide(
                 &mut b,
@@ -204,6 +215,7 @@ mod tests {
                 [1, 0],
                 [TORNADO; 2],
                 &mut rng,
+                Step::SOURCE,
             );
             let f: Vec<_> = line.split(',').collect();
             assert_eq!(
@@ -303,6 +315,7 @@ mod tests {
                     [0, 1],
                     [BUILTIN_SPECS[0], BUILTIN_SPECS[1]],
                     &mut rng,
+                    Step::SOURCE,
                 );
                 collide(
                     &mut b,
@@ -312,6 +325,7 @@ mod tests {
                     [1, 0],
                     [BUILTIN_SPECS[1], BUILTIN_SPECS[0]],
                     &mut rng,
+                    Step::SOURCE,
                 );
                 let fields = lines[scenario * 12 + step].split(',').collect::<Vec<_>>();
                 assert_eq!(
@@ -385,6 +399,7 @@ mod tests {
             [0, 1],
             [TORNADO; 2],
             &mut rng,
+            Step::SOURCE,
         ));
         let velocities = [
             first.scx, first.scy, first.scz, second.scx, second.scy, second.scz,
@@ -398,6 +413,7 @@ mod tests {
             [0, 1],
             [TORNADO; 2],
             &mut rng,
+            Step::SOURCE,
         ));
         assert_ne!(
             [
@@ -418,11 +434,128 @@ mod tests {
             [1, 0],
             [TORNADO; 2],
             &mut rng,
+            Step::SOURCE,
         );
 
         assert!(first.dominate[1]);
         assert!(!second.dominate[0]);
         assert!(first.caught[1]);
         assert!(second.caught[0]);
+    }
+}
+
+#[cfg(test)]
+mod duration_tests {
+    use super::*;
+    use crate::legacy_physics::{Geometry, TORNADO};
+
+    fn body() -> Body {
+        Body {
+            x: 0.0,
+            y: 206.0,
+            z: 0.0,
+            xz: 0.0,
+            xy: 0.0,
+            zy: 0.0,
+            wxz: 0.0,
+            geometry: Geometry {
+                keyx: [-65, 65, -65, 65],
+                keyz: [55, 55, -147, -147],
+                grat: 44,
+            },
+            polygons: Vec::new().into(),
+            max_radius: 220,
+        }
+    }
+    fn pair() -> (Mad, Mad) {
+        let a = Mad {
+            dominate: vec![false, true],
+            caught: vec![false, true],
+            ..Mad::default()
+        };
+        let b = Mad {
+            dominate: vec![false; 2],
+            caught: vec![false; 2],
+            ..Mad::default()
+        };
+        (a, b)
+    }
+
+    #[test]
+    fn sustained_overlap_lift_accumulates_over_contact_time() {
+        let spec = CarSpec {
+            lift: 30,
+            ..TORNADO
+        };
+        for divisions in [1_u16, 2, 6, 12, 24] {
+            let (mut a, mut b) = pair();
+            let (mut first, mut second) = (body(), body());
+            let mut random = PhysicsRandom::default();
+            let timing = Step {
+                authored_dt: 1.0 / f32::from(divisions),
+                ..Step::SOURCE
+            }
+            .with_experimental_scaling(true);
+            for _ in 0..divisions {
+                assert!(collide(
+                    &mut a,
+                    &mut first,
+                    &mut b,
+                    &mut second,
+                    [0, 1],
+                    [spec; 2],
+                    &mut random,
+                    timing
+                ));
+            }
+            // Two attacker probes on the same axle lie inside the 167 cm
+            // source envelope for each receiver channel. Pose is prescribed, so this isolates the continuous
+            // contact load from driving, gravity and impact-transfer events.
+            for velocity in b.scy {
+                assert!(
+                    (velocity + 60.0).abs() < 0.001,
+                    "{divisions} subdivisions: {velocity}"
+                );
+            }
+        }
+    }
+
+    #[test]
+    fn transfer_impulses_damage_cues_and_random_draws_do_not_scale_with_duration() {
+        let spec = CarSpec {
+            lift: 30,
+            revlift: 15,
+            ..TORNADO
+        };
+        let run = |timing| {
+            let (mut a, mut b) = pair();
+            let (mut first, mut second) = (body(), body());
+            a.scx = [100.0; 4];
+            a.scz = [150.0; 4];
+            let mut random = PhysicsRandom::default();
+            collide(
+                &mut a,
+                &mut first,
+                &mut b,
+                &mut second,
+                [0, 1],
+                [spec; 2],
+                &mut random,
+                timing,
+            );
+            (a, b, random)
+        };
+        let (a, b, random) = run(Step::SOURCE);
+        for hz in [21, 60, 120, 240] {
+            let (other_a, other_b, other_random) =
+                run(Step::at(hz).with_experimental_scaling(true));
+            assert_eq!(
+                (other_a.scx, other_a.scy, other_a.scz),
+                (a.scx, a.scy, a.scz)
+            );
+            assert_eq!((other_b.scx, other_b.scz), (b.scx, b.scz));
+            assert_eq!(other_b.tire_impact_events, b.tire_impact_events);
+            assert_eq!(other_random, random);
+        }
     }
 }

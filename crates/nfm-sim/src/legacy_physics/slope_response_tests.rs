@@ -110,7 +110,7 @@ fn ordinary_fixed_slope_feedback_keeps_the_source_penetration_recurrence() {
                     expected += 7.0 * c * h - c / divisor * (expected * h + 7.0 * c * h * h);
                     plane.step(
                         Step {
-                            scale: h,
+                            authored_dt: h,
                             ..Step::SOURCE
                         }
                         .with_experimental_scaling(false),
@@ -145,7 +145,7 @@ fn report_fixed_slope_feedback() {
                 for _ in 0..subdivisions {
                     plane.step(
                         Step {
-                            scale: 1.0 / f32::from(subdivisions),
+                            authored_dt: 1.0 / f32::from(subdivisions),
                             ..Step::SOURCE
                         }
                         .with_experimental_scaling(true),
@@ -179,7 +179,7 @@ fn experimental_slope_motion_retention_composes_with_gravity() {
                     for _ in 0..subdivisions {
                         plane.step(
                             Step {
-                                scale: 1.0 / f32::from(subdivisions),
+                                authored_dt: 1.0 / f32::from(subdivisions),
                                 ..Step::SOURCE
                             }
                             .with_experimental_scaling(true),
@@ -197,7 +197,7 @@ fn experimental_slope_motion_retention_composes_with_gravity() {
 }
 
 #[test]
-fn existing_slope_overlap_keeps_its_single_geometric_correction() {
+fn existing_slope_error_follows_the_same_controller_clock_as_damping() {
     for pitch in [15, 30, 60] {
         let c = cos(f32::from(pitch));
         let divisor = (1.0 + f32::from(50 - pitch) / 30.0).max(1.0);
@@ -211,19 +211,19 @@ fn existing_slope_overlap_keeps_its_single_geometric_correction() {
                     plane.depth = depth;
                     plane.step(
                         Step {
-                            scale: h,
+                            authored_dt: h,
                             ..Step::SOURCE
                         }
                         .with_experimental_scaling(true),
                     );
                     plane.normal_velocity()
                 };
-                // Only the observed motion rate is clock-converted. Restoring
-                // an identical geometric error again would be a new correction,
-                // not another subdivision of the same physical disturbance.
+                // Hold a position-error input constant, not an impact impulse.
+                // Both affine terms share r^h; source geometry projection itself
+                // is still applied without a duration multiplier.
                 let difference = run(20.0) - run(0.0);
                 assert!(
-                    (difference + c * 20.0 / divisor).abs() < 0.03,
+                    (difference + 20.0 * (1.0 - libm::powf(1.0 - c / divisor, h))).abs() < 0.03,
                     "{pitch}° h={h} sideways={sideways}: overlap contribution {difference}"
                 );
             }
@@ -255,7 +255,7 @@ fn slope_entry_uses_only_time_after_the_free_trajectory_reaches_the_plane() {
                 };
                 plane.step(
                     Step {
-                        scale: h,
+                        authored_dt: h,
                         ..Step::SOURCE
                     }
                     .with_experimental_scaling(true),
@@ -282,7 +282,7 @@ fn separating_slope_overlap_is_projected_without_attractive_damping() {
             let h = 1.0 / 6.0;
             plane.step(
                 Step {
-                    scale: h,
+                    authored_dt: h,
                     ..Step::SOURCE
                 }
                 .with_experimental_scaling(true),

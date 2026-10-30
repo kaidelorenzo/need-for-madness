@@ -5,9 +5,10 @@ defines the shared state/units contract and identifies unqualified boundaries. I
 experiments; their endpoint tables are not acceptance targets. This process does
 not change the physics baseline or require matching trajectories across rates.
 
-For the current measured Java / baseline21 / default21 / default120 differences
-and a focused playtesting checklist, see
-[the comparison notes](physics-playtesting-differences.md). Short landing/ramp
+For a historical Java / baseline21 / default21 / default120 comparison and an
+example playtesting checklist, see
+[the comparison notes](physics-playtesting-differences.md). Its measurements
+precede the current foundation and need reproduction before grading this model. Short landing/ramp
 reports use whole production ticks and print their actual sample timestamps.
 
 ## Adaptation criteria
@@ -28,17 +29,32 @@ separate flag from the baseline adaptation. Add such a flag only when there is a
 concrete alternative to compare; do not silently incorporate another sampling
 scheme into the baseline or retain an unused placeholder setting.
 
-Before adding another adaptation, qualify the complete affected interaction:
-flight, touchdown, rebound, recontact and settling, including replay from each
-phase. A correct isolated free-flight formula does not qualify its collision
-model. Preserve invariant tests and source controls; do not preserve an unusual
-state convention just because it matched one coarse sample.
+Start with the [state and operator contract](physics-model.md). Define the
+meaning of a source operation and its elapsed-time interpretation, then encode
+that interpretation directly and check its local properties. Simulation
+measurements help find missing interactions afterward. Neither a better nor a
+worse trajectory establishes the correctness of a unit conversion.
+
+For numerical primitives, check composition, invariance, signs and boundaries.
+For state-dependent numerical integration, check the declared update law rather
+than demand exact subdivision identity. For a deliberate model change, state the
+choice separately from what dimensional analysis actually establishes.
+
+```sh
+cargo test -p nfm-sim --all-features --lib legacy_physics
+```
+
+This includes isolated rate, flight, damping, plane-entry, rebound, affine slope
+and contact-load properties, plus source boundary checks. It does not need a
+renderer or a race to establish those properties. Whole-race tests and motion
+alarms then exercise complete interactions, including rollback.
 
 ## What each check establishes
 
 | Check | Purpose | What a failure means |
 | --- | --- | --- |
 | Java source fixtures | Compare extracted Java routines with the Rust source-update path. | Investigate a port discrepancy, fixture provenance, or an explicitly documented adaptation. |
+| Operator unit properties | Check a declared mathematical law or state transition without grading a game trajectory. | A local implementation/contract inconsistency; fix or explicitly reconsider the law. |
 | Configured-rate regressions | Exercise concrete rules: contact, collisions, timers, recovery, support and finite motion. | A specified rule or previously identified gameplay problem regressed. |
 | Per-tick motion alarms | Detect non-finite motion, gross position jumps, orientation snaps and rapid uncommanded flips during actual game simulation. | Inspect the first failing tick and its preceding input/contact trace; do not fit a cross-rate endpoint. |
 | Replay and rollback | Repeat the same simulation and inputs at the same configured rate. | A determinism or state-restoration problem. Keep these assertions strict. |
@@ -59,8 +75,8 @@ just physics-check
 
 This runs all simulation features, including the checked-in Java fixtures, plus
 real-content tests (including per-tick motion checks) without stopping after
-the first failing target. The current stripped baseline has
-known failures; see the [baseline audit](physics-audit.md). The ordinary `just test-sim` also
+the first failing target. The source-shaped foundation has known scenario failures; see the
+[current contract](physics-model.md#confidence-and-remaining-work). The ordinary `just test-sim` also
 includes configured-rate rule tests; those tests no longer depend on enabling
 the source-oracle feature. Neither command needs graphics or Java installed.
 

@@ -100,7 +100,7 @@ fn horizontal_impacts_preserve_restitution_and_predict_departure() {
                     notwall: false,
                 };
                 let timing = Step::at(hz).with_experimental_scaling(true);
-                let incident = start_rate + 7.0 * timing.scale;
+                let incident = start_rate + 7.0 * timing.authored_dt;
                 assert!(incident > 0.0);
                 let mut integration = Integration::default();
                 let mut random = PhysicsRandom::new(0);
@@ -125,8 +125,8 @@ fn horizontal_impacts_preserve_restitution_and_predict_departure() {
                         "{hz} Hz plane={surface} rate={start_rate}: incoming motion rate={incident}, outgoing motion rate={actual}, expected={expected}"
                     );
                 }
-                let next_displacement =
-                    expected * timing.scale + 7.0 * timing.scale * timing.scale / 2.0;
+                let next_displacement = expected * timing.authored_dt
+                    + 7.0 * timing.authored_dt * timing.authored_dt / 2.0;
                 if next_displacement < 0.0 {
                     let before = c.body.y;
                     advance_motion(
@@ -226,7 +226,8 @@ fn upward_flight_is_not_attracted_back_to_horizontal_support() {
                 assert!(
                     (c.body.y
                         - start
-                        - (velocity * timing.scale + 3.5 * timing.scale * timing.scale))
+                        - (velocity * timing.authored_dt
+                            + 3.5 * timing.authored_dt * timing.authored_dt))
                         .abs()
                         < 0.02
                 );
@@ -234,7 +235,7 @@ fn upward_flight_is_not_attracted_back_to_horizontal_support() {
                     c.physics
                         .scy
                         .iter()
-                        .all(|v| (*v - (velocity + 7.0 * timing.scale)).abs() < 0.001)
+                        .all(|v| (*v - (velocity + 7.0 * timing.authored_dt)).abs() < 0.001)
                 );
             }
         }

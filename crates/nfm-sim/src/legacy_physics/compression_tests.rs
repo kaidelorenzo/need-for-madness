@@ -94,7 +94,7 @@ fn source_weak_branch_survives_arbitrarily_small_unequal_motion() {
 }
 
 #[test]
-fn free_rate_keeps_the_compression_reached_before_endpoint_reexpansion() {
+fn free_rate_is_the_authored_virtual_motion_response_before_narrowing() {
     for half_span in [50, 100, 200] {
         let geometry = Geometry {
             keyx: [-half_span, half_span, -half_span, half_span],
@@ -115,20 +115,9 @@ fn free_rate_keeps_the_compression_reached_before_endpoint_reexpansion() {
                 }
                 let source = source_alignment(geometry, velocity, virtual_points);
                 let reference = free_alignment(geometry, velocity, pose, 1.0);
-                let dy = f64::from(half_span * 2) * f64::from(roll).to_radians().sin();
-                let closest = if relative_rate == 0.0 {
-                    0.0
-                } else {
-                    -dy / f64::from(relative_rate)
-                };
-                if closest > 0.0 && closest < 1.0 {
-                    // A full side-pair chord reaches its closest length while
-                    // vertical separation crosses zero. The angular response
-                    // there is exactly the original bank angle for this pose.
-                    assert!((reference.1.abs() - roll.abs()).abs() < 0.001);
-                } else {
-                    assert!((source.1 - reference.1).abs() <= 1.001);
-                }
+                // Fractional response and continuous weak fallback deliberately
+                // differ from Java's integer narrowing/minimum by at most 1°.
+                assert!((source.1 - reference.1).abs() <= 1.001);
                 assert_eq!(source.0, 0.0);
                 assert_eq!(reference.0, 0.0);
                 for elapsed in [0.125, 0.5, 1.0] {

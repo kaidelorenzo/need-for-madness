@@ -67,7 +67,7 @@ pub(super) fn run_window(
             simulation.step_with_timing(
                 &input,
                 Step {
-                    scale: scale as f32,
+                    authored_dt: scale as f32,
                     ..Step::SOURCE
                 }
                 .with_experimental_scaling(definition.experimental_scaling()),

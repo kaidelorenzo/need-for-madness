@@ -267,7 +267,7 @@ fn report_takeoff_windows(root: &std::path::Path) {
                                 simulation.step_with_timing(
                                     &input,
                                     crate::legacy_physics::Step {
-                                        scale: 1.0 / f32::from(subdivisions),
+                                        authored_dt: 1.0 / f32::from(subdivisions),
                                         ..crate::legacy_physics::Step::SOURCE
                                     }
                                     .with_experimental_scaling(true),

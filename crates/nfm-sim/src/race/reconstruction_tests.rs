@@ -387,9 +387,7 @@ fn assert_free_compression_rate(
 ) {
     let rest = f64::from(geometry.keyx[0].abs() + geometry.keyx[1].abs());
     let closing = difference / rest;
-    let closest = (libm::sin(f64::from(roll).to_radians()) / closing).clamp(0.0, 1.0);
-    let shortening = 2.0 * libm::sin(f64::from(roll).to_radians()) * closing * closest
-        - closing * closing * closest * closest;
+    let shortening = 2.0 * libm::sin(f64::from(roll).to_radians()) * closing - closing * closing;
     let authored_angle = libm::asin(libm::sqrt(shortening.clamp(0.0, 1.0)))
         .to_degrees()
         .max(1.0);

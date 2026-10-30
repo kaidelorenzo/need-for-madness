@@ -21,7 +21,7 @@ impl Mad {
         timing: super::Step,
         integration: &mut crate::legacy_physics::Integration,
     ) {
-        let dt = timing.scale;
+        let dt = timing.authored_dt;
         let travel = |rate: f32| {
             if timing.uses_source_arithmetic() {
                 rate as i32 as f32
@@ -297,7 +297,7 @@ mod recovery_tests {
     fn upright_contact_clears_fractional_self_righting_time() {
         for hz in [20, 21, 60, 120, 144, 240] {
             let timing = Step::at(hz);
-            let dt = timing.scale;
+            let dt = timing.authored_dt;
             let mut physics = Mad {
                 mtouch: true,
                 capsized: true,

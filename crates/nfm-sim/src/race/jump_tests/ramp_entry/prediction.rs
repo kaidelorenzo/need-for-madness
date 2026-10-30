@@ -34,7 +34,7 @@ fn check_supported_prediction(trace: &[contact_trace::Sample], h: f32, context: 
 }
 
 fn observe(simulation: &mut Simulation, input: Input, context: &str) {
-    let h = Step::at(simulation.tick_hz()).scale;
+    let h = Step::at(simulation.tick_hz()).authored_dt;
     let mut nonuniform = 0;
     for _ in 0..simulation.tick_hz() * 3 {
         let trace = contact_trace::capture(|| {

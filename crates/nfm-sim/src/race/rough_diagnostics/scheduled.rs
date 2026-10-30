@@ -182,7 +182,7 @@ fn scheduled_rough_acceleration_is_accounted_for_by_supported_grip() {
                         // Rocking can reduce world-forward speed while grip
                         // follows the current pitch. Check signed transfer and
                         // its force bound, not a trajectory-specific monotonicity.
-                        let bound = f64::from(TORNADO.grip * Step::at(hz).scale);
+                        let bound = f64::from(TORNADO.grip * Step::at(hz).authored_dt);
                         assert!(
                             change.abs() <= bound + 0.001,
                             "{hz} Hz seed {seed} tick {tick}: grip transfer {change} exceeds {bound}"

@@ -73,7 +73,7 @@ fn run(seed: u64, clock: Clock, updates: u32, trace: bool) {
         }
         #[allow(clippy::cast_possible_truncation)] // Clipped to a supported timestep.
         let timing = Step {
-            scale: scale as f32,
+            authored_dt: scale as f32,
             ..Step::SOURCE
         };
         advance_motion(

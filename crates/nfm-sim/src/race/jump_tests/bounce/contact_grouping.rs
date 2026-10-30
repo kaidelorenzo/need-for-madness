@@ -170,7 +170,7 @@ fn report_corner_to_chassis_transfer() {
                     entry.velocity.map(f64::from),
                 )
                 .unwrap();
-                let h = f64::from(Step::at(hz).scale);
+                let h = f64::from(Step::at(hz).authored_dt);
                 let roll = f64::from(delta(entry.pose[0], reconstructed.pose[0])) / h;
                 let pitch = f64::from(delta(entry.pose[1], reconstructed.pose[1])) / h;
                 for k in 0..4 {
@@ -189,5 +189,5 @@ fn report_corner_to_chassis_transfer() {
 #[path = "contact_grouping/displacement.rs"]
 mod displacement;
 
-#[path = "contact_grouping/runtime_travel.rs"]
-mod runtime_travel;
+#[path = "contact_grouping/angular_response.rs"]
+mod angular_response;

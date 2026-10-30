@@ -43,7 +43,7 @@ fn report_ramp_reconstruction_feedback() {
                             simulation.step_with_timing(
                                 &input,
                                 Step {
-                                    scale: 1.0 / f32::from(subdivisions),
+                                    authored_dt: 1.0 / f32::from(subdivisions),
                                     ..Step::SOURCE
                                 }
                                 .with_experimental_scaling(true),

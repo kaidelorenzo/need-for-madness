@@ -94,10 +94,9 @@ fn canonical_replay_fingerprint() {
     assert_eq!(
         simulation.snapshot().digest(),
         // Canonical baseline 120 Hz practice replay using the frame-indexed controls
-        // above, both experiments disabled. Includes the new absent-probe-state
-        // marker. Removing only that marker reproduces the previous fingerprint
-        // 3_382_297_275_295_504_433; ordinary physics is unchanged.
-        16_420_067_369_280_031_931,
+        // above, both experiments disabled. Restored when the experimental
+        // persistent-probe representation was removed; source state is unchanged.
+        3_382_297_275_295_504_433,
         "canonical replay changed"
     );
 }

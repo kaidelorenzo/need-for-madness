@@ -34,7 +34,7 @@ fn report_contact_margin_kicks() {
                         let scale = nominal.min(16.0 - elapsed);
                         #[allow(clippy::cast_possible_truncation)] // Bounded timestep.
                         let step = Step {
-                            scale: scale as f32,
+                            authored_dt: scale as f32,
                             ..Step::SOURCE
                         };
                         advance_motion(

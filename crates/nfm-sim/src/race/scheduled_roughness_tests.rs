@@ -136,7 +136,7 @@ fn scheduled_roughness_phase_is_hashed_and_restored_by_rollback() {
 fn roughness_clock_counts_complete_periods_without_random_thinning() {
     let mut integration = crate::legacy_physics::Integration::default();
     let timing = Step {
-        scale: 0.125,
+        authored_dt: 0.125,
         ..Step::SOURCE
     }
     .with_scheduled_roughness(true);
@@ -146,7 +146,7 @@ fn roughness_clock_counts_complete_periods_without_random_thinning() {
     }
     assert_eq!(integration.roughness_phase, 0.0);
     let timing = Step {
-        scale: 1.25,
+        authored_dt: 1.25,
         ..Step::SOURCE
     }
     .with_scheduled_roughness(true);
@@ -177,8 +177,8 @@ fn a_coarse_tick_applies_every_due_burst_without_repeating_grip() {
         after.random, expected_random,
         "two due bursts require eight complete assignments"
     );
-    let grip_bound =
-        start.cars[0].physics.scz[0] + crate::legacy_physics::TORNADO.grip * Step::at(20).scale;
+    let grip_bound = start.cars[0].physics.scz[0]
+        + crate::legacy_physics::TORNADO.grip * Step::at(20).authored_dt;
     assert!(
         after.cars[0].physics.scz[0] <= grip_bound,
         "catching up roughness events must not repeat driving grip"

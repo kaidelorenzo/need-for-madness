@@ -4,9 +4,11 @@ mod adaptation;
 mod chassis;
 mod collision;
 mod damage;
+mod impacts;
 mod movement;
-mod probe_travel;
 mod random;
+mod rates;
+mod slopes;
 mod stunts;
 mod trig;
 mod walls;
@@ -56,7 +58,6 @@ pub(crate) fn repair_vehicle(
     dynamics.dest = false;
     integration.destruction_time = 0.0;
     integration.drive_reconciliation = None;
-    integration.probe_travel = None;
     body.polygons = pristine.clone();
 }
 

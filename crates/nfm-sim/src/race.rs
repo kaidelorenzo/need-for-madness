@@ -745,6 +745,7 @@ fn advance_frame(mut frame: ResMut<Frame>) {
 
 fn collide(
     roster: Res<CarRoster>,
+    timing: Res<FixedStep>,
     mut random: ResMut<SimulationRandom>,
     mut cars: Query<(
         &PlayerId,
@@ -780,6 +781,7 @@ fn collide(
                     roster.0[usize::from(other_id.0)].spec(),
                 ],
                 &mut random,
+                timing.0,
             );
         }
     }

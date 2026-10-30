@@ -1,5 +1,9 @@
 # Experimental ramp motion damping
 
+Historical investigation. The [current v68 contract](physics-model.md) defines
+the active architecture and complete slope-controller clock. The measurements
+and intermediate model descriptions below are preserved for comparison.
+
 The later [support-plane fit](support-plane-fit.md) addresses one reconstruction
 case without changing this damping law.
 

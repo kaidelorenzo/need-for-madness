@@ -117,17 +117,18 @@ Let `dt = (1100 / 53) / tick_hz`. These are the current classifications:
 | Steering buildup/centering and trick rotation rates | Multiply by `dt` | Same |
 | Stunt, power reserve, capsize, destruction and skid clocks | Accumulate elapsed authored time | Same |
 | Repeated 1% speed decay | `0.99^dt`, retaining source arithmetic at `dt=1` | Same |
-| Compression-to-angle response | Original candidate | Peak reference-chord angular response integrated as a rate; fractional angles and saved partial-contact probe travel |
+| Compression-to-angle response | Original candidate | Authored endpoint response evaluated in reference units and integrated as an angular rate; temporary probes |
 | Wheel-to-body reconstruction | Original anchor subtraction | Subtract the complete rotated anchor centroid |
 | Horizontal clearance after alignment | Average of projected points can rebuild below the surface | Same; experimental post-alignment height correction removed |
-| Nearly-rigid one-degree fallback | One degree per update | Minimum angular slew: one degree multiplied by `dt` |
+| Nearly-rigid one-degree fallback | One degree per update | Size-relative continuous weak slew, bounded by one degree per authored update |
 | Body and motion-heading relaxation | Original update | Exponential response over elapsed time; angular slew multiplied by `dt` |
 | Heading-change grip penalty | Original per-update difference | Divide observed difference by `dt` |
-| Slope penetration feedback | Original displacement/divisor | Same; overlap is not a measured velocity change |
+| Slope penetration feedback | Original displacement/divisor | Affine controller: damping and position-error target use the same clock; geometric projection remains unscaled |
 | Rough wheel kicks | Original unscaled velocity assignment | Same; `scheduled_roughness` independently schedules complete groups |
 | Zero-mean rough visual rocking | Original random angle | Amplitude multiplied by `sqrt(dt)` |
-| Repeated bank addition | Original angle addition | Addition multiplied by `dt` |
-| Car-to-car collision response | Original discrete impulses and damage | Same; no timestep multiplier |
+| Repeated bank additions | Original angle and height additions | Both source-quantized increments multiplied by `dt` |
+| Car-to-car momentum transfer and damage | Original source responses | Same discrete strength and thresholds |
+| Sustained per-overlap car lift | Source per-update addition | Integrate the unconditional load over contact time |
 | Air-control growth and release bounds | Original pre-update guards | Clamp integrated changes to existing bounds |
 | Down-release eligibility | Java checks Up momentum | Check Down momentum |
 | Speculative flat-ground contact reach | Five source units | Same reach; probes above the surface and separating do not reacquire contact |

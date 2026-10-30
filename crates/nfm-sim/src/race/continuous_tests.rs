@@ -51,7 +51,7 @@ fn continuous_pose_has_no_hidden_fractional_remainder() {
     let mut random = PhysicsRandom::default();
     let mut step = legacy_physics::MotionStep::new(
         Step {
-            scale: 0.25,
+            authored_dt: 0.25,
             ..Step::SOURCE
         },
         &mut integration,
@@ -467,7 +467,7 @@ fn single_axis_ground_response_stays_near_java_at_reference_cadence() {
         for scale in [0.999_999, 1.000_001] {
             let actual = ground_impact(
                 Step {
-                    scale,
+                    authored_dt: scale,
                     ..Step::SOURCE
                 },
                 roll,
@@ -498,7 +498,7 @@ fn combined_ground_response_exposes_remaining_java_difference() {
         let reference = ground_impact(Step::SOURCE, roll, pitch);
         let actual = ground_impact(
             Step {
-                scale: 0.999_999,
+                authored_dt: 0.999_999,
                 ..Step::SOURCE
             },
             roll,
@@ -516,7 +516,7 @@ fn combined_ground_response_exposes_remaining_java_difference() {
         }
         let adjacent = ground_impact(
             Step {
-                scale: 1.000_001,
+                authored_dt: 1.000_001,
                 ..Step::SOURCE
             },
             roll,
@@ -583,7 +583,7 @@ fn ramp_compression_alignment_stays_continuous_at_the_source_timestep() {
                 &mut random,
                 &mut legacy_physics::MotionStep::new(
                     Step {
-                        scale,
+                        authored_dt: scale,
                         ..Step::SOURCE
                     },
                     &mut integration,

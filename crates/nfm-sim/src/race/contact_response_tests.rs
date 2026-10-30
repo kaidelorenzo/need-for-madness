@@ -56,7 +56,7 @@ fn separating_overlap_does_not_accelerate_subsequent_free_rotation() {
     );
     let mut actual = sim.snapshot();
     let mut expected = actual.clone();
-    let h = Step::at(120).scale;
+    let h = Step::at(120).authored_dt;
     expected.cars[0].physics.scy = before.cars[0].physics.scy.map(|v| v + 7.0 * h);
     // Give both states the same repaired pose, well away from all contacts.
     // Only the velocity retained by the overlap pass is allowed to differ.
@@ -108,7 +108,7 @@ fn geometric_overlap_retains_gravity_only_velocity_when_no_impulse_occurs() {
             let expected = before.cars[0]
                 .physics
                 .scy
-                .map(|v| v + 7.0 * Step::at(hz).scale);
+                .map(|v| v + 7.0 * Step::at(hz).authored_dt);
             assert_eq!(
                 after.cars[0].physics.scy, expected,
                 "{hz} Hz roll={roll}: geometric contact manufactured a velocity change"
@@ -202,7 +202,7 @@ fn side_impact_rebound_matches_contacted_points_motion_in_the_next_free_step() {
         .map(|&k| free.points[1][k] - entry.points[1][k])
         .sum::<f32>()
         / 2.0;
-    let h = Step::at(hz).scale;
+    let h = Step::at(hz).authored_dt;
     let expected = requested * h + 7.0 * h * h / 2.0;
     // Probe travel uses the incoming physical velocity and elapsed gravity;
     // retained deformation must not be counted as another velocity impulse.
