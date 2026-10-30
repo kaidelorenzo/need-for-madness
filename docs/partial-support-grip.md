@@ -49,6 +49,63 @@ The source can also remain in this artificial tilted-rest state if supplied
 with it directly. Finer ticks can expose it during an otherwise ordinary
 landing; correctness does not require pretending it only exists at high rates.
 
+## Follow-up: does Java avoid this, and why?
+
+The frozen-state test identifies a stall mechanism, but does not explain why a
+normal Java landing avoids that state. A follow-up traces a source-generated
+pre-impact state through actual latch entry, with the per-wheel correction
+temporarily excluded for the causal comparison.
+
+For this rear-first landing, the source step, native-duration experimental step,
+21 Hz and 120 Hz paths reach full contact and settle flat. At 240 Hz with the
+old whole-car grip, the first driving latch instead activates after about
+10.03 authored updates of continuing contact, at pitch 11.22 degrees. Only the
+rear axle has support; the front channels are still moving upward. The timed
+latch then damps those channels toward zero, and the hanging-axle state persists
+at about 13.34 degrees. Java's ordinary contact sequence reaches its flat snap
+before relying on that timed partial-contact fallback.
+
+The actual 240 Hz latch state was handed to the extracted Java code as well,
+with Java's integer fields truncated to valid source values:
+
+| Field | Value |
+| --- | --- |
+| Body origin | `(-300,185,113)` |
+| Heading / roll / pitch | `0 / 0 / 11` |
+| Physical roll / pitch | `0 / 11` |
+| Vertical channels | `[-53.036377,-53.036377,-0.12701356,-0.12701356]` |
+| Driving/touch flags | `mtouch`, `wtouch`, `gtouch` true |
+| Contact counter / skid state | `10 / 2` |
+
+The Java movement extraction was checked byte-for-byte against the pinned
+`Mad.drive` source. With neutral input, its handed-off case settles at **13
+degrees with all vertical channels zero**, remaining there at updates 10, 50
+and 100. Java's ordinary launch from pitch 45, y=-800 and vertical channels 80
+settles at zero. The ordinary Rust source step reproduces the handed-off stall.
+This is stronger evidence than merely prescribing a stationary tilted pose:
+the state originates from the actual higher-rate trajectory, and the Java code
+can sustain the same failure.
+
+Two exclusions did not resolve the old 240 Hz stall: restoring Java's one-degree
+weak fallback (integrated over duration), and delaying the partial-contact latch
+until eleven authored updates to examine the source counter boundary. Those
+experiments were reverted; they are not additional runtime adjustments.
+
+This supports the per-wheel correction as a **deliberate repair to a fragile
+source behavior**, not a mistranslated grip formula or a time-scaling identity.
+It does not prove the correction is the only valid option, or that all earlier
+contact/rotation adaptations producing the prolonged rear-only history are
+correct. That upstream history remains a separate subject for qualification;
+passing the five scenarios cannot establish it.
+
+```sh
+cargo test -p nfm-sim --lib report_partial_contact_latch -- --ignored --nocapture
+```
+
+The report prints latch state and an integer-normalized source handoff. With
+the current per-wheel correction enabled, the 240 Hz car eventually reaches
+full support; excluding that correction reproduces the persistent stall.
+
 ## Experimental correction
 
 The existing geometric support query now returns a four-element array. The
@@ -94,7 +151,7 @@ cargo test -p nfm-sim --features legacy-oracle --test physics --test rollback
 ```
 
 The full simulation unit suite with `legacy-oracle` reports 296 passes, eight
-failures and 62 ignored reports, with no new failing names. Four Java-reference
+failures and 63 ignored reports, with no new failing names. Four Java-reference
 integration checks, seven rollback/replay checks, four protocol checks, nine
 manifest tests and strict Clippy for all simulation/network targets and features
 pass. See the [remaining test contracts](physics-test-contracts.md) for the next

@@ -197,6 +197,118 @@ fn trace_rear_first_landing() {
 }
 
 #[test]
+#[ignore = "trace actual contact-latch entry; distinguish adaptation causes from a prescribed tilted-rest state"]
+fn report_partial_contact_latch() {
+    use crate::legacy_physics::{Step, contact_trace};
+    let base = definition();
+    let state = before_contact(&base, 0.0, 45.0);
+    for (mode, step) in [
+        ("source", Step::SOURCE),
+        (
+            "experimental_native",
+            Step::SOURCE.with_experimental_scaling(true),
+        ),
+        (
+            "experimental21",
+            Step::at(21).with_experimental_scaling(true),
+        ),
+        (
+            "experimental120",
+            Step::at(120).with_experimental_scaling(true),
+        ),
+        (
+            "experimental240",
+            Step::at(240).with_experimental_scaling(true),
+        ),
+    ] {
+        let mut sim = Simulation::from_definition(&base);
+        sim.restore(&state);
+        let mut time = 0.0;
+        let mut entries = 0;
+        let mut tick = 0;
+        while time < 83.0 {
+            let before = sim.snapshot();
+            let a = &before.cars[0];
+            let mut phases = Vec::new();
+            let pairs = contact_trace::capture_alignment(|| {
+                phases = contact_trace::capture(|| sim.step_with_timing(&[Input::NEUTRAL], step));
+            });
+            let after = sim.snapshot();
+            let b = &after.cars[0];
+            time += step.authored_dt;
+            if !a.physics.mtouch && b.physics.mtouch {
+                entries += 1;
+                if entries <= 4 {
+                    let phase = |stage| phases.iter().find(|p| p.stage == stage).unwrap();
+                    println!(
+                        "LATCH mode={mode} tick={tick} time={time:.5} pitch={:.6}->{:.6} contact_time={:.6} heights={:?} free={:?} after_grip={:?} after_contact={:?} pairs={pairs:?}",
+                        a.physics.pzy,
+                        b.physics.pzy,
+                        b.integration.ground_contact_time,
+                        flat_ground_wheel_heights(b),
+                        phase("free").velocity,
+                        phase("collision").velocity,
+                        phase("projected").velocity
+                    );
+                }
+                if mode == "experimental240" && entries == 1 {
+                    report_source_handoff(&base, &after);
+                }
+            }
+            tick += 1;
+        }
+        let final_state = sim.snapshot();
+        let car = &final_state.cars[0];
+        println!(
+            "FINAL mode={mode} entries={entries} pitch={:.6} heights={:?} velocity={:?}",
+            car.physics.pzy,
+            flat_ground_wheel_heights(car),
+            car.physics.scy
+        );
+    }
+}
+
+fn report_source_handoff(base: &RaceDefinition, after: &Snapshot) {
+    // Normalize integer-valued Java fields before handing this
+    // naturally reached state to the ordinary source step.
+    let mut handoff = (*after).clone();
+    let car = &mut handoff.cars[0];
+    for value in [
+        &mut car.body.x,
+        &mut car.body.y,
+        &mut car.body.z,
+        &mut car.body.xz,
+        &mut car.body.xy,
+        &mut car.body.zy,
+        &mut car.physics.pxy,
+        &mut car.physics.pzy,
+    ] {
+        *value = value.trunc();
+    }
+    println!(
+        "JAVA_HANDOFF origin={:?} angles={:?} physical={:?} velocity={:?} skid={}",
+        [car.body.x, car.body.y, car.body.z],
+        [car.body.xz, car.body.xy, car.body.zy],
+        [car.physics.pxy, car.physics.pzy],
+        car.physics.scy,
+        car.physics.skid
+    );
+    let mut source = Simulation::from_definition(base);
+    source.restore(&handoff);
+    for _ in 0..50 {
+        source.step_legacy_reference([Input::NEUTRAL]);
+    }
+    let carried = source.snapshot();
+    let car = &carried.cars[0];
+    println!(
+        "SOURCE_HANDOFF pitch={:.6} heights={:?} velocity={:?}",
+        car.physics.pzy,
+        flat_ground_wheel_heights(car),
+        car.physics.scy
+    );
+}
+
+#[test]
 fn shared_state_landings_settle_across_tick_rates() {
     let definition = definition();
     for (name, roll, pitch) in POSES {
