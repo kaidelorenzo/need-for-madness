@@ -51,6 +51,15 @@ alarms then exercise complete interactions, including rollback.
 
 ## What each check establishes
 
+When a larger scenario fails, reduce the first failing interaction before
+changing the solver. Freeze its incoming state, check support/contact eligibility,
+inspect channel changes at the responsible controller, then verify the downstream
+rotation or reconstruction contract. Keep the original scenario as regression
+coverage. A local fix should follow from the operation's purpose and units;
+passing the large scenario is evidence of its effect, not its definition.
+The [partial-support investigation](partial-support-grip.md) demonstrates this
+workflow for a hovering axle, without adding a bounce gain or pose snap.
+
 | Check | Purpose | What a failure means |
 | --- | --- | --- |
 | Java source fixtures | Compare extracted Java routines with the Rust source-update path. | Investigate a port discrepancy, fixture provenance, or an explicitly documented adaptation. |

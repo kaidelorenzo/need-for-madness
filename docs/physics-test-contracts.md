@@ -21,14 +21,16 @@ duration before investigating subdivision. The [re-entry direction fix](contact-
 is an example: it corrects a mistaken experimental policy visible at native
 duration, rather than tuning high-rate bounce strength.
 
-## Current thirteen full-suite failures
+## Current eight full-suite failures
 
 The re-entry fix initially left eighteen failures. Five wall/ramp gameplay
 checks were still running on the ordinary comparison path, alongside passing
 experimental duplicates. Those five now explicitly exercise experimental motion;
 the duplicates were removed. Their assertions are unchanged and all five pass.
-The remaining thirteen names are reviewed below, without relaxing or ignoring
-any assertion.
+A subsequent [partial-support grip fix](partial-support-grip.md), derived from
+four smaller component checks, resolves five further gameplay failures. The
+remaining eight names are reviewed below, without relaxing or ignoring any
+assertion.
 
 | Test (short name) | What the failure means |
 | --- | --- |
@@ -40,15 +42,12 @@ any assertion.
 | `a_separating_supported_corner_does_not_amplify_its_penetration` | Monotonic individual-corner depth, despite changing orientation and reconstructed geometry. Not a general invariant of the temporary-probe model; trace the actual response before calling it a duplicate impulse. |
 | `floor_impulses_remain_reachable_across_fall_angles_speeds_and_rates` | Combines a minimum rebound with a reach bound inferred from rigid geometry. Temporary probes can deform during travel, so actual probe eligibility must be examined independently of that bound. |
 | `side_impact_restitution_is_an_event_response_and_replays_at_every_rate` | Combines valid same-rate replay/impulse checks with a requirement that both sides impact within half a second. The recorded failure is the latter; it does not establish a restitution or replay defect. |
-| `angled_impacts_rebound_beyond_the_contact_skin_at_every_rate` | Minimum rebound/gameplay expectation. Its `5*h` threshold is also out of date: the current contact reach is geometric, not time-scaled. It is not a Java fixture comparison. |
-| `neutral_rear_first_landing_does_not_balance_on_one_axle` | Requires all wheels near the plane after four seconds. Useful gameplay goal, not an analytical time-conversion identity. |
-| `oblique_landings_bring_unsupported_wheels_down_across_tick_rates` | Requires sustained full support after a fixed settling period. Gameplay/recovery qualification. |
-| `shared_state_landings_settle_across_tick_rates` | Requires support, low speed, near-flat orientation and stability by a deadline. Broader than parity or absence of movement glitches. |
-| `vertical_pitch_landings_recover_without_motion_snaps` | Mixes motion bounds with eventual recovery. The recorded failure is failure to leave an edge, not a detected motion snap. |
 
-Three remaining failures concern AI and ten concern experimental motion with
-mixed assumptions and gameplay goals. They are not thirteen verified physics
-bugs or thirteen failures to match Java.
+Three remaining failures concern AI and five concern experimental motion with
+mixed assumptions and gameplay goals. They are not eight verified physics bugs
+or eight failures to match Java. The hovering-axle, oblique-support, settling,
+angled-rebound and near-vertical-recovery tests now pass unchanged; these were
+useful gameplay failures even though they were not Java-parity assertions.
 
 ## How to use these tests
 

@@ -683,26 +683,30 @@ impl Mad {
         // The source flag describes the preceding contact update. It must not
         // keep applying tyre grip after the free trajectory has left support.
         // Source ordering: https://github.com/catb0t/need-for-madness-source/blob/f0874f99c6630085da1d57a51874f68a712a8908/Mad.java#L702
-        if step.experimental()
-            && self.mtouch
-            && !chassis::supported(free_alignment_points, free_start_points, trackers)
-        {
+        let wheel_support = if step.experimental() {
+            chassis::supporting_wheels(free_alignment_points, Some(free_start_points), trackers)
+        } else {
+            [true; 4]
+        };
+        if step.experimental() && self.mtouch && !wheel_support.contains(&true) {
             self.mtouch = false;
         }
-        let full_support = self.mtouch;
+        // mtouch is source driving readiness, including its timed partial-contact
+        // latch. It does not establish current road support for every wheel.
+        let drive_ready = self.mtouch;
         if self.skid != 2 {
             step.cancel_drive_reconciliation();
         }
         if let Some(wall) = &mut wall_step {
             wall.before_grip(self.scx, self.scz);
         }
-        let heading_change = step.grip_heading_change(self.txz - body.xz, full_support);
+        let heading_change = step.grip_heading_change(self.txz - body.xz, drive_ready);
         #[cfg(test)]
         super::contact_trace::record_drive(super::contact_trace::DriveEvent::Grip {
-            enabled: full_support,
+            enabled: drive_ready,
             heading_change,
         });
-        if full_support {
+        if drive_ready {
             // Bounded tyre velocity correction: the correction is a rate,
             // while consecutive heading samples are normalized experimentally.
             // The first sample after skipped grip retains Java's finite error.
@@ -710,7 +714,7 @@ impl Mad {
             if handb {
                 n25 -= heading_change.abs() * 4.0;
             }
-            if full_support && n25 < cd.grip {
+            if drive_ready && n25 < cd.grip {
                 if self.skid != 2 {
                     self.skid = 1;
                 }
@@ -719,7 +723,7 @@ impl Mad {
                 } else {
                     self.speed *= super::rates::retention(0.99, dt);
                 }
-            } else if full_support && self.skid == 1 {
+            } else if drive_ready && self.skid == 1 {
                 self.skid = 2;
             }
             if n22 == 1 {
@@ -736,25 +740,28 @@ impl Mad {
                 n27 = 0.0;
                 n28 = 0.0;
                 n25 = cd.grip / 5.0;
-                if full_support && self.speed > 0.0 {
+                if drive_ready && self.speed > 0.0 {
                     self.speed -= 2.0 * dt;
-                } else if full_support {
+                } else if drive_ready {
                     self.speed += 2.0 * dt;
                 }
             }
-            if full_support {
+            if drive_ready {
                 approach(&mut self.speed, 0.0, 0.5 * dt);
             }
             n25 = n25.max(cd.minimum_grip);
             for k in 0..4 {
-                approach(&mut self.scx[k], n26, n25 * dt);
-                approach(&mut self.scz[k], n27, n25 * dt);
-                // The pitch target supplies slope-following motion as well as
-                // vertical settling. Removing this correction to retain kicks
-                // would also change ordinary ramp/landing behavior.
-                approach(&mut self.scy[k], n28, n25 * dt);
-                // Preserve source full-support skid/roughness cadence and RNG draws.
-                if !full_support {
+                // Traction is a road constraint. A hanging/departing wheel must
+                // keep its channels, including gravity, rather than receiving
+                // tyre correction from the historical whole-car drive latch.
+                // The ordinary path keeps all four source corrections.
+                if wheel_support[k] {
+                    approach(&mut self.scx[k], n26, n25 * dt);
+                    approach(&mut self.scz[k], n27, n25 * dt);
+                    approach(&mut self.scy[k], n28, n25 * dt);
+                }
+                // Preserve skid/roughness cadence and RNG draws under the source drive latch.
+                if !drive_ready {
                     continue;
                 }
                 if n25 < cd.grip {
@@ -825,7 +832,7 @@ impl Mad {
                     }
                 }
             }
-            if full_support {
+            if drive_ready {
                 self.txz = body.xz;
                 let mut n29 = self.scx.iter().copied().sum::<f32>();
                 let mut n30 = self.scz.iter().copied().sum::<f32>();
@@ -889,7 +896,7 @@ impl Mad {
                 b3 = true;
             }
         }
-        if !full_support && self.skid != 2 {
+        if !drive_ready && self.skid != 2 {
             // Preserve Mad.drive's trigger at every configured rate: losing
             // full support arms speed reconciliation, including partial contact.
             // https://github.com/catb0t/need-for-madness-source/blob/f0874f99c6630085da1d57a51874f68a712a8908/Mad.java#L873
@@ -1217,7 +1224,7 @@ impl Mad {
         // A positional fit needs a continuing, fully constrained patch. Partial
         // contact, separating rebounds, mixed planes and walls retain the
         // authored impact/compression response instead of snapping to a plane.
-        let support_normal = if continuing_support && full_support && !wall_hit {
+        let support_normal = if continuing_support && drive_ready && !wall_hit {
             if shared_flat_patch {
                 Some([0.0, 1.0, 0.0])
             } else if shared_slope_patch {

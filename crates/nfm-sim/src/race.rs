@@ -833,6 +833,9 @@ mod reconstruction_tests;
 mod contact_reentry_tests;
 
 #[cfg(test)]
+mod partial_support_tests;
+
+#[cfg(test)]
 mod gravity_tests;
 
 #[cfg(test)]

@@ -179,6 +179,7 @@ pub(crate) fn supported_wheel_count(
     trackers: &[super::Tracker],
 ) -> usize {
     chassis::supporting_wheels(points, Some(previous), trackers)
+        .into_iter()
         .filter(|supported| *supported)
         .count()
 }

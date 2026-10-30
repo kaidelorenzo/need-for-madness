@@ -94,7 +94,9 @@ pub(super) fn wheel_points(
 /// Outside those bands, its free motion must describe the rigid car instead.
 /// These are the same floor/plane reaches and tracker envelopes as Mad.drive.
 pub(super) fn near_support(points: [[f32; 4]; 3], trackers: &[super::Tracker]) -> bool {
-    supporting_wheels(points, None, trackers).any(|supported| supported)
+    supporting_wheels(points, None, trackers)
+        .into_iter()
+        .any(|supported| supported)
 }
 
 /// Grip needs current, non-separating support. Geometric overlap repair can
@@ -104,7 +106,9 @@ pub(super) fn supported(
     previous: [[f32; 4]; 3],
     trackers: &[super::Tracker],
 ) -> bool {
-    supporting_wheels(points, Some(previous), trackers).any(|supported| supported)
+    supporting_wheels(points, Some(previous), trackers)
+        .into_iter()
+        .any(|supported| supported)
 }
 
 /// The same geometric support query for each wheel, with optional separating-motion rejection.
@@ -112,12 +116,12 @@ pub(super) fn supporting_wheels(
     points: [[f32; 4]; 3],
     previous: Option<[[f32; 4]; 3]>,
     trackers: &[super::Tracker],
-) -> impl Iterator<Item = bool> + '_ {
+) -> [bool; 4] {
     let [x, y, z] = points;
     let reached = |depth: f32, before: Option<f32>, reach: f32| {
         depth > -reach && before.is_none_or(|before| depth >= before)
     };
-    (0..4).map(move |k| {
+    std::array::from_fn(|k| {
         reached(y[k] - 250.0, previous.map(|p| p[1][k] - 250.0), 5.0)
             || trackers.iter().any(|t| {
                 if t.xy.abs() == 90
@@ -680,7 +684,9 @@ mod tests {
     fn per_wheel_support_distinguishes_landing_separation_and_clearance() {
         let before = [[0.0; 4], [250.0, 249.0, 230.0, 250.0], [0.0; 4]];
         let after = [[0.0; 4], [250.0, 250.0, 231.0, 249.0], [0.0; 4]];
-        let support: Vec<_> = supporting_wheels(after, Some(before), &[]).collect();
+        let support: Vec<_> = supporting_wheels(after, Some(before), &[])
+            .into_iter()
+            .collect();
         assert_eq!(support, [true, true, false, false]);
         assert!(supported(after, before, &[]));
         let rising = [[0.0; 4], [249.0; 4], [0.0; 4]];
