@@ -1,7 +1,8 @@
 # Current physics model and qualification boundaries
 
-On `experiment/overlap-angular-rate`, model v65 / protocol 112 instead treats
-the entire compression-driven response as an authored angular rate. That
+On `experiment/overlap-angular-rate`, model v66 / protocol 113 instead treats
+the entire compression-driven response as an authored angular rate and retains
+within-interval compression before endpoint re-expansion. That
 unqualified candidate is preserved for further investigation; the stable v64
 contract and measurements below are not its verification results. See the
 [shared post-impact study](post-impact-reconstruction.md) for both interpretations.

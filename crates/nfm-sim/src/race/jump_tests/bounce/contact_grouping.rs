@@ -81,58 +81,51 @@ fn the_shared_post_impact_window_replays_exactly_at_each_rate() {
 }
 
 #[test]
-fn position_only_repair_follows_the_candidate_authored_weak_rate() {
-    let (case, start) = shared_start();
-    let mut observed = 0;
-    for sample in window(&case, &start, 240) {
-        let stage = |name| sample.phases.iter().find(|p| p.stage == name).unwrap();
-        let entry = stage("probe_start");
-        let free = stage("free");
-        let projected = stage("projected");
-        let collision = stage("collision");
-        if projected.velocity != collision.velocity
-            || free.points[1][3] <= 250.0
-            || entry.velocity[3] >= 0.0
-            || free.points[1] == projected.points[1]
-            || !entry.velocity[..3]
-                .iter()
-                .all(|v| *v > 0.0 && *v == entry.velocity[0])
-        {
-            continue;
+fn a_real_side_rebound_keeps_its_within_update_compression_response() {
+    let cases = matrix_metrics::Case::all();
+    let mut case = selected_case(&cases, 2, 0).clone();
+    case.descent = 220.0;
+    case.forward = 282.0;
+    for hz in [120, 240] {
+        let mut sim = simulation(&case, hz, true);
+        let mut impact = None;
+        for _ in 0..hz {
+            sim.step([Input::NEUTRAL]);
+            let state = sim.snapshot();
+            if state.cars[0].physics.wtouch {
+                impact = Some(state);
+                break;
+            }
         }
-        // Independent branch check: only the outgoing corner is projected;
-        // both authored-unit reference chords remain stretched. The expected
-        // source response is therefore the one-degree weak turn, not a fitted
-        // angle budget. Other pairs have equal rates and contribute zero.
-        assert!(free.points[1][..3].iter().all(|y| *y < 245.0));
-        assert!(entry.points[1][..3].iter().all(|y| *y < 245.0));
-        let h = f64::from(Step::at(240).scale);
-        let geometry = sample.before.cars[0].body.geometry;
-        for (i, j, keys) in [(1, 3, geometry.keyz), (2, 3, geometry.keyx)] {
-            let span = f64::from(keys[i].abs() + keys[j].abs());
-            let mut reference = entry.points.map(|a| f64::from(a[j]) - f64::from(a[i]));
-            reference[1] += f64::from(entry.velocity[j]) - f64::from(entry.velocity[i]);
-            assert!(reference.into_iter().map(|v| v * v).sum::<f64>() >= span * span);
-            let existing = 250.0 - f64::from(entry.points[1][j]);
-            let actual = f64::from(projected.points[1][j]) - f64::from(free.points[1][j]);
-            reference[1] += existing + (actual - existing) / h;
-            assert!(reference.into_iter().map(|v| v * v).sum::<f64>() >= span * span);
-        }
-        let physical = &sample.before.cars[0].physics;
-        let after = &sample.after.cars[0].physics;
-        let turn = delta(physical.pxy, after.pxy)
-            .abs()
-            .max(delta(physical.pzy, after.pzy).abs());
+        let mut before = impact.expect("side drop must reach the floor");
+        let car = &mut before.cars[0];
+        assert!(car.physics.scy[0] > 0.0 && car.physics.scy[1] < 0.0);
+        let span = f64::from(car.body.geometry.keyx[0].abs() + car.body.geometry.keyx[1].abs());
+        let vertical = span
+            * f64::from(car.physics.pxy).to_radians().sin()
+            * f64::from(car.physics.pzy).to_radians().cos();
+        let speed = f64::from(car.physics.scy[0]) - f64::from(car.physics.scy[1]);
+        assert!(vertical / speed > 0.0 && vertical / speed < 1.0);
+        let endpoint_squared = 1.0 + (speed * speed - 2.0 * vertical * speed) / (span * span);
         assert!(
-            f64::from(turn) <= h + 0.001,
-            "position-only repair turned {turn} degrees in {h} authored updates despite stretched reference chords; no new impact occurred"
+            endpoint_squared > 1.0,
+            "fixture must expose the endpoint blind spot"
         );
-        observed += 1;
+        let expected = (vertical / span).abs().asin().to_degrees();
+        let initial = car.physics.pxy;
+        car.body.y -= 1000.0;
+        car.physics.wtouch = false;
+        car.physics.mtouch = false;
+        sim.restore(&before);
+        sim.step([Input::NEUTRAL]);
+        let after = sim.snapshot();
+        assert!(!after.cars[0].physics.wtouch);
+        let rate = f64::from(initial - after.cars[0].physics.pxy) / f64::from(Step::at(hz).scale);
+        assert!(
+            (rate - expected).abs() < 0.02,
+            "{hz} Hz: response {rate} versus closest-chord angle {expected}"
+        );
     }
-    assert!(
-        observed > 0,
-        "no outgoing-corner position-only repair observed"
-    );
 }
 
 #[test]
