@@ -6,6 +6,11 @@ This is the current contract. The [earlier scaling audit](physics-audit.md),
 experiments. Endpoint agreement from those experiments does not qualify the
 current engine.
 
+The [isolated compression analysis](compression-operator.md) is the starting
+point for the next contact-rotation revision. Java's virtual deformation encodes
+its angular response. Rigid prediction and full-patch fitting below are existing
+experimental choices, not requirements derived from increasing tick frequency.
+
 ## State and units
 
 The deterministic world advances only through configured ticks. Let

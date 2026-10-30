@@ -1,0 +1,91 @@
+//! Isolate Mad.java L1274–1338 without gravity, grip, reconstruction or a
+//! replacement contact model. These characterize an operator, not a whole bounce.
+use super::{compression_radians, wheel_angle};
+
+// A 200 cm pair, tilted 30 degrees, with its lower probe on a Y-down floor.
+// Both probes travel downward at 20 cm/authored update. Project only the lower
+// one back to the floor. The resulting edge is (100*sqrt(3), 100 - 20*h, 0).
+fn projected_pair(elapsed: f32) -> [[f32; 4]; 3] {
+    [
+        [0.0, 100.0 * libm::sqrtf(3.0), 0.0, 0.0],
+        [20.0 * elapsed, 100.0, 0.0, 0.0],
+        [0.0; 4],
+    ]
+}
+
+fn source_turn(elapsed: f32, lower_rate: f32, upper_rate: f32) -> f32 {
+    let [x, y, z] = projected_pair(elapsed);
+    wheel_angle(lower_rate, upper_rate, &x, &y, &z, 0, 1, [-100, 100, 0, 0])
+}
+
+// Derived directly by expanding |projected_edge|^2 / 200^2, independently of
+// the production angle helper. No fitted exponent or endpoint measurement.
+fn shortening(elapsed: f64) -> f64 {
+    0.1 * elapsed - 0.01 * elapsed * elapsed
+}
+
+#[test]
+fn compression_is_not_the_change_in_edge_orientation() {
+    let elapsed = 1.0;
+    let source = source_turn(elapsed, -10.0, 20.0);
+    let compression = libm::acos(libm::sqrt(1.0 - shortening(f64::from(elapsed))));
+    let edge_change = 30.0 - libm::atan2(80.0, 100.0 * libm::sqrt(3.0)).to_degrees();
+    assert_eq!(source, -17.0); // Java narrows toward zero, after choosing sign.
+    assert!((compression.to_degrees() - 17.457_603_123_722_095).abs() < 1.0e-10);
+    assert!(edge_change > 5.0 && edge_change < 5.3);
+    assert!((compression_radians(shortening(1.0)) - compression).abs() < 1.0e-14);
+}
+
+#[test]
+fn projected_geometry_does_not_determine_source_turn_direction() {
+    // Identical points: reflected rate ordering alone selects sign or suppresses
+    // the response. Replacing this with a plane fit changes the source model.
+    assert_eq!(source_turn(1.0, -10.0, 20.0), -17.0);
+    assert_eq!(source_turn(1.0, 20.0, -10.0), 17.0);
+    assert_eq!(source_turn(1.0, 20.0, 20.0), 0.0);
+}
+
+#[test]
+fn making_the_virtual_pair_rigid_removes_its_compression_signal() {
+    let [mut x, mut y, z] = projected_pair(1.0);
+    let angle = libm::atan2f(y[1] - y[0], x[1] - x[0]);
+    // Keep the same edge direction and origin, but restore its rest length.
+    x[1] = x[0] + 200.0 * libm::cosf(angle);
+    y[1] = y[0] + 200.0 * libm::sinf(angle);
+    let rigid_turn = wheel_angle(-10.0, 20.0, &x, &y, &z, 0, 1, [-100, 100, 0, 0]);
+    assert_eq!(source_turn(1.0, -10.0, 20.0), -17.0);
+    assert_eq!(rigid_turn, -1.0);
+}
+
+#[test]
+fn compression_has_a_square_root_small_step_limit() {
+    let limit = libm::sqrt(0.1);
+    for subdivisions in [1_u32, 2, 6, 12, 48, 1_000_000] {
+        let elapsed = 1.0 / f64::from(subdivisions);
+        let response = libm::acos(libm::sqrt(1.0 - shortening(elapsed)));
+        let normalized = response / libm::sqrt(elapsed);
+        assert!((normalized - limit).abs() < 0.012);
+        if subdivisions == 1_000_000 {
+            assert!((normalized - limit).abs() < 1.0e-7);
+            // Repeated evaluations from this *same frozen state*, not a
+            // simulated trajectory, reveal why interpreting Phi as a rate fails.
+            assert!(response / elapsed > 300.0);
+        }
+        println!(
+            "subdivisions={subdivisions} raw_deg={:.6} sqrt_clock_deg={:.6} authored_rate_deg={:.6}",
+            response.to_degrees(),
+            normalized.to_degrees(),
+            libm::acos(libm::sqrt(1.0 - shortening(1.0))).to_degrees(),
+        );
+    }
+}
+
+#[test]
+fn source_weak_branch_survives_arbitrarily_small_unequal_motion() {
+    // Below the source 0.9998 ratio threshold, decreasing travel cannot reduce
+    // the turn below one degree. Equal rates still suppress it completely.
+    for elapsed in [0.001, 0.000_001, 0.0] {
+        assert_eq!(source_turn(elapsed, -10.0, 20.0), -1.0);
+        assert_eq!(source_turn(elapsed, 20.0, 20.0), 0.0);
+    }
+}

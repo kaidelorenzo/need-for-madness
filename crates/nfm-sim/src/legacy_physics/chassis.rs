@@ -654,6 +654,10 @@ pub(super) fn reconcile_floor_rebound(
 }
 
 #[cfg(test)]
+#[path = "compression_tests.rs"]
+mod compression_tests;
+
+#[cfg(test)]
 mod tests {
     use super::*;
 
