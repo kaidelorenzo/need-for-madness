@@ -53,6 +53,9 @@ pub(super) fn reconstruct(
 /// the wheel centroid (Tornado's front/rear anchors average to z=-46). Subtract
 /// the complete rotated anchor centroid, not just its rest-frame coordinates.
 /// This is a coordinate correction, not a force, damping term or tick multiplier.
+/// It preserves the corrected centroid, not every corrected wheel position:
+/// rebuilding the rigid anchors discards temporary probe deformation. See
+/// docs/contact-reconstruction.md for the resulting per-wheel residual.
 pub(super) fn reconstruct_origin(
     geometry: Geometry,
     grat: i32,
@@ -661,6 +664,10 @@ pub(super) fn rot(a: &mut [f32; 4], b: &mut [f32; 4], x: f32, y: f32, angle: f32
 #[cfg(test)]
 #[path = "compression_tests.rs"]
 mod compression_tests;
+
+#[cfg(test)]
+#[path = "reconstruction_tests.rs"]
+mod reconstruction_tests;
 
 #[cfg(test)]
 mod tests {

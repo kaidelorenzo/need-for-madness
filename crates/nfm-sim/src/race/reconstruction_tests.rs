@@ -28,6 +28,84 @@ fn free_fall(hz: u32, experimental: bool, pitch: f32, roll: f32) -> Simulation {
 }
 
 #[test]
+fn landing_reconstruction_preserves_the_projected_centroid_and_rebuilds_fresh_probes() {
+    use crate::legacy_physics::contact_trace;
+    for hz in [20, 21, 59, 60, 120, 144, 240] {
+        // Compound tilt produces single-corner contact; pure roll produces
+        // a two-corner contact. Neutral input isolates passive reconstruction.
+        for pitch in [0.0, 20.0] {
+            let mut sim = free_fall(hz, true, pitch, 30.0);
+            let entity = sim.entities[0];
+            let entry = contact_trace::capture(|| sim.step([Input::NEUTRAL]));
+            let points = entry
+                .iter()
+                .find(|p| p.stage == "probe_start")
+                .unwrap()
+                .points;
+            let lowest = points[1].into_iter().fold(f32::NEG_INFINITY, f32::max);
+            sim.world.get_mut::<VehicleBody>(entity).unwrap().y += 250.0 - lowest;
+            // Cancel half-step gravity in this fixture so free probe descent
+            // is precisely 20*h cm, rather than comparing different arrivals.
+            let h = LEGACY_UPDATES_PER_SECOND / hz as f32;
+            sim.world.get_mut::<VehiclePhysics>(entity).unwrap().scy = [20.0 - 3.5 * h; 4];
+            let trace = contact_trace::capture(|| sim.step([Input::NEUTRAL]));
+            let projected = trace.iter().find(|p| p.stage == "pose").unwrap();
+            let rebuilt = trace.iter().find(|p| p.stage == "reconstructed").unwrap();
+            let floor_contacts = projected.points[1]
+                .iter()
+                .filter(|y| y.to_bits() == 250.0_f32.to_bits())
+                .count();
+            assert_eq!(floor_contacts, if pitch == 0.0 { 2 } else { 1 });
+            for axis in 0..3 {
+                let centroid =
+                    |values: [f32; 4]| values.into_iter().map(f64::from).sum::<f64>() / 4.0;
+                // Centimetres: tolerance covers f32 rotation/reconstruction,
+                // not a permitted extra motion or contact response.
+                assert!(
+                    (centroid(projected.points[axis]) - centroid(rebuilt.points[axis])).abs()
+                        < 0.002,
+                    "{hz} Hz pitch={pitch} axis={axis}: centroid moved during rebuilding"
+                );
+            }
+            assert_eq!(
+                projected.velocity.map(f32::to_bits),
+                rebuilt.velocity.map(f32::to_bits)
+            );
+            assert_eq!(
+                projected.pose.map(f32::to_bits),
+                rebuilt.pose.map(f32::to_bits)
+            );
+
+            let next = contact_trace::capture(|| sim.step([Input::NEUTRAL]));
+            let start = next.iter().find(|p| p.stage == "probe_start").unwrap();
+            let floor_offset = |points: [[f32; 4]; 3]| {
+                points[1].into_iter().fold(f32::NEG_INFINITY, f32::max) - 250.0
+            };
+            println!(
+                "RECONSTRUCTION hz={hz} pitch={pitch} contacts={floor_contacts} projected_floor_offset_cm={:.6} rebuilt_floor_offset_cm={:.6} roll_before={:.6} roll_after={:.6} pitch_after={:.6}",
+                floor_offset(projected.points),
+                floor_offset(rebuilt.points),
+                trace
+                    .iter()
+                    .find(|p| p.stage == "probe_start")
+                    .unwrap()
+                    .pose[0],
+                rebuilt.pose[0],
+                rebuilt.pose[1],
+            );
+            for axis in 0..3 {
+                for k in 0..4 {
+                    assert!(
+                        (start.points[axis][k] - rebuilt.points[axis][k]).abs() < 0.002,
+                        "{hz} Hz pitch={pitch}: next probes retained deformation or reapplied motion"
+                    );
+                }
+            }
+        }
+    }
+}
+
+#[test]
 fn source_reconstruction_reproduces_translation_without_horizontal_velocity() {
     for hz in [20, 21, 120, 240] {
         let mut sim = free_fall(hz, false, 30.0, 0.0);

@@ -116,6 +116,11 @@ Contact skins, tracker envelopes, projection depths, support normals and model
 anchors are lengths or geometry. Projection remains unscaled. Exact inversion
 of the rotated anchor centroid corrects the asymmetric model origin; it is a
 coordinate operation, not a force or a bounce-strength term.
+The [contact reconstruction audit](contact-reconstruction.md) derives the
+centroid and per-wheel residual contracts, including why partial projection can
+leave overlap after rebuilding in both source and experimental paths. Its three
+new checks cover analytical one-/two-probe cases and the actual next-tick boundary;
+the audit adds no runtime correction or physics-version change.
 
 `legacy_physics/impacts.rs` applies the source horizontal rebound only to an
 arriving positive channel. It accepts no duration. The source impulse multiplier
@@ -206,14 +211,15 @@ problems; a closer endpoint cannot establish the model's correctness.
 Seventeen focused operator tests cover rate/flight/retention composition, finite
 plane-entry times, the affine slope recurrence, separating rebound, sustained
 contact-load duration, and unchanged transfer strength/damage/RNG. In total,
-**60 component checks pass**, including source boundary fixtures. Four source
+**62 component checks pass**, including source boundary fixtures. Four source
 integration checks, seven rollback/replay checks and strict Clippy pass.
 The ordinary canonical replay keeps its original physical trajectory; its new
 fingerprint includes the additional false sample-validity marker. Omitting
 only that marker reproduces the preceding golden fingerprint.
 
 Whole-game qualification remains unfinished: the simulation suite reports
-**281 passes, 18 failures and 61 ignored reports**. Those failures remain active;
+**284 passes, 18 failures and 61 ignored reports** with `legacy-oracle` enabled.
+Those failures remain active;
 no motion threshold was increased or failing landing marked ignored to make the
 foundation look complete. They include AI, wall, settling/recovery, rebound and
 rigid-reach expectations. Some expectations require contract review, and actual
