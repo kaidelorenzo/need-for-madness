@@ -75,6 +75,10 @@ def main():
                  "Neutral Tornado, forward 282; continuous tick simulation, no fitted bounce gain")
     args.output.parent.mkdir(parents=True, exist_ok=True)
     fig.savefig(args.output, metadata={"Date": None})
+    if args.output.suffix.lower() == ".svg":
+        # Matplotlib emits trailing spaces in multi-line SVG path data.
+        args.output.write_text("\n".join(line.rstrip() for line in
+                                           args.output.read_text().splitlines()) + "\n")
 
 
 if __name__ == "__main__":
