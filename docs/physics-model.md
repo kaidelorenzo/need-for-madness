@@ -16,6 +16,10 @@ repair from movement-generated contact correction before evaluating compression.
 The [shared post-impact study](post-impact-reconstruction.md) identifies the
 remaining reconstruction/repair feedback. Its alternative overlap-rate clock
 is preserved on a separate experimental branch; this branch retains v64 handling.
+The [motion-transfer decomposition](corner-motion-transfer.md) now distinguishes
+incompatible twist from rigidly representable motion discarded by the nonlinear
+angular law. The preserved experiment tests within-interval compression rather
+than the source's endpoint-only sample.
 
 ## State and units
 
@@ -204,7 +208,7 @@ servers are required: content fingerprint v64 / protocol 111.
   simulation, content and networking. All seven active landing-matrix checks and
   five scheduled-roughness checks pass. Landing-sweep failures remain at six;
   authored-track continuity fails only on unchanged ordinary-path scenarios.
-- Full simulation units: 264 pass, 11 existing failures, 58 ignored. Near-rest drift,
+- Full simulation units: 267 pass, 11 existing failures, 59 ignored. Near-rest drift,
   front-first settling, nearby-side recovery and inverted rough-recovery checks
   still pass. The Masheen/edge alarm and approaching/side-impact restitution
   checks still pass. The fixed-geometric contact response now passes too. No

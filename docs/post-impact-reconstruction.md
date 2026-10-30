@@ -1,9 +1,10 @@
 # Post-impact reconstruction and contact grouping
 
 The stable `feat/bevy-rollback-race` branch retains model v64 / protocol 111.
-The alternative `experiment/overlap-angular-rate` branch preserves the tested
-rate interpretation described below as model v65 / protocol 112. It is not a
-qualified replacement. No extra runtime setting was added.
+The alternative `experiment/overlap-angular-rate` branch preserves the rate-only
+checkpoint below as v65 and now continues with the [peak-response investigation](corner-motion-transfer.md)
+as v66 / protocol 113. It is not a qualified replacement. No extra runtime
+setting was added.
 
 ## First meaningful divergence
 
@@ -103,12 +104,13 @@ with separate free, overlap, motion and applied angular contributions, plus
 new-impact and positional-repair masks. Heights and complete-race endpoints
 are not acceptance targets.
 
-The candidate's full unit suite reports 258 passes, 18 failures and 58 ignored
+The rate-only v65 checkpoint's full unit suite reports 258 passes, 18 failures and 58 ignored
 checks. Seven previously passing recovery/landing checks fail with that
 interpretation. The candidate-specific weak-rate regression passes; the stable
 clock fails it, reflecting the different overlap-response contract.
 
 The stable branch's diagnostic refactor has a byte-identical 20,208-row matrix
-before/after. Its unit suite reports 264 passes, the same 11 existing failures,
-and 58 ignored checks. Java-reference integration, rollback and strict Clippy
+before/after. With the subsequent motion-decomposition checks, its unit suite
+reports 267 passes, the same 11 existing failures, and 59 ignored checks.
+Java-reference integration, rollback and strict Clippy
 pass. The default physics has not been changed by this investigation.

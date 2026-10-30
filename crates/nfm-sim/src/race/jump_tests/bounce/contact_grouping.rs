@@ -6,6 +6,9 @@
 )]
 use super::*;
 
+#[path = "../../../../tests/support/vertical_motion.rs"]
+mod vertical_motion;
+
 fn shared_start() -> (matrix_metrics::Case, Snapshot) {
     let cases = matrix_metrics::Case::all();
     let mut case = selected_case(&cases, 7, 0).clone();
@@ -124,4 +127,61 @@ fn report_shared_post_impact_grouping() {
             }
         }
     }
+}
+
+#[test]
+#[ignore = "separate rigidly representable motion from twist and source angular response"]
+fn report_corner_to_chassis_transfer() {
+    let (case, start) = shared_start();
+    let path = std::env::temp_dir().join("nfm-corner-transfer.csv");
+    let mut out = std::io::BufWriter::new(std::fs::File::create(path).unwrap());
+    writeln!(out,"case,hz,tick,corner,requested,rigid_fit,twist,realized,rigid_gap,source_roll_rate,source_pitch_rate,fit_roll_rate,fit_pitch_rate,mean").unwrap();
+    for (label, initial) in [
+        ("one_corner", start.clone()),
+        ("two_corner", {
+            let mut s = start.clone();
+            let car = &mut s.cars[0];
+            let v = car.physics.scy;
+            car.physics.scy = [v[0], v[3], v[0], v[3]];
+            car.body.y -= 1000.0;
+            car.physics.wtouch = false;
+            car.physics.mtouch = false;
+            s
+        }),
+    ] {
+        for hz in [120, 240] {
+            for (tick, sample) in window(&case, &initial, hz).iter().enumerate() {
+                let stage = |name| sample.phases.iter().find(|s| s.stage == name).unwrap();
+                let (entry, free, projected, reconstructed) = (
+                    stage("entry"),
+                    stage("free"),
+                    stage("projected"),
+                    stage("reconstructed"),
+                );
+                if free.points != projected.points || free.velocity != projected.velocity {
+                    continue;
+                }
+                let g = sample.before.cars[0].body.geometry;
+                let fit = vertical_motion::fit(
+                    g.keyx,
+                    g.keyz,
+                    f64::from(entry.pose[0]).to_radians(),
+                    f64::from(entry.pose[1]).to_radians(),
+                    entry.velocity.map(f64::from),
+                )
+                .unwrap();
+                let h = f64::from(Step::at(hz).scale);
+                let roll = f64::from(delta(entry.pose[0], reconstructed.pose[0])) / h;
+                let pitch = f64::from(delta(entry.pose[1], reconstructed.pose[1])) / h;
+                for k in 0..4 {
+                    let realized =
+                        (f64::from(reconstructed.points[1][k]) - f64::from(entry.points[1][k])) / h
+                            - 3.5 * h;
+                    writeln!(out,"{label},{hz},{},{k},{:.9},{:.9},{:.9},{realized:.9},{:.9},{roll:.9},{pitch:.9},{:.9},{:.9},{:.9}",
+                        tick+1,entry.velocity[k],fit.rigid[k],fit.residual[k],fit.rigid[k]-realized,fit.roll_rate.to_degrees(),fit.pitch_rate.to_degrees(),fit.mean).unwrap();
+                }
+            }
+        }
+    }
+    out.flush().unwrap();
 }
