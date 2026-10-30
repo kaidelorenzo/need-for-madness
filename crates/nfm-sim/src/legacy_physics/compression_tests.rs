@@ -309,6 +309,52 @@ fn initial_slope_repair_removes_only_normal_overlap_and_preserves_tangent() {
     }
 }
 
+#[test]
+fn contact_turn_is_directed_from_the_current_body_not_the_deformed_free_edge() {
+    let geometry = Geometry {
+        keyx: [-50, 50, -50, 50],
+        keyz: [50, 50, -50, -50],
+        grat: 0,
+    };
+    // Rigid edge (80,60) moves to (80,-60), crossing horizontal. The
+    // floor lifts the left point, leaving (80,-30). Its turn from the rigid
+    // pose is negative, though its turn from the free edge is positive.
+    let start = [
+        [-40.0, 40.0, -40.0, 40.0],
+        [-30.0, 30.0, -30.0, 30.0],
+        [50.0, 50.0, -50.0, -50.0],
+    ];
+    let free = [start[0], [30.0, -30.0, 30.0, -30.0], start[2]];
+    let corrected = [start[0], [0.0, -30.0, 0.0, -30.0], start[2]];
+    let channels = [-30.0, -60.0, -30.0, -60.0];
+    let (_, roll) = experimental_alignment(
+        geometry,
+        channels,
+        free,
+        corrected,
+        1.0,
+        AlignmentFrame {
+            orientation: Orientation {
+                heading: 0.0,
+                roll: 36.869_896,
+                pitch: 0.0,
+            },
+            signs: [1.0; 2],
+            free_velocity: [60.0, -60.0, 60.0, -60.0],
+            start,
+            geometric: start,
+            support_normal: None,
+        },
+    );
+    let expected = -(73.0_f64.sqrt() / 10.0).acos().to_degrees();
+    assert!(
+        (f64::from(roll) - expected).abs() < 0.0001,
+        "turn={roll}, expected={expected}"
+    );
+    let (_, source_roll) = source_alignment(geometry, channels, corrected);
+    assert!((roll - source_roll).abs() < 1.0);
+}
+
 // A 3-4-5 rigid edge (80,60), with two different support heights and opposing
 // lateral constraints. All constraints already overlap at the start. Their
 // projected edge is fixed at (30,80), while free relative vertical travel is
@@ -427,7 +473,7 @@ fn reference_contact_keeps_the_native_mixed_projection_response() {
 }
 
 #[test]
-fn projection_direction_still_follows_the_actual_contact_target() {
+fn projection_direction_uses_the_saved_pose_for_wall_entry() {
     let elapsed = 0.25;
     let (geometry, _, _, mut frame) = mixed_constraint_pair(elapsed);
     let velocity = [60.0, -60.0, 60.0, -60.0];
@@ -448,11 +494,11 @@ fn projection_direction_still_follows_the_actual_contact_target() {
     }
     assert!(source_alignment(geometry, velocity, corrected).1 < 0.0);
     let (_, roll) = experimental_alignment(geometry, velocity, free, corrected, elapsed, frame);
-    // Actual edges (80,30) -> (67.5,30) turn positively toward the wall
-    // correction. The one-update reference free edge (80,-60) has crossed the
-    // horizontal; using its tangent would reverse this geometric correction.
+    // The target (67.5,30) is below the saved rigid edge (80,60), but above
+    // the deformed free edge (80,30). Direction belongs to the saved pose;
+    // neither a free-probe tangent nor a future-reference tangent is its pivot.
     assert!(
-        roll > 0.0,
-        "the existing geometric direction policy used a future reference tangent instead of the current contact target: {roll}"
+        roll < 0.0,
+        "wall correction turned the saved rigid pose away from the target: {roll}"
     );
 }

@@ -1,9 +1,9 @@
 # Contact rotation direction
 
-The [current clock audit](landing-rotation-clock.md) keeps the actual geometric
-direction described here, but evaluates its shortening gate in the same authored
-reference geometry as the angular response. Measurements below describe the
-earlier checkpoint.
+The [clock audit](landing-rotation-clock.md) evaluates the shortening gate in
+authored reference geometry. The [subsequent re-entry fix](contact-reentry.md)
+corrects the geometric direction to start from the saved rigid pose, rather
+than the deformed free probes used here. Measurements below are historical.
 
 The experimental path now chooses the direction of contact-compression rotation
 from the projected wheel-pair geometry. Free-flight rotation keeps its existing

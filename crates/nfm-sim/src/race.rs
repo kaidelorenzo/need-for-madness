@@ -830,6 +830,9 @@ mod air_control_tests;
 mod reconstruction_tests;
 
 #[cfg(test)]
+mod contact_reentry_tests;
+
+#[cfg(test)]
 mod gravity_tests;
 
 #[cfg(test)]

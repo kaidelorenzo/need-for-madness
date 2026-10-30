@@ -1,6 +1,8 @@
 # Landing rotation: source operator and clock audit
 
-Model v70 / protocol 117. The source and ordinary comparison paths are unchanged.
+Model v70 / protocol 117 checkpoint. The source and ordinary comparison paths are unchanged.
+The [v71 re-entry follow-up](contact-reentry.md) corrects which actual edge is
+the starting orientation for geometric direction; the clock corrections below remain.
 This review follows the existing temporary-probe architecture and corrects two
 Rust clock-domain mistakes in the experimental angular controller.
 
@@ -109,12 +111,14 @@ The resulting authored roll rate was **+31.30571 degrees**, versus
 The gate now uses reference squared lengths. Its output no longer changes
 because an unrelated shorter-step length happens to cross the corrected length.
 
-The geometric direction itself remains tied to the **actual** projected edge.
-A separate wall-entry fixture protects this boundary: actual edges
-`(80,30) -> (67.5,30)` require a positive geometric turn, while the reference free
-edge `(80,-60)` has already crossed horizontal. Its tangent would give the
-opposite correction. That future-reference tangent is not substituted for the
-current contact geometry.
+The geometric direction uses actual contact geometry, not the future reference
+chord. This checkpoint retained the existing **free-probe** tangent, and its
+wall-entry test protected that behavior. The [re-entry follow-up](contact-reentry.md)
+shows why the correct starting edge is the **saved rigid pose** instead. For the
+wall example, free edge `(80,30)` to projected edge `(67.5,30)` turns positively,
+but the body is still at edge `(80,60)` and must turn negatively. The old test
+asserted the wrong policy; it now checks direction from the saved pose. This does
+not invalidate the reference-unit shortening gate or equality-shortcut fix.
 
 ## Existing behavior choices kept explicit
 
@@ -150,7 +154,7 @@ actual geometric correction direction:
 ```sh
 cargo test -p nfm-sim --all-features --lib reference_contact
 cargo test -p nfm-sim --all-features --lib reference_shortening_gate
-cargo test -p nfm-sim --all-features --lib projection_direction_still
+cargo test -p nfm-sim --all-features --lib projection_direction_uses_the_saved_pose
 ```
 
 The older identity-projection control now also supplies identity initial repair;

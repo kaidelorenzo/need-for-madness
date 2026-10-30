@@ -412,7 +412,10 @@ fn contact_pair_turn(
     // geometric correction direction still uses the actual projected edge:
     // a reference chord can cross horizontal without the real probe doing so.
     let direction = if squared(reference_corrected) < squared(reference_free) {
-        projection_direction(free_edge, corrected_edge, axis)
+        // The angular increment is applied to the saved rigid pose, not the
+        // deformed free probes. Those probes can cross past the contact target
+        // during travel; their tangent would then reverse the body's correction.
+        projection_direction(start, corrected_edge, axis)
     } else {
         0.0
     };

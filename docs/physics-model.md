@@ -1,6 +1,6 @@
 # Physics foundation: state, clocks and source operators
 
-Current model: **v70 / protocol 117**. This page defines the implementation
+Current model: **v71 / protocol 118**. This page defines the implementation
 contract. [Physics testing](physics-testing.md) explains how to check it.
 
 ## State and units
@@ -116,6 +116,10 @@ Contact skins, tracker envelopes, projection depths, support normals and model
 anchors are lengths or geometry. Projection remains unscaled. Exact inversion
 of the rotated anchor centroid corrects the asymmetric model origin; it is a
 coordinate operation, not a force or a bounce-strength term.
+The [re-entry fix](contact-reentry.md) directs contact turns from the actual saved
+rigid pose, rather than the deformed free probes. It fixes a direction reversal
+already visible at native and 20/21 Hz durations, without changing angular
+magnitudes or restitution.
 The [contact reconstruction audit](contact-reconstruction.md) derives the
 centroid and per-wheel residual contracts, including why partial projection can
 leave overlap after rebuilding in both source and experimental paths. Its three
@@ -211,15 +215,17 @@ problems; a closer endpoint cannot establish the model's correctness.
 Seventeen focused operator tests cover rate/flight/retention composition, finite
 plane-entry times, the affine slope recurrence, separating rebound, sustained
 contact-load duration, and unchanged transfer strength/damage/RNG. In total,
-**62 component checks pass**, including source boundary fixtures. Four source
+**63 component checks pass**, including source boundary fixtures. Four source
 integration checks, seven rollback/replay checks and strict Clippy pass.
 The ordinary canonical replay keeps its original physical trajectory; its new
 fingerprint includes the additional false sample-validity marker. Omitting
 only that marker reproduces the preceding golden fingerprint.
 
 Whole-game qualification remains unfinished: the simulation suite reports
-**284 passes, 18 failures and 61 ignored reports** with `legacy-oracle` enabled.
-Those failures remain active;
+**287 passes, 18 failures and 62 ignored reports** with `legacy-oracle` enabled.
+The [test-contract audit](physics-test-contracts.md) separates these failures
+into AI, ordinary comparison behavior, unsupported assumptions and gameplay
+qualification. Those failures remain active;
 no motion threshold was increased or failing landing marked ignored to make the
 foundation look complete. They include AI, wall, settling/recovery, rebound and
 rigid-reach expectations. Some expectations require contract review, and actual
