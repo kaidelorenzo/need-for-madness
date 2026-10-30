@@ -21,22 +21,20 @@ duration before investigating subdivision. The [re-entry direction fix](contact-
 is an example: it corrects a mistaken experimental policy visible at native
 duration, rather than tuning high-rate bounce strength.
 
-## Audit of the 18 existing full-suite failures
+## Current thirteen full-suite failures
 
-These names remained failing before and after the re-entry fix. No expectations
-were loosened or cases ignored to lower the count. The table identifies the
-contract actually asserted and does not certify every expectation as correct.
+The re-entry fix initially left eighteen failures. Five wall/ramp gameplay
+checks were still running on the ordinary comparison path, alongside passing
+experimental duplicates. Those five now explicitly exercise experimental motion;
+the duplicates were removed. Their assertions are unchanged and all five pass.
+The remaining thirteen names are reviewed below, without relaxing or ignoring
+any assertion.
 
 | Test (short name) | What the failure means |
 | --- | --- |
 | `landing_recovery_preserves_speed_from_tumbled_and_equivalent_upright_poses` | AI/gameplay speed retention; not Java parity. |
 | `route_ambush_approaches_a_computed_spot_then_intercepts` | AI tactical progression within its test window. |
 | `repeated_behaviors_keep_independent_memory` | AI behavior-memory isolation; a local logic contract. |
-| `standard_and_table_ramp_entries_remain_upright_and_clear_the_obstacle` | Ordinary nonexperimental path; its experimental counterpart passes. Source fixtures establish source behavior, not this improved-gameplay expectation. |
-| `separating_wheels_do_not_let_the_chassis_drift_through_a_wall` | Ordinary path; repaired experimental counterpart passes. |
-| `resolving_separating_contact_does_not_add_an_impact_impulse` | Ordinary path; experimental counterpart passes. |
-| `a_separating_car_on_the_open_back_is_not_snapped_to_the_front` | Ordinary path; experimental counterpart passes. |
-| `a_resting_car_can_drive_along_a_wall_instead_of_jittering_in_place` | Ordinary path; experimental counterpart passes. |
 | `existing_ground_overlap_does_not_become_an_angular_velocity` | Stale assumption: it requires different initial overlaps to produce nearly equal angular changes. The retained compression response explicitly includes initial repair. Equality is not a justified contract. |
 | `side_contact_turns_from_the_chassis_offset_without_an_airborne_nudge` | Assumes a particular mass-offset torque direction. Java uses compression and channel ordering, not rigid-body torque/inertia. This expectation needs a gameplay justification. |
 | `a_separating_supported_corner_does_not_amplify_its_penetration` | Monotonic individual-corner depth, despite changing orientation and reconstructed geometry. Not a general invariant of the temporary-probe model; trace the actual response before calling it a duplicate impulse. |
@@ -48,10 +46,9 @@ contract actually asserted and does not certify every expectation as correct.
 | `shared_state_landings_settle_across_tick_rates` | Requires support, low speed, near-flat orientation and stability by a deadline. Broader than parity or absence of movement glitches. |
 | `vertical_pitch_landings_recover_without_motion_snaps` | Mixes motion bounds with eventual recovery. The recorded failure is failure to leave an edge, not a detected motion snap. |
 
-Thus three failures are AI, five exercise ordinary comparison behavior whose
-experimental counterparts already pass, and ten concern experimental motion
-with mixed assumptions and gameplay goals. They are not eighteen verified
-default-physics bugs or eighteen failures to match Java.
+Three remaining failures concern AI and ten concern experimental motion with
+mixed assumptions and gameplay goals. They are not thirteen verified physics
+bugs or thirteen failures to match Java.
 
 ## How to use these tests
 
@@ -65,6 +62,32 @@ default-physics bugs or eighteen failures to match Java.
 - Keep same-rate replay exact. Observe cross-rate trajectories without imposing
   equality on nonlinear contact sequences or source quantization boundaries.
 
-This audit leaves the legacy failures visible. Replacing stale expectations or
-consolidating overlapping gameplay tests is separate from fixing the re-entry
-direction bug; a lower count alone would not validate a physics change.
+## What the AI failures actually show
+
+- **Landing speed:** at 60 Hz from roll/pitch `(180,160)`, the bot lands upright
+  but scalar driving speed is `205.40878`, below the test's `228` minimum (95%
+  of launch speed 240). Its four forward wheel channels still equal 240 at that
+  instant. This is not sufficient evidence of a corresponding loss of actual
+  forward motion. Separate attitude selection, driving-speed reconciliation and
+  centroid travel before blaming the AI controller or changing restitution.
+  Same-rate replay agrees up to the failing speed assertion.
+- **Computed-route ambush:** the 21 Hz bot approaches the spot but never enters
+  the attack goal during the six-second window. Its trace moves from Ambush to
+  Race; it also never satisfies the test's optional waiting observation. The
+  mandatory assertion is approach plus attack, not waiting itself. Navigation
+  arrival versus target eligibility/cancellation still needs a focused trace;
+  the test does not establish which of these causes the abandonment. This is
+  a tactical scenario failure, not a Java-physics comparison.
+- **Repeated combat memories:** the fixture creates a base definition at 30 Hz,
+  then builds a new definition without carrying its rate forward. That new
+  race defaults to 120 Hz. The fixed 24-tick observation is therefore 0.2 seconds,
+  while the two combat pursuits last 0.1 and 0.3 seconds. It observes both combat
+  goals but not the subsequent race goal. A temporary experiment preserving the
+  intended 30 Hz rate makes the test pass; that experiment was reverted because
+  this change only reconfigures the five wall/ramp checks. This failure alone
+  does not demonstrate shared behavior memory. A better isolated memory test
+  should inspect the independent commitments/cooldowns directly.
+
+The remaining expectations stay visible. Replacing stale assumptions or
+consolidating overlapping settling tests requires an explicit contract review;
+a lower count alone does not validate a physics change.

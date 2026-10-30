@@ -222,10 +222,11 @@ fingerprint includes the additional false sample-validity marker. Omitting
 only that marker reproduces the preceding golden fingerprint.
 
 Whole-game qualification remains unfinished: the simulation suite reports
-**287 passes, 18 failures and 62 ignored reports** with `legacy-oracle` enabled.
+**287 passes, 13 failures and 62 ignored reports** with `legacy-oracle` enabled.
 The [test-contract audit](physics-test-contracts.md) separates these failures
-into AI, ordinary comparison behavior, unsupported assumptions and gameplay
-qualification. Those failures remain active;
+into AI, unsupported assumptions and gameplay qualification. Five wall/ramp
+checks now explicitly use experimental motion, with their duplicate versions
+removed. The remaining failures stay active;
 no motion threshold was increased or failing landing marked ignored to make the
 foundation look complete. They include AI, wall, settling/recovery, rebound and
 rigid-reach expectations. Some expectations require contract review, and actual

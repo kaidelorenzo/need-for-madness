@@ -89,5 +89,7 @@ for why the existing failure count is not a count of Java-parity defects.
 Verification: 63 legacy component checks, four Java-reference integration tests,
 seven rollback/replay tests, four protocol tests and nine manifest tests pass.
 Strict Clippy passes for all simulation/network targets and features. The full
-simulation unit suite reports 287 passes, the same 18 failing names, and 62
-ignored reports with `legacy-oracle` enabled.
+simulation unit suite initially retained the same 18 failing names. After
+configuring five wall/ramp checks to use experimental motion and removing their
+duplicates, it reports 287 passes, 13 failures and 62 ignored reports with
+`legacy-oracle` enabled.

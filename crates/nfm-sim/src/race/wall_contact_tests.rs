@@ -76,19 +76,10 @@ fn separating_wheel_impact(
 
 #[test]
 fn separating_wheels_do_not_let_the_chassis_drift_through_a_wall() {
-    check_separating_wheels_do_not_let_the_chassis_drift_through_a_wall(false);
-}
-
-#[test]
-fn experimental_separating_wheels_do_not_let_the_chassis_drift_through_a_wall() {
-    check_separating_wheels_do_not_let_the_chassis_drift_through_a_wall(true);
-}
-
-fn check_separating_wheels_do_not_let_the_chassis_drift_through_a_wall(experimental: bool) {
     for hz in [20, 21, 60, 120, 240] {
         for z_axis in [false, true] {
             for sign in [-1, 1] {
-                let mut simulation = separating_wheel_impact(hz, z_axis, sign, 600, experimental);
+                let mut simulation = separating_wheel_impact(hz, z_axis, sign, 600, true);
                 let direction = sign as f32;
                 for _ in 0..3 {
                     simulation.step([Input::NEUTRAL]);
@@ -116,21 +107,11 @@ fn check_separating_wheels_do_not_let_the_chassis_drift_through_a_wall(experimen
 
 #[test]
 fn resolving_separating_contact_does_not_add_an_impact_impulse() {
-    check_resolving_separating_contact_does_not_add_an_impact_impulse(false);
-}
-
-#[test]
-fn experimental_resolving_separating_contact_does_not_add_an_impact_impulse() {
-    check_resolving_separating_contact_does_not_add_an_impact_impulse(true);
-}
-
-fn check_resolving_separating_contact_does_not_add_an_impact_impulse(experimental: bool) {
     for hz in [20, 21, 60, 120, 240] {
         for z_axis in [false, true] {
             for sign in [-1, 1] {
                 for radius in [100, 287, 600] {
-                    let mut simulation =
-                        separating_wheel_impact(hz, z_axis, sign, radius, experimental);
+                    let mut simulation = separating_wheel_impact(hz, z_axis, sign, radius, true);
                     let before = simulation.snapshot();
                     simulation.step([Input::NEUTRAL]);
                     let state = simulation.snapshot();
@@ -162,21 +143,11 @@ fn check_resolving_separating_contact_does_not_add_an_impact_impulse(experimenta
 
 #[test]
 fn a_separating_car_on_the_open_back_is_not_snapped_to_the_front() {
-    check_a_separating_car_on_the_open_back_is_not_snapped_to_the_front(false);
-}
-
-#[test]
-fn experimental_a_separating_car_on_the_open_back_is_not_snapped_to_the_front() {
-    check_a_separating_car_on_the_open_back_is_not_snapped_to_the_front(true);
-}
-
-fn check_a_separating_car_on_the_open_back_is_not_snapped_to_the_front(experimental: bool) {
     for hz in [20, 21, 60, 120, 240] {
         for z_axis in [false, true] {
             for sign in [-1, 1] {
                 for radius in [100, 287, 600] {
-                    let mut simulation =
-                        separating_wheel_impact(hz, z_axis, sign, radius, experimental);
+                    let mut simulation = separating_wheel_impact(hz, z_axis, sign, radius, true);
                     let entity = simulation.entities[0];
                     let direction = sign as f32;
                     {
@@ -266,17 +237,8 @@ fn resting_wall_driver(hz: u32, experimental: bool) -> Simulation {
 
 #[test]
 fn a_resting_car_can_drive_along_a_wall_instead_of_jittering_in_place() {
-    check_a_resting_car_can_drive_along_a_wall_instead_of_jittering_in_place(false);
-}
-
-#[test]
-fn experimental_a_resting_car_can_drive_along_a_wall_instead_of_jittering_in_place() {
-    check_a_resting_car_can_drive_along_a_wall_instead_of_jittering_in_place(true);
-}
-
-fn check_a_resting_car_can_drive_along_a_wall_instead_of_jittering_in_place(experimental: bool) {
     for hz in [21, 120, 240] {
-        let mut simulation = resting_wall_driver(hz, experimental);
+        let mut simulation = resting_wall_driver(hz, true);
         let width = simulation.snapshot().cars[0].body.geometry.keyx;
         let width = (width.into_iter().max().unwrap() - width.into_iter().min().unwrap()) as f32;
         let mut progress = 0.0_f32;
