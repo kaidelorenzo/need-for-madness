@@ -308,3 +308,151 @@ fn initial_slope_repair_removes_only_normal_overlap_and_preserves_tangent() {
         }
     }
 }
+
+// A 3-4-5 rigid edge (80,60), with two different support heights and opposing
+// lateral constraints. All constraints already overlap at the start. Their
+// projected edge is fixed at (30,80), while free relative vertical travel is
+// -60*h. At h=1/2 the free and corrected edges have equal length, although their
+// authored reference endpoints do not. This isolates clocks, not bounce height.
+fn mixed_constraint_pair(elapsed: f32) -> (Geometry, [[f32; 4]; 3], [[f32; 4]; 3], AlignmentFrame) {
+    let geometry = Geometry {
+        keyx: [-50, 50, -50, 50],
+        keyz: [50, 50, -50, -50],
+        grat: 0,
+    };
+    let start = [
+        [-40.0, 40.0, -40.0, 40.0],
+        [70.0, 130.0, 70.0, 130.0],
+        [50.0, 50.0, -50.0, -50.0],
+    ];
+    let velocity = [30.0, -30.0, 30.0, -30.0];
+    let project = |mut points: [[f32; 4]; 3]| {
+        for x in &mut points[0] {
+            *x = x.clamp(-15.0, 15.0);
+        }
+        for (k, y) in points[1].iter_mut().enumerate() {
+            *y = y.min(if k % 2 == 0 { 20.0 } else { 100.0 });
+        }
+        points
+    };
+    let mut free = start;
+    for k in 0..4 {
+        free[1][k] += velocity[k] * elapsed;
+    }
+    let corrected = project(free);
+    let frame = AlignmentFrame {
+        orientation: Orientation {
+            heading: 0.0,
+            roll: 36.869_896,
+            pitch: 0.0,
+        },
+        signs: [1.0; 2],
+        free_velocity: velocity,
+        start,
+        geometric: project(start),
+        support_normal: None,
+    };
+    (geometry, free, corrected, frame)
+}
+
+fn mixed_constraint_turn(elapsed: f32) -> (f32, f32) {
+    let (geometry, free, corrected, frame) = mixed_constraint_pair(elapsed);
+    experimental_alignment(
+        geometry,
+        [-15.0, -30.0, -15.0, -30.0],
+        free,
+        corrected,
+        elapsed,
+        frame,
+    )
+}
+
+#[test]
+fn reference_contact_is_not_elided_by_equal_substep_lengths() {
+    let (_, free, corrected, _) = mixed_constraint_pair(0.5);
+    let squared = |p: [[f32; 4]; 3]| {
+        p.map(|a| f64::from(a[1]) - f64::from(a[0]))
+            .into_iter()
+            .map(|v| v * v)
+            .sum::<f64>()
+    };
+    assert_eq!(
+        squared(free).to_bits(),
+        squared(corrected).to_bits(),
+        "fixture must exercise the equality shortcut"
+    );
+    let trace = crate::legacy_physics::contact_trace::capture_alignment(|| {
+        mixed_constraint_turn(0.5);
+    });
+    let pair = trace
+        .iter()
+        .find(|s| s.axis == 1 && s.pair == [0, 1])
+        .unwrap();
+    // Reference free edge (80,0), corrected edge (30,80), rest span 100.
+    // Independent length/acos calculation, rather than the production helper.
+    let expected =
+        0.5 * ((80.0_f64 / 100.0).acos() - (7300.0_f64.sqrt() / 100.0).acos()).to_degrees();
+    assert!(expected > 0.0);
+    assert!(
+        (pair.contact.abs() - expected).abs() < 1e-9,
+        "equal substep lengths erased a nonzero reference response: {} vs {expected}",
+        pair.contact
+    );
+}
+
+#[test]
+fn reference_shortening_gate_is_independent_of_substep_length() {
+    let reference = mixed_constraint_turn(1.0).1;
+    assert!(reference < 0.0);
+    for elapsed in [0.25, 0.5, 0.75, 1.0] {
+        let (pitch, roll) = mixed_constraint_turn(elapsed);
+        assert_eq!(pitch, 0.0);
+        let rate = roll / elapsed;
+        let roundoff = 8.0 * f32::EPSILON * reference.abs();
+        assert!(
+            (rate - reference).abs() <= roundoff,
+            "fixed reference geometry and channel ordering changed angular rate with duration: h={elapsed}, rate={rate}, reference={reference}"
+        );
+    }
+}
+
+#[test]
+fn reference_contact_keeps_the_native_mixed_projection_response() {
+    let (geometry, _, corrected, _) = mixed_constraint_pair(1.0);
+    let source = source_alignment(geometry, [-15.0, -30.0, -15.0, -30.0], corrected);
+    let modern = mixed_constraint_turn(1.0);
+    assert_eq!(source.0, modern.0);
+    // Source integer narrowing accounts for at most one authored degree.
+    assert!((source.1 - modern.1).abs() < 1.001);
+}
+
+#[test]
+fn projection_direction_still_follows_the_actual_contact_target() {
+    let elapsed = 0.25;
+    let (geometry, _, _, mut frame) = mixed_constraint_pair(elapsed);
+    let velocity = [60.0, -60.0, 60.0, -60.0];
+    frame.free_velocity = velocity;
+    frame.geometric = frame.start;
+    let mut free = frame.start;
+    for x in &mut free[0] {
+        *x += 170.0 * elapsed;
+    }
+    for (y, v) in free[1].iter_mut().zip(velocity) {
+        *y += v * elapsed;
+    }
+    let mut corrected = free;
+    // A wall at x=70 is entered during this tick: the initial right probe was
+    // at x=40 and the free right probe is at x=82.5. There is no initial repair.
+    for x in &mut corrected[0] {
+        *x = x.min(70.0);
+    }
+    assert!(source_alignment(geometry, velocity, corrected).1 < 0.0);
+    let (_, roll) = experimental_alignment(geometry, velocity, free, corrected, elapsed, frame);
+    // Actual edges (80,30) -> (67.5,30) turn positively toward the wall
+    // correction. The one-update reference free edge (80,-60) has crossed the
+    // horizontal; using its tangent would reverse this geometric correction.
+    assert!(
+        roll > 0.0,
+        "the existing geometric direction policy used a future reference tangent instead of the current contact target: {roll}"
+    );
+}

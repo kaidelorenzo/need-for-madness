@@ -1,6 +1,6 @@
 # Physics foundation: state, clocks and source operators
 
-Current model: **v69 / protocol 116**. This page defines the implementation
+Current model: **v70 / protocol 117**. This page defines the implementation
 contract. [Physics testing](physics-testing.md) explains how to check it.
 
 ## State and units
@@ -166,15 +166,23 @@ before applying the nonlinear curve; it is not an angle multiplied by a fitted
 square-root compensation. Existing overlap contributes to that controller's
 reference geometry, rather than receiving a whole angular update every tick.
 
-The source endpoint rule, pair selection, post-response velocity guard and
-projection-direction rule remain explicit. The continuous size-relative weak
+Java's endpoint rule, pair selection and post-response velocity guard remain
+explicit. The experimental geometric-direction override is an existing bug-fix
+policy, distinct from source behavior. The continuous size-relative weak
 fallback tends to zero with relative motion and is bounded by the source
 one-degree/authored-update rate. Evaluating the maximum compression anywhere
 inside the reference chord is a separate behavior change, now confined to the
 preserved experiment rather than implied by time conversion.
 
+The [landing-rotation clock audit](landing-rotation-clock.md) distinguishes the
+reference response from the actual geometric correction. Magnitude and the
+shortening gate use reference endpoints; the geometric tangent direction uses
+the actual projected edge. An equal actual-step length is not a valid shortcut
+for equality of reference responses.
+
 A continuing patch projected completely onto a shared support plane can fit its
-normal geometrically. This is distinct from the partial/impact angular controller;
+normal geometrically. This extends Java's narrower near-flat snap and is a
+geometric behavior policy rather than a time conversion. This is distinct from the partial/impact angular controller;
 its eligibility and source flat-angle snap still need gameplay qualification.
 No permanent probe offsets, inferred angular velocity state, fitted bounce gain
 or per-car angular ceiling is introduced.
@@ -195,17 +203,17 @@ The contract and unit properties justify the extension. Simulation traces can
 then identify implementation mistakes, missing interactions and gameplay
 problems; a closer endpoint cannot establish the model's correctness.
 
-Thirteen focused operator tests cover rate/flight/retention composition, finite
+Seventeen focused operator tests cover rate/flight/retention composition, finite
 plane-entry times, the affine slope recurrence, separating rebound, sustained
 contact-load duration, and unchanged transfer strength/damage/RNG. In total,
-**56 component checks pass**, including source boundary fixtures. Four source
+**60 component checks pass**, including source boundary fixtures. Four source
 integration checks, seven rollback/replay checks and strict Clippy pass.
 The ordinary canonical replay keeps its original physical trajectory; its new
 fingerprint includes the additional false sample-validity marker. Omitting
 only that marker reproduces the preceding golden fingerprint.
 
 Whole-game qualification remains unfinished: the simulation suite reports
-**277 passes, 18 failures and 61 ignored reports**. Those failures remain active;
+**281 passes, 18 failures and 61 ignored reports**. Those failures remain active;
 no motion threshold was increased or failing landing marked ignored to make the
 foundation look complete. They include AI, wall, settling/recovery, rebound and
 rigid-reach expectations. Some expectations require contract review, and actual

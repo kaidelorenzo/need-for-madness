@@ -1,5 +1,10 @@
 # Contact rotation direction
 
+The [current clock audit](landing-rotation-clock.md) keeps the actual geometric
+direction described here, but evaluates its shortening gate in the same authored
+reference geometry as the angular response. Measurements below describe the
+earlier checkpoint.
+
 The experimental path now chooses the direction of contact-compression rotation
 from the projected wheel-pair geometry. Free-flight rotation keeps its existing
 velocity-based sign. The source/ordinary path is unchanged.

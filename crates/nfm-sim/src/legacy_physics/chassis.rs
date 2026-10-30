@@ -269,7 +269,9 @@ pub(super) fn free_alignment(
 /// Fit an eligible full support patch; otherwise retain the authored free
 /// angular rate and the contact response in authored displacement units.
 /// The impact branch retains its velocity guard, weak response, pair selection
-/// and existing projection-direction rule. See docs/contact-response-rate.md.
+/// and existing geometric-direction policy. Magnitude and its shortening gate
+/// share reference geometry; direction stays geometric. See
+/// docs/landing-rotation-clock.md.
 #[allow(
     clippy::float_cmp,
     reason = "Source velocity guard and exact identity when projection changes no edge"
@@ -286,16 +288,6 @@ pub(super) fn experimental_alignment(
         let (pitch, roll) = supported_alignment(frame.orientation, normal);
         return (pitch * frame.signs[0], roll * frame.signs[1]);
     }
-    let ratio_squared = |points: [[f32; 4]; 3], i: usize, j: usize, rest: f64| {
-        points
-            .into_iter()
-            .map(|axis| {
-                let difference = f64::from(axis[i]) - f64::from(axis[j]);
-                difference * difference
-            })
-            .sum::<f64>()
-            / (rest * rest)
-    };
     let (sh, ch) = (
         f64::from(sin(frame.orientation.heading)),
         f64::from(cos(frame.orientation.heading)),
@@ -310,10 +302,7 @@ pub(super) fn experimental_alignment(
             return 0.0;
         }
         let rest = f64::from(key[i].abs() + key[j].abs());
-        let free_ratio = ratio_squared(free, i, j, rest);
-        let corrected_ratio = ratio_squared(corrected, i, j, rest);
         let h = f64::from(elapsed);
-        let projection_shortening = free_ratio - corrected_ratio;
         let free_rate = free_pair_radians(
             geometry,
             frame.free_velocity,
@@ -324,14 +313,10 @@ pub(super) fn experimental_alignment(
         // Keep pre-existing geometric repair separate from movement-generated
         // correction. Normalize displacement before the nonlinear compression
         // map, rather than multiplying its angle by an asymptotic sqrt(h).
-        // At h=1 this recovers the unrounded source response. Probe projection
+        // At h=1 this composes the unrounded source magnitude. Probe projection
         // stays geometric, but the compression-driven turn is an authored rate,
         // including the response to existing overlap. It is not an exact pose fit.
-        let contact = if corrected_ratio == free_ratio {
-            ContactResponse::default()
-        } else {
-            contact_pair_turn([i, j], rest, free, corrected, h, frame)
-        };
+        let contact = contact_pair_turn([i, j], rest, free, corrected, h, frame, axes[axis]);
         let contact_change = h * contact.rate;
         let rotation = h * free_rate + contact_change;
         let magnitude = ((rotation / 0.017_453_292_519_943_295) as f32)
@@ -341,11 +326,8 @@ pub(super) fn experimental_alignment(
         } else {
             1.0
         };
-        if projection_shortening > 0.0 {
-            let direction = projection_direction(free, corrected, i, j, axes[axis]);
-            if direction != 0.0 {
-                sign = direction.signum() as f32 * frame.signs[axis];
-            }
+        if contact.direction != 0.0 {
+            sign = contact.direction.signum() as f32 * frame.signs[axis];
         }
         #[cfg(test)]
         super::contact_trace::record_alignment(super::contact_trace::AlignmentSample {
@@ -381,11 +363,18 @@ pub(super) fn experimental_alignment(
 struct ContactResponse {
     /// Radians per authored update, integrated over elapsed time.
     rate: f64,
+    /// Existing geometric direction, enabled by reference-unit shortening.
+    /// Zero retains the source velocity-order sign.
+    direction: f64,
     /// Diagnostic decomposition; this too is an authored angular rate.
     #[cfg(test)]
     geometric_rate: f64,
 }
 
+#[allow(
+    clippy::float_cmp,
+    reason = "Exact identity of edge corrections is an unmodified-response shortcut"
+)]
 fn contact_pair_turn(
     pair: [usize; 2],
     rest: f64,
@@ -393,6 +382,7 @@ fn contact_pair_turn(
     corrected: [[f32; 4]; 3],
     h: f64,
     frame: AlignmentFrame,
+    axis: [f64; 3],
 ) -> ContactResponse {
     let [i, j] = pair;
     let edge = |points: [[f32; 4]; 3]| points.map(|a| f64::from(a[j]) - f64::from(a[i]));
@@ -400,6 +390,12 @@ fn contact_pair_turn(
     let geometric = edge(frame.geometric);
     let free_edge = edge(free);
     let corrected_edge = edge(corrected);
+    // Exact edge identity is a valid no-contact shortcut. Equal lengths at the
+    // actual duration are not: normalization can separate their reference
+    // lengths, even when projection merely reorients the shorter-step edge.
+    if free_edge == corrected_edge && start == geometric {
+        return ContactResponse::default();
+    }
     let relative_rate = f64::from(frame.free_velocity[j]) - f64::from(frame.free_velocity[i]);
     let reference_free = [start[0], start[1] + relative_rate, start[2]];
     let reference_corrected = std::array::from_fn::<_, 3, _>(|a| {
@@ -407,11 +403,19 @@ fn contact_pair_turn(
         let motion_change = corrected_edge[a] - free_edge[a] - geometric_change;
         reference_free[a] + geometric_change + motion_change / h
     });
-    let response = |edge: [f64; 3]| {
-        compression_radians(1.0 - edge.into_iter().map(|v| v * v).sum::<f64>() / (rest * rest))
+    let squared = |edge: [f64; 3]| edge.into_iter().map(|v| v * v).sum::<f64>();
+    let response = |edge: [f64; 3]| compression_radians(1.0 - squared(edge) / (rest * rest));
+    // The shortening gate classifies this authored angular response. Its
+    // geometric correction direction still uses the actual projected edge:
+    // a reference chord can cross horizontal without the real probe doing so.
+    let direction = if squared(reference_corrected) < squared(reference_free) {
+        projection_direction(free_edge, corrected_edge, axis)
+    } else {
+        0.0
     };
     ContactResponse {
         rate: response(reference_corrected) - response(reference_free),
+        direction,
         #[cfg(test)]
         geometric_rate: response(geometric) - response(start),
     }
@@ -522,17 +526,8 @@ fn compression_radians(shortening: f64) -> f64 {
 /// Choose the direction that reduces distance to the projected edge. Reflected
 /// wheel velocities can disagree with this positional correction and must not
 /// turn a separating contact into an increasing reconstruction penetration.
-fn projection_direction(
-    free: [[f32; 4]; 3],
-    corrected: [[f32; 4]; 3],
-    i: usize,
-    j: usize,
-    axis: [f64; 3],
-) -> f64 {
-    let edge = free.map(|a| f64::from(a[j]) - f64::from(a[i]));
-    let change = std::array::from_fn::<_, 3, _>(|a| {
-        f64::from(corrected[a][j]) - f64::from(corrected[a][i]) - edge[a]
-    });
+fn projection_direction(edge: [f64; 3], corrected: [f64; 3], axis: [f64; 3]) -> f64 {
+    let change = std::array::from_fn::<_, 3, _>(|a| corrected[a] - edge[a]);
     let tangent = [
         axis[1] * edge[2] - axis[2] * edge[1],
         axis[2] * edge[0] - axis[0] * edge[2],
@@ -838,7 +833,17 @@ mod tests {
                 (0.0, 0.0)
             );
             assert_eq!(
-                experimental_alignment(geometry, [10.0, -10.0, 10.0, -10.0], free, free, dt, frame),
+                experimental_alignment(
+                    geometry,
+                    [10.0, -10.0, 10.0, -10.0],
+                    free,
+                    free,
+                    dt,
+                    AlignmentFrame {
+                        geometric: free,
+                        ..frame
+                    },
+                ),
                 (0.0, -dt)
             );
         }
