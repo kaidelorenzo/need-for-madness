@@ -178,7 +178,7 @@ fn authored_unit_contact_composition_retains_the_virtual_source_response() {
 }
 
 #[test]
-fn affine_contact_motion_has_an_authored_rate_and_existing_overlap_is_geometric() {
+fn affine_contact_and_static_overlap_both_use_authored_angular_rates() {
     for half_span in [100, 200] {
         let geometry = Geometry {
             keyx: [-half_span, half_span, -half_span, half_span],
@@ -245,7 +245,7 @@ fn affine_contact_motion_has_an_authored_rate_and_existing_overlap_is_geometric(
                                 support_normal: None,
                             },
                         );
-                        let expected = -(geometric_turn + f64::from(elapsed) * contact_rate);
+                        let expected = -f64::from(elapsed) * (geometric_turn + contact_rate);
                         assert!(
                             (f64::from(actual) - expected).abs() < 0.005,
                             "span={span} roll={roll} overlap={overlap} descent={descent} h={elapsed}: {actual} versus {expected}"

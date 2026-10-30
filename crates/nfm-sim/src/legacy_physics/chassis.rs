@@ -324,13 +324,15 @@ pub(super) fn experimental_alignment(
         // Keep pre-existing geometric repair separate from movement-generated
         // correction. Normalize displacement before the nonlinear compression
         // map, rather than multiplying its angle by an asymptotic sqrt(h).
-        // At h=1 this recovers the unrounded source response; a fixed geometric
-        // correction remains geometric as h tends to zero.
-        let contact_change = if corrected_ratio == free_ratio {
-            0.0
+        // At h=1 this recovers the unrounded source response. Probe projection
+        // stays geometric, but the compression-driven turn is an authored rate,
+        // including the response to existing overlap. It is not an exact pose fit.
+        let contact = if corrected_ratio == free_ratio {
+            ContactResponse::default()
         } else {
             contact_pair_turn([i, j], rest, free, corrected, h, frame)
         };
+        let contact_change = h * contact.rate;
         let rotation = h * free_rate + contact_change;
         let magnitude = ((rotation / 0.017_453_292_519_943_295) as f32)
             .max(weak_pair_rate(vertical_velocity, i, j, rest) * elapsed);
@@ -351,6 +353,10 @@ pub(super) fn experimental_alignment(
             pair: [i, j],
             free: (h * free_rate).to_degrees() * f64::from(sign * frame.signs[axis]),
             contact: contact_change.to_degrees() * f64::from(sign * frame.signs[axis]),
+            geometric: (h * contact.geometric_rate).to_degrees()
+                * f64::from(sign * frame.signs[axis]),
+            motion: (h * (contact.rate - contact.geometric_rate)).to_degrees()
+                * f64::from(sign * frame.signs[axis]),
             applied: f64::from(magnitude * sign * frame.signs[axis]),
             support_fit: false,
         });
@@ -370,7 +376,16 @@ pub(super) fn experimental_alignment(
 }
 
 /// Extend one contact contribution in displacement units before applying Phi.
-/// Existing geometry is an event; the remaining affine motion defines a rate.
+/// Position projection is geometric; its arcade angular response is a rate.
+#[derive(Default)]
+struct ContactResponse {
+    /// Radians per authored update, integrated over elapsed time.
+    rate: f64,
+    /// Diagnostic decomposition; this too is an authored angular rate.
+    #[cfg(test)]
+    geometric_rate: f64,
+}
+
 fn contact_pair_turn(
     pair: [usize; 2],
     rest: f64,
@@ -378,7 +393,7 @@ fn contact_pair_turn(
     corrected: [[f32; 4]; 3],
     h: f64,
     frame: AlignmentFrame,
-) -> f64 {
+) -> ContactResponse {
     let [i, j] = pair;
     let edge = |points: [[f32; 4]; 3]| points.map(|a| f64::from(a[j]) - f64::from(a[i]));
     let start = edge(frame.start);
@@ -395,9 +410,11 @@ fn contact_pair_turn(
     let response = |edge: [f64; 3]| {
         compression_radians(1.0 - edge.into_iter().map(|v| v * v).sum::<f64>() / (rest * rest))
     };
-    let geometric_turn = response(geometric) - response(start);
-    let contact_rate = response(reference_corrected) - response(reference_free) - geometric_turn;
-    geometric_turn + h * contact_rate
+    ContactResponse {
+        rate: response(reference_corrected) - response(reference_free),
+        #[cfg(test)]
+        geometric_rate: response(geometric) - response(start),
+    }
 }
 
 /// Remove existing penetration from an initial probe using an encountered
@@ -486,6 +503,8 @@ fn supported_alignment(orientation: Orientation, normal: [f32; 3]) -> (f32, f32)
             pair,
             free: 0.0,
             contact: f64::from(angle),
+            geometric: f64::from(angle),
+            motion: 0.0,
             applied: f64::from(angle),
             support_fit: true,
         });
@@ -764,7 +783,7 @@ mod tests {
     }
 
     #[test]
-    fn experimental_clock_keeps_projection_geometric_and_equal_velocity_guarded() {
+    fn static_projection_keeps_its_authored_angular_rate_and_equal_velocity_guard() {
         let geometry = crate::car::CarDefinition::tornado().geometry();
         let free = wheel_points(
             geometry,
@@ -778,7 +797,8 @@ mod tests {
         );
         let mut projected = free;
         // Shorten both transverse pairs by the same geometric amount, without
-        // a free-motion contribution. Rate conversion must not weaken this event.
+        // a free-motion contribution. Projection itself is unchanged, while its
+        // compression-driven angular response advances over authored time.
         projected[0][1] -= 20.0;
         projected[0][3] -= 20.0;
         let frame = AlignmentFrame {
@@ -812,7 +832,7 @@ mod tests {
                 dt,
                 frame,
             );
-            assert!((actual.1 - reference.1).abs() < 0.001);
+            assert!((actual.1 - reference.1 * dt).abs() < 0.001);
             assert_eq!(
                 experimental_alignment(geometry, [10.0; 4], free, projected, dt, frame),
                 (0.0, 0.0)

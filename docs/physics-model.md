@@ -1,5 +1,11 @@
 # Current physics model and qualification boundaries
 
+On `experiment/overlap-angular-rate`, model v65 / protocol 112 instead treats
+the entire compression-driven response as an authored angular rate. That
+unqualified candidate is preserved for further investigation; the stable v64
+contract and measurements below are not its verification results. See the
+[shared post-impact study](post-impact-reconstruction.md) for both interpretations.
+
 This is the current contract. The [earlier scaling audit](physics-audit.md),
 [authored-gravity interpolation](authored-gravity-flow.md) and
 [velocity-frame correction](gravity-contact-velocity.md) record historical

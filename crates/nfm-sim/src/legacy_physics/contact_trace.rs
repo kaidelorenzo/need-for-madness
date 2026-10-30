@@ -104,6 +104,10 @@ pub(crate) struct AlignmentSample {
     pub pair: [usize; 2],
     pub free: f64,
     pub contact: f64,
+    /// Integrated overlap/motion parts of `contact`, in degrees. An explicit
+    /// full-patch pose fit is tagged separately by `support_fit`.
+    pub geometric: f64,
+    pub motion: f64,
     pub applied: f64,
     pub support_fit: bool,
 }
