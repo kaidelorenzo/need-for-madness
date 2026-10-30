@@ -1,5 +1,10 @@
 # Corner motion and the rigid reconstruction handoff
 
+Historical investigation: the statements below describe the v64/v66 checkpoints.
+The [current v67 experimental implementation](experimental-landing-handoff.md)
+now includes the peak/rate candidate and saved probe travel behind the existing
+experimental flag.
+
 The [shared post-impact trace](post-impact-reconstruction.md) explains where
 contact grouping first differs. This follow-up separates two causes of the
 motion discarded while rebuilding a rigid car. Stable v64 physics is unchanged.

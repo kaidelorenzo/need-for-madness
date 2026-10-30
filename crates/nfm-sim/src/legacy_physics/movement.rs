@@ -411,18 +411,6 @@ impl Mad {
         };
         #[cfg(test)]
         super::contact_trace::record("entry", self, body, grat, None);
-        let mut wall_step = step.experimental().then(|| {
-            super::walls::WallStep::new(chassis::wheel_points(
-                body.geometry,
-                grat,
-                Orientation {
-                    heading: body.xz,
-                    roll: self.pxy,
-                    pitch: self.pzy,
-                },
-                [body.x, body.y, body.z],
-            ))
-        });
         // Source n4/n5/n6 are commanded air-translation velocities. They add
         // travel once over dt, separately from passive wheel momentum.
         let (mut n4, mut n5, mut n6) = (0.0, 0.0, 0.0);
@@ -613,6 +601,28 @@ impl Mad {
         rot(&mut x, &mut y, body.x, body.y, self.pxy);
         rot(&mut y, &mut z, body.y, body.z, self.pzy);
         rot(&mut x, &mut z, body.x, body.z, body.xz);
+        let pose = Orientation {
+            heading: body.xz,
+            roll: self.pxy,
+            pitch: self.pzy,
+        };
+        let mut travel = step
+            .take_probe_travel()
+            .filter(|p| step.experimental() && p.support_offset == grat);
+        // The historical intervention explicitly supplies the entire offset;
+        // keep it independent of this saved-state implementation.
+        #[cfg(test)]
+        let diagnostic = super::contact_trace::has_probe_override();
+        #[cfg(not(test))]
+        let diagnostic = false;
+        if diagnostic {
+            travel = None;
+        }
+        if let Some(previous) = travel {
+            let mut points = [x, y, z];
+            previous.apply(&mut points, pose);
+            [x, y, z] = points;
+        }
         #[cfg(test)]
         {
             let mut points = [x, y, z];
@@ -620,6 +630,9 @@ impl Mad {
             [x, y, z] = points;
         }
         let free_start_points = [x, y, z];
+        let mut wall_step = step
+            .experimental()
+            .then(|| super::walls::WallStep::new(free_start_points));
         let free_start_y = y;
         #[cfg(test)]
         if step.experimental() {
@@ -900,6 +913,7 @@ impl Mad {
             // https://github.com/catb0t/need-for-madness-source/blob/f0874f99c6630085da1d57a51874f68a712a8908/Mad.java#L873
             self.skid = 2;
         }
+        let incoming_contact_velocity = self.scy;
         #[cfg(test)]
         super::contact_trace::record("collision", self, body, grat, Some([x, y, z]));
         let mut ground_count = 0;
@@ -1344,6 +1358,18 @@ impl Mad {
             super::contact_trace::record("pose", self, body, grat, Some([x, y, z]));
             #[cfg(test)]
             super::contact_trace::record("aligned", self, body, grat, Some([x, y, z]));
+        }
+        if step.experimental() && !diagnostic {
+            step.set_probe_travel(super::probe_travel::ProbeTravel::finish(
+                travel,
+                incoming_contact_velocity,
+                self.scy,
+                [x, y, z],
+                body.geometry,
+                grat,
+                final_orientation,
+                full_support,
+            ));
         }
         let position = if step.experimental() {
             chassis::reconstruct_origin(body.geometry, grat, final_orientation, [x, y, z])

@@ -1,5 +1,10 @@
 # Post-impact reconstruction and contact grouping
 
+Historical investigation: the statements below describe the v64/v66 checkpoints.
+The [current v67 experimental implementation](experimental-landing-handoff.md)
+now includes the peak/rate candidate and saved probe travel behind the existing
+experimental flag.
+
 The stable `feat/bevy-rollback-race` branch retains model v64 / protocol 111.
 The alternative `experiment/overlap-angular-rate` branch preserves the rate-only
 checkpoint below as v65 and now continues with the [peak-response investigation](corner-motion-transfer.md)

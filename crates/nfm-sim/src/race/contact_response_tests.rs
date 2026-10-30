@@ -192,7 +192,10 @@ fn side_impact_rebound_matches_contacted_points_motion_in_the_next_free_step() {
     airborne.cars[0].physics.mtouch = false;
     sim.restore(&airborne);
     let flight = contact_trace::capture(|| sim.step([Input::NEUTRAL]));
-    let entry = flight.iter().find(|p| p.stage == "entry").unwrap();
+    // The saved experimental carry is part of the collision geometry. Measure
+    // actual virtual travel from probe_start, rather than from rigid anchors
+    // which deliberately omit that deformation.
+    let entry = flight.iter().find(|p| p.stage == "probe_start").unwrap();
     let free = flight.iter().find(|p| p.stage == "free").unwrap();
     let actual = contacted
         .iter()
@@ -201,8 +204,8 @@ fn side_impact_rebound_matches_contacted_points_motion_in_the_next_free_step() {
         / 2.0;
     let h = Step::at(hz).scale;
     let expected = requested * h + 7.0 * h * h / 2.0;
-    // The weak one-degree authored angular rate in this case contributes less
-    // than 0.01 cm of curvature/table interpolation over the observation step.
+    // Probe travel uses the incoming physical velocity and elapsed gravity;
+    // retained deformation must not be counted as another velocity impulse.
     assert!(
         (actual - expected).abs() < 0.02,
         "{hz} Hz side impact: contacted points moved {actual} cm, expected {expected} from reflected rate {requested}; geometric pose correction must not consume rebound velocity"

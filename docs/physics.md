@@ -117,7 +117,7 @@ Let `dt = (1100 / 53) / tick_hz`. These are the current classifications:
 | Steering buildup/centering and trick rotation rates | Multiply by `dt` | Same |
 | Stunt, power reserve, capsize, destruction and skid clocks | Accumulate elapsed authored time | Same |
 | Repeated 1% speed decay | `0.99^dt`, retaining source arithmetic at `dt=1` | Same |
-| Compression-to-angle response | Original candidate | Authored angular response integrated as a rate; separate geometric contact correction and fractional angles |
+| Compression-to-angle response | Original candidate | Peak reference-chord angular response integrated as a rate; fractional angles and saved partial-contact probe travel |
 | Wheel-to-body reconstruction | Original anchor subtraction | Subtract the complete rotated anchor centroid |
 | Horizontal clearance after alignment | Average of projected points can rebuild below the surface | Same; experimental post-alignment height correction removed |
 | Nearly-rigid one-degree fallback | One degree per update | Minimum angular slew: one degree multiplied by `dt` |

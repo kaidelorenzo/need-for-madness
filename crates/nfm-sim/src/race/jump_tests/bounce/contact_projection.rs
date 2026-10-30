@@ -400,6 +400,10 @@ fn report_high_fall_rebound() {
         std::fs::File::create(root.join("nfm-high-fall-budget.csv")).unwrap(),
     );
     writeln!(budget,"mode,last_tick,initial_mean_vy,free_change,traction_change,contact_change,post_change,final_mean_vy").unwrap();
+    let mut handoff = std::io::BufWriter::new(
+        std::fs::File::create(root.join("nfm-high-fall-handoff.csv")).unwrap(),
+    );
+    writeln!(handoff,"pose,descent,forward,mode,hz,tick,seconds,pending_before,pending_after,offset_cm,release,discarded_cm,probe_reset_cm,roll_step,pitch_step").unwrap();
     for pose in [0, 1, 2, 4, 7] {
         for descent in [80.0, 220.0, 600.0] {
             for forward in [0.0, 282.0] {
@@ -422,6 +426,7 @@ fn report_high_fall_rebound() {
                     };
                     let mut metrics = matrix_metrics::Metrics::default();
                     let mut selected_trace = Vec::new();
+                    let mut previous_projected: Option<[[f32; 4]; 3]> = None;
                     for tick in 1..=hz * 3 {
                         let before = sim.snapshot().cars.remove(0);
                         sim.world
@@ -440,6 +445,40 @@ fn report_high_fall_rebound() {
                             selected_trace.extend(phases.iter().cloned());
                         }
                         let after = sim.snapshot().cars.remove(0);
+                        if mode == "experimental" && pose == 7 && forward == 282.0 {
+                            let phase = |name| phases.iter().find(|p| p.stage == name).unwrap();
+                            let projected = phase("projected").points;
+                            let rigid = phase("reconstructed").points;
+                            let norm = |p: [[f32; 4]; 3]| {
+                                (0..4)
+                                    .map(|k| {
+                                        p.iter()
+                                            .map(|a| f64::from(a[k]).powi(2))
+                                            .sum::<f64>()
+                                            .sqrt()
+                                    })
+                                    .fold(0.0, f64::max)
+                            };
+                            let residual = std::array::from_fn(|a| {
+                                let mean = projected[a].into_iter().sum::<f32>() / 4.0
+                                    - rigid[a].into_iter().sum::<f32>() / 4.0;
+                                std::array::from_fn(|k| projected[a][k] - rigid[a][k] - mean)
+                            });
+                            let reset = previous_projected.map_or(0.0, |previous| {
+                                norm(std::array::from_fn(|a| {
+                                    std::array::from_fn(|k| {
+                                        phase("probe_start").points[a][k] - previous[a][k]
+                                    })
+                                }))
+                            });
+                            let old = before.integration.probe_travel;
+                            let new = after.integration.probe_travel;
+                            writeln!(handoff,"{pose},{descent},{forward},{mode},{rate:.9},{tick},{:.9},{},{},{:.9},{},{:.9},{reset:.9},{:.9},{:.9}",
+                                f64::from(tick)/rate,old.map_or(0,|p|p.pending),new.map_or(0,|p|p.pending),new.map_or(0.0,|p|norm(p.local)),
+                                u8::from(old.is_some() && new.is_none()),norm(residual),
+                                delta(before.physics.pxy,after.physics.pxy),delta(before.physics.pzy,after.physics.pzy)).unwrap();
+                            previous_projected = Some(projected);
+                        }
                         metrics.observe(
                             &matrix_metrics::Sample::new(
                                 &before,

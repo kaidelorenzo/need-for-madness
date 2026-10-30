@@ -94,7 +94,7 @@ fn source_weak_branch_survives_arbitrarily_small_unequal_motion() {
 }
 
 #[test]
-fn free_rate_is_the_authored_virtual_motion_response_before_narrowing() {
+fn free_rate_keeps_the_compression_reached_before_endpoint_reexpansion() {
     for half_span in [50, 100, 200] {
         let geometry = Geometry {
             keyx: [-half_span, half_span, -half_span, half_span],
@@ -115,9 +115,20 @@ fn free_rate_is_the_authored_virtual_motion_response_before_narrowing() {
                 }
                 let source = source_alignment(geometry, velocity, virtual_points);
                 let reference = free_alignment(geometry, velocity, pose, 1.0);
-                // Fractional response and continuous weak fallback deliberately
-                // differ from Java's integer narrowing/minimum by at most 1°.
-                assert!((source.1 - reference.1).abs() <= 1.001);
+                let dy = f64::from(half_span * 2) * f64::from(roll).to_radians().sin();
+                let closest = if relative_rate == 0.0 {
+                    0.0
+                } else {
+                    -dy / f64::from(relative_rate)
+                };
+                if closest > 0.0 && closest < 1.0 {
+                    // A full side-pair chord reaches its closest length while
+                    // vertical separation crosses zero. The angular response
+                    // there is exactly the original bank angle for this pose.
+                    assert!((reference.1.abs() - roll.abs()).abs() < 0.001);
+                } else {
+                    assert!((source.1 - reference.1).abs() <= 1.001);
+                }
                 assert_eq!(source.0, 0.0);
                 assert_eq!(reference.0, 0.0);
                 for elapsed in [0.125, 0.5, 1.0] {
@@ -178,7 +189,7 @@ fn authored_unit_contact_composition_retains_the_virtual_source_response() {
 }
 
 #[test]
-fn affine_contact_motion_has_an_authored_rate_and_existing_overlap_is_geometric() {
+fn affine_contact_and_static_overlap_both_use_authored_angular_rates() {
     for half_span in [100, 200] {
         let geometry = Geometry {
             keyx: [-half_span, half_span, -half_span, half_span],
@@ -245,7 +256,7 @@ fn affine_contact_motion_has_an_authored_rate_and_existing_overlap_is_geometric(
                                 support_normal: None,
                             },
                         );
-                        let expected = -(geometric_turn + f64::from(elapsed) * contact_rate);
+                        let expected = -f64::from(elapsed) * (geometric_turn + contact_rate);
                         assert!(
                             (f64::from(actual) - expected).abs() < 0.005,
                             "span={span} roll={roll} overlap={overlap} descent={descent} h={elapsed}: {actual} versus {expected}"

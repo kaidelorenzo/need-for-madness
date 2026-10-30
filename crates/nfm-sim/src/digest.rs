@@ -157,6 +157,14 @@ fn digest_race(d: &mut Digest, race: &crate::race::RaceState) {
 }
 
 fn digest_integration(d: &mut Digest, integration: &crate::legacy_physics::Integration) {
+    d.flag(integration.probe_travel.is_some());
+    if let Some(travel) = integration.probe_travel {
+        d.byte(travel.pending);
+        d.i32(travel.support_offset);
+        for value in travel.local.into_iter().flatten() {
+            d.float(value);
+        }
+    }
     d.float(integration.ground_contact_time);
     d.u64(integration.roughness_phase.to_bits());
     d.flag(integration.drive_reconciliation.is_some());

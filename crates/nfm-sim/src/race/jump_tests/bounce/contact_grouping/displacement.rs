@@ -112,7 +112,7 @@ fn run(case: &matrix_metrics::Case, hz: u32, retain: bool) -> Result {
 }
 
 #[test]
-fn zero_probe_intervention_preserves_the_actual_step() {
+fn zero_probe_intervention_preserves_each_uncarried_step() {
     let (case, initial) = shared_start();
     for hz in [21, 120, 240] {
         let timing = Step::at(hz).with_experimental_scaling(true);
@@ -121,11 +121,19 @@ fn zero_probe_intervention_preserves_the_actual_step() {
         direct.restore(&initial);
         intervention.restore(&initial);
         for _ in 0..5 {
+            // This historical intervention replaces the runtime carry. Compare
+            // one uncarried step from identical physical/timer/RNG state.
+            let mut entry = direct.snapshot();
+            entry.cars[0].integration.probe_travel = None;
+            direct.restore(&entry);
+            intervention.restore(&entry);
             direct.step_with_timing(&[Input::NEUTRAL], timing);
             contact_trace::with_probe_offset([[0.0; 4]; 3], || {
                 intervention.step_with_timing(&[Input::NEUTRAL], timing);
             });
-            assert_eq!(direct.snapshot(), intervention.snapshot());
+            let mut expected = direct.snapshot();
+            expected.cars[0].integration.probe_travel = None;
+            assert_eq!(expected, intervention.snapshot());
         }
     }
 }

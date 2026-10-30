@@ -2,7 +2,7 @@
 //!
 //! The source solver expresses rates per update. This module turns those into
 //! elapsed-time rates; the vehicle itself owns the resulting continuous pose.
-//! It deliberately contains no shadow position, wheel, or angle state.
+//! Experimental staggered contacts also save centroid-free virtual probe travel.
 #![allow(
     clippy::cast_possible_truncation,
     clippy::cast_precision_loss,
@@ -68,9 +68,11 @@ impl Step {
     }
 }
 
-/// Elapsed-time state which has no natural home in a single source counter.
+/// Saved adaptation state: elapsed clocks, controller capacity and experimental
+/// contact deformation, separate from source vehicle dynamics.
 #[derive(Clone, Debug, Default, PartialEq)]
 pub struct Integration {
+    pub(crate) probe_travel: Option<super::probe_travel::ProbeTravel>,
     /// Last movement pass's contact, retained for the next AI sensing phase.
     pub(crate) wall_contact: bool,
     pub(crate) ground_contact_time: f32,
@@ -97,6 +99,13 @@ pub(crate) struct MotionStep<'a> {
 impl<'a> MotionStep<'a> {
     pub fn new(timing: Step, state: &'a mut Integration) -> Self {
         Self { timing, state }
+    }
+
+    pub fn take_probe_travel(&mut self) -> Option<super::probe_travel::ProbeTravel> {
+        self.state.probe_travel.take()
+    }
+    pub fn set_probe_travel(&mut self, travel: Option<super::probe_travel::ProbeTravel>) {
+        self.state.probe_travel = travel;
     }
 
     pub fn experimental(&self) -> bool {

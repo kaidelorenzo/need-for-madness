@@ -5,6 +5,7 @@ mod chassis;
 mod collision;
 mod damage;
 mod movement;
+mod probe_travel;
 mod random;
 mod stunts;
 mod trig;
@@ -55,6 +56,7 @@ pub(crate) fn repair_vehicle(
     dynamics.dest = false;
     integration.destruction_time = 0.0;
     integration.drive_reconciliation = None;
+    integration.probe_travel = None;
     body.polygons = pristine.clone();
 }
 

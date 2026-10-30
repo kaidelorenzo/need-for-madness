@@ -6,23 +6,14 @@ This is the current contract. The [earlier scaling audit](physics-audit.md),
 experiments. Endpoint agreement from those experiments does not qualify the
 current engine.
 
-The [isolated compression analysis](compression-operator.md) is the starting
-point for the contact-rotation revision. Java's virtual deformation encodes its
-angular response. The [virtual probe clock](virtual-probe-clock.md) restores that
-prediction and removes rigid rate/rebound conversion. Full-patch fitting remains
-an experimental choice, not a requirement derived from increasing tick frequency.
-The [contact-rate extension](contact-response-rate.md) now separates geometric
-repair from movement-generated contact correction before evaluating compression.
-The [shared post-impact study](post-impact-reconstruction.md) identifies the
-remaining reconstruction/repair feedback. Its alternative overlap-rate clock
-is preserved on a separate experimental branch; this branch retains v64 handling.
-The [motion-transfer decomposition](corner-motion-transfer.md) now distinguishes
-incompatible twist from rigidly representable motion discarded by the nonlinear
-angular law. The preserved experiment tests within-interval compression rather
-than the source's endpoint-only sample. A subsequent
-[test-only probe-memory intervention](probe-displacement-investigation.md)
-improves that experiment's initial contact sequence, but leaves its return to
-rigid geometry unresolved; no persistent probe state is added to the runtime.
+The [isolated compression analysis](compression-operator.md) established why
+Java's deforming virtual probes matter. The
+[current experimental handoff](experimental-landing-handoff.md) now combines
+peak/reference-rate rotation with saved, centroid-free probe displacement during
+a staggered initial contact wave. This goes beyond dimensional time conversion.
+Its event-based release, coarse response and rigid reach remain unqualified.
+The ordinary comparison path retains the source algorithm. Earlier v64/v66
+reports linked from the current investigation are historical checkpoints.
 
 ## State and units
 
@@ -40,12 +31,14 @@ an interface operation, not a second simulation clock.
 | `pxy/pzy`, `body.xz` | Physical roll, pitch and heading in degrees. | Smoothed visual roll/pitch. |
 | Air-control components | Authored angular control rates, integrated over `h`. | Conserved rigid-body angular momentum. |
 | `body.xy/body.zy` | Visual following/bank/rock state. | The physical chassis orientation. A remaining collision dependency is listed below. |
+| Saved probe travel | Centroid-free body-local collision deformation and a pending-contact mask, experimental only. | Extra wheel velocity, independent body translation or qualified suspension. |
 | `Integration` timers | Elapsed authored time or explicitly documented remaining controller capacity. | Render time, wall-clock deadlines, or unsaved transient prediction state. |
 
 Wheel channels are the original arcade representation, not four independent
 point masses or a conventional rigid body with an inertia tensor. Relative
-vertical channels feed the authored angular law. Temporary probes can deform;
-their travel follows these channels, rather than a predicted rigid orientation.
+vertical channels feed the authored angular law. Virtual probes can deform; the experimental path retains their unresolved
+travel through the initial contact wave. Their travel follows these channels,
+rather than a predicted rigid orientation.
 Reconstruction does not replace the channels with rigid point rates.
 
 ## Linear flight and contact
@@ -89,12 +82,14 @@ there is no rigid prediction, point-rate remapping or shared rebound closure.
 1. Read agreed inputs; generate deterministic AI inputs from authoritative state.
 2. Apply source car-to-car interactions in stable roster/pair order.
 3. Update authored driving demand and air/steering controls.
-4. Apply gravity and predict free virtual-probe motion.
+4. Transport any saved experimental probe deformation; apply gravity and predict
+   free virtual-probe motion.
 5. Apply supported grip/controller velocity corrections in the source wheel order;
    emit whole scheduled roughness groups when eligible.
 6. Resolve source floor, raised surface, ramp and wall constraints; apply velocity
    response, alignment and reconstruction.
-7. Apply repair, stunt/recovery, power and race bookkeeping; save the tick state.
+7. Save experimental unresolved probe travel; apply repair, stunt/recovery, power
+   and race bookkeeping; save the tick state.
 
 This is an ordered arcade solver, not a simultaneous force/inertia solver. Grip
 runs after free prediction as a bounded controller correction at the boundary.
@@ -120,7 +115,8 @@ Future phase changes need a complete interaction test, not just one endpoint.
 | Contact reaches and envelopes | Geometric lengths and predicates, not rates. | Preserve source reach; moving-away and raised-plane checks exist; wall/edge failures remain. |
 | Ramp penetration feedback | Source `depth/divisor` ordinarily; experimental `r^h` motion damping with contacting-time gravity and the source geometric overlap correction. | Fixed-pose retention, entry, both axes, source controls and full-ramp traces pass; contact direction/reconstruction remain unqualified. |
 | Free passive rotation | Authored nonlinear rate law, integrated over elapsed time. | Dedicated rate tests; not a rigid-body momentum model. |
-| Contact rotation | A continuing full projected patch fits its plane normal; partial/impact contacts separate geometric repair from movement-generated displacement and evaluate the authored contact rate before time integration. | Authored-unit, affine-motion and geometric-response properties pass; complete contact episodes remain unqualified. |
+| Contact rotation | A continuing full projected patch fits its plane normal; partial/impact contacts use the peak reference-chord response as an authored angular rate. | Changes native endpoint behavior. High-rate combined landings improve; coarse and separating-contact failures remain. |
+| Probe/body handoff | Retain centroid-free virtual displacement until pending arrivals rebound or settle. | Saved, hashed and replayed; release discontinuity and rigid reach remain unresolved. |
 | Body reconstruction | Coordinate inverse of rotated wheel anchors. | Coordinate checks exist; projection/clearance failures remain. |
 | Flat-ground angle snap | Original thresholds, with final shared horizontal-plane provenance required in the experimental path. | Authored ramp entry and rotated entry/replay checks; ordinary source fixture unchanged. |
 | Visual bank, rocking and following | Presentation offsets/noise/easing. | Current storage/feedback boundaries are not completely separated. |
@@ -144,7 +140,7 @@ switch arithmetic conventions.
    floor count after a ramp projection, preserving the generated entry turn.
    [Full-patch support fitting](support-plane-fit.md) now aligns the rigid anchor
    plane with its fully projected support patch; partial/impact rotation stays
-   on the existing model. This avoids recreating overlap during reconstruction.
+   on the experimental peak/rate model. This does not qualify partial-contact reconstruction.
    The [takeoff trace](ramp-takeoff-trace.md) isolates a stretched-pair angular
    blind spot and a contact-feedback velocity gap; speed resets do not explain
    the main vertical difference in the equal-time climbing window.
@@ -154,7 +150,9 @@ switch arithmetic conventions.
    virtual upward travel can become rigid overlap, then another repair changes
    orientation before the remaining corners arrive. Scaling the whole repair
    turn alone instead delays those remaining contacts. That motion transfer is
-   the next boundary to resolve; restitution strength is not the missing factor.
+   now addressed by retained probe travel. Its release still discards geometry;
+   coarse rotation and rigid reach remain the next boundaries to resolve.
+   Restitution strength is not the missing factor.
 2. **Physical versus visual pose in car collisions.** `collision::points` still
    reads smoothed `body.xy/body.zy`; bank also adjusts `body.y`. The reference path
    preserves Java, but modern collision geometry needs a clearly defined physical
@@ -198,34 +196,16 @@ no other phase removes unexplained forward velocity. This replaces an accidental
 property of a few earlier trajectories, without increasing an acceptance budget.
 
 See [physics-testing.md](physics-testing.md) for commands. Matching clients and
-servers are required: content fingerprint v64 / protocol 111.
+servers are required: content fingerprint v67 / protocol 114.
 
 ### Verification snapshot
 
-- New gravity/contact properties and all 15 level-drop episodes pass, including
-  replay from each phase. The original side-rebound regression and the newly
-  active point-motion check pass.
-- All four Rust Java-reference integration tests and seven replay/rollback
-  tests pass. The ordinary phase fixtures are unchanged.
-- Protocol and multiplayer manifest checks pass, as does strict Clippy across
-  simulation, content and networking. All seven active landing-matrix checks and
-  five scheduled-roughness checks pass. Landing-sweep failures remain at six;
-  authored-track continuity fails only on unchanged ordinary-path scenarios.
-- Full simulation units: 269 pass, 11 existing failures, 60 ignored. Near-rest drift,
-  front-first settling, nearby-side recovery and inverted rough-recovery checks
-  still pass. The Masheen/edge alarm and approaching/side-impact restitution
-  checks still pass. The fixed-geometric contact response now passes too. No
-  new failing names are introduced. The active rigid-reach floor-impulse failure
-  remains discussed in the virtual-probe investigation.
-  The added shared-state 50 ms continuation replays exactly at both rates;
-  its bounded phase/angle report is ignored during the normal suite.
-- The 20,208-row descriptive matrix has identical Java and ordinary-path rows
-  before/after. All 9,024 experimental cases remain finite with zero motion
-  alarms. Endpoint differences remain observations, not a reason to fit response
-  strength. The contact-rate extension improves the saved 120 Hz small/large
-  rebound clearances to 66/830 cm, versus Java's 83/846 cm. A substantial 240 Hz
-  large-fall deficit remains; complete high-rate landing behavior is unqualified.
-
-Earlier rough-road reports still identify substantial rate-dependent speed
-variation. The near-rest change does not qualify traction, ramp response or
-complete Java-like bounce trajectories; those remain separate investigations.
+See the [current report](experimental-landing-handoff.md#reproduction-and-verification)
+for the complete evidence and limitations. Simulation units: **274 pass, 12 fail,
+60 ignored**. The previous 11 failures remain, with the separating-corner
+penetration failure added; no assertion was relaxed to hide it. A new content
+regression reproduces the coarse slope flip. Four Java-reference integration
+checks and seven rollback/replay checks pass. Ordinary matrix rows are unchanged;
+all 9,024 experimental cases remain finite, with one motion alarm. Strict Clippy
+passes. The experimental combined-angle bounce improves substantially, while
+pure banked bounces, coarse rotation, probe release and rigid reach need work.

@@ -813,9 +813,13 @@ fn post_impact_free_state() -> Snapshot {
 }
 
 #[test]
-fn partial_impact_free_rotation_preserves_authored_strength_when_subdivided() {
+fn weak_free_rotation_preserves_authored_strength_when_subdivided() {
     use crate::legacy_physics::Step;
-    let post = post_impact_free_state();
+    let mut post = post_impact_free_state();
+    // Keep an explicit expanding-pair control. The original post-impact
+    // channels now correctly retain within-interval compression instead of
+    // being mistaken for this weak branch when their endpoints re-expand.
+    post.cars[0].physics.scy = [-40.0, -32.0, -30.0, -22.0];
     for divisions in [1_u16, 2, 6, 12, 24] {
         let mut simulation = slanted_simulation(120);
         simulation.restore(&post);
@@ -833,12 +837,12 @@ fn partial_impact_free_rotation_preserves_authored_strength_when_subdivided() {
         // Both source pair responses are in their weak, one-degree-per-authored
         // update branch throughout this short, contact-free trajectory.
         assert!(
-            (car.physics.pxy - (post.cars[0].physics.pxy - 1.0)).abs() < 0.001,
+            (car.physics.pxy - (post.cars[0].physics.pxy + 1.0)).abs() < 0.001,
             "{divisions}: roll {}",
             car.physics.pxy
         );
         assert!(
-            (car.physics.pzy - (post.cars[0].physics.pzy - 1.0)).abs() < 0.001,
+            (car.physics.pzy - (post.cars[0].physics.pzy + 1.0)).abs() < 0.001,
             "{divisions}: pitch {}",
             car.physics.pzy
         );
@@ -854,7 +858,7 @@ fn partial_impact_free_rotation_preserves_authored_strength_when_subdivided() {
 fn authored_free_rotation_is_independent_of_world_position_and_heading() {
     use crate::legacy_physics::Step;
     let post = post_impact_free_state();
-    let h = crate::race::LEGACY_UPDATES_PER_SECOND / 120.0;
+    let mut reference = None;
     for (x, z) in [(0.0, 0.0), (20000.0, -30000.0), (-20000.0, 30000.0)] {
         for heading in [0.0, 37.5, 180.0, 271.25] {
             let mut initial = post.clone();
@@ -871,8 +875,8 @@ fn authored_free_rotation_is_independent_of_world_position_and_heading() {
             let after = simulation.snapshot();
             let physics = &after.cars[0].physics;
             assert!(!physics.wtouch);
-            assert!((physics.pxy - (initial.cars[0].physics.pxy - h)).abs() < 0.001);
-            assert!((physics.pzy - (initial.cars[0].physics.pzy - h)).abs() < 0.001);
+            let angles = [physics.pxy.to_bits(), physics.pzy.to_bits()];
+            assert_eq!(*reference.get_or_insert(angles), angles);
         }
     }
 }

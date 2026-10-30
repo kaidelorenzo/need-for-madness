@@ -464,3 +464,21 @@ fn a_sloped_landing_does_not_generate_a_quarter_turn_in_one_update() {
         assert!(alarm.is_empty(), "Tornado bank15 slope15, {hz} Hz: {alarm}");
     }
 }
+
+#[test]
+fn a_coarse_nose_landing_on_a_slope_does_not_flip_instantly() {
+    let case = Case::all()
+        .into_iter()
+        .find(|c| {
+            c.car == 3
+                && c.pose == 5
+                && c.surface == 3
+                && c.gap == 35
+                && (c.descent - 220.0).abs() < f32::EPSILON
+                && (c.forward - 120.0).abs() < f32::EPSILON
+        })
+        .unwrap();
+    let car = Catalog::embedded().car("lescrab").unwrap();
+    let (_, alarm) = controlled(&case, &car, 21, true, true);
+    assert!(alarm.is_empty(), "La Vita Crab nose45 slope15: {alarm}");
+}

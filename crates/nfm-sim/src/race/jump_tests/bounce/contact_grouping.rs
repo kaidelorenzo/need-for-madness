@@ -188,3 +188,6 @@ fn report_corner_to_chassis_transfer() {
 
 #[path = "contact_grouping/displacement.rs"]
 mod displacement;
+
+#[path = "contact_grouping/runtime_travel.rs"]
+mod runtime_travel;

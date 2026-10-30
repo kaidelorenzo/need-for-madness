@@ -198,6 +198,10 @@ pub(super) struct AlignmentFrame {
 // Velocities retain authored-update units. Evaluate the reference-unit curve
 // independently of the actual step, then integrate it at final alignment.
 // Temporary probe movement remains the source-shaped velocity integration.
+#[allow(
+    clippy::float_cmp,
+    reason = "An exactly stationary chord has no closest-time denominator"
+)]
 fn free_pair_radians(
     geometry: Geometry,
     velocity: [f32; 4],
@@ -211,8 +215,19 @@ fn free_pair_radians(
     let dz = f64::from(geometry.keyz[j]) - f64::from(geometry.keyz[i]);
     let dy = dx * f64::from(sin(orientation.roll)) * f64::from(cos(orientation.pitch))
         - dz * f64::from(sin(orientation.pitch));
+    // Endpoint re-expansion must not erase compression already traversed during
+    // the authored response interval. Use the exact minimum of its quadratic.
+    let closest = if dy_rate == 0.0 {
+        0.0
+    } else {
+        (-dy / dy_rate).clamp(0.0, 1.0)
+    };
     compression_radians(
-        1.0 - (dx * dx + dz * dz + 2.0 * dy * dy_rate + dy_rate * dy_rate) / (rest * rest),
+        1.0 - (dx * dx
+            + dz * dz
+            + 2.0 * dy * dy_rate * closest
+            + dy_rate * dy_rate * closest * closest)
+            / (rest * rest),
     )
 }
 
@@ -324,16 +339,16 @@ pub(super) fn experimental_alignment(
         // Keep pre-existing geometric repair separate from movement-generated
         // correction. Normalize displacement before the nonlinear compression
         // map, rather than multiplying its angle by an asymptotic sqrt(h).
-        // At h=1 this recovers the unrounded source response. The retained v64
-        // experiment applies the overlap term without time scaling. The shared
-        // post-impact diagnostic separates it from the integrated motion term;
-        // an alternative rate interpretation is preserved on its own branch.
+        // Peak evaluation deliberately changes the source endpoint sample.
+        // Probe projection
+        // stays geometric, but the compression-driven turn is an authored rate,
+        // including the response to existing overlap. It is not an exact pose fit.
         let contact = if corrected_ratio == free_ratio {
             ContactResponse::default()
         } else {
             contact_pair_turn([i, j], rest, free, corrected, h, frame)
         };
-        let contact_change = contact.geometric + h * contact.rate;
+        let contact_change = h * contact.rate;
         let rotation = h * free_rate + contact_change;
         let magnitude = ((rotation / 0.017_453_292_519_943_295) as f32)
             .max(weak_pair_rate(vertical_velocity, i, j, rest) * elapsed);
@@ -354,8 +369,10 @@ pub(super) fn experimental_alignment(
             pair: [i, j],
             free: (h * free_rate).to_degrees() * f64::from(sign * frame.signs[axis]),
             contact: contact_change.to_degrees() * f64::from(sign * frame.signs[axis]),
-            geometric: contact.geometric.to_degrees() * f64::from(sign * frame.signs[axis]),
-            motion: (h * contact.rate).to_degrees() * f64::from(sign * frame.signs[axis]),
+            geometric: (h * contact.geometric_rate).to_degrees()
+                * f64::from(sign * frame.signs[axis]),
+            motion: (h * (contact.rate - contact.geometric_rate)).to_degrees()
+                * f64::from(sign * frame.signs[axis]),
             applied: f64::from(magnitude * sign * frame.signs[axis]),
             support_fit: false,
         });
@@ -375,13 +392,14 @@ pub(super) fn experimental_alignment(
 }
 
 /// Extend one contact contribution in displacement units before applying Phi.
-/// Keep the retained clock's overlap/motion contributions explicit for tracing.
+/// Position projection is geometric; its arcade angular response is a rate.
 #[derive(Default)]
 struct ContactResponse {
     /// Radians per authored update, integrated over elapsed time.
     rate: f64,
-    /// Retained v64 positional-response term, in radians.
-    geometric: f64,
+    /// Diagnostic decomposition; this too is an authored angular rate.
+    #[cfg(test)]
+    geometric_rate: f64,
 }
 
 fn contact_pair_turn(
@@ -405,15 +423,39 @@ fn contact_pair_turn(
         let motion_change = corrected_edge[a] - free_edge[a] - geometric_change;
         reference_free[a] + geometric_change + motion_change / h
     });
+    #[cfg(test)]
     let response = |edge: [f64; 3]| {
         compression_radians(1.0 - edge.into_iter().map(|v| v * v).sum::<f64>() / (rest * rest))
     };
-    let geometric_turn = response(geometric) - response(start);
-    let contact_rate = response(reference_corrected) - response(reference_free) - geometric_turn;
     ContactResponse {
-        geometric: geometric_turn,
-        rate: contact_rate,
+        rate: peak_pair_response(start, reference_corrected, rest)
+            - peak_pair_response(start, reference_free, rest),
+        #[cfg(test)]
+        geometric_rate: response(geometric) - response(start),
     }
+}
+
+/// Closest separation on the source-shaped reference chord trajectory. This
+/// changes the source's endpoint-aliasing behavior, including at authored Hz.
+#[allow(
+    clippy::float_cmp,
+    reason = "Zero travel is a degenerate segment, not a velocity dead zone"
+)]
+fn peak_pair_response(start: [f64; 3], end: [f64; 3], rest: f64) -> f64 {
+    let step = std::array::from_fn::<_, 3, _>(|a| end[a] - start[a]);
+    let speed_squared = step.into_iter().map(|v| v * v).sum::<f64>();
+    let closest = if speed_squared == 0.0 {
+        0.0
+    } else {
+        (-start.into_iter().zip(step).map(|(a, b)| a * b).sum::<f64>() / speed_squared)
+            .clamp(0.0, 1.0)
+    };
+    let length_squared = start
+        .into_iter()
+        .zip(step)
+        .map(|(a, b)| (a + closest * b).powi(2))
+        .sum::<f64>();
+    compression_radians(1.0 - length_squared / (rest * rest))
 }
 
 /// Remove existing penetration from an initial probe using an encountered
@@ -782,7 +824,7 @@ mod tests {
     }
 
     #[test]
-    fn experimental_clock_keeps_projection_geometric_and_equal_velocity_guarded() {
+    fn static_projection_keeps_its_authored_angular_rate_and_equal_velocity_guard() {
         let geometry = crate::car::CarDefinition::tornado().geometry();
         let free = wheel_points(
             geometry,
@@ -796,8 +838,8 @@ mod tests {
         );
         let mut projected = free;
         // Shorten both transverse pairs by the same geometric amount, without
-        // a free-motion contribution. This checks the retained v64 event/rate
-        // split, not a claim that Java uniquely determines that interpretation.
+        // a free-motion contribution. Projection itself is unchanged, while its
+        // compression-driven angular response advances over authored time.
         projected[0][1] -= 20.0;
         projected[0][3] -= 20.0;
         let frame = AlignmentFrame {
@@ -831,7 +873,7 @@ mod tests {
                 dt,
                 frame,
             );
-            assert!((actual.1 - reference.1).abs() < 0.001);
+            assert!((actual.1 - reference.1 * dt).abs() < 0.001);
             assert_eq!(
                 experimental_alignment(geometry, [10.0; 4], free, projected, dt, frame),
                 (0.0, 0.0)

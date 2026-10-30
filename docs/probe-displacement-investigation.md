@@ -1,5 +1,10 @@
 # Retaining virtual travel through partial contact
 
+Historical investigation: the statements below describe the v64/v66 checkpoints.
+The [current v67 experimental implementation](experimental-landing-handoff.md)
+now includes the peak/rate candidate and saved probe travel behind the existing
+experimental flag.
+
 This is a diagnostic intervention, not a production physics change. The stable
 runtime remains v64 / protocol 111. It follows the
 [corner-motion decomposition](corner-motion-transfer.md) and tests whether
