@@ -21,72 +21,29 @@ duration before investigating subdivision. The [re-entry direction fix](contact-
 is an example: it corrects a mistaken experimental policy visible at native
 duration, rather than tuning high-rate bounce strength.
 
-## Current eight full-suite failures
+## The original eight unit failures have been reviewed
 
-The re-entry fix initially left eighteen failures. Five wall/ramp gameplay
-checks were still running on the ordinary comparison path, alongside passing
-experimental duplicates. Those five now explicitly exercise experimental motion;
-the duplicates were removed. Their assertions are unchanged and all five pass.
-A subsequent [partial-support grip fix](partial-support-grip.md), derived from
-four smaller component checks, resolves five further gameplay failures. The
-remaining eight names are reviewed below, without relaxing or ignoring any
-assertion.
+The [component review](failure-component-review.md) records the reproducing
+states, corrected contracts, actual AI defect, unchanged gameplay requirements,
+and remaining content-level failures. The simulation unit suite now passes all
+307 checks with `legacy-oracle`; 63 observation reports remain ignored.
 
-| Test (short name) | What the failure means |
-| --- | --- |
-| `landing_recovery_preserves_speed_from_tumbled_and_equivalent_upright_poses` | AI/gameplay speed retention; not Java parity. |
-| `route_ambush_approaches_a_computed_spot_then_intercepts` | AI tactical progression within its test window. |
-| `repeated_behaviors_keep_independent_memory` | AI behavior-memory isolation; a local logic contract. |
-| `existing_ground_overlap_does_not_become_an_angular_velocity` | Stale assumption: it requires different initial overlaps to produce nearly equal angular changes. The retained compression response explicitly includes initial repair. Equality is not a justified contract. |
-| `side_contact_turns_from_the_chassis_offset_without_an_airborne_nudge` | Assumes a particular mass-offset torque direction. Java uses compression and channel ordering, not rigid-body torque/inertia. This expectation needs a gameplay justification. |
-| `a_separating_supported_corner_does_not_amplify_its_penetration` | Monotonic individual-corner depth, despite changing orientation and reconstructed geometry. Not a general invariant of the temporary-probe model; trace the actual response before calling it a duplicate impulse. |
-| `floor_impulses_remain_reachable_across_fall_angles_speeds_and_rates` | Combines a minimum rebound with a reach bound inferred from rigid geometry. Temporary probes can deform during travel, so actual probe eligibility must be examined independently of that bound. |
-| `side_impact_restitution_is_an_event_response_and_replays_at_every_rate` | Combines valid same-rate replay/impulse checks with a requirement that both sides impact within half a second. The recorded failure is the latter; it does not establish a restitution or replay defect. |
+The result came from separating quantities and responsibilities, not fitting
+physics to endpoints: target validity versus pursuit admission, driving setting
+versus passive velocity, actual contact probes versus rigid reconstruction,
+and individual reflections versus complete-bounce timing. Java-reference and
+same-rate replay checks remain strict.
 
-Three remaining failures concern AI and five concern experimental motion with
-mixed assumptions and gameplay goals. They are not eight verified physics bugs
-or eight failures to match Java. The hovering-axle, oblique-support, settling,
-angled-rebound and near-vertical-recovery tests now pass unchanged; these were
-useful gameplay failures even though they were not Java-parity assertions.
+## Continuing workflow
 
-## How to use these tests
-
-- Keep the Java fixtures as source-port checks.
-- Use small operator tests for units, geometric invariants, direction and
-  duration composition where composition is actually part of the model.
-- Check actual contact probes and arriving channels to validate event decisions;
-  do not infer a rigid-body contact law that the source never used.
-- Keep settling, recovery and rebound requirements distinct from parity. Decide
-  their desired gameplay behavior explicitly before changing the solver for them.
-- Keep same-rate replay exact. Observe cross-rate trajectories without imposing
-  equality on nonlinear contact sequences or source quantization boundaries.
-
-## What the AI failures actually show
-
-- **Landing speed:** at 60 Hz from roll/pitch `(180,160)`, the bot lands upright
-  but scalar driving speed is `205.40878`, below the test's `228` minimum (95%
-  of launch speed 240). Its four forward wheel channels still equal 240 at that
-  instant. This is not sufficient evidence of a corresponding loss of actual
-  forward motion. Separate attitude selection, driving-speed reconciliation and
-  centroid travel before blaming the AI controller or changing restitution.
-  Same-rate replay agrees up to the failing speed assertion.
-- **Computed-route ambush:** the 21 Hz bot approaches the spot but never enters
-  the attack goal during the six-second window. Its trace moves from Ambush to
-  Race; it also never satisfies the test's optional waiting observation. The
-  mandatory assertion is approach plus attack, not waiting itself. Navigation
-  arrival versus target eligibility/cancellation still needs a focused trace;
-  the test does not establish which of these causes the abandonment. This is
-  a tactical scenario failure, not a Java-physics comparison.
-- **Repeated combat memories:** the fixture creates a base definition at 30 Hz,
-  then builds a new definition without carrying its rate forward. That new
-  race defaults to 120 Hz. The fixed 24-tick observation is therefore 0.2 seconds,
-  while the two combat pursuits last 0.1 and 0.3 seconds. It observes both combat
-  goals but not the subsequent race goal. A temporary experiment preserving the
-  intended 30 Hz rate makes the test pass; that experiment was reverted because
-  this change only reconfigures the five wall/ramp checks. This failure alone
-  does not demonstrate shared behavior memory. A better isolated memory test
-  should inspect the independent commitments/cooldowns directly.
-
-The remaining expectations stay visible. Replacing stale assumptions or
-consolidating overlapping settling tests requires an explicit contract review;
-a lower count alone does not validate a physics change.
+- Keep Java fixtures as source-port checks.
+- Freeze the incoming state at the first failing boundary; do not require a long
+  flight to reproduce a small local operation.
+- Check the input quantities and units before changing runtime code.
+- Distinguish established time conversion, experimental adaptation and reproduced
+  Java bugs. Ordinary Rust AI logic is outside those physics options.
+- Keep scenario coverage after reducing the local contract. Invalid expectations
+  should be replaced with justified checks, not met using a new coefficient.
+- Keep motion alarms running even when an earlier penetration observation fails.
+- Treat the remaining content sweeps as unqualified; green unit tests alone do
+  not establish complete Java handling or correct behavior on every track.

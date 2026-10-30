@@ -20,12 +20,18 @@ pub(super) fn eligible(ctx: &Context<'_>, config: &Combat, car: &Observation) ->
         && (car.position[1] - ctx.me.position[1]).abs() < MAX_HEIGHT_GAP
         && distance(ctx.me.position, [car.position[0], car.position[2]])
             <= f64::from(config.max_distance)
-        && match prediction::intercept_time(ctx.me, car) {
-            Some(time) => config.max_intercept_ms.is_none_or(|limit| {
-                time / f64::from(LEGACY_UPDATES_PER_SECOND) * 1000.0 <= f64::from(limit)
-            }),
-            None => config.max_intercept_ms.is_none() && config.target != TargetRule::Opportunity,
-        }
+}
+
+/// An admission estimate for a new pursuit. A committed attack or ambush has
+/// its own duration/progress bounds; a disappearing point-interception root
+/// must not invalidate a nearby passing target before its launch decision.
+pub(super) fn interceptible(ctx: &Context<'_>, config: &Combat, car: &Observation) -> bool {
+    match prediction::intercept_time(ctx.me, car) {
+        Some(time) => config.max_intercept_ms.is_none_or(|limit| {
+            time / f64::from(LEGACY_UPDATES_PER_SECOND) * 1000.0 <= f64::from(limit)
+        }),
+        None => config.max_intercept_ms.is_none() && config.target != TargetRule::Opportunity,
+    }
 }
 pub(super) fn acquire(ctx: &Context<'_>, config: &Combat, car: &Observation) -> bool {
     eligible(ctx, config, car)

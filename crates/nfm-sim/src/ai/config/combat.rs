@@ -37,7 +37,8 @@ pub struct Combat {
     pub attack_angle: u16,
     /// Optional signed target-minus-self route gap for acquiring a new target.
     pub start_gap: Option<RouteGap>,
-    /// Reject constant-velocity interceptions beyond this time; None disables it.
+    /// Admission horizon for a new pursuit; None disables that time limit.
+    /// Existing commitments use target validity, pursuit duration and progress bounds.
     pub max_intercept_ms: Option<u16>,
     /// Abandon pursuits that make no meaningful distance gain; zero disables it.
     pub no_progress_ms: u16,

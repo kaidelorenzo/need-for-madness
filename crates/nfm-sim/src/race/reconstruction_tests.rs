@@ -176,10 +176,11 @@ fn unequal_free_wheel_velocities_do_not_overrotate_the_chassis_in_one_step() {
 }
 
 #[test]
-fn existing_ground_overlap_does_not_become_an_angular_velocity() {
+fn initial_overlap_contributes_to_compression_without_changing_normal_restitution() {
     for hz in [20, 21, 59, 60, 120, 144, 240] {
         for roll in [-70.0, -40.0, -20.0, 20.0, 40.0, 70.0] {
             let mut impacts = Vec::new();
+            let h = LEGACY_UPDATES_PER_SECOND / hz as f32;
             for overlap in [3.0, 10.0] {
                 let mut sim = free_fall(hz, true, 0.0, roll);
                 let entity = sim.entities[0];
@@ -196,21 +197,37 @@ fn existing_ground_overlap_does_not_become_an_angular_velocity() {
                         .fold(f32::NEG_INFINITY, f32::max);
                     body.y = 250.0 - lowest + overlap;
                 }
-                sim.step([Input::NEUTRAL]);
+                let phases =
+                    crate::legacy_physics::contact_trace::capture(|| sim.step([Input::NEUTRAL]));
                 let state = sim.snapshot();
                 assert!(state.cars[0].physics.wtouch);
+                // Independent pair geometry: equal free velocities leave its
+                // edge unchanged. Initial repair shortens its vertical span by
+                // overlap; movement-induced correction contributes 3.5*h in
+                // authored reference units (half-step gravity / duration).
+                let geometry = state.cars[0].body.geometry;
+                let span = f64::from(geometry.keyx[0].abs() + geometry.keyx[1].abs());
+                let start = phases.iter().find(|p| p.stage == "probe_start").unwrap();
+                let dx = f64::from(start.points[0][1] - start.points[0][0]);
+                let dy = f64::from(start.points[1][1] - start.points[1][0]).abs();
+                let deepest = start.points[1]
+                    .into_iter()
+                    .fold(f32::NEG_INFINITY, f32::max);
+                let shortened_y = dy - f64::from(deepest - 250.0 + 3.5 * h);
+                let before = (dx.hypot(dy) / span).clamp(0.0, 1.0).acos();
+                let after = (dx.hypot(shortened_y) / span).clamp(0.0, 1.0).acos();
+                // Use the actual f32 rigid probes: roundoff near rest length
+                // becomes visible under acos, so its baseline is not exactly 0.
+                let turn = (after - before).to_degrees() * f64::from(h);
+                let expected = f64::from(roll) - f64::from(roll.signum()) * turn;
+                assert!(
+                    (f64::from(state.cars[0].physics.pxy) - expected).abs() < 0.002,
+                    "{hz} Hz roll={roll} overlap={overlap}: expected geometric compression {expected}, got {}",
+                    state.cars[0].physics.pxy
+                );
                 impacts.push(state.cars[0].physics.clone());
             }
-            let dt = LEGACY_UPDATES_PER_SECOND / hz as f32;
-            // Both setups must project the same arriving normal motion. Their
-            // different pre-existing overlaps require different translations,
-            // not different angular rates. Allow one authored degree of source
-            // inverse-trig narrowing at a floating-point integer boundary.
-            assert!(
-                (impacts[0].pxy - impacts[1].pxy).abs() <= dt * 1.01,
-                "{hz} Hz roll={roll}: extra overlap changed rotation {:?}",
-                impacts.iter().map(|p| p.pxy).collect::<Vec<_>>()
-            );
+            // Restitution acts on arriving velocity, not geometric overlap.
             assert_eq!(
                 impacts[0].scy.map(f32::to_bits),
                 impacts[1].scy.map(f32::to_bits)

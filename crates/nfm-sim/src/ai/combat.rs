@@ -46,7 +46,10 @@ impl CombatMemory {
             let id = ctx
                 .cars
                 .iter()
-                .filter(|car| targeting::acquire(ctx, config, car))
+                .filter(|car| {
+                    targeting::acquire(ctx, config, car)
+                        && targeting::interceptible(ctx, config, car)
+                })
                 .min_by(|a, b| targeting::rank(ctx, config, a, b))?
                 .id;
             self.engage(id, config, ctx.hz);

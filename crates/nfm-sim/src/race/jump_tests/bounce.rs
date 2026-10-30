@@ -759,7 +759,7 @@ fn report_slanted_contact_stages() {
 }
 
 #[test]
-fn a_separating_supported_corner_does_not_amplify_its_penetration() {
+fn gravity_reentry_and_speculative_projection_preserve_impulse_and_centroid_contracts() {
     let mut simulation = slanted_simulation(240);
     let depth = |state: &Snapshot| {
         matrix_metrics::support_heights(&state.cars[0], crate::car::BUILTIN_SPECS[0].flipy)
@@ -788,11 +788,40 @@ fn a_separating_supported_corner_does_not_amplify_its_penetration() {
         "saved separating patch must penetrate"
     );
     simulation.restore(&before);
-    simulation.step([Input::NEUTRAL]);
+    let phases =
+        crate::legacy_physics::contact_trace::capture(|| simulation.step([Input::NEUTRAL]));
     let after = simulation.snapshot();
-    assert!(
-        depth(&after) <= depth(&before) + 0.01,
-        "separating corner penetration grew from {} to {} cm",
+    let phase = |stage| phases.iter().find(|p| p.stage == stage).unwrap();
+    let incoming = phase("collision");
+    let projected = phase("projected");
+    let rebuilt = phase("reconstructed");
+    // Previously negative does not imply separating at the impact decision:
+    // the gravity kick has already made both front channels positive.
+    assert!(before.cars[0].physics.scy[0] < 0.0 && incoming.velocity[0] > 0.0);
+    // The second front point is in Java's five-cm speculative reach. Its
+    // projection moves it DOWN to the floor, invalidating any blanket rule
+    // that the deepest rigid corner must move monotonically upward.
+    assert!((245.0..250.0).contains(&incoming.points[1][1]));
+    for wheel in [0, 1] {
+        assert!(incoming.velocity[wheel] > 0.0);
+        assert_eq!(projected.points[1][wheel].to_bits(), 250.0_f32.to_bits());
+        let multiplier = (crate::car::BUILTIN_SPECS[0].bounce
+            + ((crate::legacy_physics::sin(incoming.pose[0]).abs()
+                + crate::legacy_physics::sin(incoming.pose[1]).abs())
+                / 3.0)
+                .min(0.4))
+        .max(1.1);
+        let expected = (1.0 - f64::from(multiplier)) * f64::from(incoming.velocity[wheel]);
+        let roundoff =
+            4.0 * f64::from(f32::EPSILON) * f64::from(incoming.velocity[wheel].abs().max(1.0));
+        assert!((f64::from(projected.velocity[wheel]) - expected).abs() <= roundoff);
+    }
+    for axis in 0..3 {
+        let mean = |v: [f32; 4]| v.into_iter().map(f64::from).sum::<f64>() / 4.0;
+        assert!((mean(projected.points[axis]) - mean(rebuilt.points[axis])).abs() < 0.002);
+    }
+    println!(
+        "SPECULATIVE_REENTRY depth_before={} depth_after={}",
         depth(&before),
         depth(&after)
     );

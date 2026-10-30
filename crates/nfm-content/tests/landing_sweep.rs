@@ -130,6 +130,7 @@ fn run(car: &Arc<CarDefinition>, case: Landing) -> Result<(), (&'static str, Str
         .observe(&start, &start.cars[0], Input::NEUTRAL)
         .unwrap();
     let mut contacted = false;
+    let mut first_penetration = None;
     for _ in 0..case.hz * 2 {
         advance(&mut simulation);
         let snapshot = simulation.snapshot();
@@ -144,18 +145,20 @@ fn run(car: &Arc<CarDefinition>, case: Landing) -> Result<(), (&'static str, Str
             - 250.0;
         // Sub-millimeter allowance covers f32 pose/trig interpolation against
         // this independent f64 observer; model-space units are centimeters.
-        if penetration > 0.1 {
-            return Err((
-                "penetration",
-                format!(
-                    "tick={} penetration_cm={penetration:.3}\n{trace}",
-                    snapshot.frame
-                ),
+        if penetration > 0.1 && first_penetration.is_none() {
+            // Keep the geometry failure, but finish checking actual motion.
+            // Early overlap must not conceal a later position/rotation glitch.
+            first_penetration = Some(format!(
+                "tick={} penetration_cm={penetration:.3}\n{trace}",
+                snapshot.frame
             ));
         }
     }
     if !contacted {
         return Err(("fixture", "the drop never reached its support".into()));
+    }
+    if let Some(error) = first_penetration {
+        return Err(("penetration", error));
     }
     Ok(())
 }
@@ -279,7 +282,7 @@ fn outgoing_rebounds_are_not_absorbed_for_different_car_geometry_and_grip() {
     for model in MODELS {
         let car = catalog.car(model).unwrap();
         for hz in RATES {
-            let dt = f64::from(LEGACY_UPDATES_PER_SECOND) / f64::from(hz);
+            let dt = f64::from(LEGACY_UPDATES_PER_SECOND / hz as f32);
             for velocity in [-2.0_f32, -6.0, -12.0] {
                 let expected = f64::from(velocity) + 7.0 * dt;
                 if expected >= 0.0 {
@@ -301,9 +304,17 @@ fn outgoing_rebounds_are_not_absorbed_for_different_car_geometry_and_grip() {
                     advance(&mut state);
                     let after = state.snapshot();
                     let car_state = &after.cars[0];
-                    assert!(
-                        !car_state.physics.wtouch,
-                        "{model} {hz} Hz acquired support during outward motion"
+                    // Existing overlap still needs geometric repair, even
+                    // while moving away. Only a clear departing probe must
+                    // avoid the speculative skin. Neither case gets an impulse.
+                    let initial_height = f64::from(start.cars[0].body.y)
+                        + f64::from(start.cars[0].body.geometry.grat);
+                    let predicted_height =
+                        initial_height + f64::from(velocity) * dt + 3.5 * dt * dt;
+                    assert_eq!(
+                        car_state.physics.wtouch,
+                        predicted_height >= 250.0,
+                        "{model} {hz} Hz: overlap repair and departing-skin release were conflated"
                     );
                     assert!(
                         car_state
@@ -325,10 +336,13 @@ fn outgoing_rebounds_are_not_absorbed_for_different_car_geometry_and_grip() {
                                 / 4.0
                         };
                         let movement = center(&after_probe) - center(&after);
+                        // The stored channel is an endpoint velocity. The
+                        // declared constant-acceleration integrator subtracts
+                        // half the gravity kick from endpoint-times-duration.
+                        let expected_movement = next * dt - 3.5 * dt * dt;
                         assert!(
-                            movement < 0.0 && (movement - next * dt).abs() < 0.02,
-                            "{model} {hz} Hz: actual outward motion {movement}, expected {}",
-                            next * dt
+                            movement < 0.0 && (movement - expected_movement).abs() < 0.02,
+                            "{model} {hz} Hz: actual outward motion {movement}, expected {expected_movement}"
                         );
                     }
                 }

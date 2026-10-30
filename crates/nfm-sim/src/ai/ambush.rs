@@ -1,4 +1,5 @@
-//! Approach -> wait -> intercept, using the same engagement policy as pursuit.
+//! Approach -> wait -> intercept. Shared target validity stays separate from
+//! pursuit admission: an ambush forecasts the target passing its chosen site.
 //! Java's stage-26 M A S H E E N waits at authored locations and launches on
 //! player approach. Here locations, deadlines and admission are reusable data.
 //! <https://github.com/catb0t/need-for-madness-source/blob/f0874f99c6630085da1d57a51874f68a712a8908/Control.java#L1639>

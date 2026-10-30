@@ -272,6 +272,8 @@ fn repeated_behaviors_keep_independent_memory() {
     let base = definition(config::Profile::default(), 30);
     let definition = RaceDefinition::new(base.track().clone(), vec![base.cars()[0].clone(); 3], 0)
         .unwrap()
+        .with_tick_hz(base.tick_hz())
+        .unwrap()
         .with_bots(1)
         .unwrap()
         .with_ai_profiles(&[profile])
@@ -328,6 +330,7 @@ fn recovery_observation(car: &crate::race::CarSnapshot) -> Observation {
         checkpoint_distance: 0.0,
     }
 }
+
 #[test]
 fn recovery_uses_seconds_and_yields_to_air_control() {
     let definition = definition(config::Profile::default(), 30);

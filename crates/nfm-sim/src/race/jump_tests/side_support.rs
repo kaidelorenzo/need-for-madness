@@ -116,40 +116,50 @@ fn vertical_pitch_landings_recover_without_motion_snaps() {
 }
 
 #[test]
-fn side_contact_turns_from_the_chassis_offset_without_an_airborne_nudge() {
+fn side_contact_uses_pair_compression_independently_of_the_common_anchor_offset() {
     for hz in [21, 120, 240] {
-        for roll in [-90.0, 90.0] {
-            for (height, offset) in [(185.0, 44), (-2000.0, 44), (185.0, 0)] {
-                let definition = definition().with_tick_hz(hz).unwrap();
-                let mut simulation = Simulation::from_definition(&definition);
-                let entity = simulation.entities[0];
-                {
-                    let mut body = simulation.world.get_mut::<VehicleBody>(entity).unwrap();
-                    body.xy = roll;
-                    body.y = height;
-                    body.geometry.grat = offset;
+        for roll in [-90.0_f32, 90.0] {
+            for height in [185.0, -2000.0] {
+                let mut responses = Vec::new();
+                for offset in [0, 44] {
+                    let definition = definition().with_tick_hz(hz).unwrap();
+                    let mut simulation = Simulation::from_definition(&definition);
+                    let entity = simulation.entities[0];
+                    {
+                        let mut body = simulation.world.get_mut::<VehicleBody>(entity).unwrap();
+                        body.xy = roll;
+                        body.y = height;
+                        body.geometry.grat = offset;
+                    }
+                    {
+                        let mut physics =
+                            simulation.world.get_mut::<VehiclePhysics>(entity).unwrap();
+                        physics.pxy = roll;
+                        physics.mtouch = false;
+                        physics.wtouch = false;
+                    }
+                    simulation.step([Input::NEUTRAL]);
+                    let state = simulation.snapshot();
+                    let car = &state.cars[0];
+                    if height > 0.0 {
+                        assert!(car.physics.wtouch);
+                        let span = f64::from(
+                            car.body.geometry.keyx[0].abs() + car.body.geometry.keyx[1].abs(),
+                        );
+                        let h = f64::from(LEGACY_UPDATES_PER_SECOND / hz as f32);
+                        // Only the lower pair is projected. Common anchor
+                        // translation cancels from its pair edge; no mass-offset
+                        // torque appears in Java's compression controller.
+                        let turn = (1.0 - 3.5 * h / span).acos().to_degrees() * h;
+                        let expected = f64::from(roll) - f64::from(roll.signum()) * turn;
+                        assert!((f64::from(car.physics.pxy) - expected).abs() < 0.002);
+                    } else {
+                        assert_eq!(car.physics.pxy.to_bits(), roll.to_bits());
+                        assert!(!car.physics.wtouch);
+                    }
+                    responses.push((car.physics.pxy, car.physics.scy));
                 }
-                {
-                    let mut physics = simulation.world.get_mut::<VehiclePhysics>(entity).unwrap();
-                    physics.pxy = roll;
-                    physics.mtouch = false;
-                    physics.wtouch = false;
-                }
-                simulation.step([Input::NEUTRAL]);
-                let state = simulation.snapshot();
-                let car = &state.cars[0];
-                if height > 0.0 && offset != 0 {
-                    assert!(car.physics.wtouch);
-                    assert!(
-                        (car.physics.pxy - roll) * roll > 0.0,
-                        "{hz} Hz side contact did not turn toward the chassis mass offset"
-                    );
-                } else {
-                    assert!(
-                        (car.physics.pxy - roll).abs() < 0.0001,
-                        "{hz} Hz invented side rotation without a contact moment"
-                    );
-                }
+                assert_eq!(responses[0], responses[1]);
             }
         }
     }

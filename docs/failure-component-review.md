@@ -1,0 +1,95 @@
+# Component review of the eight simulation-unit failures
+
+Model v74 / protocol 121 changes AI pursuit admission. It makes **no runtime
+physics changes**: the normal port/time conversions, experimental adaptations
+and Java bug-fix option remain distinct and unchanged in this revision.
+
+## A real AI policy bug
+
+The computed-route ambush used a constant-speed *point pursuit* estimate to
+revalidate an already selected target. In the recorded failure, the bot was
+near its ambush point when the opponent passed just ahead of the bot's current
+position. A point interception at equal maximum speed had no future solution,
+so the ambush cancelled before evaluating arrival at its selected site.
+
+The reduced test constructs that nearby passing-target state. It proves both
+that the point estimate is absent and that the target is otherwise valid. The
+old code fails this test. Target validity now checks identity, activity, height
+and range. New ordinary pursuits additionally apply the interception admission
+limit. Existing commitments retain their pursuit duration and no-progress
+bounds; an ambush uses its site-arrival forecast. The original 21/120 Hz ambush
+scenario passes without changing its window or configuration.
+
+This belongs to the ordinary Rust AI implementation, not `java_bug_fixes`:
+our modular AI is not a direct port of Java's control routine. The simulation
+fingerprint/protocol change prevents older AI decision code joining the same
+race accidentally.
+
+## Incorrect fixture or measurement contracts
+
+No physics coefficients or tolerances were changed to clear these failures.
+The original states, rate ranges and replay assertions remain covered.
+
+| Original failure | Reduced finding and replacement |
+| --- | --- |
+| Repeated behavior memory | Rebuilding its race discarded the intended 30 Hz rate and selected 120 Hz. Its 24 ticks became 0.2 seconds, shorter than its configured combat commitments. The fixture now carries its original rate. |
+| Landing speed retention | The scalar driving setting was 205 while passive forward wheel velocity remained 240. Recovery inputs and later reconciliation can change that setting independently of current momentum. The test now measures horizontal passive motion, retaining the same 95% minimum, upright requirement and exact replay. |
+| Equal rotation despite different initial overlap | Initial repair is explicitly an input to the retained compression curve. The replacement computes the expected angle from actual f32 probe geometry and reference-unit shortening, while independently requiring identical normal restitution for the two depths. Near-rest acos magnifies coordinate roundoff, so the independent calculation includes the actual free-edge baseline. |
+| Side contact turns toward a mass-offset torque | The chosen Java-style controller measures pair compression, not rigid-body torque. A common anchor translation cancels from the pair edge. The replacement checks the closed-form compression response, equality between common offsets, and zero uncommanded free-flight turn. |
+| A separating corner's depth never increases | Its initial channels were negative, but gravity had already made the two front channels positive at the contact decision. One front probe was also inside the five-cm speculative margin, which moves it downward to the plane. The saved state now checks actual arrival, reflection, projection and preservation of the corrected centroid, plus exact replay. |
+| Every side receives an impact within half a second | Restitution and replay do not require the opposite side to hit during the same bounce or window. Their assertions remain; the fixture must witness a real impact, rather than every side impacting. |
+| Floor impulses inferred from rigid reach, plus complete airborne release | Temporary probes deliberately deform before the body is reconstructed. The new check validates each probe's real eligibility, exact projection and restitution across the same angle/speed/rate cases, with replay on impulse ticks. A separate banked-drop test requires outward momentum and physical centroid rise. |
+
+The banked drop does rise while retaining some contact. Its old requirement
+that every contact flag clear within 0.6 seconds conflated a staggered rebound
+with a missing rebound. The existing delayed-bounce report retains its contact,
+velocity, grip and physical/visual clearance observations; no height target or
+extra impulse was added.
+
+## Broader sweeps remain open
+
+The simulation unit suite now reports **307 passes, zero failures and 63 ignored
+reports** with `legacy-oracle`. Four Java-reference integration tests, five AI
+integration tests, seven rollback/replay tests and strict workspace Clippy pass.
+That is not a claim that all content-level physics qualification is complete.
+
+One further content test had two stale assumptions: it expected endpoint
+velocity times duration instead of the declared constant-acceleration travel,
+and required an outgoing probe never to count as contact even while repairing
+actual overlap. It now distinguishes overlap repair from speculative-skin
+release and uses `v_end*h - g*h*h/2`. Its original outward-velocity and physical
+centroid-motion checks remain, and it passes.
+
+The landing sweep used to stop at the first penetration alarm. It now retains
+that failure but continues checking the trajectory for actual motion glitches.
+No penetration allowance was changed. The rerun reports:
+
+- Ordinary path: 226 motion alarms now visible after earlier overlap, 304
+  incomplete drop fixtures, and 2,979 penetration-first cases.
+- Experimental/default path: all 5,208 neutral trajectories complete the motion
+  checks without a gross-motion alarm; 4,166 still fail the strict individual
+  rigid-corner penetration expectation.
+- Content test totals: `landing_sweep` has seven passes, six failures and two
+  ignored reports; `landing_matrix` has seven passes, one failure and two ignored
+  reports.
+
+Those cases remain active. The next component review should distinguish
+projected temporary-point constraints from reconstructed rigid-corner reach,
+then examine finite raised-support geometry and complete-bounce termination.
+The ordinary-path inversion alarms also retain their first failing tick for
+review of the less adapted controller. A corner penetration or incomplete
+bounce episode alone is not proof that a new force or rotation cap is needed.
+
+## Reproduce the smaller checks
+
+```sh
+cargo test -p nfm-sim --lib a_nearby_passing
+cargo test -p nfm-sim --lib route_ambush_approaches
+cargo test -p nfm-sim --features legacy-oracle --lib repeated_behaviors_keep
+cargo test -p nfm-sim --lib initial_overlap_contributes
+cargo test -p nfm-sim --lib side_contact_uses_pair
+cargo test -p nfm-sim --lib gravity_reentry_and_speculative
+cargo test -p nfm-sim --lib floor_impulses_follow_actual
+cargo test -p nfm-sim --lib a_banked_drop_has_outward
+cargo test -p nfm-content --test landing_sweep outgoing_rebounds
+```

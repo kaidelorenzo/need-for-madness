@@ -564,3 +564,68 @@ fn displaced_racer_merges_forward_and_clears_the_checkpoint_with_rollback() {
         assert!(replay.state.rollbacks > 0);
     }
 }
+
+#[test]
+fn a_nearby_passing_target_remains_valid_without_a_point_interception_solution() {
+    use super::{Contact, Context, Observation, TrackIndex, prediction, targeting};
+    let definition = definition(Profile::default(), 1, 21);
+    let mut sim = Simulation::from_definition(&definition);
+    sim.step([Input::NEUTRAL]);
+    let snapshot = sim.snapshot();
+    let car = &snapshot.cars[0];
+    let me = Observation {
+        id: PlayerId(1),
+        human: false,
+        position: [400.0, 44.0, -5700.0],
+        velocity: [0.0; 3],
+        handling: crate::legacy_physics::TORNADO,
+        wheel_offset: 44.0,
+        route: None,
+        radius: 65.0,
+        pose: car.world_pose(),
+        contact: Contact::default(),
+        speed: 0.0,
+        power: 98.0,
+        power_reserve_seconds: 0.0,
+        attitude: [0.0; 2],
+        angular_rate: [0.0; 2],
+        active: true,
+        damage: 0,
+        progress: 0,
+        checkpoint_distance: 0.0,
+    };
+    let mut target = me.clone();
+    target.id = PlayerId(0);
+    target.human = true;
+    let mut cars = [target, me];
+    cars[1].position = [400.0, 44.0, -5700.0];
+    cars[0].position = [0.0, 44.0, -5750.0];
+    cars[0].velocity = [0.0, 0.0, -282.0];
+    let index = TrackIndex::new(definition.track());
+    let race = crate::rules::RaceState::default();
+    let context = Context {
+        me: &cars[1],
+        cars: &cars,
+        track: definition.track(),
+        index: &index,
+        progress: &snapshot.cars[0].progress,
+        race: &race,
+        hz: 21,
+    };
+    let config = Combat {
+        max_intercept_ms: Some(6000),
+        ..Combat::default()
+    };
+    assert!(prediction::intercept_time(context.me, &cars[0]).is_none());
+    assert!(
+        targeting::eligible(&context, &config, &cars[0]),
+        "a point-pursuit estimate must not invalidate an otherwise valid commitment"
+    );
+    assert!(
+        !targeting::interceptible(&context, &config, &cars[0]),
+        "new ordinary pursuits must still respect the interception admission limit"
+    );
+    let mut eliminated = cars[0].clone();
+    eliminated.active = false;
+    assert!(!targeting::eligible(&context, &config, &eliminated));
+}

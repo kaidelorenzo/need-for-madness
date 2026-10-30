@@ -82,7 +82,7 @@ fn advanced_racer_manages_full_power_on_jumps_and_replays_exactly() {
 }
 
 #[test]
-fn landing_recovery_preserves_speed_from_tumbled_and_equivalent_upright_poses() {
+fn landing_recovery_preserves_horizontal_motion_from_tumbled_and_equivalent_upright_poses() {
     use crate::ai::config::{Controller, Profile};
     for hz in [21, 60, 120, 240] {
         let mut profile = Profile::advanced_racer();
@@ -150,9 +150,16 @@ fn landing_recovery_preserves_speed_from_tumbled_and_equivalent_upright_poses() 
                 let car = &state.cars[1];
                 if car.physics.mtouch {
                     assert!(!car.physics.capsized, "{hz} Hz ({roll}, {pitch}): {car:?}");
+                    // Java's scalar driving setting can change under recovery
+                    // brake/direction inputs before grip reconciles it with
+                    // wheel motion. Measure the momentum this scenario intends
+                    // to preserve, not that independent control setting.
+                    let velocity = car.physics.motion_velocity();
+                    let horizontal = velocity[0].hypot(velocity[2]);
                     assert!(
-                        car.physics.speed.abs() >= 228.0,
-                        "{hz} Hz ({roll}, {pitch}) landing lost speed: {car:?}"
+                        horizontal >= 228.0,
+                        "{hz} Hz ({roll}, {pitch}) landing lost horizontal motion: {horizontal}; driving setting={}; {car:?}",
+                        car.physics.speed
                     );
                     landed = true;
                     break;

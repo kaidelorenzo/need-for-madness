@@ -1,6 +1,6 @@
 # Physics foundation: state, clocks and source operators
 
-Current model: **v73 / protocol 120**. This page defines the implementation
+Current model: **v74 / protocol 121**. This page defines the implementation
 contract. [Physics testing](physics-testing.md) explains how to check it.
 
 ## State and units
@@ -230,20 +230,22 @@ The ordinary canonical replay keeps its original physical trajectory; its new
 fingerprint includes the additional false sample-validity marker. Omitting
 only that marker reproduces the preceding golden fingerprint.
 
-Whole-game qualification remains unfinished: the simulation suite reports
-**297 passes, 8 failures and 63 ignored reports** with `legacy-oracle` enabled.
-The [test-contract audit](physics-test-contracts.md) separates these failures
-into AI, unsupported assumptions and gameplay qualification. Five wall/ramp
-checks now explicitly use experimental motion, with their duplicate versions
-removed. Five partial-support boundary checks now pass, as do the five unchanged
-landing/settling/recovery scenarios they explain. The remaining failures stay active;
-no motion threshold was increased or failing landing marked ignored to make the
-foundation look complete. They include AI, wall, settling/recovery, rebound and
-rigid-reach expectations. Some expectations require contract review, and actual
-motion failures require investigation. The content landing matrix has seven
-passes and one failure: a 240 Hz slanted rebound does not complete within its
-window. This is a known consequence to investigate, not a reason to alter the
-controller algebra until a height target passes.
+The simulation unit suite now reports **307 passes, zero failures and 63 ignored
+reports** with `legacy-oracle` enabled. The [component review](failure-component-review.md)
+explains the original eight failures and the corrected contracts; the actual
+runtime fix is to Rust AI pursuit admission, not the physics engine. The three
+physics paths remain unchanged in this revision. Java source fixtures, AI
+integration, same-rate rollback and strict workspace Clippy pass.
+
+Whole-game qualification remains unfinished. The broader content checks still
+report six failures in `landing_sweep` and one in `landing_matrix`. Individual
+rigid-corner penetration, finite raised support and complete-bounce termination
+need their own component review. These tests remain active. The sweep now
+continues motion checks after recording penetration, exposing ordinary-path
+inversion alarms that early exits previously hid. The experimental neutral sweep
+completes all 5,208 trajectories without a gross-motion alarm, while retaining
+its penetration failures. No physics constant or motion threshold was tuned to
+clear these results.
 
 The current architecture is a source-shaped arcade extension. Complete landing
 feel, finite-wall response, physical/visual collision feedback and repeated

@@ -58,7 +58,9 @@ rotation or reconstruction contract. Keep the original scenario as regression
 coverage. A local fix should follow from the operation's purpose and units;
 passing the large scenario is evidence of its effect, not its definition.
 The [partial-support investigation](partial-support-grip.md) demonstrates this
-workflow for a hovering axle, without adding a bounce gain or pose snap.
+workflow for a hovering axle, without adding a bounce gain or pose snap. The
+[subsequent failure review](failure-component-review.md) applies it to AI
+commitments, compression geometry, restitution and staggered rebound checks.
 
 | Check | Purpose | What a failure means |
 | --- | --- | --- |
