@@ -238,6 +238,36 @@ fn free_compression_uses_the_authored_angular_response_as_a_rate() {
 }
 
 #[test]
+fn free_probe_motion_preserves_authored_rates_and_integrates_their_travel() {
+    use crate::legacy_physics::contact_trace;
+    for hz in [20, 21, 60, 120, 240] {
+        let mut sim = free_fall(hz, true, 0.0, 40.0);
+        let entity = sim.entities[0];
+        let initial_rates = [143.0, -75.0, 143.0, -75.0];
+        sim.world.get_mut::<VehiclePhysics>(entity).unwrap().scy = initial_rates;
+        let h = LEGACY_UPDATES_PER_SECOND / hz as f32;
+        let trace = contact_trace::capture(|| sim.step([Input::NEUTRAL]));
+        let entry = trace.iter().find(|p| p.stage == "entry").unwrap();
+        let free = trace.iter().find(|p| p.stage == "free").unwrap();
+        let kicked = initial_rates.map(|v| v + 7.0 * h);
+        assert_eq!(
+            free.velocity.map(f32::to_bits),
+            kicked.map(f32::to_bits),
+            "{hz} Hz: geometric prediction replaced the source response channels"
+        );
+        for (k, rate) in kicked.into_iter().enumerate() {
+            let expected_y = entry.points[1][k] + rate * h - 7.0 * h * h / 2.0;
+            // Independent point construction can differ by a few f32 ULPs at
+            // this 10,000 cm world coordinate; this is not a motion tolerance.
+            assert!((free.points[1][k] - expected_y).abs() < 0.004);
+            for axis in [0, 2] {
+                assert!((free.points[axis][k] - entry.points[axis][k]).abs() < 0.004);
+            }
+        }
+    }
+}
+
+#[test]
 fn an_outgoing_rebound_is_not_pinned_inside_the_speculative_ground_reach() {
     for surface in [250, -200] {
         let mut track = Track::default();

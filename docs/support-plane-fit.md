@@ -1,7 +1,9 @@
 # Rigid pose fitting for a fully projected support patch
 
-The later [continuing-support clock change](continuing-contact-support.md) removes
-a geometry/rate conflation in partial contact while preserving this full-patch fit.
+The later [virtual-probe revision](virtual-probe-clock.md) restores source-shaped
+temporary probe motion while retaining this full-patch fit. The measurements
+below describe its earlier rigid-prediction context. Fitting itself remains an
+explicit experimental model choice, not a uniquely derived timestep extension.
 
 Model v61 / protocol 108 adds an experimental positional fit when a car already
 has full support and all four corners are projected onto one upward-facing

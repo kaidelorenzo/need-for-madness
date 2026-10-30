@@ -1,6 +1,9 @@
 //! Isolate Mad.java L1274–1338 without gravity, grip, reconstruction or a
 //! replacement contact model. These characterize an operator, not a whole bounce.
-use super::{compression_radians, wheel_angle};
+use super::{
+    AlignmentFrame, Geometry, Orientation, compression_radians, experimental_alignment,
+    free_alignment, source_alignment, wheel_angle, wheel_points,
+};
 
 // A 200 cm pair, tilted 30 degrees, with its lower probe on a Y-down floor.
 // Both probes travel downward at 20 cm/authored update. Project only the lower
@@ -87,5 +90,87 @@ fn source_weak_branch_survives_arbitrarily_small_unequal_motion() {
     for elapsed in [0.001, 0.000_001, 0.0] {
         assert_eq!(source_turn(elapsed, -10.0, 20.0), -1.0);
         assert_eq!(source_turn(elapsed, 20.0, 20.0), 0.0);
+    }
+}
+
+#[test]
+fn free_rate_is_the_authored_virtual_motion_response_before_narrowing() {
+    for half_span in [50, 100, 200] {
+        let geometry = Geometry {
+            keyx: [-half_span, half_span, -half_span, half_span],
+            keyz: [150, 150, -150, -150],
+            grat: 0,
+        };
+        for roll in [-60.0, -30.0, 0.0, 30.0, 60.0] {
+            let pose = Orientation {
+                heading: 0.0,
+                pitch: 0.0,
+                roll,
+            };
+            for relative_rate in [-40.0, -5.0, 0.0, 5.0, 40.0] {
+                let velocity = [20.0, 20.0 + relative_rate, 20.0, 20.0 + relative_rate];
+                let mut virtual_points = wheel_points(geometry, 0, pose, [0.0; 3]);
+                for (point, rate) in virtual_points[1].iter_mut().zip(velocity) {
+                    *point += rate;
+                }
+                let source = source_alignment(geometry, velocity, virtual_points);
+                let reference = free_alignment(geometry, velocity, pose, 1.0);
+                // Fractional response and continuous weak fallback deliberately
+                // differ from Java's integer narrowing/minimum by at most 1°.
+                assert!((source.1 - reference.1).abs() <= 1.001);
+                assert_eq!(source.0, 0.0);
+                assert_eq!(reference.0, 0.0);
+                for elapsed in [0.125, 0.5, 1.0] {
+                    let turn = free_alignment(geometry, velocity, pose, elapsed);
+                    assert!((turn.1 - reference.1 * elapsed).abs() < 1.0e-5);
+                }
+            }
+        }
+    }
+}
+
+#[test]
+fn authored_unit_contact_composition_retains_the_virtual_source_response() {
+    let geometry = Geometry {
+        keyx: [-100, 100, -100, 100],
+        keyz: [150, 150, -150, -150],
+        grat: 0,
+    };
+    for roll in [15.0, 30.0, 60.0] {
+        let pose = Orientation {
+            heading: 0.0,
+            pitch: 0.0,
+            roll,
+        };
+        for descent in [5.0, 20.0] {
+            let initial = wheel_points(geometry, 0, pose, [0.0; 3]);
+            let floor = initial[1][1];
+            let mut free = initial;
+            for y in &mut free[1] {
+                *y += descent;
+            }
+            let mut projected = free;
+            for y in &mut projected[1] {
+                *y = y.min(floor);
+            }
+            let post_velocity = [descent, -descent * 0.5, descent, -descent * 0.5];
+            let source = source_alignment(geometry, post_velocity, projected);
+            let modern = experimental_alignment(
+                geometry,
+                post_velocity,
+                free,
+                projected,
+                1.0,
+                AlignmentFrame {
+                    orientation: pose,
+                    signs: [1.0; 2],
+                    free_velocity: [descent; 4],
+                    support_normal: None,
+                },
+            );
+            assert!((source.1 - modern.1).abs() < 1.001);
+            assert_eq!(source.0, 0.0);
+            assert_eq!(modern.0, 0.0);
+        }
     }
 }

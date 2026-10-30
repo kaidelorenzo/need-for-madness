@@ -1,51 +1,24 @@
-//! The extended angular clock must predict one rigid contact shape in support
-//! as well as flight, without converting the supported response channels.
-//! These qualify the chosen extension, not a claim that Java's virtual probes
-//! were rigid. Its native compliant source path remains a separate control.
+//! Source-shaped virtual probes retain their authored response channels during
+//! supported prediction; deformation is not replaced with a rigid contact fit.
 use super::*;
-use crate::legacy_physics::{Geometry, Step, contact_trace};
+use crate::legacy_physics::{Step, contact_trace};
 
-fn check_supported_prediction(
-    trace: &[contact_trace::Sample],
-    geometry: Geometry,
-    h: f32,
-    context: &str,
-) -> bool {
+fn check_supported_prediction(trace: &[contact_trace::Sample], h: f32, context: &str) -> bool {
     let Some(prediction) = trace.iter().find(|p| p.stage == "supported_prediction") else {
         return false;
     };
-    let entry = trace.iter().find(|p| p.stage == "entry").unwrap();
-    let kicked = entry.velocity.map(|v| (v + 7.0 * h).to_bits());
+    let start = trace.iter().find(|p| p.stage == "probe_start").unwrap();
     assert_eq!(
         prediction.velocity.map(f32::to_bits),
-        kicked,
-        "{context}: supported geometry prediction overwrote the authored rate channels"
+        start.velocity.map(f32::to_bits),
+        "{context}: geometry prediction overwrote the authored rate channels"
     );
-    for (i, j) in [(0, 1), (0, 2), (0, 3), (1, 2), (1, 3), (2, 3)] {
-        let dx = f64::from(geometry.keyx[j]) - f64::from(geometry.keyx[i]);
-        let dz = f64::from(geometry.keyz[j]) - f64::from(geometry.keyz[i]);
-        let rest = dx.hypot(dz);
-        let observed = prediction
-            .points
-            .iter()
-            .map(|p| (f64::from(p[j]) - f64::from(p[i])).powi(2))
-            .sum::<f64>()
-            .sqrt();
-        // Three interpolated degree-table rotations can contract a span by at
-        // most 1-cos(0.5°)^3. Add conservative f32 arithmetic/coordinate roundoff;
-        // this is a representation-error bound, not a motion acceptance budget.
-        let coordinate = prediction
-            .points
-            .iter()
-            .flatten()
-            .map(|v| f64::from(v.abs()))
-            .fold(rest, f64::max);
-        let interpolation = rest * (1.0 - 0.5_f64.to_radians().cos().powi(3));
-        let roundoff = 16.0 * f64::from(f32::EPSILON) * (coordinate + rest);
+    for k in 0..4 {
+        let expected = start.points[1][k] + start.velocity[k] * h - 7.0 * h * h * 0.5;
+        let roundoff = 8.0 * f32::EPSILON * expected.abs().max(1.0);
         assert!(
-            (observed - rest).abs() <= interpolation + roundoff,
-            "{context}: supported prediction distorted pair {i}/{j}: {observed} cm vs rigid {rest} cm (roundoff bound {})",
-            interpolation + roundoff
+            (prediction.points[1][k] - expected).abs() <= roundoff,
+            "{context}: probe {k} left its velocity-integrated trajectory"
         );
     }
     prediction
@@ -56,13 +29,12 @@ fn check_supported_prediction(
 
 fn observe(simulation: &mut Simulation, input: Input, context: &str) {
     let h = Step::at(simulation.tick_hz()).scale;
-    let geometry = simulation.snapshot().cars[0].body.geometry;
     let mut nonuniform = 0;
     for _ in 0..simulation.tick_hz() * 3 {
         let trace = contact_trace::capture(|| {
             simulation.step([input]);
         });
-        nonuniform += usize::from(check_supported_prediction(&trace, geometry, h, context));
+        nonuniform += usize::from(check_supported_prediction(&trace, h, context));
     }
     assert!(
         nonuniform > 0,
@@ -71,7 +43,7 @@ fn observe(simulation: &mut Simulation, input: Input, context: &str) {
 }
 
 #[test]
-fn ramp_prediction_keeps_one_rigid_shape_without_remapping_supported_rates() {
+fn ramp_probes_follow_their_rates_without_remapping_supported_motion() {
     for id in [26, 28] {
         for hz in [20, 21, 60, 120, 240] {
             let definition = RaceDefinition::new(ramp_track(id), vec![CarDefinition::tornado()], 0)
@@ -90,7 +62,7 @@ fn ramp_prediction_keeps_one_rigid_shape_without_remapping_supported_rates() {
 }
 
 #[test]
-fn two_wheel_landings_use_the_same_shape_clock_and_preserve_supported_rates() {
+fn two_wheel_landings_preserve_virtual_motion_and_supported_rates() {
     let cases = matrix_metrics::Case::all();
     for (pose, surface, forward) in [(2, 0, 0.0_f32), (6, 0, 0.0), (1, 3, 120.0)] {
         let case = cases

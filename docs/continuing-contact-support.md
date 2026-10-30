@@ -2,11 +2,12 @@
 
 The [subsequent isolated analysis](compression-operator.md) qualifies the
 interpretation below: virtual-pair deformation carries Java's compression signal.
-The rigidity checks validate this experimental predictor's chosen contract;
-they do not prove that replacing the source's deforming prediction is the right
-extension. Runtime behavior is unchanged while that operator is investigated.
+The [current predictor](virtual-probe-clock.md) therefore restores virtual travel
+and removes rigid rate/rebound conversion. The rigidity checks described below
+qualified the old predictor's chosen contract; they did not establish that
+replacing the source's deforming prediction was the right extension.
 
-## Current geometry/rate boundary (model v62, protocol 109)
+## Historical geometry/rate boundary (model v62, protocol 109)
 
 The experimental predictor now uses the same extended authored angular clock for
 contact geometry in support and in flight. Continuing support still preserves

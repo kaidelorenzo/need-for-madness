@@ -615,6 +615,10 @@ impl Mad {
         rot(&mut x, &mut z, body.x, body.z, body.xz);
         let free_start_points = [x, y, z];
         let free_start_y = y;
+        #[cfg(test)]
+        if step.experimental() {
+            super::contact_trace::record("probe_start", self, body, grat, Some(free_start_points));
+        }
         let n15 = mean(self.scx) as i32;
         let n16 = mean(self.scz) as i32;
         for k in 0..4 {
@@ -639,44 +643,16 @@ impl Mad {
             z[k] += mean(self.scz) * dt;
         }
         let free_alignment_velocity = self.scy;
-        // Geometry follows the extended authored angular clock in every phase.
-        // Continuing support still preserves the authored wheel-rate channels:
-        // replacing them with rigid point rates feeds the nonlinear angular
-        // response back into itself and erases settling/recovery differences.
-        // A new impact uses the rigid trajectory's corresponding point rates.
-        let mut continuing_support = false;
-        if step.experimental() {
-            let orientation = Orientation {
-                heading: body.xz,
-                roll: self.pxy,
-                pitch: self.pzy,
-            };
-            let (pitch, roll) = chassis::free_alignment(body.geometry, self.scy, orientation, dt);
-            let rotating = pitch != 0.0 || roll != 0.0;
-            let rigid = if rotating {
-                let predicted = Orientation {
-                    heading: body.xz,
-                    roll: self.pxy + roll * if n3 == 0 { 1.0 } else { -1.0 },
-                    pitch: self.pzy + pitch * if zyinv { -1.0 } else { 1.0 },
-                };
-                let origin = chassis::reconstruct_origin(body.geometry, grat, predicted, [x, y, z]);
-                chassis::wheel_points(body.geometry, grat, predicted, origin)
-            } else {
-                [x, y, z]
-            };
-            continuing_support = was_touching
-                && chassis::near_support(free_start_points, trackers)
-                && chassis::supported(rigid, free_start_points, trackers);
-            if rotating {
-                [x, y, z] = rigid;
-                if !continuing_support {
-                    for k in 0..4 {
-                        self.scy[k] = step.vertical_endpoint_velocity(y[k] - free_start_y[k], 7.0);
-                    }
-                }
-            }
-        }
-        let incoming_point_velocity = self.scy;
+        // Mad's temporary probes carry deformation, not a predicted rigid pose.
+        // Preserve their rate-driven travel; the authored angular response is
+        // integrated later, after contact. Rigidifying here both removes the
+        // compression signal and turns geometric prediction into new wheel rates.
+        // Only the obvious elapsed-time displacement/gravity conversion belongs
+        // at this boundary. See docs/compression-operator.md.
+        let continuing_support = step.experimental()
+            && was_touching
+            && chassis::near_support(free_start_points, trackers)
+            && chassis::supported([x, y, z], free_start_points, trackers);
         let free_alignment_points = [x, y, z];
         #[cfg(test)]
         if step.experimental() {
@@ -684,7 +660,7 @@ impl Mad {
                 if continuing_support {
                     "supported_prediction"
                 } else {
-                    "rigid_prediction"
+                    "virtual_prediction"
                 },
                 self,
                 body,
@@ -926,7 +902,6 @@ impl Mad {
         // previously horizontal contact. Heights identify a shared flat plane.
         let mut horizontal_planes = [None; 4];
         let mut sloped_planes = [None; 4];
-        let mut floor_impacts = [false; 4];
         for k in 0..4 {
             let ground = 250.0;
             // Geometric source contact reach, independent of the tick duration.
@@ -955,7 +930,6 @@ impl Mad {
                 let n46 = (n45 + cd.bounce).max(1.1);
                 self.regy(k, (self.scy[k] * n46).abs(), body, cd, rng);
                 if self.scy[k] > 0.0 {
-                    floor_impacts[k] = true;
                     self.scy[k] -= (self.scy[k] * n46).abs();
                 }
             }
@@ -1010,7 +984,6 @@ impl Mad {
                         let n60 = (n59 + cd.bounce).max(1.1);
                         self.regy(k, (self.scy[k] * n60).abs(), body, cd, rng);
                         if self.scy[k] > 0.0 {
-                            floor_impacts[k] = true;
                             self.scy[k] -= (self.scy[k] * n60).abs();
                         }
                     }
@@ -1203,15 +1176,9 @@ impl Mad {
         // https://github.com/catb0t/need-for-madness-source/blob/f0874f99c6630085da1d57a51874f68a712a8908/Mad.java#L1274
         #[cfg(test)]
         super::contact_trace::record("projected", self, body, grat, Some([x, y, z]));
-        let reflected_point_velocity = self.scy;
-        // Geometric contact alone is not a velocity response. Commit rigid
-        // point rates only when a constraint or controller actually changed them.
+        // Contact and grip update the same authored channels used for travel.
+        // Geometry prediction no longer creates a second set of point rates.
         if step.experimental() {
-            self.scy = chassis::resolved_vertical_velocity(
-                free_alignment_velocity,
-                incoming_point_velocity,
-                self.scy,
-            );
             #[cfg(test)]
             super::contact_trace::record("response", self, body, grat, Some([x, y, z]));
         }
@@ -1339,15 +1306,6 @@ impl Mad {
         if step.experimental() {
             #[cfg(test)]
             super::contact_trace::record("pose", self, body, grat, Some([x, y, z]));
-            if !continuing_support {
-                chassis::reconcile_floor_rebound(
-                    body.geometry,
-                    final_orientation,
-                    floor_impacts,
-                    reflected_point_velocity,
-                    &mut self.scy,
-                );
-            }
             #[cfg(test)]
             super::contact_trace::record("aligned", self, body, grat, Some([x, y, z]));
         }

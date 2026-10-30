@@ -165,17 +165,6 @@ impl<'a> MotionStep<'a> {
         }
     }
 
-    /// Recover the endpoint velocity from a fitted trajectory, rather than
-    /// treating its average travel rate as a new instantaneous velocity.
-    pub fn vertical_endpoint_velocity(&self, displacement: f32, acceleration: f32) -> f32 {
-        let mean = displacement / self.scale();
-        if self.experimental() {
-            mean + acceleration * self.scale() * 0.5
-        } else {
-            mean
-        }
-    }
-
     /// Extend the slope's authored retention `r = 1 - normal_y / divisor`
     /// over elapsed time. Solve the corresponding normal damping with constant
     /// gravity, rather than dividing the entire geometric overlap by dt.

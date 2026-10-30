@@ -1,9 +1,11 @@
 # Compression-to-rotation: isolated analysis
 
 This investigation returns to the Java-shaped operation before adding another
-contact-model correction. It changes no runtime physics. The current experimental
-rigid predictor and plane fit remain available, but their internal consistency
-tests do not establish that they preserve Java's handling.
+contact-model correction. The initial isolated analysis changed no runtime
+physics. The [subsequent predictor simplification](virtual-probe-clock.md)
+restores deforming probe travel and removes rigid rate/rebound conversion.
+Full-patch plane fitting remains a separate experimental choice; its internal
+consistency tests do not establish that it preserves Java's handling.
 
 ## What the source actually measures
 
@@ -87,9 +89,13 @@ movement, projection and reconstruction kept in source order. Its authored-unit
 response, small-step limit, velocity guard and fallback must be stated separately.
 Start with one-pair short trajectories and then return to complete landings.
 
-The new tests characterize the existing source operator and its local limit;
-they neither choose a unique continuous law nor qualify the current runtime
-experiment. Existing gameplay regressions remain open.
+The tests characterize the existing source operator and its local limit. A
+further sweep checks the authored free-rate interpretation against actual
+virtual motion over one authored update, across three pair sizes, five tilts
+and five velocity differences. A separate partial-floor check verifies the
+composed unrounded response at one authored update. Neither chooses a unique
+continuous contact law nor qualifies whole landings. Existing gameplay
+regressions remain open.
 
 ```sh
 cargo test -p nfm-sim --lib compression_tests -- --nocapture

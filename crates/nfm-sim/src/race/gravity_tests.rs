@@ -78,7 +78,7 @@ fn production_gravity_steps_follow_constant_acceleration() {
 }
 
 #[test]
-fn rigid_prediction_recovers_endpoint_velocity_instead_of_average_travel_rate() {
+fn virtual_prediction_preserves_the_gravity_kicked_mean_velocity() {
     for hz in [20, 21, 120, 240] {
         let mut car = airborne([-60.0, -20.0, -60.0, -20.0]);
         car.physics.pxy = 20.0;

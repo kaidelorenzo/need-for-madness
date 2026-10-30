@@ -7,9 +7,10 @@ experiments. Endpoint agreement from those experiments does not qualify the
 current engine.
 
 The [isolated compression analysis](compression-operator.md) is the starting
-point for the next contact-rotation revision. Java's virtual deformation encodes
-its angular response. Rigid prediction and full-patch fitting below are existing
-experimental choices, not requirements derived from increasing tick frequency.
+point for the contact-rotation revision. Java's virtual deformation encodes its
+angular response. The [virtual probe clock](virtual-probe-clock.md) restores that
+prediction and removes rigid rate/rebound conversion. Full-patch fitting remains
+an experimental choice, not a requirement derived from increasing tick frequency.
 
 ## State and units
 
@@ -22,7 +23,7 @@ an interface operation, not a second simulation clock.
 | State | Meaning | Must not be confused with |
 | --- | --- | --- |
 | `scx/scy/scz` | Per-wheel velocity response channels, in centimetres per authored update. Zero is stationary. | A displacement, an acceleration, or a velocity with a gravity-dependent offset. |
-| Mean wheel velocity | Passive translational motion of the wheel-anchor centroid before geometric corrections. | Total motion including commanded trick translation, or model-origin displacement while the car rotates or is projected out of overlap. |
+| Mean wheel velocity | Passive translational motion of the virtual-probe centroid before geometric corrections. | Total motion including commanded trick translation, or model-origin displacement while the car rotates or is projected out of overlap. |
 | `speed` | Scalar drive demand used by the authored drivetrain and speed handoff. | Physical forward wheel speed. |
 | `pxy/pzy`, `body.xz` | Physical roll, pitch and heading in degrees. | Smoothed visual roll/pitch. |
 | Air-control components | Authored angular control rates, integrated over `h`. | Conserved rigid-body angular momentum. |
@@ -31,9 +32,9 @@ an interface operation, not a second simulation clock.
 
 Wheel channels are the original arcade representation, not four independent
 point masses or a conventional rigid body with an inertia tensor. Relative
-vertical channels feed the authored angular law. Temporary rigid contact rates
-are predictions derived from that state; they must not become new momentum
-merely because geometry was reconstructed.
+vertical channels feed the authored angular law. Temporary probes can deform;
+their travel follows these channels, rather than a predicted rigid orientation.
+Reconstruction does not replace the channels with rigid point rates.
 
 ## Linear flight and contact
 
@@ -45,9 +46,9 @@ y_end = y_start + v_start*h + g*h*h/2
 ```
 
 The implementation retains the source-shaped gravity kick, then predicts travel
-as `v_end*h - g*h*h/2`. When rigid fitting needs a velocity from travel, it recovers
-the endpoint rate as `travel/h + g*h/2`, rather than treating average travel as
-instantaneous velocity. Both operations are centralized in `MotionStep`.
+as `v_end*h - g*h*h/2`. This displacement conversion is centralized in
+`MotionStep`. The former geometry-to-rate conversion is removed: fitting
+geometry does not create another velocity state.
 
 There is no `g/2` velocity-frame offset. Spawns, rest targets, rough velocity
 assignments, impulses, impact damage, AI observations and visual consumers all
@@ -66,18 +67,17 @@ keeps its single source geometric correction; plane projection and support order
 are unchanged. See [ramp damping](ramp-damping-candidate.md) for the derivation,
 component qualification and the still-unresolved full-ramp differences.
 
-The [continuing-support clock](continuing-contact-support.md) now predicts the
-same rigid geometry from the authored angular rate in every experimental phase.
-Supported rate channels remain authored; only a new impact uses derived rigid
-point rates. This removes the geometry exception without reintroducing the
-supported velocity-remapping feedback.
+The [virtual probe clock](virtual-probe-clock.md) preserves source-shaped probe
+movement in support and in flight. Support classification observes that same
+virtual trajectory. Contact/grip operate on the authored channels directly;
+there is no rigid prediction, point-rate remapping or shared rebound closure.
 
 ## Ordered phases
 
 1. Read agreed inputs; generate deterministic AI inputs from authoritative state.
 2. Apply source car-to-car interactions in stable roster/pair order.
 3. Update authored driving demand and air/steering controls.
-4. Apply gravity and predict free probe motion and passive angular motion.
+4. Apply gravity and predict free virtual-probe motion.
 5. Apply supported grip/controller velocity corrections in the source wheel order;
    emit whole scheduled roughness groups when eligible.
 6. Resolve source floor, raised surface, ramp and wall constraints; apply velocity
@@ -121,7 +121,8 @@ switch arithmetic conventions.
 ## Remaining architectural risks, in priority order
 
 1. **Contact rotation and supported motion.** Geometric-only contacts preserve
-   integrated authored velocity, and rebound uses dynamic angular point motion.
+   integrated authored velocity. Contact reflection no longer adds a shared
+   rebound correction derived from a separate rigid predictor.
    A size-relative weak fallback now tends to zero at rest, removing the passive
    one-degree discontinuity and restoring settling and rough recovery. The
    geometric compression law, its square-root clock and equal-velocity guard
@@ -179,30 +180,28 @@ no other phase removes unexplained forward velocity. This replaces an accidental
 property of a few earlier trajectories, without increasing an acceptance budget.
 
 See [physics-testing.md](physics-testing.md) for commands. Matching clients and
-servers are required: content fingerprint v62 / protocol 109.
+servers are required: content fingerprint v63 / protocol 110.
 
 ### Verification snapshot
 
 - New gravity/contact properties and all 15 level-drop episodes pass, including
   replay from each phase. The original side-rebound regression and the newly
   active point-motion check pass.
-- Independent Java regeneration verifies the checked-in fixtures. All four Rust
-  Java-reference integration tests and seven replay/rollback tests pass.
-- Manifest, protocol, rough-motion and five wheel-presentation tests pass; strict
-  Clippy passes across the affected crates.
-- Full simulation units: 251 pass, 14 failures, 58 ignored. Near-rest
-  drift, front-first settling, nearby-side recovery and inverted rough-recovery
-  regressions still pass. Thirteen failures are pre-existing; the additional
-  active Masheen/edge/21 Hz rotation alarm is traced to contact rotation followed
-  by the existing near-flat snap. See the continuing-support investigation.
-  The landing sweep retains its six pre-existing failures. Six active
-  landing-matrix checks pass; the neutral-slanted first-rebound completion check
-  additionally fails at 120 Hz.
+- All four Rust Java-reference integration tests and seven replay/rollback
+  tests pass. The ordinary phase fixtures are unchanged.
+- Protocol and multiplayer manifest checks pass, as does strict Clippy across
+  simulation, content and networking. All seven active landing-matrix checks and
+  five scheduled-roughness checks pass. Landing-sweep failures remain at six;
+  authored-track continuity fails only on unchanged ordinary-path scenarios.
+- Full simulation units: 259 pass, 12 failures, 57 ignored. Near-rest drift,
+  front-first settling, nearby-side recovery and inverted rough-recovery checks
+  still pass. The Masheen/edge alarm and approaching/side-impact restitution
+  checks now pass. Eleven failures predate this revision; the additional active
+  rigid-reach floor-impulse failure is discussed in the virtual-probe investigation.
 - The 20,208-row descriptive matrix has identical Java and ordinary-path rows
-  before/after. All 9,024 experimental cases remain finite. One coarse 21 Hz
-  Masheen/edge rotation snap is flagged; no experimental 60/120/240 Hz case
-  alarms. There are 7,363 cases above 0.1 cm penetration (previously 7,428).
-  These counts remain observations, not a reason to fit response strength.
+  before/after. All 9,024 experimental cases remain finite with zero motion
+  alarms. Endpoint differences remain observations, not a reason to fit response
+  strength. The substantial high-rate bounce deficit is still unresolved.
 
 Earlier rough-road reports still identify substantial rate-dependent speed
 variation. The near-rest change does not qualify traction, ramp response or

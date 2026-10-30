@@ -1,5 +1,10 @@
 # Coupled contact rotation: retained working experiment
 
+Historical checkpoint: the [virtual-probe revision](virtual-probe-clock.md)
+removes the rigid predictor, rate reconciliation and shared rebound closure
+described here. The partial-contact square-root clock remains experimental.
+The results below describe that earlier coupled model, not current qualification.
+
 This is the current `[race] experimental_scaling = true` implementation, which
 is enabled by default. It restores the coupled prototype explored after the
 [early-turn reproduction](early-contact-turn.md). It is a working experimental

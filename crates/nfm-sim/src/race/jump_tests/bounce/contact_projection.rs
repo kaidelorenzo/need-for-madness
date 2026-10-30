@@ -739,7 +739,7 @@ fn a_fresh_floor_crossing_cannot_be_resolved_as_a_separating_repair() {
 }
 
 #[test]
-fn a_banked_rebound_does_not_accelerate_its_weak_free_rotation() {
+fn a_banked_rebound_obeys_the_authored_free_rate_in_weak_and_compressed_states() {
     let cases = matrix_metrics::Case::all();
     let mut case = selected_case(&cases, 1, 0).clone();
     case.descent = 220.0;
@@ -747,6 +747,24 @@ fn a_banked_rebound_does_not_accelerate_its_weak_free_rotation() {
     for hz in [60, 120, 240] {
         let mut sim = simulation(&case, hz, true);
         let h = LEGACY_UPDATES_PER_SECOND / hz as f32;
+        // Retain an explicit weak-branch control. The evolved rebound below
+        // can legitimately enter compression when contact changes its rates.
+        let mut weak = sim.snapshot();
+        weak.cars[0].body.y -= 1000.0;
+        weak.cars[0].physics.wtouch = false;
+        weak.cars[0].physics.mtouch = false;
+        let dx = (weak.cars[0].body.geometry.keyx[1] - weak.cars[0].body.geometry.keyx[0]) as f32;
+        weak.cars[0].physics.scy = [
+            -60.0,
+            -60.0 + 5.0 * dx.signum(),
+            -60.0,
+            -60.0 + 5.0 * dx.signum(),
+        ];
+        sim.restore(&weak);
+        sim.step([Input::NEUTRAL]);
+        let weak_turn = delta(weak.cars[0].physics.pxy, sim.snapshot().cars[0].physics.pxy);
+        assert!((weak_turn.abs() - h).abs() < 0.001);
+        sim = simulation(&case, hz, true);
         let mut impacted = false;
         let mut observed = 0;
         for _ in 0..hz / 5 {
@@ -757,13 +775,26 @@ fn a_banked_rebound_does_not_accelerate_its_weak_free_rotation() {
             let previous = &before.cars[0];
             let next = &after.cars[0];
             if impacted && !previous.physics.wtouch && !next.physics.wtouch {
-                // This banked rebound leaves the wheel pairs extending, so the
-                // authored passive response is its weak one-degree/update turn.
-                // Neutral, contact-free flight must not magnify it every tick.
-                let turn = delta(previous.physics.pxy, next.physics.pxy).abs();
+                // Independently evaluate the authored-unit virtual chord. Do
+                // not assume all later states stay in the one-degree branch:
+                // genuine pair compression can produce a larger authored rate.
+                let geometry = previous.body.geometry;
+                let dx = f64::from(geometry.keyx[1] - geometry.keyx[0]);
+                let span = f64::from(geometry.keyx[0].abs() + geometry.keyx[1].abs());
+                let dy = dx
+                    * f64::from(previous.physics.pxy).to_radians().sin()
+                    * f64::from(previous.physics.pzy).to_radians().cos();
+                let relative =
+                    f64::from(previous.physics.scy[1]) - f64::from(previous.physics.scy[0]);
+                let ratio_squared =
+                    1.0 + (2.0 * dy * relative + relative * relative) / (span * span);
+                let strong = ratio_squared.clamp(0.0, 1.0).sqrt().acos().to_degrees();
+                let weak = relative.abs().atan2(span).to_degrees().min(1.0);
+                let expected = relative.signum() * strong.max(weak) * f64::from(h);
+                let turn = f64::from(delta(previous.physics.pxy, next.physics.pxy));
                 assert!(
-                    turn <= h + 0.001,
-                    "{hz} Hz: contact-free rebound turned {turn} degrees in {h} authored updates; roll {} -> {}, wheel rates {:?} -> {:?}",
+                    (turn - expected).abs() < 0.001,
+                    "{hz} Hz: contact-free rebound turned {turn} degrees, expected {expected} in {h} authored updates; roll {} -> {}, wheel rates {:?} -> {:?}",
                     previous.physics.pxy,
                     next.physics.pxy,
                     previous.physics.scy,
