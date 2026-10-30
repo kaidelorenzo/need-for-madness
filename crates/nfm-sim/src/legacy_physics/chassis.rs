@@ -324,13 +324,16 @@ pub(super) fn experimental_alignment(
         // Keep pre-existing geometric repair separate from movement-generated
         // correction. Normalize displacement before the nonlinear compression
         // map, rather than multiplying its angle by an asymptotic sqrt(h).
-        // At h=1 this recovers the unrounded source response; a fixed geometric
-        // correction remains geometric as h tends to zero.
-        let contact_change = if corrected_ratio == free_ratio {
-            0.0
+        // At h=1 this recovers the unrounded source response. The retained v64
+        // experiment applies the overlap term without time scaling. The shared
+        // post-impact diagnostic separates it from the integrated motion term;
+        // an alternative rate interpretation is preserved on its own branch.
+        let contact = if corrected_ratio == free_ratio {
+            ContactResponse::default()
         } else {
             contact_pair_turn([i, j], rest, free, corrected, h, frame)
         };
+        let contact_change = contact.geometric + h * contact.rate;
         let rotation = h * free_rate + contact_change;
         let magnitude = ((rotation / 0.017_453_292_519_943_295) as f32)
             .max(weak_pair_rate(vertical_velocity, i, j, rest) * elapsed);
@@ -351,6 +354,8 @@ pub(super) fn experimental_alignment(
             pair: [i, j],
             free: (h * free_rate).to_degrees() * f64::from(sign * frame.signs[axis]),
             contact: contact_change.to_degrees() * f64::from(sign * frame.signs[axis]),
+            geometric: contact.geometric.to_degrees() * f64::from(sign * frame.signs[axis]),
+            motion: (h * contact.rate).to_degrees() * f64::from(sign * frame.signs[axis]),
             applied: f64::from(magnitude * sign * frame.signs[axis]),
             support_fit: false,
         });
@@ -370,7 +375,15 @@ pub(super) fn experimental_alignment(
 }
 
 /// Extend one contact contribution in displacement units before applying Phi.
-/// Existing geometry is an event; the remaining affine motion defines a rate.
+/// Keep the retained clock's overlap/motion contributions explicit for tracing.
+#[derive(Default)]
+struct ContactResponse {
+    /// Radians per authored update, integrated over elapsed time.
+    rate: f64,
+    /// Retained v64 positional-response term, in radians.
+    geometric: f64,
+}
+
 fn contact_pair_turn(
     pair: [usize; 2],
     rest: f64,
@@ -378,7 +391,7 @@ fn contact_pair_turn(
     corrected: [[f32; 4]; 3],
     h: f64,
     frame: AlignmentFrame,
-) -> f64 {
+) -> ContactResponse {
     let [i, j] = pair;
     let edge = |points: [[f32; 4]; 3]| points.map(|a| f64::from(a[j]) - f64::from(a[i]));
     let start = edge(frame.start);
@@ -397,7 +410,10 @@ fn contact_pair_turn(
     };
     let geometric_turn = response(geometric) - response(start);
     let contact_rate = response(reference_corrected) - response(reference_free) - geometric_turn;
-    geometric_turn + h * contact_rate
+    ContactResponse {
+        geometric: geometric_turn,
+        rate: contact_rate,
+    }
 }
 
 /// Remove existing penetration from an initial probe using an encountered
@@ -486,6 +502,8 @@ fn supported_alignment(orientation: Orientation, normal: [f32; 3]) -> (f32, f32)
             pair,
             free: 0.0,
             contact: f64::from(angle),
+            geometric: f64::from(angle),
+            motion: 0.0,
             applied: f64::from(angle),
             support_fit: true,
         });
@@ -778,7 +796,8 @@ mod tests {
         );
         let mut projected = free;
         // Shorten both transverse pairs by the same geometric amount, without
-        // a free-motion contribution. Rate conversion must not weaken this event.
+        // a free-motion contribution. This checks the retained v64 event/rate
+        // split, not a claim that Java uniquely determines that interpretation.
         projected[0][1] -= 20.0;
         projected[0][3] -= 20.0;
         let frame = AlignmentFrame {

@@ -13,6 +13,9 @@ prediction and removes rigid rate/rebound conversion. Full-patch fitting remains
 an experimental choice, not a requirement derived from increasing tick frequency.
 The [contact-rate extension](contact-response-rate.md) now separates geometric
 repair from movement-generated contact correction before evaluating compression.
+The [shared post-impact study](post-impact-reconstruction.md) identifies the
+remaining reconstruction/repair feedback. Its alternative overlap-rate clock
+is preserved on a separate experimental branch; this branch retains v64 handling.
 
 ## State and units
 
@@ -140,6 +143,11 @@ switch arithmetic conventions.
    the main vertical difference in the equal-time climbing window.
    This is not yet a general rigid contact model. See the
    [contact-response investigation](contact-response-boundaries.md).
+   The shared post-impact trace now isolates a specific partial-contact conflict:
+   virtual upward travel can become rigid overlap, then another repair changes
+   orientation before the remaining corners arrive. Scaling the whole repair
+   turn alone instead delays those remaining contacts. That motion transfer is
+   the next boundary to resolve; restitution strength is not the missing factor.
 2. **Physical versus visual pose in car collisions.** `collision::points` still
    reads smoothed `body.xy/body.zy`; bank also adjusts `body.y`. The reference path
    preserves Java, but modern collision geometry needs a clearly defined physical
@@ -196,12 +204,14 @@ servers are required: content fingerprint v64 / protocol 111.
   simulation, content and networking. All seven active landing-matrix checks and
   five scheduled-roughness checks pass. Landing-sweep failures remain at six;
   authored-track continuity fails only on unchanged ordinary-path scenarios.
-- Full simulation units: 263 pass, 11 existing failures, 57 ignored. Near-rest drift,
+- Full simulation units: 264 pass, 11 existing failures, 58 ignored. Near-rest drift,
   front-first settling, nearby-side recovery and inverted rough-recovery checks
   still pass. The Masheen/edge alarm and approaching/side-impact restitution
   checks still pass. The fixed-geometric contact response now passes too. No
   new failing names are introduced. The active rigid-reach floor-impulse failure
   remains discussed in the virtual-probe investigation.
+  The added shared-state 50 ms continuation replays exactly at both rates;
+  its bounded phase/angle report is ignored during the normal suite.
 - The 20,208-row descriptive matrix has identical Java and ordinary-path rows
   before/after. All 9,024 experimental cases remain finite with zero motion
   alarms. Endpoint differences remain observations, not a reason to fit response

@@ -104,6 +104,10 @@ pub(crate) struct AlignmentSample {
     pub pair: [usize; 2],
     pub free: f64,
     pub contact: f64,
+    /// Overlap/motion parts of `contact`, in degrees. Their scaling follows
+    /// the clock under investigation; full-patch fitting is tagged separately.
+    pub geometric: f64,
+    pub motion: f64,
     pub applied: f64,
     pub support_fit: bool,
 }

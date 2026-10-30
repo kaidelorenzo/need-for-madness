@@ -3,6 +3,9 @@ use super::*;
 use crate::legacy_physics::{Step, contact_trace};
 use std::io::Write;
 
+#[path = "contact_grouping.rs"]
+mod contact_grouping;
+
 fn simulation(case: &matrix_metrics::Case, hz: u32, experimental: bool) -> Simulation {
     let text = std::fs::read_to_string(
         std::path::Path::new(env!("CARGO_MANIFEST_DIR"))
