@@ -57,15 +57,16 @@ fn experimental_corrections_and_noise_use_separate_scalings() {
         scheduled_roughness: false,
     };
     let mut integration = Integration::default();
-    let step = MotionStep::new(timing, &mut integration);
+    let mut step = MotionStep::new(timing, &mut integration);
     assert!((step.legacy_increment(8.0) - 2.0).abs() < 1e-6);
     assert!((step.random_walk_increment(8.0) - 4.0).abs() < 1e-6);
-    assert!((step.heading_rate_from_change(8.0) - 32.0).abs() < 1e-6);
+    step.grip_heading_change(0.0, true);
+    assert!((step.grip_heading_change(8.0, true) - 32.0).abs() < 1e-6);
     let mut integration = Integration::default();
-    let baseline = MotionStep::new(timing.with_experimental_scaling(false), &mut integration);
+    let mut baseline = MotionStep::new(timing.with_experimental_scaling(false), &mut integration);
     assert!((baseline.legacy_increment(8.0) - 8.0).abs() < 1e-6);
     assert!((baseline.random_walk_increment(8.0) - 8.0).abs() < 1e-6);
-    assert!((baseline.heading_rate_from_change(8.0) - 8.0).abs() < 1e-6);
+    assert!((baseline.grip_heading_change(8.0, true) - 8.0).abs() < 1e-6);
 }
 
 #[test]

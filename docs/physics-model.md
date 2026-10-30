@@ -1,6 +1,6 @@
 # Physics foundation: state, clocks and source operators
 
-Current model: **v68 / protocol 115**. This page defines the implementation
+Current model: **v69 / protocol 116**. This page defines the implementation
 contract. [Physics testing](physics-testing.md) explains how to check it.
 
 ## State and units
@@ -20,7 +20,7 @@ coordinates for gameplay/rendering; conversion does not feed back into physics.
 | `pxy/pzy`, `body.xz` | Physical roll, pitch and heading, in degrees. |
 | Air-control components | Authored control rates, integrated over elapsed time. |
 | `body.xy/body.zy` | Source followed-body angles, read by rendering, collision and deformation. These are deterministic simulation state, distinct from render interpolation. |
-| `Integration` | Saved elapsed clocks, roughness phase, controller capacity and previous wall contact. No second position, angular momentum or persistent wheel geometry. |
+| `Integration` | Saved elapsed clocks, roughness phase, controller capacity, grip-sample validity and previous wall contact. No second position, angular momentum or persistent wheel geometry. |
 
 The car has one persistent model origin, its physical orientation and the
 source's followed-body angles. Each movement pass constructs fresh rigid
@@ -80,6 +80,35 @@ The source bank terms are repeated additions to the followed angle and model
 height. Both use the same elapsed-time conversion after source quantization;
 scaling the angle but adding a full height increment every tick was inconsistent.
 This remains a kinematic source input, not momentum added to wheel channels.
+
+### Grip heading samples
+
+Java's `txz` stores the heading from the last **grip update**, not necessarily the
+last simulation tick. Its penalty at [Mad.java L703](https://github.com/catb0t/need-for-madness-source/blob/f0874f99c6630085da1d57a51874f68a712a8908/Mad.java#L703)
+uses this retained difference; the sample is refreshed only within the supported
+branch at [L845](https://github.com/catb0t/need-for-madness-source/blob/f0874f99c6630085da1d57a51874f68a712a8908/Mad.java#L845).
+
+The experimental extension normalizes consecutive grip samples by `h`, retaining
+the same authored turning-rate input as tick duration changes. After any skipped
+grip pass, the next sample retains Java's finite accumulated heading error. That
+error is not divided by one short tick: a ten-degree aerial turn previously
+became a 57.8-degree reference-update penalty at 120 Hz and 115.6 degrees at
+240 Hz. It now remains ten degrees on the first supported sample.
+
+One saved Boolean records whether the preceding experimental movement pass ran
+grip. It is sampling validity, not a collision episode or a new force. Unsupported
+passes invalidate it, and normal consecutive-sample conversion resumes after
+reacquisition. The original `txz` update stays in its Java location. Updating it
+while airborne would erase source landing behavior; averaging the difference
+across an added flight timer would also reinterpret the source input.
+
+At an authored duration of one, both cases return exactly Java's heading
+difference. Ordinary comparisons keep their raw source input at every rate.
+The validity flag participates in snapshots and hashing. Unit checks cover the
+consecutive-sample law, skipped intervals and native/source identity; a real
+movement-schedule fixture checks prescribed ground/air/ground transitions and
+replay at 21/60/120/240 Hz. This corrects a Rust clock-conversion error and changes
+no contact geometry, restitution coefficient or angular-response curve.
 
 ### Geometric corrections and discrete responses
 
@@ -166,15 +195,17 @@ The contract and unit properties justify the extension. Simulation traces can
 then identify implementation mistakes, missing interactions and gameplay
 problems; a closer endpoint cannot establish the model's correctness.
 
-Ten focused algebra/event tests cover rate/flight/retention composition, finite
+Thirteen focused operator tests cover rate/flight/retention composition, finite
 plane-entry times, the affine slope recurrence, separating rebound, sustained
 contact-load duration, and unchanged transfer strength/damage/RNG. In total,
-**53 component checks pass**, including source boundary fixtures. Four source
+**56 component checks pass**, including source boundary fixtures. Four source
 integration checks, seven rollback/replay checks and strict Clippy pass.
-The ordinary canonical replay keeps its original fingerprint.
+The ordinary canonical replay keeps its original physical trajectory; its new
+fingerprint includes the additional false sample-validity marker. Omitting
+only that marker reproduces the preceding golden fingerprint.
 
 Whole-game qualification remains unfinished: the simulation suite reports
-**272 passes, 18 failures and 61 ignored reports**. Those failures remain active;
+**277 passes, 18 failures and 61 ignored reports**. Those failures remain active;
 no motion threshold was increased or failing landing marked ignored to make the
 foundation look complete. They include AI, wall, settling/recovery, rebound and
 rigid-reach expectations. Some expectations require contract review, and actual

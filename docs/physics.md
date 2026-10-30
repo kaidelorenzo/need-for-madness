@@ -122,7 +122,7 @@ Let `dt = (1100 / 53) / tick_hz`. These are the current classifications:
 | Horizontal clearance after alignment | Average of projected points can rebuild below the surface | Same; experimental post-alignment height correction removed |
 | Nearly-rigid one-degree fallback | One degree per update | Size-relative continuous weak slew, bounded by one degree per authored update |
 | Body and motion-heading relaxation | Original update | Exponential response over elapsed time; angular slew multiplied by `dt` |
-| Heading-change grip penalty | Original per-update difference | Divide observed difference by `dt` |
+| Heading-change grip penalty | Original retained heading difference | Normalize consecutive grip samples by `dt`; retain the finite error after unsupported gaps |
 | Slope penetration feedback | Original displacement/divisor | Affine controller: damping and position-error target use the same clock; geometric projection remains unscaled |
 | Rough wheel kicks | Original unscaled velocity assignment | Same; `scheduled_roughness` independently schedules complete groups |
 | Zero-mean rough visual rocking | Original random angle | Amplitude multiplied by `sqrt(dt)` |

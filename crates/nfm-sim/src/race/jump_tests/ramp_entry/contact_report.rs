@@ -327,7 +327,7 @@ fn report_drive_events(
 ) {
     for event in events {
         let (name, before, after, complete) = match event {
-            contact_trace::DriveEvent::Grip { enabled } => ("grip", 0.0, 0.0, enabled),
+            contact_trace::DriveEvent::Grip { enabled, .. } => ("grip", 0.0, 0.0, enabled),
             contact_trace::DriveEvent::Reconciliation {
                 before,
                 after,

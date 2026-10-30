@@ -831,3 +831,6 @@ mod reconstruction_tests;
 
 #[cfg(test)]
 mod gravity_tests;
+
+#[cfg(test)]
+mod grip_sampling_tests;

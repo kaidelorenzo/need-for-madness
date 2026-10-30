@@ -60,7 +60,7 @@ fn report_scheduled_rough_traction() {
                 let (phases, events) = observe(&mut sim);
                 let grip = events
                     .iter()
-                    .any(|e| matches!(e, DriveEvent::Grip { enabled: true }));
+                    .any(|e| matches!(e, DriveEvent::Grip { enabled: true, .. }));
                 let snapshot = sim.snapshot();
                 let state = &snapshot.cars[0];
                 for p in phases {
@@ -124,7 +124,7 @@ fn report_small_kick_traction() {
                     });
                     for event in events {
                         match event {
-                            DriveEvent::Grip { enabled } => {
+                            DriveEvent::Grip { enabled, .. } => {
                                 grip_seconds += f64::from(u8::from(enabled)) / hz;
                             }
                             DriveEvent::Reconciliation { before, after, .. } => {
@@ -191,7 +191,7 @@ fn scheduled_rough_acceleration_is_accounted_for_by_supported_grip() {
                             assert!(
                                 events
                                     .iter()
-                                    .any(|e| matches!(e, DriveEvent::Grip { enabled: true }))
+                                    .any(|e| matches!(e, DriveEvent::Grip { enabled: true, .. }))
                             );
                         }
                         transferred += change;
@@ -241,7 +241,7 @@ fn report_partial_support_opportunities() {
                     contact_trace::supported_wheel_count(free.points, entry.points, &[tracker(3)]);
                 let enabled = events
                     .iter()
-                    .any(|e| matches!(e, DriveEvent::Grip { enabled: true }));
+                    .any(|e| matches!(e, DriveEvent::Grip { enabled: true, .. }));
                 enabled_ticks += u32::from(enabled);
                 corners += u32::try_from(count).unwrap();
                 if !enabled {

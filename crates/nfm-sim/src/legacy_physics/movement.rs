@@ -101,6 +101,7 @@ pub struct Mad {
     pub capsized: bool,
     pub cntouch: i32,
     pub fxz: f32,
+    /// Heading remembered by the last grip update; unsupported ticks retain it.
     pub txz: f32,
     pub mxz: f32,
     pub cxz: f32,
@@ -692,17 +693,19 @@ impl Mad {
         if self.skid != 2 {
             step.cancel_drive_reconciliation();
         }
-        #[cfg(test)]
-        super::contact_trace::record_drive(super::contact_trace::DriveEvent::Grip {
-            enabled: full_support,
-        });
         if let Some(wall) = &mut wall_step {
             wall.before_grip(self.scx, self.scz);
         }
-        let heading_change = step.heading_rate_from_change(self.txz - body.xz);
+        let heading_change = step.grip_heading_change(self.txz - body.xz, full_support);
+        #[cfg(test)]
+        super::contact_trace::record_drive(super::contact_trace::DriveEvent::Grip {
+            enabled: full_support,
+            heading_change,
+        });
         if full_support {
             // Bounded tyre velocity correction: the correction is a rate,
-            // while its heading-change penalty is normalized only experimentally.
+            // while consecutive heading samples are normalized experimentally.
+            // The first sample after skipped grip retains Java's finite error.
             let mut n25 = cd.grip - heading_change.abs() * self.speed / 250.0;
             if handb {
                 n25 -= heading_change.abs() * 4.0;

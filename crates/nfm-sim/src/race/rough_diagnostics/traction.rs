@@ -131,7 +131,7 @@ fn write_tick(out: &mut impl Write, sample: Tick<'_>) {
     let enabled = events
         .iter()
         .find_map(|e| match e {
-            DriveEvent::Grip { enabled } => Some(*enabled),
+            DriveEvent::Grip { enabled, .. } => Some(*enabled),
             DriveEvent::Reconciliation { .. } => None,
         })
         .unwrap();
@@ -277,7 +277,7 @@ fn reacquisition_case(
         assert!(
             events
                 .iter()
-                .any(|e| matches!(e, DriveEvent::Grip { enabled: true }))
+                .any(|e| matches!(e, DriveEvent::Grip { enabled: true, .. }))
         );
         assert!(
             car.physics.mtouch && car.physics.wtouch,

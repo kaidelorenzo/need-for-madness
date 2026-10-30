@@ -183,7 +183,7 @@ impl Feedback {
     fn observe_drive(&mut self, events: &[DriveEvent]) {
         for event in events {
             match *event {
-                DriveEvent::Grip { enabled } => self.applied_grip_ticks += u32::from(enabled),
+                DriveEvent::Grip { enabled, .. } => self.applied_grip_ticks += u32::from(enabled),
                 DriveEvent::Reconciliation {
                     before,
                     after,

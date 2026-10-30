@@ -1,6 +1,6 @@
 # Post-impact reconstruction and contact grouping
 
-Historical checkpoint: the [current v68 foundation](physics-model.md) retains
+Historical checkpoint: the [current foundation](physics-model.md) retains
 Java's temporary probes and endpoint response. Persistent-patch/peak behavior
 and the results below are preserved on `experiment/persistent-impact-patch`;
 they are not the current baseline.

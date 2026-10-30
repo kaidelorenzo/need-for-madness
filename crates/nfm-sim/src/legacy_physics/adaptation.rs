@@ -62,12 +62,15 @@ impl Step {
     }
 }
 
-/// Saved elapsed clocks and controller capacity, separate from source dynamics.
+/// Saved clocks, controller capacity and sample validity, separate from source dynamics.
 #[derive(Clone, Debug, Default, PartialEq)]
 pub struct Integration {
     /// Last movement pass's contact, retained for the next AI sensing phase.
     pub(crate) wall_contact: bool,
     pub(crate) ground_contact_time: f32,
+    /// Valid preceding experimental grip sample for one-tick normalization.
+    /// Unsupported passes invalidate it; source comparisons leave it unused.
+    pub(crate) grip_heading_sampled: bool,
     /// Fraction of an authored roughness period. Advances even when no burst
     /// can be applied, so leaving the surface never queues deferred kicks.
     pub(crate) roughness_phase: f64,
@@ -203,9 +206,15 @@ impl<'a> MotionStep<'a> {
             amount
         }
     }
-    /// Convert an observed heading displacement, not a geometric penetration, to a rate.
-    pub fn heading_rate_from_change(&self, amount: f32) -> f32 {
-        if self.experimental() {
+    /// Convert consecutive grip samples to an authored-update heading change.
+    /// Mad.txz is refreshed only by grip, so a sample after an unsupported gap
+    /// instead retains the source's finite accumulated heading difference.
+    /// [Penalty](https://github.com/catb0t/need-for-madness-source/blob/f0874f99c6630085da1d57a51874f68a712a8908/Mad.java#L702)
+    /// and [supported-only sample](https://github.com/catb0t/need-for-madness-source/blob/f0874f99c6630085da1d57a51874f68a712a8908/Mad.java#L845).
+    pub fn grip_heading_change(&mut self, amount: f32, supported: bool) -> f32 {
+        let consecutive = supported && self.state.grip_heading_sampled;
+        self.state.grip_heading_sampled = self.experimental() && supported;
+        if self.experimental() && consecutive {
             amount / self.elapsed()
         } else {
             amount
@@ -350,5 +359,74 @@ mod tests {
             let step = MotionStep::new(timing, &mut state);
             assert!((step.source_double_integer(1.999_999_999) - 1.0).abs() < f32::EPSILON);
         }
+    }
+}
+
+#[cfg(test)]
+mod grip_heading_tests {
+    use super::*;
+
+    #[test]
+    fn consecutive_grip_samples_use_the_same_authored_turn_rate() {
+        for h in [1.0_f32, 0.5, 0.125, 1.0 / 6.0] {
+            let mut state = Integration::default();
+            let mut step = MotionStep::new(
+                Step {
+                    authored_dt: h,
+                    ..Step::SOURCE
+                }
+                .with_experimental_scaling(true),
+                &mut state,
+            );
+            step.grip_heading_change(0.0, true);
+            for rate in [-20.0_f32, -1.0, 0.0, 1.0, 20.0] {
+                assert!((step.grip_heading_change(rate * h, true) - rate).abs() < 0.000_01);
+            }
+        }
+    }
+
+    #[test]
+    fn first_grip_after_a_gap_keeps_the_finite_source_heading_error() {
+        for h in [1.0_f32, 0.5, 0.125, 1.0 / 6.0] {
+            let mut state = Integration::default();
+            let mut step = MotionStep::new(
+                Step {
+                    authored_dt: h,
+                    ..Step::SOURCE
+                }
+                .with_experimental_scaling(true),
+                &mut state,
+            );
+            step.grip_heading_change(0.0, true);
+            step.grip_heading_change(2.0, false);
+            step.grip_heading_change(6.0, false);
+            assert!(
+                (step.grip_heading_change(10.0, true) - 10.0).abs() < f32::EPSILON,
+                "a ten-degree turn accumulated without grip is not one fractional tick's rotation; h={h}"
+            );
+            assert!((step.grip_heading_change(2.0 * h, true) - 2.0).abs() < f32::EPSILON);
+        }
+    }
+
+    #[test]
+    fn authored_updates_and_ordinary_comparisons_preserve_source_differences() {
+        for experimental in [false, true] {
+            let mut state = Integration::default();
+            let mut step = MotionStep::new(
+                Step::SOURCE.with_experimental_scaling(experimental),
+                &mut state,
+            );
+            for (amount, supported) in [(5.0, true), (15.0, false), (90.0, true), (-2.0, true)] {
+                assert!(
+                    (step.grip_heading_change(amount, supported) - amount).abs() < f32::EPSILON
+                );
+            }
+        }
+        let mut state = Integration::default();
+        let mut step = MotionStep::new(Step::at(120), &mut state);
+        for (amount, supported) in [(5.0, true), (15.0, false), (90.0, true), (-2.0, true)] {
+            assert!((step.grip_heading_change(amount, supported) - amount).abs() < f32::EPSILON);
+        }
+        assert!(!state.grip_heading_sampled);
     }
 }

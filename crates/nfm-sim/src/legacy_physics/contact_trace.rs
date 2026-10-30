@@ -75,6 +75,7 @@ pub(crate) fn capture_slopes(run: impl FnOnce()) -> Vec<SlopeSample> {
 pub(crate) enum DriveEvent {
     Grip {
         enabled: bool,
+        heading_change: f32,
     },
     Reconciliation {
         before: f32,

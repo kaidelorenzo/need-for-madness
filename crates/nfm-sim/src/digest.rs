@@ -158,6 +158,7 @@ fn digest_race(d: &mut Digest, race: &crate::race::RaceState) {
 
 fn digest_integration(d: &mut Digest, integration: &crate::legacy_physics::Integration) {
     d.float(integration.ground_contact_time);
+    d.flag(integration.grip_heading_sampled);
     d.u64(integration.roughness_phase.to_bits());
     d.flag(integration.drive_reconciliation.is_some());
     if let Some(remaining) = integration.drive_reconciliation {
