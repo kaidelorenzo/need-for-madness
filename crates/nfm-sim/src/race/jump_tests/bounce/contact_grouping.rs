@@ -185,3 +185,6 @@ fn report_corner_to_chassis_transfer() {
     }
     out.flush().unwrap();
 }
+
+#[path = "contact_grouping/displacement.rs"]
+mod displacement;

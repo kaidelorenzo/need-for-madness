@@ -128,6 +128,12 @@ on their real simulation ticks, without batching them or waiting for a deadline.
 Its release rule, commanded rotation and rollback state would need explicit
 tests; neither a permanent soft body nor a new force coefficient is implied.
 
+The [retained-displacement investigation](probe-displacement-investigation.md)
+now tests that candidate without adding production state. It substantially
+improves the peak-response experiment's contact timing and clearance, while
+exposing a large unresolved offset when the carry ends. It is preserved as
+evidence, not installed as another default physics layer.
+
 ## Verification snapshot
 
 Stable measurements add three projection-reference tests and one ignored bounded

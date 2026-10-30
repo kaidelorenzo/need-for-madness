@@ -613,6 +613,12 @@ impl Mad {
         rot(&mut x, &mut y, body.x, body.y, self.pxy);
         rot(&mut y, &mut z, body.y, body.z, self.pzy);
         rot(&mut x, &mut z, body.x, body.z, body.xz);
+        #[cfg(test)]
+        {
+            let mut points = [x, y, z];
+            super::contact_trace::apply_probe_offset(&mut points);
+            [x, y, z] = points;
+        }
         let free_start_points = [x, y, z];
         let free_start_y = y;
         #[cfg(test)]

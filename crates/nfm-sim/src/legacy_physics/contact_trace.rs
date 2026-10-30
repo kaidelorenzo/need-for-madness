@@ -36,6 +36,7 @@ impl Sample {
     }
 }
 thread_local! {
+    static PROBE_OFFSET: RefCell<Option<[[f32; 4]; 3]>> = const {RefCell::new(None)};
     static TRACE: RefCell<Option<Vec<Sample>>> = const {RefCell::new(None)};
     static DRIVE: RefCell<Option<Vec<DriveEvent>>> = const {RefCell::new(None)};
     static ALIGNMENT: RefCell<Option<Vec<AlignmentSample>>> = const {RefCell::new(None)};
@@ -205,4 +206,33 @@ pub(crate) fn assert_java_phases(source: &str, actual: &[Sample]) {
             );
         }
     }
+}
+
+/// Diagnostic intervention, not saved simulation state. Restricted to a single
+/// movement pass; RAII clears the override even if the reproduction panics.
+pub(crate) fn with_probe_offset(offset: [[f32; 4]; 3], run: impl FnOnce()) {
+    struct Reset;
+    impl Drop for Reset {
+        fn drop(&mut self) {
+            PROBE_OFFSET.with_borrow_mut(|slot| *slot = None);
+        }
+    }
+    PROBE_OFFSET.with_borrow_mut(|slot| {
+        assert!(slot.is_none());
+        *slot = Some(offset);
+    });
+    let _reset = Reset;
+    run();
+}
+
+pub(crate) fn apply_probe_offset(points: &mut [[f32; 4]; 3]) {
+    PROBE_OFFSET.with_borrow_mut(|slot| {
+        if let Some(offset) = slot.take() {
+            for (axis, delta) in points.iter_mut().zip(offset) {
+                for (point, delta) in axis.iter_mut().zip(delta) {
+                    *point += delta;
+                }
+            }
+        }
+    });
 }
