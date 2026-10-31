@@ -2,6 +2,7 @@
 use super::*;
 mod contact_report;
 mod feedback;
+mod playtest_report;
 mod prediction;
 
 fn ramp_track(id: usize) -> Track {

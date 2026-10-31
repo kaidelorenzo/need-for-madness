@@ -1,0 +1,117 @@
+# Grapefruit Power: takeoff height and visible ground clipping
+
+This investigation reproduces the playtesting reports on model v78 / protocol
+125. The checked-in change adds diagnostics only; no gameplay rule, rendering
+rule, acceptance threshold or protocol changes here. Passing the active suite
+does not resolve these visible defects.
+
+## Reproduce
+
+```sh
+cargo test --locked -p nfm-sim --all-features --lib report_grapefruit_power_first_jump -- --ignored --nocapture
+cargo test --locked -p nfm-sim --all-features --lib report_landing_visible_pose -- --ignored --nocapture
+```
+
+Reports write bounded CSV files in the platform temporary directory:
+
+- `nfm-grapefruit-phases.csv`: actual stage-4 first-jump phases, physical and
+  followed angles, wheel channels, driving speed and contact flags.
+- `nfm-grapefruit-slopes.csv`: per-wheel slope response, including depth before
+  travel as well as observed depth. This distinguishes existing overlap from
+  movement-generated contact.
+- `nfm-landing-visible-pose.csv`: three-second flat-floor drops at 30, 60 and
+  120 degrees, with physical/visible anchors and actual visible body-panel
+  clearance. The independent height transform uses source roll/pitch order.
+
+The ramp setup starts at x=0, z=7000 with full power and the selected car's top
+gear speed, holding throttle. It loads stage 4 and the original car models.
+The printed downstream air sample is **not** the first contact-release event:
+it is taken after z=13200. Peak height uses the existing origin-minus-wheel-offset
+convention, not a rigid-body terrain clearance measurement.
+
+Source rows execute Rust's source-step path. Existing independent Java fixtures
+qualify that port's covered operations; these new full-scene reports are not
+independently executed Java recordings.
+
+## Observations on the unchanged model
+
+| Car | Source-step first peak | Experimental 21 Hz | Experimental 120 Hz | Experimental 240 Hz |
+| --- | ---: | ---: | ---: | ---: |
+| Tornado Shark | 12.06 m | 14.56 m | 7.12 m | 5.80 m |
+| Lead Oxide | 17.31 m | 14.01 m | 7.32 m | 5.75 m |
+
+Initial approach phase matters: the isolated small dirt-ramp report produces a
+different source peak. Do not mix that isolated result with this actual-track
+setup or fit a launch multiplier to either endpoint.
+
+At z approximately 11000, Tornado's physical pitch is about 32 degrees on the
+source step, 30 degrees at experimental 21 Hz and 8 degrees at 120 Hz. Mean
+upward channels are approximately 134, 125 and 58 authored units respectively.
+The discrepancy develops while climbing, before the ballistic portion.
+
+The 60-degree flat-floor drop exposes a second defect. Maximum visible body
+panel intrusion is about 48 cm at experimental 21 Hz, 39 cm at 120 Hz and 14 cm
+at 240 Hz. Source and ordinary 21 Hz have no visible panel intrusion in this
+specific setup. At the worst experimental point the physical and followed roll
+agree: visual lag alone does not explain it. The still-descending pair and its
+later reflection must be traced, rather than lifting the rendered car.
+
+## Rotation-clock candidate, not a retained fix
+
+The experimental response evaluates virtual chords extrapolated over an entire
+authored update. During a shorter tick, a wheel pair can genuinely compress,
+while that extrapolated chord has already crossed its shortest length and
+stretched again. The authored-length endpoint then selects a weak response
+despite the current compression. Reflection, pair rotation and the second
+contact interact, so this affects both ramp ascent and staggered landings.
+
+A trial normalized the **observed squared shortening**, rather than extending
+the displacement vector before measuring its length. For a free pair with
+vertical separation `dy`, relative vertical channel `u`, rest span `L`, and
+elapsed authored time `h`:
+
+```text
+observed squared shortening = -(2*dy*u*h + u*u*h*h) / L²
+normalized shortening       = -(2*dy*u   + u*u*h)   / L²
+```
+
+At h=1 this retains the unrounded source magnitude. For contact, the trial
+applied the same scalar clock to free, geometrically repaired and projected
+edges, preserving the source velocity guard and pair arbitration. It introduced
+no launch gain, rebound multiplier or rendered height correction.
+
+In the trial, Tornado's 120 Hz stage-4 peak rises from 7.12 to 12.38 m and Lead
+Oxide's from 7.32 to 11.32 m. The 60-degree landing's maximum visible intrusion
+falls from 39 to about 4 cm. At 240 Hz substantial discrepancies remain.
+Disabling full-patch orientation fitting alone does not improve the original
+120 Hz launch. Simply reverting slope feedback also changes launch height, but
+does not identify the correct extension.
+
+The trial is preserved as an investigation, not silently substituted for the
+current model. Thirteen unit assertions encode the preceding response clock or
+its saved outcomes and need contract-level review. The broader trial also fails
+`experimental_nimi_clears_the_stretch_wall_and_its_adjoining_rails` and
+`mixed_stage_one_racers_keep_a_front_pack_despite_contact`. Those checks were not
+relaxed. These failures do not invalidate the candidate solely because their
+endpoints changed; they identify the next comparisons needed before claiming a
+coherent replacement. Source fixtures and broad motion checks still passed in
+the trial.
+
+## Green-road artwork is a separate rendering mismatch
+
+`bumproad.rad` has raised visible vertices (up to 70 cm above its placement
+plane), but its roughness tracker has zero vertical radius. Mad.drive resolves
+the flat floor and assigns random upward wheel channels; it does not collide
+with those visible triangles. Generated `DriveSurface` triangles currently feed
+AI queries, not the movement solver.
+
+Java draws whole objects in painter order. Its road's `grounded` distance weight
+pushes it behind cars, so a raised road polygon cannot occlude a car drawn later.
+See [ContO's distance weighting](https://github.com/catb0t/need-for-madness-source/blob/f0874f99c6630085da1d57a51874f68a712a8908/ContO.java#L1450)
+and [GameSparker's object sorting](https://github.com/catb0t/need-for-madness-source/blob/f0874f99c6630085da1d57a51874f68a712a8908/GameSparker.java#L919).
+Bevy instead depth-tests the actual raised geometry, exposing the mismatch.
+
+Preserving that intent requires a deliberate artwork/depth-layering policy.
+Making the bumps solid terrain would change Java's physics; rendering cars over
+every object would break wall occlusion. No global depth override, extra camera,
+terrain collision change or flattening of artwork was added in this review.

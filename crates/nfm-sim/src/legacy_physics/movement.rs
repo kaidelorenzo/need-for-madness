@@ -1078,6 +1078,8 @@ impl Mad {
                             axis: 2,
                             slope: t.zy,
                             depth: observed.0,
+                            start_depth: (free_start_y[k] - t.y as f32) * sin(angle)
+                                + (free_start_points[2][k] - t.z as f32) * cos(angle),
                             divisor,
                             incoming: observed.1,
                             outgoing: self.scy[k],
@@ -1140,6 +1142,8 @@ impl Mad {
                             axis: 0,
                             slope: t.xy,
                             depth: observed.0,
+                            start_depth: (free_start_y[k] - t.y as f32) * sin(angle)
+                                + (free_start_points[0][k] - t.x as f32) * cos(angle),
                             divisor,
                             incoming: observed.1,
                             outgoing: self.scy[k],

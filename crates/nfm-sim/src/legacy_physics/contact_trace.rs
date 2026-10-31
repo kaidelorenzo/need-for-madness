@@ -52,6 +52,7 @@ pub(crate) struct SlopeSample {
     pub axis: usize,
     pub slope: i32,
     pub depth: f32,
+    pub start_depth: f32,
     pub divisor: f32,
     pub incoming: f32,
     pub outgoing: f32,

@@ -241,6 +241,12 @@ contract.
 
 ## Confidence and remaining work
 
+[Actual-track playtesting](grapefruit-playtest.md) now reproduces low dirt-ramp
+launches and visible body-panel intrusion after tilted falls. A response-clock
+candidate improves both at 120 Hz but remains an investigation with changed
+component contracts and AI regressions. The production clock is unchanged.
+
+
 The contract and unit properties justify the extension. Simulation traces can
 then identify implementation mistakes, missing interactions and gameplay
 problems; a closer endpoint cannot establish the model's correctness.
@@ -254,7 +260,7 @@ The uncorrected canonical replay keeps its original physical trajectory; its new
 fingerprint includes the additional false sample-validity marker. Omitting
 only that marker reproduces the preceding golden fingerprint.
 
-The simulation unit suite now reports **330 passes, zero failures and 63 ignored
+The simulation unit suite now reports **330 passes, zero failures and 65 ignored
 reports** with `legacy-oracle` enabled. The [component review](failure-component-review.md)
 records the earlier AI and test-contract findings. Model v75 additionally repairs
 a source contact-direction error under `java_bug_fixes`. A pinned Java fixture

@@ -943,7 +943,10 @@ collision-pose feedback and rough-road traction remain unqualified. The full
 simulation/content check passes, including the stage-26 AI finisher after its
 detour-capture correction. The touchdown motion alarm is covered by the
 experimental timed-body-following regression. Landing tests separate contact/motion contracts from observed
-rigid-anchor overlap; see the [test contracts](docs/physics-test-contracts.md).
+rigid-anchor overlap; see the [test contracts](docs/physics-test-contracts.md). The
+[Grapefruit Power playtesting follow-up](docs/grapefruit-playtest.md) reproduces
+low high-rate jumps and visible landing intrusion despite the passing active
+suite; these gameplay defects remain unresolved.
 
 The default `[race] scheduled_roughness = true` schedules complete source
 rough-road disturbance groups while ordinary physics runs every configured tick.

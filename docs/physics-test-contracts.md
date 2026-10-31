@@ -26,7 +26,7 @@ duration, rather than tuning high-rate bounce strength.
 The [component review](failure-component-review.md) records the reproducing
 states, corrected contracts, actual AI defect, unchanged gameplay requirements,
 and content-level qualification. The simulation unit suite now passes all
-330 checks with `legacy-oracle`; 63 observation reports remain ignored.
+330 checks with `legacy-oracle`; 65 observation reports remain ignored.
 
 The result came from separating quantities and responsibilities, not fitting
 physics to endpoints: target validity versus pursuit admission, driving setting
@@ -86,6 +86,14 @@ missing rebounds, persistent bad support and undesirable bounce style remain
 playtesting concerns. Virtual anchor overlap alone does not identify which of
 those is occurring. See the [landing workflow](physics-testing.md#landing-sweep).
 
+## Visible playtesting defects
+
+The [Grapefruit Power investigation](grapefruit-playtest.md) reproduces reduced
+high-rate ramp launch height and actual visible body-panel intrusion during a
+tilted landing. These are not merely virtual-anchor overlap observations.
+The active suite does not yet qualify either behavior. The green-road artwork
+also has a separate depth-layering mismatch with Java's object painter.
+
 ## Full-check status
 
 The stage-26 Nimi touchdown alarm has been resolved by the
@@ -106,7 +114,7 @@ pass; this does not qualify expert AI performance or every gameplay edge case.
 
 The landing targets pass: 13 checks in `landing_sweep` and 8 in `landing_matrix`,
 each retaining two ignored reports. The simulation unit suite has 330 passes
-and 63 existing ignored reports, including the new followed-body tests and
+and 65 existing ignored reports, including the new followed-body tests and
 saved-touchdown replay. The new trace stages are test-only and do not change
 the source physical-phase CSV schema.
 
