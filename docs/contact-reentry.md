@@ -190,3 +190,105 @@ cargo test -p nfm-sim --lib rotation_alarm
 cargo test -p nfm-content --test landing_sweep --test landing_matrix --no-fail-fast
 cargo run -p nfm-tools -- oracle reference/multiplayer-java
 ```
+
+## Timed body following at touchdown (v77)
+
+Model v77 / protocol 124 resolves the remaining stage-26 Nimi motion alarm at
+21 Hz. It corrects an inconsistency in the experimental presentation response,
+**not a newly classified Java bug or a change to bounce strength**. Ordinary and
+exact-source behavior remain unchanged.
+
+### Separate the stages before changing a coefficient
+
+With seed 0 and throttle only, the saved incoming state before update 206 has
+physical and visible pitch about 89.4977 degrees. Both pairs are falling fast;
+all four free probes cross the horizontal floor in this update. The actual
+stage trace separates these operations:
+
+| Stage | Physical pitch | Visible pitch before road rocking |
+| --- | ---: | ---: |
+| Before impact | 89.4977° | 89.4977° |
+| After compression response | 1.3825° | 89.4977° |
+| Physical near-flat classification | 0° | Previously forced to 0° |
+| Existing timed follower, after this correction | 0° | 43.1289° |
+
+The compression contribution is -88.1152 degrees; it is not changed by this
+correction. The physical target still settles from 1.3825 to 0 by the original
+near-flat rule. Floor projection remains y=250 for all four probes. The same
+outgoing channels are approximately -160.824 and -164.437 for the two pairs.
+Reconstruction and following do not alter them.
+
+Previously the flat-ground branch overwrote the lagging body angles before the
+experimental follower could act. It also set full driving support. The followed
+pose could therefore jump straight from 89.4977 to zero. Existing sampled road
+rocking then added approximately -0.9941 degrees, producing the reported
+**90.4919-degree visual jump**. There is no new slope impulse or second bounce
+behind this particular alarm.
+
+### Java does snap the visible body
+
+The new `GroundSnapRunner` executes the unmodified pinned `Mad.drive` on 24
+reduced states: both angular axes, physical angles 5/175/185/355 degrees, and
+visible angles 5/89/135 degrees. All four probes contact the floor with equal
+outgoing channels, isolating flat classification from compression. Java snaps
+physical and visible orientation to 0 or 180 even when the visible error is
+large. Rust's source path matches the physical/visible angles, contact latch
+and outgoing vertical channels. This establishes source intent; it does not
+claim Java uses the experimental timed response.
+
+### One owner for the experimental visual response
+
+The experimental path keeps the source physical stabilization event. That event
+now supplies a target instead of overwriting the visible pose. The existing
+body-following operator advances toward that target over elapsed authored time:
+
+```
+remaining_error = max((abs(error) + 4) * 2^(-h) - 4, 0)
+```
+
+The response curve and its coefficients are unchanged. No angle ceiling,
+velocity scaling, penetration correction, added delay or new flag is used.
+The experimental follower also runs while stopped with full support; otherwise
+a lagging body could remain stranded by Java's old speed/support execution guard.
+Small near-flat visual errors now use this same response rather than a separate
+instant reset. Full-turn normalization still preserves equivalent orientations;
+its existing float rounding is covered explicitly by the saved-state test.
+Ordinary motion retains Java's visual resets and original execution guard.
+
+On the saved touchdown the model follows to 43.1289 degrees before the unchanged
+road rocking, and ends the update at **42.1347 degrees**. This value is a result
+of the existing time law, not a calibrated limit chosen to pass the alarm.
+The 90-degree discontinuity bound has not changed.
+
+The followed angles are already saved simulation state. Source car collision
+geometry and damage also read them, so this is not a client-only render effect:
+all peers must agree on the experimental policy. The model/protocol revision
+rejects earlier builds. No additional state field or alternate contact geometry
+was introduced. The physical and visible orientations can differ while following;
+this change does not add an artificial height correction to conceal that lag.
+Car contacts, damage appearance and landing feel still deserve playtesting.
+
+### Verification
+
+- 24 native source cases verify Java's unchanged resets and impulses.
+- 384 configured/native-duration combinations verify the declared follower on
+  both axes, both Java-bug-fix choices and supported representative rates.
+- Seven stationary/full-support trajectories verify continued convergence.
+- The real stage-26 scenario now passes the original motion detector through
+  touchdown and rebound, with no threshold change.
+- The saved touchdown checks projection/impulse preservation, independently
+  evaluates the follower in f64, and exactly replays the contact plus the next
+  21 updates from its full saved state.
+- The complete authored-track throttle sweep passes. All 328 simulation unit
+  tests, strict Java fixtures, same-rate rollback and workspace Clippy pass.
+
+The full physics check still fails `expanded_driver_finishes_stage_26` at
+120 Hz. Its end state remains at checkpoint 5 with low power after the unchanged
+600-second window. No AI tuning or timeout extension was made here.
+
+```sh
+cargo test -p nfm-sim --lib ground_snap_tests
+cargo test -p nfm-sim --lib touchdown -- --nocapture
+cargo test -p nfm-content --test physics_continuity
+cargo run -p nfm-tools -- oracle reference/multiplayer-java
+```

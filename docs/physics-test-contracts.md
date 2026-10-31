@@ -26,7 +26,7 @@ duration, rather than tuning high-rate bounce strength.
 The [component review](failure-component-review.md) records the reproducing
 states, corrected contracts, actual AI defect, unchanged gameplay requirements,
 and content-level qualification. The simulation unit suite now passes all
-323 checks with `legacy-oracle`; 63 observation reports remain ignored.
+328 checks with `legacy-oracle`; 63 observation reports remain ignored.
 
 The result came from separating quantities and responsibilities, not fitting
 physics to endpoints: target validity versus pursuit admission, driving setting
@@ -88,21 +88,24 @@ those is occurring. See the [landing workflow](physics-testing.md#landing-sweep)
 
 ## Remaining full-check failures
 
-A full `just physics-check`-equivalent run exposed two issues outside the three
-clearance assertions:
+The stage-26 Nimi touchdown alarm has been resolved by the
+[experimental body-following correction](contact-reentry.md#timed-body-following-at-touchdown-v77).
+The physical stabilization target and impulses are unchanged; the visible body
+now uses its existing elapsed-time response instead of being reset directly.
+The original 90-degree motion limit remains, and the complete authored-track
+throttle sweep now passes. This is an experimental-response consistency fix;
+Java's source visual reset is separately pinned by 24 new native cases.
 
-- `physics_continuity::authored_tracks_have_no_abrupt_motion_under_throttle`:
-  stage 26, Nimi, seed 0, experimental scaling on, 21 Hz. Around tick 206, visual
-  pitch changes from about 89.50 to -0.99 degrees in one update, triggering the
-  unchanged 90-degree motion limit. This needs source/phase investigation; no
-  angle cap or relaxed threshold has been added.
-- `loading::expanded_driver_finishes_stage_26`: the 120 Hz bot does not finish
-  within its existing 600-second window. Its saved end state remains at
-  checkpoint 5 with low power. No AI tuning or timeout extension was made.
+The remaining full-check failure is `loading::expanded_driver_finishes_stage_26`:
+the 120 Hz bot does not finish within its existing 600-second window. Its saved
+end state remains at checkpoint 5 with low power. No AI tuning or timeout
+extension was made. This failure remains active.
 
-Both failures remain active. The landing targets themselves pass: 13 checks in
-`landing_sweep` and 8 in `landing_matrix`, each retaining two ignored reports.
-The simulation unit suite has 323 passes and 63 existing ignored reports.
+The landing targets pass: 13 checks in `landing_sweep` and 8 in `landing_matrix`,
+each retaining two ignored reports. The simulation unit suite has 328 passes
+and 63 existing ignored reports, including the new followed-body tests and
+saved-touchdown replay. The new trace stages are test-only and do not change
+the source physical-phase CSV schema.
 
 The broader run also found a stale stage-1 source-recording digest fixture. A
 read-only audit recovered **all 549 old hashes** after removing only ten encoded

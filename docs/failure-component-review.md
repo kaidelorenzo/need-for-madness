@@ -224,3 +224,22 @@ and an AI finisher failure; these are retained for investigation rather than
 masked by changing thresholds. The stale source-recording hash fixture was
 refreshed only after a byte-level encoding audit recovered every old hash; no
 source-physics or compatibility hashing change was made.
+
+## Follow-up: experimental model following at touchdown (v77)
+
+The [saved Nimi touchdown](contact-reentry.md#timed-body-following-at-touchdown-v77)
+revealed physical compression followed by a source near-flat snap which also
+reset the visible body before its timed follower ran. Existing road rocking
+then pushed the visible jump over the unchanged 90-degree alarm. Java reproduces
+the direct visual reset; this is not classified as a Java bug repair.
+
+The experimental path now lets its existing elapsed-time operator own the
+visible response, including at rest, while keeping physical stabilization and
+impulses unchanged. Ordinary/source behavior remains intact. There are 24 new
+strict Java visual-reset cases, 384 follower combinations, stationary convergence
+checks, a complete stage trace and exact saved-touchdown replay.
+
+All 328 simulation units, the authored-track continuity sweep, Java fixtures,
+rollback and Clippy pass. The full physics check retains only the active
+stage-26 AI finisher failure at 120 Hz. No motion threshold, angle cap, bounce
+strength or AI timeout was changed.

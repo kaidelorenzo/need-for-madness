@@ -134,3 +134,6 @@ mod contact_direction_tests;
 
 #[cfg(test)]
 mod origin_drift_tests;
+
+#[cfg(test)]
+mod ground_snap_tests;

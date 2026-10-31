@@ -10,6 +10,8 @@ pub(crate) const HEADER: &str =
 pub(crate) struct Sample {
     pub stage: &'static str,
     pub pose: [f32; 2],
+    /// Followed-body angles; the Java phase CSV records physical geometry.
+    pub visual: [f32; 2],
     pub origin: [f32; 3],
     pub velocity: [f32; 4],
     pub forward_velocity: [f32; 4],
@@ -142,6 +144,7 @@ pub(crate) fn record(
             trace.push(Sample {
                 stage,
                 pose: [mad.pxy, mad.pzy],
+                visual: [body.xy, body.zy],
                 origin: [body.x, body.y, body.z],
                 velocity: mad.scy,
                 forward_velocity: mad.scz,

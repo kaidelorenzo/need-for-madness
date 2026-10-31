@@ -1295,6 +1295,10 @@ impl Mad {
             self.pxy -= roll;
         }
         #[cfg(test)]
+        if step.experimental() {
+            super::contact_trace::record("compressed", self, body, grat, Some([x, y, z]));
+        }
+        #[cfg(test)]
         if !step.experimental() {
             super::contact_trace::record("aligned", self, body, grat, Some([x, y, z]));
         }
@@ -1303,6 +1307,8 @@ impl Mad {
         // not erase a ramp-generated turn using stale flat-ground contacts.
         // This source snap can add to a near-90-degree coarse contact turn;
         // the active Masheen/edge regression records that separate discontinuity.
+        // Keep physical stabilization; experimental model angles follow that
+        // target over elapsed time instead of sharing its instantaneous reset.
         if ground_count == 4 && (!step.experimental() || shared_flat_patch) {
             let mut n114 = 0;
             for (physical, visual) in [(&mut self.pzy, &mut body.zy), (&mut self.pxy, &mut body.xy)]
@@ -1317,12 +1323,16 @@ impl Mad {
                 }
                 if *physical < 190.0 && *physical > 170.0 {
                     *physical = 180.0;
-                    *visual = 180.0;
+                    if !step.experimental() {
+                        *visual = 180.0;
+                    }
                     n114 += 1;
                 }
                 if *physical > 350.0 || *physical < 10.0 {
                     *physical = 0.0;
-                    *visual = 0.0;
+                    if !step.experimental() {
+                        *visual = 0.0;
+                    }
                     n114 += 1;
                 }
             }
@@ -1375,7 +1385,10 @@ impl Mad {
         }
         #[cfg(test)]
         super::contact_trace::record("reconstructed", self, body, grat, None);
-        if self.speed.abs() > 10.0 || !self.mtouch {
+        // The experimental body response advances over elapsed time, including
+        // settled contact. Physical flat-angle classification supplies its
+        // target; it must not overwrite or strand the followed body pose.
+        if step.experimental() || self.speed.abs() > 10.0 || !self.mtouch {
             for (physical, visual) in [(self.pxy, &mut body.xy), (self.pzy, &mut body.zy)] {
                 if step.experimental() {
                     *visual = chassis::follow_orientation(*visual, physical, dt);
@@ -1387,6 +1400,10 @@ impl Mad {
                     *visual = physical;
                 }
             }
+        }
+        #[cfg(test)]
+        if step.experimental() {
+            super::contact_trace::record("followed", self, body, grat, None);
         }
         if self.wtouch && !self.capsized {
             let n116 = (f64::from(self.speed / cd.swits[2] as f32 * 14.0)

@@ -1,6 +1,6 @@
 # Physics foundation: state, clocks and source operators
 
-Current model: **v76 / protocol 123**. This page defines the implementation
+Current model: **v77 / protocol 124**. This page defines the implementation
 contract. [Physics testing](physics-testing.md) explains how to check it.
 
 ## State and units
@@ -80,6 +80,23 @@ The source bank terms are repeated additions to the followed angle and model
 height. Both use the same elapsed-time conversion after source quantization;
 scaling the angle but adding a full height increment every tick was inconsistent.
 This remains a kinematic source input, not momentum added to wheel channels.
+
+### Followed-body response
+
+Experimental motion advances the followed body angles over authored time using
+Java's half-error-plus-two-degrees response in continuous form. Physical
+near-flat classification sets the target; it does not overwrite that followed
+pose. The follower continues while stopped with full support, so residual error
+converges instead of being stranded by the old execution guard. Ordinary/source
+motion retains Java's instantaneous visible resets and speed/support guard.
+
+The [v77 touchdown review](contact-reentry.md#timed-body-following-at-touchdown-v77)
+separates compression, physical stabilization, following and sampled rocking.
+It changes no physical target, restitution or angular-response coefficient.
+Followed angles already participate in damage and car collision geometry, so
+the policy remains shared deterministic simulation state rather than a render-
+only adjustment. The source phase fixtures remain unchanged; a dedicated Java
+fixture additionally pins the source visual-reset behavior.
 
 ### Grip heading samples
 
@@ -237,7 +254,7 @@ The uncorrected canonical replay keeps its original physical trajectory; its new
 fingerprint includes the additional false sample-validity marker. Omitting
 only that marker reproduces the preceding golden fingerprint.
 
-The simulation unit suite now reports **323 passes, zero failures and 63 ignored
+The simulation unit suite now reports **328 passes, zero failures and 63 ignored
 reports** with `legacy-oracle` enabled. The [component review](failure-component-review.md)
 records the earlier AI and test-contract findings. Model v75 additionally repairs
 a source contact-direction error under `java_bug_fixes`. A pinned Java fixture
@@ -263,8 +280,10 @@ constraint. Phase tests separately check projection, restitution, centroid and
 velocity preservation, with 84 additional mirrored/overturned/steep cases.
 No physics or motion threshold changed in this test-contract review.
 
-The full physics check still exposes a stage-26 Nimi touchdown motion alarm at
-21 Hz and a stage-26 AI finisher failure at 120 Hz. These remain active. A stale
+The stage-26 Nimi touchdown motion alarm now passes: the experimental body
+follower no longer gets bypassed by physical near-flat classification. The full
+physics check still exposes the stage-26 AI finisher failure at 120 Hz; that
+remains active. A stale
 Rust source-recording checksum was separately audited and refreshed; all 549 old
 hashes were recovered after removing only later-added constant encoding fields.
 See the [current test contracts](physics-test-contracts.md#remaining-full-check-failures).
