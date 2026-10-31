@@ -205,3 +205,22 @@ test explicitly enables its required inverse rather than relying on the clock
 flag. The source drift test explicitly disables fixes. All 322 simulation units
 pass, with 63 ignored reports; Java/source, rollback and broader validation are
 recorded in the reconstruction follow-up.
+
+## Follow-up: separate clearance observations from actual contracts
+
+The [current test contract](physics-test-contracts.md#clearance-observations-versus-solver-contracts)
+replaces the three unsupported rigid-corner clearance assertions with hard
+contact-timing/motion checks and explicit overlap observations. It retains all
+10,416 two-second cases and the same motion limits. The former 0.1 cm cutoff
+still classifies observations; peak depth and sampled duration remain reported.
+The actual probe-response helper now also checks centroid/velocity preservation,
+and 84 additional mirrored, overturned and steep cases exercise both clocks.
+Strict Java fixtures and replay checks remain. No runtime physics changed.
+
+The landing targets pass (13 sweep checks, 8 matrix checks, two existing ignored
+reports each), and all 323 simulation units pass with 63 existing ignored reports.
+The broader physics run exposed an active stage-26 Nimi touchdown motion alarm
+and an AI finisher failure; these are retained for investigation rather than
+masked by changing thresholds. The stale source-recording hash fixture was
+refreshed only after a byte-level encoding audit recovered every old hash; no
+source-physics or compatibility hashing change was made.

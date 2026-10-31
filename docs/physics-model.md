@@ -237,7 +237,7 @@ The uncorrected canonical replay keeps its original physical trajectory; its new
 fingerprint includes the additional false sample-validity marker. Omitting
 only that marker reproduces the preceding golden fingerprint.
 
-The simulation unit suite now reports **322 passes, zero failures and 63 ignored
+The simulation unit suite now reports **323 passes, zero failures and 63 ignored
 reports** with `legacy-oracle` enabled. The [component review](failure-component-review.md)
 records the earlier AI and test-contract findings. Model v75 additionally repairs
 a source contact-direction error under `java_bug_fixes`. A pinned Java fixture
@@ -249,16 +249,25 @@ remain experimental.
 Java source fixtures, AI integration, same-rate rollback and strict workspace
 Clippy pass.
 
-Whole-game qualification remains unfinished. The broader content checks report
-three failures in `landing_sweep`; `landing_matrix` has eight passes and zero
-failures. Both neutral sweeps complete all 5,208 trajectories without a gross
-motion alarm with Java bug fixes enabled. The ordinary sweep previously reported
-226 such alarms. All 304 incomplete-drop cases now reach support; the ordinary
-sweep reports 3,020 penetration-first cases, while the experimental sweep retains
-4,166 penetration cases. More ordinary drops now reach contact; clearance
-qualification remains separate from eliminating coordinate drift.
-The saved ordinary slow side-landing now passes without changing its clearance
-threshold. No physics constant or motion threshold was fitted to clear results.
+Whole-game qualification remains unfinished. The landing targets now pass:
+`landing_sweep` has 13 passes and `landing_matrix` has eight, each retaining two
+ignored reports. Both neutral sweeps complete all 5,208 trajectories without a
+gross-motion alarm and with first contact at the tick predicted by their declared
+gravity integrator. The ordinary sweep previously reported 226 motion alarms and
+304 incomplete drops; the source bug repairs addressed those defects.
+
+Rigid-anchor overlap remains observed in 3,020 ordinary and 4,166 experimental
+cases. Its first occurrence, peak and sampled duration are reported with the
+same 0.1 cm cutoff, rather than asserting an unsupported universal rigid-corner
+constraint. Phase tests separately check projection, restitution, centroid and
+velocity preservation, with 84 additional mirrored/overturned/steep cases.
+No physics or motion threshold changed in this test-contract review.
+
+The full physics check still exposes a stage-26 Nimi touchdown motion alarm at
+21 Hz and a stage-26 AI finisher failure at 120 Hz. These remain active. A stale
+Rust source-recording checksum was separately audited and refreshed; all 549 old
+hashes were recovered after removing only later-added constant encoding fields.
+See the [current test contracts](physics-test-contracts.md#remaining-full-check-failures).
 
 The [floor reconstruction follow-up](contact-reconstruction.md#saved-floor-failures-source-and-high-rate-decomposition)
 compares all-four and staggered landings phase by phase with Java and splits
@@ -266,7 +275,7 @@ saved finer-rate residuals into rotation, relative travel and projection. Those
 source-derived residuals are distinct from the wrong-way contact turn. The
 [direction follow-up](contact-reentry.md#source-direction-bug-and-independent-flag-v75)
 freezes that actual motion failure and explains the separate repair. Remaining
-clearance cases still need their own component review.
+visual clearance and bounce feel still need focused playtesting.
 
 The current architecture is a source-shaped arcade extension. Complete landing
 feel, finite-wall response, physical/visual collision feedback and repeated

@@ -25,8 +25,8 @@ duration, rather than tuning high-rate bounce strength.
 
 The [component review](failure-component-review.md) records the reproducing
 states, corrected contracts, actual AI defect, unchanged gameplay requirements,
-and remaining content-level failures. The simulation unit suite now passes all
-322 checks with `legacy-oracle`; 63 observation reports remain ignored.
+and content-level qualification. The simulation unit suite now passes all
+323 checks with `legacy-oracle`; 63 observation reports remain ignored.
 
 The result came from separating quantities and responsibilities, not fitting
 physics to endpoints: target validity versus pursuit admission, driving setting
@@ -53,6 +53,69 @@ drops without changing observation windows or fitting gravity.
   Java bugs. Ordinary Rust AI logic is outside those physics options.
 - Keep scenario coverage after reducing the local contract. Invalid expectations
   should be replaced with justified checks, not met using a new coefficient.
-- Keep motion alarms running even when an earlier penetration observation fails.
-- Treat the remaining content sweeps as unqualified; green unit tests alone do
-  not establish complete Java handling or correct behavior on every track.
+- Keep motion alarms running after overlap observations; geometry reports do not
+  suppress motion or contact-timing failures.
+- Treat passing checks as their stated contracts, not proof of complete Java
+  handling, visual clearance or correct behavior on every track.
+
+## Clearance observations versus solver contracts
+
+The three former landing failures required every rebuilt rigid corner to stay
+above the floor within 0.1 cm. The independently executed Java fixtures and
+coordinate equations show that this is not a constraint of its temporary-probe
+architecture. That requirement has been replaced, not met by altering physics
+or increasing an allowed penetration depth. Runtime physics and protocol remain
+unchanged in this test review.
+
+The two 5,208-case sweeps retain their entire pose/car/rate/input matrices and
+two-second motion checks. They additionally require first contact at the tick
+predicted by each declared gravity integrator. Original abrupt-motion limits
+remain strict. They report overlap onset/depth, peak and sampled duration using
+the same 0.1 cm cutoff. The saved side-drop cases remain active with contact and
+motion contracts and explicit overlap observations.
+
+Phase checks separately require the actual free/contact probes to follow the
+floor's eligibility and restitution rules. Reconstruction must preserve the
+projected centroid and velocity channels; it does not preserve every projected
+corner. Exact replay remains required on impulse ticks. There are 84 additional
+mirrored, overturned and steep cases spanning both clocks and seven rates.
+The original Java all-four and staggered rebound fixtures remain strict.
+
+This does not certify that all overlap is harmless. Visible mesh clipping,
+missing rebounds, persistent bad support and undesirable bounce style remain
+playtesting concerns. Virtual anchor overlap alone does not identify which of
+those is occurring. See the [landing workflow](physics-testing.md#landing-sweep).
+
+## Remaining full-check failures
+
+A full `just physics-check`-equivalent run exposed two issues outside the three
+clearance assertions:
+
+- `physics_continuity::authored_tracks_have_no_abrupt_motion_under_throttle`:
+  stage 26, Nimi, seed 0, experimental scaling on, 21 Hz. Around tick 206, visual
+  pitch changes from about 89.50 to -0.99 degrees in one update, triggering the
+  unchanged 90-degree motion limit. This needs source/phase investigation; no
+  angle cap or relaxed threshold has been added.
+- `loading::expanded_driver_finishes_stage_26`: the 120 Hz bot does not finish
+  within its existing 600-second window. Its saved end state remains at
+  checkpoint 5 with low power. No AI tuning or timeout extension was made.
+
+Both failures remain active. The landing targets themselves pass: 13 checks in
+`landing_sweep` and 8 in `landing_matrix`, each retaining two ignored reports.
+The simulation unit suite has 323 passes and 63 existing ignored reports.
+
+The broader run also found a stale stage-1 source-recording digest fixture. A
+read-only audit recovered **all 549 old hashes** after removing only ten encoded
+bytes added by later state fields: false grip-sample validity, zero roughness
+phase, and the absent drive-handoff tag. The source path leaves these fields
+constant. The existing Rust fixture was refreshed only after this review; its
+input recording, frame-by-frame embedded/external state equality and final
+checksum assertion remain strict. No compatibility hashing code or diagnostic
+example was retained. This refresh is not a Java-oracle update or a physics fix.
+
+```sh
+cargo test -p nfm-content --test landing_sweep --test landing_matrix -- --nocapture
+cargo test -p nfm-sim --lib mirrored_and_capsized_landings
+cargo test -p nfm-content --test physics_continuity authored_tracks_have_no_abrupt_motion
+cargo test -p nfm-content --test loading expanded_driver_finishes_stage_26
+```

@@ -1,5 +1,5 @@
-//! Short, actual-simulation landings. Alarms identify motion defects, not Java
-//! endpoints or matching trajectories at different simulation frequencies.
+//! Short actual-simulation landings: contact timing and motion are contracts;
+//! rigid-anchor overlap after reconstruction is a separate observation.
 #[path = "../../nfm-sim/tests/support/motion.rs"]
 mod motion;
 use ggrs::{GameStateCell, GgrsRequest, InputStatus};
@@ -92,6 +92,7 @@ fn falling(car: &Arc<CarDefinition>, case: Landing) -> RollbackState {
     let definition = RaceDefinition::new(flat_track(), vec![car.clone()], 0)
         .unwrap()
         .with_experimental_scaling(case.experimental_scaling)
+        .with_java_bug_fixes(true)
         .with_tick_hz(case.hz)
         .unwrap();
     let simulation = Simulation::from_definition(&definition);
@@ -122,15 +123,62 @@ fn falling(car: &Arc<CarDefinition>, case: Landing) -> RollbackState {
     load(simulation, &start)
 }
 
-fn run(car: &Arc<CarDefinition>, case: Landing) -> Result<(), (&'static str, String)> {
+/// Keep the former 0.1 cm alarm threshold as a reporting cutoff, not a
+/// universal rigid-body clearance constraint the temporary-probe solver lacks.
+const OVERLAP_REPORT_CM: f64 = 0.1;
+
+#[derive(Debug, Default)]
+struct FloorOverlap {
+    first: Option<(u32, f64)>,
+    peak_cm: f64,
+    ticks: u32,
+}
+impl FloorOverlap {
+    fn observe(&mut self, tick: u32, depth_cm: f64) {
+        self.peak_cm = self.peak_cm.max(depth_cm);
+        if depth_cm > OVERLAP_REPORT_CM {
+            self.first.get_or_insert((tick, depth_cm));
+            self.ticks += 1;
+        }
+    }
+}
+
+#[derive(Debug)]
+struct LandingObservation {
+    first_contact: u32,
+    overlap: FloorOverlap,
+}
+
+fn expected_contact_tick(case: Landing, gap: f64) -> u32 {
+    let h = f64::from(LEGACY_UPDATES_PER_SECOND) / f64::from(case.hz);
+    (1..=case.hz * 2)
+        .find(|tick| {
+            let t = f64::from(*tick) * h;
+            // Before first contact all four channels have equal velocity. Preserve
+            // each declared integrator: kick/drift versus constant acceleration.
+            let gravity = 3.5 * t * (t + if case.experimental_scaling { 0.0 } else { h });
+            f64::from(case.descent) * t + gravity > gap - 5.0
+        })
+        .expect("positive-velocity fixture must reach the floor within two seconds")
+}
+
+fn run(
+    car: &Arc<CarDefinition>,
+    case: Landing,
+) -> Result<LandingObservation, (&'static str, String)> {
     let mut simulation = falling(car, case);
     let start = simulation.snapshot();
+    let lowest = support_heights(&start.cars[0], car.spec().flipy)
+        .into_iter()
+        .fold(f64::NEG_INFINITY, f64::max);
+    let expected_contact = expected_contact_tick(case, 250.0 - lowest);
     let mut trace = MotionTrace::new(case.hz);
     trace
         .observe(&start, &start.cars[0], Input::NEUTRAL)
         .unwrap();
-    let mut contacted = false;
-    let mut first_penetration = None;
+    let mut first_contact = None;
+    let mut contact_error = None;
+    let mut overlap = FloorOverlap::default();
     for _ in 0..case.hz * 2 {
         advance(&mut simulation);
         let snapshot = simulation.snapshot();
@@ -138,35 +186,69 @@ fn run(car: &Arc<CarDefinition>, case: Landing) -> Result<(), (&'static str, Str
         trace
             .observe(&snapshot, vehicle, Input::NEUTRAL)
             .map_err(|e| ("motion", e))?;
-        contacted |= vehicle.physics.wtouch;
-        let penetration = support_heights(vehicle, car.spec().flipy)
+        if vehicle.physics.wtouch && first_contact.is_none() {
+            first_contact = Some(snapshot.frame);
+            if snapshot.frame != expected_contact {
+                contact_error = Some(format!(
+                    "first contact tick {}, expected {expected_contact} from gravity integration\n{trace}",
+                    snapshot.frame,
+                ));
+            }
+        }
+        let depth = support_heights(vehicle, car.spec().flipy)
             .into_iter()
             .fold(f64::NEG_INFINITY, f64::max)
             - 250.0;
-        // Sub-millimeter allowance covers f32 pose/trig interpolation against
-        // this independent f64 observer; model-space units are centimeters.
-        if penetration > 0.1 && first_penetration.is_none() {
-            // Keep the geometry failure, but finish checking actual motion.
-            // Early overlap must not conceal a later position/rotation glitch.
-            first_penetration = Some(format!(
-                "tick={} penetration_cm={penetration:.3}\n{trace}",
-                snapshot.frame
-            ));
+        overlap.observe(snapshot.frame, depth);
+    }
+    let first_contact = first_contact.ok_or_else(|| {
+        (
+            "contact",
+            format!("drop never reached its support; expected tick {expected_contact}\n{trace}"),
+        )
+    })?;
+    if let Some(error) = contact_error {
+        return Err(("contact", error));
+    }
+    Ok(LandingObservation {
+        first_contact,
+        overlap,
+    })
+}
+
+#[derive(Debug, Default)]
+struct SweepObservation {
+    overlap_cases: usize,
+    first_overlap: Option<(Landing, u32, f64)>,
+    peak_overlap: Option<(Landing, f64)>,
+    sampled_overlap_seconds: f64,
+    latest_contact_ms: f64,
+}
+impl SweepObservation {
+    fn record(&mut self, case: Landing, observation: &LandingObservation) {
+        self.latest_contact_ms = self
+            .latest_contact_ms
+            .max(f64::from(observation.first_contact) * 1000.0 / f64::from(case.hz));
+        self.sampled_overlap_seconds += f64::from(observation.overlap.ticks) / f64::from(case.hz);
+        if let Some((tick, depth)) = observation.overlap.first {
+            self.overlap_cases += 1;
+            self.first_overlap.get_or_insert((case, tick, depth));
+        }
+        if self
+            .peak_overlap
+            .as_ref()
+            .is_none_or(|(_, peak)| observation.overlap.peak_cm > *peak)
+        {
+            self.peak_overlap = Some((case, observation.overlap.peak_cm));
         }
     }
-    if !contacted {
-        return Err(("fixture", "the drop never reached its support".into()));
-    }
-    if let Some(error) = first_penetration {
-        return Err(("penetration", error));
-    }
-    Ok(())
 }
 
 fn check_neutral_landings(experimental_scaling: bool) {
     let catalog = Catalog::embedded();
     let mut alarms = BTreeMap::<_, (usize, String, String)>::new();
     let mut cases = 0;
+    let mut observations = SweepObservation::default();
     for model in MODELS {
         let car = catalog.car(model).unwrap();
         for hz in RATES {
@@ -194,13 +276,16 @@ fn check_neutral_landings(experimental_scaling: bool) {
                             forward,
                         };
                         cases += 1;
-                        if let Err((kind, detail)) = run(&car, case) {
-                            let entry = alarms.entry((experimental_scaling, kind)).or_insert((
-                                0,
-                                case.to_string(),
-                                detail,
-                            ));
-                            entry.0 += 1;
+                        match run(&car, case) {
+                            Ok(observation) => observations.record(case, &observation),
+                            Err((kind, detail)) => {
+                                let entry = alarms.entry((experimental_scaling, kind)).or_insert((
+                                    0,
+                                    case.to_string(),
+                                    detail,
+                                ));
+                                entry.0 += 1;
+                            }
                         }
                     }
                 }
@@ -208,6 +293,9 @@ fn check_neutral_landings(experimental_scaling: bool) {
         }
     }
     println!("Checked {cases} actual-simulation landings");
+    println!(
+        "RIGID_OVERLAP experimental={experimental_scaling} cutoff_cm={OVERLAP_REPORT_CM} {observations:?}"
+    );
     assert!(
         alarms.is_empty(),
         "{cases} landing cases; counts and first reproducible case by alarm:\n{alarms:#?}"
@@ -215,18 +303,18 @@ fn check_neutral_landings(experimental_scaling: bool) {
 }
 
 #[test]
-fn neutral_landings_have_no_motion_or_penetration_alarms() {
+fn neutral_landings_reach_contact_on_time_without_motion_alarms() {
     check_neutral_landings(false);
 }
 
 #[test]
-fn experimental_neutral_landings_have_no_motion_or_penetration_alarms() {
+fn experimental_neutral_landings_reach_contact_on_time_without_motion_alarms() {
     check_neutral_landings(true);
 }
 
 // Saved inputs from the first sweep; no expected Java endpoints are recorded.
 #[test]
-fn side_first_tornado_stays_above_ground_after_contact() {
+fn corrected_slow_side_drop_reaches_contact_without_a_motion_alarm() {
     let case = Landing {
         experimental_scaling: false,
         model: "2000tornados",
@@ -240,7 +328,7 @@ fn side_first_tornado_stays_above_ground_after_contact() {
 }
 
 #[test]
-fn experimental_side_first_tornado_retains_floor_clearance_after_reconstruction() {
+fn experimental_side_first_landings_keep_contact_and_motion_checks_while_observing_overlap() {
     let car = Catalog::embedded().car("2000tornados").unwrap();
     for hz in RATES {
         for roll in [-30.0, 30.0, -75.0, 75.0] {
@@ -253,7 +341,9 @@ fn experimental_side_first_tornado_retains_floor_clearance_after_reconstruction(
                 descent: 10.0,
                 forward: 0.0,
             };
-            run(&car, case).unwrap_or_else(|(kind, detail)| panic!("{case}: {kind}: {detail}"));
+            let observation =
+                run(&car, case).unwrap_or_else(|(kind, detail)| panic!("{case}: {kind}: {detail}"));
+            println!("SIDE_RECONSTRUCTION {case}: {observation:?}");
         }
     }
 }

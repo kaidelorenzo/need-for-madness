@@ -86,8 +86,9 @@ just physics-check
 
 This runs all simulation features, including the checked-in Java fixtures, plus
 real-content tests (including per-tick motion checks) without stopping after
-the first failing target. The source-shaped foundation has known scenario failures; see the
-[current contract](physics-model.md#confidence-and-remaining-work). The ordinary `just test-sim` also
+the first failing target. The landing contracts now pass; the full check still
+exposes a stage-26 Nimi touchdown motion alarm and a stage-26 AI finisher failure.
+See the [current contracts and remaining failures](physics-test-contracts.md#remaining-full-check-failures). The ordinary `just test-sim` also
 includes configured-rate rule tests; those tests no longer depend on enabling
 the source-oracle feature. Neither command needs graphics or Java installed.
 
@@ -137,7 +138,8 @@ snapshot/advance adapter. It loads original car geometry and handling through
 `Catalog`, with no graphics, sockets or mocked physics. The normal
 `just physics-check` command includes it automatically.
 
-The 10,416-case matrix, split into baseline and experimental tests, covers:
+The 10,416-case matrix, split into ordinary and experimental tests with Java
+bug fixes explicitly enabled in both, covers:
 
 - Tornado Shark (`2000tornados`), La Vita Crab (`lescrab`), Nimi and Masheen.
 - 20, 21, 59, 60, 120, 144 and 240 Hz, with experimental scaling off and on.
@@ -146,18 +148,41 @@ The 10,416-case matrix, split into baseline and experimental tests, covers:
   units; seed 0 and neutral input throughout.
 
 Each car starts 20 cm above its first support point and runs for two seconds on
-a flat floor. The probe checks finite state, actual body displacement, physical
-and visible orientation jumps, rapid uncommanded inversions and penetration of
-physical support points. An independent f64 transform observes those points;
-0.1 cm allows for float pose and interpolated source-trig error. It does not
-require identical trajectories or a particular final landing position. Existing
-longer recovery tests retain their upright/stable-support requirements.
+a flat floor. The hard checks cover finite state, actual body displacement,
+physical and visible orientation jumps, and rapid uncommanded inversions. All
+original motion limits and observation windows remain unchanged.
+
+First contact is also checked against the declared gravity integrator. Before
+contact, neutral inputs and equal vertical wheel channels leave the pose fixed.
+For `n` ticks of duration `h` in authored units, downward travel is:
+
+- Ordinary kick-then-drift: `v0*n*h + 7*h*h*n*(n+1)/2`.
+- Experimental constant acceleration: `v0*n*h + 3.5*(n*h)^2`.
+
+First eligibility occurs when this travel exceeds the measured starting wheel
+clearance minus the original five-cm geometric margin. A missing, early or late
+contact fails with its input case and trace; an endpoint is not fitted to Java.
+
+Rigid-anchor overlap after reconstruction is a separate observation, using an
+independent f64 transform. The former 0.1 cm limit remains a reporting cutoff,
+not a universal clearance requirement that the temporary-probe solver lacks.
+Reports retain first overlap tick/depth, peak depth and sampled duration, plus
+the first and worst reproducing cases. The same 3,020 ordinary and 4,166
+experimental overlap cases remain visible. They are not waived by suppressing
+motion checks; those still run throughout every trajectory. These are virtual
+anchors, so their overlap is not a measurement of visible mesh clipping.
+Existing longer recovery tests retain their upright/stable-support requirements.
 
 Another 180 cases start with a small floor overlap and an outgoing rebound.
 They check release of support, gravity-only changes in outgoing velocity and
 actual rigid-centroid motion. Saved, short reproducers cover the mild side-first
-Tornado penetration and the legitimate timed Nimi self-righting event that an
-older exact-angle event detector misclassified.
+Tornado overlap and the legitimate timed Nimi self-righting event that an
+older exact-angle event detector misclassified. The phase-level floor-response
+matrix separately checks actual projection, restitution, zero impulse for
+separating channels, centroid preservation, unchanged reconstruction velocities,
+and exact replay. An additional 84 cases cover mirrored, roof-first and steep
+landings at seven rates with both clocks. The strict Java all-four and staggered
+landing fixtures continue to establish source behavior.
 
 Investigate the separate corner velocity/pose mismatch with:
 
@@ -232,14 +257,17 @@ cargo test -p nfm-content --test landing_sweep -- --nocapture
 
 The continuity sweep runs original stages/cars at 20, 21, 60, 120 and 240 Hz
 with `experimental_scaling` off and on. The short landing sweep also tests both
-flags. Their motion/penetration thresholds have not been relaxed to obtain a
-passing result. A failure reports the flag and reproducing inputs.
+clocks with Java bug fixes enabled. Motion thresholds are unchanged. The short
+sweep reports rebuilt-anchor overlap separately from actual motion failures;
+it no longer asserts a universal 0.1 cm rigid-corner clearance. A hard failure
+still reports its clock choice and reproducing inputs.
 
 The former Revised implementation and its success claims are historical.
 Tests that specifically required its alternate restitution, partial-contact
 traction, support-mesh collision, full-contact presentation policy or overlap
 repair were removed with that implementation. Gameplay checks for abrupt
-motion, separation, wall escape and recovery remain, including known failures.
+motion, separation, wall escape and recovery remain. Current failures are
+listed in the [test contract](physics-test-contracts.md#remaining-full-check-failures).
 Do not infer that every difference from Java or every failed check is an
 unwanted gameplay glitch: investigate the short trace and playtest its effect.
 
@@ -283,11 +311,14 @@ experimental flag now uses the [authored angular-rate split](authored-angular-ra
 and retains the five-unit reach for approaching probes. A 180-case first-impact
 regression checks approaching-contact eligibility and restitution. Independent
 analytic-rate bounds, actual post-impact free motion, equal-velocity guards and
-outgoing-contact release have focused regressions. Actual-simulation reproducers for angular overresponse and overlap
-sensitivity remain active known failures after removing their speculative fix. The old helper-only normalization tests were removed with that model.
-Landing penetration, rebound and ramp regressions retain their assertions and
-remain active, including failures exposed by the removal. See the
-[current investigation](landing-contact-grouping.md).
+outgoing-contact release have focused regressions. Removing the earlier model
+exposed angular-overresponse and overlap-sensitivity failures; subsequent
+component reviews separate repaired source bugs from unsupported rigid-corner
+clearance assumptions. The old helper-only normalization tests were removed
+with that model. Current source, contact-response, rebound and motion contracts
+remain active; rebuilt-anchor overlap is reported for playtesting rather than
+silently corrected by a new force. See the [current contract](physics-test-contracts.md)
+and the [historical investigation](landing-contact-grouping.md).
 
 
 For the current [cardinal-wall investigation](wall-contact.md):

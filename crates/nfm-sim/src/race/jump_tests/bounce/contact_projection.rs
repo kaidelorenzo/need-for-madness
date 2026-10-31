@@ -17,7 +17,8 @@ fn simulation(case: &matrix_metrics::Case, hz: u32, experimental: bool) -> Simul
         .unwrap()
         .with_tick_hz(hz)
         .unwrap()
-        .with_experimental_scaling(experimental);
+        .with_experimental_scaling(experimental)
+        .with_java_bug_fixes(true);
     let mut sim = Simulation::from_definition(&definition);
     let mut initial = sim.snapshot();
     case.install(&mut initial.cars[0], false);
@@ -181,7 +182,7 @@ fn high_fall_impulses_require_eligible_actual_floor_probes() {
     let mut case = selected_case(&cases, 7, 0).clone();
     case.descent = 220.0;
     case.forward = 282.0;
-    assert_floor_probe_impulses(&case, 120);
+    assert_floor_probe_impulses(&case, 120, true);
 }
 
 #[test]
@@ -194,25 +195,56 @@ fn floor_impulses_follow_actual_probes_across_fall_angles_speeds_and_rates() {
                 case.descent = descent;
                 case.forward = forward;
                 for hz in [21, 60, 120, 240] {
-                    assert_floor_probe_impulses(&case, hz);
+                    assert_floor_probe_impulses(&case, hz, true);
                 }
             }
         }
     }
 }
 
-fn assert_floor_probe_impulses(case: &matrix_metrics::Case, hz: u32) {
-    let mut sim = simulation(case, hz, true);
+#[test]
+fn mirrored_and_capsized_landings_keep_floor_projection_and_reconstruction_contracts() {
+    let cases = matrix_metrics::Case::all();
+    for pose in [3, 8, 9] {
+        for descent in [10.0, 100.0] {
+            let mut case = selected_case(&cases, pose, 0).clone();
+            case.descent = descent;
+            for hz in [20, 21, 59, 60, 120, 144, 240] {
+                for experimental in [false, true] {
+                    assert_floor_probe_impulses(&case, hz, experimental);
+                }
+            }
+        }
+    }
+}
+
+fn assert_floor_probe_impulses(case: &matrix_metrics::Case, hz: u32, experimental: bool) {
+    let mut sim = simulation(case, hz, experimental);
     let mut impacted = false;
     for tick in 1..=(hz * 3).div_ceil(5) {
         let before = sim.snapshot();
         let phases = contact_trace::capture(|| sim.step([Input::NEUTRAL]));
         let after = sim.snapshot();
         let phase = |stage| phases.iter().find(|s| s.stage == stage).unwrap();
-        let start = phase("probe_start");
+        // Neutral fixtures do not change physical pose before travel. Ordinary
+        // source tracing has no separate probe-start observation.
+        let start = phase(if experimental { "probe_start" } else { "entry" });
         let free = phase("free");
         let incoming = phase("collision");
         let projected = phase("projected");
+        let rebuilt = phase("reconstructed");
+        assert_eq!(incoming.points[0], projected.points[0]);
+        assert_eq!(incoming.points[2], projected.points[2]);
+        assert_eq!(projected.velocity, rebuilt.velocity);
+        // Temporary-point constraints and rigid rebuilding are separate: the
+        // inverse preserves their centroid, not every projected corner.
+        let mean = |axis: [f32; 4]| axis.into_iter().map(f64::from).sum::<f64>() / 4.0;
+        for axis in 0..3 {
+            assert!(
+                (mean(projected.points[axis]) - mean(rebuilt.points[axis])).abs() < 0.002,
+                "{hz} Hz tick={tick}: reconstruction moved the corrected centroid on axis {axis}"
+            );
+        }
         let factor = (crate::car::BUILTIN_SPECS[0].bounce
             + ((crate::legacy_physics::sin(incoming.pose[0]).abs()
                 + crate::legacy_physics::sin(incoming.pose[1]).abs())
@@ -222,7 +254,7 @@ fn assert_floor_probe_impulses(case: &matrix_metrics::Case, hz: u32) {
         for wheel in 0..4 {
             let height = incoming.points[1][wheel];
             let departing = free.points[1][wheel] < start.points[1][wheel];
-            let eligible = height > 245.0 && (height >= 250.0 || !departing);
+            let eligible = height > 245.0 && (!experimental || height >= 250.0 || !departing);
             let velocity = incoming.velocity[wheel];
             let expected = if eligible && velocity > 0.0 {
                 impacted = true;

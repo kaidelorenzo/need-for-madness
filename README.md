@@ -940,7 +940,9 @@ units and operation boundaries. Linear flight, grip, impacts and observations
 use one physical velocity convention; zero means stationary. The earlier
 gravity-dependent velocity offset was removed. Nonlinear contact rotation,
 collision-pose feedback and rough-road traction remain unqualified, and the full
-physics suite is not passing.
+physics suite still has a stage-26 touchdown motion alarm and an AI finisher
+failure. Landing tests now separate contact/motion contracts from observed
+rigid-anchor overlap; see the [test contracts](docs/physics-test-contracts.md).
 
 The default `[race] scheduled_roughness = true` schedules complete source
 rough-road disturbance groups while ordinary physics runs every configured tick.

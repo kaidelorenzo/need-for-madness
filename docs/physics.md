@@ -226,13 +226,17 @@ car boundary values and capsized mixed-car collisions.
 The state fingerprint includes every elapsed contact/stunt/destruction/power
 clock and every AI behavior instance's memory. Removed heading-history,
 rough-cooldown and wall-reconciliation state no longer participates. The reviewed
-120 Hz practice replay hash is `10652365501533196482`; the stage-1 source-update
-recording ends at `11607370957086350854`. These are Rust regression baselines,
-not original Java measurements. Refresh them only after reviewing an intentional
-solver or state-encoding change.
+120 Hz uncorrected practice replay hash is `16420067369280031931`; its corrected
+counterpart is `5830666794304940764`. The stage-1 source-update recording ends at
+`9684573732609688654`. These are Rust regression baselines, not original Java
+measurements. The source recording's last refresh was audited against every old
+row: omitting only the later-added, constant grip-sample, roughness-phase and
+drive-handoff encoding fields reproduced all 549 old hashes. No source physics
+bytes were changed. Refresh fixtures only after reviewing an intentional solver
+or state-encoding change.
 
-Race-content fingerprint v36 includes the current experimental rules and AI
-planning decisions. Wire protocol 82 rejects previous builds. Existing Java movement, RNG, damage,
+Race-content fingerprint v76 includes the current experimental rules and AI
+planning decisions. Wire protocol 123 rejects previous builds. Existing Java movement, RNG, damage,
 collision, statistics and format fixtures remain unchanged; 244 complete
 source wall-movement updates were added for independent qualification.
 
