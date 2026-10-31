@@ -242,27 +242,43 @@ fn verify_cases(temp: &Path, root: &Path, write: bool) -> Result<()> {
                 vec![model_path, "10", "0", "8", "-30", "0", "20"],
                 "landing_staggered_floor_steps",
             ),
+            (
+                "LandingStepRunner",
+                vec![model_path, "0", "0", "6", "0", "-60", "20000"],
+                "free_fall_origin_steps",
+            ),
         ]);
-    for (class, args, name) in cases {
-        let mut java = Command::new("java");
-        java.arg("-cp").arg(temp).arg(class).args(args);
-        let output = command(&mut java)?.replace("\r\n", "\n");
-        let path = root.join(format!("crates/nfm-sim/tests/fixtures/{name}.csv"));
-        if write {
-            fs::write(path, &output)?;
-        } else if fs::read_to_string(path)? != output {
-            return Err(format!(
-                "{name} fixture differs; inspect reference and regenerate deliberately with --write"
-            )
-            .into());
-        }
-        println!(
-            "{name}: {} Java reference cases verified",
-            output.lines().count()
-        );
+    for case in cases {
+        verify_case(temp, root, write, case)?;
     }
     Ok(())
 }
+
+fn verify_case(
+    temp: &Path,
+    root: &Path,
+    write: bool,
+    (class, args, name): (&str, Vec<&str>, &str),
+) -> Result<()> {
+    let mut java = Command::new("java");
+    java.arg("-cp").arg(temp).arg(class).args(args);
+    let output = command(&mut java)?.replace("\r\n", "\n");
+    let path = root.join(format!("crates/nfm-sim/tests/fixtures/{name}.csv"));
+    if write {
+        fs::write(path, &output)?;
+    } else if fs::read_to_string(path)? != output {
+        return Err(format!(
+            "{name} fixture differs; inspect reference and regenerate deliberately with --write"
+        )
+        .into());
+    }
+    println!(
+        "{name}: {} Java reference cases verified",
+        output.lines().count()
+    );
+    Ok(())
+}
+
 fn race_predicates(mad: &str) -> Result<String> {
     let mut predicates = String::new();
     for (name, marker, index) in [

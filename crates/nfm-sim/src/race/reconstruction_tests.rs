@@ -2,11 +2,12 @@
 use super::*;
 use crate::definition::RaceDefinition;
 
-fn free_fall(hz: u32, experimental: bool, pitch: f32, roll: f32) -> Simulation {
+fn free_fall(hz: u32, experimental: bool, fixes: bool, pitch: f32, roll: f32) -> Simulation {
     let definition = RaceDefinition::practice(PlayerCount::new(1).unwrap())
         .with_tick_hz(hz)
         .unwrap()
-        .with_experimental_scaling(experimental);
+        .with_experimental_scaling(experimental)
+        .with_java_bug_fixes(fixes);
     let mut sim = Simulation::from_definition(&definition);
     let entity = sim.entities[0];
     {
@@ -34,7 +35,7 @@ fn landing_reconstruction_preserves_the_projected_centroid_and_rebuilds_fresh_pr
         // Compound tilt produces single-corner contact; pure roll produces
         // a two-corner contact. Neutral input isolates passive reconstruction.
         for pitch in [0.0, 20.0] {
-            let mut sim = free_fall(hz, true, pitch, 30.0);
+            let mut sim = free_fall(hz, true, true, pitch, 30.0);
             let entity = sim.entities[0];
             let entry = contact_trace::capture(|| sim.step([Input::NEUTRAL]));
             let points = entry
@@ -108,7 +109,7 @@ fn landing_reconstruction_preserves_the_projected_centroid_and_rebuilds_fresh_pr
 #[test]
 fn source_reconstruction_reproduces_translation_without_horizontal_velocity() {
     for hz in [20, 21, 120, 240] {
-        let mut sim = free_fall(hz, false, 30.0, 0.0);
+        let mut sim = free_fall(hz, false, false, 30.0, 0.0);
         sim.step([Input::NEUTRAL]);
         let snapshot = sim.snapshot();
         let car = &snapshot.cars[0];
@@ -124,7 +125,7 @@ fn source_reconstruction_reproduces_translation_without_horizontal_velocity() {
 fn experimental_free_fall_follows_velocity_independently_of_body_orientation() {
     for hz in [20, 21, 59, 60, 120, 144, 240] {
         for (pitch, roll) in [(30.0, 0.0), (-30.0, 0.0), (60.0, 45.0), (135.0, 180.0)] {
-            let mut sim = free_fall(hz, true, pitch, roll);
+            let mut sim = free_fall(hz, true, true, pitch, roll);
             let dt = LEGACY_UPDATES_PER_SECOND / hz as f32;
             for tick in 1..=hz / 2 {
                 sim.step([Input::NEUTRAL]);
@@ -155,7 +156,7 @@ fn experimental_free_fall_follows_velocity_independently_of_body_orientation() {
 fn unequal_free_wheel_velocities_do_not_overrotate_the_chassis_in_one_step() {
     for hz in [20, 21, 59, 60, 120, 144, 240] {
         for roll in [20.0, 40.0, 60.0, 85.0] {
-            let mut sim = free_fall(hz, true, 0.0, roll);
+            let mut sim = free_fall(hz, true, true, 0.0, roll);
             let entity = sim.entities[0];
             sim.world.get_mut::<VehiclePhysics>(entity).unwrap().scy = [143.0, -75.0, 143.0, -75.0];
             let before = sim.snapshot();
@@ -182,7 +183,7 @@ fn initial_overlap_contributes_to_compression_without_changing_normal_restitutio
             let mut impacts = Vec::new();
             let h = LEGACY_UPDATES_PER_SECOND / hz as f32;
             for overlap in [3.0, 10.0] {
-                let mut sim = free_fall(hz, true, 0.0, roll);
+                let mut sim = free_fall(hz, true, true, 0.0, roll);
                 let entity = sim.entities[0];
                 {
                     let mut body = sim.world.get_mut::<VehicleBody>(entity).unwrap();
@@ -249,7 +250,7 @@ fn approaching_ground_impacts_retain_source_contact_and_restitution_rules() {
                     let responses: Vec<_> = [false, true]
                         .into_iter()
                         .map(|experimental| {
-                            let mut sim = free_fall(hz, experimental, 0.0, roll);
+                            let mut sim = free_fall(hz, experimental, true, 0.0, roll);
                             let entity = sim.entities[0];
                             {
                                 let mut body = sim.world.get_mut::<VehicleBody>(entity).unwrap();
@@ -293,7 +294,7 @@ fn report_free_fall_pair_rotation() {
     for difference in [5.0, 50.0, 218.0] {
         for roll in [20.0, 45.0, 85.0] {
             for hz in [20, 21, 60, 120, 240] {
-                let mut sim = free_fall(hz, true, 0.0, roll);
+                let mut sim = free_fall(hz, true, true, 0.0, roll);
                 let entity = sim.entities[0];
                 sim.world.get_mut::<VehiclePhysics>(entity).unwrap().scy =
                     [143.0, 143.0 - difference, 143.0, 143.0 - difference];
@@ -316,7 +317,7 @@ fn free_compression_uses_the_authored_angular_response_as_a_rate() {
     for difference in [5.0_f32, 40.0, 135.0] {
         for roll in [20.0, 45.0, 85.0] {
             for hz in [20, 21, 59, 60, 120, 144, 240] {
-                let mut sim = free_fall(hz, true, 0.0, roll);
+                let mut sim = free_fall(hz, true, true, 0.0, roll);
                 let entity = sim.entities[0];
                 sim.world.get_mut::<VehiclePhysics>(entity).unwrap().scy =
                     [143.0, 143.0 - difference, 143.0, 143.0 - difference];
@@ -336,7 +337,7 @@ fn free_compression_uses_the_authored_angular_response_as_a_rate() {
 fn free_probe_motion_preserves_authored_rates_and_integrates_their_travel() {
     use crate::legacy_physics::contact_trace;
     for hz in [20, 21, 60, 120, 240] {
-        let mut sim = free_fall(hz, true, 0.0, 40.0);
+        let mut sim = free_fall(hz, true, true, 0.0, 40.0);
         let entity = sim.entities[0];
         let initial_rates = [143.0, -75.0, 143.0, -75.0];
         sim.world.get_mut::<VehiclePhysics>(entity).unwrap().scy = initial_rates;
@@ -367,7 +368,7 @@ fn partial_floor_contact_uses_an_authored_rate_for_the_same_probe_motion() {
     let roll = 30.0_f32;
     let descent = 20.0_f32;
     for hz in [20, 21, 60, 120, 240] {
-        let mut sim = free_fall(hz, true, 0.0, roll);
+        let mut sim = free_fall(hz, true, true, 0.0, roll);
         let entity = sim.entities[0];
         let h = LEGACY_UPDATES_PER_SECOND / hz as f32;
         let span;
@@ -499,7 +500,7 @@ fn assert_free_compression_rate(
 #[test]
 fn the_first_airborne_step_after_a_side_impact_obeys_the_response_clock() {
     for hz in [60, 120, 144, 240] {
-        let mut sim = free_fall(hz, true, 0.0, 90.0);
+        let mut sim = free_fall(hz, true, true, 0.0, 90.0);
         let entity = sim.entities[0];
         sim.world.get_mut::<VehicleBody>(entity).unwrap().y = -800.0;
         sim.world.get_mut::<VehiclePhysics>(entity).unwrap().scy = [80.0; 4];

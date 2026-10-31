@@ -1354,7 +1354,10 @@ impl Mad {
             #[cfg(test)]
             super::contact_trace::record("aligned", self, body, grat, Some([x, y, z]));
         }
-        let position = if step.experimental() {
+        // Java's approximate inverse can translate an unchanged tilted car
+        // once per evaluation. Repair that source coordinate bug independently
+        // of the experimental motion clock; probes remain temporary.
+        let position = if step.java_bug_fixes() {
             chassis::reconstruct_origin(body.geometry, grat, final_orientation, [x, y, z])
         } else {
             chassis::reconstruct(body.geometry, grat, final_orientation, zyinv, &x, &y, &z)

@@ -81,25 +81,30 @@ fn complete_a_race_without_a_renderer() {
 }
 #[test]
 fn canonical_replay_fingerprint() {
-    let definition =
-        nfm_sim::definition::RaceDefinition::practice(nfm_sim::roster::PlayerCount::default())
-            .with_experimental_scaling(false)
-            .with_scheduled_roughness(false)
-            .with_tick_hz(120)
-            .unwrap();
-    let mut simulation = Simulation::from_definition(&definition);
-    for frame in 0..2000 {
-        simulation.step(controls(frame));
+    // Retain the original uncorrected baseline as well as the explicitly
+    // repaired configuration. The exact origin inverse and its float arithmetic
+    // define a separate deterministic fingerprint for the corrected path.
+    for (java_bug_fixes, expected) in [
+        (false, 16_420_067_369_280_031_931),
+        (true, 5_830_666_794_304_940_764),
+    ] {
+        let definition =
+            nfm_sim::definition::RaceDefinition::practice(nfm_sim::roster::PlayerCount::default())
+                .with_experimental_scaling(false)
+                .with_scheduled_roughness(false)
+                .with_java_bug_fixes(java_bug_fixes)
+                .with_tick_hz(120)
+                .unwrap();
+        let mut simulation = Simulation::from_definition(&definition);
+        for frame in 0..2000 {
+            simulation.step(controls(frame));
+        }
+        assert_eq!(
+            simulation.snapshot().digest(),
+            expected,
+            "canonical replay changed with java_bug_fixes={java_bug_fixes}"
+        );
     }
-    assert_eq!(
-        simulation.snapshot().digest(),
-        // Canonical baseline 120 Hz practice replay using the frame-indexed controls
-        // above, both experiments disabled. Includes the false grip-sample
-        // validity marker. Omitting only that byte reproduces the previous
-        // 3_382_297_275_295_504_433 fingerprint; ordinary physics is unchanged.
-        16_420_067_369_280_031_931,
-        "canonical replay changed"
-    );
 }
 
 #[test]

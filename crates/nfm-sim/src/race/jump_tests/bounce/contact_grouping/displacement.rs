@@ -35,7 +35,10 @@ fn run(case: &matrix_metrics::Case, hz: u32, retain: bool) -> Result {
     let mut reflected = [false; 4];
     let mut offset = [[0.0; 4]; 3];
     let mut previous_projected: Option<[[f32; 4]; 3]> = None;
-    let timing = Step::at(hz).with_experimental_scaling(true);
+    // This intervention requires the exact, centroid-preserving inverse.
+    let timing = Step::at(hz)
+        .with_experimental_scaling(true)
+        .with_java_bug_fixes(true);
     for tick in 0..hz * 3 {
         sim.world
             .get_mut::<VehiclePhysics>(sim.entities[0])
@@ -115,7 +118,9 @@ fn run(case: &matrix_metrics::Case, hz: u32, retain: bool) -> Result {
 fn zero_probe_intervention_preserves_each_uncarried_step() {
     let (case, initial) = shared_start();
     for hz in [21, 120, 240] {
-        let timing = Step::at(hz).with_experimental_scaling(true);
+        let timing = Step::at(hz)
+            .with_experimental_scaling(true)
+            .with_java_bug_fixes(true);
         let mut direct = simulation(&case, hz, true);
         let mut intervention = simulation(&case, hz, true);
         direct.restore(&initial);

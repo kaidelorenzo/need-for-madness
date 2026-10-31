@@ -928,9 +928,10 @@ motion alarms for position jumps and sudden flips. The [current baseline audit](
 records the time-scaling classification and known high-rate scenarios.
 Java's source-shaped reference path remains available for comparison. Experimental
 adaptations are enabled by default. `[race] java_bug_fixes = true` separately
-controls repairs to reproduced Java failure modes: grip on unsupported wheels
-and contact rotation directed away from its projected patch. It also defaults
-on. Both choices are independent. Set both
+controls repairs to reproduced Java failure modes: grip on unsupported wheels,
+contact rotation directed away from its projected patch, and origin drift from
+the approximate reconstruction formula. It also defaults on. Both choices are
+independent. Set both
 `experimental_scaling` and `java_bug_fixes` to false for ordinary configured-rate
 comparisons. Physics choices are shared with multiplayer peers.
 

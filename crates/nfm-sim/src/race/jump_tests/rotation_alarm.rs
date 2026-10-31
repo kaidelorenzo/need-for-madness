@@ -6,7 +6,7 @@ use crate::legacy_physics::contact_trace;
     clippy::cast_possible_truncation,
     reason = "Bounded f64 test geometry enters f32 simulation state"
 )]
-fn falling(hz: u32, experimental: bool, fixes: bool) -> Simulation {
+pub(super) fn falling(hz: u32, experimental: bool, fixes: bool, descent: f32) -> Simulation {
     let car = CarDefinition::tornado();
     let mut track = Track::default();
     track.trackers.clear();
@@ -29,7 +29,7 @@ fn falling(hz: u32, experimental: bool, fixes: bool) -> Simulation {
     vehicle.body.xy = 0.0;
     vehicle.physics.pzy = -60.0;
     vehicle.physics.pxy = 0.0;
-    vehicle.physics.scy = [40.0; 4];
+    vehicle.physics.scy = [descent; 4];
     vehicle.physics.scz = [0.0; 4];
     vehicle.physics.speed = 0.0;
     vehicle.physics.mtouch = false;
@@ -44,7 +44,7 @@ fn falling(hz: u32, experimental: bool, fixes: bool) -> Simulation {
 
 #[test]
 fn ordinary_neutral_pitch_landing_reproduces_the_saved_motion_alarm() {
-    let mut sim = falling(59, false, false);
+    let mut sim = falling(59, false, false, 40.0);
     let mut motion = motion_alarms::MotionTrace::new(59);
     let start = sim.snapshot();
     motion
@@ -95,7 +95,7 @@ fn ordinary_neutral_pitch_landing_reproduces_the_saved_motion_alarm() {
 
 #[test]
 fn repaired_ordinary_neutral_pitch_landing_has_no_saved_motion_alarm() {
-    let mut sim = falling(59, false, true);
+    let mut sim = falling(59, false, true, 40.0);
     let mut motion = motion_alarms::MotionTrace::new(59);
     let start = sim.snapshot();
     motion
@@ -112,13 +112,13 @@ fn repaired_ordinary_neutral_pitch_landing_has_no_saved_motion_alarm() {
 
 #[test]
 fn the_same_saved_contact_state_turns_toward_projection_with_java_bug_fixes() {
-    let mut source = falling(59, false, false);
+    let mut source = falling(59, false, false, 40.0);
     for _ in 0..88 {
         source.step([Input::NEUTRAL]);
     }
     let saved = source.snapshot();
     assert_eq!(saved.cars[0].physics.pzy, 25.0);
-    let mut fixed = falling(59, false, true);
+    let mut fixed = falling(59, false, true, 40.0);
     fixed.restore(&saved);
     let source_phases = contact_trace::capture(|| source.step([Input::NEUTRAL]));
     let fixed_phases = contact_trace::capture(|| fixed.step([Input::NEUTRAL]));

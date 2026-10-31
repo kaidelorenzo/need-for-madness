@@ -1,10 +1,11 @@
 # Temporary contact probes and body reconstruction
 
-This audit follows model v70's landing controller through position reconstruction
-and the next update's probe construction. It adds analytical contracts and an
-actual movement-schedule test, without changing runtime physics or the protocol.
+The initial model v70 audit followed the landing controller through position
+reconstruction and the next update's probe construction. It added analytical
+contracts without changing runtime physics. The later v76 follow-up below
+repairs source origin drift and places the exact inverse under `java_bug_fixes`.
 The preceding [rotation-clock audit](landing-rotation-clock.md) covers the angular
-operator. This document checks what happens after that operator returns.
+operator; this document checks what happens after that operator returns.
 
 ## Source order and current extension
 
@@ -16,13 +17,14 @@ The next update constructs new anchors from the saved origin and physical angles
 Probe deformation is not saved. The followed model angles are updated afterward;
 they do not replace the physical angles used to rebuild these probes.
 
-The experimental coordinate inverse subtracts the **complete rotated anchor
-centroid** from the corrected world centroid. This is an existing geometric fix,
+With `java_bug_fixes` enabled, the exact coordinate inverse subtracts the
+**complete rotated anchor centroid** from the corrected world centroid. This is an existing geometric fix,
 not a time conversion. Java's formulas approximate that inverse and can introduce
 uncommanded origin drift with asymmetric anchors or combined rotations. The
-ordinary comparison path retains those source formulas and integer narrowing.
+uncorrected comparison path retains those source formulas, independently of the
+experimental clock. Source arithmetic still retains integer origin narrowing.
 
-The experimental inverse uses final physical orientation, including final
+The exact inverse uses final physical orientation, including final
 heading, exactly once. It neither reapplies the angular increment nor rotates
 the corrected world points a second time. No velocity channel is changed here.
 Commanded aerial translation is added separately once as velocity times duration,
@@ -216,5 +218,115 @@ source-derived geometric residual indiscriminately.
 
 ```sh
 cargo test -p nfm-sim --lib floor_reconstruction_tests -- --nocapture
+cargo run -p nfm-tools -- oracle reference/multiplayer-java
+```
+
+## Missing ground contact: source origin drift (v76)
+
+Model v76 / protocol 123 isolates the remaining 304 ordinary-path drops that
+never reached ground in their two-second observation window. The first is
+Tornado Shark at 120 Hz, pitch -60 degrees, roll zero, downward channel 10,
+zero horizontal motion and twenty-centimetre wheel clearance.
+
+### A reconstruction error, not insufficient gravity
+
+On the first configured update every wheel velocity points downward, the pose
+is unchanged, and no contact occurs. Nevertheless the body moves upward by
+about 37.90 cm. Its declared kick-then-drift motion would move it downward by
+about 1.94 cm. The approximately -39.84 cm difference appears at origin
+reconstruction, not at integration or contact.
+
+Tornado's longitudinal anchors have mean `mean_z=-46 cm`. With no roll or
+heading, Java constructs these virtual points:
+
+```
+wheel_y[k] = origin_y + grat*cos(pitch) - keyz[k]*sin(pitch)
+wheel_z[k] = origin_z + grat*sin(pitch) + keyz[k]*cos(pitch)
+```
+
+But its inverse does not subtract the complete rotated anchor mean. At an
+unchanged pitch its recovered-origin errors are:
+
+```
+error_y = -mean_z * sin(pitch)
+error_z =  mean_z * (cos(pitch) - 1)
+```
+
+At -60 degrees these are **-39.837 cm vertically and +23 cm longitudinally**
+per reconstruction. Neither term represents a velocity or acceleration. Scaling
+the error by duration would retain the coordinate mistake; adding a force or
+contact deadline would merely conceal it. More evaluations per second apply
+the mistake more often, delaying the fall enough to miss the test window.
+
+The reduced reproduction independently derives both error terms from the actual
+anchors, checks that reconstruction changes no pose or velocity, and verifies
+that the uncorrected 120 Hz drop remains unsupported for the original two seconds.
+
+### Independently reproduce the error in Java
+
+The existing Java phase runner now has a frozen free-fall case: zero initial
+velocity, pitch -60 degrees, no contact, and an initial origin `(0,-19820,0)`.
+On its first native update, gravity makes every vertical channel +7, but Java
+reconstructs the origin at **`(0,-19852,23)`**. Integer origin narrowing accounts
+for the sub-centimetre difference from the formulas above. The source solver
+moves up 32 cm and sideways 23 cm despite downward-only velocity and unchanged
+orientation. Rust matches all seven phases across six source updates using
+the existing arithmetic comparison precision. The Java runner also
+cross-checks every update against an uninstrumented instance.
+
+### Reuse the correct inverse under the source-bug switch
+
+The existing `reconstruct_origin` already inverts the actual rotated anchor
+centroid. It now belongs to `java_bug_fixes`, independently of
+`experimental_scaling`. No new geometry solver, persistent probe state, floor
+constraint, rotation policy or fitted coefficient is introduced. With fixes off,
+both clock paths retain Java's approximate inverse. With fixes on, both use the
+same exact inverse. The normal configuration enables both flags, so its inverse
+was already the corrected one; this also makes the ordinary corrected path
+consistent. Source arithmetic keeps its integer narrowing and every strict
+Java fixture keeps fixes off.
+
+The two motion clocks retain their declared gravity integration:
+
+- Ordinary kick-then-drift travel after `n` ticks is
+  `v0*n*h + g*h*h*n*(n+1)/2`.
+- Experimental constant-acceleration travel is
+  `v0*n*h + g*(n*h)^2/2`.
+
+Tests derive the first eligible contact tick from each equation using the
+unchanged five-cm geometric margin. The repaired drop contacts at that tick at
+20/21/59/60/120/144/240 Hz with experimental scaling both off and on. The local
+inverse test also verifies native-duration arithmetic and unchanged projected
+points, velocity channels and orientation. Existing multi-axis/asymmetric-anchor
+operator tests continue to cover the general inverse.
+
+A retained-probe diagnostic used an explicitly constructed experimental step
+but omitted Java bug fixes; it now explicitly requests the exact inverse required
+by its zero-mean intervention. Its continuity and centroid thresholds are
+unchanged, and the intervention remains test-only. The historical source-drift
+reproducer explicitly disables fixes. Canonical replay now checks both an
+explicit uncorrected configuration, retaining its previous fingerprint, and the
+corrected configuration's separate fingerprint; exact rollback still passes.
+
+### Results and remaining scope
+
+All **304 incomplete-drop cases disappear** from the ordinary sweep without
+extending its observation window. Both 5,208-case sweeps report zero gross-motion
+alarms. The ordinary sweep now has 3,020 penetration-first cases; it previously
+had 2,968 plus 304 incomplete drops. More cars now reach contact, so this count
+is not evidence that an inverse should retain a spurious translation. The
+experimental/default sweep retains its 4,166 penetration cases. No clearance or
+motion threshold was changed.
+
+The simulation unit suite reports 322 passes, zero failures and 63 ignored
+reports. Content `landing_matrix` retains eight passes and no failures;
+`landing_sweep` retains ten passes and three active clearance-related failures
+(both targets have two ignored reports). This fixes the unsupported-drop defect,
+not every landing or the source-derived rigid-corner residual described above.
+
+```sh
+cargo test -p nfm-sim --lib origin_drift_tests
+cargo test -p nfm-sim --lib missing_contact -- --nocapture
+cargo test -p nfm-sim --test rollback
 cargo run -p nfm-tools -- oracle reference/multiplayer-java
 ```

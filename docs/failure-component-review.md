@@ -188,3 +188,20 @@ failures, while `landing_matrix` retains 8 passes and no failures (each target
 has 2 ignored reports). The remaining failures cover clearance and incomplete
 ordinary drop fixtures. Source/AI integration, exact rollback/replay, protocol
 and strict workspace Clippy pass. No motion or clearance thresholds changed.
+
+## Follow-up: removed source-origin drift from the corrected path (v76)
+
+The [missing-contact investigation](contact-reconstruction.md#missing-ground-contact-source-origin-drift-v76)
+shows Java's approximate origin inverse moving a tilted car upward and sideways
+despite downward-only velocity and an unchanged pose. A frozen Java free-fall
+fixture and local derived error equations reproduce that source defect.
+The existing exact inverse now follows `java_bug_fixes` on both clocks, preserving
+all gravity/contact arithmetic and the strict uncorrected source path.
+
+All 304 incomplete ordinary drops now reach support. Both 5,208-case sweeps
+retain zero gross-motion alarms; the remaining three content failures concern
+clearance. No threshold or test window changed. The archived probe-intervention
+test explicitly enables its required inverse rather than relying on the clock
+flag. The source drift test explicitly disables fixes. All 322 simulation units
+pass, with 63 ignored reports; Java/source, rollback and broader validation are
+recorded in the reconstruction follow-up.

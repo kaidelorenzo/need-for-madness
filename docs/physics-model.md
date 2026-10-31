@@ -1,6 +1,6 @@
 # Physics foundation: state, clocks and source operators
 
-Current model: **v75 / protocol 122**. This page defines the implementation
+Current model: **v76 / protocol 123**. This page defines the implementation
 contract. [Physics testing](physics-testing.md) explains how to check it.
 
 ## State and units
@@ -126,7 +126,10 @@ The exact source step disables both. This is an intentional source-behavior repa
 not a duration conversion. The option also gates the independently reproduced
 [Java contact-direction error](contact-reentry.md#source-direction-bug-and-independent-flag-v75),
 on both ordinary and experimental motion. It does not automatically reclassify
-other experimental geometry policies.
+other experimental geometry policies. The
+[origin-drift repair](contact-reconstruction.md#missing-ground-contact-source-origin-drift-v76)
+also places the exact rotated-anchor inverse under this flag. Source fixtures
+retain Java's approximate inverse; experimental scaling alone does not repair it.
 The [re-entry fix](contact-reentry.md) directs contact turns from the actual saved
 rigid pose, rather than the deformed free probes. It fixes a direction reversal
 already visible at native and 20/21 Hz durations, without changing angular
@@ -230,17 +233,19 @@ plane-entry times, the affine slope recurrence, separating rebound, sustained
 contact-load duration, and unchanged transfer strength/damage/RNG. In total,
 **63 component checks pass**, including source boundary fixtures. Four source
 integration checks, seven rollback/replay checks and strict Clippy pass.
-The ordinary canonical replay keeps its original physical trajectory; its new
+The uncorrected canonical replay keeps its original physical trajectory; its new
 fingerprint includes the additional false sample-validity marker. Omitting
 only that marker reproduces the preceding golden fingerprint.
 
-The simulation unit suite now reports **318 passes, zero failures and 63 ignored
+The simulation unit suite now reports **322 passes, zero failures and 63 ignored
 reports** with `legacy-oracle` enabled. The [component review](failure-component-review.md)
 records the earlier AI and test-contract findings. Model v75 additionally repairs
 a source contact-direction error under `java_bug_fixes`. A pinned Java fixture
 reproduces the local wrong-way turn; a frozen actual-simulation state and exact
 replay prove that the repair changes its direction without changing projection,
-impulses or candidate strength. Angular clock adaptations remain experimental.
+impulses or candidate strength. Model v76 separately fixes the source origin
+inverse, removing repeated uncommanded translation. Angular clock adaptations
+remain experimental.
 Java source fixtures, AI integration, same-rate rollback and strict workspace
 Clippy pass.
 
@@ -248,8 +253,10 @@ Whole-game qualification remains unfinished. The broader content checks report
 three failures in `landing_sweep`; `landing_matrix` has eight passes and zero
 failures. Both neutral sweeps complete all 5,208 trajectories without a gross
 motion alarm with Java bug fixes enabled. The ordinary sweep previously reported
-226 such alarms. It still reports 304 incomplete-drop fixtures and 2,968
-penetration-first cases; the experimental sweep retains 4,166 penetration cases.
+226 such alarms. All 304 incomplete-drop cases now reach support; the ordinary
+sweep reports 3,020 penetration-first cases, while the experimental sweep retains
+4,166 penetration cases. More ordinary drops now reach contact; clearance
+qualification remains separate from eliminating coordinate drift.
 The saved ordinary slow side-landing now passes without changing its clearance
 threshold. No physics constant or motion threshold was fitted to clear results.
 
@@ -259,7 +266,7 @@ saved finer-rate residuals into rotation, relative travel and projection. Those
 source-derived residuals are distinct from the wrong-way contact turn. The
 [direction follow-up](contact-reentry.md#source-direction-bug-and-independent-flag-v75)
 freezes that actual motion failure and explains the separate repair. Remaining
-clearance and incomplete-drop cases still need their own component review.
+clearance cases still need their own component review.
 
 The current architecture is a source-shaped arcade extension. Complete landing
 feel, finite-wall response, physical/visual collision feedback and repeated

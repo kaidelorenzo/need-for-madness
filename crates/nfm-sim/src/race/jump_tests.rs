@@ -193,3 +193,5 @@ mod motion_alarms {
 }
 
 mod rotation_alarm;
+
+mod missing_contact;
