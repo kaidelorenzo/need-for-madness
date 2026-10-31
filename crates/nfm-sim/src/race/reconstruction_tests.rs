@@ -163,12 +163,12 @@ fn unequal_free_wheel_velocities_do_not_overrotate_the_chassis_in_one_step() {
             sim.step([Input::NEUTRAL]);
             let after = sim.snapshot();
             let change = after.cars[0].physics.pxy - before.cars[0].physics.pxy;
-            let dt = LEGACY_UPDATES_PER_SECOND / hz as f32;
-            // The closest separation of this purely rolling pair over the
-            // authored response interval corresponds to at most its bank angle.
-            // This is an input-geometry bound, not a fixed angular speed cap.
+            // The observed compression must rotate toward flat without
+            // crossing it during this short step. The old roll*dt bound was
+            // specific to extrapolating the chord over an authored update;
+            // it could demand the weak response despite actual compression.
             assert!(
-                change < 0.0 && change.abs() <= roll * dt + 0.001,
+                change < 0.0 && change.abs() <= roll + 0.001,
                 "{hz} Hz roll={roll}: uncommanded free-flight change {change}"
             );
             assert!(!after.cars[0].physics.wtouch);
@@ -203,9 +203,9 @@ fn initial_overlap_contributes_to_compression_without_changing_normal_restitutio
                 let state = sim.snapshot();
                 assert!(state.cars[0].physics.wtouch);
                 // Independent pair geometry: equal free velocities leave its
-                // edge unchanged. Initial repair shortens its vertical span by
-                // overlap; movement-induced correction contributes 3.5*h in
-                // authored reference units (half-step gravity / duration).
+                // edge unchanged. Isolate initial overlap from the measured
+                // motion-induced squared shortening. Actual f32 probe depths
+                // preserve the solver's projection/roundoff boundary.
                 let geometry = state.cars[0].body.geometry;
                 let span = f64::from(geometry.keyx[0].abs() + geometry.keyx[1].abs());
                 let start = phases.iter().find(|p| p.stage == "probe_start").unwrap();
@@ -214,12 +214,15 @@ fn initial_overlap_contributes_to_compression_without_changing_normal_restitutio
                 let deepest = start.points[1]
                     .into_iter()
                     .fold(f32::NEG_INFINITY, f32::max);
-                let shortened_y = dy - f64::from(deepest - 250.0 + 3.5 * h);
-                let before = (dx.hypot(dy) / span).clamp(0.0, 1.0).acos();
-                let after = (dx.hypot(shortened_y) / span).clamp(0.0, 1.0).acos();
-                // Use the actual f32 rigid probes: roundoff near rest length
-                // becomes visible under acos, so its baseline is not exactly 0.
-                let turn = (after - before).to_degrees() * f64::from(h);
+                let overlap = f64::from(deepest - 250.0);
+                let geometric_y = dy - overlap;
+                let projected = phases.iter().find(|p| p.stage == "projected").unwrap();
+                let projected_y =
+                    f64::from(projected.points[1][1]) - f64::from(projected.points[1][0]);
+                let qg = 1.0 - (dx * dx + geometric_y * geometric_y) / (span * span);
+                let qp = 1.0 - (dx * dx + projected_y * projected_y) / (span * span);
+                let response = |q: f64| q.clamp(0.0, 1.0).sqrt().asin();
+                let turn = (response(qg + (qp - qg) / f64::from(h))).to_degrees() * f64::from(h);
                 let expected = f64::from(roll) - f64::from(roll.signum()) * turn;
                 assert!(
                     (f64::from(state.cars[0].physics.pxy) - expected).abs() < 0.002,
@@ -313,7 +316,7 @@ fn report_free_fall_pair_rotation() {
 }
 
 #[test]
-fn free_compression_uses_the_authored_angular_response_as_a_rate() {
+fn free_compression_follows_the_short_tick_strain_clock() {
     for difference in [5.0_f32, 40.0, 135.0] {
         for roll in [20.0, 45.0, 85.0] {
             for hz in [20, 21, 59, 60, 120, 144, 240] {
@@ -364,7 +367,7 @@ fn free_probe_motion_preserves_authored_rates_and_integrates_their_travel() {
 }
 
 #[test]
-fn partial_floor_contact_uses_an_authored_rate_for_the_same_probe_motion() {
+fn partial_floor_contact_uses_measured_squared_shortening() {
     let roll = 30.0_f32;
     let descent = 20.0_f32;
     for hz in [20, 21, 60, 120, 240] {
@@ -396,7 +399,7 @@ fn partial_floor_contact_uses_an_authored_rate_for_the_same_probe_motion() {
         assert!(car.physics.wtouch && !car.physics.mtouch);
         let difference = f64::from(descent);
         let reference_ratio_squared = 1.0
-            + (difference * difference
+            + (difference * difference * f64::from(h)
                 - 2.0 * span * f64::from(roll).to_radians().sin() * difference)
                 / (span * span);
         let expected = reference_ratio_squared.sqrt().acos().to_degrees();
@@ -483,7 +486,8 @@ fn assert_free_compression_rate(
 ) {
     let rest = f64::from(geometry.keyx[0].abs() + geometry.keyx[1].abs());
     let closing = difference / rest;
-    let shortening = 2.0 * libm::sin(f64::from(roll).to_radians()) * closing - closing * closing;
+    let shortening = 2.0 * libm::sin(f64::from(roll).to_radians()) * closing
+        - closing * closing * f64::from(LEGACY_UPDATES_PER_SECOND / hz as f32);
     let authored_angle = libm::asin(libm::sqrt(shortening.clamp(0.0, 1.0)))
         .to_degrees()
         .max(1.0);

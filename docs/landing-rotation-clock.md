@@ -1,6 +1,8 @@
 # Landing rotation: source operator and clock audit
 
-Model v70 / protocol 117 checkpoint. The source and ordinary comparison paths are unchanged.
+Historical model v70 / protocol 117 checkpoint. The
+[v79 squared-shortening follow-up](grapefruit-playtest.md#retained-squared-shortening-clock-v79)
+replaces the vector-extrapolation clock below. The source and ordinary comparison paths are unchanged.
 The [v71 re-entry follow-up](contact-reentry.md) corrects which actual edge is
 the starting orientation for geometric direction; the clock corrections below remain.
 This review follows the existing temporary-probe architecture and corrects two

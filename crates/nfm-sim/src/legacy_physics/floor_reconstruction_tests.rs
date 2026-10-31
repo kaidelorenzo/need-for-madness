@@ -242,9 +242,10 @@ fn saved_side_first_overlap_splits_into_rotation_travel_and_projection_residuals
                 break;
             }
             // A bug repair may remove the saved overlap. Keep its original
-            // reproducer strict with fixes off; validate the decomposition
-            // whenever an overlap still occurs with fixes on.
-            if !fixes {
+            // reproducer strict on the unchanged ordinary path with fixes off;
+            // a revised experimental clock may remove the saved overlap too.
+            // Validate the decomposition wherever an overlap still occurs.
+            if !fixes && !experimental {
                 assert!(
                     witnessed,
                     "{hz} Hz descent={descent}: saved overlap was not reproduced"

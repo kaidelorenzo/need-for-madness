@@ -1,6 +1,6 @@
 # Physics foundation: state, clocks and source operators
 
-Current model: **v78 / protocol 125**. This page defines the implementation
+Current model: **v79 / protocol 126**. This page defines the implementation
 contract. [Physics testing](physics-testing.md) explains how to check it.
 
 ## State and units
@@ -199,28 +199,49 @@ not apply; their original response remains an explicit fallback.
 
 ### Angular response and contact geometry
 
-The experimental angular controller evaluates Java's authored endpoint curve
-in reference-update displacement units and integrates the resulting angular
-rate over `h`. Movement-generated projection is converted to reference travel
-before applying the nonlinear curve; it is not an angle multiplied by a fitted
-square-root compensation. Existing overlap contributes to that controller's
-reference geometry, rather than receiving a whole angular update every tick.
+The experimental angular controller measures **squared shortening over the
+actual tick** before applying Java's nonlinear compression curve. For rest
+span `L`, initial vertical pair separation `dy`, relative channel `u` and authored
+duration `h`:
 
-Java's endpoint rule, pair selection and post-response velocity guard remain
-explicit. The geometric contact-direction override is a Java bug-fix policy,
-controlled by `java_bug_fixes` independently of the angular clock. The ordinary
-path keeps source magnitudes; the experimental path keeps its reference-unit
-magnitudes and gate. The continuous size-relative weak
-fallback tends to zero with relative motion and is bounded by the source
-one-degree/authored-update rate. Evaluating the maximum compression anywhere
-inside the reference chord is a separate behavior change, now confined to the
-preserved experiment rather than implied by time conversion.
+```text
+Q(h) = -(2*dy*u*h + u²*h²)/L²
+free_normalized_shortening = Q(h)/h
+Phi(q) = asin(sqrt(clamp(q, 0, 1)))
+turn = h * Phi(free_normalized_shortening)
+```
 
-The [landing-rotation clock audit](landing-rotation-clock.md) distinguishes the
-reference response from the actual geometric correction. Magnitude and the
-shortening gate use reference endpoints; the geometric tangent direction uses
-the actual projected edge. An equal actual-step length is not a valid shortcut
-for equality of reference responses.
+This scalar conversion preserves the unrounded native response at h=1 and has
+a defined small-step limit. Extrapolating the displacement vector to a whole
+reference update could cross its minimum length and report stretch, suppressing
+a compression that actually occurred. The new clock does not measure a maximum
+along an invented trajectory or introduce an angular cap. The clamp is the
+original compression curve's geometric domain.
+
+For actual start/free/geometrically-repaired/projected edges, define
+`q(E)=1-|E|²/L²`. Contact supplies:
+
+```text
+q_contact = q(E_geometric) + (q(E_projected)-q(E_geometric))/h
+```
+
+When contact changes an edge, that scalar owns its total compression response;
+the free/contact diagnostic contributions compose to the same total. The free
+analytic expression avoids world-coordinate roundoff, and must not be combined
+with a second independently rounded free-angle subtraction. With no contact
+change, the free expression supplies the response. Pre-existing geometric
+repair contributes to the controller's target; projection itself is unscaled.
+
+Pair arbitration, the exact equal-outgoing-channel guard, inversion handling and
+the continuous size-relative weak fallback remain. That fallback is bounded by
+one degree per authored update. The `java_bug_fixes` direction override compares
+the same normalized scalars, then turns toward the actual projected edge from
+the saved pose. The ordinary/source calculation is unchanged. See the
+[playtesting follow-up](grapefruit-playtest.md#retained-squared-shortening-clock-v79)
+for native-boundary, local-limit, actual-landing and replay coverage. The earlier
+[rotation-clock audit](landing-rotation-clock.md) describes the superseded
+vector extrapolation; its source-order and geometric-direction findings remain
+relevant.
 
 A continuing patch projected completely onto a shared support plane can fit its
 normal geometrically. This extends Java's narrower near-flat snap and is a
@@ -241,10 +262,11 @@ contract.
 
 ## Confidence and remaining work
 
-[Actual-track playtesting](grapefruit-playtest.md) now reproduces low dirt-ramp
-launches and visible body-panel intrusion after tilted falls. A response-clock
-candidate improves both at 120 Hz but remains an investigation with changed
-component contracts and AI regressions. The production clock is unchanged.
+[Actual-track playtesting](grapefruit-playtest.md#retained-squared-shortening-clock-v79)
+identified an experimental extrapolation error. The squared-shortening clock
+now retains actual short-tick compression, improving 120 Hz ramp launch height
+and visible landing intrusion without changing contact impulses. Remaining
+240 Hz deficits and visual-pose/terrain clipping are still unqualified.
 
 
 The contract and unit properties justify the extension. Simulation traces can
@@ -260,7 +282,7 @@ The uncorrected canonical replay keeps its original physical trajectory; its new
 fingerprint includes the additional false sample-validity marker. Omitting
 only that marker reproduces the preceding golden fingerprint.
 
-The simulation unit suite now reports **330 passes, zero failures and 65 ignored
+The simulation unit suite now reports **333 passes, zero failures and 65 ignored
 reports** with `legacy-oracle` enabled. The [component review](failure-component-review.md)
 records the earlier AI and test-contract findings. Model v75 additionally repairs
 a source contact-direction error under `java_bug_fixes`. A pinned Java fixture

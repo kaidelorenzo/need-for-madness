@@ -821,8 +821,8 @@ fn a_banked_rebound_obeys_the_authored_free_rate_in_weak_and_compressed_states()
                     * f64::from(previous.physics.pzy).to_radians().cos();
                 let relative =
                     f64::from(previous.physics.scy[1]) - f64::from(previous.physics.scy[0]);
-                let ratio_squared =
-                    1.0 + (2.0 * dy * relative + relative * relative) / (span * span);
+                let ratio_squared = 1.0
+                    + (2.0 * dy * relative + relative * relative * f64::from(h)) / (span * span);
                 let strong = ratio_squared.clamp(0.0, 1.0).sqrt().acos().to_degrees();
                 let weak = relative.abs().atan2(span).to_degrees().min(1.0);
                 let expected = relative.signum() * strong.max(weak) * f64::from(h);

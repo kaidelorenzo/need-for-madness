@@ -1,9 +1,9 @@
 # Grapefruit Power: takeoff height and visible ground clipping
 
-This investigation reproduces the playtesting reports on model v78 / protocol
-125. The checked-in change adds diagnostics only; no gameplay rule, rendering
-rule, acceptance threshold or protocol changes here. Passing the active suite
-does not resolve these visible defects.
+The initial investigation below reproduces the playtesting reports on model
+v78 / protocol 125. The [retained v79 follow-up](#retained-squared-shortening-clock-v79)
+implements a consistent squared-shortening clock on the experimental path.
+Passing the active suite does not qualify every remaining visual defect.
 
 ## Reproduce
 
@@ -56,7 +56,7 @@ specific setup. At the worst experimental point the physical and followed roll
 agree: visual lag alone does not explain it. The still-descending pair and its
 later reflection must be traced, rather than lifting the rendered car.
 
-## Rotation-clock candidate, not a retained fix
+## Initial v78 trial (superseded below)
 
 The experimental response evaluates virtual chords extrapolated over an entire
 authored update. During a shorter tick, a wheel pair can genuinely compress,
@@ -115,3 +115,66 @@ Preserving that intent requires a deliberate artwork/depth-layering policy.
 Making the bumps solid terrain would change Java's physics; rendering cars over
 every object would break wall occlusion. No global depth override, extra camera,
 terrain collision change or flattening of artwork was added in this review.
+
+## Retained squared-shortening clock (v79)
+
+Model v79 / protocol 126 retains the correction under `experimental_scaling`.
+The ordinary/source path, floor and slope projections, slope velocity feedback,
+grip strength, impulse coefficients and random events are unchanged. There is
+no new flag, persistent state, launch boost, height correction or angle ceiling.
+
+The final implementation makes free motion, contact magnitude and shortening
+classification use the same scalar clock. A changed contact edge supplies the
+total response; diagnostic free/contact contributions compose to that total.
+The first trial mixed an analytic free rate with an independently rounded
+free-angle subtraction. Removing that inconsistency avoids spurious differences
+near rigid rest length. Both AI failures reported above now pass, with the
+same presets, race budgets and collision behavior requirements.
+
+The new checks are:
+
+- Two component tests isolate short-tick compression whose authored extrapolation
+  has already stretched, the native endpoint, and the derived small-step limit.
+- Thirty-six real fall episodes check mirrored 30/60-degree banks at
+  60/120/240 Hz, two initial heights and two descent channels. During a contact-free step after first impact, actual compression
+  must generate its derived turn, passive channels must change only by gravity,
+  and saved-state replay must be exact. The old code fails at 120 Hz / 60 degrees:
+  it turns only 0.173 degrees instead of the derived 15.566-degree response.
+- Existing native source comparisons, contact/reflection checks, full-track
+  motion alarms, racing requirements and rollback tests remain active.
+
+Tests tied to the old extrapolation now evaluate the new scalar contract.
+In particular, `roll*h` was a reference-clock bound, not a geometric limit on
+one actual step. Its fixture now checks that the car turns toward flat without
+crossing it; broader motion limits are unchanged. Saved-overlap reproduction
+remains mandatory on the unchanged ordinary path, but an experimental revision
+may remove that saved overlap. Decomposition still runs on observed overlaps.
+The Nimi touchdown test now restores its frozen pre-impact state rather than
+assuming that 205 ticks of an evolving ramp trajectory still reach it.
+No failing physics scenario was disabled or assigned a larger time budget.
+
+### Current observations
+
+| Observation | v78 experimental 120 Hz | v79 experimental 120 Hz | Source-step reference |
+| --- | ---: | ---: | ---: |
+| Tornado first stage-4 jump peak | 7.12 m | 12.38 m | 12.06 m |
+| Lead Oxide first stage-4 jump peak | 7.32 m | 11.32 m | 17.31 m |
+| 60-degree drop: maximum visible panel intrusion | 38.62 cm | 4.02 cm | none observed |
+
+These endpoints are observations, not fitted acceptance targets. At 240 Hz the
+same jump peaks remain about 7.63/7.59 m and that landing still shows 10.68 cm
+intrusion. The 21 Hz simultaneous-contact drop remains unchanged at about
+47.89 cm intrusion. Source contact grouping is phase-sensitive, so these
+remaining cases need their own short traces.
+
+At the worst remaining 120 Hz intrusion, the physical anchors are about 0.39 cm
+above the floor while the followed visible anchors reach about 19.92 cm below
+it, with roughly 31.87 degrees of roll lag. That is now a distinct visual-pose
+issue; do not compensate by changing restitution or increasing launch strength.
+The green-road artwork/depth mismatch above is also unchanged.
+
+Verification: all 333 simulation units pass (65 existing ignored reports), all
+active simulation/content targets pass, including both previously failing AI
+scenarios, and independent Java fixture verification passes. Reports remain
+available to measure the unresolved cases without hiding them behind arbitrary
+cross-rate endpoint tolerances.

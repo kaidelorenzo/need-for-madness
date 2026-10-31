@@ -841,8 +841,42 @@ fn post_impact_free_state() -> Snapshot {
     post
 }
 
+// Independent scalar-strain calculation for contact-free simulation steps.
+// Yaw and translation cannot change relative vertical motion or the pair span.
+fn expected_free_pose(car: &CarSnapshot, elapsed: f32) -> [f64; 2] {
+    let geometry = car.body.geometry;
+    let physics = &car.physics;
+    let pair = |i: usize, j: usize, span: i32| {
+        let dx = f64::from(geometry.keyx[j] - geometry.keyx[i]);
+        let dz = f64::from(geometry.keyz[j] - geometry.keyz[i]);
+        let roll = f64::from(physics.pxy).to_radians();
+        let pitch = f64::from(physics.pzy).to_radians();
+        let dy = dx * roll.sin() * pitch.cos() - dz * pitch.sin();
+        let relative = f64::from(physics.scy[j]) - f64::from(physics.scy[i]);
+        let span = f64::from(span);
+        let shortening =
+            -(2.0 * dy * relative + relative * relative * f64::from(elapsed)) / (span * span);
+        let strong = shortening.clamp(0.0, 1.0).sqrt().asin().to_degrees();
+        let weak = relative.abs().atan2(span).to_degrees().min(1.0);
+        relative.signum() * strong.max(weak) * f64::from(elapsed)
+    };
+    let strongest = |a: f64, b: f64| if b.abs() > a.abs() { b } else { a };
+    let roll = strongest(
+        pair(0, 1, geometry.keyx[0].abs() + geometry.keyx[1].abs()),
+        pair(2, 3, geometry.keyx[2].abs() + geometry.keyx[3].abs()),
+    );
+    let pitch = strongest(
+        pair(0, 2, geometry.keyz[0].abs() + geometry.keyz[2].abs()),
+        pair(1, 3, geometry.keyz[1].abs() + geometry.keyz[3].abs()),
+    );
+    [
+        f64::from(physics.pxy) + roll,
+        f64::from(physics.pzy) + pitch,
+    ]
+}
+
 #[test]
-fn partial_impact_free_rotation_preserves_authored_strength_when_subdivided() {
+fn partial_impact_free_rotation_follows_observed_compression_and_replays() {
     use crate::legacy_physics::Step;
     let post = post_impact_free_state();
     for divisions in [1_u16, 2, 6, 12, 24] {
@@ -855,23 +889,15 @@ fn partial_impact_free_rotation_preserves_authored_strength_when_subdivided() {
             java_bug_fixes: false,
         };
         for _ in 0..divisions {
+            let previous = simulation.snapshot();
             simulation.step_with_timing(&[Input::NEUTRAL], step);
-            assert!(!simulation.snapshot().cars[0].physics.wtouch);
+            let next = simulation.snapshot();
+            assert!(!next.cars[0].physics.wtouch);
+            let expected = expected_free_pose(&previous.cars[0], step.authored_dt);
+            assert!((f64::from(next.cars[0].physics.pxy) - expected[0]).abs() < 0.001);
+            assert!((f64::from(next.cars[0].physics.pzy) - expected[1]).abs() < 0.001);
         }
         let state = simulation.snapshot();
-        let car = &state.cars[0];
-        // Both source pair responses are in their weak, one-degree-per-authored
-        // update branch throughout this short, contact-free trajectory.
-        assert!(
-            (car.physics.pxy - (post.cars[0].physics.pxy - 1.0)).abs() < 0.001,
-            "{divisions}: roll {}",
-            car.physics.pxy
-        );
-        assert!(
-            (car.physics.pzy - (post.cars[0].physics.pzy - 1.0)).abs() < 0.001,
-            "{divisions}: pitch {}",
-            car.physics.pzy
-        );
         simulation.restore(&post);
         for _ in 0..divisions {
             simulation.step_with_timing(&[Input::NEUTRAL], step);
@@ -881,7 +907,7 @@ fn partial_impact_free_rotation_preserves_authored_strength_when_subdivided() {
 }
 
 #[test]
-fn authored_free_rotation_is_independent_of_world_position_and_heading() {
+fn free_rotation_is_independent_of_world_position_and_heading() {
     use crate::legacy_physics::Step;
     let post = post_impact_free_state();
     let h = crate::race::LEGACY_UPDATES_PER_SECOND / 120.0;
@@ -901,8 +927,9 @@ fn authored_free_rotation_is_independent_of_world_position_and_heading() {
             let after = simulation.snapshot();
             let physics = &after.cars[0].physics;
             assert!(!physics.wtouch);
-            assert!((physics.pxy - (initial.cars[0].physics.pxy - h)).abs() < 0.001);
-            assert!((physics.pzy - (initial.cars[0].physics.pzy - h)).abs() < 0.001);
+            let expected = expected_free_pose(&initial.cars[0], h);
+            assert!((f64::from(physics.pxy) - expected[0]).abs() < 0.001);
+            assert!((f64::from(physics.pzy) - expected[1]).abs() < 0.001);
         }
     }
 }

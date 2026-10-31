@@ -150,7 +150,8 @@ fn side_contact_uses_pair_compression_independently_of_the_common_anchor_offset(
                         // Only the lower pair is projected. Common anchor
                         // translation cancels from its pair edge; no mass-offset
                         // torque appears in Java's compression controller.
-                        let turn = (1.0 - 3.5 * h / span).acos().to_degrees() * h;
+                        let q = 7.0 * h / span - 12.25 * h * h * h / (span * span);
+                        let turn = q.clamp(0.0, 1.0).sqrt().asin().to_degrees() * h;
                         let expected = f64::from(roll) - f64::from(roll.signum()) * turn;
                         assert!((f64::from(car.physics.pxy) - expected).abs() < 0.002);
                     } else {

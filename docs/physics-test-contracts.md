@@ -26,7 +26,7 @@ duration, rather than tuning high-rate bounce strength.
 The [component review](failure-component-review.md) records the reproducing
 states, corrected contracts, actual AI defect, unchanged gameplay requirements,
 and content-level qualification. The simulation unit suite now passes all
-330 checks with `legacy-oracle`; 65 observation reports remain ignored.
+333 checks with `legacy-oracle`; 65 observation reports remain ignored.
 
 The result came from separating quantities and responsibilities, not fitting
 physics to endpoints: target validity versus pursuit admission, driving setting
@@ -91,7 +91,9 @@ those is occurring. See the [landing workflow](physics-testing.md#landing-sweep)
 The [Grapefruit Power investigation](grapefruit-playtest.md) reproduces reduced
 high-rate ramp launch height and actual visible body-panel intrusion during a
 tilted landing. These are not merely virtual-anchor overlap observations.
-The active suite does not yet qualify either behavior. The green-road artwork
+The retained squared-shortening correction has two new component checks and an
+actual staggered-landing/replay regression. It improves 120 Hz takeoff height and
+intrusion, but does not qualify every trajectory, rate or visual contact. The green-road artwork
 also has a separate depth-layering mismatch with Java's object painter.
 
 ## Full-check status
@@ -113,7 +115,7 @@ No physics or preset tuning was needed. All active simulation/content checks
 pass; this does not qualify expert AI performance or every gameplay edge case.
 
 The landing targets pass: 13 checks in `landing_sweep` and 8 in `landing_matrix`,
-each retaining two ignored reports. The simulation unit suite has 330 passes
+each retaining two ignored reports. The simulation unit suite has 333 passes
 and 65 existing ignored reports, including the new followed-body tests and
 saved-touchdown replay. The new trace stages are test-only and do not change
 the source physical-phase CSV schema.

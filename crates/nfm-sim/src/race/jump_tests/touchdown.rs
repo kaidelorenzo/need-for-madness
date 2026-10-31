@@ -38,13 +38,27 @@ fn nimi_stage_26_touchdown_and_rebound_have_no_visual_motion_alarm() {
 }
 
 #[test]
-fn saved_nimi_touchdown_preserves_impulses_and_follows_its_target_through_rollback() {
+fn frozen_nimi_touchdown_preserves_impulses_and_follows_its_target_through_rollback() {
     let mut sim = simulation();
     let throttle = Input::from_bits(Input::UP).unwrap();
-    for _ in 0..205 {
-        sim.step([throttle]);
-    }
-    let before = sim.snapshot();
+    // Freeze the pre-touchdown values from the v77 stage trace. Reaching
+    // tick 205 again is not a contract when the ramp response changes.
+    let mut before = sim.snapshot();
+    let car = &mut before.cars[0];
+    car.body.x = 0.0;
+    car.body.y = 98.11158;
+    car.body.z = 36_226.79;
+    car.body.xy = 0.0;
+    car.body.zy = 89.497_734;
+    car.physics.pxy = 0.0;
+    car.physics.pzy = 89.497_734;
+    car.physics.speed = 252.62668;
+    car.physics.power = 82.410_286;
+    car.physics.scy = [247.02449, 247.02449, 252.72943, 252.72943];
+    car.physics.scz = [191.44385, 191.44385, 172.66577, 172.66577];
+    car.physics.mtouch = false;
+    car.physics.wtouch = false;
+    sim.restore(&before);
     let phases = contact_trace::capture(|| sim.step([throttle]));
     let phase = |name| phases.iter().find(|p| p.stage == name).unwrap();
     let incoming = phase("collision");

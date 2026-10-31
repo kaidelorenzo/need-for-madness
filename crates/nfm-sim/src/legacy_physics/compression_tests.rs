@@ -94,7 +94,7 @@ fn source_weak_branch_survives_arbitrarily_small_unequal_motion() {
 }
 
 #[test]
-fn free_rate_is_the_authored_virtual_motion_response_before_narrowing() {
+fn free_clock_keeps_the_native_response_and_measures_fractional_motion() {
     for half_span in [50, 100, 200] {
         let geometry = Geometry {
             keyx: [-half_span, half_span, -half_span, half_span],
@@ -122,7 +122,14 @@ fn free_rate_is_the_authored_virtual_motion_response_before_narrowing() {
                 assert_eq!(reference.0, 0.0);
                 for elapsed in [0.125, 0.5, 1.0] {
                     let turn = free_alignment(geometry, velocity, pose, elapsed);
-                    assert!((turn.1 - reference.1 * elapsed).abs() < 1.0e-5);
+                    let span = f64::from(half_span * 2);
+                    let u = f64::from(relative_rate);
+                    let dy = span * f64::from(roll).to_radians().sin();
+                    let q = -(2.0 * dy * u + u * u * f64::from(elapsed)) / (span * span);
+                    let strong = q.clamp(0.0, 1.0).sqrt().asin().to_degrees();
+                    let weak = u.abs().atan2(span).to_degrees().min(1.0);
+                    let expected = u.signum() * strong.max(weak) * f64::from(elapsed);
+                    assert!((f64::from(turn.1) - expected).abs() < 0.0001);
                 }
             }
         }
@@ -179,7 +186,7 @@ fn authored_unit_contact_composition_retains_the_virtual_source_response() {
 }
 
 #[test]
-fn affine_contact_and_static_overlap_both_use_authored_angular_rates() {
+fn contact_motion_and_existing_overlap_share_the_squared_shortening_clock() {
     for half_span in [100, 200] {
         let geometry = Geometry {
             keyx: [-half_span, half_span, -half_span, half_span],
@@ -204,24 +211,14 @@ fn affine_contact_and_static_overlap_both_use_authored_angular_rates() {
                     *y = y.min(floor);
                 }
                 let span = f64::from(half_span * 2);
-                let angle = |points: [[f32; 4]; 3]| {
-                    let length = points
+                let strain = |points: [[f32; 4]; 3]| {
+                    1.0 - points
                         .into_iter()
-                        .map(|a| {
-                            let d = f64::from(a[1]) - f64::from(a[0]);
-                            d * d
-                        })
+                        .map(|a| (f64::from(a[1]) - f64::from(a[0])).powi(2))
                         .sum::<f64>()
-                        .sqrt();
-                    (length / span).clamp(0.0, 1.0).acos().to_degrees()
+                        / (span * span)
                 };
-                let geometric_turn = angle(geometric) - angle(start);
                 for descent in [5.0, 20.0] {
-                    let mut reference = start;
-                    for y in &mut reference[1] {
-                        *y = (*y + descent).min(floor);
-                    }
-                    let contact_rate = angle(reference) - angle(geometric);
                     for elapsed in [1.0, 0.5, 0.125, 0.01] {
                         let mut free = start;
                         for y in &mut free[1] {
@@ -247,7 +244,11 @@ fn affine_contact_and_static_overlap_both_use_authored_angular_rates() {
                                 correct_contact_direction: true,
                             },
                         );
-                        let expected = -f64::from(elapsed) * (geometric_turn + contact_rate);
+                        let h = f64::from(elapsed);
+                        let contact_strain =
+                            strain(geometric) + (strain(corrected) - strain(geometric)) / h;
+                        let response = |q: f64| q.clamp(0.0, 1.0).sqrt().asin();
+                        let expected = -h * (response(contact_strain)).to_degrees();
                         assert!(
                             (f64::from(actual) - expected).abs() < 0.005,
                             "span={span} roll={roll} overlap={overlap} descent={descent} h={elapsed}: {actual} versus {expected}"
@@ -418,7 +419,7 @@ fn mixed_constraint_turn(elapsed: f32) -> (f32, f32) {
 }
 
 #[test]
-fn reference_contact_is_not_elided_by_equal_substep_lengths() {
+fn equal_substep_lengths_do_not_elide_the_contact_response() {
     let (_, free, corrected, _) = mixed_constraint_pair(0.5);
     let squared = |p: [[f32; 4]; 3]| {
         p.map(|a| f64::from(a[1]) - f64::from(a[0]))
@@ -438,20 +439,23 @@ fn reference_contact_is_not_elided_by_equal_substep_lengths() {
         .iter()
         .find(|s| s.axis == 1 && s.pair == [0, 1])
         .unwrap();
-    // Reference free edge (80,0), corrected edge (30,80), rest span 100.
-    // Independent length/acos calculation, rather than the production helper.
-    let expected =
-        0.5 * ((80.0_f64 / 100.0).acos() - (7300.0_f64.sqrt() / 100.0).acos()).to_degrees();
-    assert!(expected > 0.0);
+    // Corrected squared shortening is 1-(30²+80²)/100² = 0.27.
+    // The free/contact decomposition must compose to that response even
+    // though equal actual lengths could incorrectly elide the contact part.
+    // The fixture's ideal 3-4-5 points do not exactly match degree-table sine,
+    // so assert their composed response rather than an idealized free angle.
+    let expected = 0.5 * 0.27_f64.sqrt().asin().to_degrees();
+    assert!(pair.contact.abs() > 0.0);
     assert!(
-        (pair.contact.abs() - expected).abs() < 1e-9,
-        "equal substep lengths erased a nonzero reference response: {} vs {expected}",
+        ((pair.free + pair.contact).abs() - expected).abs() < 1e-9,
+        "equal substep lengths erased the contact contribution: free={} contact={} vs total={expected}",
+        pair.free,
         pair.contact
     );
 }
 
 #[test]
-fn reference_shortening_gate_is_independent_of_substep_length() {
+fn fixed_mixed_projection_has_the_same_total_response_rate() {
     let reference = mixed_constraint_turn(1.0).1;
     assert!(reference < 0.0);
     for elapsed in [0.25, 0.5, 0.75, 1.0] {

@@ -197,3 +197,5 @@ mod rotation_alarm;
 mod missing_contact;
 
 mod touchdown;
+
+mod landing_compression;

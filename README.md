@@ -946,7 +946,8 @@ experimental timed-body-following regression. Landing tests separate contact/mot
 rigid-anchor overlap; see the [test contracts](docs/physics-test-contracts.md). The
 [Grapefruit Power playtesting follow-up](docs/grapefruit-playtest.md) reproduces
 low high-rate jumps and visible landing intrusion despite the passing active
-suite; these gameplay defects remain unresolved.
+suite. Its squared-shortening correction improves both at 120 Hz; higher-rate
+and visual-contact differences remain documented.
 
 The default `[race] scheduled_roughness = true` schedules complete source
 rough-road disturbance groups while ordinary physics runs every configured tick.
