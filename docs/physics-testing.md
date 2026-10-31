@@ -86,10 +86,10 @@ just physics-check
 
 This runs all simulation features, including the checked-in Java fixtures, plus
 real-content tests (including per-tick motion checks) without stopping after
-the first failing target. The landing contracts now pass; the full check still
-exposes the stage-26 AI finisher failure. The Nimi touchdown motion alarm now
-passes with the unchanged discontinuity detector.
-See the [current contracts and remaining failures](physics-test-contracts.md#remaining-full-check-failures). The ordinary `just test-sim` also
+the first failing target. All active checks pass, including the landing
+contracts, the stage-26 AI finisher and the Nimi touchdown motion check with
+the unchanged discontinuity detector.
+See the [current test contracts](physics-test-contracts.md#full-check-status). The ordinary `just test-sim` also
 includes configured-rate rule tests; those tests no longer depend on enabling
 the source-oracle feature. Neither command needs graphics or Java installed.
 
@@ -267,8 +267,8 @@ The former Revised implementation and its success claims are historical.
 Tests that specifically required its alternate restitution, partial-contact
 traction, support-mesh collision, full-contact presentation policy or overlap
 repair were removed with that implementation. Gameplay checks for abrupt
-motion, separation, wall escape and recovery remain. Current failures are
-listed in the [test contract](physics-test-contracts.md#remaining-full-check-failures).
+motion, separation, wall escape and recovery remain. Current status is
+recorded in the [test contract](physics-test-contracts.md#full-check-status).
 Do not infer that every difference from Java or every failed check is an
 unwanted gameplay glitch: investigate the short trace and playtest its effect.
 

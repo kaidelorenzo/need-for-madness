@@ -295,3 +295,58 @@ fn a_clear_flight_arc_is_not_enough_when_the_ramp_approach_is_blocked() {
         "must not promise a takeoff through an overhead obstruction"
     );
 }
+
+#[test]
+fn drivers_clear_a_fenced_ramp_without_repeating_its_front_corner() {
+    // Stage 26 uses this original ramp at z=22400, facing the other way.
+    // Isolate its entry so this contract needs no full-race warmup or AI memory.
+    let model =
+        crate::model::Model::parse_object(include_str!("../../../../assets/models/cramp35.rad"))
+            .unwrap();
+    let trackers: Vec<_> = model
+        .trackers()
+        .iter()
+        .map(|wall| {
+            crate::stage::transformed_tracker(wall, [0, 250 - model.geometry().grat, 4000], 0)
+        })
+        .collect();
+    for hz in [20, 21, 59, 120, 144, 240] {
+        for profile in [
+            config::Profile::default(),
+            config::Profile::advanced_racer(),
+        ] {
+            let definition = race(hz, trackers.clone(), profile);
+            for offset in [-117.0, 117.0] {
+                let mut sim = start(&definition, |snapshot| {
+                    let car = &mut snapshot.cars[1];
+                    car.body.x = offset;
+                    car.physics.power = 30.0;
+                    car.physics.xtpower = 0;
+                    car.physics.speed = 40.0;
+                    car.physics.scz.fill(40.0);
+                });
+                let initial = sim.snapshot();
+                let mut passed = false;
+                for _ in 0..hz * 20 {
+                    sim.step([Input::NEUTRAL]);
+                    if sim.snapshot().cars[1].body.z > 7000.0 {
+                        passed = true;
+                        break;
+                    }
+                }
+                let car = &sim.snapshot().cars[1];
+                assert!(
+                    passed,
+                    "{hz} Hz / offset {offset}: x={} z={} speed={} ai={:?}",
+                    car.body.x, car.body.z, car.physics.speed, car.ai
+                );
+                let final_state = sim.snapshot();
+                sim.restore(&initial);
+                while sim.frame() < final_state.frame {
+                    sim.step([Input::NEUTRAL]);
+                }
+                assert_eq!(sim.snapshot(), final_state);
+            }
+        }
+    }
+}

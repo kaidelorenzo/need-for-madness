@@ -243,3 +243,33 @@ All 328 simulation units, the authored-track continuity sweep, Java fixtures,
 rollback and Clippy pass. The full physics check retains only the active
 stage-26 AI finisher failure at 120 Hz. No motion threshold, angle cap, bounce
 strength or AI timeout was changed.
+
+## Follow-up: stage-26 detour capture tolerance (v78)
+
+The remaining `expanded_driver_finishes_stage_26` failure was an AI navigation
+loop, not a physics discontinuity. At 120 Hz the basic driver reached checkpoint
+5, then repeatedly braked and reversed at the fenced `cramp35` entrance near
+`[-42700, 23000]`. The visibility graph selected corners at x=-42704/-42696:
+its preferred 245 cm clearance left only a 10 cm opening between the two
+front walls. The controller, however, captured a waypoint within a 65 cm body
+radius or one movement step. It could discard the corner before clearing it,
+then repeatedly select that same corner again.
+
+The path search now reserves the controller's existing capture distance on top
+of its preferred clearance. Both use the same derived radius/travel operator.
+This changes only AI routing: no physics flag, source contact rule, collision
+margin, car capability, preset, or race timeout changed. The local graph remains
+bounded to eight blockers; it is not a full-track navigation guarantee.
+
+A two-wall component test reproduces the unsafe point-sized route and covers
+both body-radius and movement-step capture. A short closed-loop fixture loads
+the original ramp model, reproduces the old 120 Hz trap without race warmup,
+and checks both approach offsets, basic/advanced drivers, six rates (20, 21, 59,
+120, 144, 240 Hz), and exact save/replay. The original full-race 30/120 Hz
+finisher contract remains unchanged. Model v78 / protocol 125 prevents peers
+with different AI decisions from sharing a deterministic race.
+
+The full simulation/content check passes, including all 330 simulation unit
+checks (63 existing ignored reports), the original full-race finisher,
+continuity, Java fixtures and rollback. Strict workspace Clippy and the four
+protocol tests also pass. No acceptance threshold or timeout changed.

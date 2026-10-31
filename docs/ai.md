@@ -67,7 +67,11 @@ Each obstacle policy saves one detour waypoint in rollback state, keeping its
 chosen side while the leg remains clear and the original path stays blocked.
 It replans when the leg is blocked, the corner is reached, or the direct route
 clears. Arrival includes one simulation step's travel distance, so a coarse tick
-cannot make a fast car continually turn back toward an overrun corner. There is
+cannot make a fast car continually turn back toward an overrun corner. The path
+search reserves that same capture distance in addition to the requested wall
+clearance. It must not choose a point-sized gap or corner that the controller
+will capture before it has room to turn. This reserve is derived from the car
+radius and per-tick travel, not a stage-specific offset. There is
 no timed waypoint queue or stage/car-specific detour code. A changed goal with
 a clear direct approach releases the old detour.
 

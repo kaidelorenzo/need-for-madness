@@ -1,6 +1,6 @@
 # Physics foundation: state, clocks and source operators
 
-Current model: **v77 / protocol 124**. This page defines the implementation
+Current model: **v78 / protocol 125**. This page defines the implementation
 contract. [Physics testing](physics-testing.md) explains how to check it.
 
 ## State and units
@@ -254,7 +254,7 @@ The uncorrected canonical replay keeps its original physical trajectory; its new
 fingerprint includes the additional false sample-validity marker. Omitting
 only that marker reproduces the preceding golden fingerprint.
 
-The simulation unit suite now reports **328 passes, zero failures and 63 ignored
+The simulation unit suite now reports **330 passes, zero failures and 63 ignored
 reports** with `legacy-oracle` enabled. The [component review](failure-component-review.md)
 records the earlier AI and test-contract findings. Model v75 additionally repairs
 a source contact-direction error under `java_bug_fixes`. A pinned Java fixture
@@ -282,11 +282,12 @@ No physics or motion threshold changed in this test-contract review.
 
 The stage-26 Nimi touchdown motion alarm now passes: the experimental body
 follower no longer gets bypassed by physical near-flat classification. The full
-physics check still exposes the stage-26 AI finisher failure at 120 Hz; that
-remains active. A stale
+simulation/content check now passes, including the stage-26 AI finisher at
+30/120 Hz after reserving waypoint capture tolerance in AI detour planning.
+This navigation correction changes no physics or preset parameters. A stale
 Rust source-recording checksum was separately audited and refreshed; all 549 old
 hashes were recovered after removing only later-added constant encoding fields.
-See the [current test contracts](physics-test-contracts.md#remaining-full-check-failures).
+See the [current test contracts](physics-test-contracts.md#full-check-status).
 
 The [floor reconstruction follow-up](contact-reconstruction.md#saved-floor-failures-source-and-high-rate-decomposition)
 compares all-four and staggered landings phase by phase with Java and splits

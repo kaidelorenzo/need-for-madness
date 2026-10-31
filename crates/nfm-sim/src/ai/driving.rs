@@ -170,6 +170,81 @@ mod tests {
         }
     }
     #[test]
+    fn detour_corners_reserve_the_waypoint_capture_tolerance() {
+        // A point fits through this 500 cm opening with the preferred 245 cm
+        // clearance on each side. The 65 cm capture disc does not.
+        let mut me = observation();
+        me.position = [117.0, 44.0, -4708.0];
+        me.pose.position = me.position;
+        me.pose.yaw = 180.0;
+        me.velocity = [0.0, 0.0, 40.0];
+        me.speed = 40.0;
+        let track = Track {
+            trackers: [-500, 500]
+                .map(|x| Tracker {
+                    x,
+                    y: 130,
+                    z: 4125,
+                    radx: 250,
+                    rady: 130,
+                    radz: 200,
+                    xy: 0,
+                    zy: -90,
+                    skid: 0,
+                    damage: 3,
+                    notwall: false,
+                })
+                .to_vec(),
+            ..Track::default()
+        };
+        for (hz, speed) in [(21, 500.0), (120, 40.0)] {
+            me.speed = speed;
+            me.velocity[2] = speed;
+            let simulation = Simulation::new(Track::default());
+            let state = simulation.snapshot();
+            let index = super::super::perception::TrackIndex::new(&track);
+            let ctx = Context {
+                progress: &state.cars[0].progress,
+                track: &track,
+                hz,
+                index: &index,
+                race: &state.race,
+                cars: std::slice::from_ref(&me),
+                me: &me,
+            };
+            let config = crate::ai::config::Obstacles::default();
+            let goal = DriveGoal {
+                target: [0, 44, -600],
+                ..race_goal()
+            };
+            let mut plan = planning::Plan::new(&ctx, &Driving::default(), goal);
+            let policy = crate::ai::config::DrivingPolicy::Obstacles(config);
+            let mut memory = planning::PolicyMemory::new(&policy);
+            planning::apply(
+                &ctx,
+                &Driving::default(),
+                goal,
+                &policy,
+                &mut memory,
+                &mut plan,
+            );
+            assert!(
+                plan.target[0].abs() > 750,
+                "must route around the narrow opening: {:?}",
+                plan.target
+            );
+            assert!(
+                ctx.geometry()
+                    .wall_clearance(
+                        me.position,
+                        [plan.target[0] as f32, 44.0, plan.target[1] as f32],
+                        245.0
+                    )
+                    .is_none()
+            );
+        }
+    }
+    #[test]
     fn advanced_driver_keeps_throttle_and_uses_ordinary_steering_through_turns() {
         let me = observation();
         let track = Track {

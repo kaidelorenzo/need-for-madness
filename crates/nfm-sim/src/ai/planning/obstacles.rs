@@ -71,7 +71,11 @@ pub(super) fn apply(
         }
         return;
     }
-    if let Some(detour) = view.wall_detour(ctx.me.position, end, margin as f32) {
+    // The controller captures a waypoint within one body radius or movement
+    // step. Reserve that tolerance in the path search so capturing a corner
+    // early still leaves the requested clearance for its outgoing segment.
+    let capture = waypoint_capture(ctx);
+    if let Some(detour) = view.wall_detour(ctx.me.position, end, (margin + capture) as f32) {
         plan.target = [detour[0] as i32, detour[2] as i32];
         *waypoint = Some(plan.target);
         let (toward, _) = direction(ctx.me.position, plan.target);
@@ -105,13 +109,8 @@ fn follow_waypoint(
     let view = ctx.geometry();
     if let Some(point) = *waypoint {
         let (_, remaining) = direction(ctx.me.position, point);
-        let travel = libm::sqrt(
-            f64::from(ctx.me.velocity[0]).powi(2) + f64::from(ctx.me.velocity[2]).powi(2),
-        ) * f64::from(LEGACY_UPDATES_PER_SECOND)
-            / f64::from(ctx.hz);
-        // A coarse tick can cross a waypoint between observations. Capture
-        // within one movement step instead of turning back to an overrun corner.
-        if remaining > f64::from(ctx.me.radius).max(travel)
+        // A coarse tick can cross a waypoint between observations.
+        if remaining > waypoint_capture(ctx)
             && view.wall_clearance(ctx.me.position, end, margin).is_some()
             && view
                 .wall_clearance(
@@ -127,6 +126,14 @@ fn follow_waypoint(
         *waypoint = None;
     }
     false
+}
+
+fn waypoint_capture(ctx: &Context<'_>) -> f64 {
+    let travel =
+        libm::sqrt(f64::from(ctx.me.velocity[0]).powi(2) + f64::from(ctx.me.velocity[2]).powi(2))
+            * f64::from(LEGACY_UPDATES_PER_SECOND)
+            / f64::from(ctx.hz);
+    f64::from(ctx.me.radius).max(travel)
 }
 
 fn sample_directions(

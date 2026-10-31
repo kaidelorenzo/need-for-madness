@@ -26,7 +26,7 @@ duration, rather than tuning high-rate bounce strength.
 The [component review](failure-component-review.md) records the reproducing
 states, corrected contracts, actual AI defect, unchanged gameplay requirements,
 and content-level qualification. The simulation unit suite now passes all
-328 checks with `legacy-oracle`; 63 observation reports remain ignored.
+330 checks with `legacy-oracle`; 63 observation reports remain ignored.
 
 The result came from separating quantities and responsibilities, not fitting
 physics to endpoints: target validity versus pursuit admission, driving setting
@@ -86,7 +86,7 @@ missing rebounds, persistent bad support and undesirable bounce style remain
 playtesting concerns. Virtual anchor overlap alone does not identify which of
 those is occurring. See the [landing workflow](physics-testing.md#landing-sweep).
 
-## Remaining full-check failures
+## Full-check status
 
 The stage-26 Nimi touchdown alarm has been resolved by the
 [experimental body-following correction](contact-reentry.md#timed-body-following-at-touchdown-v77).
@@ -96,13 +96,16 @@ The original 90-degree motion limit remains, and the complete authored-track
 throttle sweep now passes. This is an experimental-response consistency fix;
 Java's source visual reset is separately pinned by 24 new native cases.
 
-The remaining full-check failure is `loading::expanded_driver_finishes_stage_26`:
-the 120 Hz bot does not finish within its existing 600-second window. Its saved
-end state remains at checkpoint 5 with low power. No AI tuning or timeout
-extension was made. This failure remains active.
+The formerly failing `loading::expanded_driver_finishes_stage_26` now passes
+at 30 and 120 Hz within its unchanged 600-second window. A small fenced-ramp
+reproducer isolated a mismatch between point-sized detour planning and the
+controller's waypoint capture tolerance; the path search now reserves that
+same radius/travel tolerance. See the [component review](failure-component-review.md#follow-up-stage-26-detour-capture-tolerance-v78).
+No physics or preset tuning was needed. All active simulation/content checks
+pass; this does not qualify expert AI performance or every gameplay edge case.
 
 The landing targets pass: 13 checks in `landing_sweep` and 8 in `landing_matrix`,
-each retaining two ignored reports. The simulation unit suite has 328 passes
+each retaining two ignored reports. The simulation unit suite has 330 passes
 and 63 existing ignored reports, including the new followed-body tests and
 saved-touchdown replay. The new trace stages are test-only and do not change
 the source physical-phase CSV schema.
