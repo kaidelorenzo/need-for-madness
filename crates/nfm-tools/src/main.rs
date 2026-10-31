@@ -225,11 +225,23 @@ fn verify_cases(temp: &Path, root: &Path, write: bool) -> Result<()> {
     let cases = cases
         .into_iter()
         .map(|(class, arg, name)| (class, arg.into_iter().collect::<Vec<_>>(), name))
-        .chain(std::iter::once((
-            "LandingStepRunner",
-            vec![model_path, "220", "282", "63"],
-            "landing_high_fall_steps",
-        )));
+        .chain([
+            (
+                "LandingStepRunner",
+                vec![model_path, "220", "282", "63"],
+                "landing_high_fall_steps",
+            ),
+            (
+                "LandingStepRunner",
+                vec![model_path, "100", "0", "6", "-30", "0", "20"],
+                "landing_floor_projection_steps",
+            ),
+            (
+                "LandingStepRunner",
+                vec![model_path, "10", "0", "8", "-30", "0", "20"],
+                "landing_staggered_floor_steps",
+            ),
+        ]);
     for (class, args, name) in cases {
         let mut java = Command::new("java");
         java.arg("-cp").arg(temp).arg(class).args(args);

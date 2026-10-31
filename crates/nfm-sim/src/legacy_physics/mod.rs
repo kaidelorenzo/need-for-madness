@@ -125,3 +125,6 @@ mod slope_response_tests;
 
 #[cfg(test)]
 mod finite_support_tests;
+
+#[cfg(test)]
+mod floor_reconstruction_tests;

@@ -230,7 +230,7 @@ The ordinary canonical replay keeps its original physical trajectory; its new
 fingerprint includes the additional false sample-validity marker. Omitting
 only that marker reproduces the preceding golden fingerprint.
 
-The simulation unit suite now reports **309 passes, zero failures and 63 ignored
+The simulation unit suite now reports **313 passes, zero failures and 63 ignored
 reports** with `legacy-oracle` enabled. The [component review](failure-component-review.md)
 explains the original eight failures and the corrected contracts; the actual
 runtime fix is to Rust AI pursuit admission, not the physics engine. The three
@@ -249,6 +249,13 @@ inversion alarms that early exits previously hid. The experimental neutral sweep
 completes all 5,208 trajectories without a gross-motion alarm, while retaining
 its penetration failures. No physics constant or motion threshold was tuned to
 clear these results.
+
+The [floor reconstruction follow-up](contact-reconstruction.md#saved-floor-failures-source-and-high-rate-decomposition)
+compares all-four and staggered landings phase by phase with Java and splits
+saved finer-rate residuals into rotation, relative travel and projection. It
+finds no duplicate transform or second impulse at reconstruction; no runtime
+physics or sweep thresholds change. The remaining ordinary-path motion alarms
+still require their own first-state investigation.
 
 The current architecture is a source-shaped arcade extension. Complete landing
 feel, finite-wall response, physical/visual collision feedback and repeated

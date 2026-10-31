@@ -159,3 +159,15 @@ cargo test -p nfm-content --test landing_sweep experimental_side_landing_retains
 cargo test -p nfm-content --test landing_matrix a_neutral_slanted
 cargo run -p nfm-tools -- oracle reference/multiplayer-java
 ```
+
+## Follow-up: floor reconstruction isolated
+
+The [floor trace and decomposition](contact-reconstruction.md#saved-floor-failures-source-and-high-rate-decomposition)
+now reproduces both all-four and staggered probe projection in the independently
+executed Java solver. Four additional active component checks verify source
+phases, retained tilt, reconstruction residuals, and absence of a second impulse
+on separating re-entry. The saved 60 Hz fixture's approximately 2.96 cm overlap
+is explained by relative travel, projection and rotation, with no unexplained
+centroid movement. No runtime physics was changed and none of the remaining
+sweep thresholds was relaxed. The two broad sweeps and two saved floor-clearance
+tests still fail; the ordinary motion alarms remain a separate open issue.

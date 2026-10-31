@@ -26,7 +26,7 @@ duration, rather than tuning high-rate bounce strength.
 The [component review](failure-component-review.md) records the reproducing
 states, corrected contracts, actual AI defect, unchanged gameplay requirements,
 and remaining content-level failures. The simulation unit suite now passes all
-309 checks with `legacy-oracle`; 63 observation reports remain ignored.
+313 checks with `legacy-oracle`; 63 observation reports remain ignored.
 
 The result came from separating quantities and responsibilities, not fitting
 physics to endpoints: target validity versus pursuit admission, driving setting

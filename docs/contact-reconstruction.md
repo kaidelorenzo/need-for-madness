@@ -131,3 +131,90 @@ component checks pass, and the full unit suite reports 284 passes, the same 18
 failing test names as before this audit, and 61 ignored reports. Four Java
 reference integration tests, seven rollback/replay tests, and strict Clippy for
 all simulation targets/features also pass.
+
+## Saved floor failures: source and high-rate decomposition
+
+A follow-up to model v74 freezes the first floor-clearance failures. This is a
+**test and diagnosis change only**: no physics behavior, flags, protocol, contact
+model or acceptance thresholds change.
+
+Two additional fixtures execute the pinned Java `Mad.drive` through its existing
+seven observation phases. The traced runner cross-checks its final state against
+an uninstrumented copy on every tick. Both start Tornado Shark at roll -30 degrees,
+zero horizontal speed and a twenty-centimetre wheel clearance (integer origin
+for Java). One uses descent 100 over six source updates; the other descent 10
+over eight. Rust matches every saved phase, including the contact re-entry.
+
+### All four probes can be flat while the retained car is tilted
+
+In the fast source drop, all four probes arrive below the floor on update one.
+Each is projected to y=250 and reflected to the identical vertical channel
+-39.233337. The source pair controller's equal-channel guard applies no rotation;
+the angle normalization changes -30 to 330 degrees without changing orientation.
+
+Reconstruction sets the *probe centroid* to the projected centroid and rebuilds
+the retained tilted rigid shape. Tornado's centered transverse span is +/-65 cm,
+so a 30-degree bank contributes +/-32.5 cm vertically. Java's integer origin
+narrowing shifts this centroid upward by 0.89489 cm. Its lower reconstructed
+corner is therefore at **281.60511 cm**, or **31.60511 cm below the floor**.
+The continuous-coordinate paths produce the unrounded 32.5 cm residual.
+
+This is not a missing time multiplier: the same geometry follows at native
+duration, 20 Hz and 21 Hz, independently of the experimental and Java-bug-fix
+switches. On the second source update the lower probe reaches y=249.37177 while
+moving upward. Java's five-cm speculative skin projects it down to 250 again;
+its negative incoming velocity is unchanged. The new regression distinguishes
+that positional adjustment from an extra bounce impulse. Neither reconstruction
+nor the next overlap/skin projection adds a second velocity kick in these cases.
+
+The slower Java drop has staggered pair impacts. Its projected probes are also
+clear of the floor, yet the rebuilt lower corner reaches **263.32397 cm** on
+update three. The native solver therefore exhibits partial-contact residuals as
+well as the all-four case. These measurements concern virtual contact probes,
+not an assertion that the visible car mesh penetrates by the same amount.
+
+### Where the saved finer-rate residual comes from
+
+The movement test reproduces the original fractional-origin content fixtures,
+with Java bug fixes both off and on. At their first reconstructed overlap all
+projected points remain on or above the floor. For a pure roll, the residual of
+wheel `k` decomposes exactly as:
+
+```
+rebuilt_y[k] - projected_y[k] =
+    keyx[k] * (sin(final_roll) - sin(initial_roll))
+    + mean(travel_y) - travel_y[k]
+    + mean(projection_y) - projection_y[k]
+```
+
+`travel_y` is the actual free-probe displacement and `projection_y` the actual
+contact correction. These terms are distances, not rates to scale again.
+The independent double-precision sum agrees within 0.002 cm of arithmetic
+precision. The physical velocity channels are unchanged across reconstruction.
+
+| Saved case | First overlap tick | Rotation term | Relative travel term | Relative projection term | Rebuilt depth |
+| --- | ---: | ---: | ---: | ---: | ---: |
+| Ordinary 20 Hz, descent 10 | 3 | +6.700 cm | +12.902 cm | -4.981 cm | 14.622 cm |
+| Experimental 60 Hz, descent 10 | 10 | -0.391 cm | +4.653 cm | -1.305 cm | 2.957 cm |
+| Experimental 120 Hz, descent 100 | 2 | -0.171 cm | +11.962 cm | 0 cm | 4.007 cm |
+| Experimental 240 Hz, descent 100 | 3 | -0.085 cm | +5.981 cm | 0 cm | 1.327 cm |
+
+In the last two rows the projected lower-side probe was still clear (242.216
+and 245.432 cm). The zero-mean shape discarded while rebuilding puts it below
+the plane. The listed terms sum to the *difference from that projected point*,
+not directly to its depth below 250. In the first two rows it was projected to
+250, so the sum is also the depth.
+
+No duplicate transform or extra impulse was found at this boundary. Enforcing
+clearance after rebuilding would intentionally change Java's contact model,
+centroid motion or retained orientation; the evidence does not justify doing
+that merely to clear a sweep assertion. Conversely, reproducing these residuals
+does not qualify all landing behavior. The four broader failing tests remain
+active, including ordinary-path inversion alarms. The next useful component
+case is one of those actual motion alarms, rather than eliminating this
+source-derived geometric residual indiscriminately.
+
+```sh
+cargo test -p nfm-sim --lib floor_reconstruction_tests -- --nocapture
+cargo run -p nfm-tools -- oracle reference/multiplayer-java
+```
