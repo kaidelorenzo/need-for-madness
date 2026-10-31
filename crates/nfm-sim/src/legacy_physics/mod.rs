@@ -122,3 +122,6 @@ pub(crate) mod contact_trace;
 
 #[cfg(test)]
 mod slope_response_tests;
+
+#[cfg(test)]
+mod finite_support_tests;

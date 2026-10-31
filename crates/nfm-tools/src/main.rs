@@ -182,6 +182,7 @@ fn verify_cases(temp: &Path, root: &Path, write: bool) -> Result<()> {
         ("RampStepRunner", Some(model_path), "ramp_steps"),
         ("DirtRampStepRunner", Some(model_path), "dirt_ramp_steps"),
         ("LandingPhaseRunner", None, "landing_contact_phase"),
+        ("FinitePatchRunner", None, "finite_raised_patch"),
         (
             "LandingMatrixRunner",
             Some(model_directory),
@@ -286,6 +287,10 @@ fn race_predicates(mad: &str) -> Result<String> {
 fn write_runners(temp: &Path) -> Result<()> {
     let templates = [
         ("RulesRunner", include_str!("../oracle/RulesRunner.java")),
+        (
+            "FinitePatchRunner",
+            include_str!("../oracle/FinitePatchRunner.java"),
+        ),
         ("Stubs", include_str!("../oracle/Stubs.java")),
         ("Runner", include_str!("../oracle/Runner.java")),
         (

@@ -230,7 +230,7 @@ The ordinary canonical replay keeps its original physical trajectory; its new
 fingerprint includes the additional false sample-validity marker. Omitting
 only that marker reproduces the preceding golden fingerprint.
 
-The simulation unit suite now reports **307 passes, zero failures and 63 ignored
+The simulation unit suite now reports **309 passes, zero failures and 63 ignored
 reports** with `legacy-oracle` enabled. The [component review](failure-component-review.md)
 explains the original eight failures and the corrected contracts; the actual
 runtime fix is to Rust AI pursuit admission, not the physics engine. The three
@@ -238,9 +238,12 @@ physics paths remain unchanged in this revision. Java source fixtures, AI
 integration, same-rate rollback and strict workspace Clippy pass.
 
 Whole-game qualification remains unfinished. The broader content checks still
-report six failures in `landing_sweep` and one in `landing_matrix`. Individual
-rigid-corner penetration, finite raised support and complete-bounce termination
-need their own component review. These tests remain active. The sweep now
+report four failures in `landing_sweep`; `landing_matrix` has eight passes and
+zero failures. A pinned Java fixture confirms that finite patch projection and
+rigid reconstruction have distinct per-wheel positions. Rebound checks now
+measure actual ascent and angular travel without assuming complete airborne
+release. Individual rigid-corner penetration and ordinary-path motion alarms
+remain active failures; see the component review for their scope. The sweep now
 continues motion checks after recording penetration, exposing ordinary-path
 inversion alarms that early exits previously hid. The experimental neutral sweep
 completes all 5,208 trajectories without a gross-motion alarm, while retaining

@@ -93,3 +93,69 @@ cargo test -p nfm-sim --lib floor_impulses_follow_actual
 cargo test -p nfm-sim --lib a_banked_drop_has_outward
 cargo test -p nfm-content --test landing_sweep outgoing_rebounds
 ```
+
+## Follow-up: finite support and incomplete rebound episodes
+
+This pass changes **tests and diagnostics only**, with no runtime behavior,
+physics coefficients, gross-motion thresholds or flag-policy changes. No new
+tests are ignored.
+
+The finite raised patch was reduced to one movement pass at its first impact.
+Across seven configured rates, all four experimental/Java-bug-fix combinations,
+and the source step, only the two probes inside the patch are projected to its
+height and receive restitution. The outside pair keeps its incoming velocity
+and free position. Horizontal coordinates remain unchanged and full contact is
+not asserted. Restitution is checked independently from the pre-contact pose.
+
+A new `FinitePatchRunner` executes the pinned, unmodified Java movement code
+for six updates. Its checked-in fixture includes physical pose, position,
+vertical wheel channels, rebuilt heights and contact flags. The Rust source path
+matches it. At the first source impact, the temporary pair projects to -250 cm,
+but the rebuilt pair is at **-246.76212 cm**. This is already source behavior:
+rebuilding a rigid rectangle discards the temporary deformation. The test's
+requirement that those rigid corners stay at or above the projected surface was
+not a constraint the solver promises. The content test now checks the independent
+corrected-centroid equation, while retaining the outside-pair geometry, opposite
+velocity signs and partial-contact checks. The smaller phase test checks exact
+projection and absence of out-of-bounds impulses directly.
+
+Two rebound failures had a similar measurement problem. In the 240 Hz, -30-degree
+side drop, the rigid wheel centroid rises on 85 observed ticks in the original
+one-second window. There are 88 ticks with outward mean vertical momentum, but
+complete release is not observed. The test now requires physical centroid rise
+and outward mean momentum **on the same tick**, retains first-impact tilt and
+partial-contact checks, and reports full release separately. It passes at every
+original rate, with no added impulse. This proves ascent, not matching Java's
+bounce amplitude or proof that the full contact history is correct.
+
+The combined pitch/roll test is intended to reject multiple uncommanded turns.
+It previously failed before evaluating that bound if the first complete airborne
+cycle had not finished in three seconds. It now requires a finite state and an
+actual impact, and evaluates the original 360-degree travel bound through first
+return or the full observation window. A continuing contact episode is not by
+itself excessive rotation. The separate abrupt-flip test remains unchanged.
+
+Current results:
+
+- Simulation units: **309 passed, zero failed, 63 ignored reports**.
+- Content `landing_matrix`: **8 passed, zero failed, 2 ignored reports**.
+- Content `landing_sweep`: **9 passed, 4 failed, 2 ignored reports**.
+- Full pinned Java fixture regeneration/verification passes, including the new
+  raised patch. Same-rate replay tests in the landing target remain passing.
+
+The four remaining failing tests are the two broad ordinary/experimental sweeps
+and their two saved floor-clearance cases. They still report rigid-corner
+penetration; the ordinary sweep also exposes actual motion alarms. Their
+thresholds have not been relaxed. Next, reduce the all-four-probe projection
+case (for example 20 Hz, roll -30, descent 100) and distinguish inherent
+reconstruction residual from errors in the extended angular response. This
+review does **not** establish that all penetrations or ordinary-path flips are
+acceptable Java behavior.
+
+```sh
+cargo test -p nfm-sim --lib finite_raised_patch
+cargo test -p nfm-content --test landing_sweep experimental_partial_raised_support
+cargo test -p nfm-content --test landing_sweep experimental_side_landing_retains
+cargo test -p nfm-content --test landing_matrix a_neutral_slanted
+cargo run -p nfm-tools -- oracle reference/multiplayer-java
+```

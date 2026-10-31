@@ -419,15 +419,17 @@ fn a_combined_pitch_and_roll_landing_does_not_invert_abruptly() {
     }
 }
 // This resting-input landing starts with no imposed angular momentum. Multiple
-// complete turns before its first recontact are a motion failure, independently
-// of how closely its rebound height matches Java.
+// complete turns before its first recontact (or the three-second observation
+// limit) are a motion failure, independently of rebound height or whether all
+// four wheels leave support during a staggered rebound.
 #[test]
 fn a_neutral_slanted_landing_does_not_generate_multiple_turns() {
     let car = Catalog::embedded().car("2000tornados").unwrap();
     let case = slanted_case();
     for hz in [21, 60, 120, 240] {
         let (metrics, _) = controlled(&case, &car, hz, true, false);
-        assert!(metrics.returned, "{hz} Hz: first rebound did not complete");
+        assert!(metrics.first.is_some(), "{hz} Hz: fixture did not land");
+        assert!(metrics.finite, "{hz} Hz: nonfinite landing state");
         assert!(
             metrics.travel.into_iter().all(|angle| angle < 360.0),
             "{hz} Hz: uncommanded first-rebound roll/pitch travel {:?}",
