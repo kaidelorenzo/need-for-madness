@@ -168,6 +168,7 @@ fn authored_unit_contact_composition_retains_the_virtual_source_response() {
                     start: initial,
                     geometric: initial,
                     support_normal: None,
+                    correct_contact_direction: true,
                 },
             );
             assert!((source.1 - modern.1).abs() < 1.001);
@@ -243,6 +244,7 @@ fn affine_contact_and_static_overlap_both_use_authored_angular_rates() {
                                 start,
                                 geometric,
                                 support_normal: None,
+                                correct_contact_direction: true,
                             },
                         );
                         let expected = -f64::from(elapsed) * (geometric_turn + contact_rate);
@@ -344,6 +346,7 @@ fn contact_turn_is_directed_from_the_current_body_not_the_deformed_free_edge() {
             start,
             geometric: start,
             support_normal: None,
+            correct_contact_direction: true,
         },
     );
     let expected = -(73.0_f64.sqrt() / 10.0).acos().to_degrees();
@@ -397,6 +400,7 @@ fn mixed_constraint_pair(elapsed: f32) -> (Geometry, [[f32; 4]; 3], [[f32; 4]; 3
         start,
         geometric: project(start),
         support_normal: None,
+        correct_contact_direction: true,
     };
     (geometry, free, corrected, frame)
 }

@@ -128,3 +128,6 @@ mod finite_support_tests;
 
 #[cfg(test)]
 mod floor_reconstruction_tests;
+
+#[cfg(test)]
+mod contact_direction_tests;

@@ -191,3 +191,5 @@ mod motion_alarms {
     use crate as nfm_sim;
     include!("../../tests/support/motion.rs");
 }
+
+mod rotation_alarm;

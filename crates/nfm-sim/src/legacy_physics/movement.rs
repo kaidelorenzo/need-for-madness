@@ -1248,6 +1248,22 @@ impl Mad {
         } else {
             None
         };
+        let alignment_frame = chassis::AlignmentFrame {
+            orientation: Orientation {
+                heading: body.xz,
+                roll: self.pxy,
+                pitch: self.pzy,
+            },
+            signs: [
+                if zyinv { -1.0 } else { 1.0 },
+                if n3 == 0 { 1.0 } else { -1.0 },
+            ],
+            free_velocity: free_alignment_velocity,
+            start: free_start_points,
+            geometric: geometric_projection,
+            support_normal,
+            correct_contact_direction: step.java_bug_fixes(),
+        };
         let (pitch, roll) = if step.experimental() {
             chassis::experimental_alignment(
                 body.geometry,
@@ -1255,21 +1271,15 @@ impl Mad {
                 free_alignment_points,
                 [x, y, z],
                 dt,
-                chassis::AlignmentFrame {
-                    orientation: Orientation {
-                        heading: body.xz,
-                        roll: self.pxy,
-                        pitch: self.pzy,
-                    },
-                    signs: [
-                        if zyinv { -1.0 } else { 1.0 },
-                        if n3 == 0 { 1.0 } else { -1.0 },
-                    ],
-                    free_velocity: free_alignment_velocity,
-                    start: free_start_points,
-                    geometric: geometric_projection,
-                    support_normal,
-                },
+                alignment_frame,
+            )
+        } else if step.java_bug_fixes() {
+            chassis::corrected_source_alignment(
+                body.geometry,
+                self.scy,
+                free_alignment_points,
+                [x, y, z],
+                alignment_frame,
             )
         } else {
             chassis::source_alignment(body.geometry, self.scy, [x, y, z])

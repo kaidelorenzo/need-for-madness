@@ -200,6 +200,8 @@ pub(super) struct AlignmentFrame {
     pub geometric: [[f32; 4]; 3],
     /// A continuing full patch projected onto one support plane, without walls.
     pub support_normal: Option<[f32; 3]>,
+    /// Repair Java's velocity-order contact direction independently of its clock.
+    pub correct_contact_direction: bool,
 }
 
 // Velocities retain authored-update units. Evaluate the reference-unit curve
@@ -273,6 +275,18 @@ pub(super) fn free_alignment(
     )
 }
 
+fn physical_axes(orientation: Orientation) -> [[f64; 3]; 2] {
+    let (sh, ch) = (
+        f64::from(sin(orientation.heading)),
+        f64::from(cos(orientation.heading)),
+    );
+    let (sp, cp) = (
+        f64::from(sin(orientation.pitch)),
+        f64::from(cos(orientation.pitch)),
+    );
+    [[ch, 0.0, sh], [-cp * sh, -sp, cp * ch]]
+}
+
 /// Fit an eligible full support patch; otherwise retain the authored free
 /// angular rate and the contact response in authored displacement units.
 /// The impact branch retains its velocity guard, weak response, pair selection
@@ -295,15 +309,7 @@ pub(super) fn experimental_alignment(
         let (pitch, roll) = supported_alignment(frame.orientation, normal);
         return (pitch * frame.signs[0], roll * frame.signs[1]);
     }
-    let (sh, ch) = (
-        f64::from(sin(frame.orientation.heading)),
-        f64::from(cos(frame.orientation.heading)),
-    );
-    let (sp, cp) = (
-        f64::from(sin(frame.orientation.pitch)),
-        f64::from(cos(frame.orientation.pitch)),
-    );
-    let axes = [[ch, 0.0, sh], [-cp * sh, -sp, cp * ch]];
+    let axes = physical_axes(frame.orientation);
     let candidate = |i: usize, j: usize, key: [i32; 4], axis: usize| {
         if vertical_velocity[i] == vertical_velocity[j] {
             return 0.0;
@@ -415,7 +421,9 @@ fn contact_pair_turn(
     // The shortening gate classifies this authored angular response. Its
     // geometric correction direction still uses the actual projected edge:
     // a reference chord can cross horizontal without the real probe doing so.
-    let direction = if squared(reference_corrected) < squared(reference_free) {
+    let direction = if frame.correct_contact_direction
+        && squared(reference_corrected) < squared(reference_free)
+    {
         // The angular increment is applied to the saved rigid pose, not the
         // deformed free probes. Those probes can cross past the contact target
         // during travel; their tangent would then reverse the body's correction.
@@ -554,6 +562,52 @@ pub(super) fn source_alignment(
     vertical_velocity: [f32; 4],
     points: [[f32; 4]; 3],
 ) -> (f32, f32) {
+    strongest_candidates(source_candidates(geometry, vertical_velocity, points))
+}
+
+/// Preserve Java's candidate magnitude, equality guard and pair selection, but
+/// choose contact direction toward the projected edge. This is a source bug
+/// repair, not an angular clock conversion. The source fixture demonstrates a
+/// rear pair being projected upward while its channel ordering turns it down.
+/// Free motion and projections which do not shorten the pair keep their sign.
+pub(super) fn corrected_source_alignment(
+    geometry: Geometry,
+    vertical_velocity: [f32; 4],
+    free: [[f32; 4]; 3],
+    corrected: [[f32; 4]; 3],
+    frame: AlignmentFrame,
+) -> (f32, f32) {
+    let mut candidates = source_candidates(geometry, vertical_velocity, corrected);
+    let axes = physical_axes(frame.orientation);
+    for (candidate, (i, j, axis)) in
+        candidates
+            .iter_mut()
+            .zip([(0, 2, 0), (1, 3, 0), (0, 1, 1), (2, 3, 1)])
+    {
+        let edge = |points: [[f32; 4]; 3]| points.map(|a| f64::from(a[j]) - f64::from(a[i]));
+        let free_edge = edge(free);
+        let corrected_edge = edge(corrected);
+        let squared = |values: [f64; 3]| values.into_iter().map(|v| v * v).sum::<f64>();
+        if candidate.abs() > 0.0 && squared(corrected_edge) < squared(free_edge) {
+            let direction = projection_direction(edge(frame.start), corrected_edge, axes[axis]);
+            if direction != 0.0 {
+                *candidate = candidate.abs() * direction.signum() as f32 * frame.signs[axis];
+            }
+        }
+    }
+    strongest_candidates(candidates)
+}
+
+fn strongest_candidates([pitch_a, pitch_b, roll_a, roll_b]: [f32; 4]) -> (f32, f32) {
+    let strongest = |a: f32, b: f32| if b.abs() > a.abs() { b } else { a };
+    (strongest(pitch_a, pitch_b), strongest(roll_a, roll_b))
+}
+
+fn source_candidates(
+    geometry: Geometry,
+    vertical_velocity: [f32; 4],
+    points: [[f32; 4]; 3],
+) -> [f32; 4] {
     let [x, y, z] = points;
     let pitch_a = wheel_angle(
         vertical_velocity[2],
@@ -595,17 +649,7 @@ pub(super) fn source_alignment(
         3,
         geometry.keyx,
     );
-    let pitch = if pitch_b.abs() > pitch_a.abs() {
-        pitch_b
-    } else {
-        pitch_a
-    };
-    let roll = if roll_b.abs() > roll_a.abs() {
-        roll_b
-    } else {
-        roll_a
-    };
-    (pitch, roll)
+    [pitch_a, pitch_b, roll_a, roll_b]
 }
 
 #[allow(
@@ -823,6 +867,7 @@ mod tests {
             start: free,
             geometric: projected,
             support_normal: None,
+            correct_contact_direction: true,
         };
         let reference = experimental_alignment(
             geometry,
@@ -890,6 +935,7 @@ mod tests {
                     start: free,
                     geometric: projected,
                     support_normal: None,
+                    correct_contact_direction: true,
                 },
             );
             assert!(

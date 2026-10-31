@@ -26,7 +26,7 @@ duration, rather than tuning high-rate bounce strength.
 The [component review](failure-component-review.md) records the reproducing
 states, corrected contracts, actual AI defect, unchanged gameplay requirements,
 and remaining content-level failures. The simulation unit suite now passes all
-313 checks with `legacy-oracle`; 63 observation reports remain ignored.
+318 checks with `legacy-oracle`; 63 observation reports remain ignored.
 
 The result came from separating quantities and responsibilities, not fitting
 physics to endpoints: target validity versus pursuit admission, driving setting
@@ -34,7 +34,10 @@ versus passive velocity, actual contact probes versus rigid reconstruction,
 and individual reflections versus complete-bounce timing. Finite-platform
 projection is also checked against independently executed Java, including the
 subsequent rigid-corner residual. Java-reference and
-same-rate replay checks remain strict.
+same-rate replay checks remain strict. The later
+[source contact-direction repair](contact-reentry.md#source-direction-bug-and-independent-flag-v75)
+has a Java reproducer, a frozen same-state comparison, and a full neutral-landing
+motion regression. Its clock and Java bug-fix switches remain independent.
 
 ## Continuing workflow
 

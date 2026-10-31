@@ -93,3 +93,100 @@ simulation unit suite initially retained the same 18 failing names. After
 configuring five wall/ramp checks to use experimental motion and removing their
 duplicates, it reports 287 passes, 13 failures and 62 ignored reports with
 `legacy-oracle` enabled.
+
+## Source direction bug and independent flag (v75)
+
+Model v75 / protocol 122 takes the first ordinary-path motion alarm from the
+neutral landing sweep: Tornado Shark, 59 Hz, initial pitch -60 degrees,
+roll zero, downward channel 40, zero horizontal speed and twenty-centimetre
+clearance. With Java bug fixes disabled, the actual race schedule produces the
+saved uncommanded upright-to-inverted alarm at tick 93. There is no trick input.
+The final sequence includes physical pitch 25, 39, 70, 125, 73 and 141 degrees.
+Phase tracing locates these turns in the pair-compression calculation, before
+snap-to-flat or origin reconstruction.
+
+At tick 89 the rear probes are projected upward from y=269.462 to y=250. Both
+front and rear vertical channels are already negative (moving upward). The
+front channels are more negative, so Java's velocity-order sign nevertheless
+chooses a positive pitch increment: 25 to 39 degrees. That turns the saved rigid
+rear edge downward, away from the projected patch. Rebuilding then increases its
+penetration, producing more compression and another large wrong-way turn on
+the next pass. The source's greater update interval does not make the direction
+rule intrinsically correct; higher frequency can visit this feedback state more
+often.
+
+### Confirm the local defect in Java before changing it
+
+`ContactDirectionRunner` constructs an integer-normalized version of that reached
+state and executes the pinned, unmodified `Mad.drive`. The body is at
+`(0,169,1325)`, physical and visual pitch 25 degrees, with `wtouch=true`,
+`mtouch=false`, and vertical channels
+`[-15.467069,-15.467069,-7.1810207,-7.1810207]`.
+The traced runner compares its result with an uninstrumented instance.
+
+At native duration Java projects the rear probes upward from y=270.8214 to 250,
+but turns pitch from **25 to 37 degrees**. Its rebuilt rear probe is at
+**301.60678**. The checked-in seven-phase fixture matches Rust's exact source
+path. This proves the local source sign defect; it does not claim the complete
+59 Hz trajectory or its alarm reproduces from the same initial fall in Java.
+
+### Repair direction independently of time extension
+
+With `java_bug_fixes=true`, a contact which shortens a pair chooses the turn
+sign toward its projected edge, measured from the saved rigid edge. For angular
+axis `A`, saved pair edge `E`, and corrected target `P`:
+
+```
+tangent = A cross E
+direction = dot(P - E, tangent)
+```
+
+This is the first-order direction that reduces edge error. It is not a new
+angular magnitude or a guarantee that Java's finite compression response fits
+the edge exactly in one step. The existing equality guard, source candidate
+narrowing, pair order and strongest-magnitude selection remain intact. No turn
+is added when the source guard returns zero. Free motion and contacts which do
+not shorten the pair retain the velocity-order sign.
+
+The ordinary path retains its original candidate magnitudes and evaluates
+shortening on actual probes. The experimental path retains its reference-unit
+angular clock and shortening gate. Both use the same geometric direction helper
+when Java bug fixes are enabled. With fixes off, both retain the source
+velocity-order sign; the clock flag no longer implicitly enables a Java bug fix.
+The default configuration already enables both flags. `Step::SOURCE` keeps them
+off, preserving every strict Java fixture.
+
+Tests check native duration and 20/21/59/60/120/144/240 Hz, with experimental
+scaling off and on. On the native frozen state, the ordinary corrected turn is
+**25 to 13 degrees**, preserving the source's 12-degree strength. Projection and
+velocity response are identical. Free-flight direction is unchanged.
+
+An actual-simulation test additionally restores the exact fractional state
+before tick 89 into both policies: the source turns **25 to 39**, the corrected
+path **25 to 11**, with identical projected points and velocity channels.
+Restoring and replaying each policy produces exactly the same complete state.
+A separate two-second race-schedule regression catches the original gross-motion
+alarm and requires its absence with the repair; this failed before the change.
+
+### Broader result and limits
+
+The same 5,208-case ordinary sweep now has **zero gross-motion alarms**, versus
+226 before, with its existing thresholds and observation windows unchanged.
+The experimental/default sweep also retains zero gross-motion alarms. The saved
+ordinary slow side-landing clearance test now passes. The geometry decomposition
+report keeps the old reproducer strict with fixes off; it does not require the
+repair to reproduce an overlap that it eliminated.
+
+There are still 304 incomplete-drop cases and 2,968 penetration-first cases in
+the ordinary sweep, and 4,166 penetration cases in the experimental sweep. The
+content landing targets report three active failing tests, not a fully qualified
+physics engine. The repair does not change restitution coefficients, grip rate,
+time scaling, contact margins or body reconstruction. Subsequent trajectories
+can change because their contact rotation now has a different direction.
+
+```sh
+cargo test -p nfm-sim --lib contact_direction_tests
+cargo test -p nfm-sim --lib rotation_alarm
+cargo test -p nfm-content --test landing_sweep --test landing_matrix --no-fail-fast
+cargo run -p nfm-tools -- oracle reference/multiplayer-java
+```

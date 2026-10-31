@@ -1,6 +1,6 @@
 # Physics foundation: state, clocks and source operators
 
-Current model: **v74 / protocol 121**. This page defines the implementation
+Current model: **v75 / protocol 122**. This page defines the implementation
 contract. [Physics testing](physics-testing.md) explains how to check it.
 
 ## State and units
@@ -123,8 +123,10 @@ non-separating channels, retaining the same grip rate and target. Disabling that
 option keeps Java's whole-car correction, independently of `experimental_scaling`.
 Both options default on and participate in shared configuration and fingerprinting.
 The exact source step disables both. This is an intentional source-behavior repair,
-not a duration conversion. The bug-fix option currently gates this reproduced grip
-failure; it does not automatically reclassify other experimental geometry policies.
+not a duration conversion. The option also gates the independently reproduced
+[Java contact-direction error](contact-reentry.md#source-direction-bug-and-independent-flag-v75),
+on both ordinary and experimental motion. It does not automatically reclassify
+other experimental geometry policies.
 The [re-entry fix](contact-reentry.md) directs contact turns from the actual saved
 rigid pose, rather than the deformed free probes. It fixes a direction reversal
 already visible at native and 20/21 Hz durations, without changing angular
@@ -185,8 +187,10 @@ square-root compensation. Existing overlap contributes to that controller's
 reference geometry, rather than receiving a whole angular update every tick.
 
 Java's endpoint rule, pair selection and post-response velocity guard remain
-explicit. The experimental geometric-direction override is an existing bug-fix
-policy, distinct from source behavior. The continuous size-relative weak
+explicit. The geometric contact-direction override is a Java bug-fix policy,
+controlled by `java_bug_fixes` independently of the angular clock. The ordinary
+path keeps source magnitudes; the experimental path keeps its reference-unit
+magnitudes and gate. The continuous size-relative weak
 fallback tends to zero with relative motion and is bounded by the source
 one-degree/authored-update rate. Evaluating the maximum compression anywhere
 inside the reference chord is a separate behavior change, now confined to the
@@ -230,32 +234,32 @@ The ordinary canonical replay keeps its original physical trajectory; its new
 fingerprint includes the additional false sample-validity marker. Omitting
 only that marker reproduces the preceding golden fingerprint.
 
-The simulation unit suite now reports **313 passes, zero failures and 63 ignored
+The simulation unit suite now reports **318 passes, zero failures and 63 ignored
 reports** with `legacy-oracle` enabled. The [component review](failure-component-review.md)
-explains the original eight failures and the corrected contracts; the actual
-runtime fix is to Rust AI pursuit admission, not the physics engine. The three
-physics paths remain unchanged in this revision. Java source fixtures, AI
-integration, same-rate rollback and strict workspace Clippy pass.
+records the earlier AI and test-contract findings. Model v75 additionally repairs
+a source contact-direction error under `java_bug_fixes`. A pinned Java fixture
+reproduces the local wrong-way turn; a frozen actual-simulation state and exact
+replay prove that the repair changes its direction without changing projection,
+impulses or candidate strength. Angular clock adaptations remain experimental.
+Java source fixtures, AI integration, same-rate rollback and strict workspace
+Clippy pass.
 
-Whole-game qualification remains unfinished. The broader content checks still
-report four failures in `landing_sweep`; `landing_matrix` has eight passes and
-zero failures. A pinned Java fixture confirms that finite patch projection and
-rigid reconstruction have distinct per-wheel positions. Rebound checks now
-measure actual ascent and angular travel without assuming complete airborne
-release. Individual rigid-corner penetration and ordinary-path motion alarms
-remain active failures; see the component review for their scope. The sweep now
-continues motion checks after recording penetration, exposing ordinary-path
-inversion alarms that early exits previously hid. The experimental neutral sweep
-completes all 5,208 trajectories without a gross-motion alarm, while retaining
-its penetration failures. No physics constant or motion threshold was tuned to
-clear these results.
+Whole-game qualification remains unfinished. The broader content checks report
+three failures in `landing_sweep`; `landing_matrix` has eight passes and zero
+failures. Both neutral sweeps complete all 5,208 trajectories without a gross
+motion alarm with Java bug fixes enabled. The ordinary sweep previously reported
+226 such alarms. It still reports 304 incomplete-drop fixtures and 2,968
+penetration-first cases; the experimental sweep retains 4,166 penetration cases.
+The saved ordinary slow side-landing now passes without changing its clearance
+threshold. No physics constant or motion threshold was fitted to clear results.
 
 The [floor reconstruction follow-up](contact-reconstruction.md#saved-floor-failures-source-and-high-rate-decomposition)
 compares all-four and staggered landings phase by phase with Java and splits
-saved finer-rate residuals into rotation, relative travel and projection. It
-finds no duplicate transform or second impulse at reconstruction; no runtime
-physics or sweep thresholds change. The remaining ordinary-path motion alarms
-still require their own first-state investigation.
+saved finer-rate residuals into rotation, relative travel and projection. Those
+source-derived residuals are distinct from the wrong-way contact turn. The
+[direction follow-up](contact-reentry.md#source-direction-bug-and-independent-flag-v75)
+freezes that actual motion failure and explains the separate repair. Remaining
+clearance and incomplete-drop cases still need their own component review.
 
 The current architecture is a source-shaped arcade extension. Complete landing
 feel, finite-wall response, physical/visual collision feedback and repeated

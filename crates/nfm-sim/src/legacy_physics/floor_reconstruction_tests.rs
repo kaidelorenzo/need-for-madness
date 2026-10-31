@@ -241,9 +241,17 @@ fn saved_side_first_overlap_splits_into_rotation_travel_and_projection_residuals
                 witnessed = true;
                 break;
             }
-            assert!(
-                witnessed,
-                "{hz} Hz descent={descent}: saved overlap was not reproduced"
+            // A bug repair may remove the saved overlap. Keep its original
+            // reproducer strict with fixes off; validate the decomposition
+            // whenever an overlap still occurs with fixes on.
+            if !fixes {
+                assert!(
+                    witnessed,
+                    "{hz} Hz descent={descent}: saved overlap was not reproduced"
+                );
+            }
+            println!(
+                "FLOOR_RESIDUAL_OUTCOME hz={hz} experimental={experimental} java_bug_fixes={fixes} witnessed={witnessed}"
             );
         }
     }

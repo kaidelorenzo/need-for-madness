@@ -171,3 +171,20 @@ is explained by relative travel, projection and rotation, with no unexplained
 centroid movement. No runtime physics was changed and none of the remaining
 sweep thresholds was relaxed. The two broad sweeps and two saved floor-clearance
 tests still fail; the ordinary motion alarms remain a separate open issue.
+
+## Follow-up: repaired a demonstrated Java contact-direction bug (v75)
+
+The [direction investigation](contact-reentry.md#source-direction-bug-and-independent-flag-v75)
+reduces the first ordinary abrupt-flip alarm to one contact pass, reproduces its
+wrong-way turn in Java, and repairs direction under `java_bug_fixes`. It preserves
+source candidate strength and all impulse/projection arithmetic. The existing
+experimental direction policy now follows that same bug-fix flag independently
+of its time extension. The exact source path remains unchanged.
+
+All 318 simulation unit checks pass, with 63 ignored observation reports. The
+ordinary neutral sweep's 226 motion alarms drop to zero; the saved ordinary
+slow side-landing also passes. `landing_sweep` now has 10 passes and 3 active
+failures, while `landing_matrix` retains 8 passes and no failures (each target
+has 2 ignored reports). The remaining failures cover clearance and incomplete
+ordinary drop fixtures. Source/AI integration, exact rollback/replay, protocol
+and strict workspace Clippy pass. No motion or clearance thresholds changed.
