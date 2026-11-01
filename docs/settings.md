@@ -73,6 +73,6 @@ a claim of identical measured music loudness. The two category controls remain
 independent; existing saved values are respected. Opponent engine balancing
 (25% before distance attenuation) and spatial collision attenuation still apply.
 
-Per-file music gain multiplies this local music volume. See
-[custom music metadata](custom-content.md) and the bundled
-[`mixing.toml`](../assets/music/mixing.toml) for file-level adjustments.
+Per-file audio gain multiplies the corresponding local category volume. Built-in
+and custom audio use the same optional sidecar schema. See [audio metadata](custom-content.md)
+and the [Java music gain conversion](../assets/music/README.md).

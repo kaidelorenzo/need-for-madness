@@ -146,7 +146,7 @@ impl Campaign {
                 .directory
                 .as_ref()
                 .ok_or("file music needs a content root")?;
-            crate::music_metadata::read(&root.join(crate::music_metadata::key(key)))
+            crate::audio_metadata::read(&root.join(crate::audio_metadata::key(key)))
                 .map_err(|e| format!("{key}: {e}"))?;
             crate::stage_metadata::check_audio_file(&root.join(key))
                 .map_err(|e| format!("{key}: {e}"))?;

@@ -7,12 +7,71 @@ Intentional pattern delays are part of the song, not loop boundaries; using the
 player's per-row loop-count limit truncated stage 4 to its opening three seconds.
 Regression tests decode every bundled stage through the production renderer.
 
-Per-file playback gains are configured in [mixing.toml](mixing.toml), including
-menu songs. They multiply the user's music volume without rewriting samples.
-Values currently remain unity; translating Java's renderer-specific integer
-gains requires calibration rather than copying the integers into a linear gain.
-Custom music uses the [same gain schema](../../docs/custom-content.md) in an
-optional sidecar beside the audio file.
+Per-file playback gains use the same optional `<audio-file>.toml` sidecars as
+[custom audio](../../docs/custom-content.md), for example `stage1.mod.toml`.
+There is no separate built-in mixing configuration.
+
+## Gain conversion
+
+The multiplayer stage constructor uses `effective = trunc(raw_gain * 0.8f)`.
+Menu `loadimod(false)` uses 160 directly. The source decompilation incorrectly
+casts 0.8 before multiplication, and its rebuilt `dev_game.jar` really does zero
+stage gain; neither is a valid audio playback reference.
+
+The independent reference is the audio bytecode in
+[`radicalarchive/nfm`, commit a9e6240070b66e0db2469cc64069f612573ff295](https://github.com/radicalarchive/nfm/tree/a9e6240070b66e0db2469cc64069f612573ff295/java).
+Its `Game.jar` SHA-256 is
+`7c6229855c8bfa72ac24f947feeda682128ab4f13a2f6f13296bcfe29a6cc2c2`.
+That archive patches other game behavior; this comparison uses its original
+`RadicalMod` gain operations and `ds.nfm.mod.ModSlayer` mixer only.
+
+All bundled modules are four-channel MODs. Java's mono mixer multiplies an
+8-bit sample by `floor(adjusted_channel_volume * effective / 256)` before
+16-bit output. Our pinned xmrs importer scales samples to 16-bit, applies
+channel volume, splits stereo panning, and uses MOD mix headroom 0.5. Folding
+its stereo output to mono gives a nominal conversion **`gain = effective / 256`**.
+Thus stage 1 is 0.75, stage 6 is 1.15625, stage 11 is 0.375, and multiplayer's
+interface theme is 0.625. These are coefficient conversions, without a tuned
+master trim or automatic loudness normalization.
+
+The regression fixture runs the actual Java mixer at two channel volumes and
+one/four active voices for all 38 file gains (152 cases). Rust compares the production decoder against those
+outputs, bounding Java's integer truncation and its volume-64-to-63 table entry.
+Stereo width, interpolation, legacy filtering/PCM packing and song timing remain
+renderer differences; this is nominal gain parity, not waveform or perceptual
+loudness identity.
+
+Regenerate/verify the independent fixture with the pinned jar:
+
+```sh
+cargo run -p nfm-tools -- audio-oracle /path/to/Game.jar
+# Add --write only when deliberately regenerating the fixture.
+```
+
+The menu themes pass their gains directly, without the multiplayer stage 0.8
+factor:
+
+| File | Original gain | Linear gain |
+| --- | ---: | ---: |
+| `interface.mod` | 160 | 0.625 |
+| `cars.mod` (NFM1) | 500 | 1.953125 |
+| `stages.mod` (NFM1) | 200 | 0.78125 |
+| `nfm2-cars.mod` | 200 | 0.78125 |
+| `nfm2-stages.mod` | 135 | 0.52734375 |
+| `nfm2-menu.mod` (Extended) | 345 | 1.34765625 |
+
+NFM1 values come from the pinned
+[`GraphicsPanel` constructor](https://github.com/edisontrent1337/need-for-madness/blob/411e14edf83db5fe876f78578d355041cc2e9212/src/main/java/GraphicsPanel.java#L320).
+NFM2/Extended values come from the same archive that supplies these modules:
+[`xtGraphics`](https://github.com/HopeAero/nfm/blob/ff68e42fe48bf542d0a86531dca435ceb5364685/decompilation/extended/java-src/xtGraphics.java)
+loads stages at 135, cars at 200 and the main menu at 345.
+Its [`RadicalMod`](https://github.com/HopeAero/nfm/blob/ff68e42fe48bf542d0a86531dca435ceb5364685/decompilation/extended/java-src/RadicalMod.java)
+and `ModSlayer` retain the same gain coefficient scale. The `music/cars.radq`
+and `music/stages.radq` modules match our classic copies by SHA-256. We use the
+standard PCM path's coefficients uniformly on all platforms, rather than its
+old platform-dependent µ-law path's extra multipliers or filtering.
+
+## Stage modules
 
 | Stage | Archive entry | SHA-256 |
 | --- | --- | --- |

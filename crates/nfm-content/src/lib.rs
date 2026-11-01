@@ -47,10 +47,10 @@ pub fn bundled_sources() -> impl Iterator<Item = (&'static str, &'static str)> {
     embedded::CONTENT.iter().copied()
 }
 pub mod ai;
+pub mod audio_metadata;
 pub mod campaign;
 mod embedded;
 pub mod manifest;
-pub mod music_metadata;
 pub mod ratings;
 pub mod stage_metadata;
 pub mod user_data;
@@ -145,8 +145,8 @@ impl Catalog {
                     .unwrap_or(Path::new("."))
                     .to_owned()
             });
-            let sidecar = root.join(music_metadata::key(&key));
-            music_metadata::read(&sidecar).map_err(|source| ContentError::Read {
+            let sidecar = root.join(audio_metadata::key(&key));
+            audio_metadata::read(&sidecar).map_err(|source| ContentError::Read {
                 path: sidecar,
                 source,
             })?;

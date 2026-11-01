@@ -1,25 +1,25 @@
-//! Per-file music mixing metadata, independent of stage selection and user volume.
+//! Per-file audio mixing metadata, independent of stage selection and user volume.
 #[derive(Clone, Copy, Debug, PartialEq, serde::Serialize, serde::Deserialize)]
 #[serde(default, deny_unknown_fields)]
-pub struct MusicMetadata {
+pub struct AudioMetadata {
     /// Linear amplitude multiplier. 1 leaves the source level unchanged.
     pub gain: f32,
 }
-impl Default for MusicMetadata {
+impl Default for AudioMetadata {
     fn default() -> Self {
         Self { gain: 1.0 }
     }
 }
-impl MusicMetadata {
+impl AudioMetadata {
     /// # Errors
     /// Rejects malformed metadata, unknown fields and invalid gains.
     pub fn parse(source: &str) -> Result<Self, String> {
         if source.len() > 16 * 1024 {
-            return Err("music metadata exceeds 16 KiB".into());
+            return Err("audio metadata exceeds 16 KiB".into());
         }
         let metadata: Self = toml::from_str(source).map_err(|error| error.to_string())?;
         if !metadata.gain.is_finite() || metadata.gain < 0.0 {
-            return Err("music gain must be finite and nonnegative".into());
+            return Err("audio gain must be finite and nonnegative".into());
         }
         Ok(metadata)
     }
@@ -38,7 +38,7 @@ pub fn read(path: &std::path::Path) -> Result<Option<String>, std::io::Error> {
         Ok(file) => {
             let mut source = String::new();
             file.take(16 * 1024 + 1).read_to_string(&mut source)?;
-            MusicMetadata::parse(&source).map_err(std::io::Error::other)?;
+            AudioMetadata::parse(&source).map_err(std::io::Error::other)?;
             Ok(Some(source))
         }
         Err(error) if error.kind() == std::io::ErrorKind::NotFound => Ok(None),
@@ -53,15 +53,15 @@ mod tests {
     fn per_file_gain_supports_attenuation_boost_and_silence() {
         for gain in [0.0, 0.5, 1.0, 2.0] {
             assert_eq!(
-                MusicMetadata::parse(&format!("gain = {gain:?}"))
+                AudioMetadata::parse(&format!("gain = {gain:?}"))
                     .unwrap()
                     .gain,
                 gain
             );
         }
-        assert_eq!(MusicMetadata::parse("").unwrap(), MusicMetadata::default());
+        assert_eq!(AudioMetadata::parse("").unwrap(), AudioMetadata::default());
         for source in ["gain = -1.0", "gain = nan", "gain = inf", "volume = 0.5"] {
-            assert!(MusicMetadata::parse(source).is_err(), "{source}");
+            assert!(AudioMetadata::parse(source).is_err(), "{source}");
         }
         assert_eq!(key("music/song.ogg"), "music/song.ogg.toml");
     }

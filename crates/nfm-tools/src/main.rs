@@ -1,4 +1,5 @@
 //! Regenerate independent Java fixtures from the pinned upstream source.
+mod audio_oracle;
 use std::fmt::Write as _;
 use std::{
     error::Error,
@@ -17,6 +18,12 @@ struct Arguments {
 }
 #[derive(clap::Subcommand)]
 enum Action {
+    /// Verify audio gain fixtures against independently pinned original bytecode.
+    AudioOracle {
+        jar: PathBuf,
+        #[arg(long)]
+        write: bool,
+    },
     /// Compare Java results with checked-in fixtures.
     Oracle {
         reference: Option<PathBuf>,
@@ -27,8 +34,14 @@ enum Action {
 }
 fn main() -> Result<()> {
     use clap::Parser;
-    let Action::Oracle { reference, write } = Arguments::parse().action;
+    let action = Arguments::parse().action;
     let root = PathBuf::from(env!("CARGO_MANIFEST_DIR")).join("../..");
+    if let Action::AudioOracle { jar, write } = action {
+        return audio_oracle::run(&jar, &root, write);
+    }
+    let Action::Oracle { reference, write } = action else {
+        unreachable!()
+    };
     let source = reference.unwrap_or_else(|| root.join("reference/multiplayer-java"));
     let head = command(
         Command::new("git")
@@ -543,7 +556,10 @@ mod cli_tests {
             Arguments::try_parse_from(["tools", "oracle", "reference", "--unexpected"]).is_err()
         );
         let Action::Oracle { reference, write } =
-            Arguments::parse_from(["tools", "oracle", "--write", "reference"]).action;
+            Arguments::parse_from(["tools", "oracle", "--write", "reference"]).action
+        else {
+            panic!("expected physics oracle")
+        };
         assert!(write);
         assert_eq!(reference.unwrap(), std::path::PathBuf::from("reference"));
     }

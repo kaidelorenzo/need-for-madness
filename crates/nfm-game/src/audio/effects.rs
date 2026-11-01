@@ -4,11 +4,13 @@
 //! Sample families/banks reference:
 //! <https://github.com/catb0t/need-for-madness-source/blob/f0874f99c6630085da1d57a51874f68a712a8908/xtGraphics.java#L9265>
 #![allow(clippy::needless_pass_by_value)]
+use super::effect_asset::{EffectAudio, EffectLoader};
 use super::effects_bundled::SAMPLES;
 use crate::{
     presentation::CameraSettings,
     race::{Mode, Race, RaceSettings, RaceSystems},
 };
+use bevy::audio::AddAudioSource;
 use bevy::{
     asset::io::{
         AssetSourceBuilder,
@@ -37,6 +39,8 @@ impl Plugin for EffectsSourcesPlugin {
 pub(crate) struct EffectsPlugin(pub Effects);
 impl Plugin for EffectsPlugin {
     fn build(&self, app: &mut App) {
+        app.add_audio_source::<EffectAudio>()
+            .init_asset_loader::<EffectLoader>();
         let server = app.world().resource::<AssetServer>();
         let handles = SAMPLES
             .iter()
@@ -60,7 +64,7 @@ impl Plugin for EffectsPlugin {
 }
 #[derive(Resource)]
 struct Sounds {
-    handles: BTreeMap<String, Handle<AudioSource>>,
+    handles: BTreeMap<String, Handle<EffectAudio>>,
     volume: f32,
     muted: bool,
 }

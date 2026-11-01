@@ -281,8 +281,8 @@ impl Manifest {
                     Path::to_owned,
                 );
                 let bytes = crate::stage_metadata::read_audio(&root.join(&key))?;
-                let metadata_key = crate::music_metadata::key(&key);
-                if let Some(text) = crate::music_metadata::read(&root.join(&metadata_key))? {
+                let metadata_key = crate::audio_metadata::key(&key);
+                if let Some(text) = crate::audio_metadata::read(&root.join(&metadata_key))? {
                     let hash = blake3::hash(text.as_bytes()).to_hex().to_string();
                     manifest.sources.insert(metadata_key, Source { text, hash });
                 }
@@ -339,9 +339,9 @@ impl Manifest {
                 if self
                     .audio
                     .keys()
-                    .any(|audio| crate::music_metadata::key(audio) == *key)
+                    .any(|audio| crate::audio_metadata::key(audio) == *key)
                 {
-                    crate::music_metadata::MusicMetadata::parse(&source.text)
+                    crate::audio_metadata::AudioMetadata::parse(&source.text)
                         .map_err(Error::StageMetadata)?;
                 } else {
                     crate::stage_metadata::StageMetadata::parse(&source.text)

@@ -4,6 +4,10 @@ mod bundled;
 mod effects;
 mod effects_bundled;
 pub(super) use effects::{EffectsPlugin, EffectsSourcesPlugin};
+mod effect_asset;
+#[cfg(test)]
+mod gain_tests;
+mod metadata;
 mod now_playing;
 mod tracker;
 use crate::race::{Race, RacePhase, RaceSettings};
@@ -36,21 +40,8 @@ impl Plugin for MusicSourcesPlugin {
         root.insert_asset(Path::new("nfm2-menu.mod"), bundled::NFM2_MENU);
         root.insert_asset(Path::new("nfm2-cars.mod"), bundled::NFM2_CARS);
         root.insert_asset(Path::new("nfm2-stages.mod"), bundled::NFM2_STAGES);
-        let mixing: std::collections::BTreeMap<String, nfm_content::music_metadata::MusicMetadata> =
-            toml::from_str(include_str!("../../../../assets/music/mixing.toml"))
-                .expect("bundled music mixing metadata is valid");
-        for (file, metadata) in mixing {
-            assert!(
-                root.get_asset(Path::new(&file)).is_some(),
-                "unknown bundled music file: {file}"
-            );
-            let source = toml::to_string(&metadata).expect("music metadata serializes");
-            nfm_content::music_metadata::MusicMetadata::parse(&source)
-                .expect("bundled music gain is valid");
-            root.insert_asset(
-                Path::new(&nfm_content::music_metadata::key(&file)),
-                source.into_bytes(),
-            );
+        for &(file, source) in bundled::SIDECARS {
+            root.insert_asset_text(Path::new(file), source);
         }
         app.register_asset_source(
             "soundtrack",
@@ -181,20 +172,7 @@ impl AssetLoader for TrackerLoader {
             .path()
             .extension()
             .is_some_and(|extension| extension == "mod");
-        let metadata_path = bevy::asset::AssetPath::from_path_buf(std::path::PathBuf::from(
-            nfm_content::music_metadata::key(&context.path().path().to_string_lossy()),
-        ))
-        .with_source(context.path().source().clone_owned());
-        let metadata = match context.read_asset_bytes(metadata_path).await {
-            Ok(bytes) => nfm_content::music_metadata::MusicMetadata::parse(
-                std::str::from_utf8(&bytes).map_err(std::io::Error::other)?,
-            )
-            .map_err(std::io::Error::other)?,
-            Err(bevy::asset::ReadAssetBytesError::AssetReaderError(
-                bevy::asset::io::AssetReaderError::NotFound(_),
-            )) => nfm_content::music_metadata::MusicMetadata::default(),
-            Err(error) => return Err(std::io::Error::other(error).into()),
-        };
+        let metadata = metadata::load(context).await?;
         // CPU work stays off both the asset I/O executor and the game frame loop.
         bevy::tasks::AsyncComputeTaskPool::get()
             .spawn(async move {
