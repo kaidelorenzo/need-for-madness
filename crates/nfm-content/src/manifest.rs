@@ -11,6 +11,8 @@ const MAX_TEXT_BYTES: usize = 2 * 1024 * 1024;
 pub enum Error {
     #[error("invalid server race settings: {0}")]
     Invalid(&'static str),
+    #[error("invalid car metadata: {0}")]
+    CarMetadata(String),
     #[error("invalid stage metadata: {0}")]
     StageMetadata(String),
     #[error("content I/O: {0}")]
@@ -253,6 +255,13 @@ impl Manifest {
         for (name, key) in options.cars.iter().zip(manifest.race.cars.clone()) {
             if !CAR_NAMES.contains(&name.as_str()) {
                 let path = assets.map_or_else(|| PathBuf::from(name), |root| root.join(name));
+                if let Some(text) = crate::car_metadata::read(&path.with_extension("toml"))? {
+                    let metadata_key = Path::new(&key)
+                        .with_extension("toml")
+                        .to_string_lossy()
+                        .into_owned();
+                    manifest.insert_source(&metadata_key, text);
+                }
                 manifest.insert_source(
                     &key,
                     match cars.get(&key) {
@@ -336,7 +345,14 @@ impl Manifest {
                 .extension()
                 .is_some_and(|extension| extension == "toml")
             {
-                if self
+                let rad = Path::new(key)
+                    .with_extension("rad")
+                    .to_string_lossy()
+                    .into_owned();
+                if self.sources.contains_key(&rad) {
+                    crate::car_metadata::CarMetadata::parse(&source.text)
+                        .map_err(Error::CarMetadata)?;
+                } else if self
                     .audio
                     .keys()
                     .any(|audio| crate::audio_metadata::key(audio) == *key)

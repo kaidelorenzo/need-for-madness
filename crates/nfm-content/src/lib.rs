@@ -23,6 +23,8 @@ pub enum ContentError {
     },
     #[error("unknown built-in content {0}")]
     UnknownEmbedded(String),
+    #[error("invalid car metadata: {0}")]
+    CarMetadata(String),
     #[error("invalid stage metadata: {0}")]
     StageMetadata(String),
     #[error(transparent)]
@@ -47,8 +49,10 @@ pub fn bundled_sources() -> impl Iterator<Item = (&'static str, &'static str)> {
     embedded::CONTENT.iter().copied()
 }
 pub mod ai;
+pub mod ai_assignment;
 pub mod audio_metadata;
 pub mod campaign;
+pub mod car_metadata;
 mod embedded;
 pub mod manifest;
 pub mod ratings;
@@ -108,6 +112,45 @@ impl Catalog {
                 .map_or_else(|| PathBuf::from(name), |root| root.join(name));
             Ok(Arc::new(CarDefinition::custom(&read_source(&path)?)?))
         }
+    }
+    /// Read an optional TOML sidecar beside a built-in or custom RAD.
+    /// # Errors
+    /// Reports malformed or unreadable metadata, including the selected car key.
+    pub fn car_metadata(&self, name: &str) -> Result<car_metadata::CarMetadata> {
+        let key = if CAR_NAMES.contains(&name) {
+            format!("models/{name}.toml")
+        } else {
+            Path::new(name)
+                .with_extension("toml")
+                .to_string_lossy()
+                .into_owned()
+        };
+        let source = if let Some(root) = &self.directory {
+            car_metadata::read(&root.join(&key)).map_err(|source| ContentError::Read {
+                path: root.join(&key),
+                source,
+            })?
+        } else if CAR_NAMES.contains(&name) {
+            None
+        } else {
+            car_metadata::read(Path::new(&key)).map_err(|source| ContentError::Read {
+                path: key.clone().into(),
+                source,
+            })?
+        };
+        let source = source.as_deref().or_else(|| {
+            CAR_NAMES
+                .contains(&name)
+                .then(|| embedded::source(&key))
+                .flatten()
+        });
+        source.map_or_else(
+            || Ok(car_metadata::CarMetadata::default()),
+            |text| {
+                car_metadata::CarMetadata::parse(text)
+                    .map_err(|e| ContentError::CarMetadata(format!("{name}: {e}")))
+            },
+        )
     }
     /// Read only a stage's title; models, music and geometry are not loaded.
     /// # Errors

@@ -2,7 +2,7 @@
 
 Model v86 adds an experimental adaptation of horizontal contact capture. Both
 `experimental_scaling` and `java_bug_fixes` default to true. The physics
-agreement fingerprint is v86. The AI driver is v15 and the wire protocol is 130;
+agreement fingerprint is v86. The AI driver is v16 and the wire protocol is 131;
 the latter reflects the expanded AI profile schema, not a physics change.
 See the [contact-skin study](contact-skin-clock.md) and
 [current work plan](current-work-plan.md) for evidence and open observations.

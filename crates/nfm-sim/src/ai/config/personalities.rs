@@ -1,8 +1,8 @@
 //! Presets compose ordinary goals. No controller knows car IDs or stage numbers.
 use super::{
-    Ambush, Combat, CombatTactic, Controller, Driving, DrivingPolicy, Goal, Maneuver, Obstacles,
-    Profile, Racing, Recovery, Repair, RouteGap, Stability, Stunts, TargetGroup, TargetRule,
-    Traffic,
+    Ambush, Combat, CombatTactic, Controller, Driving, DrivingPolicy, Goal, Maneuver,
+    ManeuverSelection, Obstacles, Profile, Racing, Recovery, Repair, RouteGap, Stability, Stunts,
+    TargetGroup, TargetRule, Traffic,
 };
 impl Profile {
     /// Full racing stack used by the offline challenge's fast racer. This
@@ -35,6 +35,7 @@ impl Profile {
                     landing_margin_ms: 350,
                     max_maneuvers: 2,
                     maneuvers: vec![Maneuver::RollLeft, Maneuver::RollRight, Maneuver::BackFlip],
+                    selection: ManeuverSelection::Cycle,
                 }),
                 Controller::Drive(Driving {
                     // Follow the authored route at speed; static solids refine
@@ -86,8 +87,8 @@ impl Profile {
         profile
     }
 
-    /// Race specialist: maintain power, then prioritize landing/navigation over
-    /// chaining extra scoring maneuvers. Usable with every handling model.
+    /// Race specialist: favor a feasible forward flip for power, then glide
+    /// toward the route instead of cycling scoring maneuvers. Car-independent.
     #[must_use]
     pub fn focused_racer() -> Self {
         let mut profile = Self::advanced_racer();
@@ -95,7 +96,13 @@ impl Profile {
             if let Controller::Stunts(stunts) = controller {
                 stunts.reserve_below_ms = 3000;
                 stunts.max_maneuvers = 1;
-                stunts.landing_margin_ms = 500;
+                stunts.selection = ManeuverSelection::Ordered;
+                stunts.maneuvers = vec![
+                    Maneuver::FrontFlip,
+                    Maneuver::RollLeft,
+                    Maneuver::RollRight,
+                    Maneuver::BackFlip,
+                ];
             }
         }
         profile

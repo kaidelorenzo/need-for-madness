@@ -1,6 +1,70 @@
 //! Bundled original content inventory.
 pub(super) const CONTENT: &[(&str, &str)] = &[
     (
+        "models/2000tornados.toml",
+        include_str!("../../../assets/models/2000tornados.toml"),
+    ),
+    (
+        "models/formula7.toml",
+        include_str!("../../../assets/models/formula7.toml"),
+    ),
+    (
+        "models/canyenaro.toml",
+        include_str!("../../../assets/models/canyenaro.toml"),
+    ),
+    (
+        "models/lescrab.toml",
+        include_str!("../../../assets/models/lescrab.toml"),
+    ),
+    (
+        "models/nimi.toml",
+        include_str!("../../../assets/models/nimi.toml"),
+    ),
+    (
+        "models/maxrevenge.toml",
+        include_str!("../../../assets/models/maxrevenge.toml"),
+    ),
+    (
+        "models/leadoxide.toml",
+        include_str!("../../../assets/models/leadoxide.toml"),
+    ),
+    (
+        "models/koolkat.toml",
+        include_str!("../../../assets/models/koolkat.toml"),
+    ),
+    (
+        "models/drifter.toml",
+        include_str!("../../../assets/models/drifter.toml"),
+    ),
+    (
+        "models/policecops.toml",
+        include_str!("../../../assets/models/policecops.toml"),
+    ),
+    (
+        "models/mustang.toml",
+        include_str!("../../../assets/models/mustang.toml"),
+    ),
+    (
+        "models/king.toml",
+        include_str!("../../../assets/models/king.toml"),
+    ),
+    (
+        "models/audir8.toml",
+        include_str!("../../../assets/models/audir8.toml"),
+    ),
+    (
+        "models/masheen.toml",
+        include_str!("../../../assets/models/masheen.toml"),
+    ),
+    (
+        "models/radicalone.toml",
+        include_str!("../../../assets/models/radicalone.toml"),
+    ),
+    (
+        "models/drmonster.toml",
+        include_str!("../../../assets/models/drmonster.toml"),
+    ),
+    (
         "stages/1.toml",
         include_str!("../../../assets/stages/1.toml"),
     ),

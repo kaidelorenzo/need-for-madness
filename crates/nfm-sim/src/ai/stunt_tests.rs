@@ -351,3 +351,51 @@ fn balanced_boost_is_not_used_when_heading_away_from_the_required_route() {
         }
     }
 }
+
+#[test]
+fn focused_racer_earns_power_with_a_forward_flip_and_glides_at_full_power() {
+    for hz in [21, 120] {
+        for power in [40.0, 98.0] {
+            let definition = navigation_definition(crate::ai::config::Profile::focused_racer(), hz);
+            let mut sim = Simulation::from_definition(&definition);
+            let mut launch =
+                airborne_launch(&sim, 0.0, if power < 98.0 { -12000.0 } else { -2000.0 });
+            launch.cars[1].physics.power = power;
+            let mut replay_sim = Simulation::from_definition(&definition);
+            sim.restore(&launch);
+            replay_sim.restore(&launch);
+            let mut replay = SyncTest::new(replay_sim).unwrap();
+            let mut flipped = false;
+            let mut glided = false;
+            let mut landed = false;
+            let mut earned = false;
+            for _ in 0..hz * 10 {
+                sim.step([Input::NEUTRAL]);
+                replay.step([Input::NEUTRAL]).unwrap();
+                let snapshot = sim.snapshot();
+                assert_eq!(snapshot, replay.snapshot());
+                let car = &snapshot.cars[1];
+                flipped |= car.physics.travzy > 135.0;
+                glided |= car.physics.ucomp > 0.0 && car.physics.dcomp > 0.0;
+                earned |= car.physics.power > power + 5.0;
+                landed |= car.physics.mtouch && !car.physics.capsized;
+                // Source rewards arrive after the landing-confirmation period.
+                if landed && ((power < 98.0 && earned) || (power >= 98.0 && glided)) {
+                    break;
+                }
+            }
+            assert!(landed, "{hz} Hz power={power}: upright landing");
+            if power < 98.0 {
+                assert!(
+                    flipped && earned,
+                    "{hz} Hz: forward flip must earn power (flipped={flipped}, earned={earned})"
+                );
+            } else {
+                assert!(
+                    glided && !flipped,
+                    "{hz} Hz: full-power flight should glide without a scoring flip"
+                );
+            }
+        }
+    }
+}

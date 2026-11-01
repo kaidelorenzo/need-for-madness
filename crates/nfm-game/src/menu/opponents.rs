@@ -1,5 +1,6 @@
 //! Finalize random menu opponents once, before content agreement and simulation.
-use nfm_content::RaceOptions;
+use nfm_content::{RaceOptions, ai::Role};
+#[cfg(test)]
 use nfm_sim::ai::config::Profile;
 
 /// Draw once at launch; repeat small pools while preferring distinct other models.
@@ -23,27 +24,46 @@ pub(super) fn finalize(options: &mut RaceOptions) -> nfm_content::Result<()> {
             nfm_content::Catalog::directory,
         );
         let encounter = catalog.stage_metadata(&options.stage)?.ai;
-        if !encounter.roles.is_empty() {
-            options.ai = encounter.profiles(count);
-            fastrand::shuffle(&mut options.ai);
-            return Ok(());
-        }
-        // Every multi-bot race has both roles, with a random count and order.
-        let wasters = if count == 1 {
-            usize::from(fastrand::bool())
+        let mut roles = if encounter.roles.is_empty() {
+            let wasters = if count == 1 {
+                usize::from(fastrand::bool())
+            } else {
+                fastrand::usize(1..count)
+            };
+            (0..count)
+                .map(|i| {
+                    if i < wasters {
+                        Role::Aggressive
+                    } else {
+                        Role::Racer
+                    }
+                })
+                .collect()
         } else {
-            fastrand::usize(1..count)
+            encounter
+                .roles
+                .iter()
+                .copied()
+                .cycle()
+                .take(count)
+                .collect::<Vec<_>>()
         };
-        options.ai = (0..count)
-            .map(|i| {
-                if i < wasters {
-                    Profile::advanced_aggressor()
-                } else {
-                    Profile::advanced_racer()
-                }
+        fastrand::shuffle(&mut roles);
+        let humans = options.cars.len().saturating_sub(count).max(1);
+        let weights = (0..count)
+            .map(|bot| {
+                let car = options
+                    .cars
+                    .get(humans + bot)
+                    .or_else(|| options.cars.first())
+                    .expect("validated car selection");
+                catalog.car_metadata(car).map(|m| m.ai.role_weights)
             })
+            .collect::<nfm_content::Result<Vec<_>>>()?;
+        options.ai = nfm_content::ai_assignment::assign(&roles, &weights, options.seed)
+            .into_iter()
+            .map(Role::profile)
             .collect();
-        fastrand::shuffle(&mut options.ai);
     }
     Ok(())
 }
@@ -75,6 +95,53 @@ mod tests {
             finalize(&mut options).unwrap();
             assert_eq!(options.ai, agreed);
         }
+    }
+    #[test]
+    fn car_preferences_preserve_feasible_encounters_and_handle_a_racing_only_pool() {
+        let mut options = RaceOptions {
+            stage: "26".into(),
+            bots: 6,
+            cars: [
+                "2000tornados",
+                "formula7",
+                "masheen",
+                "lescrab",
+                "king",
+                "drifter",
+                "canyenaro",
+            ]
+            .map(str::to_owned)
+            .to_vec(),
+            ..Default::default()
+        };
+        finalize(&mut options).unwrap();
+        for bot in [0, 2] {
+            assert!(
+                [Profile::advanced_racer(), Profile::focused_racer()].contains(&options.ai[bot])
+            );
+        }
+        let encounter = nfm_content::Catalog::embedded()
+            .stage_metadata("26")
+            .unwrap()
+            .ai;
+        for role in Role::ALL {
+            assert_eq!(
+                options.ai.iter().filter(|p| **p == role.profile()).count(),
+                encounter.roles.iter().filter(|r| **r == role).count()
+            );
+        }
+        options.cars = vec!["formula7".into(); 7];
+        options.ai.clear();
+        finalize(&mut options).unwrap();
+        assert!(
+            options
+                .ai
+                .iter()
+                .all(|p| [Profile::advanced_racer(), Profile::focused_racer()].contains(p))
+        );
+        options.ai = vec![Profile::advanced_ambusher()];
+        finalize(&mut options).unwrap();
+        assert_eq!(options.ai, [Profile::advanced_ambusher()]);
     }
     #[test]
     fn explicit_profiles_are_kept_and_zero_or_one_bot_is_valid() {

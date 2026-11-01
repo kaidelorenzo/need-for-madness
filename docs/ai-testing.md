@@ -80,7 +80,7 @@ No CI, headless input protocol or testing-only simulation behavior is needed.
 
 ## Movement foundation qualification
 
-Compared against `d4c9114` using the example suite: six different bot models,
+Recorded AI-driver-v15 comparison (`8fa5567`) against `d4c9114`, using the example suite: six different bot models,
 three seeds, 90 seconds, identical lineups/settings. Each row covers 18 bot-runs.
 These are bounded observations, not statistical confidence or new acceptance
 thresholds. Some seeds produce closely related races.
@@ -114,3 +114,8 @@ scenario cover that distinction; it does not qualify steering at all speeds.
 The remaining runtime changes are path lifetime/corner preview, car-specific
 stunt feedback, correct aerial capability use and reusable resource approaches.
 Physics and human controls are unchanged.
+
+The later v16 focused-racer forward-flip/ordered-selection preset and car-role
+preferences have focused capability/transfer tests; the table above does not
+qualify their whole-race pace. Explicit-profile evaluation cases bypass automatic
+role assignment, so add menu lineup tests when studying car-role mixtures.

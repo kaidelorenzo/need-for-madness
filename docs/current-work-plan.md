@@ -335,3 +335,32 @@ failed under the parallel run and passed both in isolation and in the full seria
 run; no network timeout or test budget was changed. Strict sim/content/tools/game
 Clippy, formatting and diff checks pass. Two complete evaluation runs reproduce
 all 18 final checksums and per-car results. No GPU playtest was available here.
+
+## Car role preferences and racing-focused flight
+
+- Added optional per-car TOML sidecars for all 16 built-ins and custom RADs,
+  using one strict bounded schema. Neutral defaults preserve optional content;
+  zero weights exclude automatic roles. Preferences leave physics unchanged.
+- Automatic menu assignment uses weighted candidate matching with augmenting
+  paths, preserving a feasible encounter mix without consuming the only suitable
+  combat car for an earlier racing slot. Infeasible mixes use each remaining
+  car's allowed roles. Explicit profiles and campaign assignments are preserved.
+- Custom sidecars accompany host-bundled cars through validated/hash-checked
+  lobby transfer and cache materialization. Final profiles remain the runtime
+  agreement; no content reads occur inside the simulation.
+- Focused racer now prefers a feasible forward flip through a reusable ordered
+  maneuver policy, keeping one scoring maneuver per flight and the shared glide
+  assistance. The ordinary 350 ms landing guard remains. Added actual forward
+  flip/power reward and full-power glide/landing replay scenarios at 21/120 Hz.
+- AI agreement advances to v16 and wire schema to 131. Physics stays v86.
+
+Validation: all 372 active simulation unit checks and 35 simulation integrations
+pass, including the new actual forward-flip/reward and full-power glide cases.
+The full content suite passes, including custom sidecar transfer, hash/schema
+validation, all original loading budgets, weighted matching and neutral defaults.
+All 271 active game checks pass across the full run plus an isolated retry of one
+regional migration timeout; five GPU checks remain opt-in. The complete serial
+network suite passes on retry after the previously observed setup-liveness
+flakiness. No timeout, budget or networking implementation was changed. Strict
+sim/content/game/tools Clippy, tooling tests, formatting and diff checks pass.
+These capability checks do not establish improved whole-race focused-racer pace.

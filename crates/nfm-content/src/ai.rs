@@ -11,6 +11,13 @@ pub enum Role {
     Ambusher,
 }
 impl Role {
+    pub const ALL: [Self; 5] = [
+        Self::Racer,
+        Self::FocusedRacer,
+        Self::Aggressive,
+        Self::Hunter,
+        Self::Ambusher,
+    ];
     #[must_use]
     pub fn profile(self) -> Profile {
         match self {

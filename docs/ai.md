@@ -29,13 +29,14 @@ the same AI profiles; clients do not configure their own versions of the bots.
 Humans and bots together must fit 256 cars.
 
 When `race.ai` is omitted, menu-launched races use the track sidecar's encounter
-roles, shuffled onto the selected bot cars. Tracks without role annotations
+roles, assigned to selected bot cars using their role preferences. Tracks without role annotations
 randomly mix `Profile::advanced_racer()` and `Profile::advanced_aggressor()`.
 Both roles share
 full-throttle driving, bend anticipation, recovery, repair seeking and stunt
 controllers. Aggressors additionally intercept nearby opponents, returning to
 the route between pursuits or when no suitable target is available. Unannotated
-tracks include both roles when there are at least two bots. Assignments are finalized
+tracks request both roles when there are at least two bots; a pool that excludes
+combat can replace unfillable combat slots with allowed racing roles. Assignments are finalized
 once before launch, included in the host's shared configuration, and preserved
 on restart. This randomness is outside the deterministic simulation.
 
@@ -117,10 +118,26 @@ not choose AI behavior by car model or stage-specific Rust branches.
 
 `preset = "focused_racer"` is a race specialist with the same full-throttle
 steering, repair and airborne navigation skills. It replenishes power earlier
-(`reserve_below_ms = 3000`), allows one maneuver per jump and reserves 500 ms for
-landing. It has no combat or ambush goals. This prioritizes clean flight and
-power maintenance over extra trick chaining; improved lap times remain a
-playtesting question. Stage 26 and several other track sidecars include this role.
+(`reserve_below_ms = 3000`) and uses `selection = "ordered"` with
+`["front_flip", "roll_left", "roll_right", "back_flip"]`. It tries a feasible
+forward flip first when power needs replenishing, falling back when that turn
+cannot fit. Route-correcting rolls retain priority. It allows one scoring
+maneuver per jump, leaving the rest of the flight for stabilization and the
+shared Up/Down/Up+Down navigation assistance. Its landing margin is the ordinary
+350 ms rather than the former conservative 500 ms. Full-power flight can glide
+without starting a scoring flip. It has no combat/ambush goals or physics bonus.
+These actual input/reward/landing sequences replay at 21/120 Hz; improved
+whole-race pace remains a separate evaluation. Stage 26 and several other track
+sidecars include this role.
+
+All stunt profiles can choose `selection = "cycle"` (default) to rotate through
+their maneuver list or `"ordered"` to prefer earlier feasible entries. This is
+a shared controller policy, not a special case for a car or preset name.
+
+Automatic menu role assignment also reads optional [car AI preferences](custom-content.md#car-ai-preferences).
+It preserves the requested role mix when the selected cars support it and uses
+allowed-role fallbacks when they do not. Explicit profiles/campaigns retain
+precedence. Car preferences affect setup only; finalized profiles are shared.
 
 Select these skills without repeating their settings:
 

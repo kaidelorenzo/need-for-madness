@@ -15,6 +15,48 @@ library supplies missing object files; an asset directory can override matching
 files in `models/` and original stages in `stages/`. Configured explicit custom
 paths remain supported too.
 
+## Car AI preferences
+
+A car can have an optional TOML sidecar beside its RAD:
+
+```text
+content/cars/my-car.rad
+content/cars/my-car.toml
+```
+
+```toml
+[ai.role_weights]
+racer = 8
+focused_racer = 12
+aggressive = 0
+hunter = 0
+ambusher = 0
+```
+
+These are relative preferences for automatic menu/freeplay opponent assignment.
+Zero excludes that role from automatic assignment; omitted weights default to
+one. Values are integers from 0 through 65535, and at least one role must be
+allowed. Missing sidecars use neutral weights for every role. Malformed,
+unknown-field or unreadable sidecars are errors, not silently ignored settings.
+
+The track still supplies the desired encounter mix. Setup matches those roles
+to compatible cars, favoring larger weights and retaining a feasible mix. If
+the selected car pool cannot fill that mix, unmatched cars draw from their own
+allowed roles. An all-racing pool therefore cannot be forced into combat roles.
+Weights do not guarantee a percentage of races in a particular role.
+Explicit race profiles and campaign assignments take precedence, including
+assignments excluded from automatic selection. Direct configuration launches
+retain their existing explicit/default profile behavior.
+
+Built-in cars use the same files in `assets/models/`, such as `formula7.rad`
+and `formula7.toml`. Formula 7 and La Vita Crab exclude automatic combat roles;
+Masheen strongly favors ambushing over chasing. These are initial authored
+preferences, not handling multipliers. Model/handling parsing is unchanged.
+
+The host resolves and shares complete profiles before simulation. Sidecars are
+not read during ticks. Custom sidecars are also validated, hashed, transferred
+and cached with their car when the host bundles that custom content.
+
 ## Track music
 
 Every track has a neighboring TOML metadata file. For example:

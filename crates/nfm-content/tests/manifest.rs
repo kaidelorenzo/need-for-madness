@@ -122,19 +122,13 @@ fn custom_bundle_loads_identically_without_the_hosts_files() {
     )
     .unwrap();
     std::fs::write(host.path().join("music/song.mod.toml"), "gain = 0.5").unwrap();
-    let row = include_str!("../../nfm-sim/tests/fixtures/custom_car.csv")
-        .lines()
-        .next()
-        .unwrap()
-        .split(',')
-        .collect::<Vec<_>>();
-    let car = format!(
-        "{}\nstat({})\nphysics({})",
-        include_str!("../../../assets/models/2000tornados.rad"),
-        row[..5].join(","),
-        row[5..21].join(",")
-    );
+    let car = custom_car_source();
     std::fs::write(host.path().join("cars/custom.rad"), car).unwrap();
+    std::fs::write(
+        host.path().join("cars/custom.toml"),
+        "[ai.role_weights]\nracer=25\nhunter=0",
+    )
+    .unwrap();
     std::fs::write(
         host.path().join("tracks/custom.txt"),
         include_str!("../../../assets/stages/3.txt"),
@@ -168,6 +162,14 @@ fn custom_bundle_loads_identically_without_the_hosts_files() {
     let received = remote.load(humans).unwrap();
     assert_eq!(received.fingerprint(), expected);
     assert_eq!(received.track().ambush_spots, [[100, 0, -5000]]);
+    let catalog = nfm_content::Catalog::directory(remote.directory.as_ref().unwrap());
+    let preferences = catalog
+        .car_metadata("cars/custom.rad")
+        .unwrap()
+        .ai
+        .role_weights;
+    assert_eq!(preferences.racer, 25);
+    assert_eq!(preferences.hunter, 0);
     let metadata_path = remote
         .directory
         .as_ref()
@@ -411,4 +413,48 @@ fn assert_materialized_hashes(root: &std::path::Path) {
         let bytes = std::fs::read(root.join(key)).unwrap();
         assert_eq!(blake3::hash(&bytes).to_hex().as_str(), expected_hash);
     }
+}
+
+fn custom_car_source() -> String {
+    let row = include_str!("../../nfm-sim/tests/fixtures/custom_car.csv")
+        .lines()
+        .next()
+        .unwrap()
+        .split(',')
+        .collect::<Vec<_>>();
+    format!(
+        "{}\nstat({})\nphysics({})",
+        include_str!("../../../assets/models/2000tornados.rad"),
+        row[..5].join(","),
+        row[5..21].join(",")
+    )
+}
+
+#[test]
+fn remote_car_sidecars_are_validated_after_their_hash_is_verified() {
+    let host = tempfile::tempdir().unwrap();
+    std::fs::create_dir(host.path().join("cars")).unwrap();
+    std::fs::write(host.path().join("cars/custom.rad"), custom_car_source()).unwrap();
+    std::fs::write(
+        host.path().join("cars/custom.toml"),
+        "[ai.role_weights]\nracer=10",
+    )
+    .unwrap();
+    let options = RaceOptions {
+        stage: "practice".into(),
+        cars: vec!["cars/custom.rad".into()],
+        directory: Some(host.path().to_owned()),
+        ..Default::default()
+    };
+    let humans = PlayerCount::new(1).unwrap();
+    let bytes = Manifest::pack(&options, humans, options.directory.as_deref())
+        .unwrap()
+        .encode()
+        .unwrap();
+    let mut package: toml::Value = toml::from_str(std::str::from_utf8(&bytes).unwrap()).unwrap();
+    let invalid = "[ai.role_weights]\nracer=-1";
+    package["sources"]["cars/custom.toml"]["text"] = invalid.into();
+    package["sources"]["cars/custom.toml"]["hash"] =
+        blake3::hash(invalid.as_bytes()).to_hex().to_string().into();
+    assert!(Manifest::decode(toml::to_string(&package).unwrap().as_bytes(), humans).is_err());
 }

@@ -213,6 +213,14 @@ impl Maneuver {
             }]
     }
 }
+/// How scoring maneuvers are considered; route corrections retain priority.
+#[derive(Clone, Copy, Debug, Default, PartialEq, Eq, Deserialize, Serialize)]
+#[serde(rename_all = "snake_case")]
+pub enum ManeuverSelection {
+    #[default]
+    Cycle,
+    Ordered,
+}
 #[derive(Clone, Debug, PartialEq, Eq, Deserialize, Serialize)]
 #[serde(default, deny_unknown_fields)]
 pub struct Stunts {
@@ -224,6 +232,7 @@ pub struct Stunts {
     pub max_maneuver_ms: u16,
     pub landing_margin_ms: u16,
     pub maneuvers: Vec<Maneuver>,
+    pub selection: ManeuverSelection,
     /// Additional maneuvers require another full flight-time budget after leveling.
     pub max_maneuvers: u8,
 }
@@ -237,6 +246,7 @@ impl Default for Stunts {
             max_maneuver_ms: 2200,
             landing_margin_ms: 500,
             maneuvers: vec![Maneuver::RollLeft, Maneuver::BackFlip],
+            selection: ManeuverSelection::Cycle,
             max_maneuvers: 1,
         }
     }

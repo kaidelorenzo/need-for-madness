@@ -206,11 +206,15 @@ impl StuntMemory {
         navigation: Option<Maneuver>,
         airtime_ms: f64,
     ) -> Option<(Maneuver, u16)> {
+        let start = match config.selection {
+            super::config::ManeuverSelection::Cycle => self.next,
+            super::config::ManeuverSelection::Ordered => 0,
+        };
         navigation
             .into_iter()
             .chain(
                 (0..config.maneuvers.len())
-                    .map(|offset| config.maneuvers[(self.next + offset) % config.maneuvers.len()]),
+                    .map(|offset| config.maneuvers[(start + offset) % config.maneuvers.len()]),
             )
             .find_map(|maneuver| {
                 let errors = upright_errors(ctx.me.attitude);
