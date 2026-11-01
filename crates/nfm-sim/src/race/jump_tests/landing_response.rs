@@ -6,7 +6,6 @@ fn angle_delta(before: f32, after: f32) -> f32 {
 }
 
 #[test]
-#[ignore = "gameplay target requires new qualification after removing unsupported source-rule replacements; see docs/current-work-plan.md"]
 fn a_rebounding_car_can_leave_flat_ground_even_with_a_small_step() {
     for hz in [20, 21, 60, 120, 240] {
         let definition = contacts::definition().with_tick_hz(hz).unwrap();
@@ -35,7 +34,6 @@ fn a_rebounding_car_can_leave_flat_ground_even_with_a_small_step() {
 }
 
 #[test]
-#[ignore = "gameplay target requires new qualification after removing unsupported source-rule replacements; see docs/current-work-plan.md"]
 fn a_flat_landing_rebounds_instead_of_reacquiring_the_contact_margin() {
     for hz in [20, 21, 60, 120, 240] {
         let definition = contacts::definition().with_tick_hz(hz).unwrap();

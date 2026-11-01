@@ -895,8 +895,9 @@ impl Mad {
         let mut geometric_projection = free_start_points;
         for k in 0..4 {
             let ground = 250.0;
-            // Geometric source contact reach, independent of the tick duration.
-            if chassis::horizontal_contact(y[k], ground) {
+            // The adapted projection retains the source reach without erasing
+            // small outward substeps. Source comparison keeps its original test.
+            if step.horizontal_contact(y[k], free_start_y[k], ground) {
                 ground_count += 1;
                 self.wtouch = true;
                 self.gtouch = true;
@@ -947,7 +948,7 @@ impl Mad {
                     if t.xy == 0
                         && t.zy == 0
                         && t.y != 250
-                        && chassis::horizontal_contact(y[k], t.y as f32)
+                        && step.horizontal_contact(y[k], free_start_y[k], t.y as f32)
                     {
                         handled[k] = true;
                         n55 += 1;

@@ -107,33 +107,35 @@ fn native_skin_boundary_matches_java_for_approach_departure_and_raised_planes() 
 }
 
 #[test]
-fn skin_cancels_departure_displacement_without_a_second_restitution_impulse() {
+fn only_unadapted_skin_cancels_departure_displacement_without_a_second_impulse() {
     for surface in [250.0, -250.0] {
         for parts in [1, 2, 4, 6, 12] {
-            let step = timing(parts);
-            let h = step.authored_dt;
-            let mut rig = Rig::new(surface, 0.0, -20.0);
-            let trace = rig.step(step);
-            let free = phase(&trace, "free");
-            let collision = phase(&trace, "collision");
-            let projected = phase(&trace, "projected");
-            let travel = -20.0 * h + 3.5 * h * h;
-            let captured = travel > -5.0;
-            for wheel in 0..4 {
-                assert!((free.points[1][wheel] - (surface + travel)).abs() < 0.002);
-                assert!((free.velocity[wheel] - (-20.0 + 7.0 * h)).abs() < 0.002);
-                assert_eq!(projected.velocity[wheel], collision.velocity[wheel]);
-                assert!(projected.velocity[wheel] < 0.0);
-                let expected = if captured { surface } else { surface + travel };
-                assert!((projected.points[1][wheel] - expected).abs() < 0.002);
+            for experimental in [false, true] {
+                let step = timing(parts).with_experimental_scaling(experimental);
+                let h = step.authored_dt;
+                let mut rig = Rig::new(surface, 0.0, -20.0);
+                let trace = rig.step(step);
+                let free = phase(&trace, "free");
+                let collision = phase(&trace, "collision");
+                let projected = phase(&trace, "projected");
+                let travel = -20.0 * h + if experimental { 3.5 } else { 7.0 } * h * h;
+                let captured = !experimental && travel > -5.0;
+                for wheel in 0..4 {
+                    assert!((free.points[1][wheel] - (surface + travel)).abs() < 0.002);
+                    assert!((free.velocity[wheel] - (-20.0 + 7.0 * h)).abs() < 0.002);
+                    assert_eq!(projected.velocity[wheel], collision.velocity[wheel]);
+                    assert!(projected.velocity[wheel] < 0.0);
+                    let expected = if captured { surface } else { surface + travel };
+                    assert!((projected.points[1][wheel] - expected).abs() < 0.002);
+                }
+                assert_eq!(rig.physics.wtouch, captured);
             }
-            assert_eq!(rig.physics.wtouch, captured);
         }
     }
 }
 
 #[test]
-fn equal_elapsed_time_loses_rebound_travel_at_projection_not_gravity_or_rotation() {
+fn equal_elapsed_time_preserves_rebound_travel_under_subdivision() {
     for surface in [250.0, -250.0] {
         for parts in [1, 2, 4, 6, 12] {
             let step = timing(parts);
@@ -162,11 +164,91 @@ fn equal_elapsed_time_loses_rebound_travel_at_projection_not_gravity_or_rotation
                 "{parts} subdivisions: rise={rise}, cancelled={cancelled_rise}"
             );
             assert!((rig.physics.scy[0] + 13.0).abs() < 0.002);
-            if parts <= 2 {
-                assert!((rise - 16.5).abs() < 0.01);
-            } else {
-                assert!(rise.abs() < 0.01);
+            assert!((rise - 16.5).abs() < 0.01);
+            assert!(cancelled_rise.abs() < 0.01);
+            assert!(!rig.physics.wtouch);
+        }
+    }
+}
+
+#[test]
+fn adapted_skin_retains_approach_rest_and_penetration_independent_of_source_fixes() {
+    for fixes in [false, true] {
+        for experimental in [false, true] {
+            let mut state = Integration::default();
+            let step = MotionStep::new(
+                Step::SOURCE
+                    .with_experimental_scaling(experimental)
+                    .with_java_bug_fixes(fixes),
+                &mut state,
+            );
+            for surface in [250.0, -250.0] {
+                for (before, after, captured) in [
+                    (-6.0, -4.0, true),  // Approaching inside the unchanged band.
+                    (-4.0, -4.0, true),  // Stationary support.
+                    (2.0, 1.0, true),    // Separating, still penetrating.
+                    (2.0, 0.0, true),    // Exactly on the plane.
+                    (-6.0, -5.0, false), // Original strict outer boundary.
+                    (0.0, -4.0, !experimental),
+                    (1.0, -4.0, !experimental), // Crossed out of penetration.
+                ] {
+                    assert_eq!(
+                        step.horizontal_contact(surface + after, surface + before, surface),
+                        captured
+                    );
+                }
             }
+        }
+    }
+}
+
+#[test]
+fn outward_penetration_is_repaired_without_reflecting_or_strengthening_velocity() {
+    for surface in [250.0, -250.0] {
+        let mut rig = Rig::new(surface, -3.0, -2.0);
+        let trace = rig.step(timing(12));
+        let free = phase(&trace, "collision");
+        let projected = phase(&trace, "projected");
+        assert!(free.points[1].iter().all(|height| *height > surface));
+        assert!(free.velocity.iter().all(|velocity| *velocity < 0.0));
+        assert_eq!(projected.points[1], [surface; 4]);
+        assert_eq!(projected.velocity, free.velocity);
+        assert!(rig.physics.wtouch);
+    }
+}
+
+#[test]
+fn released_rebound_reenters_horizontal_support_with_the_original_response() {
+    for surface in [250.0, -250.0] {
+        for parts in [1, 2, 4, 6, 12] {
+            let step = timing(parts);
+            let mut rig = Rig::new(surface, 0.0, 100.0 - 7.0 * step.authored_dt);
+            rig.step(step);
+            assert!(rig.physics.wtouch);
+            rig.step(step);
+            assert!(!rig.physics.wtouch);
+            let mut landed = false;
+            for _ in 0..parts * 8 {
+                let trace = rig.step(step);
+                if !rig.physics.wtouch {
+                    continue;
+                }
+                let before = phase(&trace, "collision");
+                let after = phase(&trace, "projected");
+                assert!(before.velocity.iter().all(|v| *v >= 0.0));
+                assert_eq!(after.points[1], [surface; 4]);
+                for wheel in 0..4 {
+                    let expected =
+                        impacts::horizontal_rebound(before.velocity[wheel], TORNADO.bounce);
+                    assert_eq!(after.velocity[wheel], expected);
+                }
+                landed = true;
+                break;
+            }
+            assert!(
+                landed,
+                "surface={surface}, substeps={parts}: no return contact"
+            );
         }
     }
 }

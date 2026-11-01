@@ -9,8 +9,9 @@ physics settings. See the README for launch, content and campaign configuration.
 ## Physics policy
 
 The base port contains deterministic arithmetic, fractional state and obvious
-elapsed-time conversions. Experimental scaling is for additional mathematical
-clock conversions, not replacement gameplay rules. Intentional source-rule fixes
+elapsed-time conversions. Experimental scaling covers additional numerical clock conversions and
+discrete-operator adaptations justified by subdivision, not unrelated replacement
+gameplay rules. Intentional source-rule fixes
 need an independently reproduced Java defect and the smallest justified repair.
 Remove unsupported replacements rather than label ordinary Java mechanics bugs.
 For remaining rate differences, investigate the cause before proposing another
@@ -67,15 +68,16 @@ snapping. Their helper/state code is gone. Qualified floor clearance, per-wheel
 grip support, stale flat-contact rejection and native-evidenced control/wall
 repairs remain. Independent Java fixtures were verified without regeneration.
 
-The original five-centimetre contact skin now applies even to separating probes.
+The initial cleanup restored the original five-centimetre skin for separating
+probes. The v86 adaptation below now changes this under the experimental flag.
 Its implied one-step recapture speed is about 1.04 m/s at source duration,
 6 m/s at 120 Hz and 12 m/s at 240 Hz. This is a concrete clock-extension
 investigation, not evidence of a Java bug. Immediate Java drivetrain handoff
 also retains short-step demand loss; the removed saved budget is not a repair
 supported by native evidence. Neither was replaced with a compensating rule.
 
-Eight former simulation acceptance goals and two content sweep goals now remain
-optional diagnostics: banked/angled/small-step rebound escape, outward momentum,
+At the initial cleanup, eight simulation acceptance goals and two content sweep
+goals remained optional diagnostics: banked/angled/small-step rebound escape, outward momentum,
 reconstruction escape, drive reacquisition, and the traffic-policy passing
 scenario. They relied on removed policies or prescribed an unqualified gameplay
 result. Their code and explicit ignore reasons are retained. Source eligibility,
@@ -139,9 +141,10 @@ reported frame drop.
 
 - Java oracle: all pinned fixture families verified unchanged.
 - Simulation: all active tests, including source fixtures and rollback, pass
-  after deliberate timing-state checksum updates. 350 unit checks pass;
-  79 optional reports/goals remain ignored.
-- Game: 270 tests passed, 5 optional hardware/rendering checks ignored.
+  after deliberate timing-state checksum updates. 357 unit checks pass;
+  75 optional reports/goals remain ignored.
+- Game/UI baseline (v85): 270 tests passed, 5 optional hardware/rendering checks
+  ignored. The v86 race-schedule checks are listed below.
 - Content: library, loading (20 checks), landing matrix/sweep, manifest and
   continuity suites pass. The stage-26 finishing target remains active.
 - Strict workspace Clippy, formatting and whitespace/diff checks pass.
@@ -158,7 +161,7 @@ reported frame drop.
   remain hardware playtesting items.
 
 
-## Follow-up: isolated contact-skin investigation
+## Follow-up: isolated contact-skin investigation (v85)
 
 The [contact-skin clock study](contact-skin-clock.md) adds 90 independently
 executed Java cases and three focused Rust checks. Equal elapsed-time
@@ -168,7 +171,7 @@ A six-part update cancels all 16.5 cm of upward travel that a one-part update
 retains. Ordinary and raised ground agree. This establishes a concrete
 short-step mechanism without claiming every bounce discrepancy has one cause.
 
-Runtime physics is unchanged. Scaling the skin and excluding departing probes
+At this investigation stage, runtime physics was unchanged. Scaling the skin and excluding departing probes
 both help the isolated case but have different semantics. The study documents
 their native behavior differences and recommends testing separating-contact
 handling as an explicit contact-policy experiment, rather than misclassifying it
@@ -177,3 +180,38 @@ as an established Java defect or an obvious time conversion.
 Validation: all active simulation checks pass (350 unit checks plus integration
 and replay suites); the Java oracle verifies the new 90-case family and all
 previous fixtures unchanged. Focused strict Clippy and formatting also pass.
+
+## Follow-up: experimental contact adaptation (v86)
+
+Timestep extension includes adapting discrete operations that swallow small
+motion, not just multiplying rates by elapsed time. The experimental flag owns
+those demonstrated adaptations; no third flag was added. Java bug fixes still require independent native source-defect evidence.
+
+A small `MotionStep` admission method retains the five-centimetre spatial margin
+and leaves resting, approaching and penetrating probes eligible. Exterior probes
+moving away from the plane retain their free travel. Both the ground and raised
+horizontal tracker paths use it. Restitution, temporary probe geometry, source
+comparison, slope feedback and the original ordered tracker pass remain intact.
+There is no new state, timing cutoff or tuned coefficient.
+
+The actual-impact component case now rises 16.5 cm over the same elapsed time
+with 1/2/4/6/12 subdivisions, with zero erased travel and the same velocity.
+Penetration resolves even while separating; return landings keep the source
+restitution response. Four simulation rebound scenarios and two content sweep
+scenarios are active again. Current simulation results: 357 unit checks pass,
+75 optional reports/goals ignored, plus all source and replay integrations pass.
+Content landing matrix/sweep, continuity and full loading suites pass, including
+the stage-26 finisher. The remaining optional angled-clearance threshold, drive
+handoff and traffic goals remain separate investigations rather than tuning
+requirements for this change. Native weak-departure behavior may differ with
+experimental scaling enabled; the exact source path remains available.
+
+Content agreement advances to v86; no wire/snapshot fields change (protocol 129).
+
+Validation also covers the actual game schedules (six offline/P2P/countdown
+checks), scheduled rough-road continuity, strict workspace Clippy and formatting.
+A controlled larger-bounce before/after report has 17/18 identical rows; the
+240 Hz side bounce changes by about 2.6 cm. All saved 21/120 Hz rows stay
+unchanged, including their remaining height differences from Java. The change
+fixes the isolated short-step loss, not every staggered bounce. See the study
+for the bounded observations and next investigation.

@@ -2,7 +2,7 @@
 use super::*;
 use crate::definition::RaceDefinition;
 
-fn flat_impact(hz: u32, fixes: bool, elevated: bool) -> Simulation {
+fn flat_impact(hz: u32, experimental: bool, fixes: bool, elevated: bool) -> Simulation {
     let track = Track {
         trackers: if elevated {
             vec![Tracker {
@@ -27,7 +27,7 @@ fn flat_impact(hz: u32, fixes: bool, elevated: bool) -> Simulation {
         .unwrap()
         .with_tick_hz(hz)
         .unwrap()
-        .with_experimental_scaling(true)
+        .with_experimental_scaling(experimental)
         .with_java_bug_fixes(fixes);
     let mut sim = Simulation::from_definition(&definition);
     let entity = sim.entities[0];
@@ -50,7 +50,7 @@ fn flat_impact(hz: u32, fixes: bool, elevated: bool) -> Simulation {
 fn source_margin_reproduces_a_high_rate_rebound_being_clamped_back_down() {
     for hz in [120, 240] {
         for elevated in [false, true] {
-            let mut sim = flat_impact(hz, false, elevated);
+            let mut sim = flat_impact(hz, false, false, elevated);
             sim.step([Input::NEUTRAL]);
             let impact = sim.snapshot();
             assert!(impact.cars[0].physics.scy.iter().all(|v| *v < 0.0));
@@ -66,10 +66,10 @@ fn source_margin_reproduces_a_high_rate_rebound_being_clamped_back_down() {
 }
 
 #[test]
-fn source_contact_skin_is_preserved_for_rebounds_at_every_rate() {
+fn adapted_contact_skin_releases_departing_rebounds_at_every_rate() {
     for hz in [20, 21, 59, 60, 120, 144, 240] {
         for elevated in [false, true] {
-            let mut sim = flat_impact(hz, true, elevated);
+            let mut sim = flat_impact(hz, true, true, elevated);
             sim.step([Input::NEUTRAL]);
             let impact = sim.snapshot();
             let car = &impact.cars[0];
@@ -80,9 +80,9 @@ fn source_contact_skin_is_preserved_for_rebounds_at_every_rate() {
             let car = &released.cars[0];
             let h = crate::legacy_physics::Step::at(hz).authored_dt;
             let travel = impact.cars[0].physics.scy[0] * h + 3.5 * h * h;
-            let recaptured = travel > -5.0;
-            assert_eq!(car.physics.wtouch, recaptured);
-            let expected = impact.cars[0].body.y + if recaptured { 0.0 } else { travel };
+            assert!(travel < 0.0);
+            assert!(!car.physics.wtouch);
+            let expected = impact.cars[0].body.y + travel;
             assert!(
                 (car.body.y - expected).abs() < 0.001,
                 "{hz} Hz elevated={elevated}"
@@ -95,7 +95,7 @@ fn source_contact_skin_is_preserved_for_rebounds_at_every_rate() {
 fn source_contact_skin_retains_resting_support_while_driving() {
     for hz in [20, 21, 59, 60, 120, 144, 240] {
         for elevated in [false, true] {
-            let mut sim = flat_impact(hz, true, elevated);
+            let mut sim = flat_impact(hz, true, true, elevated);
             {
                 let mut physics = sim
                     .world

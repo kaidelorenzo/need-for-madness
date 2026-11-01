@@ -1,22 +1,24 @@
 # Physics option ownership
 
-Model v85 retains the v84 removal of unsupported behavior replacements. Both
-`experimental_scaling` and `java_bug_fixes` still default to true. The physics
-fingerprint advances to v85; per-car lap timing advances the spectator wire
-format to protocol 129. See the
-[current work plan](current-work-plan.md) for implementation and open observations.
+Model v86 adds an experimental adaptation of horizontal contact capture. Both
+`experimental_scaling` and `java_bug_fixes` default to true. The physics
+agreement fingerprint advances to v86; the wire format stays at protocol 129.
+See the [contact-skin study](contact-skin-clock.md) and
+[current work plan](current-work-plan.md) for evidence and open observations.
 
 ## Rules
 
 - The base port follows Java's source structure, with deterministic math,
   fractional live coordinates and obvious elapsed-time conversions. A porting
   mistake is corrected directly: the source behavior is the baseline.
-- `experimental_scaling` contains additional numerical/time interpretations.
-  It must not change contact eligibility, control guards, collision constraints,
-  stabilization policy or state-transition rules to improve cross-rate results.
-- `java_bug_fixes` is the sole owner of intentional source-rule changes. It
-  requires independently reproduced source defects and focused repairs.
-  Unproven replacement policies have been removed.
+- `experimental_scaling` contains additional timestep adaptations: numerical
+  clock conversions and discrete-operator changes justified by subdivision.
+  The contact capture adaptation has a component reproduction, explicit native
+  behavior differences and unchanged source comparison path. This does not
+  authorize unrelated handling replacements merely to improve a trajectory.
+- `java_bug_fixes` repairs independently reproduced source defects. An operation
+  can need adaptation at small timesteps without being a demonstrated Java bug.
+  The removed unsupported fitting, grip-budget and weak-turn policies stay removed.
 - `scheduled_roughness` selects the existing authored disturbance clock. It
   does not replace source roughness targets or collision rules.
 
@@ -37,7 +39,7 @@ trajectory is not sufficient justification for a new decision rule.
 | Wall geometry, whole-patch projection, pressure/impact separation and mean rebound | Java bug fixes | `WallMotionRunner` reproduces Java's separating-velocity, radius exception and inward-mean defects. The replacement policy still needs gameplay qualification; source failure evidence does not prove every detail of the replacement |
 | Down-release guard and integrated air-control bounds | Java bug fixes | `BehaviorPolicyRunner` reproduces the wrong-component guard, release overshoot and growth overshoot in original Java. Bounds use existing source limits |
 | Equal-mass/equal-momentum collision tie-break | Java bug fixes | `BehaviorPolicyRunner` reproduces neither car acquiring dominance. Stable player ID is our explicit repair policy; determinism alone did not require changing Java's already deterministic no-response result |
-| Five-unit horizontal contact skin | Base | Original Java recapture/settling is retained, including separating probes. The former approach-only guard was not established as a Java defect |
+| Five-unit horizontal contact skin | Base / experimental adaptation | Source retains original capture. Experimental contact preserves the spatial band but excludes exterior departing probes, so smaller outward steps accumulate. Penetration, resting/approaching capture and impulse magnitude remain unchanged. This is justified by subdivision, not classified as a Java defect |
 | Historical whole-car support latch | Base | Original lifetime retained. The qualified per-wheel grip guard prevents unsupported-channel correction without prematurely clearing this latch |
 | Full shared-plane orientation fit | Removed | Native evidence establishes rebuild overlap, not a need for an orientation replacement. Keep the focused floor-clearance repair |
 | Reject stale flat-contact counts | Java bug fixes | `candidate_stale.csv` shows a later ramp projection produces non-flat points and a 9-degree turn, then the earlier flat count erases that turn. Gating the snap on the final shared plane is a focused repair |
@@ -53,8 +55,9 @@ sufficient evidence of a Java bug. No new substitute rule or compensating
 coefficient is introduced by these removals.
 
 The [contact-skin clock investigation](contact-skin-clock.md) isolates a concrete
-subdivision failure in the retained geometric projection. Its tests do not
-enable a replacement policy or change the classification above.
+subdivision failure in the geometric projection. Model v86 addresses that
+specific operator under `experimental_scaling`; it adds no third flag, persistent
+contact geometry, residual accumulator or tuned bounce coefficient.
 
 ## Verification
 

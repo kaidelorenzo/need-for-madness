@@ -1,11 +1,11 @@
 # Physics development and playtesting
 
 For current flag ownership, use the [physics option audit](physics-options.md).
-As of v83, experimental scaling contains numerical/time conversion only; all
-intentional contact/control/collision behavior changes are under
-`java_bug_fixes`, including explicitly unqualified candidates. Historical
+As of v86, experimental scaling includes justified discrete-operator timestep
+adaptations as well as numerical/time conversions. Source bug fixes still need
+independent Java evidence. The [contact-skin study](contact-skin-clock.md) is an
+example of adapting an operator without claiming a native Java defect. Historical
 investigations below retain their original flag descriptions.
-
 
 Use this page for the current workflow. The [physics model and audit](physics-model.md)
 defines the shared state/units contract and identifies unqualified boundaries. Investigation notes record historical

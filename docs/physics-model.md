@@ -1,17 +1,17 @@
 # Physics foundation: state, clocks and source operators
 
-Current model: **v85 / protocol 129**. This page defines the implementation
+Current model: **v86 / protocol 129**. This page defines the implementation
 contract. [Physics testing](physics-testing.md) explains how to check it.
 
 ## Option ownership
 
-The [current option audit](physics-options.md) separates numerical extension from
-source-rule changes. The base port retains Java's decisions with deterministic
-math, fractional live state and obvious elapsed-time conversions.
-`experimental_scaling` owns additional clock/numerical interpretations only;
-`java_bug_fixes` owns every intentional behavior-policy change, with independently reproduced Java defects; unsupported replacements are removed. Both default on. No
-third behavior category is introduced. `scheduled_roughness` remains a separate
-disturbance-clock option, not an alternative collision solver.
+The [current option audit](physics-options.md) separates timestep adaptation
+from independently reproduced source-defect repairs. The base port retains
+Java's decisions with deterministic math, fractional live state and obvious
+elapsed-time conversions. `experimental_scaling` owns additional numerical
+interpretations and discrete-operator adaptations with demonstrated subdivision
+failures. `java_bug_fixes` owns qualified source repairs. Both default on; no
+third flag is added. `scheduled_roughness` remains a separate disturbance clock.
 
 ## State and units
 
@@ -378,3 +378,21 @@ lap. These reset with the seeded grid and exclude held countdown steps. Finish
 and elimination frame IDs retain their original global-timeline meaning; they
 are not used as elapsed durations after a restart. Timing is restored, hashed
 and shared with spectator snapshots. It changes no physics force or decision.
+
+## Horizontal capture under subdivision (v86)
+
+The source's five-centimetre band combines proximity, contact state and snapping
+to the plane. That snap can erase every small upward displacement while upward
+velocity remains intact. The experimental path excludes an exterior probe whose
+predicted height is moving away from the plane. It compares temporary probe
+travel before contact, rather than post-grip velocity, because this operator
+acts on already predicted geometry. Actual penetration and exact plane contact
+still resolve. Resting/approaching probes keep the same geometric reach; impulse
+strength and the ordered tracker pass are unchanged. Raised horizontal planes
+use the same decision inside their existing finite bounds.
+
+The [contact-skin study](contact-skin-clock.md) records the source boundary,
+native behavior differences, equal-time rebound test and retained contracts.
+The comparison path remains unchanged. This adaptation uses no tick-rate cutoff,
+residual state or persistent probes. Content agreement advances to v86 without
+changing snapshot encoding or wire protocol 129.

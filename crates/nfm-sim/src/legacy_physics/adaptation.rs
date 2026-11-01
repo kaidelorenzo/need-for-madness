@@ -3,7 +3,7 @@
 //! The source solver expresses rates per update. This module turns those into
 //! elapsed-time rates; the vehicle itself owns the resulting continuous pose.
 //! Contact probes are temporary geometry; persistent state holds elapsed clocks
-//! and controller capacity, never an extra collision shape.
+//! and sample validity, never an extra collision shape.
 #![allow(
     clippy::cast_possible_truncation,
     clippy::cast_precision_loss,
@@ -11,8 +11,9 @@
 )]
 
 /// Immutable runtime choices, separate from per-vehicle integration state.
-/// Scaling flags convert clocks/numerical rates; only `java_bug_fixes` may
-/// change source contact, control, reconstruction or constraint policies.
+/// Experimental adaptations include discrete operators whose finite-step
+/// behavior breaks under subdivision. Native source-defect repairs remain
+/// separate under `java_bug_fixes`.
 #[derive(Clone, Copy, bevy_ecs::prelude::Resource)]
 pub(crate) struct PhysicsOptions {
     pub experimental_scaling: bool,
@@ -124,6 +125,16 @@ impl<'a> MotionStep<'a> {
         let whole = elapsed.floor();
         self.state.roughness_phase = elapsed - whole;
         whole as u32
+    }
+
+    /// Preserve the source contact band, but do not let its projection erase
+    /// an exterior probe's outward free travel when adapting the timestep.
+    /// Actual penetration still resolves even while separating. Compare point
+    /// travel, rather than post-grip velocity, because this operator acts on
+    /// the already predicted geometry. See docs/contact-skin-clock.md.
+    pub fn horizontal_contact(&self, height: f32, previous: f32, surface: f32) -> bool {
+        super::chassis::horizontal_contact(height, surface)
+            && (!self.experimental() || height >= surface || height >= previous)
     }
 
     /// Predict vertical travel from the velocity after the gravity kick.

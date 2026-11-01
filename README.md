@@ -934,11 +934,13 @@ motion alarms for position jumps and sudden flips. The [current baseline audit](
 records the time-scaling classification and known high-rate scenarios.
 Java's source-shaped reference path remains available for comparison. Both
 `[race] experimental_scaling` and `[race] java_bug_fixes` default to true.
-Experimental scaling contains numerical clock conversions only. All intentional
-contact, control, collision, stabilization and reconstruction rule changes live
-under `java_bug_fixes`; scaling alone must not enable them. Unsupported candidate replacements are removed; that flag contains repairs to
-independently reproduced source defects. See the [physics option audit](docs/physics-options.md) for
-ownership and evidence. Set both flags to false for ordinary configured-rate
+Experimental scaling contains additional timestep adaptations, including discrete
+operators with a demonstrated subdivision problem. Its horizontal-contact
+adaptation prevents small outward steps from being repeatedly snapped back onto
+the road. `java_bug_fixes` contains repairs to independently reproduced source
+defects; it remains separate from these adaptations. Unsupported fitting,
+grip-budget and weak-turn replacements stay removed. See the
+[physics option audit](docs/physics-options.md) for ownership and evidence. Set both flags to false for ordinary configured-rate
 comparisons. Physics choices are shared with multiplayer peers.
 The [floor-rebuild repair](docs/floor-rebuild-repair.md) corrects physical position
 without adding a bounce impulse; ramp takeoff differences remain under investigation.

@@ -254,7 +254,7 @@ fn assert_floor_probe_impulses(case: &matrix_metrics::Case, hz: u32, experimenta
         for wheel in 0..4 {
             let height = incoming.points[1][wheel];
             let departing = free.points[1][wheel] < start.points[1][wheel];
-            let eligible = height > 245.0;
+            let eligible = height > 245.0 && (!experimental || height >= 250.0 || !departing);
             let velocity = incoming.velocity[wheel];
             let expected = if eligible && velocity > 0.0 {
                 impacted = true;
@@ -292,7 +292,6 @@ fn assert_floor_probe_impulses(case: &matrix_metrics::Case, hz: u32, experimenta
 }
 
 #[test]
-#[ignore = "gameplay target requires new qualification after removing unsupported source-rule replacements; see docs/current-work-plan.md"]
 fn a_banked_drop_has_outward_momentum_and_rising_centroid_during_its_staggered_rebound() {
     let cases = matrix_metrics::Case::all();
     let case = selected_case(&cases, 1, 0);
