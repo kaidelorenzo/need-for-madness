@@ -121,7 +121,7 @@ fn sample(
             let physics = &race.current.cars[player].physics;
             !physics.mtouch
                 && !physics.wtouch
-                && (physics.loop_state == 2
+                && (matches!(physics.loop_state, -1 | 1 | 2)
                     || (physics.loop_state == 0
                         && !physics.pushed
                         && controller.pressed_action(crate::input::PromptAction::Trick)))
@@ -420,6 +420,8 @@ mod tests {
             ),
             (false, 2, false, false, South, Some(DPadDown), Input::DOWN),
             (false, 2, false, false, East, Some(DPadUp), Input::UP),
+            (false, -1, false, false, South, Some(DPadDown), Input::DOWN),
+            (false, -1, false, false, East, Some(DPadUp), Input::UP),
             (false, 2, false, false, South, None, 0),
             (true, 2, false, false, South, Some(DPadDown), Input::UP),
         ] {

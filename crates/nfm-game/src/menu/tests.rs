@@ -97,6 +97,42 @@ fn action(app: &mut App, action: Action) {
     app.world_mut().write_message(action);
     app.update();
 }
+
+#[test]
+fn returning_to_a_screen_restores_its_initial_focus_not_the_last_selection() {
+    use bevy::input_focus::InputFocus;
+    use navigation::Intent;
+    let mut app = home_app();
+    let initial = app.world().resource::<InputFocus>().get().unwrap();
+    let initial = app
+        .world()
+        .get::<navigation::Control>(initial)
+        .unwrap()
+        .intent;
+    focus(&mut app, Intent::Menu(Action::Controls));
+    action(&mut app, Action::Controls);
+    assert_eq!(*app.world().resource::<Page>(), Page::Controls);
+    action(&mut app, Action::Back);
+    assert_eq!(*app.world().resource::<Page>(), Page::Home);
+    let entity = app.world().resource::<InputFocus>().get().unwrap();
+    assert_eq!(
+        app.world()
+            .get::<navigation::Control>(entity)
+            .unwrap()
+            .intent,
+        initial
+    );
+    focus(&mut app, Intent::Menu(Action::Controls));
+    app.update();
+    let entity = app.world().resource::<InputFocus>().get().unwrap();
+    assert_eq!(
+        app.world()
+            .get::<navigation::Control>(entity)
+            .unwrap()
+            .intent,
+        Intent::Menu(Action::Controls)
+    );
+}
 fn start_race(app: &mut App) {
     if matches!(*app.world().resource::<Page>(), Page::Tracks | Page::Lobby) {
         action(app, Action::Confirm);

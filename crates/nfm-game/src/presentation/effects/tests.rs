@@ -38,6 +38,82 @@ fn count(app: &mut App, kind: Kind) -> usize {
         .filter(|particle| particle.kind == kind)
         .count()
 }
+
+#[test]
+fn wall_scraping_emits_without_damage_and_particle_geometry_stays_small() {
+    let mut app = scene();
+    let track = nfm_sim::race::Track {
+        grid: vec![nfm_sim::stage::GridPosition {
+            x: -125,
+            z: 0,
+            yaw: -5,
+        }],
+        trackers: vec![nfm_sim::legacy_physics::Tracker {
+            x: 600,
+            y: -5000,
+            z: 0,
+            radx: 600,
+            rady: 7100,
+            radz: 10_000,
+            xy: 90,
+            zy: 0,
+            skid: 0,
+            damage: 1,
+            notwall: false,
+        }],
+        ..default()
+    };
+    let definition = Arc::new(
+        RaceDefinition::new(track, vec![nfm_sim::car::CarDefinition::tornado()], 0)
+            .unwrap()
+            .with_tick_hz(120)
+            .unwrap(),
+    );
+    let mut simulation = Simulation::from_definition(&definition);
+    let mut before = simulation.snapshot();
+    let mut current = before.clone();
+    for _ in 0..240 {
+        before = simulation.snapshot();
+        simulation.step([nfm_sim::input::Input::from_bits(nfm_sim::input::Input::UP).unwrap()]);
+        current = simulation.snapshot();
+        if current.cars[0].touching_wall() {
+            break;
+        }
+    }
+    assert!(current.cars[0].touching_wall());
+    assert_eq!(
+        current.cars[0].physics.hitmag,
+        before.cars[0].physics.hitmag
+    );
+    app.insert_resource(Race {
+        mode: Mode::Offline(Box::new(simulation)),
+        previous: before,
+        current,
+        definition,
+        error: None,
+        start: StartSequence::Running,
+    });
+    app.update();
+    assert!(count(&mut app, Kind::Spark) > 0);
+    let mesh = app
+        .world_mut()
+        .query::<(&RaceParticle, &Mesh3d)>()
+        .iter(app.world())
+        .find(|(p, _)| p.kind == Kind::Spark)
+        .unwrap()
+        .1
+        .0
+        .clone();
+    assert!(
+        app.world()
+            .resource::<Assets<Mesh>>()
+            .get(&mesh)
+            .unwrap()
+            .count_vertices()
+            <= 100,
+        "tiny particles must not use a dense UV sphere"
+    );
+}
 #[test]
 fn impact_landing_skid_repair_and_destruction_have_baseline_effects() {
     let mut app = scene();

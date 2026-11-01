@@ -10,7 +10,6 @@ struct Landed {
     departure: Option<[f32; 2]>,
     apex: [f32; 2],
     height: f64,
-    fits: usize,
     snap: [f32; 2],
     seen: [bool; 4],
     departed: bool,
@@ -44,8 +43,8 @@ impl Landed {
     }
     fn print(&self, case: &str, mode: &str) {
         println!(
-            "FLATTEN case={case} mode={mode} first={:?} all_up={:?} departure={:?} apex={:?} height_cm={:.2} support_fits={} snap={:?}",
-            self.first, self.all_up, self.departure, self.apex, self.height, self.fits, self.snap
+            "FLATTEN case={case} mode={mode} first={:?} all_up={:?} departure={:?} apex={:?} height_cm={:.2} snap={:?}",
+            self.first, self.all_up, self.departure, self.apex, self.height, self.snap
         );
     }
 }
@@ -100,20 +99,16 @@ fn report_touchdown_flattening() {
             let mut report = String::from(contact_trace::HEADER);
             report.push('\n');
             for tick in 0..hz * 3 {
-                let mut phases = Vec::new();
-                let alignment = contact_trace::capture_alignment(|| {
-                    phases = contact_trace::capture(|| sim.step([Input::NEUTRAL]));
-                });
+                let phases = contact_trace::capture(|| sim.step([Input::NEUTRAL]));
                 let after = sample(&sim.snapshot().cars[0], definition.cars()[0].spec().flipy);
-                if landed.first.is_some() || after.contact {
-                    landed.fits += alignment.iter().filter(|a| a.support_fit).count();
-                    if let (Some(before), Some(after)) = (
+                if (landed.first.is_some() || after.contact)
+                    && let (Some(before), Some(after)) = (
                         phases.iter().find(|p| p.stage == "compressed"),
                         phases.iter().find(|p| p.stage == "reconstructed"),
-                    ) {
-                        for axis in 0..2 {
-                            landed.snap[axis] += delta(before.pose[axis], after.pose[axis]);
-                        }
+                    )
+                {
+                    for axis in 0..2 {
+                        landed.snap[axis] += delta(before.pose[axis], after.pose[axis]);
                     }
                 }
                 for phase in phases {

@@ -152,3 +152,14 @@ This is the NFM2 Extended main-menu theme; it is separate from multiplayer's
 `interface.mod` and the original NFM2 car/stage modules.
 All six bundled menu modules can be assigned independently to any menu screen
 through `client.music` (see the project README).
+
+## Display titles
+
+The original MOD headers themselves contain labels such as `Stage1`,
+`Madness stage2`, `Stage3 Snake Dance` and `Stage4 Shahdan`; these are not labels
+taken from the currently selected racing stage. Stage 18 has an empty header.
+Optional `title` in the same per-file gain sidecar overrides embedded metadata
+for bundled and custom music alike. The bundled overrides drop stage prefixes
+where an actual title is present; K7 Game and Ektoplasmomatic use the source
+archive names above. Unknown titles retain their original labels rather than
+inventing a song name. Audio bytes and calibrated gains are unchanged.

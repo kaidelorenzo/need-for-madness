@@ -131,7 +131,7 @@ fn report_ramp_contact_phases() {
     let mut angles = report_file(
         &root,
         "angles",
-        "ramp,mode,hz,tick,seconds,axis,pair_i,pair_j,free,contact,applied,support_fit",
+        "ramp,mode,hz,tick,seconds,axis,pair_i,pair_j,free,contact,applied",
     );
     let mut drive = report_file(
         &root,
@@ -201,8 +201,8 @@ fn report_ramp_contact_phases() {
                 for c in alignment {
                     writeln!(
                         angles,
-                        "{id},{mode},{rate:.9},{tick},{seconds:.9},{},{},{},{:.9},{:.9},{:.9},{}",
-                        c.axis, c.pair[0], c.pair[1], c.free, c.contact, c.applied, c.support_fit
+                        "{id},{mode},{rate:.9},{tick},{seconds:.9},{},{},{},{:.9},{:.9},{:.9}",
+                        c.axis, c.pair[0], c.pair[1], c.free, c.contact, c.applied
                     )
                     .unwrap();
                 }

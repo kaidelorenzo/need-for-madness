@@ -1,16 +1,15 @@
 # Physics foundation: state, clocks and source operators
 
-Current model: **v83 / protocol 128**. This page defines the implementation
+Current model: **v85 / protocol 129**. This page defines the implementation
 contract. [Physics testing](physics-testing.md) explains how to check it.
 
 ## Option ownership
 
-The [v83 option audit](physics-options.md) separates numerical extension from
+The [current option audit](physics-options.md) separates numerical extension from
 source-rule changes. The base port retains Java's decisions with deterministic
 math, fractional live state and obvious elapsed-time conversions.
 `experimental_scaling` owns additional clock/numerical interpretations only;
-`java_bug_fixes` owns every intentional behavior-policy change, including
-candidate repairs that are not yet proven Java defects. Both default on. No
+`java_bug_fixes` owns every intentional behavior-policy change, with independently reproduced Java defects; unsupported replacements are removed. Both default on. No
 third behavior category is introduced. `scheduled_roughness` remains a separate
 disturbance-clock option, not an alternative collision solver.
 
@@ -27,11 +26,11 @@ coordinates for gameplay/rendering; conversion does not feed back into physics.
 | --- | --- |
 | `scx/scy/scz` | Source response channels in cm/authored update. They drive virtual probe travel and the authored angular response; they are not four physical masses with an inertia tensor. |
 | Mean channel velocity | Passive translation before geometric corrections and commanded air translation. |
-| `speed` | Scalar drivetrain demand; grip transfers it into physical channels with a bounded rate and saved remaining controller capacity. |
+| `speed` | Scalar drivetrain demand; grip transfers it into physical channels with a bounded rate; source contact handoff synchronizes it to wheel speed. |
 | `pxy/pzy`, `body.xz` | Physical roll, pitch and heading, in degrees. |
 | Air-control components | Authored control rates, integrated over elapsed time. |
 | `body.xy/body.zy` | Source followed-body angles, read by rendering, collision and deformation. These are deterministic simulation state, distinct from render interpolation. |
-| `Integration` | Saved elapsed clocks, roughness phase, controller capacity, grip-sample validity and previous wall contact. No second position, angular momentum or persistent wheel geometry. |
+| `Integration` | Saved elapsed clocks, roughness phase, grip-sample validity and previous wall contact. No second position, angular momentum or persistent wheel geometry. |
 
 The car has one persistent model origin, its physical orientation and the
 source's followed-body angles. Each movement pass constructs fresh rigid
@@ -95,23 +94,14 @@ This remains a kinematic source input, not momentum added to wheel channels.
 
 ### Followed-body response
 
-With `java_bug_fixes`, motion applies Java's half-error-plus-two-degrees correction once
-per simulation update. This is numerical pose following, not angular inertia
-with an authored wall-clock duration; Bevy interpolates the resulting snapshots.
-The earlier continuous-time interpretation retained a visible pose delay as
-updates became finer. See the [v80 follow-up](body-pose-smoothing.md). Physical
-near-flat classification sets the target; it does not overwrite that followed
-pose. The follower continues while stopped with full support, so residual error
-converges instead of being stranded by the old execution guard. With bug fixes disabled, both scaling settings retain Java's instantaneous
-visible resets and speed/support guard.
-
-The [v77 touchdown review](contact-reentry.md#timed-body-following-at-touchdown-v77)
-separates compression, physical stabilization, following and sampled rocking.
-It changes no physical target, restitution or angular-response coefficient.
-Followed angles already participate in damage and car collision geometry, so
-the policy remains shared deterministic simulation state rather than a render-
-only adjustment. The source phase fixtures remain unchanged; a dedicated Java
-fixture additionally pins the source visual-reset behavior.
+Java's physical near-flat classification resets its followed body angles too.
+That reset is retained. The source half-error-plus-two-degrees follower runs per
+simulation update. `java_bug_fixes` repairs the independently observed at-rest
+follow guard and full-turn alias handling; it does not bypass the physical reset.
+Body angles also feed collision and damage geometry, so changes here require
+source evidence even when their motivation is visual. Render interpolation is
+separate. The [native evidence review](physics-test-contracts.md#native-candidate-review)
+distinguishes these cases from the removed follower-preservation policy.
 
 ### Grip heading samples
 
@@ -255,10 +245,9 @@ change, the free expression supplies the response. Pre-existing geometric
 repair contributes to the controller's target; projection itself is unscaled.
 
 Pair arbitration, the exact equal-outgoing-channel guard, inversion handling and
-the source one-degree fallback remain when bug fixes are disabled; experimental
-scaling integrates that fallback as a rate. With bug fixes, the continuous
-size-relative weak fallback replaces the fixed minimum and remains bounded by
-one degree per authored update. The `java_bug_fixes` direction override compares
+the original one-degree unequal-channel fallback remain. Experimental scaling
+integrates that existing minimum as an authored angular rate; the replacement
+size-relative weak response has been removed. The `java_bug_fixes` direction override compares
 the same normalized scalars, then turns toward the actual projected edge from
 the saved pose. The ordinary/source calculation is unchanged. See the
 [playtesting follow-up](grapefruit-playtest.md#retained-squared-shortening-clock-v79)
@@ -267,12 +256,10 @@ for native-boundary, local-limit, actual-landing and replay coverage. The earlie
 vector extrapolation; its source-order and geometric-direction findings remain
 relevant.
 
-A continuing patch projected completely onto a shared support plane can fit its
-normal geometrically only under `java_bug_fixes`. This extends Java's narrower near-flat snap and is a
-geometric behavior policy rather than a time conversion. This is distinct from the partial/impact angular controller;
-its eligibility and source flat-angle snap still need gameplay qualification.
-No permanent probe offsets, inferred angular velocity state, fitted bounce gain
-or per-car angular ceiling is introduced.
+There is no shared-plane orientation fit. Contacts use the source-shaped temporary
+probes and qualified contact-direction repair. The separate floor-clearance
+repair preserves orientation while resolving rebuilt overlap. No permanent probe
+offsets, inferred angular velocity, fitted bounce gain or angular ceiling exists.
 
 ### Randomness and events
 
@@ -373,3 +360,21 @@ port. Source phase fixtures are unchanged. New Java fixtures reproduce air-contr
 release/overshoot and exact collision ties; matrix tests verify that enabling
 scaling alone does not silently repair wall or control rules. The fingerprint
 is v83 because non-default flag combinations change; the wire format is unchanged.
+
+## Unsupported policy removal (v84)
+
+The native evidence audit led to removing the full support fit, size-relative
+weak minimum, saved drive-grip budget, early whole-car support-latch clearing,
+approach-only horizontal skin and preserving the visual follower across physical
+snaps. Their helper code and saved budget state are removed. This is deliberately
+not compensated with new tuning. Native Java fixtures and same-rate replay remain
+the foundation; high-rate small-rebound capture and drivetrain handoff need new,
+explicitly justified extension work. See [the current work plan](current-work-plan.md).
+
+## Race timing (v85)
+
+Progress stores elapsed driving ticks, lap-start ticks and the fastest completed
+lap. These reset with the seeded grid and exclude held countdown steps. Finish
+and elimination frame IDs retain their original global-timeline meaning; they
+are not used as elapsed durations after a restart. Timing is restored, hashed
+and shared with spectator snapshots. It changes no physics force or decision.

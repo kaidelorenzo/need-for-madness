@@ -252,13 +252,19 @@ pub(super) fn wall_clearance(
     end: [f32; 3],
     margin: f32,
 ) -> Option<WallHit> {
+    wall_clearance_in(track.trackers.iter().enumerate(), origin, end, margin)
+}
+
+pub(super) fn wall_clearance_in<'a>(
+    walls: impl Iterator<Item = (usize, &'a crate::legacy_physics::Tracker)>,
+    origin: [f32; 3],
+    end: [f32; 3],
+    margin: f32,
+) -> Option<WallHit> {
     let delta =
         std::array::from_fn::<_, 3, _>(|axis| f64::from(end[axis]) - f64::from(origin[axis]));
     let length = libm::sqrt(delta[0] * delta[0] + delta[2] * delta[2]);
-    track
-        .trackers
-        .iter()
-        .enumerate()
+    walls
         .filter_map(|(index, wall)| {
             if !approaches_wall(wall, origin.map(f64::from), delta, f64::from(margin)) {
                 return None;
@@ -296,13 +302,16 @@ fn hit_fraction(
         // An inflated safety volume can contain a car that has not physically
         // collided. Permit movement out through the nearest face; otherwise
         // every ray reports blocked and recovery cannot leave the safety skin.
+        // These are horizontal driving probes. An exit through Y is not
+        // reachable while steering; choosing it traps cars beside low rails.
         let axis = (0..3)
+            .filter(|&axis| axis != 1 || delta[1] != 0.0)
             .min_by(|&a, &b| {
                 (extent[a] - relative[a].abs())
                     .total_cmp(&(extent[b] - relative[b].abs()))
                     .then(a.cmp(&b))
             })
-            .expect("three axes");
+            .expect("horizontal axes are always available");
         return (relative[axis] * delta[axis] <= 0.0).then_some(0.0);
     }
     let (mut enter, mut exit) = (0.0_f64, 1.0_f64);
@@ -324,4 +333,23 @@ fn hit_fraction(
         }
     }
     Some(enter)
+}
+
+#[cfg(test)]
+mod clearance_tests {
+    use super::*;
+
+    #[test]
+    fn horizontal_escape_from_low_barrier_margin_does_not_require_flying_up() {
+        // Vehicle is outside the physical rail, inside the AI safety margin.
+        // Its nearest inflated face is vertical; it still can drive away.
+        let center = [0.0, 110.0, 0.0];
+        let origin = [0.0, 44.0, -50.0];
+        let extent = [340.0, 235.0, 260.0];
+        assert!(hit_fraction(origin, [0.0, 0.0, -600.0], center, extent).is_none());
+        assert_eq!(
+            hit_fraction(origin, [0.0, 0.0, 600.0], center, extent),
+            Some(0.0)
+        );
+    }
 }

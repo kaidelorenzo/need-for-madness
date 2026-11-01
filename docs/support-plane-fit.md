@@ -1,5 +1,10 @@
 # Rigid pose fitting for a fully projected support patch
 
+**Historical experiment, removed in v84.** The full-plane orientation replacement
+lacked evidence justifying that source-rule change. See the current
+[physics option audit](physics-options.md); measurements below describe the
+removed implementation.
+
 The later [virtual-probe revision](virtual-probe-clock.md) restores source-shaped
 temporary probe motion while retaining this full-patch fit. The measurements
 below describe its earlier rigid-prediction context. Fitting itself remains an

@@ -1,7 +1,7 @@
 //! A bounded visibility graph around blocking solid colliders.
 //! Discover adjoining blockers from failed visibility edges, without route timers.
 //! Edges are directed: the source walls have different front/back behavior.
-use super::{Track, wall_clearance};
+use super::{Track, wall_clearance, wall_clearance_in};
 
 const MAX_BLOCKERS: usize = 8;
 
@@ -12,6 +12,10 @@ pub(in crate::ai::perception) fn detour(
     margin: f32,
 ) -> Option<[f32; 3]> {
     let first = wall_clearance(track, origin, end, margin)?;
+    // Nodes use the origin/end height interval. Filter once, rather than scan
+    // floors/scenery again for every directed graph edge. Keep source indices,
+    // one-sided face tests, full geometry and stable tie-breaking unchanged.
+    let walls: Vec<_> = wall_candidates(track, [origin[1], end[1]], margin).collect();
     let mut blockers = vec![first.tracker];
     loop {
         let mut points = vec![origin, end];
@@ -32,7 +36,9 @@ pub(in crate::ai::perception) fn detour(
                 if a == b {
                     continue;
                 }
-                if let Some(hit) = wall_clearance(track, points[a], points[b], margin) {
+                if let Some(hit) =
+                    wall_clearance_in(walls.iter().copied(), points[a], points[b], margin)
+                {
                     if !blockers.contains(&hit.tracker) && !discovered.contains(&hit.tracker) {
                         discovered.push(hit.tracker);
                     }
@@ -55,6 +61,25 @@ pub(in crate::ai::perception) fn detour(
         }
         blockers.extend(discovered.into_iter().take(remaining));
     }
+}
+
+fn wall_candidates(
+    track: &Track,
+    heights: [f32; 2],
+    margin: f32,
+) -> impl Iterator<Item = (usize, &crate::legacy_physics::Tracker)> {
+    let low = f64::from(heights[0].min(heights[1]));
+    let high = f64::from(heights[0].max(heights[1]));
+    track.trackers.iter().enumerate().filter(move |(_, wall)| {
+        let center = 250.0 - f64::from(wall.y);
+        let extent = f64::from(wall.rady) + f64::from(margin);
+        (wall.xy.abs() == 90 || wall.zy.abs() == 90)
+            && wall.radx > 0
+            && wall.rady > 0
+            && wall.radz > 0
+            && low <= center + extent
+            && high >= center - extent
+    })
 }
 
 fn shortest_path(edges: &[Vec<f32>]) -> Option<usize> {
@@ -89,4 +114,79 @@ fn shortest_path(edges: &[Vec<f32>]) -> Option<usize> {
         }
     }
     None
+}
+
+#[cfg(test)]
+mod tests {
+    use super::*;
+    use std::sync::Arc;
+
+    #[test]
+    fn compound_rails_have_clear_detours_without_crossing_their_posts() {
+        for (source, post) in [
+            (
+                include_str!("../../../../../../assets/models/rail.rad"),
+                -770.0,
+            ),
+            (
+                include_str!("../../../../../../assets/models/spikes.rad"),
+                -300.0,
+            ),
+        ] {
+            let model = Arc::new(crate::model::Model::parse_object(source).unwrap());
+            for yaw in [0, 90, 180, 270] {
+                let track = Track::parse_stage(
+                    &format!("set(37,0,4000,{yaw})\nchk(37,0,20000,0,1)"),
+                    |_| Ok(model.clone()),
+                )
+                .unwrap();
+                let post = if yaw >= 180 { -post } else { post };
+                let (origin, end) = if yaw % 180 == 0 {
+                    ([post, 44.0, 0.0], [post, 44.0, -8000.0])
+                } else {
+                    (
+                        [-4000.0, 44.0, -4000.0 - post],
+                        [4000.0, 44.0, -4000.0 - post],
+                    )
+                };
+                assert!(
+                    wall_clearance(&track, origin, end, 220.0).is_some(),
+                    "yaw={yaw}"
+                );
+                let waypoint = detour(&track, origin, end, 220.0)
+                    .expect("compound barrier needs a route around its outside");
+                assert!(
+                    wall_clearance(&track, origin, waypoint, 220.0).is_none(),
+                    "{yaw}: {waypoint:?}"
+                );
+                assert_ne!(waypoint, end);
+                // The broad phase must preserve exact face choice and distance,
+                // including altitude rejection and safety-margin boundaries.
+                for heights in [
+                    [0.0, 0.0],
+                    [44.0, 44.0],
+                    [800.0, 800.0],
+                    [44.0, 2000.0],
+                    [2000.0, 0.0],
+                ] {
+                    for margin in [0.0, 220.0, 1000.0] {
+                        let a = [origin[0], heights[0], origin[2]];
+                        let b = [end[0], heights[1], end[2]];
+                        let key = |hit: Option<super::super::WallHit>| {
+                            hit.map(|hit| (hit.tracker, hit.distance.to_bits()))
+                        };
+                        assert_eq!(
+                            key(wall_clearance(&track, a, b, margin)),
+                            key(wall_clearance_in(
+                                wall_candidates(&track, heights, margin),
+                                a,
+                                b,
+                                margin
+                            ))
+                        );
+                    }
+                }
+            }
+        }
+    }
 }

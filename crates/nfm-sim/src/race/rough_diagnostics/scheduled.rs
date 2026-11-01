@@ -52,7 +52,7 @@ fn report_scheduled_rough_traction() {
     }
     let path = std::env::temp_dir().join("nfm-scheduled-rough-traction.csv");
     let mut out = std::io::BufWriter::new(std::fs::File::create(&path).unwrap());
-    writeln!(out, "seed,hz,tick,seconds,phase,speed,forward,vertical,y,pitch,roll,full,any,rough_phase,handoff,grip_enabled").unwrap();
+    writeln!(out, "seed,hz,tick,seconds,phase,speed,forward,vertical,y,pitch,roll,full,any,rough_phase,grip_enabled").unwrap();
     for seed in 0..3 {
         for hz in [21_u32, 120, 240] {
             let mut sim = simulation(seed, hz);
@@ -64,12 +64,12 @@ fn report_scheduled_rough_traction() {
                 let snapshot = sim.snapshot();
                 let state = &snapshot.cars[0];
                 for p in phases {
-                    writeln!(out, "{seed},{hz},{tick},{:.9},{},{:.9},{:.9},{:.9},{:.9},{:.9},{:.9},{},{},{:.9},{:?},{}",
+                    writeln!(out, "{seed},{hz},{tick},{:.9},{},{:.9},{:.9},{:.9},{:.9},{:.9},{:.9},{},{},{:.9},{}",
                         f64::from(tick)/f64::from(hz),p.stage,p.speed,
                         p.forward_velocity.iter().sum::<f32>()/4.0,
                         p.velocity.iter().sum::<f32>()/4.0,p.origin[1],p.pose[1],p.pose[0],
                         u8::from(p.support[0]),u8::from(p.support[1]),
-                        state.integration.roughness_phase,state.integration.drive_reconciliation,u8::from(grip)).unwrap();
+                        state.integration.roughness_phase,u8::from(grip)).unwrap();
                 }
             }
         }

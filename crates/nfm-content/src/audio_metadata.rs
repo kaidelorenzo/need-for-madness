@@ -1,13 +1,18 @@
 //! Per-file audio mixing metadata, independent of stage selection and user volume.
-#[derive(Clone, Copy, Debug, PartialEq, serde::Serialize, serde::Deserialize)]
+#[derive(Clone, Debug, PartialEq, serde::Serialize, serde::Deserialize)]
 #[serde(default, deny_unknown_fields)]
 pub struct AudioMetadata {
     /// Linear amplitude multiplier. 1 leaves the source level unchanged.
     pub gain: f32,
+    /// Display title, overriding embedded tracker metadata or the file name.
+    pub title: Option<String>,
 }
 impl Default for AudioMetadata {
     fn default() -> Self {
-        Self { gain: 1.0 }
+        Self {
+            gain: 1.0,
+            title: None,
+        }
     }
 }
 impl AudioMetadata {
@@ -20,6 +25,13 @@ impl AudioMetadata {
         let metadata: Self = toml::from_str(source).map_err(|error| error.to_string())?;
         if !metadata.gain.is_finite() || metadata.gain < 0.0 {
             return Err("audio gain must be finite and nonnegative".into());
+        }
+        if metadata.title.as_ref().is_some_and(|title| {
+            title.trim().is_empty()
+                || title.chars().count() > 120
+                || title.chars().any(char::is_control)
+        }) {
+            return Err("audio title must contain 1–120 printable characters".into());
         }
         Ok(metadata)
     }
@@ -64,6 +76,20 @@ mod tests {
             assert!(AudioMetadata::parse(source).is_err(), "{source}");
         }
         assert_eq!(key("music/song.ogg"), "music/song.ogg.toml");
+    }
+
+    #[test]
+    fn titles_are_optional_bounded_display_metadata() {
+        assert_eq!(
+            AudioMetadata::parse("title = 'Snake Dance'")
+                .unwrap()
+                .title
+                .as_deref(),
+            Some("Snake Dance")
+        );
+        for source in ["title = ''", "title = '   '", "title = \"a\\nb\""] {
+            assert!(AudioMetadata::parse(source).is_err());
+        }
     }
 
     #[test]

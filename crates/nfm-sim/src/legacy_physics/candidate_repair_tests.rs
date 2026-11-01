@@ -261,7 +261,7 @@ fn source_skin_recaptures_an_already_departing_probe_without_an_impulse() {
     );
     assert_eq!(first.body.y, 206.0);
     let fixed = observe("skin", Step::SOURCE.with_java_bug_fixes(true));
-    assert!(fixed[0].body.y < first.body.y);
+    assert_eq!(fixed[0].body.y, first.body.y);
     assert_eq!(fixed[0].physics.scy, first.physics.scy);
 }
 

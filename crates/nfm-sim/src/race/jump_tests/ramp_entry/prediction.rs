@@ -4,7 +4,7 @@ use super::*;
 use crate::legacy_physics::{Step, contact_trace};
 
 fn check_supported_prediction(trace: &[contact_trace::Sample], h: f32, context: &str) -> bool {
-    let Some(prediction) = trace.iter().find(|p| p.stage == "supported_prediction") else {
+    let Some(prediction) = trace.iter().find(|p| p.stage == "virtual_prediction") else {
         return false;
     };
     let start = trace.iter().find(|p| p.stage == "probe_start").unwrap();

@@ -114,7 +114,6 @@ pub(crate) struct AlignmentSample {
     pub geometric: f64,
     pub motion: f64,
     pub applied: f64,
-    pub support_fit: bool,
 }
 
 pub(crate) fn record_alignment(sample: AlignmentSample) {

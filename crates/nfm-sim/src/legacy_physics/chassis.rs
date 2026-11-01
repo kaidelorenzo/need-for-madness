@@ -101,27 +101,6 @@ pub(super) fn wheel_points(
     std::array::from_fn(|axis| local[axis].map(|v| v + origin[axis]))
 }
 
-/// The source contact patch remains compliant while it is in a support band.
-/// Outside those bands, its free motion must describe the rigid car instead.
-/// These are the same floor/plane reaches and tracker envelopes as Mad.drive.
-pub(super) fn near_support(points: [[f32; 4]; 3], trackers: &[super::Tracker]) -> bool {
-    supporting_wheels(points, None, trackers)
-        .into_iter()
-        .any(|supported| supported)
-}
-
-/// Grip needs current, non-separating support. Geometric overlap repair can
-/// still run while a rebounding point is moving away from the surface.
-pub(super) fn supported(
-    points: [[f32; 4]; 3],
-    previous: [[f32; 4]; 3],
-    trackers: &[super::Tracker],
-) -> bool {
-    supporting_wheels(points, Some(previous), trackers)
-        .into_iter()
-        .any(|supported| supported)
-}
-
 /// The same geometric support query for each wheel, with optional separating-motion rejection.
 pub(super) fn supporting_wheels(
     points: [[f32; 4]; 3],
@@ -186,17 +165,10 @@ pub(super) fn follow_orientation(current: f32, target: f32) -> f32 {
     target - error.signum() * remaining
 }
 
-/// Java's speculative horizontal reach is geometric, not a contact constraint
-/// on a probe already outside the surface and separating. Preserve actual
-/// penetration even during outward motion. The ordinary path keeps its source
-/// test exactly; no threshold is scaled or inferred from a configured rate.
-pub(super) fn horizontal_contact(
-    height: f32,
-    surface: f32,
-    separating: bool,
-    java_bug_fixes: bool,
-) -> bool {
-    height > surface - 5.0 && (!java_bug_fixes || height >= surface || !separating)
+/// Java's geometric five-unit horizontal contact skin. Preserve its settling
+/// behavior for separating as well as approaching probes.
+pub(super) fn horizontal_contact(height: f32, surface: f32) -> bool {
+    height > surface - 5.0
 }
 
 #[derive(Clone, Copy)]
@@ -210,9 +182,7 @@ pub(super) struct AlignmentFrame {
     /// The latter follows only the planes actually encountered in this update.
     pub start: [[f32; 4]; 3],
     pub geometric: [[f32; 4]; 3],
-    /// A continuing full patch projected onto one support plane, without walls.
-    pub support_normal: Option<[f32; 3]>,
-    /// Source-rule repairs: contact direction, support fitting and weak fallback.
+    /// Source-rule repair: contact direction.
     /// These are independent of the experimental response clock.
     pub java_bug_fixes: bool,
 }
@@ -236,22 +206,6 @@ fn free_pair_shortening(
     let dy = dx * f64::from(sin(orientation.roll)) * f64::from(cos(orientation.pitch))
         - dz * f64::from(sin(orientation.pitch));
     1.0 - (dx * dx + dz * dz + 2.0 * dy * dy_rate + dy_rate * dy_rate * elapsed) / (rest * rest)
-}
-
-/// Java guarantees a one-degree turn when unequal wheel motion does not produce
-/// enough pair compression. That gives arbitrarily small residual motion a
-/// finite angular response. Instead use
-/// the slope change from relative travel over an authored update and the source
-/// pair spacing. One degree bounds this *weak fallback*, not the compression
-/// response. No dead zone, new velocity scale or timestep-dependent threshold.
-/// [Source fallback](https://github.com/catb0t/need-for-madness-source/blob/f0874f99c6630085da1d57a51874f68a712a8908/Mad.java#L1274).
-fn weak_pair_rate(velocity: [f32; 4], i: usize, j: usize, rest: f64) -> f32 {
-    libm::atan2(
-        (f64::from(velocity[j]) - f64::from(velocity[i])).abs(),
-        rest,
-    )
-    .to_degrees()
-    .min(1.0) as f32
 }
 
 /// Evaluate the passive authored increment in isolation for rate/clock tests.
@@ -278,9 +232,7 @@ pub(super) fn free_alignment(
             f64::from(elapsed),
         ))
         .to_degrees() as f32;
-        angle.max(weak_pair_rate(velocity, i, j, rest))
-            * elapsed
-            * if velocity[j] < velocity[i] { -1.0 } else { 1.0 }
+        angle.max(1.0) * elapsed * if velocity[j] < velocity[i] { -1.0 } else { 1.0 }
     };
     let strongest = |a: f32, b: f32| if b.abs() > a.abs() { b } else { a };
     (
@@ -307,8 +259,8 @@ fn physical_axes(orientation: Orientation) -> [[f64; 3]; 2] {
     [[ch, 0.0, sh], [-cp * sh, -sp, cp * ch]]
 }
 
-/// Fit an eligible full support patch; otherwise retain the authored free
-/// angular response and contact contribution in squared-shortening units.
+/// Retain the authored free angular response and contact contribution in
+/// squared-shortening units; do not fit a replacement support orientation.
 /// The impact branch retains its velocity guard, weak response, pair selection
 /// and existing geometric-direction policy. Magnitude and its shortening gate
 /// share the same scalar clock; direction stays geometric. See
@@ -325,12 +277,6 @@ pub(super) fn experimental_alignment(
     elapsed: f32,
     frame: AlignmentFrame,
 ) -> (f32, f32) {
-    if frame.java_bug_fixes
-        && let Some(normal) = frame.support_normal
-    {
-        let (pitch, roll) = supported_alignment(frame.orientation, normal);
-        return (pitch * frame.signs[0], roll * frame.signs[1]);
-    }
     let axes = physical_axes(frame.orientation);
     let candidate = |i: usize, j: usize, key: [i32; 4], axis: usize| {
         if vertical_velocity[i] == vertical_velocity[j] {
@@ -357,13 +303,7 @@ pub(super) fn experimental_alignment(
         #[cfg(test)]
         let contact_change = h * (total_rate - free_rate);
         let rotation = h * total_rate;
-        let magnitude = ((rotation / 0.017_453_292_519_943_295) as f32).max(
-            if frame.java_bug_fixes {
-                weak_pair_rate(vertical_velocity, i, j, rest)
-            } else {
-                1.0
-            } * elapsed,
-        );
+        let magnitude = ((rotation / 0.017_453_292_519_943_295) as f32).max(elapsed);
         let mut sign = if vertical_velocity[j] < vertical_velocity[i] {
             -1.0
         } else {
@@ -387,7 +327,6 @@ pub(super) fn experimental_alignment(
                 .to_degrees()
                 * f64::from(sign * frame.signs[axis]),
             applied: f64::from(magnitude * sign * frame.signs[axis]),
-            support_fit: false,
         });
         magnitude * sign
     };
@@ -505,64 +444,6 @@ pub(super) fn within_tracker(points: &[[f32; 4]; 3], k: usize, t: &super::Tracke
         })
 }
 
-/// A continuing full patch on one plane constrains the body's normal. Preserve
-/// heading and choose the plane orientation/Euler representation nearest the
-/// current car, so roof support does not turn into an automatic upright reset.
-/// This is positional fitting, not angular momentum or a timestep-dependent gain.
-fn supported_alignment(orientation: Orientation, normal: [f32; 3]) -> (f32, f32) {
-    let (sh, ch) = (
-        f64::from(sin(orientation.heading)),
-        f64::from(cos(orientation.heading)),
-    );
-    let (sr, cr) = (
-        f64::from(sin(orientation.roll)),
-        f64::from(cos(orientation.roll)),
-    );
-    let (sp, cp) = (
-        f64::from(sin(orientation.pitch)),
-        f64::from(cos(orientation.pitch)),
-    );
-    let [nx, ny, nz] = normal.map(f64::from);
-    let local = [nx * ch + nz * sh, ny, -nx * sh + nz * ch];
-    let current = [-sr, cr * cp, cr * sp];
-    let polarity = if local
-        .into_iter()
-        .zip(current)
-        .map(|(a, b)| a * b)
-        .sum::<f64>()
-        < 0.0
-    {
-        -1.0
-    } else {
-        1.0
-    };
-    let [x, y, z] = local.map(|v| v * polarity);
-    let branch = if cr < 0.0 { -1.0 } else { 1.0 };
-    let roll = libm::atan2(-x, branch * libm::hypot(y, z)).to_degrees();
-    let pitch = libm::atan2(branch * z, branch * y).to_degrees();
-    let delta = |target: f64, current: f32| {
-        ((target - f64::from(current) + 180.0).rem_euclid(360.0) - 180.0) as f32
-    };
-    let result = (
-        delta(pitch, orientation.pitch),
-        delta(roll, orientation.roll),
-    );
-    #[cfg(test)]
-    for (axis, pair, angle) in [(0, [0, 2], result.0), (1, [0, 1], result.1)] {
-        super::contact_trace::record_alignment(super::contact_trace::AlignmentSample {
-            axis,
-            pair,
-            free: 0.0,
-            contact: f64::from(angle),
-            geometric: f64::from(angle),
-            motion: 0.0,
-            applied: f64::from(angle),
-            support_fit: true,
-        });
-    }
-    result
-}
-
 /// Continuous form of Java's compression angle, before integer narrowing.
 /// The weak unequal-velocity response is applied after composing rate/contact.
 fn compression_radians(shortening: f64) -> f64 {
@@ -606,12 +487,6 @@ pub(super) fn corrected_source_alignment(
     corrected: [[f32; 4]; 3],
     frame: AlignmentFrame,
 ) -> (f32, f32) {
-    if frame.java_bug_fixes
-        && let Some(normal) = frame.support_normal
-    {
-        let (pitch, roll) = supported_alignment(frame.orientation, normal);
-        return (pitch * frame.signs[0], roll * frame.signs[1]);
-    }
     let mut candidates = source_candidates(geometry, vertical_velocity, corrected);
     let axes = physical_axes(frame.orientation);
     for (candidate, (i, j, axis)) in
@@ -770,10 +645,18 @@ mod tests {
             .into_iter()
             .collect();
         assert_eq!(support, [true, true, false, false]);
-        assert!(supported(after, before, &[]));
+        assert!(
+            supporting_wheels(after, Some(before), &[])
+                .into_iter()
+                .any(|s| s)
+        );
         let rising = [[0.0; 4], [249.0; 4], [0.0; 4]];
-        assert!(near_support(rising, &[]));
-        assert!(!supported(rising, [[0.0; 4], [250.0; 4], [0.0; 4]], &[]));
+        assert!(supporting_wheels(rising, None, &[]).into_iter().any(|s| s));
+        assert!(
+            !supporting_wheels(rising, Some([[0.0; 4], [250.0; 4], [0.0; 4]]), &[])
+                .into_iter()
+                .any(|s| s)
+        );
     }
 
     #[test]
@@ -837,74 +720,6 @@ mod tests {
     }
 
     #[test]
-    fn experimental_passive_response_converges_to_rest_from_both_directions() {
-        let geometry = Geometry {
-            keyx: [100, -100, 100, -100],
-            keyz: [150, 150, -150, -150],
-            grat: 40,
-        };
-        for pitch in [-25.0, 0.0, 25.0, 180.0] {
-            for direction in [-1.0, 1.0] {
-                let pose = Orientation {
-                    heading: 0.0,
-                    roll: 0.0,
-                    pitch,
-                };
-                let mut previous = f32::INFINITY;
-                for epsilon in [0.1, 0.001, 0.00001, 0.000_000_1] {
-                    let velocity = [0.0, 0.0, epsilon * direction, epsilon * direction];
-                    let (response, roll) = free_alignment(geometry, velocity, pose, 1.0);
-                    assert_eq!(roll, 0.0);
-                    assert!(
-                        response.abs() < previous,
-                        "pitch={pitch} sign={direction} residual={epsilon}: response did not diminish: {response} versus {previous}"
-                    );
-                    previous = response.abs();
-                }
-                assert!(
-                    previous < 0.01,
-                    "vanishing relative motion retained a finite passive turn: {previous}"
-                );
-                assert_eq!(free_alignment(geometry, [0.0; 4], pose, 1.0), (0.0, 0.0));
-            }
-        }
-    }
-
-    #[test]
-    fn weak_turn_uses_geometric_motion_instead_of_an_absolute_velocity_threshold() {
-        let geometry = Geometry {
-            keyx: [100, -100, 100, -100],
-            keyz: [150, 150, -150, -150],
-            grat: 40,
-        };
-        let pose = Orientation {
-            heading: 0.0,
-            roll: 0.0,
-            pitch: 0.0,
-        };
-        // For a level, expanding edge the compression angle is zero. Its weak
-        // turn is bounded by the edge's change in slope over an authored update.
-        let velocity = [0.0, 0.0, 0.1, 0.1];
-        let actual = free_alignment(geometry, velocity, pose, 1.0).0;
-        let slope_angle = (0.1_f64 / 300.0).atan().to_degrees() as f32;
-        assert!((actual - slope_angle).abs() < 0.00001);
-        let large = Geometry {
-            keyx: geometry.keyx.map(|v| v * 2),
-            keyz: geometry.keyz.map(|v| v * 2),
-            grat: geometry.grat * 2,
-        };
-        assert_eq!(
-            free_alignment(large, velocity.map(|v| v * 2.0), pose, 1.0).0,
-            actual
-        );
-        assert_eq!(
-            free_alignment(geometry, [0.0, 0.0, 20.0, 20.0], pose, 1.0).0,
-            1.0,
-            "substantial motion must retain the source's one-degree weak response"
-        );
-    }
-
-    #[test]
     fn static_projection_keeps_its_authored_angular_rate_and_equal_velocity_guard() {
         let geometry = crate::car::CarDefinition::tornado().geometry();
         let free = wheel_points(
@@ -933,7 +748,6 @@ mod tests {
             free_velocity: [0.0; 4],
             start: free,
             geometric: projected,
-            support_normal: None,
             java_bug_fixes: true,
         };
         let reference = experimental_alignment(
@@ -1001,7 +815,6 @@ mod tests {
                     free_velocity: [0.0; 4],
                     start: free,
                     geometric: projected,
-                    support_normal: None,
                     java_bug_fixes: true,
                 },
             );
@@ -1052,62 +865,6 @@ mod tests {
             }
         }
     }
-    #[test]
-    fn full_support_normal_fit_preserves_heading_and_the_existing_upside() {
-        for heading in [0.0, 37.5, 90.0, 180.0, 271.25] {
-            for (roll, pitch) in [
-                (0.0, 22.0),
-                (180.0, 0.0),
-                (0.0, 180.0),
-                (-175.0, 165.0),
-                (35.0, 80.0),
-                (-80.0, -60.0),
-            ] {
-                let frame = Orientation {
-                    heading,
-                    roll,
-                    pitch,
-                };
-                for normal in [
-                    [0.0, 1.0, 0.0],
-                    [0.0, cos(30.0), sin(30.0)],
-                    [-sin(15.0), cos(15.0), 0.0],
-                ] {
-                    let (dp, dr) = supported_alignment(frame, normal);
-                    let axis = |r: f32, p: f32| {
-                        let (sr, cr) = (
-                            f64::from(r).to_radians().sin(),
-                            f64::from(r).to_radians().cos(),
-                        );
-                        let (sp, cp) = (
-                            f64::from(p).to_radians().sin(),
-                            f64::from(p).to_radians().cos(),
-                        );
-                        let (sh, ch) = (
-                            f64::from(heading).to_radians().sin(),
-                            f64::from(heading).to_radians().cos(),
-                        );
-                        [-sr * ch - cr * sp * sh, cr * cp, -sr * sh + cr * sp * ch]
-                    };
-                    let before = axis(roll, pitch);
-                    let after = axis(roll + dr, pitch + dp);
-                    let dot = |a: [f64; 3], b: [f64; 3]| {
-                        a.into_iter().zip(b).map(|(a, b)| a * b).sum::<f64>()
-                    };
-                    let normal = normal.map(f64::from);
-                    let alignment = dot(after, normal) / libm::sqrt(dot(normal, normal));
-                    assert!(
-                        (alignment.abs() - 1.0).abs() < 0.00001,
-                        "{heading} {roll} {pitch}: plane normal not fitted"
-                    );
-                    assert!(
-                        dot(before, after) >= -0.00001,
-                        "{heading} {roll} {pitch}: support flipped the car's upside"
-                    );
-                }
-            }
-        }
-    }
 }
 
 #[cfg(test)]
@@ -1134,24 +891,9 @@ mod policy_tests {
                 free_velocity: [0.0; 4],
                 start,
                 geometric: start,
-                support_normal: None,
                 java_bug_fixes: false,
             },
         )
-    }
-
-    #[test]
-    fn scaling_alone_does_not_fit_a_support_plane() {
-        let (geometry, mut frame) = frame(30.0);
-        frame.support_normal = Some([0.0, 1.0, 0.0]);
-        for fixes in [false, true] {
-            frame.java_bug_fixes = fixes;
-            let (pitch, roll) =
-                experimental_alignment(geometry, [0.0; 4], frame.start, frame.start, 0.25, frame);
-            assert!(pitch.abs() < 0.001);
-            let expected = if fixes { -30.0 } else { 0.0 };
-            assert!((roll - expected).abs() < 0.001);
-        }
     }
 
     #[test]
@@ -1167,11 +909,7 @@ mod policy_tests {
         for fixes in [false, true] {
             frame.java_bug_fixes = fixes;
             let (_, roll) = experimental_alignment(geometry, velocities, free, free, h, frame);
-            if fixes {
-                assert!(roll > 0.0 && roll < 0.001);
-            } else {
-                assert!((roll - h).abs() < f32::EPSILON);
-            }
+            assert!((roll - h).abs() < f32::EPSILON);
         }
     }
 }

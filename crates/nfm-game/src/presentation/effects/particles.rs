@@ -78,7 +78,12 @@ pub(crate) fn prepare(
         })
         .collect();
     commands.insert_resource(EffectAssets {
-        mesh: meshes.add(Sphere::new(0.08)),
+        mesh: meshes.add(
+            Sphere::new(0.08)
+                .mesh()
+                .ico(1)
+                .expect("one subdivision is valid"),
+        ),
         chip: meshes.add(Cuboid::new(0.18, 0.025, 0.25)),
         spark: materials.add(emissive(LinearRgba::rgb(8.0, 2.2, 0.1))),
         dust: materials.add(translucent(Color::srgba_u8(

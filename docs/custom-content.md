@@ -48,6 +48,7 @@ content/music/my-song.ogg.toml
 
 ```toml
 gain = 0.8 # Linear amplitude: 1.0 unchanged, 0.0 silent, >1.0 amplified.
+title = "My Song" # Optional display title; otherwise embedded MOD title/file stem.
 ```
 
 Missing sidecars use gain 1.0. Invalid or unreadable sidecars are errors; gain

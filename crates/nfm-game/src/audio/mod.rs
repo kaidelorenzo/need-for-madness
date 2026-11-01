@@ -140,7 +140,7 @@ impl Plugin for MusicPlugin {
         })
         .add_systems(
             Update,
-            (levels, start.after(crate::menu::MusicCue), mute).chain(),
+            (levels, start.after(crate::menu::MusicCue), mute, pause).chain(),
         )
         .add_systems(Startup, now_playing::spawn)
         .add_systems(Update, now_playing::update.after(mute));
@@ -178,6 +178,7 @@ impl AssetLoader for TrackerLoader {
             .spawn(async move {
                 let mut audio = tracker::decode(bytes, is_mod)?;
                 audio.gain = metadata.gain;
+                audio.title = metadata.title.or(audio.title);
                 Ok(audio)
             })
             .await
@@ -383,9 +384,67 @@ fn mute(
         }
     }
 }
+// Cover both an attached sink and Bevy's deferred creation of that sink.
+fn pause(
+    ui: Option<Res<crate::race::RaceUi>>,
+    mut players: Query<(Option<&mut AudioSink>, &mut PlaybackSettings), With<MusicPlayer>>,
+) {
+    let paused = ui.is_some_and(|ui| ui.is_open());
+    for (sink, mut settings) in &mut players {
+        if settings.paused != paused {
+            settings.paused = paused;
+        }
+        if let Some(sink) = sink {
+            if paused && !sink.is_paused() {
+                sink.pause();
+            } else if !paused && sink.is_paused() {
+                sink.play();
+            }
+        }
+    }
+}
+
 #[cfg(test)]
 mod tests {
     use super::*;
+    #[test]
+    fn pause_menu_pauses_and_resumes_existing_and_deferred_music_without_restarting() {
+        let mut app = App::new();
+        app.init_resource::<crate::race::RaceUi>()
+            .add_systems(Update, pause);
+        let (player, _output) = rodio::Player::new();
+        let playing = app
+            .world_mut()
+            .spawn((
+                MusicPlayer { gain: 1.0 },
+                PlaybackSettings::ONCE,
+                AudioSink::new(player),
+            ))
+            .id();
+        let deferred = app
+            .world_mut()
+            .spawn((MusicPlayer { gain: 1.0 }, PlaybackSettings::ONCE))
+            .id();
+        for page in [
+            crate::race::PausePage::Menu,
+            crate::race::PausePage::Controls,
+            crate::race::PausePage::Closed,
+        ] {
+            app.world_mut().resource_mut::<crate::race::RaceUi>().page = page;
+            app.update();
+            let paused = page != crate::race::PausePage::Closed;
+            assert_eq!(
+                app.world().get::<AudioSink>(playing).unwrap().is_paused(),
+                paused
+            );
+            for entity in [playing, deferred] {
+                assert_eq!(
+                    app.world().get::<PlaybackSettings>(entity).unwrap().paused,
+                    paused
+                );
+            }
+        }
+    }
     #[test]
     fn selection_defaults_and_custom_stage_override() {
         assert_eq!(stage_for("custom.txt", None), None);
@@ -440,7 +499,10 @@ mod tests {
             Path::new("song.wav"),
             include_bytes!("../../../../assets/sounds/powerup.wav").as_slice(),
         );
-        recordings.insert_asset(Path::new("song.wav.toml"), b"gain = 0.5".as_slice());
+        recordings.insert_asset(
+            Path::new("song.wav.toml"),
+            b"gain = 0.5\ntitle = 'Custom Song'".as_slice(),
+        );
         recordings.insert_asset(Path::new("song.mod"), bundled::TRACKS[0]);
         app.register_asset_source(
             "test-music",
@@ -532,10 +594,10 @@ mod tests {
             starting: true,
         });
         playing(&mut app);
-        assert_eq!(label(&mut app).0, "Now playing: song");
+        assert_eq!(label(&mut app).0, "Now playing: Custom Song");
         app.world_mut().resource_mut::<Soundtrack>().volume = 0.0;
         app.update();
-        assert_eq!(label(&mut app).0, "Now playing: song (muted)");
+        assert_eq!(label(&mut app).0, "Now playing: Custom Song (muted)");
         app.world_mut().resource_mut::<Soundtrack>().started = false;
         app.world_mut()
             .run_system_once(now_playing::update)
@@ -711,6 +773,15 @@ mod tests {
                 app.world().resource::<Soundtrack>().track,
                 Some(Track::File(path.into()))
             );
+            if path == "test-music://song.wav" {
+                let music = app.world().resource::<Soundtrack>();
+                let audio = app
+                    .world()
+                    .resource::<Assets<TrackerAudio>>()
+                    .get(music.handle.as_ref().unwrap())
+                    .unwrap();
+                assert_eq!(audio.title.as_deref(), Some("Custom Song"));
+            }
             let world = app.world_mut();
             let (player, playback) = world
                 .query::<(&MusicPlayer, &PlaybackSettings)>()

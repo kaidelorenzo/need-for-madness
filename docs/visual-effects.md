@@ -8,7 +8,7 @@ art polish remain separate work.
 | Java reference | Current baseline |
 | --- | --- |
 | [`ContO.dust` / `pdust`](https://github.com/catb0t/need-for-madness-source/blob/f0874f99c6630085da1d57a51874f68a712a8908/ContO.java#L1908) | Wheel-positioned dust on loose surfaces/skids and hard landings; pale tire smoke for paved skids. Dust takes its color from stage ground. Surface classification uses snapshot skid metadata, not exact per-wheel contact events. |
-| [`ContO.sprk` / `dsprk`](https://github.com/catb0t/need-for-madness-source/blob/f0874f99c6630085da1d57a51874f68a712a8908/ContO.java#L2103) | Impact spark bursts, plus repeated sparks when an overturned moving car scrapes the ground. |
+| [`ContO.sprk` / `dsprk`](https://github.com/catb0t/need-for-madness-source/blob/f0874f99c6630085da1d57a51874f68a712a8908/ContO.java#L2103) | Impact spark bursts, repeated sparks when an overturned moving car scrapes the ground, and wall-scraping sparks from the existing contact observation even without new damage. |
 | [`Plane.chip`](https://github.com/catb0t/need-for-madness-source/blob/f0874f99c6630085da1d57a51874f68a712a8908/Plane.java#L526) | Small tumbling fragments on substantial damage and destruction. Fragments use the car's selected primary paint, falling back to its authored primary color. |
 | [`Plane.embos`](https://github.com/catb0t/need-for-madness-source/blob/f0874f99c6630085da1d57a51874f68a712a8908/Plane.java#L283) | A brief expanding destruction flash, debris and sparks, followed by rising fire and smoke. Authoritative geometry deformation and progressive paint wear provide the damaged body. The original polygon swelling/jitter is represented by this simpler burst, not copied. |
 | [`ContO.fixit`](https://github.com/catb0t/need-for-madness-source/blob/f0874f99c6630085da1d57a51874f68a712a8908/ContO.java#L1578) | A brief translucent cyan flash and outward repair pulse; repaired geometry/paint returns from the new race snapshot. |
@@ -36,6 +36,8 @@ Continuous dust, scraping and wreck fire use render time, independent of physics
 Hz. Fire/smoke continues over the end screen; driving dust stops when the
 race ends. Smoke rises instead of sharing the sparks' falling acceleration.
 
+Tiny particles and stars use shared low-resolution icospheres rather than dense
+UV spheres. No custom particle shader or extra rendering pass is needed.
 Particles share geometry/materials, expire by elapsed render time, and are capped
 at 2048 live entities across the race. Restart removes the previous round's
 particles. Tests initialize real Bevy presentation systems without a renderer to

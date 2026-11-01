@@ -350,3 +350,44 @@ fn drivers_clear_a_fenced_ramp_without_repeating_its_front_corner() {
         }
     }
 }
+
+#[test]
+fn racing_bots_pass_compound_bumper_posts_without_driving_into_them() {
+    let model = std::sync::Arc::new(
+        crate::model::Model::parse_object(include_str!("../../../../assets/models/spikes.rad"))
+            .unwrap(),
+    );
+    let track = Track::parse_stage("set(37,300,4000,0)\nchk(37,10000,30000,0,1)", |_| {
+        Ok(model.clone())
+    })
+    .unwrap();
+    for hz in [21, 120] {
+        let definition = race(
+            hz,
+            track.trackers.clone(),
+            config::Profile::advanced_racer(),
+        );
+        let mut sim = start(&definition, |_| {});
+        let mut passed = false;
+        let mut steered_early = false;
+        for _ in 0..hz * 6 {
+            sim.step([Input::NEUTRAL]);
+            let snapshot = sim.snapshot();
+            let car = &snapshot.cars[1];
+            steered_early |= car.body.z < 3000.0 && car.body.x.abs() > 100.0;
+            assert_eq!(
+                car.physics.hitmag, 0,
+                "{hz} Hz car hit bumper at {}, {}",
+                car.body.x, car.body.z
+            );
+            if car.body.z > 6000.0 {
+                passed = true;
+                break;
+            }
+        }
+        assert!(
+            passed && steered_early,
+            "{hz} Hz bot did not steer clear of compound bumper"
+        );
+    }
+}

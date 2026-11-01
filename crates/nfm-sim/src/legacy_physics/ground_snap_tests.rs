@@ -135,11 +135,7 @@ fn bug_fixed_ground_snap_uses_the_step_follower_without_changing_the_physical_ta
                 step(&mut body, &mut physics, timing, &mut Integration::default());
                 assert_eq!([physics.pxy, physics.pzy][axis], target);
                 assert!(physics.mtouch && physics.wtouch);
-                let expected = if fixes {
-                    chassis::follow_orientation(visual, target)
-                } else {
-                    target
-                };
+                let expected = target;
                 assert_eq!(
                     [body.xy, body.zy][axis],
                     expected,
@@ -148,39 +144,5 @@ fn bug_fixed_ground_snap_uses_the_step_follower_without_changing_the_physical_ta
                 );
             }
         }
-    }
-}
-
-#[test]
-#[expect(
-    clippy::cast_precision_loss,
-    reason = "The fixture's authored ground offset is exactly representable"
-)]
-fn experimental_body_following_continues_at_rest_with_full_support() {
-    for hz in [20, 21, 59, 60, 120, 144, 240] {
-        let timing = Step::at(hz)
-            .with_experimental_scaling(true)
-            .with_java_bug_fixes(true);
-        let (mut body, mut physics) = seed(1, 0.0, 89.0);
-        body.y = 250.0 - body.geometry.grat as f32;
-        physics.scy = [0.0; 4];
-        physics.mtouch = true;
-        physics.wtouch = true;
-        let mut state = Integration::default();
-        let expected_first = chassis::follow_orientation(89.0, 0.0);
-        step(&mut body, &mut physics, timing, &mut state);
-        assert_eq!(body.zy, expected_first);
-        let mut previous = body.zy.abs();
-        for _ in 1..hz {
-            step(&mut body, &mut physics, timing, &mut state);
-            assert!(physics.mtouch && physics.wtouch);
-            assert_eq!(physics.pzy, 0.0);
-            assert!(body.zy.abs() <= previous);
-            previous = body.zy.abs();
-        }
-        assert_eq!(
-            body.zy, 0.0,
-            "{hz} Hz: stationary model never reached its physical target"
-        );
     }
 }

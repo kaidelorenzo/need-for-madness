@@ -1,0 +1,159 @@
+# Current implementation plan
+
+The project is a Rust/Bevy Need for Madness multiplayer port. The presentation,
+menus, AI and networking use native Rust/Bevy architecture; deterministic physics
+retains the Java structure for comparison. Simulation ticks are independent of
+display refresh. Server-hosted and casual P2P races share agreed content and
+physics settings. See the README for launch, content and campaign configuration.
+
+## Physics policy
+
+The base port contains deterministic arithmetic, fractional state and obvious
+elapsed-time conversions. Experimental scaling is for additional mathematical
+clock conversions, not replacement gameplay rules. Intentional source-rule fixes
+need an independently reproduced Java defect and the smallest justified repair.
+Remove unsupported replacements rather than label ordinary Java mechanics bugs.
+For remaining rate differences, investigate the cause before proposing another
+behavior change. Preserve local Java fixtures and same-rate rollback checks.
+
+## Work items
+
+- [x] Remove unsupported physics replacements identified by the native evidence
+  review: broad support fitting, weak-turn replacement, saved grip handoff and
+  other policies without a demonstrated source defect. Review repair scope and
+  record any remaining high-rate problems without tuning to test endpoints.
+- [x] Investigate occasional frame drops. Inspect work performed every frame,
+  allocations/asset churn and existing timing diagnostics; fix concrete causes
+  and distinguish verified improvements from laptop-only observations.
+- [x] Investigate the Recovery hint appearing while rotation is unavailable.
+  Align the hint with actual height, support, release-latch and controller rules
+  without silently changing the original recovery mechanic.
+- [x] Remove the active Trick state label; replace Trick ready with “Airborne”.
+- [x] Give each screen a consistent initial focus on entry. Preserve focus only
+  while interacting within that screen, including settings and list updates.
+- [x] Pause soundtrack playback while the actual pause menu is open; resume it
+  from the same position on return.
+- [x] Audit baseline effects against Java and add missing effects simply,
+  particularly sparks while scraping walls. Avoid a new effects framework or
+  expensive visual polish.
+- [x] Fix the dim final center-line dash on tall ramps.
+- [x] Prevent tall-ramp markings from showing through the underside.
+- [x] Add a speed bar normalized to the car's full-power level-ground speed
+  reference, using measured horizontal movement rather than throttle demand.
+- [x] Investigate NFM 1 stage 7 bumper rails and fix obstacle handling generally,
+  with no stage-number or model-name special case.
+- [x] Allow Enter/controller confirm to continue after the local singleplayer
+  driver finishes or is wasted, even while the rest of the race is still active.
+- [x] Audit soundtrack titles and replace stage-number/file-name display with
+  meaningful song metadata where known; support custom music through the same
+  per-file metadata structure.
+- [x] Track best lap and complete-race times on deterministic ticks and display
+  them on the result screen, including partial/local results and restart reset.
+- [x] Run focused regressions, relevant full suites, formatting and strict lint;
+  update this plan with results and remaining playtesting, then commit/push the
+  work to the existing branch and PR.
+
+## Validation and results
+
+Completed the listed code changes and automated checks. Hardware qualification
+and the open physics goals below remain.
+
+### Physics cleanup and changed contracts
+
+Removed the broad shared-plane orientation fit, size-relative weak-turn minimum,
+saved drive-grip budget/lifecycle, premature whole-car support-latch clearing,
+approach-only ground skin and visual-follower preservation during physical
+snapping. Their helper/state code is gone. Qualified floor clearance, per-wheel
+grip support, stale flat-contact rejection and native-evidenced control/wall
+repairs remain. Independent Java fixtures were verified without regeneration.
+
+The original five-centimetre contact skin now applies even to separating probes.
+Its implied one-step recapture speed is about 1.04 m/s at source duration,
+6 m/s at 120 Hz and 12 m/s at 240 Hz. This is a concrete clock-extension
+investigation, not evidence of a Java bug. Immediate Java drivetrain handoff
+also retains short-step demand loss; the removed saved budget is not a repair
+supported by native evidence. Neither was replaced with a compensating rule.
+
+Eight former simulation acceptance goals and two content sweep goals now remain
+optional diagnostics: banked/angled/small-step rebound escape, outward momentum,
+reconstruction escape, drive reacquisition, and the traffic-policy passing
+scenario. They relied on removed policies or prescribed an unqualified gameplay
+result. Their code and explicit ignore reasons are retained. Source eligibility,
+impulse, phase, motion-discontinuity and rollback contracts stay active. Passing
+the active suite must not be read as resolving those gameplay goals.
+
+### Presentation and controls
+
+Recovery controller mapping now follows the actual recovery state as well as
+trick state; the subtle hint accounts for held/release-latched directions.
+The active Trick label is removed; normal trick-eligible air reads Airborne.
+Screen entry resets focus; same-screen label/list edits retain it. Pause/Controls
+pages pause existing and not-yet-created soundtrack sinks without restarting.
+Wall scraping emits simple sparks even without a damage event. Authored road
+paint uses Java's bright color treatment and upward-facing, backface-culled
+ordinary stage meshes, fixing inconsistent winding and underside visibility.
+
+The speed bar reads mean horizontal wheel movement against the exact nominal
+full-power gear reference. The result screen shows fastest completed lap and
+race time, or elapsed DNF time. Simulation ticks exclude countdowns; restart
+resets timing. No extra saved data is introduced. Offline confirm continues
+after local elimination/finish, with the same hint shown on that result.
+
+MOD headers explain the stage-number labels and apparent racing-stage names.
+Optional per-file `title` metadata now overrides those headers for original and
+custom audio alike. Known title overrides preserve original gains/audio bytes.
+
+### AI and frame performance
+
+Fixed a general safety-volume escape error: a horizontal probe inside a low
+barrier's margin previously chose its top as the exit, making every horizontal
+escape appear blocked. Nonhorizontal queries retain Y checks. Real rail/post
+models have clear detours in all cardinal placements, and a driving bot passes
+the actual compound bumper posts at 21/120 Hz without contact damage.
+
+The full stage-7 pack observation is deliberately not a performance claim:
+at seed 0 over 90 seconds, 0/6 cars completed a lap at 21 Hz and 2/6 at 120 Hz;
+1 and 2 cars were wasted respectively. Cars progressed to different checkpoints
+and locations. General racing pace, power management and recovery still need
+improvement; the small reproducer does not establish that every observed
+rail struggle is solved. `report_bumper_rail_pack` retains this experiment.
+
+The detour graph now prefilters solid colliders overlapping its complete
+origin/end height span once per search. Every candidate edge retains the same
+face test and stable tie-break. Differential tests check exact selected collider
+and distance against the full scan, including changing-height rays. The fixed
+90-second stage-7 pack printed exactly the same 14 result rows before/after
+pruning; its measured test runtime fell from 15.13 to 8.49 seconds in this cloud
+run. This is a bounded CPU observation, not a laptop frame-rate guarantee. The
+optimized stage-26 finishing check also passed in 40.16 seconds; its earlier
+full content suite took 139.86 seconds and was dominated by that check.
+
+Removed deep polygon comparisons when snapshot geometry shares an Arc; tiny
+particles/stars now share low-resolution icospheres instead of dense UV meshes.
+Degraded frame pacing logs slow-frame count, worst duration and largest observed
+simulation frame advance (not replayed tick count), with no healthy-frame spam. These address concrete waste and
+provide evidence for the laptop; they do not establish the cause of every
+reported frame drop.
+
+### Verification
+
+- Java oracle: all pinned fixture families verified unchanged.
+- Simulation: all active tests, including source fixtures and rollback, pass
+  after deliberate timing-state checksum updates. 347 unit checks pass;
+  79 optional reports/goals remain ignored.
+- Game: 270 tests passed, 5 optional hardware/rendering checks ignored.
+- Content: library, loading (20 checks), landing matrix/sweep, manifest and
+  continuity suites pass. The stage-26 finishing target remains active.
+- Strict workspace Clippy, formatting and whitespace/diff checks pass.
+- Network/config/server regressions pass sequentially, including host crash
+  recovery, handoff and spectator serialization. The initial parallel run had
+  one timed election failure; no networking behavior was changed to mask it.
+- Final title-loader/playback checks pass (10 tests).
+- The 549-step source recording reproduces every previous hash when encoded
+  in the old layout. Its Rust checksum fixture was then refreshed for timing
+  fields and removal of the budget tag; no Java fixture was changed.
+- CPU tests verify ramp marking normals, culling and authored brightness. An
+  optional real render readback test was added but cannot run here: no GPU is
+  available. Road-paint appearance, sparks, controller feel and laptop stutter
+  remain hardware playtesting items.
+

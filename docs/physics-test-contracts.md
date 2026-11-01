@@ -12,9 +12,10 @@ The four integration tests in `tests/physics.rs` (enabled by `legacy-oracle`)
 compare the ordinary source step with independently executed Java fixtures.
 They currently pass. Their coverage is finite, not proof of exhaustive parity.
 The authored duration is one update at `1100/53` Hz. A configured 20 or 21 Hz
-step deliberately has a slightly different duration. Experimental motion also
-contains documented geometric corrections, continuous arithmetic and behavior
-choices, so bitwise Java equality is not its contract even at native duration.
+step deliberately has a slightly different duration. Experimental motion contains documented numerical clock conversions and
+continuous arithmetic; independently qualified source-rule changes belong to
+`java_bug_fixes`. Bitwise Java equality is not their combined contract even at
+native duration.
 
 For an unexplained difference near that rate, compare the same state at source
 duration before investigating subdivision. The [re-entry direction fix](contact-reentry.md)
@@ -25,8 +26,7 @@ duration, rather than tuning high-rate bounce strength.
 
 The [component review](failure-component-review.md) records the reproducing
 states, corrected contracts, actual AI defect, unchanged gameplay requirements,
-and content-level qualification. The simulation unit suite now passes all
-340 checks with `legacy-oracle`; 69 observation reports remain ignored.
+and content-level qualification. The earlier review passed its then-current suite. The [current work plan](current-work-plan.md) records today's checks and the goals reclassified after removing unsupported replacements.
 
 The result came from separating quantities and responsibilities, not fitting
 physics to endpoints: target validity versus pursuit admission, driving setting
@@ -96,7 +96,11 @@ actual staggered-landing/replay regression. It improves 120 Hz takeoff height an
 intrusion, but does not qualify every trajectory, rate or visual contact. The green-road artwork
 also has a separate depth-layering mismatch with Java's object painter.
 
-## Full-check status
+## Historical full-check status (v77–v80)
+
+The following records the earlier implementation. Unsupported follower/fit
+policies described here have since been removed. Current checks, changed
+contracts and unresolved goals are in the [work plan](current-work-plan.md).
 
 The stage-26 Nimi touchdown alarm has been resolved by the
 [experimental body-following correction](contact-reentry.md#timed-body-following-at-touchdown-v77).
@@ -192,6 +196,10 @@ its earlier source-path characterization alone was not equivalent evidence.
 
 ## Native candidate review
 
+This records the v83 evidence review. **v84 removes the unsupported replacements**
+identified below; see the [current option audit](physics-options.md). The original
+Java fixtures remain unchanged and active.
+
 `CandidateRepairRunner` executes the pinned original movement pass for eight
 updates in each of eleven local cases. Each phase-instrumented execution is
 checked against a separate uninstrumented execution. The `candidate_*.csv`
@@ -229,10 +237,9 @@ preserving the follower across Java's intentional physical snap. The wall
 replacement repairs independently reproduced source defects, but those defects
 do not prove that every detail is the smallest possible repair.
 
-This review adds evidence and negative findings only. It changes no runtime
-physics and does not silently remove or bless those existing replacements.
-Their next review should simplify or remove unsupported rules rather than
-manufacture a failing Java test for intentional behavior.
+The v83 review added evidence and negative findings without changing runtime
+physics. The v84 follow-up removes the unsupported rules instead of manufacturing
+a failing Java test for intentional behavior.
 
 ```sh
 cargo test -p nfm-sim --lib candidate_repair_tests

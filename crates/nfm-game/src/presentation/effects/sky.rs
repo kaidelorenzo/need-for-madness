@@ -23,7 +23,12 @@ pub(crate) fn spawn(
     if !track.atmosphere.lights_on {
         return;
     }
-    let mesh = meshes.add(Sphere::new(0.4 * STAR_DISTANCE / 250.0));
+    let mesh = meshes.add(
+        Sphere::new(0.4 * STAR_DISTANCE / 250.0)
+            .mesh()
+            .ico(1)
+            .expect("one subdivision is valid"),
+    );
     let material = materials.add(StandardMaterial {
         base_color: Color::srgb(0.85, 0.9, 1.0),
         emissive: LinearRgba::rgb(1.2, 1.3, 1.5),

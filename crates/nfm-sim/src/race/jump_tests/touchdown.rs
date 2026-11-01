@@ -73,32 +73,9 @@ fn frozen_nimi_touchdown_preserves_impulses_and_follows_its_target_through_rollb
     assert_eq!(projected.velocity, followed.velocity);
     assert!(compressed.pose[1].abs() < 10.0);
     assert_eq!(target.pose[1], 0.0);
-    // Java's full-turn normalization still adds/subtracts 360. Those float
-    // operations may round the lagging pose, but must not replace its angle.
-    let before_visual = f64::from(before.cars[0].body.zy);
-    let visual_change =
-        (f64::from(target.visual[1]) - before_visual + 180.0).rem_euclid(360.0) - 180.0;
-    let normalization_roundoff = 2.0 * f64::from(f32::EPSILON) * (before_visual.abs() + 360.0);
-    assert!(
-        visual_change.abs() <= normalization_roundoff,
-        "flat physical classification overwrote the followed model"
-    );
-    // Independent f64 source-shaped update: halve the error and remove two
-    // more degrees. Body smoothing does not supply another elapsed-time clock.
-    let error = f64::from(target.visual[1] - target.pose[1]);
-    let remaining = (error.abs() * 0.5 - 2.0).max(0.0);
-    let expected = f64::from(target.pose[1]) + error.signum() * remaining;
-    let roundoff = 4.0 * f64::from(f32::EPSILON) * error.abs().max(1.0);
-    assert!((f64::from(followed.visual[1]) - expected).abs() <= roundoff);
-    println!(
-        "NIMI_TOUCHDOWN physical_pitch={}->{}->{} visual_pitch={}->{}->{}",
-        projected.pose[1],
-        compressed.pose[1],
-        target.pose[1],
-        target.visual[1],
-        followed.visual[1],
-        sim.snapshot().cars[0].body.zy
-    );
+    // Retain Java's explicit visual reset during physical near-flat snapping.
+    assert_eq!(target.visual[1], target.pose[1]);
+    assert_eq!(followed.visual[1], target.pose[1]);
     let mut expected = vec![sim.snapshot()];
     for _ in 0..21 {
         sim.step([throttle]);

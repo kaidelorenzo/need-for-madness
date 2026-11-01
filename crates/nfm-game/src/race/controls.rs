@@ -82,7 +82,12 @@ pub(crate) fn update(
         }
         return;
     };
-    if race.is_finished()
+    let local_done =
+        matches!(race.mode, Mode::Offline(_))
+            && race.current.cars.first().is_some_and(|car| {
+                car.physics.is_destroyed() || car.progress.finished_at.is_some()
+            });
+    if (race.is_finished() || local_done)
         && !ui.is_open()
         && (keys.just_pressed(KeyCode::Enter)
             || controller.just_pressed_action(crate::input::PromptAction::Select))
@@ -215,6 +220,18 @@ mod tests {
             NextState::Pending(RacePhase::Menu)
         ));
         assert!(!world.resource::<RaceUi>().is_open());
+        assert!(world.contains_resource::<crate::menu::ContinueCampaign>());
+    }
+
+    #[test]
+    fn offline_confirm_continues_after_local_elimination_before_race_end() {
+        let mut world = world();
+        world.resource_mut::<Race>().current.cars[0].physics.dest = true;
+        press(&mut world, KeyCode::Enter);
+        assert!(matches!(
+            world.resource::<NextState<RacePhase>>(),
+            NextState::Pending(RacePhase::Menu)
+        ));
         assert!(world.contains_resource::<crate::menu::ContinueCampaign>());
     }
 

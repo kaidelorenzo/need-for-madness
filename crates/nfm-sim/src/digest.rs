@@ -118,6 +118,10 @@ impl Snapshot {
 fn digest_progress(d: &mut Digest, progress: &crate::race::Progress) {
     d.u64(u64::try_from(progress.next_checkpoint).unwrap_or(u64::MAX));
     d.byte(progress.completed_laps);
+    d.u32(progress.elapsed_ticks);
+    d.u32(progress.lap_started_at);
+    d.flag(progress.best_lap_ticks.is_some());
+    d.u32(progress.best_lap_ticks.unwrap_or(0));
     d.flag(progress.finished_at.is_some());
     d.u32(progress.finished_at.unwrap_or(0));
     d.flag(progress.eliminated_at.is_some());
@@ -160,10 +164,6 @@ fn digest_integration(d: &mut Digest, integration: &crate::legacy_physics::Integ
     d.float(integration.ground_contact_time);
     d.flag(integration.grip_heading_sampled);
     d.u64(integration.roughness_phase.to_bits());
-    d.flag(integration.drive_reconciliation.is_some());
-    if let Some(remaining) = integration.drive_reconciliation {
-        d.float(remaining);
-    }
     d.float(integration.skid_time);
     d.float(integration.stunt_surface_time);
     d.float(integration.stunt_landing_time);

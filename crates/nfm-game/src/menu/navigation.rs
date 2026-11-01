@@ -17,7 +17,7 @@ use bevy::{
     ui::{InteractionDisabled, Pressed},
     ui_widgets::{Activate, Button, ButtonPlugin, ScrollArea, ScrollAreaPlugin, ScrollIntoView},
 };
-use std::collections::{HashMap, HashSet};
+use std::collections::HashSet;
 
 #[derive(Clone, Copy, Debug, PartialEq, Eq, Hash)]
 pub(super) enum Intent {
@@ -77,7 +77,6 @@ pub(super) struct Press(pub Entity);
 struct Layout {
     view: Option<View>,
     specs: Vec<Spec>,
-    remembered: HashMap<View, Intent>,
 }
 
 pub(super) fn install(app: &mut App) {
@@ -767,12 +766,15 @@ fn sync(
         layout.specs = specs;
         return;
     }
-    if let Some(old_view) = layout.view
-        && let Some(entity) = focus.get()
-        && let Ok((_, control)) = controls.get(entity)
-    {
-        layout.remembered.insert(old_view, control.intent);
-    }
+    // Retain focus for updates inside this screen, never across screen entries.
+    let same_screen_focus = (layout.view == view)
+        .then(|| {
+            focus
+                .get()
+                .and_then(|entity| controls.get(entity).ok())
+                .map(|(_, control)| control.intent)
+        })
+        .flatten();
     commands.entity(*root).despawn_children();
     if let Some(players) = players.as_deref() {
         commands.entity(*players).despawn_children();
@@ -780,14 +782,12 @@ fn sync(
     map.neighbors.clear();
     let mut entities = Vec::new();
     let mut desired = None;
-    let preferred = view
-        .and_then(|v| layout.remembered.get(&v).copied())
-        .or(match view {
-            Some(View::Screen(Page::Tracks | Page::Cars | Page::Lobby)) => {
-                Some(Intent::Menu(Action::Confirm))
-            }
-            _ => None,
-        });
+    let preferred = same_screen_focus.or(match view {
+        Some(View::Screen(Page::Tracks | Page::Cars | Page::Lobby)) => {
+            Some(Intent::Menu(Action::Confirm))
+        }
+        _ => None,
+    });
     if let Some(view) = view {
         for (index, spec) in specs.iter().enumerate() {
             let entry = spec.intent == Intent::Entry;

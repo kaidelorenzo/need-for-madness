@@ -370,7 +370,6 @@ impl Mad {
         step: &mut MotionStep<'_>,
     ) -> bool {
         let rough_bursts = step.rough_bursts();
-        let was_touching = self.wtouch;
         let dt = step.elapsed();
         let up = control.pressed(Input::UP);
         let down = control.pressed(Input::DOWN);
@@ -661,19 +660,11 @@ impl Mad {
         // compression signal and turns geometric prediction into new wheel rates.
         // Only the obvious elapsed-time displacement/gravity conversion belongs
         // at this boundary. See docs/compression-operator.md.
-        let continuing_support = step.java_bug_fixes()
-            && was_touching
-            && chassis::near_support(free_start_points, trackers)
-            && chassis::supported([x, y, z], free_start_points, trackers);
         let free_alignment_points = [x, y, z];
         #[cfg(test)]
         if step.experimental() {
             super::contact_trace::record(
-                if continuing_support {
-                    "supported_prediction"
-                } else {
-                    "virtual_prediction"
-                },
+                "virtual_prediction",
                 self,
                 body,
                 grat,
@@ -701,15 +692,9 @@ impl Mad {
         } else {
             [true; 4]
         };
-        if step.java_bug_fixes() && self.mtouch && !wheel_support.contains(&true) {
-            self.mtouch = false;
-        }
         // mtouch is source driving readiness, including its timed partial-contact
         // latch. It does not establish current road support for every wheel.
         let drive_ready = self.mtouch;
-        if self.skid != 2 {
-            step.cancel_drive_reconciliation();
-        }
         if let Some(wall) = &mut wall_step {
             wall.before_grip(self.scx, self.scz);
         }
@@ -861,7 +846,6 @@ impl Mad {
                     libm::acos(cosine) / 0.017_453_292_519_943_295 * n39
                 });
                 if self.skid == 2 {
-                    let mut complete = true;
                     if !self.capsized {
                         n29 /= 4.0;
                         n30 /= 4.0;
@@ -871,34 +855,19 @@ impl Mad {
                         if b {
                             projected_speed = -projected_speed;
                         }
-                        // Per-axis grip bounds project onto the driving axis.
-                        // Keep this handoff with the source's speed reset rather
-                        // than changing ordinary horizontal or vertical grip.
-                        let grip_rate = n25 * (sin(body.xz).abs() + cos(body.xz).abs());
-                        let target_reached = mean(self.scx) == n26 && mean(self.scz) == n27;
-                        let (speed, finished) = step.reconcile_drive_speed(
-                            self.speed,
-                            projected_speed,
-                            grip_rate,
-                            target_reached,
-                        );
-                        complete = finished;
                         #[cfg(test)]
                         super::contact_trace::record_drive(
                             super::contact_trace::DriveEvent::Reconciliation {
                                 before: self.speed,
-                                after: speed,
-                                complete,
+                                after: projected_speed,
+                                complete: true,
                             },
                         );
-                        self.speed = speed;
-                    } else {
-                        step.cancel_drive_reconciliation();
+                        self.speed = projected_speed;
                     }
-                    if complete {
-                        self.skid = 0;
-                    }
+                    self.skid = 0;
                 }
+
                 // Mad.drive disables rough-road visual kicks once a capsized car
                 // has no horizontal wheel motion. Without this, the modern
                 // separated stunt phase receives a spurious visual roll while
@@ -923,17 +892,11 @@ impl Mad {
         // later ramp projections. Entries are discarded when a slope moves a
         // previously horizontal contact. Heights identify a shared flat plane.
         let mut horizontal_planes = [None; 4];
-        let mut sloped_planes = [None; 4];
         let mut geometric_projection = free_start_points;
         for k in 0..4 {
             let ground = 250.0;
             // Geometric source contact reach, independent of the tick duration.
-            if chassis::horizontal_contact(
-                y[k],
-                ground,
-                free_alignment_points[1][k] < free_start_y[k],
-                step.java_bug_fixes(),
-            ) {
+            if chassis::horizontal_contact(y[k], ground) {
                 ground_count += 1;
                 self.wtouch = true;
                 self.gtouch = true;
@@ -949,12 +912,7 @@ impl Mad {
                 }
                 y[k] = ground;
                 if step.experimental()
-                    && chassis::horizontal_contact(
-                        geometric_projection[1][k],
-                        ground,
-                        free_alignment_points[1][k] < free_start_y[k],
-                        step.java_bug_fixes(),
-                    )
+                    && chassis::horizontal_contact(geometric_projection[1][k], ground)
                 {
                     geometric_projection[1][k] = ground;
                 }
@@ -989,12 +947,7 @@ impl Mad {
                     if t.xy == 0
                         && t.zy == 0
                         && t.y != 250
-                        && chassis::horizontal_contact(
-                            y[k],
-                            t.y as f32,
-                            free_alignment_points[1][k] < free_start_y[k],
-                            step.java_bug_fixes(),
-                        )
+                        && chassis::horizontal_contact(y[k], t.y as f32)
                     {
                         handled[k] = true;
                         n55 += 1;
@@ -1015,17 +968,11 @@ impl Mad {
                         y[k] = t.y as f32;
                         if step.experimental()
                             && chassis::within_tracker(&geometric_projection, k, t)
-                            && chassis::horizontal_contact(
-                                geometric_projection[1][k],
-                                t.y as f32,
-                                free_alignment_points[1][k] < free_start_y[k],
-                                step.java_bug_fixes(),
-                            )
+                            && chassis::horizontal_contact(geometric_projection[1][k], t.y as f32)
                         {
                             geometric_projection[1][k] = t.y as f32;
                         }
                         horizontal_planes[k] = Some(t.y);
-                        sloped_planes[k] = None;
                         let n59 = ((sin(self.pxy).abs() + sin(self.pzy).abs()) / 3.0).min(0.4);
                         let n60 = (n59 + cd.bounce).max(1.1);
                         self.regy(k, (self.scy[k] * n60).abs(), body, cd, rng);
@@ -1076,7 +1023,6 @@ impl Mad {
                                 chassis::project_initial_slope(&mut geometric_projection, k, t, 2);
                             }
                             horizontal_planes[k] = None;
-                            sloped_planes[k] = Some((tracker_index, 2));
                             let start_depth = (free_start_y[k] - t.y as f32) * sin(angle)
                                 + (free_start_points[2][k] - t.z as f32) * cos(angle);
                             self.scy[k] -= step.slope_feedback(
@@ -1140,7 +1086,6 @@ impl Mad {
                                 chassis::project_initial_slope(&mut geometric_projection, k, t, 0);
                             }
                             horizontal_planes[k] = None;
-                            sloped_planes[k] = Some((tracker_index, 0));
                             let start_depth = (free_start_y[k] - t.y as f32) * sin(angle)
                                 + (free_start_points[0][k] - t.x as f32) * cos(angle);
                             self.scy[k] -= step.slope_feedback(
@@ -1241,34 +1186,6 @@ impl Mad {
             && horizontal_planes
                 .iter()
                 .all(|plane| *plane == horizontal_planes[0]);
-        let shared_slope_patch = sloped_planes[0].is_some()
-            && sloped_planes.iter().all(|plane| *plane == sloped_planes[0]);
-        // A positional fit needs a continuing, fully constrained patch. Partial
-        // contact, separating rebounds, mixed planes and walls retain the
-        // authored impact/compression response instead of snapping to a plane.
-        let support_normal = if continuing_support && drive_ready && !wall_hit {
-            if shared_flat_patch {
-                Some([0.0, 1.0, 0.0])
-            } else if shared_slope_patch {
-                let (index, axis) = sloped_planes[0].unwrap();
-                let angle = if axis == 2 {
-                    trackers[index].zy
-                } else {
-                    trackers[index].xy
-                } as f32;
-                (cos(angle) > 0.0).then(|| {
-                    if axis == 2 {
-                        [0.0, cos(angle), -sin(angle)]
-                    } else {
-                        [-sin(angle), cos(angle), 0.0]
-                    }
-                })
-            } else {
-                None
-            }
-        } else {
-            None
-        };
         let alignment_frame = chassis::AlignmentFrame {
             orientation: Orientation {
                 heading: body.xz,
@@ -1282,7 +1199,6 @@ impl Mad {
             free_velocity: free_alignment_velocity,
             start: free_start_points,
             geometric: geometric_projection,
-            support_normal,
             java_bug_fixes: step.java_bug_fixes(),
         };
         let (pitch, roll) = if step.experimental() {
@@ -1328,8 +1244,7 @@ impl Mad {
         // not erase a ramp-generated turn using stale flat-ground contacts.
         // This source snap can add to a near-90-degree coarse contact turn;
         // the active Masheen/edge regression records that separate discontinuity.
-        // Keep physical stabilization; bug-fixed model angles follow that
-        // target through the source-shaped follower instead of sharing its reset.
+        // Physical near-flat classification retains Java's visual reset too.
         if ground_count == 4 && (!step.java_bug_fixes() || shared_flat_patch) {
             let mut n114 = 0;
             for (physical, visual) in [(&mut self.pzy, &mut body.zy), (&mut self.pxy, &mut body.xy)]
@@ -1344,16 +1259,12 @@ impl Mad {
                 }
                 if *physical < 190.0 && *physical > 170.0 {
                     *physical = 180.0;
-                    if !step.java_bug_fixes() {
-                        *visual = 180.0;
-                    }
+                    *visual = 180.0;
                     n114 += 1;
                 }
                 if *physical > 350.0 || *physical < 10.0 {
                     *physical = 0.0;
-                    if !step.java_bug_fixes() {
-                        *visual = 0.0;
-                    }
+                    *visual = 0.0;
                     n114 += 1;
                 }
             }
@@ -1370,9 +1281,6 @@ impl Mad {
         } else {
             self.cntouch = 0;
             step.clear_ground_contact_time();
-        }
-        if !self.wtouch || self.capsized {
-            step.cancel_drive_reconciliation();
         }
         let final_orientation = Orientation {
             heading: body.xz,

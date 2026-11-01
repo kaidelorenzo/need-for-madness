@@ -194,9 +194,10 @@ The race HUD shows power, damage, and full-power duration bars, navigation,
 position and lap. Cleared checkpoints show a brief “Checkpoint!” announcement
 (except the race finish). Landed stunts show their trick names, and brief
 announcements identify wasted opponents. Below 45 power, a grounded car receives
-a reminder to perform a stunt. A small aerial-control label shows “Trick ready”
-when airborne trick entry is available, “Trick” while active, and “Recovery”
-when a recovery bounce is high enough for rotation. It stays hidden on the ground
+a reminder to perform a stunt. A small aerial-control label shows “Airborne”
+when airborne trick entry is available, and “Recovery” when a recovery bounce
+is high enough and the held directions are not release-latched. Active trick mode
+has no extra status label. It stays hidden on the ground
 and while trick entry is latched awaiting button release. FPS remains visible, with a **WASTED x / opponents**
 counter below it (confirmed results online). The count excludes your own car and
 remains tied to your opponents while spectating; a spectator-only client counts
@@ -925,6 +926,8 @@ Near-upright airborne cars can use balanced lift/boost to clear an obstruction.
 These are ordinary player inputs, with no physics bonuses; see the
 [AI composition and qualification](docs/ai.md#proactive-obstacle-qualification).
 
+The [current implementation plan](docs/current-work-plan.md) tracks the physics
+cleanup, UI, effects and performance follow-up.
 For physics work, use the [physics testing and playtesting workflow](docs/physics-testing.md).
 `just physics-check` runs regressions, checked-in source fixtures, and per-tick
 motion alarms for position jumps and sudden flips. The [current baseline audit](docs/physics-audit.md)
@@ -933,9 +936,8 @@ Java's source-shaped reference path remains available for comparison. Both
 `[race] experimental_scaling` and `[race] java_bug_fixes` default to true.
 Experimental scaling contains numerical clock conversions only. All intentional
 contact, control, collision, stabilization and reconstruction rule changes live
-under `java_bug_fixes`; scaling alone must not enable them. That flag includes
-qualified source defects and candidate repairs whose gameplay justification is
-still incomplete. See the [physics option audit](docs/physics-options.md) for
+under `java_bug_fixes`; scaling alone must not enable them. Unsupported candidate replacements are removed; that flag contains repairs to
+independently reproduced source defects. See the [physics option audit](docs/physics-options.md) for
 ownership and evidence. Set both flags to false for ordinary configured-rate
 comparisons. Physics choices are shared with multiplayer peers.
 The [floor-rebuild repair](docs/floor-rebuild-repair.md) corrects physical position
@@ -945,17 +947,13 @@ The current [physics model and audit](docs/physics-model.md) defines the state,
 units and operation boundaries. Linear flight, grip, impacts and observations
 use one physical velocity convention; zero means stationary. The earlier
 gravity-dependent velocity offset was removed. Nonlinear contact rotation,
-collision-pose feedback and rough-road traction remain unqualified. The full
-simulation/content check passes, including the stage-26 AI finisher after its
-detour-capture correction. The touchdown motion alarm is covered by the
-experimental body-following regression. Landing tests separate contact/motion contracts from observed
-rigid-anchor overlap; see the [test contracts](docs/physics-test-contracts.md). The
-[Grapefruit Power playtesting follow-up](docs/grapefruit-playtest.md) reproduces
-low high-rate jumps and visible landing intrusion despite the passing active
-suite. Its squared-shortening correction improves both at 120 Hz; higher-rate
-differences remain documented. A [body-pose follow-up](docs/body-pose-smoothing.md)
-removes the remaining visible-pose intrusion in the mirrored upright high-rate
-drops without changing restitution or lifting the body. Ground artwork uses
+collision-pose feedback and rough-road traction remain unqualified. The native
+evidence review removed unsupported stabilization and saved-grip policies.
+Some old bounce/traction targets remain optional observations, not reasons to
+restore those policies; see the [current work plan](docs/current-work-plan.md).
+Landing tests separate contact/motion contracts from observed rigid-anchor
+overlap; see the [test contracts](docs/physics-test-contracts.md).
+Ground artwork uses
 ordinary Bevy meshes and depth testing, with polygon offset for coplanar road
 markings. Non-solid rough-road relief is flattened onto its collision plane at
 mesh preparation, retaining authored colors and sloped lighting normals. Solid
@@ -1061,6 +1059,18 @@ Set the initial navigation mode locally:
 [client]
 navigation = "checkpoint" # "opponent" or "off" also supported
 ```
+
+The green **SPEED** bar compares measured horizontal wheel motion with the car's
+nominal full-power level-ground limit from its gear parameters. Its fill clamps
+at 100%; downhill momentum and aerial boost can exceed that reference. It does
+not measure throttle input.
+
+Results show your fastest completed lap and total race time from simulation
+ticks. A wasted/unfinished run shows elapsed time as DNF instead. These stats
+reset on restart and are not added to saved campaign data. In singleplayer,
+Enter/controller confirm continues as soon as your own run ends, even if bots
+are still racing. The pause menu pauses soundtrack playback and resumes it
+without restarting the song.
 
 Stunt power awards activate a gold **POWER TO THE MAX** duration bar and seconds
 readout above the power and damage bars, using the original Java announcement.

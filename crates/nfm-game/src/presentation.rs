@@ -822,7 +822,8 @@ pub(super) fn present(
         transform.rotation = rotation(old).slerp(rotation(new), alpha);
         let maximum_damage = race.definition.cars()[id].maximum_damage();
         let damage = new.physics.damage_magnitude();
-        if model.polygons != new.body.polygons || model.damage != damage {
+        let new_geometry = !std::sync::Arc::ptr_eq(&model.polygons, &new.body.polygons);
+        if (new_geometry && model.polygons != new.body.polygons) || model.damage != damage {
             let wear = damage_fraction(damage, maximum_damage);
             for surface in ModelSurface::ALL {
                 if let Some(handle) = &model.meshes[surface as usize]
@@ -852,8 +853,10 @@ pub(super) fn present(
                     }
                 }
             }
-            model.polygons.clone_from(&new.body.polygons);
             model.damage = damage;
+        }
+        if new_geometry {
+            model.polygons.clone_from(&new.body.polygons);
         }
     }
 }

@@ -115,6 +115,11 @@ pub(super) fn emit(
                 wheel_burst(&mut emitter, current, ambient_seed, Kind::Dust);
             }
         }
+        // Java's wall scrape sparks are independent of damage. Use the existing
+        // contact observation, bounded by the same presentation cadence as dust.
+        if dust_due && moving && current.touching_wall() && !current.physics.is_destroyed() {
+            wheel_burst(&mut emitter, current, ambient_seed, Kind::Spark);
+        }
         if fire_due && current.physics.is_destroyed() {
             emitter.burst(center, ambient_seed, 2, Kind::Smoke);
             emitter.burst(center, ambient_seed.rotate_left(11), 2, Kind::Fire);

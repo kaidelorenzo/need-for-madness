@@ -724,3 +724,21 @@ failure. Existing experimental landing/ramp/recovery and Java source checks pass
 this work changes AI decisions and estimates, not the physics rules. Race-content
 fingerprint v36 and wire protocol 82 prevent mixing the changed decisions with
 older builds. No new dependencies or AI-specific physics bonuses are introduced.
+
+### Compound bumper rails
+
+Obstacle perception uses the authored collision boxes, not the appearance or
+name of a model. Inside an inflated safety volume, a horizontal steering probe
+chooses a horizontal escape face rather than demanding vertical movement through
+the top of a low barrier. Changing-height probes retain their vertical checks.
+Component tests cover both source rail/post models in all cardinal placements;
+ordinary racing-input tests steer around the compound bumper posts at 21/120 Hz.
+This does not qualify expert pace on every track. The optional
+`report_bumper_rail_pack` content diagnostic runs a six-bot stage-7 pack without
+a stage-specific runtime exception or a tuned lap-time acceptance threshold.
+
+Visibility-graph edge checks reuse a per-search list of solid faces overlapping
+the complete origin/end height range. This avoids rescanning floors and unrelated
+scenery for every edge. The exact one-sided geometry and source tracker ordering
+remain unchanged; differential tests compare hit indices and distances against
+the complete scan, including sloping query segments.

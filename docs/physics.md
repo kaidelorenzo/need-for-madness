@@ -115,13 +115,12 @@ is the ownership contract; historical investigations retain their original names
 | --- | --- |
 | Base port | Source-shaped order, decisions, impulses and thresholds; deterministic math/fractional live state; obvious movement, acceleration, grip, control and timer conversions |
 | `experimental_scaling` | Constant-acceleration vertical travel; compression response clock; heading relaxation and grip sample-rate conversion; random-walk variance; bank increments; sustained car-contact lift |
-| `java_bug_fixes` | All intentional source-rule changes: contact eligibility, wall constraints/pressure/rebound, support fitting, weak minimum replacement, control bounds/release guard, drive handoff, body following, reconstruction, per-wheel grip and exact collision tie-breaking |
+| `java_bug_fixes` | Qualified source-rule repairs: wall response, final flat-contact eligibility, control bounds/release guard, rest/turn-alias body following, reconstruction, per-wheel grip and exact collision tie-breaking |
 | `scheduled_roughness` | Complete source disturbance groups at their authored cadence |
 
 Both main flags default on. Turning off bug fixes retains original collision and
-control rules even with experimental scaling enabled. Bug-fix membership is not
-proof of a Java defect: the option audit distinguishes source evidence from
-candidate behavior repairs. No separate extension-specific logic category is
+control rules even with experimental scaling enabled. Unsupported candidate replacements are removed in v84; the option audit
+records their evidence and the retained repairs. No separate extension-specific logic category is
 currently justified.
 
 The current [compression-response clock](compression-response-clock.md) derives
@@ -223,7 +222,7 @@ bytes were changed. Refresh fixtures only after reviewing an intentional solver
 or state-encoding change.
 
 Race-content fingerprint v81 includes the current experimental rules and AI
-planning decisions. Wire protocol 128 rejects previous builds. Existing Java movement, RNG, damage,
+planning decisions. Wire protocol 129 rejects previous builds. Existing Java movement, RNG, damage,
 collision, statistics and format fixtures remain unchanged; 244 complete
 source wall-movement updates were added for independent qualification.
 

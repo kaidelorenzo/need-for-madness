@@ -30,6 +30,7 @@ struct SurfaceGeometry {
     mesh: usize,
     surface: usize,
     layer: u16,
+    top_art: bool,
 }
 
 // Plane.java restores `oc` for authored light faces at night, rather than
@@ -45,7 +46,7 @@ fn track_light_material(night: bool) -> StandardMaterial {
 
 struct TrackMaterials {
     handles: Vec<Handle<StageMaterial>>,
-    layers: std::collections::BTreeMap<(usize, u16), usize>,
+    layers: std::collections::BTreeMap<(usize, u16, bool), usize>,
 }
 impl TrackMaterials {
     fn new(materials: &mut Assets<StageMaterial>, night: bool) -> Self {
@@ -75,22 +76,41 @@ impl TrackMaterials {
         &mut self,
         surface: usize,
         layer: u16,
+        top_art: bool,
         materials: &mut Assets<StageMaterial>,
     ) -> usize {
-        *self.layers.entry((surface, layer)).or_insert_with(|| {
-            if layer == 0 {
-                return surface;
-            }
-            let mut material = materials
-                .get(&self.handles[surface])
-                .expect("surface material exists")
-                .clone();
-            material.base.depth_bias = layer_depth_bias(layer);
-            let index = self.handles.len();
-            self.handles.push(materials.add(material));
-            index
-        })
+        *self
+            .layers
+            .entry((surface, layer, top_art))
+            .or_insert_with(|| {
+                if layer == 0 && !top_art {
+                    return surface;
+                }
+                let mut material = materials
+                    .get(&self.handles[surface])
+                    .expect("surface material exists")
+                    .clone();
+                material.base.depth_bias = layer_depth_bias(layer);
+                if top_art {
+                    material.base.cull_mode = Some(bevy::render::render_resource::Face::Back);
+                    material.base.double_sided = false;
+                    // Plane.java fixes gr(-14) paint brightness to 1.0; its
+                    // authored color is not darkened by the face's slope.
+                    material.base.unlit = true;
+                }
+                let index = self.handles.len();
+                self.handles.push(materials.add(material));
+                index
+            })
     }
+}
+
+// Authored road paint belongs to the driving side. Its source winding varies
+// even within one model; normalize it before native back-face culling/lighting.
+fn is_top_road_art(polygon: &nfm_sim::model::Polygon) -> bool {
+    polygon.surface.road
+        && polygon.surface.legacy_shading == -14
+        && super::polygon_normal(polygon).is_some_and(|normal| normal.y.abs() > 0.01)
 }
 
 fn prepare_layers(
@@ -102,7 +122,7 @@ fn prepare_layers(
     ground_plane: Option<i32>,
     night: bool,
 ) -> Vec<SurfaceGeometry> {
-    let mut groups = std::collections::BTreeMap::<(usize, u16), Vec<_>>::new();
+    let mut groups = std::collections::BTreeMap::<(usize, u16, bool), Vec<_>>::new();
     for (index, polygon) in polygons.iter().enumerate() {
         if !include(polygon) {
             continue;
@@ -112,15 +132,20 @@ fn prepare_layers(
             .position(|surface| surface.includes(polygon))
             .expect("polygon has one surface material");
         groups
-            .entry((surface, layers[index]))
+            .entry((surface, layers[index], is_top_road_art(polygon)))
             .or_default()
             .push(polygon.clone());
     }
     groups
         .into_iter()
-        .filter_map(|((surface, layer), polygons)| {
-            let mut mesh =
-                stage_polygon_mesh_selected(&polygons, None, shadow_color, None, |_| true);
+        .filter_map(|((surface, layer, top_art), polygons)| {
+            let mut mesh = stage_polygon_mesh_selected(
+                &polygons,
+                None,
+                shadow_color,
+                top_art.then_some(Vec3::Y),
+                |_| true,
+            );
             if night
                 && matches!(
                     ModelSurface::ALL[surface],
@@ -148,6 +173,7 @@ fn prepare_layers(
                 mesh: add(mesh),
                 surface,
                 layer,
+                top_art,
             })
         })
         .collect()
@@ -285,6 +311,7 @@ impl TrackGeometry {
                             )),
                             surface: ModelSurface::Glass as usize,
                             layer: 0,
+                            top_art: false,
                         });
                     }
                     surfaces
@@ -382,6 +409,7 @@ impl TrackGeometry {
                     let material = surface_materials.layer_slot(
                         surface.surface,
                         surface.layer,
+                        surface.top_art,
                         stage_materials,
                     );
                     add_to_batch(
@@ -445,6 +473,65 @@ impl TrackGeometry {
 #[cfg(test)]
 mod tests {
     use super::*;
+
+    #[test]
+    fn tall_ramp_paint_faces_up_consistently_and_culls_its_underside() {
+        use bevy::mesh::VertexAttributeValues;
+        for source in [
+            include_str!("../../../../assets/models/uprise.rad"),
+            include_str!("../../../../assets/models/riseroad.rad"),
+        ] {
+            let model = nfm_sim::model::Model::parse_object(source).unwrap();
+            let layers = super::super::coplanar_layers(model.polygons());
+            let mut meshes = Vec::new();
+            let mut add = |mesh| {
+                let id = meshes.len();
+                meshes.push(mesh);
+                id
+            };
+            let surfaces = prepare_layers(
+                model.polygons(),
+                &layers,
+                [0; 3],
+                is_top_road_art,
+                &mut add,
+                None,
+                false,
+            );
+            assert!(!surfaces.is_empty());
+            let mut assets = Assets::<StageMaterial>::default();
+            let mut materials = TrackMaterials::new(&mut assets, false);
+            for surface in surfaces {
+                assert!(surface.top_art);
+                let mesh = &meshes[surface.mesh];
+                let Some(VertexAttributeValues::Float32x3(normals)) =
+                    mesh.attribute(Mesh::ATTRIBUTE_NORMAL)
+                else {
+                    panic!("normals")
+                };
+                assert!(
+                    normals.iter().all(|n| n[1] > 0.0),
+                    "reversed dash winding must not produce a dim face"
+                );
+                let index = materials.layer_slot(
+                    surface.surface,
+                    surface.layer,
+                    surface.top_art,
+                    &mut assets,
+                );
+                let material = &assets.get(&materials.handles[index]).unwrap().base;
+                assert_eq!(
+                    material.cull_mode,
+                    Some(bevy::render::render_resource::Face::Back)
+                );
+                assert!(!material.double_sided);
+                assert!(
+                    material.unlit,
+                    "Java road paint bypasses directional shading"
+                );
+            }
+        }
+    }
     use crate::presentation::stage_ground_layers;
     use bevy::{color::ColorToComponents, mesh::VertexAttributeValues};
     use nfm_sim::model::LightChannel;

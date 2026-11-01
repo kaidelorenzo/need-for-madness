@@ -95,6 +95,21 @@ fn report(stage: u8, hz: u32, seed: u64, bots: u16, tricks: bool) {
         }
     }
     let final_snapshot = simulation.snapshot();
+    if stage == 7 {
+        for car in final_snapshot.cars.iter().skip(1) {
+            println!(
+                "BUMPER,{hz},{},{},{:.0},{:.0},{:.0},{:.0},{:?},{:?}",
+                car.id.0,
+                car.progress.next_checkpoint,
+                car.body.x,
+                car.body.z,
+                car.body.xz,
+                car.physics.speed,
+                car.ai.as_ref().and_then(nfm_sim::ai::AiState::controller),
+                car.ai.as_ref().and_then(nfm_sim::ai::AiState::goal)
+            );
+        }
+    }
     let finishers = samples.iter().filter(|s| s.first_lap.is_some()).count();
     let bounded_mean = samples
         .iter()
@@ -180,5 +195,13 @@ fn report_route_stalls() {
                 );
             }
         }
+    }
+}
+
+#[test]
+#[ignore = "stage-7 compound bumper pack observation; no lap-time tuning target"]
+fn report_bumper_rail_pack() {
+    for hz in [21, 120] {
+        report(7, hz, 0, 6, true);
     }
 }

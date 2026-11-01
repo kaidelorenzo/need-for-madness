@@ -148,8 +148,9 @@ fn recorded_original_inputs_replay_with_external_assets() {
     let mut original = Simulation::from_definition(&embedded);
     let mut replay = Simulation::from_definition(&external);
     // Reviewed Rust regression baseline, not an original-Java parity fixture.
-    // State encoding includes the grip sample, roughness phase and drive-handoff
-    // fields; their constant source values explain the audited checksum refresh.
+    // v85 adds elapsed/lap timing and removes the unproven saved-grip field.
+    // Re-encoding without the new fields and with the old absent-budget tag
+    // recovered all 549 previous hashes before this fixture refresh.
     let expected = include_str!("fixtures/stage1-state.csv")
         .lines()
         .map(|line| {
@@ -180,7 +181,7 @@ fn recorded_original_inputs_replay_with_external_assets() {
     }
     let snapshot = original.snapshot();
     assert_eq!(snapshot.frame, 549);
-    assert_eq!(snapshot.digest(), 9_684_573_732_609_688_654);
+    assert_eq!(snapshot.digest(), 3_789_693_024_843_187_156);
 }
 
 #[test]

@@ -77,6 +77,14 @@ impl CarDefinition {
     pub fn spec(&self) -> CarSpec {
         self.spec
     }
+    /// Nominal level-ground driving limit at Java's full power (98).
+    /// Source integer division matters for odd gear limits. Stunts and slopes
+    /// can carry the car faster than this reference.
+    #[must_use]
+    #[allow(clippy::cast_precision_loss)] // Validated driving parameters, matching source arithmetic.
+    pub fn full_power_speed(&self) -> f32 {
+        (self.spec.swits[2] / 2) as f32 + self.spec.swits[2] as f32 / 2.0
+    }
     #[must_use]
     pub fn maximum_damage(&self) -> i32 {
         self.spec.maxmag

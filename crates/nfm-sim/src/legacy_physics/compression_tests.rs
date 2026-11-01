@@ -115,7 +115,7 @@ fn free_clock_keeps_the_native_response_and_measures_fractional_motion() {
                 }
                 let source = source_alignment(geometry, velocity, virtual_points);
                 let reference = free_alignment(geometry, velocity, pose, 1.0);
-                // Fractional response and continuous weak fallback deliberately
+                // Fractional response and the authored weak minimum
                 // differ from Java's integer narrowing/minimum by at most 1°.
                 assert!((source.1 - reference.1).abs() <= 1.001);
                 assert_eq!(source.0, 0.0);
@@ -127,8 +127,12 @@ fn free_clock_keeps_the_native_response_and_measures_fractional_motion() {
                     let dy = span * f64::from(roll).to_radians().sin();
                     let q = -(2.0 * dy * u + u * u * f64::from(elapsed)) / (span * span);
                     let strong = q.clamp(0.0, 1.0).sqrt().asin().to_degrees();
-                    let weak = u.abs().atan2(span).to_degrees().min(1.0);
-                    let expected = u.signum() * strong.max(weak) * f64::from(elapsed);
+                    let weak = 1.0;
+                    let expected = if u == 0.0 {
+                        0.0
+                    } else {
+                        u.signum() * strong.max(weak) * f64::from(elapsed)
+                    };
                     assert!((f64::from(turn.1) - expected).abs() < 0.0001);
                 }
             }
@@ -174,7 +178,6 @@ fn authored_unit_contact_composition_retains_the_virtual_source_response() {
                     free_velocity: [descent; 4],
                     start: initial,
                     geometric: initial,
-                    support_normal: None,
                     java_bug_fixes: true,
                 },
             );
@@ -240,7 +243,6 @@ fn contact_motion_and_existing_overlap_share_the_squared_shortening_clock() {
                                 free_velocity: [descent; 4],
                                 start,
                                 geometric,
-                                support_normal: None,
                                 java_bug_fixes: true,
                             },
                         );
@@ -346,7 +348,6 @@ fn contact_turn_is_directed_from_the_current_body_not_the_deformed_free_edge() {
             free_velocity: [60.0, -60.0, 60.0, -60.0],
             start,
             geometric: start,
-            support_normal: None,
             java_bug_fixes: true,
         },
     );
@@ -400,7 +401,6 @@ fn mixed_constraint_pair(elapsed: f32) -> (Geometry, [[f32; 4]; 3], [[f32; 4]; 3
         free_velocity: velocity,
         start,
         geometric: project(start),
-        support_normal: None,
         java_bug_fixes: true,
     };
     (geometry, free, corrected, frame)

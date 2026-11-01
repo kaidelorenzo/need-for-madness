@@ -81,14 +81,14 @@ fn complete_a_race_without_a_renderer() {
 }
 #[test]
 fn canonical_replay_fingerprint() {
-    // Pin all policy combinations. The uncorrected baseline and both-enabled
-    // trajectory retain their pre-v83 hashes; the mixed combinations change
-    // because behavior repairs now belong only to java_bug_fixes.
+    // Pin all policy combinations. v85 includes deterministic lap timing; v84
+    // removed the unsupported saved grip budget. Java phase fixtures retain
+    // independent source-motion parity; these pin current snapshot encoding.
     for (experimental_scaling, java_bug_fixes, expected) in [
-        (false, false, 16_420_067_369_280_031_931),
-        (false, true, 8_240_664_691_301_082_466),
-        (true, false, 8_431_982_529_866_538_313),
-        (true, true, 14_895_564_824_811_042_358),
+        (false, false, 8_389_985_232_661_898_089),
+        (false, true, 16_280_824_741_884_314_762),
+        (true, false, 9_919_987_561_352_841_183),
+        (true, true, 14_468_181_408_138_853_255),
     ] {
         let definition =
             nfm_sim::definition::RaceDefinition::practice(nfm_sim::roster::PlayerCount::default())

@@ -66,7 +66,7 @@ fn source_margin_reproduces_a_high_rate_rebound_being_clamped_back_down() {
 }
 
 #[test]
-fn bug_fixed_contact_reach_releases_real_rebounds_at_low_and_high_rates() {
+fn source_contact_skin_is_preserved_for_rebounds_at_every_rate() {
     for hz in [20, 21, 59, 60, 120, 144, 240] {
         for elevated in [false, true] {
             let mut sim = flat_impact(hz, true, elevated);
@@ -78,20 +78,21 @@ fn bug_fixed_contact_reach_releases_real_rebounds_at_low_and_high_rates() {
             sim.step([Input::NEUTRAL]);
             let released = sim.snapshot();
             let car = &released.cars[0];
+            let h = crate::legacy_physics::Step::at(hz).authored_dt;
+            let travel = impact.cars[0].physics.scy[0] * h + 3.5 * h * h;
+            let recaptured = travel > -5.0;
+            assert_eq!(car.physics.wtouch, recaptured);
+            let expected = impact.cars[0].body.y + if recaptured { 0.0 } else { travel };
             assert!(
-                car.body.y < impact.cars[0].body.y,
-                "{hz} Hz elevated={elevated}: outgoing motion must raise the actual car"
-            );
-            assert!(
-                !car.physics.wtouch,
-                "{hz} Hz elevated={elevated}: a rebound must leave support"
+                (car.body.y - expected).abs() < 0.001,
+                "{hz} Hz elevated={elevated}"
             );
         }
     }
 }
 
 #[test]
-fn scaled_contact_reach_retains_resting_support_while_driving() {
+fn source_contact_skin_retains_resting_support_while_driving() {
     for hz in [20, 21, 59, 60, 120, 144, 240] {
         for elevated in [false, true] {
             let mut sim = flat_impact(hz, true, elevated);

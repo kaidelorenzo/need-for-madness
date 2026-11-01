@@ -51,7 +51,7 @@ pub(super) enum Line {
 }
 
 pub(super) fn install(app: &mut App) {
-    app.add_systems(
+    app.init_resource::<crate::input::LocalInput>().add_systems(
         FixedUpdate,
         observe
             .after(RaceSystems::Step)
@@ -202,6 +202,7 @@ pub(super) fn update(
     race: Res<Race>,
     time: Res<Time>,
     mut notices: ResMut<Announcements>,
+    input: Res<crate::input::LocalInput>,
     mut lines: Query<(&Line, &mut Text)>,
 ) {
     notices.elapse(time.delta_secs());
@@ -215,7 +216,7 @@ pub(super) fn update(
         && race.error.is_none()
         && !race.is_spectator()
     {
-        air_control_prompt(car)
+        air_control_prompt(car, input.0)
     } else {
         None
     };
@@ -248,15 +249,32 @@ pub(super) fn update(
 // A quiet live state indicator, following Mad.drive's aerial-control gates.
 // In particular, a ground-held trick button can leave `pushed` latched until
 // release; free flight alone must not advertise that trick entry is ready.
-fn air_control_prompt(car: &nfm_sim::race::CarSnapshot) -> Option<&'static str> {
+fn air_control_prompt(
+    car: &nfm_sim::race::CarSnapshot,
+    input: nfm_sim::input::Input,
+) -> Option<&'static str> {
     let physics = &car.physics;
     if physics.mtouch || physics.wtouch || physics.is_destroyed() {
         return None;
     }
     match physics.loop_state {
-        0 if !physics.pushed => Some("Trick ready"),
-        1 | 2 => Some("Trick"),
-        -1 if car.body.y < 100.0 => Some("Recovery"),
+        0 if !physics.pushed => Some("Airborne"),
+        -1 if car.body.y < 100.0 => {
+            let directions = [
+                (nfm_sim::input::Input::UP, physics.pu, physics.ucomp),
+                (nfm_sim::input::Input::DOWN, physics.pd, physics.dcomp),
+                (nfm_sim::input::Input::LEFT, physics.pl, physics.lcomp),
+                (nfm_sim::input::Input::RIGHT, physics.pr, physics.rcomp),
+            ];
+            let held = directions
+                .iter()
+                .any(|(button, _, _)| input.pressed(*button));
+            (!held
+                || directions.iter().any(|(button, latched, component)| {
+                    (input.pressed(*button) && !latched) || component.abs() > f32::EPSILON
+                }))
+            .then_some("Recovery")
+        }
         _ => None,
     }
 }
@@ -442,29 +460,69 @@ mod tests {
     }
 
     #[test]
+    fn recovery_hint_does_not_advertise_a_held_latched_direction() {
+        use nfm_sim::input::Input;
+        let mut car = snapshot().cars.remove(0);
+        car.physics.mtouch = false;
+        car.physics.wtouch = false;
+        car.physics.loop_state = -1;
+        car.body.y = 90.0;
+        car.physics.pu = true;
+        let up = Input::from_bits(Input::UP).unwrap();
+        assert_eq!(air_control_prompt(&car, up), None);
+        assert_eq!(air_control_prompt(&car, Input::NEUTRAL), Some("Recovery"));
+        car.physics.pu = false;
+        assert_eq!(air_control_prompt(&car, up), Some("Recovery"));
+    }
+
+    #[test]
     fn recovery_hint_appears_only_above_the_recovery_rotation_threshold() {
         let mut car = snapshot().cars.remove(0);
         car.physics.mtouch = false;
         car.physics.wtouch = false;
         car.physics.loop_state = 0;
-        assert_eq!(air_control_prompt(&car), Some("Trick ready"));
+        assert_eq!(
+            air_control_prompt(&car, nfm_sim::input::Input::NEUTRAL),
+            Some("Airborne")
+        );
         car.physics.loop_state = 2;
-        assert_eq!(air_control_prompt(&car), Some("Trick"));
+        assert_eq!(
+            air_control_prompt(&car, nfm_sim::input::Input::NEUTRAL),
+            None
+        );
         car.physics.loop_state = -1;
         car.body.y = 100.0;
-        assert_eq!(air_control_prompt(&car), None);
+        assert_eq!(
+            air_control_prompt(&car, nfm_sim::input::Input::NEUTRAL),
+            None
+        );
         car.body.y = 99.0;
-        assert_eq!(air_control_prompt(&car), Some("Recovery"));
+        assert_eq!(
+            air_control_prompt(&car, nfm_sim::input::Input::NEUTRAL),
+            Some("Recovery")
+        );
         car.physics.pu = true;
-        assert_eq!(air_control_prompt(&car), Some("Recovery"));
+        assert_eq!(
+            air_control_prompt(&car, nfm_sim::input::Input::NEUTRAL),
+            Some("Recovery")
+        );
         car.physics.wtouch = true;
-        assert_eq!(air_control_prompt(&car), None);
+        assert_eq!(
+            air_control_prompt(&car, nfm_sim::input::Input::NEUTRAL),
+            None
+        );
         car.physics.wtouch = false;
         car.physics.mtouch = true;
-        assert_eq!(air_control_prompt(&car), None);
+        assert_eq!(
+            air_control_prompt(&car, nfm_sim::input::Input::NEUTRAL),
+            None
+        );
         car.physics.mtouch = false;
         car.physics.dest = true;
-        assert_eq!(air_control_prompt(&car), None);
+        assert_eq!(
+            air_control_prompt(&car, nfm_sim::input::Input::NEUTRAL),
+            None
+        );
     }
 
     #[test]
@@ -472,27 +530,51 @@ mod tests {
         let mut car = snapshot().cars.remove(0);
         car.physics.loop_state = 0;
         car.physics.mtouch = true;
-        assert_eq!(air_control_prompt(&car), None);
+        assert_eq!(
+            air_control_prompt(&car, nfm_sim::input::Input::NEUTRAL),
+            None
+        );
         car.physics.mtouch = false;
         car.physics.wtouch = true;
-        assert_eq!(air_control_prompt(&car), None);
+        assert_eq!(
+            air_control_prompt(&car, nfm_sim::input::Input::NEUTRAL),
+            None
+        );
         car.physics.wtouch = false;
         car.physics.pushed = true;
-        assert_eq!(air_control_prompt(&car), None);
+        assert_eq!(
+            air_control_prompt(&car, nfm_sim::input::Input::NEUTRAL),
+            None
+        );
         car.physics.pushed = false;
-        assert_eq!(air_control_prompt(&car), Some("Trick ready"));
+        assert_eq!(
+            air_control_prompt(&car, nfm_sim::input::Input::NEUTRAL),
+            Some("Airborne")
+        );
         // Normal flight has no recovery-height gate.
         car.body.y = 101.0;
-        assert_eq!(air_control_prompt(&car), Some("Trick ready"));
+        assert_eq!(
+            air_control_prompt(&car, nfm_sim::input::Input::NEUTRAL),
+            Some("Airborne")
+        );
         for state in [1, 2] {
             car.physics.loop_state = state;
-            assert_eq!(air_control_prompt(&car), Some("Trick"));
+            assert_eq!(
+                air_control_prompt(&car, nfm_sim::input::Input::NEUTRAL),
+                None
+            );
         }
         car.physics.wtouch = true;
-        assert_eq!(air_control_prompt(&car), None);
+        assert_eq!(
+            air_control_prompt(&car, nfm_sim::input::Input::NEUTRAL),
+            None
+        );
         car.physics.wtouch = false;
         car.physics.dest = true;
-        assert_eq!(air_control_prompt(&car), None);
+        assert_eq!(
+            air_control_prompt(&car, nfm_sim::input::Input::NEUTRAL),
+            None
+        );
     }
 
     #[test]

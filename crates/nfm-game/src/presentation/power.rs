@@ -9,6 +9,7 @@ pub(super) struct Reserve;
 enum Gauge {
     Power,
     Damage,
+    Speed,
     Reserve,
 }
 #[derive(Component)]
@@ -18,6 +19,7 @@ pub(super) struct Label(Gauge);
 impl Gauge {
     fn color(self) -> Color {
         match self {
+            Self::Speed => Color::srgb(0.4, 1.0, 0.4),
             Self::Power => Color::srgb(0.25, 0.85, 1.0),
             Self::Damage => Color::srgb(1.0, 0.3, 0.2),
             Self::Reserve => Color::srgb(1.0, 0.82, 0.2),
@@ -25,6 +27,7 @@ impl Gauge {
     }
     fn label(self) -> &'static str {
         match self {
+            Self::Speed => "SPEED",
             Self::Power => "POWER",
             Self::Damage => "DAMAGE",
             // xtGraphics announces full trick power as "Power To The MAX".
@@ -49,7 +52,7 @@ pub(super) fn spawn(commands: &mut Commands) {
             },
         ))
         .with_children(|parent| {
-            for gauge in [Gauge::Reserve, Gauge::Power, Gauge::Damage] {
+            for gauge in [Gauge::Reserve, Gauge::Speed, Gauge::Power, Gauge::Damage] {
                 spawn_gauge(parent, gauge);
             }
         });
@@ -113,10 +116,13 @@ pub(super) fn update(
     let damage = (car.physics.damage_magnitude() as f32
         / race.definition.cars()[viewed].maximum_damage() as f32)
         .clamp(0.0, 1.0);
+    let [vx, _, vz] = car.physics.motion_velocity();
+    let speed = (vx.hypot(vz) / race.definition.cars()[viewed].full_power_speed()).clamp(0.0, 1.0);
     let seconds = car.power_reserve_seconds();
     // Java awards 100 or 200 reference updates of protection after a full-power trick.
     let capacity_seconds = 200.0 / nfm_sim::race::LEGACY_UPDATES_PER_SECOND;
     let value = |gauge| match gauge {
+        Gauge::Speed => speed,
         Gauge::Power => power,
         Gauge::Damage => damage,
         Gauge::Reserve => (seconds / capacity_seconds).clamp(0.0, 1.0),
@@ -157,6 +163,11 @@ mod tests {
         let simulation = Simulation::from_definition(&definition);
         let mut snapshot = simulation.snapshot();
         snapshot.cars[0].physics.power = 98.0;
+        snapshot.cars[0].physics.speed = 0.0;
+        snapshot.cars[0]
+            .physics
+            .scz
+            .fill(definition.cars()[0].full_power_speed() * 0.5);
         snapshot.cars[0].physics.hitmag = definition.cars()[0].maximum_damage() / 2;
         let mut world = World::new();
         world.insert_resource(Race {
@@ -179,7 +190,7 @@ mod tests {
             };
             let expected = match fill.0 {
                 Gauge::Power => 100.0,
-                Gauge::Damage => 50.0,
+                Gauge::Speed | Gauge::Damage => 50.0,
                 Gauge::Reserve => 0.0,
             };
             assert!((width - expected).abs() < 0.1);
@@ -215,6 +226,6 @@ mod tests {
         world.resource_mut::<Race>().current.cars[0].physics.xtpower = 0;
         world.run_system_once(update).unwrap();
         assert_eq!(world.get::<Node>(reserve).unwrap().display, Display::None);
-        assert_eq!(world.query::<&Fill>().iter(&world).count(), 3);
+        assert_eq!(world.query::<&Fill>().iter(&world).count(), 4);
     }
 }

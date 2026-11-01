@@ -95,7 +95,11 @@ fn report_shared_post_impact_grouping() {
         std::fs::File::create(root.join("nfm-grouping-angles.csv")).unwrap(),
     );
     writeln!(phases, "hz,elapsed_ms,{}", contact_trace::HEADER).unwrap();
-    writeln!(angles,"hz,tick,elapsed_ms,axis,pair,new_impact_mask,repair_mask,free,geometric,motion,applied,support_fit").unwrap();
+    writeln!(
+        angles,
+        "hz,tick,elapsed_ms,axis,pair,new_impact_mask,repair_mask,free,geometric,motion,applied"
+    )
+    .unwrap();
     for hz in [120, 240] {
         for (tick, sample) in window(&case, &start, hz).iter().enumerate() {
             let stage = |name| sample.phases.iter().find(|p| p.stage == name).unwrap();
@@ -121,8 +125,18 @@ fn report_shared_post_impact_grouping() {
             for axis in 0..2 {
                 if let Some(s) = strongest(&sample.angles, axis) {
                     assert!((s.geometric + s.motion - s.contact).abs() < 1.0e-9);
-                    writeln!(angles,"{hz},{},{ms:.9},{axis},{}:{},{impacts},{repairs},{:.9},{:.9},{:.9},{:.9},{}",
-                        tick+1,s.pair[0],s.pair[1],s.free,s.geometric,s.motion,s.applied,s.support_fit).unwrap();
+                    writeln!(
+                        angles,
+                        "{hz},{},{ms:.9},{axis},{}:{},{impacts},{repairs},{:.9},{:.9},{:.9},{:.9}",
+                        tick + 1,
+                        s.pair[0],
+                        s.pair[1],
+                        s.free,
+                        s.geometric,
+                        s.motion,
+                        s.applied
+                    )
+                    .unwrap();
                 }
             }
         }

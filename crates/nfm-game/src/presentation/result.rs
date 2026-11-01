@@ -222,7 +222,9 @@ pub(super) fn animate(
         .state
         .message()
         .expect("visible result has a message");
-    detail.set_if_neq(Text::new(if snapshot.race.outcome.is_finished() {
+    let result_detail = if snapshot.race.outcome.is_finished()
+        || matches!(race.mode, crate::race::Mode::Offline(_))
+    {
         let custom = campaign
             .as_ref()
             .map(|c| {
@@ -240,7 +242,32 @@ pub(super) fn animate(
         )
     } else {
         message.detail.clone()
-    }));
+    };
+    let timing = race
+        .mode
+        .player()
+        .and_then(|id| snapshot.cars.get(id))
+        .map(|car| {
+            let progress = &car.progress;
+            let elapsed = progress.elapsed_ticks;
+            format!(
+                "Best lap: {}    {}: {}",
+                progress.best_lap_ticks.map_or_else(
+                    || "--".into(),
+                    |ticks| time_label(ticks, race.definition.tick_hz())
+                ),
+                if progress.finished_at.is_some() {
+                    "Race time"
+                } else {
+                    "Elapsed (DNF)"
+                },
+                time_label(elapsed, race.definition.tick_hz())
+            )
+        });
+    detail.set_if_neq(Text::new(timing.map_or_else(
+        || result_detail.clone(),
+        |timing| format!("{result_detail}\n{timing}"),
+    )));
     overlay.elapsed += time.delta_secs().min(0.05);
     let fade = smoothstep((overlay.elapsed / 0.35).clamp(0.0, 1.0));
     let accent = overlay
@@ -388,6 +415,16 @@ fn winner_detail(name: &str, by: Victory) -> String {
     format!("{name} {reason}.")
 }
 
+fn time_label(ticks: u32, hz: u32) -> String {
+    let millis = u64::from(ticks) * 1000 / u64::from(hz);
+    format!(
+        "{:02}:{:02}.{:03}",
+        millis / 60_000,
+        millis / 1000 % 60,
+        millis % 1000
+    )
+}
+
 fn smoothstep(value: f32) -> f32 {
     value * value * (3.0 - 2.0 * value)
 }
@@ -395,6 +432,12 @@ fn smoothstep(value: f32) -> f32 {
 #[cfg(test)]
 mod tests {
     use super::*;
+
+    #[test]
+    fn times_are_derived_from_ticks_without_wall_clock_drift() {
+        assert_eq!(time_label(120, 120), "00:01.000");
+        assert_eq!(time_label(1261, 21), "01:00.047");
+    }
 
     #[test]
     fn a_new_round_invalidates_an_identical_waste_message() {

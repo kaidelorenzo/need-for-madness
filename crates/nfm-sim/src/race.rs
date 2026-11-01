@@ -44,6 +44,11 @@ pub struct PlayerId(pub u8);
 pub struct Progress {
     pub next_checkpoint: usize,
     pub completed_laps: u8,
+    /// Completed driving ticks in this run, excluding held countdown steps.
+    pub elapsed_ticks: u32,
+    /// Elapsed driving ticks at the start of the current lap.
+    pub lap_started_at: u32,
+    pub best_lap_ticks: Option<u32>,
     pub finished_at: Option<u32>,
     pub eliminated_at: Option<u32>,
     pub repair: RepairState,
@@ -242,6 +247,12 @@ pub struct CarSnapshot {
 }
 
 impl CarSnapshot {
+    /// Solid wall contact observed in the latest movement pass.
+    #[must_use]
+    pub fn touching_wall(&self) -> bool {
+        self.integration.wall_contact
+    }
+
     /// Construct the unchanged starting-grid state without creating a simulation world.
     /// Used both for race entities and stationary menu cars.
     /// # Panics
@@ -714,11 +725,19 @@ fn drive(
 }
 fn advance_race(
     frame: Res<Frame>,
+    race: Res<RaceState>,
     track: Res<Track>,
     mut cars: Query<(&VehicleBody, &VehiclePhysics, &mut Progress)>,
 ) {
+    if race.outcome.is_finished() {
+        return;
+    }
     for (body, dynamics, mut progress) in &mut cars {
-        if progress.finished_at.is_some() || dynamics.is_destroyed() {
+        if progress.finished_at.is_some() || progress.eliminated_at.is_some() {
+            continue;
+        }
+        progress.elapsed_ticks += 1;
+        if dynamics.is_destroyed() {
             continue;
         }
         // The original scans checkpoint indices once, allowing consecutive gates
@@ -731,6 +750,14 @@ fn advance_race(
             progress.next_checkpoint += 1;
             if progress.next_checkpoint == track.checkpoints.len() {
                 progress.next_checkpoint = 0;
+                let elapsed = progress.elapsed_ticks;
+                let lap_ticks = elapsed - progress.lap_started_at;
+                progress.best_lap_ticks = Some(
+                    progress
+                        .best_lap_ticks
+                        .map_or(lap_ticks, |best| best.min(lap_ticks)),
+                );
+                progress.lap_started_at = elapsed;
                 progress.completed_laps += 1;
                 if progress.completed_laps == track.laps {
                     progress.finished_at = Some(frame.0);
@@ -842,3 +869,62 @@ mod gravity_tests;
 
 #[cfg(test)]
 mod grip_sampling_tests;
+
+#[cfg(test)]
+mod timing_tests {
+    use super::*;
+    use bevy_ecs::system::RunSystemOnce;
+
+    #[test]
+    fn lap_timing_counts_completed_steps_and_survives_restore() {
+        let definition =
+            crate::definition::RaceDefinition::practice(crate::roster::PlayerCount::default());
+        let mut sim = Simulation::from_definition(&definition);
+        let mut world = World::new();
+        world.insert_resource(RaceState::default());
+        world.insert_resource(Track {
+            checkpoints: vec![Checkpoint {
+                x: 0,
+                z: 0,
+                y: 0,
+                axis: Axis::Z,
+            }],
+            laps: 3,
+            ..Track::default()
+        });
+        let car = sim.snapshot().cars.remove(0);
+        let mut body = car.body;
+        body.x = 0.0;
+        body.y = 0.0;
+        body.z = 0.0;
+        let entity = world
+            .spawn((
+                VehicleBody(body),
+                VehiclePhysics(car.physics),
+                Progress::default(),
+            ))
+            .id();
+        for (frame, best) in [(9, 10), (24, 10), (30, 6)] {
+            world.insert_resource(Frame(frame));
+            world.get_mut::<Progress>(entity).unwrap().elapsed_ticks = frame;
+            world.run_system_once(advance_race).unwrap();
+            assert_eq!(
+                world.get::<Progress>(entity).unwrap().best_lap_ticks,
+                Some(best)
+            );
+        }
+        let progress = world.get::<Progress>(entity).unwrap().clone();
+        assert_eq!(progress.finished_at, Some(30));
+        assert_eq!(progress.lap_started_at, 31);
+        world.insert_resource(Frame(80));
+        world.run_system_once(advance_race).unwrap();
+        assert_eq!(world.get::<Progress>(entity).unwrap(), &progress);
+        let mut snapshot = sim.snapshot();
+        snapshot.cars[0].progress = progress;
+        sim.restore(&snapshot);
+        assert_eq!(sim.snapshot(), snapshot);
+        sim.step([Input::NEUTRAL.with_restart(0); 2]);
+        assert_eq!(sim.snapshot().cars[0].progress.best_lap_ticks, None);
+        assert_eq!(sim.snapshot().cars[0].progress.elapsed_ticks, 0);
+    }
+}
