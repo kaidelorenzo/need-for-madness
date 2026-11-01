@@ -40,6 +40,26 @@ content/music/my-song.ogg
 music = "music/my-song.ogg"
 ```
 
+An optional sidecar belongs to the **music file**, not the track:
+
+```text
+content/music/my-song.ogg.toml
+```
+
+```toml
+gain = 0.8 # Linear amplitude: 1.0 unchanged, 0.0 silent, >1.0 amplified.
+```
+
+Missing sidecars use gain 1.0. Invalid or unreadable sidecars are errors; gain
+must be finite and nonnegative. Final music gain is `file gain × user music
+volume`, so the Settings slider and mute remain local. Reusing a song on another
+track reuses its gain. Sidecars are hashed, shared and cached alongside custom
+music in multiplayer. Changing gain creates a distinct content-cache entry.
+
+Bundled music uses the file-keyed `assets/music/mixing.toml`, for both stage and
+menu songs. Its gains currently remain 1.0 pending verified calibration against
+Java's mixer; Java's integer gain values are not direct amplitude multipliers.
+
 Paths are relative to the content root (`race.assets`, or the default `content/`
 folder), including when the track is under `tracks/`. A standalone configured
 track outside an asset root resolves music next to its stage file. MOD, WAV,

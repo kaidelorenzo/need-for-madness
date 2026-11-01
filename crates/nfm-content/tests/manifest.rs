@@ -121,6 +121,7 @@ fn custom_bundle_loads_identically_without_the_hosts_files() {
         "music = 'music/song.mod'\n[ai]\nroles = ['ambusher', 'focused_racer']\nambush_spots = [[100,0,-5000]]",
     )
     .unwrap();
+    std::fs::write(host.path().join("music/song.mod.toml"), "gain = 0.5").unwrap();
     let row = include_str!("../../nfm-sim/tests/fixtures/custom_car.csv")
         .lines()
         .next()
@@ -163,14 +164,7 @@ fn custom_bundle_loads_identically_without_the_hosts_files() {
         .unwrap()
         .materialize_in(cache.path())
         .unwrap();
-    let hashes: std::collections::BTreeMap<String, String> = toml::from_str(
-        &std::fs::read_to_string(remote.directory.as_ref().unwrap().join("hashes.toml")).unwrap(),
-    )
-    .unwrap();
-    for (key, expected_hash) in hashes {
-        let bytes = std::fs::read(remote.directory.as_ref().unwrap().join(key)).unwrap();
-        assert_eq!(blake3::hash(&bytes).to_hex().as_str(), expected_hash);
-    }
+    assert_materialized_hashes(remote.directory.as_ref().unwrap());
     let received = remote.load(humans).unwrap();
     assert_eq!(received.fingerprint(), expected);
     assert_eq!(received.track().ambush_spots, [[100, 0, -5000]]);
@@ -192,6 +186,12 @@ fn custom_bundle_loads_identically_without_the_hosts_files() {
         include_bytes!("../../../assets/music/stage1.mod")
     );
     let text = String::from_utf8(bytes).unwrap();
+    let sidecar = remote
+        .directory
+        .as_ref()
+        .unwrap()
+        .join("music/song.mod.toml");
+    assert_eq!(std::fs::read_to_string(sidecar).unwrap(), "gain = 0.5");
     assert_invalid_music_bundles_are_rejected(&text, humans);
     let mut value: toml::Value = toml::from_str(&text).unwrap();
     let source = value
@@ -320,6 +320,12 @@ fn external_music_must_exist_and_be_nonempty_and_bounded() {
 }
 
 fn assert_invalid_music_bundles_are_rejected(text: &str, humans: PlayerCount) {
+    let mut invalid: toml::Table = text.parse().unwrap();
+    let source = &mut invalid["sources"]["music/song.mod.toml"];
+    source["text"] = "gain = -1.0".into();
+    source["hash"] = blake3::hash(b"gain = -1.0").to_hex().to_string().into();
+    assert!(Manifest::decode(toml::to_string(&invalid).unwrap().as_bytes(), humans).is_err());
+
     let original: toml::Value = toml::from_str(text).unwrap();
     let mut missing = original.clone();
     missing.as_table_mut().unwrap().remove("audio");
@@ -395,5 +401,14 @@ fn java_bug_fixes_are_independent_shared_and_roundtrip_through_configuration() {
             assert_eq!(definition.java_bug_fixes(), java_bug_fixes);
             assert!(fingerprints.insert(definition.fingerprint()));
         }
+    }
+}
+
+fn assert_materialized_hashes(root: &std::path::Path) {
+    let hashes: std::collections::BTreeMap<String, String> =
+        toml::from_str(&std::fs::read_to_string(root.join("hashes.toml")).unwrap()).unwrap();
+    for (key, expected_hash) in hashes {
+        let bytes = std::fs::read(root.join(key)).unwrap();
+        assert_eq!(blake3::hash(&bytes).to_hex().as_str(), expected_hash);
     }
 }

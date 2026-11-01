@@ -281,6 +281,11 @@ impl Manifest {
                     Path::to_owned,
                 );
                 let bytes = crate::stage_metadata::read_audio(&root.join(&key))?;
+                let metadata_key = crate::music_metadata::key(&key);
+                if let Some(text) = crate::music_metadata::read(&root.join(&metadata_key))? {
+                    let hash = blake3::hash(text.as_bytes()).to_hex().to_string();
+                    manifest.sources.insert(metadata_key, Source { text, hash });
+                }
                 manifest.audio.insert(
                     key,
                     AudioSource {
@@ -308,7 +313,7 @@ impl Manifest {
         let hash = blake3::hash(text.as_bytes()).to_hex().to_string();
         self.sources.insert(key.to_owned(), Source { text, hash });
     }
-    fn validate(&self, humans: PlayerCount) -> Result<(), Error> {
+    fn validate_text_sources(&self) -> Result<(), Error> {
         if self.sources.len() > 256
             || self.sources.iter().any(|(key, source)| {
                 !safe_key(key)
@@ -331,10 +336,23 @@ impl Manifest {
                 .extension()
                 .is_some_and(|extension| extension == "toml")
             {
-                crate::stage_metadata::StageMetadata::parse(&source.text)
-                    .map_err(Error::StageMetadata)?;
+                if self
+                    .audio
+                    .keys()
+                    .any(|audio| crate::music_metadata::key(audio) == *key)
+                {
+                    crate::music_metadata::MusicMetadata::parse(&source.text)
+                        .map_err(Error::StageMetadata)?;
+                } else {
+                    crate::stage_metadata::StageMetadata::parse(&source.text)
+                        .map_err(Error::StageMetadata)?;
+                }
             }
         }
+        Ok(())
+    }
+    fn validate(&self, humans: PlayerCount) -> Result<(), Error> {
+        self.validate_text_sources()?;
         if self.sources.is_empty() && !self.audio.is_empty() {
             return Err(Error::Invalid("music needs a track metadata bundle"));
         }

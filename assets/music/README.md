@@ -7,6 +7,13 @@ Intentional pattern delays are part of the song, not loop boundaries; using the
 player's per-row loop-count limit truncated stage 4 to its opening three seconds.
 Regression tests decode every bundled stage through the production renderer.
 
+Per-file playback gains are configured in [mixing.toml](mixing.toml), including
+menu songs. They multiply the user's music volume without rewriting samples.
+Values currently remain unity; translating Java's renderer-specific integer
+gains requires calibration rather than copying the integers into a linear gain.
+Custom music uses the [same gain schema](../../docs/custom-content.md) in an
+optional sidecar beside the audio file.
+
 | Stage | Archive entry | SHA-256 |
 | --- | --- | --- |
 | 1 | `stage1.mod` | `5d5f54202444411c151c84856f8945bbbefaec3242426aef2b76a54a3b985168` |

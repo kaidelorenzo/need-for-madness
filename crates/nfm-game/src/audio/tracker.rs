@@ -27,6 +27,7 @@ pub(super) enum Error {
 #[derive(Asset, TypePath)]
 pub(super) struct TrackerAudio {
     pub title: Option<String>,
+    pub gain: f32,
     samples: Arc<[i16]>,
     channels: ChannelCount,
     sample_rate: SampleRate,
@@ -66,6 +67,7 @@ pub(super) fn render(bytes: &[u8]) -> Result<TrackerAudio, Error> {
         return Err(Error::Duration);
     }
     Ok(TrackerAudio {
+        gain: 1.0,
         title: Some(module.name.trim_matches(char::from(0)).trim().to_owned())
             .filter(|title| !title.is_empty()),
         samples: samples.into(),
@@ -120,6 +122,7 @@ pub(super) fn decode(bytes: Vec<u8>, is_mod: bool) -> Result<TrackerAudio, Error
         return Err(Error::Duration);
     }
     Ok(TrackerAudio {
+        gain: 1.0,
         title: None,
         samples: samples.into(),
         channels,

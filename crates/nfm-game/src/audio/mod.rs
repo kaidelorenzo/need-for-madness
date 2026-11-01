@@ -36,6 +36,22 @@ impl Plugin for MusicSourcesPlugin {
         root.insert_asset(Path::new("nfm2-menu.mod"), bundled::NFM2_MENU);
         root.insert_asset(Path::new("nfm2-cars.mod"), bundled::NFM2_CARS);
         root.insert_asset(Path::new("nfm2-stages.mod"), bundled::NFM2_STAGES);
+        let mixing: std::collections::BTreeMap<String, nfm_content::music_metadata::MusicMetadata> =
+            toml::from_str(include_str!("../../../../assets/music/mixing.toml"))
+                .expect("bundled music mixing metadata is valid");
+        for (file, metadata) in mixing {
+            assert!(
+                root.get_asset(Path::new(&file)).is_some(),
+                "unknown bundled music file: {file}"
+            );
+            let source = toml::to_string(&metadata).expect("music metadata serializes");
+            nfm_content::music_metadata::MusicMetadata::parse(&source)
+                .expect("bundled music gain is valid");
+            root.insert_asset(
+                Path::new(&nfm_content::music_metadata::key(&file)),
+                source.into_bytes(),
+            );
+        }
         app.register_asset_source(
             "soundtrack",
             AssetSourceBuilder::new(move || Box::new(MemoryAssetReader { root: root.clone() })),
@@ -103,7 +119,9 @@ impl Track {
     }
 }
 #[derive(Component)]
-struct MusicPlayer;
+struct MusicPlayer {
+    gain: f32,
+}
 impl Plugin for MusicPlugin {
     fn build(&self, app: &mut App) {
         app.init_resource::<crate::input::ControllerInput>()
@@ -163,9 +181,27 @@ impl AssetLoader for TrackerLoader {
             .path()
             .extension()
             .is_some_and(|extension| extension == "mod");
+        let metadata_path = bevy::asset::AssetPath::from_path_buf(std::path::PathBuf::from(
+            nfm_content::music_metadata::key(&context.path().path().to_string_lossy()),
+        ))
+        .with_source(context.path().source().clone_owned());
+        let metadata = match context.read_asset_bytes(metadata_path).await {
+            Ok(bytes) => nfm_content::music_metadata::MusicMetadata::parse(
+                std::str::from_utf8(&bytes).map_err(std::io::Error::other)?,
+            )
+            .map_err(std::io::Error::other)?,
+            Err(bevy::asset::ReadAssetBytesError::AssetReaderError(
+                bevy::asset::io::AssetReaderError::NotFound(_),
+            )) => nfm_content::music_metadata::MusicMetadata::default(),
+            Err(error) => return Err(std::io::Error::other(error).into()),
+        };
         // CPU work stays off both the asset I/O executor and the game frame loop.
         bevy::tasks::AsyncComputeTaskPool::get()
-            .spawn(async move { tracker::decode(bytes, is_mod) })
+            .spawn(async move {
+                let mut audio = tracker::decode(bytes, is_mod)?;
+                audio.gain = metadata.gain;
+                Ok(audio)
+            })
             .await
     }
     fn extensions(&self) -> &[&str] {
@@ -280,14 +316,14 @@ fn start(
         music.failed = true;
         return;
     }
-    if !assets.contains(handle) {
+    let Some(audio) = assets.get(handle) else {
         return;
-    }
+    };
     commands.spawn((
-        MusicPlayer,
+        MusicPlayer { gain: audio.gain },
         AudioPlayer(handle.clone()),
         PlaybackSettings {
-            volume: Volume::Linear(music.volume),
+            volume: Volume::Linear(music.volume * audio.gain),
             muted: music.muted,
             ..PlaybackSettings::ONCE
         },
@@ -328,7 +364,7 @@ fn stage_for(stage: &str, stage_override: Option<u8>) -> Option<u8> {
 fn levels(
     values: Option<Res<crate::menu::settings::Values>>,
     mut music: ResMut<Soundtrack>,
-    mut players: Query<(Option<&mut AudioSink>, &mut PlaybackSettings), With<MusicPlayer>>,
+    mut players: Query<(&MusicPlayer, Option<&mut AudioSink>, &mut PlaybackSettings)>,
 ) {
     let Some(values) = values else {
         return;
@@ -337,8 +373,8 @@ fn levels(
         return;
     }
     music.volume = values.music_volume();
-    for (sink, mut settings) in &mut players {
-        settings.volume = Volume::Linear(music.volume);
+    for (player, sink, mut settings) in &mut players {
+        settings.volume = Volume::Linear(music.volume * player.gain);
         if let Some(mut sink) = sink {
             sink.set_volume(settings.volume);
         }
@@ -404,7 +440,7 @@ mod tests {
             .add_systems(Update, mute);
         let player = app
             .world_mut()
-            .spawn((MusicPlayer, PlaybackSettings::ONCE))
+            .spawn((MusicPlayer { gain: 1.0 }, PlaybackSettings::ONCE))
             .id();
         app.world_mut()
             .resource_mut::<ButtonInput<KeyCode>>()
@@ -426,6 +462,7 @@ mod tests {
             Path::new("song.wav"),
             include_bytes!("../../../../assets/sounds/powerup.wav").as_slice(),
         );
+        recordings.insert_asset(Path::new("song.wav.toml"), b"gain = 0.5".as_slice());
         recordings.insert_asset(Path::new("song.mod"), bundled::TRACKS[0]);
         app.register_asset_source(
             "test-music",
@@ -666,9 +703,13 @@ mod tests {
 
     #[test]
     fn custom_file_music_loads_and_starts_through_the_typed_asset_loader() {
+        use bevy::ecs::system::RunSystemOnce;
         use std::time::{Duration, Instant};
         let mut app = menu_music_app();
-        for path in ["test-music://song.wav", "test-music://song.mod"] {
+        for (path, gain) in [
+            ("test-music://song.wav", 0.5),
+            ("test-music://song.mod", 1.0),
+        ] {
             app.insert_resource(MenuMusic {
                 stage: "tracks/custom.txt".into(),
                 starting: true,
@@ -692,6 +733,25 @@ mod tests {
                 app.world().resource::<Soundtrack>().track,
                 Some(Track::File(path.into()))
             );
+            let world = app.world_mut();
+            let (player, playback) = world
+                .query::<(&MusicPlayer, &PlaybackSettings)>()
+                .single(world)
+                .unwrap();
+            assert_eq!(player.gain, gain);
+            assert_eq!(playback.volume, Volume::Linear(0.6 * gain));
+            // Updating user volume must retain this file's adjustment.
+            let mut preferences =
+                crate::menu::settings::Values::new(nfm_config::Settings::default());
+            preferences.music.volume = 0.4;
+            world.insert_resource(preferences);
+            world.run_system_once(levels).unwrap();
+            let playback = world
+                .query_filtered::<&PlaybackSettings, With<MusicPlayer>>()
+                .single(world)
+                .unwrap();
+            assert_eq!(playback.volume, Volume::Linear(0.4 * gain));
+            world.resource_mut::<Soundtrack>().volume = 0.6;
         }
     }
 

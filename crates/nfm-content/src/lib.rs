@@ -50,6 +50,7 @@ pub mod ai;
 pub mod campaign;
 mod embedded;
 pub mod manifest;
+pub mod music_metadata;
 pub mod ratings;
 pub mod stage_metadata;
 pub mod user_data;
@@ -144,6 +145,11 @@ impl Catalog {
                     .unwrap_or(Path::new("."))
                     .to_owned()
             });
+            let sidecar = root.join(music_metadata::key(&key));
+            music_metadata::read(&sidecar).map_err(|source| ContentError::Read {
+                path: sidecar,
+                source,
+            })?;
             stage_metadata::read_audio(&root.join(&key)).map_err(|source| ContentError::Read {
                 path: root.join(key),
                 source,
