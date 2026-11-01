@@ -235,8 +235,8 @@ drive-handoff encoding fields reproduced all 549 old hashes. No source physics
 bytes were changed. Refresh fixtures only after reviewing an intentional solver
 or state-encoding change.
 
-Race-content fingerprint v80 includes the current experimental rules and AI
-planning decisions. Wire protocol 127 rejects previous builds. Existing Java movement, RNG, damage,
+Race-content fingerprint v81 includes the current experimental rules and AI
+planning decisions. Wire protocol 128 rejects previous builds. Existing Java movement, RNG, damage,
 collision, statistics and format fixtures remain unchanged; 244 complete
 source wall-movement updates were added for independent qualification.
 
@@ -285,3 +285,10 @@ results when assessing the current code.
 The [playtest impulse investigation](playtest-impulses.md) removes the former
 car-impact multiplier and inverse-time slope feedback. The delayed flat-ground
 second-kick report remains unresolved.
+
+
+The [v81 floor-rebuild repair](floor-rebuild-repair.md) is an additional source
+bug fix: a rigid shape rebuilt from projected probes must not reintroduce an
+encountered floor violation. The minimum positional correction changes no wheel
+velocity or restitution. It is deliberately separate from time scaling and
+from the still-unfinished ramp takeoff extension.

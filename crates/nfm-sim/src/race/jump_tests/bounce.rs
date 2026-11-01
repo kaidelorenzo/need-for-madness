@@ -794,7 +794,7 @@ fn gravity_reentry_and_speculative_projection_preserve_impulse_and_centroid_cont
     let phase = |stage| phases.iter().find(|p| p.stage == stage).unwrap();
     let incoming = phase("collision");
     let projected = phase("projected");
-    let rebuilt = phase("reconstructed");
+    let rebuilt = crate::legacy_physics::contact_trace::assert_floor_repair(&phases);
     // Previously negative does not imply separating at the impact decision:
     // the gravity kick has already made both front channels positive.
     assert!(before.cars[0].physics.scy[0] < 0.0 && incoming.velocity[0] > 0.0);

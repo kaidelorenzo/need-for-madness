@@ -122,7 +122,7 @@ fn full_floor_projection_rebuilds_the_retained_tilt_without_an_extra_impulse() {
                     );
                 });
                 let projected = phases.iter().find(|p| p.stage == "projected").unwrap();
-                let rebuilt = phases.iter().find(|p| p.stage == "reconstructed").unwrap();
+                let rebuilt = contact_trace::assert_floor_repair(&phases);
                 assert_eq!(projected.points[1], [250.0; 4]);
                 assert!(projected.velocity.into_iter().all(|v| v < 0.0));
                 // Exact equality is the source angular controller's guard.
@@ -277,4 +277,56 @@ fn staggered_floor_impact_reconstruction_matches_java_phase_by_phase() {
             .filter(|p| p.stage == "reconstructed")
             .any(|p| p.points[1].into_iter().any(|y| y > 250.0))
     );
+}
+
+#[test]
+fn rebuilding_a_floor_contact_does_not_put_the_repaired_rigid_anchors_back_under_ground() {
+    for hz in [20, 21, 60, 120, 240] {
+        for roll in [-60.0, -30.0, 30.0, 60.0] {
+            for descent in [100.0, 220.0, 600.0] {
+                let (mut body, mut physics) = falling_car(roll, descent);
+                let timing = Step::at(hz)
+                    .with_experimental_scaling(true)
+                    .with_java_bug_fixes(true);
+                let mut integration = Integration::default();
+                let mut rng = PhysicsRandom::default();
+                let mut touched = false;
+                for tick in 0..hz / 2 {
+                    let phases = contact_trace::capture(|| {
+                        advance_motion(
+                            &mut physics,
+                            &mut body,
+                            Input::NEUTRAL,
+                            TORNADO,
+                            &[],
+                            &mut rng,
+                            &mut MotionStep::new(timing, &mut integration),
+                        );
+                    });
+                    let projected = phases.iter().find(|p| p.stage == "projected").unwrap();
+                    if !projected.support[1] {
+                        continue;
+                    }
+                    touched = true;
+                    let rebuilt = phases.iter().find(|p| p.stage == "reconstructed").unwrap();
+                    contact_trace::assert_floor_repair(&phases);
+                    let deepest = rebuilt.points[1]
+                        .into_iter()
+                        .fold(f32::NEG_INFINITY, f32::max);
+                    let roundoff = 16.0
+                        * f64::from(f32::EPSILON)
+                        * (f64::from(body.y.abs()) + f64::from(body.max_radius) + 250.0);
+                    assert!(
+                        f64::from(deepest) <= 250.0 + roundoff,
+                        "{hz} Hz roll={roll} descent={descent} tick={tick}: repaired contacts became a buried rigid anchor at {deepest}"
+                    );
+                    assert_eq!(
+                        rebuilt.velocity, projected.velocity,
+                        "position repair must not invent another impulse"
+                    );
+                }
+                assert!(touched);
+            }
+        }
+    }
 }

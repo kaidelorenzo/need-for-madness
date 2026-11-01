@@ -1,6 +1,6 @@
 # Physics foundation: state, clocks and source operators
 
-Current model: **v80 / protocol 127**. This page defines the implementation
+Current model: **v81 / protocol 128**. This page defines the implementation
 contract. [Physics testing](physics-testing.md) explains how to check it.
 
 ## State and units
@@ -46,7 +46,8 @@ operators use plain Rust values without I/O or a game loop.
 3. Construct temporary probes; apply gravity and predict free travel.
 4. Apply source-order supported grip and scheduled roughness assignments.
 5. Project contacts geometrically; apply rebound events and slope feedback.
-6. Evaluate the authored angular response, then reconstruct the model origin.
+6. Evaluate the authored angular response, reconstruct the model origin, then
+   reapply an encountered floor to the rebuilt anchors under `java_bug_fixes`.
 7. Evolve the followed-body angles used by source collisions and rendering;
    update stunt, power, repair, recovery and destruction state; save the tick.
 
@@ -142,7 +143,11 @@ historical driving latch from current support for each wheel. With
 non-separating channels, retaining the same grip rate and target. Disabling that
 option keeps Java's whole-car correction, independently of `experimental_scaling`.
 Both options default on and participate in shared configuration and fingerprinting.
-The exact source step disables both. This is an intentional source-behavior repair,
+The [floor-rebuild repair](floor-rebuild-repair.md) additionally applies the
+minimum normal translation after rigid reconstruction reintroduces an encountered
+floor violation. It adds no impulse or velocity change and is independent of
+the duration extension. The inverse preserves the projected centroid before
+this separate physical constraint. The exact source step disables both. This is an intentional source-behavior repair,
 not a duration conversion. The option also gates the independently reproduced
 [Java contact-direction error](contact-reentry.md#source-direction-bug-and-independent-flag-v75),
 on both ordinary and experimental motion. It does not automatically reclassify
@@ -285,7 +290,7 @@ The uncorrected canonical replay keeps its original physical trajectory; its new
 fingerprint includes the additional false sample-validity marker. Omitting
 only that marker reproduces the preceding golden fingerprint.
 
-The simulation unit suite now reports **337 passes, zero failures and 65 ignored
+The simulation unit suite now reports **339 passes, zero failures and 69 ignored
 reports** with `legacy-oracle` enabled. The [component review](failure-component-review.md)
 records the earlier AI and test-contract findings. Model v75 additionally repairs
 a source contact-direction error under `java_bug_fixes`. A pinned Java fixture
@@ -304,8 +309,8 @@ gross-motion alarm and with first contact at the tick predicted by their declare
 gravity integrator. The ordinary sweep previously reported 226 motion alarms and
 304 incomplete drops; the source bug repairs addressed those defects.
 
-Rigid-anchor overlap remains observed in 3,020 ordinary and 4,166 experimental
-cases. Its first occurrence, peak and sampled duration are reported with the
+Before v81, rigid-anchor overlap was observed in 3,020 ordinary and 4,166
+experimental cases. These are historical observations, not current v81 counts. Its first occurrence, peak and sampled duration are reported with the
 same 0.1 cm cutoff, rather than asserting an unsupported universal rigid-corner
 constraint. Phase tests separately check projection, restitution, centroid and
 velocity preservation, with 84 additional mirrored/overturned/steep cases.

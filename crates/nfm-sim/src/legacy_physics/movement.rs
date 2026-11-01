@@ -1387,6 +1387,11 @@ impl Mad {
             };
             wall.constrain(body, support_offset, self.pzy, self.pxy, trackers);
         }
+        if step.java_bug_fixes() && horizontal_planes.contains(&Some(250)) {
+            #[cfg(test)]
+            super::contact_trace::record("before_floor_repair", self, body, grat, None);
+            chassis::constrain_floor(body, grat, final_orientation);
+        }
         #[cfg(test)]
         super::contact_trace::record("reconstructed", self, body, grat, None);
         // Smooth the body once per simulation update, including settled contact.

@@ -210,7 +210,7 @@ pub(super) fn rotated_y([x, y, z]: [i32; 3], [roll, pitch]: [f32; 2]) -> f64 {
         - f64::from(z) * libm::sin(pitch)
 }
 
-fn cars() -> [(&'static str, Arc<CarDefinition>); 2] {
+pub(super) fn cars() -> [(&'static str, Arc<CarDefinition>); 2] {
     [
         ("tornado", CarDefinition::tornado()),
         (

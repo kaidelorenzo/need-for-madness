@@ -242,3 +242,25 @@ pub(crate) fn apply_probe_offset(points: &mut [[f32; 4]; 3]) {
         }
     });
 }
+
+/// The coordinate inverse and subsequent unilateral floor repair have distinct
+/// contracts. Return the former while verifying the exact minimum translation
+/// used by the latter, without relaxing impulse/centroid checks on the inverse.
+pub(crate) fn assert_floor_repair(samples: &[Sample]) -> &Sample {
+    let after = samples.iter().find(|p| p.stage == "reconstructed").unwrap();
+    let Some(before) = samples.iter().find(|p| p.stage == "before_floor_repair") else {
+        return after;
+    };
+    let overlap = before.points[1].into_iter().fold(250.0_f32, f32::max) - 250.0;
+    let roundoff = 16.0 * f32::EPSILON * (before.origin[1].abs() + overlap + 500.0);
+    assert!((before.origin[1] - overlap - after.origin[1]).abs() <= roundoff);
+    assert_eq!(before.origin[0], after.origin[0]);
+    assert_eq!(before.origin[2], after.origin[2]);
+    assert_eq!(before.velocity, after.velocity);
+    assert_eq!(before.pose, after.pose);
+    assert_eq!(before.visual, after.visual);
+    for k in 0..4 {
+        assert!((before.points[1][k] - overlap - after.points[1][k]).abs() <= roundoff);
+    }
+    before
+}

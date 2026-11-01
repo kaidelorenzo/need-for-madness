@@ -200,3 +200,37 @@ This addresses the independent green-road burial described above. It changes
 neither physics nor the physical/contact observations in the v79/v80 reports.
 Solid ramps and walls retain geometric depth; coplanar road markings retain
 polygon offset. Actual-rasterization checks cover HDR, SDR and wall occlusion.
+
+
+## Controlled takeoff baselines (v81)
+
+The [floor-rebuild repair](floor-rebuild-repair.md) removes reintroduced anchor
+penetration after an observed floor contact. It does not solve ramp takeoff.
+The new `report_takeoff_baselines` distinguishes unmodified source timing,
+source timing with Java bug repairs, experimental motion at exactly one authored
+update, and configured rates. All use the same actual stage-4 approach and cars.
+`report_takeoff_phase_sensitivity` repeats twelve starting offsets across one
+reference update's forward travel. These are reports, not fitted height budgets.
+
+| Twelve-phase mean peak | Raw source clock | Source clock, bug fixes | Experimental 21 Hz | Experimental 120 Hz | Experimental 240 Hz |
+| --- | ---: | ---: | ---: | ---: | ---: |
+| Tornado Shark | 14.46 m | 12.41 m | 13.16 m | 12.30 m | 7.53 m |
+| Lead Oxide | 13.56 m | 12.97 m | 13.21 m | 10.67 m | 7.55 m |
+
+Raw source Tornado peaks range from 9.38 to 21.79 m across those offsets.
+Consequently a single source peak cannot establish an across-rate gain. Source
+origin drift and contact-direction/grip bug repairs also change trajectories;
+keep those choices explicit rather than blaming their effects on subdivision.
+These source-clock rows execute the Java-qualified Rust source path, not newly
+recorded independent Java whole jumps.
+
+There is still a systematic rate issue: Lead Oxide is lower at 120 Hz, and both
+cars are lower at 240 Hz. The ledger locates the divergence during ramp climb,
+where physical pitch, outgoing channels and projected vertical travel differ.
+At a saved Tornado sample near z=10974, 240 Hz has about 15 degrees pitch and
+54 cm/update upward channels while the projected motion rises at about
+126 cm/update. Some geometric correction without equivalent momentum is also
+present in Java, so that gap alone does not justify replacing the slope law.
+The next component comparison should isolate ramp contact grouping, pitch
+response and velocity feedback from identical short entry states. No launch
+multiplier, restitution gain or native-clock emulation is introduced here.

@@ -80,6 +80,17 @@ fn wheel_offsets(geometry: Geometry, grat: i32, orientation: Orientation) -> [[f
     [x, y, z]
 }
 
+/// Rebuilding a rigid car discards temporary probe deformation. The inverse
+/// preserves their centroid, but does not preserve their floor inequalities.
+/// Reapply an encountered floor to the rebuilt anchors with the minimum normal
+/// translation. This is physical positional repair, independent of elapsed
+/// time; reflection, damage and wheel channels remain in the source contact pass.
+pub(super) fn constrain_floor(body: &mut super::Body, grat: i32, orientation: Orientation) {
+    let points = wheel_points(body.geometry, grat, orientation, [body.x, body.y, body.z]);
+    let overlap = points[1].into_iter().fold(250.0_f32, f32::max) - 250.0;
+    body.y -= overlap;
+}
+
 pub(super) fn wheel_points(
     geometry: Geometry,
     grat: i32,

@@ -3,8 +3,10 @@ use super::*;
 mod contact_report;
 mod feedback;
 mod landing_pose_tests;
+mod landing_report;
 mod playtest_report;
 mod prediction;
+mod takeoff_baselines;
 
 fn ramp_track(id: usize) -> Track {
     parse_track(&format!("set({id},0,9000,0)\nchk(40,0,20000,0)"))

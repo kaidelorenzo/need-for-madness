@@ -26,7 +26,7 @@ duration, rather than tuning high-rate bounce strength.
 The [component review](failure-component-review.md) records the reproducing
 states, corrected contracts, actual AI defect, unchanged gameplay requirements,
 and content-level qualification. The simulation unit suite now passes all
-337 checks with `legacy-oracle`; 65 observation reports remain ignored.
+339 checks with `legacy-oracle`; 69 observation reports remain ignored.
 
 The result came from separating quantities and responsibilities, not fitting
 physics to endpoints: target validity versus pursuit admission, driving setting
@@ -115,8 +115,8 @@ No physics or preset tuning was needed. All active simulation/content checks
 pass; this does not qualify expert AI performance or every gameplay edge case.
 
 The landing targets pass: 13 checks in `landing_sweep` and 8 in `landing_matrix`,
-each retaining two ignored reports. The simulation unit suite has 337 passes
-and 65 existing ignored reports, including the new followed-body tests and
+each retaining two ignored reports. The simulation unit suite has 339 passes
+and 69 ignored reports, including the new followed-body tests and
 saved-touchdown replay. The new trace stages are test-only and do not change
 the source physical-phase CSV schema.
 
@@ -146,3 +146,14 @@ clear, without lifting the body or changing its outgoing channels. Frozen
 contact replay remains exact. A separate straight-road rejoining regression
 preserves shallow merges through intermediate markers, bounded by corners and
 gates; the existing mixed stage-1 pack test retains its original finish budget.
+
+
+### Floor reconstruction (v81)
+
+The [floor repair](floor-rebuild-repair.md) adds a strict physical-anchor
+clearance regression and a combined-angle saved-state replay. Tests retain the
+inverse's centroid contract at `before_floor_repair`; the final pose must differ
+only by the mathematically minimal floor-normal translation. No impulse or
+angle assertion is relaxed. The ordinary Java phase fixtures still reproduce
+the source defect with bug fixes disabled. Additional ignored reports observe
+oblique landings, native-clock/source-repair controls and launch-phase variation.

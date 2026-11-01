@@ -929,11 +929,14 @@ records the time-scaling classification and known high-rate scenarios.
 Java's source-shaped reference path remains available for comparison. Experimental
 adaptations are enabled by default. `[race] java_bug_fixes = true` separately
 controls repairs to reproduced Java failure modes: grip on unsupported wheels,
-contact rotation directed away from its projected patch, and origin drift from
-the approximate reconstruction formula. It also defaults on. Both choices are
+contact rotation directed away from its projected patch, origin drift from
+the approximate reconstruction formula, and floor overlap reintroduced while
+rebuilding rigid anchors. It also defaults on. Both choices are
 independent. Set both
 `experimental_scaling` and `java_bug_fixes` to false for ordinary configured-rate
 comparisons. Physics choices are shared with multiplayer peers.
+The [floor-rebuild repair](docs/floor-rebuild-repair.md) corrects physical position
+without adding a bounce impulse; ramp takeoff differences remain under investigation.
 
 The current [physics model and audit](docs/physics-model.md) defines the state,
 units and operation boundaries. Linear flight, grip, impacts and observations

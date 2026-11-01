@@ -4,7 +4,10 @@ The initial model v70 audit followed the landing controller through position
 reconstruction and the next update's probe construction. It added analytical
 contracts without changing runtime physics. The later v76 follow-up below
 repairs source origin drift and places the exact inverse under `java_bug_fixes`.
-The preceding [rotation-clock audit](landing-rotation-clock.md) covers the angular
+The [v81 floor repair](floor-rebuild-repair.md) now separately constrains the
+rebuilt rigid anchors after the inverse reintroduces an encountered floor
+violation. The older overlap measurements and policy discussion below remain
+historical. The preceding [rotation-clock audit](landing-rotation-clock.md) covers the angular
 operator; this document checks what happens after that operator returns.
 
 ## Source order and current extension

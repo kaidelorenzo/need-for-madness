@@ -12,7 +12,7 @@ struct Result {
     travel: [f64; 2],
     max_offset: f64,
     release_offset: f64,
-    centroid_error: f64,
+    inverse_error: f64,
     continuity_error: f64,
     steps: usize,
 }
@@ -55,6 +55,7 @@ fn run(case: &matrix_metrics::Case, hz: u32, retain: bool) -> Result {
         let start = stage("probe_start");
         let projected = stage("projected");
         let rigid = stage("reconstructed");
+        let inverse = contact_trace::assert_floor_repair(&phases);
         let collision = stage("collision");
         if active {
             let previous = previous_projected.unwrap();
@@ -88,16 +89,22 @@ fn run(case: &matrix_metrics::Case, hz: u32, retain: bool) -> Result {
                     ),
             );
         }
-        // Exact inverse reconstruction preserves the centroid. Retaining this
-        // residual preserves the four virtual positions, not a new body speed.
+        // The inverse preserves the centroid before physical floor repair.
+        // Retain the complete displacement, including that subsequent repair,
+        // to preserve all four virtual positions in this diagnostic intervention.
         offset = std::array::from_fn(|a| {
             std::array::from_fn(|k| projected.points[a][k] - rigid.points[a][k])
         });
         if active || (retain && result.first_ms.is_some() && result.last_ms.is_none()) {
             result.max_offset = result.max_offset.max(norm_max(offset));
-            let mean = offset.map(|axis| axis.into_iter().map(f64::from).sum::<f64>() / 4.0);
-            result.centroid_error = result
-                .centroid_error
+            let mean = std::array::from_fn::<_, 3, _>(|a| {
+                (0..4)
+                    .map(|k| f64::from(projected.points[a][k]) - f64::from(inverse.points[a][k]))
+                    .sum::<f64>()
+                    / 4.0
+            });
+            result.inverse_error = result
+                .inverse_error
                 .max(mean.into_iter().map(|v| v * v).sum::<f64>().sqrt());
         }
         if result.last_ms.is_none() && reflected.into_iter().all(|v| v) {
@@ -148,7 +155,7 @@ fn retained_probe_experiment_is_continuous_and_repeatable() {
         // Numerical position addition/subtraction at the tested world origin,
         // not a bound on overlap or a gameplay target.
         assert!(observation.continuity_error < 0.001, "{observation:?}");
-        assert!(observation.centroid_error < 0.001, "{observation:?}");
+        assert!(observation.inverse_error < 0.001, "{observation:?}");
     }
 }
 
@@ -158,7 +165,7 @@ fn report_retained_probe_displacement() {
     let cases = matrix_metrics::Case::all();
     let path = std::env::temp_dir().join("nfm-retained-probes.csv");
     let mut out = std::io::BufWriter::new(std::fs::File::create(path).unwrap());
-    writeln!(out,"case,descent,hz,retain,first_ms,last_ms,upward,clearance,roll_travel,pitch_travel,max_offset,release_offset,centroid_error,continuity_error,steps").unwrap();
+    writeln!(out,"case,descent,hz,retain,first_ms,last_ms,upward,clearance,roll_travel,pitch_travel,max_offset,release_offset,inverse_error,continuity_error,steps").unwrap();
     for (name, pose, surface) in PROJECTION_CASES
         .into_iter()
         .filter(|(_, _, surface)| *surface == 0)
@@ -173,7 +180,7 @@ fn report_retained_probe_displacement() {
                     writeln!(out,"{name},{descent},{hz},{retain},{},{},{:.6},{:.6},{:.6},{:.6},{:.6},{:.6},{:.9},{:.9},{}",
                         r.first_ms.map_or_else(String::new, |v| format!("{v:.6}")),
                         r.last_ms.map_or_else(String::new, |v| format!("{v:.6}")),
-                        r.upward,r.clearance,r.travel[0],r.travel[1],r.max_offset,r.release_offset,r.centroid_error,r.continuity_error,r.steps).unwrap();
+                        r.upward,r.clearance,r.travel[0],r.travel[1],r.max_offset,r.release_offset,r.inverse_error,r.continuity_error,r.steps).unwrap();
                 }
             }
         }

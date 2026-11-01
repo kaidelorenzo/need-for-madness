@@ -232,7 +232,7 @@ fn assert_floor_probe_impulses(case: &matrix_metrics::Case, hz: u32, experimenta
         let free = phase("free");
         let incoming = phase("collision");
         let projected = phase("projected");
-        let rebuilt = phase("reconstructed");
+        let rebuilt = contact_trace::assert_floor_repair(&phases);
         assert_eq!(incoming.points[0], projected.points[0]);
         assert_eq!(incoming.points[2], projected.points[2]);
         assert_eq!(projected.velocity, rebuilt.velocity);
@@ -878,6 +878,47 @@ fn report_combined_landing_first_update() {
         }
         for angle in angles {
             println!("FIRST_ANGLE,{name},{angle:?}");
+        }
+    }
+}
+
+#[test]
+fn oblique_floor_landings_do_not_rebury_repaired_anchors_and_replay_exactly() {
+    let cases = matrix_metrics::Case::all();
+    for hz in [21, 60, 120, 240] {
+        for descent in [220.0, 600.0] {
+            let mut case = selected_case(&cases, 7, 0).clone();
+            case.descent = descent;
+            let mut sim = simulation(&case, hz, true);
+            let mut repaired = false;
+            for _ in 0..hz / 2 {
+                let before = sim.snapshot();
+                let phases = contact_trace::capture(|| sim.step([Input::NEUTRAL]));
+                let after = sim.snapshot();
+                let Some(raw) = phases.iter().find(|p| p.stage == "before_floor_repair") else {
+                    continue;
+                };
+                let rebuilt = phases.iter().find(|p| p.stage == "reconstructed").unwrap();
+                contact_trace::assert_floor_repair(&phases);
+                let deepest = rebuilt.points[1]
+                    .into_iter()
+                    .fold(f32::NEG_INFINITY, f32::max);
+                let roundoff = 16.0 * f32::EPSILON * (rebuilt.origin[1].abs() + 500.0);
+                assert!(
+                    deepest <= 250.0 + roundoff,
+                    "{hz} Hz descent={descent}: {deepest}"
+                );
+                if !repaired && raw.points[1].iter().any(|&y| y > 250.01) {
+                    sim.restore(&before);
+                    sim.step([Input::NEUTRAL]);
+                    assert_eq!(sim.snapshot(), after);
+                    repaired = true;
+                }
+            }
+            assert!(
+                repaired,
+                "exercise actual reconstruction overlap and replay it"
+            );
         }
     }
 }
