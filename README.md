@@ -194,7 +194,10 @@ The race HUD shows power, damage, and full-power duration bars, navigation,
 position and lap. Cleared checkpoints show a brief “Checkpoint!” announcement
 (except the race finish). Landed stunts show their trick names, and brief
 announcements identify wasted opponents. Below 45 power, a grounded car receives
-a reminder to perform a stunt. FPS remains visible, with a **WASTED x / opponents**
+a reminder to perform a stunt. A small aerial-control label shows “Trick ready”
+when airborne trick entry is available, “Trick” while active, and “Recovery”
+when a recovery bounce is high enough for rotation. It stays hidden on the ground
+and while trick entry is latched awaiting button release. FPS remains visible, with a **WASTED x / opponents**
 counter below it (confirmed results online). The count excludes your own car and
 remains tied to your opponents while spectating; a spectator-only client counts
 all cars. Solo races hide the counter. Race results and final standings appear

@@ -47,7 +47,7 @@ pub(super) enum Line {
     Trick,
     Wasted,
     LowPower,
-    Recovery,
+    AirControl,
 }
 
 pub(super) fn install(app: &mut App) {
@@ -83,9 +83,9 @@ pub(super) fn spawn(commands: &mut Commands) {
                 (Line::Trick, Color::srgb(0.4, 0.8, 1.0)),
                 (Line::Wasted, Color::srgb(1.0, 0.5, 0.3)),
                 (Line::LowPower, Color::srgb(1.0, 0.82, 0.2)),
-                (Line::Recovery, Color::srgba(0.8, 0.84, 0.88, 0.75)),
+                (Line::AirControl, Color::srgba(0.8, 0.84, 0.88, 0.75)),
             ] {
-                let font_size = if matches!(&line, Line::Recovery) {
+                let font_size = if matches!(&line, Line::AirControl) {
                     16.0
                 } else {
                     24.0
@@ -210,12 +210,12 @@ pub(super) fn update(
         && !race.is_finished()
         && race.start_label().is_none()
         && race.error.is_none();
-    let recovery = if !race.is_finished()
+    let air_control = if !race.is_finished()
         && race.start_label().is_none()
         && race.error.is_none()
         && !race.is_spectator()
     {
-        recovery_prompt(car)
+        air_control_prompt(car)
     } else {
         None
     };
@@ -238,22 +238,27 @@ pub(super) fn update(
             Line::LowPower if prompt && notices.trick.is_none() => {
                 "Power low, perform a stunt!".into()
             }
-            Line::Recovery => recovery.unwrap_or_default().into(),
+            Line::AirControl => air_control.unwrap_or_default().into(),
             Line::Checkpoint | Line::LowPower => String::new(),
         };
         text.set_if_neq(Text::new(value));
     }
 }
 
-// A quiet state indicator rather than instructions for each recovery gate.
-fn recovery_prompt(car: &nfm_sim::race::CarSnapshot) -> Option<&'static str> {
+// A quiet live state indicator, following Mad.drive's aerial-control gates.
+// In particular, a ground-held trick button can leave `pushed` latched until
+// release; free flight alone must not advertise that trick entry is ready.
+fn air_control_prompt(car: &nfm_sim::race::CarSnapshot) -> Option<&'static str> {
     let physics = &car.physics;
-    (physics.loop_state == -1
-        && car.body.y < 100.0
-        && !physics.mtouch
-        && !physics.wtouch
-        && !physics.is_destroyed())
-    .then_some("Recovery")
+    if physics.mtouch || physics.wtouch || physics.is_destroyed() {
+        return None;
+    }
+    match physics.loop_state {
+        0 if !physics.pushed => Some("Trick ready"),
+        1 | 2 => Some("Trick"),
+        -1 if car.body.y < 100.0 => Some("Recovery"),
+        _ => None,
+    }
 }
 
 fn low_power_prompt(car: &VehicleDynamics) -> bool {
@@ -442,24 +447,52 @@ mod tests {
         car.physics.mtouch = false;
         car.physics.wtouch = false;
         car.physics.loop_state = 0;
-        assert_eq!(recovery_prompt(&car), None);
+        assert_eq!(air_control_prompt(&car), Some("Trick ready"));
         car.physics.loop_state = 2;
-        assert_eq!(recovery_prompt(&car), None);
+        assert_eq!(air_control_prompt(&car), Some("Trick"));
         car.physics.loop_state = -1;
         car.body.y = 100.0;
-        assert_eq!(recovery_prompt(&car), None);
+        assert_eq!(air_control_prompt(&car), None);
         car.body.y = 99.0;
-        assert_eq!(recovery_prompt(&car), Some("Recovery"));
+        assert_eq!(air_control_prompt(&car), Some("Recovery"));
         car.physics.pu = true;
-        assert_eq!(recovery_prompt(&car), Some("Recovery"));
+        assert_eq!(air_control_prompt(&car), Some("Recovery"));
         car.physics.wtouch = true;
-        assert_eq!(recovery_prompt(&car), None);
+        assert_eq!(air_control_prompt(&car), None);
         car.physics.wtouch = false;
         car.physics.mtouch = true;
-        assert_eq!(recovery_prompt(&car), None);
+        assert_eq!(air_control_prompt(&car), None);
         car.physics.mtouch = false;
         car.physics.dest = true;
-        assert_eq!(recovery_prompt(&car), None);
+        assert_eq!(air_control_prompt(&car), None);
+    }
+
+    #[test]
+    fn trick_hint_follows_takeoff_button_release_and_touchdown() {
+        let mut car = snapshot().cars.remove(0);
+        car.physics.loop_state = 0;
+        car.physics.mtouch = true;
+        assert_eq!(air_control_prompt(&car), None);
+        car.physics.mtouch = false;
+        car.physics.wtouch = true;
+        assert_eq!(air_control_prompt(&car), None);
+        car.physics.wtouch = false;
+        car.physics.pushed = true;
+        assert_eq!(air_control_prompt(&car), None);
+        car.physics.pushed = false;
+        assert_eq!(air_control_prompt(&car), Some("Trick ready"));
+        // Normal flight has no recovery-height gate.
+        car.body.y = 101.0;
+        assert_eq!(air_control_prompt(&car), Some("Trick ready"));
+        for state in [1, 2] {
+            car.physics.loop_state = state;
+            assert_eq!(air_control_prompt(&car), Some("Trick"));
+        }
+        car.physics.wtouch = true;
+        assert_eq!(air_control_prompt(&car), None);
+        car.physics.wtouch = false;
+        car.physics.dest = true;
+        assert_eq!(air_control_prompt(&car), None);
     }
 
     #[test]
