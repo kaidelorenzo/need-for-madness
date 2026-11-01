@@ -218,3 +218,49 @@ fn saved_pitch_rebound_momentum_is_accounted_for_by_pose_and_contact_interval() 
         );
     }
 }
+
+#[test]
+#[ignore = "matched post-rear-impact states; contact grouping remains a measured effect"]
+fn report_matched_rear_release_states() {
+    let base = contacts::definition();
+    let initial = before_contact(&base, 0.0, 60.0);
+    for origin_hz in [21, 120] {
+        let definition = base.clone().with_tick_hz(origin_hz).unwrap();
+        let mut origin = Simulation::from_definition(&definition);
+        origin.restore(&initial);
+        let mut release = None;
+        for _ in 0..origin_hz {
+            let phases = contact_trace::capture(|| origin.step([Input::NEUTRAL]));
+            let before = phases.iter().find(|p| p.stage == "collision").unwrap();
+            let after = phases.iter().find(|p| p.stage == "projected").unwrap();
+            if before.velocity[2] > 0.0 && after.velocity[2] < 0.0 {
+                release = Some(origin.snapshot());
+                break;
+            }
+        }
+        let release = release.expect("rear rebound");
+        for hz in [21, 120, 240] {
+            let definition = base.clone().with_tick_hz(hz).unwrap();
+            let mut sim = Simulation::from_definition(&definition);
+            sim.restore(&release);
+            for tick in 0..hz {
+                let phases = contact_trace::capture(|| sim.step([Input::NEUTRAL]));
+                let before = phases.iter().find(|p| p.stage == "collision").unwrap();
+                let after = phases.iter().find(|p| p.stage == "projected").unwrap();
+                if before.velocity[0] > 0.0 && after.velocity[0] < 0.0 {
+                    let centroid = after.points[1].iter().sum::<f32>() / 4.0;
+                    println!(
+                        "MATCHED_REAR origin_hz={origin_hz} hz={hz} initial_pitch={:.6} front_ms={:.6} front_pitch={:.6} rear_v={:.6} front_v={:.6} centre_y={centroid:.6}",
+                        release.cars[0].physics.pzy,
+                        (tick + 1) as f32 * 1000.0 / hz as f32,
+                        before.pose[1],
+                        after.velocity[2],
+                        after.velocity[0]
+                    );
+                    break;
+                }
+                assert!(tick + 1 < hz, "front rebound missing");
+            }
+        }
+    }
+}

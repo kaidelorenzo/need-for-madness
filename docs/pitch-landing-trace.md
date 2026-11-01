@@ -140,3 +140,91 @@ The pitch report writes `/tmp/nfm-pitch60-contact-phases.csv`. CSV timestamps ma
 step starts; printed impact times mark step ends relative to the prepared state.
 Full phase rows remain in the file; terminal output is limited to impacts,
 selected angular decomposition and complete-bounce summaries.
+
+
+## Equal-state interval follow-up
+
+The weak-response residual above identifies a mechanism, not a new defect by
+itself. A separate free-flight test now freezes a pair immediately after the
+rear rebound: pitch 53.376774 degrees, front/rear channel difference -185.22302.
+The mean channel does not affect this pair response. It advances one authored
+interval using one, two, six, twelve, 48 or 192 equal subdivisions, rebuilding
+ordinary temporary probes after each movement pass. Pitch and roll are tested;
+there is no floor, damping override or persistent probe geometry.
+
+For pitch, the single experimental authored-duration update turns 52.594 degrees;
+six subdivisions turn 49.701 degrees; 192 turn 51.453 degrees. These are evolved
+states, not repeated evaluations of the same frozen formula. The six-way split
+is approximately the 120 Hz regime, not an exact 120 Hz tick. This case does not
+show an unexplained large rotation loss. Near level, subdivision changes which
+steps encounter shortening and which use the weak response. For example, a
+3-degree start ends at 2 degrees after one or six subdivisions, and about
+-0.55 degrees after 192. That difference alone does not prove a gameplay defect.
+
+An active component test covers both axes, six starting angles and five
+subdivisions (60 intervals). It verifies the analytic ballistic centroid,
+gravity-only changes to all four wheel channels and the authored response's
+angular-rate bound. It deliberately does not demand equal final angles or exact
+composition of the nonlinear compression operation. A weak turn per authored
+interval, rather than per simulation tick, already preserves the intended clock.
+
+### Separate contact history from the free response
+
+The original impact intervals need an explicit time origin:
+
+| First reflections, measured from the prepared pre-contact state | Rear | Front |
+| --- | ---: | ---: |
+| Java/source | 48.182 ms | 96.364 ms |
+| Default 21 Hz | 47.619 ms | 95.238 ms |
+| Default 120 Hz | 16.667 ms | 108.333 ms |
+
+Thus the 120 Hz front impact is about **12 ms later than Java in absolute time**,
+not 44 ms later. The 44 ms difference in rear-to-front interval also includes
+the earlier rear reflection. Gravity acts on the reflected rear channels during
+that extra time. Java integrates farther before observing its first impact;
+its larger first-step penetration and compression create a different release
+state. The comparison cannot assign that history to free rotation alone.
+
+A second report freezes the *entire actual snapshot* just after the first rear
+reflection, then resumes that identical state at each rate. No fields are
+adjusted to manufacture a release angle or height.
+
+| Release snapshot | Rate | Time until front reflection | Pitch at start of impact step |
+| --- | ---: | ---: | ---: |
+| Default 21 Hz rear release | 21 Hz | 47.619 ms | 11.148 degrees |
+| Same snapshot | 120 Hz | 41.667 ms | 3.698 degrees |
+| Same snapshot | 240 Hz | 45.833 ms | 1.848 degrees |
+| Default 120 Hz rear release | 21 Hz | 95.238 ms | 0.819 degrees |
+| Same snapshot | 120 Hz | 91.667 ms | 3.081 degrees |
+| Same snapshot | 240 Hz | 91.667 ms | 1.389 degrees |
+
+These narrower timings differ by at most about 6 ms. They do not establish
+exact rate independence, but show that the earlier 44 ms interval difference
+cannot be explained as a free-rotation clock error. The reported pitch is the
+pose used by the source-shaped contact pass before the current step's alignment;
+finer updates can change it before a contact that Java handles in one update.
+Do not impose equality of these discrete samples as a new contract.
+
+### Diagnostic intervention and decision
+
+A disposable run removed the experimental weak angular minimum. The 120 Hz
+front impact remained at 108.333 ms; its incoming pitch changed from 3.081 to
+3.773 degrees and mean outgoing upward speed changed from 38.750 to 39.027.
+Full clearance rose from 110.23 to 118.02 cm, which also includes later
+orientation changes. This does not justify discarding Java's intentional weak
+response: it is not a correction to a misplaced time multiplier. The runtime
+edit was restored.
+
+No additional solver change is warranted from these component results alone.
+The smaller bounce remains a measured difference, not automatically a glitch.
+The next useful comparison, if playtesting still identifies a problem, is
+first-contact phase and release-state sensitivity across several drops. Avoid
+forcing the coarse contact history into finer ticks or adding angular speed to
+recover one final height. Model v86 and protocol 129 remain unchanged.
+
+Additional reports:
+
+```
+cargo test -p nfm-sim --lib report_free_rotation_over_equal_elapsed_intervals -- --ignored --nocapture
+cargo test -p nfm-sim --lib report_matched_rear_release_states -- --ignored --nocapture
+```

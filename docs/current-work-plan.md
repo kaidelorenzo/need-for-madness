@@ -225,7 +225,7 @@ residual and the contact momentum budget. The source's weak response can retain
 a rigid tilt even after virtual probes pass through level; reconstruction then
 removes their relative deformation while preserving their common centre.
 
-The saved 120 Hz front pair hits after 91.67 ms, versus about 48 ms in Java/21 Hz,
+The saved 120 Hz front pair hits 91.67 ms after the rear reflection, versus about 48 ms in Java/21 Hz,
 and at a smaller angle. Existing gravity and the source tilt bonus fully account
 for its reduced upward momentum. No unexplained restitution multiplier was found.
 The report distinguishes temporary-probe residuals from actual car teleportation.
@@ -241,3 +241,32 @@ ignored, plus all simulation source/replay integrations. The Java oracle verifie
 all existing fixtures and the new 60-case free-rotation family. Focused strict
 Clippy, formatting and diff checks pass. No game/network/runtime code changes
 were retained, so this work does not require a physics/wire version increment.
+
+
+## Follow-up: isolate free rotation from contact history
+
+The [equal-state interval follow-up](pitch-landing-trace.md#equal-state-interval-follow-up)
+adds a ballistic-centroid/channel invariant test across 60 free-flight intervals,
+an optional evolved-rotation subdivision report and a report resuming identical
+actual rear-release snapshots at 21/120/240 Hz. No final-angle or bounce-height
+parity target was added.
+
+The saved post-rear-impact pitch turns 52.59 degrees in one authored-duration
+experimental step, versus 49.70 in six subdivisions. From identical complete
+rear-release states, front-contact times differ by at most about 6 ms in the
+measured cases. The earlier 44 ms difference was rear-relative; the original
+120 Hz front reflection is only about 12 ms later than Java in absolute time.
+Earlier first-rear reflection accounts for much of the longer inter-pair interval.
+Temporary probe rebuilding is therefore not sufficient evidence of a new bug.
+
+A disposable removal of the weak angular minimum left front-impact timing
+unchanged and was restored. The existing fallback already advances in authored
+time. Runtime physics remains unchanged; do not add rotation or restitution
+solely to recover the saved coarse-step height. Further contact-phase comparison
+should be driven by playtesting, with first-contact history kept explicit.
+
+Validation: all 362 active simulation unit checks and 35 simulation integration
+checks pass (78 optional reports ignored). Both new reports were also executed,
+as was the saved pitch report after restoring the disposable runtime edit;
+120 Hz clearance remains 110.23 cm. Strict simulation Clippy, formatting and
+diff checks pass. No Java fixture, model or wire-format update is needed.

@@ -119,3 +119,119 @@ fn weak_rotation_discards_relative_probe_travel_while_preserving_the_centroid() 
         );
     }
 }
+
+#[test]
+#[ignore = "bounded free interval report; subdivision is an observation, not Java endpoint parity"]
+fn report_free_rotation_over_equal_elapsed_intervals() {
+    for axis in [0, 1] {
+        for angle in [53.376_774, 10.0, 3.0, 0.0, -3.0] {
+            for subdivisions in [1_u32, 2, 6, 12, 48, 192] {
+                let (mut body, mut physics) = state(axis, angle, -185.223_02);
+                let h = 1.0 / subdivisions as f32;
+                let step = Step {
+                    authored_dt: h,
+                    ..Step::SOURCE
+                }
+                .with_experimental_scaling(true)
+                .with_java_bug_fixes(true);
+                let mut integration = Integration::default();
+                let mut random = PhysicsRandom::default();
+                let mut weak = 0;
+                let mut peak_turn = 0.0_f32;
+                for _ in 0..subdivisions {
+                    let before = if axis == 0 { physics.pzy } else { physics.pxy };
+                    advance_motion(
+                        &mut physics,
+                        &mut body,
+                        Input::NEUTRAL,
+                        TORNADO,
+                        &[],
+                        &mut random,
+                        &mut MotionStep::new(step, &mut integration),
+                    );
+                    let after = if axis == 0 { physics.pzy } else { physics.pxy };
+                    let turn = (after - before).abs();
+                    if (turn - h).abs() < 0.00001 {
+                        weak += 1;
+                    }
+                    peak_turn = peak_turn.max(turn);
+                    assert!(!physics.wtouch);
+                }
+                let after = if axis == 0 { physics.pzy } else { physics.pxy };
+                println!(
+                    "FREE_INTERVAL axis={axis} angle={angle:.6} n={subdivisions} final={after:.6} total={:.6} weak={weak} peak={peak_turn:.6}",
+                    after - angle
+                );
+            }
+        }
+    }
+}
+
+#[test]
+fn free_rotation_subdivision_preserves_ballistic_centroid_and_wheel_rate_differences() {
+    for axis in [0, 1] {
+        for angle in [-53.376_774, -3.0, 0.0, 3.0, 10.0, 53.376_774] {
+            for subdivisions in [1_u32, 2, 6, 12, 48] {
+                let (mut body, mut physics) = state(axis, angle, -185.223_02);
+                body.y = -1_000.0;
+                let initial_velocity = physics.scy;
+                let centroid = |body: &Body, physics: &VehicleDynamics| {
+                    let points = chassis::wheel_points(
+                        body.geometry,
+                        body.geometry.grat,
+                        chassis::Orientation {
+                            heading: body.xz,
+                            roll: physics.pxy,
+                            pitch: physics.pzy,
+                        },
+                        [body.x, body.y, body.z],
+                    );
+                    points[1].into_iter().map(f64::from).sum::<f64>() / 4.0
+                };
+                let initial_centroid = centroid(&body, &physics);
+                let initial_mean = initial_velocity.into_iter().map(f64::from).sum::<f64>() / 4.0;
+                let h = 1.0 / subdivisions as f32;
+                let step = Step {
+                    authored_dt: h,
+                    ..Step::SOURCE
+                }
+                .with_experimental_scaling(true)
+                .with_java_bug_fixes(true);
+                let mut integration = Integration::default();
+                let mut random = PhysicsRandom::default();
+                for _ in 0..subdivisions {
+                    let before = if axis == 0 { physics.pzy } else { physics.pxy };
+                    advance_motion(
+                        &mut physics,
+                        &mut body,
+                        Input::NEUTRAL,
+                        TORNADO,
+                        &[],
+                        &mut random,
+                        &mut MotionStep::new(step, &mut integration),
+                    );
+                    let after = if axis == 0 { physics.pzy } else { physics.pxy };
+                    // The authored compression curve is bounded at 90 degrees;
+                    // no demand that this nonlinear response compose exactly.
+                    assert!((after - before).abs() <= 90.0 * h + 0.00001);
+                    assert!(!physics.wtouch);
+                }
+                for (velocity, initial) in physics.scy.into_iter().zip(initial_velocity) {
+                    assert!((velocity - initial - 7.0).abs() < 0.001);
+                }
+                // Rotation/reconstruction cannot add centroid acceleration.
+                // f32 probe coordinates are rebuilt on every substep; allow only
+                // their accumulated rounding, not a gameplay-sized travel budget.
+                let roundoff = 8.0
+                    * f64::from(f32::EPSILON)
+                    * initial_centroid.abs()
+                    * f64::from(subdivisions);
+                let error = centroid(&body, &physics) - initial_centroid - initial_mean - 3.5;
+                assert!(
+                    error.abs() <= roundoff,
+                    "axis={axis} angle={angle} n={subdivisions}: centroid error {error}"
+                );
+            }
+        }
+    }
+}
