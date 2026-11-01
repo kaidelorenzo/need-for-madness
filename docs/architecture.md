@@ -490,8 +490,11 @@ and stage models split opaque, transparent glass, front-light, and rear-light
 polygons into separate meshes. Glass uses a blended reflective material. Car
 lamps use distinct HDR emissive materials. At night, stage light faces such as
 road reflectors use their authored vertex colors with Bevy's native unlit
-material and ordinary stage fog, matching Java's restoration of original RGB.
-During the day they use scene lighting. They do not inherit the car headlights'
+material and ordinary stage fog. Java writes the original RGB directly to the
+screen; Bevy still tone-maps unlit colors. A 1.5× linear-radiance boost keeps
+night markers bright through that display transform, rather than only matching
+the shader input color. An offscreen road-mesh regression checks amber brightness
+and hue in both HDR and SDR. During the day they use scene lighting. They do not inherit the car headlights'
 fixed emission color, which would wash amber reflectors toward white. Polygon material semantics also retain
 `gshadow` footprints, whose color is resolved from the active stage's snapped
 ground palette instead of inheriting a model color. The model-wide `shadow`

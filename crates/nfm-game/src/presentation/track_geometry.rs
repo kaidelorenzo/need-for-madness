@@ -35,6 +35,7 @@ struct SurfaceGeometry {
 // Plane.java restores `oc` for authored light faces at night, rather than
 // adding a headlight-colored glow. Vertex colors retain that authored color;
 // native unlit rendering bypasses scene shading and still receives stage fog.
+// A small mesh-color radiance boost compensates the display tonemapper.
 fn track_light_material(night: bool) -> StandardMaterial {
     StandardMaterial {
         unlit: night,
@@ -99,6 +100,7 @@ fn prepare_layers(
     include: impl Fn(&nfm_sim::model::Polygon) -> bool,
     add: &mut impl FnMut(Mesh) -> usize,
     ground_plane: Option<i32>,
+    night: bool,
 ) -> Vec<SurfaceGeometry> {
     let mut groups = std::collections::BTreeMap::<(usize, u16), Vec<_>>::new();
     for (index, polygon) in polygons.iter().enumerate() {
@@ -119,6 +121,24 @@ fn prepare_layers(
         .filter_map(|((surface, layer), polygons)| {
             let mut mesh =
                 stage_polygon_mesh_selected(&polygons, None, shadow_color, None, |_| true);
+            if night
+                && matches!(
+                    ModelSurface::ALL[surface],
+                    ModelSurface::FrontLight | ModelSurface::RearLight
+                )
+            {
+                // Self-lit colors still pass through the display tonemapper.
+                // Give them radiance headroom rather than a fixed white glow.
+                if let Some(bevy::mesh::VertexAttributeValues::Float32x4(colors)) =
+                    mesh.attribute_mut(Mesh::ATTRIBUTE_COLOR)
+                {
+                    for color in colors {
+                        for channel in &mut color[..3] {
+                            *channel *= 1.5;
+                        }
+                    }
+                }
+            }
             // Compute lighting from the original relief before flattening its
             // decorative positions. Collision geometry remains untouched.
             if let Some(plane) = ground_plane {
@@ -222,6 +242,7 @@ impl TrackGeometry {
         };
         let mut cache = std::collections::HashMap::new();
         let ground_shadow_color = stage_ground_shadow_color(track);
+        let night = track.atmosphere.lights_on;
         let artwork = track
             .objects
             .iter()
@@ -251,6 +272,7 @@ impl TrackGeometry {
                         },
                         &mut add,
                         None,
+                        night,
                     );
                     if has_renderable_polygon(polygons, |polygon| {
                         is_track_surface_polygon(polygon, ModelSurface::Glass)
@@ -277,6 +299,7 @@ impl TrackGeometry {
                 |polygon| plane.is_some() || is_stage_ground_polygon(polygon),
                 &mut add,
                 plane,
+                night,
             );
             let checkpoint_art_mesh = checkpoint_index
                 .filter(|_| has_renderable_polygon(object.model.polygons(), is_checkpoint_art))
@@ -747,3 +770,6 @@ mod tests {
         }
     }
 }
+
+#[cfg(test)]
+mod render_tests;
