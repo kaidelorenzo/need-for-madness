@@ -192,14 +192,19 @@ The coarse simultaneous-contact overlap and inverted-body overlap remain;
 green-road artwork/depth handling is unchanged.
 
 
-## Non-solid ground relief rendering
+## Ground rendering baseline
 
-The [ground-relief material](ground-relief-rendering.md) now preserves raised
-rough-road and dirt-shoulder artwork while testing it at its flat support plane.
-This addresses the independent green-road burial described above. It changes
-neither physics nor the physical/contact observations in the v79/v80 reports.
-Solid ramps and walls retain geometric depth; coplanar road markings retain
-polygon offset. Actual-rasterization checks cover HDR, SDR and wall occlusion.
+The support-plane relief material from `4fbd512` and its shader-import repair
+from `09c2312` have been removed. The earlier constructed rendering case did not
+establish that a special material was necessary after the physics repairs, and
+it introduced flickering once the shader was drawable. A stale-code playtest
+must not be treated as evidence against the newer physics baseline.
+
+Ground and rough-road artwork again use ordinary Bevy geometry, materials and
+depth testing. Coplanar road markings retain their existing polygon offset.
+Physics and its independent bug-fix flag are unchanged by this removal. Before
+adding another drawing-order exception, reproduce any remaining overlap with
+current physics and an actual car, rather than a synthetic low proxy body.
 
 
 ## Controlled takeoff baselines (v81)
