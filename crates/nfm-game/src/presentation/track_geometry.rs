@@ -4,7 +4,7 @@ use super::{
     FinishOverlay, ModelSurface, OverviewScenery, checkpoint_art_material, checkpoint_art_mesh,
     finish_surface_mesh, glass_material, ground_material, has_renderable_polygon,
     is_checkpoint_art, is_finish_overlay, is_stage_ground_polygon, is_track_surface_polygon,
-    light_material, placed_checkpoint_index, scenery_ground_mesh, stage_ground_layers,
+    light_material, placed_checkpoint_index, scenery_ground_mesh, stage_ground_art_layers,
     stage_ground_shadow_color, stage_polygon_mesh_selected, track_bounds, track_material,
     track_surface_mesh, world_position,
 };
@@ -88,6 +88,7 @@ fn prepare_layers(
     shadow_color: [u8; 3],
     include: impl Fn(&nfm_sim::model::Polygon) -> bool,
     add: &mut impl FnMut(Mesh) -> usize,
+    ground_plane: Option<i32>,
 ) -> Vec<SurfaceGeometry> {
     let mut groups = std::collections::BTreeMap::<(usize, u16), Vec<_>>::new();
     for (index, polygon) in polygons.iter().enumerate() {
@@ -106,7 +107,13 @@ fn prepare_layers(
     groups
         .into_iter()
         .filter_map(|((surface, layer), polygons)| {
-            let mesh = stage_polygon_mesh_selected(&polygons, None, shadow_color, None, |_| true);
+            let mut mesh =
+                stage_polygon_mesh_selected(&polygons, None, shadow_color, None, |_| true);
+            // Compute lighting from the original relief before flattening its
+            // decorative positions. Collision geometry remains untouched.
+            if let Some(plane) = ground_plane {
+                super::ground_art::flatten_mesh(&mut mesh, plane);
+            }
             (mesh.count_vertices() > 0).then(|| SurfaceGeometry {
                 mesh: add(mesh),
                 surface,
@@ -205,10 +212,16 @@ impl TrackGeometry {
         };
         let mut cache = std::collections::HashMap::new();
         let ground_shadow_color = stage_ground_shadow_color(track);
-        let ground_layers = stage_ground_layers(track);
+        let artwork = track
+            .objects
+            .iter()
+            .map(|object| super::ground_art::GroundArt::new(&object.model))
+            .collect::<Vec<_>>();
+        let ground_layers = stage_ground_art_layers(track, &artwork);
         for (object_index, object) in track.objects.iter().enumerate() {
             // Pointer identity is only a disposable render-cache key, never a simulation input.
             let checkpoint_index = placed_checkpoint_index(track, object);
+            let plane = artwork[object_index].plane;
             let key = std::sync::Arc::as_ptr(&object.model) as usize;
             let surface_meshes = cache
                 .entry(key)
@@ -220,12 +233,14 @@ impl TrackGeometry {
                         &local_layers,
                         ground_shadow_color,
                         |polygon| {
-                            polygon.material != nfm_sim::model::PolygonMaterial::Glass
+                            plane.is_none()
+                                && polygon.material != nfm_sim::model::PolygonMaterial::Glass
                                 && !is_stage_ground_polygon(polygon)
                                 && !is_checkpoint_art(polygon)
                                 && !is_finish_overlay(polygon)
                         },
                         &mut add,
+                        None,
                     );
                     if has_renderable_polygon(polygons, |polygon| {
                         is_track_surface_polygon(polygon, ModelSurface::Glass)
@@ -249,8 +264,9 @@ impl TrackGeometry {
                 object.model.polygons(),
                 &ground_layers[object_index],
                 ground_shadow_color,
-                is_stage_ground_polygon,
+                |polygon| plane.is_some() || is_stage_ground_polygon(polygon),
                 &mut add,
+                plane,
             );
             let checkpoint_art_mesh = checkpoint_index
                 .filter(|_| has_renderable_polygon(object.model.polygons(), is_checkpoint_art))
@@ -396,7 +412,45 @@ impl TrackGeometry {
 #[cfg(test)]
 mod tests {
     use super::*;
+    use crate::presentation::stage_ground_layers;
     use bevy::{color::ColorToComponents, mesh::VertexAttributeValues};
+
+    #[test]
+    fn rough_road_prepares_flat_meshes_above_supporting_road_artwork() {
+        let models = [
+            include_str!("../../../../assets/models/road.rad"),
+            include_str!("../../../../assets/models/bumproad.rad"),
+        ];
+        let track = Track {
+            objects: models
+                .into_iter()
+                .map(|source| nfm_sim::stage::PlacedObject {
+                    model: std::sync::Arc::new(
+                        nfm_sim::model::Model::parse_object(source).unwrap(),
+                    ),
+                    position: [0, 250, 0],
+                    yaw: 0,
+                    boundary: false,
+                })
+                .collect(),
+            ..Default::default()
+        };
+        let geometry = TrackGeometry::prepare(&track);
+        let rough = &geometry.objects[1];
+        assert!(rough.surfaces.is_empty());
+        assert!(!rough.ground.is_empty());
+        assert!(rough.ground.iter().any(|surface| surface.layer > 0));
+        for surface in &rough.ground {
+            let mesh = &geometry.meshes[surface.mesh];
+            assert!(mesh.count_vertices() > 0);
+            let Some(VertexAttributeValues::Float32x3(positions)) =
+                mesh.attribute(Mesh::ATTRIBUTE_POSITION)
+            else {
+                panic!("positions");
+            };
+            assert!(positions.iter().all(|v| v[1] == 0.0));
+        }
+    }
 
     #[test]
     fn road_reflectors_keep_their_color_and_light_material_in_the_ground_layers() {

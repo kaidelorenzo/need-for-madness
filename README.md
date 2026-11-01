@@ -630,7 +630,7 @@ Practice and custom stages default to stage 1's music. `menu.toml` can override 
 ```toml
 [music]
 enabled = true
-volume = 0.6 # Linear gain, 0..1.
+volume = 1.0 # Linear gain, 0..1.
 # stage = 8 # Original soundtrack override, 1..32.
 ```
 
@@ -666,7 +666,7 @@ a modern addition: the Java engine controller plays the viewed car's engine.
 ```toml
 [effects]
 enabled = true
-volume = 0.7 # Linear gain, 0..1; independent of music.
+volume = 1.0 # Linear gain, 0..1; independent of music.
 ```
 
 `N` mutes effects; `M` mutes music. Continuous sounds play in real time and follow predicted state each display frame.
@@ -954,7 +954,9 @@ differences remain documented. A [body-pose follow-up](docs/body-pose-smoothing.
 removes the remaining visible-pose intrusion in the mirrored upright high-rate
 drops without changing restitution or lifting the body. Ground artwork uses
 ordinary Bevy meshes and depth testing, with polygon offset for coplanar road
-markings. Remaining visual overlap needs qualification against this baseline.
+markings. Non-solid rough-road relief is flattened onto its collision plane at
+mesh preparation, retaining authored colors and sloped lighting normals. Solid
+ramps remain three-dimensional; this needs no extra shader or rendering pass.
 
 The default `[race] scheduled_roughness = true` schedules complete source
 rough-road disturbance groups while ordinary physics runs every configured tick.

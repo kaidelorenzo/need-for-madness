@@ -14,6 +14,7 @@ pub(super) use car_assets::CarRenderAssets;
 use ground::scenery_ground_mesh;
 mod wheels;
 use wheels::{WheelVisual, wheel_rotation};
+mod ground_art;
 #[cfg(test)]
 mod mesh_audit;
 #[cfg(test)]
@@ -1278,15 +1279,24 @@ fn stage_polygon_footprint(
     }
 }
 
+#[cfg(test)]
 fn stage_ground_layers(track: &Track) -> Vec<Vec<u16>> {
-    let mut layers = track
+    let artwork = track
         .objects
         .iter()
-        .map(|object| coplanar_layers(object.model.polygons()))
+        .map(|object| ground_art::GroundArt::new(&object.model))
+        .collect::<Vec<_>>();
+    stage_ground_art_layers(track, &artwork)
+}
+
+fn stage_ground_art_layers(track: &Track, artwork: &[ground_art::GroundArt<'_>]) -> Vec<Vec<u16>> {
+    let mut layers = artwork
+        .iter()
+        .map(|art| coplanar_layers(&art.polygons))
         .collect::<Vec<_>>();
     let mut ordered = Vec::new();
     for (object_index, object) in track.objects.iter().enumerate() {
-        let polygons = object.model.polygons();
+        let polygons = &artwork[object_index].polygons;
         let local_layers = &layers[object_index];
         let position = world_position(object.position);
         let rotation = Quat::from_rotation_y((object.yaw as f32).to_radians());

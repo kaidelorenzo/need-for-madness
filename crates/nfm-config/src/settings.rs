@@ -91,14 +91,14 @@ impl Default for Display {
 #[serde(default, deny_unknown_fields)]
 pub struct Effects {
     pub enabled: bool,
-    /// Linear gain, 0..1.
+    /// Linear gain, 0..1; defaults to unattenuated source playback.
     pub volume: f32,
 }
 impl Default for Effects {
     fn default() -> Self {
         Self {
             enabled: true,
-            volume: 0.7,
+            volume: 1.0,
         }
     }
 }
@@ -108,7 +108,7 @@ impl Default for Effects {
 #[serde(default, deny_unknown_fields)]
 pub struct Music {
     pub enabled: bool,
-    /// Linear gain, 0..1.
+    /// Linear gain, 0..1; defaults to unattenuated source playback.
     pub volume: f32,
     /// Override the soundtrack stage for practice/custom courses, 1..32.
     pub stage: Option<u8>,
@@ -132,7 +132,7 @@ impl Default for Music {
     fn default() -> Self {
         Self {
             enabled: true,
-            volume: 0.6,
+            volume: 1.0,
             stage: None,
             main_menu: MenuTrack::Interface,
             stage_selection: MenuTrack::Nfm2Stages,

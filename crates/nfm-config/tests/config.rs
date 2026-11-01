@@ -363,8 +363,11 @@ fn sound_effects_are_local_configurable_presentation() {
     let defaults = Settings::parse("").unwrap();
     let custom = Settings::parse("[effects]\nenabled = false\nvolume = 0.25").unwrap();
     assert!(defaults.effects.enabled);
+    assert_eq!(defaults.effects.volume.to_bits(), 1.0_f32.to_bits());
+    assert_eq!(defaults.music.volume.to_bits(), 1.0_f32.to_bits());
     assert!(!custom.effects.enabled);
     assert_eq!(custom.effects.volume.to_bits(), 0.25_f32.to_bits());
+    assert_eq!(custom.music, defaults.music);
 }
 
 #[test]

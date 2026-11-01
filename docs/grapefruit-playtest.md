@@ -200,11 +200,15 @@ establish that a special material was necessary after the physics repairs, and
 it introduced flickering once the shader was drawable. A stale-code playtest
 must not be treated as evidence against the newer physics baseline.
 
-Ground and rough-road artwork again use ordinary Bevy geometry, materials and
-depth testing. Coplanar road markings retain their existing polygon offset.
-Physics and its independent bug-fix flag are unchanged by this removal. Before
-adding another drawing-order exception, reproduce any remaining overlap with
-current physics and an actual car, rather than a synthetic low proxy body.
+Ground artwork uses ordinary Bevy geometry, materials and depth testing.
+Current playtesting confirmed raised, non-solid rough-road artwork still covers
+cars. It is now flattened onto its authored flat collision plane during mesh
+preparation, retaining original colors and the normals computed from the raised
+artwork. This preserves the colored bump shading without an occluding silhouette.
+It intentionally trades Java's raised silhouette for simple native depth rendering.
+Coplanar road markings retain their existing polygon offset. No special shader,
+camera, pass or render target is used. Solid ramps are unchanged, as are physics
+and its independent bug-fix flag.
 
 
 ## Controlled takeoff baselines (v81)

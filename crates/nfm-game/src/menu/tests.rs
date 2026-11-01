@@ -4089,7 +4089,7 @@ fn race_rate_is_session_local_and_settings_save_only_preferences() {
     assert_eq!(app.world().resource::<Defaults>().race.tick_hz, 120);
     assert_eq!(
         app.world().resource::<settings::Values>().music_volume(),
-        0.55
+        0.95
     );
     open_mode(&mut app);
     wait(&mut app, ready);
@@ -4129,7 +4129,7 @@ fn configured_races_use_shared_preferences_and_settings_edits_persist() {
     assert!(saved.display.hdr);
     assert_eq!(saved.music.main_menu, nfm_config::MenuTrack::Nfm1Cars);
     assert_eq!(saved.music.volume, 0.25);
-    assert_eq!(saved.effects.volume, 0.65);
+    assert_eq!(saved.effects.volume, 0.95);
     activate(&mut app, Intent::CloseSettings);
     open_mode(&mut app);
     wait(&mut app, ready);

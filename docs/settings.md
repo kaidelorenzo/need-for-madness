@@ -32,7 +32,7 @@ camera_view = "chase" # "chase", "orbit", or "trackside".
 
 [music]
 enabled = true
-volume = 0.6
+volume = 1.0
 # stage = 8 # Optional local stage soundtrack override, 1–32.
 main_menu = "interface"
 stage_selection = "nfm2_stages"
@@ -40,7 +40,7 @@ car_selection = "nfm2_cars"
 
 [effects]
 enabled = true
-volume = 0.7
+volume = 1.0
 ```
 
 The main-menu Settings page edits nickname, fullscreen, HDR and music/effects volume. Changes apply immediately and save atomically,
@@ -64,3 +64,11 @@ Simulation +/- controls. P2P hosts use the same controls in the lobby; dedicated
 rooms retain the server rate. Rates support 20–240 Hz and default to 120 Hz.
 The current menu selection lasts for the session and is never saved in `menu.toml`.
 Changing it cannot alter a running race.
+
+Music and effects default to 100% (unity linear gain), without the earlier
+arbitrary category reductions. Java plays effects at their authored sample
+levels and streams its rendered music without a master gain reduction. Our
+tracker renderer differs from Java's per-track rendering, so unity gain is not
+a claim of identical measured music loudness. The two category controls remain
+independent; existing saved values are respected. Opponent engine balancing
+(25% before distance attenuation) and spatial collision attenuation still apply.
