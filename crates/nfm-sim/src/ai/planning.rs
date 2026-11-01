@@ -14,7 +14,7 @@ pub(super) enum PolicyMemory {
     Stateless,
     Obstacles {
         blocked: bool,
-        waypoint: Option<[i32; 2]>,
+        waypoint: Option<[[i32; 2]; 2]>,
     },
 }
 impl PolicyMemory {
@@ -31,6 +31,8 @@ impl PolicyMemory {
 
 pub(super) struct Plan {
     pub target: [i32; 2],
+    /// Physical waypoint, separate from temporary slip/traffic steering offsets.
+    pub arrival: [i32; 2],
     pub speed: f32,
     pub handbrake: bool,
 }
@@ -44,6 +46,7 @@ impl Plan {
                 < f64::from(config.slow_distance);
         Self {
             target,
+            arrival: target,
             speed: f32::from(if sharp || repair {
                 config.corner_speed
             } else {

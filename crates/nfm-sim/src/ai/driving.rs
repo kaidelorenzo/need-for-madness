@@ -1,29 +1,86 @@
 //! Goal-independent control synthesis. Planners refine one intent before input arbitration.
-use super::{Context, DriveGoal, config::Driving, heading_error, input, planning};
+use super::{Context, DriveGoal, config::Driving, input, planning};
 use crate::input::Input;
 
 #[derive(Clone, Debug, PartialEq, Eq)]
-pub(super) struct DrivingMemory(Vec<planning::PolicyMemory>);
+pub(super) struct DrivingMemory {
+    policies: Vec<planning::PolicyMemory>,
+    owner: Option<GoalEpoch>,
+    last_target: Option<[i32; 2]>,
+}
+#[derive(Clone, Copy, Debug, PartialEq, Eq)]
+struct GoalEpoch {
+    kind: super::GoalKind,
+    checkpoint: usize,
+    lap: u8,
+}
 impl DrivingMemory {
     pub fn new(config: &Driving) -> Self {
-        Self(
-            config
+        Self {
+            owner: None,
+            last_target: None,
+            policies: config
                 .policies
                 .iter()
                 .map(planning::PolicyMemory::new)
                 .collect(),
-        )
+        }
+    }
+    pub fn observe(&mut self, ctx: &Context<'_>, config: &Driving, goal: Option<DriveGoal>) {
+        if !ctx.grounded() {
+            self.owner = None;
+            self.last_target = None;
+            return;
+        }
+        let owner = goal.map(|g| GoalEpoch {
+            kind: g.kind,
+            checkpoint: ctx.progress.next_checkpoint,
+            lap: ctx.progress.completed_laps,
+        });
+        if owner != self.owner {
+            self.owner = owner;
+            self.last_target = None;
+            for (state, policy) in self.policies.iter_mut().zip(&config.policies) {
+                *state = planning::PolicyMemory::new(policy);
+            }
+        }
+    }
+    pub fn target_for(&self, ctx: &Context<'_>, goal: Option<DriveGoal>) -> Option<[i32; 2]> {
+        let goal = goal?;
+        (self.owner
+            == Some(GoalEpoch {
+                kind: goal.kind,
+                checkpoint: ctx.progress.next_checkpoint,
+                lap: ctx.progress.completed_laps,
+            }))
+        .then_some(self.last_target)
+        .flatten()
     }
     pub fn compatible(&self, config: &Driving) -> bool {
-        self.0.len() == config.policies.len()
-            && self.0.iter().zip(&config.policies).all(|(memory, policy)| {
-                std::mem::discriminant(memory)
-                    == std::mem::discriminant(&planning::PolicyMemory::new(policy))
-            })
+        self.policies.len() == config.policies.len()
+            && self
+                .policies
+                .iter()
+                .zip(&config.policies)
+                .all(|(memory, policy)| {
+                    std::mem::discriminant(memory)
+                        == std::mem::discriminant(&planning::PolicyMemory::new(policy))
+                })
     }
     pub fn digest(&self, d: &mut crate::digest::Digest) {
-        d.u64(self.0.len() as u64);
-        for memory in &self.0 {
+        d.flag(self.last_target.is_some());
+        if let Some(target) = self.last_target {
+            d.i32(target[0]);
+            d.i32(target[1]);
+        }
+        d.flag(self.owner.is_some());
+        if let Some(owner) = self.owner {
+            owner.kind.digest(d);
+            d.u64(owner.checkpoint as u64);
+            d.byte(owner.lap);
+        }
+        d.u64(self.policies.len() as u64);
+        for memory in &self.policies {
             match memory {
                 planning::PolicyMemory::Stateless => d.byte(0),
                 planning::PolicyMemory::Obstacles { blocked, waypoint } => {
@@ -31,8 +88,10 @@ impl DrivingMemory {
                     d.flag(*blocked);
                     d.flag(waypoint.is_some());
                     if let Some(point) = waypoint {
-                        d.i32(point[0]);
-                        d.i32(point[1]);
+                        for corner in point {
+                            d.i32(corner[0]);
+                            d.i32(corner[1]);
+                        }
                     }
                 }
             }
@@ -45,21 +104,16 @@ pub(super) fn control(
     memory: &mut DrivingMemory,
     goal: DriveGoal,
 ) -> Input {
+    memory.observe(ctx, config, Some(goal));
     if !ctx.grounded() {
         return Input::NEUTRAL;
     }
     let mut plan = planning::Plan::new(ctx, config, goal);
-    for (policy, state) in config.policies.iter().zip(&mut memory.0) {
+    for (policy, state) in config.policies.iter().zip(&mut memory.policies) {
         planning::apply(ctx, config, goal, policy, state, &mut plan);
     }
-    let error = heading_error(ctx.me.pose, plan.target);
-    let steering = if error > i32::from(config.steering_deadzone) {
-        Input::LEFT
-    } else if error < -i32::from(config.steering_deadzone) {
-        Input::RIGHT
-    } else {
-        0
-    };
+    let steering = super::motion::steer(ctx.me, plan.target, config.steering_deadzone);
+    memory.last_target = Some(plan.arrival);
     // Explicit stop goals hold position once braking completes.
     if goal.speed_limit == Some(0) && ctx.me.speed.abs() <= 3.0 {
         return input(Input::HANDBRAKE);
@@ -115,7 +169,9 @@ mod tests {
             power: 98.,
             power_reserve_seconds: 0.0,
             attitude: [0.; 2],
-            angular_rate: [0.; 2],
+            air_control: [0.; 4],
+            aerial_control: crate::air_control::AerialControl::Ready,
+            stunt_awards: [false; 3],
             active: true,
             damage: 0,
             progress: 0,
@@ -434,5 +490,72 @@ mod tests {
             imminent.pressed(Input::DOWN),
             "must still brake for an imminent wall: {imminent:?}"
         );
+    }
+    #[test]
+    fn cached_path_expires_on_goal_leg_change_and_airborne_suspension() {
+        use crate::{
+            ai::{Contact, TrackIndex},
+            car::CarDefinition,
+            definition::RaceDefinition,
+        };
+        let definition =
+            RaceDefinition::new(Track::default(), vec![CarDefinition::tornado()], 0).unwrap();
+        let sim = Simulation::from_definition(&definition);
+        let state = sim.snapshot();
+        let mut observation = observation();
+        observation.contact.wheel_support = true;
+        let index = TrackIndex::new(definition.track());
+        let race = crate::rules::RaceState::default();
+        let ctx = Context {
+            me: &observation,
+            cars: std::slice::from_ref(&observation),
+            track: definition.track(),
+            index: &index,
+            race: &race,
+            progress: &state.cars[0].progress,
+            hz: 120,
+        };
+        let config = Driving::default();
+        let goal = DriveGoal {
+            target: [0, 0, 5000],
+            kind: GoalKind::Race,
+            next: None,
+            speed_limit: None,
+        };
+        let mut memory = DrivingMemory::new(&config);
+        memory.observe(&ctx, &config, Some(goal));
+        memory.last_target = Some([1000, 3000]);
+        memory.observe(&ctx, &config, Some(goal));
+        assert_eq!(memory.target_for(&ctx, Some(goal)), Some([1000, 3000]));
+        let mut progressed = state.cars[0].progress.clone();
+        progressed.next_checkpoint += 1;
+        let next_leg = Context {
+            progress: &progressed,
+            ..ctx
+        };
+        assert_eq!(memory.target_for(&next_leg, Some(goal)), None);
+        memory.observe(&next_leg, &config, Some(goal));
+        assert_eq!(memory.last_target, None);
+        memory.last_target = Some([2000, 3000]);
+        let repair = DriveGoal {
+            kind: GoalKind::Repair(0),
+            ..goal
+        };
+        memory.observe(&next_leg, &config, Some(repair));
+        assert_eq!(memory.last_target, None);
+        memory.last_target = Some([3000, 3000]);
+        let airborne = Observation {
+            contact: Contact::default(),
+            ..observation.clone()
+        };
+        memory.observe(
+            &Context {
+                me: &airborne,
+                ..next_leg
+            },
+            &config,
+            Some(repair),
+        );
+        assert_eq!(memory.target_for(&next_leg, Some(repair)), None);
     }
 }

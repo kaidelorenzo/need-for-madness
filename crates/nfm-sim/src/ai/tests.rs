@@ -108,6 +108,10 @@ fn planned_stunt_rotates_lands_and_earns_power() {
             config::Maneuver::RollRight,
             config::Maneuver::FrontFlip,
             config::Maneuver::BackFlip,
+            config::Maneuver::TabletopLeft,
+            config::Maneuver::TabletopRight,
+            config::Maneuver::FrontTabletop,
+            config::Maneuver::BackTabletop,
         ]
         .map(|m| (hz, m))
     }) {
@@ -323,7 +327,9 @@ fn recovery_observation(car: &crate::race::CarSnapshot) -> Observation {
         power: physics.power,
         power_reserve_seconds: 0.0,
         attitude: [-physics.pxy, physics.pzy],
-        angular_rate: [physics.lcomp - physics.rcomp, physics.dcomp - physics.ucomp],
+        air_control: [physics.lcomp, physics.rcomp, physics.ucomp, physics.dcomp],
+        aerial_control: crate::air_control::AerialControl::for_vehicle(&physics, car.body.y),
+        stunt_awards: [physics.rtab, physics.ftab, physics.btab],
         active: true,
         damage: 0,
         progress: 0,
@@ -375,19 +381,6 @@ fn recovery_uses_seconds_and_yields_to_air_control() {
             me: &airborne,
             ..ctx
         };
-        let mut cornering = recovery::RecoveryMemory::default();
-        for tick in 0..hz * 3 {
-            let moving = Observation {
-                position: [400.0 * tick as f32 / hz as f32, 0.0, 0.0],
-                ..observation.clone()
-            };
-            let ctx = Context { me: &moving, ..ctx };
-            cornering.observe(&ctx, &config, goal);
-            assert!(
-                cornering.control(&ctx, goal).is_none(),
-                "normal chassis movement must not trigger reverse just because the target recedes"
-            );
-        }
         let mut interrupted = recovery::RecoveryMemory::default();
         let ground = Context {
             cars: std::slice::from_ref(&observation),
@@ -499,5 +492,80 @@ fn airborne_repair_uses_lift_to_intercept_an_elevated_ring_and_replays() {
             sim.snapshot().cars[1].body
         );
         assert!(replay.state.rollbacks > 0);
+    }
+}
+
+#[test]
+fn recovery_does_not_reverse_moving_cars_for_navigation_errors() {
+    let definition = definition(config::Profile::default(), 30);
+    let car = &Simulation::from_definition(&definition).snapshot().cars[1];
+    let observation = recovery_observation(car);
+    let index = TrackIndex::new(definition.track());
+    let race = crate::rules::RaceState::default();
+    let config = config::Recovery::default();
+    let goal = DriveGoal {
+        target: [300, 250, 14000],
+        kind: GoalKind::Race,
+        next: None,
+        speed_limit: None,
+    };
+    for hz in [30, 60, 120, 240] {
+        let ctx = Context {
+            progress: &car.progress,
+            track: definition.track(),
+            hz,
+            index: &index,
+            race: &race,
+            cars: std::slice::from_ref(&observation),
+            me: &observation,
+        };
+        let mut cornering = recovery::RecoveryMemory::default();
+        for tick in 0..hz * 3 {
+            let moving = Observation {
+                position: [400.0 * tick as f32 / hz as f32, 0.0, 0.0],
+                ..observation.clone()
+            };
+            let ctx = Context { me: &moving, ..ctx };
+            // The driver supplies its local path waypoint around a corner,
+            // not the final checkpoint behind the obstruction. This lookahead
+            // recedes faster than the car while the car still makes progress.
+            let local = Some(DriveGoal {
+                target: [4_000 + i32::try_from(800 * tick / hz).unwrap(), 250, 0],
+                ..goal
+            });
+            cornering.observe(&ctx, &config, local);
+            assert!(
+                cornering.control(&ctx, local).is_none(),
+                "normal chassis movement must not trigger reverse just because the target recedes"
+            );
+        }
+        let mut orbiting = recovery::RecoveryMemory::default();
+        let center = Some(DriveGoal {
+            target: [0, 250, 0],
+            ..goal
+        });
+        for tick in 0..hz * 2 {
+            let angle = tick as f32 / hz as f32 * std::f32::consts::PI;
+            let mut moving = observation.clone();
+            moving.position = [
+                1_000.0 * libm::cosf(angle),
+                0.0,
+                1_000.0 * libm::sinf(angle),
+            ];
+            moving.pose.position = moving.position;
+            orbiting.observe(&Context { me: &moving, ..ctx }, &config, center);
+        }
+        assert!(
+            orbiting
+                .control(
+                    &Context {
+                        me: &observation,
+                        ..ctx
+                    },
+                    center
+                )
+                .is_none(),
+            "navigation errors must not trigger the immobilized-car reverse controller"
+        );
     }
 }

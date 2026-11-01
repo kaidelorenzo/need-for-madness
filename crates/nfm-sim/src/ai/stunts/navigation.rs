@@ -32,20 +32,26 @@ pub(super) fn maneuver(
     if error.abs() < 2.0 * ctx.me.radius {
         return None;
     }
-    let shift = ctx.me.handling.airc as f32
-        * crate::race::LEGACY_UPDATES_PER_SECOND
-        * f32::from(config.maneuver_ms)
-        / 1000.0;
     config
         .maneuvers
         .iter()
         .copied()
         .filter_map(|maneuver| {
-            let direction = match maneuver {
-                Maneuver::RollLeft => -1.0,
-                Maneuver::RollRight => 1.0,
-                _ => return None,
-            };
+            if !maneuver.roll() || maneuver.tabletop() {
+                return None;
+            }
+            let direction = -maneuver.direction() as f32;
+            let powered = crate::ai::motion::maneuver(
+                ctx.me,
+                ctx.hz,
+                maneuver,
+                360.0,
+                config.max_maneuver_ms,
+            )?
+            .input_seconds;
+            let shift = ctx.me.handling.airc as f32
+                * crate::race::LEGACY_UPDATES_PER_SECOND
+                * powered as f32;
             let after = (error + direction * shift).abs();
             (after < error.abs()).then_some((maneuver, after))
         })
@@ -71,7 +77,7 @@ pub(super) fn assist(
         || super::attitude::upright_errors(ctx.me.attitude)
             .iter()
             .any(|v| v.abs() > 15.0)
-        || ctx.me.angular_rate.iter().any(|v| v.abs() > 0.5)
+        || ctx.me.angular_rate().iter().any(|v| v.abs() > 0.5)
     {
         return control;
     }

@@ -926,6 +926,10 @@ Near-upright airborne cars can use balanced lift/boost to clear an obstruction.
 These are ordinary player inputs, with no physics bonuses; see the
 [AI composition and qualification](docs/ai.md#proactive-obstacle-qualification).
 
+For automated AI work, use [the capability, goal and race evaluation workflow](docs/ai-testing.md).
+`cargo run --locked -p nfm-tools -- ai-eval examples/ai/evaluation.toml`
+runs real races without graphics and reports pace, resources and failed-goal symptoms.
+
 The [current implementation plan](docs/current-work-plan.md) tracks the physics
 cleanup, UI, effects and performance follow-up.
 For physics work, use the [physics testing and playtesting workflow](docs/physics-testing.md).

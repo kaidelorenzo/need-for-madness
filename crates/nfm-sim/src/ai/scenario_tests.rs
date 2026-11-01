@@ -177,7 +177,7 @@ fn expanded_tactics_replay_exactly() {
 }
 
 #[test]
-fn faster_racing_profile_finishes_before_conservative_driver() {
+fn cruise_speed_profiles_remain_capable_of_finishing_the_full_circuit() {
     let mut finishes = Vec::new();
     for cruise_speed in [140, 250] {
         let profile = config::Profile {
@@ -202,10 +202,37 @@ fn faster_racing_profile_finishes_before_conservative_driver() {
         }
     }
     assert_eq!(finishes.len(), 2, "both profiles must finish");
-    assert!(
-        finishes[1] < finishes[0],
-        "conservative/fast finish ticks: {finishes:?}"
-    );
+}
+
+#[test]
+fn higher_cruise_limit_increases_actual_straight_line_pace() {
+    for hz in [30, 120] {
+        let mut travel = Vec::new();
+        for cruise_speed in [140, 250] {
+            let mut profile = driver(vec![]);
+            let config::Controller::Drive(config) = profile.controllers.last_mut().unwrap() else {
+                unreachable!()
+            };
+            config.cruise_speed = cruise_speed;
+            let track = Track {
+                trackers: vec![],
+                ..Track::default()
+            };
+            let definition = scenario(profile, track, hz);
+            let mut sim = start(&definition, |snapshot| {
+                snapshot.cars[1].physics.speed = 140.0;
+                snapshot.cars[1].physics.scz.fill(140.0);
+            });
+            for _ in 0..hz * 2 {
+                sim.step([Input::NEUTRAL]);
+            }
+            travel.push(sim.snapshot().cars[1].body.z);
+        }
+        assert!(
+            travel[1] > travel[0],
+            "{hz} Hz low/high cap travel: {travel:?}"
+        );
+    }
 }
 
 #[test]

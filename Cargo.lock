@@ -3970,6 +3970,10 @@ name = "nfm-tools"
 version = "0.1.0"
 dependencies = [
  "clap",
+ "nfm-content",
+ "nfm-sim",
+ "serde",
+ "toml",
 ]
 
 [[package]]

@@ -7,6 +7,10 @@ license.workspace = true
 
 [dependencies]
 clap.workspace = true
+nfm-content.workspace = true
+nfm-sim.workspace = true
+serde.workspace = true
+toml.workspace = true
 
 [lints]
 workspace = true

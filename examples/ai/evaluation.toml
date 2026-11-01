@@ -1,0 +1,32 @@
+# Real simulations, without graphics/networking. Reports go to stdout as TOML.
+seconds = 90
+seeds = [0, 1, 2]
+tick_rates = [21, 120]
+verify_replay = false # Enable when investigating a deterministic-state failure.
+
+[[cases]]
+name = "stage-1-pack"
+[cases.race]
+stage = "1"
+bots = 6
+laps = 15
+cars = ["2000tornados", "formula7", "canyenaro", "lescrab", "nimi", "maxrevenge", "leadoxide"]
+ai = [{ preset = "racer" }]
+
+[[cases]]
+name = "stage-3-pack"
+[cases.race]
+stage = "3"
+bots = 6
+laps = 15
+cars = ["2000tornados", "formula7", "canyenaro", "lescrab", "nimi", "maxrevenge", "leadoxide"]
+ai = [{ preset = "racer" }]
+
+[[cases]]
+name = "stage-7-pack"
+[cases.race]
+stage = "7"
+bots = 6
+laps = 15
+cars = ["2000tornados", "formula7", "canyenaro", "lescrab", "nimi", "maxrevenge", "leadoxide"]
+ai = [{ preset = "racer" }]

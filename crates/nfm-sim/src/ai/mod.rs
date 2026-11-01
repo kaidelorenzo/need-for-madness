@@ -12,14 +12,17 @@
     clippy::cast_precision_loss
 )]
 mod ambush;
+mod approach;
 mod combat;
 pub mod config;
 mod driving;
+mod motion;
 mod navigation;
 #[cfg(test)]
 mod obstacle_tests;
 pub mod perception;
 mod planning;
+mod power;
 mod prediction;
 #[cfg(test)]
 mod tactics_tests;
@@ -28,6 +31,8 @@ pub use perception::Observation;
 use perception::{Contact, TrackIndex};
 mod recovery;
 mod repair;
+#[cfg(test)]
+mod resource_tests;
 #[cfg(all(test, feature = "legacy-oracle"))]
 mod scenario_tests;
 mod state;
@@ -49,9 +54,33 @@ use std::sync::Arc;
 #[derive(Clone, Copy, Debug, PartialEq, Eq)]
 pub enum GoalKind {
     Race,
+    Power(usize),
     Repair(usize),
     Combat(PlayerId),
     Ambush(PlayerId),
+}
+impl GoalKind {
+    fn digest(self, d: &mut crate::digest::Digest) {
+        match self {
+            Self::Race => d.byte(0),
+            Self::Repair(id) => {
+                d.byte(1);
+                d.u64(id as u64);
+            }
+            Self::Combat(id) => {
+                d.byte(2);
+                d.byte(id.0);
+            }
+            Self::Ambush(id) => {
+                d.byte(3);
+                d.byte(id.0);
+            }
+            Self::Power(id) => {
+                d.byte(4);
+                d.u64(id as u64);
+            }
+        }
+    }
 }
 /// Goal selection specifies intent; it never directly changes a car or its input.
 #[derive(Clone, Copy, Debug, PartialEq, Eq)]
@@ -218,7 +247,9 @@ pub(crate) fn sense(
                 .max(0.0)
                 / crate::race::LEGACY_UPDATES_PER_SECOND,
             attitude: [-physics.pxy, physics.pzy],
-            angular_rate: [physics.lcomp - physics.rcomp, physics.dcomp - physics.ucomp],
+            air_control: [physics.lcomp, physics.rcomp, physics.ucomp, physics.dcomp],
+            aerial_control: crate::air_control::AerialControl::for_vehicle(physics, body.y),
+            stunt_awards: [physics.rtab, physics.ftab, physics.btab],
             route: index.project(progress, pose.position, pose.yaw),
             active: progress.finished_at.is_none()
                 && progress.eliminated_at.is_none()

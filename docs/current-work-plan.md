@@ -271,3 +271,67 @@ checks pass (78 optional reports ignored). Both new reports were also executed,
 as was the saved pitch report after restoring the disposable runtime edit;
 120 Hz clearance remains 110.23 cm. Strict simulation Clippy, formatting and
 diff checks pass. No Java fixture, model or wire-format update is needed.
+
+
+## AI movement foundation and automated evaluation
+
+Implemented and qualified with the [AI testing workflow](ai-testing.md). Driver
+agreement advances to v15 and protocol to 130; physics remains v86.
+
+- Kept ordinary arcade steering; disposable steering-unwind/turning-circle
+  replacements did not represent the source tyre slip and were removed.
+- Path memory owns a goal/checkpoint/lap epoch, expires on airborne suspension,
+  and keeps physical arrival waypoints distinct from steering offsets. A finite
+  corner preview spends its lookahead reaching the incoming corner first, then
+  may follow a clear outgoing shortcut. Visibility edges reuse a
+  conservative local collider subset, with differential query tests.
+- Retained displacement-based immobilized recovery. A signed target-progress
+  trial made moving cars reverse during navigation failures; it was removed.
+  Reverse steering now uses the active local path rather than a blocked final goal.
+- Added bounded car-specific stunt rollout with both stored opposing actuator
+  channels, source award-aware tabletops, and handling-derived stopping rotation.
+- Shared finite ramp approaches support complete elevated repair and optional
+  power-building goals, with bounded commitments/failure memory. Power detours
+  and tabletops are available to profiles but not forced into the advanced default.
+- Added real-input resource execution and rollback tests at 21/120 Hz, movement
+  cache lifetime tests, capability gates and predictor-vs-solver checks. Existing
+  content budgets remain unchanged. The old full-track claim that a higher
+  cruise limit must always win was replaced by a valid straight-line pace
+  contract, while both full-track profiles must still finish within 200 seconds.
+- Added `nfm-tools ai-eval` with a config-driven multi-seed/rate real-race report,
+  optional full-state replay verification, per-car pace/power/damage/stuck/goal
+  metrics and content fingerprint. No mocks, GUI driver, network protocol or CI.
+
+The measured packs remain mixed; new capabilities do not qualify the defaults
+as expert drivers. Stage-7 completion/survival remains poor and regresses in
+some cases. The testing document records the exact bounded before/after
+comparison and next diagnostic target. No existing content budget was relaxed.
+
+## User follow-ups after AI foundation
+
+- [x] Recovery hint: reproduced the source height/release latch gates at 21/120 Hz.
+  A shared read-only `AerialControl` query now serves AI and HUD. Unrelated
+  residual angular motion no longer advertises permission for a held latched
+  direction; balanced pitch has no Recovery translation. AI releases blocked
+  directions and omits the handbrake that otherwise brakes in Recovery. Human
+  input/physics rules are unchanged.
+- [x] Last/top ramp dash: source `takeoff.rad` authors its lower centre marks
+  at RGB 173, then 169, then 138 at the top; `uprise.rad` uses 173 on its slope
+  and 180 on top. Java Plane's gr(-14) path multiplies the authored brightness
+  by one rather than making all paint equal. Preserved those intentional asset
+  colours and extended the unlit/upward-winding/backface-cull check to takeoff.
+  No new material or shader was added. Visual GPU qualification remains local.
+- [x] Automated AI testing: documented capability contracts, complete real-input
+  goals and repeated race evaluation, with censored lap results, holdouts and
+  separate pace/survival/resource evidence. Stage 7 is the next useful narrowed
+  reproduction, not a reason to fit another stage-specific parameter.
+
+Validation for this AI foundation: 371 active simulation unit checks and all
+35 simulation integrations pass (78 optional reports remain ignored). All 20
+active content-loading checks pass with their existing budgets. The full game
+suite passes 270 checks (five opt-in GPU checks ignored). Config, tooling, server
+and the complete serial network suite pass. A timing-sensitive UDP liveness test
+failed under the parallel run and passed both in isolation and in the full serial
+run; no network timeout or test budget was changed. Strict sim/content/tools/game
+Clippy, formatting and diff checks pass. Two complete evaluation runs reproduce
+all 18 final checksums and per-car results. No GPU playtest was available here.

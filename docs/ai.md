@@ -1,7 +1,8 @@
 # AI behavior composition
 
-See the [physics and AI review](physics-ai-review.md) for the current measured
-pace, trick-selection tradeoffs and recommended work.
+See [AI testing](ai-testing.md) for repeatable evaluations and the latest movement
+qualification. The [physics and AI review](physics-ai-review.md) records earlier
+pace and trick-selection investigations.
 
 AI runs inside the deterministic simulation and drives through ordinary player
 inputs. It gets no extra grip, speed, power, damage or teleportation. Java's
@@ -63,8 +64,13 @@ obstruction to driving up it. Empty tracker volumes stay empty after safety
 inflation. Sweeps use the height at the crossing, including rising ramp approaches.
 Cars remain traffic, rather than static obstacles.
 
-Each obstacle policy saves one detour waypoint in rollback state, keeping its
-chosen side while the leg remains clear and the original path stays blocked.
+Each obstacle policy saves the first two points of its detour in rollback state,
+keeping its chosen side while the leg remains clear and the original path stays
+blocked. A finite preview spends its lookahead reaching the incoming corner
+first, then may follow a clear outgoing shortcut. A corner already passed onto
+a clear outgoing leg can be consumed without hitting its exact point.
+Physical arrival waypoints remain separate from temporary steering refinements.
+Goal/checkpoint/lap changes and airborne suspension invalidate the cached path.
 It replans when the leg is blocked, the corner is reached, or the direct route
 clears. Arrival includes one simulation step's travel distance, so a coarse tick
 cannot make a fast car continually turn back toward an overrun corner. The path
@@ -348,13 +354,13 @@ travel through the existing lobby content transfer.
 
 ### Recovery
 
-`recover` measures actual chassis displacement, not indicated driving speed or
-distance toward the current target. Wheel spin against a wall is not progress;
-fast cornering away from a target is not a stall. Route following handles driving
-in the right direction. Brief airborne intervals pause measured ground-time stall
-history rather than erasing it; they still cancel reverse control so air controllers can act.
-Landing with real progress resets the anchor normally. This prevents repeated
-rough-road hops from indefinitely disabling recovery.
+`recover` detects an immobilized chassis from actual displacement, not indicated
+speed or wheel spin. A moving car taking a wide corner must not be put into
+reverse merely for failing to approach its target; navigation owns that failure.
+The reverse steering target uses the active local path waypoint, so escaping a
+wall does not demand a direct turn toward a checkpoint behind it.
+Brief airborne intervals pause ground-time stall history rather than erasing it;
+they still cancel reverse control so air controllers can act.
 Settings: `stalled_ms` 2000, `reverse_ms` 1000, `progress_distance` 150.
 After a stall, it reverses with steering for a bounded interval. Repeated failed
 attempts alternate steering; progress resets the retry history. It yields when
@@ -377,8 +383,13 @@ not define approach planes. This is local recovery, not a global shortcut search
 
 `stunts` levels the car in flight even at full power. Below `power_below` (70),
 it can cycle through `maneuvers`: `roll_left`, `roll_right`, `front_flip`,
-`back_flip`. It requires `min_height` (1000) and estimated flight time for
-`maneuver_ms` (1450) plus `landing_margin_ms` (500). Angular feedback guides the
+`back_flip`, or partial-turn `tabletop_left`, `tabletop_right`, `front_tabletop`,
+`back_tabletop`. It requires `min_height` (1000) and a feasible car-specific
+feedback rollout within `max_maneuver_ms` (2200). The rollout includes both
+opposing actuator channels, their onset, growth, caps and release. It must finish
+upright with low angular motion before predicted contact, with at least
+`landing_margin_ms` (500) remaining from maneuver admission. The time budget is
+an upper bound, not a preset command duration. Angular feedback guides the
 maneuver, then returns to landing stabilization. A new trick also requires being
 within 45 degrees of an upright pose with low angular motion; a tumbling car
 first recovers instead of immediately starting another maneuver.
@@ -397,7 +408,7 @@ still full but its decay-protection reserve has less than the configured time
 remaining. This uses simulation time, including the solver's fractional reserve
 counter. Airborne power does not decay, so checking only `power_below` misses
 opportunities to replenish a nearly empty reserve. The advanced racer enables
-this at 2000 ms, uses `min_height = 300`, `maneuver_ms = 1000`, and
+this at 2000 ms, uses `min_height = 300`, `max_maneuver_ms = 2200`, and
 `landing_margin_ms = 350` to use ordinary jumps. Height remains in legacy world
 units (100 units per rendered metre). A short jump still yields to landing
 stabilization; the reserve threshold never overrides the flight-time budget.
@@ -413,7 +424,8 @@ landing closer to the checkpoint-bounded route, or toward a combat/repair
 target. This works at full power: navigation is a separate reason to maneuver.
 It uses the original trick inputs' lateral chassis movement, with the same
 height, orientation, maneuver-count and landing-time budgets as power tricks.
-The advanced presets permit both roll directions and backflips. Short flights
+The advanced presets permit both roll directions and backflips; tabletops remain
+available to custom profiles. Short flights
 still prioritize landing; this is local correction, not global airborne pathfinding.
 
 During stable flight, the controller compares **Up**, **Down**, and **Up+Down**
@@ -433,7 +445,7 @@ whole predicted flight for wall collisions. If neutral flight is blocked, the
 controller tests balanced Up+Down lift/forward boost over a quarter, half or all
 of the remaining hold budget, then individual Up and Down holds if needed.
 Individual holds are capped at 100 ms because pitch evolution is not modeled.
-The budget comes from `maneuver_ms` and the landing margin. Only a candidate with a supported landing forecast and a clear arc is
+The budget comes from `max_maneuver_ms` and the landing margin. Only a candidate with a supported landing forecast and a clear arc is
 accepted. It applies one ordinary input and forecasts again next tick; no
 persistent force or scripted takeoff is added. Cars already tumbling continue
 through attitude recovery instead of trusting a fixed-pose estimate.
@@ -450,6 +462,33 @@ with the complete vertical parabola, including its apex and input release.
 They cannot miss a thin wall merely because sample endpoints are clear. Future
 car collisions, changing attitude and actual ramp contact remain outside this
 estimate; whole-race reliability still requires playtesting.
+
+Tabletops reverse after the actual source award threshold, then return to the
+original upright orientation. The controller remembers awarded axes so it does
+not overwrite a tabletop with a less valuable same-axis full turn merely to
+score again. Navigation can still justify that turn. This one-axis rollout is
+not a full coupled attitude/contact predictor.
+
+AI and the HUD share `AerialControl`, a read-only query of the source solver's
+input gates. Recovery cannot use normal trick translation. It releases latched
+directions before attempting rotation and omits the trick button, which would
+brake the drivetrain in that state. No player input or physics rule changes.
+
+### Resource approaches
+
+Repair goals can commit to an ordinary ramp run-up for an elevated ring, then
+yield to airborne interception. A shared finite approach segment preserves the
+arrival direction. The plan has bounded time/progress and failure memory; it
+cannot grant a jump or repair. Launch/landing forecasts still approximate the
+actual ramp-contact trajectory.
+
+An optional `{ kind = "power" }` goal uses the same ramp geometry for low-power
+stunt opportunities. It requires a Stunts controller, stays on the current
+checkpoint leg, and remembers attempted ramps until checkpoint/lap advancement.
+Settings: `below = 65`, `max_distance = 12000`, `timeout_ms = 8000`,
+`cooldown_ms = 2000`. Place it before `race` to enable it. It is deliberately
+absent from the advanced defaults: broad evaluation found forced ramp detours
+cost racing pace. The default still earns power opportunistically in flight.
 
 ### Driving
 
@@ -561,7 +600,7 @@ are rebuilt after restores. GGRS transports only human inputs; peers recompute
 bot decisions on prediction and replay. AI reads no wall clock and consumes no
 physics RNG. Integer-only typed Postcard configuration is BLAKE3-fingerprinted;
 profile order, planner order/settings and implementation version are agreed
-before racing. This implementation is AI driver v14 / network protocol 53.
+before racing. That earlier qualification used AI driver v14 / network protocol 53.
 
 ## Verification and remaining work
 

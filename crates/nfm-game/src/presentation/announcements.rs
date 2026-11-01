@@ -253,27 +253,22 @@ fn air_control_prompt(
     car: &nfm_sim::race::CarSnapshot,
     input: nfm_sim::input::Input,
 ) -> Option<&'static str> {
-    let physics = &car.physics;
-    if physics.mtouch || physics.wtouch || physics.is_destroyed() {
-        return None;
-    }
-    match physics.loop_state {
-        0 if !physics.pushed => Some("Airborne"),
-        -1 if car.body.y < 100.0 => {
-            let directions = [
-                (nfm_sim::input::Input::UP, physics.pu, physics.ucomp),
-                (nfm_sim::input::Input::DOWN, physics.pd, physics.dcomp),
-                (nfm_sim::input::Input::LEFT, physics.pl, physics.lcomp),
-                (nfm_sim::input::Input::RIGHT, physics.pr, physics.rcomp),
-            ];
-            let held = directions
-                .iter()
-                .any(|(button, _, _)| input.pressed(*button));
-            (!held
-                || directions.iter().any(|(button, latched, component)| {
-                    (input.pressed(*button) && !latched) || component.abs() > f32::EPSILON
-                }))
-            .then_some("Recovery")
+    use nfm_sim::{air_control::AerialControl, input::Input};
+    match AerialControl::for_vehicle(&car.physics, car.body.y) {
+        AerialControl::Ready => Some("Airborne"),
+        AerialControl::Recovery { allowed } if allowed != 0 => {
+            let held = input.bits() & (Input::UP | Input::DOWN | Input::LEFT | Input::RIGHT);
+            let usable = held & allowed;
+            let roll = usable & (Input::LEFT | Input::RIGHT);
+            let pitch = usable & (Input::UP | Input::DOWN);
+            // Existing inertia is not permission to grow a held, latched input.
+            // Opposing pairs cancel rotation; recovery has no flying boost.
+            (held == 0
+                || roll == Input::LEFT
+                || roll == Input::RIGHT
+                || pitch == Input::UP
+                || pitch == Input::DOWN)
+                .then_some("Recovery")
         }
         _ => None,
     }
@@ -470,6 +465,21 @@ mod tests {
         car.physics.pu = true;
         let up = Input::from_bits(Input::UP).unwrap();
         assert_eq!(air_control_prompt(&car, up), None);
+        car.physics.lcomp = 5.0;
+        assert_eq!(
+            air_control_prompt(&car, up),
+            None,
+            "unrelated inertia does not unlock Up"
+        );
+        car.physics.lcomp = 0.0;
+        let fly = Input::from_bits(Input::UP | Input::DOWN).unwrap();
+        car.physics.pu = false;
+        assert_eq!(
+            air_control_prompt(&car, fly),
+            None,
+            "recovery cannot translate with balanced pitch"
+        );
+        car.physics.pu = true;
         assert_eq!(air_control_prompt(&car, Input::NEUTRAL), Some("Recovery"));
         car.physics.pu = false;
         assert_eq!(air_control_prompt(&car, up), Some("Recovery"));

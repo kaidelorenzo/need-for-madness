@@ -20,6 +20,8 @@ pub(super) struct StuntMemory {
     attempted: bool,
     started: u8,
     landing_pose: Option<attitude::Upright>,
+    returning: bool,
+    tabletop_axes: u8,
 }
 impl StuntMemory {
     pub fn observe(&mut self, ctx: &Context<'_>) {
@@ -30,9 +32,15 @@ impl StuntMemory {
             self.landing = false;
             self.attempted = false;
             self.started = 0;
+            self.returning = false;
+            self.tabletop_axes = 0;
             self.landing_pose = None;
         }
     }
+    #[allow(
+        clippy::too_many_lines,
+        reason = "Ordered maneuver admission, execution and landing arbitration"
+    )]
     pub fn control(
         &mut self,
         ctx: &Context<'_>,
@@ -43,6 +51,34 @@ impl StuntMemory {
             return None;
         }
         let forecast = ctx.geometry().landing(ctx.me);
+        match ctx.me.aerial_control {
+            crate::air_control::AerialControl::Recovery { allowed } => {
+                self.maneuver = None;
+                self.remaining = 0;
+                self.attempted = true;
+                self.landing = true;
+                let pose = *self
+                    .landing_pose
+                    .get_or_insert_with(|| attitude::nearest(ctx.me.attitude));
+                let height = clearance(ctx);
+                let control = attitude::recover(
+                    ctx.me,
+                    pose,
+                    remaining_time(ctx, forecast, height),
+                    forecast.map_or([0.0, 1.0, 0.0], |p| p.surface.normal),
+                );
+                // Omit latched directions for one source update to release
+                // them. Handbrake is unnecessary in recovery and would brake
+                // the drivetrain; trick lift/boost is unavailable in this mode.
+                return Some(input(control.bits() & allowed));
+            }
+            crate::air_control::AerialControl::Unavailable
+            | crate::air_control::AerialControl::ReleaseTrickButton => {
+                return Some(Input::NEUTRAL);
+            }
+            crate::air_control::AerialControl::Ready | crate::air_control::AerialControl::Trick => {
+            }
+        }
         // Obstacle clearance takes priority over starting a scoring maneuver.
         // Balanced pitch inputs preserve the fixed-pose forecast; tilted/spinning
         // cars continue through the existing attitude/landing controller.
@@ -56,14 +92,30 @@ impl StuntMemory {
             return None;
         }
         let airtime_ms = remaining_time(ctx, forecast, height);
-        let navigation =
-            forecast.and_then(|landing| navigation::maneuver(ctx, config, goal, landing));
+        let can_plan = !point_intercept
+            && self.started < config.max_maneuvers
+            && stable_flight(ctx, 45.0, 3.0)
+            && ((self.maneuver.is_none() && !self.attempted)
+                || (self.landing && stable_flight(ctx, 15.0, 3.0)));
+        let navigation = if can_plan {
+            forecast.and_then(|landing| navigation::maneuver(ctx, config, goal, landing))
+        } else {
+            None
+        };
+        let needs_power = ctx.me.power < f32::from(config.power_below)
+            || (config.reserve_below_ms > 0
+                && ctx.me.power_reserve_seconds * 1000.0 < f32::from(config.reserve_below_ms));
+        let choice = if can_plan && (needs_power || navigation.is_some()) {
+            self.choose_maneuver(ctx, config, navigation, airtime_ms)
+        } else {
+            None
+        };
         // Only chain after returning upright with little angular motion. A fresh
         // maneuver must fit its own complete budget; never stretch the landing margin.
         if self.landing
             && self.started < config.max_maneuvers
             && stable_flight(ctx, 15.0, 3.0)
-            && airtime_ms > f64::from(config.maneuver_ms) + f64::from(config.landing_margin_ms)
+            && choice.is_some()
         {
             self.maneuver = None;
             self.landing_pose = None;
@@ -74,50 +126,56 @@ impl StuntMemory {
             && !self.attempted
             && !point_intercept
             && stable_flight(ctx, 45.0, 3.0)
-            && (navigation.is_some()
-                || ctx.me.power < f32::from(config.power_below)
-                || (config.reserve_below_ms > 0
-                    && ctx.me.power_reserve_seconds * 1000.0 < f32::from(config.reserve_below_ms)))
+            && (navigation.is_some() || needs_power)
             && height >= f64::from(config.min_height)
-            && airtime_ms > f64::from(config.maneuver_ms) + f64::from(config.landing_margin_ms)
+            && let Some((maneuver, duration_ms)) = choice
         {
-            let maneuver =
-                navigation.unwrap_or(config.maneuvers[self.next % config.maneuvers.len()]);
             self.next = (self.next + 1) % config.maneuvers.len();
             self.maneuver = Some(maneuver);
             self.attempted = true;
             self.started += 1;
-            self.remaining = ticks(config.maneuver_ms, ctx.hz);
+            self.remaining = ticks(duration_ms, ctx.hz);
             let (angle, _, sign) = axis(ctx, maneuver);
             let errors = upright_errors(ctx.me.attitude);
-            let correction = match maneuver {
-                Maneuver::RollLeft | Maneuver::RollRight => errors[0],
-                Maneuver::FrontFlip | Maneuver::BackFlip => errors[1],
-            };
-            self.target_angle = (angle + correction + (sign * 360) as f32) as i32;
+            let correction = errors[usize::from(!maneuver.roll())];
+            self.returning = false;
+            let turn = if maneuver.tabletop() { 180 } else { 360 };
+            self.target_angle = (angle + correction + (sign * turn) as f32) as i32;
         }
         if let Some(maneuver) = self.maneuver {
-            let (angle, rate, _) = axis(ctx, maneuver);
+            let (angle, rate, sign) = axis(ctx, maneuver);
+            if maneuver.tabletop() && !self.returning && maneuver.earned(ctx.me.stunt_awards) {
+                self.returning = true;
+                self.tabletop_axes |= if maneuver.roll() { 1 } else { 2 };
+                self.target_angle -= sign * 180;
+            }
             if point_intercept
                 || self.remaining == 0
                 || airtime_ms <= f64::from(config.landing_margin_ms)
-                || ((self.target_angle as f32 - angle).abs() < 15.0 && rate.abs() < 3.0)
+                || ((!maneuver.tabletop() || self.returning)
+                    && (self.target_angle as f32 - angle).abs() < 15.0
+                    && rate.abs() < 3.0)
             {
                 self.landing = true;
             }
             if !self.landing {
-                let error = self.target_angle as f32 - angle - rate * 6.0;
-                let control = match maneuver {
-                    Maneuver::RollLeft | Maneuver::RollRight => {
-                        if error > 0.0 {
-                            Input::LEFT
-                        } else {
-                            Input::RIGHT
-                        }
+                let acceleration = super::motion::air_acceleration(ctx.me, maneuver);
+                let error = self.target_angle as f32
+                    - angle
+                    - super::motion::stopping_rotation(rate, acceleration);
+                let error = if maneuver.tabletop() && !self.returning {
+                    sign as f32 * 360.0
+                } else {
+                    error
+                };
+                let control = if maneuver.roll() {
+                    if error > 0.0 {
+                        Input::LEFT
+                    } else {
+                        Input::RIGHT
                     }
-                    Maneuver::FrontFlip | Maneuver::BackFlip => {
-                        pitch_control(error, ctx.me.attitude[0], 5.0)
-                    }
+                } else {
+                    pitch_control(error, ctx.me.attitude[0], 5.0)
                 };
                 return Some(navigation::assist(
                     ctx,
@@ -139,6 +197,56 @@ impl StuntMemory {
             forecast.map_or([0., 1., 0.], |landing| landing.surface.normal),
         );
         Some(navigation::assist(ctx, config, goal, forecast, control))
+    }
+
+    fn choose_maneuver(
+        &self,
+        ctx: &Context<'_>,
+        config: &Stunts,
+        navigation: Option<Maneuver>,
+        airtime_ms: f64,
+    ) -> Option<(Maneuver, u16)> {
+        navigation
+            .into_iter()
+            .chain(
+                (0..config.maneuvers.len())
+                    .map(|offset| config.maneuvers[(self.next + offset) % config.maneuvers.len()]),
+            )
+            .find_map(|maneuver| {
+                let errors = upright_errors(ctx.me.attitude);
+                if maneuver.earned(ctx.me.stunt_awards) {
+                    return None;
+                }
+                // A same-axis loop would replace an earned tabletop award with
+                // a smaller net-angle award. Navigation can justify that trade;
+                // seeking more power cannot.
+                if !maneuver.tabletop()
+                    && self.tabletop_axes & if maneuver.roll() { 1 } else { 2 } != 0
+                    && navigation != Some(maneuver)
+                {
+                    return None;
+                }
+
+                let correction = errors[usize::from(!maneuver.roll())];
+                let (_, _, sign) = axis(ctx, maneuver);
+                let travel = (sign as f32 * 360.0 + correction).abs();
+                let duration = super::motion::maneuver(
+                    ctx.me,
+                    ctx.hz,
+                    maneuver,
+                    travel,
+                    config.max_maneuver_ms,
+                )?
+                .seconds
+                    * 1000.0;
+                let duration_ms = u16::try_from(duration.ceil() as i32).ok()?;
+                // The rollout already finishes upright with low angular rate;
+                // do not add a second fixed stabilization window to that time.
+                // The landing guard below still switches control before impact.
+                (duration <= f64::from(config.max_maneuver_ms)
+                    && duration.max(f64::from(config.landing_margin_ms)) < airtime_ms)
+                    .then_some((maneuver, duration_ms))
+            })
     }
 
     fn avoid_wall(
@@ -164,6 +272,8 @@ impl StuntMemory {
         d.u64(self.next as u64);
         d.i32(self.target_angle);
         d.u32(self.remaining);
+        d.byte(self.tabletop_axes);
+        d.flag(self.returning);
         d.flag(self.landing);
         d.flag(self.attempted);
         d.byte(self.started);
@@ -174,25 +284,25 @@ fn stable_flight(ctx: &Context<'_>, angle: f32, rate: f32) -> bool {
     upright_errors(ctx.me.attitude)
         .iter()
         .all(|v| v.abs() < angle)
-        && ctx.me.angular_rate.iter().all(|v| v.abs() < rate)
+        && ctx.me.angular_rate().iter().all(|v| v.abs() < rate)
 }
 
 fn axis(ctx: &Context<'_>, maneuver: Maneuver) -> (f32, f32, i32) {
-    match maneuver {
-        Maneuver::RollLeft => (ctx.me.attitude[0], ctx.me.angular_rate[0], 1),
-        Maneuver::RollRight => (ctx.me.attitude[0], ctx.me.angular_rate[0], -1),
-        Maneuver::FrontFlip => (
+    if maneuver.roll() {
+        (
+            ctx.me.attitude[0],
+            ctx.me.angular_rate()[0],
+            maneuver.direction(),
+        )
+    } else {
+        (
             ctx.me.attitude[1],
-            ctx.me.angular_rate[1] * pitch_projection(ctx.me.attitude[0]),
-            -1,
-        ),
-        Maneuver::BackFlip => (
-            ctx.me.attitude[1],
-            ctx.me.angular_rate[1] * pitch_projection(ctx.me.attitude[0]),
-            1,
-        ),
+            ctx.me.angular_rate()[1] * pitch_projection(ctx.me.attitude[0]),
+            maneuver.direction(),
+        )
     }
 }
+
 fn clearance(ctx: &Context<'_>) -> f64 {
     f64::from(ctx.geometry().clearance(ctx.me).unwrap_or(0.0))
 }

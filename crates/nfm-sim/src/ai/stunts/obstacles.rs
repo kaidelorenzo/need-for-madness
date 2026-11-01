@@ -14,7 +14,7 @@ pub(super) fn control(
         return None;
     }
     let budget = (landing.seconds - f32::from(config.landing_margin_ms) / 1000.0)
-        .min(f32::from(config.maneuver_ms) / 1000.0);
+        .min(f32::from(config.max_maneuver_ms) / 1000.0);
     if budget <= 0.0 {
         return None;
     }

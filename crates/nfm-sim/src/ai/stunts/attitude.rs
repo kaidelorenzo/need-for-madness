@@ -80,10 +80,13 @@ pub(super) fn recover(
     // fixed damping horizon can leave a persistent tilt until ground contact.
     let updates =
         (milliseconds / 1000.0 * f64::from(crate::race::LEGACY_UPDATES_PER_SECOND)) as f32;
-    let response = (updates * 0.5).clamp(1.0, 6.0);
+
     let tolerance = updates.clamp(1.0, 5.0);
-    let roll_error = roll - me.angular_rate[0] * response;
-    let pitch_error = pitch - me.angular_rate[1] * pitch_projection(me.attitude[0]) * response;
+    let roll_error =
+        roll - crate::ai::motion::stopping_rotation(me.angular_rate()[0], 2.0 * me.handling.airs);
+    let pitch_error = pitch
+        - crate::ai::motion::stopping_rotation(me.angular_rate()[1], 0.5 * me.handling.airs)
+            * pitch_projection(me.attitude[0]);
     let steering = if roll_error > tolerance {
         Input::LEFT
     } else if roll_error < -tolerance {

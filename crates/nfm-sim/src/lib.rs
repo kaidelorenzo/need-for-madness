@@ -1,4 +1,5 @@
 pub mod ai;
+pub mod air_control;
 pub mod car;
 mod car_stats;
 pub mod catalog;

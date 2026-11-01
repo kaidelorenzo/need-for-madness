@@ -3,6 +3,13 @@
 //! Edges are directed: the source walls have different front/back behavior.
 use super::{Track, wall_clearance, wall_clearance_in};
 
+/// First two corners of a verified local path, including the final target.
+#[derive(Clone, Copy, Debug)]
+pub struct Detour {
+    pub waypoint: [f32; 3],
+    pub following: [f32; 3],
+}
+
 const MAX_BLOCKERS: usize = 8;
 
 pub(in crate::ai::perception) fn detour(
@@ -10,7 +17,7 @@ pub(in crate::ai::perception) fn detour(
     origin: [f32; 3],
     end: [f32; 3],
     margin: f32,
-) -> Option<[f32; 3]> {
+) -> Option<Detour> {
     let first = wall_clearance(track, origin, end, margin)?;
     // Nodes use the origin/end height interval. Filter once, rather than scan
     // floors/scenery again for every directed graph edge. Keep source indices,
@@ -29,6 +36,9 @@ pub(in crate::ai::perception) fn detour(
                 points.push([center[0] as f32 + dx, origin[1], center[2] as f32 + dz]);
             }
         }
+        // Every visibility edge lies inside the nodes' bounding rectangle.
+        // Recompute after discovering blockers: new corners can extend it.
+        let local: Vec<_> = local_walls(walls.iter().copied(), &points, margin).collect();
         let mut edges = vec![vec![f32::INFINITY; points.len()]; points.len()];
         let mut discovered = Vec::new();
         for a in 0..points.len() {
@@ -37,7 +47,7 @@ pub(in crate::ai::perception) fn detour(
                     continue;
                 }
                 if let Some(hit) =
-                    wall_clearance_in(walls.iter().copied(), points[a], points[b], margin)
+                    wall_clearance_in(local.iter().copied(), points[a], points[b], margin)
                 {
                     if !blockers.contains(&hit.tracker) && !discovered.contains(&hit.tracker) {
                         discovered.push(hit.tracker);
@@ -51,7 +61,10 @@ pub(in crate::ai::perception) fn detour(
             }
         }
         if let Some(waypoint) = shortest_path(&edges) {
-            return Some(points[waypoint]);
+            return Some(Detour {
+                waypoint: points[waypoint[0]],
+                following: points[waypoint[1]],
+            });
         }
         // Adjoining walls can cover the first collider's corners. Include
         // their corners too, still testing every edge against all solids.
@@ -61,6 +74,29 @@ pub(in crate::ai::perception) fn detour(
         }
         blockers.extend(discovered.into_iter().take(remaining));
     }
+}
+
+fn local_walls<'a>(
+    walls: impl Iterator<Item = (usize, &'a crate::legacy_physics::Tracker)>,
+    points: &[[f32; 3]],
+    margin: f32,
+) -> impl Iterator<Item = (usize, &'a crate::legacy_physics::Tracker)> {
+    let bounds = [0, 2].map(|axis| {
+        points
+            .iter()
+            .fold([f64::INFINITY, f64::NEG_INFINITY], |[lo, hi], p| {
+                [lo.min(f64::from(p[axis])), hi.max(f64::from(p[axis]))]
+            })
+    });
+    walls.filter(move |(_, wall)| {
+        [(wall.x, wall.radx), (-wall.z, wall.radz)]
+            .into_iter()
+            .zip(bounds)
+            .all(|((center, radius), [lo, hi])| {
+                let extent = f64::from(radius) + f64::from(margin);
+                f64::from(center) + extent >= lo && f64::from(center) - extent <= hi
+            })
+    })
 }
 
 fn wall_candidates(
@@ -82,7 +118,7 @@ fn wall_candidates(
     })
 }
 
-fn shortest_path(edges: &[Vec<f32>]) -> Option<usize> {
+fn shortest_path(edges: &[Vec<f32>]) -> Option<[usize; 2]> {
     let mut costs = vec![f32::INFINITY; edges.len()];
     let mut visited = vec![false; edges.len()];
     let mut previous = vec![None; edges.len()];
@@ -96,10 +132,12 @@ fn shortest_path(edges: &[Vec<f32>]) -> Option<usize> {
         }
         if node == 1 {
             let mut waypoint = node;
+            let mut following = node;
             while let Some(parent) = previous[waypoint] {
                 if parent == 0 {
-                    return Some(waypoint);
+                    return Some([waypoint, following]);
                 }
+                following = waypoint;
                 waypoint = parent;
             }
             return None;
@@ -153,8 +191,10 @@ mod tests {
                     wall_clearance(&track, origin, end, 220.0).is_some(),
                     "yaw={yaw}"
                 );
-                let waypoint = detour(&track, origin, end, 220.0)
+                let route = detour(&track, origin, end, 220.0)
                     .expect("compound barrier needs a route around its outside");
+                let waypoint = route.waypoint;
+                assert!(wall_clearance(&track, waypoint, route.following, 220.0).is_none());
                 assert!(
                     wall_clearance(&track, origin, waypoint, 220.0).is_none(),
                     "{yaw}: {waypoint:?}"
@@ -178,7 +218,11 @@ mod tests {
                         assert_eq!(
                             key(wall_clearance(&track, a, b, margin)),
                             key(wall_clearance_in(
-                                wall_candidates(&track, heights, margin),
+                                local_walls(
+                                    wall_candidates(&track, heights, margin),
+                                    &[a, b],
+                                    margin
+                                ),
                                 a,
                                 b,
                                 margin

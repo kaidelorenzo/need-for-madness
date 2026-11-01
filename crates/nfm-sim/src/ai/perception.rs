@@ -11,7 +11,7 @@ use crate::{
 use bevy_ecs::prelude::*;
 pub use flight::FlightApproach;
 pub use route::{RoadAhead, RoutePosition};
-pub use terrain::{Landing, RampJump, Surface, SurfaceKind, WallHit};
+pub use terrain::{Detour, Landing, Launch, RampJump, Surface, SurfaceKind, WallHit};
 
 // These independent solver facts can coexist; an exclusive enum would lose information.
 #[allow(clippy::struct_excessive_bools)]
@@ -51,7 +51,11 @@ pub struct Observation {
     pub power: f32,
     pub power_reserve_seconds: f32,
     pub attitude: [f32; 2],
-    pub angular_rate: [f32; 2],
+    /// Independent actuator channels; equal rates can hide opposing stored input.
+    pub air_control: [f32; 4],
+    pub aerial_control: crate::air_control::AerialControl,
+    /// Tabletop awards already earned during the current flight: roll, front, back.
+    pub stunt_awards: [bool; 3],
     pub active: bool,
     pub damage: u8,
     pub progress: usize,
@@ -59,6 +63,14 @@ pub struct Observation {
     pub route: Option<RoutePosition>,
 }
 impl Observation {
+    #[must_use]
+    pub fn angular_rate(&self) -> [f32; 2] {
+        [
+            self.air_control[0] - self.air_control[1],
+            self.air_control[3] - self.air_control[2],
+        ]
+    }
+
     /// Predict a point interception during a bounded trick-input hold, then
     /// neutral flight. Assumes fixed attitude and excludes future contacts.
     #[must_use]
@@ -154,16 +166,24 @@ impl TrackView<'_> {
         self.surface_below([foot[0], foot[1], foot[2]])
             .map(|s| (foot[1] - s.position[1]).max(0.0))
     }
+    /// Nearby ordinary ramps with an alignment point, natural launch and landing estimate.
+    /// Searches are for goal changes, not a mandatory scan in every controller tick.
+    #[must_use]
+    pub fn launches(self, car: &Observation, range: f32, alignment: [f32; 3]) -> Vec<Launch> {
+        self.index
+            .terrain
+            .launches(self.track, car, range, alignment)
+    }
     /// Swept segment clearance against finite walls, including changing height;
     /// distance is horizontal. Ramps remain support surfaces.
     #[must_use]
     pub fn wall_clearance(self, origin: [f32; 3], end: [f32; 3], radius: f32) -> Option<WallHit> {
         terrain::wall_clearance(self.track, origin, end, radius)
     }
-    /// First waypoint of a clear local path around a blocking solid collider.
+    /// First two points of a clear local path, so control can anticipate the corner.
     /// Tests every segment against nearby solids; does not predict other cars.
     #[must_use]
-    pub fn wall_detour(self, origin: [f32; 3], end: [f32; 3], margin: f32) -> Option<[f32; 3]> {
+    pub fn wall_detour(self, origin: [f32; 3], end: [f32; 3], margin: f32) -> Option<Detour> {
         terrain::detour(self.track, origin, end, margin)
     }
     /// Check the entire fixed-pose ballistic arc against finite wall volumes,

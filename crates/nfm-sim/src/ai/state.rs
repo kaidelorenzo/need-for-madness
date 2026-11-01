@@ -5,6 +5,7 @@ use super::{
     config::{self, Controller, Goal},
     driving::DrivingMemory,
     navigation::Navigation,
+    power::PowerMemory,
     recovery::RecoveryMemory,
     repair::RepairMemory,
     stunts::StuntMemory,
@@ -15,6 +16,7 @@ use bevy_ecs::prelude::Component;
 enum GoalState {
     Race(Navigation),
     Repair(RepairMemory),
+    Power(PowerMemory),
     Combat(CombatMemory),
     Ambush(AmbushMemory),
 }
@@ -41,6 +43,7 @@ impl AiState {
                 .map(|goal| match goal {
                     Goal::Race(_) => GoalState::Race(Navigation::default()),
                     Goal::Repair(_) => GoalState::Repair(RepairMemory::default()),
+                    Goal::Power(_) => GoalState::Power(PowerMemory::default()),
                     Goal::Combat(_) => GoalState::Combat(CombatMemory::default()),
                     Goal::Ambush(_) => GoalState::Ambush(AmbushMemory::default()),
                 })
@@ -75,6 +78,7 @@ impl AiState {
         for (config, state) in profile.goals.iter().zip(&mut self.goals) {
             match (config, state) {
                 (Goal::Repair(config), GoalState::Repair(state)) => state.observe(ctx, config),
+                (Goal::Power(config), GoalState::Power(state)) => state.observe(ctx, config),
                 (Goal::Combat(_), GoalState::Combat(state)) => state.observe(),
                 (Goal::Ambush(_), GoalState::Ambush(state)) => state.observe(),
                 _ => {}
@@ -87,6 +91,17 @@ impl AiState {
             let goal = match (config, state) {
                 (Goal::Race(config), GoalState::Race(state)) => Some(state.goal(ctx, config)),
                 (Goal::Repair(config), GoalState::Repair(state)) => state.goal(ctx, config),
+                (Goal::Power(config), GoalState::Power(state)) => state.goal(
+                    ctx,
+                    config,
+                    profile.controllers.iter().find_map(|c| {
+                        if let Controller::Stunts(s) = c {
+                            Some(s)
+                        } else {
+                            None
+                        }
+                    }),
+                ),
                 (Goal::Combat(config), GoalState::Combat(state)) => state.goal(ctx, config),
                 (Goal::Ambush(config), GoalState::Ambush(state)) => state.goal(ctx, config),
                 _ => unreachable!("validated behavior layout"),
@@ -105,12 +120,26 @@ impl AiState {
         goal: Option<DriveGoal>,
     ) -> Input {
         self.controller = None;
+        let path_target = self.controllers.iter().find_map(|state| match state {
+            ControlState::Drive(memory) => memory.target_for(ctx, goal),
+            _ => None,
+        });
+        let recovery_goal = goal.map(|mut goal| {
+            if let Some([x, z]) = path_target {
+                goal.target[0] = x;
+                goal.target[2] = z;
+            }
+            goal
+        });
         for (config, state) in profile.controllers.iter().zip(&mut self.controllers) {
             match (config, state) {
                 (Controller::Recover(config), ControlState::Recover(state)) => {
-                    state.observe(ctx, config, goal);
+                    state.observe(ctx, config, recovery_goal);
                 }
                 (Controller::Stunts(_), ControlState::Stunts(state)) => state.observe(ctx),
+                (Controller::Drive(config), ControlState::Drive(state)) => {
+                    state.observe(ctx, config, goal);
+                }
                 _ => {}
             }
         }
@@ -120,7 +149,7 @@ impl AiState {
         for (config, state) in profile.controllers.iter().zip(&mut self.controllers) {
             let (kind, input) = match (config, state) {
                 (Controller::Recover(_), ControlState::Recover(state)) => {
-                    (ControllerKind::Recovery, state.control(ctx, goal))
+                    (ControllerKind::Recovery, state.control(ctx, recovery_goal))
                 }
                 (Controller::Stunts(config), ControlState::Stunts(state)) => {
                     (ControllerKind::Stunts, state.control(ctx, config, goal))
@@ -150,6 +179,7 @@ impl AiState {
                         (state, config),
                         (GoalState::Race(_), Goal::Race(_))
                             | (GoalState::Repair(_), Goal::Repair(_))
+                            | (GoalState::Power(_), Goal::Power(_))
                             | (GoalState::Combat(_), Goal::Combat(_))
                             | (GoalState::Ambush(_), Goal::Ambush(_))
                     )
@@ -182,6 +212,10 @@ impl AiState {
                     d.byte(1);
                     s.digest(d);
                 }
+                GoalState::Power(s) => {
+                    d.byte(4);
+                    s.digest(d);
+                }
                 GoalState::Combat(s) => {
                     d.byte(2);
                     s.digest(d);
@@ -209,21 +243,9 @@ impl AiState {
                 }
             }
         }
-        match self.goal {
-            None => d.byte(0),
-            Some(GoalKind::Race) => d.byte(1),
-            Some(GoalKind::Repair(id)) => {
-                d.byte(2);
-                d.u64(id as u64);
-            }
-            Some(GoalKind::Combat(id)) => {
-                d.byte(3);
-                d.byte(id.0);
-            }
-            Some(GoalKind::Ambush(id)) => {
-                d.byte(4);
-                d.byte(id.0);
-            }
+        d.flag(self.goal.is_some());
+        if let Some(goal) = self.goal {
+            goal.digest(d);
         }
         d.byte(match self.controller {
             None => 0,

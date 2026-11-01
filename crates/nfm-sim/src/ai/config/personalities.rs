@@ -31,7 +31,7 @@ impl Profile {
                     power_below: 98,
                     reserve_below_ms: 2000,
                     min_height: 300,
-                    maneuver_ms: 1000,
+                    max_maneuver_ms: 2200,
                     landing_margin_ms: 350,
                     max_maneuvers: 2,
                     maneuvers: vec![Maneuver::RollLeft, Maneuver::RollRight, Maneuver::BackFlip],

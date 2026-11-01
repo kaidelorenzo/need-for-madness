@@ -79,6 +79,7 @@ impl Default for Profile {
 pub enum Goal {
     Race(Racing),
     Repair(Repair),
+    Power(Power),
     Combat(Combat),
     Ambush(Ambush),
 }
@@ -97,6 +98,25 @@ impl Default for Racing {
             waypoint_radius: 900,
             corridor_width: 2000,
             lookahead_ms: 0,
+        }
+    }
+}
+/// Seek a feasible ramp on the current checkpoint leg when power is low.
+#[derive(Clone, Debug, PartialEq, Eq, Deserialize, Serialize)]
+#[serde(default, deny_unknown_fields)]
+pub struct Power {
+    pub below: u8,
+    pub max_distance: u16,
+    pub timeout_ms: u16,
+    pub cooldown_ms: u16,
+}
+impl Default for Power {
+    fn default() -> Self {
+        Self {
+            below: 65,
+            max_distance: 12000,
+            timeout_ms: 8000,
+            cooldown_ms: 2000,
         }
     }
 }
@@ -154,6 +174,44 @@ pub enum Maneuver {
     RollRight,
     FrontFlip,
     BackFlip,
+    TabletopLeft,
+    TabletopRight,
+    FrontTabletop,
+    BackTabletop,
+}
+impl Maneuver {
+    pub(crate) fn roll(self) -> bool {
+        matches!(
+            self,
+            Self::RollLeft | Self::RollRight | Self::TabletopLeft | Self::TabletopRight
+        )
+    }
+    pub(crate) fn direction(self) -> i32 {
+        if matches!(
+            self,
+            Self::RollRight | Self::FrontFlip | Self::TabletopRight | Self::FrontTabletop
+        ) {
+            -1
+        } else {
+            1
+        }
+    }
+    pub(crate) fn tabletop(self) -> bool {
+        matches!(
+            self,
+            Self::TabletopLeft | Self::TabletopRight | Self::FrontTabletop | Self::BackTabletop
+        )
+    }
+    pub(crate) fn earned(self, flags: [bool; 3]) -> bool {
+        self.tabletop()
+            && flags[if self.roll() {
+                0
+            } else if self.direction() < 0 {
+                1
+            } else {
+                2
+            }]
+    }
 }
 #[derive(Clone, Debug, PartialEq, Eq, Deserialize, Serialize)]
 #[serde(default, deny_unknown_fields)]
@@ -162,7 +220,8 @@ pub struct Stunts {
     /// Also seek a stunt before full-power protection expires; zero disables this trigger.
     pub reserve_below_ms: u16,
     pub min_height: u16,
-    pub maneuver_ms: u16,
+    /// Upper commitment bound; actual maneuver time is estimated from handling.
+    pub max_maneuver_ms: u16,
     pub landing_margin_ms: u16,
     pub maneuvers: Vec<Maneuver>,
     /// Additional maneuvers require another full flight-time budget after leveling.
@@ -174,8 +233,8 @@ impl Default for Stunts {
             power_below: 70,
             reserve_below_ms: 0,
             min_height: 1000,
-            // Roughly 30 authored updates at the original racing-loop cadence.
-            maneuver_ms: 1450,
+            // A ceiling, not a fixed animation timer shared by all cars.
+            max_maneuver_ms: 2200,
             landing_margin_ms: 500,
             maneuvers: vec![Maneuver::RollLeft, Maneuver::BackFlip],
             max_maneuvers: 1,
@@ -334,6 +393,9 @@ impl Profile {
                         && c.timeout_ms > 0
                         && c.no_progress_ms > 0
                 }
+                Goal::Power(c) => {
+                    c.below <= 98 && c.max_distance > 0 && c.timeout_ms > 0 && c.cooldown_ms > 0
+                }
                 Goal::Combat(c) => c.valid(),
                 Goal::Ambush(c) => {
                     c.attack.valid()
@@ -356,7 +418,7 @@ impl Profile {
                 Controller::Stunts(c) => {
                     c.power_below <= 98
                         && c.min_height > 0
-                        && c.maneuver_ms > 0
+                        && (1..=8000).contains(&c.max_maneuver_ms)
                         && c.landing_margin_ms > 0
                         && !c.maneuvers.is_empty()
                         && c.maneuvers.len() <= 8
@@ -372,7 +434,12 @@ impl Profile {
                         && c.policies.len() <= 16
                         && c.policies.iter().all(DrivingPolicy::valid)
                 }
-            });
+            })
+            && (!self.goals.iter().any(|g| matches!(g, Goal::Power(_)))
+                || self
+                    .controllers
+                    .iter()
+                    .any(|c| matches!(c, Controller::Stunts(_))));
         if valid {
             Ok(())
         } else {

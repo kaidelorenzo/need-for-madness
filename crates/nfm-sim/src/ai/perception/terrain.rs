@@ -2,6 +2,9 @@
 use crate::race::{LEGACY_UPDATES_PER_SECOND, Track};
 use std::collections::BTreeMap;
 mod jumps;
+mod launches;
+pub use launches::Launch;
+pub use path::Detour;
 mod path;
 pub use jumps::RampJump;
 pub(super) use path::detour;

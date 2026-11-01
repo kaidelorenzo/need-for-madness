@@ -1,4 +1,5 @@
-//! Regenerate independent Java fixtures from the pinned upstream source.
+//! Reference fixture verification and real-simulation development tools.
+mod ai_evaluation;
 mod audio_oracle;
 use std::fmt::Write as _;
 use std::{
@@ -11,13 +12,18 @@ const REFERENCE: &str = "f0874f99c6630085da1d57a51874f68a712a8908";
 type Result<T> = std::result::Result<T, Box<dyn Error>>;
 
 #[derive(clap::Parser)]
-#[command(version, about = "Validate fixtures against the pinned Java reference")]
+#[command(
+    version,
+    about = "Validate reference fixtures and evaluate game simulations"
+)]
 struct Arguments {
     #[command(subcommand)]
     action: Action,
 }
 #[derive(clap::Subcommand)]
 enum Action {
+    /// Run real AI simulations from a suite file; write a TOML report to stdout.
+    AiEval { config: PathBuf },
     /// Verify audio gain fixtures against independently pinned original bytecode.
     AudioOracle {
         jar: PathBuf,
@@ -36,11 +42,10 @@ fn main() -> Result<()> {
     use clap::Parser;
     let action = Arguments::parse().action;
     let root = PathBuf::from(env!("CARGO_MANIFEST_DIR")).join("../..");
-    if let Action::AudioOracle { jar, write } = action {
-        return audio_oracle::run(&jar, &root, write);
-    }
-    let Action::Oracle { reference, write } = action else {
-        unreachable!()
+    let (reference, write) = match action {
+        Action::AiEval { config } => return ai_evaluation::run(&config),
+        Action::AudioOracle { jar, write } => return audio_oracle::run(&jar, &root, write),
+        Action::Oracle { reference, write } => (reference, write),
     };
     let source = reference.unwrap_or_else(|| root.join("reference/multiplayer-java"));
     let head = command(

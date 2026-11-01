@@ -478,6 +478,7 @@ mod tests {
     fn tall_ramp_paint_faces_up_consistently_and_culls_its_underside() {
         use bevy::mesh::VertexAttributeValues;
         for source in [
+            include_str!("../../../../assets/models/takeoff.rad"),
             include_str!("../../../../assets/models/uprise.rad"),
             include_str!("../../../../assets/models/riseroad.rad"),
         ] {
