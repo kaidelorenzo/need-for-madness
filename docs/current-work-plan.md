@@ -41,6 +41,7 @@ behavior change. Preserve local Java fixtures and same-rate rollback checks.
 - [x] Prevent tall-ramp markings from showing through the underside.
 - [x] Add a speed bar normalized to the car's full-power level-ground speed
   reference, using measured horizontal movement rather than throttle demand.
+  Subsequently removed at user request because it was distracting.
 - [x] Investigate NFM 1 stage 7 bumper rails and fix obstacle handling generally,
   with no stage-number or model-name special case.
 - [x] Allow Enter/controller confirm to continue after the local singleplayer
@@ -95,8 +96,8 @@ Wall scraping emits simple sparks even without a damage event. Authored road
 paint uses Java's bright color treatment and upward-facing, backface-culled
 ordinary stage meshes, fixing inconsistent winding and underside visibility.
 
-The speed bar reads mean horizontal wheel movement against the exact nominal
-full-power gear reference. The result screen shows fastest completed lap and
+The speed bar was removed after playtesting; power, damage and the conditional
+power-reserve bar remain. The result screen shows fastest completed lap and
 race time, or elapsed DNF time. Simulation ticks exclude countdowns; restart
 resets timing. No extra saved data is introduced. Offline confirm continues
 after local elimination/finish, with the same hint shown on that result.
