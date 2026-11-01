@@ -204,7 +204,7 @@ fn report_landing_visible_pose() {
 }
 
 /// Independent source-order roll/pitch transform; yaw does not change height.
-fn rotated_y([x, y, z]: [i32; 3], [roll, pitch]: [f32; 2]) -> f64 {
+pub(super) fn rotated_y([x, y, z]: [i32; 3], [roll, pitch]: [f32; 2]) -> f64 {
     let (roll, pitch) = (f64::from(roll).to_radians(), f64::from(pitch).to_radians());
     (f64::from(x) * libm::sin(roll) + f64::from(y) * libm::cos(roll)) * libm::cos(pitch)
         - f64::from(z) * libm::sin(pitch)

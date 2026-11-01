@@ -162,15 +162,16 @@ pub(super) fn supporting_wheels(
     })
 }
 
-/// Follow the physical orientation over elapsed authored time. Java halves
-/// the remaining error and removes another two degrees per update. Writing
-/// that as `remaining + 4 = (error + 4) * 2^-time` preserves its easing while
-/// avoiding a whole update's visual correction at every high-frequency tick.
-/// Contact does not bypass this follower. Angles use the closest full turn.
+/// Apply one source-shaped body smoothing correction per simulation update.
+/// This is pose smoothing, not angular inertia with a wall-clock time constant;
+/// Bevy interpolates the resulting poses separately. Finer simulation updates
+/// must not preserve an extra authored-frame delay behind their physical target.
+/// Keep fractional angles and choose the closest full turn. This shared body
+/// pose also supplies damage/collision geometry, so the policy is deterministic.
 /// [Source follower](https://github.com/catb0t/need-for-madness-source/blob/f0874f99c6630085da1d57a51874f68a712a8908/Mad.java#L1438).
-pub(super) fn follow_orientation(current: f32, target: f32, elapsed: f32) -> f32 {
+pub(super) fn follow_orientation(current: f32, target: f32) -> f32 {
     let error = (target - current + 180.0).rem_euclid(360.0) - 180.0;
-    let remaining = ((error.abs() + 4.0) * libm::exp2f(-elapsed) - 4.0).max(0.0);
+    let remaining = (error.abs() * 0.5 - 2.0).max(0.0);
     target - error.signum() * remaining
 }
 
@@ -751,18 +752,47 @@ mod tests {
     }
 
     #[test]
-    fn body_following_has_the_same_elapsed_response_when_subdivided() {
+    fn body_following_converges_per_update_without_overshooting_or_long_way_turns() {
         for (start, target) in [(30.0, 0.0), (-90.0, 45.0), (359.0, 5.0)] {
-            let one = follow_orientation(start, target, 1.0);
-            let mut divided = start;
+            let mut current = start;
+            let mut previous = f32::INFINITY;
             for _ in 0..12 {
-                divided = follow_orientation(divided, target, 1.0 / 12.0);
+                current = follow_orientation(current, target);
+                let error = ((target - current + 180.0).rem_euclid(360.0) - 180.0).abs();
+                assert!(error <= previous);
+                previous = error;
             }
-            assert!((one - divided).abs() < 0.001, "{one} vs {divided}");
+            assert_eq!(current, target);
         }
-        assert_eq!(follow_orientation(30.0, 0.0, 1.0), 13.0);
-        assert_eq!(follow_orientation(2.0, 0.0, 1.0), 0.0);
-        assert_eq!(follow_orientation(30.0, 0.0, 0.0), 30.0);
+        assert_eq!(follow_orientation(30.0, 0.0), 13.0);
+        assert_eq!(follow_orientation(2.0, 0.0), 0.0);
+        assert_eq!(follow_orientation(359.0, 5.0), 4.0);
+    }
+
+    #[test]
+    fn moving_body_target_lag_shrinks_with_simulation_resolution() {
+        for rate in [20.0_f32, 60.0, 90.0] {
+            for divisions in [1_u16, 2, 6, 12, 24] {
+                let increment = rate / f32::from(divisions);
+                let mut target = 0.0;
+                let mut visual = 0.0;
+                // e_next=max((e_previous+increment)/2-2,0), so a target
+                // ramp starting at rest cannot exceed max(increment-4,0).
+                // Unlike a time-constant servo, this pose discrepancy tends
+                // to zero as the physical update gets finer.
+                let bound = (increment - 4.0).max(0.0);
+                for _ in 0..10 * divisions {
+                    target += increment;
+                    visual = follow_orientation(visual, target);
+                    let error = ((target - visual + 180.0).rem_euclid(360.0) - 180.0).abs();
+                    let roundoff = 8.0 * f32::EPSILON * (target.abs() + 360.0);
+                    assert!(
+                        error <= bound + roundoff,
+                        "rate={rate} divisions={divisions}: body lag {error} exceeds the per-update bound {bound}"
+                    );
+                }
+            }
+        }
     }
 
     #[test]

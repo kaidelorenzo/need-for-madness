@@ -178,3 +178,15 @@ active simulation/content targets pass, including both previously failing AI
 scenarios, and independent Java fixture verification passes. Reports remain
 available to measure the unresolved cases without hiding them behind arbitrary
 cross-rate endpoint tolerances.
+
+
+## Body pose following (v80)
+
+The [follow-up](body-pose-smoothing.md) replaces the experimental continuous-time
+body follower with Java's correction once per simulation update. Mirrored
+30/60-degree drops at 60/120/240 Hz now keep visible panels above the floor
+whenever the physical panels are clear. The saved 60-degree drop has no observed
+visible panel intrusion at 120 or 240 Hz, versus 4.02/10.68 cm under v79.
+The first-jump peaks above are unchanged. This is not extra bounce strength.
+The coarse simultaneous-contact overlap and inverted-body overlap remain;
+green-road artwork/depth handling is unchanged.

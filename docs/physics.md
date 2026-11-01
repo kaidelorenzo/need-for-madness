@@ -235,8 +235,8 @@ drive-handoff encoding fields reproduced all 549 old hashes. No source physics
 bytes were changed. Refresh fixtures only after reviewing an intentional solver
 or state-encoding change.
 
-Race-content fingerprint v79 includes the current experimental rules and AI
-planning decisions. Wire protocol 126 rejects previous builds. Existing Java movement, RNG, damage,
+Race-content fingerprint v80 includes the current experimental rules and AI
+planning decisions. Wire protocol 127 rejects previous builds. Existing Java movement, RNG, damage,
 collision, statistics and format fixtures remain unchanged; 244 complete
 source wall-movement updates were added for independent qualification.
 

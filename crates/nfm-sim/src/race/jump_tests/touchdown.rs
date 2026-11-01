@@ -83,11 +83,10 @@ fn frozen_nimi_touchdown_preserves_impulses_and_follows_its_target_through_rollb
         visual_change.abs() <= normalization_roundoff,
         "flat physical classification overwrote the followed model"
     );
-    // Independent f64 evaluation of the declared follower: the remaining
-    // error plus four halves over one authored update.
-    let h = f64::from(LEGACY_UPDATES_PER_SECOND / 21.0);
+    // Independent f64 source-shaped update: halve the error and remove two
+    // more degrees. Body smoothing does not supply another elapsed-time clock.
     let error = f64::from(target.visual[1] - target.pose[1]);
-    let remaining = ((error.abs() + 4.0) * 2.0_f64.powf(-h) - 4.0).max(0.0);
+    let remaining = (error.abs() * 0.5 - 2.0).max(0.0);
     let expected = f64::from(target.pose[1]) + error.signum() * remaining;
     let roundoff = 4.0 * f64::from(f32::EPSILON) * error.abs().max(1.0);
     assert!((f64::from(followed.visual[1]) - expected).abs() <= roundoff);

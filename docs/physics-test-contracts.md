@@ -26,7 +26,7 @@ duration, rather than tuning high-rate bounce strength.
 The [component review](failure-component-review.md) records the reproducing
 states, corrected contracts, actual AI defect, unchanged gameplay requirements,
 and content-level qualification. The simulation unit suite now passes all
-333 checks with `legacy-oracle`; 65 observation reports remain ignored.
+337 checks with `legacy-oracle`; 65 observation reports remain ignored.
 
 The result came from separating quantities and responsibilities, not fitting
 physics to endpoints: target validity versus pursuit admission, driving setting
@@ -115,7 +115,7 @@ No physics or preset tuning was needed. All active simulation/content checks
 pass; this does not qualify expert AI performance or every gameplay edge case.
 
 The landing targets pass: 13 checks in `landing_sweep` and 8 in `landing_matrix`,
-each retaining two ignored reports. The simulation unit suite has 333 passes
+each retaining two ignored reports. The simulation unit suite has 337 passes
 and 65 existing ignored reports, including the new followed-body tests and
 saved-touchdown replay. The new trace stages are test-only and do not change
 the source physical-phase CSV schema.
@@ -135,3 +135,14 @@ cargo test -p nfm-sim --lib mirrored_and_capsized_landings
 cargo test -p nfm-content --test physics_continuity authored_tracks_have_no_abrupt_motion
 cargo test -p nfm-content --test loading expanded_driver_finishes_stage_26
 ```
+
+
+### Body pose following (v80)
+
+The [pose-following review](body-pose-smoothing.md) adds an independent Java
+fixture, a moving-target convergence property, and active mirrored landing
+checks. Those checks assert visible panel clearance when the physical hull is
+clear, without lifting the body or changing its outgoing channels. Frozen
+contact replay remains exact. A separate straight-road rejoining regression
+preserves shallow merges through intermediate markers, bounded by corners and
+gates; the existing mixed stage-1 pack test retains its original finish budget.

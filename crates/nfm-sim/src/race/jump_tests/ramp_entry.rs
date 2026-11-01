@@ -2,6 +2,7 @@
 use super::*;
 mod contact_report;
 mod feedback;
+mod landing_pose_tests;
 mod playtest_report;
 mod prediction;
 

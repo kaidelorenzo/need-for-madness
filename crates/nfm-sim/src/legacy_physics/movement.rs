@@ -1312,7 +1312,7 @@ impl Mad {
         // This source snap can add to a near-90-degree coarse contact turn;
         // the active Masheen/edge regression records that separate discontinuity.
         // Keep physical stabilization; experimental model angles follow that
-        // target over elapsed time instead of sharing its instantaneous reset.
+        // target through the source-shaped follower instead of sharing its reset.
         if ground_count == 4 && (!step.experimental() || shared_flat_patch) {
             let mut n114 = 0;
             for (physical, visual) in [(&mut self.pzy, &mut body.zy), (&mut self.pxy, &mut body.xy)]
@@ -1389,13 +1389,14 @@ impl Mad {
         }
         #[cfg(test)]
         super::contact_trace::record("reconstructed", self, body, grat, None);
-        // The experimental body response advances over elapsed time, including
-        // settled contact. Physical flat-angle classification supplies its
-        // target; it must not overwrite or strand the followed body pose.
+        // Smooth the body once per simulation update, including settled contact.
+        // This is not an angular-inertia clock: retaining an authored-frame delay
+        // at fine rates makes visible panels lag into the floor. Bevy separately
+        // interpolates these poses. Flat-angle classification supplies the target.
         if step.experimental() || self.speed.abs() > 10.0 || !self.mtouch {
             for (physical, visual) in [(self.pxy, &mut body.xy), (self.pzy, &mut body.zy)] {
                 if step.experimental() {
-                    *visual = chassis::follow_orientation(*visual, physical, dt);
+                    *visual = chassis::follow_orientation(*visual, physical);
                 } else if (physical - *visual).abs() >= 4.0 {
                     let correction =
                         (2.0 + (physical - *visual).abs() / 2.0) * (physical - *visual).signum();

@@ -292,3 +292,8 @@ cargo test -p nfm-sim --lib touchdown -- --nocapture
 cargo test -p nfm-content --test physics_continuity
 cargo run -p nfm-tools -- oracle reference/multiplayer-java
 ```
+
+
+The v77 continuous-time follower described above is superseded by the
+[v80 per-update pose-following policy](body-pose-smoothing.md). The protection
+against bypassing that follower and its stopped/full-support execution remain.

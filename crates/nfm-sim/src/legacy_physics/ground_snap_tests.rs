@@ -1,4 +1,4 @@
-//! Physical stabilization and the timed visual response are separate operations.
+//! Physical stabilization and source-shaped body smoothing are separate operations.
 use super::*;
 use crate::input::Input;
 
@@ -71,7 +71,48 @@ fn source_ground_snap_including_its_visual_reset_matches_java() {
 }
 
 #[test]
-fn experimental_ground_snap_uses_the_timed_follower_without_changing_the_physical_target() {
+fn body_following_keeps_the_java_per_update_correction_at_every_rate() {
+    for line in include_str!("../../tests/fixtures/body_follow.csv")
+        .lines()
+        .skip(1)
+    {
+        let cells: Vec<_> = line.split(',').collect();
+        let axis: usize = cells[0].parse().unwrap();
+        let target: f32 = cells[1].parse().unwrap();
+        let visual: f32 = cells[2].parse().unwrap();
+        let java: f32 = cells[3].parse().unwrap();
+        let (mut body, mut physics) = seed(axis, target, visual);
+        body.y = -10_000.0;
+        physics.scy.fill(0.0);
+        step(
+            &mut body,
+            &mut physics,
+            Step::SOURCE,
+            &mut Integration::default(),
+        );
+        assert_eq!([body.xy, body.zy][axis], java);
+        for hz in [20, 21, 60, 120, 240] {
+            let (mut body, mut physics) = seed(axis, target, visual);
+            body.y = -10_000.0;
+            physics.scy.fill(0.0);
+            step(
+                &mut body,
+                &mut physics,
+                Step::at(hz).with_experimental_scaling(true),
+                &mut Integration::default(),
+            );
+            // Fractional angles retain the source correction before its
+            // integer rounding. The odd-error cases differ by half a degree.
+            assert!(
+                ([body.xy, body.zy][axis] - java).abs() <= 0.5,
+                "{hz} Hz axis={axis} target={target} visual={visual}: source smoothing was turned into an elapsed-time delay"
+            );
+        }
+    }
+}
+
+#[test]
+fn experimental_ground_snap_uses_the_step_follower_without_changing_the_physical_target() {
     for line in include_str!("../../tests/fixtures/ground_snap.csv")
         .lines()
         .skip(1)
@@ -92,7 +133,7 @@ fn experimental_ground_snap_uses_the_timed_follower_without_changing_the_physica
                 step(&mut body, &mut physics, timing, &mut Integration::default());
                 assert_eq!([physics.pxy, physics.pzy][axis], target);
                 assert!(physics.mtouch && physics.wtouch);
-                let expected = chassis::follow_orientation(visual, target, timing.authored_dt);
+                let expected = chassis::follow_orientation(visual, target);
                 assert_eq!(
                     [body.xy, body.zy][axis],
                     expected,
@@ -120,7 +161,7 @@ fn experimental_body_following_continues_at_rest_with_full_support() {
         physics.mtouch = true;
         physics.wtouch = true;
         let mut state = Integration::default();
-        let expected_first = chassis::follow_orientation(89.0, 0.0, timing.authored_dt);
+        let expected_first = chassis::follow_orientation(89.0, 0.0);
         step(&mut body, &mut physics, timing, &mut state);
         assert_eq!(body.zy, expected_first);
         let mut previous = body.zy.abs();

@@ -1,6 +1,6 @@
 # Physics foundation: state, clocks and source operators
 
-Current model: **v79 / protocol 126**. This page defines the implementation
+Current model: **v80 / protocol 127**. This page defines the implementation
 contract. [Physics testing](physics-testing.md) explains how to check it.
 
 ## State and units
@@ -83,8 +83,11 @@ This remains a kinematic source input, not momentum added to wheel channels.
 
 ### Followed-body response
 
-Experimental motion advances the followed body angles over authored time using
-Java's half-error-plus-two-degrees response in continuous form. Physical
+Experimental motion applies Java's half-error-plus-two-degrees correction once
+per simulation update. This is numerical pose following, not angular inertia
+with an authored wall-clock duration; Bevy interpolates the resulting snapshots.
+The earlier continuous-time interpretation retained a visible pose delay as
+updates became finer. See the [v80 follow-up](body-pose-smoothing.md). Physical
 near-flat classification sets the target; it does not overwrite that followed
 pose. The follower continues while stopped with full support, so residual error
 converges instead of being stranded by the old execution guard. Ordinary/source
@@ -282,7 +285,7 @@ The uncorrected canonical replay keeps its original physical trajectory; its new
 fingerprint includes the additional false sample-validity marker. Omitting
 only that marker reproduces the preceding golden fingerprint.
 
-The simulation unit suite now reports **333 passes, zero failures and 65 ignored
+The simulation unit suite now reports **337 passes, zero failures and 65 ignored
 reports** with `legacy-oracle` enabled. The [component review](failure-component-review.md)
 records the earlier AI and test-contract findings. Model v75 additionally repairs
 a source contact-direction error under `java_bug_fixes`. A pinned Java fixture
