@@ -261,13 +261,13 @@ fn stage_one_restores_daylight_after_a_night_preview() {
     let camera = app.world().resource::<preview::Scene>().camera;
     let ambient = app.world().get::<AmbientLight>(camera).unwrap();
     assert_eq!(ambient.color, expected);
-    assert_eq!(ambient.brightness, 3000.0);
+    assert_eq!(ambient.brightness, 5000.0);
     let sun = app
         .world_mut()
         .query::<&DirectionalLight>()
         .single(app.world())
         .unwrap();
-    assert_eq!(sun.illuminance, 12000.0);
+    assert_eq!(sun.illuminance, 10000.0);
 }
 
 #[test]
