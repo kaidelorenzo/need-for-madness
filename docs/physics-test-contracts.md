@@ -26,7 +26,7 @@ duration, rather than tuning high-rate bounce strength.
 The [component review](failure-component-review.md) records the reproducing
 states, corrected contracts, actual AI defect, unchanged gameplay requirements,
 and content-level qualification. The simulation unit suite now passes all
-339 checks with `legacy-oracle`; 69 observation reports remain ignored.
+340 checks with `legacy-oracle`; 69 observation reports remain ignored.
 
 The result came from separating quantities and responsibilities, not fitting
 physics to endpoints: target validity versus pursuit admission, driving setting
@@ -115,7 +115,7 @@ No physics or preset tuning was needed. All active simulation/content checks
 pass; this does not qualify expert AI performance or every gameplay edge case.
 
 The landing targets pass: 13 checks in `landing_sweep` and 8 in `landing_matrix`,
-each retaining two ignored reports. The simulation unit suite has 339 passes
+each retaining two ignored reports. The simulation unit suite has 340 passes
 and 69 ignored reports, including the new followed-body tests and
 saved-touchdown replay. The new trace stages are test-only and do not change
 the source physical-phase CSV schema.
@@ -157,3 +157,21 @@ only by the mathematically minimal floor-normal translation. No impulse or
 angle assertion is relaxed. The ordinary Java phase fixtures still reproduce
 the source defect with bug fixes disabled. Additional ignored reports observe
 oblique landings, native-clock/source-repair controls and launch-phase variation.
+
+
+## Independent evidence for the Java bug-fix branches
+
+| Repair under `java_bug_fixes` | Independent Java reproducer | What it establishes |
+| --- | --- | --- |
+| Per-wheel grip eligibility | `PartialSupportRunner` / `partial_support.csv` | Grip erases gravity on a hanging axle when the historical driving latch is set. |
+| Contact rotation direction | `ContactDirectionRunner` / `contact_direction.csv` | A frozen contact rotates away from the projected patch. |
+| Exact origin inverse | `LandingStepRunner` free-fall case / `free_fall_origin_steps.csv` | Reconstruction adds uncommanded translation despite unchanged physical orientation. |
+| Floor constraint after rigid rebuilding | `LandingStepRunner` floor cases / `landing_floor_projection_steps.csv`, `landing_staggered_floor_steps.csv` | Rebuilt anchors can penetrate the floor after temporary points were projected clear. |
+
+These runners use the pinned Java movement function. Traced cases also check
+that observations leave the uninstrumented result unchanged. The original
+behavior is reproduced in Java; the proposed repairs are verified in Rust.
+That does not establish that every complete Java race reaches the frozen state,
+or that a repair automatically preserves every aspect of gameplay feel.
+The grip fixture was missing from this independent set before the current audit;
+its earlier source-path characterization alone was not equivalent evidence.

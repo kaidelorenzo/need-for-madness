@@ -184,6 +184,7 @@ fn verify_cases(temp: &Path, root: &Path, write: bool) -> Result<()> {
         ("LandingPhaseRunner", None, "landing_contact_phase"),
         ("FinitePatchRunner", None, "finite_raised_patch"),
         ("ContactDirectionRunner", None, "contact_direction"),
+        ("PartialSupportRunner", None, "partial_support"),
         ("GroundSnapRunner", None, "ground_snap"),
         ("BodyFollowRunner", None, "body_follow"),
         (
@@ -325,6 +326,10 @@ fn write_runners(temp: &Path) -> Result<()> {
         (
             "ContactDirectionRunner",
             include_str!("../oracle/ContactDirectionRunner.java"),
+        ),
+        (
+            "PartialSupportRunner",
+            include_str!("../oracle/PartialSupportRunner.java"),
         ),
         (
             "GroundSnapRunner",

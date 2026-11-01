@@ -189,3 +189,35 @@ fn java_grip_fix_is_independent_of_experimental_timestep_adaptations() {
         }
     }
 }
+
+#[test]
+fn unsupported_axle_gravity_cancellation_is_reproduced_in_java() {
+    let mut sim = tilted_rest();
+    let mut initial = sim.snapshot();
+    // Java's ContO position is integral. Retain the same partial patch while
+    // matching the independently executed frozen source state exactly.
+    initial.cars[0].body.y = initial.cars[0].body.y.floor();
+    sim.restore(&initial);
+    let phases = contact_trace::capture(|| {
+        sim.step_legacy_reference([Input::NEUTRAL]);
+        let state = sim.snapshot();
+        let car = &state.cars[0];
+        contact_trace::record(
+            "final",
+            &car.physics,
+            &car.body,
+            car.body.geometry.grat,
+            None,
+        );
+    });
+    contact_trace::assert_java_phases(
+        include_str!("../../tests/fixtures/partial_support.csv"),
+        &phases,
+    );
+    let free = phases.iter().find(|p| p.stage == "free").unwrap();
+    let grip = phases.iter().find(|p| p.stage == "collision").unwrap();
+    assert!(free.points[1][0] < 245.0 && free.points[1][1] < 245.0);
+    assert_eq!(free.velocity, [7.0; 4]);
+    assert_eq!(grip.velocity, [0.0; 4]);
+    assert_eq!(sim.snapshot().cars[0].physics.pzy, 15.0);
+}

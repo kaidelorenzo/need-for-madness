@@ -33,6 +33,26 @@ the unsupported front channel from `7` to signed zero at one authored update.
 The source characterization confirms this is inherited whole-car behavior,
 rather than a mistaken port of the source branch.
 
+## Independent Java replication
+
+`PartialSupportRunner` now executes the pinned Java movement function on the
+integer-normalized partial patch: pitch 15 degrees, body Y=169, a smooth-road
+tracker, zero wheel velocities and the historical driving latch set. Its traced
+run is checked against an uninstrumented Java instance. The seven-phase result
+is stored in `partial_support.csv` and compared phase by phase with Rust's source
+path by `unsupported_axle_gravity_cancellation_is_reproduced_in_java`.
+
+Java's free phase has +7 vertical channels on every wheel. The unsupported front
+probes are still at Y=204.27, well above the Y=250 floor, yet the grip phase
+zeros all four channels and the equal-channel guard retains the 15-degree pitch.
+This independently confirms the local inherited mechanism. It does not claim
+that a complete ordinary Java landing reproduces a persistent hover: other
+source behavior, including its origin-reconstruction defect, can move the car.
+The per-wheel correction remains a deliberate repair verified by Rust contracts.
+
+Before this addition the evidence was source inspection and Rust source-path
+characterization; it was not a dedicated independent Java replication.
+
 ## The interaction, not an insufficient bounce multiplier
 
 [Mad.drive's grip block](https://github.com/catb0t/need-for-madness-source/blob/f0874f99c6630085da1d57a51874f68a712a8908/Mad.java#L702)

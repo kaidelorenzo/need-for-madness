@@ -137,6 +137,8 @@ Contact skins, tracker envelopes, projection depths, support normals and model
 anchors are lengths or geometry. Projection remains unscaled. Exact inversion
 of the rotated anchor centroid corrects the asymmetric model origin; it is a
 coordinate operation, not a force or a bounce-strength term.
+The [Java evidence audit](physics-test-contracts.md#independent-evidence-for-the-java-bug-fix-branches)
+lists the independent source reproducer for each bug-fix branch.
 The [partial-support grip correction](partial-support-grip.md) distinguishes the
 historical driving latch from current support for each wheel. With
 `[race] java_bug_fixes = true`, tyre correction only affects supported,
@@ -290,7 +292,7 @@ The uncorrected canonical replay keeps its original physical trajectory; its new
 fingerprint includes the additional false sample-validity marker. Omitting
 only that marker reproduces the preceding golden fingerprint.
 
-The simulation unit suite now reports **339 passes, zero failures and 69 ignored
+The simulation unit suite now reports **340 passes, zero failures and 69 ignored
 reports** with `legacy-oracle` enabled. The [component review](failure-component-review.md)
 records the earlier AI and test-contract findings. Model v75 additionally repairs
 a source contact-direction error under `java_bug_fixes`. A pinned Java fixture
