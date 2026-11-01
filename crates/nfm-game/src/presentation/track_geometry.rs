@@ -4,12 +4,12 @@ use super::{
     FinishOverlay, ModelSurface, OverviewScenery, checkpoint_art_material, checkpoint_art_mesh,
     finish_surface_mesh, glass_material, ground_material, has_renderable_polygon,
     is_checkpoint_art, is_finish_overlay, is_stage_ground_polygon, is_track_surface_polygon,
-    light_material, placed_checkpoint_index, scenery_ground_mesh, stage_ground_art_layers,
+    placed_checkpoint_index, scenery_ground_mesh, stage_ground_art_layers,
     stage_ground_shadow_color, stage_polygon_mesh_selected, track_bounds, track_material,
     track_surface_mesh, world_position,
 };
 use bevy::prelude::*;
-use nfm_sim::{model::LightChannel, race::Track};
+use nfm_sim::race::Track;
 
 pub(crate) struct TrackGeometry {
     meshes: Vec<Mesh>,
@@ -32,6 +32,16 @@ struct SurfaceGeometry {
     layer: u16,
 }
 
+// Plane.java restores `oc` for authored light faces at night, rather than
+// adding a headlight-colored glow. Vertex colors retain that authored color;
+// native unlit rendering bypasses scene shading and still receives stage fog.
+fn track_light_material(night: bool) -> StandardMaterial {
+    StandardMaterial {
+        unlit: night,
+        ..track_material()
+    }
+}
+
 struct TrackMaterials {
     handles: Vec<Handle<StageMaterial>>,
     layers: std::collections::BTreeMap<(usize, u16), usize>,
@@ -49,11 +59,11 @@ impl TrackMaterials {
                     ..default()
                 }),
                 materials.add(StageMaterial {
-                    base: light_material(LightChannel::Front, night),
+                    base: track_light_material(night),
                     ..default()
                 }),
                 materials.add(StageMaterial {
-                    base: light_material(LightChannel::Rear, night),
+                    base: track_light_material(night),
                     ..default()
                 }),
             ],
@@ -414,6 +424,7 @@ mod tests {
     use super::*;
     use crate::presentation::stage_ground_layers;
     use bevy::{color::ColorToComponents, mesh::VertexAttributeValues};
+    use nfm_sim::model::LightChannel;
 
     #[test]
     fn rough_road_prepares_flat_meshes_above_supporting_road_artwork() {
@@ -450,6 +461,18 @@ mod tests {
             };
             assert!(positions.iter().all(|v| v[1] == 0.0));
         }
+    }
+
+    #[test]
+    fn night_track_lights_keep_authored_colors_without_headlight_emission() {
+        let night = track_light_material(true);
+        assert!(night.unlit);
+        assert_eq!(night.base_color, Color::WHITE);
+        assert_eq!(night.emissive, bevy::color::LinearRgba::BLACK);
+        assert!(night.fog_enabled);
+        let day = track_light_material(false);
+        assert!(!day.unlit);
+        assert_eq!(day.emissive, bevy::color::LinearRgba::BLACK);
     }
 
     #[test]

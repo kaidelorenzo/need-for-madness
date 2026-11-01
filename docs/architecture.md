@@ -440,7 +440,7 @@ the previously omitted Tornado Shark side-vent outlines without car-specific
 exceptions. Inspect the bounded inventory with
 `cargo test -p nfm-game report_authored_triangle_coverage -- --ignored --nocapture`.
 
-Static opaque/emissive stage artwork retains its **authored vertex positions**,
+Static opaque/lighted stage artwork retains its **authored vertex positions**,
 including sloped ramp markings. Coplanar model-local layers and world-space
 horizontal overlap layers render through `StageMaterial`, an
 `ExtendedMaterial<StandardMaterial, RoadDepth>`. The base material carries the
@@ -487,8 +487,12 @@ presentation-only roll state derived from each wheel's rolling velocity,
 retaining its spin in flight. Their modern tire, hub,
 spoke, and cap meshes use the model's authored rim color, size, and depth. Car
 and stage models split opaque, transparent glass, front-light, and rear-light
-polygons into separate meshes. Glass uses a blended reflective material; lights
-use distinct HDR emissive materials. Polygon material semantics also retain
+polygons into separate meshes. Glass uses a blended reflective material. Car
+lamps use distinct HDR emissive materials. At night, stage light faces such as
+road reflectors use their authored vertex colors with Bevy's native unlit
+material and ordinary stage fog, matching Java's restoration of original RGB.
+During the day they use scene lighting. They do not inherit the car headlights'
+fixed emission color, which would wash amber reflectors toward white. Polygon material semantics also retain
 `gshadow` footprints, whose color is resolved from the active stage's snapped
 ground palette instead of inheriting a model color. The model-wide `shadow`
 declaration controls Bevy shadow casting for the full mesh assembly, while
