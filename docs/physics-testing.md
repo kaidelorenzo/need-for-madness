@@ -1,5 +1,12 @@
 # Physics development and playtesting
 
+For current flag ownership, use the [physics option audit](physics-options.md).
+As of v83, experimental scaling contains numerical/time conversion only; all
+intentional contact/control/collision behavior changes are under
+`java_bug_fixes`, including explicitly unqualified candidates. Historical
+investigations below retain their original flag descriptions.
+
+
 Use this page for the current workflow. The [physics model and audit](physics-model.md)
 defines the shared state/units contract and identifies unqualified boundaries. Investigation notes record historical
 experiments; their endpoint tables are not acceptance targets. This process does
@@ -294,7 +301,7 @@ cargo test -p nfm-sim air_control_tests
 
 These actual free-flight scenarios cover 20, 21, 59, 60, 120, 144 and 240 Hz.
 They reproduce stuck/runaway Down release, residual roll/recovery rotation from
-crossing zero, and held-control overshoot, then check the experimental fix using
+crossing zero, and held-control overshoot, then check the Java-bug-fix policy using
 actual pitch/roll changes. Simultaneous Up+Down remains balanced through release.
 A dedicated GGRS scenario exercises those changing control fields and compares
 every replayed snapshot. Broader race regressions do not gate these local fixes.

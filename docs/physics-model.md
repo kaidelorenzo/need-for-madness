@@ -1,7 +1,18 @@
 # Physics foundation: state, clocks and source operators
 
-Current model: **v82 / protocol 128**. This page defines the implementation
+Current model: **v83 / protocol 128**. This page defines the implementation
 contract. [Physics testing](physics-testing.md) explains how to check it.
+
+## Option ownership
+
+The [v83 option audit](physics-options.md) separates numerical extension from
+source-rule changes. The base port retains Java's decisions with deterministic
+math, fractional live state and obvious elapsed-time conversions.
+`experimental_scaling` owns additional clock/numerical interpretations only;
+`java_bug_fixes` owns every intentional behavior-policy change, including
+candidate repairs that are not yet proven Java defects. Both default on. No
+third behavior category is introduced. `scheduled_roughness` remains a separate
+disturbance-clock option, not an alternative collision solver.
 
 ## State and units
 
@@ -84,15 +95,15 @@ This remains a kinematic source input, not momentum added to wheel channels.
 
 ### Followed-body response
 
-Experimental motion applies Java's half-error-plus-two-degrees correction once
+With `java_bug_fixes`, motion applies Java's half-error-plus-two-degrees correction once
 per simulation update. This is numerical pose following, not angular inertia
 with an authored wall-clock duration; Bevy interpolates the resulting snapshots.
 The earlier continuous-time interpretation retained a visible pose delay as
 updates became finer. See the [v80 follow-up](body-pose-smoothing.md). Physical
 near-flat classification sets the target; it does not overwrite that followed
 pose. The follower continues while stopped with full support, so residual error
-converges instead of being stranded by the old execution guard. Ordinary/source
-motion retains Java's instantaneous visible resets and speed/support guard.
+converges instead of being stranded by the old execution guard. With bug fixes disabled, both scaling settings retain Java's instantaneous
+visible resets and speed/support guard.
 
 The [v77 touchdown review](contact-reentry.md#timed-body-following-at-touchdown-v77)
 separates compression, physical stabilization, following and sampled rocking.
@@ -138,7 +149,8 @@ anchors are lengths or geometry. Projection remains unscaled. Exact inversion
 of the rotated anchor centroid corrects the asymmetric model origin; it is a
 coordinate operation, not a force or a bounce-strength term.
 The [Java evidence audit](physics-test-contracts.md#independent-evidence-for-the-java-bug-fix-branches)
-lists the independent source reproducer for each bug-fix branch.
+lists independent source reproducers; the [option audit](physics-options.md)
+separately identifies unqualified candidate repairs.
 The [partial-support grip correction](partial-support-grip.md) distinguishes the
 historical driving latch from current support for each wheel. With
 `[race] java_bug_fixes = true`, tyre correction only affects supported,
@@ -152,8 +164,8 @@ the duration extension. The inverse preserves the projected centroid before
 this separate physical constraint. The exact source step disables both. This is an intentional source-behavior repair,
 not a duration conversion. The option also gates the independently reproduced
 [Java contact-direction error](contact-reentry.md#source-direction-bug-and-independent-flag-v75),
-on both ordinary and experimental motion. It does not automatically reclassify
-other experimental geometry policies. The
+on both ordinary and experimental motion. All other geometry-policy changes
+are also gated by this option, with qualification recorded separately. The
 [origin-drift repair](contact-reconstruction.md#missing-ground-contact-source-origin-drift-v76)
 also places the exact rotated-anchor inverse under this flag. Source fixtures
 retain Java's approximate inverse; experimental scaling alone does not repair it.
@@ -243,7 +255,9 @@ change, the free expression supplies the response. Pre-existing geometric
 repair contributes to the controller's target; projection itself is unscaled.
 
 Pair arbitration, the exact equal-outgoing-channel guard, inversion handling and
-the continuous size-relative weak fallback remain. That fallback is bounded by
+the source one-degree fallback remain when bug fixes are disabled; experimental
+scaling integrates that fallback as a rate. With bug fixes, the continuous
+size-relative weak fallback replaces the fixed minimum and remains bounded by
 one degree per authored update. The `java_bug_fixes` direction override compares
 the same normalized scalars, then turns toward the actual projected edge from
 the saved pose. The ordinary/source calculation is unchanged. See the
@@ -254,7 +268,7 @@ vector extrapolation; its source-order and geometric-direction findings remain
 relevant.
 
 A continuing patch projected completely onto a shared support plane can fit its
-normal geometrically. This extends Java's narrower near-flat snap and is a
+normal geometrically only under `java_bug_fixes`. This extends Java's narrower near-flat snap and is a
 geometric behavior policy rather than a time conversion. This is distinct from the partial/impact angular controller;
 its eligibility and source flat-angle snap still need gameplay qualification.
 No permanent probe offsets, inferred angular velocity state, fitted bounce gain
@@ -343,7 +357,19 @@ describe different implementations and must not be presented as current results.
 
 ## Wall entry repair (v82)
 
-Experimental wall checks now start from the physical pose before steering or
+Bug-fixed wall checks now start from the physical pose before steering or
 aerial rotation, and solid cardinal faces remain eligible after slope contacts.
 See [wall entry repair](wall-entry-repair.md) for reproductions and scope.
 The wire format remains unchanged; the physics agreement fingerprint advances.
+
+## Behavior ownership audit (v83)
+
+Wall geometry/pressure/rebound, speculative-contact eligibility, current-support
+checks, support-plane fitting, stale flat-contact rejection, weak-response
+regularization, air-control guards/bounds, bounded drive handoff, followed-body
+policy and identical-car collision tie-breaking are gated by `java_bug_fixes`.
+These policies no longer come from `experimental_scaling` or the unguarded base
+port. Source phase fixtures are unchanged. New Java fixtures reproduce air-control
+release/overshoot and exact collision ties; matrix tests verify that enabling
+scaling alone does not silently repair wall or control rules. The fingerprint
+is v83 because non-default flag combinations change; the wire format is unchanged.

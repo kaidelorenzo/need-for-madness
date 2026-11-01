@@ -1,8 +1,9 @@
 //! Mad.colide, with both directed pairs evaluated in stable player order.
 //!
 //! The Java source leaves equal-momentum, equal-mass cars with neither side in
-//! charge. We break that exact tie by stable player ID so identical cars still
-//! resolve contact deterministically.
+//! charge. Under `java_bug_fixes`, break that exact tie by stable player ID so
+//! identical cars still resolve contact. Without fixes, retain Java's no-response
+//! result; it was already deterministic.
 //!
 //! Pinned Java reference:
 //! - [Mad.colide](https://github.com/catb0t/need-for-madness-source/blob/f0874f99c6630085da1d57a51874f68a712a8908/Mad.java#L2217).
@@ -57,7 +58,9 @@ pub fn collide(
             let theirs = (b.power * b.speed * target_spec.moment).abs();
             a.dominate[other_id] = if ours == theirs {
                 cd.moment > target_spec.moment
-                    || (cd.moment == target_spec.moment && self_id < other_id)
+                    || (timing.java_bug_fixes
+                        && cd.moment == target_spec.moment
+                        && self_id < other_id)
             } else {
                 ours > theirs
             };
@@ -360,14 +363,13 @@ mod tests {
         }
     }
 
-    #[test]
-    fn identical_cars_use_player_id_to_resolve_an_exact_tie() {
+    fn identical_pair() -> (Mad, Body, Mad, Body) {
         let geometry = Geometry {
             keyx: [-65, 65, -65, 65],
             keyz: [55, 55, -147, -147],
             grat: 44,
         };
-        let mut first_body = Body {
+        let first_body = Body {
             x: 0.0,
             y: 206.0,
             z: 0.0,
@@ -389,6 +391,63 @@ mod tests {
         let mut second = first.clone();
         first.scz = [120.0; 4];
         second.scz = [-30.0; 4];
+        (first, first_body, second, second_body)
+    }
+
+    #[test]
+    fn source_identical_collision_tie_matches_java_with_either_scaling() {
+        let (first, first_body, second, second_body) = identical_pair();
+        let java: Vec<u8> = include_str!("../../tests/fixtures/behavior_policy.csv")
+            .lines()
+            .find(|line| line.starts_with("collision,"))
+            .unwrap()
+            .split(',')
+            .skip(3)
+            .map(|value| value.parse().unwrap())
+            .collect();
+        for scaling in [false, true] {
+            let (mut a, mut b) = (first.clone(), second.clone());
+            let (mut c, mut d) = (first_body.clone(), second_body.clone());
+            let mut random = PhysicsRandom::default();
+            let timing = Step::SOURCE.with_experimental_scaling(scaling);
+            assert!(!collide(
+                &mut a,
+                &mut c,
+                &mut b,
+                &mut d,
+                [0, 1],
+                [TORNADO; 2],
+                &mut random,
+                timing
+            ));
+            assert!(!collide(
+                &mut b,
+                &mut d,
+                &mut a,
+                &mut c,
+                [1, 0],
+                [TORNADO; 2],
+                &mut random,
+                timing
+            ));
+            assert_eq!(
+                [
+                    u8::from(a.dominate[1]),
+                    u8::from(a.caught[1]),
+                    u8::from(b.dominate[0]),
+                    u8::from(b.caught[0])
+                ]
+                .as_slice(),
+                java
+            );
+            assert_eq!(a.scz, first.scz);
+            assert_eq!(b.scz, second.scz);
+        }
+    }
+
+    #[test]
+    fn identical_cars_use_player_id_to_resolve_an_exact_tie() {
+        let (mut first, mut first_body, mut second, mut second_body) = identical_pair();
         let mut rng = PhysicsRandom::default();
 
         assert!(collide(
@@ -399,7 +458,7 @@ mod tests {
             [0, 1],
             [TORNADO; 2],
             &mut rng,
-            Step::SOURCE,
+            Step::SOURCE.with_java_bug_fixes(true),
         ));
         let velocities = [
             first.scx, first.scy, first.scz, second.scx, second.scy, second.scz,
@@ -413,7 +472,7 @@ mod tests {
             [0, 1],
             [TORNADO; 2],
             &mut rng,
-            Step::SOURCE,
+            Step::SOURCE.with_java_bug_fixes(true),
         ));
         assert_ne!(
             [
@@ -434,7 +493,7 @@ mod tests {
             [1, 0],
             [TORNADO; 2],
             &mut rng,
-            Step::SOURCE,
+            Step::SOURCE.with_java_bug_fixes(true),
         );
 
         assert!(first.dominate[1]);

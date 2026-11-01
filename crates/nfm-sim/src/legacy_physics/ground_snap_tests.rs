@@ -98,7 +98,9 @@ fn body_following_keeps_the_java_per_update_correction_at_every_rate() {
             step(
                 &mut body,
                 &mut physics,
-                Step::at(hz).with_experimental_scaling(true),
+                Step::at(hz)
+                    .with_experimental_scaling(true)
+                    .with_java_bug_fixes(true),
                 &mut Integration::default(),
             );
             // Fractional angles retain the source correction before its
@@ -112,7 +114,7 @@ fn body_following_keeps_the_java_per_update_correction_at_every_rate() {
 }
 
 #[test]
-fn experimental_ground_snap_uses_the_step_follower_without_changing_the_physical_target() {
+fn bug_fixed_ground_snap_uses_the_step_follower_without_changing_the_physical_target() {
     for line in include_str!("../../tests/fixtures/ground_snap.csv")
         .lines()
         .skip(1)
@@ -133,7 +135,11 @@ fn experimental_ground_snap_uses_the_step_follower_without_changing_the_physical
                 step(&mut body, &mut physics, timing, &mut Integration::default());
                 assert_eq!([physics.pxy, physics.pzy][axis], target);
                 assert!(physics.mtouch && physics.wtouch);
-                let expected = chassis::follow_orientation(visual, target);
+                let expected = if fixes {
+                    chassis::follow_orientation(visual, target)
+                } else {
+                    target
+                };
                 assert_eq!(
                     [body.xy, body.zy][axis],
                     expected,

@@ -1,9 +1,10 @@
 # Cardinal wall contact
 
-This is the current experimental wall investigation. The older
+This documents the wall-repair investigation. The older
 [rough-road/wall review](physics-contacts.md) describes historical implementations.
-Enable these changes with `[race] experimental_scaling = true`; the ordinary
-path still executes the source-shaped rules.
+As of v83, enable these behavior changes with `[race] java_bug_fixes = true`;
+with bug fixes disabled, either scaling setting executes the source-shaped rules.
+The [option audit](physics-options.md) records the separation.
 
 ## What Java actually does
 
@@ -37,7 +38,7 @@ rearming collision speed reconciliation on small drive-generated contacts. Its
 three-second steering scenario moves only 9.05 cm sideways at 120 Hz. More
 frequent impacts prevent speed and steering from developing normally.
 
-## Experimental response
+## Bug-fixed response
 
 `legacy_physics/walls.rs` owns a temporary per-update contact context. It records
 the pre-control physical probes, momentum immediately before tyre correction,

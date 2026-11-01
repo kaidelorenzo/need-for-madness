@@ -2,7 +2,7 @@
 use super::*;
 use crate::definition::RaceDefinition;
 
-fn flat_impact(hz: u32, experimental: bool, elevated: bool) -> Simulation {
+fn flat_impact(hz: u32, fixes: bool, elevated: bool) -> Simulation {
     let track = Track {
         trackers: if elevated {
             vec![Tracker {
@@ -27,7 +27,8 @@ fn flat_impact(hz: u32, experimental: bool, elevated: bool) -> Simulation {
         .unwrap()
         .with_tick_hz(hz)
         .unwrap()
-        .with_experimental_scaling(experimental);
+        .with_experimental_scaling(true)
+        .with_java_bug_fixes(fixes);
     let mut sim = Simulation::from_definition(&definition);
     let entity = sim.entities[0];
     {
@@ -65,7 +66,7 @@ fn source_margin_reproduces_a_high_rate_rebound_being_clamped_back_down() {
 }
 
 #[test]
-fn experimental_contact_reach_releases_real_rebounds_at_low_and_high_rates() {
+fn bug_fixed_contact_reach_releases_real_rebounds_at_low_and_high_rates() {
     for hz in [20, 21, 59, 60, 120, 144, 240] {
         for elevated in [false, true] {
             let mut sim = flat_impact(hz, true, elevated);

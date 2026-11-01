@@ -414,7 +414,7 @@ impl Mad {
         // Wall front-sidedness must use the pose before this update's steering
         // and aerial rotation. Sampling after rotation can put a corner inside
         // the face and incorrectly classify its entry as a back-side arrival.
-        let wall_previous = step.experimental().then(|| {
+        let wall_previous = step.java_bug_fixes().then(|| {
             chassis::wheel_points(
                 body.geometry,
                 grat,
@@ -491,8 +491,8 @@ impl Mad {
                         .air_release(self.ucomp - ((0.5 * f64::from(cd.airs)) as f32) * dt, -2.0);
                 }
                 // Java tests ucomp while releasing dcomp. Keep the source
-                // comparison in baseline; the experiment uses its own state.
-                let down_release = if step.experimental() {
+                // comparison without bug fixes; the repair uses its own state.
+                let down_release = if step.java_bug_fixes() {
                     self.dcomp > -2.0
                 } else {
                     self.ucomp > -2.0
@@ -661,7 +661,7 @@ impl Mad {
         // compression signal and turns geometric prediction into new wheel rates.
         // Only the obvious elapsed-time displacement/gravity conversion belongs
         // at this boundary. See docs/compression-operator.md.
-        let continuing_support = step.experimental()
+        let continuing_support = step.java_bug_fixes()
             && was_touching
             && chassis::near_support(free_start_points, trackers)
             && chassis::supported([x, y, z], free_start_points, trackers);
@@ -696,12 +696,12 @@ impl Mad {
         // The source flag describes the preceding contact update. It must not
         // keep applying tyre grip after the free trajectory has left support.
         // Source ordering: https://github.com/catb0t/need-for-madness-source/blob/f0874f99c6630085da1d57a51874f68a712a8908/Mad.java#L702
-        let wheel_support = if step.experimental() || step.java_bug_fixes() {
+        let wheel_support = if step.java_bug_fixes() {
             chassis::supporting_wheels(free_alignment_points, Some(free_start_points), trackers)
         } else {
             [true; 4]
         };
-        if step.experimental() && self.mtouch && !wheel_support.contains(&true) {
+        if step.java_bug_fixes() && self.mtouch && !wheel_support.contains(&true) {
             self.mtouch = false;
         }
         // mtouch is source driving readiness, including its timed partial-contact
@@ -932,7 +932,7 @@ impl Mad {
                 y[k],
                 ground,
                 free_alignment_points[1][k] < free_start_y[k],
-                step.experimental(),
+                step.java_bug_fixes(),
             ) {
                 ground_count += 1;
                 self.wtouch = true;
@@ -953,7 +953,7 @@ impl Mad {
                         geometric_projection[1][k],
                         ground,
                         free_alignment_points[1][k] < free_start_y[k],
-                        true,
+                        step.java_bug_fixes(),
                     )
                 {
                     geometric_projection[1][k] = ground;
@@ -977,7 +977,7 @@ impl Mad {
                 // An earlier slope contact must not suppress a solid wall face
                 // reached later in the same ordered tracker pass. The geometric
                 // wall solver still checks finite bounds and front-side entry.
-                let solid_wall = step.experimental() && (t.xy.abs() == 90 || t.zy.abs() == 90);
+                let solid_wall = step.java_bug_fixes() && (t.xy.abs() == 90 || t.zy.abs() == 90);
                 if (!handled[k] || solid_wall)
                     && x[k] > (t.x - t.radx) as f32
                     && x[k] < (t.x + t.radx) as f32
@@ -993,7 +993,7 @@ impl Mad {
                             y[k],
                             t.y as f32,
                             free_alignment_points[1][k] < free_start_y[k],
-                            step.experimental(),
+                            step.java_bug_fixes(),
                         )
                     {
                         handled[k] = true;
@@ -1019,7 +1019,7 @@ impl Mad {
                                 geometric_projection[1][k],
                                 t.y as f32,
                                 free_alignment_points[1][k] < free_start_y[k],
-                                true,
+                                step.java_bug_fixes(),
                             )
                         {
                             geometric_projection[1][k] = t.y as f32;
@@ -1283,7 +1283,7 @@ impl Mad {
             start: free_start_points,
             geometric: geometric_projection,
             support_normal,
-            correct_contact_direction: step.java_bug_fixes(),
+            java_bug_fixes: step.java_bug_fixes(),
         };
         let (pitch, roll) = if step.experimental() {
             chassis::experimental_alignment(
@@ -1324,13 +1324,13 @@ impl Mad {
             super::contact_trace::record("aligned", self, body, grat, Some([x, y, z]));
         }
         // Mad.drive L1369-L1425 assumes its earlier floor count still describes
-        // the final contacts. Keep that source path; experimental motion must
+        // the final contacts. Keep that source path without bug fixes; the repair must
         // not erase a ramp-generated turn using stale flat-ground contacts.
         // This source snap can add to a near-90-degree coarse contact turn;
         // the active Masheen/edge regression records that separate discontinuity.
-        // Keep physical stabilization; experimental model angles follow that
+        // Keep physical stabilization; bug-fixed model angles follow that
         // target through the source-shaped follower instead of sharing its reset.
-        if ground_count == 4 && (!step.experimental() || shared_flat_patch) {
+        if ground_count == 4 && (!step.java_bug_fixes() || shared_flat_patch) {
             let mut n114 = 0;
             for (physical, visual) in [(&mut self.pzy, &mut body.zy), (&mut self.pxy, &mut body.xy)]
             {
@@ -1344,14 +1344,14 @@ impl Mad {
                 }
                 if *physical < 190.0 && *physical > 170.0 {
                     *physical = 180.0;
-                    if !step.experimental() {
+                    if !step.java_bug_fixes() {
                         *visual = 180.0;
                     }
                     n114 += 1;
                 }
                 if *physical > 350.0 || *physical < 10.0 {
                     *physical = 0.0;
-                    if !step.experimental() {
+                    if !step.java_bug_fixes() {
                         *visual = 0.0;
                     }
                     n114 += 1;
@@ -1415,9 +1415,9 @@ impl Mad {
         // This is not an angular-inertia clock: retaining an authored-frame delay
         // at fine rates makes visible panels lag into the floor. Bevy separately
         // interpolates these poses. Flat-angle classification supplies the target.
-        if step.experimental() || self.speed.abs() > 10.0 || !self.mtouch {
+        if step.java_bug_fixes() || self.speed.abs() > 10.0 || !self.mtouch {
             for (physical, visual) in [(self.pxy, &mut body.xy), (self.pzy, &mut body.zy)] {
-                if step.experimental() {
+                if step.java_bug_fixes() {
                     *visual = chassis::follow_orientation(*visual, physical);
                 } else if (physical - *visual).abs() >= 4.0 {
                     let correction =

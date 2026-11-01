@@ -160,3 +160,43 @@ fn wall_motion_and_source_defects_match_independently_executed_java() {
         );
     }
 }
+
+#[test]
+fn source_wall_defect_and_repair_are_selected_by_bug_fixes_not_scaling() {
+    for experimental in [false, true] {
+        for fixes in [false, true] {
+            // The Java fixture's mixed-velocity +X case: front wheels move
+            // outward while the shared chassis translation still moves inward.
+            let (mut body, mut physics, tracker, mut random) = fixture(0, 2, 600);
+            let timing = Step::SOURCE
+                .with_experimental_scaling(experimental)
+                .with_java_bug_fixes(fixes);
+            let phases = contact_trace::capture(|| {
+                advance_motion(
+                    &mut physics,
+                    &mut body,
+                    Input::NEUTRAL,
+                    TORNADO,
+                    &[tracker],
+                    &mut random,
+                    &mut MotionStep::new(timing, &mut Integration::default()),
+                );
+            });
+            let projected = phases.iter().find(|s| s.stage == "projected").unwrap();
+            let depth = projected.points[0]
+                .into_iter()
+                .fold(f32::NEG_INFINITY, f32::max);
+            if fixes {
+                assert!(
+                    depth <= 0.001,
+                    "scaling={experimental}: repaired wall was skipped"
+                );
+            } else {
+                assert!(
+                    depth > 40.0,
+                    "scaling={experimental}: scaling silently repaired Java contact eligibility"
+                );
+            }
+        }
+    }
+}

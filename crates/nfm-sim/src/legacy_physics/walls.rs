@@ -1,4 +1,4 @@
-//! Experimental cardinal-wall geometry. Impact strength remains in Mad.drive.
+//! Bug-fixed cardinal-wall geometry (`java_bug_fixes`). Impact strength remains in Mad.drive.
 //! Each face is one-sided and finite, like its authored tracker. Only entries
 //! from its front side establish constraints; a back-side arrival stays free.
 use super::{Body, Tracker, chassis};

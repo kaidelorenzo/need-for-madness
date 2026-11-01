@@ -99,7 +99,9 @@ fn horizontal_impacts_preserve_restitution_and_predict_departure() {
                     damage: 1,
                     notwall: false,
                 };
-                let timing = Step::at(hz).with_experimental_scaling(true);
+                let timing = Step::at(hz)
+                    .with_experimental_scaling(true)
+                    .with_java_bug_fixes(true);
                 let incident = start_rate + 7.0 * timing.authored_dt;
                 assert!(incident > 0.0);
                 let mut integration = Integration::default();
@@ -199,7 +201,9 @@ fn upward_flight_is_not_attracted_back_to_horizontal_support() {
                 let mut c = airborne([velocity; 4]);
                 c.body.y = surface as f32 - c.body.geometry.grat as f32;
                 let start = c.body.y;
-                let timing = Step::at(hz).with_experimental_scaling(true);
+                let timing = Step::at(hz)
+                    .with_experimental_scaling(true)
+                    .with_java_bug_fixes(true);
                 let tracker = Tracker {
                     x: 0,
                     y: surface,

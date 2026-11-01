@@ -929,14 +929,14 @@ For physics work, use the [physics testing and playtesting workflow](docs/physic
 `just physics-check` runs regressions, checked-in source fixtures, and per-tick
 motion alarms for position jumps and sudden flips. The [current baseline audit](docs/physics-audit.md)
 records the time-scaling classification and known high-rate scenarios.
-Java's source-shaped reference path remains available for comparison. Experimental
-adaptations are enabled by default. `[race] java_bug_fixes = true` separately
-controls repairs to reproduced Java failure modes: grip on unsupported wheels,
-contact rotation directed away from its projected patch, origin drift from
-the approximate reconstruction formula, and floor overlap reintroduced while
-rebuilding rigid anchors. It also defaults on. Both choices are
-independent. Set both
-`experimental_scaling` and `java_bug_fixes` to false for ordinary configured-rate
+Java's source-shaped reference path remains available for comparison. Both
+`[race] experimental_scaling` and `[race] java_bug_fixes` default to true.
+Experimental scaling contains numerical clock conversions only. All intentional
+contact, control, collision, stabilization and reconstruction rule changes live
+under `java_bug_fixes`; scaling alone must not enable them. That flag includes
+qualified source defects and candidate repairs whose gameplay justification is
+still incomplete. See the [physics option audit](docs/physics-options.md) for
+ownership and evidence. Set both flags to false for ordinary configured-rate
 comparisons. Physics choices are shared with multiplayer peers.
 The [floor-rebuild repair](docs/floor-rebuild-repair.md) corrects physical position
 without adding a bounce impulse; ramp takeoff differences remain under investigation.

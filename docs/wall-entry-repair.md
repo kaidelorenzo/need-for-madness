@@ -42,8 +42,10 @@ Both original dirt-ramp models also reproduce full crossing at 120 Hz. With the
 repair they remain outside the finite side faces and produce an outward rebound.
 Passing over the face or beyond its end remains legal.
 
-These are repairs to our **experimental wall adaptation**, not newly claimed
-Java bugs. The ordinary/source path and `java_bug_fixes` flag are unchanged.
+These repaired our wall adaptation, not newly discovered Java defects.
+In v82 they belonged to `experimental_scaling`. As of v83, the entire intentional
+wall behavior change is owned by `java_bug_fixes`; see the [option audit](physics-options.md).
+With that flag disabled, either scaling setting retains the original wall rules.
 Java's original wall branch does not have our strict previous-front-side gate,
 so combining its handled-wheel filter with that gate needed additional care.
 The physics agreement fingerprint advances to v82; the wire format is unchanged.

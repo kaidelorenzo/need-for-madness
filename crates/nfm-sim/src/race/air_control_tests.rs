@@ -4,11 +4,12 @@ use crate::definition::RaceDefinition;
 
 const RATES: [u32; 7] = [20, 21, 59, 60, 120, 144, 240];
 
-fn airborne(hz: u32, experimental: bool, loop_state: i32, controls: [f32; 4]) -> Simulation {
+fn airborne(hz: u32, fixes: bool, loop_state: i32, controls: [f32; 4]) -> Simulation {
     let definition = RaceDefinition::practice(PlayerCount::new(1).unwrap())
         .with_tick_hz(hz)
         .unwrap()
-        .with_experimental_scaling(experimental);
+        .with_experimental_scaling(true)
+        .with_java_bug_fixes(fixes);
     let mut sim = Simulation::from_definition(&definition);
     let entity = sim.entities[0];
     sim.world.get_mut::<VehicleBody>(entity).unwrap().y = -1_000_000.0;
@@ -34,15 +35,15 @@ fn rotation_rate(sim: &mut Simulation, hz: u32, pitch: bool) -> f32 {
 #[test]
 fn down_release_uses_its_own_momentum_after_up_has_settled() {
     for hz in RATES {
-        for experimental in [false, true] {
-            let mut sim = airborne(hz, experimental, 2, [-2.0, 4.0, 0.0, 0.0]);
+        for fixes in [false, true] {
+            let mut sim = airborne(hz, fixes, 2, [-2.0, 4.0, 0.0, 0.0]);
             let first = rotation_rate(&mut sim, hz, true);
             for _ in 0..hz {
                 sim.step([Input::NEUTRAL]);
             }
             let last = rotation_rate(&mut sim, hz, true);
             let down = sim.snapshot().cars[0].physics.dcomp;
-            if experimental {
+            if fixes {
                 assert!(down <= 0.0, "{hz} Hz Down never released: {down}");
                 assert!(
                     last.abs() < first.abs() / 2.0,
@@ -62,13 +63,13 @@ fn down_release_uses_its_own_momentum_after_up_has_settled() {
 #[test]
 fn released_down_cannot_accelerate_pitch_in_the_opposite_direction_forever() {
     for hz in RATES {
-        for experimental in [false, true] {
-            let mut sim = airborne(hz, experimental, 2, [0.0, 0.1, 0.0, 0.0]);
+        for fixes in [false, true] {
+            let mut sim = airborne(hz, fixes, 2, [0.0, 0.1, 0.0, 0.0]);
             for _ in 0..hz * 2 {
                 sim.step([Input::NEUTRAL]);
             }
             let rate = rotation_rate(&mut sim, hz, true);
-            if experimental {
+            if fixes {
                 assert!(
                     rate.abs() <= 2.01,
                     "{hz} Hz released pitch ran away: {rate}"
@@ -87,15 +88,15 @@ fn released_down_cannot_accelerate_pitch_in_the_opposite_direction_forever() {
 fn release_does_not_leave_roll_or_recovery_rotation_after_crossing_zero() {
     for hz in RATES {
         for (loop_state, control) in [(2, 2), (2, 3), (-1, 0), (-1, 1), (-1, 2), (-1, 3)] {
-            for experimental in [false, true] {
+            for fixes in [false, true] {
                 let mut controls = [0.0; 4];
                 controls[control] = 0.1;
-                let mut sim = airborne(hz, experimental, loop_state, controls);
+                let mut sim = airborne(hz, fixes, loop_state, controls);
                 for _ in 0..hz {
                     sim.step([Input::NEUTRAL]);
                 }
                 let rate = rotation_rate(&mut sim, hz, control < 2);
-                if experimental {
+                if fixes {
                     assert!(
                         rate.abs() < 0.001,
                         "{hz} Hz loop={loop_state} control={control}: released car still turns at {rate}"

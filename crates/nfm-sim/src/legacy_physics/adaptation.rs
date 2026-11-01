@@ -11,6 +11,8 @@
 )]
 
 /// Immutable runtime choices, separate from per-vehicle integration state.
+/// Scaling flags convert clocks/numerical rates; only `java_bug_fixes` may
+/// change source contact, control, reconstruction or constraint policies.
 #[derive(Clone, Copy, bevy_ecs::prelude::Resource)]
 pub(crate) struct PhysicsOptions {
     pub experimental_scaling: bool,
@@ -129,8 +131,8 @@ impl<'a> MotionStep<'a> {
 
     /// Keep untransferred drive demand within the remaining source grip budget.
     /// Java transfers one update's grip, then synchronizes driving speed with
-    /// the wheels. Fine steps consume that same capacity instead of discarding
-    /// it after the first fractional correction. No wheel impulse is added here.
+    /// the wheels. With bug fixes, fine steps consume that capacity instead of
+    /// discarding it after the first fractional correction. No wheel impulse is added here.
     /// [Source reset](https://github.com/catb0t/need-for-madness-source/blob/f0874f99c6630085da1d57a51874f68a712a8908/Mad.java#L854).
     pub fn reconcile_drive_speed(
         &mut self,
@@ -139,7 +141,7 @@ impl<'a> MotionStep<'a> {
         grip_rate: f32,
         target_reached: bool,
     ) -> (f32, bool) {
-        if !self.experimental() {
+        if !self.java_bug_fixes() {
             self.cancel_drive_reconciliation();
             return (physical, true);
         }
@@ -231,17 +233,17 @@ impl<'a> MotionStep<'a> {
             amount
         }
     }
-    /// Bound an already integrated air-control change. The source tests the
-    /// bound before adding/subtracting, allowing a tick-sized overshoot.
+    /// With bug fixes, bound an already integrated air-control change. The source
+    /// tests the bound before adding/subtracting, allowing a tick-sized overshoot.
     pub fn air_growth(&self, value: f32) -> f32 {
-        if self.experimental() {
+        if self.java_bug_fixes() {
             value.min(20.0)
         } else {
             value
         }
     }
     pub fn air_release(&self, value: f32, floor: f32) -> f32 {
-        if self.experimental() {
+        if self.java_bug_fixes() {
             value.max(floor)
         } else {
             value
@@ -439,5 +441,39 @@ mod grip_heading_tests {
             assert!((step.grip_heading_change(amount, supported) - amount).abs() < f32::EPSILON);
         }
         assert!(!state.grip_heading_sampled);
+    }
+}
+
+#[cfg(test)]
+mod policy_tests {
+    use super::*;
+
+    #[test]
+    fn scaling_alone_never_clamps_source_air_control_or_delays_speed_handoff() {
+        for h in [1.0, 0.25] {
+            for scaling in [false, true] {
+                for fixes in [false, true] {
+                    let mut state = Integration::default();
+                    let timing = Step {
+                        authored_dt: h,
+                        ..Step::SOURCE
+                    }
+                    .with_experimental_scaling(scaling)
+                    .with_java_bug_fixes(fixes);
+                    let mut step = MotionStep::new(timing, &mut state);
+                    let growth = if fixes { 20.0 } else { 20.5 };
+                    let release = if fixes { 0.0 } else { -0.5 };
+                    assert!((step.air_growth(20.5) - growth).abs() < f32::EPSILON);
+                    assert!((step.air_release(-0.5, 0.0) - release).abs() < f32::EPSILON);
+                    let (speed, complete) = step.reconcile_drive_speed(230.0, 200.0, 20.0, false);
+                    if fixes && h < 1.0 {
+                        assert!(!complete && speed > 200.0);
+                    } else {
+                        assert!(complete);
+                        assert!((speed - 200.0).abs() < f32::EPSILON);
+                    }
+                }
+            }
+        }
     }
 }

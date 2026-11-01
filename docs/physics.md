@@ -89,7 +89,7 @@ bonus and recovery eligibility remain source-shaped.
 
 The former Revised solver has been removed. Its alternate geometry fit,
 restitution reduction, partial-wheel traction, overlap/velocity separation and
-partial-contact self-righting are not retained. The experimental origin inverse
+partial-contact self-righting are not retained. The bug-fixed origin inverse
 remains a coordinate correction; the post-alignment horizontal-clearance
 constraint was removed. The current response clock and contact eligibility
 changes are documented separately below.
@@ -108,39 +108,26 @@ agreement, dedicated-server defaults and P2P room synchronization. There are no
 `legacy`/`revised` mode aliases or compatibility paths. Every fixed tick still
 executes the whole engine; there is no hidden authored-rate sub-loop.
 
-Let `dt = (1100 / 53) / tick_hz`. These are the current classifications:
+Let `dt = (1100 / 53) / tick_hz`. The current [option audit](physics-options.md)
+is the ownership contract; historical investigations retain their original names.
 
-| Operation | Ordinary engine | Experimental flag |
-| --- | --- | --- |
-| Gravity, acceleration, braking, grip and air-control velocity changes | Multiply by `dt` | Same velocity units; zero is stationary |
-| Free vertical prediction | Source kick-then-drift | Constant-acceleration travel using instantaneous endpoint velocity |
-| Steering buildup/centering and trick rotation rates | Multiply by `dt` | Same |
-| Stunt, power reserve, capsize, destruction and skid clocks | Accumulate elapsed authored time | Same |
-| Repeated 1% speed decay | `0.99^dt`, retaining source arithmetic at `dt=1` | Same |
-| Compression-to-angle response | Original candidate | Authored endpoint response evaluated in reference units and integrated as an angular rate; temporary probes |
-| Wheel-to-body reconstruction | Original anchor subtraction | Subtract the complete rotated anchor centroid |
-| Horizontal clearance after alignment | Average of projected points can rebuild below the surface | Same; experimental post-alignment height correction removed |
-| Nearly-rigid one-degree fallback | One degree per update | Size-relative continuous weak slew, bounded by one degree per authored update |
-| Body and motion-heading relaxation | Original update | Exponential response over elapsed time; angular slew multiplied by `dt` |
-| Heading-change grip penalty | Original retained heading difference | Normalize consecutive grip samples by `dt`; retain the finite error after unsupported gaps |
-| Slope penetration feedback | Original displacement/divisor | Affine controller: damping and position-error target use the same clock; geometric projection remains unscaled |
-| Rough wheel kicks | Original unscaled velocity assignment | Same; `scheduled_roughness` independently schedules complete groups |
-| Zero-mean rough visual rocking | Original random angle | Amplitude multiplied by `sqrt(dt)` |
-| Repeated bank additions | Original angle and height additions | Both source-quantized increments multiplied by `dt` |
-| Car-to-car momentum transfer and damage | Original source responses | Same discrete strength and thresholds |
-| Sustained per-overlap car lift | Source per-update addition | Integrate the unconditional load over contact time |
-| Air-control growth and release bounds | Original pre-update guards | Clamp integrated changes to existing bounds |
-| Down-release eligibility | Java checks Up momentum | Check Down momentum |
-| Speculative flat-ground contact reach | Five source units | Same reach; probes above the surface and separating do not reacquire contact |
-| Cardinal wall geometry | Source velocity-gated, radius-287 exception | Front-side geometric entry, rigid patch/pose projection against finite faces |
-| Cardinal wall drive pressure | Source impact response | Constrain drive-only inward velocity without a new impact |
-| Cardinal wall shared translation | Source per-wheel impulse only | Complete shared mean rebound with the same restitution factor, preserving velocity differences |
-| Restitution coefficients, other thresholds and state transitions | Original event/geometric rule | Same coefficients; explicit source-bug fixes described above |
+| Owner | Operations |
+| --- | --- |
+| Base port | Source-shaped order, decisions, impulses and thresholds; deterministic math/fractional live state; obvious movement, acceleration, grip, control and timer conversions |
+| `experimental_scaling` | Constant-acceleration vertical travel; compression response clock; heading relaxation and grip sample-rate conversion; random-walk variance; bank increments; sustained car-contact lift |
+| `java_bug_fixes` | All intentional source-rule changes: contact eligibility, wall constraints/pressure/rebound, support fitting, weak minimum replacement, control bounds/release guard, drive handoff, body following, reconstruction, per-wheel grip and exact collision tie-breaking |
+| `scheduled_roughness` | Complete source disturbance groups at their authored cadence |
+
+Both main flags default on. Turning off bug fixes retains original collision and
+control rules even with experimental scaling enabled. Bug-fix membership is not
+proof of a Java defect: the option audit distinguishes source evidence from
+candidate behavior repairs. No separate extension-specific logic category is
+currently justified.
 
 The current [compression-response clock](compression-response-clock.md) derives
 the free-motion conversion and documents the separating-contact fix.
 
-The right column includes hypotheses and fixes with limited qualification; see
+The clock conversions and behavior repairs have separate, limited qualification; see
 the [audit](physics-audit.md) and [wall investigation](wall-contact.md). In particular,
 rough kicks overwrite
 velocity rather than adding force, and scaling contact contributions can weaken

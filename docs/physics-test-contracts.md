@@ -168,7 +168,21 @@ oblique landings, native-clock/source-repair controls and launch-phase variation
 | Exact origin inverse | `LandingStepRunner` free-fall case / `free_fall_origin_steps.csv` | Reconstruction adds uncommanded translation despite unchanged physical orientation. |
 | Floor constraint after rigid rebuilding | `LandingStepRunner` floor cases / `landing_floor_projection_steps.csv`, `landing_staggered_floor_steps.csv` | Rebuilt anchors can penetrate the floor after temporary points were projected clear. |
 
-These runners use the pinned Java movement function. Traced cases also check
+As of v83, all intentional behavior policies are gated by `java_bug_fixes`.
+The following additional source observations are independently pinned:
+
+| Repair | Independent Java reproducer | What it establishes |
+| --- | --- | --- |
+| Wall contact consistency | `WallMotionRunner` / `wall_motion.csv` | Mixed wheel velocities can skip clearance; source per-wheel rebounds can leave shared translation inward; radius exceptions can apply outward/back-side impacts. |
+| Air-control guard and bounds | `BehaviorPolicyRunner` / `behavior_policy.csv` | Down release can test Up momentum, release can cross its stopping bound, and growth can overshoot the existing maximum. |
+| Exact collision tie-break | `BehaviorPolicyRunner` / `behavior_policy.csv` | Identical momentum/mass can leave both directed collision passes without a dominant car. |
+
+Other policies under that flag remain **candidate repairs**, including shared
+support fitting and bounded speed handoff. Their classification and limitations
+are explicit in the [option audit](physics-options.md). Do not infer an
+independently reproduced Java defect merely from flag membership.
+
+These runners use the pinned Java movement or collision function. Traced cases also check
 that observations leave the uninstrumented result unchanged. The original
 behavior is reproduced in Java; the proposed repairs are verified in Rust.
 That does not establish that every complete Java race reaches the frozen state,

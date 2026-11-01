@@ -132,36 +132,95 @@ fn static_slope_overlap_applies_the_affine_controller_without_a_rate_dependent_k
 }
 
 #[test]
-fn experimental_down_release_deliberately_fixes_the_source_guard_at_authored_time() {
-    let mut pitches = Vec::new();
-    for enabled in [false, true] {
+fn java_bug_fix_controls_down_release_even_at_authored_time() {
+    for scaling in [false, true] {
+        let mut pitches = Vec::new();
+        for enabled in [false, true] {
+            let mut body = body();
+            body.y = -1_000_000.0;
+            let mut physics = VehicleDynamics {
+                loop_state: 2,
+                ucomp: -2.0,
+                dcomp: 4.0,
+                ..Default::default()
+            };
+            let mut integration = Integration::default();
+            advance_motion(
+                &mut physics,
+                &mut body,
+                Input::NEUTRAL,
+                TORNADO,
+                &[],
+                &mut PhysicsRandom::new(0),
+                &mut MotionStep::new(
+                    Step::SOURCE
+                        .with_experimental_scaling(scaling)
+                        .with_java_bug_fixes(enabled),
+                    &mut integration,
+                ),
+            );
+            let expected = if enabled { 3.5 } else { 4.0 };
+            assert!((physics.dcomp - expected).abs() < 1e-6);
+            pitches.push(physics.pzy);
+        }
+        assert!(
+            pitches[1] < pitches[0],
+            "the guard fix must change actual pitch response too"
+        );
+    }
+}
+
+#[test]
+fn source_air_control_rules_match_independently_executed_java() {
+    let rows: Vec<_> = include_str!("../../tests/fixtures/behavior_policy.csv")
+        .lines()
+        .filter(|line| line.starts_with("air,"))
+        .collect();
+    for scenario in 0..4 {
         let mut body = body();
         body.y = -1_000_000.0;
         let mut physics = VehicleDynamics {
             loop_state: 2,
-            ucomp: -2.0,
-            dcomp: 4.0,
             ..Default::default()
         };
+        match scenario {
+            0 => {
+                physics.ucomp = -2.0;
+                physics.dcomp = 4.0;
+            }
+            1 => physics.dcomp = 0.1,
+            2 => physics.lcomp = 0.1,
+            3 => physics.rcomp = 19.9,
+            _ => unreachable!(),
+        }
+        let input = if scenario == 3 {
+            Input::from_bits(Input::RIGHT).unwrap()
+        } else {
+            Input::NEUTRAL
+        };
         let mut integration = Integration::default();
-        advance_motion(
-            &mut physics,
-            &mut body,
-            Input::NEUTRAL,
-            TORNADO,
-            &[],
-            &mut PhysicsRandom::new(0),
-            &mut MotionStep::new(
-                Step::SOURCE.with_experimental_scaling(enabled),
-                &mut integration,
-            ),
-        );
-        let expected = if enabled { 3.5 } else { 4.0 };
-        assert!((physics.dcomp - expected).abs() < 1e-6);
-        pitches.push(physics.pzy);
+        let mut random = PhysicsRandom::default();
+        for tick in 0..3 {
+            advance_motion(
+                &mut physics,
+                &mut body,
+                input,
+                TORNADO,
+                &[],
+                &mut random,
+                &mut MotionStep::new(Step::SOURCE, &mut integration),
+            );
+            let fields: Vec<_> = rows[scenario * 3 + tick].split(',').collect();
+            for (actual, field) in [physics.ucomp, physics.dcomp, physics.lcomp, physics.rcomp]
+                .into_iter()
+                .zip(&fields[3..])
+            {
+                let java: f32 = field.parse().unwrap();
+                assert!(
+                    (actual - java).abs() < 0.0001,
+                    "scenario={scenario} tick={tick}: Rust={actual}, Java={java}"
+                );
+            }
+        }
     }
-    assert!(
-        pitches[1] < pitches[0],
-        "the guard fix must change actual pitch response too"
-    );
 }

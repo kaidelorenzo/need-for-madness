@@ -1,5 +1,9 @@
 # Body pose following
 
+The v80 account below records the original implementation. As of v83, the
+behavior policy is gated by `java_bug_fixes`, not `experimental_scaling`; see
+the [option audit](physics-options.md).
+
 Model v80 / protocol 127 changes experimental body-pose smoothing. It does not
 change floor projection, physical rotation, restitution, launch strength or the
 reconstructed origin.

@@ -254,7 +254,7 @@ fn assert_floor_probe_impulses(case: &matrix_metrics::Case, hz: u32, experimenta
         for wheel in 0..4 {
             let height = incoming.points[1][wheel];
             let departing = free.points[1][wheel] < start.points[1][wheel];
-            let eligible = height > 245.0 && (!experimental || height >= 250.0 || !departing);
+            let eligible = height > 245.0 && (height >= 250.0 || !departing);
             let velocity = incoming.velocity[wheel];
             let expected = if eligible && velocity > 0.0 {
                 impacted = true;

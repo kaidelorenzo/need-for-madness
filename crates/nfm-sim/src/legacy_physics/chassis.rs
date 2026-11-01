@@ -194,9 +194,9 @@ pub(super) fn horizontal_contact(
     height: f32,
     surface: f32,
     separating: bool,
-    experimental: bool,
+    java_bug_fixes: bool,
 ) -> bool {
-    height > surface - 5.0 && (!experimental || height >= surface || !separating)
+    height > surface - 5.0 && (!java_bug_fixes || height >= surface || !separating)
 }
 
 #[derive(Clone, Copy)]
@@ -212,8 +212,9 @@ pub(super) struct AlignmentFrame {
     pub geometric: [[f32; 4]; 3],
     /// A continuing full patch projected onto one support plane, without walls.
     pub support_normal: Option<[f32; 3]>,
-    /// Repair Java's velocity-order contact direction independently of its clock.
-    pub correct_contact_direction: bool,
+    /// Source-rule repairs: contact direction, support fitting and weak fallback.
+    /// These are independent of the experimental response clock.
+    pub java_bug_fixes: bool,
 }
 
 // Squared shortening over h is -(2*dy*u*h + u*u*h*h)/L². Normalize that
@@ -324,7 +325,9 @@ pub(super) fn experimental_alignment(
     elapsed: f32,
     frame: AlignmentFrame,
 ) -> (f32, f32) {
-    if let Some(normal) = frame.support_normal {
+    if frame.java_bug_fixes
+        && let Some(normal) = frame.support_normal
+    {
         let (pitch, roll) = supported_alignment(frame.orientation, normal);
         return (pitch * frame.signs[0], roll * frame.signs[1]);
     }
@@ -354,8 +357,13 @@ pub(super) fn experimental_alignment(
         #[cfg(test)]
         let contact_change = h * (total_rate - free_rate);
         let rotation = h * total_rate;
-        let magnitude = ((rotation / 0.017_453_292_519_943_295) as f32)
-            .max(weak_pair_rate(vertical_velocity, i, j, rest) * elapsed);
+        let magnitude = ((rotation / 0.017_453_292_519_943_295) as f32).max(
+            if frame.java_bug_fixes {
+                weak_pair_rate(vertical_velocity, i, j, rest)
+            } else {
+                1.0
+            } * elapsed,
+        );
         let mut sign = if vertical_velocity[j] < vertical_velocity[i] {
             -1.0
         } else {
@@ -443,7 +451,7 @@ fn contact_pair_response(
         shortening(geometric) + (shortening(corrected_edge) - shortening(geometric)) / h;
     // Classify shortening with the same scalar as the magnitude, then choose
     // direction from the actual projected edge rather than an extrapolated one.
-    let direction = if frame.correct_contact_direction {
+    let direction = if frame.java_bug_fixes {
         // The angular increment is applied to the saved rigid pose, not the
         // deformed free probes. Those probes can cross past the contact target
         // during travel; their tangent would then reverse the body's correction.
@@ -598,6 +606,12 @@ pub(super) fn corrected_source_alignment(
     corrected: [[f32; 4]; 3],
     frame: AlignmentFrame,
 ) -> (f32, f32) {
+    if frame.java_bug_fixes
+        && let Some(normal) = frame.support_normal
+    {
+        let (pitch, roll) = supported_alignment(frame.orientation, normal);
+        return (pitch * frame.signs[0], roll * frame.signs[1]);
+    }
     let mut candidates = source_candidates(geometry, vertical_velocity, corrected);
     let axes = physical_axes(frame.orientation);
     for (candidate, (i, j, axis)) in
@@ -920,7 +934,7 @@ mod tests {
             start: free,
             geometric: projected,
             support_normal: None,
-            correct_contact_direction: true,
+            java_bug_fixes: true,
         };
         let reference = experimental_alignment(
             geometry,
@@ -988,7 +1002,7 @@ mod tests {
                     start: free,
                     geometric: projected,
                     support_normal: None,
-                    correct_contact_direction: true,
+                    java_bug_fixes: true,
                 },
             );
             assert!(
@@ -1091,6 +1105,72 @@ mod tests {
                         "{heading} {roll} {pitch}: support flipped the car's upside"
                     );
                 }
+            }
+        }
+    }
+}
+
+#[cfg(test)]
+mod policy_tests {
+    use super::*;
+
+    fn frame(roll: f32) -> (Geometry, AlignmentFrame) {
+        let geometry = Geometry {
+            keyx: [-65, 65, -65, 65],
+            keyz: [55, 55, -147, -147],
+            grat: 44,
+        };
+        let orientation = Orientation {
+            heading: 0.0,
+            pitch: 0.0,
+            roll,
+        };
+        let start = wheel_points(geometry, 44, orientation, [0.0; 3]);
+        (
+            geometry,
+            AlignmentFrame {
+                orientation,
+                signs: [1.0; 2],
+                free_velocity: [0.0; 4],
+                start,
+                geometric: start,
+                support_normal: None,
+                java_bug_fixes: false,
+            },
+        )
+    }
+
+    #[test]
+    fn scaling_alone_does_not_fit_a_support_plane() {
+        let (geometry, mut frame) = frame(30.0);
+        frame.support_normal = Some([0.0, 1.0, 0.0]);
+        for fixes in [false, true] {
+            frame.java_bug_fixes = fixes;
+            let (pitch, roll) =
+                experimental_alignment(geometry, [0.0; 4], frame.start, frame.start, 0.25, frame);
+            assert!(pitch.abs() < 0.001);
+            let expected = if fixes { -30.0 } else { 0.0 };
+            assert!((roll - expected).abs() < 0.001);
+        }
+    }
+
+    #[test]
+    fn scaling_alone_retains_the_source_weak_turn_minimum_as_a_rate() {
+        let (geometry, mut frame) = frame(0.0);
+        let velocities = [0.0, 0.001, 0.0, 0.001];
+        frame.free_velocity = velocities;
+        let h = 0.25;
+        let mut free = frame.start;
+        for (point, velocity) in free[1].iter_mut().zip(velocities) {
+            *point += velocity * h;
+        }
+        for fixes in [false, true] {
+            frame.java_bug_fixes = fixes;
+            let (_, roll) = experimental_alignment(geometry, velocities, free, free, h, frame);
+            if fixes {
+                assert!(roll > 0.0 && roll < 0.001);
+            } else {
+                assert!((roll - h).abs() < f32::EPSILON);
             }
         }
     }

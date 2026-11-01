@@ -234,7 +234,7 @@ impl RaceDefinition {
     pub fn scheduled_roughness(&self) -> bool {
         self.scheduled_roughness
     }
-    /// Repairs to reproduced Java failure modes, independent of timestep adaptations.
+    /// Source behavior repairs, including candidates; independent of timestep scaling.
     #[must_use]
     pub fn with_java_bug_fixes(mut self, enabled: bool) -> Self {
         self.java_bug_fixes = enabled;
@@ -297,7 +297,7 @@ impl RaceDefinition {
     }
     fn hash(&self) -> [u8; 32] {
         let mut hash = ContentHash(blake3::Hasher::new());
-        hash.bytes(b"NFM race content v82");
+        hash.bytes(b"NFM race content v83");
         self.hash_drivers(&mut hash);
         hash.bytes(&self.seed.to_le_bytes());
         hash.bytes(&self.tick_hz.to_le_bytes());

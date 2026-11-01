@@ -239,7 +239,7 @@ pub struct RaceOptions {
     pub experimental_scaling: bool,
     /// Whole roughness bursts at the authored cadence; enabled by default.
     pub scheduled_roughness: bool,
-    /// Repairs to reproduced Java bugs, independent of timestep adaptations.
+    /// Source behavior repairs, including candidates; see docs/physics-options.md.
     pub java_bug_fixes: bool,
     /// Override the stage lap count (1–15).
     pub laps: Option<u8>,

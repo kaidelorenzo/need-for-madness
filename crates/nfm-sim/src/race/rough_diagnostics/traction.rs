@@ -21,7 +21,9 @@ impl Clock {
         match self {
             Self::Source => Step::SOURCE,
             Self::Baseline21 => Step::at(21),
-            Self::Experimental(hz) => Step::at(hz).with_experimental_scaling(true),
+            Self::Experimental(hz) => Step::at(hz)
+                .with_experimental_scaling(true)
+                .with_java_bug_fixes(true),
         }
     }
     pub(super) fn name(self) -> String {

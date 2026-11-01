@@ -81,16 +81,18 @@ fn complete_a_race_without_a_renderer() {
 }
 #[test]
 fn canonical_replay_fingerprint() {
-    // Retain the original uncorrected baseline as well as the explicitly
-    // repaired configuration. The exact origin inverse and its float arithmetic
-    // define a separate deterministic fingerprint for the corrected path.
-    for (java_bug_fixes, expected) in [
-        (false, 16_420_067_369_280_031_931),
-        (true, 5_830_666_794_304_940_764),
+    // Pin all policy combinations. The uncorrected baseline and both-enabled
+    // trajectory retain their pre-v83 hashes; the mixed combinations change
+    // because behavior repairs now belong only to java_bug_fixes.
+    for (experimental_scaling, java_bug_fixes, expected) in [
+        (false, false, 16_420_067_369_280_031_931),
+        (false, true, 8_240_664_691_301_082_466),
+        (true, false, 8_431_982_529_866_538_313),
+        (true, true, 14_895_564_824_811_042_358),
     ] {
         let definition =
             nfm_sim::definition::RaceDefinition::practice(nfm_sim::roster::PlayerCount::default())
-                .with_experimental_scaling(false)
+                .with_experimental_scaling(experimental_scaling)
                 .with_scheduled_roughness(false)
                 .with_java_bug_fixes(java_bug_fixes)
                 .with_tick_hz(120)
@@ -102,7 +104,7 @@ fn canonical_replay_fingerprint() {
         assert_eq!(
             simulation.snapshot().digest(),
             expected,
-            "canonical replay changed with java_bug_fixes={java_bug_fixes}"
+            "canonical replay changed with scaling={experimental_scaling}, java_bug_fixes={java_bug_fixes}"
         );
     }
 }
