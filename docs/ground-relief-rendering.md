@@ -77,7 +77,16 @@ uniform. Offscreen software-Vulkan tests use the actual rough-road model and a
 low supported red body partly behind a solid wall. Ordinary geometric depth
 reproduces the burial. Relief depth restores exactly the body pixels visible
 without the artwork, while the wall still hides its share. The test covers SDR,
-HDR and an orthographic view. The full game suite passes 260 checks (four
+HDR and an orthographic view. The test also requires the artwork itself to
+render and preserve the original projected coverage. A car-only visibility
+assertion can otherwise pass when the entire ground material is missing.
+
+The initial shader imported `bevy_pbr::render::view_bindings`, a local alias in
+Bevy's transformation library rather than a registered module. The valid import
+is `bevy_pbr::render::mesh_view_bindings`. The positive artwork assertion
+reproduced the missing-patch failure before this correction.
+
+The full game suite passes 260 checks (four
 existing/adapter-dependent checks ignored by default); the relief graphics
 check was also run explicitly on software Vulkan. Strict workspace Clippy passes.
 

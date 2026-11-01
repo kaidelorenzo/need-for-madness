@@ -142,8 +142,41 @@ fn relief_keeps_supported_bodies_visible_and_solid_walls_occluding_in_hdr_and_sd
         let count = |mask: &[bool]| mask.iter().filter(|&&pixel| pixel).count();
         let unobstructed = car_mask(render(Artwork::Absent, false, hdr, orthographic));
         let reference = car_mask(render(Artwork::Absent, true, hdr, orthographic));
-        let geometric = car_mask(render(Artwork::GeometricDepth, true, hdr, orthographic));
-        let corrected = car_mask(render(Artwork::SupportDepth, true, hdr, orthographic));
+        let geometric_image = render(Artwork::GeometricDepth, true, hdr, orthographic);
+        let geometric = car_mask(geometric_image.clone());
+        let corrected_image = render(Artwork::SupportDepth, true, hdr, orthographic);
+        let rgb = corrected_image
+            .clone()
+            .try_into_dynamic()
+            .unwrap()
+            .to_rgb8();
+        let artwork = rgb
+            .pixels()
+            .filter(|pixel| pixel.0.iter().all(|&v| v > 20))
+            .count();
+        if !hdr && !orthographic {
+            rgb.save(std::env::temp_dir().join("nfm-ground-relief-probe.png"))
+                .unwrap();
+        }
+        assert!(
+            artwork > 0,
+            "the corrected rough-road artwork itself must remain visible"
+        );
+        let coverage = |image: Image| {
+            image
+                .try_into_dynamic()
+                .unwrap()
+                .to_rgb8()
+                .pixels()
+                .map(|pixel| pixel.0.iter().any(|&v| v > 20))
+                .collect::<Vec<_>>()
+        };
+        assert_eq!(
+            coverage(geometric_image),
+            coverage(corrected_image.clone()),
+            "the relief material must preserve the artwork's projected footprint"
+        );
+        let corrected = car_mask(corrected_image);
         assert!(count(&reference) > 0);
         assert!(
             count(&reference) < count(&unobstructed),

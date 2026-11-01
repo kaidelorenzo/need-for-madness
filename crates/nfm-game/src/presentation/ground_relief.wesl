@@ -2,7 +2,7 @@
 import bevy_pbr::render::{
     forward_io::{Vertex, VertexOutput, decompress_vertex},
     mesh_functions,
-    view_bindings::view,
+    mesh_view_bindings::view,
     view_transformations::position_world_to_clip,
 };
 
