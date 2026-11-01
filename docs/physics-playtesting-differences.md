@@ -172,3 +172,23 @@ time and position at each landmark.
 The older `run_window` helper still serves its existing bounded settling check;
 its clipped final step is not used by these production-tick comparison reports.
 No production behavior or test acceptance threshold changes in this report update.
+
+## Flat rebounds are not automatically a bug
+
+Playtesting confirmed that Java also commonly turns a car toward an upright or
+inverted flat pose after contact. Selected neutral Tornado drops compare as
+follows at the first departure after the initial impact sequence (degrees):
+
+| Initial pose | Java roll/pitch | Rust 21 Hz | Rust 120 Hz |
+| --- | --- | --- | --- |
+| Side 90° | 10 / 0 | 10.2 / 0 | 4.7 / 0 |
+| Combined 40° / 20° | 30 / 22 | 1.4 / 20 | 2.8 / 1.7 |
+| Pitch 60° | 0 / 1 | 0 / 1.1 | 0 / 2.1 |
+
+The combined case still differs substantially. These observations do not prove
+that flattening itself is incorrect or establish how often it happens in races.
+No landing change was made from this report. The first bounce in these cases
+contains no full-support positional fit; the near-flat stabilization rule also
+isn't responsible for the 120 Hz combined case's rotation. The descriptive
+`report_touchdown_flattening` test preserves phase traces, outgoing-contact
+angles and apex observations for a more specific future playtest report.

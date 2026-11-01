@@ -1,6 +1,6 @@
 # Physics foundation: state, clocks and source operators
 
-Current model: **v81 / protocol 128**. This page defines the implementation
+Current model: **v82 / protocol 128**. This page defines the implementation
 contract. [Physics testing](physics-testing.md) explains how to check it.
 
 ## State and units
@@ -340,3 +340,10 @@ feel, finite-wall response, physical/visual collision feedback and repeated
 momentum-transfer behavior still need work. The archived
 [v67 landing report](experimental-landing-handoff.md) and earlier endpoint tables
 describe different implementations and must not be presented as current results.
+
+## Wall entry repair (v82)
+
+Experimental wall checks now start from the physical pose before steering or
+aerial rotation, and solid cardinal faces remain eligible after slope contacts.
+See [wall entry repair](wall-entry-repair.md) for reproductions and scope.
+The wire format remains unchanged; the physics agreement fingerprint advances.

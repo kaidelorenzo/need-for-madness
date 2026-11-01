@@ -411,6 +411,21 @@ impl Mad {
         } else {
             body.geometry.grat
         };
+        // Wall front-sidedness must use the pose before this update's steering
+        // and aerial rotation. Sampling after rotation can put a corner inside
+        // the face and incorrectly classify its entry as a back-side arrival.
+        let wall_previous = step.experimental().then(|| {
+            chassis::wheel_points(
+                body.geometry,
+                grat,
+                Orientation {
+                    heading: body.xz,
+                    roll: self.pxy,
+                    pitch: self.pzy,
+                },
+                [body.x, body.y, body.z],
+            )
+        });
         #[cfg(test)]
         super::contact_trace::record("entry", self, body, grat, None);
         // Source n4/n5/n6 are commanded air-translation velocities. They add
@@ -610,9 +625,7 @@ impl Mad {
             [x, y, z] = points;
         }
         let free_start_points = [x, y, z];
-        let mut wall_step = step
-            .experimental()
-            .then(|| super::walls::WallStep::new(free_start_points));
+        let mut wall_step = wall_previous.map(super::walls::WallStep::new);
         let free_start_y = y;
         #[cfg(test)]
         if step.experimental() {
@@ -961,7 +974,11 @@ impl Mad {
             let mut n54 = 0;
             let mut n55 = 0;
             for k in 0..4 {
-                if !handled[k]
+                // An earlier slope contact must not suppress a solid wall face
+                // reached later in the same ordered tracker pass. The geometric
+                // wall solver still checks finite bounds and front-side entry.
+                let solid_wall = step.experimental() && (t.xy.abs() == 90 || t.zy.abs() == 90);
+                if (!handled[k] || solid_wall)
                     && x[k] > (t.x - t.radx) as f32
                     && x[k] < (t.x + t.radx) as f32
                     && z[k] > (t.z - t.radz) as f32

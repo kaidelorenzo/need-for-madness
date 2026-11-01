@@ -575,3 +575,85 @@ fn experimental_perpendicular_walls_keep_both_rigid_clearances() {
         }
     }
 }
+
+fn sidewall_driver(hz: u32, z_axis: bool, sign: i32) -> Simulation {
+    let mut sim = separating_wheel_impact(hz, z_axis, sign, 600, true);
+    let mut start = sim.snapshot();
+    let car = &mut start.cars[0];
+    car.body.y = 250.0 - car.body.geometry.grat as f32;
+    car.body.xz = if z_axis { 90.0 } else { 0.0 };
+    let extent = car
+        .body
+        .geometry
+        .keyx
+        .into_iter()
+        .map(i32::abs)
+        .max()
+        .unwrap() as f32;
+    if z_axis {
+        car.body.x = 0.0;
+        car.body.z = -(sign as f32) * (extent + 1.0);
+    } else {
+        car.body.x = -(sign as f32) * (extent + 1.0);
+        car.body.z = 0.0;
+    }
+    car.physics.speed = 200.0;
+    car.physics.scx = if z_axis { [-200.0; 4] } else { [0.0; 4] };
+    car.physics.scz = if z_axis { [0.0; 4] } else { [200.0; 4] };
+    car.physics.scy = [0.0; 4];
+    car.physics.mtouch = true;
+    car.physics.wtouch = true;
+    sim.restore(&start);
+    sim
+}
+
+#[test]
+fn experimental_steering_along_a_wall_cannot_rotate_the_car_through_it() {
+    for hz in [20, 21, 60, 120, 240] {
+        for z_axis in [false, true] {
+            for sign in [-1, 1] {
+                for steering in [0, Input::LEFT, Input::RIGHT] {
+                    let mut sim = sidewall_driver(hz, z_axis, sign);
+                    let mut progress = 0.0_f32;
+                    for tick in 0..hz * 5 {
+                        sim.step([Input::from_bits(Input::UP | steering).unwrap()]);
+                        let state = sim.snapshot();
+                        let car = &state.cars[0];
+                        let along = if z_axis { car.body.x } else { car.body.z };
+                        progress = progress.max(along.abs());
+                        // Stop before the finite wall's end; that exit is legal.
+                        if along.abs() > 9000.0 {
+                            break;
+                        }
+                        let distances = physical_wall_distances(car, z_axis, sign, 0.0);
+                        assert!(
+                            distances.into_iter().all(|depth| depth <= 0.1),
+                            "{hz} Hz axis={z_axis} sign={sign} steering={steering} tick={tick}: car rotated through wall, distances={distances:?}"
+                        );
+                    }
+                    assert!(progress > 130.0, "wall constraint froze forward movement");
+                }
+            }
+        }
+    }
+}
+
+#[test]
+fn experimental_sidewall_steering_replays_through_ggrs() {
+    for hz in [21, 120] {
+        let mut reference = sidewall_driver(hz, false, 1);
+        let mut replay = crate::rollback::SyncTest::new(sidewall_driver(hz, false, 1)).unwrap();
+        for tick in 0..hz * 2 {
+            let input = [Input::from_bits(Input::UP | Input::RIGHT).unwrap()];
+            reference.step(input);
+            replay.step(input).unwrap();
+            assert_eq!(
+                reference.snapshot(),
+                replay.snapshot(),
+                "{hz} Hz sidewall diverged at tick {tick}"
+            );
+        }
+        assert!(replay.state.rollbacks > 0);
+        assert!(replay.state.replayed_frames > 0);
+    }
+}

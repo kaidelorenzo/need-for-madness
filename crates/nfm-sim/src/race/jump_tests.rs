@@ -180,6 +180,7 @@ mod side_support;
 mod transition;
 
 mod ramp_entry;
+mod ramp_side;
 
 mod matrix_metrics {
     // Shared independent geometry for landing and supported-ramp regressions.
