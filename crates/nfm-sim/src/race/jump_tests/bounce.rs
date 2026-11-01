@@ -5,6 +5,7 @@ use crate::legacy_physics::contact_trace::assert_java_phases;
 
 mod contact_projection;
 mod flattening;
+mod pitch_trace;
 
 fn delta(before: f32, after: f32) -> f32 {
     (after - before + 180.0).rem_euclid(360.0) - 180.0

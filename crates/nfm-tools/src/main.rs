@@ -202,6 +202,7 @@ fn verify_cases(temp: &Path, root: &Path, write: bool) -> Result<()> {
         ("BehaviorPolicyRunner", None, "behavior_policy"),
         ("BodyFollowRunner", None, "body_follow"),
         ("ContactSkinRunner", None, "contact_skin"),
+        ("FreeRotationRunner", None, "free_rotation"),
         (
             "LandingMatrixRunner",
             Some(model_directory),
@@ -394,6 +395,10 @@ fn write_runners(temp: &Path) -> Result<()> {
         (
             "ContactSkinRunner",
             include_str!("../oracle/ContactSkinRunner.java"),
+        ),
+        (
+            "FreeRotationRunner",
+            include_str!("../oracle/FreeRotationRunner.java"),
         ),
         ("Stubs", include_str!("../oracle/Stubs.java")),
         ("Runner", include_str!("../oracle/Runner.java")),

@@ -156,7 +156,8 @@ The 120 Hz reports still differ from the independent Java fixture:
 These are observations of coupled contact/rotation with the current adaptations
 and source repairs, not acceptance targets or differences attributed to this
 change. They show that fixing small-step capture does not resolve the stronger
-staggered-bounce discrepancies. Those need their own phase investigation.
+staggered-bounce discrepancies. The [saved pitch trace](pitch-landing-trace.md) now isolates contact timing and
+weak-response/reconstruction effects in one of those cases.
 
 ## Reproduce
 

@@ -142,3 +142,6 @@ mod candidate_repair_tests;
 
 #[cfg(test)]
 mod contact_skin_tests;
+
+#[cfg(test)]
+mod free_rotation_tests;

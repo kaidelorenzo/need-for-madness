@@ -215,3 +215,29 @@ A controlled larger-bounce before/after report has 17/18 identical rows; the
 unchanged, including their remaining height differences from Java. The change
 fixes the isolated short-step loss, not every staggered bounce. See the study
 for the bounded observations and next investigation.
+
+## Follow-up: saved pitched-landing investigation
+
+The [60-degree pitch trace](pitch-landing-trace.md) verifies the full source
+comparison before inspecting 21/120 Hz event timing. It adds 60 independently
+executed Java free-rotation cases and small tests for the weak-response/rebuild
+residual and the contact momentum budget. The source's weak response can retain
+a rigid tilt even after virtual probes pass through level; reconstruction then
+removes their relative deformation while preserving their common centre.
+
+The saved 120 Hz front pair hits after 91.67 ms, versus about 48 ms in Java/21 Hz,
+and at a smaller angle. Existing gravity and the source tilt bonus fully account
+for its reduced upward momentum. No unexplained restitution multiplier was found.
+The report distinguishes temporary-probe residuals from actual car teleportation.
+
+Three disposable angular-clock/contact experiments did not resolve the coupling
+and were not retained. Runtime physics, source fixtures already checked in,
+model v86, wire format and the recent contact-skin adaptation remain unchanged.
+The next component is weak rotation plus reconstruction/contact progression,
+with airborne post-rebound controls, not bounce-strength tuning.
+
+Validation: 361 active simulation unit checks pass, with 76 optional reports
+ignored, plus all simulation source/replay integrations. The Java oracle verifies
+all existing fixtures and the new 60-case free-rotation family. Focused strict
+Clippy, formatting and diff checks pass. No game/network/runtime code changes
+were retained, so this work does not require a physics/wire version increment.
