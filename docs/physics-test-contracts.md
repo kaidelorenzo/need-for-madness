@@ -189,3 +189,52 @@ That does not establish that every complete Java race reaches the frozen state,
 or that a repair automatically preserves every aspect of gameplay feel.
 The grip fixture was missing from this independent set before the current audit;
 its earlier source-path characterization alone was not equivalent evidence.
+
+## Native candidate review
+
+`CandidateRepairRunner` executes the pinned original movement pass for eight
+updates in each of eleven local cases. Each phase-instrumented execution is
+checked against a separate uninstrumented execution. The `candidate_*.csv`
+fixtures contain 616 phase observations and 88 final states, including body
+angles, wheel channels, drivetrain speed and support flags. Rust must match
+both at `Step::SOURCE`; a closer high-rate endpoint is not used as evidence.
+The fixtures seed local states to isolate decisions. They do not establish
+that every seed is reached during an ordinary race.
+
+| Case / fixture | Original Java observation | What this supports |
+| --- | --- | --- |
+| `candidate_departure` | All free probes are 33 cm clear of the floor; stale grip changes upward channels from -33 to -18 in the same pass | A native unsupported-grip defect, supplementing the existing hanging-axle fixture. The supported-wheel guard already addresses it; early clearing of the whole-car latch is a broader change |
+| `candidate_stale` | A ramp leaves paired probe heights at 229.19 / 250 cm and generates a 9-degree roll. The earlier four-floor count then resets roll to zero | Rejecting the stale flat count. The regression verifies the repair preserves projected points and outgoing velocities |
+| `candidate_skin` | A free departing probe moves from 250 to 246 cm, then is projected back to 250 with velocity still -4 | Rebound recapture exists natively. Whether suppressing small rebounds is a bug or deliberate settling is not established |
+| `candidate_support` | Four projected probes are at 250, but rigid rebuilding places two at 271.58; the car levels itself by update 8 | The existing floor-rebuild defect, not a new need for a full orientation fit. The test removes overlap using minimum floor translation while retaining the source angle |
+| `candidate_weak_zero`, `candidate_weak_small`, `candidate_weak_medium` | Zero wheel-rate difference yields zero roll. Differences of 0.001 and 0.1 both yield one degree per update, accumulating eight degrees | Java's explicit minimum-turn mechanic. Its discontinuity is real; replacing the minimum with a velocity-dependent curve is not thereby proven a Java bug fix |
+| `candidate_handoff` | Starting with demand 230 and wheel speed 200, the default untracked surface permits 15 units of grip. The first update ends with demand and wheel speed both 215 | The native source handoff works as written. Its finer-step extension loses demand sooner; that is not a reproduced Java defect. The current repair and original agree on this native first handoff |
+| `candidate_rest_follow` | A stationary supported slope keeps the visual pitch at 20 while the physical target starts at 30 and subsequently changes | A native mismatch due to the rest guard. This supports examining that guard, not replacing every part of following |
+| `candidate_wrap_follow` | Visual 360 and physical 0 describe the same orientation; Java nevertheless turns the visible pose to 178 on the first update | A seeded full-turn representation error. Reachability during normal play remains unqualified |
+| `candidate_snap_follow` | A physical 5-degree angle snaps to zero, and visual 89 immediately resets to zero too | Explicit source snap behavior. Its existence does not establish that bypassing the follower is a bug |
+
+### Are the repairs minimal?
+
+Not all have that qualification. The wrong-component air-release guard and
+existing-limit clamps are small local repairs. The origin inverse and minimum
+floor translation have clear geometric contracts. The new stale-count case
+supports a final-plane eligibility check without changing contact impulses.
+The supported-wheel grip guard already fixes the reproduced unsupported-channel
+correction; the additional whole-car latch change needs a separate justification.
+
+The full support fit is broader than the reproduced overlap requires. The weak
+minimum replacement and saved grip budget are not established native Java bug
+repairs. Rest-guard and turn-alias evidence also does not independently justify
+preserving the follower across Java's intentional physical snap. The wall
+replacement repairs independently reproduced source defects, but those defects
+do not prove that every detail is the smallest possible repair.
+
+This review adds evidence and negative findings only. It changes no runtime
+physics and does not silently remove or bless those existing replacements.
+Their next review should simplify or remove unsupported rules rather than
+manufacture a failing Java test for intentional behavior.
+
+```sh
+cargo test -p nfm-sim --lib candidate_repair_tests
+cargo run -p nfm-tools -- oracle
+```

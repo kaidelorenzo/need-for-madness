@@ -268,6 +268,35 @@ fn verify_cases(temp: &Path, root: &Path, write: bool) -> Result<()> {
     for case in cases {
         verify_case(temp, root, write, case)?;
     }
+    verify_candidate_cases(temp, root, write)
+}
+
+fn verify_candidate_cases(temp: &Path, root: &Path, write: bool) -> Result<()> {
+    for name in [
+        "skin",
+        "departure",
+        "support",
+        "stale",
+        "weak_zero",
+        "weak_small",
+        "weak_medium",
+        "handoff",
+        "rest_follow",
+        "wrap_follow",
+        "snap_follow",
+        "states",
+    ] {
+        verify_case(
+            temp,
+            root,
+            write,
+            (
+                "CandidateRepairRunner",
+                vec![name],
+                &format!("candidate_{name}"),
+            ),
+        )?;
+    }
     Ok(())
 }
 
@@ -356,6 +385,10 @@ fn write_runners(temp: &Path) -> Result<()> {
         (
             "BehaviorPolicyRunner",
             include_str!("../oracle/BehaviorPolicyRunner.java"),
+        ),
+        (
+            "CandidateRepairRunner",
+            include_str!("../oracle/CandidateRepairRunner.java"),
         ),
         ("Stubs", include_str!("../oracle/Stubs.java")),
         ("Runner", include_str!("../oracle/Runner.java")),

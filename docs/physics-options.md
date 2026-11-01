@@ -37,16 +37,21 @@ trajectory is not sufficient justification for a new decision rule.
 | Wall geometry, whole-patch projection, pressure/impact separation and mean rebound | Java bug fixes | `WallMotionRunner` reproduces Java's separating-velocity, radius exception and inward-mean defects. The replacement policy still needs gameplay qualification; source failure evidence does not prove every detail of the replacement |
 | Down-release guard and integrated air-control bounds | Java bug fixes | `BehaviorPolicyRunner` reproduces the wrong-component guard, release overshoot and growth overshoot in original Java. Bounds use existing source limits |
 | Equal-mass/equal-momentum collision tie-break | Java bug fixes | `BehaviorPolicyRunner` reproduces neither car acquiring dominance. Stable player ID is our explicit repair policy; determinism alone did not require changing Java's already deterministic no-response result |
-| Speculative horizontal contact rejects already-separating probes | Java bug fixes | Candidate repair to rebound recapture; retains actual overlap repair and the source approach skin. Not merely a change to the five-unit length |
-| Clear historical full-support latch after complete departure | Java bug fixes | Candidate support-policy repair; changes eligibility, not a timer multiplier |
-| Full shared-plane orientation fit and rejection of stale flat-contact counts | Java bug fixes | Candidate stabilization repairs; fit extends Java's narrower near-flat snap. No claim that the full replacement is required for a tick-rate extension |
-| Size-relative weak angular fallback | Java bug fixes | Candidate replacement of Java's fixed minimum turn. Without this flag, experimental scaling integrates the original one-degree fallback as a rate |
-| Remaining-grip drive-speed handoff | Java bug fixes | Candidate replacement of Java's immediate speed reset. Fractional grip exposed early loss of driving demand; the saved budget changes the handoff policy and therefore is not classified as scaling alone |
-| Continuous body following at rest, nearest-turn handling and preserving the follower across physical snaps | Java bug fixes | Candidate pose-policy repairs. Body angles feed collision/damage geometry, so these are not presentation-only or pure time scaling |
+| Speculative horizontal contact rejects already-separating probes | Java bug fixes | `candidate_skin.csv` reproduces native rebound recapture with outward velocity unchanged. This may also be an intended low-energy settling skin; the behavior is proven, its bug classification is not |
+| Clear historical full-support latch after complete departure | Java bug fixes | `candidate_departure.csv` reproduces grip after complete departure. Per-wheel grip already repairs the velocity change; additional early clearing of the whole-car latch is not separately justified by that evidence |
+| Full shared-plane orientation fit | Java bug fixes | `candidate_support.csv` reproduces the already-known floor-rebuild overlap, and Java levels the car by update 8. Minimum floor translation repairs overlap without replacing orientation; no distinct Java defect requiring a full fit is established |
+| Reject stale flat-contact counts | Java bug fixes | `candidate_stale.csv` shows a later ramp projection produces non-flat points and a 9-degree turn, then the earlier flat count erases that turn. Gating the snap on the final shared plane is a focused repair |
+| Size-relative weak angular fallback | Java bug fixes | `candidate_weak_{zero,small,medium}.csv` confirms Java's explicit one-degree minimum. A discontinuity is characterized, but no source defect is established that requires replacing this mechanic |
+| Remaining-grip drive-speed handoff | Java bug fixes | `candidate_handoff.csv` confirms the native update applies one full grip correction and synchronizes demand to wheel speed; the repair produces the same first native handoff. This does not reproduce a Java defect. The finer-step discrepancy belongs to our extension investigation |
+| Body following at rest | Java bug fixes | `candidate_rest_follow.csv` reproduces a visual angle frozen at 20 degrees while the physical target changes on a supported slope. This supports reviewing the rest guard; it does not justify unrelated pose policies |
+| Nearest-turn body following | Java bug fixes | `candidate_wrap_follow.csv` reproduces the long rotation between equivalent 360/0-degree orientations. This is a seeded representation case, not proof that ordinary racing reaches that mismatch |
+| Preserve following across physical snaps | Java bug fixes | `candidate_snap_follow.csv` confirms Java explicitly resets the visual angle during flat classification. Source behavior is reproduced, but no independent defect requiring its replacement is established |
 
-The candidate rows are deliberately marked. They are not silently promoted to
-proven Java defects or necessary extension mechanics. They can be independently
-qualified, simplified or removed without changing the clock conversions.
+Native characterization does not promote the unproven rows to Java defects or
+necessary extension mechanics. The [candidate evidence review](physics-test-contracts.md#native-candidate-review)
+separates reproduced failures from intentional mechanics and reviews repair scope.
+Unproven policies can be qualified, simplified or removed independently of the
+clock conversions.
 
 ## Verification
 
