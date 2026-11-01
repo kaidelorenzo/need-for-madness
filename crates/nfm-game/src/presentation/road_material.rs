@@ -1,5 +1,6 @@
 //! Coplanar painter artwork needs polygon offset, not lifted road geometry.
 use bevy::{
+    ecs::system::SystemParam,
     mesh::MeshVertexBufferLayoutRef,
     pbr::{ExtendedMaterial, MaterialExtension, MaterialExtensionKey, MaterialExtensionPipeline},
     prelude::*,
@@ -9,6 +10,13 @@ use bevy::{
 };
 
 pub(crate) type StageMaterial = ExtendedMaterial<StandardMaterial, RoadDepth>;
+
+/// The stage's material families, shared by menu previews and race rendering.
+#[derive(SystemParam)]
+pub(crate) struct StageMaterialAssets<'w> {
+    pub surfaces: ResMut<'w, Assets<StageMaterial>>,
+    pub relief: ResMut<'w, Assets<super::ground_relief::GroundReliefMaterial>>,
+}
 
 // The base material's depth-bias key already distinguishes the authored layers.
 // The extension needs no shader, GPU uniform or extra bind-group entries.
@@ -37,7 +45,7 @@ pub(super) fn layer_depth_bias(layer: u16) -> f32 {
     clippy::cast_precision_loss,
     reason = "Stage bias is a u16 layer scaled by four, exactly representable in f32"
 )]
-fn polygon_offset(bias: &mut DepthBiasState) {
+pub(super) fn polygon_offset(bias: &mut DepthBiasState) {
     // Constant float-depth bias depends on each primitive's depth exponent;
     // different-sized road and marking triangles do not receive equal offsets.
     // Coplanar faces share a depth slope, so a tenth of a pixel's depth change

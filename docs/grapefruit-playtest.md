@@ -190,3 +190,13 @@ visible panel intrusion at 120 or 240 Hz, versus 4.02/10.68 cm under v79.
 The first-jump peaks above are unchanged. This is not extra bounce strength.
 The coarse simultaneous-contact overlap and inverted-body overlap remain;
 green-road artwork/depth handling is unchanged.
+
+
+## Non-solid ground relief rendering
+
+The [ground-relief material](ground-relief-rendering.md) now preserves raised
+rough-road and dirt-shoulder artwork while testing it at its flat support plane.
+This addresses the independent green-road burial described above. It changes
+neither physics nor the physical/contact observations in the v79/v80 reports.
+Solid ramps and walls retain geometric depth; coplanar road markings retain
+polygon offset. Actual-rasterization checks cover HDR, SDR and wall occlusion.

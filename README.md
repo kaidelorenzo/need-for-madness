@@ -949,8 +949,10 @@ low high-rate jumps and visible landing intrusion despite the passing active
 suite. Its squared-shortening correction improves both at 120 Hz; higher-rate
 differences remain documented. A [body-pose follow-up](docs/body-pose-smoothing.md)
 removes the remaining visible-pose intrusion in the mirrored upright high-rate
-drops without changing restitution or lifting the body. Green-road artwork
-intersections and other physical-contact cases remain separate work.
+drops without changing restitution or lifting the body. Non-solid green-road
+and dirt-shoulder artwork now uses a [ground-relief material](docs/ground-relief-rendering.md)
+to preserve its raised appearance without obscuring supported cars. Other
+physical-contact cases remain separate work.
 
 The default `[race] scheduled_roughness = true` schedules complete source
 rough-road disturbance groups while ordinary physics runs every configured tick.

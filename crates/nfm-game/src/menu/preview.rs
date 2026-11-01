@@ -196,7 +196,7 @@ pub(super) struct PreviewRender<'w, 's> {
     meshes: ResMut<'w, Assets<Mesh>>,
     materials: ResMut<'w, Assets<StandardMaterial>>,
     car_materials: ResMut<'w, Assets<presentation::CarMaterial>>,
-    stage_materials: ResMut<'w, Assets<presentation::StageMaterial>>,
+    stage_materials: presentation::StageMaterialAssets<'w>,
     backdrop_materials: ResMut<'w, Assets<presentation::BackdropMaterial>>,
     car_assets: ResMut<'w, presentation::CarRenderAssets>,
     camera: Single<'w, 's, Entity, With<presentation::RaceCamera>>,

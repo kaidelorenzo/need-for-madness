@@ -1,5 +1,6 @@
 //! CPU-only stage geometry preparation, separate from main-world asset registration.
-use super::road_material::{StageMaterial, layer_depth_bias};
+use super::ground_relief::{self, GroundRelief, GroundReliefMaterial};
+use super::road_material::{StageMaterial, StageMaterialAssets, layer_depth_bias};
 use super::{
     FinishOverlay, ModelSurface, OverviewScenery, checkpoint_art_material, checkpoint_art_mesh,
     finish_surface_mesh, glass_material, ground_material, has_renderable_polygon,
@@ -18,6 +19,7 @@ pub(crate) struct TrackGeometry {
 }
 
 struct ObjectGeometry {
+    relief_plane: Option<i32>,
     surfaces: Vec<SurfaceGeometry>,
     ground: Vec<SurfaceGeometry>,
     checkpoint_art: Option<usize>,
@@ -77,6 +79,39 @@ impl TrackMaterials {
             material.base.depth_bias = layer_depth_bias(layer);
             let index = self.handles.len();
             self.handles.push(materials.add(material));
+            index
+        })
+    }
+}
+
+#[derive(Default)]
+struct ReliefMaterials {
+    handles: Vec<Handle<GroundReliefMaterial>>,
+    slots: std::collections::BTreeMap<(usize, i32), usize>,
+}
+impl ReliefMaterials {
+    fn slot(
+        &mut self,
+        material: usize,
+        height: i32,
+        surfaces: &TrackMaterials,
+        assets: &mut StageMaterialAssets,
+    ) -> usize {
+        *self.slots.entry((material, height)).or_insert_with(|| {
+            let mut base = assets
+                .surfaces
+                .get(&surfaces.handles[material])
+                .expect("stage material exists")
+                .base
+                .clone();
+            base.opaque_render_method = bevy::material::OpaqueRendererMethod::Forward;
+            let index = self.handles.len();
+            self.handles.push(assets.relief.add(GroundReliefMaterial {
+                base,
+                extension: GroundRelief {
+                    plane: Vec4::new(0.0, 1.0, 0.0, -world_position([0, height, 0]).y),
+                },
+            }));
             index
         })
     }
@@ -157,10 +192,10 @@ fn add_to_batch(
     }
 }
 
-fn spawn_batches(
+fn spawn_batches<M: bevy::pbr::Material>(
     commands: &mut ChildSpawnerCommands,
     meshes: &mut Assets<Mesh>,
-    materials: &[Handle<StageMaterial>],
+    materials: &[Handle<M>],
     batches: std::collections::BTreeMap<BatchKey, Mesh>,
     overview_root: Entity,
 ) {
@@ -172,6 +207,30 @@ fn spawn_batches(
         ));
         if key.overview_scenery {
             entity.insert(ChildOf(overview_root));
+        }
+    }
+}
+
+fn spawn_checkpoint_art(
+    commands: &mut ChildSpawnerCommands,
+    mesh: Handle<Mesh>,
+    material: Handle<StandardMaterial>,
+    transform: Transform,
+    overview: Option<Entity>,
+    finish: Option<usize>,
+) {
+    for rotation in [Quat::IDENTITY, Quat::from_rotation_y(std::f32::consts::PI)] {
+        let mut entity = commands.spawn((
+            Mesh3d(mesh.clone()),
+            MeshMaterial3d(material.clone()),
+            transform.mul_transform(Transform::from_rotation(rotation)),
+            bevy::light::NotShadowCaster,
+        ));
+        if let Some(checkpoint) = finish {
+            entity.insert((FinishOverlay { checkpoint }, Visibility::Hidden));
+        }
+        if let Some(parent) = overview {
+            entity.insert(ChildOf(parent));
         }
     }
 }
@@ -209,6 +268,7 @@ impl TrackGeometry {
         for (object_index, object) in track.objects.iter().enumerate() {
             // Pointer identity is only a disposable render-cache key, never a simulation input.
             let checkpoint_index = placed_checkpoint_index(track, object);
+            let relief_plane = ground_relief::support_plane(&object.model);
             let key = std::sync::Arc::as_ptr(&object.model) as usize;
             let surface_meshes = cache
                 .entry(key)
@@ -220,7 +280,8 @@ impl TrackGeometry {
                         &local_layers,
                         ground_shadow_color,
                         |polygon| {
-                            polygon.material != nfm_sim::model::PolygonMaterial::Glass
+                            relief_plane.is_none()
+                                && polygon.material != nfm_sim::model::PolygonMaterial::Glass
                                 && !is_stage_ground_polygon(polygon)
                                 && !is_checkpoint_art(polygon)
                                 && !is_finish_overlay(polygon)
@@ -249,7 +310,7 @@ impl TrackGeometry {
                 object.model.polygons(),
                 &ground_layers[object_index],
                 ground_shadow_color,
-                is_stage_ground_polygon,
+                |polygon| relief_plane.is_some() || is_stage_ground_polygon(polygon),
                 &mut add,
             );
             let checkpoint_art_mesh = checkpoint_index
@@ -269,6 +330,7 @@ impl TrackGeometry {
                     ))
                 });
             objects.push(ObjectGeometry {
+                relief_plane,
                 surfaces: surface_meshes,
                 ground: ground_mesh,
                 checkpoint_art: checkpoint_art_mesh,
@@ -290,7 +352,7 @@ impl TrackGeometry {
         commands: &mut ChildSpawnerCommands,
         meshes: &mut Assets<Mesh>,
         materials: &mut Assets<StandardMaterial>,
-        stage_materials: &mut Assets<StageMaterial>,
+        stage_materials: &mut StageMaterialAssets,
         track: &Track,
     ) {
         let TrackGeometry {
@@ -299,7 +361,7 @@ impl TrackGeometry {
             ground,
         } = self;
         let mut surface_materials =
-            TrackMaterials::new(stage_materials, track.atmosphere.lights_on);
+            TrackMaterials::new(&mut stage_materials.surfaces, track.atmosphere.lights_on);
         let checkpoint_art_material = materials.add(checkpoint_art_material());
         // One visibility owner keeps the menu's overview transition cheap and
         // makes every decorative chunk inherit the same state.
@@ -307,6 +369,8 @@ impl TrackGeometry {
             .spawn((OverviewScenery, Transform::default(), Visibility::default()))
             .id();
         let mut batches = std::collections::BTreeMap::new();
+        let mut relief_batches = std::collections::BTreeMap::new();
+        let mut relief_materials = ReliefMaterials::default();
         let mut loose_handles = std::collections::HashMap::new();
         for (object, geometry) in track.objects.iter().zip(objects) {
             let position = world_position(object.position);
@@ -333,53 +397,48 @@ impl TrackGeometry {
                     let material = surface_materials.layer_slot(
                         surface.surface,
                         surface.layer,
-                        stage_materials,
+                        &mut stage_materials.surfaces,
                     );
+                    let (batches, material) = if let Some(plane) = geometry.relief_plane {
+                        // Yaw leaves a horizontal plane unchanged. Use the world
+                        // plane so identical material batches can span objects.
+                        let height = object.position[1] + plane;
+                        let slot = relief_materials.slot(
+                            material,
+                            height,
+                            &surface_materials,
+                            stage_materials,
+                        );
+                        (&mut relief_batches, slot)
+                    } else {
+                        (&mut batches, material)
+                    };
                     add_to_batch(
-                        &mut batches,
+                        batches,
                         BatchKey::new(position, material, overview_scenery),
                         &prepared_meshes[surface.mesh],
                         transform,
                     );
                 }
             }
-            if let Some(mesh) = geometry.checkpoint_art {
+            for (mesh, finish) in [(geometry.checkpoint_art, false), (geometry.finish, true)] {
+                let Some(mesh) = mesh else {
+                    continue;
+                };
                 let handle = loose_handles
                     .entry(mesh)
                     .or_insert_with(|| meshes.add(prepared_meshes[mesh].clone()))
                     .clone();
-                for rotation in [Quat::IDENTITY, Quat::from_rotation_y(std::f32::consts::PI)] {
-                    let mut entity = commands.spawn((
-                        Mesh3d(handle.clone()),
-                        MeshMaterial3d(checkpoint_art_material.clone()),
-                        transform.mul_transform(Transform::from_rotation(rotation)),
-                        bevy::light::NotShadowCaster,
-                    ));
-                    if overview_scenery {
-                        entity.insert(ChildOf(overview_root));
-                    }
-                }
-            }
-            if let Some(mesh) = geometry.finish {
-                let handle = loose_handles
-                    .entry(mesh)
-                    .or_insert_with(|| meshes.add(prepared_meshes[mesh].clone()))
-                    .clone();
-                for rotation in [Quat::IDENTITY, Quat::from_rotation_y(std::f32::consts::PI)] {
-                    let mut entity = commands.spawn((
-                        FinishOverlay {
-                            checkpoint: geometry.checkpoint_index.expect("checkpoint finish mesh"),
-                        },
-                        Mesh3d(handle.clone()),
-                        MeshMaterial3d(checkpoint_art_material.clone()),
-                        transform.mul_transform(Transform::from_rotation(rotation)),
-                        bevy::light::NotShadowCaster,
-                        Visibility::Hidden,
-                    ));
-                    if overview_scenery {
-                        entity.insert(ChildOf(overview_root));
-                    }
-                }
+                let finish =
+                    finish.then(|| geometry.checkpoint_index.expect("checkpoint finish mesh"));
+                spawn_checkpoint_art(
+                    commands,
+                    handle,
+                    checkpoint_art_material.clone(),
+                    transform,
+                    overview_scenery.then_some(overview_root),
+                    finish,
+                );
             }
         }
         spawn_batches(
@@ -389,7 +448,14 @@ impl TrackGeometry {
             batches,
             overview_root,
         );
-        spawn_ground(commands, meshes, stage_materials, ground);
+        spawn_batches(
+            commands,
+            meshes,
+            &relief_materials.handles,
+            relief_batches,
+            overview_root,
+        );
+        spawn_ground(commands, meshes, &mut stage_materials.surfaces, ground);
     }
 }
 
@@ -397,6 +463,127 @@ impl TrackGeometry {
 mod tests {
     use super::*;
     use bevy::{color::ColorToComponents, mesh::VertexAttributeValues};
+
+    #[test]
+    fn raised_ground_keeps_authored_meshes_and_uses_the_placed_support_plane() {
+        use bevy::ecs::system::RunSystemOnce;
+        let model = std::sync::Arc::new(
+            nfm_sim::model::Model::parse_object(include_str!(
+                "../../../../assets/models/bumproad.rad"
+            ))
+            .unwrap(),
+        );
+        let expected = model
+            .polygons()
+            .iter()
+            .flat_map(|p| &p.vertices)
+            .map(|v| super::super::model_position(*v))
+            .collect::<Vec<_>>();
+        let track = Track {
+            objects: vec![nfm_sim::stage::PlacedObject {
+                model,
+                position: [1000, 950, 3000],
+                yaw: 90,
+                boundary: false,
+            }],
+            ..Default::default()
+        };
+        let geometry = TrackGeometry::prepare(&track);
+        assert_eq!(geometry.objects[0].relief_plane, Some(0));
+        let mut raised = false;
+        for surface in geometry.objects[0]
+            .surfaces
+            .iter()
+            .chain(&geometry.objects[0].ground)
+        {
+            let mesh = &geometry.meshes[surface.mesh];
+            let Some(VertexAttributeValues::Float32x3(positions)) =
+                mesh.attribute(Mesh::ATTRIBUTE_POSITION)
+            else {
+                panic!("artwork requires positions");
+            };
+            assert!(
+                positions
+                    .iter()
+                    .all(|p| expected.contains(&Vec3::from_array(*p)))
+            );
+            raised |= positions.iter().any(|p| p[1] > 0.0);
+            assert!(mesh.attribute(Mesh::ATTRIBUTE_NORMAL).is_some());
+        }
+        assert!(
+            raised,
+            "keep raised geometry rather than flattening the artwork"
+        );
+        let mut world = World::new();
+        world.init_resource::<Assets<Mesh>>();
+        world.init_resource::<Assets<StandardMaterial>>();
+        world.init_resource::<Assets<StageMaterial>>();
+        world.init_resource::<Assets<GroundReliefMaterial>>();
+        let mut geometry = Some(geometry);
+        world
+            .run_system_once(
+                move |mut commands: Commands,
+                      mut meshes: ResMut<Assets<Mesh>>,
+                      mut materials: ResMut<Assets<StandardMaterial>>,
+                      mut stage: StageMaterialAssets| {
+                    commands.spawn_empty().with_children(|parent| {
+                        geometry.take().unwrap().spawn(
+                            parent,
+                            &mut meshes,
+                            &mut materials,
+                            &mut stage,
+                            &track,
+                        );
+                    });
+                },
+            )
+            .unwrap();
+        let handles = world
+            .query::<&MeshMaterial3d<GroundReliefMaterial>>()
+            .iter(&world)
+            .map(|h| h.0.clone())
+            .collect::<Vec<_>>();
+        assert_ne!(handles.len(), 0);
+        let materials = world.resource::<Assets<GroundReliefMaterial>>();
+        for handle in handles {
+            // World zero is Java Y=250: the placed Y=950 plane is at -7 m.
+            assert_eq!(
+                materials.get(&handle).unwrap().extension.plane,
+                Vec4::new(0.0, 1.0, 0.0, 7.0)
+            );
+        }
+    }
+
+    #[test]
+    fn flat_overlays_cover_relief_at_its_support_plane() {
+        let relief = nfm_sim::model::Model::parse_object(
+            "road()\ntracks(1)\n<track>\nradx(100)\nradz(100)\n</track>\n<p>\np(0,-10,0)\np(100,-20,0)\np(0,-10,100)\n</p>",
+        ).unwrap();
+        let flat =
+            nfm_sim::model::Model::parse_object("<p>\np(0,0,0)\np(100,0,0)\np(0,0,100)\n</p>")
+                .unwrap();
+        let track = Track {
+            objects: [relief, flat]
+                .into_iter()
+                .map(|model| nfm_sim::stage::PlacedObject {
+                    model: std::sync::Arc::new(model),
+                    position: [0, 250, 0],
+                    yaw: 0,
+                    boundary: false,
+                })
+                .collect(),
+            ..Default::default()
+        };
+        let layers = super::super::stage_ground_layers(&track);
+        assert!(
+            layers[1][0] > layers[0][0],
+            "flat artwork must cover relief on the same depth plane"
+        );
+        let geometry = TrackGeometry::prepare(&track);
+        assert!(geometry.objects[0].surfaces.is_empty());
+        assert_eq!(geometry.objects[0].ground[0].layer, layers[0][0]);
+        assert_eq!(geometry.objects[1].ground[0].layer, layers[1][0]);
+    }
 
     #[test]
     fn road_reflectors_keep_their_color_and_light_material_in_the_ground_layers() {
@@ -590,12 +777,13 @@ mod tests {
         world.init_resource::<Assets<Mesh>>();
         world.init_resource::<Assets<StandardMaterial>>();
         world.init_resource::<Assets<StageMaterial>>();
+        world.init_resource::<Assets<GroundReliefMaterial>>();
         world
             .run_system_once(
                 move |mut commands: Commands,
                       mut meshes: ResMut<Assets<Mesh>>,
                       mut materials: ResMut<Assets<StandardMaterial>>,
-                      mut stage_materials: ResMut<Assets<StageMaterial>>| {
+                      mut stage_materials: StageMaterialAssets| {
                     commands.spawn_empty().with_children(|parent| {
                         geometry.take().unwrap().spawn(
                             parent,

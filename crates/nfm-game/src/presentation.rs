@@ -9,6 +9,7 @@ pub(crate) use car_outline::CarMaterial;
 mod backdrop;
 pub(crate) use backdrop::BackdropMaterial;
 mod ground;
+mod ground_relief;
 mod lights;
 pub(super) use car_assets::CarRenderAssets;
 use ground::scenery_ground_mesh;
@@ -20,7 +21,7 @@ mod mesh_audit;
 mod render_test_support;
 mod road_material;
 mod track_geometry;
-pub(super) use road_material::StageMaterial;
+pub(super) use road_material::{StageMaterial, StageMaterialAssets};
 mod triangulation;
 pub(super) use track_geometry::TrackGeometry;
 use triangulation::{polygon_normal, triangulate_polygon};
@@ -112,6 +113,7 @@ impl Plugin for PresentationPlugin {
         app.init_resource::<CarRenderAssets>();
         car_outline::install(app);
         backdrop::install(app);
+        ground_relief::install(app);
         app.init_resource::<Assets<StageMaterial>>();
         app.init_resource::<camera::LookInput>();
         app.init_resource::<effects::EffectObserver>();
@@ -255,7 +257,7 @@ pub(super) fn setup(
     mut meshes: ResMut<Assets<Mesh>>,
     mut materials: ResMut<Assets<StandardMaterial>>,
     track: Res<Track>,
-    mut stage_materials: ResMut<Assets<StageMaterial>>,
+    mut stage_materials: StageMaterialAssets,
     mut backdrop_materials: ResMut<Assets<BackdropMaterial>>,
     race: Res<Race>,
     camera: Single<Entity, With<RaceCamera>>,
@@ -318,7 +320,7 @@ pub(super) fn spawn_world(
     commands: &mut Commands,
     meshes: &mut Assets<Mesh>,
     materials: &mut Assets<StandardMaterial>,
-    stage_materials: &mut Assets<StageMaterial>,
+    stage_materials: &mut StageMaterialAssets,
     backdrop_materials: &mut Assets<BackdropMaterial>,
     track: &Track,
 ) -> Entity {
@@ -337,7 +339,7 @@ pub(super) fn spawn_world_with_geometry(
     commands: &mut Commands,
     meshes: &mut Assets<Mesh>,
     materials: &mut Assets<StandardMaterial>,
-    stage_materials: &mut Assets<StageMaterial>,
+    stage_materials: &mut StageMaterialAssets,
     backdrop_materials: &mut Assets<BackdropMaterial>,
     track: &Track,
     geometry: Option<TrackGeometry>,
@@ -472,7 +474,7 @@ fn spawn_track(
     commands: &mut ChildSpawnerCommands,
     meshes: &mut Assets<Mesh>,
     materials: &mut Assets<StandardMaterial>,
-    stage_materials: &mut Assets<StageMaterial>,
+    stage_materials: &mut StageMaterialAssets,
     track: &Track,
     geometry: Option<TrackGeometry>,
 ) {
@@ -1287,22 +1289,25 @@ fn stage_ground_layers(track: &Track) -> Vec<Vec<u16>> {
     let mut ordered = Vec::new();
     for (object_index, object) in track.objects.iter().enumerate() {
         let polygons = object.model.polygons();
+        let relief_plane = ground_relief::support_plane(&object.model);
         let local_layers = &layers[object_index];
         let position = world_position(object.position);
         let rotation = Quat::from_rotation_y((object.yaw as f32).to_radians());
         let checkpoint = placed_checkpoint_index(track, object).is_some();
         for (polygon_index, polygon) in polygons.iter().enumerate() {
-            if !is_stage_ground_polygon(polygon) {
+            if relief_plane.is_none() && !is_stage_ground_polygon(polygon) {
                 continue;
             }
             let overlay =
                 checkpoint || polygon.material == nfm_sim::model::PolygonMaterial::GroundShadow;
-            ordered.push((
-                overlay,
-                object_index,
-                polygon_index,
-                stage_polygon_footprint(polygon, position, rotation, local_layers[polygon_index]),
-            ));
+            let mut footprint =
+                stage_polygon_footprint(polygon, position, rotation, local_layers[polygon_index]);
+            if let Some(plane) = relief_plane {
+                // Relief silhouettes remain raised, but their depth layering
+                // belongs to the same support plane as overlapping flat paint.
+                footprint.elevation = world_position([0, object.position[1] + plane, 0]).y;
+            }
+            ordered.push((overlay, object_index, polygon_index, footprint));
         }
     }
     // A checkpoint can straddle several separately authored road objects, some
