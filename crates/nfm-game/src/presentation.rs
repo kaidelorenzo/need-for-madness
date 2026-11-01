@@ -368,7 +368,7 @@ pub(super) fn spawn_world_with_geometry(
             repair::spawn(children, meshes, materials, track);
             children.spawn((
                 DirectionalLight {
-                    illuminance: 12000.0,
+                    illuminance: 10000.0,
                     shadow_maps_enabled: true,
                     ..default()
                 },
@@ -392,22 +392,25 @@ fn initialize_camera(mut commands: Commands, rendering: Res<RenderingSettings>) 
     spawn_camera(&mut commands, &Track::default(), rendering.hdr);
 }
 pub(super) fn configure_camera(commands: &mut Commands, camera: Entity, track: &Track) {
-    let sky = nfm_sim::scenery::snapped_color(track.sky, track.scenery.color_snap);
     commands.entity(camera).insert((
         stage_fog(track),
-        AmbientLight {
-            color: Color::srgb_u8(sky[0], sky[1], sky[2]),
-            brightness: 3000.0,
-            ..default()
-        },
+        stage_ambient_light(track),
         Projection::Perspective(PerspectiveProjection {
             far: SCENERY_FAR_PLANE,
             ..default()
         }),
     ));
 }
-fn spawn_camera(commands: &mut Commands, track: &Track, hdr: bool) -> Entity {
+fn stage_ambient_light(track: &Track) -> AmbientLight {
     let sky = nfm_sim::scenery::snapped_color(track.sky, track.scenery.color_snap);
+    AmbientLight {
+        color: Color::srgb_u8(sky[0], sky[1], sky[2]),
+        // Balance sky fill against the reduced sun to soften face contrast.
+        brightness: 5000.0,
+        ..default()
+    }
+}
+fn spawn_camera(commands: &mut Commands, track: &Track, hdr: bool) -> Entity {
     let mut camera = commands.spawn((
         Camera3d::default(),
         IsDefaultUiCamera,
@@ -421,11 +424,7 @@ fn spawn_camera(commands: &mut Commands, track: &Track, hdr: bool) -> Entity {
         Tonemapping::TonyMcMapface,
         DebandDither::Enabled,
         // Sky-tinted fill keeps shadow detail visible at the outdoor exposure.
-        AmbientLight {
-            color: Color::srgb_u8(sky[0], sky[1], sky[2]),
-            brightness: 3000.0,
-            ..default()
-        },
+        stage_ambient_light(track),
         stage_fog(track),
         RaceCamera::default(),
         bevy::audio::SpatialListener::new(0.4),
