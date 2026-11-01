@@ -139,3 +139,6 @@ mod ground_snap_tests;
 
 #[cfg(test)]
 mod candidate_repair_tests;
+
+#[cfg(test)]
+mod contact_skin_tests;

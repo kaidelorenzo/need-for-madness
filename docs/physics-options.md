@@ -52,6 +52,10 @@ records both positive and negative findings. A rate-dependent symptom is not
 sufficient evidence of a Java bug. No new substitute rule or compensating
 coefficient is introduced by these removals.
 
+The [contact-skin clock investigation](contact-skin-clock.md) isolates a concrete
+subdivision failure in the retained geometric projection. Its tests do not
+enable a replacement policy or change the classification above.
+
 ## Verification
 
 The Java oracle runs pinned original code and retains the previous fixtures.

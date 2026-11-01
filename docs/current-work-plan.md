@@ -139,7 +139,7 @@ reported frame drop.
 
 - Java oracle: all pinned fixture families verified unchanged.
 - Simulation: all active tests, including source fixtures and rollback, pass
-  after deliberate timing-state checksum updates. 347 unit checks pass;
+  after deliberate timing-state checksum updates. 350 unit checks pass;
   79 optional reports/goals remain ignored.
 - Game: 270 tests passed, 5 optional hardware/rendering checks ignored.
 - Content: library, loading (20 checks), landing matrix/sweep, manifest and
@@ -157,3 +157,23 @@ reported frame drop.
   available. Road-paint appearance, sparks, controller feel and laptop stutter
   remain hardware playtesting items.
 
+
+## Follow-up: isolated contact-skin investigation
+
+The [contact-skin clock study](contact-skin-clock.md) adds 90 independently
+executed Java cases and three focused Rust checks. Equal elapsed-time
+subdivision after an actual impact isolates lost upward motion at the original
+projection, with the same outgoing velocity, gravity and zero rotation.
+A six-part update cancels all 16.5 cm of upward travel that a one-part update
+retains. Ordinary and raised ground agree. This establishes a concrete
+short-step mechanism without claiming every bounce discrepancy has one cause.
+
+Runtime physics is unchanged. Scaling the skin and excluding departing probes
+both help the isolated case but have different semantics. The study documents
+their native behavior differences and recommends testing separating-contact
+handling as an explicit contact-policy experiment, rather than misclassifying it
+as an established Java defect or an obvious time conversion.
+
+Validation: all active simulation checks pass (350 unit checks plus integration
+and replay suites); the Java oracle verifies the new 90-case family and all
+previous fixtures unchanged. Focused strict Clippy and formatting also pass.
