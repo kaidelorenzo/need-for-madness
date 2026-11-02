@@ -31,6 +31,7 @@ pub(super) fn plan(
     goal: Option<DriveGoal>,
     corridor: Option<u16>,
     memory: &StuntMemory,
+    checkpoint: Option<&crate::race::Checkpoint>,
 ) -> Option<FlightPlan> {
     let initial = ctx.forecast()?;
     let duration = ticks(PREPARE_MS, ctx.hz);
@@ -76,6 +77,7 @@ pub(super) fn plan(
                 preparation,
                 duration,
                 horizon,
+                checkpoint,
             ) && (candidate.power > ctx.me.power
                 || candidate.reserve > ctx.me.power_reserve_seconds
                 || navigation == Some(maneuver))
@@ -115,8 +117,11 @@ fn rollout(
     preparation: Option<Input>,
     duration: u32,
     horizon: u32,
+    checkpoint: Option<&crate::race::Checkpoint>,
 ) -> Option<Outcome> {
     let mut controller = memory.clone();
+    let mut gate = checkpoint
+        .map(|gate| super::super::checkpoint::Passage::on_track(ctx, gate, forecast.body()));
     let mut started = false;
     for tick in 0..horizon {
         let mut observation = ctx.me.with_motion(&forecast);
@@ -148,6 +153,12 @@ fn rollout(
                 .unwrap_or(Input::NEUTRAL)
         };
         forecast.step(control);
+        if gate
+            .as_mut()
+            .is_some_and(|gate| gate.misses(ctx, &forecast))
+        {
+            return None;
+        }
         if forecast.wall_contact()
             || (i64::from(forecast.dynamics().hitmag) - i64::from(ctx.prediction?.dynamics.hitmag))
                 * 100

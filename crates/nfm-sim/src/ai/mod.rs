@@ -13,6 +13,7 @@
 )]
 mod ambush;
 mod approach;
+mod checkpoint;
 mod combat;
 pub mod config;
 mod driving;

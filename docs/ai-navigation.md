@@ -114,7 +114,23 @@ particular, a geometric route edge does not by itself verify continuous support
 under the car. Extending those queries should reuse this map and motion
 admission rather than add a second per-behavior terrain classifier.
 
-AI agreement is v26. Content agreement adds a physical-navigation-surfaces v1
+AI agreement is v27. Content agreement adds a physical-navigation-surfaces v1
 tag for the removed derived triangle payload; wire schema remains 135 and the
 movement-model tag remains v86. No physics behavior changed.
 See [AI testing](ai-testing.md) for current qualification and limitations.
+
+
+## Required checkpoint constraints
+
+Forecasts share actual collection rules and an incoming-route passage plane.
+`TrackView::checkpoint_approach` supplies the incoming authored direction; it
+returns unknown for checkpoint-only fallback guidance. The gate's thin collision
+axis is not always its incoming travel direction. Forecasts also distinguish the
+final straight from an earlier leg which crosses the same infinite plane.
+
+A predicted uncollected bypass is distinct from not yet reaching the gate within
+the search horizon. Ground control may slow down to avoid the former. Power-flight
+admission checks the same obligation, owned by the task objective; repair-owned
+preparation is not silently reclassified as racing. These constraints do not grant
+progress or change the game rules. See [AI testing](ai-testing.md) for the qualified
+first-pass cases and the remaining Formula 7 aerial-control limitation.

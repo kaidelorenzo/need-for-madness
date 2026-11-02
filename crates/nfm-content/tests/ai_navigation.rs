@@ -250,3 +250,65 @@ fn racers_clear_checkpoint_posts_instead_of_driving_into_them_forever() {
         }
     }
 }
+
+#[test]
+fn power_plans_keep_stage_sevens_first_checkpoint_on_the_first_approach() {
+    for hz in [21, 120] {
+        for model in ["2000tornados", "nimi", "leadoxide"] {
+            let base = RaceOptions {
+                stage: "7".into(),
+                tick_hz: hz,
+                bots: 1,
+                cars: vec!["2000tornados".into(), model.into()],
+                ai: vec![Profile::advanced_racer()],
+                ..Default::default()
+            }
+            .load(PlayerCount::new(1).unwrap())
+            .unwrap();
+            let mut track = base.track().clone();
+            track.grid[0].x = 1_000_000;
+            let definition = RaceDefinition::new(track, base.cars().to_vec(), base.seed())
+                .unwrap()
+                .with_bots(1)
+                .unwrap()
+                .with_ai_profiles(&[Profile::advanced_racer()])
+                .unwrap()
+                .with_tick_hz(hz)
+                .unwrap();
+            let mut sim = Simulation::from_definition(&definition);
+            let mut replay = SyncTest::new(Simulation::from_definition(&definition)).unwrap();
+            let gate = &definition.track().checkpoints[0];
+            let mut collected = false;
+            // First-pass reliability is separate from the lap-pace contracts.
+            for tick in 1..=hz * 35 {
+                let before = sim.snapshot();
+                sim.step([Input::NEUTRAL]);
+                replay.step([Input::NEUTRAL]).unwrap();
+                let state = sim.snapshot();
+                assert!(
+                    state == replay.snapshot(),
+                    "{hz} Hz {model}: replay differs"
+                );
+                let car = &state.cars[1];
+                assert!(car.progress.last_collision.is_none());
+                if car.progress.next_checkpoint != 0 {
+                    collected = true;
+                    println!(
+                        "FIRST_PASS,{hz},{model},{:.3}",
+                        f64::from(tick) / f64::from(hz)
+                    );
+                    break;
+                }
+                assert!(
+                    f64::from(before.cars[1].body.z) >= f64::from(gate.z)
+                        || f64::from(car.body.z) < f64::from(gate.z),
+                    "{hz} Hz {model} tick {tick}: missed first gate at x={} y={} z={}",
+                    car.body.x,
+                    car.body.y,
+                    car.body.z
+                );
+            }
+            assert!(collected, "{hz} Hz {model}: never collected the first gate");
+        }
+    }
+}

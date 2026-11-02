@@ -494,3 +494,81 @@ full content loading 21 pass/one ignored. The mixed-pack 4/6 budget now passes a
 simulation/content all-target/all-feature Clippy passes. No budgets were relaxed.
 This supersedes the retained v25 pack failure above. Physics and wire schema
 are unchanged; deterministic AI agreement advances to v26.
+
+## AI v27: checkpoint approach constraints
+
+The optional `report_solo_checkpoint_crossings` runs 32 fresh solo scenarios:
+stages 1/3/7/26, Tornado Shark/Nimi/Formula 7/Lead Oxide, and 21/120 Hz. It records
+pending-gate plane crossings and authoritative checkpoint progress. Its raw
+crossing count is deliberately not a miss count: normal travel elsewhere on the
+circuit can cross a gate's infinite plane. `report_stage_seven_first_gate` adds
+tick-local tasks and controller memory for short approach investigations.
+
+The first isolated defect was Tornado Shark's Stage 7 opening jump at 21 Hz.
+It passed gate 0 around 7.48 seconds at x=-1064, outside the real ±700 cm opening,
+without another car touching it. A power maneuver could be admitted because its
+landing was safe and inside the broad racing corridor, even though its rollout
+passed the required gate uncredited.
+
+A shared forecast passage tracker now uses the production collection predicate
+for the actual opening/height, remembering collection even if it happens before
+the nominal plane. Passage direction comes from the authored incoming route,
+with the gate's thin-axis direction as fallback when that path is unknown. Gates
+can be approached along their thin plane; ordinary travel across that source
+axis must not be mistaken for passing the gate. Tests cover both orientations,
+both travel directions, height misses, early collection, earlier route legs and
+an approach parallel to the gate's thin axis.
+
+Ground prediction ranks an uncollected bypass below an approach which remains
+before the gate, even if the bypass gives a shorter immediate route distance.
+Physical contact/damage safety still takes priority. Braking is considered for
+an imminent missed gate, without allowing a distant guidance point to justify
+parking. Scoring-flight admission rejects a sampled gate bypass on the final
+approach. It does not assume that a car coasting badly after landing could not
+subsequently steer back onto the route.
+
+The gate constraint follows the task's objective, not just its transient movement
+kind. In particular, power preparation owned by a repair task must not silently
+become a different checkpoint-interception task. The existing elevated-repair
+and stunt/landing contracts remain qualification for this distinction.
+
+`power_plans_keep_stage_sevens_first_checkpoint_on_the_first_approach` verifies
+Tornado Shark, Nimi and Lead Oxide at both rates: six actual approaches with no
+car contact, immediate failure for an uncredited pass, and complete GGRS replay
+equality on every tick. The reproduced Tornado Shark miss now collects at
+7.286 seconds. Current first-gate capture times are:
+
+| Car | 21 Hz | 120 Hz |
+| --- | ---: | ---: |
+| Tornado Shark | 7.286 s | 7.700 s |
+| Nimi | 9.190 s | 12.233 s |
+| Lead Oxide | 6.714 s | 6.892 s |
+
+The new first-pass test uses a bounded 35-second observation, separately from
+existing lap-pace contracts. An exploratory 12-second bound classified a Nimi
+turnaround before the gate as a miss; that was not a valid first-pass metric.
+The times above expose that pace loss rather than conceal it. Existing full-race
+acceptance budgets are unchanged.
+
+**Still unresolved:** Formula 7's Stage 7 first approach can drift outside the
+opening at both rates without contact. A prototype using the existing point
+interceptor could correct that crossing but also produced a capsized landing in
+another airborne-control fixture. That extension was not retained. It needs a
+safe aerial correction plan which qualifies both checkpoint capture and landing,
+not a reactive steering patch. The first-pass contract above is intentionally
+scoped to the qualified cars, while the discovery report retains Formula 7.
+Other stages/gates have not been qualified as universally miss-free.
+
+```sh
+cargo test -p nfm-content --test ai_diagnostics report_solo_checkpoint_crossings -- --ignored --nocapture
+cargo test -p nfm-content --test ai_diagnostics report_stage_seven_first_gate -- --ignored --nocapture
+cargo test -p nfm-content --test ai_navigation power_plans_keep_stage_sevens_first_checkpoint
+```
+
+Qualification: 427 simulation tests pass (83 diagnostics ignored), four active
+resource/diagnostic contracts pass (17 optional reports ignored), all four
+navigation/replay contracts pass, and content loading reports 21 pass/one ignored.
+The existing mixed-pack, full-car-pool and Stretch pace budgets pass unchanged.
+Strict simulation/content all-target/all-feature Clippy passes. AI agreement
+advances to v27; physics and wire schema are unchanged. These passing suites do
+not supersede the explicitly unresolved Formula 7 first-pass case above.

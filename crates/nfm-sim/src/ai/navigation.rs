@@ -2,6 +2,7 @@
 //! Only the next race checkpoint constrains progress; intermediate markers are not tasks.
 mod pursuit;
 use super::{Context, DriveGoal, GoalKind};
+pub(super) use pursuit::segment_end;
 
 #[derive(Clone, Copy)]
 pub(super) struct RoutePlan {

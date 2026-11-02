@@ -239,7 +239,7 @@ impl AiState {
                         state.control(
                             ctx,
                             task_config.as_ref().unwrap_or(config),
-                            goal,
+                            plan,
                             profile.goals.iter().find_map(|g| match g {
                                 Goal::Race(racing) => Some(racing.corridor_width),
                                 _ => None,

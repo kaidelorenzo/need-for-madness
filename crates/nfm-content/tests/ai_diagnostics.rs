@@ -655,3 +655,6 @@ fn report_navigation_map_construction() {
 
 #[path = "ai_diagnostics/traffic.rs"]
 mod traffic;
+
+#[path = "ai_diagnostics/checkpoints.rs"]
+mod checkpoints;

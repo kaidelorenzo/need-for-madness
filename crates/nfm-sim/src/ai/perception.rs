@@ -198,6 +198,12 @@ pub struct TrackView<'a> {
     pub(crate) index: &'a TrackIndex,
 }
 impl<'a> TrackView<'a> {
+    /// Incoming horizontal direction at the required gate from the authored
+    /// route; unknown for checkpoint-only fallback guidance.
+    #[must_use]
+    pub fn checkpoint_approach(self, progress: &Progress) -> Option<[f32; 3]> {
+        self.index.route.checkpoint_approach(progress)
+    }
     #[must_use]
     pub fn navigation(self) -> &'a NavigationMap {
         &self.index.terrain.navigation

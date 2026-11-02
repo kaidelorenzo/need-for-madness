@@ -65,9 +65,18 @@ impl StuntMemory {
         &mut self,
         ctx: &Context<'_>,
         config: &Stunts,
-        goal: Option<DriveGoal>,
+        task: Option<super::TaskPlan>,
         corridor: Option<u16>,
     ) -> Option<Input> {
+        let goal = task.map(|task| task.movement);
+        let checkpoint = task
+            .filter(|task| {
+                matches!(
+                    task.objective,
+                    super::GoalKind::Race | super::GoalKind::Power(_)
+                )
+            })
+            .and_then(|_| ctx.track.next_checkpoint(ctx.progress));
         if let Some(source) = ctx.prediction {
             let expected = match self.flight {
                 FlightState::Committed { damage } | FlightState::Preparing { damage, .. } => {
@@ -118,7 +127,7 @@ impl StuntMemory {
             self.flight = FlightState::Searching {
                 remaining: ticks(config.landing_margin_ms, ctx.hz),
             };
-            if let Some(plan) = lift::plan(ctx, config, goal, corridor, self) {
+            if let Some(plan) = lift::plan(ctx, config, goal, corridor, self, checkpoint) {
                 if let Some(control) = plan.preparation {
                     self.flight = FlightState::Preparing {
                         remaining: ticks(lift::PREPARE_MS, ctx.hz),

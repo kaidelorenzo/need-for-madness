@@ -55,6 +55,7 @@ impl ControlPlan {
 struct Score {
     unsafe_contact: bool,
     damage: i32,
+    bypassed_gate: bool,
     missed_gate: bool,
     distance: f64,
 }
@@ -65,6 +66,7 @@ impl Score {
     fn better(self, other: Self) -> bool {
         self.safety()
             .cmp(&other.safety())
+            .then_with(|| self.bypassed_gate.cmp(&other.bypassed_gate))
             .then_with(|| self.missed_gate.cmp(&other.missed_gate))
             .then_with(|| self.distance.total_cmp(&other.distance))
             .is_lt()
@@ -101,7 +103,8 @@ pub(super) fn control(
     let checkpoint = ctx
         .track
         .next_checkpoint(ctx.progress)
-        .filter(|_| kind == GoalKind::Race);
+        .filter(|_| kind == GoalKind::Race)
+        .map(|gate| (gate, ctx));
     let mut best: Option<(ControlPlan, Score)> = None;
     for candidate in candidates(baseline, first, horizon, kind) {
         let bound = best.as_ref().map(|(_, score)| score.safety());
@@ -115,12 +118,12 @@ pub(super) fn control(
         }
     }
     let (moving, score) = best?;
-    if score.safety() == (false, 0) {
-        return Some(moving); // No stop can improve an already minimal safety cost.
+    if score.safety() == (false, 0) && !score.bypassed_gate {
+        return Some(moving);
     }
-    // A safety stop may avoid an imminent collision or damage, but is not a
-    // racing-line alternative. A short horizon otherwise parks facing away
-    // from a waypoint: every necessary turnaround initially increases distance.
+    // Braking can avoid a physical hazard or an imminent missed checkpoint.
+    // Do not stop merely to improve distance to a guidance point: necessary
+    // turnarounds can initially move farther away from it.
     let brake = input(Input::DOWN | (baseline.bits() & (Input::LEFT | Input::RIGHT)));
     let mut braking = ControlPlan::new(brake, brake, horizon);
     braking.brake_first = true;
@@ -135,7 +138,7 @@ pub(super) fn control(
     ) else {
         return Some(moving);
     };
-    if stopped.safety() < score.safety() {
+    if stopped.better(score) {
         Some(braking)
     } else {
         Some(moving)
@@ -192,12 +195,15 @@ fn evaluate(
     horizon: u32,
     path: Corridor,
     speed_limit: f32,
-    checkpoint: Option<&crate::race::Checkpoint>,
+    checkpoint: Option<(&crate::race::Checkpoint, &Context<'_>)>,
     bound: Option<(bool, i32)>,
 ) -> Option<Score> {
     let mut forecast = initial.clone();
     let mut blocked = false;
     let mut reached_gate = checkpoint.is_none();
+    let mut passage = checkpoint
+        .map(|(gate, ctx)| super::checkpoint::Passage::on_track(ctx, gate, initial.body()));
+    let mut bypassed_gate = false;
     // Only a gate at this corner forbids advancing to the outgoing leg.
     // Other corners are disposable guidance, but collecting the real gate is
     // still valuable even when an obstacle planner supplied this path.
@@ -206,7 +212,7 @@ fn evaluate(
         reason = "Both gate coordinates and corridor corners originate from integer authored positions"
     )]
     let gate_at_corner =
-        checkpoint.is_some_and(|gate| path.corner == [gate.x as f32, -gate.z as f32]);
+        checkpoint.is_some_and(|(gate, _)| path.corner == [gate.x as f32, -gate.z as f32]);
     let mut deviation = 0.0_f64;
     let rolling_slowdown = plan.brake_first && plan.switch_after < horizon;
     for tick in 0..horizon {
@@ -226,7 +232,10 @@ fn evaluate(
         if bound.is_some_and(|limit| (blocked, damage) > limit) {
             return None;
         }
-        reached_gate |= checkpoint.is_some_and(|gate| {
+        if let (Some(passage), Some((_, ctx))) = (&mut passage, checkpoint) {
+            bypassed_gate |= passage.misses(ctx, &forecast);
+        }
+        reached_gate |= checkpoint.is_some_and(|(gate, _)| {
             crate::rules::crossed_checkpoint(forecast.body(), forecast.dynamics(), gate)
         });
         deviation = deviation.max(
@@ -236,6 +245,7 @@ fn evaluate(
     }
     let (remaining, lateral) = path.distance(forecast.position(), !gate_at_corner || reached_gate);
     Some(Score {
+        bypassed_gate,
         missed_gate: !reached_gate,
         unsafe_contact: blocked || forecast.dynamics().capsized,
         damage: forecast
@@ -304,6 +314,36 @@ mod tests {
         forecast::MotionSource,
         race::{Simulation, Track},
     };
+
+    #[test]
+    fn avoiding_a_gate_bypass_precedes_short_term_route_distance() {
+        let approach = Score {
+            unsafe_contact: false,
+            damage: 0,
+            bypassed_gate: false,
+            missed_gate: true,
+            distance: 1000.0,
+        };
+        let bypass = Score {
+            bypassed_gate: true,
+            distance: 1.0,
+            ..approach
+        };
+        let collected = Score {
+            missed_gate: false,
+            distance: 2000.0,
+            ..approach
+        };
+        assert!(approach.better(bypass));
+        assert!(collected.better(approach));
+        assert!(
+            bypass.better(Score {
+                unsafe_contact: true,
+                ..collected
+            }),
+            "checkpoint priority cannot justify a physical hazard"
+        );
+    }
 
     #[test]
     fn an_outgoing_road_is_not_progress_past_an_uncleared_gate() {

@@ -73,7 +73,7 @@ pub(super) fn target(
 }
 /// Collinear hints do not define separate arrival tasks, even without corner
 /// anticipation. Follow the straight segment through them to its bend or gate.
-pub(super) fn segment_end(track: &Track, route: usize) -> usize {
+pub(in crate::ai) fn segment_end(track: &Track, route: usize) -> usize {
     let points = track.racing_route();
     let previous = (1..=points.len())
         .map(|offset| (route + points.len() - offset) % points.len())

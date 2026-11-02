@@ -915,3 +915,44 @@ and full-car-pool pace contracts pass. Strict simulation/content all-target,
 all-feature Clippy passes. AI agreement advances to v26; physics and wire schema
 remain unchanged. Returning through oncoming traffic remains a useful next
 scenario to improve; these results do not establish that every contact is avoidable.
+
+## Checkpoint approach foundation (AI v27)
+
+Added a 32-scenario solo discovery report and a short Stage 7 approach trace.
+Separated raw infinite-plane crossings from actual missed gates. Reproduced
+Tornado Shark missing Stage 7 gate 0 without car contact: a source-awarded power
+plan could be safe at landing while bypassing the required checkpoint.
+
+Implemented a shared forecast passage tracker using the unchanged game collection
+predicate and the authored incoming route direction. Earlier circuit legs and
+travel along a gate's thin plane are not bypasses. Exposed the incoming gate
+direction as a derived TrackView query; checkpoint-only guidance reports it
+unknown and passage tracking falls back to the gate axis.
+
+Ground prediction now prioritizes avoiding an uncollected pass over short-term
+route distance and may brake before that loss. Scoring rollouts reject such a
+pass on the final approach. Constraint ownership follows TaskPlan.objective,
+keeping repair preparation distinct from racing. No physics rule, handling,
+AI setting or source compatibility path was added or changed. AI agreement is v27.
+
+Six real first-approach states (Tornado Shark/Nimi/Lead Oxide × 21/120 Hz) now
+capture the opening gate without a missed pass and replay identically through
+GGRS. Four unit contracts cover gate geometry, collection timing and decision
+priority. Nimi's 120 Hz gate time is 12.233 seconds: the first-pass check does
+not establish strong pace. Existing full-race budgets remain separate.
+
+Formula 7 still exposes an independent free-air drift problem at the same gate.
+An extension of the point interceptor was rejected because it introduced a bad
+landing; no such controller changes remain. The next substantive work is a
+bounded aerial correction plan qualified through landing, followed by early
+versus unavoidable late-displacement scenarios. Do not hide the unresolved case
+by changing car stats, adding stage exceptions, or counting eventual recovery
+as a successful first approach.
+
+Qualification: 427 simulation tests pass (83 ignored diagnostics); active AI
+resource/diagnostic contracts are 4 pass/17 optional reports ignored; all four
+real-track navigation/replay contracts pass; full content loading is 21 pass/one
+ignored. Stage-1 mixed-pack and full car-pool pace, all Stretch variants and the
+existing repair/stunt tests pass with their original budgets. Strict simulation/
+content all-target/all-feature Clippy passes. The parallel-gate geometry unit also
+passes separately after its added assertions. No vehicle physics changed.

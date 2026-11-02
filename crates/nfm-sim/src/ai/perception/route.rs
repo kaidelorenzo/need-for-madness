@@ -80,6 +80,19 @@ impl RouteMap {
             length: total,
         }
     }
+    pub fn checkpoint_approach(&self, progress: &Progress) -> Option<[f32; 3]> {
+        let gate = *self.gates.get(progress.next_checkpoint)?;
+        self.points[gate].2?; // A checkpoint-only fallback has no authored incoming path.
+        for offset in 1..self.points.len() {
+            let previous = (gate + self.points.len() - offset) % self.points.len();
+            let delta = difference(self.points[gate].0, self.points[previous].0);
+            let span = length(delta);
+            if span > 0.0 {
+                return Some([delta[0] / span, 0.0, delta[2] / span]);
+            }
+        }
+        None
+    }
     pub fn remaining(&self, progress: &Progress, route: RoutePosition, laps: u8) -> Option<f32> {
         let gate = *self.gates.get(progress.next_checkpoint)?;
         let finish = *self.gates.last()?;
