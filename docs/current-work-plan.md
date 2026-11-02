@@ -640,3 +640,13 @@ pipelines synchronously to avoid capturing a scene before its car shader is read
 runtime compilation is unchanged. Strict game Clippy passes for
 all targets/features. Laptop visual/performance playtesting remains useful.
 Physics, simulation agreement, AI v20 and wire schema 133 are unchanged.
+
+
+## Next AI work: shared capabilities and hierarchical plans
+
+The [AI improvement plan](ai-improvement-plan.md) records the agreed direction
+and proposed implementation sequence: baseline failures, explicit objective/task
+ownership, navigation qualification, proactive power maintenance, power/speed
+prerequisites for repairs, then richer racing and combat. It preserves the existing
+production-physics forecasts and deterministic ECS foundation, and replaces
+selector paths incrementally. This planning update changes no runtime behavior.

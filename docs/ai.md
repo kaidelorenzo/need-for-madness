@@ -1,5 +1,9 @@
 # AI behavior composition
 
+The proposed [AI improvement plan](ai-improvement-plan.md) describes the next
+architecture and capability work. The sections below document current runtime
+behavior; the plan has not changed it yet.
+
 See [motion prediction](ai-prediction.md) for the production-physics rollout and
 its current qualification limits. See [AI testing](ai-testing.md) for repeatable evaluations and the latest movement
 qualification. The [physics and AI review](physics-ai-review.md) records earlier
