@@ -15,6 +15,7 @@ use ground::scenery_ground_mesh;
 mod wheels;
 use wheels::{WheelVisual, wheel_rotation};
 mod ground_art;
+mod ground_rock;
 #[cfg(test)]
 mod mesh_audit;
 #[cfg(test)]
@@ -790,6 +791,7 @@ fn light_material(channel: nfm_sim::model::LightChannel, night: bool) -> Standar
 
 fn position(car: &nfm_sim::race::CarSnapshot) -> Vec3 {
     Vec3::from_array(car.continuous_world_position()) * LEGACY_SCALE
+        + Vec3::Y * ground_rock::offset(car)
 }
 fn interpolated_position(
     previous: &nfm_sim::race::CarSnapshot,
