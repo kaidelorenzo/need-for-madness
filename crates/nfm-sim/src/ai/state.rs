@@ -4,7 +4,6 @@ use super::{
     combat::CombatMemory,
     config::{self, Controller, Goal},
     driving::DrivingMemory,
-    navigation::Navigation,
     power::PowerMemory,
     recovery::RecoveryMemory,
     repair::RepairMemory,
@@ -29,7 +28,6 @@ enum ControlState {
 /// Per-behavior memory, including inactive behaviors. No transient intent or perception is saved.
 #[derive(Component, Clone, Debug, PartialEq, Eq)]
 pub struct AiState {
-    navigation: Navigation,
     power: PowerMemory,
     goals: Vec<GoalState>,
     controllers: Vec<ControlState>,
@@ -40,7 +38,6 @@ pub struct AiState {
 impl AiState {
     pub(crate) fn new(profile: &config::Profile) -> Self {
         Self {
-            navigation: Navigation::default(),
             power: PowerMemory::default(),
             goals: profile
                 .goals
@@ -114,7 +111,7 @@ impl AiState {
             })
             .unwrap_or(&default_racing);
         let route = super::navigation::RoutePlan {
-            goal: self.navigation.goal(ctx, racing),
+            goal: super::navigation::goal(ctx, racing),
             corridor: racing.corridor_width,
         };
         let default_power = config::Power::default();
@@ -294,7 +291,6 @@ impl AiState {
                 })
     }
     pub(crate) fn digest(&self, d: &mut Digest) {
-        self.navigation.digest(d);
         self.power.digest(d);
         d.u64(self.goals.len() as u64);
         for state in &self.goals {

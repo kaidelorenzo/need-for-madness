@@ -104,8 +104,17 @@ impl RouteMap {
             return None;
         }
         let gate = *self.gates.get(progress.next_checkpoint)?;
-        let previous =
-            self.gates[(progress.next_checkpoint + self.gates.len() - 1) % self.gates.len()];
+        let previous = if progress.completed_laps == 0
+            && progress.next_checkpoint == 0
+            && self.points[0].1 <= 0
+        {
+            // The first route point is the departure. The finish-to-start
+            // closure belongs to subsequent laps; on a long point-to-point
+            // stage that artificial segment can run beside the entire track.
+            0
+        } else {
+            self.gates[(progress.next_checkpoint + self.gates.len() - 1) % self.gates.len()]
+        };
         let mut index = previous;
         let mut best: Option<(f32, RoutePosition)> = None;
         for _ in 0..self.points.len() {
@@ -196,6 +205,65 @@ impl RouteMap {
 #[cfg(test)]
 mod tests {
     use super::*;
+
+    #[test]
+    fn the_first_lap_does_not_project_onto_a_finish_to_start_shortcut() {
+        let track = Track {
+            checkpoints: vec![
+                crate::race::Checkpoint {
+                    x: 0,
+                    y: 250,
+                    z: 30000,
+                    axis: crate::race::Axis::Z,
+                },
+                crate::race::Checkpoint {
+                    x: -2800,
+                    y: 250,
+                    z: 400_000,
+                    axis: crate::race::Axis::Z,
+                },
+            ],
+            route: vec![
+                crate::stage::RoutePoint {
+                    position: [0, 250, 0],
+                    kind: 0,
+                },
+                crate::stage::RoutePoint {
+                    position: [0, 250, 10000],
+                    kind: 0,
+                },
+                crate::stage::RoutePoint {
+                    position: [0, 250, 30000],
+                    kind: 1,
+                },
+                crate::stage::RoutePoint {
+                    position: [-2800, 250, 400_000],
+                    kind: 2,
+                },
+            ],
+            ..Track::default()
+        };
+        let map = RouteMap::new(&track);
+        let position = [-1000.0, 0.0, -20000.0];
+        let first = map.project(position, 0.0, &Progress::default()).unwrap();
+        assert_eq!(first.marker, Some(2));
+        assert!((first.distance_to_gate - 10000.0).abs() < 0.1);
+        let later = map
+            .project(
+                position,
+                0.0,
+                &Progress {
+                    completed_laps: 1,
+                    ..Progress::default()
+                },
+            )
+            .unwrap();
+        assert_eq!(
+            later.marker,
+            Some(0),
+            "later laps can use the returning leg"
+        );
+    }
 
     #[test]
     fn remaining_race_distance_includes_pending_gates_and_completed_laps() {

@@ -734,12 +734,21 @@ fn report_stretch_obstacle_navigation() {
     for predictive in [false, true] {
         for hz in [21, 120] {
             let definition = stretch_wall_race(hz, true, predictive);
+            println!(
+                "STRETCH_ROUTE {:?} GATES {:?}",
+                definition.track().racing_route(),
+                definition.track().checkpoints
+            );
             let mut sim = Simulation::from_definition(&definition);
             for tick in 0..hz * 90 {
                 sim.step([nfm_sim::input::Input::NEUTRAL]);
                 if tick % (hz * 5) == 0 || tick == hz * 90 - 1 {
                     let snapshot = sim.snapshot();
                     let car = &snapshot.cars[1];
+                    println!(
+                        "STRETCH_PLAN predictive={predictive} hz={hz} tick={tick} {:?}",
+                        sim.ai_plans()
+                    );
                     println!(
                         "STRETCH predictive={predictive} hz={hz} tick={tick} x={:.1} z={:.1} y={:.1} yaw={:.1} speed={:.1} checkpoint={} wall={} ai={:?}",
                         car.body.x,

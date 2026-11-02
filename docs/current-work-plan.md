@@ -687,3 +687,59 @@ its real UDP retry timer to advance after an initial WouldBlock. Strict Clippy
 passes. AI agreement is v21 and wire schema 134; the physics movement model is
 still v86. See [AI testing](ai-testing.md) for qualification limits and measured
 planning cost; episodic searches are not yet a laptop frame-time guarantee.
+
+## AI v22: checkpoints constrain progress, route hints can evolve
+
+Replaced the monotonic advisory-waypoint cursor with the existing tick-local
+projection onto the route leading to the next required checkpoint. Removed its
+capture-radius setting and outgoing-marker bookkeeping. Shared racing guidance
+now follows collinear hints to a bend/gate, aims ahead on that segment, and
+updates after displacement. All profiles default to the same 450 ms guidance
+horizon. The first lap excludes the artificial finish-to-departure closure;
+later laps can use it. This prevents a long stage's closing segment attracting
+cars travelling along the outbound road.
+
+Ground rollouts root racing corridors at the current car. They evaluate actual
+gate collection even when a local detour replaced the immediate target, and can
+compare three bounded rolling-slowdown sequences followed by acceleration.
+Parking is inadmissible as a progress slowdown; the existing emergency stop
+policy remains intact. Explicit power/repair run-ups retain their launch
+alignment. A blocked intermediate hint no longer becomes the destination of an
+obstacle detour; the current straight segment's bend/gate supplies that bound.
+No physics, human controls or checkpoint capture rules changed.
+
+Validation includes short missed-gate cases for both gate axes, four car models
+and 21/120 Hz, with exact GGRS replay every tick. Additional cases isolate long
+stage departure projection, collinear hints, blocked hint endpoints and a gate
+hidden by a temporary detour. The original stage-1 four-lap and mixed-pack pace
+budgets pass again, as does the real stage-1 repair contract. A focused Stretch
+ramp/wall matrix passes across both physics modes and both direct/predictive
+steering at 21/120 Hz.
+
+Remaining qualification: three unchanged full-Stage Stretch/Nimi 90-second
+checks fail. The focused traversal succeeds, but a longer predictive run can
+park/retry before a ramp whose wall edge appears in the ground forecast. The
+first-stop trace is `report_stretch_ramp_safety_stop`. A weaker wall-contact
+classification also allowed a real barrier collision and was removed; do not
+relax those safety or timing contracts merely to obtain passing counts. This
+requires a separate ground/air handoff and feasible-approach investigation.
+The v21 resource CSV is not a v22 quality claim. See [AI testing](ai-testing.md).
+AI agreement is v22; wire schema 135 removes the unused waypoint-radius field.
+
+
+Checkpoint-pole follow-up: the old v21 code reproduces a collected-gate pole trap
+(Tornado Shark, 21 Hz, immediately against the left support). The v22 pole matrix
+covers 56 opening/support cases across two car footprints, gate axes/sides,
+21/120 Hz, immediate contact and already-collected gates, with exact replay.
+This is part of general static-obstacle feasibility, not special checkpoint AI.
+The driver also no longer bypasses configured motion prediction for point goals
+such as combat interception. An absent incoming segment has stable `None`
+identity, preventing the car's moving implicit origin from forcing searches on
+every tick. The point-goal barrier scenario exercises the real driver/physics
+boundary; tactical scripts use the same capability as racing.
+
+Final qualification: 406 simulation unit tests pass (83 diagnostic tests remain
+ignored), all three new navigation contracts pass, and strict Clippy and
+formatting checks pass. The full content loading suite reports 18 passing,
+three failing Stretch contracts described above, and one ignored diagnostic.
+Game/menu, network/server integration, and evaluation-tool checks also pass.

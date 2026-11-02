@@ -465,6 +465,10 @@ fn report_stage_one_resource_plans() {
     }
     .load(PlayerCount::new(1).unwrap())
     .unwrap();
+    println!("CHECKPOINTS {:?}", definition.track().checkpoints);
+    for (index, point) in definition.track().racing_route().iter().enumerate() {
+        println!("ROUTE {index} {:?} kind={}", point.position, point.kind);
+    }
     let mut sim = Simulation::from_definition(&definition);
     for frame in 0..hz * 125 {
         sim.step([Input::NEUTRAL]);
@@ -472,6 +476,12 @@ fn report_stage_one_resource_plans() {
             let state = sim.snapshot();
             let c = &state.cars[1];
             let ai = c.ai.as_ref().unwrap();
+            println!(
+                "PLAN t={} {:?} velocity={:?}",
+                frame / hz,
+                sim.ai_plans(),
+                c.physics.motion_velocity()
+            );
             println!(
                 "RESOURCE t={} lap={} gate={} x={:.0} z={:.0} speed={:.0} power={:.0} goal={:?} controller={:?}",
                 frame / hz,
@@ -484,6 +494,63 @@ fn report_stage_one_resource_plans() {
                 ai.goal(),
                 ai.controller()
             );
+        }
+    }
+}
+
+#[test]
+#[ignore = "first Stretch ramp slowdown and the ground rollout's predicted contact"]
+fn report_stretch_ramp_safety_stop() {
+    let hz = 120;
+    let definition = RaceOptions {
+        stage: "16".into(),
+        cars: vec!["2000tornados".into(), "nimi".into()],
+        bots: 1,
+        tick_hz: hz,
+        ai: vec![Profile::advanced_racer()],
+        ..Default::default()
+    }
+    .load(PlayerCount::new(1).unwrap())
+    .unwrap();
+    let mut sim = Simulation::from_definition(&definition);
+    for tick in 0..hz * 90 {
+        sim.step([Input::NEUTRAL]);
+        let snapshot = sim.snapshot();
+        let car = &snapshot.cars[1];
+        if (184_000.0..187_000.0).contains(&car.body.z)
+            && car.physics.speed < 100.0
+            && car.physics.wtouch
+        {
+            println!(
+                "RAMP_STOP t={} pos={:?} plan={:?} dynamics={:?}",
+                tick / hz,
+                [car.body.x, car.body.y, car.body.z],
+                sim.ai_plans(),
+                car.physics
+            );
+            for bits in [
+                Input::UP,
+                Input::UP | Input::LEFT,
+                Input::UP | Input::RIGHT,
+                Input::DOWN,
+            ] {
+                let mut forecast = sim.forecast(nfm_sim::race::PlayerId(1)).unwrap();
+                for step in 0..hz / 2 {
+                    forecast.step(Input::from_bits(bits).unwrap());
+                    if forecast.wall_contact() || forecast.dynamics().hitmag > car.physics.hitmag {
+                        println!(
+                            "RAMP_CONTACT input={bits} step={step} pos={:?} wall={} damage={} touch={} speed={}",
+                            forecast.position(),
+                            forecast.wall_contact(),
+                            forecast.dynamics().hitmag - car.physics.hitmag,
+                            forecast.dynamics().wtouch,
+                            forecast.dynamics().speed
+                        );
+                        break;
+                    }
+                }
+            }
+            return;
         }
     }
 }

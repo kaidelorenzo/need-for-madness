@@ -39,7 +39,8 @@ pub(super) struct Plan {
     pub target: [i32; 2],
     pub origin: [f32; 2],
     pub next: Option<[i32; 2]>,
-    /// Physical waypoint, separate from temporary slip/traffic steering offsets.
+    /// Local path corner, separate from temporary slip/traffic steering offsets.
+    /// Only race checkpoints require collection; guidance corners can be replanned.
     pub arrival: [i32; 2],
     pub speed: f32,
     pub handbrake: bool,

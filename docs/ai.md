@@ -175,7 +175,7 @@ bots = 2
 goals = [
     { kind = "repair", damage_percent = 60 },
     { kind = "combat", tactic = "intercept", target = "leader", min_power = 40, pursuit_ms = 2500, lead_ms = 1200 },
-    { kind = "race", waypoint_radius = 700 },
+    { kind = "race", corridor_width = 2000 },
 ]
 controllers = [
     { kind = "recover", stalled_ms = 1500, reverse_ms = 900 },
@@ -226,30 +226,34 @@ milliseconds and round up to whole simulation ticks.
 
 ### Racing
 
-`race` follows route markers in the current checkpoint leg. On first use or a
-checkpoint/lap change, it reacquires a nearby marker only within that leg. It
-ignores `po` markers, passes intermediate markers either within
-`waypoint_radius` (default 900, range 1–2000) or by crossing their approach plane
-inside `corridor_width` (default 2000, at least the radius and at most 6000).
-Plane crossing prevents jumps from leaving the driver chasing a marker behind
-it. A required gate is held until the race rules clear it. Corner preview never
-authorizes skipping a checkpoint. Tracks without route markers use checkpoint
-guidance.
+`race` reprojects the car onto the route leading to its next required checkpoint
+every tick. Intermediate route markers are advisory; there is no persistent
+waypoint cursor or marker capture radius. A displacement or missed turn can
+change the useful route immediately. `po` markers and roads outside the current
+checkpoint leg do not advance progress. On the initial lap, projection starts
+at the authored departure rather than the finish-to-start closure; that closure
+may run beside a long point-to-point stage. Later laps can use the returning leg.
 
-`lookahead_ms` (0–2000, default 0; 450 in the advanced presets) previews the route
+`corridor_width` (default 2000, range 1–6000) controls route merging and permitted
+stunt/power approaches. The required gate remains pending until the production
+crossing predicate collects it. Tracks without route markers use checkpoint
+guidance. The obsolete `waypoint_radius` setting has been removed.
+
+`lookahead_ms` (0–2000, default 450 across profiles) previews the route
 using current speed and a time horizon. It blends the steering target into the
 outgoing route, stopping at the required checkpoint. After a wide turn, or a
 collision that throws the car off-road, it aims forward along the current leg
 with a lateral-distance-sized merge horizon. This avoids snapping sideways
 toward the nearest marker. Straight sections use the same preview through
-intermediate markers: aiming at each close marker instead creates abrupt
-bearing changes and repeated steering reversals. The target remains on the
+collinear intermediate markers to the next bend or gate. Straight-line guidance
+aims ahead of the current road projection, rather than at a distant endpoint:
+this keeps lateral errors visible to the steering controller. The target remains on the
 road centerline, including ramp approaches. If the direct preview chord crosses
 a solid wall, navigation retains the authored approach instead of cutting through
-the obstacle; the driving obstacle planner still owns detours. A car past an intermediate bend
-and facing along the outgoing segment can rejoin even outside the corridor;
-this never skips a required gate. The matching
-corner preview follows the blended target. Zero keeps direct waypoint aiming.
+the obstacle; the driving obstacle planner still owns detours. The car can
+rejoin the most useful segment on its current checkpoint leg after a wide turn,
+without collecting the intermediate bend. The matching corner preview follows
+the blended target. Zero keeps direct waypoint aiming.
 This is steering geometry, not an increase in grip or simulation speed.
 
 The Lead Oxide straight-line regression starts with lateral and heading offsets
@@ -456,11 +460,8 @@ Earlier off-route markers cannot truncate required gates, including stage 26.
 See [stage-3 diagnosis and qualification](ai-stage3.md) for the repair-road detour
 bug, repeated-lap measurements and remaining traffic/repair planning work.
 
-After a wide corner, route tracking can reacquire the immediate outgoing leg
-instead of turning back to the obsolete marker. The car must already be past
-the incoming approach plane, inside the outgoing corridor, and facing along
-that road. Required checkpoint gates remain mandatory. Decorative markers do
-not define approach planes. This is local recovery, not a global shortcut search.
+Route guidance is derived from current position and authoritative checkpoint
+progress. It holds no additional traversal history in rollback state.
 
 ### Air control and stunts
 
@@ -614,11 +615,11 @@ Four ordered ECS stages run once per deterministic simulation tick:
 Modules under `crates/nfm-sim/src/ai/` own navigation, combat, repair, recovery
 and stunts. `planning/` owns independent driving refinements. Profiles are
 immutable data shared through `Brain`. Tactical behavior instances own memory
-inside `AiState`, including preempted behaviors' timers. Navigation and power
-planning are shared per car rather than copied into each objective. `AiState::goal()` and
+inside `AiState`, including preempted behaviors' timers. Route guidance is derived once per car/tick, and power planning is shared per
+car rather than copied into each objective. `AiState::goal()` and
 `controller()` expose choices without letting presentation mutate decisions.
 `AiState::objective()` distinguishes why the car is acting from its movement
-`goal()`. Shared navigation advances even while a detour owns movement. All
+`goal()`. Route projection stays current even while a detour owns movement. All
 persistent commitments and timers participate in canonical rollback state;
 per-tick plans and control intent are derived. Perception converts legacy physics
 into canonical right-handed coordinates.
@@ -849,7 +850,9 @@ launches and an overhead obstruction on the approach. Geometry tests cover thin
 walls, apex collisions, release timing, directed front/back visibility, changing
 height and degenerate trackers.
 
-The full Stretch Nimi scenario passes at 21/120 Hz in both physics modes. The old
+The earlier full Stretch Nimi qualification passed at 21/120 Hz in both physics
+modes. Current v22 route replanning passes the focused ramp/wall approach matrix
+but regresses three full-stage timing checks; see [AI testing](ai-testing.md). The old
 default-racer test required a collision before avoidance; it now requires passing
 without contact, retaining its solid-clearance and replay assertions. The corridor
 fixture's left wall was also oriented toward the interior, matching its intended

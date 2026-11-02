@@ -8,12 +8,8 @@ pub(super) fn target(
     speed: f32,
     milliseconds: u16,
     corridor: u16,
-    target: [i32; 2],
 ) -> ([i32; 2], Option<[i32; 3]>) {
     let points = track.racing_route();
-    if milliseconds == 0 {
-        return (target, continuation(track, route));
-    }
     // Preview through intermediate markers on straight sections as well as
     // bends, so passing a marker cannot suddenly reverse the steering target.
     let previous = (1..=points.len())
@@ -21,38 +17,24 @@ pub(super) fn target(
         .find(|&index| points[index].kind != -3)
         .unwrap_or(route);
     let previous = crate::world::position(points[previous].position);
+    let route = segment_end(track, route);
+    let endpoint = crate::world::position(points[route].position);
+    let target = [endpoint[0], endpoint[2]];
+    if milliseconds == 0 {
+        return (target, continuation(track, route));
+    }
     // Away from the road, join it at a shallow forward angle instead of
     // steering directly at a marker behind the nearest point on the road.
     // A gate or corner bounds the merge; straight intermediate markers do not.
     if let Some(aim) = rejoin(position, previous, target, speed, milliseconds, corridor) {
-        if aim == target {
-            let end = straight_end(
-                track,
-                route,
-                [target[0] - previous[0], target[1] - previous[2]],
-            );
-            if end != route {
-                let finish = crate::world::position(points[end].position);
-                let aim = rejoin(
-                    position,
-                    previous,
-                    [finish[0], finish[2]],
-                    speed,
-                    milliseconds,
-                    corridor,
-                )
-                .expect("extending the same segment preserves the merge projection");
-                return (
-                    aim,
-                    if aim == [finish[0], finish[2]] {
-                        continuation(track, end)
-                    } else {
-                        Some(finish)
-                    },
-                );
-            }
-        }
-        return (aim, continuation(track, route));
+        return (
+            aim,
+            if aim == target {
+                continuation(track, route)
+            } else {
+                Some(endpoint)
+            },
+        );
     }
     let mut remaining =
         f64::from(speed.abs()) * f64::from(LEGACY_UPDATES_PER_SECOND) * f64::from(milliseconds)
@@ -89,10 +71,26 @@ pub(super) fn target(
     }
     (target, continuation(track, index))
 }
+/// Collinear hints do not define separate arrival tasks, even without corner
+/// anticipation. Follow the straight segment through them to its bend or gate.
+pub(super) fn segment_end(track: &Track, route: usize) -> usize {
+    let points = track.racing_route();
+    let previous = (1..=points.len())
+        .map(|offset| (route + points.len() - offset) % points.len())
+        .find(|&index| points[index].kind != -3)
+        .unwrap_or(route);
+    let start = crate::world::position(points[previous].position);
+    let end = crate::world::position(points[route].position);
+    straight_end(track, route, [end[0] - start[0], end[2] - start[2]])
+}
+
 /// Extend a merge only through collinear forward markers, stopping at gates.
 fn straight_end(track: &Track, route: usize, incoming: [i32; 2]) -> usize {
     let points = track.racing_route();
     let incoming = incoming.map(i64::from);
+    if incoming == [0, 0] {
+        return route;
+    }
     let mut end = route;
     for _ in 0..points.len() {
         if points[end].kind > 0 {
@@ -141,13 +139,19 @@ fn rejoin(
     ];
     let along = offset[0] * direction[0] + offset[1] * direction[1];
     let cross = (offset[0] * direction[1] - offset[1] * direction[0]).abs();
-    if cross <= f64::from(corridor) || along >= length {
+    if along >= length {
         return None;
     }
     let preview =
         f64::from(speed.abs()) * f64::from(LEGACY_UPDATES_PER_SECOND) * f64::from(milliseconds)
             / 1000.0;
     let ahead = (along + preview.max(cross)).clamp(0.0, length);
+    if cross <= f64::from(corridor) && ahead >= length {
+        // Close enough for corner preview to spend its remaining lookahead on
+        // the outgoing segment. Farther away, track the line ahead instead of
+        // aiming at its distant endpoint and tolerating sustained drift.
+        return None;
+    }
     Some([
         (f64::from(start[0]) + direction[0] * ahead) as i32,
         (f64::from(start[2]) + direction[1] * ahead) as i32,
@@ -165,15 +169,46 @@ pub(super) fn continuation(track: &Track, route: usize) -> Option<[i32; 3]> {
 mod tests {
     use super::*;
     use crate::stage::RoutePoint;
+    #[test]
+    fn straight_guidance_skips_collinear_hints_but_stops_at_the_gate() {
+        let track = Track {
+            route: vec![
+                RoutePoint {
+                    position: [0, 250, 0],
+                    kind: 1,
+                },
+                RoutePoint {
+                    position: [0, 250, 500],
+                    kind: 0,
+                },
+                RoutePoint {
+                    position: [0, 250, 1000],
+                    kind: 0,
+                },
+                RoutePoint {
+                    position: [0, 250, 2000],
+                    kind: 2,
+                },
+                RoutePoint {
+                    position: [0, 250, 2500],
+                    kind: 0,
+                },
+            ],
+            ..Track::default()
+        };
+        assert_eq!(segment_end(&track, 1), 3);
+        assert_eq!(segment_end(&track, 3), 3);
+        assert_eq!(straight_end(&track, 1, [0, 0]), 1);
+    }
+
     fn target(
         track: &Track,
         route: usize,
         position: [f32; 3],
         speed: f32,
         milliseconds: u16,
-        target: [i32; 2],
     ) -> [i32; 2] {
-        super::target(track, route, position, speed, milliseconds, 2000, target).0
+        super::target(track, route, position, speed, milliseconds, 2000).0
     }
     fn track() -> Track {
         Track {
@@ -201,15 +236,15 @@ mod tests {
     #[test]
     fn anticipates_bends_and_previews_past_intermediate_straight_markers() {
         let mut track = track();
-        let aim = target(&track, 1, [0., 0., -800.], 100., 500, [0, -1000]);
+        let aim = target(&track, 1, [0., 0., -800.], 100., 500);
         assert!((800..900).contains(&aim[0]));
         assert_eq!(aim[1], -1000);
         assert_eq!(
-            super::target(&track, 1, [0., 0., -800.], 100., 500, 2000, [0, -1000]).1,
+            super::target(&track, 1, [0., 0., -800.], 100., 500, 2000).1,
             Some([1000, 0, -1000])
         );
         track.route[2].position = [0, 250, 2000];
-        let aim = target(&track, 1, [300., 0., -800.], 100., 500, [0, -1000]);
+        let aim = target(&track, 1, [300., 0., -800.], 100., 500);
         assert_eq!(aim[0], 0);
         assert!(
             aim[1] < -1600,
@@ -220,21 +255,18 @@ mod tests {
     fn cannot_aim_beyond_the_required_gate_and_ignores_decorative_markers() {
         let mut track = track();
         assert_eq!(
-            target(&track, 1, [0., 0., -800.], 500., 2000, [0, -1000]),
+            target(&track, 1, [0., 0., -800.], 500., 2000),
             [2000, -1000]
         );
         track.route[1].kind = 1;
-        assert_eq!(
-            target(&track, 1, [0., 0., -800.], 500., 2000, [0, -1000]),
-            [0, -1000]
-        );
+        assert_eq!(target(&track, 1, [0., 0., -800.], 500., 2000), [0, -1000]);
         track.route[1].kind = 0;
         track.route[2] = RoutePoint {
             position: [50_000, 250, 50_000],
             kind: -3,
         };
         assert_eq!(
-            target(&track, 1, [0., 0., -800.], 500., 2000, [0, -1000]),
+            target(&track, 1, [0., 0., -800.], 500., 2000),
             [2000, -1000]
         );
     }
@@ -250,10 +282,9 @@ mod tests {
             rejoin([4000., 0., -9000.], start, end, 200., 450, 2000),
             Some(end)
         );
-        assert_eq!(
-            rejoin([100., 0., -2000.], start, end, 200., 450, 2000),
-            None
-        );
+        let aim = rejoin([100., 0., -2000.], start, end, 200., 450, 2000).unwrap();
+        assert_eq!(aim[0], 0);
+        assert!(aim[1] < -2000 && aim[1] >= -10000);
     }
 
     #[test]
@@ -268,18 +299,8 @@ mod tests {
             ..Track::default()
         };
         track.route[3].kind = 1;
-        let aim = |track: &Track| {
-            super::target(
-                track,
-                1,
-                [4000.0, 0.0, -500.0],
-                200.0,
-                450,
-                2000,
-                [0, -1000],
-            )
-            .0
-        };
+        let aim =
+            |track: &Track| super::target(track, 1, [4000.0, 0.0, -500.0], 200.0, 450, 2000).0;
         // A 4000 cm lateral error needs 4000 cm forward travel for the
         // established 45-degree merge. A short marker must not cap it at 500.
         assert_eq!(aim(&track), [0, -4500]);

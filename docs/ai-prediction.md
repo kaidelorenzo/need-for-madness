@@ -49,14 +49,26 @@ search of steering sequences through the same solver. See
 use it by default; basic/custom `Driving::default()` retains the direct follower.
 
 The driver considers held turns, release pulses, a later steering change and
-a safety stop. Stopping competes on collision/damage risk, rather than winning
-because a necessary turnaround initially moves away from its target. It follows
-actual arrival corners; slip/traffic/preview points remain steering refinements.
-A pending checkpoint must satisfy the production crossing predicate before the
-outgoing road can count as progress. Safety takes precedence over gate completion,
+a safety stop. Racing also compares three brief rolling slowdown sequences,
+followed by acceleration. A slowdown which would reach the stopping threshold
+is inadmissible as a progress maneuver; full stops retain the existing contact/
+damage safety policy. That policy still needs qualification at some ramp edges. Stopping competes on collision/damage risk, rather than winning
+because a necessary turnaround initially moves away from its target. For racing, each forecast roots its usable corridor at the car's current position.
+The old incoming racing line does not constrain a missed-gate reapproach.
+Explicit repair/power run-ups retain their physical launch alignment.
+Slip/traffic/preview points remain steering refinements.
+The next checkpoint is evaluated even when a local detour replaced the immediate
+target. If the gate is the corridor corner, its outgoing road cannot count as
+progress until the production crossing predicate succeeds. Disposable corners
+remain usable when the required gate is farther ahead. Safety takes precedence over gate completion,
 then path distance and lateral deviation.
 Throttle remains feedback-controlled every live and forecast tick. A transient
 obstacle speed cap is distinct from a deliberate stopping action.
+
+Prediction applies to every driving goal, including point pursuit/interception
+without route waypoints. An implicit origin which moves with the car does not
+invalidate the cached plan; deliberate approaches and actual detours keep their
+stable incoming-segment identity.
 
 Planning cadence does not determine steering duration: a plan can release a turn
 after one physics tick even if the next search is later. Saved actuator sequences
@@ -67,8 +79,9 @@ with stable ties and no wall-clock cutoff.
 The isolated corner scenario reduces maximum overshoot from roughly 33–35 m to
 12 m. Separate scenarios cover straight tracking, starting a turnaround without
 parking, actual barrier braking, and an uncleared gate beside its outgoing road.
-Nimi clears the Stretch with prediction at 21/120 Hz within the existing 90-second
-budget; all default content-loading/pace contracts pass with prediction enabled.
+Earlier navigation qualification cleared the full Stretch with prediction at
+21/120 Hz. The v22 changes retain focused wall/ramp replay coverage but regress
+the full-stage timing budgets; see [AI testing](ai-testing.md).
 
 A six-run, 60-second comparison (seed 0, stages 1/3/7 at 21/120 Hz) improved best
 stage-1 laps from 21.4/22.0 s to 17.5/17.8 s and stage-3 laps from 38.7/40.9 s
@@ -106,7 +119,7 @@ Core tests compare full isolated body/dynamics/integration/RNG state against rea
 simulation ticks, including terrain and contacts at 21/120/240 Hz. Branch isolation,
 actual low-power reward, ground corners, straight tracking and rollback have
 separate tests. Whole-track loading/pace checks retain their existing budgets.
-AI agreement is v21; wire schema is 134; movement model remains v86.
+AI agreement is v22; wire schema is 135; movement model remains v86.
 
 Airborne repair interception also compares a bounded set of seven short input
 holds over 100 ms in the coupled solver. It scores ring approach, rejects contact

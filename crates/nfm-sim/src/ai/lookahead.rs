@@ -82,20 +82,70 @@ pub(super) fn control(
     let first = ticks(config.replan_ms, ctx.hz);
     let horizon = ticks(config.horizon_ms, ctx.hz);
     let corridor = Corridor {
-        origin: path.origin,
-        // Slip/traffic/preview targets are temporary steering refinements. The
-        // physical corridor keeps its actual arrival corner and outgoing leg.
+        // Re-root the usable corridor at the current car position. Authored
+        // approach markers guide the route, but returning to their old line is
+        // not a prerequisite for collecting the next checkpoint.
+        origin: if kind == GoalKind::Race {
+            [ctx.me.position[0], ctx.me.position[2]]
+        } else {
+            // A resource run-up is a physical launch alignment, rather than
+            // an advisory racing line.
+            path.origin
+        },
+        // Slip/traffic targets are temporary steering refinements. Keep the
+        // local path corner/outgoing leg for the rollout; the mandatory gate
+        // is evaluated independently below.
         corner: path.arrival.map(|v| v as f32),
         end: path.next.unwrap_or(path.arrival).map(|v| v as f32),
     };
     let checkpoint = ctx
         .track
         .next_checkpoint(ctx.progress)
-        .filter(|gate| kind == GoalKind::Race && path.arrival == [gate.x, -gate.z]);
+        .filter(|_| kind == GoalKind::Race);
+    let mut best: Option<(ControlPlan, Score)> = None;
+    for candidate in candidates(baseline, first, horizon, kind) {
+        let bound = best.as_ref().map(|(_, score)| score.safety());
+        let Some(score) = evaluate(
+            &initial, candidate, horizon, corridor, path.speed, checkpoint, bound,
+        ) else {
+            continue;
+        };
+        if best.is_none_or(|(_, previous)| score.better(previous)) {
+            best = Some((candidate, score));
+        }
+    }
+    let (moving, score) = best?;
+    if score.safety() == (false, 0) {
+        return Some(moving); // No stop can improve an already minimal safety cost.
+    }
+    // A safety stop may avoid an imminent collision or damage, but is not a
+    // racing-line alternative. A short horizon otherwise parks facing away
+    // from a waypoint: every necessary turnaround initially increases distance.
+    let brake = input(Input::DOWN | (baseline.bits() & (Input::LEFT | Input::RIGHT)));
+    let mut braking = ControlPlan::new(brake, brake, horizon);
+    braking.brake_first = true;
+    let Some(stopped) = evaluate(
+        &initial,
+        braking,
+        horizon,
+        corridor,
+        path.speed,
+        checkpoint,
+        Some(score.safety()),
+    ) else {
+        return Some(moving);
+    };
+    if stopped.safety() < score.safety() {
+        Some(braking)
+    } else {
+        Some(moving)
+    }
+}
+fn candidates(baseline: Input, first: u32, horizon: u32, kind: GoalKind) -> Vec<ControlPlan> {
     let throttle = baseline.bits() & !(Input::LEFT | Input::RIGHT);
     let baseline_steer = baseline.bits() & (Input::LEFT | Input::RIGHT);
     let steering = [baseline_steer, 0, Input::LEFT, Input::RIGHT];
-    let mut candidates = Vec::with_capacity(13);
+    let mut candidates = Vec::with_capacity(16);
     for (index, &steer) in steering.iter().enumerate() {
         if steering[..index].contains(&steer) {
             continue;
@@ -119,45 +169,23 @@ pub(super) fn control(
             ));
         }
     }
-    let mut best: Option<(ControlPlan, Score)> = None;
-    for candidate in candidates {
-        let bound = best.as_ref().map(|(_, score)| score.safety());
-        let Some(score) = evaluate(
-            &initial, candidate, horizon, corridor, path.speed, checkpoint, bound,
-        ) else {
-            continue;
-        };
-        if best.is_none_or(|(_, previous)| score.better(previous)) {
-            best = Some((candidate, score));
+    // A brief slowdown can make a missed gate reachable without a full stop.
+    // Forecast and compare it as an ordinary control sequence; pulses which
+    // would park the car are rejected below.
+    if kind == GoalKind::Race {
+        for steer in [0, Input::LEFT, Input::RIGHT] {
+            let mut pulse = ControlPlan::new(
+                input(Input::DOWN | steer),
+                input(Input::UP | steer),
+                first.min(horizon.saturating_sub(1)),
+            );
+            pulse.brake_first = true;
+            candidates.push(pulse);
         }
     }
-    let (moving, score) = best?;
-    if score.safety() == (false, 0) {
-        return Some(moving); // No stop can improve an already minimal safety cost.
-    }
-    // A safety stop may avoid an imminent collision or damage, but is not a
-    // racing-line alternative. A short horizon otherwise parks facing away
-    // from a waypoint: every necessary turnaround initially increases distance.
-    let brake = input(Input::DOWN | baseline_steer);
-    let mut braking = ControlPlan::new(brake, brake, horizon);
-    braking.brake_first = true;
-    let Some(stopped) = evaluate(
-        &initial,
-        braking,
-        horizon,
-        corridor,
-        path.speed,
-        checkpoint,
-        Some(score.safety()),
-    ) else {
-        return Some(moving);
-    };
-    if stopped.safety() < score.safety() {
-        Some(braking)
-    } else {
-        Some(moving)
-    }
+    candidates
 }
+
 fn evaluate(
     initial: &MotionForecast<'_>,
     mut plan: ControlPlan,
@@ -170,9 +198,22 @@ fn evaluate(
     let mut forecast = initial.clone();
     let mut blocked = false;
     let mut reached_gate = checkpoint.is_none();
+    // Only a gate at this corner forbids advancing to the outgoing leg.
+    // Other corners are disposable guidance, but collecting the real gate is
+    // still valuable even when an obstacle planner supplied this path.
+    #[allow(
+        clippy::float_cmp,
+        reason = "Both gate coordinates and corridor corners originate from integer authored positions"
+    )]
+    let gate_at_corner =
+        checkpoint.is_some_and(|gate| path.corner == [gate.x as f32, -gate.z as f32]);
     let mut deviation = 0.0_f64;
-    for _ in 0..horizon {
+    let rolling_slowdown = plan.brake_first && plan.switch_after < horizon;
+    for tick in 0..horizon {
         forecast.step(plan.take(forecast.dynamics().speed, speed_limit));
+        if rolling_slowdown && tick < plan.switch_after && forecast.dynamics().speed <= 3.0 {
+            return None;
+        }
         blocked |= forecast.wall_contact() || forecast.dynamics().is_destroyed();
         // Contact is sticky and damage cannot decrease in an isolated motion
         // forecast (repair rules are outside it). This is a monotonic lower
@@ -188,9 +229,12 @@ fn evaluate(
         reached_gate |= checkpoint.is_some_and(|gate| {
             crate::rules::crossed_checkpoint(forecast.body(), forecast.dynamics(), gate)
         });
-        deviation = deviation.max(path.distance(forecast.position(), reached_gate).1);
+        deviation = deviation.max(
+            path.distance(forecast.position(), !gate_at_corner || reached_gate)
+                .1,
+        );
     }
-    let (remaining, lateral) = path.distance(forecast.position(), reached_gate);
+    let (remaining, lateral) = path.distance(forecast.position(), !gate_at_corner || reached_gate);
     Some(Score {
         missed_gate: !reached_gate,
         unsafe_contact: blocked || forecast.dynamics().capsized,
@@ -279,6 +323,73 @@ mod tests {
             cost(after_gate, false) > cost(before_gate, false),
             "a missed gate must still be approached"
         );
+    }
+
+    #[test]
+    fn a_temporary_detour_does_not_hide_a_reachable_checkpoint() {
+        for hz in [21, 120] {
+            let definition = definition(hz);
+            let mut sim = Simulation::from_definition(&definition);
+            sim.step([Input::NEUTRAL]);
+            let template = sim.ai_observations()[0].clone();
+            let mut start = sim.snapshot();
+            start.cars[1].body.x = 100_000.0;
+            start.cars[0].body.x = 650.0;
+            start.cars[0].body.z = 13_200.0;
+            start.cars[0].physics.speed = 200.0;
+            start.cars[0].physics.scz.fill(200.0);
+            sim.restore(&start);
+            let snapshot = sim.snapshot();
+            let car = &snapshot.cars[0];
+            let source = MotionSource {
+                body: &car.body,
+                dynamics: &car.physics,
+                integration: &car.integration,
+                random: &snapshot.random,
+                timing: sim.motion_timing(),
+            };
+            let me = template
+                .with_motion(&source.capture(definition.track(), definition.cars()[0].spec()));
+            let index = TrackIndex::new(definition.track());
+            let ctx = Context {
+                prediction: Some(source),
+                me: &me,
+                cars: std::slice::from_ref(&me),
+                track: definition.track(),
+                index: &index,
+                progress: &car.progress,
+                race: &snapshot.race,
+                hz,
+            };
+            // The local path would pull us sideways past the edge of a gate
+            // which ordinary inputs can collect during this same horizon.
+            let path = Plan {
+                origin: [650.0, -13_200.0],
+                target: [4000, -13_200],
+                arrival: [2000, -13_200],
+                next: Some([4000, -13_200]),
+                speed: 500.0,
+                handbrake: false,
+            };
+            let settings = Lookahead::default();
+            let mut plan = control(
+                &ctx,
+                &settings,
+                &path,
+                GoalKind::Race,
+                input(Input::UP | Input::RIGHT),
+            )
+            .unwrap();
+            for _ in 0..ticks(settings.horizon_ms, hz) {
+                let speed = sim.snapshot().cars[0].physics.speed;
+                sim.step([plan.take(speed, path.speed)]);
+            }
+            assert_eq!(
+                sim.snapshot().cars[0].progress.next_checkpoint,
+                1,
+                "{hz} Hz: actual gate collection must outrank a disposable detour"
+            );
+        }
     }
 
     #[test]

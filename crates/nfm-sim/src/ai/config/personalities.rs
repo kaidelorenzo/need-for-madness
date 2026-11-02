@@ -21,11 +21,7 @@ impl Profile {
                     below: 85,
                     ..Power::default()
                 }),
-                Goal::Race(Racing {
-                    waypoint_radius: 700,
-                    lookahead_ms: 450,
-                    ..Racing::default()
-                }),
+                Goal::Race(Racing::default()),
             ],
             controllers: vec![
                 Controller::Recover(Recovery {

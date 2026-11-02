@@ -235,8 +235,9 @@ slice before adding another competing behavior.
 ## Implemented decisions and qualification
 
 The runtime now uses Sense → Think → Control → Act, with one final input writer.
-A `TaskPlan` separates objective, movement and power prerequisite. Navigation and
-power memory belong to the car and survive objective changes. Stable approach
+A `TaskPlan` separates objective, movement and power prerequisite. Route guidance
+is derived each tick from current position and checkpoint progress. Power memory
+belongs to the car and survives objective changes. Stable approach
 origins and physical launch-lane bounds prevent per-tick path invalidation and
 point-target run-up stalls. All persistent state rolls back.
 

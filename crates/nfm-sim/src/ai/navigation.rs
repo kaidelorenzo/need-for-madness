@@ -1,11 +1,7 @@
-//! Checkpoint-bounded route tracking with corner preview; no stage-specific shortcuts.
+//! Advisory route guidance, reprojected from the current car position every tick.
+//! Only the next race checkpoint constrains progress; intermediate markers are not tasks.
 mod pursuit;
-mod reacquire;
-use super::{Context, DriveGoal, GoalKind, distance};
-use crate::{
-    race::{Progress, Track},
-    world::WorldPose,
-};
+use super::{Context, DriveGoal, GoalKind};
 
 #[derive(Clone, Copy)]
 pub(super) struct RoutePlan {
@@ -13,196 +9,93 @@ pub(super) struct RoutePlan {
     pub corridor: u16,
 }
 
-#[derive(Clone, Debug, Default, PartialEq, Eq)]
-pub(super) struct Navigation {
-    pub route: usize,
-    pub checkpoint: usize,
-    pub lap: u8,
-    pub initialized: bool,
-}
-impl Navigation {
-    pub fn digest(&self, d: &mut crate::digest::Digest) {
-        d.u64(self.route as u64);
-        d.u64(self.checkpoint as u64);
-        d.byte(self.lap);
-        d.flag(self.initialized);
-    }
-    pub(super) fn target(
-        &mut self,
-        pose: WorldPose,
-        progress: &Progress,
-        track: &Track,
-        radius: u16,
-        corridor: u16,
-    ) -> [i32; 2] {
-        let route = track.racing_route();
-        let cp = track
-            .next_checkpoint(progress)
-            .expect("validated checkpoint progress");
-        let Some(gate) = route
-            .iter()
-            .enumerate()
-            .filter(|(_, point)| point.kind > 0)
-            .nth(progress.next_checkpoint)
-            .map(|(index, _)| index)
-        else {
-            let point = crate::world::position([cp.x, cp.y, cp.z]);
-            return [point[0], point[2]];
-        };
-        if !self.initialized
-            || self.checkpoint != progress.next_checkpoint
-            || self.lap != progress.completed_laps
-        {
-            let previous = if progress.next_checkpoint == 0 {
-                route.iter().rposition(|point| point.kind > 0)
-            } else {
-                route
-                    .iter()
-                    .enumerate()
-                    .filter(|(_, point)| point.kind > 0)
-                    .nth(progress.next_checkpoint - 1)
-                    .map(|(index, _)| index)
-            };
-            self.route = previous.map_or(0, |index| (index + 1) % route.len());
-            // Reacquire only within the current checkpoint leg. Finished gates
-            // and decorative/off-route markers must never attract navigation.
-            let mut index = self.route;
-            let mut nearest = f64::INFINITY;
-            for _ in 0..route.len() {
-                let point = &route[index];
-                if point.kind != -3 {
-                    let target = crate::world::position(point.position);
-                    let d = distance(pose.position, [target[0] as f32, target[2] as f32]);
-                    if d < nearest {
-                        self.route = index;
-                        nearest = d;
-                    }
-                }
-                if index == gate {
-                    break;
-                }
-                index = (index + 1) % route.len();
-            }
-            self.checkpoint = progress.next_checkpoint;
-            self.lap = progress.completed_laps;
-            self.initialized = true;
-        }
-        self.route %= route.len();
-        for _ in 0..route.len() {
-            let point = &route[self.route];
-            let target = crate::world::position(point.position);
-            let previous = (1..=route.len())
-                .map(|offset| (self.route + route.len() - offset) % route.len())
-                .find(|&index| route[index].kind != -3)
-                .unwrap_or(self.route);
-            let previous = crate::world::position(route[previous].position);
-            let segment = [
-                f64::from(target[0] - previous[0]),
-                f64::from(target[2] - previous[2]),
-            ];
-            let delta = [
-                f64::from(pose.position[0]) - f64::from(target[0]),
-                f64::from(pose.position[2]) - f64::from(target[2]),
-            ];
-            let length2 = segment[0] * segment[0] + segment[1] * segment[1];
-            let cross = delta[0] * segment[1] - delta[1] * segment[0];
-            // A jump can carry us over a marker without ever entering its
-            // proximity radius. Crossing its approach plane still advances the
-            // route while in the corridor. After a wide corner we can also
-            // reacquire its outgoing leg if already past the approach plane
-            // and facing along that road, even after being knocked outside
-            // the corridor. Gates are never skipped.
-            let passed = length2 > 1.0
-                && delta[0] * segment[0] + delta[1] * segment[1] >= 0.0
-                && (cross * cross <= f64::from(corridor).powi(2) * length2
-                    || (1..route.len())
-                        .map(|offset| (self.route + offset) % route.len())
-                        .find(|&index| route[index].kind != -3)
-                        .is_some_and(|next| {
-                            reacquire::outgoing(
-                                pose,
-                                target,
-                                crate::world::position(route[next].position),
-                            )
-                        }));
-            if self.route == gate
-                || (point.kind != -3
-                    && distance(pose.position, [target[0] as f32, target[2] as f32])
-                        > f64::from(radius)
-                    && !passed)
-            {
-                break;
-            }
-            self.route = (self.route + 1) % route.len();
-        }
-        let point = crate::world::position(route[self.route].position);
-        [point[0], point[2]]
-    }
-    pub fn goal(&mut self, ctx: &Context<'_>, config: &super::config::Racing) -> DriveGoal {
-        let [x, z] = self.target(
-            ctx.me.pose,
-            ctx.progress,
+pub(super) fn goal(ctx: &Context<'_>, config: &super::config::Racing) -> DriveGoal {
+    let route_index = ctx.me.route.and_then(|position| position.marker);
+    let segment_end = route_index.map(|index| pursuit::segment_end(ctx.track, index));
+    let point = segment_end.map_or_else(
+        || {
+            let gate = ctx
+                .track
+                .next_checkpoint(ctx.progress)
+                .expect("validated checkpoint progress");
+            crate::world::position([gate.x, gate.y, gate.z])
+        },
+        |index| crate::world::position(ctx.track.racing_route()[index].position),
+    );
+    let [x, z] = [point[0], point[2]];
+    let direct = [x, z];
+    let ([mut x, mut z], mut next) = if let Some(route_index) = route_index {
+        pursuit::target(
             ctx.track,
-            config.waypoint_radius,
+            route_index,
+            ctx.me.position,
+            ctx.me.speed,
+            config.lookahead_ms,
             config.corridor_width,
-        );
-        let direct = [x, z];
-        let ([mut x, mut z], mut next) = if self.initialized {
-            pursuit::target(
-                ctx.track,
-                self.route,
+        )
+    } else {
+        ([x, z], None)
+    };
+    // A lookahead target is a direct steering chord, not permission to
+    // cut through a wall between route segments. When blocked, give obstacle
+    // planning the end of this straight segment, rather than an intermediate
+    // hint which can lie on a collider. Only its bend/gate bounds the detour.
+    if [x, z] != direct
+        && ctx
+            .geometry()
+            .wall_clearance(
                 ctx.me.position,
-                ctx.me.speed,
-                config.lookahead_ms,
-                config.corridor_width,
-                [x, z],
+                [x as f32, ctx.me.position[1], z as f32],
+                ctx.me.radius,
             )
-        } else {
-            ([x, z], None)
-        };
-        // A lookahead target is a direct steering chord, not permission to
-        // cut through a wall between route segments. Retain the authored
-        // approach when that chord is blocked; obstacle planning still owns
-        // detours around a blocked route itself.
-        if [x, z] != direct
-            && ctx
-                .geometry()
-                .wall_clearance(
-                    ctx.me.position,
-                    [x as f32, ctx.me.position[1], z as f32],
-                    ctx.me.radius,
-                )
-                .is_some()
-        {
-            [x, z] = direct;
-            next = pursuit::continuation(ctx.track, self.route);
-        }
-        let route = ctx.track.racing_route();
-        let approach = self
-            .initialized
-            .then(|| {
-                (1..=route.len())
-                    .map(|offset| (self.route + route.len() - offset) % route.len())
-                    .find(|&index| route[index].kind != -3)
-                    .map(|index| crate::world::position(route[index].position))
-            })
-            .flatten();
-        DriveGoal {
-            approach,
-            target: [x, ctx.me.position[1] as i32, z],
-            next,
-            speed_limit: None,
-            kind: GoalKind::Race,
-        }
+            .is_some()
+    {
+        [x, z] = direct;
+        next = segment_end.and_then(|index| pursuit::continuation(ctx.track, index));
+    }
+    let route = ctx.track.racing_route();
+    let approach = route_index.and_then(|route_index| {
+        (1..=route.len())
+            .map(|offset| (route_index + route.len() - offset) % route.len())
+            .find(|&index| route[index].kind != -3)
+            .map(|index| crate::world::position(route[index].position))
+    });
+    DriveGoal {
+        approach,
+        target: [x, ctx.me.position[1] as i32, z],
+        next,
+        speed_limit: None,
+        kind: GoalKind::Race,
     }
 }
 
 #[cfg(test)]
 mod tests {
     use super::*;
-    use crate::stage::RoutePoint;
-    fn wide_corner(yaw: f32, z: f32, gate: bool) -> [i32; 2] {
-        let track = Track {
+    use crate::{
+        ai::perception::{TrackIndex, TrackView},
+        input::Input,
+        race::{Axis, Checkpoint, Progress, Simulation, Track},
+        stage::RoutePoint,
+    };
+
+    fn track() -> Track {
+        Track {
+            trackers: vec![],
+            checkpoints: vec![
+                Checkpoint {
+                    x: 0,
+                    y: 250,
+                    z: 0,
+                    axis: Axis::Z,
+                },
+                Checkpoint {
+                    x: -10000,
+                    y: 250,
+                    z: 10000,
+                    axis: Axis::X,
+                },
+            ],
             route: vec![
                 RoutePoint {
                     position: [0, 250, 0],
@@ -210,46 +103,125 @@ mod tests {
                 },
                 RoutePoint {
                     position: [0, 250, 10000],
-                    kind: i8::from(gate),
+                    kind: 0,
                 },
                 RoutePoint {
                     position: [-10000, 250, 10000],
-                    kind: 1,
+                    kind: 2,
                 },
             ],
             ..Track::default()
+        }
+    }
+    fn at(position: [f32; 3], checkpoint: usize) -> DriveGoal {
+        at_on(&track(), position, checkpoint)
+    }
+    fn at_on(track: &Track, position: [f32; 3], checkpoint: usize) -> DriveGoal {
+        let index = TrackIndex::new(track);
+        let view = TrackView {
+            track,
+            index: &index,
         };
-        let mut navigation = Navigation {
-            route: 1,
-            checkpoint: 1,
-            initialized: true,
-            ..Navigation::default()
+        let mut sim = Simulation::default();
+        sim.step([Input::NEUTRAL; 2]);
+        let snapshot = sim.snapshot();
+        let progress = Progress {
+            next_checkpoint: checkpoint,
+            ..Progress::default()
         };
-        navigation.target(
-            WorldPose {
-                position: [-3000., 0., z],
-                yaw,
-                pitch: 0.,
-                roll: 0.,
-            },
-            &Progress {
-                next_checkpoint: 1,
-                ..Progress::default()
-            },
-            &track,
-            700,
-            2000,
-        )
+        let mut me = sim.ai_observations()[0].clone();
+        me.position = position;
+        me.pose.position = position;
+        me.speed = 200.0;
+        me.route = view.project(position, me.pose.yaw, &progress);
+        let ctx = Context {
+            prediction: None,
+            track,
+            index: &index,
+            me: &me,
+            cars: std::slice::from_ref(&me),
+            progress: &progress,
+            race: &snapshot.race,
+            hz: 120,
+        };
+        goal(&ctx, &crate::ai::config::Racing::default())
     }
     #[test]
-    fn rejoins_the_outgoing_leg_after_a_wide_corner_but_cannot_skip_a_gate() {
-        assert_eq!(wide_corner(90., -11000., false), [-10000, -10000]);
-        assert_eq!(wide_corner(270., -11000., false), [0, -10000]);
-        assert_eq!(wide_corner(90., -9000., false), [0, -10000]);
-        assert_eq!(wide_corner(90., -11000., true), [0, -10000]);
-        // A collision can throw us much wider than the authored corridor.
-        // Continue along the outgoing leg instead of returning to the corner.
-        assert_eq!(wide_corner(90., -15000., false), [-10000, -10000]);
-        assert_eq!(wide_corner(90., -15000., true), [0, -10000]);
+    fn a_blocked_hint_does_not_become_the_end_of_the_obstacle_detour() {
+        let track = Track {
+            trackers: [-90, 90]
+                .map(|zy| crate::legacy_physics::Tracker {
+                    x: 0,
+                    y: 0,
+                    z: 1000,
+                    radx: 500,
+                    rady: 1000,
+                    radz: 100,
+                    xy: 0,
+                    zy,
+                    skid: 0,
+                    damage: 1,
+                    notwall: false,
+                })
+                .to_vec(),
+            checkpoints: vec![
+                Checkpoint {
+                    x: 0,
+                    y: 250,
+                    z: 0,
+                    axis: Axis::Z,
+                },
+                Checkpoint {
+                    x: 0,
+                    y: 250,
+                    z: 5000,
+                    axis: Axis::Z,
+                },
+            ],
+            route: [0, 1000, 2000, 5000]
+                .into_iter()
+                .enumerate()
+                .map(|(i, z)| RoutePoint {
+                    position: [0, 250, z],
+                    kind: i8::from(i == 0 || i == 3),
+                })
+                .collect(),
+            ..Track::default()
+        };
+        let position = [0.0, 0.0, -100.0];
+        let selected = at_on(&track, position, 1);
+        assert_eq!([selected.target[0], selected.target[2]], [0, -5000]);
+        let index = TrackIndex::new(&track);
+        let view = TrackView {
+            track: &track,
+            index: &index,
+        };
+        assert!(
+            view.wall_detour(position, selected.target.map(|v| v as f32), 200.0)
+                .is_some()
+        );
+    }
+
+    #[test]
+    fn route_guidance_reprojects_after_a_wide_turn_or_displacement() {
+        let incoming = at([0.0, 0.0, -5000.0], 1);
+        assert_eq!(incoming.target[0], 0);
+        assert!((-10000..-5000).contains(&incoming.target[2]));
+        let outgoing = at([-3000.0, 0.0, -15000.0], 1);
+        assert!(
+            outgoing.target[0] < -3000,
+            "rejoin forward rather than return to the corner: {outgoing:?}"
+        );
+        // Being knocked back changes the useful route again. There is no
+        // monotonic waypoint cursor which can trap the car on its old leg.
+        assert_eq!(at([0.0, 0.0, -5000.0], 1), incoming);
+    }
+    #[test]
+    fn geometric_route_projection_cannot_collect_a_missed_gate() {
+        let before = at([0.0, 0.0, -500.0], 0);
+        assert_eq!([before.target[0], before.target[2]], [0, 0]);
+        let after = at([0.0, 0.0, -500.0], 1);
+        assert_eq!(after.target[0], 0);
+        assert!(after.target[2] < -500 && after.target[2] >= -10000);
     }
 }

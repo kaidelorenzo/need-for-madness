@@ -86,7 +86,6 @@ pub enum Goal {
 #[derive(Clone, Debug, PartialEq, Eq, Deserialize, Serialize)]
 #[serde(default, deny_unknown_fields)]
 pub struct Racing {
-    pub waypoint_radius: u16,
     pub corridor_width: u16,
     /// Follow the route this far ahead in time, bounded by the required checkpoint.
     /// Zero keeps direct waypoint aiming for simpler/custom drivers.
@@ -95,9 +94,8 @@ pub struct Racing {
 impl Default for Racing {
     fn default() -> Self {
         Self {
-            waypoint_radius: 900,
             corridor_width: 2000,
-            lookahead_ms: 0,
+            lookahead_ms: 450,
         }
     }
 }
@@ -436,9 +434,7 @@ impl Profile {
             && self.goals.iter().filter(|g| matches!(g, Goal::Power(_))).count() <= 1
             && self.goals.iter().all(|goal| match goal {
                 Goal::Race(c) => {
-                    c.waypoint_radius > 0
-                        && c.waypoint_radius <= 2000
-                        && c.corridor_width >= c.waypoint_radius
+                    c.corridor_width > 0
                         && c.corridor_width <= 6000
                         && c.lookahead_ms <= 2000
                 }

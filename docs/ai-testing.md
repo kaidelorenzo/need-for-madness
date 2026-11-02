@@ -193,14 +193,14 @@ Focused contracts cover:
   real stage-1 repair at both rates and urgent stage-7 repair selection.
 - Full-power protection renewal, lift-assisted short flights, and replay.
 
-The two pre-existing stage-1 quality budgets are deliberately unchanged. The
+At AI v21, the two pre-existing stage-1 quality budgets were unchanged. The
 repeated-lap Drifter case completes three of four required laps in 125 seconds
 at 21 Hz; the 120 Hz mixed pack, seed 1, has three of the required four lap
 finishers in 35 seconds. The diagnostic `report_stage_one_resource_plans` shows
 repeated moving loops near the lower turn after resource jumps; this is not
 immobility and must be addressed in navigation/control. The broad full-car-pool
-pace budget still passes. These remaining failures qualify the limit of this
-change; individual repair/stunt successes do not establish stronger racing on
+pace budget still passes. These recorded failures qualify that version; individual repair/stunt successes
+do not establish stronger racing on
 every track. Stage 7 still has no completed laps in this study.
 
 The optional five-second cost report (six bots, optimized test profile, this
@@ -208,3 +208,53 @@ cloud machine) measured predictive mean/p99 step times of 1.19/10.57 ms on stage
 1 and 2.28/9.79 ms on stage 7, with peaks 37/47 ms. This includes both airborne
 and ground planning, with no wall-clock decision cutoff. It is not a release
 laptop benchmark. Episodic search cost and long-horizon navigation remain work.
+
+
+## Checkpoint-directed navigation (AI v22)
+
+Navigation reuses the existing tick-local projection instead of maintaining a
+second monotonic waypoint cursor. Racing forecasts re-root at the car, evaluate
+the actual next checkpoint through temporary detours, and can choose rolling
+slowdowns when steering alone would orbit a missed gate. Resource run-ups keep
+their deliberate alignment. The first-lap route query excludes the artificial
+finish-to-start closure until a later lap.
+
+Short contracts cover both gate orientations, four car models, and 21/120 Hz.
+Cars start just past a missed gate and must collect it through ordinary inputs
+within eight seconds; every tick matches GGRS replay. Separate decision tests
+cover continuous reprojection after displacement, an uncollected gate near its
+outgoing road, a gate hidden by a temporary detour, and the long-stage closing
+segment. Neither actual checkpoint envelopes nor physics have changed.
+
+The earlier stage-1 repeated-lap and mixed-pack pace regressions pass again,
+with their original budgets. The real stage-1 repair contract also passes at
+both rates. Three unchanged full-Stage Stretch/Nimi 90-second checks regress:
+normal and experimental direct steering, and experimental predictive steering.
+These are retained failures, not removed tests or relaxed budgets.
+
+The new focused Stretch matrix starts at the ramp and wall approaches: both
+physics modes, direct/predictive steering, and 21/120 Hz all pass with exact
+replay. That separates local traversal from earlier route/resource decisions.
+The ignored `report_stretch_ramp_safety_stop` captures a full-run slowdown near
+the ramp at 186830: a ground forecast reports a wall touch and selects safety
+braking. The longer run can stop/retry there despite the isolated approach
+working. Safety admission, approach speed/attitude, and controller handoff remain
+an investigation; weakening wall safety also breaks the real barrier contract
+and is not retained. The v21 CSV above is historical, not a measurement of this
+navigation version.
+
+
+Checkpoint supports are one example of general solid-obstacle feasibility.
+The pole matrix contains 56 cases: both gate axes/sides, Tornado Shark and Nimi,
+21/120 Hz, center-clear/body-clipping approaches, immediate contact, a clear
+opening, and checkpoints already collected. A previous-version reproduction
+(`78417e7`) gets Tornado Shark stuck at a collected gate's pole at 21 Hz; the
+current shared planner clears the tested cases through ordinary controls and
+exact replay. This does not establish that every possible collision state clears.
+
+Configured ground prediction now applies to point goals too. Previously an
+absent approach/following waypoint bypassed it, including ordinary combat
+targets. A point goal's implicit moving origin is not a path change; cached input
+sequences retain their normal planning cadence. A focused real-solid scenario
+proves that a point pursuit uses the configured predictor and avoids the barrier.
+No checkpoint-specific avoidance rule or physics change was added.

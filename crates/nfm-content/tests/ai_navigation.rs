@@ -1,0 +1,252 @@
+//! Short real-physics recovery cases, separate from whole-race pace budgets.
+use nfm_content::RaceOptions;
+use nfm_sim::{
+    ai::config::{Goal, Profile},
+    definition::RaceDefinition,
+    input::Input,
+    race::{Simulation, Snapshot},
+    rollback::{RollbackState, SyncTest},
+    roster::PlayerCount,
+};
+
+fn initial_pair(definition: &RaceDefinition, snapshot: Snapshot) -> (RollbackState, SyncTest) {
+    let cell = ggrs::GameStateCell::default();
+    cell.save(0, Some(snapshot), None);
+    let mut sim = RollbackState::new(Simulation::from_definition(definition));
+    sim.apply(vec![ggrs::GgrsRequest::LoadGameState {
+        cell: cell.clone(),
+        frame: 0,
+    }])
+    .unwrap();
+    let mut replay = SyncTest::new(Simulation::from_definition(definition)).unwrap();
+    replay
+        .state
+        .apply(vec![ggrs::GgrsRequest::LoadGameState { cell, frame: 0 }])
+        .unwrap();
+    (sim, replay)
+}
+
+#[test]
+fn racers_reapproach_a_missed_gate_without_orbiting_the_old_line() {
+    for hz in [21, 120] {
+        for model in ["drifter", "formula7", "2000tornados", "leadoxide"] {
+            for (checkpoint, x, z, yaw, vx, vz) in [
+                (1, -4116.0, -4843.0, -18.0, 60.0, 190.0),
+                (0, 0.0, 28850.0, 0.0, 0.0, 200.0),
+            ] {
+                let mut profile = Profile::advanced_racer();
+                profile.goals.retain(|g| matches!(g, Goal::Race(_)));
+                let definition = RaceOptions {
+                    stage: "1".into(),
+                    bots: 1,
+                    tick_hz: hz,
+                    cars: vec!["2000tornados".into(), model.into()],
+                    ai: vec![profile],
+                    ..RaceOptions::default()
+                }
+                .load(PlayerCount::new(1).unwrap())
+                .unwrap();
+                let mut start = Simulation::from_definition(&definition).snapshot();
+                start.cars[0].body.x = 100_000.0;
+                let car = &mut start.cars[1];
+                car.progress.next_checkpoint = checkpoint;
+                car.body.x = x;
+                car.body.z = z;
+                car.body.y = 250.0 - f32::from(i16::try_from(car.body.geometry.grat).unwrap());
+                car.body.xz = yaw;
+                car.physics.speed = 200.0;
+                car.physics.scx.fill(vx);
+                car.physics.scz.fill(vz);
+                car.physics.power = 98.0;
+                car.physics.xtpower = 210;
+                car.physics.wtouch = true;
+                car.physics.mtouch = true;
+                let (mut sim, mut replay) = initial_pair(&definition, start);
+                let mut collected = false;
+                for tick in 0..hz * 8 {
+                    sim.apply(vec![ggrs::GgrsRequest::AdvanceFrame {
+                        inputs: vec![(Input::NEUTRAL, ggrs::InputStatus::Confirmed)],
+                    }])
+                    .unwrap();
+                    replay.step([Input::NEUTRAL]).unwrap();
+                    assert_eq!(sim.snapshot(), replay.snapshot());
+                    if sim.snapshot().cars[1].progress.next_checkpoint != checkpoint {
+                        println!(
+                            "REACQUIRE hz={hz} model={model} gate={checkpoint} seconds={:.3}",
+                            f64::from(tick + 1) / f64::from(hz)
+                        );
+                        collected = true;
+                        break;
+                    }
+                }
+                assert!(
+                    collected,
+                    "{model} at {hz} Hz must reapproach and collect gate {checkpoint}"
+                );
+            }
+        }
+    }
+}
+
+#[test]
+fn nimi_keeps_racing_through_ramps_and_around_the_stretch_wall() {
+    use nfm_sim::ai::config::{Controller, Lookahead};
+    for hz in [21, 120] {
+        for experimental in [false, true] {
+            for predictive in [false, true] {
+                for (checkpoint, start_z, exit_z) in
+                    [(5, 292_000.0, 320_000.0), (3, 185_000.0, 200_000.0)]
+                {
+                    let mut profile = Profile::advanced_racer();
+                    for controller in &mut profile.controllers {
+                        if let Controller::Drive(drive) = controller {
+                            drive.prediction = predictive.then(Lookahead::default);
+                        }
+                    }
+                    let definition = RaceOptions {
+                        stage: "16".into(),
+                        bots: 1,
+                        tick_hz: hz,
+                        cars: vec!["2000tornados".into(), "nimi".into()],
+                        ai: vec![profile],
+                        ..RaceOptions::default()
+                    }
+                    .load(PlayerCount::new(1).unwrap())
+                    .unwrap()
+                    .as_ref()
+                    .clone()
+                    .with_experimental_scaling(experimental);
+                    let mut start = Simulation::from_definition(&definition).snapshot();
+                    start.cars[0].body.x = 100_000.0;
+                    let car = &mut start.cars[1];
+                    car.progress.next_checkpoint = checkpoint;
+                    car.body.x = 0.0;
+                    car.body.z = start_z;
+                    car.body.y = 250.0 - f32::from(i16::try_from(car.body.geometry.grat).unwrap());
+                    car.physics.speed = 200.0;
+                    car.physics.scz.fill(200.0);
+                    car.physics.power = 98.0;
+                    car.physics.xtpower = 210;
+                    car.physics.wtouch = true;
+                    car.physics.mtouch = true;
+                    let (mut sim, mut replay) = initial_pair(&definition, start);
+                    let mut passed = false;
+                    for _ in 0..hz * 20 {
+                        sim.apply(vec![ggrs::GgrsRequest::AdvanceFrame {
+                            inputs: vec![(Input::NEUTRAL, ggrs::InputStatus::Confirmed)],
+                        }])
+                        .unwrap();
+                        replay.step([Input::NEUTRAL]).unwrap();
+                        let snapshot = sim.snapshot();
+                        assert_eq!(snapshot, replay.snapshot());
+                        if snapshot.cars[1].body.z > exit_z {
+                            passed = true;
+                            assert!(snapshot.cars[1].progress.eliminated_at.is_none());
+                            break;
+                        }
+                    }
+                    assert!(
+                        passed,
+                        "hz={hz} experimental={experimental} predictive={predictive}: approach from z={start_z} failed"
+                    );
+                }
+            }
+        }
+    }
+}
+
+#[test]
+fn racers_clear_checkpoint_posts_instead_of_driving_into_them_forever() {
+    use nfm_sim::race::Axis;
+    for hz in [21, 120] {
+        for model in ["2000tornados", "nimi"] {
+            for gate in [0, 1] {
+                // ±650 puts the center inside the capture opening while a
+                // wheel can still clip a pole. ±820 starts on the pole itself.
+                for (offset, distance, already_collected) in [
+                    (-650.0, 1000.0, false),
+                    (-820.0, 180.0, false),
+                    (-820.0, 180.0, true),
+                    (0.0, 180.0, false),
+                    (650.0, 1000.0, false),
+                    (820.0, 180.0, false),
+                    (820.0, 180.0, true),
+                ] {
+                    let mut profile = Profile::advanced_racer();
+                    profile.goals.retain(|g| matches!(g, Goal::Race(_)));
+                    let definition = RaceOptions {
+                        stage: "1".into(),
+                        bots: 1,
+                        tick_hz: hz,
+                        cars: vec!["2000tornados".into(), model.into()],
+                        ai: vec![profile],
+                        ..Default::default()
+                    }
+                    .load(PlayerCount::new(1).unwrap())
+                    .unwrap();
+                    let checkpoint = &definition.track().checkpoints[gate];
+                    let center = [
+                        f32::from(i16::try_from(checkpoint.x).unwrap()),
+                        f32::from(i16::try_from(checkpoint.z).unwrap()),
+                    ];
+                    let mut start = Simulation::from_definition(&definition).snapshot();
+                    start.cars[0].body.x = 100_000.0;
+                    let car = &mut start.cars[1];
+                    car.progress.next_checkpoint = if already_collected {
+                        (gate + 1) % definition.track().checkpoints.len()
+                    } else {
+                        gate
+                    };
+                    car.progress.completed_laps = u8::from(
+                        already_collected && gate + 1 == definition.track().checkpoints.len(),
+                    );
+                    let (dx, dz, yaw, vx, vz) = match checkpoint.axis {
+                        Axis::Z => (offset, -distance, 0.0, 0.0, 160.0),
+                        Axis::X => (-distance, offset, 270.0, 160.0, 0.0),
+                    };
+                    car.body.x = center[0] + dx;
+                    car.body.z = center[1] + dz;
+                    car.body.xz = yaw;
+                    car.body.y = 250.0 - f32::from(i16::try_from(car.body.geometry.grat).unwrap());
+                    car.physics.speed = 160.0;
+                    car.physics.scx.fill(vx);
+                    car.physics.scz.fill(vz);
+                    car.physics.power = 98.0;
+                    car.physics.xtpower = 210;
+                    car.physics.wtouch = true;
+                    car.physics.mtouch = true;
+                    let (mut sim, mut replay) = initial_pair(&definition, start);
+                    let mut cleared = false;
+                    let mut touched = false;
+                    for tick in 0..hz * 8 {
+                        sim.apply(vec![ggrs::GgrsRequest::AdvanceFrame {
+                            inputs: vec![(Input::NEUTRAL, ggrs::InputStatus::Confirmed)],
+                        }])
+                        .unwrap();
+                        replay.step([Input::NEUTRAL]).unwrap();
+                        let snapshot = sim.snapshot();
+                        assert_eq!(snapshot, replay.snapshot());
+                        let car = &snapshot.cars[1];
+                        touched |= car.touching_wall();
+                        let beyond = match checkpoint.axis {
+                            Axis::Z => car.body.z - center[1],
+                            Axis::X => car.body.x - center[0],
+                        };
+                        if beyond > 1000.0 {
+                            println!(
+                                "POST_ESCAPE hz={hz} model={model} gate={gate} offset={offset} distance={distance} already_collected={already_collected} touched={touched} seconds={:.3}",
+                                f64::from(tick + 1) / f64::from(hz)
+                            );
+                            cleared = true;
+                            break;
+                        }
+                    }
+                    assert!(
+                        cleared,
+                        "{model} hz={hz} gate={gate} offset={offset} distance={distance} already_collected={already_collected}: stuck at checkpoint"
+                    );
+                }
+            }
+        }
+    }
+}

@@ -11,7 +11,7 @@ pub(super) struct DrivingMemory {
 }
 #[derive(Clone, Copy, Debug, PartialEq, Eq)]
 struct PredictedControl {
-    origin: [u32; 2],
+    origin: Option<[u32; 2]>,
     next_tick: u32,
     plan: super::lookahead::ControlPlan,
 }
@@ -80,8 +80,11 @@ impl DrivingMemory {
     pub fn digest(&self, d: &mut crate::digest::Digest) {
         d.flag(self.predicted.is_some());
         if let Some(plan) = self.predicted {
-            d.u32(plan.origin[0]);
-            d.u32(plan.origin[1]);
+            d.flag(plan.origin.is_some());
+            if let Some(origin) = plan.origin {
+                d.u32(origin[0]);
+                d.u32(origin[1]);
+            }
             d.u32(plan.next_tick);
             plan.plan.digest(d);
         }
@@ -146,11 +149,13 @@ pub(super) fn control(
         Input::UP
     };
     let baseline = input(throttle | steering | if plan.handbrake { Input::HANDBRAKE } else { 0 });
-    if let Some(prediction) = &config.prediction
-        && (goal.approach.is_some() || plan.next.is_some())
-    {
+    if let Some(prediction) = &config.prediction {
         let period = super::ticks(prediction.replan_ms, ctx.hz);
-        let origin = plan.origin.map(f32::to_bits);
+        // A point goal has no incoming segment. Its implicit origin moves with
+        // the car and must not invalidate a cached sequence every tick. Actual
+        // approaches and obstacle detours retain their stable path identity.
+        let origin = (goal.approach.is_some() || plan.arrival != [goal.target[0], goal.target[2]])
+            .then(|| plan.origin.map(f32::to_bits));
         let changed = memory.predicted.is_some_and(|previous| {
             previous.origin != origin || previous.next_tick != ctx.progress.elapsed_ticks
         });
@@ -276,6 +281,96 @@ mod tests {
             kind: GoalKind::Race,
         }
     }
+    #[test]
+    fn point_goals_use_motion_prediction_before_driving_into_a_solid() {
+        use crate::{car::CarDefinition, definition::RaceDefinition, forecast::MotionSource};
+        for hz in [21, 120] {
+            let track = Track {
+                trackers: [-90, 90]
+                    .map(|zy| Tracker {
+                        x: 0,
+                        y: 0,
+                        z: 600,
+                        radx: 5000,
+                        rady: 1000,
+                        radz: 40,
+                        xy: 0,
+                        zy,
+                        skid: 0,
+                        damage: 3,
+                        notwall: false,
+                    })
+                    .to_vec(),
+                ..Track::default()
+            };
+            let definition = RaceDefinition::new(track, vec![CarDefinition::tornado(); 2], 0)
+                .unwrap()
+                .with_tick_hz(hz)
+                .unwrap();
+            let mut sim = Simulation::from_definition(&definition);
+            sim.step([Input::NEUTRAL; 2]);
+            let template = sim.ai_observations()[0].clone();
+            let mut start = sim.snapshot();
+            start.cars[1].body.x = 100_000.0;
+            let car = &mut start.cars[0];
+            car.body.x = 0.0;
+            car.body.z = 0.0;
+            car.physics.speed = 60.0;
+            car.physics.scz.fill(60.0);
+            car.progress.elapsed_ticks = 0;
+            sim.restore(&start);
+            let settings = Driving {
+                prediction: Some(crate::ai::config::Lookahead::default()),
+                policies: vec![],
+                ..Driving::default()
+            };
+            let mut memory = DrivingMemory::new(&settings);
+            let index = super::super::perception::TrackIndex::new(definition.track());
+            let goal = DriveGoal {
+                kind: GoalKind::Combat(PlayerId(1)),
+                target: [0, 0, -5000],
+                ..race_goal()
+            };
+            for _ in 0..super::super::ticks(450, hz) {
+                let snapshot = sim.snapshot();
+                let car = &snapshot.cars[0];
+                let source = MotionSource {
+                    body: &car.body,
+                    dynamics: &car.physics,
+                    integration: &car.integration,
+                    random: &snapshot.random,
+                    timing: sim.motion_timing(),
+                };
+                let me = template
+                    .with_motion(&source.capture(definition.track(), definition.cars()[0].spec()));
+                let ctx = Context {
+                    prediction: Some(source),
+                    me: &me,
+                    cars: std::slice::from_ref(&me),
+                    track: definition.track(),
+                    index: &index,
+                    progress: &car.progress,
+                    race: &snapshot.race,
+                    hz,
+                };
+                let input = control(&ctx, &settings, &mut memory, goal);
+                assert!(
+                    memory.predicted.is_some(),
+                    "point goals must not bypass the configured predictor"
+                );
+                assert!(
+                    memory.predicted.unwrap().origin.is_none(),
+                    "the car's moving origin is not a path change"
+                );
+                sim.step([input, Input::NEUTRAL]);
+                assert!(
+                    !sim.snapshot().cars[0].touching_wall(),
+                    "{hz} Hz point pursuit hit a known solid"
+                );
+            }
+        }
+    }
+
     #[test]
     fn detour_corners_reserve_the_waypoint_capture_tolerance() {
         // A point fits through this 500 cm opening with the preferred 245 cm
