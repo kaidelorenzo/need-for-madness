@@ -4,11 +4,21 @@ use nfm_content::campaign::Edition;
 use nfm_sim::race::{Outcome, PlayerId, Victory};
 
 fn campaign_race(edition: Edition, index: usize, path: &std::path::Path) -> App {
+    campaign_race_at(edition, index, index, path)
+}
+
+fn campaign_race_at(
+    edition: Edition,
+    unlocked: usize,
+    index: usize,
+    path: &std::path::Path,
+) -> App {
     let mut app = home_app();
     let mut campaigns = campaign::Campaigns::at_path(path.into());
-    for completed in 0..index {
+    for completed in 0..unlocked {
         assert!(campaigns.progress.win(edition, completed));
     }
+    campaigns.save();
     app.insert_resource(campaigns);
     app.world_mut()
         .resource_mut::<network::NetworkMenu>()
@@ -19,6 +29,7 @@ fn campaign_race(edition: Edition, index: usize, path: &std::path::Path) -> App 
     open_mode(&mut app);
     {
         let mut selection = app.world_mut().resource_mut::<Selection>();
+        selection.stage = edition.stage(index).unwrap() - 1;
         selection.car = 1;
         selection.paint = Some(nfm_sim::definition::CarPaint {
             primary: Some([20, 140, 230]),
@@ -104,7 +115,6 @@ fn campaign_end_loss_and_explicit_exit_return_home() {
     for (edition, index, winner, explicit_exit) in [
         (Edition::Nfm1, 10, 0, false),
         (Edition::Nfm2, 16, 0, false),
-        (Edition::Nfm1, 0, 1, false),
         (Edition::Nfm1, 0, 0, true),
     ] {
         let directory = tempfile::tempdir().unwrap();
@@ -197,4 +207,34 @@ fn custom_campaign_is_discovered_launched_and_continued_through_the_menu() {
         campaigns.progress.completed_campaign(&campaigns.custom[0]),
         0
     );
+}
+
+#[test]
+fn replaying_an_earlier_campaign_stage_resumes_from_that_race_not_saved_progress() {
+    for (winner, explicit_exit, expected) in
+        [(1, false, 1), (0, false, 2), (1, true, 1), (0, true, 2)]
+    {
+        let directory = tempfile::tempdir().unwrap();
+        let path = directory.path().join("progress.toml");
+        let mut app = campaign_race_at(Edition::Nfm1, 5, 1, &path);
+        finish(&mut app, winner);
+        if explicit_exit {
+            return_to_menu(&mut app);
+            assert_eq!(*app.world().resource::<Page>(), Page::Home);
+            action(&mut app, Action::Confirm);
+            activate(&mut app, navigation::Intent::Choose(network::Choice::Nfm1));
+        } else {
+            acknowledge(&mut app);
+            assert_eq!(*app.world().resource::<Page>(), Page::Cars);
+        }
+        assert_eq!(app.world().resource::<Selection>().stage, expected);
+        let fresh = campaign::Campaigns::at_path(path);
+        let mut selection = Selection::default();
+        fresh.begin(
+            network::Choice::Nfm1,
+            &mut selection,
+            app.world().resource::<library::Library>(),
+        );
+        assert_eq!(selection.stage, 5, "fresh application uses saved unlocks");
+    }
 }

@@ -149,3 +149,66 @@ mod tests {
         }
     }
 }
+
+#[cfg(test)]
+mod sustained_recovery_tests {
+    use super::*;
+    use crate::{
+        car::CarDefinition,
+        definition::RaceDefinition,
+        race::{Simulation, Track},
+    };
+
+    #[test]
+    fn high_recovery_keeps_rotating_with_an_unlatched_single_direction() {
+        for hz in [21, 120] {
+            for bank in [0.0, 45.0, 90.0, 180.0] {
+                for direction in [Input::UP, Input::DOWN, Input::LEFT, Input::RIGHT] {
+                    let definition = RaceDefinition::new(
+                        Track {
+                            trackers: vec![],
+                            ..Track::default()
+                        },
+                        vec![CarDefinition::tornado()],
+                        0,
+                    )
+                    .unwrap()
+                    .with_tick_hz(hz)
+                    .unwrap();
+                    let mut sim = Simulation::from_definition(&definition);
+                    let mut initial = sim.snapshot();
+                    let car = &mut initial.cars[0];
+                    car.body.y = -10_000.0;
+                    car.body.xy = bank;
+                    car.physics.pxy = bank;
+                    car.physics.loop_state = -1;
+                    car.physics.mtouch = false;
+                    car.physics.wtouch = false;
+                    sim.restore(&initial);
+                    let input = Input::from_bits(direction).unwrap();
+                    let mut motion = 0.0;
+                    for tick in 0..hz {
+                        let before = sim.snapshot();
+                        sim.step([input]);
+                        let after = sim.snapshot();
+                        let car = &after.cars[0];
+                        assert!(car.body.y < 100.0);
+                        assert!(
+                            matches!(AerialControl::for_vehicle(&car.physics, car.body.y), AerialControl::Recovery { allowed } if allowed & direction != 0)
+                        );
+                        if tick >= hz / 2 {
+                            let previous = &before.cars[0];
+                            motion += (car.physics.pxy - previous.physics.pxy).abs()
+                                + (car.physics.pzy - previous.physics.pzy).abs()
+                                + (car.body.xz - previous.body.xz).abs();
+                        }
+                    }
+                    assert!(
+                        motion > 10.0,
+                        "hz={hz} bank={bank} direction={direction} motion={motion}"
+                    );
+                }
+            }
+        }
+    }
+}

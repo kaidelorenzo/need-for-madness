@@ -360,7 +360,7 @@ fn enter(
     if settings.is_none() {
         browser.restore(&mut selection, &library);
     }
-    let next_campaign = continuation.select(&mut selection, &library, &campaigns);
+    let next_campaign = continuation.select(&mut selection, &library, &mut campaigns);
     commands.remove_resource::<ContinueCampaign>();
     commands.remove_resource::<campaign::Active>();
     commands.insert_resource(selection);

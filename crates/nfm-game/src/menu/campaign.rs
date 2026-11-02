@@ -6,6 +6,7 @@ use nfm_content::{
     campaign::{Campaign, Edition, Progress},
     user_data,
 };
+use std::collections::BTreeMap;
 
 #[derive(Resource)]
 pub(super) struct Campaigns {
@@ -16,6 +17,8 @@ pub(super) struct Campaigns {
     pub preset: Option<Edition>,
     path: Option<std::path::PathBuf>,
     writable: bool,
+    // Session-only return locations; disk progress supplies the first selection.
+    resume: BTreeMap<String, usize>,
 }
 impl Default for Campaigns {
     fn default() -> Self {
@@ -33,6 +36,7 @@ impl Default for Campaigns {
             progress,
             error,
             writable,
+            resume: BTreeMap::new(),
             reset: None,
             custom: Vec::new(),
             preset: None,
@@ -40,7 +44,8 @@ impl Default for Campaigns {
         }
     }
 }
-/// Acknowledging race results may continue a campaign; an explicit menu exit does not.
+/// Acknowledging results opens the campaign car picker. Explicit menu exits
+/// remember the same return stage without bypassing the home screen.
 #[derive(Resource)]
 pub(crate) struct ContinueCampaign;
 
@@ -55,11 +60,20 @@ impl Continuation<'_> {
         &self,
         selection: &mut Selection,
         library: &super::library::Library,
-        campaigns: &Campaigns,
+        campaigns: &mut Campaigns,
     ) -> Option<Choice> {
-        self.requested.as_ref()?;
         let active = self.active.as_ref()?;
-        active.next_selection(self.race.as_ref()?, selection, library)?;
+        let race = self.race.as_ref()?;
+        let won = race.official_snapshot().is_some_and(|snapshot| {
+            matches!(snapshot.race.outcome, nfm_sim::race::Outcome::Won {player,..} if player.0 == 0)
+        });
+        let next = active.index + usize::from(won);
+        let index = next.min(active.campaign.stages.len() - 1);
+        campaigns.resume.insert(active.campaign.id.clone(), index);
+        self.requested.as_ref()?;
+        // Completing a campaign returns home, keeping its final stage selected.
+        let stage = active.campaign.stages.get(next)?;
+        selection.stage = library.stages.iter().position(|e| e.key == stage.track)?;
         match active.campaign.id.as_str() {
             "nfm1" => Some(Choice::Nfm1),
             "nfm2" => Some(Choice::Nfm2),
@@ -186,6 +200,7 @@ impl Campaigns {
             custom: Vec::new(),
             preset: None,
             writable: true,
+            resume: BTreeMap::new(),
         }
     }
     pub fn edition(&self, choice: Choice) -> Option<Edition> {
@@ -206,7 +221,12 @@ impl Campaigns {
         };
         let completed = self.progress.completed_campaign(campaign);
         let index = if choice.is_campaign() {
-            completed.min(campaign.stages.len() - 1)
+            self.resume
+                .get(&campaign.id)
+                .copied()
+                .unwrap_or(completed)
+                .min(completed)
+                .min(campaign.stages.len() - 1)
         } else {
             self.stage_index(choice, *selection, library).unwrap_or(0)
         };
@@ -263,6 +283,7 @@ impl Campaigns {
         if let Some(choice) = self.reset.take() {
             if let Some(id) = self.selected(choice).map(|c| c.id.clone()) {
                 self.progress.reset_campaign(&id);
+                self.resume.remove(&id);
             }
             self.writable = true;
             self.save();
@@ -270,20 +291,6 @@ impl Campaigns {
     }
 }
 impl Active {
-    pub(super) fn next_selection(
-        &self,
-        race: &Race,
-        selection: &mut Selection,
-        library: &super::library::Library,
-    ) -> Option<()> {
-        let snapshot = race.official_snapshot()?;
-        if !matches!(snapshot.race.outcome,nfm_sim::race::Outcome::Won {player,..} if player.0==0) {
-            return None;
-        }
-        let stage = self.campaign.stages.get(self.index + 1)?;
-        selection.stage = library.stages.iter().position(|e| e.key == stage.track)?;
-        Some(())
-    }
     pub(crate) fn music(&self) -> Option<crate::content::StageMusic> {
         self.campaign.stages[self.index]
             .music

@@ -364,3 +364,50 @@ network suite passes on retry after the previously observed setup-liveness
 flakiness. No timeout, budget or networking implementation was changed. Strict
 sim/content/game/tools Clippy, tooling tests, formatting and diff checks pass.
 These capability checks do not establish improved whole-race focused-racer pace.
+
+## Queued after predictive AI work
+
+- [ ] Reproduce player recovery rotation failing while still above the recovery
+  height threshold. Check actual input latches, opposed channels, contacts and
+  coupled rotation rather than assuming the height gate explains the report.
+- [x] Campaign selection: a fresh application launch opens the highest unlocked
+  stage for that campaign. After racing, select the actual last-played stage on
+  a loss/exit, or its next stage on a win, even when replaying an earlier stage.
+  Preserve the existing car-selection transition and final-stage bounds. Runtime
+  last-played selection remains session-only; saved campaign progress determines
+  the initial stage next launch.
+
+## Predictive motion foundation
+
+- Added isolated, forkable production-physics vehicle forecasts, with copied
+  integration/actuator/RNG state and shared terrain. Core tests check exact
+  equivalence against actual isolated simulation ticks and branch independence.
+- Advanced flight admission now evaluates actual coupled maneuver/landing
+  outcomes, including ordinary Down lift and balanced Up+Down preparation. A
+  low-power flight completes a real trick and gains power at 21/120 Hz where
+  neutral-flight admission rejects it. Policy height/count/time limits remain.
+- Added opt-in ground input-sequence search with actual corridor origins,
+  per-tick steering pulses and feedback throttle. Default ground driving is
+  retained: despite improved isolated corner/straight results, predictive ground
+  steering still regresses some full-track detours/traffic and has measurable
+  CPU cost. See `examples/races/predictive-ai.toml` and `docs/ai-prediction.md`.
+- AI agreement v17, protocol 132, physics v86. Runtime physics is unchanged.
+- Recovery investigation: a new sustained real-solver case at 21/120 Hz covers
+  each single direction at banks 0/45/90/180 while remaining above the recovery
+  gate. Rotation continues; a 90-degree bank couples pitch inputs into heading.
+  Existing release-latch and controller Recovery mapping tests remain. This has
+  not reproduced the reported lockup; no speculative physics fix was added.
+- Campaign return selection is session-only and independent of unlock progress.
+  Earlier-stage replays, win/loss/explicit exit, final stages and a fresh-load
+  highest-unlocked selection have actual menu transition coverage. Reset clears
+  the session return location as well as saved progress.
+
+Validation: all 379 active simulation unit checks and 35 integrations pass;
+79 optional reports remain ignored. All 86 active content checks pass, including
+existing full-track loading/pace budgets. All 272 active game checks pass (five
+GPU checks remain opt-in), including real campaign menu transitions and existing
+controller Recovery mappings. Config/tooling and the full serial network suite
+pass with localhost socket access enabled. The initial sandboxed network/game
+runs rejected TCP/UDP binds; those permission failures were not treated as game
+regressions. Strict sim/content/game/tools Clippy, formatting and diff checks pass.
+No graphics playtest was available; the reported Recovery lockup is still open.
