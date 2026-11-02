@@ -118,6 +118,50 @@ pub(super) fn assist(
     best
 }
 
+/// Short coupled-physics corrections for point interception. Unlike balanced
+/// fixed-attitude estimates this can act while takeoff pitch is still settling.
+pub(super) fn intercept_motion(ctx: &Context<'_>, goal: DriveGoal, baseline: Input) -> Input {
+    let Some(initial) = ctx.forecast() else {
+        return baseline;
+    };
+    let target = goal.target.map(|v| v as f32);
+    let horizon = ctx
+        .geometry()
+        .landing(ctx.me)
+        .map_or(1.0, |l| l.seconds)
+        .max(0.1);
+    let hold = super::super::ticks(100, ctx.hz);
+    let mut best = None;
+    for control in [
+        baseline,
+        super::super::input(Input::HANDBRAKE),
+        super::super::input(Input::HANDBRAKE | Input::UP),
+        super::super::input(Input::HANDBRAKE | Input::DOWN),
+        super::super::input(Input::HANDBRAKE | Input::UP | Input::DOWN),
+        super::super::input(Input::HANDBRAKE | Input::UP | Input::DOWN | Input::LEFT),
+        super::super::input(Input::HANDBRAKE | Input::UP | Input::DOWN | Input::RIGHT),
+    ] {
+        let mut future = initial.clone();
+        let blocked = (0..hold).any(|_| {
+            future.step(control);
+            future.wall_contact()
+                || future.dynamics().hitmag > initial.dynamics().hitmag
+                || future.dynamics().is_destroyed()
+        });
+        if blocked {
+            continue;
+        }
+        let car = ctx.me.with_motion(&future);
+        let Some(approach) = car.flight_approach(target, Input::NEUTRAL, 0.0, horizon) else {
+            continue;
+        };
+        if best.is_none_or(|(_, distance)| approach.distance + 1.0 < distance) {
+            best = Some((control, approach.distance));
+        }
+    }
+    best.map_or(baseline, |p| p.0)
+}
+
 fn intercept(ctx: &Context<'_>, goal: DriveGoal, control: Input, hold: f32, horizon: f32) -> Input {
     let target = goal.target.map(|v| v as f32);
     let Some(baseline) = ctx.me.flight_approach(target, control, hold, horizon) else {

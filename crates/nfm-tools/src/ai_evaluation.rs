@@ -51,7 +51,15 @@ struct CarResult {
     wasted: bool,
     mean_power: f64,
     mean_damage_percent: f64,
-    low_power_seconds: f64,
+    power_below_80_percent_seconds: f64,
+    power_below_90_percent_seconds: f64,
+    power_below_80_percent_fraction: f64,
+    power_below_90_percent_fraction: f64,
+    repair_requests: u32,
+    repair_decision_to_completion_seconds: Vec<f64>,
+    unresolved_repair_seconds: Option<f64>,
+    repair_waiting_seconds: f64,
+    repair_preparation_seconds: f64,
     stationary_seconds: f64,
     recovery_seconds: f64,
     power_goal_seconds: f64,
@@ -65,10 +73,57 @@ struct Accumulator {
     result: CarResult,
     active: u32,
     last: [f32; 2],
+    repair_timing: RepairTiming,
+}
+#[derive(Default)]
+struct RepairTiming {
+    requests: u32,
+    completed_delays: Vec<f64>,
+    pending: Option<u32>,
+    observed: Option<u32>,
+    repairs: u32,
+}
+impl RepairTiming {
+    fn observe(&mut self, request: Option<u32>, repairs: u32, at: u32, hz: u32) {
+        if request.is_some() && request != self.observed {
+            self.requests += 1;
+            self.pending = request;
+        }
+        if repairs > self.repairs
+            && let Some(start) = self.pending.take()
+        {
+            self.completed_delays
+                .push(f64::from(at.saturating_sub(start)) / f64::from(hz));
+        }
+        self.observed = request;
+        self.repairs = repairs;
+    }
+    fn unresolved(&self, at: u32, hz: u32) -> Option<f64> {
+        self.pending
+            .map(|start| f64::from(at.saturating_sub(start)) / f64::from(hz))
+    }
 }
 impl Accumulator {
-    fn observe(&mut self, car: &CarSnapshot, maximum_damage: i32, frame: u32, hz: u32) {
+    fn observe(
+        &mut self,
+        car: &CarSnapshot,
+        maximum_damage: i32,
+        frame: u32,
+        hz: u32,
+        plan: Option<nfm_sim::ai::TaskPlan>,
+    ) {
         let dt = 1.0 / f64::from(hz);
+        let request = car
+            .ai
+            .as_ref()
+            .and_then(nfm_sim::ai::AiState::repair_requested_at);
+        let repaired = car.progress.repair.repairs > self.repair_timing.repairs;
+        self.repair_timing.observe(
+            request,
+            car.progress.repair.repairs,
+            car.progress.elapsed_ticks,
+            hz,
+        );
         let result = &mut self.result;
         if car.progress.completed_laps > 0 && result.first_lap_seconds.is_none() {
             result.first_lap_seconds = Some(f64::from(frame) / f64::from(hz));
@@ -83,7 +138,17 @@ impl Accumulator {
         result.mean_damage_percent +=
             100.0 * f64::from(car.physics.hitmag) / f64::from(maximum_damage);
         result.travelled_metres += distance / 100.0;
-        result.low_power_seconds += if car.physics.power < 60.0 { dt } else { 0.0 };
+        // Physics maximum is 98, so these are percentages, not raw power values.
+        result.power_below_80_percent_seconds += if car.physics.power < 98.0 * 0.8 {
+            dt
+        } else {
+            0.0
+        };
+        result.power_below_90_percent_seconds += if car.physics.power < 98.0 * 0.9 {
+            dt
+        } else {
+            0.0
+        };
         // Actual displacement, not a speed setting that stays high against a wall.
         result.stationary_seconds += if car.physics.wtouch && distance / dt < 100.0 {
             dt
@@ -91,6 +156,16 @@ impl Accumulator {
             0.0
         };
         if let Some(brain) = &car.ai {
+            if request.is_some() && !repaired {
+                let preparing = plan.is_some_and(|p| {
+                    matches!(p.objective, GoalKind::Repair(_)) && p.power_target.is_some()
+                });
+                if preparing {
+                    result.repair_preparation_seconds += dt;
+                } else if !matches!(brain.goal(), Some(GoalKind::Repair(_))) {
+                    result.repair_waiting_seconds += dt;
+                }
+            }
             if brain.controller() == Some(ControllerKind::Recovery) {
                 result.recovery_seconds += dt;
             }
@@ -105,6 +180,15 @@ impl Accumulator {
         self.result.mean_power /= f64::from(self.active.max(1));
         self.result.mean_damage_percent /= f64::from(self.active.max(1));
         self.result.active_seconds = f64::from(self.active) / f64::from(hz);
+        self.result.power_below_80_percent_fraction = self.result.power_below_80_percent_seconds
+            / self.result.active_seconds.max(f64::EPSILON);
+        self.result.power_below_90_percent_fraction = self.result.power_below_90_percent_seconds
+            / self.result.active_seconds.max(f64::EPSILON);
+        self.result.unresolved_repair_seconds = self
+            .repair_timing
+            .unresolved(car.progress.elapsed_ticks, hz);
+        self.result.repair_requests = self.repair_timing.requests;
+        self.result.repair_decision_to_completion_seconds = self.repair_timing.completed_delays;
         self.result.completed_laps = car.progress.completed_laps;
         self.result.next_checkpoint = car.progress.next_checkpoint;
         self.result.wasted = car.progress.eliminated_at.is_some();
@@ -184,12 +268,14 @@ fn evaluate(case: &Case, seed: u64, hz: u32, suite: &Suite) -> Result<Run> {
                 .into());
             }
         }
+        let plans = sim.ai_plans();
         for (accumulator, car) in accumulators.iter_mut().zip(state.cars.iter().skip(1)) {
             accumulator.observe(
                 car,
                 definition.cars()[usize::from(car.id.0)].maximum_damage(),
                 frame,
                 hz,
+                plans.iter().find(|(id, _)| *id == car.id).and_then(|p| p.1),
             );
         }
     }
@@ -255,6 +341,53 @@ pub(super) fn run(path: &Path) -> Result<()> {
 #[cfg(test)]
 mod tests {
     use super::*;
+    #[test]
+    fn power_thresholds_are_percentages_of_98_and_stop_at_elimination() {
+        let definition =
+            nfm_sim::definition::RaceDefinition::practice(PlayerCount::new(1).unwrap());
+        let mut car = Simulation::from_definition(&definition)
+            .snapshot()
+            .cars
+            .remove(0);
+        let mut accumulator = Accumulator::default();
+        for (frame, fraction) in [0.79, 0.85, 0.95].into_iter().enumerate() {
+            car.physics.power = 98.0 * fraction;
+            accumulator.observe(
+                &car,
+                definition.cars()[0].maximum_damage(),
+                u32::try_from(frame + 1).unwrap(),
+                20,
+                None,
+            );
+        }
+        car.progress.eliminated_at = Some(4);
+        car.physics.power = 0.0;
+        accumulator.observe(&car, definition.cars()[0].maximum_damage(), 4, 20, None);
+        let result = accumulator.finish(&car, 20);
+        assert!((result.active_seconds - 0.15).abs() < 1e-9);
+        assert!((result.power_below_80_percent_seconds - 0.05).abs() < 1e-9);
+        assert!((result.power_below_90_percent_seconds - 0.10).abs() < 1e-9);
+        assert!((result.power_below_80_percent_fraction - 1.0 / 3.0).abs() < 1e-9);
+    }
+    #[test]
+    fn repair_latency_includes_waiting_and_keeps_unfinished_requests_visible() {
+        let mut timing = RepairTiming::default();
+        timing.observe(Some(100), 0, 101, 20);
+        timing.observe(Some(100), 0, 110, 20);
+        timing.observe(Some(100), 1, 120, 20);
+        assert_eq!(timing.requests, 1);
+        assert_eq!(timing.completed_delays, vec![1.0]);
+        assert!(timing.unresolved(121, 20).is_none());
+        timing.observe(None, 1, 121, 20);
+        timing.observe(Some(140), 1, 141, 20);
+        assert_eq!(timing.requests, 2);
+        assert_eq!(timing.unresolved(200, 20), Some(3.0));
+        assert_eq!(
+            timing.completed_delays.len(),
+            1,
+            "unfinished repairs are not reported as successes"
+        );
+    }
     #[test]
     fn real_evaluation_replays_and_reports_identical_simulation_results() {
         let suite: Suite = toml::from_str(

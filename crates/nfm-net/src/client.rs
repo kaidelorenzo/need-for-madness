@@ -594,9 +594,14 @@ mod tests {
         .unwrap();
         let start = Instant::now();
         for seconds in [0, 5, 10, 15, 20, 25, 30] {
-            let now = start + Duration::from_secs(seconds);
-            let deadline = Instant::now() + Duration::from_secs(2);
+            let base = start + Duration::from_secs(seconds);
+            let waiting = Instant::now();
+            let deadline = waiting + Duration::from_secs(2);
             loop {
+                // Real nonblocking sends can initially report WouldBlock while
+                // reactor registration settles. Keep retry time advancing
+                // during each exchange instead of freezing the initial hello.
+                let now = base + waiting.elapsed();
                 server.poll(now).unwrap();
                 client.poll_at(now).unwrap();
                 if client.last_server_response == Some(now) && client.waiting().is_some() {

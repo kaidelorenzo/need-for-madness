@@ -1,8 +1,8 @@
 //! Presets compose ordinary goals. No controller knows car IDs or stage numbers.
 use super::{
     Ambush, Combat, CombatTactic, Controller, Driving, DrivingPolicy, Goal, Lookahead, Maneuver,
-    ManeuverSelection, Obstacles, Profile, Racing, Recovery, Repair, RouteGap, Stability, Stunts,
-    TargetGroup, TargetRule, Traffic,
+    ManeuverSelection, Obstacles, Power, Profile, Racing, Recovery, Repair, RouteGap, Stability,
+    Stunts, TargetGroup, TargetRule, Traffic,
 };
 impl Profile {
     /// Full racing stack used by the offline challenge's fast racer. This
@@ -13,7 +13,13 @@ impl Profile {
             goals: vec![
                 Goal::Repair(Repair {
                     damage_percent: 55,
+                    strategy: super::ResourceStrategy::RacePosition,
                     ..Repair::default()
+                }),
+                Goal::Power(Power {
+                    strategy: super::ResourceStrategy::RacePosition,
+                    below: 85,
+                    ..Power::default()
                 }),
                 Goal::Race(Racing {
                     waypoint_radius: 700,
@@ -35,8 +41,9 @@ impl Profile {
                     landing_margin_ms: 350,
                     max_maneuvers: 2,
                     maneuvers: vec![Maneuver::RollLeft, Maneuver::RollRight, Maneuver::BackFlip],
-                    selection: ManeuverSelection::Cycle,
+                    selection: ManeuverSelection::Reward,
                     predict_maneuvers: true,
+                    max_landing_damage_percent: 2,
                 }),
                 Controller::Drive(Driving {
                     // Follow the authored route at speed; static solids refine
@@ -68,6 +75,13 @@ impl Profile {
     #[must_use]
     pub fn advanced_aggressor() -> Self {
         let mut profile = Self::advanced_racer();
+        for goal in &mut profile.goals {
+            match goal {
+                Goal::Repair(repair) => repair.strategy = super::ResourceStrategy::Survival,
+                Goal::Power(power) => power.strategy = super::ResourceStrategy::Survival,
+                _ => {}
+            }
+        }
         profile.goals.insert(
             1,
             Goal::Combat(Combat {
@@ -97,7 +111,7 @@ impl Profile {
         for controller in &mut profile.controllers {
             if let Controller::Stunts(stunts) = controller {
                 stunts.reserve_below_ms = 3000;
-                stunts.max_maneuvers = 1;
+                stunts.max_maneuvers = 3;
                 stunts.selection = ManeuverSelection::Ordered;
                 stunts.maneuvers = vec![
                     Maneuver::FrontFlip,

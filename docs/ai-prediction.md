@@ -13,20 +13,27 @@ remain useful where a full rollout is unnecessary.
 
 ## Flight admission
 
-Advanced profiles enable `Stunts.predict_maneuvers`. Once per eligible stable
-flight, the planner tests configured maneuvers in their ordered/cycling preference,
-with route correction taking priority. For each maneuver it compares starting
-immediately against a 250 ms balanced Up+Down preparation. Down during a backflip
-and during preparation supplies the real solver's upward translation. The input
-sequence must land without new damage, wall contact, destruction or capsizing,
-and earn power through the normal landing award. The policy retains its height,
-maneuver-count and execution-time limits.
+Advanced profiles enable `Stunts.predict_maneuvers`. The planner compares configured
+maneuvers with route correction taking priority. It tests immediate execution and
+250 ms Up, Down or balanced Up+Down preparation through the real solver.
+`selection = "reward"` compares successful power/protection outcomes; ordered and
+cycling policies remain configurable. Advanced racers use reward selection;
+focused racers prefer front flips and allow up to three maneuvers per flight.
+
+Admission requires a supported upright landing, no wall contact/destruction, and
+actual power or renewed protection (including at power 98). Racing/power flights
+must retain the selected racing corridor, or improve an existing displacement.
+Navigation can justify
+a roll without a power gain. `max_landing_damage_percent` bounds forecast damage:
+basic defaults to zero, advanced profiles permit 2%. A failed admission waits for
+a bounded retry instead of invoking an unforecasted maneuver. Height, maneuver
+count and execution limits still apply.
 
 The forecast uses the same feedback stunt controller as execution. An admitted
 maneuver can continue beyond the neutral ballistic landing estimate because its
 own inputs change the flight. Actual contact, the execution budget and angular
-feedback still end it. New collision damage invalidates this commitment and
-restores the ordinary landing guard. This does not grant extra forces, power or
+feedback still end it. New collision damage invalidates this commitment, cancels the scoring maneuver
+and restores the ordinary landing guard. This does not grant extra forces, power or
 special collision rules.
 
 A saved low-power Tornado Shark flight at both 21 and 120 Hz now completes a turn
@@ -99,4 +106,9 @@ Core tests compare full isolated body/dynamics/integration/RNG state against rea
 simulation ticks, including terrain and contacts at 21/120/240 Hz. Branch isolation,
 actual low-power reward, ground corners, straight tracking and rollback have
 separate tests. Whole-track loading/pace checks retain their existing budgets.
-AI agreement is v20; wire schema is 133; movement model remains v86.
+AI agreement is v21; wire schema is 134; movement model remains v86.
+
+Airborne repair interception also compares a bounded set of seven short input
+holds over 100 ms in the coupled solver. It scores ring approach, rejects contact
+or damage, and never recurses into more AI searches. Static feasibility remains
+approximate; other-car impacts can invalidate the result.

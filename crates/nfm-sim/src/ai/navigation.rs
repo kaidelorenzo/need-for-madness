@@ -7,6 +7,12 @@ use crate::{
     world::WorldPose,
 };
 
+#[derive(Clone, Copy)]
+pub(super) struct RoutePlan {
+    pub goal: DriveGoal,
+    pub corridor: u16,
+}
+
 #[derive(Clone, Debug, Default, PartialEq, Eq)]
 pub(super) struct Navigation {
     pub route: usize,
@@ -15,6 +21,12 @@ pub(super) struct Navigation {
     pub initialized: bool,
 }
 impl Navigation {
+    pub fn digest(&self, d: &mut crate::digest::Digest) {
+        d.u64(self.route as u64);
+        d.u64(self.checkpoint as u64);
+        d.byte(self.lap);
+        d.flag(self.initialized);
+    }
     pub(super) fn target(
         &mut self,
         pose: WorldPose,

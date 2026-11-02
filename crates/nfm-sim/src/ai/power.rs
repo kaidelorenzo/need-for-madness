@@ -6,13 +6,28 @@ use crate::digest::Digest;
 #[derive(Clone, Debug, Default, PartialEq, Eq)]
 pub(super) struct PowerMemory {
     approach: Option<Approach>,
+    flight: Option<usize>,
     remaining: u32,
     cooldown: u32,
+    search_in: u32,
     leg: Option<(u8, usize)>,
     attempted: std::collections::BTreeSet<usize>,
 }
 impl PowerMemory {
+    pub fn objective(&self) -> Option<GoalKind> {
+        self.flight
+            .or_else(|| self.approach.as_ref().map(|a| a.tracker))
+            .map(GoalKind::Power)
+    }
     pub fn observe(&mut self, ctx: &Context<'_>, config: &config::Power) {
+        if ctx.grounded() {
+            self.flight = None;
+        }
+        if !ctx.grounded()
+            && let Some(approach) = &self.approach
+        {
+            self.flight = Some(approach.tracker);
+        }
         let leg = (ctx.progress.completed_laps, ctx.progress.next_checkpoint);
         if self.leg != Some(leg) {
             self.leg = Some(leg);
@@ -22,9 +37,8 @@ impl PowerMemory {
         }
         self.remaining = self.remaining.saturating_sub(1);
         self.cooldown = self.cooldown.saturating_sub(1);
-        if self.approach.is_some()
-            && (!ctx.grounded() || self.remaining == 0 || ctx.me.power >= f32::from(config.below))
-        {
+        self.search_in = self.search_in.saturating_sub(1);
+        if self.approach.is_some() && (!ctx.grounded() || self.remaining == 0) {
             self.approach = None;
             self.cooldown = ticks(config.cooldown_ms, ctx.hz);
         }
@@ -33,13 +47,22 @@ impl PowerMemory {
         &mut self,
         ctx: &Context<'_>,
         config: &config::Power,
+        route: super::navigation::RoutePlan,
         stunts: Option<&config::Stunts>,
     ) -> Option<DriveGoal> {
         let stunts = stunts?;
-        if self.cooldown > 0 || !ctx.grounded() || ctx.me.power >= f32::from(config.below) {
+        if self.flight.is_some() {
+            return Some(route.goal);
+        }
+        if !needed(ctx, config, stunts) {
+            self.approach = None;
+            return None;
+        }
+        if self.cooldown > 0 || !ctx.grounded() || (self.approach.is_none() && self.search_in > 0) {
             return None;
         }
         if self.approach.is_none() {
+            let route_plan = route;
             let route = ctx.me.route?;
             let seconds = stunts
                 .maneuvers
@@ -56,6 +79,13 @@ impl PowerMemory {
                 .launches(ctx.me, f32::from(config.max_distance), ctx.me.position)
                 .into_iter()
                 .filter(|launch| !self.attempted.contains(&launch.tracker))
+                .filter(|launch| {
+                    super::planning::investment::worthwhile(
+                        ctx,
+                        launch.entry.map(|v| v as i32),
+                        config.strategy,
+                    )
+                })
                 .filter(|launch| f64::from(launch.landing.seconds) > seconds)
                 .filter(|launch| {
                     let view = ctx.geometry();
@@ -64,7 +94,9 @@ impl PowerMemory {
                         view.project(launch.exit, ctx.me.pose.yaw, ctx.progress),
                     ) {
                         (Some(entry), Some(exit)) => {
-                            entry.distance + ctx.me.radius * 2.0 >= route.distance
+                            entry.lateral_offset.abs() <= f32::from(route_plan.corridor)
+                                && exit.lateral_offset.abs() <= f32::from(route_plan.corridor)
+                                && entry.distance + ctx.me.radius * 2.0 >= route.distance
                                 && exit.distance > entry.distance + ctx.me.radius
                         }
                         _ => false,
@@ -84,11 +116,11 @@ impl PowerMemory {
                         .then(a.tracker.cmp(&b.tracker))
                 });
             let Some(launch) = launch else {
-                self.cooldown = ticks(config.cooldown_ms, ctx.hz);
+                self.search_in = ticks(100, ctx.hz);
                 return None;
             };
             self.attempted.insert(launch.tracker);
-            self.approach = Some(Approach::new(launch));
+            self.approach = Some(Approach::new(launch, ctx.me.position));
             self.remaining = ticks(config.timeout_ms, ctx.hz);
         }
         let approach = self.approach.as_mut()?;
@@ -96,6 +128,7 @@ impl PowerMemory {
         Some(approach.goal(GoalKind::Power(approach.tracker), None))
     }
     pub fn digest(&self, d: &mut Digest) {
+        d.u64(self.flight.map_or(u64::MAX, |id| id as u64));
         d.flag(self.approach.is_some());
         if let Some(a) = &self.approach {
             a.digest(d);
@@ -111,5 +144,57 @@ impl PowerMemory {
         }
         d.u32(self.remaining);
         d.u32(self.cooldown);
+        d.u32(self.search_in);
+    }
+}
+
+fn needed(ctx: &Context<'_>, config: &config::Power, stunts: &config::Stunts) -> bool {
+    ctx.me.power < f32::from(config.below)
+        || (stunts.reserve_below_ms > 0
+            && ctx.me.power_reserve_seconds > 0.0
+            && ctx.me.power_reserve_seconds * 1000.0 < f32::from(stunts.reserve_below_ms))
+}
+
+#[cfg(test)]
+mod tests {
+    use super::*;
+    #[test]
+    fn expired_protection_does_not_force_a_healthy_racer_to_detour() {
+        let mut sim = crate::race::Simulation::default();
+        sim.step([crate::input::Input::NEUTRAL; 2]);
+        let snapshot = sim.snapshot();
+        let car = sim.ai_observations()[0].clone();
+        let track = crate::race::Track::default();
+        let index = super::super::perception::TrackIndex::new(&track);
+        let settings = config::Power {
+            below: 85,
+            ..Default::default()
+        };
+        let stunts = config::Stunts {
+            reserve_below_ms: 2000,
+            ..Default::default()
+        };
+        let check = |power, reserve| {
+            let mut observation = car.clone();
+            observation.power = power;
+            observation.power_reserve_seconds = reserve;
+            let ctx = Context {
+                prediction: None,
+                progress: &snapshot.cars[0].progress,
+                track: &track,
+                cars: &[],
+                me: &observation,
+                hz: 120,
+                index: &index,
+                race: &snapshot.race,
+            };
+            needed(&ctx, &settings, &stunts)
+        };
+        assert!(!check(90.0, 0.0));
+        assert!(check(90.0, 1.0), "anticipate a real expiring reserve");
+        assert!(
+            check(70.0, 0.0),
+            "low power still warrants a deliberate jump"
+        );
     }
 }

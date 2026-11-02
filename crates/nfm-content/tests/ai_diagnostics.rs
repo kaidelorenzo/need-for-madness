@@ -259,7 +259,7 @@ fn report_damaged_driver_repair_attempts() {
                     let state = sim.snapshot();
                     let car = &state.cars[1];
                     println!(
-                        "REPAIR stage={stage} hz={hz} t={:.1} x={:.0} z={:.0} y={:.0} speed={:.0} power={:.0} damage={} repairs={} goal={:?} controller={:?}",
+                        "REPAIR stage={stage} hz={hz} t={:.1} x={:.0} z={:.0} y={:.0} speed={:.0} power={:.0} damage={} repairs={} goal={:?} controller={:?} state={:?}",
                         f64::from(tick) / f64::from(hz),
                         car.body.x,
                         car.body.z,
@@ -269,7 +269,8 @@ fn report_damaged_driver_repair_attempts() {
                         car.physics.hitmag,
                         car.progress.repair.repairs,
                         car.ai.as_ref().and_then(nfm_sim::ai::AiState::goal),
-                        car.ai.as_ref().and_then(nfm_sim::ai::AiState::controller)
+                        car.ai.as_ref().and_then(nfm_sim::ai::AiState::controller),
+                        car.ai
                     );
                 }
             }
@@ -320,13 +321,21 @@ fn damaged_stage_one_driver_follows_its_run_up_through_the_repair_ring() {
 }
 
 #[test]
-fn damaged_stage_seven_driver_begins_a_repair_attempt_instead_of_only_racing() {
+fn urgently_damaged_stage_seven_driver_begins_a_repair_attempt() {
     for hz in [21, 120] {
+        // Qualify emergency execution separately from the normal policy which
+        // waits until a ring is convenient on the current checkpoint leg.
+        let mut profile = Profile::advanced_racer();
+        for goal in &mut profile.goals {
+            if let nfm_sim::ai::config::Goal::Repair(repair) = goal {
+                repair.urgent_damage_percent = 70;
+            }
+        }
         let definition = RaceOptions {
             stage: "7".into(),
             cars: vec!["2000tornados".into(); 2],
             bots: 1,
-            ai: vec![Profile::advanced_racer()],
+            ai: vec![profile],
             tick_hz: hz,
             ..RaceOptions::default()
         }
@@ -384,4 +393,97 @@ fn report_damaged_pack_repair_cost() {
         times[times.len() * 99 / 100],
         times[times.len() - 1]
     );
+}
+
+#[test]
+#[ignore = "capture the first physical navigation stall with its selected task"]
+fn report_first_navigation_stall() {
+    for hz in [21, 120] {
+        let definition = definition(7, hz, 0, 6, true);
+        let mut sim = Simulation::from_definition(&definition);
+        let mut last = [[0.0_f32; 2]; 7];
+        let mut still = [0_u32; 7];
+        let mut gates = [usize::MAX; 7];
+        let mut unchanged = [0_u32; 7];
+        let mut reported = [false; 7];
+        for frame in 0..hz * 60 {
+            sim.step([Input::NEUTRAL]);
+            let state = sim.snapshot();
+            for car in state.cars.iter().skip(1) {
+                let id = usize::from(car.id.0);
+                let pos = [car.body.x, car.body.z];
+                let travel = (pos[0] - last[id][0]).hypot(pos[1] - last[id][1]);
+                last[id] = pos;
+                still[id] = if car.physics.wtouch && f64::from(travel) * f64::from(hz) < 100.0 {
+                    still[id] + 1
+                } else {
+                    0
+                };
+                unchanged[id] = if gates[id] == car.progress.next_checkpoint {
+                    unchanged[id] + 1
+                } else {
+                    gates[id] = car.progress.next_checkpoint;
+                    0
+                };
+                if !reported[id]
+                    && (still[id] >= hz * 2 || unchanged[id] >= hz * 12)
+                    && car.progress.eliminated_at.is_none()
+                {
+                    reported[id] = true;
+                    println!(
+                        "STALL hz={hz} tick={frame} id={id} gate={} x={:.0} z={:.0} yaw={:.0} speed={:.0} power={:.0} task={:?} ai={:?}",
+                        car.progress.next_checkpoint,
+                        car.body.x,
+                        car.body.z,
+                        car.body.xz,
+                        car.physics.speed,
+                        car.physics.power,
+                        sim.ai_plans()
+                            .into_iter()
+                            .find(|p| p.0 == car.id)
+                            .unwrap()
+                            .1,
+                        car.ai
+                    );
+                }
+            }
+        }
+    }
+}
+
+#[test]
+#[ignore = "stage-1 resource commitments and checkpoint timing for the repeated-lap regression"]
+fn report_stage_one_resource_plans() {
+    let hz = 21;
+    let definition = RaceOptions {
+        bots: 1,
+        laps: Some(4),
+        tick_hz: hz,
+        cars: vec!["2000tornados".into(), "drifter".into()],
+        ai: vec![Profile::advanced_racer()],
+        ..Default::default()
+    }
+    .load(PlayerCount::new(1).unwrap())
+    .unwrap();
+    let mut sim = Simulation::from_definition(&definition);
+    for frame in 0..hz * 125 {
+        sim.step([Input::NEUTRAL]);
+        if frame % hz == 0 {
+            let state = sim.snapshot();
+            let c = &state.cars[1];
+            let ai = c.ai.as_ref().unwrap();
+            println!(
+                "RESOURCE t={} lap={} gate={} x={:.0} z={:.0} speed={:.0} power={:.0} goal={:?} controller={:?}",
+                frame / hz,
+                c.progress.completed_laps,
+                c.progress.next_checkpoint,
+                c.body.x,
+                c.body.z,
+                c.physics.speed,
+                c.physics.power,
+                ai.goal(),
+                ai.controller()
+            );
+        }
+    }
 }

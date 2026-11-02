@@ -80,6 +80,20 @@ impl RouteMap {
             length: total,
         }
     }
+    pub fn remaining(&self, progress: &Progress, route: RoutePosition, laps: u8) -> Option<f32> {
+        let gate = *self.gates.get(progress.next_checkpoint)?;
+        let finish = *self.gates.last()?;
+        let after_gate =
+            (self.cumulative[finish] - self.cumulative[gate]).rem_euclid(self.length.max(0.001));
+        Some(
+            route.distance_to_gate
+                + after_gate
+                + f32::from(
+                    laps.saturating_sub(progress.completed_laps)
+                        .saturating_sub(1),
+                ) * self.length,
+        )
+    }
     pub fn project(
         &self,
         position: [f32; 3],
@@ -176,5 +190,57 @@ impl RouteMap {
             index = (index + 1) % self.points.len();
         }
         None
+    }
+}
+
+#[cfg(test)]
+mod tests {
+    use super::*;
+
+    #[test]
+    fn remaining_race_distance_includes_pending_gates_and_completed_laps() {
+        let track = Track {
+            checkpoints: vec![
+                crate::race::Checkpoint {
+                    x: 0,
+                    z: 10000,
+                    y: 250,
+                    axis: crate::race::Axis::Z,
+                },
+                crate::race::Checkpoint {
+                    x: 10000,
+                    z: 10000,
+                    y: 250,
+                    axis: crate::race::Axis::X,
+                },
+                crate::race::Checkpoint {
+                    x: 10000,
+                    z: 0,
+                    y: 250,
+                    axis: crate::race::Axis::Z,
+                },
+                crate::race::Checkpoint {
+                    x: 0,
+                    z: 0,
+                    y: 250,
+                    axis: crate::race::Axis::X,
+                },
+            ],
+            ..Track::default()
+        };
+        let map = RouteMap::new(&track);
+        for (lap, next, position, expected) in [
+            (0, 0, [0., 250., -5000.], 115_000.),
+            (2, 2, [10000., 250., -8000.], 18000.),
+            (2, 3, [2000., 250., 0.], 2000.),
+        ] {
+            let progress = Progress {
+                completed_laps: lap,
+                next_checkpoint: next,
+                ..Progress::default()
+            };
+            let at = map.project(position, 0., &progress).unwrap();
+            assert!((map.remaining(&progress, at, 3).unwrap() - expected).abs() < 0.1);
+        }
     }
 }

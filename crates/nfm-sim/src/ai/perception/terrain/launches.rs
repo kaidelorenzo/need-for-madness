@@ -6,6 +6,8 @@ use crate::ai::Observation;
 pub struct Launch {
     pub tracker: usize,
     pub entry: [f32; 3],
+    /// Valid footprint-center offsets across the chosen launch line.
+    pub lateral_clearance: [f32; 2],
     pub exit: [f32; 3],
     pub origin: [f32; 3],
     pub velocity: [f32; 3],
@@ -122,6 +124,7 @@ impl TerrainIndex {
                 Some(Launch {
                     tracker: index,
                     entry,
+                    lateral_clearance: [-half_width - lateral, half_width - lateral],
                     exit,
                     origin: position,
                     velocity,

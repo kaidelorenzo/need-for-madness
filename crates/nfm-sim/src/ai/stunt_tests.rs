@@ -27,9 +27,12 @@ fn advanced_racer_manages_full_power_on_jumps_and_replays_exactly() {
         .unwrap()
         .with_tick_hz(hz)
         .unwrap();
-        for (reserve, upward_speed, should_trick) in
-            [(10, 130.0, true), (200, 130.0, false), (10, 20.0, false)]
-        {
+        for (reserve, upward_speed, should_trick) in [
+            (0, 130.0, true),
+            (10, 130.0, true),
+            (200, 130.0, false),
+            (10, 20.0, true),
+        ] {
             let mut simulation = Simulation::from_definition(&definition);
             let mut launch = simulation.snapshot();
             let car = &mut launch.cars[1];
@@ -67,7 +70,7 @@ fn advanced_racer_manages_full_power_on_jumps_and_replays_exactly() {
             }
             assert_eq!(
                 rotated, should_trick,
-                "{hz} Hz, reserve={reserve}, upward={upward_speed}, rotation={maximum_rotation}"
+                "{hz} Hz, reserve={reserve}, upward={upward_speed}, rotation={maximum_rotation} landed={landed} renewed={renewed}"
             );
             assert!(landed, "{hz} Hz: bot must land upright");
             if should_trick {
@@ -361,6 +364,9 @@ fn focused_racer_earns_power_with_a_forward_flip_and_glides_at_full_power() {
             let mut launch =
                 airborne_launch(&sim, 0.0, if power < 98.0 { -12000.0 } else { -2000.0 });
             launch.cars[1].physics.power = power;
+            if power >= 98.0 {
+                launch.cars[1].physics.xtpower = 210;
+            }
             let mut replay_sim = Simulation::from_definition(&definition);
             sim.restore(&launch);
             replay_sim.restore(&launch);

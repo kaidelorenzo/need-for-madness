@@ -17,10 +17,16 @@ fn scenario(hz: u32, repair: bool) -> Simulation {
     } else {
         profile
             .goals
-            .retain(|g| !matches!(g, config::Goal::Repair(_)));
+            .retain(|g| !matches!(g, config::Goal::Repair(_) | config::Goal::Power(_)));
         profile
             .goals
             .insert(0, config::Goal::Power(config::Power::default()));
+    }
+    // This isolated launch is not the narrow racing-line fixture below it.
+    for goal in &mut profile.goals {
+        if let config::Goal::Race(racing) = goal {
+            racing.corridor_width = 6000;
+        }
     }
     let track = Track {
         trackers: vec![Tracker {
@@ -180,8 +186,260 @@ fn repair_run_up_keeps_its_corridor_at_different_entry_speeds_and_replays() {
             }
             assert!(
                 sim.snapshot().cars[1].progress.repair.repairs > 0,
-                "repair through real inputs: {hz} Hz, power {power}, entry speed {speed}"
+                "repair through real inputs: {hz} Hz, power {power}, entry speed {speed}, car={:?}",
+                sim.snapshot().cars[1]
             );
+        }
+    }
+}
+
+fn preparation_scenario(hz: u32, height: i32) -> Simulation {
+    let mut profile = config::Profile::advanced_racer();
+    for goal in &mut profile.goals {
+        if let config::Goal::Repair(r) = goal {
+            r.max_distance = 40000;
+            r.timeout_ms = 16000;
+            r.opportunity_radius = 40000;
+        }
+    }
+    let ramp = |z| Tracker {
+        x: 0,
+        y: -327,
+        z,
+        radx: 1400,
+        rady: 1000,
+        radz: 1000,
+        xy: 0,
+        zy: -30,
+        skid: 0,
+        damage: 1,
+        notwall: false,
+    };
+    let mut track = Track {
+        trackers: vec![ramp(5000), ramp(25000)],
+        repairs: vec![RepairStation {
+            position: [0, 250 - height, 29000],
+            rotated: false,
+            special: false,
+        }],
+        ..Default::default()
+    };
+    track.checkpoints[0].z = 40000;
+    let definition = RaceDefinition::new(track, vec![crate::car::CarDefinition::tornado(); 2], 0)
+        .unwrap()
+        .with_bots(1)
+        .unwrap()
+        .with_ai_profiles(&[profile])
+        .unwrap()
+        .with_tick_hz(hz)
+        .unwrap();
+    let mut sim = Simulation::from_definition(&definition);
+    let mut start = sim.snapshot();
+    start.cars[0].body.x = 100_000.0;
+    let car = &mut start.cars[1];
+    car.body.x = 0.0;
+    car.body.z = 0.0;
+    car.body.y = 206.0;
+    car.body.xz = 0.0;
+    car.physics.power = 40.0;
+    car.physics.speed = 160.0;
+    car.physics.scz.fill(160.0);
+    car.physics.hitmag = crate::legacy_physics::TORNADO.maxmag * 7 / 10;
+    car.physics.wtouch = true;
+    car.physics.mtouch = true;
+    sim.restore(&start);
+    sim
+}
+#[test]
+#[ignore = "discover complete resource prerequisite scenarios"]
+fn report_power_before_repair() {
+    for hz in [21, 120] {
+        for height in [2000, 2500, 3000] {
+            let mut sim = preparation_scenario(hz, height);
+            let mut preparing = false;
+            let mut power = 40.0_f32;
+            let mut last = None;
+            for frame in 0..hz * 20 {
+                sim.step([Input::NEUTRAL]);
+                let state = sim.snapshot();
+                let car = &state.cars[1];
+                let plan = sim.ai_plans()[0].1;
+                preparing |= plan.is_some_and(|p| {
+                    matches!(p.objective, GoalKind::Repair(_)) && p.power_target.is_some()
+                });
+                power = power.max(car.physics.power);
+                let task = plan.map(|p| (p.objective, p.movement.kind));
+                if task != last {
+                    println!(
+                        "TASK {hz} {height} t={:.2} task={task:?} power={:.1} z={:.0} y={:.0}",
+                        f64::from(frame) / f64::from(hz),
+                        car.physics.power,
+                        car.body.z,
+                        car.body.y
+                    );
+                    last = task;
+                }
+                if car.progress.repair.repairs > 0 {
+                    break;
+                }
+            }
+            let state = sim.snapshot();
+            let c = &state.cars[1];
+            println!(
+                "PREP {hz} height={height} preparing={preparing} peak={power:.1} repairs={} z={:.0} y={:.0}",
+                c.progress.repair.repairs, c.body.z, c.body.y
+            );
+        }
+    }
+}
+
+#[test]
+fn prepare_power_then_complete_an_elevated_repair_and_replay() {
+    for hz in [21, 120] {
+        for height in [2000, 2500] {
+            let mut sim = preparation_scenario(hz, height);
+            let mut replay =
+                crate::rollback::SyncTest::new(preparation_scenario(hz, height)).unwrap();
+            let mut prepared = false;
+            let mut awarded = false;
+            let mut repaired = false;
+            let mut request = None;
+            for _ in 0..hz * 16 {
+                sim.step([Input::NEUTRAL]);
+                replay.step([Input::NEUTRAL]).unwrap();
+                let snapshot = sim.snapshot();
+                assert_eq!(snapshot, replay.snapshot());
+                let car = &snapshot.cars[1];
+                let plan = sim.ai_plans()[0].1;
+                prepared |= plan.is_some_and(|p| {
+                    p.objective == GoalKind::Repair(0) && p.power_target.is_some()
+                });
+                awarded |= car.physics.power > 45.0;
+                request = request.or(car.ai.as_ref().unwrap().repair_requested_at());
+                if car.progress.repair.repairs > 0 {
+                    assert!(awarded, "repair cannot substitute for its prerequisite");
+                    repaired = true;
+                    break;
+                }
+            }
+            assert!(
+                prepared && awarded && repaired && request == Some(0),
+                "hz={hz} height={height} prepare={prepared} award={awarded} repair={repaired}"
+            );
+        }
+    }
+}
+
+fn on_route_repair(hz: u32, damage: i32) -> Simulation {
+    let definition = RaceDefinition::new(
+        Track {
+            trackers: vec![],
+            repairs: vec![RepairStation {
+                position: [0, 250, 5000],
+                rotated: false,
+                special: false,
+            }],
+            ..Default::default()
+        },
+        vec![crate::car::CarDefinition::tornado(); 2],
+        0,
+    )
+    .unwrap()
+    .with_bots(1)
+    .unwrap()
+    .with_ai_profiles(&[config::Profile::advanced_racer()])
+    .unwrap()
+    .with_tick_hz(hz)
+    .unwrap();
+    let mut sim = Simulation::from_definition(&definition);
+    let mut state = sim.snapshot();
+    state.cars[0].body.x = 100_000.0;
+    let c = &mut state.cars[1];
+    c.body.x = 0.0;
+    c.body.z = 0.0;
+    c.body.y = 206.0;
+    c.body.xz = 0.0;
+    c.physics.power = 98.0;
+    c.physics.xtpower = 210;
+    c.physics.speed = 160.0;
+    c.physics.scz.fill(160.0);
+    c.physics.hitmag = crate::legacy_physics::TORNADO.maxmag * damage / 100;
+    c.physics.wtouch = true;
+    c.physics.mtouch = true;
+    sim.restore(&state);
+    sim
+}
+#[test]
+fn strategic_racer_waits_for_the_on_route_repair_but_urgent_damage_does_not() {
+    for hz in [21, 120] {
+        for damage in [70, 95] {
+            let mut sim = on_route_repair(hz, damage);
+            let mut replay = crate::rollback::SyncTest::new(on_route_repair(hz, damage)).unwrap();
+            let mut approach_at = None;
+            let mut repaired_at = None;
+            for frame in 0..hz * 8 {
+                sim.step([Input::NEUTRAL]);
+                replay.step([Input::NEUTRAL]).unwrap();
+                let snapshot = sim.snapshot();
+                assert_eq!(snapshot, replay.snapshot());
+                let car = &snapshot.cars[1];
+                if frame == 0 {
+                    assert_eq!(car.ai.as_ref().unwrap().repair_requested_at(), Some(0));
+                    assert_eq!(
+                        matches!(car.ai.as_ref().unwrap().goal(), Some(GoalKind::Repair(_))),
+                        damage == 95
+                    );
+                }
+                if matches!(car.ai.as_ref().unwrap().goal(), Some(GoalKind::Repair(_))) {
+                    approach_at.get_or_insert(frame);
+                }
+                if car.progress.repair.repairs > 0 {
+                    repaired_at = Some(frame);
+                    break;
+                }
+            }
+            assert!(
+                approach_at.is_some() && repaired_at > approach_at,
+                "hz={hz} damage={damage} approach={approach_at:?} repaired={repaired_at:?}"
+            );
+            if damage == 70 {
+                assert!(
+                    approach_at.unwrap() > 0,
+                    "strategic waiting must happen before the approach"
+                );
+            }
+        }
+    }
+}
+
+#[test]
+#[ignore = "trace a stationary resource approach"]
+fn report_stationary_repair_entry() {
+    let hz = 21;
+    let mut sim = scenario(hz, true);
+    let mut start = sim.snapshot();
+    start.cars[1].physics.power = 40.0;
+    start.cars[1].physics.speed = 0.0;
+    start.cars[1].physics.scz.fill(0.0);
+    sim.restore(&start);
+    let mut last = None;
+    for frame in 0..hz * 10 {
+        sim.step([Input::NEUTRAL]);
+        let snapshot = sim.snapshot();
+        let c = &snapshot.cars[1];
+        let plan = sim.ai_plans()[0].1;
+        if plan.map(|p| p.movement.kind) != last || frame % hz == 0 {
+            println!(
+                "ENTRY t={:.2} plan={plan:?} x={:.0} z={:.0} y={:.0} speed={:.0} power={:.0} repairs={}",
+                f64::from(frame) / f64::from(hz),
+                c.body.x,
+                c.body.z,
+                c.body.y,
+                c.physics.speed,
+                c.physics.power,
+                c.progress.repair.repairs
+            );
+            last = plan.map(|p| p.movement.kind);
         }
     }
 }

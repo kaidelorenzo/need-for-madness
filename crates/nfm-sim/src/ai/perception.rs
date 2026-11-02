@@ -130,6 +130,17 @@ impl Observation {
     pub fn max_speed(&self) -> f32 {
         self.handling.swits[2] as f32
     }
+    /// Terminal full-throttle speed at current power, using the production rule.
+    #[must_use]
+    pub fn powered_speed(&self) -> f32 {
+        let mut dynamics = VehicleDynamics {
+            speed: self.max_speed() + 1.0,
+            power: self.power,
+            ..Default::default()
+        };
+        dynamics.accelerate(super::input(Input::UP), self.handling);
+        dynamics.speed
+    }
     #[must_use]
     pub fn braking(&self) -> f32 {
         (self.handling.handb / 2) as f32
@@ -189,6 +200,11 @@ impl TrackView<'_> {
         progress: &Progress,
     ) -> Option<RoutePosition> {
         self.index.route.project(position, yaw, progress)
+    }
+    /// Required gate distance through the actual finish, including remaining laps.
+    #[must_use]
+    pub fn remaining_race_distance(self, progress: &Progress, route: RoutePosition) -> Option<f32> {
+        self.index.route.remaining(progress, route, self.track.laps)
     }
     /// Lookahead stops at the required checkpoint. Marker metadata is advisory only.
     #[must_use]

@@ -1,6 +1,9 @@
 # AI improvement plan
 
-Status: proposed implementation sequence. This document changes no runtime behavior.
+Status: objective/task foundation, shared navigation/power, strategic repair
+waiting/preparation, forecast admission and resource metrics implemented.
+Whole-race quality remains under qualification; this is not a declaration that
+all navigation, combat or power-maintenance weaknesses are solved.
 
 ## Outcome
 
@@ -17,12 +20,12 @@ not need an independent driver implementation.
 
 ## What already exists
 
-The current implementation has ECS Sense/Think/Act stages, typed driving goals,
+The starting implementation had ECS Sense/Think/Act stages, typed driving goals,
 shared navigation/obstacle handling, immutable terrain queries, and ground and
 flight rollouts through production physics. Persistent AI memory participates
 in rollback. Keep these foundations where their capability tests hold.
 
-The current ordered goal/controller selectors have several concrete limitations:
+The starting ordered goal/controller selectors had these limitations:
 
 - Advanced racer presets select repair then racing, without the existing
   deliberate power-ramp goal. Opportunistic airborne tricks are not equivalent
@@ -141,8 +144,8 @@ Deliverable: a capable basic racer that advanced racing, repair and combat reuse
   scoring phase without silently discarding the overall resource objective.
 
 Focused scenarios: enough height for one maneuver, enough for several, short
-jump that must be declined, low-power lift-assisted trick, displaced landing,
-and repeated laps with ordinary power consumption. Require actual landing awards.
+jump that must either be declined or create enough airtime through forecasted
+inputs, low-power lift-assisted trick, displaced landing, and repeated laps with ordinary power consumption. Require actual landing awards.
 
 Deliverable: default racers demonstrably maintain power more effectively, with
 lap completion, pace and survival reported alongside power. Near-full power is
@@ -228,3 +231,25 @@ one broad lap metric worsens. Player playtesting remains the final feel check.
 Implementation order: baseline -> explicit ownership -> navigation -> proactive
 power -> repair prerequisites -> richer racing/combat. Finish and review each
 slice before adding another competing behavior.
+
+## Implemented decisions and qualification
+
+The runtime now uses Sense → Think → Control → Act, with one final input writer.
+A `TaskPlan` separates objective, movement and power prerequisite. Navigation and
+power memory belong to the car and survive objective changes. Stable approach
+origins and physical launch-lane bounds prevent per-tick path invalidation and
+point-target run-up stalls. All persistent state rolls back.
+
+Advanced racing enables corridor-constrained power approaches, reward-oriented
+stunt admission and a small explicit landing-damage budget. Repair owns power
+preparation when necessary, waits for convenient route opportunities unless
+urgent, and considers final-lap distance, leads and the cost of a detour. These
+policies use the same capabilities as survival/combat profiles.
+
+Primary evaluation measures active seconds/fraction below 80% and 90% of maximum
+power, request-to-repair latency (including waiting/preparation), and unresolved
+requests. Pace, lap completion and survival accompany them. Focused contracts
+prove actual resource awards, emergency repair selection and replay; broad packs
+remain quality observations. See [AI testing](ai-testing.md) for results and
+remaining weaknesses. Further navigation/corridor work and broader combat
+qualification remain useful; avoid declaring success from higher power alone.

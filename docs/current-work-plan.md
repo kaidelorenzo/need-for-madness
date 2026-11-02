@@ -650,3 +650,40 @@ ownership, navigation qualification, proactive power maintenance, power/speed
 prerequisites for repairs, then richer racing and combat. It preserves the existing
 production-physics forecasts and deterministic ECS foundation, and replaces
 selector paths incrementally. This planning update changes no runtime behavior.
+
+## AI resource plans and strategic repair decisions
+
+Implemented the objective/task slice of the [AI plan](ai-improvement-plan.md).
+Sense → Think → Control → Act has one input writer; the car shares navigation
+and power planning across racing, repair preparation and combat objectives.
+Stable ramp origins and usable launch-lane bounds prevent repeated replanning
+and point-target run-up stalls. Persistent plans/timers remain canonical rollback
+state; derived task/control components do not enter snapshots.
+
+Advanced racers deliberately seek route-compatible power opportunities, compare
+forecasted landing rewards/protection, and can prepare Up/Down/combined inputs.
+Focused racers allow three qualified maneuvers. Repairs can retain their objective
+while waiting for a convenient approach or earning power first. Race-position
+policy considers detour cost, remaining route distance, projected leads and any
+opponent entering the final lap (including when the driver is lapped). Survival
+roles retain a different investment preference. No physics or input bonuses.
+
+The evaluator now reports active time below 80/90% of power maximum 98, repair
+request-to-completion delays, waiting/preparation and unresolved requests.
+[The comparison](measurements/ai-resource-v21.csv) includes 120 bot-runs per
+version on stages 1/3/7/26/16 at 21/120 Hz. Power outcomes improve in several
+cases, but pace/survival results are mixed. This does not qualify universally
+stronger drivers. Stage 7 remains a navigation weakness, and two unchanged
+stage-1 pace checks fail: Drifter's four-lap budget and the seed-1 mixed pack's
+35-second front-pack count. Keep those budgets and investigate the moving loops
+near the lower turn through `report_stage_one_resource_plans`.
+
+Small tests qualify strategic versus urgent repair, a successful preparatory
+trick followed by a real elevated repair, actual protection renewal, varied
+run-up speeds and exact replay. Original Java-reference/physics tests remain
+unchanged. Game/menu checks and network/server integration suites pass; the
+latter required loopback access. A frozen-clock network setup test now permits
+its real UDP retry timer to advance after an initial WouldBlock. Strict Clippy
+passes. AI agreement is v21 and wire schema 134; the physics movement model is
+still v86. See [AI testing](ai-testing.md) for qualification limits and measured
+planning cost; episodic searches are not yet a laptop frame-time guarantee.

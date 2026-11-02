@@ -16,6 +16,9 @@ enum FlightState {
     #[default]
     Unchecked,
     Done,
+    Searching {
+        remaining: u32,
+    },
     Committed {
         damage: i32,
     },
@@ -43,6 +46,9 @@ pub(super) struct StuntMemory {
 impl StuntMemory {
     pub fn observe(&mut self, ctx: &Context<'_>) {
         self.remaining = self.remaining.saturating_sub(1);
+        if let FlightState::Searching { remaining } = &mut self.flight {
+            *remaining = remaining.saturating_sub(1);
+        }
         if ctx.grounded() {
             self.maneuver = None;
             self.remaining = 0;
@@ -60,6 +66,7 @@ impl StuntMemory {
         ctx: &Context<'_>,
         config: &Stunts,
         goal: Option<DriveGoal>,
+        corridor: Option<u16>,
     ) -> Option<Input> {
         if let Some(source) = ctx.prediction {
             let expected = match self.flight {
@@ -71,6 +78,12 @@ impl StuntMemory {
             if expected.is_some_and(|damage| source.dynamics.hitmag > damage) {
                 // Unmodeled collisions invalidate the committed flight's safety proof.
                 self.flight = FlightState::Done;
+                self.maneuver = None;
+                self.remaining = 0;
+                self.landing = true;
+                self.attempted = true;
+                self.landing_pose = None;
+                self.returning = false;
             }
         }
         let airborne_control = matches!(
@@ -80,9 +93,17 @@ impl StuntMemory {
         if !ctx.grounded()
             && airborne_control
             && config.predict_maneuvers
-            && matches!(self.flight, FlightState::Unchecked)
+            && matches!(
+                self.flight,
+                FlightState::Unchecked | FlightState::Searching { remaining: 0 }
+            )
             && ctx.prediction.is_some()
-            && ctx.me.power < f32::from(config.power_below)
+            && (needs_power(ctx, config)
+                || ctx
+                    .geometry()
+                    .landing(ctx.me)
+                    .and_then(|landing| navigation::maneuver(ctx, config, goal, landing))
+                    .is_some())
             && self.maneuver.is_none()
             && self.started < config.max_maneuvers
             && clearance(ctx) >= f64::from(config.min_height)
@@ -90,10 +111,12 @@ impl StuntMemory {
             && ctx.geometry().landing(ctx.me).is_some_and(|landing| {
                 landing.seconds * 1000.0 > f32::from(config.landing_margin_ms)
             })
-            && goal.is_some_and(|g| !matches!(g.kind, super::GoalKind::Repair(_)))
+            && goal.is_none_or(|g| !matches!(g.kind, super::GoalKind::Repair(_)))
         {
-            self.flight = FlightState::Done;
-            if let Some(plan) = lift::plan(ctx, config, goal, self) {
+            self.flight = FlightState::Searching {
+                remaining: ticks(config.landing_margin_ms, ctx.hz),
+            };
+            if let Some(plan) = lift::plan(ctx, config, goal, corridor, self) {
                 if let Some(control) = plan.preparation {
                     self.flight = FlightState::Preparing {
                         remaining: ticks(lift::PREPARE_MS, ctx.hz),
@@ -128,7 +151,15 @@ impl StuntMemory {
                 damage: ctx.prediction.map_or(0, |source| source.dynamics.hitmag),
             };
         }
-        self.control_inner(ctx, config, goal)
+        let control = self.control_inner(ctx, config, goal);
+        if airborne_control
+            && let (Some(goal), Some(control)) = (goal, control)
+            && matches!(goal.kind, super::GoalKind::Repair(_))
+            && ctx.prediction.is_some()
+        {
+            return Some(navigation::intercept_motion(ctx, goal, control));
+        }
+        control
     }
     #[allow(
         clippy::too_many_lines,
@@ -185,7 +216,11 @@ impl StuntMemory {
             return None;
         }
         let airtime_ms = remaining_time(ctx, forecast, height);
-        let can_plan = !point_intercept
+        let admitted = !config.predict_maneuvers
+            || ctx.prediction.is_none()
+            || matches!(self.flight, FlightState::Committed { .. });
+        let can_plan = admitted
+            && !point_intercept
             && self.started < config.max_maneuvers
             && stable_flight(ctx, 45.0, 3.0)
             && ((self.maneuver.is_none() && !self.attempted)
@@ -195,9 +230,7 @@ impl StuntMemory {
         } else {
             None
         };
-        let needs_power = ctx.me.power < f32::from(config.power_below)
-            || (config.reserve_below_ms > 0
-                && ctx.me.power_reserve_seconds * 1000.0 < f32::from(config.reserve_below_ms));
+        let needs_power = needs_power(ctx, config);
         let choice = if can_plan && (needs_power || navigation.is_some()) {
             self.choose_maneuver(ctx, config, navigation, airtime_ms)
         } else {
@@ -218,6 +251,7 @@ impl StuntMemory {
         if self.maneuver.is_none()
             && !self.attempted
             && !point_intercept
+            && admitted
             && stable_flight(ctx, 45.0, 3.0)
             && (navigation.is_some() || needs_power)
             && height >= f64::from(config.min_height)
@@ -304,7 +338,8 @@ impl StuntMemory {
     ) -> Option<(Maneuver, u16)> {
         let start = match config.selection {
             super::config::ManeuverSelection::Cycle => self.next,
-            super::config::ManeuverSelection::Ordered => 0,
+            super::config::ManeuverSelection::Ordered
+            | super::config::ManeuverSelection::Reward => 0,
         };
         navigation
             .into_iter()
@@ -376,6 +411,10 @@ impl StuntMemory {
         match self.flight {
             FlightState::Unchecked => d.byte(0),
             FlightState::Done => d.byte(1),
+            FlightState::Searching { remaining } => {
+                d.byte(4);
+                d.u32(remaining);
+            }
             FlightState::Committed { damage } => {
                 d.byte(2);
                 d.i32(damage);
@@ -443,4 +482,10 @@ fn remaining_time(
         },
         |landing| f64::from(landing.seconds) * 1000.0,
     )
+}
+
+fn needs_power(ctx: &Context<'_>, config: &Stunts) -> bool {
+    ctx.me.power < f32::from(config.power_below)
+        || (config.reserve_below_ms > 0
+            && ctx.me.power_reserve_seconds * 1000.0 < f32::from(config.reserve_below_ms))
 }

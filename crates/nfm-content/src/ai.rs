@@ -74,7 +74,7 @@ mod tests {
                 .any(|g| matches!(g, Goal::Combat(_) | Goal::Ambush(_)))
         );
         assert!(profile.controllers.iter().any(
-            |c| matches!(c,Controller::Stunts(s) if s.max_maneuvers==1 && s.reserve_below_ms>=3000)
+            |c| matches!(c,Controller::Stunts(s) if s.max_maneuvers==3 && s.reserve_below_ms>=3000)
         ));
     }
     #[test]

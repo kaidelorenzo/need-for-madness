@@ -9,6 +9,8 @@ pub(super) struct FlightPlan {
 #[derive(Clone, Copy)]
 struct Outcome {
     power: f32,
+    reserve: f32,
+    damage: i32,
     progress: f64,
     ticks: u32,
 }
@@ -16,6 +18,8 @@ impl Outcome {
     fn better(self, other: Self) -> bool {
         self.power
             .total_cmp(&other.power)
+            .then_with(|| self.reserve.total_cmp(&other.reserve))
+            .then_with(|| other.damage.cmp(&self.damage))
             .then_with(|| self.progress.total_cmp(&other.progress))
             .then_with(|| other.ticks.cmp(&self.ticks))
             .is_gt()
@@ -25,6 +29,7 @@ pub(super) fn plan(
     ctx: &Context<'_>,
     config: &Stunts,
     goal: Option<DriveGoal>,
+    corridor: Option<u16>,
     memory: &StuntMemory,
 ) -> Option<FlightPlan> {
     let initial = ctx.forecast()?;
@@ -39,12 +44,15 @@ pub(super) fn plan(
     );
     let start = match config.selection {
         super::super::config::ManeuverSelection::Cycle => memory.next,
-        super::super::config::ManeuverSelection::Ordered => 0,
+        super::super::config::ManeuverSelection::Ordered
+        | super::super::config::ManeuverSelection::Reward => 0,
     };
     let navigation = ctx
         .geometry()
         .landing(ctx.me)
         .and_then(|landing| super::navigation::maneuver(ctx, config, goal, landing));
+    let mut best_plan = None;
+    let mut best_outcome: Option<Outcome> = None;
     for maneuver in navigation.into_iter().chain(
         (0..config.maneuvers.len())
             .map(|offset| config.maneuvers[(start + offset) % config.maneuvers.len()]),
@@ -54,18 +62,23 @@ pub(super) fn plan(
         for preparation in [
             None,
             Some(input(Input::HANDBRAKE | Input::UP | Input::DOWN)),
+            Some(input(Input::HANDBRAKE | Input::DOWN)),
+            Some(input(Input::HANDBRAKE | Input::UP)),
         ] {
             if let Some(candidate) = rollout(
                 ctx,
                 config,
                 goal,
+                corridor,
                 memory,
                 initial.clone(),
                 maneuver,
                 preparation,
                 duration,
                 horizon,
-            ) && candidate.power > ctx.me.power
+            ) && (candidate.power > ctx.me.power
+                || candidate.reserve > ctx.me.power_reserve_seconds
+                || navigation == Some(maneuver))
                 && best.is_none_or(|current| candidate.better(current))
             {
                 best = Some(candidate);
@@ -76,17 +89,26 @@ pub(super) fn plan(
             }
         }
         // Keep the profile's ordered/cycling preference and lane correction priority.
-        if chosen.is_some() {
-            return chosen;
+        if let Some(outcome) = best {
+            if navigation == Some(maneuver)
+                || config.selection != super::super::config::ManeuverSelection::Reward
+            {
+                return chosen;
+            }
+            if best_outcome.is_none_or(|previous| outcome.better(previous)) {
+                best_outcome = Some(outcome);
+                best_plan = chosen;
+            }
         }
     }
-    None
+    best_plan
 }
 #[allow(clippy::too_many_arguments)] // Finite policy rollout, with no recursive planning.
 fn rollout(
     ctx: &Context<'_>,
     config: &Stunts,
     goal: Option<DriveGoal>,
+    corridor: Option<u16>,
     memory: &StuntMemory,
     mut forecast: crate::forecast::MotionForecast<'_>,
     maneuver: Maneuver,
@@ -127,7 +149,9 @@ fn rollout(
         };
         forecast.step(control);
         if forecast.wall_contact()
-            || forecast.dynamics().hitmag > ctx.prediction?.dynamics.hitmag
+            || (i64::from(forecast.dynamics().hitmag) - i64::from(ctx.prediction?.dynamics.hitmag))
+                * 100
+                > i64::from(ctx.me.handling.maxmag) * i64::from(config.max_landing_damage_percent)
             || forecast.dynamics().is_destroyed()
         {
             return None;
@@ -141,6 +165,21 @@ fn rollout(
                 ctx.geometry()
                     .project(p, observation.pose.yaw, ctx.progress)
             {
+                // A power award is not useful if the flight abandons the
+                // racing corridor. When already displaced, allow a landing
+                // which improves that displacement rather than demanding an
+                // immediately perfect return to the road.
+                if goal.is_some_and(|g| {
+                    matches!(
+                        g.kind,
+                        super::super::GoalKind::Race | super::super::GoalKind::Power(_)
+                    )
+                }) && corridor.is_some_and(|width| {
+                    let initial_offset = ctx.me.route.map_or(0.0, |p| p.lateral_offset.abs());
+                    route.lateral_offset.abs() > f32::from(width).max(initial_offset)
+                }) {
+                    return None;
+                }
                 f64::from(route.distance - route.lateral_offset.abs())
             } else if let Some(goal) = goal {
                 -super::super::distance(p, [goal.target[0] as f32, goal.target[2] as f32])
@@ -149,6 +188,14 @@ fn rollout(
             };
             return Some(Outcome {
                 power: forecast.dynamics().power,
+                damage: forecast
+                    .dynamics()
+                    .hitmag
+                    .saturating_sub(ctx.prediction?.dynamics.hitmag),
+                reserve: (forecast.dynamics().xtpower as f32
+                    - forecast.integration().power_boost_remainder)
+                    .max(0.0)
+                    / crate::race::LEGACY_UPDATES_PER_SECOND,
                 progress,
                 ticks: tick + 1,
             });

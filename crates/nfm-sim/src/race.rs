@@ -414,6 +414,7 @@ impl Simulation {
                             definition.ai_profiles()[id - definition.humans().get()].clone(),
                         ),
                         crate::ai::Decision::default(),
+                        crate::ai::ControlIntent::default(),
                     ));
             }
         }
@@ -421,6 +422,20 @@ impl Simulation {
         simulation
     }
 
+    /// Tick-local AI task selections for diagnostics; these are derived outputs,
+    /// not a second source of rollback state or privileged simulation controls.
+    #[must_use]
+    pub fn ai_plans(&self) -> Vec<(PlayerId, Option<crate::ai::TaskPlan>)> {
+        self.entities
+            .iter()
+            .filter_map(|&entity| {
+                Some((
+                    *self.world.get::<PlayerId>(entity)?,
+                    self.world.get::<crate::ai::Decision>(entity)?.0,
+                ))
+            })
+            .collect()
+    }
     /// # Panics
     /// Panics if the track has no checkpoints or no laps.
     #[must_use]
@@ -500,6 +515,7 @@ impl Simulation {
             (
                 crate::ai::AiSystems::Sense,
                 crate::ai::AiSystems::Think,
+                crate::ai::AiSystems::Control,
                 crate::ai::AiSystems::Act,
             )
                 .chain(),
@@ -508,6 +524,7 @@ impl Simulation {
             (
                 crate::ai::sense.in_set(crate::ai::AiSystems::Sense),
                 crate::ai::think.in_set(crate::ai::AiSystems::Think),
+                crate::ai::control.in_set(crate::ai::AiSystems::Control),
                 crate::ai::act.in_set(crate::ai::AiSystems::Act),
                 neutralize_controls_after_finish,
                 collide,

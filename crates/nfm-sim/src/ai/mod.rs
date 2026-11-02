@@ -2,7 +2,7 @@
 //!
 //! Java's [Control.preform] is a behavioral reference, not a port. Behaviors own
 //! independent rollback memory and exchange typed intents rather than mutating physics.
-//! Profiles compose/reorder/repeat behaviors without copying the driver. To add a
+//! Profiles compose/reorder tactical behaviors around shared navigation and power. To add a
 //! capability, add a module, typed config/state variant, dispatch, and canonical encoding.
 //!
 //! [Control.preform]: https://github.com/catb0t/need-for-madness-source/blob/f0874f99c6630085da1d57a51874f68a712a8908/Control.java#L291
@@ -102,8 +102,18 @@ pub enum ControllerKind {
 }
 #[derive(Component)]
 pub(crate) struct Brain(pub Arc<config::Profile>);
+/// An objective survives while a prerequisite temporarily owns movement.
+#[derive(Clone, Copy, Debug, PartialEq, Eq)]
+pub struct TaskPlan {
+    pub objective: GoalKind,
+    pub movement: DriveGoal,
+    /// Resource requested by this task, independent of the driver's opportunistic threshold.
+    pub power_target: Option<u8>,
+}
 #[derive(Component, Default)]
-pub(crate) struct Decision(Option<DriveGoal>);
+pub(crate) struct Decision(pub Option<TaskPlan>);
+#[derive(Component, Default)]
+pub(crate) struct ControlIntent(Input);
 #[derive(Resource, Default)]
 pub struct Perception(Vec<Observation>);
 impl Perception {
@@ -189,6 +199,7 @@ impl Context<'_> {
 pub enum AiSystems {
     Sense,
     Think,
+    Control,
     Act,
 }
 
@@ -297,7 +308,7 @@ pub(crate) fn think(
             cars: &view.0,
             me: &view.0[usize::from(id.0)],
         };
-        decision.0 = state.select_goal(&ctx, &brain.0);
+        decision.0 = state.select_plan(&ctx, &brain.0);
     }
 }
 #[derive(bevy_ecs::query::QueryData)]
@@ -308,11 +319,12 @@ pub(crate) struct ActingCar {
     brain: &'static Brain,
     state: &'static mut AiState,
     decision: &'static Decision,
+    intent: &'static mut ControlIntent,
     body: &'static VehicleBody,
     dynamics: &'static VehiclePhysics,
     integration: &'static IntegrationState,
 }
-pub(crate) fn act(
+pub(crate) fn control(
     track: Res<Track>,
     (frequency, index, race): (Res<TickRate>, Res<TrackIndex>, Res<crate::rules::RaceState>),
     (step, random): (
@@ -320,7 +332,6 @@ pub(crate) fn act(
         Res<crate::components::SimulationRandom>,
     ),
     view: Res<Perception>,
-    mut controls: ResMut<Controls>,
     mut cars: Query<ActingCar>,
 ) {
     for ActingCarItem {
@@ -329,6 +340,7 @@ pub(crate) fn act(
         brain,
         mut state,
         decision,
+        mut intent,
         body,
         dynamics,
         integration,
@@ -350,7 +362,14 @@ pub(crate) fn act(
             cars: &view.0,
             me: &view.0[usize::from(id.0)],
         };
-        controls.0[usize::from(id.0)] = state.control(&ctx, &brain.0, decision.0);
+        intent.0 = state.control(&ctx, &brain.0, decision.0);
+    }
+}
+
+/// The only AI system that writes player inputs; planners/controllers write intents.
+pub(crate) fn act(cars: Query<(&PlayerId, &ControlIntent)>, mut controls: ResMut<Controls>) {
+    for (id, intent) in &cars {
+        controls.0[usize::from(id.0)] = intent.0;
     }
 }
 

@@ -30,3 +30,21 @@ bots = 6
 laps = 15
 cars = ["2000tornados", "formula7", "canyenaro", "lescrab", "nimi", "maxrevenge", "leadoxide"]
 ai = [{ preset = "racer" }]
+
+[[cases]]
+name = "stage-26-pack"
+[cases.race]
+stage = "26"
+bots = 6
+laps = 15
+cars = ["2000tornados", "formula7", "canyenaro", "lescrab", "nimi", "maxrevenge", "leadoxide"]
+ai = [{ preset = "focused_racer" }]
+
+[[cases]]
+name = "stage-16-pack"
+[cases.race]
+stage = "16"
+bots = 6
+laps = 15
+cars = ["2000tornados", "formula7", "canyenaro", "lescrab", "nimi", "maxrevenge", "leadoxide"]
+ai = [{ preset = "racer" }]

@@ -1,8 +1,8 @@
 # AI behavior composition
 
-The proposed [AI improvement plan](ai-improvement-plan.md) describes the next
-architecture and capability work. The sections below document current runtime
-behavior; the plan has not changed it yet.
+The [AI improvement plan](ai-improvement-plan.md) records the implementation and
+remaining qualification work. Shared navigation, power preparation and flight
+control serve racing, repairs and combat through explicit objective/task plans.
 
 See [motion prediction](ai-prediction.md) for the production-physics rollout and
 its current qualification limits. See [AI testing](ai-testing.md) for repeatable evaluations and the latest movement
@@ -127,9 +127,9 @@ steering, repair and airborne navigation skills. It replenishes power earlier
 (`reserve_below_ms = 3000`) and uses `selection = "ordered"` with
 `["front_flip", "roll_left", "roll_right", "back_flip"]`. It tries a feasible
 forward flip first when power needs replenishing, falling back when that turn
-cannot fit. Route-correcting rolls retain priority. It allows one scoring
-maneuver per jump, leaving the rest of the flight for stabilization and the
-shared Up/Down/Up+Down navigation assistance. Its landing margin is the ordinary
+cannot fit. Route-correcting rolls retain priority. It allows up to three scoring
+maneuvers per jump when each complete forecast fits, sharing stabilization and
+Up/Down/Up+Down navigation assistance. Its landing margin is the ordinary
 350 ms rather than the former conservative 500 ms. Full-power flight can glide
 without starting a scoring flip. It has no combat/ambush goals or physics bonus.
 These actual input/reward/landing sequences replay at 21/120 Hz; improved
@@ -137,8 +137,11 @@ whole-race pace remains a separate evaluation. Stage 26 and several other track
 sidecars include this role.
 
 All stunt profiles can choose `selection = "cycle"` (default) to rotate through
-their maneuver list or `"ordered"` to prefer earlier feasible entries. This is
-a shared controller policy, not a special case for a car or preset name.
+their maneuver list, `"ordered"` to prefer earlier feasible entries, or `"reward"`
+to compare successful full-physics plans by power, protection reserve, damage,
+progress and duration. Reward comparison requires predictive admission; without
+it the direct controller uses list order. These are shared controller policies,
+not special cases for a car or preset name.
 
 Automatic menu role assignment also reads optional [car AI preferences](custom-content.md#car-ai-preferences).
 It preserves the requested role mix when the selected cars support it and uses
@@ -199,9 +202,10 @@ against aggression. There is no hidden rubber band or difficulty multiplier.
 Goal and controller lists are ordered selectors: the first applicable behavior
 wins. Put conditional behaviors before unconditional fallbacks. `race` before
 `combat` always selects racing; `drive` before `stunts` prevents stunt control
-whenever a goal exists. Empty lists make a passive bot. Repeating a behavior
+whenever a goal exists. Empty lists make a passive bot. Repeating tactical behaviors
 creates independent memory, allowing short targeted attacks to precede longer
-opportunistic attacks.
+opportunistic attacks. Each profile has at most one `race` and one `power` goal:
+these configure the car's shared route and resource planners.
 
 Driving's `policies` list works differently: **every listed planner runs**, in
 order, refining one shared steering target and speed cap. A later planner may
@@ -259,6 +263,24 @@ cargo test -p nfm-sim --features legacy-oracle lead_oxide_settles
 
 ### Repairs
 
+Advanced racers use `strategy = "race_position"`; survival-focused profiles use
+`"survival"`. Repair demand is recorded when damage crosses the profile threshold,
+including while waiting for an opportunity. Below `urgent_damage_percent` (90),
+the car follows the race route until an upcoming approach is within
+`opportunity_radius` (3000 cm). Waiting does not consume attempt/stall budgets.
+When any active racer reaches the final lap, estimated detour time must fit the remaining race and preserve
+its projected finish against active opponents. A comfortable lead permits a
+repair that a close race would reject; an on-line ring remains worthwhile.
+These are distance/current-power speed estimates, not forecasts of opponents'
+future collisions or a complete probability model of winning.
+
+An elevated repair can own a preparatory power task. It uses an ordinary scoring
+jump, verifies the real landing award, then reassesses the ring; full power is not
+a blanket prerequisite. An urgent reachable repair skips optional preparation.
+Short coupled-physics input comparisons improve airborne ring interception while
+pitch is settling; geometry admission remains approximate.
+
+
 `repair` seeks a nearby usable ring at `damage_percent` (65). It retains the
 station until repaired, unreachable, timed out, or stalled. Settings:
 `max_distance` 12000, `timeout_ms` 6000, `cooldown_ms` 2000, `no_progress_ms` 2000.
@@ -290,7 +312,7 @@ A real-input test proves one formerly rejected flight actually reaches its ring
 at 21/120 Hz. Launch lanes reserve one vehicle radius at each edge; the previous
 two-radius margin rejected usable lanes. Physics and ring capture are unchanged.
 
-The real stage-7 damaged Tornado Shark contract checks that a repair goal starts
+The real stage-7 urgently damaged Tornado Shark contract checks that a repair goal starts
 within ten seconds, separately from the stage-1 actual-repair contract. Stage-3
 admission remains limited by the independent-plane model of compound ramps;
 recognizing a goal and executing it are separate qualification steps.
@@ -444,9 +466,10 @@ not define approach planes. This is local recovery, not a global shortcut search
 
 Advanced presets enable `predict_maneuvers`: scoring-flight admission runs the
 actual coupled vehicle solver, including lift and landing power awards. It can
-compare a direct maneuver with a short balanced Up+Down preparation to buy
-airtime. The simpler angular/ballistic admission described below remains the
-fallback and the default for basic/custom `Stunts::default()` profiles. See
+compare direct execution with short Up, Down or balanced Up+Down preparations.
+A rejected forecast waits for a bounded retry; it cannot fall through to an
+unforecasted scoring maneuver. Basic/custom `Stunts::default()` profiles retain
+the simpler angular/ballistic admission described below. See
 [motion prediction](ai-prediction.md) for its scope and limitations.
 
 `stunts` levels the car in flight even at full power. Below `power_below` (70),
@@ -550,13 +573,14 @@ arrival direction. The plan has bounded time/progress and failure memory; it
 cannot grant a jump or repair. Launch/landing forecasts still approximate the
 actual ramp-contact trajectory.
 
-An optional `{ kind = "power" }` goal uses the same ramp geometry for low-power
-stunt opportunities. It requires a Stunts controller, stays on the current
-checkpoint leg, and remembers attempted ramps until checkpoint/lap advancement.
-Settings: `below = 65`, `max_distance = 12000`, `timeout_ms = 8000`,
-`cooldown_ms = 2000`. Place it before `race` to enable it. It is deliberately
-absent from the advanced defaults: broad evaluation found forced ramp detours
-cost racing pace. The default still earns power opportunistically in flight.
+A `{ kind = "power" }` goal uses the shared ramp approach and flight controller.
+Advanced racers prioritize repair, power, then racing; deliberate power searches
+begin below 85, or when a positive full-power reserve is about to expire. A zero
+reserve at healthy power does not force a detour. Ramp entry and exit must lie in
+the racing corridor and advance the current checkpoint leg. Each launch is tried
+at most once per leg, with bounded search and cooldown. A useful approach survives
+an objective change: repair preparation reuses the same power memory.
+
 
 ### Driving
 
@@ -577,21 +601,27 @@ Nearby repair rings and sharply misaligned targets use corner speed.
 
 ## Ownership and extension
 
-Three ordered ECS stages run once per deterministic simulation tick:
+Four ordered ECS stages run once per deterministic simulation tick:
 
 1. `AiSystems::Sense` builds a compact, slot-sorted immutable view. Every bot
    sees the same pre-motion world; ECS query order cannot affect target ties.
-2. `AiSystems::Think` updates goal memories and selects a `DriveGoal`: target,
-   optional following point for turn preview, optional speed cap, and typed reason.
-3. `AiSystems::Act` updates controller memories, chooses an exclusive controller,
-   and, for driving, composes planners before synthesizing inputs.
+2. `AiSystems::Think` updates shared navigation/resource memories and selects a
+   `TaskPlan`: objective, movement goal and optional power prerequisite.
+3. `AiSystems::Control` updates controller memories, chooses an exclusive
+   controller and produces `ControlIntent` through shared movement capabilities.
+4. `AiSystems::Act` is the sole AI writer of ordinary player inputs.
 
 Modules under `crates/nfm-sim/src/ai/` own navigation, combat, repair, recovery
 and stunts. `planning/` owns independent driving refinements. Profiles are
-immutable data shared through `Brain`. Each behavior instance owns its memory
-inside `AiState`, including preempted behaviors' timers. `AiState::goal()` and
+immutable data shared through `Brain`. Tactical behavior instances own memory
+inside `AiState`, including preempted behaviors' timers. Navigation and power
+planning are shared per car rather than copied into each objective. `AiState::goal()` and
 `controller()` expose choices without letting presentation mutate decisions.
-Perception converts legacy physics into canonical right-handed coordinates.
+`AiState::objective()` distinguishes why the car is acting from its movement
+`goal()`. Shared navigation advances even while a detour owns movement. All
+persistent commitments and timers participate in canonical rollback state;
+per-tick plans and control intent are derived. Perception converts legacy physics
+into canonical right-handed coordinates.
 
 ### Shared observations and queries
 

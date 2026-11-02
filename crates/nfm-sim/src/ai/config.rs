@@ -105,6 +105,7 @@ impl Default for Racing {
 #[derive(Clone, Debug, PartialEq, Eq, Deserialize, Serialize)]
 #[serde(default, deny_unknown_fields)]
 pub struct Power {
+    pub strategy: ResourceStrategy,
     pub below: u8,
     pub max_distance: u16,
     pub timeout_ms: u16,
@@ -113,12 +114,21 @@ pub struct Power {
 impl Default for Power {
     fn default() -> Self {
         Self {
+            strategy: ResourceStrategy::Survival,
             below: 65,
             max_distance: 12000,
             timeout_ms: 8000,
             cooldown_ms: 2000,
         }
     }
+}
+/// Racing prioritizes winning chances; survival roles can repair regardless of placement.
+#[derive(Clone, Copy, Debug, Default, PartialEq, Eq, Deserialize, Serialize)]
+#[serde(rename_all = "snake_case")]
+pub enum ResourceStrategy {
+    #[default]
+    Survival,
+    RacePosition,
 }
 /// First controller that handles the current situation wins. Goals and controls compose independently.
 #[derive(Clone, Debug, PartialEq, Eq, Deserialize, Serialize)]
@@ -131,7 +141,12 @@ pub enum Controller {
 #[derive(Clone, Debug, PartialEq, Eq, Deserialize, Serialize)]
 #[serde(default, deny_unknown_fields)]
 pub struct Repair {
+    pub strategy: ResourceStrategy,
     pub damage_percent: u8,
+    /// Above this damage, leave the racing line to seek repairs immediately.
+    pub urgent_damage_percent: u8,
+    /// Nonurgent racers wait until an approach is this close and unobstructed.
+    pub opportunity_radius: u16,
     pub max_distance: u16,
     pub timeout_ms: u16,
     pub cooldown_ms: u16,
@@ -141,7 +156,10 @@ pub struct Repair {
 impl Default for Repair {
     fn default() -> Self {
         Self {
+            strategy: ResourceStrategy::Survival,
             damage_percent: 65,
+            urgent_damage_percent: 90,
+            opportunity_radius: 3000,
             max_distance: 12000,
             timeout_ms: 6000,
             cooldown_ms: 2000,
@@ -220,6 +238,8 @@ pub enum ManeuverSelection {
     #[default]
     Cycle,
     Ordered,
+    /// Compare feasible full-physics plans by actual landing reward and progress.
+    Reward,
 }
 #[derive(Clone, Debug, PartialEq, Eq, Deserialize, Serialize)]
 #[serde(default, deny_unknown_fields)]
@@ -234,6 +254,8 @@ pub struct Stunts {
     pub maneuvers: Vec<Maneuver>,
     pub selection: ManeuverSelection,
     pub predict_maneuvers: bool,
+    /// Maximum extra health percentage a forecast may spend on a scoring landing.
+    pub max_landing_damage_percent: u8,
     /// Additional maneuvers require another full flight-time budget after leveling.
     pub max_maneuvers: u8,
 }
@@ -249,6 +271,7 @@ impl Default for Stunts {
             maneuvers: vec![Maneuver::RollLeft, Maneuver::BackFlip],
             selection: ManeuverSelection::Cycle,
             predict_maneuvers: false,
+            max_landing_damage_percent: 0,
             max_maneuvers: 1,
         }
     }
@@ -408,6 +431,9 @@ impl Profile {
     pub fn validate(&self) -> Result<(), ModelError> {
         let valid = self.goals.len() <= 16
             && self.controllers.len() <= 16
+            // Shared route and resource planners each have one policy owner.
+            && self.goals.iter().filter(|g| matches!(g, Goal::Race(_))).count() <= 1
+            && self.goals.iter().filter(|g| matches!(g, Goal::Power(_))).count() <= 1
             && self.goals.iter().all(|goal| match goal {
                 Goal::Race(c) => {
                     c.waypoint_radius > 0
@@ -417,7 +443,9 @@ impl Profile {
                         && c.lookahead_ms <= 2000
                 }
                 Goal::Repair(c) => {
-                    c.damage_percent <= 100
+                    c.damage_percent <= c.urgent_damage_percent
+                        && c.urgent_damage_percent <= 100
+                        && c.opportunity_radius > 0
                         && c.max_distance > 0
                         && c.timeout_ms > 0
                         && c.no_progress_ms > 0
@@ -445,7 +473,8 @@ impl Profile {
                     c.stalled_ms > 0 && c.reverse_ms > 0 && c.progress_distance > 0
                 }
                 Controller::Stunts(c) => {
-                    c.power_below <= 98
+                    c.max_landing_damage_percent <= 100
+                        && c.power_below <= 98
                         && c.min_height > 0
                         && (1..=8000).contains(&c.max_maneuver_ms)
                         && c.landing_margin_ms > 0
@@ -488,5 +517,27 @@ impl Profile {
         // no maps, floats, pointers, or platform-sized settings in profiles.
         let bytes = postcard::to_allocvec(self).expect("validated AI profile serializes");
         *blake3::hash(&bytes).as_bytes()
+    }
+}
+
+#[cfg(test)]
+mod tests {
+    use super::*;
+    #[test]
+    fn shared_planners_have_one_policy_but_tactical_behaviors_can_repeat() {
+        for duplicate in [Goal::Race(Racing::default()), Goal::Power(Power::default())] {
+            let mut profile = Profile::advanced_racer();
+            profile.goals.push(duplicate);
+            assert!(profile.validate().is_err());
+        }
+        let mut profile = Profile::advanced_aggressor();
+        let combat = profile
+            .goals
+            .iter()
+            .find(|g| matches!(g, Goal::Combat(_)))
+            .unwrap()
+            .clone();
+        profile.goals.insert(1, combat);
+        assert!(profile.validate().is_ok());
     }
 }

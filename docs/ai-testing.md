@@ -155,3 +155,56 @@ Stage 7 still needs a narrow rail/turn investigation. Faster finishers alone do
 not establish a stronger whole pack. Safety-cost pruning preserves all six final
 checksums and has bounded/unbounded unit comparisons. See
 [the prediction design](ai-prediction.md) for its proof and measured release cost.
+
+
+## Resource planning and race-aware repair qualification
+
+The evaluator reports active seconds and fractions below **80% / 90% of maximum
+power** (maximum 98, thresholds 78.4 / 88.2), alongside mean power. Ground and air
+count; finished/wasted cars stop contributing. Always compare survival, pace and
+active time too: dying early must not look like better power maintenance.
+
+`repair_requests` starts when the driver's damage policy says repair matters,
+including strategic waiting and power preparation. Completion delays use actual
+repair counters, not selecting a repair goal. `repair_waiting_seconds` and
+`repair_preparation_seconds` distinguish those phases; unfinished requests expose
+`unresolved_repair_seconds` rather than disappearing from successful averages.
+Incidental repairs without a request increase `repairs`, not completed decisions.
+
+The resource study uses six mixed models, seeds 0/1, 60 seconds at 21/120 Hz on
+stages 1/3/7, focused racers on 26, and reserved stage 16. The runnable
+[evaluation suite](../examples/ai/evaluation.toml) includes those cases; set its
+duration/seeds to those values to reproduce this study. Report aggregates live
+in [the resource comparison](measurements/ai-resource-v21.csv). Each row is twelve
+bot-runs, but some seeds repeat trajectories; they are not twelve independent
+statistical samples. The baseline is `32dfcf0`, instrumented only for metrics;
+all twenty final checksums match its uninstrumented report. Baseline repair
+request times are inferred from damage thresholds (potential one-tick offset),
+whereas the new implementation records the actual decision tick.
+
+Focused contracts cover:
+
+- Close finish, comfortable lead, trailing late, on-line repair, early investment,
+  and a lapped racer whose opponent is on the final lap.
+- Strategic waiting followed by actual repair versus an urgent immediate attempt.
+- Low-power preparatory scoring, real power award, then an elevated ring, at
+  21/120 Hz with exact replay through the entire sequence.
+- Stationary and off-center ramp approaches at different starting powers/speeds;
+  real stage-1 repair at both rates and urgent stage-7 repair selection.
+- Full-power protection renewal, lift-assisted short flights, and replay.
+
+The two pre-existing stage-1 quality budgets are deliberately unchanged. The
+repeated-lap Drifter case completes three of four required laps in 125 seconds
+at 21 Hz; the 120 Hz mixed pack, seed 1, has three of the required four lap
+finishers in 35 seconds. The diagnostic `report_stage_one_resource_plans` shows
+repeated moving loops near the lower turn after resource jumps; this is not
+immobility and must be addressed in navigation/control. The broad full-car-pool
+pace budget still passes. These remaining failures qualify the limit of this
+change; individual repair/stunt successes do not establish stronger racing on
+every track. Stage 7 still has no completed laps in this study.
+
+The optional five-second cost report (six bots, optimized test profile, this
+cloud machine) measured predictive mean/p99 step times of 1.19/10.57 ms on stage
+1 and 2.28/9.79 ms on stage 7, with peaks 37/47 ms. This includes both airborne
+and ground planning, with no wall-clock decision cutoff. It is not a release
+laptop benchmark. Episodic search cost and long-horizon navigation remain work.

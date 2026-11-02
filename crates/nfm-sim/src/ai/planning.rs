@@ -1,5 +1,6 @@
 //! Ordered, bounded refinements of driving intent. No planner writes vehicle state.
 mod corners;
+pub(super) mod investment;
 mod obstacles;
 mod stability;
 mod traffic;

@@ -1,10 +1,15 @@
 //! Seek an available ring with hysteresis and a bounded detour; race rules perform the repair.
+mod preparation;
 use super::approach::Approach;
+use super::planning::investment;
 use super::{Context, DriveGoal, GoalKind, config::Repair, distance, ticks};
 use crate::digest::Digest;
+use preparation::Preparation;
 #[derive(Clone, Debug, Default, PartialEq, Eq)]
 pub(super) struct RepairMemory {
     target: Option<usize>,
+    requested_at: Option<u32>,
+    waiting: bool,
     approach: Option<Approach>,
     remaining: u32,
     cooldown: u32,
@@ -14,6 +19,7 @@ pub(super) struct RepairMemory {
     closest: i32,
     stalled: u32,
     failed: Option<Failure>,
+    preparation: Option<Preparation>,
 }
 #[derive(Clone, Debug, PartialEq, Eq)]
 struct Failure {
@@ -23,11 +29,32 @@ struct Failure {
     power: i32,
 }
 impl RepairMemory {
+    pub fn requested_at(&self) -> Option<u32> {
+        self.requested_at
+    }
+    pub fn building_power(&self) -> bool {
+        self.preparation.is_some()
+    }
+    pub fn objective(&self) -> Option<GoalKind> {
+        self.target
+            .or_else(|| self.preparation.as_ref().map(|p| p.station))
+            .map(GoalKind::Repair)
+    }
     pub fn observe(&mut self, ctx: &Context<'_>, config: &Repair) {
-        self.remaining = self.remaining.saturating_sub(1);
+        if ctx.active()
+            && ctx.me.damage >= config.damage_percent
+            && ctx.progress.repair.remaining != Some(0)
+        {
+            self.requested_at.get_or_insert(ctx.progress.elapsed_ticks);
+        } else {
+            self.requested_at = None;
+        }
+        if !self.waiting {
+            self.remaining = self.remaining.saturating_sub(1);
+        }
         self.cooldown = self.cooldown.saturating_sub(1);
         self.search_in = self.search_in.saturating_sub(1);
-        if let Some(index) = self.target {
+        if let Some(index) = self.target.filter(|_| !self.waiting) {
             let target = if ctx.grounded() {
                 self.approach.as_ref().map_or_else(
                     || crate::world::position(ctx.track.repairs[index].position),
@@ -55,6 +82,8 @@ impl RepairMemory {
             self.search_in = 0;
         }
         if self.repairs != ctx.progress.repair.repairs {
+            self.preparation = None;
+            self.requested_at = None;
             self.repairs = ctx.progress.repair.repairs;
             self.target = None;
             self.approach = None;
@@ -104,14 +133,18 @@ impl RepairMemory {
                         return None;
                     }
                     if reachable(ctx, position, config) {
-                        return Some((index, None, distance));
+                        return opportunity(ctx, position, config)
+                            .then_some((index, None, distance));
                     }
                     if !ctx.grounded() {
                         return None;
                     }
                     let launch = repair_launch(ctx, position, config)?;
+                    if !opportunity(ctx, launch.entry.map(|v| v as i32), config) {
+                        return None;
+                    }
                     let cost = super::distance(ctx.me.position, [launch.entry[0], launch.entry[2]]);
-                    Some((index, Some(Approach::new(launch)), cost))
+                    Some((index, Some(Approach::new(launch, ctx.me.position)), cost))
                 })
                 .min_by(|a, b| a.2.total_cmp(&b.2).then(a.0.cmp(&b.0)));
             let Some((index, approach, _)) = candidate else {
@@ -161,6 +194,13 @@ impl RepairMemory {
         ))
     }
     pub fn digest(&self, d: &mut Digest) {
+        d.u32(self.requested_at.unwrap_or(u32::MAX));
+        d.flag(self.waiting);
+        d.flag(self.preparation.is_some());
+        if let Some(p) = &self.preparation {
+            d.u32(p.starting_power);
+            d.u64(p.station as u64);
+        }
         d.u64(self.target.map_or(u64::MAX, |i| i as u64));
         d.flag(self.approach.is_some());
         if let Some(a) = &self.approach {
@@ -182,6 +222,37 @@ impl RepairMemory {
             d.flag(false);
         }
     }
+}
+
+fn opportunity(ctx: &Context<'_>, entry: [i32; 3], config: &Repair) -> bool {
+    if !investment::worthwhile(ctx, entry, config.strategy) {
+        return false;
+    }
+    if !ctx.grounded() || ctx.me.damage >= config.urgent_damage_percent {
+        return true;
+    }
+    let view = ctx.geometry();
+    let nearby = distance(ctx.me.position, [entry[0] as f32, entry[2] as f32])
+        <= f64::from(config.opportunity_radius);
+    if nearby {
+        return view
+            .wall_clearance(ctx.me.position, entry.map(|v| v as f32), ctx.me.radius)
+            .is_none()
+            || view
+                .wall_detour(ctx.me.position, entry.map(|v| v as f32), ctx.me.radius)
+                .is_some();
+    }
+    // An upcoming approach on this checkpoint leg is an opportunity to plan,
+    // not permission to cut across the track to it now.
+    let (Some(route), Some(at)) = (
+        ctx.me.route,
+        view.project(entry.map(|v| v as f32), ctx.me.pose.yaw, ctx.progress),
+    ) else {
+        return false;
+    };
+    at.distance > route.distance
+        && at.distance <= route.distance + route.distance_to_gate
+        && at.lateral_offset.abs() <= f32::from(config.opportunity_radius)
 }
 
 fn separation(ctx: &Context<'_>, target: [i32; 3]) -> f32 {
@@ -235,15 +306,28 @@ fn repair_launch(
     target: [i32; 3],
     config: &Repair,
 ) -> Option<super::perception::Launch> {
+    if let Some(launch) = repair_launch_with(ctx, ctx.me, target, config) {
+        return Some(launch);
+    }
+    let mut run_up = ctx.me.clone();
+    run_up.speed = run_up.powered_speed().max(run_up.speed);
+    repair_launch_with(ctx, &run_up, target, config)
+}
+fn repair_launch_with(
+    ctx: &Context<'_>,
+    car: &super::Observation,
+    target: [i32; 3],
+    config: &Repair,
+) -> Option<super::perception::Launch> {
     ctx.geometry()
         .launches(
-            ctx.me,
+            car,
             f32::from(config.max_distance),
             target.map(|v| v as f32),
         )
         .into_iter()
         .filter(|launch| {
-            let mut airborne = ctx.me.clone();
+            let mut airborne = car.clone();
             airborne.position = launch.origin;
             airborne.velocity = launch.velocity;
             airborne.pose.position = launch.origin;
@@ -259,8 +343,12 @@ fn repair_launch(
             interception(ctx, &airborne, target, config)
         })
         .min_by(|a, b| {
-            distance(ctx.me.position, [a.entry[0], a.entry[2]])
-                .total_cmp(&distance(ctx.me.position, [b.entry[0], b.entry[2]]))
+            distance(a.origin, [target[0] as f32, target[2] as f32])
+                .total_cmp(&distance(b.origin, [target[0] as f32, target[2] as f32]))
+                .then_with(|| {
+                    distance(ctx.me.position, [a.entry[0], a.entry[2]])
+                        .total_cmp(&distance(ctx.me.position, [b.entry[0], b.entry[2]]))
+                })
                 .then(a.tracker.cmp(&b.tracker))
         })
 }
