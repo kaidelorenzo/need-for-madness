@@ -16,6 +16,7 @@ mod approach;
 mod combat;
 pub mod config;
 mod driving;
+mod lookahead;
 mod motion;
 mod navigation;
 #[cfg(test)]
@@ -85,6 +86,8 @@ impl GoalKind {
 /// Goal selection specifies intent; it never directly changes a car or its input.
 #[derive(Clone, Copy, Debug, PartialEq, Eq)]
 pub struct DriveGoal {
+    /// Incoming path endpoint, distinct from a moving steering/lookahead target.
+    pub approach: Option<[i32; 3]>,
     pub target: [i32; 3],
     /// Preview for braking, never permission to skip the required target.
     pub next: Option<[i32; 3]>,
@@ -110,7 +113,9 @@ impl Perception {
         &self.0
     }
 }
+#[derive(Clone, Copy)]
 pub struct Context<'a> {
+    prediction: Option<crate::forecast::MotionSource<'a>>,
     progress: &'a Progress,
     track: &'a Track,
     cars: &'a [Observation],
@@ -120,6 +125,13 @@ pub struct Context<'a> {
     race: &'a crate::rules::RaceState,
 }
 impl Context<'_> {
+    /// Fork this tick's current vehicle state without changing the race.
+    #[must_use]
+    pub fn forecast(&self) -> Option<crate::forecast::MotionForecast<'_>> {
+        self.prediction
+            .map(|source| source.capture(self.track, self.me.handling))
+    }
+
     #[must_use]
     pub fn me(&self) -> &Observation {
         self.me
@@ -276,6 +288,7 @@ pub(crate) fn think(
 ) {
     for (id, progress, brain, mut state, mut decision) in &mut cars {
         let ctx = Context {
+            prediction: None,
             progress,
             track: &track,
             hz: frequency.0,
@@ -287,15 +300,48 @@ pub(crate) fn think(
         decision.0 = state.select_goal(&ctx, &brain.0);
     }
 }
+#[derive(bevy_ecs::query::QueryData)]
+#[query_data(mutable)]
+pub(crate) struct ActingCar {
+    id: &'static PlayerId,
+    progress: &'static Progress,
+    brain: &'static Brain,
+    state: &'static mut AiState,
+    decision: &'static Decision,
+    body: &'static VehicleBody,
+    dynamics: &'static VehiclePhysics,
+    integration: &'static IntegrationState,
+}
 pub(crate) fn act(
     track: Res<Track>,
     (frequency, index, race): (Res<TickRate>, Res<TrackIndex>, Res<crate::rules::RaceState>),
+    (step, random): (
+        Res<crate::components::FixedStep>,
+        Res<crate::components::SimulationRandom>,
+    ),
     view: Res<Perception>,
     mut controls: ResMut<Controls>,
-    mut cars: Query<(&PlayerId, &Progress, &Brain, &mut AiState, &Decision)>,
+    mut cars: Query<ActingCar>,
 ) {
-    for (id, progress, brain, mut state, decision) in &mut cars {
+    for ActingCarItem {
+        id,
+        progress,
+        brain,
+        mut state,
+        decision,
+        body,
+        dynamics,
+        integration,
+    } in &mut cars
+    {
         let ctx = Context {
+            prediction: Some(crate::forecast::MotionSource {
+                body,
+                dynamics,
+                integration,
+                random: &random,
+                timing: step.0,
+            }),
             progress,
             track: &track,
             hz: frequency.0,
@@ -307,6 +353,7 @@ pub(crate) fn act(
         controls.0[usize::from(id.0)] = state.control(&ctx, &brain.0, decision.0);
     }
 }
+
 fn ticks(ms: u16, hz: u32) -> u32 {
     (u32::from(ms) * hz).div_ceil(1000)
 }

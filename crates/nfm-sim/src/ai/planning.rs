@@ -9,12 +9,17 @@ use super::{
     distance, heading_error,
 };
 
+#[derive(Clone, Copy, Debug, PartialEq, Eq)]
+pub(super) struct DetourPath {
+    pub origin: [i32; 2],
+    pub corners: [[i32; 2]; 2],
+}
 #[derive(Clone, Debug, PartialEq, Eq)]
 pub(super) enum PolicyMemory {
     Stateless,
     Obstacles {
         blocked: bool,
-        waypoint: Option<[[i32; 2]; 2]>,
+        waypoint: Option<DetourPath>,
     },
 }
 impl PolicyMemory {
@@ -31,6 +36,8 @@ impl PolicyMemory {
 
 pub(super) struct Plan {
     pub target: [i32; 2],
+    pub origin: [f32; 2],
+    pub next: Option<[i32; 2]>,
     /// Physical waypoint, separate from temporary slip/traffic steering offsets.
     pub arrival: [i32; 2],
     pub speed: f32,
@@ -44,8 +51,15 @@ impl Plan {
         let repair = matches!(goal.kind, GoalKind::Repair(_))
             && distance(ctx.me.position, target.map(|v| v as f32))
                 < f64::from(config.slow_distance);
+        let origin = goal
+            .approach
+            .map_or([ctx.me.position[0], ctx.me.position[2]], |p| {
+                [p[0] as f32, p[2] as f32]
+            });
         Self {
+            origin,
             target,
+            next: goal.next.map(|p| [p[0], p[2]]),
             arrival: target,
             speed: f32::from(if sharp || repair {
                 config.corner_speed

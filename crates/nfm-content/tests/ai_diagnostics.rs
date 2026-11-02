@@ -205,3 +205,41 @@ fn report_bumper_rail_pack() {
         report(7, hz, 0, 6, true);
     }
 }
+
+#[test]
+#[ignore = "wall-time observations of bounded predictive steering; no cross-machine budget"]
+fn report_predictive_steering_cost() {
+    for stage in [1, 7] {
+        for predictive in [false, true] {
+            let mut profile = Profile::advanced_racer();
+            for controller in &mut profile.controllers {
+                if let Controller::Drive(drive) = controller {
+                    drive.prediction = predictive.then(nfm_sim::ai::config::Lookahead::default);
+                }
+            }
+            let definition = RaceOptions {
+                stage: stage.to_string(),
+                bots: 6,
+                tick_hz: 120,
+                ai: vec![profile],
+                ..Default::default()
+            }
+            .load(PlayerCount::new(1).unwrap())
+            .unwrap();
+            let mut sim = Simulation::from_definition(&definition);
+            let mut times = Vec::new();
+            for _ in 0..120 * 5 {
+                let start = std::time::Instant::now();
+                sim.step([Input::NEUTRAL]);
+                times.push(start.elapsed().as_secs_f64() * 1000.0);
+            }
+            times.sort_by(f64::total_cmp);
+            println!(
+                "PREDICT_COST stage={stage} predictive={predictive} mean_ms={:.3} p99_ms={:.3} max_ms={:.3}",
+                times.iter().sum::<f64>() / f64::from(u32::try_from(times.len()).unwrap()),
+                times[times.len() * 99 / 100],
+                times[times.len() - 1]
+            );
+        }
+    }
+}

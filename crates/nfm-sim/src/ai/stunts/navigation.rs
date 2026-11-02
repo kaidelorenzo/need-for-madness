@@ -183,6 +183,7 @@ mod tests {
         let observation = &sim.ai_observations()[0];
         let index = crate::ai::perception::TrackIndex::new(definition.track());
         let ctx = Context {
+            prediction: None,
             progress: &state.cars[0].progress,
             track: definition.track(),
             hz: 120,
@@ -211,6 +212,7 @@ mod tests {
                     }) as i32
             });
             let goal = DriveGoal {
+                approach: None,
                 target,
                 kind: GoalKind::Repair(0),
                 next: None,

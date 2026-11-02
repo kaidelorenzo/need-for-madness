@@ -42,6 +42,20 @@ failures; the real-track checks protect the integration. A failing broad race
 should lead to a saved state or focused scenario, rather than a track-specific
 steering exception or a relaxed finish budget.
 
+## Full-physics prediction checks
+
+[Motion prediction](ai-prediction.md) describes branch isolation and current
+qualification. Exact single-vehicle forecast tests compare production body,
+actuator, integration and RNG state against actual ticks. The low-power flight
+case requires an actual landing award; corner and straight-line tests measure
+physical motion rather than counting input reversals. Both the default ground
+follower and the selectable predictive follower retain straight-line coverage.
+
+Passing these tests does not enable predictive ground steering by default:
+full-track obstacle/traffic regressions and measured computation cost still
+need work. The optional `report_predictive_steering_cost` diagnostic records
+mean, p99 and maximum real step cost without a machine-dependent pass threshold.
+
 ## Repeated race evaluations
 
 ```sh

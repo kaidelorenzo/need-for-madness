@@ -606,6 +606,7 @@ fn a_nearby_passing_target_remains_valid_without_a_point_interception_solution()
     let index = TrackIndex::new(definition.track());
     let race = crate::rules::RaceState::default();
     let context = Context {
+        prediction: None,
         me: &cars[1],
         cars: &cars,
         track: definition.track(),

@@ -63,6 +63,49 @@ pub struct Observation {
     pub route: Option<RoutePosition>,
 }
 impl Observation {
+    /// Refresh motion-dependent facts from a private rollout. Identity/handling
+    /// and race/progress facts are unchanged; route is recomputed by the caller.
+    pub(crate) fn with_motion(&self, forecast: &crate::forecast::MotionForecast<'_>) -> Self {
+        let physics = forecast.dynamics();
+        let mut pose = forecast.body().world_pose();
+        let pitch = (physics.pzy + 180.0).rem_euclid(360.0) - 180.0;
+        if pitch.abs() > 90.0 {
+            pose.yaw += 180.0;
+        }
+        Self {
+            position: forecast.position(),
+            velocity: crate::world::velocity(physics.motion_velocity()),
+            pose,
+            contact: Contact {
+                wheel_support: physics.wtouch,
+                settling_support: physics.mtouch,
+                capsized: physics.capsized,
+                wall: forecast.wall_contact(),
+                skidding: physics.skid > 0,
+            },
+            speed: physics.speed,
+            power: physics.power,
+            power_reserve_seconds: (physics.xtpower as f32
+                - forecast.integration().power_boost_remainder)
+                .max(0.0)
+                / LEGACY_UPDATES_PER_SECOND,
+            attitude: [-physics.pxy, physics.pzy],
+            air_control: [physics.lcomp, physics.rcomp, physics.ucomp, physics.dcomp],
+            aerial_control: crate::air_control::AerialControl::for_vehicle(
+                physics,
+                forecast.body().y,
+            ),
+            stunt_awards: [physics.rtab, physics.ftab, physics.btab],
+            active: self.active && !physics.is_destroyed(),
+            damage: u8::try_from(
+                (i64::from(physics.hitmag) * 100 / i64::from(self.handling.maxmag)).clamp(0, 100),
+            )
+            .expect("clamped damage"),
+            route: None,
+            ..self.clone()
+        }
+    }
+
     #[must_use]
     pub fn angular_rate(&self) -> [f32; 2] {
         [

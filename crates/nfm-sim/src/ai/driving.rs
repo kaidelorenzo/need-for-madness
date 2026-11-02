@@ -7,6 +7,13 @@ pub(super) struct DrivingMemory {
     policies: Vec<planning::PolicyMemory>,
     owner: Option<GoalEpoch>,
     last_target: Option<[i32; 2]>,
+    predicted: Option<PredictedControl>,
+}
+#[derive(Clone, Copy, Debug, PartialEq, Eq)]
+struct PredictedControl {
+    origin: [u32; 2],
+    next_tick: u32,
+    plan: super::lookahead::ControlPlan,
 }
 #[derive(Clone, Copy, Debug, PartialEq, Eq)]
 struct GoalEpoch {
@@ -18,6 +25,7 @@ impl DrivingMemory {
     pub fn new(config: &Driving) -> Self {
         Self {
             owner: None,
+            predicted: None,
             last_target: None,
             policies: config
                 .policies
@@ -30,6 +38,7 @@ impl DrivingMemory {
         if !ctx.grounded() {
             self.owner = None;
             self.last_target = None;
+            self.predicted = None;
             return;
         }
         let owner = goal.map(|g| GoalEpoch {
@@ -40,6 +49,7 @@ impl DrivingMemory {
         if owner != self.owner {
             self.owner = owner;
             self.last_target = None;
+            self.predicted = None;
             for (state, policy) in self.policies.iter_mut().zip(&config.policies) {
                 *state = planning::PolicyMemory::new(policy);
             }
@@ -68,6 +78,14 @@ impl DrivingMemory {
                 })
     }
     pub fn digest(&self, d: &mut crate::digest::Digest) {
+        d.flag(self.predicted.is_some());
+        if let Some(plan) = self.predicted {
+            d.u32(plan.origin[0]);
+            d.u32(plan.origin[1]);
+            d.u32(plan.next_tick);
+            plan.plan.digest(d);
+        }
+
         d.flag(self.last_target.is_some());
         if let Some(target) = self.last_target {
             d.i32(target[0]);
@@ -88,7 +106,9 @@ impl DrivingMemory {
                     d.flag(*blocked);
                     d.flag(waypoint.is_some());
                     if let Some(point) = waypoint {
-                        for corner in point {
+                        d.i32(point.origin[0]);
+                        d.i32(point.origin[1]);
+                        for corner in &point.corners {
                             d.i32(corner[0]);
                             d.i32(corner[1]);
                         }
@@ -125,7 +145,36 @@ pub(super) fn control(
         // coasting. Vehicle physics supplies the power-dependent top speed.
         Input::UP
     };
-    input(throttle | steering | if plan.handbrake { Input::HANDBRAKE } else { 0 })
+    let baseline = input(throttle | steering | if plan.handbrake { Input::HANDBRAKE } else { 0 });
+    if let Some(prediction) = &config.prediction
+        && (goal.approach.is_some() || plan.next.is_some())
+    {
+        let period = super::ticks(prediction.replan_ms, ctx.hz);
+        let origin = plan.origin.map(f32::to_bits);
+        let changed = memory.predicted.is_some_and(|previous| {
+            previous.origin != origin || previous.next_tick != ctx.progress.elapsed_ticks
+        });
+        // Path transitions invalidate the old steering sequence immediately.
+        // Regular searches are slot-staggered; actuator pulses keep tick resolution.
+        if changed || ctx.progress.elapsed_ticks % period == u32::from(ctx.me.id.0) % period {
+            memory.predicted =
+                super::lookahead::control(ctx, prediction, &plan, baseline).map(|plan| {
+                    PredictedControl {
+                        origin,
+                        next_tick: ctx.progress.elapsed_ticks,
+                        plan,
+                    }
+                });
+        }
+        if let Some(predicted) = &mut memory.predicted {
+            predicted.next_tick = ctx.progress.elapsed_ticks.saturating_add(1);
+            return predicted.plan.take(ctx.me.speed, plan.speed);
+        }
+    } else {
+        memory.predicted = None;
+    }
+
+    baseline
 }
 
 #[cfg(test)]
@@ -204,6 +253,7 @@ mod tests {
         let index = super::super::perception::TrackIndex::new(track);
         control(
             &Context {
+                prediction: None,
                 progress: &state.cars[0].progress,
                 track,
                 hz: 120,
@@ -219,6 +269,7 @@ mod tests {
     }
     fn race_goal() -> DriveGoal {
         DriveGoal {
+            approach: None,
             target: [0, 0, -10_000],
             next: None,
             speed_limit: None,
@@ -260,6 +311,7 @@ mod tests {
             let state = simulation.snapshot();
             let index = super::super::perception::TrackIndex::new(&track);
             let ctx = Context {
+                prediction: None,
                 progress: &state.cars[0].progress,
                 track: &track,
                 hz,
@@ -270,6 +322,7 @@ mod tests {
             };
             let config = crate::ai::config::Obstacles::default();
             let goal = DriveGoal {
+                approach: None,
                 target: [0, 44, -600],
                 ..race_goal()
             };
@@ -390,6 +443,7 @@ mod tests {
             &[me.clone(), other.clone()],
             &track,
             DriveGoal {
+                approach: None,
                 target: [0, 0, 10_000],
                 ..race_goal()
             },
@@ -397,6 +451,7 @@ mod tests {
         assert!(reciprocal.pressed(Input::RIGHT));
         assert!(reciprocal.pressed(Input::UP));
         let attack = DriveGoal {
+            approach: None,
             kind: GoalKind::Combat(other.id),
             ..race_goal()
         };
@@ -507,6 +562,7 @@ mod tests {
         let index = TrackIndex::new(definition.track());
         let race = crate::rules::RaceState::default();
         let ctx = Context {
+            prediction: None,
             me: &observation,
             cars: std::slice::from_ref(&observation),
             track: definition.track(),
@@ -517,6 +573,7 @@ mod tests {
         };
         let config = Driving::default();
         let goal = DriveGoal {
+            approach: None,
             target: [0, 0, 5000],
             kind: GoalKind::Race,
             next: None,
@@ -538,6 +595,7 @@ mod tests {
         assert_eq!(memory.last_target, None);
         memory.last_target = Some([2000, 3000]);
         let repair = DriveGoal {
+            approach: None,
             kind: GoalKind::Repair(0),
             ..goal
         };

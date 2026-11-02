@@ -103,6 +103,7 @@ impl CombatMemory {
             && distance(ctx.me.position, [target[0] as f32, target[2] as f32]) < 400.0)
             .then_some(0);
         Some(DriveGoal {
+            approach: None,
             target,
             next: None,
             speed_limit,

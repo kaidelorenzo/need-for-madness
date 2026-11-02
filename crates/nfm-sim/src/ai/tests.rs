@@ -346,6 +346,7 @@ fn recovery_uses_seconds_and_yields_to_air_control() {
     let race = crate::rules::RaceState::default();
     let config = config::Recovery::default();
     let goal = Some(DriveGoal {
+        approach: None,
         target: [300, 250, 14000],
         kind: GoalKind::Race,
         next: None,
@@ -354,6 +355,7 @@ fn recovery_uses_seconds_and_yields_to_air_control() {
     for hz in [30, 60, 120, 240] {
         let mut memory = recovery::RecoveryMemory::default();
         let ctx = Context {
+            prediction: None,
             progress: &car.progress,
             track: definition.track(),
             hz,
@@ -504,6 +506,7 @@ fn recovery_does_not_reverse_moving_cars_for_navigation_errors() {
     let race = crate::rules::RaceState::default();
     let config = config::Recovery::default();
     let goal = DriveGoal {
+        approach: None,
         target: [300, 250, 14000],
         kind: GoalKind::Race,
         next: None,
@@ -511,6 +514,7 @@ fn recovery_does_not_reverse_moving_cars_for_navigation_errors() {
     };
     for hz in [30, 60, 120, 240] {
         let ctx = Context {
+            prediction: None,
             progress: &car.progress,
             track: definition.track(),
             hz,
@@ -530,6 +534,7 @@ fn recovery_does_not_reverse_moving_cars_for_navigation_errors() {
             // not the final checkpoint behind the obstruction. This lookahead
             // recedes faster than the car while the car still makes progress.
             let local = Some(DriveGoal {
+                approach: None,
                 target: [4_000 + i32::try_from(800 * tick / hz).unwrap(), 250, 0],
                 ..goal
             });
@@ -541,6 +546,7 @@ fn recovery_does_not_reverse_moving_cars_for_navigation_errors() {
         }
         let mut orbiting = recovery::RecoveryMemory::default();
         let center = Some(DriveGoal {
+            approach: None,
             target: [0, 250, 0],
             ..goal
         });

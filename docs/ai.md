@@ -1,6 +1,7 @@
 # AI behavior composition
 
-See [AI testing](ai-testing.md) for repeatable evaluations and the latest movement
+See [motion prediction](ai-prediction.md) for the production-physics rollout and
+its current qualification limits. See [AI testing](ai-testing.md) for repeatable evaluations and the latest movement
 qualification. The [physics and AI review](physics-ai-review.md) records earlier
 pace and trick-selection investigations.
 
@@ -397,6 +398,13 @@ that road. Required checkpoint gates remain mandatory. Decorative markers do
 not define approach planes. This is local recovery, not a global shortcut search.
 
 ### Air control and stunts
+
+Advanced presets enable `predict_maneuvers`: scoring-flight admission runs the
+actual coupled vehicle solver, including lift and landing power awards. It can
+compare a direct maneuver with a short balanced Up+Down preparation to buy
+airtime. The simpler angular/ballistic admission described below remains the
+fallback and the default for basic/custom `Stunts::default()` profiles. See
+[motion prediction](ai-prediction.md) for its scope and limitations.
 
 `stunts` levels the car in flight even at full power. Below `power_below` (70),
 it can cycle through `maneuvers`: `roll_left`, `roll_right`, `front_flip`,

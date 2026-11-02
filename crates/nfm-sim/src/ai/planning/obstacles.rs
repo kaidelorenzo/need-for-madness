@@ -6,7 +6,7 @@ pub(super) fn apply(
     ctx: &Context<'_>,
     config: &Obstacles,
     blocked: &mut bool,
-    waypoint: &mut Option<[[i32; 2]; 2]>,
+    waypoint: &mut Option<super::DetourPath>,
     plan: &mut Plan,
 ) {
     *blocked |= ctx.me.contact.wall;
@@ -78,8 +78,13 @@ pub(super) fn apply(
     if let Some(detour) = view.wall_detour(ctx.me.position, end, (margin + capture) as f32) {
         plan.target = [detour.waypoint[0] as i32, detour.waypoint[2] as i32];
         plan.arrival = plan.target;
+        plan.origin = [ctx.me.position[0], ctx.me.position[2]];
         let next = [detour.following[0] as i32, detour.following[2] as i32];
-        *waypoint = Some([plan.target, next]);
+        *waypoint = Some(super::DetourPath {
+            origin: [ctx.me.position[0] as i32, ctx.me.position[2] as i32],
+            corners: [plan.target, next],
+        });
+        plan.next = Some(next);
         preview_corner(ctx, plan, next, margin as f32);
         let (toward, _) = direction(ctx.me.position, plan.target);
         let along =
@@ -106,11 +111,12 @@ fn follow_waypoint(
     ctx: &Context<'_>,
     end: [f32; 3],
     margin: f32,
-    waypoint: &mut Option<[[i32; 2]; 2]>,
+    waypoint: &mut Option<super::DetourPath>,
     plan: &mut Plan,
 ) -> bool {
     let view = ctx.geometry();
-    if let Some([point, next]) = *waypoint {
+    if let Some(saved) = *waypoint {
+        let [point, next] = saved.corners;
         let (_, remaining) = direction(ctx.me.position, point);
         // Preview steering may already have carried the car onto the outgoing
         // segment. Consuming that corner must not require hitting its point.
@@ -142,6 +148,8 @@ fn follow_waypoint(
         {
             plan.target = point;
             plan.arrival = point;
+            plan.origin = saved.origin.map(|v| v as f32);
+            plan.next = Some(next);
             preview_corner(ctx, plan, next, margin);
             return true;
         }

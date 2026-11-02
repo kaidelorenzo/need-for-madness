@@ -133,6 +133,7 @@ impl RepairMemory {
         }
         let index = self.target?;
         Some(DriveGoal {
+            approach: None,
             target: self.approach.as_ref().map_or_else(
                 || crate::world::position(ctx.track.repairs[index].position),
                 |a| a.target(ctx),

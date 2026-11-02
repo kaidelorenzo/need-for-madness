@@ -233,6 +233,7 @@ pub struct Stunts {
     pub landing_margin_ms: u16,
     pub maneuvers: Vec<Maneuver>,
     pub selection: ManeuverSelection,
+    pub predict_maneuvers: bool,
     /// Additional maneuvers require another full flight-time budget after leveling.
     pub max_maneuvers: u8,
 }
@@ -247,7 +248,23 @@ impl Default for Stunts {
             landing_margin_ms: 500,
             maneuvers: vec![Maneuver::RollLeft, Maneuver::BackFlip],
             selection: ManeuverSelection::Cycle,
+            predict_maneuvers: false,
             max_maneuvers: 1,
+        }
+    }
+}
+/// Deterministic search budget; all forecasts retain the real physics tick size.
+#[derive(Clone, Debug, PartialEq, Eq, Deserialize, Serialize)]
+#[serde(default, deny_unknown_fields)]
+pub struct Lookahead {
+    pub horizon_ms: u16,
+    pub replan_ms: u16,
+}
+impl Default for Lookahead {
+    fn default() -> Self {
+        Self {
+            horizon_ms: 450,
+            replan_ms: 150,
         }
     }
 }
@@ -259,6 +276,7 @@ pub struct Driving {
     pub corner_angle: u16,
     pub slow_distance: u16,
     pub steering_deadzone: u16,
+    pub prediction: Option<Lookahead>,
     /// Ordered planners refine a shared steering target and may only lower its speed limit.
     pub policies: Vec<DrivingPolicy>,
 }
@@ -270,6 +288,7 @@ impl Default for Driving {
             corner_angle: 35,
             slow_distance: 1800,
             steering_deadzone: 5,
+            prediction: None,
             policies: vec![
                 DrivingPolicy::Corners(Corners::default()),
                 DrivingPolicy::Traffic(Traffic::default()),
@@ -441,6 +460,11 @@ impl Profile {
                         && c.corner_speed <= c.cruise_speed
                         && c.corner_angle <= 180
                         && c.steering_deadzone <= 45
+                        && c.prediction.as_ref().is_none_or(|p| {
+                            (100..=1000).contains(&p.horizon_ms)
+                                && (50..=500).contains(&p.replan_ms)
+                                && p.replan_ms < p.horizon_ms
+                        })
                         && c.policies.len() <= 16
                         && c.policies.iter().all(DrivingPolicy::valid)
                 }

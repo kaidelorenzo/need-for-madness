@@ -165,7 +165,18 @@ impl Navigation {
             [x, z] = direct;
             next = pursuit::continuation(ctx.track, self.route);
         }
+        let route = ctx.track.racing_route();
+        let approach = self
+            .initialized
+            .then(|| {
+                (1..=route.len())
+                    .map(|offset| (self.route + route.len() - offset) % route.len())
+                    .find(|&index| route[index].kind != -3)
+                    .map(|index| crate::world::position(route[index].position))
+            })
+            .flatten();
         DriveGoal {
+            approach,
             target: [x, ctx.me.position[1] as i32, z],
             next,
             speed_limit: None,

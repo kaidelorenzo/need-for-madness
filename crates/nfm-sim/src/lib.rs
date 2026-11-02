@@ -7,6 +7,7 @@ mod components;
 mod custom_car;
 pub mod definition;
 mod digest;
+pub mod forecast;
 pub mod input;
 pub mod legacy_physics;
 pub mod model;

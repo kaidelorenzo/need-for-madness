@@ -96,6 +96,7 @@ impl AmbushMemory {
                 * (distance - f64::from(config.radius)).max(0.0),
         ) as i32;
         Some(DriveGoal {
+            approach: None,
             target: point,
             next: None,
             speed_limit: Some(if waiting {

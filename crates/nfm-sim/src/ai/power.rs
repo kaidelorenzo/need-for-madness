@@ -94,6 +94,7 @@ impl PowerMemory {
         let approach = self.approach.as_mut()?;
         approach.advance(ctx);
         Some(DriveGoal {
+            approach: None,
             target: approach.target(ctx),
             next: None,
             speed_limit: None,

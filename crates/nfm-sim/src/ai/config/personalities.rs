@@ -36,6 +36,7 @@ impl Profile {
                     max_maneuvers: 2,
                     maneuvers: vec![Maneuver::RollLeft, Maneuver::RollRight, Maneuver::BackFlip],
                     selection: ManeuverSelection::Cycle,
+                    predict_maneuvers: true,
                 }),
                 Controller::Drive(Driving {
                     // Follow the authored route at speed; static solids refine
@@ -44,6 +45,7 @@ impl Profile {
                     corner_speed: 500,
                     slow_distance: 1200,
                     steering_deadzone: 3,
+                    prediction: None,
                     policies: vec![
                         DrivingPolicy::Obstacles(Obstacles::default()),
                         DrivingPolicy::Traffic(Traffic {

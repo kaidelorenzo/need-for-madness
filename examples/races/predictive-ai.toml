@@ -1,0 +1,18 @@
+# Experimental steering foresight. Ground prediction remains opt-in while
+# whole-track corridor execution is qualified; flight planning is already shared.
+[race]
+stage = "7"
+bots = 6
+tick_hz = 120
+cars = ["2000tornados", "formula7", "canyenaro", "lescrab", "nimi", "maxrevenge", "leadoxide"]
+
+[[race.ai]]
+preset = "racer"
+controllers = [
+    { kind = "recover", stalled_ms = 1500, reverse_ms = 900 },
+    { kind = "stunts", power_below = 98, reserve_below_ms = 2000, min_height = 300, max_maneuver_ms = 2200, landing_margin_ms = 350, max_maneuvers = 2, maneuvers = ["roll_left", "roll_right", "back_flip"], predict_maneuvers = true },
+    { kind = "drive", cruise_speed = 500, corner_speed = 500, steering_deadzone = 3, prediction = { horizon_ms = 450, replan_ms = 150 }, policies = [{ kind = "obstacles" }, { kind = "traffic", horizon_ms = 1000 }, { kind = "stability", handbrake_turns = false }] },
+]
+
+[client]
+players = 1

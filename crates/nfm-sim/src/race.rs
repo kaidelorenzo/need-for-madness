@@ -521,13 +521,7 @@ impl Simulation {
     /// Panics before advancing if inputs do not match the frozen human roster.
     /// AI inputs are generated inside the tick schedule.
     pub fn step(&mut self, inputs: impl AsRef<[Input]>) {
-        let physics = *self
-            .world
-            .resource::<crate::legacy_physics::PhysicsOptions>();
-        let timing = crate::legacy_physics::Step::at(self.world.resource::<TickRate>().0)
-            .with_experimental_scaling(physics.experimental_scaling)
-            .with_scheduled_roughness(physics.scheduled_roughness)
-            .with_java_bug_fixes(physics.java_bug_fixes);
+        let timing = self.motion_timing();
         self.step_with_timing(inputs.as_ref(), timing);
     }
     /// Advance exactly one original `Mad.drive` update.
@@ -605,6 +599,32 @@ impl Simulation {
     #[must_use]
     pub fn frame(&self) -> u32 {
         self.world.resource::<Frame>().0
+    }
+    pub(crate) fn motion_timing(&self) -> crate::legacy_physics::Step {
+        let physics = *self
+            .world
+            .resource::<crate::legacy_physics::PhysicsOptions>();
+        crate::legacy_physics::Step::at(self.world.resource::<TickRate>().0)
+            .with_experimental_scaling(physics.experimental_scaling)
+            .with_scheduled_roughness(physics.scheduled_roughness)
+            .with_java_bug_fixes(physics.java_bug_fixes)
+    }
+    /// Fork one vehicle's motion using this race's actual timing/options/random state.
+    /// Other cars' collisions, repairs and race progression are outside this forecast.
+    #[must_use]
+    pub fn forecast(&self, player: PlayerId) -> Option<crate::forecast::MotionForecast<'_>> {
+        let entity = *self.entities.get(usize::from(player.0))?;
+        let source = crate::forecast::MotionSource {
+            body: &self.world.get::<VehicleBody>(entity)?.0,
+            dynamics: &self.world.get::<VehiclePhysics>(entity)?.0,
+            integration: &self.world.get::<IntegrationState>(entity)?.0,
+            random: &self.world.get_resource::<SimulationRandom>()?.0,
+            timing: self.motion_timing(),
+        };
+        Some(source.capture(
+            self.world.get_resource::<Track>()?,
+            self.world.get_resource::<CarRoster>()?.0[usize::from(player.0)].spec(),
+        ))
     }
     /// # Panics
     /// Panics if the internal fixed-roster component invariant is violated.

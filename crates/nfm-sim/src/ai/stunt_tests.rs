@@ -399,3 +399,94 @@ fn focused_racer_earns_power_with_a_forward_flip_and_glides_at_full_power() {
         }
     }
 }
+
+#[test]
+#[ignore = "bounded discovery report for lift-assisted low-power flights"]
+fn report_low_power_flight_plans() {
+    use crate::ai::config::{Controller, Profile};
+    for hz in [21, 120] {
+        for height in [350.0, 800.0, 1800.0, 3000.0, 4500.0, 8000.0] {
+            for assisted in [false, true] {
+                let mut profile = Profile::advanced_racer();
+                for controller in &mut profile.controllers {
+                    if let Controller::Drive(drive) = controller {
+                        drive.prediction = None;
+                    }
+                    if let Controller::Stunts(stunts) = controller {
+                        stunts.predict_maneuvers = assisted;
+                    }
+                }
+                let definition = navigation_definition(profile, hz);
+                let mut sim = Simulation::from_definition(&definition);
+                let mut launch = airborne_launch(&sim, 0.0, -height);
+                launch.cars[1].physics.power = 20.0;
+                launch.cars[1].physics.speed = 120.0;
+                launch.cars[1].physics.scz.fill(120.0);
+                sim.restore(&launch);
+                let mut power = 20.0_f32;
+                let mut rotation = 0.0_f32;
+                for _ in 0..hz * 5 {
+                    sim.step([Input::NEUTRAL]);
+                    let state = sim.snapshot();
+                    let car = &state.cars[1];
+                    power = power.max(car.physics.power);
+                    rotation = rotation
+                        .max(car.physics.travxy.abs())
+                        .max(car.physics.travzy.abs());
+                }
+                println!(
+                    "LIFT hz={hz} height={height} assisted={assisted} power={power:.1} rotation={rotation:.1}"
+                );
+            }
+        }
+    }
+}
+
+#[test]
+fn full_motion_admission_earns_a_low_power_trick_the_neutral_flight_budget_rejects() {
+    for hz in [21, 120] {
+        let mut outcomes = Vec::new();
+        for predictive in [false, true] {
+            let mut profile = crate::ai::config::Profile::advanced_racer();
+            for controller in &mut profile.controllers {
+                if let crate::ai::config::Controller::Stunts(stunts) = controller {
+                    stunts.predict_maneuvers = predictive;
+                }
+            }
+            let definition = navigation_definition(profile, hz);
+            let mut sim = Simulation::from_definition(&definition);
+            let mut launch = airborne_launch(&sim, 0.0, -1800.0);
+            launch.cars[1].physics.power = 20.0;
+            launch.cars[1].physics.speed = 120.0;
+            launch.cars[1].physics.scz.fill(120.0);
+            sim.restore(&launch);
+            let mut replay_sim = Simulation::from_definition(&definition);
+            replay_sim.restore(&launch);
+            let mut replay = SyncTest::new(replay_sim).unwrap();
+            let mut power = 20.0_f32;
+            let mut rotation = 0.0_f32;
+            let mut landed = false;
+            for _ in 0..hz * 5 {
+                sim.step([Input::NEUTRAL]);
+                replay.step([Input::NEUTRAL]).unwrap();
+                let state = sim.snapshot();
+                assert_eq!(state, replay.snapshot());
+                let car = &state.cars[1];
+                power = power.max(car.physics.power);
+                rotation = rotation
+                    .max(car.physics.travxy.abs())
+                    .max(car.physics.travzy.abs());
+                landed |= car.physics.mtouch && !car.physics.capsized;
+            }
+            assert!(landed);
+            if predictive {
+                assert!(rotation > 270.0);
+            }
+            outcomes.push(power);
+        }
+        assert!(
+            outcomes[1] > outcomes[0] + 10.0,
+            "{hz} Hz reactive/predicted power: {outcomes:?}"
+        );
+    }
+}
