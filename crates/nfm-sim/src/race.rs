@@ -51,7 +51,27 @@ pub struct Progress {
     pub best_lap_ticks: Option<u32>,
     pub finished_at: Option<u32>,
     pub eliminated_at: Option<u32>,
+    /// Recent physical car contact, independent of collision response.
+    pub last_collision: Option<CollisionCredit>,
+    /// Frozen when eliminated; presentation reads this only from confirmed state.
+    pub wasted_by: Option<PlayerId>,
     pub repair: RepairState,
+}
+
+/// Java's 70-reference-update attribution window, expressed in simulation time.
+/// Mad.lastcolido is refreshed by car contact, not by scenery or landing damage.
+/// [Mad.colide](https://github.com/catb0t/need-for-madness-source/blob/f0874f99c6630085da1d57a51874f68a712a8908/Mad.java#L2369).
+#[derive(Clone, Copy, Debug, PartialEq, Eq, serde::Serialize, serde::Deserialize)]
+pub struct CollisionCredit {
+    pub player: PlayerId,
+    pub frame: u32,
+}
+impl CollisionCredit {
+    #[must_use]
+    pub fn player_at(self, frame: u32, hz: u32) -> Option<PlayerId> {
+        let age = u64::from(frame.checked_sub(self.frame)?);
+        (age * 1100 <= 70 * 53 * u64::from(hz)).then_some(self.player)
+    }
 }
 
 #[derive(Clone, Debug)]
@@ -793,6 +813,7 @@ fn advance_frame(mut frame: ResMut<Frame>) {
 }
 
 fn collide(
+    frame: Res<Frame>,
     roster: Res<CarRoster>,
     timing: Res<FixedStep>,
     mut random: ResMut<SimulationRandom>,
@@ -801,10 +822,11 @@ fn collide(
         &mut VehicleBody,
         &mut VehiclePhysics,
         &mut IntegrationState,
+        &mut Progress,
     )>,
 ) {
     let mut ordered = cars.iter_mut().collect::<Vec<_>>();
-    ordered.sort_unstable_by_key(|(id, _, _, _)| **id);
+    ordered.sort_unstable_by_key(|(id, _, _, _, _)| **id);
     for i in 0..ordered.len() {
         for j in 0..ordered.len() {
             if i == j {
@@ -817,9 +839,9 @@ fn collide(
                 let (left, right) = ordered.split_at_mut(i);
                 (&mut right[0], &mut left[j])
             };
-            let (id, body, dynamics, _) = a;
-            let (other_id, other_body, other_mad, _) = b;
-            let _ = crate::legacy_physics::collide(
+            let (id, body, dynamics, _, progress) = a;
+            let (other_id, other_body, other_mad, _, other_progress) = b;
+            let contact = crate::legacy_physics::collide(
                 dynamics,
                 body,
                 other_mad,
@@ -832,6 +854,20 @@ fn collide(
                 &mut random,
                 timing.0,
             );
+            if contact {
+                if !dynamics.is_destroyed() {
+                    progress.last_collision = Some(CollisionCredit {
+                        player: **other_id,
+                        frame: frame.0,
+                    });
+                }
+                if !other_mad.is_destroyed() {
+                    other_progress.last_collision = Some(CollisionCredit {
+                        player: **id,
+                        frame: frame.0,
+                    });
+                }
+            }
         }
     }
 }

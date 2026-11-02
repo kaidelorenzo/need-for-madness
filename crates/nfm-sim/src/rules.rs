@@ -139,6 +139,8 @@ pub(crate) fn repair_cars(
             roster.0[usize::from(id.0)].model().polygons(),
         );
         progress.eliminated_at = None;
+        progress.last_collision = None;
+        progress.wasted_by = None;
         progress.repair.repairs += 1;
         if let Some(remaining) = &mut progress.repair.remaining {
             *remaining -= 1;
@@ -167,6 +169,7 @@ pub(crate) fn finish_stunts(
 }
 pub(crate) fn update_results(
     frame: Res<Frame>,
+    hz: Res<crate::race::TickRate>,
     track: Res<Track>,
     mut random: ResMut<SimulationRandom>,
     mut state: ResMut<RaceState>,
@@ -181,6 +184,9 @@ pub(crate) fn update_results(
     for (id, body, dynamics, mut progress) in &mut cars {
         if dynamics.is_destroyed() && progress.eliminated_at.is_none() {
             progress.eliminated_at = Some(frame.0);
+            progress.wasted_by = progress
+                .last_collision
+                .and_then(|credit| credit.player_at(frame.0, hz.0));
         }
         let checkpoint = &track.checkpoints[progress.next_checkpoint];
         let dx = i64::from((body.x / 100.0 - checkpoint.x as f32 / 100.0) as i32);

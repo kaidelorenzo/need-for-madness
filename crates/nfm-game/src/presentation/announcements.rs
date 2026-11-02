@@ -109,7 +109,12 @@ pub(super) fn spawn(commands: &mut Commands) {
 }
 
 impl Announcements {
-    fn observe(&mut self, snapshot: &Snapshot, local: usize, label: impl Fn(usize) -> String) {
+    fn observe(
+        &mut self,
+        snapshot: &Snapshot,
+        local: Option<usize>,
+        label: impl Fn(usize) -> String,
+    ) {
         let round = snapshot.race.restart.round;
         if self.round != Some(round) {
             *self = Self {
@@ -123,7 +128,7 @@ impl Announcements {
         for (slot, car) in snapshot.cars.iter().enumerate() {
             let status = CarStatus::from_car(car);
             if let Some(old) = self.previous.get(slot) {
-                if slot == local
+                if Some(slot) == local
                     && status.progress != old.progress
                     && !status.wasted
                     && car.progress.finished_at.is_none()
@@ -134,7 +139,7 @@ impl Announcements {
                         remaining: 2.0,
                     });
                 }
-                if slot == local
+                if Some(slot) == local
                     && status.awarded
                     && !old.awarded
                     && !status.wasted
@@ -142,12 +147,21 @@ impl Announcements {
                 {
                     self.trick = Some(Notice::new(text));
                 }
-                if slot != local && status.wasted && !old.wasted {
+                if Some(slot) != local && status.wasted && !old.wasted {
                     if self.wasted.len() == 3 {
                         self.wasted.pop_front();
                     }
-                    self.wasted
-                        .push_back(Notice::new(format!("{} has been wasted!", label(slot))));
+                    let name = label(slot);
+                    let text = if car
+                        .progress
+                        .wasted_by
+                        .is_some_and(|player| Some(usize::from(player.0)) == local)
+                    {
+                        format!("You wasted {name}!")
+                    } else {
+                        format!("{name} has been wasted!")
+                    };
+                    self.wasted.push_back(Notice::new(text));
                 }
             }
         }
@@ -174,7 +188,7 @@ fn observe(race: Res<Race>, settings: Res<RaceSettings>, mut notices: ResMut<Ann
     if race.error.is_some() {
         return;
     }
-    let local = race.mode.player().unwrap_or(0);
+    let local = race.mode.player();
     let label =
         |slot| identity::roster_label(&race.definition, slot, &settings.options.cars).to_owned();
     if notices.frame.is_none() && race.previous.frame == 0 {
@@ -345,36 +359,36 @@ mod tests {
         let mut state = snapshot();
         let mut notices = Announcements::default();
         let label = |slot| format!("Driver {slot}");
-        notices.observe(&state, 0, label);
+        notices.observe(&state, Some(0), label);
         state.frame = 1;
         state.cars[1].progress.next_checkpoint += 1;
-        notices.observe(&state, 0, label);
+        notices.observe(&state, Some(0), label);
         assert!(notices.checkpoint.is_none());
         state.frame = 2;
         state.cars[0].progress.next_checkpoint += 1;
-        notices.observe(&state, 0, label);
+        notices.observe(&state, Some(0), label);
         assert_eq!(notices.checkpoint.as_ref().unwrap().text, "Checkpoint!");
         notices.elapse(1.0);
-        notices.observe(&state, 0, label);
+        notices.observe(&state, Some(0), label);
         assert_eq!(notices.checkpoint.as_ref().unwrap().remaining, 1.0);
         notices.elapse(1.1);
         assert!(notices.checkpoint.is_none());
         state.frame = 1; // Older rollback boundary must not re-announce.
-        notices.observe(&state, 0, label);
+        notices.observe(&state, Some(0), label);
         assert!(notices.checkpoint.is_none());
         state.frame = 3;
         state.cars[0].progress.completed_laps += 1;
         state.cars[0].progress.next_checkpoint = 0;
-        notices.observe(&state, 0, label);
+        notices.observe(&state, Some(0), label);
         assert!(notices.checkpoint.is_some());
         state.frame = 4;
         state.race.restart.round += 1;
-        notices.observe(&state, 0, label);
+        notices.observe(&state, Some(0), label);
         assert!(notices.checkpoint.is_none());
         state.frame = 5;
         state.cars[0].progress.next_checkpoint += 1;
         state.cars[0].progress.finished_at = Some(state.frame);
-        notices.observe(&state, 0, label);
+        notices.observe(&state, Some(0), label);
         assert!(notices.checkpoint.is_none());
     }
 
@@ -414,12 +428,12 @@ mod tests {
         let mut state = snapshot();
         let mut notices = Announcements::default();
         let label = |slot| format!("Driver {slot}");
-        notices.observe(&state, 0, label);
+        notices.observe(&state, Some(0), label);
         // A jump is not announced while airborne; wait for the settled award.
         state.frame = 1;
         state.cars[0].physics.trcnt = 1;
         state.cars[0].physics.travzy = 360.0;
-        notices.observe(&state, 0, label);
+        notices.observe(&state, Some(0), label);
         assert!(notices.trick.is_none());
         state.frame = 2;
         state.cars[0].physics.trcnt = 10;
@@ -427,14 +441,14 @@ mod tests {
         for car in state.cars.iter_mut().skip(1) {
             car.physics.dest = true;
         }
-        notices.observe(&state, 0, label);
+        notices.observe(&state, Some(0), label);
         assert!(notices.trick.is_none());
         assert_eq!(notices.wasted.len(), 3);
         assert_eq!(notices.wasted[0].text, "Driver 1 has been wasted!");
         notices.elapse(1.0);
-        notices.observe(&state, 0, label);
+        notices.observe(&state, Some(0), label);
         state.frame = 1; // Older replay must not refresh timers or emit messages.
-        notices.observe(&state, 0, label);
+        notices.observe(&state, Some(0), label);
         assert_eq!(notices.wasted.len(), 3);
         assert_eq!(notices.wasted[0].remaining, 3.0);
         state.frame = 3;
@@ -443,11 +457,11 @@ mod tests {
             car.physics.dest = false;
             car.physics.trcnt = 0;
         }
-        notices.observe(&state, 0, label);
+        notices.observe(&state, Some(0), label);
         assert!(notices.wasted.is_empty());
         state.frame = 4;
         state.cars[0].physics.trcnt = 10;
-        notices.observe(&state, 0, label);
+        notices.observe(&state, Some(0), label);
         assert_eq!(notices.trick.as_ref().unwrap().text, "Forward loop");
         notices.elapse(4.1);
         assert!(notices.trick.is_none());
@@ -603,5 +617,47 @@ mod tests {
         car.capcnt = 0;
         car.dest = true;
         assert!(!low_power_prompt(&car));
+    }
+}
+
+#[cfg(test)]
+mod attribution_tests {
+    use super::*;
+    use nfm_sim::{
+        definition::RaceDefinition,
+        race::{PlayerId, Simulation},
+        roster::PlayerCount,
+    };
+
+    #[test]
+    fn wasting_uses_confirmed_credit_and_spectators_never_claim_a_kill() {
+        for (local, credit, expected) in [
+            (Some(0), Some(PlayerId(0)), "You wasted Tornado Shark!"),
+            (Some(0), Some(PlayerId(1)), "Tornado Shark has been wasted!"),
+            (Some(0), None, "Tornado Shark has been wasted!"),
+            (None, Some(PlayerId(0)), "Tornado Shark has been wasted!"),
+        ] {
+            let mut state = Simulation::from_definition(&RaceDefinition::practice(
+                PlayerCount::new(3).unwrap(),
+            ))
+            .snapshot();
+            let mut notices = Announcements::default();
+            notices.observe(&state, local, |_| "Tornado Shark".into());
+            state.frame += 1;
+            state.cars[2].physics.dest = true;
+            state.cars[2].progress.wasted_by = credit;
+            notices.observe(&state, local, |_| "Tornado Shark".into());
+            assert_eq!(notices.wasted.back().unwrap().text, expected);
+            if local.is_none() {
+                state.frame += 1;
+                state.cars[0].physics.dest = true;
+                notices.observe(&state, local, |_| "Tornado Shark".into());
+                assert_eq!(
+                    notices.wasted.len(),
+                    2,
+                    "spectators also see slot zero wasted"
+                );
+            }
+        }
     }
 }

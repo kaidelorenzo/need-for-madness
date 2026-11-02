@@ -55,7 +55,12 @@ impl Plugin for EffectsPlugin {
         .init_resource::<CameraSettings>()
         .init_resource::<crate::input::ControllerInput>()
         .add_systems(FixedUpdate, events.after(RaceSystems::Step))
-        .add_systems(Update, (levels, continuous, mute, pause).chain())
+        .add_systems(
+            Update,
+            (levels, continuous, mute, pause)
+                .chain()
+                .in_set(super::PlaybackUpdate),
+        )
         .add_systems(
             OnEnter(crate::race::RacePhase::Menu),
             cleanup.in_set(crate::menu::MenuSetup::Cleanup),
@@ -63,10 +68,10 @@ impl Plugin for EffectsPlugin {
     }
 }
 #[derive(Resource)]
-struct Sounds {
+pub(super) struct Sounds {
     handles: BTreeMap<String, Handle<EffectAudio>>,
-    volume: f32,
-    muted: bool,
+    pub(super) volume: f32,
+    pub(super) muted: bool,
 }
 impl Sounds {
     fn settings(&self, looping: bool) -> PlaybackSettings {
@@ -1025,5 +1030,59 @@ mod lifecycle_tests {
         app.update();
         assert!(app.world().get_entity(voice).is_err());
         assert_eq!(app.world().resource::<EventObserver>().frame, None);
+    }
+}
+
+#[cfg(test)]
+mod status_tests {
+    use super::super::*;
+    use bevy::ecs::system::RunSystemOnce;
+    #[test]
+    fn audio_status_follows_real_mute_controls_volume_and_pause() {
+        let mut app = super::super::tests::menu_music_app();
+        app.insert_resource(super::Sounds {
+            handles: std::collections::BTreeMap::new(),
+            volume: 0.8,
+            muted: false,
+        })
+        .init_resource::<ButtonInput<KeyCode>>()
+        .init_resource::<crate::input::ControllerInput>()
+        .init_resource::<crate::race::RaceUi>();
+        app.world_mut().run_system_once(now_playing::spawn).unwrap();
+        app.add_systems(
+            Update,
+            (super::super::mute, super::mute, now_playing::status).chain(),
+        );
+        let label = |app: &mut App| {
+            app.world_mut()
+                .query_filtered::<&Text, With<now_playing::Status>>()
+                .single(app.world())
+                .unwrap()
+                .0
+                .clone()
+        };
+        app.update();
+        assert_eq!(label(&mut app), "Music: Off | Effects: On");
+        {
+            let mut keys = app.world_mut().resource_mut::<ButtonInput<KeyCode>>();
+            keys.press(KeyCode::KeyM);
+            keys.press(KeyCode::KeyN);
+        }
+        app.update();
+        assert_eq!(label(&mut app), "Music: On | Effects: Off");
+        app.world_mut()
+            .resource_mut::<ButtonInput<KeyCode>>()
+            .reset_all();
+        app.world_mut().resource_mut::<crate::race::RaceUi>().page = crate::race::PausePage::Menu;
+        app.update();
+        assert_eq!(label(&mut app), "Music: Paused | Effects: Off");
+        app.world_mut().resource_mut::<Soundtrack>().volume = 0.0;
+        {
+            let mut sounds = app.world_mut().resource_mut::<super::Sounds>();
+            sounds.muted = false;
+            sounds.volume = 0.0;
+        }
+        app.update();
+        assert_eq!(label(&mut app), "Music: Off | Effects: Off");
     }
 }

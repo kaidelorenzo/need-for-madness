@@ -66,6 +66,9 @@ pub(crate) struct MenuMusic {
     pub stage: String,
     pub starting: bool,
 }
+#[derive(SystemSet, Debug, Clone, Copy, PartialEq, Eq, Hash)]
+struct PlaybackUpdate;
+
 #[derive(Resource)]
 struct Soundtrack {
     track: Option<Track>,
@@ -140,10 +143,15 @@ impl Plugin for MusicPlugin {
         })
         .add_systems(
             Update,
-            (levels, start.after(crate::menu::MusicCue), mute, pause).chain(),
+            (levels, start.after(crate::menu::MusicCue), mute, pause)
+                .chain()
+                .in_set(PlaybackUpdate),
         )
         .add_systems(Startup, now_playing::spawn)
-        .add_systems(Update, now_playing::update.after(mute));
+        .add_systems(
+            Update,
+            (now_playing::update, now_playing::status).after(PlaybackUpdate),
+        );
     }
 }
 #[derive(Default, TypePath)]
@@ -491,7 +499,7 @@ mod tests {
         app.update();
         assert!(!app.world().get::<PlaybackSettings>(player).unwrap().muted);
     }
-    fn menu_music_app() -> App {
+    pub(super) fn menu_music_app() -> App {
         use std::time::{Duration, Instant};
         let mut app = App::new();
         let recordings = Dir::default();

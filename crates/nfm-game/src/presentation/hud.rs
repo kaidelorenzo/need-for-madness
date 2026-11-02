@@ -18,7 +18,7 @@ pub(super) fn spawn(commands: &mut Commands) {
             RacePresentation,
             Node {
                 position_type: PositionType::Absolute,
-                top: px(80),
+                top: px(96),
                 left: px(22),
                 right: px(22),
                 justify_content: JustifyContent::SpaceBetween,

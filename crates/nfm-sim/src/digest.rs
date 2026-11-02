@@ -126,6 +126,18 @@ fn digest_progress(d: &mut Digest, progress: &crate::race::Progress) {
     d.u32(progress.finished_at.unwrap_or(0));
     d.flag(progress.eliminated_at.is_some());
     d.u32(progress.eliminated_at.unwrap_or(0));
+    if progress.last_collision.is_some() || progress.wasted_by.is_some() {
+        d.byte(0xc1);
+        d.flag(progress.last_collision.is_some());
+        if let Some(credit) = progress.last_collision {
+            d.byte(credit.player.0);
+            d.u32(credit.frame);
+        }
+        d.flag(progress.wasted_by.is_some());
+        if let Some(player) = progress.wasted_by {
+            d.byte(player.0);
+        }
+    }
     d.flag(progress.repair.remaining.is_some());
     d.byte(progress.repair.remaining.unwrap_or(0));
     d.u64(progress.repair.last_station.map_or(u64::MAX, |n| n as u64));

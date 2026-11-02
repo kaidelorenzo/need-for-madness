@@ -199,9 +199,13 @@ fn repair_restores_geometry_and_damage_preserving_power_and_respecting_limits() 
     };
     let mut simulation = Simulation::new(track);
     let original = CarDefinition::tornado();
-    car(&mut simulation, 0, |body, dynamics, _| {
+    car(&mut simulation, 0, |body, dynamics, progress| {
         Arc::make_mut(&mut body.polygons)[0].vertices[0][0] += 50;
         dynamics.hitmag = 1000;
+        progress.last_collision = Some(CollisionCredit {
+            player: PlayerId(0),
+            frame: 0,
+        });
         dynamics.squash = 3;
         dynamics.nbsq = 1;
         dynamics.power = 40.0;
@@ -211,6 +215,8 @@ fn repair_restores_geometry_and_damage_preserving_power_and_respecting_limits() 
     let snapshot = simulation.snapshot();
     let driver = &snapshot.cars[0];
     assert_eq!(driver.physics.hitmag, 0);
+    assert!(driver.progress.last_collision.is_none());
+    assert!(driver.progress.wasted_by.is_none());
     assert_eq!(driver.physics.squash, 0);
     assert_eq!(&driver.body.polygons, original.model().polygons());
     assert!(driver.physics.power <= 40.0 && driver.physics.power > 39.0);
@@ -452,5 +458,83 @@ fn reserve_readout_follows_fractional_solver_time_at_each_rate() {
         sim.step([Input::from_bits(Input::UP).unwrap()]);
         sim.restore(&saved);
         assert_eq!(sim.snapshot().cars[0].power_reserve_seconds(), remaining);
+    }
+}
+
+#[test]
+fn wasting_credit_expires_in_elapsed_time_at_every_tick_rate() {
+    for hz in [20, 21, 60, 120, 240] {
+        let credit = CollisionCredit {
+            player: PlayerId(2),
+            frame: 100,
+        };
+        let duration = 70 * 53 * hz / 1100;
+        assert_eq!(credit.player_at(100 + duration, hz), Some(PlayerId(2)));
+        assert_eq!(credit.player_at(101 + duration, hz), None);
+        assert_eq!(credit.player_at(99, hz), None);
+    }
+}
+
+#[test]
+fn physical_contacts_record_credit_and_elimination_freezes_only_recent_contacts() {
+    use bevy_ecs::system::RunSystemOnce;
+    for hz in [21, 120] {
+        let definition = crate::definition::RaceDefinition::new(
+            empty_track(),
+            vec![crate::car::CarDefinition::tornado(); 3],
+            1,
+        )
+        .unwrap()
+        .with_tick_hz(hz)
+        .unwrap();
+        let mut simulation = Simulation::from_definition(&definition);
+        for slot in 0..3 {
+            car(&mut simulation, slot, |body, physics, _| {
+                body.x = if slot == 2 { 100_000.0 } else { 0.0 };
+                body.y = 0.0;
+                body.z = if slot == 1 { 100.0 } else { 0.0 };
+                physics.speed = if slot == 0 { 200.0 } else { 0.0 };
+                physics.scz.fill(physics.speed);
+            });
+        }
+        let before = simulation.snapshot();
+        simulation.world.run_system_once(super::collide).unwrap();
+        let collided = simulation.snapshot();
+        assert_eq!(
+            collided.cars[0].progress.last_collision.unwrap().player,
+            PlayerId(1)
+        );
+        assert_eq!(
+            collided.cars[1].progress.last_collision.unwrap().player,
+            PlayerId(0)
+        );
+        assert_eq!(collided.cars[2].progress.last_collision, None);
+        simulation.restore(&before);
+        simulation.world.run_system_once(super::collide).unwrap();
+        assert_eq!(
+            simulation.snapshot(),
+            collided,
+            "contact bookkeeping replays exactly"
+        );
+        for expired in [false, true] {
+            let mut snapshot = collided.clone();
+            snapshot.frame += if expired { 70 * 53 * hz / 1100 + 1 } else { 1 };
+            snapshot.cars[1].physics.dest = true;
+            simulation.restore(&snapshot);
+            simulation
+                .world
+                .run_system_once(crate::rules::update_results)
+                .unwrap();
+            let result = simulation.snapshot();
+            assert_eq!(
+                result.cars[1].progress.wasted_by,
+                (!expired).then_some(PlayerId(0))
+            );
+            assert!(result.cars[1].progress.eliminated_at.is_some());
+            let mut restored = Simulation::from_definition(&definition);
+            restored.restore(&result);
+            assert_eq!(restored.snapshot(), result);
+            assert_eq!(restored.snapshot().digest(), result.digest());
+        }
     }
 }
