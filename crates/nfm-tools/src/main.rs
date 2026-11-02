@@ -208,6 +208,7 @@ fn verify_cases(temp: &Path, root: &Path, write: bool) -> Result<()> {
         ("BodyFollowRunner", None, "body_follow"),
         ("ContactSkinRunner", None, "contact_skin"),
         ("FreeRotationRunner", None, "free_rotation"),
+        ("RecoveryRunner", None, "recovery_momentum"),
         (
             "LandingMatrixRunner",
             Some(model_directory),
@@ -404,6 +405,10 @@ fn write_runners(temp: &Path) -> Result<()> {
         (
             "FreeRotationRunner",
             include_str!("../oracle/FreeRotationRunner.java"),
+        ),
+        (
+            "RecoveryRunner",
+            include_str!("../oracle/RecoveryRunner.java"),
         ),
         ("Stubs", include_str!("../oracle/Stubs.java")),
         ("Runner", include_str!("../oracle/Runner.java")),

@@ -145,3 +145,6 @@ mod contact_skin_tests;
 
 #[cfg(test)]
 mod free_rotation_tests;
+
+#[cfg(all(test, feature = "legacy-oracle"))]
+mod recovery_tests;

@@ -10,6 +10,8 @@ pub enum AerialControl {
     Trick,
     /// Direction buttons that can start/grow recovery rotation now. Recovery
     /// has no trick translation; held directions may need releasing first.
+    /// These are input permissions, not a guarantee of net rotation: passive
+    /// wheel-compression response can counteract the commanded rotation.
     Recovery {
         allowed: u8,
     },
@@ -208,6 +210,70 @@ mod sustained_recovery_tests {
                         "hz={hz} bank={bank} direction={direction} motion={motion}"
                     );
                 }
+            }
+        }
+    }
+}
+
+#[cfg(test)]
+mod counterrotation_tests {
+    use super::*;
+    use crate::{
+        car::CarDefinition,
+        definition::RaceDefinition,
+        race::{Simulation, Track},
+    };
+
+    #[test]
+    fn permitted_recovery_can_balance_existing_wheel_momentum_without_rotating() {
+        for hz in [21, 120] {
+            for direction in [Input::LEFT, Input::RIGHT] {
+                let definition = RaceDefinition::new(
+                    Track {
+                        trackers: vec![],
+                        ..Track::default()
+                    },
+                    vec![CarDefinition::tornado()],
+                    1,
+                )
+                .unwrap()
+                .with_tick_hz(hz)
+                .unwrap();
+                let mut sim = Simulation::from_definition(&definition);
+                let mut initial = sim.snapshot();
+                let car = &mut initial.cars[0];
+                car.body.y = -8000.0;
+                car.body.xy = 45.0;
+                car.physics.pxy = 45.0;
+                car.physics.loop_state = -1;
+                car.physics.wtouch = false;
+                car.physics.mtouch = false;
+                car.physics.scy = [-10.0, 10.0, -10.0, 10.0];
+                sim.restore(&initial);
+                let mut late_motion = 0.0;
+                for tick in 0..hz * 2 {
+                    let before = sim.snapshot();
+                    sim.step([Input::from_bits(direction).unwrap()]);
+                    let after = sim.snapshot();
+                    let car = &after.cars[0];
+                    assert!(car.body.y < 100.0);
+                    assert!(
+                        matches!(AerialControl::for_vehicle(&car.physics, car.body.y), AerialControl::Recovery {allowed} if allowed & direction != 0)
+                    );
+                    if tick > hz {
+                        late_motion += (car.physics.pxy - before.cars[0].physics.pxy).abs();
+                    }
+                }
+                let state = sim.snapshot();
+                let physics = &state.cars[0].physics;
+                assert!(
+                    physics.lcomp.max(physics.rcomp) >= 19.0,
+                    "input was accepted"
+                );
+                assert!(
+                    late_motion < 2.0,
+                    "passive wheel response balances the accepted control: {late_motion}"
+                );
             }
         }
     }

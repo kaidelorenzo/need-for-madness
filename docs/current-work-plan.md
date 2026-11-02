@@ -367,7 +367,17 @@ These capability checks do not establish improved whole-race focused-racer pace.
 
 ## Queued after predictive AI work
 
-- [ ] Reproduce player recovery rotation failing while still above the recovery
+- [x] Investigate rough-road patches along road edges visually overlapping or
+  obscuring the car. Reproduce with current rendering before deciding whether
+  the remaining issue is geometry, depth ordering or actual vehicle penetration.
+- [x] Attribute wasting announcements: show “You wasted {name}” when the local
+  player is responsible; retain “{name} was wasted” for other cases. Use the
+  existing unambiguous car/player naming and confirmed wasting attribution.
+- [x] Add compact UI status indicators for sound effects and music being on/off,
+  driven by the actual audio state and kept in sync with controls/settings.
+  Review other existing toggles for useful status feedback without cluttering
+  the driving HUD or introducing unnecessary new settings.
+- [x] Reproduce player recovery rotation failing while still above the recovery
   height threshold. Check actual input latches, opposed channels, contacts and
   coupled rotation rather than assuming the height gate explains the report.
 - [x] Campaign selection: a fresh application launch opens the highest unlocked
@@ -411,3 +421,43 @@ pass with localhost socket access enabled. The initial sandboxed network/game
 runs rejected TCP/UDP binds; those permission failures were not treated as game
 regressions. Strict sim/content/game/tools Clippy, formatting and diff checks pass.
 No graphics playtest was available; the reported Recovery lockup is still open.
+
+
+## Road clearance, wasting feedback and local status
+
+- Tan dirt shoulders: reproduced displayed-tire penetration from decorative
+  post-solve rocking (4.8 cm at 21 Hz; 2.0 cm at 120 Hz in the saved setup).
+  Display poses now preserve the lowest physical wheel anchor's vertical clearance,
+  with no fixed lift, new shader, depth change or simulation adjustment. Grounded
+  upright cars retain their rocking; airborne/capsized poses are untouched.
+  Real-solver geometry tests reproduce and reduce that overlap below 5 mm.
+  See `docs/rough-road-presentation.md`; GPU appearance still needs playtesting.
+- Wasting announcements use deterministic recent car-contact attribution.
+  The most recent participant receives credit within Java's 70-reference-update
+  window, expressed in elapsed simulation time. Elimination freezes the credit;
+  repair/restart clear it. Confirmed snapshots drive “You wasted {name}!”;
+  spectators never claim personal credit and also see slot zero's elimination.
+  Collision response and damage are unchanged. Wire schema is 133; race
+  agreement includes collision-credit rule v1; the movement model stays v86.
+- Music/effects status now shares a compact vertical layout with the soundtrack
+  title. It reads actual category mute/volume state after playback updates,
+  distinguishes paused music, and reserves space above the race counter row.
+  No new setting or saved state is introduced.
+- Recovery is now reproduced with residual wheel momentum. Original Java also
+  balances accepted Left/Right input at a nearly stationary angle, above the
+  height gate with clear latches. Added 168 exact per-tick Java observations
+  and modern 21/120 Hz characterization alongside the existing equal-wheel
+  case that continues rotating. The earlier no-reproduction finding is
+  superseded. The user requested understanding rather than a fix: recovery
+  physics and the HUD permission cue remain unchanged. See
+  `docs/recovery-controls.md`.
+
+Validation: all 383 active simulation unit checks and 35 integrations pass;
+79 optional reports remain ignored. All 86 active content checks pass. The final
+serial game run passes all 277 active checks (five GPU checks remain opt-in).
+The complete serial network/server, config and tooling suites pass. Parallel
+game runs each hit a different lobby/migration timeout; the isolated lobby retry
+and the complete serial game run pass without changing deadlines or test budgets.
+The pinned Java oracle regenerated its existing fixtures unchanged and added
+168 recovery observations; Rust compares these per tick. Strict Clippy,
+formatting and diff checks pass. No GPU visual playtest was available here.

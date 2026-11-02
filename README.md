@@ -193,13 +193,18 @@ A graphical session and Vulkan-capable driver are required for the game.
 The race HUD shows power, damage, and full-power duration bars, navigation,
 position and lap. Cleared checkpoints show a brief “Checkpoint!” announcement
 (except the race finish). Landed stunts show their trick names, and brief
-announcements identify wasted opponents. Below 45 power, a grounded car receives
+announcements identify wasted opponents, using “You wasted {name}!” for your
+credited collisions. A shared recent-contact window follows Java’s attribution
+rule; repairs clear the credit. Below 45 power, a grounded car receives
 a reminder to perform a stunt. A small aerial-control label shows “Airborne”
 when airborne trick entry is available, and “Recovery” when a recovery bounce
-is high enough and the held directions are not release-latched. Active trick mode
+is high enough and the held directions are not release-latched. It indicates
+input permission, not guaranteed rotation; passive wheel motion can oppose
+recovery controls in Java too. See [recovery controls](docs/recovery-controls.md). Active trick mode
 has no extra status label. It stays hidden on the ground
 and while trick entry is latched awaiting button release. FPS remains visible, with a **WASTED x / opponents**
-counter below it (confirmed results online). The count excludes your own car and
+counter below it (confirmed results online). Music and effects on/off status
+appears below the soundtrack title; paused music is labeled separately. The count excludes your own car and
 remains tied to your opponents while spectating; a spectator-only client counts
 all cars. Solo races hide the counter. Race results and final standings appear
 when appropriate. F3 (controller Create/View/Select button) toggles speed, checkpoint
