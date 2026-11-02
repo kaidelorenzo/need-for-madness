@@ -47,8 +47,16 @@ impl Approach {
     pub fn checkpoint(&self) -> [i32; 3] {
         if self.running { self.exit } else { self.entry }
     }
+    /// Launch points are opportunities, not mandatory gates. Passing the exit
+    /// ends this approach even when displacement prevented a takeoff.
+    pub fn passed(&self, position: [f32; 3]) -> bool {
+        let direction = [0, 2].map(|axis| f64::from(self.exit[axis]) - f64::from(self.entry[axis]));
+        let offset = [0, 2].map(|axis| f64::from(position[axis]) - f64::from(self.exit[axis]));
+        direction[0] * direction[0] + direction[1] * direction[1] > 0.0
+            && direction[0] * offset[0] + direction[1] * offset[1] >= 0.0
+    }
     pub fn advance(&mut self, ctx: &Context<'_>) -> bool {
-        if self.running {
+        if self.running || self.passed(ctx.me.position) {
             return false;
         }
         let direction = [self.exit[0] - self.entry[0], self.exit[2] - self.entry[2]];
@@ -58,9 +66,12 @@ impl Approach {
         let lateral = ((ctx.me.position[2] - self.entry[2] as f32) * direction[0] as f32
             - (ctx.me.position[0] - self.entry[0] as f32) * direction[1] as f32)
             / length.max(1.0);
+        let entered = (ctx.me.position[0] - self.entry[0] as f32) * direction[0] as f32
+            + (ctx.me.position[2] - self.entry[2] as f32) * direction[1] as f32
+            >= 0.0;
         // Alignment means entering the usable launch lane, not touching a
         // point-sized marker. Already aligned drivers can keep accelerating.
-        if aligned
+        if (entered || aligned)
             && lateral >= self.lateral_clearance[0] as f32
             && lateral <= self.lateral_clearance[1] as f32
             && ctx

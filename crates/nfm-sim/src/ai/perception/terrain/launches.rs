@@ -8,6 +8,8 @@ pub struct Launch {
     pub ramp: usize,
     pub tracker: usize,
     pub entry: [f32; 3],
+    /// Length of a found geometric route to this join point, not a travel-time promise.
+    pub approach_distance: f32,
     /// Valid footprint-center offsets across the chosen launch line.
     pub lateral_clearance: [f32; 2],
     pub exit: [f32; 3],
@@ -84,25 +86,63 @@ impl TerrainIndex {
                     .navigation
                     .ramp_run(feature, index, line, direction, car.radius)?;
                 let base = run.points[0];
-                let crest = *run.points.last()?;
                 let approach = car.speed.abs() / 7.2_f32.to_radians();
                 let entry = [
                     base[0] - direction[0] * approach,
                     base[1] + car.wheel_offset,
                     base[2] - direction[1] * approach,
                 ];
-                let support = self.below(track, entry)?;
-                if (entry[1] - car.wheel_offset - support.position[1]).abs() > car.wheel_offset {
+                let at = |point: [f32; 3], lateral: f32| {
+                    [
+                        point[0] + across[0] * lateral,
+                        entry[1],
+                        point[2] + across[1] * lateral,
+                    ]
+                };
+                let region = [
+                    at(entry, run.lateral_clearance[0]),
+                    at(entry, run.lateral_clearance[1]),
+                    at(base, run.lateral_clearance[1]),
+                    at(base, run.lateral_clearance[0]),
+                ];
+                // Preserve the caller's requested launch alignment when it is
+                // reachable. Otherwise a different part of the usable lane is
+                // valid; the nominal entry is never a compulsory waypoint.
+                let preferred = [entry, [base[0], entry[1], base[2]]];
+                let route = super::path::ground_route_in(
+                    &self.navigation,
+                    track,
+                    car.position,
+                    &preferred,
+                    car.radius,
+                )
+                .or_else(|_| {
+                    super::path::ground_route_in(
+                        &self.navigation,
+                        track,
+                        car.position,
+                        &region,
+                        car.radius,
+                    )
+                })
+                .ok()?;
+                let join = route.destination();
+                let shift = (join[0] - entry[0]) * across[0] + (join[2] - entry[2]) * across[1];
+                let line = [
+                    line[0] + across[0] * shift,
+                    line[1],
+                    line[2] + across[1] * shift,
+                ];
+                let run = self
+                    .navigation
+                    .ramp_run(feature, index, line, direction, car.radius)?;
+                let crest = *run.points.last()?;
+                let support = self.below(track, join)?;
+                if (join[1] - car.wheel_offset - support.position[1]).abs() > car.wheel_offset {
                     return None;
                 }
                 let position = [crest[0], crest[1] + car.wheel_offset, crest[2]];
-                let supported: Vec<_> = std::iter::once(entry)
-                    .chain(
-                        run.points
-                            .iter()
-                            .map(|p| [p[0], p[1] + car.wheel_offset, p[2]]),
-                    )
-                    .collect();
+                let supported = run.approach_from(join, car.wheel_offset, direction)?;
                 if supported.windows(2).any(|pair| {
                     self.navigation
                         .clearance(track, pair[0], pair[1], car.radius)
@@ -123,7 +163,8 @@ impl TerrainIndex {
                 Some(Launch {
                     ramp: feature,
                     tracker: index,
-                    entry,
+                    entry: join,
+                    approach_distance: route.length,
                     lateral_clearance: run.lateral_clearance,
                     exit,
                     origin: position,

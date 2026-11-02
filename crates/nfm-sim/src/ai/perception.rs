@@ -61,8 +61,11 @@ pub struct Observation {
     pub stunt_awards: [bool; 3],
     pub active: bool,
     pub damage: u8,
+    /// Required checkpoints cleared, including completed laps; not a route estimate.
     pub progress: usize,
+    /// Horizontal centimetres to the next required checkpoint.
     pub checkpoint_distance: f64,
+    /// Checkpoint-bounded course projection, including completed laps.
     pub route: Option<RoutePosition>,
 }
 impl Observation {
@@ -267,6 +270,24 @@ impl<'a> TrackView<'a> {
             self.track,
             origin,
             end,
+            margin,
+        )
+    }
+    /// Find a geometric route to any point in a convex horizontal region.
+    /// One/two vertices represent a point/segment; winding can be clockwise or counter-clockwise.
+    /// # Errors
+    /// Rejects invalid/non-convex regions, exhausted budgets and unreachable explored geometry.
+    pub fn ground_route_in(
+        self,
+        origin: [f32; 3],
+        region: &[[f32; 3]],
+        margin: f32,
+    ) -> Result<GroundRoute, RouteError> {
+        terrain::ground_route_in(
+            &self.index.terrain.navigation,
+            self.track,
+            origin,
+            region,
             margin,
         )
     }

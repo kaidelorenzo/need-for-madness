@@ -1,6 +1,6 @@
 //! Deliberate power building: align with a useful ramp, launch, then yield to
 //! the normal airborne controller and racing goal. No power or physics bonus.
-use super::{Context, DriveGoal, GoalKind, approach::Approach, config, distance, ticks};
+use super::{Context, DriveGoal, GoalKind, approach::Approach, config, ticks};
 use crate::digest::Digest;
 
 #[derive(Clone, Debug, Default, PartialEq, Eq)]
@@ -61,6 +61,16 @@ impl PowerMemory {
         if self.cooldown > 0 || !ctx.grounded() || (self.approach.is_none() && self.search_in > 0) {
             return None;
         }
+        if self
+            .approach
+            .as_ref()
+            .is_some_and(|a| a.passed(ctx.me.position))
+        {
+            self.approach = None;
+            self.remaining = 0;
+            self.cooldown = ticks(config.cooldown_ms, ctx.hz);
+            return None;
+        }
         if self.approach.is_none() {
             let route_plan = route;
             let route = ctx.me.route?;
@@ -111,8 +121,8 @@ impl PowerMemory {
                         })
                 })
                 .min_by(|a, b| {
-                    distance(ctx.me.position, [a.entry[0], a.entry[2]])
-                        .total_cmp(&distance(ctx.me.position, [b.entry[0], b.entry[2]]))
+                    a.approach_distance
+                        .total_cmp(&b.approach_distance)
                         .then_with(|| (a.ramp, a.tracker).cmp(&(b.ramp, b.tracker)))
                 });
             let Some(launch) = launch else {

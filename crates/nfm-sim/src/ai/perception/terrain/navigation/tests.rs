@@ -216,3 +216,63 @@ fn zero_volume_artwork_does_not_establish_an_elevated_support() {
     assert_eq!(map.supports(), []);
     assert!(map.connections_from(SurfaceKind::Ground).next().is_none());
 }
+
+#[test]
+fn a_blocked_alignment_point_uses_another_part_of_the_run_up_lane() {
+    use crate::{
+        ai::perception::terrain::TerrainIndex, definition::RaceDefinition, input::Input,
+        race::Simulation, roster::PlayerCount,
+    };
+    let mut track = Track {
+        trackers: vec![Tracker {
+            x: 0,
+            y: -327,
+            z: 5000,
+            radx: 1000,
+            rady: 1000,
+            radz: 1000,
+            xy: 0,
+            zy: -30,
+            skid: 0,
+            damage: 1,
+            notwall: false,
+        }],
+        ..Track::default()
+    };
+    let mut sim =
+        Simulation::from_definition(&RaceDefinition::practice(PlayerCount::new(1).unwrap()));
+    sim.step([Input::NEUTRAL]);
+    let mut car = sim.ai_observations()[0].clone();
+    car.position = [0.0, car.wheel_offset, 0.0];
+    car.speed = 200.0;
+    let initial = TerrainIndex::new(&track).launches(&track, &car, 12000.0, [0.0; 3]);
+    assert_eq!(initial.len(), 1);
+    let entry = initial[0].entry;
+    for (xy, zy) in [(90, 0), (-90, 0), (0, 90), (0, -90)] {
+        track.trackers.push(Tracker {
+            x: entry[0] as i32,
+            y: 0,
+            z: -entry[2] as i32,
+            radx: 300,
+            rady: 1000,
+            radz: 300,
+            xy,
+            zy,
+            skid: 0,
+            damage: 3,
+            notwall: false,
+        });
+    }
+    let index = TerrainIndex::new(&track);
+    let alternatives = index.launches(&track, &car, 12000.0, [0.0; 3]);
+    assert_eq!(
+        alternatives.len(),
+        1,
+        "a blocked nominal entry does not block the entire lane"
+    );
+    assert!(
+        alternatives[0].entry[0].abs() > 300.0 + car.radius
+            || -alternatives[0].entry[2] > -entry[2] + 300.0 + car.radius
+    );
+    assert!(alternatives[0].approach_distance > 0.0);
+}

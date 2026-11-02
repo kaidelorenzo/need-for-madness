@@ -344,3 +344,28 @@ The optimized-test cloud report measured roughly 1–7 ms per map over stages
 1/7/16/26/32 after removing the decorative triangles. This runs when track data
 changes; it is not a release/laptop frame-time guarantee. Car-specific graph
 edges and motion admission still have runtime costs.
+
+## AI v25: resource approach lifecycle and reachable joins
+
+`a_missed_resource_launch_retires_instead_of_turning_back_after_its_exit`
+checkpoints an actual selected power/urgent-repair approach, displaces the car
+past its crest, and verifies forward progress without retaining the old task.
+`entering_a_run_up_lane_aims_forward_even_before_heading_alignment_finishes`
+checkpoints an approach with incomplete alignment inside its usable lane and
+verifies that actual driving continues toward the crest. Both cover 21/120 Hz
+and compare complete GGRS replay snapshots each tick.
+
+The region-routing tests enclose the preferred point while leaving another
+portion of the lane reachable. They validate the selected alternative and every
+route edge, both polygon windings, stable repeated results, already-inside joins
+and invalid input rejection. These establish geometric reachability, not that
+all cars can execute every admitted approach at their current speed. Existing
+real-jump power and elevated repair scenarios retain their original budgets.
+
+Qualification: 423 simulation tests pass, 83 diagnostics ignored; the three
+real-track navigation/replay contracts pass; strict simulation/content Clippy and
+game/server all-target compilation pass. Content loading is 20 pass, one fail,
+one ignored. All three full Stretch traversals pass again, including experimental
+non-predictive 21 Hz. The unchanged mixed stage-1 seed-0 21 Hz failure remains
+3/6 lap finishers by 35 seconds (requires 4/6). Full car-pool pace passes. These
+results supersede the v24 qualification above; no timing budget was relaxed.

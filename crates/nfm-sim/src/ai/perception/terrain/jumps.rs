@@ -59,7 +59,7 @@ impl TerrainIndex {
                     return None;
                 }
                 let launch = sample(track, run.surface, point)?;
-                let supported = remaining_approach(&run.points, car, direction)?;
+                let supported = run.approach_from(car.position, car.wheel_offset, direction)?;
                 if supported.windows(2).any(|p| {
                     self.navigation
                         .clearance(track, p[0], p[1], car.radius)
@@ -96,40 +96,4 @@ impl TerrainIndex {
 
 fn along(origin: [f32; 3], point: [f32; 3], direction: [f32; 2]) -> f32 {
     (point[0] - origin[0]) * direction[0] + (point[2] - origin[2]) * direction[1]
-}
-/// A car already on the ramp starts from its current support, not its base.
-fn remaining_approach(
-    points: &[[f32; 3]],
-    car: &Observation,
-    direction: [f32; 2],
-) -> Option<Vec<[f32; 3]>> {
-    let next = points.partition_point(|&p| along(car.position, p, direction) < 0.0);
-    let first = *points.get(next)?;
-    let support = if next == 0 {
-        first
-    } else {
-        let before = points[next - 1];
-        let (a, b) = (
-            along(car.position, before, direction),
-            along(car.position, first, direction),
-        );
-        let fraction = -a / (b - a);
-        [
-            car.position[0],
-            before[1] + (first[1] - before[1]) * fraction,
-            car.position[2],
-        ]
-    };
-    if (support[1] - (car.position[1] - car.wheel_offset)).abs() > car.wheel_offset {
-        return None;
-    }
-    Some(
-        std::iter::once(car.position)
-            .chain(
-                std::iter::once(support)
-                    .chain(points[next..].iter().copied())
-                    .map(|p| [p[0], p[1] + car.wheel_offset, p[2]]),
-            )
-            .collect(),
-    )
 }

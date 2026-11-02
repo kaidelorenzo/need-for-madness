@@ -443,3 +443,119 @@ fn report_stationary_repair_entry() {
         }
     }
 }
+
+#[test]
+fn a_missed_resource_launch_retires_instead_of_turning_back_after_its_exit() {
+    for hz in [21, 120] {
+        for repair in [false, true] {
+            missed_launch(hz, repair);
+        }
+    }
+}
+fn missed_launch(hz: u32, repair: bool) {
+    let mut sim = scenario(hz, repair);
+    if repair {
+        let mut powered = sim.snapshot();
+        // Isolate an active urgent repair from deliberate strategic waiting.
+        powered.cars[1].physics.hitmag = crate::legacy_physics::TORNADO.maxmag * 95 / 100;
+        powered.cars[1].physics.power = 98.0;
+        powered.cars[1].physics.xtpower = 200;
+        sim.restore(&powered);
+    }
+    let selected = |goal| match goal {
+        Some(GoalKind::Repair(_)) => repair,
+        Some(GoalKind::Power(_)) => !repair,
+        _ => false,
+    };
+    for _ in 0..hz * 2 {
+        sim.step([Input::NEUTRAL]);
+        if selected(sim.snapshot().cars[1].ai.as_ref().unwrap().goal()) {
+            break;
+        }
+    }
+    assert!(
+        selected(sim.snapshot().cars[1].ai.as_ref().unwrap().goal()),
+        "hz={hz} repair={repair} plans={:?}",
+        sim.ai_plans()
+    );
+    assert!(sim.snapshot().cars[1].physics.wtouch);
+    let mut knocked = sim.snapshot();
+    knocked.frame = 0; // The checkpointed scenario starts a fresh GGRS test session.
+    let car = &mut knocked.cars[1];
+    // A collision displaced the car beside, and then beyond, its ramp.
+    // The resource task survives the displacement; there was no takeoff.
+    car.body.x = 2000.0;
+    car.body.z = 7000.0;
+    car.body.y = 206.0;
+    car.physics.wtouch = true;
+    car.physics.mtouch = true;
+    sim.restore(&knocked);
+    let mut other = scenario(hz, repair);
+    other.restore(&knocked);
+    let mut replay = crate::rollback::SyncTest::new(other).unwrap();
+    for _ in 0..hz {
+        sim.step([Input::NEUTRAL]);
+        replay.step([Input::NEUTRAL]).unwrap();
+        assert_eq!(sim.snapshot(), replay.snapshot());
+        assert!(
+            !matches!(
+                sim.snapshot().cars[1].ai.as_ref().unwrap().goal(),
+                Some(GoalKind::Power(_) | GoalKind::Repair(_))
+            ),
+            "{hz} Hz retained a run-up behind the car"
+        );
+    }
+    assert!(
+        sim.snapshot().cars[1].body.z > 9000.0,
+        "resume forward race progress"
+    );
+}
+
+#[test]
+fn entering_a_run_up_lane_aims_forward_even_before_heading_alignment_finishes() {
+    for hz in [21, 120] {
+        let mut sim = scenario(hz, false);
+        let mut start = sim.snapshot();
+        start.cars[1].body.xz = 80.0;
+        sim.restore(&start);
+        sim.step([Input::NEUTRAL]);
+        let plan = sim.ai_plans()[0].1.unwrap();
+        assert!(matches!(plan.objective, GoalKind::Power(_)));
+        assert!(
+            plan.movement.next.is_some(),
+            "the initial task still needs entry alignment"
+        );
+        let mut entered = sim.snapshot();
+        entered.frame = 0;
+        let car = &mut entered.cars[1];
+        car.body.x = 600.0;
+        car.body.z = 3000.0;
+        car.body.y = 206.0;
+        car.body.xz = 45.0;
+        car.physics.scx.fill(0.0);
+        car.physics.scz.fill(240.0);
+        car.physics.wtouch = true;
+        car.physics.mtouch = true;
+        sim.restore(&entered);
+        let mut other = scenario(hz, false);
+        other.restore(&entered);
+        let mut replay = crate::rollback::SyncTest::new(other).unwrap();
+        sim.step([Input::NEUTRAL]);
+        replay.step([Input::NEUTRAL]).unwrap();
+        assert_eq!(sim.snapshot(), replay.snapshot());
+        let plan = sim.ai_plans()[0].1.unwrap();
+        assert!(
+            plan.movement.target[2] < -3000,
+            "{hz} Hz car already inside its run-up was sent back to the entry: {plan:?}"
+        );
+        for _ in 0..hz {
+            sim.step([Input::NEUTRAL]);
+            replay.step([Input::NEUTRAL]).unwrap();
+            assert_eq!(sim.snapshot(), replay.snapshot());
+        }
+        assert!(
+            sim.snapshot().cars[1].body.z > 5000.0,
+            "continue toward the ramp through ordinary controls"
+        );
+    }
+}

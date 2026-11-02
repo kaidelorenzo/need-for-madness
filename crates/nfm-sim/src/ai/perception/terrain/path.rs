@@ -3,6 +3,8 @@
 //! Edges are directed: the source walls have different front/back behavior.
 use super::{NavigationMap, Track, wall_clearance_in};
 use petgraph::{algo::astar, graph::DiGraph};
+mod target;
+use target::Target;
 
 /// A geometric route through open ground. Vehicle feasibility is checked separately.
 #[derive(Clone, Debug, PartialEq)]
@@ -31,6 +33,10 @@ impl GroundRoute {
         self.points[0]
     }
     #[must_use]
+    pub fn destination(&self) -> [f32; 3] {
+        self.points[self.points.len() - 1]
+    }
+    #[must_use]
     pub fn following(&self) -> [f32; 3] {
         self.points[1.min(self.points.len() - 1)]
     }
@@ -45,15 +51,31 @@ pub(in crate::ai::perception) fn ground_route(
     end: [f32; 3],
     margin: f32,
 ) -> Result<GroundRoute, RouteError> {
-    if !origin
-        .into_iter()
-        .chain(end)
-        .chain([margin])
-        .all(f32::is_finite)
-        || margin < 0.0
-    {
-        return Err(RouteError::InvalidRequest);
+    find(navigation, track, origin, Target::Point(end), margin)
+}
+pub(in crate::ai::perception) fn ground_route_in(
+    navigation: &NavigationMap,
+    track: &Track,
+    origin: [f32; 3],
+    region: &[[f32; 3]],
+    margin: f32,
+) -> Result<GroundRoute, RouteError> {
+    let mut region = region.to_vec();
+    region.dedup();
+    if region.len() > 1 && region.first() == region.last() {
+        region.pop();
     }
+    find(navigation, track, origin, Target::Region(&region), margin)
+}
+fn find(
+    navigation: &NavigationMap,
+    track: &Track,
+    origin: [f32; 3],
+    target: Target<'_>,
+    margin: f32,
+) -> Result<GroundRoute, RouteError> {
+    target.check(origin, margin)?;
+    let end = target.closest(origin);
     let Some(first) = navigation.clearance(track, origin, end, margin) else {
         return Ok(GroundRoute {
             points: vec![end],
@@ -66,7 +88,7 @@ pub(in crate::ai::perception) fn ground_route(
     let walls: Vec<_> = wall_candidates(navigation, track, [origin[1], end[1]], margin).collect();
     let mut blockers = vec![first.tracker];
     loop {
-        let mut points = vec![origin, end];
+        let mut corners = Vec::new();
         for &index in &blockers {
             let wall = &track.trackers[index];
             let center = crate::world::position([wall.x, wall.y, wall.z]);
@@ -74,9 +96,15 @@ pub(in crate::ai::perception) fn ground_route(
             let x = wall.radx as f32 + margin + 1.0;
             let z = wall.radz as f32 + margin + 1.0;
             for (dx, dz) in [(-x, -z), (-x, z), (x, -z), (x, z)] {
-                points.push([center[0] as f32 + dx, origin[1], center[2] as f32 + dz]);
+                corners.push([center[0] as f32 + dx, origin[1], center[2] as f32 + dz]);
             }
         }
+        let goals = target.candidates(&corners, origin);
+        // Preserve point-route node order; extra region goals follow the corners.
+        let mut points = vec![origin, goals[0]];
+        points.extend_from_slice(&corners);
+        let extra_start = points.len();
+        points.extend_from_slice(&goals[1..]);
         // Every visibility edge lies inside the nodes' bounding rectangle.
         // Recompute after discovering blockers: new corners can extend it.
         let local: Vec<_> = local_walls(walls.iter().copied(), &points, margin).collect();
@@ -102,9 +130,9 @@ pub(in crate::ai::perception) fn ground_route(
         if let Some((length, path)) = astar(
             &graph,
             nodes[0],
-            |n| n == nodes[1],
+            |n| n == nodes[1] || n.index() >= extra_start,
             |e| *e.weight(),
-            |n| distance(points[n.index()], end),
+            |n| distance(points[n.index()], target.closest(points[n.index()])),
         ) {
             return Ok(GroundRoute {
                 points: path
@@ -288,6 +316,100 @@ mod route_contracts {
         );
         assert_eq!(
             ground_route(&map, &track, [0.0; 3], end, -1.0),
+            Err(RouteError::InvalidRequest)
+        );
+    }
+}
+
+#[cfg(test)]
+mod region_contracts {
+    use super::*;
+    fn enclosed_center() -> Track {
+        Track {
+            trackers: [(90, 0), (-90, 0), (0, 90), (0, -90)]
+                .map(|(xy, zy)| crate::legacy_physics::Tracker {
+                    x: 0,
+                    y: 0,
+                    z: 2000,
+                    radx: 300,
+                    rady: 1000,
+                    radz: 300,
+                    xy,
+                    zy,
+                    skid: 0,
+                    damage: 3,
+                    notwall: false,
+                })
+                .to_vec(),
+            ..Track::default()
+        }
+    }
+    #[test]
+    fn an_obstructed_preferred_point_does_not_block_an_entire_goal_region() {
+        let track = enclosed_center();
+        let map = NavigationMap::new(&track);
+        let origin = [0.0, 44.0, 0.0];
+        assert_eq!(
+            ground_route(&map, &track, origin, [0.0, 44.0, -2000.0], 55.0),
+            Err(RouteError::Unreachable)
+        );
+        let mut region = vec![
+            [-900.0, 44.0, -2000.0],
+            [900.0, 44.0, -2000.0],
+            [900.0, 44.0, -4000.0],
+            [-900.0, 44.0, -4000.0],
+        ];
+        for _ in 0..2 {
+            let route = ground_route_in(&map, &track, origin, &region, 55.0).unwrap();
+            let end = route.destination();
+            assert!(end[0].abs() <= 900.0 && (-4000.0..=-2000.0).contains(&end[2]));
+            let path: Vec<_> = std::iter::once(origin)
+                .chain(route.points().iter().copied())
+                .collect();
+            assert!(
+                path.windows(2)
+                    .all(|p| map.clearance(&track, p[0], p[1], 55.0).is_none())
+            );
+            assert_eq!(
+                route,
+                ground_route_in(&map, &track, origin, &region, 55.0).unwrap()
+            );
+            region.reverse();
+        }
+    }
+    #[test]
+    fn regions_include_the_current_position_and_reject_invalid_geometry() {
+        let track = Track::default();
+        let map = NavigationMap::new(&track);
+        let region = [
+            [0.0, 44.0, 0.0],
+            [100.0, 44.0, 0.0],
+            [100.0, 44.0, 100.0],
+            [0.0, 44.0, 100.0],
+        ];
+        let origin = [50.0, 44.0, 50.0];
+        let route = ground_route_in(&map, &track, origin, &region, 55.0).unwrap();
+        assert_eq!(route.destination(), origin);
+        assert!(route.length.abs() < f32::EPSILON);
+        assert_eq!(
+            ground_route_in(&map, &track, origin, &[], 55.0),
+            Err(RouteError::InvalidRequest)
+        );
+        let mut nonhorizontal = region;
+        nonhorizontal[0][1] = 100.0;
+        assert_eq!(
+            ground_route_in(&map, &track, origin, &nonhorizontal, 55.0),
+            Err(RouteError::InvalidRequest)
+        );
+        let concave = [
+            [0.0, 44.0, 0.0],
+            [100.0, 44.0, 0.0],
+            [25.0, 44.0, 25.0],
+            [100.0, 44.0, 100.0],
+            [0.0, 44.0, 100.0],
+        ];
+        assert_eq!(
+            ground_route_in(&map, &track, origin, &concave, 55.0),
             Err(RouteError::InvalidRequest)
         );
     }

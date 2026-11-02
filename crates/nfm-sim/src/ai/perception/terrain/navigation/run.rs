@@ -7,6 +7,45 @@ pub(in crate::ai::perception::terrain) struct RampRun {
     pub surface: SurfaceKind,
     pub lateral_clearance: [f32; 2],
 }
+impl RampRun {
+    /// Continue from a chosen join point or from a car already on the ramp.
+    pub(in crate::ai::perception::terrain) fn approach_from(
+        &self,
+        position: [f32; 3],
+        wheel_offset: f32,
+        direction: [f32; 2],
+    ) -> Option<Vec<[f32; 3]>> {
+        let along = |point: [f32; 3]| {
+            (point[0] - position[0]) * direction[0] + (point[2] - position[2]) * direction[1]
+        };
+        let next = self.points.partition_point(|&point| along(point) < 0.0);
+        let first = *self.points.get(next)?;
+        let support = if next == 0 {
+            first
+        } else {
+            let before = self.points[next - 1];
+            let (a, b) = (along(before), along(first));
+            let fraction = -a / (b - a);
+            [
+                position[0],
+                before[1] + (first[1] - before[1]) * fraction,
+                position[2],
+            ]
+        };
+        if (support[1] - (position[1] - wheel_offset)).abs() > wheel_offset {
+            return None;
+        }
+        let mut points: Vec<_> = std::iter::once(position)
+            .chain(
+                std::iter::once(support)
+                    .chain(self.points[next..].iter().copied())
+                    .map(|p| [p[0], p[1] + wheel_offset, p[2]]),
+            )
+            .collect();
+        points.dedup();
+        Some(points)
+    }
+}
 struct Lane<'a> {
     patch: &'a SupportPatch,
     range: [f32; 2],

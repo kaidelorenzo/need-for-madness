@@ -63,6 +63,34 @@ Power tasks remember ascent-feature identity rather than treating each face of
 a compound ramp as an unrelated power opportunity. Selecting a lane, estimating
 its landing and forecasting ordinary controls remain car-specific operations.
 
+`TrackView::ground_route_in` accepts a convex horizontal goal region, including
+a segment or point. It searches for a reachable join point instead of requiring
+one exact alignment marker. Launch queries first try the requested alignment
+segment, preserving repair-ring aim, then consider the footprint-wide run-up
+region. They rebuild the chosen ramp lane and check its remaining support path.
+Power and repair launch selection use the found approach length rather than
+straight-line proximity. This is a geometric cost, not a travel-time guarantee.
+
+An active approach can advance toward the crest once the car is inside its usable
+lane, even while heading alignment finishes. A grounded car beyond the crest
+retires that attempt rather than circling back toward an exit behind it. Repair
+attempts reuse their existing failure/cooldown rules; airborne control remains
+responsible for an actual launch.
+
+## Shared race knowledge
+
+All strategies receive the same observed racers through `Context::cars()`:
+position, motion, power, damage, active status, cumulative checkpoint progress,
+distance to the next checkpoint and projected course position. `standings()`
+provides the race order; `route_gap(player)` provides a signed along-course gap
+including completed laps, rather than confusing nearby cars on different parts
+of the track. Missing projections remain unknown, not a zero gap.
+
+Combat targeting uses these facts for leader selection and engagement gaps.
+Strategic repair compares the detour against the remaining race and rivals'
+projected arrivals. These are shared observations and policy estimates, not
+access to opponents' future inputs or permission to skip checkpoints.
+
 ## What the map establishes
 
 Support connectivity is geometry, not a promise that a car can make a turn,
@@ -78,7 +106,7 @@ particular, a geometric route edge does not by itself verify continuous support
 under the car. Extending those queries should reuse this map and motion
 admission rather than add a second per-behavior terrain classifier.
 
-AI agreement is v24. Content agreement adds a physical-navigation-surfaces v1
+AI agreement is v25. Content agreement adds a physical-navigation-surfaces v1
 tag for the removed derived triangle payload; wire schema remains 135 and the
 movement-model tag remains v86. No physics behavior changed.
 See [AI testing](ai-testing.md) for current qualification and limitations.

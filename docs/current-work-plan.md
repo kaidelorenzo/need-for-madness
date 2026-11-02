@@ -819,3 +819,37 @@ Measured one-time map construction for stages 1/7/16/26/32 is approximately
 frame-time claim. The ignored `report_navigation_map_construction` reports
 counts and timing. Cached support lookup and connection adjacency keep ramp
 queries within their feature instead of rescanning the complete surface graph.
+
+## Reachable run-ups and completed approaches (AI v25)
+
+The Stretch trace exposed two lifecycle errors: a grounded driver could keep
+pursuing a ramp exit it had already passed, and a car inside the usable run-up
+lane could turn back toward its nominal entry while finishing heading alignment.
+Derive completion from the exit plane, retire missed grounded attempts through
+existing power/repair cooldowns, and advance inside the clear lateral corridor.
+No power, repair, checkpoint or motion is synthesized.
+
+Launch admission now uses the shared directed ground router. A convex goal
+region lets the search find a reachable join point rather than require one
+marker; first try the requested alignment segment to preserve repair-ring aim,
+then the usable footprint-wide lane. Rebuild the selected ramp run, validate its
+piecewise support path and rank launch approaches by found route length. The
+same remaining-support helper serves wall-jump and ordinary launch queries.
+Search remains bounded and geometric, not a global motion planner.
+
+Focused tests reproduce missed power/repair attempts and incomplete alignment
+through real controls at 21/120 Hz with exact GGRS replay. Geometry tests cover
+blocked nominal entries, reachable alternatives, region winding, invalid regions,
+zero-length joins and wall-clear route edges. Shared race observations already
+include standings and cumulative course progress for every racer; targeting and
+strategic repairs use them without introducing a parallel state representation.
+
+Qualification: 423 simulation tests pass (83 ignored diagnostics); all three
+focused real-track navigation/replay contracts pass; strict simulation/content
+Clippy and game/server all-target compilation pass. Content loading is 20 pass,
+one fail, one ignored: all three full Stretch traversals now pass their original
+budgets, including the previously failing experimental non-predictive case.
+The retained mixed stage-1 21 Hz seed-0 pace failure remains 3/6 lap finishers
+by 35 seconds against a minimum of 4/6. The full car-pool pace contract passes.
+No budgets were relaxed and no physics behavior changed. Next isolate mixed-pack
+traffic and route admission rather than add a stage-specific rule.

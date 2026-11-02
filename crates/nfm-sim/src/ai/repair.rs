@@ -99,9 +99,7 @@ impl RepairMemory {
             self.target = None;
             return None;
         }
-        if self.target.is_some()
-            && (self.remaining == 0 || self.stalled >= ticks(config.no_progress_ms, ctx.hz))
-        {
+        if self.attempt_expired(ctx, config) {
             self.approach = None;
             self.failed = self.target.take().map(|station| Failure {
                 station,
@@ -143,7 +141,7 @@ impl RepairMemory {
                     if !opportunity(ctx, launch.entry.map(|v| v as i32), config) {
                         return None;
                     }
-                    let cost = super::distance(ctx.me.position, [launch.entry[0], launch.entry[2]]);
+                    let cost = f64::from(launch.approach_distance);
                     Some((index, Some(Approach::new(launch, ctx.me.position)), cost))
                 })
                 .min_by(|a, b| a.2.total_cmp(&b.2).then(a.0.cmp(&b.0)));
@@ -192,6 +190,16 @@ impl RepairMemory {
                 )
             },
         ))
+    }
+    fn attempt_expired(&self, ctx: &Context<'_>, config: &Repair) -> bool {
+        self.target.is_some()
+            && (self.remaining == 0
+                || self.stalled >= ticks(config.no_progress_ms, ctx.hz)
+                || (ctx.grounded()
+                    && self
+                        .approach
+                        .as_ref()
+                        .is_some_and(|a| a.passed(ctx.me.position))))
     }
     pub fn digest(&self, d: &mut Digest) {
         d.u32(self.requested_at.unwrap_or(u32::MAX));

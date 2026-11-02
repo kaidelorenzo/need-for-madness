@@ -9,7 +9,7 @@ mod navigation;
 pub use navigation::{NavigationMap, RampFeature, SupportPatch, SurfaceConnection};
 mod path;
 pub use jumps::RampJump;
-pub(super) use path::ground_route;
+pub(super) use path::{ground_route, ground_route_in};
 const CELL: f32 = 2_000.0;
 #[derive(Clone, Copy, Debug, PartialEq, Eq, PartialOrd, Ord)]
 pub enum SurfaceKind {
