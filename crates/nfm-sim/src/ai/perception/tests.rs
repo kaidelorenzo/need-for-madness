@@ -1,7 +1,7 @@
 use super::*;
 use crate::{
     race::{Axis, Checkpoint},
-    stage::{DriveSurface, RoutePoint},
+    stage::RoutePoint,
 };
 fn track() -> Track {
     Track {
@@ -76,7 +76,7 @@ fn route_queries_are_gate_bounded_preserve_hints_and_measure_lateral_error() {
     assert!((later.distance - route.distance - 20_000.0).abs() < 0.01);
 }
 #[test]
-fn terrain_queries_distinguish_bridge_levels_and_mesh_support() {
+fn terrain_queries_distinguish_physical_bridge_levels() {
     let mut track = track();
     track.trackers.push(crate::legacy_physics::Tracker {
         x: 0,
@@ -114,13 +114,6 @@ fn terrain_queries_distinguish_bridge_levels_and_mesh_support() {
         .unwrap();
     assert_eq!(below.surface.kind, SurfaceKind::Ground);
     assert_eq!(above.surface.kind, SurfaceKind::Tracker(0));
-    track.surfaces.push(DriveSurface {
-        vertices: [[-100, 200, -100], [100, 200, -100], [0, 100, 100]],
-    });
-    let index = TrackIndex::new(&track);
-    let sample = index.terrain.below(&track, [0., 500., 0.]).unwrap();
-    assert_eq!(sample.kind, SurfaceKind::Mesh(0));
-    assert!(sample.normal[1] > 0.8 && sample.normal[2].abs() > 0.1);
 }
 #[test]
 fn ground_level_authored_support_retains_roughness_metadata() {
@@ -282,8 +275,11 @@ fn wall_visibility_is_directed_and_empty_trackers_do_not_become_obstacles() {
             let view = index.view(&track);
             assert!(view.wall_clearance(front, back, 100.0).is_some());
             assert!(view.wall_clearance(back, front, 100.0).is_none());
-            assert!(view.wall_detour(front, back, 100.0).is_some());
-            assert!(view.wall_detour(back, front, 100.0).is_none());
+            assert!(view.ground_route(front, back, 100.0).is_ok());
+            assert!(
+                view.ground_route(back, front, 100.0)
+                    .is_ok_and(|r| r.points().len() == 1)
+            );
             for zero_axis in 0..3 {
                 let mut empty = track.clone();
                 match zero_axis {
@@ -301,4 +297,34 @@ fn wall_visibility_is_directed_and_empty_trackers_do_not_become_obstacles() {
             }
         }
     }
+}
+
+#[test]
+fn raised_rough_artwork_does_not_become_an_ai_landing_surface() {
+    use std::sync::Arc;
+    let model=Arc::new(crate::model::Model::parse_object(
+        "tracks(1)\n<track>\nradx(1000)\nradz(1000)\nskid(3)\n</track>\n<p>\np(-1000,-300,-1000)\np(1000,-300,-1000)\np(1000,-300,1000)\np(-1000,-300,1000)\n</p>"
+    ).unwrap());
+    let track = Track::parse_stage("chk(0,0,0,0,1)", |_| Ok(model.clone())).unwrap();
+    let index = TrackIndex::new(&track);
+    let view = index.view(&track);
+    let ground = view.surface_below([0.0, 500.0, 0.0]).unwrap();
+    assert_eq!(
+        ground.position[1], 0.0,
+        "collision support is flat despite 300 cm raised artwork"
+    );
+    assert_eq!(ground.skid, Some(3));
+    let landing = index
+        .terrain
+        .landing(&track, [0.0, 500.0, 0.0], [0.0; 3], 44.0)
+        .unwrap();
+    assert_eq!(landing.surface.position[1], 0.0);
+    assert_eq!(view.navigation().supports().len(), 1);
+    assert!(
+        track.objects[0].model.polygons()[0]
+            .vertices
+            .iter()
+            .all(|p| p[1] == -300),
+        "the original art is retained"
+    );
 }

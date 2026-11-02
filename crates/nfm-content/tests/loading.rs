@@ -64,14 +64,22 @@ fn all_original_stages_and_car_definitions_load_into_a_simulation() {
         assert!(!track.objects.is_empty());
         assert_ne!(track.trackers, [] as [nfm_sim::legacy_physics::Tracker; 0]);
         if stage == 1 {
-            assert_ne!(track.surfaces, []);
             assert!(
                 track
-                    .surfaces
+                    .objects
                     .iter()
-                    .flat_map(|surface| surface.vertices)
-                    .any(|vertex| vertex[1] < 250),
-                "stage 1 rough road did not retain its raised ride surface"
+                    .filter(|object| object
+                        .model
+                        .trackers()
+                        .iter()
+                        .any(|t| matches!(t.skid, 3 | 4) && t.rady == 0))
+                    .any(|object| object
+                        .model
+                        .polygons()
+                        .iter()
+                        .flat_map(|p| &p.vertices)
+                        .any(|vertex| vertex[1] < 0)),
+                "rough-road artwork should retain its raised geometry"
             );
             assert_eq!(track.atmosphere.fog, [198, 219, 224]);
             assert_eq!(track.atmosphere.clouds, [255, 255, 255]);

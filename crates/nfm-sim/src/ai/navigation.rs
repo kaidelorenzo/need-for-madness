@@ -197,8 +197,8 @@ mod tests {
             index: &index,
         };
         assert!(
-            view.wall_detour(position, selected.target.map(|v| v as f32), 200.0)
-                .is_some()
+            view.ground_route(position, selected.target.map(|v| v as f32), 200.0)
+                .is_ok()
         );
     }
 

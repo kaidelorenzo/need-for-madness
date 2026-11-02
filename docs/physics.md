@@ -37,8 +37,8 @@ that reference to make a comparison pass.
   `legacy_physics/stunts.rs` retains stunt power and capsized recovery as the
   post-repair phase. The original `bumproad.rad` has zero-height trackers: its
   visible lumps were represented physically only by `skid(3)` wheel impulses in
-  Java. Derived support triangles remain available to AI perception, but are
-  not added as a second vehicle collision model.
+  Java. AI support queries use those same physical surfaces; decorative rough-road
+  vertices do not establish extra contact heights.
 - `legacy_physics/collision.rs` follows `Mad.colide`, including directed dominance/caught state,
   the multiplayer collision envelope and multiplier, and wheel impulse order.
 - `legacy_physics/damage.rs` follows the physical portions of `Mad.regx`, `Mad.regy`, and

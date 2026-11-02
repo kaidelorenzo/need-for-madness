@@ -547,7 +547,7 @@ fn report_stretch_ramp_safety_stop() {
                     "BLOCKER {:?} jump={:?} detour={:?}",
                     definition.track().trackers[hit.tracker],
                     view.ramp_jump(me, end, hit, me.radius),
-                    view.wall_detour(me.position, end, me.radius)
+                    view.ground_route(me.position, end, me.radius)
                 );
             }
             for bits in [
@@ -631,5 +631,24 @@ fn report_stretch_obstacle_refinement() {
                 }
             }
         }
+    }
+}
+
+#[test]
+#[ignore = "one-time navigation-map construction cost and feature counts; no portable time budget"]
+fn report_navigation_map_construction() {
+    let mut catalog = nfm_content::Catalog::embedded();
+    for stage in [1, 7, 16, 26, 32] {
+        let track = catalog.stage(&stage.to_string()).unwrap();
+        let started = std::time::Instant::now();
+        let index = nfm_sim::ai::perception::TrackIndex::new(&track);
+        let elapsed = started.elapsed().as_secs_f64() * 1000.0;
+        let map = index.view(&track).navigation();
+        println!(
+            "NAVIGATION_MAP stage={stage} build_ms={elapsed:.3} supports={} connections={} ramps={}",
+            map.supports().len(),
+            map.connections().len(),
+            map.ramps().len()
+        );
     }
 }

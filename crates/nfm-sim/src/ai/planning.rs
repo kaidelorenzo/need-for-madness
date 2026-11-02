@@ -11,7 +11,7 @@ use super::{
 };
 
 #[derive(Clone, Copy, Debug, PartialEq, Eq)]
-pub(super) struct DetourPath {
+pub(super) struct RouteSegment {
     pub origin: [i32; 2],
     pub corners: [[i32; 2]; 2],
 }
@@ -20,7 +20,7 @@ pub(super) enum PolicyMemory {
     Stateless,
     Obstacles {
         blocked: bool,
-        waypoint: Option<DetourPath>,
+        waypoint: Option<RouteSegment>,
     },
 }
 impl PolicyMemory {

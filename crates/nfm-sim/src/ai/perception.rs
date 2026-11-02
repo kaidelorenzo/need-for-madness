@@ -11,7 +11,10 @@ use crate::{
 use bevy_ecs::prelude::*;
 pub use flight::FlightApproach;
 pub use route::{RoadAhead, RoutePosition};
-pub use terrain::{Detour, Landing, Launch, RampJump, Surface, SurfaceKind, WallHit};
+pub use terrain::{
+    GroundRoute, Landing, Launch, NavigationMap, RampFeature, RampJump, RouteError, SupportPatch,
+    Surface, SurfaceConnection, SurfaceKind, WallHit,
+};
 
 // These independent solver facts can coexist; an exclusive enum would lose information.
 #[allow(clippy::struct_excessive_bools)]
@@ -191,7 +194,12 @@ pub struct TrackView<'a> {
     pub(crate) track: &'a Track,
     pub(crate) index: &'a TrackIndex,
 }
-impl TrackView<'_> {
+impl<'a> TrackView<'a> {
+    #[must_use]
+    pub fn navigation(self) -> &'a NavigationMap {
+        &self.index.terrain.navigation
+    }
+
     #[must_use]
     pub fn project(
         self,
@@ -237,13 +245,30 @@ impl TrackView<'_> {
     /// distance is horizontal. Ramps remain support surfaces.
     #[must_use]
     pub fn wall_clearance(self, origin: [f32; 3], end: [f32; 3], radius: f32) -> Option<WallHit> {
-        terrain::wall_clearance(self.track, origin, end, radius)
+        self.index
+            .terrain
+            .navigation
+            .clearance(self.track, origin, end, radius)
     }
-    /// First two points of a clear local path, so control can anticipate the corner.
-    /// Tests every segment against nearby solids; does not predict other cars.
-    #[must_use]
-    pub fn wall_detour(self, origin: [f32; 3], end: [f32; 3], margin: f32) -> Option<Detour> {
-        terrain::detour(self.track, origin, end, margin)
+    /// Complete geometric route through nearby obstacles, including direct paths.
+    /// A budget failure is distinct from unreachable geometry. Motion feasibility,
+    /// supporting height along an edge and other vehicles require separate checks.
+    /// # Errors
+    /// Rejects invalid coordinates/clearance, exhausted search budgets and
+    /// unreachable explored geometry as distinct cases.
+    pub fn ground_route(
+        self,
+        origin: [f32; 3],
+        end: [f32; 3],
+        margin: f32,
+    ) -> Result<GroundRoute, RouteError> {
+        terrain::ground_route(
+            &self.index.terrain.navigation,
+            self.track,
+            origin,
+            end,
+            margin,
+        )
     }
     /// Check the entire fixed-pose ballistic arc against finite wall volumes,
     /// including input release and the apex. Unknown/invalid horizons are unsafe.

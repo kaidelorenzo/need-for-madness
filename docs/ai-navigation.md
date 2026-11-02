@@ -1,0 +1,84 @@
+# Shared AI navigation geometry
+
+`TrackIndex` owns a derived `NavigationMap` alongside circuit projection and
+terrain queries. It is built when the immutable track changes, shared by all
+cars, and rebuilt from the same content after loading a simulation. It is not
+rollback state and never changes the physics geometry.
+
+## Static facts
+
+The map contains:
+
+- The source indices of finite, cardinal collision walls.
+- Finite supporting polygons from actual collision trackers.
+- Connections where supporting polygons meet or overlap at the same height.
+  Each connection retains its actual seam/overlap polygon.
+- Connected inclined surfaces with compatible uphill directions. Opposite
+  approaches remain distinct ascent features even when their surfaces meet.
+
+Tracker support polygons are clipped to all their finite bounds, including Y.
+Overlapping horizontal footprints at different heights do not establish a
+connection. A single shared corner supplies no usable passage. Spatial buckets
+limit surface-pair discovery; large surfaces use an explicit broad-phase fallback.
+All iteration and feature ordering are deterministic. Decorative rough-road
+polygons do not establish physical support: their old generated triangle list
+and height queries have been removed. The original artwork is retained.
+
+Connections allow one centimetre of height disagreement, reflecting the integer
+centimetre coordinates of source content. This is a navigation classification
+precision, not a collision tolerance or a physics adjustment. Footprint width,
+wall clearance and actual motion are checked separately.
+
+A ramp feature's ID is its lowest source tracker index. Its constituent tracker
+indices still identify individual physical faces. These IDs refer to this
+loaded track, not built-in model names, stage numbers or an authored jump type.
+Custom content uses exactly the same derivation.
+
+## Car-specific queries
+
+`TrackView::ground_route` returns the full geometric corner sequence and its
+length, including a one-point result for a clear direct route. It uses the
+cached wall classification and `petgraph` A* over directed visibility edges.
+The source walls' one-sided behavior and the car's requested clearance determine
+which edges exist. Edge construction remains query-dependent: different cars,
+clearances and heights cannot blindly share an identical route graph.
+
+The existing local budget explores at most eight blockers. Invalid requests,
+exhausted search budgets and unreachable explored geometry have distinct
+`RouteError` results. A budget failure does not prove that no global route exists.
+Driving retains the active route segment for steering/corner preview; nearby
+repair opportunities use the same route query. The former `wall_detour` API and
+handwritten shortest-path routine have been removed.
+
+Launch queries fit a footprint-wide lane through a ramp feature. Connected,
+rising faces extend that lane through their shared passages to its final crest.
+Approach clearance follows the piecewise support path; a chord through a
+compound ramp is not substituted for that path. The narrowest support sections
+bound lateral freedom. A face too narrow for the footprint cannot extend a run.
+The terminal slope supplies the launch direction/grade estimate. Ordinary power
+run-ups, repair launches and wall-jump estimates share this construction. A car
+already on a ramp uses its current support for the remaining approach.
+
+Power tasks remember ascent-feature identity rather than treating each face of
+a compound ramp as an unrelated power opportunity. Selecting a lane, estimating
+its landing and forecasting ordinary controls remain car-specific operations.
+
+## What the map establishes
+
+Support connectivity is geometry, not a promise that a car can make a turn,
+clear a wall or complete a jump. The production motion forecasts still qualify
+approaches and maneuvers. They retain actual speed, power, damage, rotation,
+actuator state and copied randomness. Neither the map nor the route finder can
+award checkpoint progress, power, repair or an extra jump.
+
+Open-ground routing currently uses bounded visibility search. The support
+connections guide compound ramp runs; they do not yet constitute a global route
+finder through every ground region, bridge and airborne transition. In
+particular, a geometric route edge does not by itself verify continuous support
+under the car. Extending those queries should reuse this map and motion
+admission rather than add a second per-behavior terrain classifier.
+
+AI agreement is v24. Content agreement adds a physical-navigation-surfaces v1
+tag for the removed derived triangle payload; wire schema remains 135 and the
+movement-model tag remains v86. No physics behavior changed.
+See [AI testing](ai-testing.md) for current qualification and limitations.

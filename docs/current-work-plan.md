@@ -776,3 +776,46 @@ do not tune a stage-specific rule or relax either full-race budget.
 Game/menu verification: 282 pass, eight ignored, one regional migration timeout
 before race launch. Its isolated retry passes in 7.78 seconds. No networking or
 menu timeout was changed to conceal that full-run failure.
+
+## Shared navigation geometry (AI v24)
+
+Build one immutable derived map per track: finite support polygons, physical
+surface connections, cached walls and connected ascent features. Use its
+connections for complete compound-ramp run-ups and share those runs between
+power, repair and wall-jump queries. Expose full ordinary ground routes using
+`petgraph` A*, replacing the special two-point detour API and handwritten solver.
+Keep car-specific footprint, speed and actual-motion admission separate from
+static topology. Physics and content formats remain unchanged.
+
+Implemented: support clipping in X/Y/Z; spatially bounded pair discovery;
+height-qualified passages; distinct opposing ascents; footprint-aware rising
+runs; shared wall classification; full path/length results; distinct invalid,
+unreachable and search-budget outcomes. Power memory uses ascent-feature IDs.
+The support map is not yet a global mixed ground/air route finder. See
+[AI navigation](ai-navigation.md) for the architecture and scope.
+
+Review also found that generated rough-road artwork triangles fed AI landing
+and support queries despite being absent from the movement solver. Removed that
+obsolete `DriveSurface` list, generation, interpolation and hash payload. Terrain
+queries now index the same physical support polygons as the navigation map;
+roughness metadata and the original raised artwork are retained. A source-model
+regression proves that 300 cm raised art does not become a physical landing
+surface. Content agreement has a new physical-navigation-surfaces v1 tag;
+physics and wire layout are unchanged.
+
+Qualification: 418 simulation tests pass (83 ignored diagnostics), all three
+focused navigation/replay contracts pass, and network/server libraries pass
+58/9 tests. Strict Clippy and game/server all-target compilation pass. Full
+content loading reports 19 pass, two fail, one ignored. The prior mixed stage-1
+21 Hz seed-0 pace failure remains (3/6 instead of 4/6 lap finishers by 35 seconds).
+The experimental non-predictive Stretch driver also misses its 90-second budget
+at 21 Hz; its trace progresses through several slow power run-ups and reaches
+z=273669 rather than the required 320000. The predictive Stretch contract and
+full car-pool pace contract pass. Keep both failing budgets; investigate run-up
+selection and approach completion rather than tune a track exception.
+
+Measured one-time map construction for stages 1/7/16/26/32 is approximately
+1.1/1.4/3.0/4.3/6.9 ms in this cloud's optimized test profile, with no portable
+frame-time claim. The ignored `report_navigation_map_construction` reports
+counts and timing. Cached support lookup and connection adjacency keep ramp
+queries within their feature instead of rescanning the complete surface graph.

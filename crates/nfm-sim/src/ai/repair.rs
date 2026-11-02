@@ -236,11 +236,8 @@ fn opportunity(ctx: &Context<'_>, entry: [i32; 3], config: &Repair) -> bool {
         <= f64::from(config.opportunity_radius);
     if nearby {
         return view
-            .wall_clearance(ctx.me.position, entry.map(|v| v as f32), ctx.me.radius)
-            .is_none()
-            || view
-                .wall_detour(ctx.me.position, entry.map(|v| v as f32), ctx.me.radius)
-                .is_some();
+            .ground_route(ctx.me.position, entry.map(|v| v as f32), ctx.me.radius)
+            .is_ok();
     }
     // An upcoming approach on this checkpoint leg is an opportunity to plan,
     // not permission to cut across the track to it now.

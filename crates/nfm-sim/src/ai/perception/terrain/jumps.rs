@@ -1,7 +1,7 @@
 //! Ramp launches are ordinary support geometry plus a same-speed ballistic arc.
 //! Only ramps on the intended approach are considered; no stage/car identities.
 use super::super::{Observation, flight::Trajectory};
-use super::{Landing, Surface, SurfaceKind, TerrainIndex, Track, WallHit, sample, wall_clearance};
+use super::{Landing, Surface, TerrainIndex, Track, WallHit, sample};
 
 #[derive(Clone, Copy, Debug)]
 pub struct RampJump {
@@ -36,56 +36,37 @@ impl TerrainIndex {
             + (center[2] as f32 - car.position[2]) * direction[1]
             + direction[0].abs() * (obstacle.radx as f32 + margin)
             + direction[1].abs() * (obstacle.radz as f32 + margin);
-        track
-            .trackers
+        self.navigation
+            .ramps()
             .iter()
-            .enumerate()
-            .filter_map(|(index, ramp)| {
-                if ramp.radx <= 0
-                    || ramp.rady <= 0
-                    || ramp.radz <= 0
-                    || ramp.xy.abs() == 90
-                    || ramp.zy.abs() == 90
-                    || (ramp.xy == 0 && ramp.zy == 0)
-                {
-                    return None;
-                }
-                let center = [ramp.x as f32, -(ramp.z as f32)];
-                let extent = [ramp.radx as f32, ramp.radz as f32];
-                let (enter, exit) = horizontal_interval(
-                    [car.position[0], car.position[2]],
+            .flat_map(|feature| {
+                feature
+                    .trackers
+                    .iter()
+                    .map(move |&index| (feature.id, index))
+            })
+            .filter_map(|(feature, index)| {
+                let run = self.navigation.ramp_run(
+                    feature,
+                    index,
+                    car.position,
                     direction,
-                    center,
-                    extent,
-                    length,
+                    car.radius,
                 )?;
-                if enter > exit || exit <= 0.0 || exit >= wall.distance {
+                let point = *run.points.last()?;
+                let exit = along(car.position, point, direction);
+                if exit <= 0.0 || exit >= wall.distance {
                     return None;
                 }
-                let point = [
-                    (car.position[0] + direction[0] * exit)
-                        .clamp(center[0] - extent[0], center[0] + extent[0]),
-                    car.position[1],
-                    (car.position[2] + direction[1] * exit)
-                        .clamp(center[1] - extent[1], center[1] + extent[1]),
-                ];
-                let entry = [
-                    (car.position[0] + direction[0] * enter)
-                        .clamp(center[0] - extent[0], center[0] + extent[0]),
-                    car.position[1],
-                    (car.position[2] + direction[1] * enter)
-                        .clamp(center[1] - extent[1], center[1] + extent[1]),
-                ];
-                let entrance = sample(track, SurfaceKind::Tracker(index), entry)?;
-                // A projected launch is useless if the car cannot mount its
-                // ramp. Restrict entrances to the current support level within
-                // the car's own ground-clearance geometry.
-                if (entrance.position[1] - (car.position[1] - car.wheel_offset)).abs()
-                    > car.wheel_offset
-                {
+                let launch = sample(track, run.surface, point)?;
+                let supported = remaining_approach(&run.points, car, direction)?;
+                if supported.windows(2).any(|p| {
+                    self.navigation
+                        .clearance(track, p[0], p[1], car.radius)
+                        .is_some()
+                }) {
                     return None;
                 }
-                let launch = sample(track, SurfaceKind::Tracker(index), point)?;
                 let grade = -(launch.normal[0] * direction[0] + launch.normal[2] * direction[1])
                     / launch.normal[1];
                 if grade <= 0.0 {
@@ -94,12 +75,6 @@ impl TerrainIndex {
                 let planar = car.speed.min(car.max_speed()) / libm::sqrtf(1.0 + grade * grade);
                 let velocity = [direction[0] * planar, grade * planar, direction[1] * planar];
                 let position = [point[0], launch.position[1] + car.wheel_offset, point[2]];
-                let entry_body = [entry[0], entrance.position[1] + car.wheel_offset, entry[2]];
-                if wall_clearance(track, car.position, entry_body, car.radius).is_some()
-                    || wall_clearance(track, entry_body, position, car.radius).is_some()
-                {
-                    return None;
-                }
                 let landing = self.landing(track, position, velocity, car.wheel_offset)?;
                 let progress = (landing.surface.position[0] - car.position[0]) * direction[0]
                     + (landing.surface.position[2] - car.position[2]) * direction[1];
@@ -119,26 +94,42 @@ impl TerrainIndex {
     }
 }
 
-fn horizontal_interval(
-    origin: [f32; 2],
+fn along(origin: [f32; 3], point: [f32; 3], direction: [f32; 2]) -> f32 {
+    (point[0] - origin[0]) * direction[0] + (point[2] - origin[2]) * direction[1]
+}
+/// A car already on the ramp starts from its current support, not its base.
+fn remaining_approach(
+    points: &[[f32; 3]],
+    car: &Observation,
     direction: [f32; 2],
-    center: [f32; 2],
-    extent: [f32; 2],
-    length: f32,
-) -> Option<(f32, f32)> {
-    let (mut enter, mut exit) = (0.0_f32, length);
-    for axis in 0..2 {
-        let relative = origin[axis] - center[axis];
-        if direction[axis].abs() <= f32::EPSILON {
-            if relative.abs() > extent[axis] {
-                return None;
-            }
-        } else {
-            let a = (-extent[axis] - relative) / direction[axis];
-            let b = (extent[axis] - relative) / direction[axis];
-            enter = enter.max(a.min(b));
-            exit = exit.min(a.max(b));
-        }
+) -> Option<Vec<[f32; 3]>> {
+    let next = points.partition_point(|&p| along(car.position, p, direction) < 0.0);
+    let first = *points.get(next)?;
+    let support = if next == 0 {
+        first
+    } else {
+        let before = points[next - 1];
+        let (a, b) = (
+            along(car.position, before, direction),
+            along(car.position, first, direction),
+        );
+        let fraction = -a / (b - a);
+        [
+            car.position[0],
+            before[1] + (first[1] - before[1]) * fraction,
+            car.position[2],
+        ]
+    };
+    if (support[1] - (car.position[1] - car.wheel_offset)).abs() > car.wheel_offset {
+        return None;
     }
-    (enter <= exit).then_some((enter, exit))
+    Some(
+        std::iter::once(car.position)
+            .chain(
+                std::iter::once(support)
+                    .chain(points[next..].iter().copied())
+                    .map(|p| [p[0], p[1] + car.wheel_offset, p[2]]),
+            )
+            .collect(),
+    )
 }

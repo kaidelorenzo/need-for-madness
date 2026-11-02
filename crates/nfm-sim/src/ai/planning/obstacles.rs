@@ -7,7 +7,7 @@ pub(super) fn apply(
     driving: &crate::ai::config::Driving,
     config: &Obstacles,
     blocked: &mut bool,
-    waypoint: &mut Option<super::DetourPath>,
+    waypoint: &mut Option<super::RouteSegment>,
     plan: &mut Plan,
 ) {
     *blocked |= ctx.me.contact.wall;
@@ -86,12 +86,12 @@ pub(super) fn apply(
     // step. Reserve that tolerance in the path search so capturing a corner
     // early still leaves the requested clearance for its outgoing segment.
     let capture = waypoint_capture(ctx);
-    if let Some(detour) = view.wall_detour(ctx.me.position, end, (margin + capture) as f32) {
-        plan.target = [detour.waypoint[0] as i32, detour.waypoint[2] as i32];
+    if let Ok(detour) = view.ground_route(ctx.me.position, end, (margin + capture) as f32) {
+        plan.target = [detour.waypoint()[0] as i32, detour.waypoint()[2] as i32];
         plan.arrival = plan.target;
         plan.origin = [ctx.me.position[0], ctx.me.position[2]];
-        let next = [detour.following[0] as i32, detour.following[2] as i32];
-        *waypoint = Some(super::DetourPath {
+        let next = [detour.following()[0] as i32, detour.following()[2] as i32];
+        *waypoint = Some(super::RouteSegment {
             origin: [ctx.me.position[0] as i32, ctx.me.position[2] as i32],
             corners: [plan.target, next],
         });
@@ -171,7 +171,7 @@ fn follow_waypoint(
     ctx: &Context<'_>,
     end: [f32; 3],
     margin: f32,
-    waypoint: &mut Option<super::DetourPath>,
+    waypoint: &mut Option<super::RouteSegment>,
     plan: &mut Plan,
 ) -> bool {
     let view = ctx.geometry();

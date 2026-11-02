@@ -175,7 +175,7 @@ impl RepairMemory {
             return None;
         }
         let goal = power.goal(ctx, &settings, route, Some(stunts))?;
-        if goal.kind == GoalKind::Power(approach.tracker) {
+        if goal.kind == GoalKind::Power(approach.ramp) {
             return None;
         }
         let station = self.target.take()?;

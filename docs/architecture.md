@@ -480,9 +480,9 @@ chunk and material. One cached material per `(surface, layer)` retains opaque
 and light properties without changing the road geometry. Prepared-mesh regressions
 cover the Stretch junction, its actual material batches, sloped ramp markings,
 and shared depth ordering across materials on stages 1/2/3/16/26. Collision data is unaffected.
-Rough-road objects are the exception: stage loading derives
-immutable wheel-support triangles from their original visible polygons, and the
-result is part of content agreement. Wheel child entities interpolate the snapshot steering angle and keep
+Rough-road artwork retains its raised polygons, while AI support queries use
+physical collision trackers and the ground plane. The obsolete derived visual
+support triangles have been removed. Wheel child entities interpolate the snapshot steering angle and keep
 presentation-only roll state derived from each wheel's rolling velocity,
 retaining its spin in flight. Their modern tire, hub,
 spoke, and cap meshes use the model's authored rim color, size, and depth. Car

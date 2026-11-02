@@ -16,7 +16,7 @@ pub(super) struct PowerMemory {
 impl PowerMemory {
     pub fn objective(&self) -> Option<GoalKind> {
         self.flight
-            .or_else(|| self.approach.as_ref().map(|a| a.tracker))
+            .or_else(|| self.approach.as_ref().map(|a| a.ramp))
             .map(GoalKind::Power)
     }
     pub fn observe(&mut self, ctx: &Context<'_>, config: &config::Power) {
@@ -26,7 +26,7 @@ impl PowerMemory {
         if !ctx.grounded()
             && let Some(approach) = &self.approach
         {
-            self.flight = Some(approach.tracker);
+            self.flight = Some(approach.ramp);
         }
         let leg = (ctx.progress.completed_laps, ctx.progress.next_checkpoint);
         if self.leg != Some(leg) {
@@ -78,7 +78,7 @@ impl PowerMemory {
                 .geometry()
                 .launches(ctx.me, f32::from(config.max_distance), ctx.me.position)
                 .into_iter()
-                .filter(|launch| !self.attempted.contains(&launch.tracker))
+                .filter(|launch| !self.attempted.contains(&launch.ramp))
                 .filter(|launch| {
                     super::planning::investment::worthwhile(
                         ctx,
@@ -113,19 +113,19 @@ impl PowerMemory {
                 .min_by(|a, b| {
                     distance(ctx.me.position, [a.entry[0], a.entry[2]])
                         .total_cmp(&distance(ctx.me.position, [b.entry[0], b.entry[2]]))
-                        .then(a.tracker.cmp(&b.tracker))
+                        .then_with(|| (a.ramp, a.tracker).cmp(&(b.ramp, b.tracker)))
                 });
             let Some(launch) = launch else {
                 self.search_in = ticks(100, ctx.hz);
                 return None;
             };
-            self.attempted.insert(launch.tracker);
+            self.attempted.insert(launch.ramp);
             self.approach = Some(Approach::new(launch, ctx.me.position));
             self.remaining = ticks(config.timeout_ms, ctx.hz);
         }
         let approach = self.approach.as_mut()?;
         approach.advance(ctx);
-        Some(approach.goal(GoalKind::Power(approach.tracker), None))
+        Some(approach.goal(GoalKind::Power(approach.ramp), None))
     }
     pub fn digest(&self, d: &mut Digest) {
         d.u64(self.flight.map_or(u64::MAX, |id| id as u64));

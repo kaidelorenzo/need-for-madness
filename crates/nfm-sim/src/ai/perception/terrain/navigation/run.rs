@@ -1,0 +1,109 @@
+//! Follow one launch lane through connected, rising support patches.
+use super::{NavigationMap, SupportPatch, SurfaceKind, geometry::line_interval};
+
+pub(in crate::ai::perception::terrain) struct RampRun {
+    pub points: Vec<[f32; 3]>,
+    pub normal: [f32; 3],
+    pub surface: SurfaceKind,
+    pub lateral_clearance: [f32; 2],
+}
+struct Lane<'a> {
+    patch: &'a SupportPatch,
+    range: [f32; 2],
+}
+impl NavigationMap {
+    pub(in crate::ai::perception::terrain) fn ramp_run(
+        &self,
+        feature: usize,
+        start: usize,
+        origin: [f32; 3],
+        direction: [f32; 2],
+        radius: f32,
+    ) -> Option<RampRun> {
+        let feature = self.ramps.iter().find(|r| r.id == feature)?;
+        let across = [-direction[1], direction[0]];
+        let lanes: Vec<_> = feature
+            .trackers
+            .iter()
+            .filter_map(|&tracker| self.support(SurfaceKind::Tracker(tracker)))
+            .filter_map(|patch| {
+                if patch.normal[0] * direction[0] + patch.normal[2] * direction[1] >= 0.0 {
+                    return None;
+                }
+                let offset = |sign: f32| {
+                    [
+                        origin[0] + across[0] * radius * sign,
+                        origin[1],
+                        origin[2] + across[1] * radius * sign,
+                    ]
+                };
+                let left = line_interval(&patch.boundary, offset(-1.0), direction)?;
+                let right = line_interval(&patch.boundary, offset(1.0), direction)?;
+                let range = [left[0].max(right[0]), left[1].min(right[1])];
+                (range[0] < range[1]).then_some(Lane { patch, range })
+            })
+            .collect();
+        let mut current = lanes
+            .iter()
+            .position(|l| l.patch.surface == SurfaceKind::Tracker(start))?;
+        let mut along = lanes[current].range[0] + 1.0;
+        if along >= lanes[current].range[1] {
+            return None;
+        }
+        let point = |lane: &Lane<'_>, along: f32| {
+            let (x, z) = (
+                origin[0] + direction[0] * along,
+                origin[2] + direction[1] * along,
+            );
+            [x, lane.patch.height([f64::from(x), f64::from(z)]) as f32, z]
+        };
+        let mut points = vec![point(&lanes[current], along)];
+        let mut clearance = [f32::NEG_INFINITY, f32::INFINITY];
+        for _ in 0..lanes.len() {
+            let lane = &lanes[current];
+            let next = lanes
+                .iter()
+                .enumerate()
+                .filter(|(_, next)| next.range[1] > lane.range[1])
+                .filter_map(|(index, next)| {
+                    let seam = self.connections_from(lane.patch.surface).find(|c| {
+                        (c.from == lane.patch.surface && c.to == next.patch.surface)
+                            || (c.to == lane.patch.surface && c.from == next.patch.surface)
+                    })?;
+                    let seam = line_interval(&seam.passage, origin, direction)?;
+                    let enter = seam[0].max(along).max(next.range[0]);
+                    let exit = seam[1].min(lane.range[1]).min(next.range[1]);
+                    (enter <= exit).then_some((index, enter.midpoint(exit)))
+                })
+                .max_by(|(a, _), (b, _)| {
+                    lanes[*a].range[1]
+                        .total_cmp(&lanes[*b].range[1])
+                        .then(b.cmp(a))
+                });
+            let end = next.map_or(lane.range[1] - 1.0, |(_, t)| t).max(along);
+            // Across a convex patch the narrowest lane section occurs at an
+            // endpoint. Reserve the footprint, not an invented road width.
+            for t in [along, end] {
+                let width = line_interval(&lane.patch.boundary, point(lane, t), across)?;
+                clearance[0] = clearance[0].max(width[0] + radius);
+                clearance[1] = clearance[1].min(width[1] - radius);
+            }
+            points.push(point(lane, end));
+            if let Some((index, t)) = next {
+                current = index;
+                along = t;
+            } else {
+                if clearance[0] > clearance[1] {
+                    return None;
+                }
+                return Some(RampRun {
+                    points,
+                    normal: lane.patch.normal,
+                    surface: lane.patch.surface,
+                    lateral_clearance: clearance,
+                });
+            }
+        }
+        None
+    }
+}

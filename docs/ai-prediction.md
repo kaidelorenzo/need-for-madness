@@ -11,6 +11,10 @@ No alternative bicycle model or hand-written approximation of trick rotation
 is required for these rollouts. Existing lightweight terrain/trajectory queries
 remain useful where a full rollout is unnecessary.
 
+The static supporting surfaces and connected ramp features used by geometry
+queries are described in [AI navigation](ai-navigation.md). Candidate execution
+continues to use the production solver.
+
 ## Obstacle feasibility
 
 The visibility planner uses horizontal rays inflated by the car footprint and
@@ -143,7 +147,7 @@ Core tests compare full isolated body/dynamics/integration/RNG state against rea
 simulation ticks, including terrain and contacts at 21/120/240 Hz. Branch isolation,
 actual low-power reward, ground corners, straight tracking and rollback have
 separate tests. Whole-track loading/pace checks retain their existing budgets.
-AI agreement is v23; wire schema is 135; movement model remains v86.
+AI agreement is v24; wire schema is 135; movement model remains v86.
 
 Airborne repair interception also compares a bounded set of seven short input
 holds over 100 ms in the coupled solver. It scores ring approach, rejects contact

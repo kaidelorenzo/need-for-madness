@@ -284,7 +284,7 @@ impl RaceDefinition {
     }
     fn hash_drivers(&self, hash: &mut ContentHash) {
         if self.bot_count() != 0 {
-            hash.bytes(b"AI driver v23");
+            hash.bytes(b"AI driver v24");
             hash.count(self.humans().get());
             hash.count(self.bot_count());
             for profile in &self.ai_profiles {
@@ -299,6 +299,7 @@ impl RaceDefinition {
         let mut hash = ContentHash(blake3::Hasher::new());
         hash.bytes(b"NFM race content v86");
         hash.bytes(b"collision credit v1");
+        hash.bytes(b"physical navigation surfaces v1");
         self.hash_drivers(&mut hash);
         hash.bytes(&self.seed.to_le_bytes());
         hash.bytes(&self.tick_hz.to_le_bytes());
@@ -313,12 +314,6 @@ impl RaceDefinition {
         hash.count(track.trackers.len());
         for tracker in &track.trackers {
             hash.tracker(tracker);
-        }
-        hash.count(track.surfaces.len());
-        for surface in &track.surfaces {
-            for vertex in surface.vertices {
-                hash.ints(vertex);
-            }
         }
         hash.count(track.checkpoints.len());
         for checkpoint in &track.checkpoints {

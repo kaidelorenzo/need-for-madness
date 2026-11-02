@@ -1,5 +1,8 @@
 # AI behavior composition
 
+Shared support geometry, ramp features and route queries are described in
+[AI navigation](ai-navigation.md).
+
 The [AI improvement plan](ai-improvement-plan.md) records the implementation and
 remaining qualification work. Shared navigation, power preparation and flight
 control serve racing, repairs and combat through explicit objective/task plans.
@@ -64,14 +67,16 @@ planning (`contact_only = false`). They inspect the intended path and current
 momentum before a collision. Profiles can still deliberately choose reactive
 avoidance with `contact_only = true`.
 
-A bounded **directed** visibility graph finds a clear local path around inflated
-collider corners, including adjoining blockers up to eight solids. Wall queries
+The shared ground-route query uses `petgraph` A* over a bounded **directed**
+visibility graph, including adjoining blockers up to eight solids. It returns
+all corners and total length; direct routes are ordinary successful results.
+Search-budget exhaustion is distinct from unreachable explored geometry. Wall queries
 respect the authored one-sided face: a ramp's back face does not become an
 obstruction to driving up it. Empty tracker volumes stay empty after safety
 inflation. Sweeps use the height at the crossing, including rising ramp approaches.
 Cars remain traffic, rather than static obstacles.
 
-Each obstacle policy saves the first two points of its detour in rollback state,
+Each obstacle policy saves the active two-point route segment in rollback state,
 keeping its chosen side while the leg remains clear and the original path stays
 blocked. A finite preview spends its lookahead reaching the incoming corner
 first, then may follow a clear outgoing shortcut. A corner already passed onto

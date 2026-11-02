@@ -102,8 +102,8 @@ the trial.
 `bumproad.rad` has raised visible vertices (up to 70 cm above its placement
 plane), but its roughness tracker has zero vertical radius. Mad.drive resolves
 the flat floor and assigns random upward wheel channels; it does not collide
-with those visible triangles. Generated `DriveSurface` triangles currently feed
-AI queries, not the movement solver.
+with those visible triangles. AI v24 removes the former generated `DriveSurface`
+triangles from AI queries too, so its support heights match the movement solver.
 
 Java draws whole objects in painter order. Its road's `grounded` distance weight
 pushes it behind cars, so a raised road polygon cannot occlude a car drawn later.

@@ -297,3 +297,50 @@ The full game/menu run has 282 passes, eight ignored tests and one regional
 migration timeout before a race starts. That exact test passes when run alone
 (7.78 seconds). Keep the full-run timeout visible as a concurrency/timing
 qualification limit; the isolated retry does not make the original run green.
+
+## AI v24: shared physical navigation map
+
+[AI navigation](ai-navigation.md) describes the new cached support/connection
+map, directed A* ground routes and footprint-aware compound ramp runs. Tests
+cover finite vertical clipping, different-height overlaps, point-only contacts,
+opposite ascents, narrow successor faces, rotated compound lanes, overlapping
+different grades and a launch query reaching the actual combined crest. Full
+route tests check every segment and stable repeated results. A loaded custom
+rough-road model verifies that raised decorative vertices leave physical
+support and predicted landing height on the flat collision surface. The obsolete
+derived visual-triangle path has been removed; rendered artwork is unchanged.
+
+Current qualification:
+
+| Check | Result |
+| --- | --- |
+| Simulation library, all features | 418 pass, 83 ignored diagnostics |
+| Focused real-track navigation with exact rollback | 3 pass |
+| Content loading and full-race contracts | 19 pass, 2 fail, 1 ignored |
+| Network/server libraries | 58 / 9 pass |
+| Strict simulation/content Clippy | Pass |
+| Game/server all-target compilation | Pass |
+
+The retained content failures are the 21 Hz seed-0 mixed stage-1 pack (3/6 lap
+finishers by 35 seconds; minimum 4/6), and experimental non-predictive Stretch
+at 21 Hz (z=273669 by 90 seconds; must pass 320000). The latter is a regression
+from v23's timing contract. The predictive Stretch driver, isolated wall/ramp
+matrix, repeated stage-1 laps, real repair scenarios and full car-pool pace
+contract pass. Neither failing budget has been relaxed.
+
+The full Stretch trace shows progress interspersed with slow/revisited power
+run-ups. It does not establish that a single wall traps the car throughout.
+Next isolate run-up selection and approach completion against shared routes and
+ramp passages. Passing geometry contracts is not a claim of stronger racing on
+every track.
+
+For one-time construction cost and feature counts:
+
+```sh
+cargo test -p nfm-content --test ai_diagnostics report_navigation_map_construction -- --ignored --nocapture
+```
+
+The optimized-test cloud report measured roughly 1–7 ms per map over stages
+1/7/16/26/32 after removing the decorative triangles. This runs when track data
+changes; it is not a release/laptop frame-time guarantee. Car-specific graph
+edges and motion admission still have runtime costs.

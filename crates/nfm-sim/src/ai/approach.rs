@@ -4,7 +4,7 @@ use crate::digest::Digest;
 
 #[derive(Clone, Debug, PartialEq, Eq)]
 pub(super) struct Approach {
-    pub tracker: usize,
+    pub ramp: usize,
     origin: [i32; 3],
     entry: [i32; 3],
     exit: [i32; 3],
@@ -14,7 +14,7 @@ pub(super) struct Approach {
 impl Approach {
     pub fn new(launch: Launch, origin: [f32; 3]) -> Self {
         Self {
-            tracker: launch.tracker,
+            ramp: launch.ramp,
             origin: origin.map(|v| v as i32),
             entry: launch.entry.map(|v| v as i32),
             exit: launch.exit.map(|v| v as i32),
@@ -74,7 +74,7 @@ impl Approach {
         false
     }
     pub fn digest(&self, d: &mut Digest) {
-        d.u64(self.tracker as u64);
+        d.u64(self.ramp as u64);
         for point in [self.origin, self.entry, self.exit] {
             for coordinate in point {
                 d.i32(coordinate);
@@ -93,7 +93,7 @@ mod tests {
     #[test]
     fn alignment_then_run_up_expose_fixed_corners_to_the_driver() {
         let mut approach = Approach {
-            tracker: 0,
+            ramp: 0,
             origin: [0, 0, 1000],
             entry: [0, 0, 0],
             exit: [0, 1000, -5000],

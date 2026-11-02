@@ -340,7 +340,6 @@ impl Case {
     pub fn track(&self) -> nfm_sim::race::Track {
         let mut track = nfm_sim::race::Track::default();
         track.trackers.clear();
-        track.surfaces.clear();
         for checkpoint in &mut track.checkpoints {
             checkpoint.z += 1_000_000;
         }

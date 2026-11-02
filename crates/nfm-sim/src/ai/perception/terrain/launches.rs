@@ -1,9 +1,11 @@
 //! Ordinary ramp approaches shared by power gathering and repair interception.
-use super::{Landing, SurfaceKind, TerrainIndex, Track, sample, wall_clearance};
+use super::{Landing, SurfaceKind, TerrainIndex, Track, sample};
 use crate::ai::Observation;
 
 #[derive(Clone, Copy, Debug)]
 pub struct Launch {
+    /// Connected ramp feature; several collision surfaces may share this ID.
+    pub ramp: usize,
     pub tracker: usize,
     pub entry: [f32; 3],
     /// Valid footprint-center offsets across the chosen launch line.
@@ -29,11 +31,17 @@ impl TerrainIndex {
         if car.speed <= 0.0 {
             return Vec::new();
         }
-        track
-            .trackers
+        self.navigation
+            .ramps()
             .iter()
-            .enumerate()
-            .filter_map(|(index, ramp)| {
+            .flat_map(|feature| {
+                feature
+                    .trackers
+                    .iter()
+                    .map(move |&tracker| (feature.id, tracker))
+            })
+            .filter_map(|(feature, index)| {
+                let ramp = &track.trackers[index];
                 if ramp.xy.abs() >= 90
                     || ramp.zy.abs() >= 90
                     || (ramp.xy == 0 && ramp.zy == 0)
@@ -55,7 +63,6 @@ impl TerrainIndex {
                     return None;
                 }
                 let direction = [-normal[0] / horizontal, -normal[2] / horizontal];
-                let grade = horizontal / normal[1];
                 let across = [-direction[1], direction[0]];
                 let half_width = [(ramp.radx as f32, across[0]), (ramp.radz as f32, across[1])]
                     .into_iter()
@@ -72,47 +79,39 @@ impl TerrainIndex {
                     + (alignment[2] - center[2]) * across[1])
                     .clamp(-half_width, half_width);
                 let offset = across.map(|v| v * lateral);
-                let run = [
-                    (ramp.radx as f32 - offset[0].abs(), direction[0]),
-                    (ramp.radz as f32 - offset[1].abs(), direction[1]),
-                ]
-                .into_iter()
-                .filter(|(_, d)| d.abs() > f32::EPSILON)
-                .map(|(extent, d)| extent / d.abs())
-                .fold(ramp.rady as f32 / grade, f32::min);
-                if run <= car.radius {
-                    return None;
-                }
-                let point = |along: f32| {
-                    [
-                        center[0] + offset[0] + direction[0] * along,
-                        center[1],
-                        center[2] + offset[1] + direction[1] * along,
-                    ]
-                };
-                let base = sample(track, SurfaceKind::Tracker(index), point(-run + 1.0))?;
-                let crest = sample(track, SurfaceKind::Tracker(index), point(run - 1.0))?;
-                if crest.position[1] <= base.position[1] {
-                    return None;
-                }
+                let line = [center[0] + offset[0], center[1], center[2] + offset[1]];
+                let run = self
+                    .navigation
+                    .ramp_run(feature, index, line, direction, car.radius)?;
+                let base = run.points[0];
+                let crest = *run.points.last()?;
                 let approach = car.speed.abs() / 7.2_f32.to_radians();
                 let entry = [
-                    base.position[0] - direction[0] * approach,
-                    base.position[1] + car.wheel_offset,
-                    base.position[2] - direction[1] * approach,
+                    base[0] - direction[0] * approach,
+                    base[1] + car.wheel_offset,
+                    base[2] - direction[1] * approach,
                 ];
                 let support = self.below(track, entry)?;
                 if (entry[1] - car.wheel_offset - support.position[1]).abs() > car.wheel_offset {
                     return None;
                 }
-                let position = [
-                    crest.position[0],
-                    crest.position[1] + car.wheel_offset,
-                    crest.position[2],
-                ];
-                if wall_clearance(track, entry, position, car.radius).is_some() {
+                let position = [crest[0], crest[1] + car.wheel_offset, crest[2]];
+                let supported: Vec<_> = std::iter::once(entry)
+                    .chain(
+                        run.points
+                            .iter()
+                            .map(|p| [p[0], p[1] + car.wheel_offset, p[2]]),
+                    )
+                    .collect();
+                if supported.windows(2).any(|pair| {
+                    self.navigation
+                        .clearance(track, pair[0], pair[1], car.radius)
+                        .is_some()
+                }) {
                     return None;
                 }
+                let grade =
+                    -(run.normal[0] * direction[0] + run.normal[2] * direction[1]) / run.normal[1];
                 let planar = car.speed / libm::sqrtf(1.0 + grade * grade);
                 let velocity = [direction[0] * planar, grade * planar, direction[1] * planar];
                 let landing = self.landing(track, position, velocity, car.wheel_offset)?;
@@ -122,9 +121,10 @@ impl TerrainIndex {
                     position[2] + direction[1] * car.radius * 2.0,
                 ];
                 Some(Launch {
+                    ramp: feature,
                     tracker: index,
                     entry,
-                    lateral_clearance: [-half_width - lateral, half_width - lateral],
+                    lateral_clearance: run.lateral_clearance,
                     exit,
                     origin: position,
                     velocity,

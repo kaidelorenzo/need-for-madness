@@ -4,16 +4,17 @@ use std::collections::BTreeMap;
 mod jumps;
 mod launches;
 pub use launches::Launch;
-pub use path::Detour;
+pub use path::{GroundRoute, RouteError};
+mod navigation;
+pub use navigation::{NavigationMap, RampFeature, SupportPatch, SurfaceConnection};
 mod path;
 pub use jumps::RampJump;
-pub(super) use path::detour;
+pub(super) use path::ground_route;
 const CELL: f32 = 2_000.0;
-#[derive(Clone, Copy, Debug, PartialEq, Eq)]
+#[derive(Clone, Copy, Debug, PartialEq, Eq, PartialOrd, Ord)]
 pub enum SurfaceKind {
     Ground,
     Tracker(usize),
-    Mesh(usize),
 }
 #[derive(Clone, Copy, Debug)]
 pub struct Surface {
@@ -35,6 +36,7 @@ pub struct Landing {
 }
 #[derive(Default)]
 pub(crate) struct TerrainIndex {
+    pub(super) navigation: NavigationMap,
     cells: BTreeMap<(i32, i32), Vec<SurfaceKind>>,
     large: Vec<SurfaceKind>,
 }
@@ -47,31 +49,30 @@ fn normalize(v: [f32; 3]) -> [f32; 3] {
 }
 impl TerrainIndex {
     pub fn new(track: &Track) -> Self {
+        let navigation = NavigationMap::new(track);
         let mut index = Self::default();
-        for (i, t) in track.trackers.iter().enumerate() {
-            if t.xy.abs() != 90 && t.zy.abs() != 90 {
-                index.insert(
-                    SurfaceKind::Tracker(i),
-                    [t.x as f32 - t.radx as f32, -(t.z as f32 + t.radz as f32)],
-                    [t.x as f32 + t.radx as f32, -(t.z as f32 - t.radz as f32)],
-                );
-            }
-        }
-        for (i, t) in track.surfaces.iter().enumerate() {
-            let xs = t.vertices.map(|v| v[0] as f32);
-            let zs = t.vertices.map(|v| -(v[2] as f32));
+        for patch in navigation.supports() {
+            let bounds: [[f32; 2]; 2] = [0, 2].map(|axis| {
+                [
+                    patch
+                        .boundary
+                        .iter()
+                        .map(|p| p[axis])
+                        .fold(f32::INFINITY, f32::min),
+                    patch
+                        .boundary
+                        .iter()
+                        .map(|p| p[axis])
+                        .fold(f32::NEG_INFINITY, f32::max),
+                ]
+            });
             index.insert(
-                SurfaceKind::Mesh(i),
-                [
-                    xs.into_iter().fold(f32::INFINITY, f32::min),
-                    zs.into_iter().fold(f32::INFINITY, f32::min),
-                ],
-                [
-                    xs.into_iter().fold(f32::NEG_INFINITY, f32::max),
-                    zs.into_iter().fold(f32::NEG_INFINITY, f32::max),
-                ],
+                patch.surface,
+                [bounds[0][0], bounds[1][0]],
+                [bounds[0][1], bounds[1][1]],
             );
         }
+        index.navigation = navigation;
         index
     }
     fn insert(&mut self, kind: SurfaceKind, min: [f32; 2], max: [f32; 2]) {
@@ -191,24 +192,6 @@ fn sample(track: &Track, kind: SurfaceKind, position: [f32; 3]) -> Option<Surfac
                 Some(tracker.skid),
             )
         }
-        SurfaceKind::Mesh(index) => {
-            let triangle = track.surfaces.get(index)?;
-            let height = triangle.height_at(position[0], -position[2])?;
-            let [first, second, third] = triangle
-                .vertices
-                .map(|v| [v[0] as f32, 250.0 - v[1] as f32, -(v[2] as f32)]);
-            let ab: [f32; 3] = std::array::from_fn(|i| second[i] - first[i]);
-            let ac: [f32; 3] = std::array::from_fn(|i| third[i] - first[i]);
-            let mut normal = normalize([
-                ab[1] * ac[2] - ab[2] * ac[1],
-                ab[2] * ac[0] - ab[0] * ac[2],
-                ab[0] * ac[1] - ab[1] * ac[0],
-            ]);
-            if normal[1] < 0.0 {
-                normal = normal.map(|v| -v);
-            }
-            (250.0 - height, normal, None)
-        }
     };
     Some(Surface {
         position: [position[0], height, position[2]],
@@ -264,6 +247,8 @@ pub(super) fn approaches_wall(
         sign * motion[axis] > 0.0 && sign * (origin[axis] - boundary) <= margin
     })
 }
+// Full-scan reference for qualifying the immutable wall index.
+#[cfg(test)]
 pub(super) fn wall_clearance(
     track: &Track,
     origin: [f32; 3],

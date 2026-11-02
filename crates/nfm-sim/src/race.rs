@@ -139,7 +139,6 @@ impl Default for StageScenery {
 #[derive(Resource, Clone, Debug)]
 pub struct Track {
     pub trackers: Vec<Tracker>,
-    pub surfaces: Vec<crate::stage::DriveSurface>,
     pub checkpoints: Vec<Checkpoint>,
     pub laps: u8,
     pub name: String,
@@ -203,7 +202,6 @@ impl Default for Track {
                 damage: 1,
                 notwall: false,
             }],
-            surfaces: Vec::new(),
             checkpoints: vec![
                 Checkpoint {
                     x: 0,
