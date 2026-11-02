@@ -17,6 +17,7 @@ mod checkpoint;
 mod combat;
 pub mod config;
 mod driving;
+mod execution;
 mod lookahead;
 mod motion;
 mod navigation;

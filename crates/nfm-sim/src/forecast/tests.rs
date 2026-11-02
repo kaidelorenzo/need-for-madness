@@ -146,3 +146,50 @@ fn balanced_lift_buys_actual_airtime_without_changing_the_live_car() {
         assert_eq!(sim.snapshot(), launch);
     }
 }
+
+#[test]
+fn race_forecasts_share_live_checkpoint_lap_and_award_order() {
+    for hz in [21, 120] {
+        let mut track = Track {
+            laps: 20,
+            ..Default::default()
+        };
+        track.checkpoints.truncate(1);
+        track.checkpoints[0].z = 1500;
+        track.checkpoints[0].x = 0;
+        let definition = RaceDefinition::new(track, vec![CarDefinition::tornado()], 7)
+            .unwrap()
+            .with_tick_hz(hz)
+            .unwrap();
+        let mut sim = Simulation::from_definition(&definition);
+        let mut initial = sim.snapshot();
+        initial.cars[0].body.x = 0.0;
+        initial.cars[0].body.z = 0.0;
+        initial.cars[0].body.y = -300.0;
+        initial.cars[0].physics.speed = 150.0;
+        initial.cars[0].physics.scz.fill(150.0);
+        sim.restore(&initial);
+        let mut source = Simulation::from_definition(&definition);
+        source.restore(&initial);
+        let mut forecast = source.forecast(PlayerId(0)).unwrap();
+        let mut progress = initial.cars[0].progress.clone();
+        for _ in 0..hz * 3 {
+            let control = Input::from_bits(Input::UP).unwrap();
+            forecast.step_race(control, &mut progress, sim.frame());
+            sim.step([control]);
+            let actual = sim.snapshot();
+            assert_eq!(
+                progress,
+                actual.cars[0].progress,
+                "{hz} Hz frame {}",
+                sim.frame()
+            );
+            assert_eq!(forecast.dynamics, actual.cars[0].physics);
+            assert_eq!(forecast.integration, actual.cars[0].integration);
+        }
+        assert!(
+            progress.completed_laps > 0,
+            "fixture must actually collect the gate"
+        );
+    }
+}

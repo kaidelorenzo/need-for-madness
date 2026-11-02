@@ -244,6 +244,21 @@ impl AiState {
                                 Goal::Race(racing) => Some(racing.corridor_width),
                                 _ => None,
                             }),
+                            profile
+                                .goals
+                                .iter()
+                                .find_map(|g| match g {
+                                    Goal::Race(racing) => Some(racing),
+                                    _ => None,
+                                })
+                                .zip(profile.controllers.iter().find_map(|c| match c {
+                                    Controller::Drive(driving) => Some(driving),
+                                    _ => None,
+                                }))
+                                .map(|(racing, driving)| super::stunts::route::Controllers {
+                                    racing,
+                                    driving,
+                                }),
                         ),
                     )
                 }

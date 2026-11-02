@@ -254,7 +254,7 @@ fn racers_clear_checkpoint_posts_instead_of_driving_into_them_forever() {
 #[test]
 fn power_plans_keep_stage_sevens_first_checkpoint_on_the_first_approach() {
     for hz in [21, 120] {
-        for model in ["2000tornados", "nimi", "leadoxide"] {
+        for model in ["2000tornados", "nimi", "leadoxide", "formula7"] {
             let base = RaceOptions {
                 stage: "7".into(),
                 tick_hz: hz,
@@ -279,6 +279,7 @@ fn power_plans_keep_stage_sevens_first_checkpoint_on_the_first_approach() {
             let mut replay = SyncTest::new(Simulation::from_definition(&definition)).unwrap();
             let gate = &definition.track().checkpoints[0];
             let mut collected = false;
+            let mut settled = false;
             // First-pass reliability is separate from the lap-pace contracts.
             for tick in 1..=hz * 35 {
                 let before = sim.snapshot();
@@ -291,16 +292,24 @@ fn power_plans_keep_stage_sevens_first_checkpoint_on_the_first_approach() {
                 );
                 let car = &state.cars[1];
                 assert!(car.progress.last_collision.is_none());
-                if car.progress.next_checkpoint != 0 {
+                if !collected && car.progress.next_checkpoint != 0 {
                     collected = true;
                     println!(
                         "FIRST_PASS,{hz},{model},{:.3}",
                         f64::from(tick) / f64::from(hz)
                     );
+                }
+                if collected
+                    && car.physics.mtouch
+                    && car.physics.trcnt == 10
+                    && !car.physics.capsized
+                {
+                    settled = true;
                     break;
                 }
                 assert!(
-                    f64::from(before.cars[1].body.z) >= f64::from(gate.z)
+                    collected
+                        || f64::from(before.cars[1].body.z) >= f64::from(gate.z)
                         || f64::from(car.body.z) < f64::from(gate.z),
                     "{hz} Hz {model} tick {tick}: missed first gate at x={} y={} z={}",
                     car.body.x,
@@ -309,6 +318,10 @@ fn power_plans_keep_stage_sevens_first_checkpoint_on_the_first_approach() {
                 );
             }
             assert!(collected, "{hz} Hz {model}: never collected the first gate");
+            assert!(
+                settled,
+                "{hz} Hz {model}: must also settle upright after collection"
+            );
         }
     }
 }

@@ -1,7 +1,8 @@
 //! Isolated single-vehicle rollouts through the production movement/stunt solver.
 //!
 //! Includes static terrain, contact, damage, actuator state and copied randomness.
-//! Other vehicles, checkpoint rules and repair-ring awards are not predicted.
+//! Other vehicles and repair-ring awards are not predicted. Race-aware AI rollouts
+//! additionally advance private checkpoint progress through the production rules.
 use crate::{
     input::Input,
     legacy_physics::{
@@ -19,6 +20,15 @@ pub(crate) struct MotionSource<'a> {
     pub timing: Step,
 }
 impl MotionSource<'_> {
+    /// A checked command's precondition. Graphics and the shared random stream
+    /// are excluded; their physical consequences invalidate the next command.
+    pub(crate) fn key(self) -> u64 {
+        let mut digest = crate::digest::Digest::new();
+        crate::digest::digest_body_motion(&mut digest, self.body);
+        crate::digest::digest_dynamics(&mut digest, self.dynamics);
+        crate::digest::digest_integration(&mut digest, self.integration);
+        digest.finish()
+    }
     pub fn capture(self, track: &Track, spec: CarSpec) -> MotionForecast<'_> {
         MotionForecast {
             body: self.body.clone(),
@@ -47,6 +57,20 @@ pub struct MotionForecast<'a> {
 impl MotionForecast<'_> {
     /// Advance exactly one configured physics tick, without running any AI.
     pub fn step(&mut self, input: Input) {
+        self.advance(input);
+        self.finish();
+    }
+    pub(crate) fn step_race(
+        &mut self,
+        input: Input,
+        progress: &mut crate::race::Progress,
+        frame: u32,
+    ) {
+        self.advance(input);
+        crate::rules::advance_progress(progress, &self.body, &self.dynamics, self.track, frame);
+        self.finish();
+    }
+    fn advance(&mut self, input: Input) {
         crate::legacy_physics::advance_motion(
             &mut self.dynamics,
             &mut self.body,
@@ -56,6 +80,8 @@ impl MotionForecast<'_> {
             &mut self.random,
             &mut MotionStep::new(self.timing, &mut self.integration),
         );
+    }
+    fn finish(&mut self) {
         crate::legacy_physics::finish_stunts(
             &mut self.dynamics,
             &mut self.body,
@@ -63,6 +89,15 @@ impl MotionForecast<'_> {
             self.timing,
             &mut self.integration,
         );
+    }
+    pub(crate) fn source(&self) -> MotionSource<'_> {
+        MotionSource {
+            body: &self.body,
+            dynamics: &self.dynamics,
+            integration: &self.integration,
+            random: &self.random,
+            timing: self.timing,
+        }
     }
     #[must_use]
     pub fn body(&self) -> &Body {

@@ -788,38 +788,7 @@ fn advance_race(
         return;
     }
     for (body, dynamics, mut progress) in &mut cars {
-        if progress.finished_at.is_some() || progress.eliminated_at.is_some() {
-            continue;
-        }
-        progress.elapsed_ticks += 1;
-        if dynamics.is_destroyed() {
-            continue;
-        }
-        // The original scans checkpoint indices once, allowing consecutive gates
-        // in the same tick but never a second scan after wrapping a lap.
-        let start = progress.next_checkpoint;
-        for index in start..track.checkpoints.len() {
-            if !crate::rules::crossed_checkpoint(body, dynamics, &track.checkpoints[index]) {
-                break;
-            }
-            progress.next_checkpoint += 1;
-            if progress.next_checkpoint == track.checkpoints.len() {
-                progress.next_checkpoint = 0;
-                let elapsed = progress.elapsed_ticks;
-                let lap_ticks = elapsed - progress.lap_started_at;
-                progress.best_lap_ticks = Some(
-                    progress
-                        .best_lap_ticks
-                        .map_or(lap_ticks, |best| best.min(lap_ticks)),
-                );
-                progress.lap_started_at = elapsed;
-                progress.completed_laps += 1;
-                if progress.completed_laps == track.laps {
-                    progress.finished_at = Some(frame.0);
-                }
-                break;
-            }
-        }
+        crate::rules::advance_progress(&mut progress, body, dynamics, &track, frame.0);
     }
 }
 

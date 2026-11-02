@@ -114,7 +114,7 @@ particular, a geometric route edge does not by itself verify continuous support
 under the car. Extending those queries should reuse this map and motion
 admission rather than add a second per-behavior terrain classifier.
 
-AI agreement is v27. Content agreement adds a physical-navigation-surfaces v1
+AI agreement is v28. Content agreement adds a physical-navigation-surfaces v1
 tag for the removed derived triangle payload; wire schema remains 135 and the
 movement-model tag remains v86. No physics behavior changed.
 See [AI testing](ai-testing.md) for current qualification and limitations.
@@ -133,4 +133,32 @@ the search horizon. Ground control may slow down to avoid the former. Power-flig
 admission checks the same obligation, owned by the task objective; repair-owned
 preparation is not silently reclassified as racing. These constraints do not grant
 progress or change the game rules. See [AI testing](ai-testing.md) for the qualified
-first-pass cases and the remaining Formula 7 aerial-control limitation.
+first-pass cases and the limits of bounded forecasts.
+
+## Checked maneuver continuations
+
+Full-motion racing stunt admission now checks the continuation after the power
+award. It uses the shared ground controller and current checkpoint progress to
+continue toward the required gate. A predicted bypass or unsafe continuation
+rejects the candidate; exhausting the finite horizon remains unknown rather
+than proof of a miss. Repair-owned power preparation keeps its own objective.
+
+When a candidate reaches both gate collection and an upright settled landing,
+the complete input sequence is retained. Commands have motion/progress
+preconditions and are consumed by the same controller in the real simulation.
+An external displacement invalidates the remaining commands before the next
+input. Immutable command storage is shared by rollback snapshots; cursor and
+plan identity participate in the AI digest. The shared random stream is not a
+precondition: its physical consequences can invalidate the following command.
+
+A flight without a scoring maneuver can search bounded pitch/roll input pulses
+when its ordinary continuation predicts a gate bypass. Durations come from the
+existing decision cadence and maneuver budget. Landing feedback and ground
+routing complete each pulse candidate; the search never accepts gate capture
+alone while leaving the car capsized. Configured roll availability is respected.
+
+These rollouts use the production motion solver and the extracted, unchanged
+checkpoint/lap progression function. They do not recursively invoke prediction,
+start another scoring maneuver during continuation, predict opponents' inputs,
+or grant progress to the live race. Unreachable gates and horizons ending before
+the gate are still legitimate planning limits, not a global navigation guarantee.

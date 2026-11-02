@@ -956,3 +956,37 @@ ignored. Stage-1 mixed-pack and full car-pool pace, all Stretch variants and the
 existing repair/stunt tests pass with their original budgets. Strict simulation/
 content all-target/all-feature Clippy passes. The parallel-gate geometry unit also
 passes separately after its added assertions. No vehicle physics changed.
+
+
+## Checked checkpoint continuations (AI v28)
+
+Closed the reproduced Stage 7 Formula 7 first-pass gap at both 21 and 120 Hz.
+The 120 Hz scoring planner had admitted a safe landing whose following ground
+approach bypassed the gate. Admission now continues with shared ground/landing
+controllers and private production checkpoint progression. Completed routes
+retain the exact checked commands through the gate and upright settled contact.
+Motion/progress mismatches invalidate execution; immutable command storage is
+shared by rollback snapshots. Free-air bypass correction uses the same route
+completion code, existing timing budgets and ordinary inputs.
+
+Kept incomplete forecast horizons separate from actual bypasses. Repair-owned
+preparation remains separate, and profiles retain configured roll availability.
+No car coefficients, physics behavior, checkpoint envelope, track exception or
+new tuning setting changed. The checkpoint/lap step and motion digest primitives
+were extracted without changing their production behavior. AI agreement is v28;
+movement v86 and wire 135 remain unchanged.
+
+Expanded the real Stage 7 test from six to eight car/rate cases and continued
+checking after gate capture until upright settling. Added source/live race-aware
+forecast parity and checked-command displacement/exhaustion tests. See
+[AI testing](ai-testing.md) for qualification. Further work should address Nimi's
+slow approach and recovery after early traffic displacement, without treating
+late unavoidable hits as evidence that every original plan was wrong.
+
+Qualification: 429 simulation unit tests and 35 simulation integration tests pass
+(83 optional simulation diagnostics ignored). Content navigation/replay is
+4 pass; resource/traffic diagnostics are 4 pass/17 optional reports ignored;
+content loading and real-race pace contracts are 21 pass/one report ignored.
+Strict all-target/all-feature simulation/content Clippy passes. The original
+Stage 1 mixed-pack and full-car-pool budgets, repair contracts and Stretch
+variants remain unchanged and pass.

@@ -5,6 +5,7 @@ pub(super) const PREPARE_MS: u16 = 250;
 pub(super) struct FlightPlan {
     pub maneuver: Maneuver,
     pub preparation: Option<Input>,
+    pub route: Option<super::super::execution::Execution>,
 }
 #[derive(Clone, Copy)]
 struct Outcome {
@@ -32,6 +33,7 @@ pub(super) fn plan(
     corridor: Option<u16>,
     memory: &StuntMemory,
     checkpoint: Option<&crate::race::Checkpoint>,
+    controllers: Option<super::route::Controllers<'_>>,
 ) -> Option<FlightPlan> {
     let initial = ctx.forecast()?;
     let duration = ticks(PREPARE_MS, ctx.hz);
@@ -66,7 +68,7 @@ pub(super) fn plan(
             Some(input(Input::HANDBRAKE | Input::DOWN)),
             Some(input(Input::HANDBRAKE | Input::UP)),
         ] {
-            if let Some(candidate) = rollout(
+            if let Some((candidate, route)) = rollout(
                 ctx,
                 config,
                 goal,
@@ -78,6 +80,7 @@ pub(super) fn plan(
                 duration,
                 horizon,
                 checkpoint,
+                controllers,
             ) && (candidate.power > ctx.me.power
                 || candidate.reserve > ctx.me.power_reserve_seconds
                 || navigation == Some(maneuver))
@@ -87,6 +90,7 @@ pub(super) fn plan(
                 chosen = Some(FlightPlan {
                     maneuver,
                     preparation,
+                    route,
                 });
             }
         }
@@ -118,7 +122,10 @@ fn rollout(
     duration: u32,
     horizon: u32,
     checkpoint: Option<&crate::race::Checkpoint>,
-) -> Option<Outcome> {
+    controllers: Option<super::route::Controllers<'_>>,
+) -> Option<(Outcome, Option<super::super::execution::Execution>)> {
+    let mut progress = ctx.progress.clone();
+    let mut commands = Vec::new();
     let mut controller = memory.clone();
     let mut gate = checkpoint
         .map(|gate| super::super::checkpoint::Passage::on_track(ctx, gate, forecast.body()));
@@ -127,16 +134,19 @@ fn rollout(
         let mut observation = ctx.me.with_motion(&forecast);
         observation.route =
             ctx.geometry()
-                .project(observation.position, observation.pose.yaw, ctx.progress);
+                .project(observation.position, observation.pose.yaw, &progress);
         let predicted = Context {
             prediction: None,
             me: &observation,
+            progress: &progress,
             ..*ctx
         };
         if tick > 0 {
             controller.observe(&predicted);
         }
-        let control = if tick < duration
+        let control = if progress.finished_at.is_some() {
+            Input::NEUTRAL
+        } else if tick < duration
             && let Some(control) = preparation
         {
             control
@@ -152,7 +162,17 @@ fn rollout(
                 .control_inner(&predicted, config, goal)
                 .unwrap_or(Input::NEUTRAL)
         };
-        forecast.step(control);
+        commands.push(super::super::execution::Command {
+            input: control,
+            motion: forecast.source().key(),
+            checkpoint: progress.next_checkpoint,
+            lap: progress.completed_laps,
+        });
+        forecast.step_race(
+            control,
+            &mut progress,
+            ctx.progress.elapsed_ticks.saturating_add(tick),
+        );
         if gate
             .as_mut()
             .is_some_and(|gate| gate.misses(ctx, &forecast))
@@ -168,49 +188,89 @@ fn rollout(
             return None;
         }
         if forecast.dynamics().mtouch && forecast.dynamics().trcnt == 10 {
-            if forecast.dynamics().capsized {
-                return None;
-            }
-            let p = forecast.position();
-            let progress = if let Some(route) =
-                ctx.geometry()
-                    .project(p, observation.pose.yaw, ctx.progress)
+            let outcome = landing_outcome(
+                ctx,
+                &forecast,
+                goal,
+                corridor,
+                tick + 1,
+                observation.pose.yaw,
+            )?;
+            let route = if checkpoint.is_some()
+                && let Some(controllers) = controllers
             {
-                // A power award is not useful if the flight abandons the
-                // racing corridor. When already displaced, allow a landing
-                // which improves that displacement rather than demanding an
-                // immediately perfect return to the road.
-                if goal.is_some_and(|g| {
-                    matches!(
-                        g.kind,
-                        super::super::GoalKind::Race | super::super::GoalKind::Power(_)
-                    )
-                }) && corridor.is_some_and(|width| {
-                    let initial_offset = ctx.me.route.map_or(0.0, |p| p.lateral_offset.abs());
-                    route.lateral_offset.abs() > f32::from(width).max(initial_offset)
-                }) {
-                    return None;
+                match super::route::continue_after_landing(
+                    ctx,
+                    config,
+                    controllers,
+                    memory,
+                    super::route::Prefix {
+                        forecast,
+                        progress,
+                        commands,
+                    },
+                    horizon - tick - 1,
+                ) {
+                    Ok(route) => Some(route),
+                    Err(super::route::Failure::Horizon) => None,
+                    Err(super::route::Failure::Bypass | super::route::Failure::Unsafe) => {
+                        return None;
+                    }
                 }
-                f64::from(route.distance - route.lateral_offset.abs())
-            } else if let Some(goal) = goal {
-                -super::super::distance(p, [goal.target[0] as f32, goal.target[2] as f32])
             } else {
-                0.0
+                None
             };
-            return Some(Outcome {
-                power: forecast.dynamics().power,
-                damage: forecast
-                    .dynamics()
-                    .hitmag
-                    .saturating_sub(ctx.prediction?.dynamics.hitmag),
-                reserve: (forecast.dynamics().xtpower as f32
-                    - forecast.integration().power_boost_remainder)
-                    .max(0.0)
-                    / crate::race::LEGACY_UPDATES_PER_SECOND,
-                progress,
-                ticks: tick + 1,
-            });
+            return Some((outcome, route));
         }
     }
     None
+}
+
+fn landing_outcome(
+    ctx: &Context<'_>,
+    forecast: &crate::forecast::MotionForecast<'_>,
+    goal: Option<DriveGoal>,
+    corridor: Option<u16>,
+    elapsed: u32,
+    heading: f32,
+) -> Option<Outcome> {
+    if forecast.dynamics().capsized {
+        return None;
+    }
+    let p = forecast.position();
+    let route_distance = if let Some(route) = ctx.geometry().project(p, heading, ctx.progress) {
+        // A power award is not useful if the flight abandons the
+        // racing corridor. When already displaced, allow a landing
+        // which improves that displacement rather than demanding an
+        // immediately perfect return to the road.
+        if goal.is_some_and(|g| {
+            matches!(
+                g.kind,
+                super::super::GoalKind::Race | super::super::GoalKind::Power(_)
+            )
+        }) && corridor.is_some_and(|width| {
+            let initial_offset = ctx.me.route.map_or(0.0, |p| p.lateral_offset.abs());
+            route.lateral_offset.abs() > f32::from(width).max(initial_offset)
+        }) {
+            return None;
+        }
+        f64::from(route.distance - route.lateral_offset.abs())
+    } else if let Some(goal) = goal {
+        -super::super::distance(p, [goal.target[0] as f32, goal.target[2] as f32])
+    } else {
+        0.0
+    };
+    Some(Outcome {
+        power: forecast.dynamics().power,
+        damage: forecast
+            .dynamics()
+            .hitmag
+            .saturating_sub(ctx.prediction?.dynamics.hitmag),
+        reserve: (forecast.dynamics().xtpower as f32
+            - forecast.integration().power_boost_remainder)
+            .max(0.0)
+            / crate::race::LEGACY_UPDATES_PER_SECOND,
+        progress: route_distance,
+        ticks: elapsed,
+    })
 }

@@ -572,3 +572,35 @@ The existing mixed-pack, full-car-pool and Stretch pace budgets pass unchanged.
 Strict simulation/content all-target/all-feature Clippy passes. AI agreement
 advances to v27; physics and wire schema are unchanged. These passing suites do
 not supersede the explicitly unresolved Formula 7 first-pass case above.
+
+## AI v28: complete maneuver continuations
+
+`power_plans_keep_stage_sevens_first_checkpoint_on_the_first_approach` now
+includes Formula 7 alongside Tornado Shark, Nimi and Lead Oxide at 21/120 Hz.
+Each solo case must collect the opening gate without an uncredited first pass,
+then reach upright settled contact. The real simulation and GGRS replay must
+agree at every tick. Formula 7 previously bypassed this gate at both rates;
+the checked continuation collects it at 5.810 seconds (21 Hz) and 6.150 seconds
+(120 Hz). These are observations, not newly tuned pace thresholds.
+
+The retained contracts distinguish an unknown horizon from a predicted bypass,
+and preserve existing roll-navigation, trick-power, repair and racing budgets.
+`race_forecasts_share_live_checkpoint_lap_and_award_order` additionally compares
+a real airborne approach against the private race-aware forecast, including
+checkpoint/lap state, motion and source stunt awards at both rates.
+`checked_commands_replay_and_reject_displacement_before_the_next_input` verifies
+execution against actual motion, snapshot cloning, command exhaustion and
+invalidation by a physical displacement. The integration approach test covers
+rollback of complete checked routes.
+
+The mixed-pack recovery fixture no longer assumes its driver is still missing
+gate 0 at six seconds: improved navigation now collects it sooner. It retains
+real post-contact pack history, then applies an explicit missed-gate displacement
+before isolating traffic. Its original eight-second recovery budget and full
+rollback checks remain in place.
+
+This closes the reproduced Formula 7 first-gate gap. It does not qualify every
+car/gate combination or establish optimal pace. Nimi's slower 120 Hz approach
+and mixed-traffic displacement/replanning remain useful targets for further
+navigation work and playtesting. Collision-free forecasts cannot certify a
+future opponent's actions.

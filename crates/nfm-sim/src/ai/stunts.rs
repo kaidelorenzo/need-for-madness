@@ -4,6 +4,7 @@ mod attitude;
 mod lift;
 mod navigation;
 mod obstacles;
+pub(super) mod route;
 use super::{
     Context, DriveGoal,
     config::{Maneuver, Stunts},
@@ -42,10 +43,13 @@ pub(super) struct StuntMemory {
     returning: bool,
     tabletop_axes: u8,
     flight: FlightState,
+    route: Option<super::execution::Execution>,
+    route_search_in: u32,
 }
 impl StuntMemory {
     pub fn observe(&mut self, ctx: &Context<'_>) {
         self.remaining = self.remaining.saturating_sub(1);
+        self.route_search_in = self.route_search_in.saturating_sub(1);
         if let FlightState::Searching { remaining } = &mut self.flight {
             *remaining = remaining.saturating_sub(1);
         }
@@ -67,6 +71,7 @@ impl StuntMemory {
         config: &Stunts,
         task: Option<super::TaskPlan>,
         corridor: Option<u16>,
+        controllers: Option<route::Controllers<'_>>,
     ) -> Option<Input> {
         let goal = task.map(|task| task.movement);
         let checkpoint = task
@@ -77,6 +82,12 @@ impl StuntMemory {
                 )
             })
             .and_then(|_| ctx.track.next_checkpoint(ctx.progress));
+        if checkpoint.is_some()
+            && let Some(control) = self.route.as_mut().and_then(|route| route.take(ctx))
+        {
+            return Some(control);
+        }
+        self.route = None;
         if let Some(source) = ctx.prediction {
             let expected = match self.flight {
                 FlightState::Committed { damage } | FlightState::Preparing { damage, .. } => {
@@ -99,8 +110,74 @@ impl StuntMemory {
             ctx.me.aerial_control,
             crate::air_control::AerialControl::Ready | crate::air_control::AerialControl::Trick
         );
+        if airborne_control
+            && let Some(control) = self.admit(ctx, config, goal, corridor, checkpoint, controllers)
+        {
+            return Some(control);
+        }
         if !ctx.grounded()
             && airborne_control
+            && let FlightState::Preparing {
+                remaining,
+                control,
+                maneuver,
+                ..
+            } = &mut self.flight
+        {
+            if *remaining > 0 {
+                *remaining -= 1;
+                return Some(*control);
+            }
+            let maneuver = *maneuver;
+            self.begin(ctx, config, maneuver, config.max_maneuver_ms);
+            self.flight = FlightState::Committed {
+                damage: ctx.prediction.map_or(0, |source| source.dynamics.hitmag),
+            };
+        }
+        let control = self.control_inner(ctx, config, goal);
+        if checkpoint.is_some()
+            && airborne_control
+            && !ctx.grounded()
+            && config.predict_maneuvers
+            && self.maneuver.is_none()
+            && self.route_search_in == 0
+            && let (Some(controllers), Some(baseline)) = (controllers, control)
+        {
+            self.route_search_in = ticks(
+                controllers
+                    .driving
+                    .prediction
+                    .as_ref()
+                    .map_or(lift::PREPARE_MS, |p| p.replan_ms),
+                ctx.hz,
+            );
+            if let Some(mut route) = route::plan(ctx, config, controllers, self, baseline)
+                && let Some(control) = route.take(ctx)
+            {
+                self.route = Some(route);
+                return Some(control);
+            }
+        }
+
+        if airborne_control
+            && let (Some(goal), Some(control)) = (goal, control)
+            && matches!(goal.kind, super::GoalKind::Repair(_))
+            && ctx.prediction.is_some()
+        {
+            return Some(navigation::intercept_motion(ctx, goal, control));
+        }
+        control
+    }
+    fn admit(
+        &mut self,
+        ctx: &Context<'_>,
+        config: &Stunts,
+        goal: Option<DriveGoal>,
+        corridor: Option<u16>,
+        checkpoint: Option<&crate::race::Checkpoint>,
+        controllers: Option<route::Controllers<'_>>,
+    ) -> Option<Input> {
+        if !ctx.grounded()
             && config.predict_maneuvers
             && matches!(
                 self.flight,
@@ -127,7 +204,15 @@ impl StuntMemory {
             self.flight = FlightState::Searching {
                 remaining: ticks(config.landing_margin_ms, ctx.hz),
             };
-            if let Some(plan) = lift::plan(ctx, config, goal, corridor, self, checkpoint) {
+            if let Some(plan) =
+                lift::plan(ctx, config, goal, corridor, self, checkpoint, controllers)
+            {
+                if let Some(mut route) = plan.route
+                    && let Some(control) = route.take(ctx)
+                {
+                    self.route = Some(route);
+                    return Some(control);
+                }
                 if let Some(control) = plan.preparation {
                     self.flight = FlightState::Preparing {
                         remaining: ticks(lift::PREPARE_MS, ctx.hz),
@@ -143,34 +228,7 @@ impl StuntMemory {
                 }
             }
         }
-        if !ctx.grounded()
-            && airborne_control
-            && let FlightState::Preparing {
-                remaining,
-                control,
-                maneuver,
-                ..
-            } = &mut self.flight
-        {
-            if *remaining > 0 {
-                *remaining -= 1;
-                return Some(*control);
-            }
-            let maneuver = *maneuver;
-            self.begin(ctx, config, maneuver, config.max_maneuver_ms);
-            self.flight = FlightState::Committed {
-                damage: ctx.prediction.map_or(0, |source| source.dynamics.hitmag),
-            };
-        }
-        let control = self.control_inner(ctx, config, goal);
-        if airborne_control
-            && let (Some(goal), Some(control)) = (goal, control)
-            && matches!(goal.kind, super::GoalKind::Repair(_))
-            && ctx.prediction.is_some()
-        {
-            return Some(navigation::intercept_motion(ctx, goal, control));
-        }
-        control
+        None
     }
     #[allow(
         clippy::too_many_lines,
@@ -414,6 +472,12 @@ impl StuntMemory {
     }
 
     pub fn digest(&self, d: &mut Digest) {
+        d.u32(self.route_search_in);
+        d.byte(u8::from(self.route.is_some()));
+        if let Some(route) = &self.route {
+            route.digest(d);
+        }
+
         d.byte(self.maneuver.map_or(255, |m| m as u8));
         d.u64(self.next as u64);
         d.i32(self.target_angle);

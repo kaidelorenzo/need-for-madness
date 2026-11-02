@@ -4,6 +4,13 @@ use crate::race::Snapshot;
 
 pub(crate) struct Digest(u64);
 impl Digest {
+    pub(crate) fn new() -> Self {
+        Self(0xcbf2_9ce4_8422_2325)
+    }
+    pub(crate) fn finish(self) -> u64 {
+        self.0
+    }
+
     pub(crate) fn byte(&mut self, b: u8) {
         self.0 ^= u64::from(b);
         self.0 = self.0.wrapping_mul(0x0000_0100_0000_01b3);
@@ -40,14 +47,7 @@ impl Snapshot {
         for car in &self.cars {
             d.byte(car.id.0);
             let b = &car.body;
-            for n in [b.x, b.y, b.z, b.xz, b.xy, b.zy, b.wxz] {
-                d.float(n);
-            }
-            d.i32(b.max_radius);
-            d.i32(b.geometry.grat);
-            for n in b.geometry.keyx.into_iter().chain(b.geometry.keyz) {
-                d.i32(n);
-            }
+            digest_body_motion(&mut d, b);
             d.u64(u64::try_from(b.polygons.len()).unwrap_or(u64::MAX));
             for p in b.polygons.iter() {
                 d.u64(u64::try_from(p.vertices.len()).unwrap_or(u64::MAX));
@@ -61,47 +61,7 @@ impl Snapshot {
                 }
                 d.byte(p.material as u8);
             }
-            let m = &car.physics;
-            for n in [
-                m.speed, m.power, m.ucomp, m.dcomp, m.lcomp, m.rcomp, m.tilt, m.forca,
-            ] {
-                d.float(n);
-            }
-            for n in m.scx.into_iter().chain(m.scy).chain(m.scz) {
-                d.float(n);
-            }
-            for n in [
-                m.pxy, m.pzy, m.fxz, m.txz, m.mxz, m.cxz, m.travxy, m.travzy, m.travxz, m.lxz,
-            ] {
-                d.float(n);
-            }
-            for n in [
-                m.cntouch,
-                m.skid,
-                m.dcnt,
-                m.loop_state,
-                m.trcnt,
-                m.capcnt,
-                m.xtpower,
-                m.srfcnt,
-                m.hitmag,
-                m.squash,
-                m.nbsq,
-                m.cntdest,
-                m.pmlt,
-                m.nmlt,
-            ] {
-                d.i32(n);
-            }
-            for flag in [
-                m.mtouch, m.wtouch, m.gtouch, m.capsized, m.pushed, m.pl, m.pr, m.pu, m.pd, m.rtab,
-                m.ftab, m.btab, m.surfer, m.dest,
-            ] {
-                d.flag(flag);
-            }
-            for &flag in m.dominate.iter().chain(&m.caught) {
-                d.flag(flag);
-            }
+            digest_dynamics(&mut d, &car.physics);
             digest_integration(&mut d, &car.integration);
             digest_progress(&mut d, &car.progress);
             // Sparse AI extension preserves the established human-only replay payload.
@@ -112,6 +72,59 @@ impl Snapshot {
         }
         digest_race(&mut d, &self.race);
         d.0
+    }
+}
+
+pub(crate) fn digest_body_motion(d: &mut Digest, b: &crate::legacy_physics::Body) {
+    for n in [b.x, b.y, b.z, b.xz, b.xy, b.zy, b.wxz] {
+        d.float(n);
+    }
+    d.i32(b.max_radius);
+    d.i32(b.geometry.grat);
+    for n in b.geometry.keyx.into_iter().chain(b.geometry.keyz) {
+        d.i32(n);
+    }
+}
+pub(crate) fn digest_dynamics(d: &mut Digest, m: &crate::legacy_physics::VehicleDynamics) {
+    for n in [
+        m.speed, m.power, m.ucomp, m.dcomp, m.lcomp, m.rcomp, m.tilt, m.forca,
+    ] {
+        d.float(n);
+    }
+    for n in m.scx.into_iter().chain(m.scy).chain(m.scz) {
+        d.float(n);
+    }
+    for n in [
+        m.pxy, m.pzy, m.fxz, m.txz, m.mxz, m.cxz, m.travxy, m.travzy, m.travxz, m.lxz,
+    ] {
+        d.float(n);
+    }
+    for n in [
+        m.cntouch,
+        m.skid,
+        m.dcnt,
+        m.loop_state,
+        m.trcnt,
+        m.capcnt,
+        m.xtpower,
+        m.srfcnt,
+        m.hitmag,
+        m.squash,
+        m.nbsq,
+        m.cntdest,
+        m.pmlt,
+        m.nmlt,
+    ] {
+        d.i32(n);
+    }
+    for flag in [
+        m.mtouch, m.wtouch, m.gtouch, m.capsized, m.pushed, m.pl, m.pr, m.pu, m.pd, m.rtab, m.ftab,
+        m.btab, m.surfer, m.dest,
+    ] {
+        d.flag(flag);
+    }
+    for &flag in m.dominate.iter().chain(&m.caught) {
+        d.flag(flag);
     }
 }
 
@@ -172,7 +185,7 @@ fn digest_race(d: &mut Digest, race: &crate::race::RaceState) {
     }
 }
 
-fn digest_integration(d: &mut Digest, integration: &crate::legacy_physics::Integration) {
+pub(crate) fn digest_integration(d: &mut Digest, integration: &crate::legacy_physics::Integration) {
     d.float(integration.ground_contact_time);
     d.flag(integration.grip_heading_sampled);
     d.u64(integration.roughness_phase.to_bits());

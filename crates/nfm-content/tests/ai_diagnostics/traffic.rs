@@ -165,8 +165,8 @@ fn report_displaced_racer_branches() {
 
 #[test]
 fn displaced_pack_survivor_reacquires_checkpoint_after_traffic_clears() {
-    // This recorded displacement is the failing 21 Hz pack case. At 120 Hz
-    // the same elapsed time gives a different car state, not the same scenario.
+    // Retain real post-contact pack history, then apply a reproducible knock.
+    // Exact pack trajectories evolve as navigation improves.
     check_displaced_survivor(21);
 }
 fn advance(sim: &mut RollbackState) {
@@ -184,7 +184,23 @@ fn check_displaced_survivor(hz: u32) {
         advance(&mut sim);
     }
     let mut displaced = sim.snapshot();
-    let progress = displaced.cars[4].progress.clone();
+    // The improved driver now collects gate 0 before this old six-second
+    // observation point. Reproduce a missed-gate knock explicitly instead of
+    // requiring it to keep making that mistake to initialize this test.
+    let gate = &definition.track().checkpoints[0];
+    let car = &mut displaced.cars[4];
+    car.progress.next_checkpoint = 0;
+    car.body.x = f32::from(i16::try_from(gate.x).unwrap()) + 1800.0;
+    car.body.z = f32::from(i16::try_from(gate.z).unwrap()) + 2000.0;
+    car.body.y = 250.0 - f32::from(i16::try_from(car.body.geometry.grat).unwrap());
+    car.body.xz = 0.0;
+    car.physics.speed = 180.0;
+    car.physics.scx.fill(40.0);
+    car.physics.scz.fill(180.0);
+    car.physics.scy.fill(0.0);
+    car.physics.mtouch = true;
+    car.physics.wtouch = true;
+    let progress = car.progress.clone();
     assert!(progress.eliminated_at.is_none());
     assert_eq!(progress.next_checkpoint, 0);
     assert!(displaced.cars[4].physics.hitmag > 0);
