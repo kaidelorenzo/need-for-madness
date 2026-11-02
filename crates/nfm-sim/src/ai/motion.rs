@@ -106,6 +106,24 @@ pub(super) fn steer(car: &Observation, target: [i32; 2], deadzone: u16) -> u8 {
     }
 }
 
+/// Shared feedback controller for actual driving and proposed approaches.
+pub(super) fn drive(
+    car: &Observation,
+    target: [i32; 2],
+    speed: f32,
+    deadzone: u16,
+    handbrake: bool,
+) -> Input {
+    let throttle = if car.speed > speed + 3.0 {
+        Input::DOWN
+    } else {
+        Input::UP
+    };
+    super::input(
+        throttle | steer(car, target, deadzone) | if handbrake { Input::HANDBRAKE } else { 0 },
+    )
+}
+
 pub(super) fn preview_distance(car: &Observation) -> f64 {
     let speed = f64::from(car.velocity[0].hypot(car.velocity[2]));
     // Path-following policy, not an ideal turning radius. Chassis velocity is

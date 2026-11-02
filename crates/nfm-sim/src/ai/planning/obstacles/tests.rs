@@ -1,0 +1,207 @@
+//! Small custom collision tracks isolate feasibility from full-race decisions.
+use super::*;
+use crate::{
+    ai::{DriveGoal, GoalKind, config::Driving, perception::TrackIndex},
+    car::CarDefinition,
+    definition::RaceDefinition,
+    forecast::MotionSource,
+    input::Input,
+    legacy_physics::Tracker,
+    race::{Simulation, Track},
+};
+
+fn track(ramp: bool, tall_wall: bool) -> Track {
+    let mut trackers = vec![Tracker {
+        x: 0,
+        y: if tall_wall { -1000 } else { 100 },
+        z: 1100,
+        radx: 1000,
+        rady: if tall_wall { 1500 } else { 150 },
+        radz: 40,
+        xy: 0,
+        zy: 90,
+        skid: 0,
+        damage: 3,
+        notwall: false,
+    }];
+    if ramp {
+        trackers.insert(
+            0,
+            Tracker {
+                x: 0,
+                y: -327,
+                z: 1000,
+                radx: 1000,
+                rady: 1500,
+                radz: 1000,
+                xy: 0,
+                zy: -30,
+                skid: 0,
+                damage: 1,
+                notwall: false,
+            },
+        );
+    }
+    Track {
+        trackers,
+        ..Track::default()
+    }
+}
+
+fn approaching(
+    hz: u32,
+    ramp: bool,
+    tall: bool,
+) -> (RaceDefinition, Simulation, crate::ai::Observation) {
+    let definition = RaceDefinition::new(track(ramp, tall), vec![CarDefinition::tornado()], 0)
+        .unwrap()
+        .with_tick_hz(hz)
+        .unwrap();
+    let mut sim = Simulation::from_definition(&definition);
+    sim.step([Input::NEUTRAL]);
+    let template = sim.ai_observations()[0].clone();
+    let mut start = sim.snapshot();
+    start.cars[0].body.x = 0.0;
+    start.cars[0].body.z = -400.0;
+    start.cars[0].physics.speed = 150.0;
+    start.cars[0].physics.scz.fill(150.0);
+    sim.restore(&start);
+    (definition, sim, template)
+}
+
+#[test]
+fn a_rising_drive_can_clear_a_low_wall_but_not_a_real_barrier() {
+    for hz in [21, 120] {
+        for (ramp, tall, clear) in [
+            (true, false, true),
+            (true, true, false),
+            (false, false, false),
+        ] {
+            let (definition, mut sim, template) = approaching(hz, ramp, tall);
+            let state = sim.snapshot();
+            let car = &state.cars[0];
+            let source = MotionSource {
+                body: &car.body,
+                dynamics: &car.physics,
+                integration: &car.integration,
+                random: &state.random,
+                timing: sim.motion_timing(),
+            };
+            let me = template
+                .with_motion(&source.capture(definition.track(), definition.cars()[0].spec()));
+            let index = TrackIndex::new(definition.track());
+            let ctx = Context {
+                prediction: Some(source),
+                me: &me,
+                cars: std::slice::from_ref(&me),
+                track: definition.track(),
+                index: &index,
+                progress: &car.progress,
+                race: &state.race,
+                hz,
+            };
+            let driving = Driving::default();
+            let mut plan = Plan::new(
+                &ctx,
+                &driving,
+                DriveGoal {
+                    approach: None,
+                    target: [0, 0, -6000],
+                    next: None,
+                    speed_limit: None,
+                    kind: GoalKind::Race,
+                },
+            );
+            let obstacle = Obstacles::default();
+            let hit = ctx
+                .geometry()
+                .wall_clearance(me.position, [0.0, me.position[1], -6000.0], me.radius)
+                .expect("the flat probe sees a barrier in every scenario");
+            assert_eq!(
+                approach_end(&ctx, &driving, &obstacle, &plan).is_some(),
+                clear,
+                "ramp={ramp} tall={tall} hz={hz}"
+            );
+            assert_eq!(
+                clears_obstructions(
+                    &ctx,
+                    &driving,
+                    &obstacle,
+                    &plan,
+                    [Some(hit), None],
+                    me.radius + f32::from(obstacle.clearance)
+                ),
+                clear
+            );
+            let mut blocked = false;
+            let mut waypoint = None;
+            apply(
+                &ctx,
+                &driving,
+                &obstacle,
+                &mut blocked,
+                &mut waypoint,
+                &mut plan,
+            );
+            if clear {
+                assert_eq!(plan.target, [0, -6000]);
+                assert!(waypoint.is_none());
+                for _ in 0..hz {
+                    let forecast = sim.forecast(crate::race::PlayerId(0)).unwrap();
+                    let current = me.with_motion(&forecast);
+                    sim.step([super::super::super::motion::drive(
+                        &current,
+                        plan.target,
+                        plan.speed,
+                        driving.steering_deadzone,
+                        plan.handbrake,
+                    )]);
+                    assert!(!sim.snapshot().cars[0].touching_wall());
+                    assert_eq!(sim.snapshot().cars[0].physics.hitmag, car.physics.hitmag);
+                }
+                assert!(sim.snapshot().cars[0].body.z > 1100.0);
+            } else {
+                assert!(plan.target != [0, -6000] || plan.speed < 150.0);
+            }
+        }
+    }
+}
+
+#[test]
+fn a_safe_forecast_endpoint_must_still_clear_the_reported_obstacle() {
+    let track = track(false, true);
+    let index = TrackIndex::new(&track);
+    let end = [0.0, 44.0, -6000.0];
+    let hit = index
+        .view(&track)
+        .wall_clearance([0.0, 44.0, 0.0], end, 65.0)
+        .unwrap();
+    assert!(
+        hit.blocks_from(&track, [0.0, 44.0, -500.0], end, 65.0),
+        "a safe prefix before the wall is insufficient"
+    );
+    assert!(
+        !hit.blocks_from(&track, [0.0, 44.0, -2000.0], end, 65.0),
+        "after passing the wall the car can rejoin its intended line"
+    );
+}
+
+#[test]
+fn corner_preview_spends_distance_reaching_the_incoming_corner() {
+    assert_eq!(
+        corner_target([-1000.0, 0.0, 0.0], [0, 0], [0, 1000], 400.0),
+        [0, 0]
+    );
+    assert_eq!(
+        corner_target([1000.0, 0.0, 500.0], [0, 0], [0, 1000], 400.0),
+        [0, 0]
+    );
+    assert_eq!(
+        corner_target([0.0, 0.0, -100.0], [0, 0], [0, 1000], 400.0),
+        [0, 300]
+    );
+    assert_eq!(
+        corner_target([0.0, 0.0, -100.0], [0, 0], [0, 1000], 2000.0),
+        [0, 1000]
+    );
+}

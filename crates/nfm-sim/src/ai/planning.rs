@@ -92,7 +92,7 @@ pub(super) fn apply(
             let PolicyMemory::Obstacles { blocked, waypoint } = memory else {
                 unreachable!("validated policy layout");
             };
-            obstacles::apply(ctx, config, blocked, waypoint, plan);
+            obstacles::apply(ctx, driving, config, blocked, waypoint, plan);
         }
         DrivingPolicy::Stability(config) => stability::apply(ctx, config, plan),
     }

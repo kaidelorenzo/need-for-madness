@@ -191,7 +191,7 @@ controllers = [
 
 Difficulty comes from the policy mix, driving settings, tactics and selected
 car. Raise cruise speed cautiously: a higher requested speed can make a bot
-slower overall through missed turns or collisions. Reduce waypoint radius and
+slower overall through missed turns or collisions. Adjust route lookahead and
 steering deadzone for precision, and tune corner speed, braking estimate and
 safety horizons for each car/track. Low-power cars still obey their actual
 acceleration limits. Use repair thresholds and stunt budgets to trade survival
@@ -851,8 +851,10 @@ walls, apex collisions, release timing, directed front/back visibility, changing
 height and degenerate trackers.
 
 The earlier full Stretch Nimi qualification passed at 21/120 Hz in both physics
-modes. Current v22 route replanning passes the focused ramp/wall approach matrix
-but regresses three full-stage timing checks; see [AI testing](ai-testing.md). The old
+modes. V22 route replanning regressed three full-stage timing checks; v23's
+physics-validated obstacle feasibility restores them while retaining the focused
+ramp/wall replay matrix. One mixed-pack stage-1 pace regression remains; see
+[AI testing](ai-testing.md). The old
 default-racer test required a collision before avoidance; it now requires passing
 without contact, retaining its solid-clearance and replay assertions. The corridor
 fixture's left wall was also oriented toward the interior, matching its intended

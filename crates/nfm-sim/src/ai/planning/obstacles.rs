@@ -4,6 +4,7 @@ use super::{Context, Plan, aim, direction};
 use crate::{ai::config::Obstacles, race::LEGACY_UPDATES_PER_SECOND};
 pub(super) fn apply(
     ctx: &Context<'_>,
+    driving: &crate::ai::config::Driving,
     config: &Obstacles,
     blocked: &mut bool,
     waypoint: &mut Option<super::DetourPath>,
@@ -58,6 +59,16 @@ pub(super) fn apply(
         ctx.me.position[2] + ctx.me.velocity[2] * LEGACY_UPDATES_PER_SECOND * seconds,
     ];
     let momentum = view.wall_clearance(ctx.me.position, moving, margin as f32);
+    // Flat, inflated rays are a conservative route proposal, not proof that
+    // driving is impossible. Validate the requested approach through actual
+    // support/contact geometry before replacing it with a detour.
+    if (hit.is_some() || momentum.is_some())
+        && clears_obstructions(ctx, driving, config, plan, [hit, momentum], margin as f32)
+    {
+        *blocked = false;
+        *waypoint = None;
+        return;
+    }
     if follow_waypoint(ctx, end, margin as f32, waypoint, plan) {
         if let Some(hit) = momentum {
             limit_for_clearance(ctx, plan, f64::from(hit.distance));
@@ -105,6 +116,55 @@ pub(super) fn apply(
         probe,
         clearance,
     );
+}
+
+fn clears_obstructions(
+    ctx: &Context<'_>,
+    driving: &crate::ai::config::Driving,
+    config: &Obstacles,
+    plan: &Plan,
+    hits: [Option<crate::ai::perception::WallHit>; 2],
+    margin: f32,
+) -> bool {
+    approach_end(ctx, driving, config, plan).is_some_and(|position| {
+        let end = [plan.target[0] as f32, position[1], plan.target[1] as f32];
+        hits.into_iter()
+            .flatten()
+            .all(|hit| !hit.blocks_from(ctx.track, position, end, margin))
+    })
+}
+
+fn approach_end(
+    ctx: &Context<'_>,
+    driving: &crate::ai::config::Driving,
+    config: &Obstacles,
+    plan: &Plan,
+) -> Option<[f32; 3]> {
+    let mut forecast = ctx.forecast()?;
+    let damage = forecast.dynamics().hitmag;
+    for _ in 0..super::super::ticks(config.horizon_ms, ctx.hz) {
+        let previous = forecast.position();
+        let car = ctx.me.with_motion(&forecast);
+        forecast.step(super::super::motion::drive(
+            &car,
+            plan.target,
+            plan.speed,
+            driving.steering_deadzone,
+            plan.handbrake,
+        ));
+        if forecast.wall_contact()
+            || ctx
+                .geometry()
+                .wall_clearance(previous, forecast.position(), ctx.me.radius)
+                .is_some()
+            || forecast.dynamics().hitmag > damage
+            || forecast.dynamics().capsized
+            || forecast.dynamics().is_destroyed()
+        {
+            return None;
+        }
+    }
+    Some(forecast.position())
 }
 
 fn follow_waypoint(
@@ -255,25 +315,4 @@ fn corner_target(position: [f32; 3], corner: [i32; 2], next: [i32; 2], preview: 
 }
 
 #[cfg(test)]
-mod tests {
-    use super::corner_target;
-    #[test]
-    fn corner_preview_spends_distance_reaching_the_incoming_corner() {
-        assert_eq!(
-            corner_target([-1000.0, 0.0, 0.0], [0, 0], [0, 1000], 400.0),
-            [0, 0]
-        );
-        assert_eq!(
-            corner_target([1000.0, 0.0, 500.0], [0, 0], [0, 1000], 400.0),
-            [0, 0]
-        );
-        assert_eq!(
-            corner_target([0.0, 0.0, -100.0], [0, 0], [0, 1000], 400.0),
-            [0, 300]
-        );
-        assert_eq!(
-            corner_target([0.0, 0.0, -100.0], [0, 0], [0, 1000], 2000.0),
-            [0, 1000]
-        );
-    }
-}
+mod tests;

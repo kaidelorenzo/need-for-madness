@@ -743,3 +743,36 @@ ignored), all three new navigation contracts pass, and strict Clippy and
 formatting checks pass. The full content loading suite reports 18 passing,
 three failing Stretch contracts described above, and one ignored diagnostic.
 Game/menu, network/server integration, and evaluation-tool checks also pass.
+
+## AI v23: qualify obstructed approaches through real motion
+
+The three full Stretch tests retained above now pass at 21/120 Hz with their
+original budgets. A flat, generously inflated obstacle probe was rejecting a
+rising ramp approach. Disabling geometric refinement isolated the problem but
+also allowed later collisions; that ablation remains an ignored diagnostic.
+Instead, ray-blocked approaches can be validated through the production solver
+using shared live/forecast drive feedback. Every forecast step also sweeps the
+physical footprint against walls, and the endpoint must clear the same reported
+obstruction. A safe prefix before a wall cannot discard its detour. Existing
+emergency-stop scoring and all physics remain unchanged.
+
+Small custom collision tracks cover low/high barriers with/without a ramp.
+The full-track replay/pole matrix remains integration coverage. The blocker
+contract now measures swept collision clearance rather than an arbitrary fixed
+sideways band beyond its far edge. AI agreement is v23; wire schema and movement
+model remain 135/v86. Additional obstacle rollouts are bounded by the existing
+obstacle horizon and run only when a ray reports blockage; they are not free,
+and no portable frame-time improvement is claimed.
+
+Qualification: 408 simulation tests and the three focused navigation/replay
+contracts pass; strict Clippy passes. Full content loading is 20 pass/1 fail/1
+ignored. The retained failure is the 21 Hz seed-0 stage-1 mixed pack: 3/6 lap
+finishers by 35 seconds against a budget of 4/6. The full-car-pool pace check
+passes. Always retaining a valid saved detour restores that pack result but
+regresses a full Stretch case, so the blanket priority change is not retained.
+Next investigate detour persistence/admission through smaller traffic scenarios;
+do not tune a stage-specific rule or relax either full-race budget.
+
+Game/menu verification: 282 pass, eight ignored, one regional migration timeout
+before race launch. Its isolated retry passes in 7.78 seconds. No networking or
+menu timeout was changed to conceal that full-run failure.

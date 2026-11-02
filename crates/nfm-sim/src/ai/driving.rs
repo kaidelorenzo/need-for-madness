@@ -135,20 +135,18 @@ pub(super) fn control(
     for (policy, state) in config.policies.iter().zip(&mut memory.policies) {
         planning::apply(ctx, config, goal, policy, state, &mut plan);
     }
-    let steering = super::motion::steer(ctx.me, plan.target, config.steering_deadzone);
     memory.last_target = Some(plan.arrival);
     // Explicit stop goals hold position once braking completes.
     if goal.speed_limit == Some(0) && ctx.me.speed.abs() <= 3.0 {
         return input(Input::HANDBRAKE);
     }
-    let throttle = if ctx.me.speed > plan.speed + 3.0 {
-        Input::DOWN
-    } else {
-        // Maintain drive at the limit rather than alternating acceleration and
-        // coasting. Vehicle physics supplies the power-dependent top speed.
-        Input::UP
-    };
-    let baseline = input(throttle | steering | if plan.handbrake { Input::HANDBRAKE } else { 0 });
+    let baseline = super::motion::drive(
+        ctx.me,
+        plan.target,
+        plan.speed,
+        config.steering_deadzone,
+        plan.handbrake,
+    );
     if let Some(prediction) = &config.prediction {
         let period = super::ticks(prediction.replan_ms, ctx.hz);
         // A point goal has no incoming segment. Its implicit origin moves with

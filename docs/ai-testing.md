@@ -258,3 +258,42 @@ targets. A point goal's implicit moving origin is not a path change; cached inpu
 sequences retain their normal planning cadence. A focused real-solid scenario
 proves that a point pursuit uses the configured predictor and avoids the barrier.
 No checkpoint-specific avoidance rule or physics change was added.
+
+## AI v23: distinguish a blocked ray from a blocked drive
+
+The three v22 Stretch failures above now pass with their original budgets at
+21/120 Hz. The geometric obstacle policy was replacing an achievable rising
+approach because its conservative horizontal ray intersected the ramp's sides.
+The policy now forecasts that approach before detouring, checks swept footprint
+clearance between ticks, and requires the endpoint to clear the same reported
+obstruction. Collision-safety scoring was not relaxed and physics is unchanged.
+
+Small custom tracks belong beside the capability under test. Construct `Track`
+and `Tracker` geometry directly in Rust, then build a normal `RaceDefinition`
+and run `Simulation`. This avoids art, music and loader setup while exercising
+the authoritative collision representation and ordinary controls. Current
+obstacle tests compare a ramp that clears a low barrier, the same ramp against
+a taller barrier, and the low barrier without a ramp at 21/120 Hz. A separate
+test prevents a safe forecast prefix before a wall from authorizing passage.
+Keep real asset-loaded tracks as integration coverage; these fixtures do not
+replace testing authored content or justify a new track editor.
+
+The default racer's blocker test now checks its swept footprint every tick
+instead of demanding a fixed lateral offset 100–600 cm after the obstacle's
+far edge. Merging back after clearing the solid is valid. No-contact, finish
+budget and exact rollback assertions remain in place.
+
+Qualification: 408 simulation tests pass (83 ignored diagnostics); all three
+focused navigation/replay tests pass, and the full content loading suite reports
+20 passing, one failing and one ignored. The remaining failure is the 21 Hz,
+seed-0 mixed stage-1 pack: 3/6 rather than 4/6 lap finishers within 35 seconds.
+The full car-pool pace contract still passes. Giving every valid saved detour
+priority restores that pack result but regresses a full Stretch traversal, so
+that blanket change is not retained. Detour persistence versus adopting a
+forecast-validated approach remains a quality investigation; neither timing
+budget was relaxed. Strict Clippy passes.
+
+The full game/menu run has 282 passes, eight ignored tests and one regional
+migration timeout before a race starts. That exact test passes when run alone
+(7.78 seconds). Keep the full-run timeout visible as a concurrency/timing
+qualification limit; the isolated retry does not make the original run green.

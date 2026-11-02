@@ -223,6 +223,21 @@ pub struct WallHit {
     pub tracker: usize,
     pub distance: f32,
 }
+impl WallHit {
+    /// Recheck this same obstruction after a proposed movement. Clearing an
+    /// unrelated part of the horizon must not discard a still-needed detour.
+    pub(crate) fn blocks_from(
+        self,
+        track: &Track,
+        origin: [f32; 3],
+        end: [f32; 3],
+        margin: f32,
+    ) -> bool {
+        track.trackers.get(self.tracker).is_none_or(|wall| {
+            wall_clearance_in(std::iter::once((self.tracker, wall)), origin, end, margin).is_some()
+        })
+    }
+}
 /// Match the solver's finite, one-sided cardinal faces before inflating a
 /// safety volume. Degenerate volumes cannot pass Mad.drive's strict AABB test.
 pub(super) fn approaches_wall(

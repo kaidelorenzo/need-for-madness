@@ -512,6 +512,11 @@ fn report_stretch_ramp_safety_stop() {
     }
     .load(PlayerCount::new(1).unwrap())
     .unwrap();
+    for (i, t) in definition.track().trackers.iter().enumerate() {
+        if (t.z - 186_830).abs() < 1800 && t.x.abs() < 5000 {
+            println!("LOCAL_TRACKER {i} {t:?}");
+        }
+    }
     let mut sim = Simulation::from_definition(&definition);
     for tick in 0..hz * 90 {
         sim.step([Input::NEUTRAL]);
@@ -528,6 +533,23 @@ fn report_stretch_ramp_safety_stop() {
                 sim.ai_plans(),
                 car.physics
             );
+            let index = nfm_sim::ai::perception::TrackIndex::new(definition.track());
+            let view = index.view(definition.track());
+            let me = &sim.ai_observations()[1];
+            let end = [0.0, me.position[1], -235_000.0];
+            let hit = view.wall_clearance(me.position, end, me.radius);
+            println!(
+                "GEOMETRY pose={:?} radius={} velocity={:?} wall={hit:?}",
+                me.pose, me.radius, me.velocity
+            );
+            if let Some(hit) = hit {
+                println!(
+                    "BLOCKER {:?} jump={:?} detour={:?}",
+                    definition.track().trackers[hit.tracker],
+                    view.ramp_jump(me, end, hit, me.radius),
+                    view.wall_detour(me.position, end, me.radius)
+                );
+            }
             for bits in [
                 Input::UP,
                 Input::UP | Input::LEFT,
@@ -551,6 +573,63 @@ fn report_stretch_ramp_safety_stop() {
                 }
             }
             return;
+        }
+    }
+}
+
+#[test]
+#[ignore = "compare full Stretch progress with geometric obstacle refinement isolated"]
+fn report_stretch_obstacle_refinement() {
+    use nfm_sim::ai::config::DrivingPolicy;
+    for obstacle_policy in [true, false] {
+        for predictive in [false, true] {
+            let mut profile = Profile::advanced_racer();
+            for controller in &mut profile.controllers {
+                if let Controller::Drive(drive) = controller {
+                    drive.prediction = predictive.then(nfm_sim::ai::config::Lookahead::default);
+                    if !obstacle_policy {
+                        drive
+                            .policies
+                            .retain(|p| !matches!(p, DrivingPolicy::Obstacles(_)));
+                    }
+                }
+            }
+            let original = RaceOptions {
+                stage: "16".into(),
+                bots: 1,
+                tick_hz: 120,
+                cars: vec!["2000tornados".into(), "nimi".into()],
+                ai: vec![profile.clone()],
+                ..Default::default()
+            }
+            .load(PlayerCount::new(1).unwrap())
+            .unwrap();
+            let mut track = original.track().clone();
+            track.grid[0].x = 100_000;
+            let definition = RaceDefinition::new(track, original.cars().to_vec(), 0)
+                .unwrap()
+                .with_bots(1)
+                .unwrap()
+                .with_ai_profiles(&[profile])
+                .unwrap()
+                .with_tick_hz(120)
+                .unwrap();
+            let mut sim = Simulation::from_definition(&definition);
+            for tick in 0..120 * 90 {
+                sim.step([Input::NEUTRAL]);
+                if tick % (120 * 10) == 0 {
+                    let snapshot = sim.snapshot();
+                    let car = &snapshot.cars[1];
+                    println!(
+                        "ABLATE obstacles={obstacle_policy} prediction={predictive} t={} pos={:?} speed={} damage={} gate={}",
+                        tick / 120,
+                        car.continuous_world_position(),
+                        car.physics.speed,
+                        car.physics.hitmag,
+                        car.progress.next_checkpoint
+                    );
+                }
+            }
         }
     }
 }

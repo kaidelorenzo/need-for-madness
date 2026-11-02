@@ -496,7 +496,9 @@ fn default_racer_routes_around_a_solid_blocker_and_replays() {
         let mut replay = replay(&sim, &definition);
         let mut passed = false;
         let mut sensed_contact = false;
+        let index = crate::ai::perception::TrackIndex::new(definition.track());
         for _ in 0..hz * 10 {
+            let previous = sim.snapshot().cars[1].continuous_world_position();
             let contact = sim.snapshot().cars[1].integration.wall_contact;
             sim.step([Input::NEUTRAL]);
             assert_eq!(sim.ai_observations()[1].contact.wall, contact);
@@ -505,16 +507,22 @@ fn default_racer_routes_around_a_solid_blocker_and_replays() {
             let state = sim.snapshot();
             assert_eq!(state, replay.snapshot());
             let car = &state.cars[1];
-            // Proactive avoidance must pass around the far face, not through
-            // the solid collider or by waiting for a collision first.
-            if (6300.0..6800.0).contains(&car.body.z) {
-                assert!(
-                    car.body.x.abs() > 600.0,
-                    "{hz} Hz drove through blocker: x={} z={}",
-                    car.body.x,
-                    car.body.z
-                );
-            }
+            // Check the actual swept footprint, including coarse ticks which
+            // could skip a thin face. After clearing the solid's far edge the
+            // car may merge back; a fixed downstream X band is not a collision.
+            assert!(
+                index
+                    .view(definition.track())
+                    .wall_clearance(
+                        previous,
+                        car.continuous_world_position(),
+                        sim.ai_observations()[1].radius,
+                    )
+                    .is_none(),
+                "{hz} Hz crossed the blocker: x={} z={}",
+                car.body.x,
+                car.body.z
+            );
             if car.body.z > 9000.0 {
                 passed = true;
                 break;

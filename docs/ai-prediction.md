@@ -11,6 +11,29 @@ No alternative bicycle model or hand-written approximation of trick rotation
 is required for these rollouts. Existing lightweight terrain/trajectory queries
 remain useful where a full rollout is unnecessary.
 
+## Obstacle feasibility
+
+The visibility planner uses horizontal rays inflated by the car footprint and
+preferred clearance. That is conservative: a flat ray can intersect a low wall
+even though the requested drive climbs a ramp above it. When a ray reports an
+obstruction, the obstacle policy can validate the unmodified approach through
+the production solver for its configured `horizon_ms`. This uses the same
+steering deadzone, speed feedback and handbrake controller as live driving.
+
+Admission rejects wall contact, new damage, capsizing and destruction. It also
+sweeps the physical footprint between forecast positions, so a coarse physics
+sample missing a thin face cannot authorize driving through it. The final
+position must clear each reported obstruction toward the intended target;
+a safe prefix ending before the wall does not discard a detour. Otherwise the
+existing visibility graph, braking and emergency-stop policy remain available.
+
+This additional rollout runs only for ray-blocked approaches. It has the same
+tick size as the race, no asynchronous work, new timers or wall-clock decision
+cutoff, and no persistent cache. It forecasts static terrain; other cars and
+future controller changes can still alter execution. Cost therefore depends on
+tick rate, nearby geometry and the number of blocked cars. Use the existing
+planning-cost report before claiming a frame-time improvement.
+
 ## Flight admission
 
 Advanced profiles enable `Stunts.predict_maneuvers`. The planner compares configured
@@ -80,8 +103,9 @@ The isolated corner scenario reduces maximum overshoot from roughly 33–35 m to
 12 m. Separate scenarios cover straight tracking, starting a turnaround without
 parking, actual barrier braking, and an uncleared gate beside its outgoing road.
 Earlier navigation qualification cleared the full Stretch with prediction at
-21/120 Hz. The v22 changes retain focused wall/ramp replay coverage but regress
-the full-stage timing budgets; see [AI testing](ai-testing.md).
+21/120 Hz. V22 regressed the full-stage timing budgets; v23 restores them through
+physics-validated obstacle feasibility and retains focused wall/ramp replay
+coverage. A mixed-pack stage-1 pace regression remains; see [AI testing](ai-testing.md).
 
 A six-run, 60-second comparison (seed 0, stages 1/3/7 at 21/120 Hz) improved best
 stage-1 laps from 21.4/22.0 s to 17.5/17.8 s and stage-3 laps from 38.7/40.9 s
@@ -119,7 +143,7 @@ Core tests compare full isolated body/dynamics/integration/RNG state against rea
 simulation ticks, including terrain and contacts at 21/120/240 Hz. Branch isolation,
 actual low-power reward, ground corners, straight tracking and rollback have
 separate tests. Whole-track loading/pace checks retain their existing budgets.
-AI agreement is v22; wire schema is 135; movement model remains v86.
+AI agreement is v23; wire schema is 135; movement model remains v86.
 
 Airborne repair interception also compares a bounded set of seven short input
 holds over 100 ms in the coupled solver. It scores ring approach, rejects contact
