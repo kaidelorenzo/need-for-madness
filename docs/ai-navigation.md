@@ -91,6 +91,14 @@ Strategic repair compares the detour against the remaining race and rivals'
 projected arrivals. These are shared observations and policy estimates, not
 access to opponents' future inputs or permission to skip checkpoints.
 
+## Maneuver admission from current motion
+
+The full coupled stunt rollout starts with the observed attitude, velocity and
+stored actuator channels. It can qualify a moving takeoff without first requiring
+a nearly motionless upright pose. Actual predicted landing, damage and corridor
+checks provide admission; analytical fallback estimates retain their stability
+prerequisites. See the moving-takeoff regression in [AI testing](ai-testing.md).
+
 ## What the map establishes
 
 Support connectivity is geometry, not a promise that a car can make a turn,
@@ -106,7 +114,7 @@ particular, a geometric route edge does not by itself verify continuous support
 under the car. Extending those queries should reuse this map and motion
 admission rather than add a second per-behavior terrain classifier.
 
-AI agreement is v25. Content agreement adds a physical-navigation-surfaces v1
+AI agreement is v26. Content agreement adds a physical-navigation-surfaces v1
 tag for the removed derived triangle payload; wire schema remains 135 and the
 movement-model tag remains v86. No physics behavior changed.
 See [AI testing](ai-testing.md) for current qualification and limitations.

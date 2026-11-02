@@ -878,3 +878,40 @@ memory ablation complete; strict content all-target/all-feature Clippy passes.
 The original mixed-pack failure remains open. Next investigate checkpoint
 approach and exit planning under continued traffic with small reproducible
 encounters, rather than assume a persistent navigation-memory fault.
+
+## Moving-takeoff admission and Nimi contact trace (AI v26)
+
+Recorded contact attribution, pre/post wheel velocities, heading change, wall
+contact and damage, plus actual source power increases and time below 80%/90%
+power in the existing solo/pack scenarios. At 21 Hz Lead Oxide repeatedly hits
+Nimi while it returns to the first missed gate, reversing its mean source-Z
+velocity at 7.190 seconds. At 120 Hz grid contacts launch it far sideways. Nimi's
+lower mass-like `moment` affects collision dominance, but this engine is not an
+inverse-target-mass rigid-body solver; the traces do not isolate mass as the cause.
+Do not retune handling, damage or collision response from a full-pack result.
+
+A separate solo trace exposed an overly restrictive stunt-admission prerequisite:
+Nimi never became nearly motionless/upright enough at 21 Hz to try a scoring
+maneuver on its first ramp. Removed that requirement only before the full coupled
+motion rollout, which already starts from current pose, velocity and actuator
+channels and validates the actual landing. Analytical fallback assumptions and
+rollout safety, corridor, attempt, duration and cooldown limits remain unchanged.
+No vehicle physics or car-specific policy changed.
+
+Added a first-ramp reproduction that failed before the change and now passes at
+21/120 Hz with actual power awards, no damage and complete GGRS replay equality.
+Across the 35-second solo observation, time below 80% power at 21 Hz decreases
+from 18.571 seconds to zero; time below 90% decreases from 30.857 to 10.429 seconds.
+The analogous 120 Hz below-90% duration decreases from 8.625 to 4.867 seconds.
+These measurements explain an improvement, not a tuning target. More moving
+states can now request a rollout, so no CPU-cost reduction is claimed.
+
+Qualification: 423 simulation tests pass (83 ignored diagnostics), all four active
+AI diagnostic/resource contracts pass (15 optional reports ignored), all three
+real-track navigation/replay contracts pass, and full content loading is now
+21 pass/one ignored with no failures. The previously failing mixed stage-1 pack
+passes its unchanged 4/6 budget at both rates and all three seeds; all full Stretch
+and full-car-pool pace contracts pass. Strict simulation/content all-target,
+all-feature Clippy passes. AI agreement advances to v26; physics and wire schema
+remain unchanged. Returning through oncoming traffic remains a useful next
+scenario to improve; these results do not establish that every contact is avoidable.

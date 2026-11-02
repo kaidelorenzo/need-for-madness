@@ -426,3 +426,71 @@ This does not prove every displaced racer recovers well. Next isolate checkpoint
 approaches while traffic remains present, especially a returning racer meeting
 oncoming cars. Do not infer that all saved detours should be discarded, that cars
 must avoid every contact, or that a runtime memory reset is justified.
+
+## AI v26: moving takeoffs and Nimi's traffic losses
+
+The detailed contact report (`report_nimi_contact_recovery`) records actual
+car-contact attribution, wheel-mean velocity before/after each contact tick,
+heading change, wall contact and damage, plus source power increases. Counts are
+contact ticks, not distinct impacts; power increases are capped by the engine's
+98-point maximum and do not measure the uncapped award. First-leg sideways offset
+is measured from Stage 1's straight first-gate centerline, not a general route
+width classifier. Power-duration thresholds are 80%/90% of 98.
+
+In the v25 21 Hz pack, Lead Oxide hits returning Nimi at race time 7.190 seconds:
+its mean source-Z velocity reverses from -93.0 to +188.2 in that tick. More contact
+between 7.19 and 8.05 seconds sends it away from the missed gate again. At 120 Hz,
+early grid contacts give it a large sideways/upward velocity and it reaches about
+150 metres sideways from the first-leg centerline. These are observed contact
+and subsequent motion, not isolated per-pair impulse measurements: each tick also
+includes ordinary movement and may include multiple cars.
+
+Nimi's `moment` is 1.1 versus Lead Oxide's 1.43 and Formula 7's 0.75. The source
+collision engine uses power, speed and this mass-like coefficient for dominance;
+it does not divide received velocity impulses by target mass like a rigid-body
+solver. Its handling alone therefore does not establish why a particular crash
+is worse. No handling, mass, collision response or damage was changed here.
+
+The solo trace found an independent decision problem: at 21 Hz Nimi corrects
+its first airborne attitude but never starts a scoring maneuver. The full-motion
+admission call required angle error below 15 degrees and angular rate below 0.5,
+so residual takeoff rotation could exclude the entire opportunity. At 120 Hz it
+passed that gate and earned first-jump power.
+
+Removed that prerequisite only from full coupled-rollout admission. The rollout
+already starts from current pose and actuator channels, executes the actual
+controller, and rejects wall contact, excessive damage, capsized landings and
+out-of-corridor landings. Analytical/fallback maneuver gates remain unchanged.
+Existing attempt limits, search cooldown, time budgets and safety limits remain.
+This can evaluate more candidates; it is not a claim of reduced CPU cost.
+
+`solo_nimi_earns_power_on_the_first_ramp` reproduces the failure at 21 Hz before
+the change. It now verifies an actual source-awarded power increase at 21/120 Hz,
+without collision/landing damage, with complete GGRS replay equality. It does not
+require identical jump paths or lap times between rates.
+
+Over the same 35-second solo scenario:
+
+| Tick rate | Below 80% power, before → after | Below 90% power, before → after |
+| --- | ---: | ---: |
+| 21 Hz | 18.571 s → 0 s | 30.857 s → 10.429 s |
+| 120 Hz | 0 s → 0 s | 8.625 s → 4.867 s |
+
+The 21 Hz pack first-gate time also improves from 15.381 to 11.762 seconds;
+the 120 Hz pack first-gate time changes from 14.117 to 14.617 seconds. Traffic
+outcomes remain coupled and chaotic; neither result justifies tuning a car's
+handling or treating a full-pack timing result as a component-level proof.
+
+```sh
+cargo test -p nfm-content --test ai_diagnostics report_nimi_contact_recovery -- --ignored --nocapture
+cargo test -p nfm-content --test ai_diagnostics report_nimi_first_flight -- --ignored --nocapture
+cargo test -p nfm-content --test ai_diagnostics solo_nimi_earns_power_on_the_first_ramp
+```
+
+Qualification: simulation library 423 pass/83 ignored; active AI diagnostic
+contracts 4 pass/15 optional reports ignored; focused navigation/replay 3 pass;
+full content loading 21 pass/one ignored. The mixed-pack 4/6 budget now passes at
+21/120 Hz for seeds 0/1/2; full Stretch and full-car-pool pace also pass. Strict
+simulation/content all-target/all-feature Clippy passes. No budgets were relaxed.
+This supersedes the retained v25 pack failure above. Physics and wire schema
+are unchanged; deterministic AI agreement advances to v26.

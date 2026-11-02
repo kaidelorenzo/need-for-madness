@@ -240,3 +240,6 @@ fn check_displaced_survivor(hz: u32) {
         f64::from(collected_at.unwrap()) / f64::from(hz)
     );
 }
+
+#[path = "traffic/nimi.rs"]
+mod nimi;

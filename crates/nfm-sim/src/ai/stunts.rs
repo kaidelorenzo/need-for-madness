@@ -107,7 +107,9 @@ impl StuntMemory {
             && self.maneuver.is_none()
             && self.started < config.max_maneuvers
             && clearance(ctx) >= f64::from(config.min_height)
-            && stable_flight(ctx, 15.0, 0.5)
+            // The coupled rollout starts with the current attitude and all
+            // stored actuator channels. Let it qualify a moving takeoff;
+            // requiring near-zero rotation here can exclude the entire jump.
             && ctx.geometry().landing(ctx.me).is_some_and(|landing| {
                 landing.seconds * 1000.0 > f32::from(config.landing_margin_ms)
             })
