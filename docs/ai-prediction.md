@@ -99,4 +99,4 @@ Core tests compare full isolated body/dynamics/integration/RNG state against rea
 simulation ticks, including terrain and contacts at 21/120/240 Hz. Branch isolation,
 actual low-power reward, ground corners, straight tracking and rollback have
 separate tests. Whole-track loading/pace checks retain their existing budgets.
-AI agreement is v19; wire schema is 133; movement model remains v86.
+AI agreement is v20; wire schema is 133; movement model remains v86.

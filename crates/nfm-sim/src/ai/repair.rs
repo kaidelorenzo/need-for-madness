@@ -8,6 +8,8 @@ pub(super) struct RepairMemory {
     approach: Option<Approach>,
     remaining: u32,
     cooldown: u32,
+    /// Bounded planning cadence, distinct from cooling down after an attempt.
+    search_in: u32,
     repairs: u32,
     closest: i32,
     stalled: u32,
@@ -24,6 +26,7 @@ impl RepairMemory {
     pub fn observe(&mut self, ctx: &Context<'_>, config: &Repair) {
         self.remaining = self.remaining.saturating_sub(1);
         self.cooldown = self.cooldown.saturating_sub(1);
+        self.search_in = self.search_in.saturating_sub(1);
         if let Some(index) = self.target {
             let target = if ctx.grounded() {
                 self.approach.as_ref().map_or_else(
@@ -49,6 +52,7 @@ impl RepairMemory {
         }) {
             self.failed = None;
             self.cooldown = 0;
+            self.search_in = 0;
         }
         if self.repairs != ctx.progress.repair.repairs {
             self.repairs = ctx.progress.repair.repairs;
@@ -80,6 +84,9 @@ impl RepairMemory {
             return None;
         }
         if self.target.is_none() {
+            if ctx.grounded() && self.search_in > 0 {
+                return None;
+            }
             if ctx.me.damage < config.damage_percent {
                 return None;
             }
@@ -96,21 +103,26 @@ impl RepairMemory {
                     if distance > f64::from(config.max_distance) {
                         return None;
                     }
-                    if reachable(ctx, position) {
+                    if reachable(ctx, position, config) {
                         return Some((index, None, distance));
                     }
                     if !ctx.grounded() {
                         return None;
                     }
-                    let launch = repair_launch(ctx, position, config.max_distance)?;
+                    let launch = repair_launch(ctx, position, config)?;
                     let cost = super::distance(ctx.me.position, [launch.entry[0], launch.entry[2]]);
                     Some((index, Some(Approach::new(launch)), cost))
                 })
                 .min_by(|a, b| a.2.total_cmp(&b.2).then(a.0.cmp(&b.0)));
             let Some((index, approach, _)) = candidate else {
-                self.cooldown = ticks(config.cooldown_ms, ctx.hz);
+                // No plan is not a failed attempt. Re-evaluate moving ground
+                // opportunities at 10 Hz; airborne interception remains tick-local.
+                // In particular, an unsuccessful airborne query must not start
+                // another full cooldown on every tick before landing.
+                self.search_in = ticks(100, ctx.hz);
                 return None;
             };
+            self.search_in = 0;
             self.target = Some(index);
             self.approach = approach;
             self.remaining = ticks(config.timeout_ms, ctx.hz);
@@ -156,6 +168,7 @@ impl RepairMemory {
         }
         d.u32(self.remaining);
         d.u32(self.cooldown);
+        d.u32(self.search_in);
         d.u32(self.repairs);
         d.i32(self.closest);
         d.u32(self.stalled);
@@ -182,38 +195,52 @@ fn separation(ctx: &Context<'_>, target: [i32; 3]) -> f32 {
     )
 }
 
-fn reachable(ctx: &Context<'_>, target: [i32; 3]) -> bool {
+fn reachable(ctx: &Context<'_>, target: [i32; 3], config: &Repair) -> bool {
     if ctx.grounded() {
-        // Race and stunt goals find ramps and build power. Do not circle below
-        // an elevated ring that cannot intersect the car's ground-level path.
+        // An elevated ring needs a launch approach, not circling underneath it.
         return (target[1] as f32 - ctx.me.position[1]).abs() < 500.0;
     }
-    let Some(landing) = ctx.geometry().landing(ctx.me) else {
-        return false;
-    };
-    ctx.me
-        .flight_approach(
-            target.map(|v| v as f32),
-            crate::input::Input::NEUTRAL,
-            0.0,
-            landing.seconds,
-        )
-        .is_some_and(|approach| {
-            approach.distance
-                < 550.0
-                    + ctx.me.handling.airc as f32
-                        * crate::race::LEGACY_UPDATES_PER_SECOND
-                        * landing.seconds.min(1.5)
+    interception(ctx, ctx.me, target, config)
+}
+
+/// Input changes the landing deadline as well as the path. A neutral-flight
+/// horizon must not reject a ring reachable by sustained balanced lift/boost.
+fn interception(
+    ctx: &Context<'_>,
+    car: &super::Observation,
+    target: [i32; 3],
+    config: &Repair,
+) -> bool {
+    let budget = f32::from(config.timeout_ms) / 1000.0;
+    [0, crate::input::Input::UP | crate::input::Input::DOWN]
+        .into_iter()
+        .any(|buttons| {
+            let input = super::input(crate::input::Input::HANDBRAKE | buttons);
+            let hold = if buttons == 0 { 0.0 } else { budget };
+            let Some(landing) = ctx.geometry().landing_with_air_input(car, input, hold) else {
+                return false;
+            };
+            car.flight_approach(
+                target.map(|v| v as f32),
+                input,
+                hold,
+                landing.seconds.min(budget),
+            )
+            .is_some_and(|hit| hit.distance < 550.0 + car.radius)
         })
 }
 
 fn repair_launch(
     ctx: &Context<'_>,
     target: [i32; 3],
-    range: u16,
+    config: &Repair,
 ) -> Option<super::perception::Launch> {
     ctx.geometry()
-        .launches(ctx.me, f32::from(range), target.map(|v| v as f32))
+        .launches(
+            ctx.me,
+            f32::from(config.max_distance),
+            target.map(|v| v as f32),
+        )
         .into_iter()
         .filter(|launch| {
             let mut airborne = ctx.me.clone();
@@ -229,18 +256,7 @@ fn repair_launch(
                 )
                 .to_degrees(),
             ];
-            [0, crate::input::Input::UP | crate::input::Input::DOWN]
-                .into_iter()
-                .any(|buttons| {
-                    airborne
-                        .flight_approach(
-                            target.map(|v| v as f32),
-                            super::input(crate::input::Input::HANDBRAKE | buttons),
-                            launch.landing.seconds.min(0.5),
-                            launch.landing.seconds,
-                        )
-                        .is_some_and(|hit| hit.distance < 550.0 + ctx.me.radius)
-                })
+            interception(ctx, &airborne, target, config)
         })
         .min_by(|a, b| {
             distance(ctx.me.position, [a.entry[0], a.entry[2]])
@@ -248,3 +264,6 @@ fn repair_launch(
                 .then(a.tracker.cmp(&b.tracker))
         })
 }
+
+#[cfg(test)]
+mod tests;

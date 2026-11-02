@@ -202,10 +202,10 @@ must not be treated as evidence against the newer physics baseline.
 
 Ground artwork uses ordinary Bevy geometry, materials and depth testing.
 Current playtesting confirmed raised, non-solid rough-road artwork still covers
-cars. It is now flattened onto its authored flat collision plane during mesh
-preparation, retaining original colors and the normals computed from the raised
-artwork. This preserves the colored bump shading without an occluding silhouette.
-It intentionally trades Java's raised silhouette for simple native depth rendering.
+cars. The initial fix flattened it onto its authored collision plane. The later
+[rough-road presentation](rough-road-presentation.md) prototype restores shallow,
+bounded relief while retaining original colors and source lighting normals.
+It trades Java's full-height silhouette for simple native depth rendering.
 Coplanar road markings retain their existing polygon offset. No special shader,
 camera, pass or render target is used. Solid ramps are unchanged, as are physics
 and its independent bug-fix flag.

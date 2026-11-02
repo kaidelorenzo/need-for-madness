@@ -571,3 +571,34 @@ real repair attempts. All 21 track-loading/pace checks and the active stage-1
 repair test pass with unchanged budgets. Optional speed/power and six real-track
 reports were executed. Strict sim/content/game Clippy, formatting and diff checks
 pass. Runtime physics and ground rendering are unchanged in this pass.
+
+
+## Repair willingness and shallow ground relief
+
+- Negative repair searches no longer start/restart the failed-attempt cooldown.
+  Ground searches have their own bounded 10 Hz cadence; airborne opportunities
+  remain tick-local. Failed-attempt cooldown and power/progress inhibition remain.
+- Repair reachability includes sustained balanced lift/boost and its resulting
+  landing deadline. A formerly rejected flight is proven with actual ring capture
+  at 21/120 Hz. Ramp width filtering reserves one radius per edge, with a test
+  accepting a fitting lane and rejecting a narrower-than-body lane.
+- A real stage-7 test distinguishes choosing a repair goal from succeeding at
+  repair. The damaged Tornado Shark now selects repair in the first ten seconds
+  at both rates. Stage-3 compound-ramp/auxiliary-road planning remains open.
+  The optional admission trace records distance, height, ramp availability and
+  query acceptance without treating zero repairs as proof of zero attempts.
+- AI agreement advances to v20. Its search timer is part of rollback state/digest;
+  wire schema remains 133 and physics remains v86.
+- Ground artwork now has shallow real relief rather than being completely flat:
+  at most 5 cm per source model, with colors and original shading normals intact.
+  This is a simple visual prototype, not Java-height parity. It adds no render
+  pass or shader; full-height artwork still needs a different rendering design.
+  See [rough-road presentation](rough-road-presentation.md). GPU review is open.
+
+
+Validation: 428 active simulation checks, both real-track repair contracts,
+21 content-loading/pace checks and 116 presentation checks pass. The new admission
+trace was executed on stages 3/7 at 21/120 Hz. A five-second release-build stage-7
+report with six damaged Tornado Sharks measured 1.31 ms mean, 5.64 ms p99 and
+7.62 ms maximum step cost here; these are local observations, not laptop budgets.
+Strict Clippy, formatting and diff checks pass. GPU appearance remains unverified.

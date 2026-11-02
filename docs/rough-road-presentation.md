@@ -19,30 +19,32 @@ geometry contract covers tilted physical poses and verifies snapshots are
 unchanged. GPU playtesting is still needed to confirm the reported appearance.
 
 
-## Raised tan shoulder artwork
+## Rough-road relief
 
-The earlier flat-plane driving test only covered decorative car rocking. It did
-not include the actual shoulder mesh. `sideoff.rad` and `bsideoff.rad` contain
-non-solid peaks about a metre above their completely flat collision trackers;
-ordinary depth testing therefore covers much of a car at the physical road level.
-These are the tan dirt shoulders, distinct from the green `bumproad.rad` patch.
+The earlier car-rocking test used a flat plane and missed a separate occlusion
+source: `sideoff.rad` and `bsideoff.rad` have metre-high decorative peaks over
+flat collision trackers; `bumproad.rad` has the same non-solid artwork mismatch.
+Java's painter can retain raised silhouettes while drawing a car over them.
+Ordinary depth rendering makes those silhouettes cover the car.
 
-Ground artwork preparation now recognizes source roughness grades 3 and 4 and
-allows flat road faces alongside source-tagged relief in the same model. Every
-tracker must still share one flat, zero-thickness collision plane; every face
-must either lie on that plane or carry the source relief tag. Solid dirt ramps
-remain 3D. The same existing flattening step puts the decorative shoulder on its
-support plane while retaining original colors and pre-flattening lighting normals.
-The source model, collision data and simulation are unchanged. This runs once at
-track preparation, with ordinary Bevy meshes/materials and no extra render pass.
+The initial rendering fix flattened all that artwork. That removed the overlap
+but also removed the visible profile. The current simple prototype keeps shallow
+real geometry instead: each qualifying model's vertical relief is uniformly
+compressed to at most **5 cm**, preserving its authored outline, colors and
+original lighting normals. A single scale per model prevents seams between its
+mesh/material groups. This is an explicit art scale, not a physics tolerance or
+a claim of Java-height parity. Small tire intersections with decorative bumps
+remain possible; metre-high artwork no longer hides the body.
 
-A regression using both actual shoulder models fails before the correction.
-The preparation integration test covers green rough road and both tan shoulders,
-including coplanar ordering and nonempty flat meshes. Attribute tests preserve
-colors and sloped normals. GPU playtesting remains necessary to confirm appearance.
+Planar copies still determine overlapping road-art layer order. Source-tagged
+relief and flat road faces may share one model, but every collision tracker must
+agree on a flat, zero-thickness support plane. Solid ramps remain fully 3D.
+Source models, collision geometry, car poses and physics are unchanged.
+Preparation runs once at track load; ordinary Bevy meshes and existing materials
+do the rendering, without a new shader, pass, camera, texture or triangle budget.
 
-
-Flattening deliberately removes the raised silhouette on both green rough road
-and tan shoulders. Java can retain that silhouette with painter ordering. This
-is an appearance tradeoff for ordinary native depth rendering, not an exact
-reproduction of Java's raised artwork.
+Tests use all three source models and check nonzero bounded relief, intact
+colors/normals, shared layer order, and unchanged solid ramp geometry. GPU
+playtesting is still needed. This shallow prototype trades Java's full-height
+silhouette for simple native depth behavior; restoring full height would need
+separate material work rather than increasing an occlusion offset blindly.

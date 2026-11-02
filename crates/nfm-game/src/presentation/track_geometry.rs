@@ -119,7 +119,7 @@ fn prepare_layers(
     shadow_color: [u8; 3],
     include: impl Fn(&nfm_sim::model::Polygon) -> bool,
     add: &mut impl FnMut(Mesh) -> usize,
-    ground_plane: Option<i32>,
+    ground_plane: Option<(i32, f32)>,
     night: bool,
 ) -> Vec<SurfaceGeometry> {
     let mut groups = std::collections::BTreeMap::<(usize, u16, bool), Vec<_>>::new();
@@ -164,10 +164,10 @@ fn prepare_layers(
                     }
                 }
             }
-            // Compute lighting from the original relief before flattening its
-            // decorative positions. Collision geometry remains untouched.
-            if let Some(plane) = ground_plane {
-                super::ground_art::flatten_mesh(&mut mesh, plane);
+            // Compute lighting from the original relief before compressing its
+            // decorative height. Collision geometry remains untouched.
+            if let Some((plane, scale)) = ground_plane {
+                super::ground_art::compress_mesh(&mut mesh, plane, scale);
             }
             (mesh.count_vertices() > 0).then(|| SurfaceGeometry {
                 mesh: add(mesh),
@@ -325,7 +325,7 @@ impl TrackGeometry {
                 ground_shadow_color,
                 |polygon| plane.is_some() || is_stage_ground_polygon(polygon),
                 &mut add,
-                plane,
+                plane.map(|height| (height, artwork[object_index].height_scale)),
                 night,
             );
             let checkpoint_art_mesh = checkpoint_index
@@ -538,7 +538,7 @@ mod tests {
     use nfm_sim::model::LightChannel;
 
     #[test]
-    fn rough_road_prepares_flat_meshes_above_supporting_road_artwork() {
+    fn rough_road_prepares_shallow_relief_above_supporting_road_artwork() {
         let models = [
             include_str!("../../../../assets/models/road.rad"),
             include_str!("../../../../assets/models/bumproad.rad"),
@@ -572,7 +572,7 @@ mod tests {
                 else {
                     panic!("positions");
                 };
-                assert!(positions.iter().all(|v| v[1] == 0.0));
+                assert!(positions.iter().all(|v| v[1] >= 0.0 && v[1] <= 0.050_001));
             }
         }
     }

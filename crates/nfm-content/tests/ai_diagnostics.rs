@@ -279,11 +279,17 @@ fn report_damaged_driver_repair_attempts() {
 
 fn damaged_driver(stage: u8, hz: u32) -> nfm_sim::rollback::RollbackState {
     let definition = definition(stage, hz, 0, 1, true);
-    let mut sim = nfm_sim::rollback::RollbackState::new(Simulation::from_definition(&definition));
+    damaged_race(&definition)
+}
+
+fn damaged_race(definition: &RaceDefinition) -> nfm_sim::rollback::RollbackState {
+    let mut sim = nfm_sim::rollback::RollbackState::new(Simulation::from_definition(definition));
     let mut snapshot = sim.snapshot();
-    let car = &mut snapshot.cars[1];
-    car.physics.hitmag = definition.cars()[1].spec().maxmag * 7 / 10;
-    car.physics.power = 40.0;
+    snapshot.cars[0].body.x = 100_000.0;
+    for (car, model) in snapshot.cars.iter_mut().zip(definition.cars()).skip(1) {
+        car.physics.hitmag = model.spec().maxmag * 7 / 10;
+        car.physics.power = 40.0;
+    }
     let cell = ggrs::GameStateCell::default();
     cell.save(0, Some(snapshot), None);
     sim.apply(vec![ggrs::GgrsRequest::LoadGameState { cell, frame: 0 }])
@@ -311,4 +317,71 @@ fn damaged_stage_one_driver_follows_its_run_up_through_the_repair_ring() {
         );
         assert_eq!(state.cars[1].physics.hitmag, 0);
     }
+}
+
+#[test]
+fn damaged_stage_seven_driver_begins_a_repair_attempt_instead_of_only_racing() {
+    for hz in [21, 120] {
+        let definition = RaceOptions {
+            stage: "7".into(),
+            cars: vec!["2000tornados".into(); 2],
+            bots: 1,
+            ai: vec![Profile::advanced_racer()],
+            tick_hz: hz,
+            ..RaceOptions::default()
+        }
+        .load(PlayerCount::new(1).unwrap())
+        .unwrap();
+        let mut sim = damaged_race(&definition);
+        let mut attempted = false;
+        for _ in 0..hz * 10 {
+            sim.apply(vec![ggrs::GgrsRequest::AdvanceFrame {
+                inputs: vec![(Input::NEUTRAL, ggrs::InputStatus::Confirmed)],
+            }])
+            .unwrap();
+            if matches!(
+                sim.snapshot().cars[1].ai.as_ref().unwrap().goal(),
+                Some(GoalKind::Repair(_))
+            ) {
+                attempted = true;
+                break;
+            }
+        }
+        assert!(
+            attempted,
+            "the damaged Tornado Shark seeks a reachable repair at {hz} Hz"
+        );
+    }
+}
+
+#[test]
+#[ignore = "wall-time observations of repair searches in a damaged six-car pack"]
+fn report_damaged_pack_repair_cost() {
+    let definition = RaceOptions {
+        stage: "7".into(),
+        cars: vec!["2000tornados".into(); 7],
+        bots: 6,
+        ai: vec![Profile::advanced_racer()],
+        tick_hz: 120,
+        ..RaceOptions::default()
+    }
+    .load(PlayerCount::new(1).unwrap())
+    .unwrap();
+    let mut sim = damaged_race(&definition);
+    let mut times = Vec::new();
+    for _ in 0..600 {
+        let start = std::time::Instant::now();
+        sim.apply(vec![ggrs::GgrsRequest::AdvanceFrame {
+            inputs: vec![(Input::NEUTRAL, ggrs::InputStatus::Confirmed)],
+        }])
+        .unwrap();
+        times.push(start.elapsed().as_secs_f64() * 1000.0);
+    }
+    times.sort_by(f64::total_cmp);
+    println!(
+        "DAMAGED_PACK mean_ms={:.3} p99_ms={:.3} max_ms={:.3}",
+        times.iter().sum::<f64>() / f64::from(u32::try_from(times.len()).unwrap()),
+        times[times.len() * 99 / 100],
+        times[times.len() - 1]
+    );
 }

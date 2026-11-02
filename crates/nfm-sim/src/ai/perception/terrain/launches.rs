@@ -60,7 +60,9 @@ impl TerrainIndex {
                     .filter(|(_, d)| d.abs() > f32::EPSILON)
                     .map(|(extent, d)| extent / d.abs())
                     .fold(f32::INFINITY, f32::min)
-                    - car.radius * 2.0;
+                    // Extents are half-widths, so reserve one footprint radius
+                    // per edge. Two radii reject lanes wider than the vehicle.
+                    - car.radius;
                 if half_width <= 0.0 {
                     return None;
                 }
@@ -127,5 +129,59 @@ impl TerrainIndex {
                 })
             })
             .collect()
+    }
+}
+
+#[cfg(test)]
+mod tests {
+    use super::*;
+    use crate::{
+        definition::RaceDefinition, input::Input, legacy_physics::Tracker, race::Simulation,
+        roster::PlayerCount,
+    };
+
+    #[test]
+    fn a_launch_lane_requires_one_vehicle_radius_of_side_clearance() {
+        let mut sim =
+            Simulation::from_definition(&RaceDefinition::practice(PlayerCount::new(1).unwrap()));
+        sim.step([Input::NEUTRAL]);
+        let mut car = sim.ai_observations()[0].clone();
+        car.position = [0.0, car.wheel_offset, 0.0];
+        car.speed = 200.0;
+        car.radius = 100.0;
+        let mut track = Track {
+            trackers: vec![Tracker {
+                x: 0,
+                y: -327,
+                z: 5000,
+                radx: 150,
+                rady: 1000,
+                radz: 1000,
+                xy: 0,
+                zy: -30,
+                skid: 0,
+                damage: 1,
+                notwall: false,
+            }],
+            ..Track::default()
+        };
+        let index = TerrainIndex::new(&track);
+        let candidates = index.launches(&track, &car, 12000.0, [0.0, 2000.0, -9000.0]);
+        assert!(
+            !candidates.is_empty(),
+            "a 300 cm lane fits a 200 cm diameter footprint"
+        );
+        assert!(
+            candidates
+                .iter()
+                .all(|launch| launch.origin[0].abs() <= 50.0)
+        );
+        track.trackers[0].radx = 99;
+        let index = TerrainIndex::new(&track);
+        assert!(
+            index
+                .launches(&track, &car, 12000.0, [0.0, 2000.0, -9000.0])
+                .is_empty()
+        );
     }
 }

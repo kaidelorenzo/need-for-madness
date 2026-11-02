@@ -1,19 +1,23 @@
-//! Convert non-solid rough-road relief to ordinary flat, lit ground artwork.
+//! Keep non-solid rough-road artwork as shallow, ordinarily depth-tested relief.
 //!
 //! Java's painter can draw cars over raised decorative faces. A depth renderer
 //! correctly occludes them instead. Keep the authored color and sloped lighting,
-//! but put this artwork on its actual flat support plane during mesh preparation.
+//! but compress decorative height near its flat support during mesh preparation.
 use bevy::{mesh::VertexAttributeValues, prelude::*};
 use nfm_sim::model::{LightChannel, Model, Polygon, PolygonMaterial};
 use std::borrow::Cow;
+
+const MAX_RELIEF_CM: f32 = 5.0;
 
 pub(super) struct GroundArt<'a> {
     /// Positions used for coplanar ordering, not for computing source normals.
     pub polygons: Cow<'a, [Polygon]>,
     pub plane: Option<i32>,
+    pub height_scale: f32,
 }
 
 impl<'a> GroundArt<'a> {
+    #[allow(clippy::cast_precision_loss)] // Authored model coordinates also convert to f32 mesh positions.
     pub fn new(model: &'a Model) -> Self {
         let plane = relief_plane(model);
         let polygons: Cow<'a, [Polygon]> = if let Some(plane) = plane {
@@ -27,7 +31,25 @@ impl<'a> GroundArt<'a> {
         } else {
             Cow::Borrowed(model.polygons())
         };
-        Self { polygons, plane }
+        // Art scale, not a physics tolerance. Five centimetres of relief gives
+        // genuine parallax without metre-high non-solid hills covering a car.
+        let height = model
+            .polygons()
+            .iter()
+            .flat_map(|p| &p.vertices)
+            .map(|v| plane.unwrap_or(v[1]).saturating_sub(v[1]))
+            .max()
+            .unwrap_or(0) as f32;
+        let height_scale = if height > 0.0 {
+            (MAX_RELIEF_CM / height).min(1.0)
+        } else {
+            1.0
+        };
+        Self {
+            polygons,
+            plane,
+            height_scale,
+        }
     }
 }
 
@@ -52,14 +74,15 @@ fn relief_plane(model: &Model) -> Option<i32> {
 }
 
 #[allow(clippy::cast_precision_loss)] // Authored integer coordinates use the same conversion as model_position.
-pub(super) fn flatten_mesh(mesh: &mut Mesh, plane: i32) {
+pub(super) fn compress_mesh(mesh: &mut Mesh, plane: i32, scale: f32) {
     let Some(VertexAttributeValues::Float32x3(positions)) =
         mesh.attribute_mut(Mesh::ATTRIBUTE_POSITION)
     else {
         unreachable!("prepared stage meshes have float positions");
     };
     for position in positions {
-        position[1] = -(plane as f32) * 0.01;
+        let support = -(plane as f32) * 0.01;
+        position[1] = support + (position[1] - support) * scale;
     }
 }
 
@@ -68,7 +91,7 @@ mod tests {
     use super::*;
 
     #[test]
-    fn rough_road_is_flat_artwork_but_solid_ramps_keep_their_geometry() {
+    fn rough_road_has_planar_layer_ordering_but_solid_ramps_keep_geometry() {
         let rough =
             Model::parse_object(include_str!("../../../../assets/models/bumproad.rad")).unwrap();
         let art = GroundArt::new(&rough);
@@ -98,7 +121,7 @@ mod tests {
     }
 
     #[test]
-    fn tan_shoulders_do_not_occlude_cars_above_their_flat_collision_surface() {
+    fn tan_shoulders_bound_decorative_height_above_their_flat_collision_surface() {
         for source in [
             include_str!("../../../../assets/models/sideoff.rad"),
             include_str!("../../../../assets/models/bsideoff.rad"),
@@ -117,6 +140,7 @@ mod tests {
             );
             let art = GroundArt::new(&model);
             assert_eq!(art.plane, Some(0));
+            assert!(art.height_scale <= 0.05);
             assert!(
                 art.polygons
                     .iter()
@@ -135,7 +159,7 @@ mod tests {
     }
 
     #[test]
-    fn flattening_preserves_source_colors_and_sloped_lighting_normals() {
+    fn shallow_relief_preserves_source_colors_and_sloped_lighting_normals() {
         for source in [
             include_str!("../../../../assets/models/bumproad.rad"),
             include_str!("../../../../assets/models/sideoff.rad"),
@@ -151,7 +175,7 @@ mod tests {
             );
             let normals = mesh.attribute(Mesh::ATTRIBUTE_NORMAL).unwrap().clone();
             let colors = mesh.attribute(Mesh::ATTRIBUTE_COLOR).unwrap().clone();
-            flatten_mesh(&mut mesh, 0);
+            compress_mesh(&mut mesh, 0, GroundArt::new(&model).height_scale);
             assert_eq!(mesh.attribute(Mesh::ATTRIBUTE_NORMAL), Some(&normals));
             assert_eq!(mesh.attribute(Mesh::ATTRIBUTE_COLOR), Some(&colors));
             let VertexAttributeValues::Float32x3(normals) = normals else {
@@ -163,7 +187,11 @@ mod tests {
             else {
                 panic!("positions");
             };
-            assert!(positions.iter().all(|v| v[1] == 0.0));
+            assert!(positions.iter().all(|v| v[1] >= 0.0 && v[1] <= 0.050_001));
+            assert!(
+                positions.iter().any(|v| v[1] > 0.049),
+                "real relief remains visible"
+            );
         }
     }
 }

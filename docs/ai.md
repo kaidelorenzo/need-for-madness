@@ -273,6 +273,24 @@ assume fixed attitude, stop at predicted landing and never bypass the real
 repair-ring envelope or grant power/repairs. Repair allowances and entry latches
 remain authoritative. Ground approaches use the ordinary driving planners.
 
+A negative search is distinct from a failed attempt. Ground searches run at a
+bounded cadence of at most 10 Hz; an airborne miss does not restart the attempt cooldown on
+every tick. Airborne interception still checks opportunities each simulation
+tick. New power/checkpoint progress clears the failed-attempt inhibition as before.
+
+Admission compares neutral flight and sustained balanced Up+Down against their
+own input-dependent landing times, bounded by the repair timeout. It no longer
+uses the neutral landing deadline or a half-second hold for every candidate.
+This remains a fixed-pose feasibility estimate, not a guarantee of execution.
+A real-input test proves one formerly rejected flight actually reaches its ring
+at 21/120 Hz. Launch lanes reserve one vehicle radius at each edge; the previous
+two-radius margin rejected usable lanes. Physics and ring capture are unchanged.
+
+The real stage-7 damaged Tornado Shark contract checks that a repair goal starts
+within ten seconds, separately from the stage-1 actual-repair contract. Stage-3
+admission remains limited by the independent-plane model of compound ramps;
+recognizing a goal and executing it are separate qualification steps.
+
 Ramp approaches publish fixed entry/crest waypoints and a stable incoming segment
 to the same driving planner used for racing. The repair ring is the continuation
 past the crest, so a short forecast does not treat takeoff as an endpoint to stay
