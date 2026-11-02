@@ -36,14 +36,17 @@ fn relief_plane(model: &Model) -> Option<i32> {
     let plane = trackers.first()?.y;
     // Only rough-road artwork with a completely flat collision model qualifies.
     // Tilted/volumetric ramp trackers and other scenery remain fully 3D.
-    (trackers.iter().any(|tracker| tracker.skid == 3)
+    (trackers.iter().any(|tracker| matches!(tracker.skid, 3 | 4))
         && trackers.iter().all(|tracker| {
             tracker.y == plane && tracker.rady == 0 && tracker.xy == 0 && tracker.zy == 0
         })
         && model.polygons().iter().all(|polygon| {
             polygon.material == PolygonMaterial::Opaque
                 && polygon.light == LightChannel::None
-                && polygon.surface.legacy_shading == -7
+                // A rough strip may share its model with ordinary flat road
+                // faces. Only its source-tagged relief may rise off the support.
+                && (polygon.surface.legacy_shading == -7
+                    || polygon.vertices.iter().all(|vertex| vertex[1] == plane))
         }))
     .then_some(plane)
 }
@@ -95,30 +98,72 @@ mod tests {
     }
 
     #[test]
+    fn tan_shoulders_do_not_occlude_cars_above_their_flat_collision_surface() {
+        for source in [
+            include_str!("../../../../assets/models/sideoff.rad"),
+            include_str!("../../../../assets/models/bsideoff.rad"),
+        ] {
+            let model = Model::parse_object(source).unwrap();
+            let highest = model
+                .polygons()
+                .iter()
+                .flat_map(|p| &p.vertices)
+                .map(|v| -v[1])
+                .max()
+                .unwrap();
+            assert!(
+                highest >= 100,
+                "reproduces metre-high non-solid shoulder artwork"
+            );
+            let art = GroundArt::new(&model);
+            assert_eq!(art.plane, Some(0));
+            assert!(
+                art.polygons
+                    .iter()
+                    .flat_map(|p| &p.vertices)
+                    .all(|v| v[1] == 0)
+            );
+            assert!(
+                model
+                    .polygons()
+                    .iter()
+                    .flat_map(|p| &p.vertices)
+                    .any(|v| v[1] < 0),
+                "source geometry and collision data remain untouched"
+            );
+        }
+    }
+
+    #[test]
     fn flattening_preserves_source_colors_and_sloped_lighting_normals() {
-        let model =
-            Model::parse_object(include_str!("../../../../assets/models/bumproad.rad")).unwrap();
-        let mut mesh = crate::presentation::stage_polygon_mesh_selected(
-            model.polygons(),
-            None,
-            [255; 3],
-            None,
-            |_| true,
-        );
-        let normals = mesh.attribute(Mesh::ATTRIBUTE_NORMAL).unwrap().clone();
-        let colors = mesh.attribute(Mesh::ATTRIBUTE_COLOR).unwrap().clone();
-        flatten_mesh(&mut mesh, 0);
-        assert_eq!(mesh.attribute(Mesh::ATTRIBUTE_NORMAL), Some(&normals));
-        assert_eq!(mesh.attribute(Mesh::ATTRIBUTE_COLOR), Some(&colors));
-        let VertexAttributeValues::Float32x3(normals) = normals else {
-            panic!("normals");
-        };
-        assert!(normals.iter().any(|n| n[1].abs() < 0.99));
-        let Some(VertexAttributeValues::Float32x3(positions)) =
-            mesh.attribute(Mesh::ATTRIBUTE_POSITION)
-        else {
-            panic!("positions");
-        };
-        assert!(positions.iter().all(|v| v[1] == 0.0));
+        for source in [
+            include_str!("../../../../assets/models/bumproad.rad"),
+            include_str!("../../../../assets/models/sideoff.rad"),
+            include_str!("../../../../assets/models/bsideoff.rad"),
+        ] {
+            let model = Model::parse_object(source).unwrap();
+            let mut mesh = crate::presentation::stage_polygon_mesh_selected(
+                model.polygons(),
+                None,
+                [255; 3],
+                None,
+                |_| true,
+            );
+            let normals = mesh.attribute(Mesh::ATTRIBUTE_NORMAL).unwrap().clone();
+            let colors = mesh.attribute(Mesh::ATTRIBUTE_COLOR).unwrap().clone();
+            flatten_mesh(&mut mesh, 0);
+            assert_eq!(mesh.attribute(Mesh::ATTRIBUTE_NORMAL), Some(&normals));
+            assert_eq!(mesh.attribute(Mesh::ATTRIBUTE_COLOR), Some(&colors));
+            let VertexAttributeValues::Float32x3(normals) = normals else {
+                panic!("normals");
+            };
+            assert!(normals.iter().any(|n| n[1].abs() < 0.99));
+            let Some(VertexAttributeValues::Float32x3(positions)) =
+                mesh.attribute(Mesh::ATTRIBUTE_POSITION)
+            else {
+                panic!("positions");
+            };
+            assert!(positions.iter().all(|v| v[1] == 0.0));
+        }
     }
 }

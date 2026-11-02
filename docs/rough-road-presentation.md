@@ -17,3 +17,26 @@ A real-solver regression at both rates reproduces the former overlap and checks
 that corrected displayed tires stay within 5 mm of the road plane. A separate
 geometry contract covers tilted physical poses and verifies snapshots are
 unchanged. GPU playtesting is still needed to confirm the reported appearance.
+
+
+## Raised tan shoulder artwork
+
+The earlier flat-plane driving test only covered decorative car rocking. It did
+not include the actual shoulder mesh. `sideoff.rad` and `bsideoff.rad` contain
+non-solid peaks about a metre above their completely flat collision trackers;
+ordinary depth testing therefore covers much of a car at the physical road level.
+These are the tan dirt shoulders, distinct from the green `bumproad.rad` patch.
+
+Ground artwork preparation now recognizes source roughness grades 3 and 4 and
+allows flat road faces alongside source-tagged relief in the same model. Every
+tracker must still share one flat, zero-thickness collision plane; every face
+must either lie on that plane or carry the source relief tag. Solid dirt ramps
+remain 3D. The same existing flattening step puts the decorative shoulder on its
+support plane while retaining original colors and pre-flattening lighting normals.
+The source model, collision data and simulation are unchanged. This runs once at
+track preparation, with ordinary Bevy meshes/materials and no extra render pass.
+
+A regression using both actual shoulder models fails before the correction.
+The preparation integration test covers green rough road and both tan shoulders,
+including coplanar ordering and nonempty flat meshes. Attribute tests preserve
+colors and sloped normals. GPU playtesting remains necessary to confirm appearance.

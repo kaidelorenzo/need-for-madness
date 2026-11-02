@@ -533,3 +533,15 @@ in isolation and in the second complete run. Five GPU checks remain opt-in.
 All 122 network/server/config/tooling checks, strict Clippy, formatting and diff
 checks pass. No GPU visual playtest was available. Recovery and runtime physics
 remain unchanged.
+
+
+## Tan shoulder overlap follow-up
+
+The reported overlap remains reproducible in the actual tan shoulder geometry:
+`sideoff` and `bsideoff` have metre-high decorative relief over flat collision
+trackers. The earlier tire-clearance test used a flat plane and missed this
+separate source of occlusion. Extended the existing ground-art preparation to
+include grade-4 mixed road/shoulder models, retaining colors/normals and solid
+ramp geometry. No simulation, shader or per-frame correction was added. See
+[rough-road presentation](rough-road-presentation.md) for scope and regression
+coverage. Graphical playtesting remains open.

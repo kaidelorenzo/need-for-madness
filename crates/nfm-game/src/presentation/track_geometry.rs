@@ -542,6 +542,8 @@ mod tests {
         let models = [
             include_str!("../../../../assets/models/road.rad"),
             include_str!("../../../../assets/models/bumproad.rad"),
+            include_str!("../../../../assets/models/sideoff.rad"),
+            include_str!("../../../../assets/models/bsideoff.rad"),
         ];
         let track = Track {
             objects: models
@@ -558,19 +560,20 @@ mod tests {
             ..Default::default()
         };
         let geometry = TrackGeometry::prepare(&track);
-        let rough = &geometry.objects[1];
-        assert!(rough.surfaces.is_empty());
-        assert!(!rough.ground.is_empty());
-        assert!(rough.ground.iter().any(|surface| surface.layer > 0));
-        for surface in &rough.ground {
-            let mesh = &geometry.meshes[surface.mesh];
-            assert!(mesh.count_vertices() > 0);
-            let Some(VertexAttributeValues::Float32x3(positions)) =
-                mesh.attribute(Mesh::ATTRIBUTE_POSITION)
-            else {
-                panic!("positions");
-            };
-            assert!(positions.iter().all(|v| v[1] == 0.0));
+        for rough in geometry.objects.iter().skip(1) {
+            assert!(rough.surfaces.is_empty());
+            assert!(!rough.ground.is_empty());
+            assert!(rough.ground.iter().any(|surface| surface.layer > 0));
+            for surface in &rough.ground {
+                let mesh = &geometry.meshes[surface.mesh];
+                assert!(mesh.count_vertices() > 0);
+                let Some(VertexAttributeValues::Float32x3(positions)) =
+                    mesh.attribute(Mesh::ATTRIBUTE_POSITION)
+                else {
+                    panic!("positions");
+                };
+                assert!(positions.iter().all(|v| v[1] == 0.0));
+            }
         }
     }
 
