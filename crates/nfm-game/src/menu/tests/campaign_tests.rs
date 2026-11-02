@@ -100,7 +100,7 @@ fn campaign_results_continue_at_the_next_stages_car_picker() {
                 .completed(edition),
             index + 1
         );
-        assert!(!app.world().contains_resource::<ContinueCampaign>());
+        assert!(!app.world().contains_resource::<ContinueSingleplayer>());
         wait(&mut app, ready);
         start_race(&mut app);
         wait(&mut app, World::contains_resource::<Race>);
@@ -126,7 +126,7 @@ fn campaign_end_loss_and_explicit_exit_return_home() {
             acknowledge(&mut app);
         }
         assert_eq!(*app.world().resource::<Page>(), Page::Home);
-        assert!(!app.world().contains_resource::<ContinueCampaign>());
+        assert!(!app.world().contains_resource::<ContinueSingleplayer>());
         assert!(!app.world().contains_resource::<campaign::Active>());
     }
 }
@@ -236,5 +236,80 @@ fn replaying_an_earlier_campaign_stage_resumes_from_that_race_not_saved_progress
             app.world().resource::<library::Library>(),
         );
         assert_eq!(selection.stage, 5, "fresh application uses saved unlocks");
+    }
+}
+
+#[test]
+fn freeplay_results_restore_the_track_picker_and_draw_again_from_the_same_pool() {
+    for winner in [Some(0), Some(1), None] {
+        let mut app = app();
+        wait(&mut app, ready);
+        action(&mut app, Action::TickRate(false));
+        {
+            let library = app.world().resource::<library::Library>().clone();
+            let mut pool = app.world_mut().resource_mut::<opponents::Pool>();
+            pool.select_all(&library, false);
+            pool.toggle("nimi");
+            pool.toggle("leadoxide");
+        }
+        {
+            let mut selection = app.world_mut().resource_mut::<Selection>();
+            selection.stage = 27;
+            selection.car = 1;
+            selection.paint = Some(nfm_sim::definition::CarPaint {
+                primary: Some([200, 80, 30]),
+                secondary: Some([30, 70, 200]),
+            });
+        }
+        app.update(); // Start loading the directly edited selection.
+        wait(&mut app, ready);
+        let selected = *app.world().resource::<Selection>();
+        start_race(&mut app);
+        wait(&mut app, World::contains_resource::<Race>);
+        let previous = app
+            .world()
+            .resource::<crate::race::RaceSettings>()
+            .options
+            .clone();
+        if let Some(winner) = winner {
+            finish(&mut app, winner);
+        } else {
+            let mut race = app.world_mut().resource_mut::<Race>();
+            race.current.cars[0].physics.dest = true;
+            race.previous = race.current.clone();
+        }
+        acknowledge(&mut app);
+        assert_eq!(*app.world().resource::<Page>(), Page::Tracks);
+        assert_eq!(
+            app.world().resource::<network::NetworkMenu>().choice,
+            network::Choice::Freeplay
+        );
+        assert_eq!(*app.world().resource::<Selection>(), selected);
+        assert_eq!(
+            *app.world().resource::<crate::audio::MenuTheme>(),
+            crate::audio::MenuTheme::Tracks
+        );
+        assert_eq!(
+            app.world().resource::<browse::Browser>().groups().0,
+            browse::TrackGroup::Multiplayer
+        );
+        let pool = app.world().resource::<opponents::Pool>();
+        assert!(pool.enabled("nimi") && pool.enabled("leadoxide") && !pool.enabled("masheen"));
+        wait(&mut app, ready);
+        start_race(&mut app);
+        wait(&mut app, World::contains_resource::<Race>);
+        let next = &app.world().resource::<crate::race::RaceSettings>().options;
+        assert_eq!(next.stage, previous.stage);
+        assert_eq!(next.cars[0], previous.cars[0]);
+        assert_eq!(next.paint, previous.paint);
+        assert_eq!(next.tick_hz, previous.tick_hz);
+        assert_eq!(next.experimental_scaling, previous.experimental_scaling);
+        assert_eq!(next.bots, previous.bots);
+        assert!(
+            next.cars[1..]
+                .iter()
+                .all(|car| ["nimi", "leadoxide"].contains(&car.as_str()))
+        );
+        assert_ne!(next.seed, previous.seed, "Start chooses a fresh race seed");
     }
 }

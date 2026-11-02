@@ -92,7 +92,9 @@ pub(crate) fn update(
         && (keys.just_pressed(KeyCode::Enter)
             || controller.just_pressed_action(crate::input::PromptAction::Select))
     {
-        commands.insert_resource(crate::menu::ContinueCampaign);
+        if matches!(race.mode, Mode::Offline(_)) {
+            commands.insert_resource(crate::menu::ContinueSingleplayer);
+        }
         time.unpause();
         phase.set(RacePhase::Menu);
         return;
@@ -220,7 +222,7 @@ mod tests {
             NextState::Pending(RacePhase::Menu)
         ));
         assert!(!world.resource::<RaceUi>().is_open());
-        assert!(world.contains_resource::<crate::menu::ContinueCampaign>());
+        assert!(world.contains_resource::<crate::menu::ContinueSingleplayer>());
     }
 
     #[test]
@@ -232,7 +234,7 @@ mod tests {
             world.resource::<NextState<RacePhase>>(),
             NextState::Pending(RacePhase::Menu)
         ));
-        assert!(world.contains_resource::<crate::menu::ContinueCampaign>());
+        assert!(world.contains_resource::<crate::menu::ContinueSingleplayer>());
     }
 
     #[test]
@@ -244,7 +246,7 @@ mod tests {
         assert!(!world.resource::<Time<Virtual>>().is_paused());
         press(&mut world, KeyCode::Escape);
         choose(&mut world, PauseChoice::MainMenu);
-        assert!(!world.contains_resource::<crate::menu::ContinueCampaign>());
+        assert!(!world.contains_resource::<crate::menu::ContinueSingleplayer>());
         assert!(matches!(
             world.resource::<NextState<RacePhase>>(),
             NextState::Pending(RacePhase::Menu)

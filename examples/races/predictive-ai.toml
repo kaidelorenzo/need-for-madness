@@ -1,5 +1,5 @@
-# Experimental steering foresight. Ground prediction remains opt-in while
-# whole-track corridor execution is qualified; flight planning is already shared.
+# Explicit predictive-controller configuration. Advanced presets already use
+# this shared ground/flight stack; this example shows its configurable budgets.
 [race]
 stage = "7"
 bots = 6

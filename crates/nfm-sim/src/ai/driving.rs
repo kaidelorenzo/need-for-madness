@@ -157,14 +157,14 @@ pub(super) fn control(
         // Path transitions invalidate the old steering sequence immediately.
         // Regular searches are slot-staggered; actuator pulses keep tick resolution.
         if changed || ctx.progress.elapsed_ticks % period == u32::from(ctx.me.id.0) % period {
-            memory.predicted =
-                super::lookahead::control(ctx, prediction, &plan, baseline).map(|plan| {
-                    PredictedControl {
-                        origin,
-                        next_tick: ctx.progress.elapsed_ticks,
-                        plan,
-                    }
-                });
+            memory.predicted = super::lookahead::control(
+                ctx, prediction, &plan, goal.kind, baseline,
+            )
+            .map(|plan| PredictedControl {
+                origin,
+                next_tick: ctx.progress.elapsed_ticks,
+                plan,
+            });
         }
         if let Some(predicted) = &mut memory.predicted {
             predicted.next_tick = ctx.progress.elapsed_ticks.saturating_add(1);

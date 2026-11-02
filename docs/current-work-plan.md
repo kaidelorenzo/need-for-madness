@@ -6,6 +6,22 @@ retains the Java structure for comparison. Simulation ticks are independent of
 display refresh. Server-hosted and casual P2P races share agreed content and
 physics settings. See the README for launch, content and campaign configuration.
 
+## Current remaining work
+
+- [x] Qualify predictive ground steering: isolate the Stretch/Nimi obstacle
+  regression, then check stage-1 pace, mixed traffic and bounded computation
+  cost. Enable advanced presets after the existing full-track tests pass.
+- [ ] Improve stage-7 race-pack navigation/resources using saved goals and
+  component tests; a 60-second evaluation still has no lap finishers.
+- [ ] Resume isolated physics-extension investigations from the free-rotation
+  and contact-reconstruction evidence below. Preserve source behavior unless a
+  clock conversion or independently reproduced defect justifies a change.
+- [ ] Playtest recent road-clearance and HUD changes on a graphical client.
+  Recovery behavior and its hint are intentionally unchanged.
+
+Completed feature checklists and earlier findings follow as an implementation
+history; their passing checks do not close these remaining qualification items.
+
 ## Physics policy
 
 The base port contains deterministic arithmetic, fractional state and obvious
@@ -396,11 +412,11 @@ These capability checks do not establish improved whole-race focused-racer pace.
   outcomes, including ordinary Down lift and balanced Up+Down preparation. A
   low-power flight completes a real trick and gains power at 21/120 Hz where
   neutral-flight admission rejects it. Policy height/count/time limits remain.
-- Added opt-in ground input-sequence search with actual corridor origins,
-  per-tick steering pulses and feedback throttle. Default ground driving is
-  retained: despite improved isolated corner/straight results, predictive ground
-  steering still regresses some full-track detours/traffic and has measurable
-  CPU cost. See `examples/races/predictive-ai.toml` and `docs/ai-prediction.md`.
+- Initially added opt-in ground input-sequence search with actual corridor
+  origins, per-tick steering pulses and feedback throttle. At this point it
+  regressed some full-track detours/traffic and retained the direct default.
+  The later qualification below addresses those regressions and enables advanced
+  presets; see `docs/ai-prediction.md` for current behavior and measured cost.
 - AI agreement v17, protocol 132, physics v86. Runtime physics is unchanged.
 - Recovery investigation: a new sustained real-solver case at 21/120 Hz covers
   each single direction at banks 0/45/90/180 while remaining above the recovery
@@ -479,3 +495,41 @@ Validation: the complete pinned Java oracle passes, including both hold/release
 assertions. Rust passes all 12 active recovery-filter checks (two optional reports
 ignored), including per-tick comparison with the 120 new observations. Strict
 sim/tools Clippy, formatting and diff checks pass. No gameplay code changed.
+
+
+## Ground steering qualification and Freeplay follow-ups
+
+- Corrected the predictive path interface: arrival corners remain distinct from
+  temporary steering refinements, and a pending checkpoint must pass the existing
+  production predicate before its outgoing segment can count as progress.
+- Separated safety stopping from racing-line cost. It can prevent a collision,
+  but cannot park simply because starting a turnaround increases distance.
+  Real-solver turnaround and barrier tests cover both sides of this distinction.
+- Added monotonic safety-cost pruning with bounded/unbounded equivalence checks.
+  Six 60-second race checksums remain identical before/after this optimization.
+  Advanced presets now enable ground prediction; basic/custom defaults do not.
+  AI agreement advances to v18; wire schema stays 133 and physics stays v86.
+- Existing content-loading/pace budgets pass with prediction enabled, including
+  the full stage-1 car pool, stage 26, mixed traffic and Stretch/Nimi. The new
+  explicit predictive Stretch check uses the same 90-second bound at 21/120 Hz.
+  See `docs/ai-prediction.md` for measured pace, mortality and release-build cost.
+  Stage 7 remains unqualified as a strong racer; no thresholds were relaxed.
+- Freeplay browsing now has a separate Multiplayer category for the five bonus
+  maps (28–32). NFM 2 membership comes from its campaign data. The shared final
+  party remains in both campaign categories; campaign progression is unchanged.
+- Confirming Freeplay results returns to its track picker, retaining player
+  car/paint, race settings and the session bot pool. Start chooses fresh opponents
+  and a fresh seed, as requested. Campaign continuation retains its car-picker
+  behavior. The continuation request is named for singleplayer and is not sent
+  by online result handling.
+
+
+Validation: all 423 active simulation checks and 87 active content checks pass.
+The serial game run passed 278 checks and exposed a stale Custom-category test;
+after updating its navigation and checking shared track identity before handoff,
+that test passes in isolation with its original deadlines and post-handoff
+content assertions. The regional-flow timeout from the first run passes both
+in isolation and in the second complete run. Five GPU checks remain opt-in.
+All 122 network/server/config/tooling checks, strict Clippy, formatting and diff
+checks pass. No GPU visual playtest was available. Recovery and runtime physics
+remain unchanged.

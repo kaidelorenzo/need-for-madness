@@ -51,10 +51,10 @@ case requires an actual landing award; corner and straight-line tests measure
 physical motion rather than counting input reversals. Both the default ground
 follower and the selectable predictive follower retain straight-line coverage.
 
-Passing these tests does not enable predictive ground steering by default:
-full-track obstacle/traffic regressions and measured computation cost still
-need work. The optional `report_predictive_steering_cost` diagnostic records
-mean, p99 and maximum real step cost without a machine-dependent pass threshold.
+Advanced presets now use predictive ground steering after the additional
+qualification below. Basic/custom defaults retain the direct follower. The
+optional `report_predictive_steering_cost` diagnostic records mean, p99 and
+maximum real step cost without a machine-dependent pass threshold.
 
 ## Repeated race evaluations
 
@@ -133,3 +133,25 @@ The later v16 focused-racer forward-flip/ordered-selection preset and car-role
 preferences have focused capability/transfer tests; the table above does not
 qualify their whole-race pace. Explicit-profile evaluation cases bypass automatic
 role assignment, so add menu lineup tests when studying car-role mixtures.
+
+
+## Predictive ground steering qualification
+
+AI-driver-v18 comparison, using the example suite reduced to seed 0 and 60 seconds.
+Each row contains six bot-runs with identical content, lineup and settings. This
+small exploratory comparison complements the unchanged full-car-pool, traffic,
+Stage 26 and Stretch/Nimi regression budgets; it does not qualify every track.
+
+| Stage | Hz | Bots completing a lap, direct → predictive | Best lap seconds, direct → predictive | Wasted, direct → predictive |
+| --- | --- | --- | --- | --- |
+| 1 | 21 | 5 → 5 | 21.4 → 17.5 | 1 → 1 |
+| 1 | 120 | 5 → 6 | 22.0 → 17.8 | 1 → 0 |
+| 3 | 21 | 5 → 5 | 38.7 → 34.9 | 1 → 1 |
+| 3 | 120 | 4 → 4 | 40.9 → 32.9 | 1 → 2 |
+| 7 | 21 | 0 → 0 | — | 2 → 1 |
+| 7 | 120 | 0 → 0 | — | 1 → 1 |
+
+Stage 7 still needs a narrow rail/turn investigation. Faster finishers alone do
+not establish a stronger whole pack. Safety-cost pruning preserves all six final
+checksums and has bounded/unbounded unit comparisons. See
+[the prediction design](ai-prediction.md) for its proof and measured release cost.

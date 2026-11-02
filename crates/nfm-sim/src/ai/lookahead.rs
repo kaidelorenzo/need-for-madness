@@ -1,5 +1,5 @@
 //! Receding-horizon driving through the actual car solver, not a bicycle model.
-use super::{Context, config::Lookahead, input, planning::Plan, ticks};
+use super::{Context, GoalKind, config::Lookahead, input, planning::Plan, ticks};
 use crate::{forecast::MotionForecast, input::Input};
 
 #[derive(Clone, Copy, Debug, PartialEq, Eq)]
@@ -51,16 +51,21 @@ impl ControlPlan {
         d.flag(self.brake_first);
     }
 }
-#[derive(Clone, Copy)]
+#[derive(Clone, Copy, Debug, PartialEq)]
 struct Score {
     unsafe_contact: bool,
     damage: i32,
+    missed_gate: bool,
     distance: f64,
 }
 impl Score {
-    fn better(self, other: Self) -> bool {
+    fn safety(self) -> (bool, i32) {
         (self.unsafe_contact, self.damage)
-            .cmp(&(other.unsafe_contact, other.damage))
+    }
+    fn better(self, other: Self) -> bool {
+        self.safety()
+            .cmp(&other.safety())
+            .then_with(|| self.missed_gate.cmp(&other.missed_gate))
             .then_with(|| self.distance.total_cmp(&other.distance))
             .is_lt()
     }
@@ -70,6 +75,7 @@ pub(super) fn control(
     ctx: &Context<'_>,
     config: &Lookahead,
     path: &Plan,
+    kind: GoalKind,
     baseline: Input,
 ) -> Option<ControlPlan> {
     let initial = ctx.forecast()?;
@@ -77,13 +83,19 @@ pub(super) fn control(
     let horizon = ticks(config.horizon_ms, ctx.hz);
     let corridor = Corridor {
         origin: path.origin,
-        corner: path.target.map(|v| v as f32),
-        end: path.next.unwrap_or(path.target).map(|v| v as f32),
+        // Slip/traffic/preview targets are temporary steering refinements. The
+        // physical corridor keeps its actual arrival corner and outgoing leg.
+        corner: path.arrival.map(|v| v as f32),
+        end: path.next.unwrap_or(path.arrival).map(|v| v as f32),
     };
+    let checkpoint = ctx
+        .track
+        .next_checkpoint(ctx.progress)
+        .filter(|gate| kind == GoalKind::Race && path.arrival == [gate.x, -gate.z]);
     let throttle = baseline.bits() & !(Input::LEFT | Input::RIGHT);
     let baseline_steer = baseline.bits() & (Input::LEFT | Input::RIGHT);
     let steering = [baseline_steer, 0, Input::LEFT, Input::RIGHT];
-    let mut candidates = Vec::with_capacity(14);
+    let mut candidates = Vec::with_capacity(13);
     for (index, &steer) in steering.iter().enumerate() {
         if steering[..index].contains(&steer) {
             continue;
@@ -107,19 +119,44 @@ pub(super) fn control(
             ));
         }
     }
-    // Let real braking compete with full-throttle paths, without a turn-speed rule.
-    let brake = input(Input::DOWN | baseline_steer);
-    let mut braking = ControlPlan::new(brake, brake, horizon);
-    braking.brake_first = true;
-    candidates.push(braking);
-    let mut best = None;
+    let mut best: Option<(ControlPlan, Score)> = None;
     for candidate in candidates {
-        let score = evaluate(&initial, candidate, horizon, corridor, path.speed);
+        let bound = best.as_ref().map(|(_, score)| score.safety());
+        let Some(score) = evaluate(
+            &initial, candidate, horizon, corridor, path.speed, checkpoint, bound,
+        ) else {
+            continue;
+        };
         if best.is_none_or(|(_, previous)| score.better(previous)) {
             best = Some((candidate, score));
         }
     }
-    best.map(|(plan, _)| plan)
+    let (moving, score) = best?;
+    if score.safety() == (false, 0) {
+        return Some(moving); // No stop can improve an already minimal safety cost.
+    }
+    // A safety stop may avoid an imminent collision or damage, but is not a
+    // racing-line alternative. A short horizon otherwise parks facing away
+    // from a waypoint: every necessary turnaround initially increases distance.
+    let brake = input(Input::DOWN | baseline_steer);
+    let mut braking = ControlPlan::new(brake, brake, horizon);
+    braking.brake_first = true;
+    let Some(stopped) = evaluate(
+        &initial,
+        braking,
+        horizon,
+        corridor,
+        path.speed,
+        checkpoint,
+        Some(score.safety()),
+    ) else {
+        return Some(moving);
+    };
+    if stopped.safety() < score.safety() {
+        Some(braking)
+    } else {
+        Some(moving)
+    }
 }
 fn evaluate(
     initial: &MotionForecast<'_>,
@@ -127,17 +164,35 @@ fn evaluate(
     horizon: u32,
     path: Corridor,
     speed_limit: f32,
-) -> Score {
+    checkpoint: Option<&crate::race::Checkpoint>,
+    bound: Option<(bool, i32)>,
+) -> Option<Score> {
     let mut forecast = initial.clone();
     let mut blocked = false;
+    let mut reached_gate = checkpoint.is_none();
     let mut deviation = 0.0_f64;
     for _ in 0..horizon {
         forecast.step(plan.take(forecast.dynamics().speed, speed_limit));
         blocked |= forecast.wall_contact() || forecast.dynamics().is_destroyed();
-        deviation = deviation.max(path.distance(forecast.position()).1);
+        // Contact is sticky and damage cannot decrease in an isolated motion
+        // forecast (repair rules are outside it). This is a monotonic lower
+        // bound: once worse than an existing candidate, this branch cannot win.
+        let damage = forecast
+            .dynamics()
+            .hitmag
+            .saturating_sub(initial.dynamics().hitmag)
+            .max(0);
+        if bound.is_some_and(|limit| (blocked, damage) > limit) {
+            return None;
+        }
+        reached_gate |= checkpoint.is_some_and(|gate| {
+            crate::rules::crossed_checkpoint(forecast.body(), forecast.dynamics(), gate)
+        });
+        deviation = deviation.max(path.distance(forecast.position(), reached_gate).1);
     }
-    let (remaining, lateral) = path.distance(forecast.position());
-    Score {
+    let (remaining, lateral) = path.distance(forecast.position(), reached_gate);
+    Some(Score {
+        missed_gate: !reached_gate,
         unsafe_contact: blocked || forecast.dynamics().capsized,
         damage: forecast
             .dynamics()
@@ -145,7 +200,7 @@ fn evaluate(
             .saturating_sub(initial.dynamics().hitmag)
             .max(0),
         distance: remaining + lateral + deviation,
-    }
+    })
 }
 #[derive(Clone, Copy)]
 struct Corridor {
@@ -154,8 +209,9 @@ struct Corridor {
     end: [f32; 2],
 }
 impl Corridor {
-    /// Remaining polyline distance and cross-track error at the closest segment.
-    fn distance(self, position: [f32; 3]) -> (f64, f64) {
+    /// Remaining polyline distance and cross-track error. A pending gate keeps
+    /// the incoming leg active until the production crossing predicate succeeds.
+    fn distance(self, position: [f32; 3], may_use_outgoing: bool) -> (f64, f64) {
         let project = |start: [f32; 2], end: [f32; 2]| {
             let delta = [f64::from(end[0] - start[0]), f64::from(end[1] - start[1])];
             let offset = [
@@ -176,7 +232,7 @@ impl Corridor {
         };
         let first = project(self.origin, self.corner);
         let second = project(self.corner, self.end);
-        if first.1 < second.1 {
+        if !may_use_outgoing || first.1 < second.1 {
             (
                 first.0
                     + libm::hypot(
@@ -204,6 +260,190 @@ mod tests {
         forecast::MotionSource,
         race::{Simulation, Track},
     };
+
+    #[test]
+    fn an_outgoing_road_is_not_progress_past_an_uncleared_gate() {
+        let path = Corridor {
+            origin: [0.0, 0.0],
+            corner: [0.0, -5000.0],
+            end: [5000.0, -5000.0],
+        };
+        let after_gate = [4000.0, 0.0, -5000.0];
+        let before_gate = [0.0, 0.0, -4500.0];
+        let cost = |p, crossed| {
+            let (remaining, lateral) = path.distance(p, crossed);
+            remaining + lateral
+        };
+        assert!(cost(after_gate, true) < cost(before_gate, true));
+        assert!(
+            cost(after_gate, false) > cost(before_gate, false),
+            "a missed gate must still be approached"
+        );
+    }
+
+    #[test]
+    fn a_safety_stop_still_avoids_a_barrier_that_moving_candidates_hit() {
+        for hz in [21, 120] {
+            let track = Track {
+                trackers: [-90, 90]
+                    .map(|angle| crate::legacy_physics::Tracker {
+                        x: 0,
+                        y: 0,
+                        z: 600,
+                        radx: 5000,
+                        rady: 1000,
+                        radz: 40,
+                        xy: 0,
+                        zy: angle,
+                        skid: 0,
+                        damage: 3,
+                        notwall: false,
+                    })
+                    .to_vec(),
+                laps: 15,
+                ..Track::default()
+            };
+            let definition = RaceDefinition::new(track, vec![CarDefinition::tornado(); 2], 0)
+                .unwrap()
+                .with_bots(1)
+                .unwrap()
+                .with_ai_profiles(&[Profile {
+                    goals: vec![],
+                    controllers: vec![],
+                }])
+                .unwrap()
+                .with_tick_hz(hz)
+                .unwrap();
+            let mut sim = Simulation::from_definition(&definition);
+            sim.step([Input::NEUTRAL]);
+            let template = sim.ai_observations()[0].clone();
+            let mut initial = sim.snapshot();
+            initial.cars[0].body.x = 0.0;
+            initial.cars[0].body.z = 0.0;
+            initial.cars[0].physics.speed = 60.0;
+            initial.cars[0].physics.scz.fill(60.0);
+            initial.cars[1].body.x = 100_000.0;
+            sim.restore(&initial);
+            let state = sim.snapshot();
+            let car = &state.cars[0];
+            let source = MotionSource {
+                body: &car.body,
+                dynamics: &car.physics,
+                integration: &car.integration,
+                random: &state.random,
+                timing: sim.motion_timing(),
+            };
+            let me = template
+                .with_motion(&source.capture(definition.track(), definition.cars()[0].spec()));
+            let index = TrackIndex::new(definition.track());
+            let ctx = Context {
+                prediction: Some(source),
+                me: &me,
+                cars: std::slice::from_ref(&me),
+                track: definition.track(),
+                index: &index,
+                progress: &car.progress,
+                race: &state.race,
+                hz,
+            };
+            let path = Plan {
+                origin: [0.0, 0.0],
+                target: [0, -5000],
+                arrival: [0, -5000],
+                next: None,
+                speed: 500.0,
+                handbrake: false,
+            };
+            let settings = Lookahead::default();
+            let mut plan =
+                control(&ctx, &settings, &path, GoalKind::Race, input(Input::UP)).unwrap();
+            assert!(
+                plan.brake_first,
+                "{hz} Hz collision avoidance should still choose a stop"
+            );
+            for _ in 0..ticks(settings.horizon_ms, hz) {
+                let speed = sim.snapshot().cars[0].physics.speed;
+                sim.step([plan.take(speed, path.speed)]);
+                assert!(!sim.snapshot().cars[0].touching_wall());
+            }
+        }
+    }
+
+    #[test]
+    fn pruning_only_discards_rollouts_with_safety_costs_that_cannot_win() {
+        for hz in [21, 120] {
+            let definition = RaceDefinition::new(
+                Track {
+                    trackers: [-90, 90]
+                        .map(|angle| crate::legacy_physics::Tracker {
+                            x: 0,
+                            y: 0,
+                            z: 600,
+                            radx: 5000,
+                            rady: 1000,
+                            radz: 40,
+                            xy: 0,
+                            zy: angle,
+                            skid: 0,
+                            damage: 3,
+                            notwall: false,
+                        })
+                        .to_vec(),
+                    ..Track::default()
+                },
+                vec![CarDefinition::tornado()],
+                0,
+            )
+            .unwrap()
+            .with_tick_hz(hz)
+            .unwrap();
+            let mut sim = Simulation::from_definition(&definition);
+            let original = sim.snapshot();
+            let corridor = Corridor {
+                origin: [0.0, 0.0],
+                corner: [0.0, -5000.0],
+                end: [0.0, -5000.0],
+            };
+            for speed in [0.0, 60.0, 200.0] {
+                for z in [0.0, 1000.0] {
+                    let mut state = original.clone();
+                    state.cars[0].body.x = 0.0;
+                    state.cars[0].body.z = z;
+                    state.cars[0].physics.speed = speed;
+                    state.cars[0].physics.scz.fill(speed);
+                    sim.restore(&state);
+                    let initial = sim.forecast(crate::race::PlayerId(0)).unwrap();
+                    for steering in [0, Input::LEFT, Input::RIGHT] {
+                        let plan = ControlPlan::new(
+                            input(Input::UP | steering),
+                            input(Input::UP),
+                            ticks(150, hz),
+                        );
+                        let horizon = ticks(450, hz);
+                        let complete =
+                            evaluate(&initial, plan, horizon, corridor, 500.0, None, None).unwrap();
+                        for bound in [(false, 0), (false, 100), (true, 0)] {
+                            match evaluate(
+                                &initial,
+                                plan,
+                                horizon,
+                                corridor,
+                                500.0,
+                                None,
+                                Some(bound),
+                            ) {
+                                Some(result) => assert_eq!(result, complete),
+                                None => assert!(
+                                    complete.safety() > bound,
+                                    "a potentially winning rollout must finish"
+                                ),
+                            }
+                        }
+                    }
+                }
+            }
+        }
+    }
 
     fn definition(hz: u32) -> RaceDefinition {
         let track = Track {
@@ -273,7 +513,7 @@ mod tests {
                         origin: if passed { [0.0, -5000.0] } else { [0.0, 0.0] },
                         target: if passed { [5000, -5000] } else { [0, -5000] },
                         next: (!passed).then_some([5000, -5000]),
-                        arrival: [0, -5000],
+                        arrival: if passed { [5000, -5000] } else { [0, -5000] },
                         speed: 500.0,
                         handbrake: false,
                     };
@@ -281,7 +521,7 @@ mod tests {
                         input(Input::UP | super::super::motion::steer(&me, path.target, 3));
                     let chosen = if predictive {
                         if tick % period == 0 {
-                            cached = control(&ctx, &settings, &path, baseline);
+                            cached = control(&ctx, &settings, &path, GoalKind::Race, baseline);
                         }
                         cached
                             .as_mut()
@@ -299,7 +539,7 @@ mod tests {
                             corner: [0.0, -5000.0],
                             end: [10000.0, -5000.0],
                         }
-                        .distance(p)
+                        .distance(p, true)
                         .1,
                     );
                 }
@@ -329,5 +569,110 @@ mod tests {
         braking.brake_first = true;
         assert!(braking.take(0.0, 0.0).pressed(Input::HANDBRAKE));
         assert!(!braking.take(-1.0, 0.0).pressed(Input::DOWN));
+    }
+}
+
+#[cfg(test)]
+mod turnaround_tests {
+    use super::*;
+    use crate::{
+        ai::{
+            Context,
+            config::{Lookahead, Profile},
+            perception::TrackIndex,
+        },
+        car::CarDefinition,
+        definition::RaceDefinition,
+        forecast::MotionSource,
+        race::{Simulation, Track},
+    };
+
+    #[test]
+    fn a_waypoint_behind_the_car_does_not_make_parking_the_cheapest_racing_line() {
+        for hz in [21, 120] {
+            let definition = RaceDefinition::new(
+                Track {
+                    trackers: vec![],
+                    laps: 15,
+                    ..Track::default()
+                },
+                vec![CarDefinition::tornado(); 2],
+                0,
+            )
+            .unwrap()
+            .with_bots(1)
+            .unwrap()
+            .with_ai_profiles(&[Profile {
+                goals: vec![],
+                controllers: vec![],
+            }])
+            .unwrap()
+            .with_tick_hz(hz)
+            .unwrap();
+            let mut sim = Simulation::from_definition(&definition);
+            sim.step([Input::NEUTRAL]);
+            let template = sim.ai_observations()[0].clone();
+            let mut initial = sim.snapshot();
+            initial.cars[0].body.x = 0.0;
+            initial.cars[0].body.z = 0.0;
+            initial.cars[1].body.x = 100_000.0;
+            sim.restore(&initial);
+            let index = TrackIndex::new(definition.track());
+            let settings = Lookahead::default();
+            let period = ticks(settings.replan_ms, hz);
+            let path = Plan {
+                origin: [0.0, 0.0],
+                target: [0, 8000],
+                arrival: [0, 8000],
+                next: None,
+                speed: 500.0,
+                handbrake: false,
+            };
+            let mut cached = None;
+            let mut initially_farther = false;
+            for tick in 0..hz * 3 {
+                let state = sim.snapshot();
+                let car = &state.cars[0];
+                let source = MotionSource {
+                    body: &car.body,
+                    dynamics: &car.physics,
+                    integration: &car.integration,
+                    random: &state.random,
+                    timing: sim.motion_timing(),
+                };
+                let me = template
+                    .with_motion(&source.capture(definition.track(), definition.cars()[0].spec()));
+                let ctx = Context {
+                    prediction: Some(source),
+                    me: &me,
+                    cars: std::slice::from_ref(&me),
+                    track: definition.track(),
+                    index: &index,
+                    progress: &car.progress,
+                    race: &state.race,
+                    hz,
+                };
+                let baseline = input(Input::UP | crate::ai::motion::steer(&me, path.target, 3));
+                if tick % period == 0 {
+                    cached = control(&ctx, &settings, &path, GoalKind::Race, baseline);
+                }
+                let chosen = cached.as_mut().unwrap().take(me.speed, path.speed);
+                assert!(
+                    !chosen.pressed(Input::HANDBRAKE),
+                    "an empty turnaround must not park"
+                );
+                initially_farther |= crate::ai::distance(me.position, [0.0, 8000.0]) > 8100.0;
+                sim.step([chosen]);
+            }
+            let position = sim.snapshot().cars[0].world_pose().position;
+            assert!(
+                initially_farther,
+                "turning initially moves away from the point"
+            );
+            assert!(
+                crate::ai::distance(position, [0.0, 8000.0]) < 8000.0,
+                "{hz} Hz turnaround makes progress: {position:?}"
+            );
+        }
     }
 }

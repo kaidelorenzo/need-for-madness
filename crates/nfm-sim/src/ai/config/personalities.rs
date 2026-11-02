@@ -1,6 +1,6 @@
 //! Presets compose ordinary goals. No controller knows car IDs or stage numbers.
 use super::{
-    Ambush, Combat, CombatTactic, Controller, Driving, DrivingPolicy, Goal, Maneuver,
+    Ambush, Combat, CombatTactic, Controller, Driving, DrivingPolicy, Goal, Lookahead, Maneuver,
     ManeuverSelection, Obstacles, Profile, Racing, Recovery, Repair, RouteGap, Stability, Stunts,
     TargetGroup, TargetRule, Traffic,
 };
@@ -45,7 +45,7 @@ impl Profile {
                     corner_speed: 500,
                     slow_distance: 1200,
                     steering_deadzone: 3,
-                    prediction: None,
+                    prediction: Some(Lookahead::default()),
                     policies: vec![
                         DrivingPolicy::Obstacles(Obstacles::default()),
                         DrivingPolicy::Traffic(Traffic {

@@ -1499,8 +1499,13 @@ fn interactive_lobbies_share_content_and_return_in_both_modes() {
             std::thread::sleep(Duration::from_millis(1));
         }
         if custom {
-            action(&mut host, Action::CycleCategory);
-            action(&mut host, Action::CycleCategory);
+            for _ in 0..3 {
+                action(&mut host, Action::CycleCategory);
+            }
+            assert_eq!(
+                host.world().resource::<browse::Browser>().groups().0,
+                browse::TrackGroup::Custom
+            );
         } else {
             action(&mut host, Action::Next);
         }
@@ -1540,14 +1545,31 @@ fn interactive_lobbies_share_content_and_return_in_both_modes() {
                         key == CAR_NAMES[1]
                     }
                 });
-            if changed
-                && ready(guest.world())
-                && ready(host.world())
-                && guest.world().resource::<Selection>().stage == if custom { 31 } else { 1 }
-            {
+            if changed && ready(guest.world()) && ready(host.world()) && {
+                let selection = guest.world().resource::<Selection>();
+                let library = guest.world().resource::<library::Library>();
+                if custom {
+                    // The custom source is installed at race handoff. Before
+                    // that, require its shared identity rather than a local
+                    // catalog index or placeholder preview title.
+                    room_view(&guest).is_some_and(|view| view.settings.custom_stage.is_some())
+                } else {
+                    library.stages[selection.stage].key == "2"
+                }
+            } {
                 break;
             }
-            assert!(Instant::now() < deadline);
+            assert!(
+                Instant::now() < deadline,
+                "selection sync stalled: custom={custom} changed={changed} host_ready={} guest_ready={} host={:?} guest={:?} track={:?}",
+                ready(host.world()),
+                ready(guest.world()),
+                host.world().resource::<Selection>(),
+                guest.world().resource::<Selection>(),
+                guest.world().resource::<library::Library>().stages
+                    [guest.world().resource::<Selection>().stage]
+                    .label
+            );
             std::thread::sleep(Duration::from_millis(1));
         }
         transfer_controls_round_trip(&mut host, &mut guest);
@@ -2371,6 +2393,11 @@ fn empty_categories_hide_the_previous_preview_and_cannot_start_a_race() {
     assert_eq!(app.world().resource::<Selection>().stage, 10);
     let category = button(&mut app, navigation::Intent::Menu(Action::CycleCategory));
     assert!(caption(&app, category).starts_with("Category: NFM 2"));
+    action(&mut app, Action::CycleCategory);
+    wait(&mut app, ready);
+    assert_eq!(app.world().resource::<Selection>().stage, 27);
+    let category = button(&mut app, navigation::Intent::Menu(Action::CycleCategory));
+    assert!(caption(&app, category).starts_with("Category: Multiplayer"));
     action(&mut app, Action::CycleCategory);
     assert!(matches!(
         *app.world().resource::<PreviewStatus>(),

@@ -34,17 +34,20 @@ and lands with approximately 35 power from 20; the former neutral-flight admissi
 rejects the turn and earns none. This is a capability result, not evidence that
 every possible high fall or every whole race improves.
 
-## Ground input sequences (opt-in)
+## Ground input sequences
 
 `Driving.prediction = { horizon_ms = 450, replan_ms = 150 }` enables a bounded
 search of steering sequences through the same solver. See
-[the runnable example](../examples/races/predictive-ai.toml). Default advanced
-profiles retain the existing ground follower until full-track execution improves.
+[the runnable example](../examples/races/predictive-ai.toml). Advanced profiles
+use it by default; basic/custom `Driving::default()` retains the direct follower.
 
 The driver considers held turns, release pulses, a later steering change and
-explicit braking. It follows the actual incoming/outgoing route or obstacle
-corridor; temporary steering points are not treated as new physical path origins.
-It scores collision/capsize/damage before path distance and lateral deviation.
+a safety stop. Stopping competes on collision/damage risk, rather than winning
+because a necessary turnaround initially moves away from its target. It follows
+actual arrival corners; slip/traffic/preview points remain steering refinements.
+A pending checkpoint must satisfy the production crossing predicate before the
+outgoing road can count as progress. Safety takes precedence over gate completion,
+then path distance and lateral deviation.
 Throttle remains feedback-controlled every live and forecast tick. A transient
 obstacle speed cap is distinct from a deliberate stopping action.
 
@@ -55,10 +58,17 @@ execution invalidate them. Candidate counts and simulation horizons are bounded,
 with stable ties and no wall-clock cutoff.
 
 The isolated corner scenario reduces maximum overshoot from roughly 33–35 m to
-12 m. Lead Oxide's straight-line scenario checks chassis displacement and racing
-speed, with default steering still covered separately; frequent tiny corrective
-pulses are not themselves swerving. Full-track experiments still regress Nimi's
-Stretch detour and mixed traffic. Those failures are why this remains opt-in.
+12 m. Separate scenarios cover straight tracking, starting a turnaround without
+parking, actual barrier braking, and an uncleared gate beside its outgoing road.
+Nimi clears the Stretch with prediction at 21/120 Hz within the existing 90-second
+budget; all default content-loading/pace contracts pass with prediction enabled.
+
+A six-run, 60-second comparison (seed 0, stages 1/3/7 at 21/120 Hz) improved best
+stage-1 laps from 21.4/22.0 s to 17.5/17.8 s and stage-3 laps from 38.7/40.9 s
+to 34.9/32.9 s. Stage 1 at 120 Hz increased lap finishers from five to six.
+Stage 3 at 120 Hz had one extra wasted bot. Neither controller completed a stage-7
+lap within that window. This is exploratory evidence, not expert-driver or
+all-track qualification; stage 7 remains a useful next investigation.
 
 ## Limits and cost
 
@@ -69,18 +79,24 @@ assumes neutral ground inputs while waiting for the delayed power confirmation;
 actual driving or later interference can change that outcome. It is a bounded
 policy comparison, not a promise of a perfectly known future.
 
-A five-second, six-bot debug-build cost report at 120 Hz measured mean step cost
-of 0.08/0.43 ms on stages 1/7 with ordinary ground following versus 1.42/2.31 ms
-with predictive ground steering. Recorded maxima reached 25.4/12.3 ms. Both cases
-used predictive flight admission. These are environment-specific observations,
-not portable timing budgets. Run the optional report on the target machine:
+A five-second, six-bot release-build report at 120 Hz measured mean step cost
+of 0.93/1.67 ms on stages 1/7 with prediction, versus 0.06/0.29 ms with the direct
+follower. Predictive p99 costs were 5.80/7.40 ms, with maxima around 8.6/8.4 ms.
+These are environment-specific observations, not portable timing budgets.
+
+Once an isolated rollout's sticky contact/damage cost is already worse than an
+existing candidate, it cannot win and is discarded. This preserves selection:
+unit tests compare bounded/unbounded scores through actual contacts, and all six
+race checksums match before/after pruning. A safety stop is also unnecessary when
+a moving candidate already has the minimum safety cost. No timestep is skipped
+inside a retained forecast, and private branch RNG never affects the live race.
 
 ```sh
-cargo test -p nfm-content --test ai_diagnostics report_predictive_steering_cost -- --ignored --nocapture
+cargo test --release -p nfm-content --test ai_diagnostics report_predictive_steering_cost -- --ignored --nocapture
 ```
 
 Core tests compare full isolated body/dynamics/integration/RNG state against real
 simulation ticks, including terrain and contacts at 21/120/240 Hz. Branch isolation,
 actual low-power reward, ground corners, straight tracking and rollback have
 separate tests. Whole-track loading/pace checks retain their existing budgets.
-AI agreement is v17; wire schema is 133; movement model remains v86.
+AI agreement is v18; wire schema is 133; movement model remains v86.

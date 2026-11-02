@@ -54,7 +54,8 @@ It attempts safe stunts whenever
 power is below the physics maximum of 98. Full power must still be earned by
 landing tricks; it is never granted by the controller. The optional `corners`
 planner remains available for profiles that deliberately brake for turns.
-The advanced presets follow the authored route and use predictive solid-obstacle
+The advanced presets use full-physics steering rollouts, follow the authored route
+and use predictive solid-obstacle
 planning (`contact_only = false`). They inspect the intended path and current
 momentum before a collision. Profiles can still deliberately choose reactive
 avoidance with `contact_only = true`.

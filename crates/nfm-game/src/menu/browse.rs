@@ -8,6 +8,7 @@ pub(super) enum TrackGroup {
     #[default]
     Nfm1,
     Nfm2,
+    Multiplayer,
     Custom,
 }
 impl TrackGroup {
@@ -17,7 +18,12 @@ impl TrackGroup {
     fn contains(self, stage: usize) -> bool {
         match self {
             Self::Nfm1 => Edition::Nfm1.index(stage + 1).is_some(),
-            Self::Nfm2 => (10..32).contains(&stage),
+            Self::Nfm2 => Edition::Nfm2.index(stage + 1).is_some(),
+            Self::Multiplayer => {
+                stage < 32
+                    && Edition::Nfm1.index(stage + 1).is_none()
+                    && Edition::Nfm2.index(stage + 1).is_none()
+            }
             Self::Custom => stage >= 32,
         }
     }
@@ -25,6 +31,7 @@ impl TrackGroup {
         match self {
             Self::Nfm1 => "NFM 1",
             Self::Nfm2 => "NFM 2",
+            Self::Multiplayer => "Multiplayer",
             Self::Custom => "Custom",
         }
     }
@@ -81,6 +88,8 @@ impl Browser {
         if !self.saved.track_group.contains(selection.stage) {
             self.saved.track_group = if selection.stage >= 32 {
                 TrackGroup::Custom
+            } else if TrackGroup::Multiplayer.contains(selection.stage) {
+                TrackGroup::Multiplayer
             } else if selection.stage >= 10 {
                 TrackGroup::Nfm2
             } else {
@@ -214,14 +223,19 @@ impl Browser {
             };
             self.saved.cars.get(&self.saved.car_group).cloned()
         } else {
-            let groups = [TrackGroup::Nfm1, TrackGroup::Nfm2, TrackGroup::Custom];
-            self.saved.track_group = groups[(self.saved.track_group.slot() + 1) % 3];
+            let groups = [
+                TrackGroup::Nfm1,
+                TrackGroup::Nfm2,
+                TrackGroup::Multiplayer,
+                TrackGroup::Custom,
+            ];
+            self.saved.track_group = groups[(self.saved.track_group.slot() + 1) % groups.len()];
             if campaigns
                 .preset
                 .is_some_and(|edition| match self.saved.track_group {
                     TrackGroup::Nfm1 => edition != Edition::Nfm1,
                     TrackGroup::Nfm2 => edition != Edition::Nfm2,
-                    TrackGroup::Custom => true,
+                    TrackGroup::Multiplayer | TrackGroup::Custom => true,
                 })
             {
                 campaigns.preset = None;
@@ -365,7 +379,17 @@ mod tests {
             Choice::Freeplay,
         );
         assert_eq!(selection.stage, 10);
-        selection.stage = 31; // Multiplayer bonus tracks remain accessible.
+        selection.stage = 26; // The NFM 2 group's last campaign track.
+        browser.category(
+            &mut selection,
+            Page::Tracks,
+            &library,
+            &mut campaigns,
+            Choice::Freeplay,
+        );
+        assert_eq!(browser.groups().0, TrackGroup::Multiplayer);
+        assert_eq!(selection.stage, 27);
+        selection.stage = 31; // Remember a separate multiplayer selection.
         browser.category(
             &mut selection,
             Page::Tracks,
@@ -374,6 +398,14 @@ mod tests {
             Choice::Freeplay,
         );
         assert!(browser.empty(Page::Tracks, &library, &campaigns, Choice::Freeplay));
+        browser.category(
+            &mut selection,
+            Page::Tracks,
+            &library,
+            &mut campaigns,
+            Choice::Freeplay,
+        );
+        assert_eq!(selection.stage, 26);
         browser.category(
             &mut selection,
             Page::Tracks,
@@ -428,5 +460,30 @@ mod tests {
             browser.items(Page::Cars, &library, &campaigns, Choice::Nfm1),
             vec![0, 1, 2, 3, 4]
         );
+    }
+}
+
+#[cfg(test)]
+mod multiplayer_category_tests {
+    use super::*;
+    #[test]
+    fn multiplayer_bonus_tracks_are_outside_both_campaign_categories() {
+        for index in 0..32 {
+            let multiplayer = TrackGroup::Multiplayer.contains(index);
+            assert_eq!(multiplayer, (27..32).contains(&index));
+            if multiplayer {
+                assert!(!TrackGroup::Nfm1.contains(index));
+                assert!(!TrackGroup::Nfm2.contains(index));
+            }
+        }
+        assert!(TrackGroup::Nfm1.contains(26));
+        assert!(TrackGroup::Nfm2.contains(26));
+        let mut browser = Browser::default();
+        browser.align(Selection {
+            stage: 31,
+            ..Default::default()
+        });
+        assert_eq!(browser.groups().0, TrackGroup::Multiplayer);
+        assert_eq!(browser.label(Page::Tracks, Choice::Freeplay), "Multiplayer");
     }
 }

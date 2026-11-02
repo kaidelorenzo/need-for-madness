@@ -58,8 +58,11 @@ Use **Left/Right** or controller **LB/RB** to browse the previous/next track or 
 including held-key repeat. Track titles update immediately from a lightweight
 content index; the preview stays blank while the selected track loads.
 The category button shows the current category; activate it to cycle through
-NFM1, NFM2 and Custom tracks, or NFM and Custom cars. Car selection shows six labeled rating bars. The last
+NFM 1, NFM 2, Multiplayer and Custom tracks, or NFM and Custom cars. Car selection shows six labeled rating bars. The last
 track, car, paint and category choices are remembered only within the current session.
+Confirming Freeplay results returns to its track picker with the player selection,
+race settings and bot pool retained. Starting again draws fresh opponents and a
+fresh seed; campaign wins still advance to the next stage's car picker.
 
 Selecting a server room opens Join race / Spectate choices; full or running rooms
 remain available to spectators. Entering a private room key opens the same choices.
@@ -932,8 +935,8 @@ These are ordinary player inputs, with no physics bonuses; see the
 [AI composition and qualification](docs/ai.md#proactive-obstacle-qualification).
 
 For bounded rollouts through the production physics, see [AI motion prediction](docs/ai-prediction.md).
-Advanced profiles use it for scoring-flight admission; predictive ground steering
-remains opt-in pending whole-track qualification.
+Advanced profiles use it for scoring-flight admission and ground steering.
+The direct follower remains available to basic/custom profiles.
 
 For automated AI work, use [the capability, goal and race evaluation workflow](docs/ai-testing.md).
 `cargo run --locked -p nfm-tools -- ai-eval examples/ai/evaluation.toml`

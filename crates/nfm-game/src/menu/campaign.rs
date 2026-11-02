@@ -44,14 +44,14 @@ impl Default for Campaigns {
         }
     }
 }
-/// Acknowledging results opens the campaign car picker. Explicit menu exits
-/// remember the same return stage without bypassing the home screen.
+/// Acknowledging results returns to singleplayer selection. Explicit menu exits
+/// remember the campaign return stage without bypassing the home screen.
 #[derive(Resource)]
-pub(crate) struct ContinueCampaign;
+pub(crate) struct ContinueSingleplayer;
 
 #[derive(bevy::ecs::system::SystemParam)]
 pub(super) struct Continuation<'w> {
-    requested: Option<Res<'w, ContinueCampaign>>,
+    requested: Option<Res<'w, ContinueSingleplayer>>,
     active: Option<Res<'w, Active>>,
     race: Option<Res<'w, Race>>,
 }
@@ -62,8 +62,11 @@ impl Continuation<'_> {
         library: &super::library::Library,
         campaigns: &mut Campaigns,
     ) -> Option<Choice> {
-        let active = self.active.as_ref()?;
         let race = self.race.as_ref()?;
+        let Some(active) = self.active.as_ref() else {
+            self.requested.as_ref()?;
+            return matches!(race.mode, crate::race::Mode::Offline(_)).then_some(Choice::Freeplay);
+        };
         let won = race.official_snapshot().is_some_and(|snapshot| {
             matches!(snapshot.race.outcome, nfm_sim::race::Outcome::Won {player,..} if player.0 == 0)
         });

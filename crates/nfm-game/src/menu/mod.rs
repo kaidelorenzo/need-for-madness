@@ -4,7 +4,7 @@ mod actions;
 mod browse;
 mod camera;
 mod campaign;
-pub(crate) use campaign::{Active as ActiveCampaign, ContinueCampaign};
+pub(crate) use campaign::{Active as ActiveCampaign, ContinueSingleplayer};
 mod input;
 mod library;
 mod navigation;
@@ -360,8 +360,8 @@ fn enter(
     if settings.is_none() {
         browser.restore(&mut selection, &library);
     }
-    let next_campaign = continuation.select(&mut selection, &library, &mut campaigns);
-    commands.remove_resource::<ContinueCampaign>();
+    let next_selection = continuation.select(&mut selection, &library, &mut campaigns);
+    commands.remove_resource::<ContinueSingleplayer>();
     commands.remove_resource::<campaign::Active>();
     commands.insert_resource(selection);
     commands.insert_resource(crate::race::RacePlugin {
@@ -370,11 +370,15 @@ fn enter(
         },
         assets: defaults.assets.clone(),
     });
-    if let Some(choice) = next_campaign {
+    if let Some(choice) = next_selection {
         let mut network = network::NetworkMenu::default();
         network.choice = choice;
         commands.insert_resource(network);
-        commands.insert_resource(Page::Cars);
+        commands.insert_resource(if choice == network::Choice::Freeplay {
+            Page::Tracks
+        } else {
+            Page::Cars
+        });
     } else if let Some(address) = server.0.take() {
         let mut network = network::NetworkMenu::default();
         network.choice = network::Choice::Server;
@@ -390,10 +394,10 @@ fn enter(
     }
     commands.insert_resource(PreviewStatus::default());
     commands.insert_resource(camera::Journey::default());
-    commands.insert_resource(if next_campaign.is_some() {
-        crate::audio::MenuTheme::Cars
-    } else {
-        crate::audio::MenuTheme::default()
+    commands.insert_resource(match next_selection {
+        Some(network::Choice::Freeplay) => crate::audio::MenuTheme::Tracks,
+        Some(_) => crate::audio::MenuTheme::Cars,
+        None => crate::audio::MenuTheme::default(),
     });
     commands.remove_resource::<preview::Scene>();
 }
