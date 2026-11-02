@@ -20,6 +20,22 @@ step, including actuator values and latches. Rust's source path matches those
 168 observations exactly. Modern 21/120 Hz tests characterize the same balancing
 behavior; they do not demand an identical equilibrium angle across rates.
 
+A second Java test holds either direction for 42 updates, then releases all
+inputs for 18 updates. It starts higher (-30000 source Y) so the whole experiment
+stays above the recovery gate, without contacts or repositioning between phases.
+It asserts a stationary physical/displayed angle over the final eight held
+updates, full-strength input, and opposite physical/displayed rotation after
+release. The `recovery_release.csv` fixture records all 120 updates.
+
+| Input | Held balance | First three released angles |
+| --- | --- | --- |
+| Left | -9° | -8°, -6°, -4° |
+| Right | 189° | 188°, 186°, 184° |
+
+The reversal begins while the released actuator is still positive (19, 17, 15),
+so it does not depend on Java's later release-counter undershoot below zero.
+Rust's source path matches the release fixture per tick as well.
+
 The “Recovery” cue checks the original height, contact and direction-latch
 permissions, not net rotation. It can remain visible while an accepted input is
 balanced by passive wheel response. Recovery mechanics and the cue remain

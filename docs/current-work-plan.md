@@ -461,3 +461,21 @@ and the complete serial game run pass without changing deadlines or test budgets
 The pinned Java oracle regenerated its existing fixtures unchanged and added
 168 recovery observations; Rust compares these per tick. Strict Clippy,
 formatting and diff checks pass. No GPU visual playtest was available here.
+
+
+## Recovery release evidence
+
+- Extended the original Java recovery runner with a hold/release scenario in both
+  directions. Forty-two held updates establish an eight-update stationary balance;
+  eighteen neutral updates then prove physical and displayed rotation reverse
+  while the original input actuator is still fading. Height/contact/latch guards
+  remain valid throughout; there is no mid-test pose or wheel-velocity reset.
+- Added 120 per-tick Java fixture records and a Rust source-parity test, sharing
+  setup/assertions with the existing 168-observation recovery fixture. The test
+  distinguishes passive counterrotation from Java's later release-counter
+  undershoot. Runtime recovery physics and its HUD remain unchanged.
+
+Validation: the complete pinned Java oracle passes, including both hold/release
+assertions. Rust passes all 12 active recovery-filter checks (two optional reports
+ignored), including per-tick comparison with the 120 new observations. Strict
+sim/tools Clippy, formatting and diff checks pass. No gameplay code changed.

@@ -209,6 +209,7 @@ fn verify_cases(temp: &Path, root: &Path, write: bool) -> Result<()> {
         ("ContactSkinRunner", None, "contact_skin"),
         ("FreeRotationRunner", None, "free_rotation"),
         ("RecoveryRunner", None, "recovery_momentum"),
+        ("RecoveryRunner", Some("release"), "recovery_release"),
         (
             "LandingMatrixRunner",
             Some(model_directory),
