@@ -40,3 +40,9 @@ A regression using both actual shoulder models fails before the correction.
 The preparation integration test covers green rough road and both tan shoulders,
 including coplanar ordering and nonempty flat meshes. Attribute tests preserve
 colors and sloped normals. GPU playtesting remains necessary to confirm appearance.
+
+
+Flattening deliberately removes the raised silhouette on both green rough road
+and tan shoulders. Java can retain that silhouette with painter ordering. This
+is an appearance tradeoff for ordinary native depth rendering, not an exact
+reproduction of Java's raised artwork.

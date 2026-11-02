@@ -126,3 +126,62 @@ fn damaged_grounded_driver_approaches_a_ramp_for_an_elevated_repair() {
         );
     }
 }
+
+#[test]
+#[ignore = "repair capability across starting speeds and power"]
+fn report_repair_approach_start_conditions() {
+    for hz in [21, 120] {
+        for power in [20.0, 40.0, 98.0] {
+            for speed in [0.0, 80.0, 160.0, 240.0] {
+                let mut sim = scenario(hz, true);
+                let mut start = sim.snapshot();
+                start.cars[1].physics.power = power;
+                start.cars[1].physics.speed = speed;
+                start.cars[1].physics.scz.fill(speed);
+                sim.restore(&start);
+                let mut seeking = 0;
+                for _ in 0..hz * 10 {
+                    sim.step([Input::NEUTRAL]);
+                    seeking += u32::from(matches!(
+                        sim.snapshot().cars[1].ai.as_ref().unwrap().goal(),
+                        Some(GoalKind::Repair(_))
+                    ));
+                }
+                let state = sim.snapshot();
+                let car = &state.cars[1];
+                println!(
+                    "APPROACH hz={hz} power={power} speed={speed} seeking={seeking} repairs={} x={:.0} z={:.0} y={:.0}",
+                    car.progress.repair.repairs, car.body.x, car.body.z, car.body.y
+                );
+            }
+        }
+    }
+}
+
+#[test]
+fn repair_run_up_keeps_its_corridor_at_different_entry_speeds_and_replays() {
+    for hz in [21, 120] {
+        for (power, speed) in [(40.0, 0.0), (40.0, 160.0), (40.0, 240.0), (98.0, 240.0)] {
+            let setup = || {
+                let mut sim = scenario(hz, true);
+                let mut start = sim.snapshot();
+                start.cars[1].physics.power = power;
+                start.cars[1].physics.speed = speed;
+                start.cars[1].physics.scz.fill(speed);
+                sim.restore(&start);
+                sim
+            };
+            let mut sim = setup();
+            let mut replay = crate::rollback::SyncTest::new(setup()).unwrap();
+            for _ in 0..hz * 10 {
+                sim.step([Input::NEUTRAL]);
+                replay.step([Input::NEUTRAL]).unwrap();
+                assert_eq!(sim.snapshot(), replay.snapshot());
+            }
+            assert!(
+                sim.snapshot().cars[1].progress.repair.repairs > 0,
+                "repair through real inputs: {hz} Hz, power {power}, entry speed {speed}"
+            );
+        }
+    }
+}

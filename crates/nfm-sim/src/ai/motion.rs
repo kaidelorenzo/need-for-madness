@@ -106,25 +106,6 @@ pub(super) fn steer(car: &Observation, target: [i32; 2], deadzone: u16) -> u8 {
     }
 }
 
-/// Follow a finite approach segment with a speed-dependent lookahead. This
-/// preserves its arrival direction instead of orbiting a point while trying
-/// to satisfy position and heading simultaneously. The caller owns clearance.
-pub(super) fn segment_target(car: &Observation, start: [i32; 2], end: [i32; 2]) -> [i32; 2] {
-    let d = [f64::from(end[0] - start[0]), f64::from(end[1] - start[1])];
-    let length = libm::sqrt(d[0] * d[0] + d[1] * d[1]);
-    if length < 1.0 {
-        return end;
-    }
-    let along = ((f64::from(car.position[0]) - f64::from(start[0])) * d[0]
-        + (f64::from(car.position[2]) - f64::from(start[1])) * d[1])
-        / length;
-    let target = (along + preview_distance(car)).clamp(0.0, length);
-    [
-        (f64::from(start[0]) + d[0] * target / length) as i32,
-        (f64::from(start[1]) + d[1] * target / length) as i32,
-    ]
-}
-
 pub(super) fn preview_distance(car: &Observation) -> f64 {
     let speed = f64::from(car.velocity[0].hypot(car.velocity[2]));
     // Path-following policy, not an ideal turning radius. Chassis velocity is

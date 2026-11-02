@@ -1,5 +1,5 @@
 //! A committed alignment/run-up sequence, reusable for ordinary ramp goals.
-use super::{Context, perception::Launch};
+use super::{Context, DriveGoal, GoalKind, perception::Launch};
 use crate::digest::Digest;
 
 #[derive(Clone, Debug, PartialEq, Eq)]
@@ -18,16 +18,19 @@ impl Approach {
             running: false,
         }
     }
-    pub fn target(&self, ctx: &Context<'_>) -> [i32; 3] {
-        if self.running {
-            self.exit
-        } else {
-            let point = super::motion::segment_target(
-                ctx.me,
-                [self.entry[0], self.entry[2]],
-                [self.exit[0], self.exit[2]],
-            );
-            [point[0], self.entry[1], point[1]]
+    /// Keep the physical corridor stable. Driving owns steering lookahead and
+    /// slip compensation; a moving steering point is not a new route corner.
+    pub fn goal(&self, kind: GoalKind, onward: Option<[i32; 3]>) -> DriveGoal {
+        DriveGoal {
+            approach: self.running.then_some(self.entry),
+            target: self.checkpoint(),
+            next: if self.running {
+                onward
+            } else {
+                Some(self.exit)
+            },
+            speed_limit: None,
+            kind,
         }
     }
     pub fn checkpoint(&self) -> [i32; 3] {
@@ -67,5 +70,33 @@ impl Approach {
             }
         }
         d.flag(self.running);
+    }
+}
+
+#[cfg(test)]
+mod tests {
+    use super::*;
+    #[test]
+    fn alignment_then_run_up_expose_fixed_corners_to_the_driver() {
+        let mut approach = Approach {
+            tracker: 0,
+            entry: [0, 0, 0],
+            exit: [0, 1000, -5000],
+            running: false,
+        };
+        for kind in [GoalKind::Repair(0), GoalKind::Power(0)] {
+            let align = approach.goal(kind, Some([0, 2000, -9000]));
+            assert_eq!(align.target, approach.entry);
+            assert_eq!(align.next, Some(approach.exit));
+            assert_eq!(align.approach, None);
+            assert_eq!(align.kind, kind);
+            approach.running = true;
+            let run = approach.goal(kind, Some([0, 2000, -9000]));
+            assert_eq!(run.approach, Some(approach.entry));
+            assert_eq!(run.target, approach.exit);
+            assert_eq!(run.next, Some([0, 2000, -9000]));
+            assert_eq!(run.kind, kind);
+            approach.running = false;
+        }
     }
 }

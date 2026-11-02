@@ -273,6 +273,26 @@ assume fixed attitude, stop at predicted landing and never bypass the real
 repair-ring envelope or grant power/repairs. Repair allowances and entry latches
 remain authoritative. Ground approaches use the ordinary driving planners.
 
+Ramp approaches publish fixed entry/crest waypoints and a stable incoming segment
+to the same driving planner used for racing. The repair ring is the continuation
+past the crest, so a short forecast does not treat takeoff as an endpoint to stay
+near. Power-building run-ups share the waypoint interface. Steering refinement
+belongs to the driver, rather than moving the goal's physical route corner.
+
+The repair start-condition report varies 21/120 Hz, power 20/40/98 and starting
+speeds 0/80/160/240 with Tornado Shark on one ordinary ramp/ring. Within ten
+seconds, actual repairs increase from 12/24 to 21/24 with this interface correction. This is a bounded
+capability matrix, not whole-game qualification. Active contracts cover real
+repairs and exact rollback at several entry speeds; the stage-1 damaged Formula 7
+check retains repairs at both rates. Thirty-second stage-3 and stage-7 runs still
+make no repairs. Ring/ramp selection and flight interception need broader work;
+no health, power, collision or repair-envelope bonuses were added.
+
+```sh
+cargo test -p nfm-sim report_repair_approach_start_conditions -- --ignored --nocapture
+cargo test -p nfm-content --test ai_diagnostics report_damaged_driver_repair_attempts -- --ignored --nocapture
+```
+
 ### Combat
 
 `combat` selects `target = "nearest"`, `"leader"`, `"weakest"` or `"opportunity"`.

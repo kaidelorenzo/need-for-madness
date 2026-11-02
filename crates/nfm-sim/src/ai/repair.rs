@@ -132,16 +132,21 @@ impl RepairMemory {
             self.closest = i32::MAX;
         }
         let index = self.target?;
-        Some(DriveGoal {
-            approach: None,
-            target: self.approach.as_ref().map_or_else(
-                || crate::world::position(ctx.track.repairs[index].position),
-                |a| a.target(ctx),
-            ),
-            next: None,
-            speed_limit: None,
-            kind: GoalKind::Repair(index),
-        })
+        Some(self.approach.as_ref().map_or_else(
+            || DriveGoal {
+                approach: None,
+                target: crate::world::position(ctx.track.repairs[index].position),
+                next: None,
+                speed_limit: None,
+                kind: GoalKind::Repair(index),
+            },
+            |approach| {
+                approach.goal(
+                    GoalKind::Repair(index),
+                    Some(crate::world::position(ctx.track.repairs[index].position)),
+                )
+            },
+        ))
     }
     pub fn digest(&self, d: &mut Digest) {
         d.u64(self.target.map_or(u64::MAX, |i| i as u64));

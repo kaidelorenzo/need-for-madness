@@ -243,3 +243,72 @@ fn report_predictive_steering_cost() {
         }
     }
 }
+
+#[test]
+#[ignore = "damaged real-track repair approach trace"]
+fn report_damaged_driver_repair_attempts() {
+    for stage in [1, 3, 7] {
+        for hz in [21, 120] {
+            let mut sim = damaged_driver(stage, hz);
+            for tick in 0..hz * 30 {
+                sim.apply(vec![ggrs::GgrsRequest::AdvanceFrame {
+                    inputs: vec![(Input::NEUTRAL, ggrs::InputStatus::Confirmed)],
+                }])
+                .unwrap();
+                if tick % (hz * 3) == 0 || tick == hz * 30 - 1 {
+                    let state = sim.snapshot();
+                    let car = &state.cars[1];
+                    println!(
+                        "REPAIR stage={stage} hz={hz} t={:.1} x={:.0} z={:.0} y={:.0} speed={:.0} power={:.0} damage={} repairs={} goal={:?} controller={:?}",
+                        f64::from(tick) / f64::from(hz),
+                        car.body.x,
+                        car.body.z,
+                        car.body.y,
+                        car.physics.speed,
+                        car.physics.power,
+                        car.physics.hitmag,
+                        car.progress.repair.repairs,
+                        car.ai.as_ref().and_then(nfm_sim::ai::AiState::goal),
+                        car.ai.as_ref().and_then(nfm_sim::ai::AiState::controller)
+                    );
+                }
+            }
+        }
+    }
+}
+
+fn damaged_driver(stage: u8, hz: u32) -> nfm_sim::rollback::RollbackState {
+    let definition = definition(stage, hz, 0, 1, true);
+    let mut sim = nfm_sim::rollback::RollbackState::new(Simulation::from_definition(&definition));
+    let mut snapshot = sim.snapshot();
+    let car = &mut snapshot.cars[1];
+    car.physics.hitmag = definition.cars()[1].spec().maxmag * 7 / 10;
+    car.physics.power = 40.0;
+    let cell = ggrs::GameStateCell::default();
+    cell.save(0, Some(snapshot), None);
+    sim.apply(vec![ggrs::GgrsRequest::LoadGameState { cell, frame: 0 }])
+        .unwrap();
+    sim
+}
+
+#[test]
+fn damaged_stage_one_driver_follows_its_run_up_through_the_repair_ring() {
+    for hz in [21, 120] {
+        let mut sim = damaged_driver(1, hz);
+        for _ in 0..hz * 30 {
+            sim.apply(vec![ggrs::GgrsRequest::AdvanceFrame {
+                inputs: vec![(Input::NEUTRAL, ggrs::InputStatus::Confirmed)],
+            }])
+            .unwrap();
+            if sim.snapshot().cars[1].progress.repair.repairs > 0 {
+                break;
+            }
+        }
+        let state = sim.snapshot();
+        assert!(
+            state.cars[1].progress.repair.repairs > 0,
+            "real stage-1 repair at {hz} Hz"
+        );
+        assert_eq!(state.cars[1].physics.hitmag, 0);
+    }
+}

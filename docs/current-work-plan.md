@@ -11,6 +11,8 @@ physics settings. See the README for launch, content and campaign configuration.
 - [x] Qualify predictive ground steering: isolate the Stretch/Nimi obstacle
   regression, then check stage-1 pace, mixed traffic and bounded computation
   cost. Enable advanced presets after the existing full-track tests pass.
+- [ ] Improve repair selection/interception beyond the corrected run-up path
+  contract; three speed/power cases and the stage-3/7 observations remain weak.
 - [ ] Improve stage-7 race-pack navigation/resources using saved goals and
   component tests; a 60-second evaluation still has no lap finishers.
 - [ ] Resume isolated physics-extension investigations from the free-rotation
@@ -545,3 +547,27 @@ include grade-4 mixed road/shoulder models, retaining colors/normals and solid
 ramp geometry. No simulation, shader or per-frame correction was added. See
 [rough-road presentation](rough-road-presentation.md) for scope and regression
 coverage. Graphical playtesting remains open.
+
+
+## Repair run-up path contract
+
+- Reproduced weak repair execution across a 24-case speed/power/rate matrix.
+  Ramp goals were passing a moving steering point as the route corner and
+  omitted the continuation from the crest toward the ring.
+- Repair and power run-ups now publish stable entry/exit waypoints through the
+  existing driving interface. Repair goals include the ring as their outgoing
+  waypoint. The driver owns steering refinement; the solver is unchanged.
+- Actual repairs improve from 12/24 to 21/24 in ten-second capability runs.
+  Tests cover fixed waypoint contracts, real repair outcomes at several entry
+  speeds and exact rollback. The original stage-1 repair succeeds at both rates.
+- Repair quality remains open: three matrix cases still miss, and stage-3/stage-7
+  thirty-second observations still record no repairs. Preserve these diagnostics
+  rather than claim general repair competence from one ring.
+- AI agreement advances to v19; wire schema 133 and movement model v86 remain.
+
+
+Validation: all 425 active simulation checks pass, including rollback through
+real repair attempts. All 21 track-loading/pace checks and the active stage-1
+repair test pass with unchanged budgets. Optional speed/power and six real-track
+reports were executed. Strict sim/content/game Clippy, formatting and diff checks
+pass. Runtime physics and ground rendering are unchanged in this pass.

@@ -93,13 +93,7 @@ impl PowerMemory {
         }
         let approach = self.approach.as_mut()?;
         approach.advance(ctx);
-        Some(DriveGoal {
-            approach: None,
-            target: approach.target(ctx),
-            next: None,
-            speed_limit: None,
-            kind: GoalKind::Power(approach.tracker),
-        })
+        Some(approach.goal(GoalKind::Power(approach.tracker), None))
     }
     pub fn digest(&self, d: &mut Digest) {
         d.flag(self.approach.is_some());
