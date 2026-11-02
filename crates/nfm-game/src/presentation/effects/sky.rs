@@ -17,7 +17,7 @@ pub(crate) struct Star {
 pub(crate) fn spawn(
     commands: &mut ChildSpawnerCommands,
     meshes: &mut Assets<Mesh>,
-    materials: &mut Assets<StandardMaterial>,
+    materials: &mut Assets<crate::presentation::StageMaterial>,
     track: &Track,
 ) {
     if !track.atmosphere.lights_on {
@@ -29,12 +29,16 @@ pub(crate) fn spawn(
             .ico(1)
             .expect("one subdivision is valid"),
     );
-    let material = materials.add(StandardMaterial {
-        base_color: Color::srgb(0.85, 0.9, 1.0),
-        emissive: LinearRgba::rgb(1.2, 1.3, 1.5),
-        unlit: true,
-        fog_enabled: false,
-        ..default()
+    let material = materials.add(crate::presentation::StageMaterial {
+        extension: super::super::road_material::RoadDepth { early: true },
+        base: StandardMaterial {
+            alpha_mode: AlphaMode::Blend,
+            base_color: Color::srgb(0.85, 0.9, 1.0),
+            emissive: LinearRgba::rgb(1.2, 1.3, 1.5),
+            unlit: true,
+            fog_enabled: false,
+            ..default()
+        },
     });
     commands
         .spawn((
@@ -51,6 +55,7 @@ pub(crate) fn spawn(
                 let size = 0.7 + (index % 5) as f32 * 0.2;
                 sky.spawn((
                     Star { phase: angle, size },
+                    super::super::ground_relief::StageOrder::Ground,
                     Mesh3d(mesh.clone()),
                     MeshMaterial3d(material.clone()),
                     NotShadowCaster,
@@ -100,14 +105,14 @@ mod tests {
         let mut app = App::new();
         app.init_resource::<Time>()
             .init_resource::<Assets<Mesh>>()
-            .init_resource::<Assets<StandardMaterial>>()
+            .init_resource::<Assets<crate::presentation::StageMaterial>>()
             .init_resource::<ClearColor>()
             .insert_resource(track)
             .add_systems(
                 Startup,
                 |mut commands: Commands,
                  mut meshes: ResMut<Assets<Mesh>>,
-                 mut materials: ResMut<Assets<StandardMaterial>>,
+                 mut materials: ResMut<Assets<crate::presentation::StageMaterial>>,
                  track: Res<Track>| {
                     commands.spawn_empty().with_children(|children| {
                         spawn(children, &mut meshes, &mut materials, &track);

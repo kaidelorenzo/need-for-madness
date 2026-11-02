@@ -3880,6 +3880,7 @@ dependencies = [
  "bevy_action_map",
  "clap",
  "earcutr",
+ "euclid",
  "fastrand",
  "nfm-clipboard",
  "nfm-config",
@@ -3888,6 +3889,7 @@ dependencies = [
  "nfm-runtime",
  "nfm-server",
  "nfm-sim",
+ "plane-split",
  "read-fonts",
  "rodio",
  "tempfile",
@@ -4638,6 +4640,17 @@ name = "plain"
 version = "0.2.3"
 source = "registry+https://github.com/rust-lang/crates.io-index"
 checksum = "b4596b6d070b27117e987119b4dac604f3c58cfb0b191112e24771b2faeac1a6"
+
+[[package]]
+name = "plane-split"
+version = "0.18.0"
+source = "registry+https://github.com/rust-lang/crates.io-index"
+checksum = "8c1f7d82649829ecdef8e258790b0587acf0a8403f0ce963473d8e918acc1643"
+dependencies = [
+ "euclid",
+ "log",
+ "smallvec",
+]
 
 [[package]]
 name = "png"

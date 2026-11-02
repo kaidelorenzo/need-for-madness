@@ -53,8 +53,8 @@ fn tall_ramp_paint_renders_above_but_not_below_the_surface() {
         [0; 3],
         is_top_road_art,
         &mut add,
-        None,
         false,
+        |_| false,
     );
     let mut materials = TrackMaterials::new(
         &mut app.world_mut().resource_mut::<Assets<StageMaterial>>(),
@@ -67,8 +67,13 @@ fn tall_ramp_paint_renders_above_but_not_below_the_surface() {
             .add(meshes[surface.mesh].clone());
         let material = {
             let mut assets = app.world_mut().resource_mut::<Assets<StageMaterial>>();
-            let slot =
-                materials.layer_slot(surface.surface, surface.layer, surface.top_art, &mut assets);
+            let slot = materials.layer_slot(
+                surface.surface,
+                surface.layer,
+                surface.top_art,
+                surface.early,
+                &mut assets,
+            );
             materials.handles[slot].clone()
         };
         app.world_mut()

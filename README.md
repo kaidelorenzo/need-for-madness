@@ -971,11 +971,12 @@ Some old bounce/traction targets remain optional observations, not reasons to
 restore those policies; see the [current work plan](docs/current-work-plan.md).
 Landing tests separate contact/motion contracts from observed rigid-anchor
 overlap; see the [test contracts](docs/physics-test-contracts.md).
-Ground artwork uses
-ordinary Bevy meshes and depth testing, with polygon offset for coplanar road
-markings. Non-solid rough-road relief is flattened onto its collision plane at
-mesh preparation, retaining authored colors and sloped lighting normals. Solid
-ramps remain three-dimensional; this needs no extra shader or rendering pass.
+Ground artwork uses ordinary Bevy meshes, with polygon offset for coplanar
+road markings. Non-solid rough-road relief retains its full authored height,
+colors and lighting normals. It is painter-ordered between genuine ground and
+solid objects inside the existing opaque pass, so it cannot bury cars. Solid
+ramps retain normal depth behavior. This adds no relief shader, camera or render
+target; see [rough-road presentation](docs/rough-road-presentation.md).
 
 The default `[race] scheduled_roughness = true` schedules complete source
 rough-road disturbance groups while ordinary physics runs every configured tick.

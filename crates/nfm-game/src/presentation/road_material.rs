@@ -13,15 +13,30 @@ pub(crate) type StageMaterial = ExtendedMaterial<StandardMaterial, RoadDepth>;
 // The base material's depth-bias key already distinguishes the authored layers.
 // The extension needs no shader, GPU uniform or extra bind-group entries.
 #[derive(Asset, AsBindGroup, TypePath, Clone, Default, Debug)]
-pub(crate) struct RoadDepth {}
+#[bind_group_data(RoadKey)]
+pub(crate) struct RoadDepth {
+    pub early: bool,
+}
+#[derive(Clone, Copy, Debug, PartialEq, Eq, Hash)]
+pub(crate) struct RoadKey {
+    early: bool,
+}
+impl From<&RoadDepth> for RoadKey {
+    fn from(depth: &RoadDepth) -> Self {
+        Self { early: depth.early }
+    }
+}
 
 impl MaterialExtension for RoadDepth {
     fn specialize(
         _pipeline: &MaterialExtensionPipeline,
         descriptor: &mut RenderPipelineDescriptor,
         _layout: &MeshVertexBufferLayoutRef,
-        _key: MaterialExtensionKey<Self>,
+        key: MaterialExtensionKey<Self>,
     ) -> Result<(), SpecializedMeshPipelineError> {
+        if key.bind_group_data.early {
+            super::ground_relief::opaque_pipeline(descriptor);
+        }
         if let Some(depth) = descriptor.depth_stencil.as_mut() {
             polygon_offset(&mut depth.bias);
         }

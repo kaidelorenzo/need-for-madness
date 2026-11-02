@@ -21,6 +21,9 @@ pub(super) fn app(material_install: fn(&mut App)) -> App {
                 ..default()
             })
             .set(RenderPlugin {
+                // Test images require every queued material pipeline to be
+                // drawable; a fixed warm-up alone races asynchronous compilation.
+                synchronous_pipeline_compilation: true,
                 render_creation: WgpuSettings {
                     backends: Some(Backends::PRIMARY),
                     ..default()

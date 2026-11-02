@@ -602,3 +602,41 @@ trace was executed on stages 3/7 at 21/120 Hz. A five-second release-build stage
 report with six damaged Tornado Sharks measured 1.31 ms mean, 5.64 ms p99 and
 7.62 ms maximum step cost here; these are local observations, not laptop budgets.
 Strict Clippy, formatting and diff checks pass. GPU appearance remains unverified.
+
+
+## Full-height non-solid road artwork
+
+- Removed the flattening/5 cm cap from green rough-road and tan shoulder art.
+  Source height, colors and lighting normals now survive mesh preparation.
+- Draw genuine ground/background first, painter-ordered decorative relief next,
+  then ordinary solids, within the existing Bevy opaque pass. Relief does not
+  write depth, so it cannot bury cars; walls/cars keep normal mutual occlusion.
+  Existing transparent rendering follows normally.
+- Use Servo/WebRender's polygon splitter for intersecting artwork. A static BSP
+  supports perspective eye-position and orthographic ordering, coplanar source
+  layers, and menu overview visibility. Camera changes update indices only when
+  order changes; they do not reconstruct the source geometry or tree.
+- Reuse standard Bevy material shaders and prepared draw commands. Queues are
+  restored after transparency and discarded for retired views. There is no new
+  relief shader, camera, full-screen texture, depth copy or attachment round trip.
+  The small custom opaque-pass integration is pinned to Bevy 0.20.
+- Rejected support-plane fragment depth after a real grazing-view test exposed
+  its undefined above-horizon projection. Explicit draw ordering handles this
+  without a fallback depth policy. See [rough-road presentation](rough-road-presentation.md).
+- All 32 built-in stages prepare successfully. The largest relief mesh (stage 18)
+  expands from 2,293 source triangles to 8,524 split triangles. Its ordering-only
+  traversal averaged about 0.17 ms here; this is an optimized-test local
+  observation with other checks running, not a laptop performance guarantee.
+  Index changes currently re-prepare the Bevy mesh, including its vertex data.
+
+Validation covers all 283 active game checks, including menu/network flows,
+and the focused presentation suite. Six offscreen graphics tests and two optional
+geometry reports were executed using software Vulkan. New checks cover original
+source height/attributes, intersecting geometry against an independent ray
+oracle (including spatial partitions), low-angle silhouettes, real car and wall
+visibility, HDR/SDR, MSAA, camera movement, hide/re-show and retained queues.
+A stationary camera emits no mesh modification. The graphics harness compiles
+pipelines synchronously to avoid capturing a scene before its car shader is ready;
+runtime compilation is unchanged. Strict game Clippy passes for
+all targets/features. Laptop visual/performance playtesting remains useful.
+Physics, simulation agreement, AI v20 and wire schema 133 are unchanged.

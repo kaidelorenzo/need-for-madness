@@ -51,6 +51,18 @@ impl BackdropTint {
     }
 }
 impl MaterialExtension for BackdropTint {
+    fn alpha_mode() -> Option<AlphaMode> {
+        Some(AlphaMode::Blend)
+    }
+    fn specialize(
+        _pipeline: &bevy::pbr::MaterialExtensionPipeline,
+        descriptor: &mut bevy::render::render_resource::RenderPipelineDescriptor,
+        _layout: &bevy::mesh::MeshVertexBufferLayoutRef,
+        _key: bevy::pbr::MaterialExtensionKey<Self>,
+    ) -> Result<(), bevy::render::render_resource::SpecializedMeshPipelineError> {
+        super::super::ground_relief::opaque_pipeline(descriptor);
+        Ok(())
+    }
     fn fragment_shader() -> ShaderRef {
         "embedded://nfm_game/presentation/backdrop/tint.wesl".into()
     }

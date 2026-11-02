@@ -15,6 +15,7 @@ use ground::scenery_ground_mesh;
 mod wheels;
 use wheels::{WheelVisual, wheel_rotation};
 mod ground_art;
+mod ground_relief;
 mod ground_rock;
 #[cfg(test)]
 mod mesh_audit;
@@ -113,6 +114,7 @@ impl Plugin for PresentationPlugin {
             .init_resource::<CameraSettings>();
         app.init_resource::<CarRenderAssets>();
         car_outline::install(app);
+        ground_relief::install(app);
         backdrop::install(app);
         app.init_resource::<Assets<StageMaterial>>();
         app.init_resource::<camera::LookInput>();
@@ -356,7 +358,7 @@ pub(super) fn spawn_world_with_geometry(
         ))
         .with_children(|children| {
             backdrop::spawn(children, meshes, backdrop_materials, track);
-            effects::sky::spawn(children, meshes, materials, track);
+            effects::sky::spawn(children, meshes, stage_materials, track);
             spawn_track(
                 children,
                 meshes,

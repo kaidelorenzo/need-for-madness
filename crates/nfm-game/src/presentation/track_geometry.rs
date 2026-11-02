@@ -15,6 +15,7 @@ pub(crate) struct TrackGeometry {
     meshes: Vec<Mesh>,
     objects: Vec<ObjectGeometry>,
     ground: [Mesh; 3],
+    relief: Option<super::ground_relief::Prepared>,
 }
 
 struct ObjectGeometry {
@@ -31,6 +32,7 @@ struct SurfaceGeometry {
     surface: usize,
     layer: u16,
     top_art: bool,
+    early: bool,
 }
 
 // Plane.java restores `oc` for authored light faces at night, rather than
@@ -46,7 +48,7 @@ fn track_light_material(night: bool) -> StandardMaterial {
 
 struct TrackMaterials {
     handles: Vec<Handle<StageMaterial>>,
-    layers: std::collections::BTreeMap<(usize, u16, bool), usize>,
+    layers: std::collections::BTreeMap<(usize, u16, bool, bool), usize>,
 }
 impl TrackMaterials {
     fn new(materials: &mut Assets<StageMaterial>, night: bool) -> Self {
@@ -77,13 +79,14 @@ impl TrackMaterials {
         surface: usize,
         layer: u16,
         top_art: bool,
+        early: bool,
         materials: &mut Assets<StageMaterial>,
     ) -> usize {
         *self
             .layers
-            .entry((surface, layer, top_art))
+            .entry((surface, layer, top_art, early))
             .or_insert_with(|| {
-                if layer == 0 && !top_art {
+                if layer == 0 && !top_art && !early {
                     return surface;
                 }
                 let mut material = materials
@@ -91,6 +94,10 @@ impl TrackMaterials {
                     .expect("surface material exists")
                     .clone();
                 material.base.depth_bias = layer_depth_bias(layer);
+                if early {
+                    material.base.alpha_mode = AlphaMode::Blend;
+                    material.extension.early = true;
+                }
                 if top_art {
                     material.base.cull_mode = Some(bevy::render::render_resource::Face::Back);
                     material.base.double_sided = false;
@@ -119,10 +126,10 @@ fn prepare_layers(
     shadow_color: [u8; 3],
     include: impl Fn(&nfm_sim::model::Polygon) -> bool,
     add: &mut impl FnMut(Mesh) -> usize,
-    ground_plane: Option<(i32, f32)>,
     night: bool,
+    early: impl Fn(&nfm_sim::model::Polygon) -> bool,
 ) -> Vec<SurfaceGeometry> {
-    let mut groups = std::collections::BTreeMap::<(usize, u16, bool), Vec<_>>::new();
+    let mut groups = std::collections::BTreeMap::<(usize, u16, bool, bool), Vec<_>>::new();
     for (index, polygon) in polygons.iter().enumerate() {
         if !include(polygon) {
             continue;
@@ -132,13 +139,18 @@ fn prepare_layers(
             .position(|surface| surface.includes(polygon))
             .expect("polygon has one surface material");
         groups
-            .entry((surface, layers[index], is_top_road_art(polygon)))
+            .entry((
+                surface,
+                layers[index],
+                is_top_road_art(polygon),
+                early(polygon),
+            ))
             .or_default()
             .push(polygon.clone());
     }
     groups
         .into_iter()
-        .filter_map(|((surface, layer, top_art), polygons)| {
+        .filter_map(|((surface, layer, top_art, early), polygons)| {
             let mut mesh = stage_polygon_mesh_selected(
                 &polygons,
                 None,
@@ -164,16 +176,12 @@ fn prepare_layers(
                     }
                 }
             }
-            // Compute lighting from the original relief before compressing its
-            // decorative height. Collision geometry remains untouched.
-            if let Some((plane, scale)) = ground_plane {
-                super::ground_art::compress_mesh(&mut mesh, plane, scale);
-            }
             (mesh.count_vertices() > 0).then(|| SurfaceGeometry {
                 mesh: add(mesh),
                 surface,
                 layer,
                 top_art,
+                early,
             })
         })
         .collect()
@@ -188,11 +196,12 @@ struct BatchKey {
     cell: [i32; 2],
     material: usize,
     overview_scenery: bool,
+    early: bool,
 }
 
 impl BatchKey {
     #[allow(clippy::cast_possible_truncation)] // Authored stages are far inside i32 world cells.
-    fn new(position: Vec3, material: usize, overview_scenery: bool) -> Self {
+    fn new(position: Vec3, material: usize, overview_scenery: bool, early: bool) -> Self {
         Self {
             cell: [
                 (position.x / CHUNK_SIZE).floor() as i32,
@@ -200,6 +209,7 @@ impl BatchKey {
             ],
             material,
             overview_scenery,
+            early,
         }
     }
 }
@@ -233,6 +243,9 @@ fn spawn_batches(
             MeshMaterial3d(materials[key.material].clone()),
             bevy::light::NotShadowCaster,
         ));
+        if key.early {
+            entity.insert(super::ground_relief::StageOrder::Ground);
+        }
         if key.overview_scenery {
             entity.insert(ChildOf(overview_root));
         }
@@ -249,15 +262,66 @@ fn spawn_ground(
         let mut base = ground_material([255; 3]);
         // All decorative layers stay behind the road's first (zero) layer.
         base.depth_bias = [-12.0, -8.0, -4.0][layer];
+        base.alpha_mode = AlphaMode::Blend;
         commands.spawn((
             Mesh3d(meshes.add(mesh)),
-            MeshMaterial3d(materials.add(StageMaterial { base, ..default() })),
+            MeshMaterial3d(materials.add(StageMaterial {
+                base,
+                extension: super::road_material::RoadDepth { early: true },
+            })),
+            super::ground_relief::StageOrder::Ground,
             bevy::light::NotShadowCaster,
         ));
     }
 }
 
+fn prepare_surfaces(
+    model: &nfm_sim::model::Model,
+    relief: bool,
+    ground_shadow_color: [u8; 3],
+    night: bool,
+    add: &mut impl FnMut(Mesh) -> usize,
+) -> Vec<SurfaceGeometry> {
+    let polygons = model.polygons();
+    let local_layers = super::coplanar_layers(polygons);
+    let mut surfaces = prepare_layers(
+        polygons,
+        &local_layers,
+        ground_shadow_color,
+        |polygon| {
+            !relief
+                && polygon.material != nfm_sim::model::PolygonMaterial::Glass
+                && !is_stage_ground_polygon(polygon)
+                && !is_checkpoint_art(polygon)
+                && !is_finish_overlay(polygon)
+        },
+        add,
+        night,
+        |_| false,
+    );
+    if has_renderable_polygon(polygons, |polygon| {
+        is_track_surface_polygon(polygon, ModelSurface::Glass)
+    }) {
+        surfaces.push(SurfaceGeometry {
+            mesh: add(track_surface_mesh(
+                polygons,
+                ModelSurface::Glass,
+                ground_shadow_color,
+            )),
+            surface: ModelSurface::Glass as usize,
+            layer: 0,
+            top_art: false,
+            early: false,
+        });
+    }
+    surfaces
+}
+
 impl TrackGeometry {
+    #[expect(
+        clippy::too_many_lines,
+        reason = "Stage assembly shares the source cache and relief builder through one object pass"
+    )]
     pub fn prepare(track: &Track) -> Self {
         let mut mesh_data = Vec::new();
         let mut objects = Vec::with_capacity(track.objects.len());
@@ -275,6 +339,7 @@ impl TrackGeometry {
             .map(|object| super::ground_art::GroundArt::new(&object.model))
             .collect::<Vec<_>>();
         let ground_layers = stage_ground_art_layers(track, &artwork);
+        let mut relief = super::ground_relief::Builder::default();
         for (object_index, object) in track.objects.iter().enumerate() {
             // Pointer identity is only a disposable render-cache key, never a simulation input.
             let checkpoint_index = placed_checkpoint_index(track, object);
@@ -283,51 +348,55 @@ impl TrackGeometry {
             let surface_meshes = cache
                 .entry(key)
                 .or_insert_with(|| {
-                    let polygons = object.model.polygons();
-                    let local_layers = super::coplanar_layers(polygons);
-                    let mut surfaces = prepare_layers(
-                        polygons,
-                        &local_layers,
+                    prepare_surfaces(
+                        &object.model,
+                        plane.is_some(),
                         ground_shadow_color,
-                        |polygon| {
-                            plane.is_none()
-                                && polygon.material != nfm_sim::model::PolygonMaterial::Glass
-                                && !is_stage_ground_polygon(polygon)
-                                && !is_checkpoint_art(polygon)
-                                && !is_finish_overlay(polygon)
-                        },
-                        &mut add,
-                        None,
                         night,
-                    );
-                    if has_renderable_polygon(polygons, |polygon| {
-                        is_track_surface_polygon(polygon, ModelSurface::Glass)
-                    }) {
-                        surfaces.push(SurfaceGeometry {
-                            mesh: add(track_surface_mesh(
-                                polygons,
-                                ModelSurface::Glass,
-                                ground_shadow_color,
-                            )),
-                            surface: ModelSurface::Glass as usize,
-                            layer: 0,
-                            top_art: false,
-                        });
-                    }
-                    surfaces
+                        &mut add,
+                    )
                 })
                 .clone();
             // All static opaque/emissive artwork uses render depth, including
             // sloped markings where roads transition onto ramps.
-            let ground_mesh = prepare_layers(
+            let mut relief_meshes = Vec::new();
+            let mut ground_add = |mesh: Mesh| {
+                let index = relief_meshes.len();
+                relief_meshes.push(mesh);
+                index
+            };
+            let mut ground_mesh = prepare_layers(
                 object.model.polygons(),
                 &ground_layers[object_index],
                 ground_shadow_color,
                 |polygon| plane.is_some() || is_stage_ground_polygon(polygon),
-                &mut add,
-                plane.map(|height| (height, artwork[object_index].height_scale)),
+                &mut ground_add,
                 night,
+                |polygon| {
+                    object.model.trackers().iter().any(|tracker| {
+                        tracker.xy == 0
+                            && tracker.zy == 0
+                            && polygon.vertices.iter().all(|v| v[1] == tracker.y)
+                    })
+                },
             );
+            let mut ordinary_ground = Vec::new();
+            let transform = Transform::from_translation(world_position(object.position))
+                .with_rotation(Quat::from_rotation_y((object.yaw as f32).to_radians()));
+            for (mut surface, mesh) in ground_mesh.drain(..).zip(relief_meshes) {
+                if plane.is_some() && !surface.early {
+                    relief.push(
+                        &mesh,
+                        transform,
+                        surface.layer,
+                        object.boundary || object.model.semantics().decorative,
+                    );
+                } else {
+                    surface.mesh = add(mesh);
+                    ordinary_ground.push(surface);
+                }
+            }
+            ground_mesh = ordinary_ground;
             let checkpoint_art_mesh = checkpoint_index
                 .filter(|_| has_renderable_polygon(object.model.polygons(), is_checkpoint_art))
                 .map(|_| {
@@ -359,8 +428,13 @@ impl TrackGeometry {
             meshes: mesh_data,
             objects,
             ground: scenery_ground_mesh(center, size, track),
+            relief: relief.finish(),
         }
     }
+    #[expect(
+        clippy::too_many_lines,
+        reason = "Keep the existing stage hierarchy and material batching together"
+    )]
     pub fn spawn(
         self,
         commands: &mut ChildSpawnerCommands,
@@ -373,6 +447,7 @@ impl TrackGeometry {
             meshes: prepared_meshes,
             objects,
             ground,
+            relief,
         } = self;
         let mut surface_materials =
             TrackMaterials::new(stage_materials, track.atmosphere.lights_on);
@@ -382,6 +457,9 @@ impl TrackGeometry {
         let overview_root = commands
             .spawn((OverviewScenery, Transform::default(), Visibility::default()))
             .id();
+        if let Some(prepared) = relief {
+            prepared.spawn(commands, overview_root);
+        }
         let mut batches = std::collections::BTreeMap::new();
         let mut loose_handles = std::collections::HashMap::new();
         for (object, geometry) in track.objects.iter().zip(objects) {
@@ -410,11 +488,12 @@ impl TrackGeometry {
                         surface.surface,
                         surface.layer,
                         surface.top_art,
+                        surface.early,
                         stage_materials,
                     );
                     add_to_batch(
                         &mut batches,
-                        BatchKey::new(position, material, overview_scenery),
+                        BatchKey::new(position, material, overview_scenery, surface.early),
                         &prepared_meshes[surface.mesh],
                         transform,
                     );
@@ -496,8 +575,8 @@ mod tests {
                 [0; 3],
                 is_top_road_art,
                 &mut add,
-                None,
                 false,
+                |_| false,
             );
             assert!(!surfaces.is_empty());
             let mut assets = Assets::<StageMaterial>::default();
@@ -518,6 +597,7 @@ mod tests {
                     surface.surface,
                     surface.layer,
                     surface.top_art,
+                    surface.early,
                     &mut assets,
                 );
                 let material = &assets.get(&materials.handles[index]).unwrap().base;
@@ -538,42 +618,52 @@ mod tests {
     use nfm_sim::model::LightChannel;
 
     #[test]
-    fn rough_road_prepares_shallow_relief_above_supporting_road_artwork() {
-        let models = [
-            include_str!("../../../../assets/models/road.rad"),
+    fn rough_road_prepares_full_height_relief_separate_from_solid_ground() {
+        for source in [
             include_str!("../../../../assets/models/bumproad.rad"),
             include_str!("../../../../assets/models/sideoff.rad"),
             include_str!("../../../../assets/models/bsideoff.rad"),
-        ];
-        let track = Track {
-            objects: models
-                .into_iter()
-                .map(|source| nfm_sim::stage::PlacedObject {
-                    model: std::sync::Arc::new(
-                        nfm_sim::model::Model::parse_object(source).unwrap(),
-                    ),
+        ] {
+            let model = std::sync::Arc::new(nfm_sim::model::Model::parse_object(source).unwrap());
+            let expected_height = model
+                .polygons()
+                .iter()
+                .flat_map(|p| &p.vertices)
+                .map(|v| -v[1])
+                .max()
+                .unwrap() as f32
+                * super::super::LEGACY_SCALE;
+            let track = Track {
+                objects: vec![nfm_sim::stage::PlacedObject {
+                    model,
                     position: [0, 250, 0],
                     yaw: 0,
                     boundary: false,
-                })
-                .collect(),
-            ..Default::default()
-        };
-        let geometry = TrackGeometry::prepare(&track);
-        for rough in geometry.objects.iter().skip(1) {
-            assert!(rough.surfaces.is_empty());
-            assert!(!rough.ground.is_empty());
-            assert!(rough.ground.iter().any(|surface| surface.layer > 0));
-            for surface in &rough.ground {
-                let mesh = &geometry.meshes[surface.mesh];
-                assert!(mesh.count_vertices() > 0);
-                let Some(VertexAttributeValues::Float32x3(positions)) =
-                    mesh.attribute(Mesh::ATTRIBUTE_POSITION)
-                else {
-                    panic!("positions");
-                };
-                assert!(positions.iter().all(|v| v[1] >= 0.0 && v[1] <= 0.050_001));
-            }
+                }],
+                ..Default::default()
+            };
+            let geometry = TrackGeometry::prepare(&track);
+            assert!(geometry.objects[0].surfaces.is_empty());
+            assert!(!geometry.objects[0].ground.is_empty());
+            assert!(
+                geometry.objects[0]
+                    .ground
+                    .iter()
+                    .all(|surface| surface.early)
+            );
+            let relief = geometry
+                .relief
+                .expect("classified rough road uses its dedicated material");
+            let Some(VertexAttributeValues::Float32x3(positions)) =
+                relief.mesh.attribute(Mesh::ATTRIBUTE_POSITION)
+            else {
+                panic!("positions")
+            };
+            let height = positions.iter().map(|p| p[1]).fold(0.0_f32, f32::max);
+            assert!(
+                (height - expected_height).abs() < 0.0001,
+                "source height is retained, not flattened or capped"
+            );
         }
     }
 
@@ -864,3 +954,55 @@ mod tests {
 
 #[cfg(test)]
 mod render_tests;
+
+#[cfg(test)]
+#[test]
+#[ignore = "all-stage geometry preparation and traversal report"]
+fn built_in_relief_preparation_report() {
+    let mut catalog = nfm_content::Catalog::embedded();
+    for stage in 1..=32 {
+        let track = catalog.stage(&stage.to_string()).unwrap();
+        let source_triangles: usize = track
+            .objects
+            .iter()
+            .filter_map(|object| {
+                let plane = super::ground_art::GroundArt::new(&object.model).plane?;
+                Some(
+                    stage_polygon_mesh_selected(object.model.polygons(), None, [0; 3], None, |p| {
+                        p.vertices.iter().any(|v| v[1] != plane)
+                    })
+                    .count_vertices()
+                        / 3,
+                )
+            })
+            .sum();
+        let start = std::time::Instant::now();
+        let geometry = TrackGeometry::prepare(&track);
+        let preparation = start.elapsed();
+        let Some(relief) = geometry.relief else {
+            continue;
+        };
+        let mut order = Vec::new();
+        let mut traversal = std::time::Duration::ZERO;
+        let vertices = relief.mesh.count_vertices();
+        for frame in 0..200 {
+            let angle = f64::from(frame) * std::f64::consts::TAU / 200.0;
+            let start = std::time::Instant::now();
+            relief.tree.order(
+                bevy::math::DVec4::new(angle.cos() * 500.0, 2.0, angle.sin() * 500.0, 1.0),
+                true,
+                &mut order,
+            );
+            traversal += start.elapsed();
+            assert_eq!(order.len(), vertices);
+            assert!(order.iter().all(|i| (*i as usize) < vertices));
+            order.clear();
+        }
+        eprintln!(
+            "stage={stage} prepare_ms={:.2} source_triangles={source_triangles} relief_triangles={} traversal_us={:.2}",
+            preparation.as_secs_f64() * 1000.0,
+            relief.mesh.count_vertices() / 3,
+            traversal.as_secs_f64() * 1_000_000.0 / 200.0
+        );
+    }
+}
