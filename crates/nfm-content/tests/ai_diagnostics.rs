@@ -1,4 +1,4 @@
-//! Optional real-simulation measurements. No pace/physics acceptance thresholds.
+//! Focused real-simulation contracts and optional measurements without pace targets.
 //! `cargo test -p nfm-content --test ai_diagnostics -- --ignored --nocapture`
 use nfm_content::RaceOptions;
 use nfm_sim::{
@@ -652,3 +652,6 @@ fn report_navigation_map_construction() {
         );
     }
 }
+
+#[path = "ai_diagnostics/traffic.rs"]
+mod traffic;

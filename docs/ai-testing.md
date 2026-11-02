@@ -369,3 +369,60 @@ one ignored. All three full Stretch traversals pass again, including experimenta
 non-predictive 21 Hz. The unchanged mixed stage-1 seed-0 21 Hz failure remains
 3/6 lap finishers by 35 seconds (requires 4/6). Full car-pool pace passes. These
 results supersede the v24 qualification above; no timing budget was relaxed.
+
+## Paired traffic and arbitrary-state scenarios
+
+Tests can build a race with arbitrary content, lineup, seed, rate and AI profiles,
+then edit a complete `Snapshot` or capture one during actual driving. Load it
+through `RollbackState` with GGRS's `LoadGameState` request. This keeps production
+physics, progress and AI control in use. A captured state retains wheel velocities,
+contact/integration state, damage, power, AI memory, randomness and absolute frame
+clocks, which avoids inventing an internally inconsistent landing or skid.
+An intervention defines a new history: a live GGRS session's older save cells
+still describe the original race. The focused traffic contract saves/loads and
+replays four-tick blocks from the altered state, preserving the original clocks
+and comparing complete snapshots after every forward tick and replay.
+
+The optional paired experiment keeps all roster slots and the selected car's
+original grid state, moving the other cars far away rather than declaring them
+eliminated or altering collisions. Later RNG consumption and strategic observations
+can diverge; this is a gameplay counterfactual, not a claim of identical subsequent
+random draws. The full baseline still reproduces the original failing pack.
+
+```sh
+cargo test -p nfm-content --test ai_diagnostics compare_pack_with_isolated_grid_slots -- --ignored --nocapture
+cargo test -p nfm-content --test ai_diagnostics report_displaced_racer_branches -- --ignored --nocapture
+cargo test -p nfm-content --test ai_diagnostics displaced_pack_survivor
+```
+
+Seed-0 Stage 1 observations with AI v25 (first lap, seconds):
+
+| Car / grid slot | 21 Hz isolated | 21 Hz pack |
+| --- | ---: | ---: |
+| Formula 7 / 1 | 16.29 | Wasted at 1.10 |
+| Canyenaro / 2 | 23.71 | 33.90 |
+| La Vita Crab / 3 | 22.19 | 33.95 |
+| Stretch Nimi / 4 | 22.57 | Not within 35 |
+| Max Revenge / 5 | 24.10 | 22.62 |
+| Lead Oxide / 6 | 18.43 | Wasted at 20.43 |
+
+At 120 Hz, all six isolated cars finish in 16.95–23.10 seconds; five pack cars
+finish within 35 seconds and one is wasted at 1.03 seconds. Traffic changes both
+survival and pace, and can even improve an individual's lap. The pack's 4/6 budget
+therefore mixes several concerns; it does not diagnose a navigation defect alone.
+It remains unchanged.
+
+The focused fixture captures Stretch Nimi after six seconds of the failing 21 Hz
+pack. With the surrounding cars moved away and all its own state intact, it
+captures the first gate 1.905 seconds later (race time 7.905), versus race time
+15.381 in the original pack. Clearing its AI memory does not improve that capture.
+The active regression verifies actual checkpoint capture, survival and exact
+rollback; it already passes without an AI behavior change. At 120 Hz the same
+six-second timestamp describes an earlier off-road displacement, not this missed
+gate scenario, so it is covered by the paired observation rather than given the
+same short gate-recovery expectation.
+
+This does not prove every displaced racer recovers well. Next isolate checkpoint
+approaches while traffic remains present, especially a returning racer meeting
+oncoming cars. Do not infer that all saved detours should be discarded, that cars
+must avoid every contact, or that a runtime memory reset is justified.

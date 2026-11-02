@@ -853,3 +853,28 @@ The retained mixed stage-1 21 Hz seed-0 pace failure remains 3/6 lap finishers
 by 35 seconds against a minimum of 4/6. The full car-pool pace contract passes.
 No budgets were relaxed and no physics behavior changed. Next isolate mixed-pack
 traffic and route admission rather than add a stage-specific rule.
+
+## Mixed-pack recovery investigation
+
+Added a repeatable same-roster/grid pack-versus-isolation diagnostic at 21/120 Hz,
+with per-second route/control observations, first checkpoint/lap times and
+elimination times. At 21 Hz all six isolated cars finish within 24.10 seconds;
+the original pack has three finishers, two wasted cars and a delayed surviving
+Nimi. At 120 Hz all six isolated cars finish within 23.10 seconds; five finish
+in the pack and one is wasted. These are observed gameplay results, not new
+acceptance thresholds.
+
+Captured Nimi's actual state six seconds into the failing 21 Hz pack and forked
+it with traffic removed, retaining motion, AI memory, damage and all clocks.
+It captures the missed gate at 7.905 seconds instead of 15.381. Resetting its
+AI memory does not improve that capture. Added an active regression checking
+survival, checkpoint recovery and complete-state equality under four-tick GGRS
+save/load/replay requests. It passes with existing behavior. No runtime AI,
+physics, protocol or acceptance-budget change is justified by this evidence.
+
+Qualification: all three active AI diagnostic/resource contracts pass, 13
+optional reports are ignored by default; the paired 14-run experiment and
+memory ablation complete; strict content all-target/all-feature Clippy passes.
+The original mixed-pack failure remains open. Next investigate checkpoint
+approach and exit planning under continued traffic with small reproducible
+encounters, rather than assume a persistent navigation-memory fault.
