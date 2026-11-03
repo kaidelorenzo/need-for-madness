@@ -230,7 +230,12 @@ fn survival_supervision_respects_explicit_goal_order_and_opportunistic_repairs()
             }
         }
         if combat_first {
-            profile.goals.swap(0, 1);
+            let combat = profile
+                .goals
+                .iter()
+                .position(|goal| matches!(goal, Goal::Combat(_)))
+                .unwrap();
+            profile.goals.swap(0, combat);
         }
         let def = definition(profile, 1, 120);
         let mut sim = Simulation::from_definition(&def);

@@ -1,4 +1,5 @@
-//! Deliberate power building: align with a useful ramp, launch, then yield to
+//! Power maintenance: use on-route ramps before a deficit warrants a detour.
+//! Align with a useful ramp, launch, then yield to
 //! the normal airborne controller and racing goal. No power or physics bonus.
 use super::{Context, DriveGoal, GoalKind, approach::Approach, config, ticks};
 use crate::digest::Digest;
@@ -54,7 +55,8 @@ impl PowerMemory {
         if self.flight.is_some() {
             return Some(route.goal);
         }
-        if !needed(ctx, config, stunts) {
+        let detour = needed(ctx, config, stunts);
+        if !detour && ctx.me.power >= f32::from(stunts.power_below) {
             self.approach = None;
             return None;
         }
@@ -104,7 +106,8 @@ impl PowerMemory {
                         view.project(launch.exit, ctx.me.pose.yaw, ctx.progress),
                     ) {
                         (Some(entry), Some(exit)) => {
-                            entry.lateral_offset.abs() <= f32::from(route_plan.corridor)
+                            (detour || on_route(launch, entry.center, exit.center))
+                                && entry.lateral_offset.abs() <= f32::from(route_plan.corridor)
                                 && exit.lateral_offset.abs() <= f32::from(route_plan.corridor)
                                 && entry.distance + ctx.me.radius * 2.0 >= route.distance
                                 && exit.distance > entry.distance + ctx.me.radius
@@ -156,6 +159,23 @@ impl PowerMemory {
         d.u32(self.cooldown);
         d.u32(self.search_in);
     }
+}
+
+/// A top-up must use a launch lane that already contains the authored racing
+/// line. The lane is footprint-inset by terrain queries; this adds no invented
+/// road width or distance threshold. Larger deficits may justify leaving it.
+fn on_route(launch: &super::perception::Launch, entry: [f32; 3], exit: [f32; 3]) -> bool {
+    let dx = launch.exit[0] - launch.entry[0];
+    let dz = launch.exit[2] - launch.entry[2];
+    let length = libm::sqrtf(dx * dx + dz * dz);
+    if length <= f32::EPSILON {
+        return false;
+    }
+    [entry, exit].into_iter().all(|point| {
+        let lateral =
+            ((point[2] - launch.entry[2]) * dx - (point[0] - launch.entry[0]) * dz) / length;
+        lateral >= launch.lateral_clearance[0] && lateral <= launch.lateral_clearance[1]
+    })
 }
 
 fn needed(ctx: &Context<'_>, config: &config::Power, stunts: &config::Stunts) -> bool {

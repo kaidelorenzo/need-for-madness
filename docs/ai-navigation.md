@@ -63,6 +63,18 @@ Power tasks remember ascent-feature identity rather than treating each face of
 a compound ramp as an unrelated power opportunity. Selecting a lane, estimating
 its landing and forecasting ordinary controls remain car-specific operations.
 
+Power maintenance has two thresholds, using existing configuration. On-route
+launches aim for the stunt controller's `power_below` (98 in advanced presets),
+while `Power.below` permits deliberate detours (85 in advanced presets). A top-up
+lane must contain the authored route at its entry and exit, within the actual
+footprint-inset ramp boundaries. Checkpoint, landing-time, corridor and strategic
+investment constraints still apply. This avoids waiting for a large deficit
+before using a natural jump, without chasing off-line ramps for a tiny reward.
+Advanced combat/ambush presets prioritize feasible power opportunities after
+repairs, before attacks. Protected full-power drivers remain free to attack.
+Airborne control still selects and validates real stunt inputs and landing rewards;
+there is no resource bonus or instruction to stunt on an unsafe hop.
+
 `TrackView::ground_route_in` accepts a convex horizontal goal region, including
 a segment or point. It searches for a reachable join point instead of requiring
 one exact alignment marker. Launch queries first try the requested alignment
@@ -114,7 +126,7 @@ particular, a geometric route edge does not by itself verify continuous support
 under the car. Extending those queries should reuse this map and motion
 admission rather than add a second per-behavior terrain classifier.
 
-AI agreement is v32. Content agreement adds a physical-navigation-surfaces v1
+AI agreement is v33. Content agreement adds a physical-navigation-surfaces v1
 tag for the removed derived triangle payload; wire schema remains 135 and the
 movement-model tag remains v86. No physics behavior changed.
 See [AI testing](ai-testing.md) for current qualification and limitations.

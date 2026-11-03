@@ -79,7 +79,7 @@ impl Profile {
             }
         }
         profile.goals.insert(
-            1,
+            2,
             Goal::Combat(Combat {
                 tactic: CombatTactic::Intercept,
                 max_distance: 9000,
@@ -147,7 +147,7 @@ impl Profile {
         let mut profile = Self::advanced_hunter();
         let mut ambush = Ambush::default();
         ambush.attack.target_group = TargetGroup::PreferHumans;
-        profile.goals.insert(1, Goal::Ambush(ambush));
+        profile.goals.insert(2, Goal::Ambush(ambush));
         profile
     }
 }

@@ -8,6 +8,13 @@ physics settings. See the README for launch, content and campaign configuration.
 
 ## Current remaining work
 
+- [x] Use feasible on-route jumps to maintain full power before a large deficit,
+  preserving deliberate-detour thresholds and safe stunt/landing admission.
+- [x] Prioritize useful power opportunities before advanced attacks, and verify
+  real power awards, no unnecessary off-route top-ups and exact rollback.
+- [ ] Improve consistent full-power maintenance across cars and complete packs;
+  v33's short solo samples improve Lead Oxide but remain mixed for Tornado Shark.
+
 - [x] Investigate whether the remaining Garden pillar cases are actual traps,
   slow passage, or unavoidable last-second contacts; use small controller
   ablations before changing navigation again.
@@ -1216,3 +1223,26 @@ read-only room checks. P2P crash recovery also passes separately; an initial
 parallel run timed out under contention. Strict all-target/all-feature Clippy for
 simulation/content/config/game and formatting pass. Planning bursts and expert
 AI skill remain further work; timing reports are not frame-time guarantees.
+
+
+## On-route power maintenance (AI v33)
+
+Ground launch selection now shares the stunt controller's desired power for
+ramps whose usable lanes contain the racing line. Its lower power threshold still
+controls whether leaving that line is worthwhile. Advanced attackers replenish
+before fighting when a feasible opportunity exists. Full-power protection,
+landing safety, checkpoint bounds, repair priority and physics remain unchanged.
+
+The new real-input resource tests cover 21/120 Hz, exact rollback, actual full
+power awards, detour restraint and all three advanced attacking presets. The
+45-second solo report records normalized low-power exposure, protection,
+checkpoint progress and damage; see ai-testing.md for before/after measurements.
+This is a policy improvement, not a claim that every car now maintains full power
+or can safely trick on every hop. No background AI scheduling was introduced.
+
+Validation: the default simulation suite passes (409 unit and 31 integration
+tests; 82 optional reports ignored), as do all seven content navigation/replay
+cases, four resource/traffic cases and 21 loading/real-race cases. Optional
+content reports remain opt-in. This includes the unchanged 108-opponent Stage 1
+evaluation and mixed-pack pace budgets. Strict all-target/all-feature Clippy for
+simulation/content, formatting and diff whitespace checks pass.

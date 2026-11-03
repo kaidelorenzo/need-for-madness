@@ -749,3 +749,40 @@ detour identity while detecting an actual corner transition. The waypoint-captur
 test now aims diagonally through a blocker, requiring a real corner. It still
 reserves the selected physical/preferred clearance plus capture tolerance; a
 straight physically clear gap does not require an artificial detour.
+
+
+## AI v33: maintain power on the racing line
+
+The full airborne stunt controller already aimed for 98 power, but ground
+launch selection waited for a deficit below 85. Advanced combat/ambush priorities
+also took precedence over power gathering. On-route ramps now use the existing
+stunt power target; intentional detours keep the existing lower threshold and
+strategic investment check. The geometric distinction uses footprint-inset ramp
+lane bounds at the projected route's entry and exit, rather than a new lateral
+allowance. Repair remains first in advanced presets, followed by feasible power
+opportunities, then attacks. Custom goal ordering remains configurable.
+
+New active scenarios run at 21/120 Hz. Starting grounded at 90 power, the racer
+must choose the natural jump before dropping below 85, earn full power and
+protection from real landing awards, and match rollback every tick. Separate
+checks distinguish an off-line ramp at 90 versus 40 power, and confirm aggressors,
+hunters and ambushers replenish before attacking but still engage when protected.
+Existing resource fixtures retain their original checkpoint geometry. The custom
+priority test locates combat by goal type instead of assuming a preset index.
+
+The optional `report_power_maintenance` runs 45 seconds of solo advanced racing
+on stages 1 and 17 at 120 Hz. Threshold fractions are relative to maximum power
+98. These are observations, not required pace/power targets:
+
+| Stage / car | Mean power before → after | Time below 90% before → after | Checkpoints before → after | Damage before → after |
+|---|---|---|---|---|
+| 1 / Tornado Shark | 92.19 → 91.61 | 29.7% → 29.6% | 4 → 4 | 0 → 0 |
+| 1 / Lead Oxide | 83.64 → 94.82 | 67.4% → 15.5% | 4 → 5 | 81 → 0 |
+| 17 / Tornado Shark | 92.79 → 89.32 | 23.2% → 43.1% | 5 → 5 | 193 → 114 |
+| 17 / Lead Oxide | 85.48 → 90.83 | 52.7% → 35.7% | 5 → 6 | 1391 → 0 |
+
+Lead Oxide improves in both samples; Tornado Shark remains mixed. Different
+launch choices also alter subsequent navigation. This qualifies the decision
+contract and exposes remaining skill gaps; it does not establish optimal stunt
+frequency, pack behavior or full-race performance. The change adds no physics
+rules, free resources or asynchronous AI scheduling.

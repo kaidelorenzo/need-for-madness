@@ -99,11 +99,13 @@ impl Default for Racing {
         }
     }
 }
-/// Seek a feasible ramp on the current checkpoint leg when power is low.
+/// Use on-route ramps toward the stunt power target; allow detours when low.
 #[derive(Clone, Debug, PartialEq, Eq, Deserialize, Serialize)]
 #[serde(default, deny_unknown_fields)]
 pub struct Power {
     pub strategy: ResourceStrategy,
+    /// Below this power, leaving the racing line for a feasible ramp is allowed.
+    /// On-route opportunities use the stunt controller's `power_below` target.
     pub below: u8,
     pub max_distance: u16,
     pub timeout_ms: u16,

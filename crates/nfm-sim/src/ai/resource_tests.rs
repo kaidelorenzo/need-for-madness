@@ -22,6 +22,39 @@ fn scenario(hz: u32, repair: bool) -> Simulation {
             .goals
             .insert(0, config::Goal::Power(config::Power::default()));
     }
+    scenario_with_ramp(hz, repair, profile, 0, Track::default().checkpoints)
+}
+
+fn scenario_on_route(hz: u32, repair: bool, profile: config::Profile, ramp_x: i32) -> Simulation {
+    scenario_with_ramp(
+        hz,
+        repair,
+        profile,
+        ramp_x,
+        vec![
+            crate::race::Checkpoint {
+                x: 0,
+                y: 250,
+                z: 14000,
+                axis: crate::race::Axis::Z,
+            },
+            crate::race::Checkpoint {
+                x: 0,
+                y: 250,
+                z: -14000,
+                axis: crate::race::Axis::Z,
+            },
+        ],
+    )
+}
+
+fn scenario_with_ramp(
+    hz: u32,
+    repair: bool,
+    mut profile: config::Profile,
+    ramp_x: i32,
+    checkpoints: Vec<crate::race::Checkpoint>,
+) -> Simulation {
     // This isolated launch is not the narrow racing-line fixture below it.
     for goal in &mut profile.goals {
         if let config::Goal::Race(racing) = goal {
@@ -30,7 +63,7 @@ fn scenario(hz: u32, repair: bool) -> Simulation {
     }
     let track = Track {
         trackers: vec![Tracker {
-            x: 0,
+            x: ramp_x,
             y: -327,
             z: 5000,
             radx: 1000,
@@ -51,6 +84,7 @@ fn scenario(hz: u32, repair: bool) -> Simulation {
         } else {
             Vec::new()
         },
+        checkpoints,
         ..Track::default()
     };
     let definition = RaceDefinition::new(track, vec![crate::car::CarDefinition::tornado(); 2], 0)
@@ -106,6 +140,100 @@ fn low_power_driver_plans_a_run_up_then_earns_power_with_a_real_jump() {
             "hz={hz} sought={sought} rotated={rotated} peak={peak_power} {:?}",
             sim.snapshot().cars[1].physics
         );
+    }
+}
+
+#[test]
+fn advanced_racer_uses_an_on_route_jump_before_power_drops_below_eighty_five() {
+    for hz in [21, 120] {
+        let setup = || {
+            let mut sim = scenario_on_route(hz, false, config::Profile::advanced_racer(), 0);
+            let mut start = sim.snapshot();
+            start.cars[1].physics.power = 90.0;
+            start.cars[1].physics.xtpower = 0;
+            sim.restore(&start);
+            sim
+        };
+        let mut sim = setup();
+        let mut replay = crate::rollback::SyncTest::new(setup()).unwrap();
+        let mut early = false;
+        let mut replenished = false;
+        for _ in 0..hz * 12 {
+            sim.step([Input::NEUTRAL]);
+            replay.step([Input::NEUTRAL]).unwrap();
+            let state = sim.snapshot();
+            assert_eq!(state, replay.snapshot());
+            let c = &state.cars[1];
+            early |= matches!(c.ai.as_ref().unwrap().goal(), Some(GoalKind::Power(_)))
+                && c.physics.power > 85.0;
+            replenished |= c.physics.power >= 98.0
+                && c.physics.xtpower > 0
+                && c.physics.mtouch
+                && !c.physics.capsized;
+        }
+        assert!(
+            early,
+            "{hz} Hz: don't wait for a large deficit before choosing the on-route jump"
+        );
+        assert!(
+            replenished,
+            "{hz} Hz: ordinary stunt inputs must actually restore full power"
+        );
+    }
+}
+
+#[test]
+fn a_small_power_deficit_does_not_justify_a_jump_detour() {
+    for hz in [21, 120] {
+        for (power, seek) in [(90.0, false), (40.0, true)] {
+            let mut sim = scenario_on_route(hz, false, config::Profile::advanced_racer(), 3000);
+            let mut start = sim.snapshot();
+            start.cars[1].physics.power = power;
+            sim.restore(&start);
+            sim.step([Input::NEUTRAL]);
+            let state = sim.snapshot();
+            let goal = state.cars[1].ai.as_ref().unwrap().goal();
+            assert_eq!(
+                matches!(goal, Some(GoalKind::Power(_))),
+                seek,
+                "{hz} Hz power={power}: off-route ramp goal={goal:?}"
+            );
+        }
+    }
+}
+
+#[test]
+fn advanced_wasters_replenish_before_fighting_and_fight_when_protected() {
+    for hz in [21, 120] {
+        for profile in [
+            config::Profile::advanced_aggressor(),
+            config::Profile::advanced_hunter(),
+            config::Profile::advanced_ambusher(),
+        ] {
+            for (power, reserve, seek) in [(90.0, 0, true), (98.0, 200, false)] {
+                let mut sim = scenario_on_route(hz, false, profile.clone(), 0);
+                let mut state = sim.snapshot();
+                state.cars[0].body.x = 3000.0;
+                state.cars[0].body.z = 3000.0;
+                state.cars[1].physics.power = power;
+                state.cars[1].physics.xtpower = reserve;
+                sim.restore(&state);
+                sim.step([Input::NEUTRAL]);
+                let state = sim.snapshot();
+                let goal = state.cars[1].ai.as_ref().unwrap().goal();
+                assert_eq!(
+                    matches!(goal, Some(GoalKind::Power(_))),
+                    seek,
+                    "{hz} Hz power={power} goal={goal:?}"
+                );
+                if !seek {
+                    assert!(
+                        matches!(goal, Some(GoalKind::Combat(_) | GoalKind::Ambush(_))),
+                        "protected attackers should still engage"
+                    );
+                }
+            }
+        }
     }
 }
 
