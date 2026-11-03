@@ -38,13 +38,14 @@ Humans and bots together must fit 256 cars.
 
 When `race.ai` is omitted, menu-launched races use the track sidecar's encounter
 roles, assigned to selected bot cars using their role preferences. Tracks without role annotations
-randomly mix `Profile::advanced_racer()` and `Profile::advanced_aggressor()`.
-Both roles share
+request a shared six-slot pattern: three racers, one focused racer and two
+opportunistic aggressive racers, repeating for larger fields. Menu assignment is
+shuffled; campaign stages share the pattern when no encounter is authored.
+These roles share
 full-throttle driving, bend anticipation, recovery, repair seeking and stunt
-controllers. Aggressors additionally intercept nearby opponents, returning to
-the route between pursuits or when no suitable target is available. Unannotated
-tracks request both roles when there are at least two bots; a pool that excludes
-combat can replace unfillable combat slots with allowed racing roles. Assignments are finalized
+controllers. Aggressors attack reachable threats on their racing line and can
+pursue the last remaining rival when behind. A pool that excludes combat can
+replace unfillable combat slots with allowed racing roles. Assignments are finalized
 once before launch, included in the host's shared configuration, and preserved
 on restart. This randomness is outside the deterministic simulation.
 
@@ -114,8 +115,14 @@ reduce throttle. Centered head-on encounters choose each driver’s own right.
 Deliberately selected combat targets remain exempt.
 
 `Profile::advanced_aggressor()` uses the same driving, recovery and power-seeking
-stunt controllers. Its goals prioritize repairs, then intercepting an opponent,
-then racing. It deliberately collides with its selected target; traffic avoidance
+stunt controllers. Its goals prioritize strategic repairs and power, then an
+opportune attack, then racing. `target = "race_threat"` prefers better-placed
+rivals on the current checkpoint leg within contact reach of the racing path.
+Only when the sole remaining opponent is ahead may it leave the path to pursue
+a wasting win. Passing that opponent returns it to racing. These conditions are
+rechecked during the engagement without replacing profiles or clearing memory.
+It requires at least 85 power and at most 55% damage; its repair strategy remains
+race-aware. It deliberately collides with its selected target; traffic avoidance
 still dodges other oncoming cars. Blocking remains an optional tactic that can
 intentionally stop a car.
 
@@ -130,7 +137,8 @@ not choose AI behavior by car model or stage-specific Rust branches.
 `preset = "focused_racer"` is a race specialist with the same full-throttle
 steering, repair and airborne navigation skills. It replenishes power earlier
 (`reserve_below_ms = 3000`) and uses `selection = "ordered"` with
-`["front_flip", "roll_left", "roll_right", "back_flip"]`. It tries a feasible
+a repertoire starting with `front_flip`, then rolls/backflip and pitch/lateral
+tabletop fallbacks. It tries a feasible
 forward flip first when power needs replenishing, falling back when that turn
 cannot fit. Route-correcting rolls retain priority. It allows up to three scoring
 maneuvers per jump when each complete forecast fits, sharing stabilization and
@@ -348,7 +356,9 @@ cargo test -p nfm-content --test ai_diagnostics report_damaged_driver_repair_att
 
 ### Combat
 
-`combat` selects `target = "nearest"`, `"leader"`, `"weakest"` or `"opportunity"`.
+`combat` selects `target = "nearest"`, `"leader"`, `"weakest"`, `"opportunity"`
+or `"race_threat"`. Race-threat targeting combines leader preference with
+race-position-aware eligibility, including the final-rival pursuit described above.
 Leader uses actual race standings, falling back to progress if a rank is unavailable.
 Opportunity ranks reachable constant-velocity interceptions by arrival time and
 a heading-change penalty. This assumes immediate top speed; it is an optimistic
@@ -357,8 +367,8 @@ lowest roster slot. Set `target_player` to restrict attacks to a specific slot
 (slot 0 is the human in the offline challenge). `target_group = "humans"`
 restricts eligibility to local/remote human-controlled slots. `"prefer_humans"`
 ranks eligible humans before bots, falling back to bots when no human qualifies;
-`"any"` is unrestricted. Advanced combat/ambush presets prefer humans, including
-all human slots in multiplayer. Finished, eliminated and
+`"any"` is unrestricted. Ordinary aggressive racers consider all rivals;
+hunter/ambusher presets prefer humans, including all human slots in multiplayer. Finished, eliminated and
 destroyed targets are excluded, as are opponents on substantially different
 levels. Target commitment avoids switching every tick.
 
@@ -896,3 +906,9 @@ the complete origin/end height range. This avoids rescanning floors and unrelate
 scenery for every edge. The exact one-sided geometry and source tracker ordering
 remain unchanged; differential tests compare hit indices and distances against
 the complete scan, including sloping query segments.
+
+
+The NFM 2 El King tracks (17/18 in the combined catalog) explicitly retain one
+hunter slot alongside racers and opportunistic attackers. Existing M A S H E E N
+and other authored specialist encounters keep their metadata. These are encounter
+roles available to any compatible car, not runtime model/stage branches.

@@ -18,6 +18,7 @@ mod combat;
 pub mod config;
 mod driving;
 mod execution;
+pub use execution::PlannedFlight;
 mod lookahead;
 mod motion;
 mod navigation;

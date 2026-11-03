@@ -24,30 +24,7 @@ pub(super) fn finalize(options: &mut RaceOptions) -> nfm_content::Result<()> {
             nfm_content::Catalog::directory,
         );
         let encounter = catalog.stage_metadata(&options.stage)?.ai;
-        let mut roles = if encounter.roles.is_empty() {
-            let wasters = if count == 1 {
-                usize::from(fastrand::bool())
-            } else {
-                fastrand::usize(1..count)
-            };
-            (0..count)
-                .map(|i| {
-                    if i < wasters {
-                        Role::Aggressive
-                    } else {
-                        Role::Racer
-                    }
-                })
-                .collect()
-        } else {
-            encounter
-                .roles
-                .iter()
-                .copied()
-                .cycle()
-                .take(count)
-                .collect::<Vec<_>>()
-        };
+        let mut roles = encounter.role_mix(count);
         fastrand::shuffle(&mut roles);
         let humans = options.cars.len().saturating_sub(count).max(1);
         let weights = (0..count)

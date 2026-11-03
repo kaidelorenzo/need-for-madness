@@ -259,3 +259,66 @@ fn check_displaced_survivor(hz: u32) {
 
 #[path = "traffic/nimi.rs"]
 mod nimi;
+
+#[test]
+#[ignore = "same-grid racing threat versus unrestricted aggression; report, not a pace target"]
+fn report_racing_threat_pack() {
+    use nfm_sim::ai::config::{Goal, ResourceStrategy, TargetGroup, TargetRule};
+    let hz = 120;
+    let base = stage_one(hz);
+    for unrestricted in [true, false] {
+        let mut profiles = nfm_content::ai::TrackAi::default().profiles(6);
+        if unrestricted {
+            for profile in &mut profiles {
+                if profile
+                    .goals
+                    .iter()
+                    .any(|goal| matches!(goal, Goal::Combat(_)))
+                {
+                    for goal in &mut profile.goals {
+                        match goal {
+                            Goal::Combat(combat) => {
+                                combat.target = TargetRule::Opportunity;
+                                combat.target_group = TargetGroup::PreferHumans;
+                                combat.min_power = 55;
+                                combat.max_damage = 85;
+                            }
+                            Goal::Power(power) => power.strategy = ResourceStrategy::Survival,
+                            Goal::Repair(repair) => repair.strategy = ResourceStrategy::Survival,
+                            _ => {}
+                        }
+                    }
+                }
+            }
+        }
+        let def = base.clone().with_ai_profiles(&profiles).unwrap();
+        let mut sim = Simulation::from_definition(&def);
+        let mut attacking = [0_u32; 6];
+        for _ in 0..hz * 30 {
+            sim.step([Input::NEUTRAL]);
+            for (ticks, car) in attacking.iter_mut().zip(sim.snapshot().cars.iter().skip(1)) {
+                *ticks += u32::from(matches!(
+                    car.ai.as_ref().unwrap().goal(),
+                    Some(GoalKind::Combat(_) | GoalKind::Ambush(_))
+                ));
+            }
+        }
+        let state = sim.snapshot();
+        for (slot, (car, ticks)) in state.cars.iter().skip(1).zip(attacking).enumerate() {
+            println!(
+                "TACTICAL_PACK unrestricted={unrestricted} slot={slot} model={} laps={} gate={} attacking_seconds={:.2} damage={} power={:.1} pos=[{:.0},{:.0}] speed={:.1} goal={:?} controller={:?}",
+                CAR_NAMES[slot + 1],
+                car.progress.completed_laps,
+                car.progress.next_checkpoint,
+                f64::from(ticks) / f64::from(hz),
+                car.physics.hitmag,
+                car.physics.power,
+                car.body.x,
+                car.body.z,
+                car.physics.speed,
+                car.ai.as_ref().unwrap().goal(),
+                car.ai.as_ref().unwrap().controller()
+            );
+        }
+    }
+}

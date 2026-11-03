@@ -50,6 +50,12 @@ impl RollbackState {
             replayed_frames: 0,
         }
     }
+    /// Read-only simulation access for forecasting and diagnostics. State changes
+    /// still go through ordered rollback requests.
+    #[must_use]
+    pub fn simulation(&self) -> &Simulation {
+        &self.simulation
+    }
     #[must_use]
     pub fn snapshot(&self) -> Snapshot {
         self.simulation.snapshot()

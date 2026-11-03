@@ -41,18 +41,28 @@ impl TrackAi {
     pub(crate) fn valid(&self) -> bool {
         self.roles.len() <= 16 && self.ambush_spots.len() <= 64
     }
+    /// Shared default encounter for menus and campaign stages. Authored
+    /// encounters retain their exact role slots; the menu may shuffle assignments.
     #[must_use]
-    pub fn profiles(&self, count: usize) -> Vec<Profile> {
+    pub fn role_mix(&self, count: usize) -> Vec<Role> {
         let roles = if self.roles.is_empty() {
-            &[Role::Racer, Role::Aggressive][..]
+            &[
+                Role::Racer,
+                Role::Aggressive,
+                Role::Racer,
+                Role::FocusedRacer,
+                Role::Aggressive,
+                Role::Racer,
+            ][..]
         } else {
             &self.roles
         };
-        roles
-            .iter()
-            .copied()
-            .cycle()
-            .take(count)
+        roles.iter().copied().cycle().take(count).collect()
+    }
+    #[must_use]
+    pub fn profiles(&self, count: usize) -> Vec<Profile> {
+        self.role_mix(count)
+            .into_iter()
             .map(Role::profile)
             .collect()
     }
@@ -61,6 +71,50 @@ impl TrackAi {
 #[cfg(test)]
 mod tests {
     use super::*;
+    #[test]
+    fn unannotated_tracks_share_a_racer_majority_and_authored_roles_stay_exact() {
+        let defaults = TrackAi::default();
+        let mix = defaults.role_mix(6);
+        assert_eq!(
+            mix.iter()
+                .filter(|role| matches!(role, Role::Racer | Role::FocusedRacer))
+                .count(),
+            4
+        );
+        assert_eq!(
+            mix.iter().filter(|role| **role == Role::Aggressive).count(),
+            2
+        );
+        assert_eq!(
+            defaults.profiles(6),
+            mix.into_iter().map(Role::profile).collect::<Vec<_>>()
+        );
+        let authored = TrackAi {
+            roles: vec![Role::Ambusher, Role::Hunter],
+            ..Default::default()
+        };
+        assert_eq!(
+            authored.role_mix(3),
+            vec![Role::Ambusher, Role::Hunter, Role::Ambusher]
+        );
+    }
+    #[test]
+    fn el_king_encounters_keep_a_specialist_without_turning_the_field_into_wasters() {
+        for index in [6, 7] {
+            let race = crate::campaign::Edition::Nfm2
+                .race(index, "2000tornados", &crate::RaceOptions::default())
+                .unwrap();
+            assert_eq!(race.ai.last(), Some(&Profile::advanced_hunter()));
+            assert_eq!(
+                race.ai
+                    .iter()
+                    .filter(|profile| **profile == Profile::advanced_hunter()
+                        || **profile == Profile::advanced_ambusher())
+                    .count(),
+                1
+            );
+        }
+    }
     #[test]
     fn focused_role_keeps_racing_and_flight_skills_without_combat() {
         use nfm_sim::ai::config::{Controller, Goal};

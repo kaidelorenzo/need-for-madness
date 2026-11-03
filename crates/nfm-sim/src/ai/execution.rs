@@ -25,6 +25,24 @@ impl std::fmt::Debug for Execution {
             .finish()
     }
 }
+/// Read-only view of a checked flight. Identity is stable as commands are consumed;
+/// changed motion or objectives may invalidate the plan before the next input.
+#[derive(Clone, Copy, Debug)]
+pub struct PlannedFlight<'a> {
+    execution: &'a Execution,
+}
+impl PlannedFlight<'_> {
+    #[must_use]
+    pub fn id(&self) -> u64 {
+        self.execution.fingerprint
+    }
+    pub fn inputs(&self) -> impl ExactSizeIterator<Item = Input> + '_ {
+        self.execution.commands[self.execution.cursor..]
+            .iter()
+            .map(|command| command.input)
+    }
+}
+
 impl Execution {
     pub fn new(commands: Vec<Command>) -> Option<Self> {
         if commands.is_empty() {
@@ -43,6 +61,9 @@ impl Execution {
             cursor: 0,
             fingerprint: digest.finish(),
         })
+    }
+    pub fn view(&self) -> PlannedFlight<'_> {
+        PlannedFlight { execution: self }
     }
     pub fn take(&mut self, ctx: &Context<'_>) -> Option<Input> {
         let command = self.commands.get(self.cursor)?;

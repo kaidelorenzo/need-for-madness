@@ -183,3 +183,29 @@ Airborne repair interception also compares a bounded set of seven short input
 holds over 100 ms in the coupled solver. It scores ring approach, rejects contact
 or damage, and never recurses into more AI searches. Static feasibility remains
 approximate; other-car impacts can invalidate the result.
+
+
+## Checked landing prefixes and diagnostic views
+
+A scoring rollout may have verified a safe upright landing and its actual award
+while the next checkpoint remains outside the continuation horizon. Previously,
+that horizon result discarded all its commands and used feedback control instead.
+The planner now retains the checked prefix through the settled landing. If it can
+verify the checkpoint continuation too, it retains that longer sequence. A known
+bypass or unsafe continuation still rejects the candidate. After a short prefix
+ends, normal ground navigation takes over; objectives and observed motion can
+invalidate it earlier.
+
+`AiState::planned_flight()` provides an immutable view with a stable plan identity
+and the remaining inputs. `RollbackState::simulation()` permits ordinary read-only
+forecasting without bypassing ordered rollback requests. Neither adds diagnostic
+state to snapshots. Tests fork the existing motion forecast for those inputs and
+compare actual motion/awards tick by tick. The view is a prediction, not a promise:
+other cars, repairs and the shared random stream can change execution. An inactive
+human above/outside contacts isolates the exact command-execution contracts.
+
+Power search stops when a candidate meets the configured power/protection target,
+passes existing motion checks and causes zero damage. Otherwise it retains the
+existing bounded comparison of partial/damaging candidates. This is deterministic
+goal satisfaction, not a CPU-time deadline. It avoids continuing to rank already
+adequate, damage-free outcomes by tiny protection-clock or route differences.

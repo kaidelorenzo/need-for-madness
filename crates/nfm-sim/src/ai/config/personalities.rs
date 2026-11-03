@@ -77,18 +77,11 @@ impl Profile {
         }
     }
 
-    /// The same driving and stunt skills as the racing preset, with opponent
-    /// interception prioritized ahead of checkpoint progress.
+    /// Race competitively and attack threats on the current racing line.
+    /// The last rival ahead may justify a pursuit to win by wasting.
     #[must_use]
     pub fn advanced_aggressor() -> Self {
         let mut profile = Self::advanced_racer();
-        for goal in &mut profile.goals {
-            match goal {
-                Goal::Repair(repair) => repair.strategy = super::ResourceStrategy::Survival,
-                Goal::Power(power) => power.strategy = super::ResourceStrategy::Survival,
-                _ => {}
-            }
-        }
         profile.goals.insert(
             2,
             Goal::Combat(Combat {
@@ -97,11 +90,11 @@ impl Profile {
                 pursuit_ms: 4000,
                 cooldown_ms: 700,
                 lead_ms: 1000,
-                min_power: 55,
-                max_damage: 85,
+                min_power: 85,
+                max_damage: 55,
                 attack_angle: 140,
-                target: TargetRule::Opportunity,
-                target_group: TargetGroup::PreferHumans,
+                target: TargetRule::RaceThreat,
+                target_group: TargetGroup::Any,
                 max_intercept_ms: Some(5000),
                 no_progress_ms: 1500,
                 ..Combat::default()
@@ -141,7 +134,17 @@ impl Profile {
     pub fn advanced_hunter() -> Self {
         let mut profile = Self::advanced_aggressor();
         for goal in &mut profile.goals {
+            match goal {
+                Goal::Repair(repair) => repair.strategy = super::ResourceStrategy::Survival,
+                Goal::Power(power) => power.strategy = super::ResourceStrategy::Survival,
+                _ => {}
+            }
+        }
+        for goal in &mut profile.goals {
             if let Goal::Combat(combat) = goal {
+                combat.target = TargetRule::Opportunity;
+                combat.target_group = TargetGroup::PreferHumans;
+                combat.max_damage = 85;
                 combat.max_distance = 14000;
                 combat.pursuit_ms = 6000;
                 combat.lead_ms = 1500;

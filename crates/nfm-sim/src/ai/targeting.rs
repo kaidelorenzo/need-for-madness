@@ -20,6 +20,7 @@ pub(super) fn eligible(ctx: &Context<'_>, config: &Combat, car: &Observation) ->
         && (car.position[1] - ctx.me.position[1]).abs() < MAX_HEIGHT_GAP
         && distance(ctx.me.position, [car.position[0], car.position[2]])
             <= f64::from(config.max_distance)
+        && (config.target != TargetRule::RaceThreat || race_threat(ctx, car))
 }
 
 /// An admission estimate for a new pursuit. A committed attack or ambush has
@@ -30,7 +31,13 @@ pub(super) fn interceptible(ctx: &Context<'_>, config: &Combat, car: &Observatio
         Some(time) => config.max_intercept_ms.is_none_or(|limit| {
             time / f64::from(LEGACY_UPDATES_PER_SECOND) * 1000.0 <= f64::from(limit)
         }),
-        None => config.max_intercept_ms.is_none() && config.target != TargetRule::Opportunity,
+        None => {
+            config.max_intercept_ms.is_none()
+                && !matches!(
+                    config.target,
+                    TargetRule::Opportunity | TargetRule::RaceThreat
+                )
+        }
     }
 }
 pub(super) fn acquire(ctx: &Context<'_>, config: &Combat, car: &Observation) -> bool {
@@ -58,6 +65,8 @@ pub(super) fn rank(
         TargetRule::Nearest => distance(ctx.me.position, [a.position[0], a.position[2]])
             .total_cmp(&distance(ctx.me.position, [b.position[0], b.position[2]])),
         TargetRule::Leader => leader_order(ctx, a, b),
+        TargetRule::RaceThreat => leader_order(ctx, a, b)
+            .then_with(|| opportunity(ctx, a).total_cmp(&opportunity(ctx, b))),
         TargetRule::Weakest => b.damage.cmp(&a.damage),
         TargetRule::Opportunity => opportunity(ctx, a).total_cmp(&opportunity(ctx, b)),
     };
@@ -92,4 +101,39 @@ fn leader_order(ctx: &Context<'_>, a: &Observation, b: &Observation) -> std::cmp
             .cmp(&a.progress)
             .then(a.checkpoint_distance.total_cmp(&b.checkpoint_distance))
     })
+}
+
+/// Opportunistic contact should advance the current checkpoint leg. A final
+/// rival ahead changes the winning route: wasting them can end the race.
+fn race_threat(ctx: &Context<'_>, car: &Observation) -> bool {
+    let ahead = ctx.me.route.zip(car.route).map_or_else(
+        || {
+            car.progress > ctx.me.progress
+                || (car.progress == ctx.me.progress
+                    && car.checkpoint_distance < ctx.me.checkpoint_distance)
+        },
+        |(here, target)| target.distance > here.distance,
+    );
+    if !ahead {
+        return false;
+    }
+    if !ctx
+        .cars
+        .iter()
+        .any(|other| other.active && other.id != ctx.me.id && other.id != car.id)
+    {
+        return true;
+    }
+    let (Some(here), Some(target)) = (
+        ctx.me.route,
+        ctx.geometry()
+            .project(car.position, ctx.me.pose.yaw, ctx.progress),
+    ) else {
+        return false;
+    };
+    // This is contact reach around the racing path, not permission to roam the
+    // entire road corridor. An already displaced car may improve its offset.
+    target.distance > here.distance
+        && target.distance <= here.distance + here.distance_to_gate
+        && target.lateral_offset.abs() <= here.lateral_offset.abs().max(ctx.me.radius + car.radius)
 }

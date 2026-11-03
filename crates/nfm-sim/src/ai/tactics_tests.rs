@@ -227,6 +227,9 @@ fn survival_supervision_respects_explicit_goal_order_and_opportunistic_repairs()
         for goal in &mut profile.goals {
             if let Goal::Repair(config) = goal {
                 config.strategy = strategy;
+            } else if let Goal::Combat(config) = goal {
+                // Isolate supervision/order from the preset's safer damage cap.
+                config.max_damage = 85;
             }
         }
         if combat_first {
@@ -759,4 +762,98 @@ fn a_nearby_passing_target_remains_valid_without_a_point_interception_solution()
     let mut eliminated = cars[0].clone();
     eliminated.active = false;
     assert!(!targeting::eligible(&context, &config, &eliminated));
+}
+
+#[test]
+fn racing_attacks_follow_the_race_situation_and_replay() {
+    for hz in [21, 120] {
+        for (alone, ahead, lateral, attack) in [
+            (false, true, 0.0, true),
+            (false, true, 3000.0, false),
+            (true, true, 3000.0, true),
+            (true, false, 3000.0, false),
+        ] {
+            let def = definition(
+                combat_profile(Combat {
+                    target: TargetRule::RaceThreat,
+                    max_distance: 15000,
+                    max_intercept_ms: Some(5000),
+                    ..Combat::default()
+                }),
+                2,
+                hz,
+            );
+            let mut sim = Simulation::from_definition(&def);
+            let mut state = sim.snapshot();
+            place(
+                &mut state,
+                0,
+                lateral,
+                if ahead { 3000.0 } else { -3000.0 },
+                0.0,
+            );
+            place(&mut state, 1, 10000.0, -10000.0, 0.0);
+            place(&mut state, 2, 0.0, 0.0, 200.0);
+            if alone {
+                state.cars[1].progress.eliminated_at = Some(0);
+            }
+            sim.restore(&state);
+            let mut replay = replay(&sim, &def);
+            sim.step([Input::NEUTRAL; 2]);
+            replay.step([Input::NEUTRAL; 2]).unwrap();
+            assert_eq!(sim.snapshot(), replay.snapshot());
+            assert_eq!(
+                matches!(goal(&sim), Some(GoalKind::Combat(PlayerId(0)))),
+                attack,
+                "hz={hz} alone={alone} ahead={ahead} lateral={lateral} goal={:?}",
+                goal(&sim)
+            );
+            if !alone && ahead && lateral > 0.0 {
+                let mut last_rival = sim.snapshot();
+                last_rival.frame = 0;
+                last_rival.cars[1].progress.eliminated_at = Some(0);
+                sim.restore(&last_rival);
+                let mut replay = self::replay(&sim, &def);
+                sim.step([Input::NEUTRAL; 2]);
+                replay.step([Input::NEUTRAL; 2]).unwrap();
+                assert_eq!(sim.snapshot(), replay.snapshot());
+                assert_eq!(goal(&sim), Some(GoalKind::Combat(PlayerId(0))));
+            }
+            if attack {
+                // The attacker has overtaken the final rival; winning by racing
+                // is now preferable to turning back to continue the attack.
+                let mut overtook = sim.snapshot();
+                overtook.frame = 0;
+                place(&mut overtook, 0, lateral, -3000.0, 0.0);
+                sim.restore(&overtook);
+                let mut replay = self::replay(&sim, &def);
+                sim.step([Input::NEUTRAL; 2]);
+                replay.step([Input::NEUTRAL; 2]).unwrap();
+                assert_eq!(sim.snapshot(), replay.snapshot());
+                assert_eq!(goal(&sim), Some(GoalKind::Race));
+            }
+        }
+    }
+}
+
+#[test]
+fn racing_attacks_prefer_the_leader_over_a_closer_trailing_threat() {
+    let def = definition(
+        combat_profile(Combat {
+            target: TargetRule::RaceThreat,
+            max_distance: 15000,
+            ..Combat::default()
+        }),
+        2,
+        120,
+    );
+    let mut sim = Simulation::from_definition(&def);
+    let mut state = sim.snapshot();
+    place(&mut state, 0, 0.0, 2000.0, 0.0);
+    place(&mut state, 1, 0.0, 5000.0, 0.0);
+    state.race.standings = vec![PlayerId(1), PlayerId(0), PlayerId(2)];
+    place(&mut state, 2, 0.0, 0.0, 200.0);
+    sim.restore(&state);
+    sim.step([Input::NEUTRAL; 2]);
+    assert_eq!(goal(&sim), Some(GoalKind::Combat(PlayerId(1))));
 }

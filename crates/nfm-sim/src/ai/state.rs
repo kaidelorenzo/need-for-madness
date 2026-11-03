@@ -64,6 +64,18 @@ impl AiState {
             controller: None,
         }
     }
+    /// Remaining checked flight commands for read-only simulation diagnostics.
+    /// An observation change may invalidate them at the next tick; this does
+    /// not admit or execute inputs, and adds no diagnostic rollback state.
+    #[must_use]
+    pub fn planned_flight(&self) -> Option<super::PlannedFlight<'_>> {
+        self.controllers
+            .iter()
+            .find_map(|controller| match controller {
+                ControlState::Stunts(memory) => memory.planned_flight(),
+                _ => None,
+            })
+    }
     #[must_use]
     pub fn goal(&self) -> Option<GoalKind> {
         self.goal

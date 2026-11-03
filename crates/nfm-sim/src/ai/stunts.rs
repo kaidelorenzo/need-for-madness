@@ -47,6 +47,9 @@ pub(super) struct StuntMemory {
     route_search_in: u32,
 }
 impl StuntMemory {
+    pub fn planned_flight(&self) -> Option<super::PlannedFlight<'_>> {
+        self.route.as_ref().map(super::execution::Execution::view)
+    }
     pub fn observe(&mut self, ctx: &Context<'_>) {
         self.remaining = self.remaining.saturating_sub(1);
         self.route_search_in = self.route_search_in.saturating_sub(1);

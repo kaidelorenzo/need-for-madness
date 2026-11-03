@@ -1,2 +1,7 @@
 # Bundled stage soundtrack.
 music = 17
+
+[ai]
+# Mostly racers, with one dedicated pursuer for the El King encounter.
+# Roles remain independent of car models and also apply to Freeplay.
+roles = ["racer", "aggressive", "racer", "focused_racer", "aggressive", "hunter"]

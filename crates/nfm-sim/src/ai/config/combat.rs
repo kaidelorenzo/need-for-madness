@@ -9,6 +9,9 @@ pub enum TargetRule {
     Leader,
     Weakest,
     Opportunity,
+    /// Attack better-placed rivals on the racing line; pursue the final rival
+    /// off-line only while losing. Reassessed throughout an engagement.
+    RaceThreat,
 }
 /// Opponent eligibility/preference, independent of car models and roster size.
 #[derive(Clone, Copy, Debug, Default, PartialEq, Eq, Deserialize, Serialize)]

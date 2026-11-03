@@ -1357,3 +1357,51 @@ seven active AI diagnostic contracts, seven navigation/replay cases and 21
 loading/real-race contracts pass. This includes the unchanged mixed-pack and
 108-opponent pace budgets. Strict all-target/all-feature simulation/content/config
 Clippy, rustfmt and diff whitespace checks pass. Optional reports remain opt-in.
+
+## Jump execution diagnostics and race-aware aggression (AI v37)
+
+- Compare checked airborne commands with actual execution and source landing awards,
+  including neutral isolated execution and collision-induced invalidation.
+- Measure useful flights ending without Power to the Max separately from road
+  sections without jumps; retain reproducible physical takeoffs.
+- Make ordinary aggression an opportunity while racing, preferring threats ahead;
+  permit a bounded off-route pursuit of the sole surviving rival when behind.
+  Reassess intent without swapping profiles or resetting navigation/resource memory.
+- Centralize the default encounter mix, favor racers and opportunistic attackers,
+  and retain deliberately authored hunter/ambusher encounters.
+- Validate state/strategy transitions, survival, checkpoints, rollback and existing
+  pace budgets. Keep physics unchanged and document planning-cost limitations.
+
+Implemented a shared racer-majority fallback, race-threat engagement admission
+which is rechecked throughout pursuit, stronger resource/health requirements for
+ordinary aggression, and preserved specialist hunter/ambusher behavior. No profile
+swapping, model-specific runtime rules, or physics changes.
+
+The execution review found checked flight commands being discarded when checkpoint
+continuation exceeded the horizon. Keep the verified landing prefix instead;
+known unsafe/bypass continuations still reject it. Added immutable flight views,
+exact forecast/execution and displaced rollback tests, plus a real-race diagnostic.
+Goal satisfaction ends search when power/protection is sufficient with zero damage;
+partial or damaging outcomes retain comparison. See ai-testing.md for scope and
+shared-RNG limitations. Validation and final real-race measurements follow below.
+
+The El King encounters explicitly retain one hunter in stage 17/18 metadata;
+ordinary fallback changes do not silently turn that campaign boss into a pure
+racer. Other specialist metadata remains authored. The final fixed-seed Stage 17
+60-second diagnostic has zero partial substantial-flight awards at 21/120 Hz,
+versus two at 120 Hz before this work. See the comparison and timing caveats in
+ai-testing.md; expensive unsuccessful searches still warrant optimization.
+
+The same-grid Stage 1 tactic comparison reduces attacking intent substantially,
+with lower aggregate damage, but one Canyenaro run misses its first lap by the
+30-second observation point. It remains fully powered/undamaged in Race/Driving
+near gate 1; preserve it as a navigation follow-up rather than call the new mix a
+universal pace improvement. Exact paired measurements are in ai-testing.md.
+
+Validation: 417 simulation unit + 31 integration, 25 configuration, 17 content
+unit, nine active AI diagnostic, seven navigation/replay, 21 loading/real-race,
+three menu opponent-selection and 86 networking tests pass. The real-race suite
+keeps its mixed-pack and 108-opponent pace budgets unchanged. Strict all-target/
+all-feature Clippy for simulation/content/config/game/network, rustfmt and diff
+whitespace checks pass. Optional execution/pack reports are observational; no
+universal pace, tactical-optimality or frame-time guarantee is asserted.

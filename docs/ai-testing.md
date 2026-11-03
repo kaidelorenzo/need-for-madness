@@ -951,3 +951,91 @@ seven active AI diagnostic contracts, seven navigation/replay cases and 21
 loading/real-race contracts pass. This includes the unchanged mixed-pack and
 108-opponent pace budgets. Strict all-target/all-feature simulation/content/config
 Clippy, rustfmt and diff whitespace checks pass. Optional reports remain opt-in.
+
+
+## AI v37: execution and adaptive racing threats
+
+`power::execution::checked_partial_jumps_execute_the_forecast_until_the_actual_award`
+checks both native 21/120 Hz takeoffs against their retained command sequences:
+every pose, power, countdown and damage sample must match the production motion
+forecast, and every tick must match GGRS replay. The inactive human is above the
+track to avoid unrelated contact/RNG activity. Keeping it on the ground can consume
+shared random draws and change the later stochastic damage outcome even without
+car-to-car contact; that is a forecast limitation, not evidence of different
+controller inputs. The displacement contract separately perturbs an active plan
+and verifies replay after invalidation. The existing command-precondition unit
+test rejects a displaced command before consuming it.
+
+Run the optional real-race trace with:
+
+```sh
+cargo test -p nfm-content --test ai_diagnostics report_checked_flight_execution -- --ignored --nocapture
+```
+
+It reports substantial flights (over 300 cm), actual power/countdown after awards,
+checked-plan availability, first forecast deviations, whether the same plan was
+consumed or replaced, and time unprotected after a partial award. The damage
+counter identifies deviations coinciding with new damage; it does not attribute
+every deviation to a collision. A flight with no checked sequence may use feedback
+control or need no power trick. Time on road without a jump is not a failure.
+The wall-clock mean/worst tick cost excludes the diagnostic's own forward replay,
+but concurrent tests/builds and the host CPU make it unsuitable as a game FPS
+benchmark. Search remains bounded by simulation/configuration, not elapsed CPU time.
+
+The tactical contracts cover a normal on-line attack, rejection of off-line and
+behind targets, switching to pursuit when only an ahead rival survives, abandoning
+a pursuit after passing that rival, leader preference over a closer trailing
+threat, and exact 21/120 Hz rollback. The same ordinary goal/controller memory is
+retained across those decisions. Content tests preserve authored hunter/ambusher
+slots and verify the shared default racer majority; menu tests retain compatible
+car weighting and stable finalized assignments. Direct race files with explicit
+profiles retain those profiles.
+
+The behavior fingerprint is v37 and the network protocol is 136 because the new
+`race_threat` target is shared configuration. No old protocol compatibility is
+added. The movement model and physics options are unchanged.
+
+
+A fixed-seed, 60-second Stage 17 Tornado comparison (isolated driver, actual solver)
+observed the following whole-run outcomes. Different choices change subsequent
+trajectories and jump counts, so the rows are not matched individual flights:
+
+| Policy | 21 Hz substantial flights / partial awards | 120 Hz substantial flights / partial awards |
+| --- | --- | --- |
+| Previous feedback fallback | 5 / 0 | 6 / 2 |
+| Retain checked landing prefixes | 6 / 0 | 7 / 1 |
+| Also stop at a damage-free resource goal | 5 / 0 | 7 / 0 |
+
+The final trace spent zero time unprotected after a partial award in either run;
+the previous 120 Hz trace spent 10.45 seconds. This does not qualify other seeds,
+cars, traffic or stages. Interrupted sequences and deviations still occur in the
+live shared world; the isolated contracts demonstrate exact execution when those
+external effects are removed. Slow individual planning ticks remain in the
+wall-clock report, even after goal-satisfied stopping. Reusing common preparation
+forecasts is a remaining optimization candidate; no FPS guarantee is made.
+
+
+`report_racing_threat_pack` compares the same Stage 1 seed/grid/car slots over
+30 seconds at 120 Hz, with the same four racing/two attacking roles. Its baseline
+uses the previous unrestricted aggression/resource settings; the alternative uses
+race-threat admission and the new health/power requirements. Attacking intent
+falls from 14.03/12.45 seconds to 1.87/3.62 seconds for the two attackers. Total
+pack damage falls from 10587 to 5306, but lap finishers fall from six to five.
+These are paired whole-run observations, not universal performance claims.
+
+The new Canyenaro sample ends fully powered and undamaged, in Race/Driving,
+awaiting gate 1 at physical x=-6694, z=-6986 with speed 85.4. It spent only 1.87
+seconds attacking. This identifies a follow-up checkpoint-approach/recovery case;
+it does not establish that less aggression always improves pace, nor whether
+traffic initially displaced that car. Keep the strategic policy justified by its
+decision contracts and investigate this movement case separately rather than tune
+attack thresholds to force one pack outcome. The report includes final positions,
+controllers and goals for reproducing that investigation.
+
+Validation: 417 simulation unit + 31 integration, 25 configuration, 17 content
+unit, nine active AI diagnostic, seven navigation/replay, 21 loading/real-race,
+three menu opponent-selection and 86 networking tests pass. The real-race suite
+keeps its mixed-pack and 108-opponent pace budgets unchanged. Strict all-target/
+all-feature Clippy for simulation/content/config/game/network, rustfmt and diff
+whitespace checks pass. Optional execution/pack reports are observational; no
+universal pace, tactical-optimality or frame-time guarantee is asserted.

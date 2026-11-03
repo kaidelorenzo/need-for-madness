@@ -1,7 +1,26 @@
 //! Opportunity and landing-award traces; sparse geometry is not a failed stunt.
 use super::*;
+#[path = "power/execution.rs"]
+mod execution;
 #[path = "power/partial.rs"]
 mod partial;
+
+fn partial_sample(hz: u32) -> (vehicle_sample::VehicleSample, usize, u8) {
+    let (source, gate, lap) = match hz {
+        21 => (
+            include_str!("../fixtures/tornado-stage17-partial-21.toml"),
+            2,
+            0,
+        ),
+        120 => (
+            include_str!("../fixtures/tornado-stage17-partial-120.toml"),
+            0,
+            1,
+        ),
+        _ => panic!("no recorded partial takeoff for {hz} Hz"),
+    };
+    (toml::from_str(source).unwrap(), gate, lap)
+}
 
 fn solo(stage: u8, hz: u32, profile: Profile) -> RaceDefinition {
     let base = RaceOptions {

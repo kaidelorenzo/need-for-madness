@@ -26,6 +26,9 @@ impl Outcome {
         self.power >= f32::from(config.power_below)
             && self.reserve * 1000.0 >= f32::from(config.reserve_below_ms)
     }
+    fn sufficient(self, config: &Stunts) -> bool {
+        self.meets_target(config) && self.damage == 0
+    }
     fn better(self, other: Self) -> bool {
         self.power
             .total_cmp(&other.power)
@@ -94,10 +97,11 @@ pub(super) fn plan(
         let mut best = None;
         let mut chosen = None;
         for preparation in preparations(config.max_maneuver_ms, ctx.hz) {
-            // Preserve the original short trials. Escalate lift duration only
-            // while this maneuver has not met the configured resource target.
-            if preparation.is_some_and(|p| p.ticks > duration)
-                && best.is_some_and(|outcome: Outcome| outcome.meets_target(config))
+            // A checked, damage-free goal needs no further search. Otherwise
+            // compare short holds, escalating only while the target is unmet.
+            if best.is_some_and(|outcome: Outcome| outcome.sufficient(config))
+                || (preparation.is_some_and(|p| p.ticks > duration)
+                    && best.is_some_and(|outcome: Outcome| outcome.meets_target(config)))
             {
                 break;
             }
@@ -130,7 +134,8 @@ pub(super) fn plan(
         // Ordered/cycling profiles retain their preference. Reward profiles compare
         // navigation proposals with all other checkpoint-safe landing awards.
         if let Some(outcome) = best {
-            if config.selection != super::super::config::ManeuverSelection::Reward
+            if outcome.sufficient(config)
+                || config.selection != super::super::config::ManeuverSelection::Reward
                 || (navigation == Some(maneuver)
                     && goal.is_some_and(|goal| {
                         !matches!(
@@ -239,9 +244,14 @@ fn rollout(
                 tick + 1,
                 observation.pose.yaw,
             )?;
+            // The scoring flight itself is already checked through its upright
+            // landing/award. Keep that prefix if the next checkpoint is farther
+            // away than the continuation horizon instead of discarding the
+            // forecast's commands and executing a different feedback sequence.
             let route = if checkpoint.is_some()
                 && let Some(controllers) = controllers
             {
+                let landing_commands = commands.clone();
                 match super::route::continue_after_landing(
                     ctx,
                     config,
@@ -255,7 +265,9 @@ fn rollout(
                     horizon - tick - 1,
                 ) {
                     Ok(route) => Some(route),
-                    Err(super::route::Failure::Horizon) => None,
+                    Err(super::route::Failure::Horizon) => {
+                        super::super::execution::Execution::new(landing_commands)
+                    }
                     Err(super::route::Failure::Bypass | super::route::Failure::Unsafe) => {
                         return None;
                     }
@@ -322,6 +334,43 @@ fn landing_outcome(
 mod tests {
     use super::*;
 
+    #[test]
+    fn only_a_damage_free_resource_goal_is_sufficient_to_stop_searching() {
+        let config = Stunts {
+            power_below: 98,
+            reserve_below_ms: 2000,
+            ..Stunts::default()
+        };
+        let sufficient = Outcome {
+            power: 98.0,
+            reserve: 4.0,
+            damage: 0,
+            progress: 0.0,
+            ticks: 1,
+        };
+        assert!(sufficient.sufficient(&config));
+        assert!(
+            !Outcome {
+                power: 95.0,
+                ..sufficient
+            }
+            .sufficient(&config)
+        );
+        assert!(
+            !Outcome {
+                reserve: 0.0,
+                ..sufficient
+            }
+            .sufficient(&config)
+        );
+        assert!(
+            !Outcome {
+                damage: 1,
+                ..sufficient
+            }
+            .sufficient(&config)
+        );
+    }
     #[test]
     fn preparation_holds_use_wall_time_and_the_existing_commitment_budget() {
         for hz in [21, 120] {

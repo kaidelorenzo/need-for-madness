@@ -64,20 +64,7 @@ fn report_partial_jump_limits() {
     for hz in [21, 120] {
         let mut launch =
             Simulation::from_definition(&solo(17, hz, Profile::advanced_racer())).snapshot();
-        let (source, gate, lap) = if hz == 21 {
-            (
-                include_str!("../../fixtures/tornado-stage17-partial-21.toml"),
-                2,
-                0,
-            )
-        } else {
-            (
-                include_str!("../../fixtures/tornado-stage17-partial-120.toml"),
-                0,
-                1,
-            )
-        };
-        let recorded: vehicle_sample::VehicleSample = toml::from_str(source).unwrap();
+        let (recorded, gate, lap) = partial_sample(hz);
         recorded.apply(&mut launch, 1);
         launch.cars[1].progress.next_checkpoint = gate;
         launch.cars[1].progress.completed_laps = lap;
@@ -190,21 +177,8 @@ fn full_repertoire_nimi_keeps_the_first_checkpoint_after_its_run_up() {
 #[test]
 fn partial_jumps_reach_power_to_the_max_without_abandoning_the_checkpoint() {
     use nfm_sim::rollback::SyncTest;
-    for (hz, source, gate, lap) in [
-        (
-            21,
-            include_str!("../../fixtures/tornado-stage17-partial-21.toml"),
-            2,
-            0,
-        ),
-        (
-            120,
-            include_str!("../../fixtures/tornado-stage17-partial-120.toml"),
-            0,
-            1,
-        ),
-    ] {
-        let recorded: vehicle_sample::VehicleSample = toml::from_str(source).unwrap();
+    for hz in [21, 120] {
+        let (recorded, gate, lap) = partial_sample(hz);
         let def = solo(17, hz, Profile::advanced_racer());
         let mut state = Simulation::from_definition(&def).snapshot();
         recorded.apply(&mut state, 1);
