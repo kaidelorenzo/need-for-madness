@@ -24,6 +24,10 @@ fn main() -> Result<AppExit, Box<dyn std::error::Error>> {
         .unwrap_or_else(default_game_config);
     let (settings_store, settings) = menu::settings::Store::load();
     config.player.nickname.clone_from(&settings.nickname);
+    let launch_rate = menu::settings::LaunchRate((!no_config).then_some(config.race.tick_hz));
+    if no_config {
+        config.race.tick_hz = settings.tick_hz;
+    }
     let show_menu = no_config || config.client.connect.is_some();
     let nfm_config::GameConfig {
         launch,
@@ -62,6 +66,7 @@ fn main() -> Result<AppExit, Box<dyn std::error::Error>> {
     }))
     .insert_resource(settings_store)
     .insert_resource(preferences)
+    .insert_resource(launch_rate)
     .insert_resource(race::LocalPlayer(player))
     .insert_resource(presentation::NavigationSettings::new(navigation))
     .insert_resource(presentation::CameraSettings::new(display.camera_view))

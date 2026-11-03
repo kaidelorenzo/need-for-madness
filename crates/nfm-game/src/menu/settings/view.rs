@@ -43,7 +43,7 @@ pub(super) fn spawn(mut commands: Commands) {
                 panel.spawn(text("SETTINGS", 30.0));
                 panel.spawn((Status, text("", 16.0)));
                 panel.spawn(text(
-                    "Choose a button to adjust. Changes apply immediately.",
+                    "Display/audio changes apply immediately. Tick rate is a default for new races.",
                     16.0,
                 ));
             });
@@ -69,7 +69,7 @@ pub(super) fn update(
         let message = if let Some(error) = &store.error {
             format!("Menu settings could not be saved or loaded: {error}")
         } else if store.persistent() {
-            "Preferences are saved in menu.toml for all launches.".into()
+            "Preferences are saved in menu.toml.".into()
         } else {
             "Preferences last for this session; the settings file is unavailable.".into()
         };

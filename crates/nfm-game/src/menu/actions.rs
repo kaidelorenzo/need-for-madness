@@ -10,6 +10,7 @@ pub(super) struct Control<'w> {
     defaults: ResMut<'w, super::Defaults>,
     settings_panel: ResMut<'w, super::settings::Panel>,
     preferences: ResMut<'w, super::settings::Values>,
+    launch_rate: Res<'w, super::settings::LaunchRate>,
     settings_store: ResMut<'w, super::settings::Store>,
     player: ResMut<'w, LocalPlayer>,
     phase: ResMut<'w, NextState<RacePhase>>,
@@ -52,17 +53,34 @@ impl Control<'_> {
         self.network.modal_parent = *page;
         *page = Page::Nickname;
     }
-    fn set_rate(&mut self, next: bool) {
+    fn edit_tick_rate(&mut self, page: &mut Page) {
+        self.settings_panel.open = false;
+        self.settings_panel.tick_rate = self.preferences.tick_hz.to_string();
+        self.network.modal_parent = *page;
+        self.network.error = None;
+        *page = Page::TickRate;
+    }
+    fn save_tick_rate(&mut self, page: &mut Page) -> Result<()> {
         let rate = self
-            .defaults
-            .race
-            .tick_hz
-            .saturating_add_signed(if next { 1 } else { -1 })
-            .clamp(20, 240);
-        self.defaults.race.tick_hz = rate;
-        if let nfm_config::LaunchMode::Offline { race } = &mut self.launch.launch {
-            race.tick_hz = rate;
+            .settings_panel
+            .tick_rate
+            .trim()
+            .parse::<u32>()
+            .ok()
+            .filter(|rate| (20..=240).contains(rate))
+            .ok_or("Enter a whole-number tick rate from 20 to 240 Hz")?;
+        self.preferences.tick_hz = rate;
+        if self.launch_rate.0.is_none() {
+            self.defaults.race.tick_hz = rate;
+            if let nfm_config::LaunchMode::Offline { race } = &mut self.launch.launch {
+                race.tick_hz = rate;
+            }
         }
+        self.settings_store.save(&self.preferences);
+        self.network.error = None;
+        self.settings_panel.show();
+        *page = self.network.modal_parent;
+        Ok(())
     }
     fn rejoin(&mut self, page: &mut Page, selection: &mut Selection) -> Result<()> {
         let saved = self.last_lobby.target.as_ref().ok_or("no previous lobby")?;
@@ -241,7 +259,8 @@ impl Control<'_> {
                 self.network.directory = None;
                 Page::Address
             }
-            Page::Nickname => {
+            Page::Nickname | Page::TickRate => {
+                self.network.error = None;
                 self.settings_panel.show();
                 self.network.modal_parent
             }
@@ -330,6 +349,7 @@ impl Control<'_> {
                 self.ready_or_start(selection, preview_ready)?;
             }
             Page::Nickname => self.save_nickname(page, selection)?,
+            Page::TickRate => self.save_tick_rate(page)?,
             Page::Paint => {
                 let color = self
                     .paint
@@ -412,7 +432,7 @@ impl Control<'_> {
     }
     fn room(&mut self, action: Action, page: &mut Page, selection: Selection) -> Result<()> {
         match action {
-            Action::Bots | Action::Laps | Action::Capacity | Action::TickRate(_) => {
+            Action::Bots | Action::Laps | Action::Capacity => {
                 self.network.edit_settings(action)?;
             }
             Action::HostRoom => {
@@ -645,6 +665,9 @@ pub(super) fn apply(
                     *page = Page::Controls;
                 }
                 Action::Nickname if control.settings_panel.open => control.edit_nickname(&mut page),
+                Action::EditTickRate if control.settings_panel.open => {
+                    control.edit_tick_rate(&mut page);
+                }
                 action if action.is_paint_action(*page) => {
                     control.paint_action(action, &mut page, &mut selection, scene.as_deref())?;
                 }
@@ -654,11 +677,6 @@ pub(super) fn apply(
                 Action::TransferHost(target) if *page == Page::Lobby => {
                     let defaults = control.race_defaults()?;
                     control.network.transfer_host(target, &defaults)?;
-                }
-                Action::TickRate(next)
-                    if *page == Page::Tracks && control.network.choice.single_player() =>
-                {
-                    control.set_rate(next);
                 }
                 Action::Ready if *page == Page::Cars => control.toggle_ready(&selection)?,
                 Action::ResetProgress if matches!(*page, Page::Tracks | Page::Cars) => {

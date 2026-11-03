@@ -1,5 +1,5 @@
 //! Local preferences and a modal keyboard/controller settings page.
-//! Shared race rules belong to track selection and lobby setup.
+//! New races use the local tick-rate preference; connected rooms retain their agreed rules.
 #![allow(clippy::needless_pass_by_value)]
 mod storage;
 mod view;
@@ -8,6 +8,9 @@ pub(crate) use storage::Store;
 
 #[derive(Resource, Clone, Debug, PartialEq, Deref, DerefMut)]
 pub(crate) struct Values(pub nfm_config::Settings);
+/// Explicit launch files keep their own rate for this session.
+#[derive(Resource, Default)]
+pub(crate) struct LaunchRate(pub Option<u32>);
 impl Values {
     pub fn new(settings: nfm_config::Settings) -> Self {
         Self(settings)
@@ -71,6 +74,7 @@ impl Row {
 #[derive(Resource, Default)]
 pub(crate) struct Panel {
     pub open: bool,
+    pub tick_rate: String,
 }
 impl Panel {
     pub fn show(&mut self) {
@@ -82,6 +86,7 @@ pub(super) fn install(app: &mut App) {
         app.insert_resource(Values::new(nfm_config::Settings::default()));
     }
     app.add_message::<Change>()
+        .init_resource::<LaunchRate>()
         .init_resource::<Panel>()
         .init_resource::<Store>()
         .add_systems(Startup, view::spawn)

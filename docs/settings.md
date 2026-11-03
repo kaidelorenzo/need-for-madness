@@ -13,14 +13,15 @@ A missing or blank file uses defaults. Omitted fields also use defaults. If the
 saved file is malformed, has unknown fields, invalid values or invalid text
 encoding, the game atomically replaces it with an empty file and uses defaults.
 No manual repair or confirmation is needed. Filesystem read/reset failures still
-appear on the Settings page. Simulation rate belongs to race setup, so an old
-saved `tick_hz` field also causes this automatic reset.
+appear on the Settings page. The default simulation rate is a validated local
+preference; it becomes a shared race rule when a new local race or P2P room starts.
 
 This file stores local preferences and the player nickname. It contains no paint,
 browsing history, campaign progress, lobby credentials or cached content.
 
 ```toml
 nickname = "Road Runner" # Optional; omitted uses an automatic player name.
+tick_hz = 120 # Default for menu-created local races / P2P rooms, 20..240.
 navigation = "checkpoint" # "checkpoint", "opponent", or "off".
 
 [display]
@@ -57,13 +58,19 @@ contain `[client.display]`, `[client.music]`, `[client.effects]` or
 launch file. The nickname is shared as part of the player roster; it cannot be
 overridden in launch `[player]` settings.
 
-Simulation tick rate is a shared rule. An explicit launch `race.tick_hz` selects
-that configured race's rate; dedicated rooms use the server's configured rate,
-and P2P rooms agree on their room setting. Singleplayer track selection offers
-Simulation +/- controls. P2P hosts use the same controls in the lobby; dedicated
-rooms retain the server rate. Rates support 20–240 Hz and default to 120 Hz.
-The current menu selection lasts for the session and is never saved in `menu.toml`.
-Changing it cannot alter a running race.
+Simulation tick rate is a shared rule with a local default. Main Settings has a
+**Default tick rate** text editor with normal cursor/selection/clipboard editing.
+Saving validates a whole number from 20 to 240 Hz and persists it in `menu.toml`;
+canceling leaves the saved value unchanged. There are no track-picker or lobby
+rate steppers. The default is 120 Hz.
+
+Explicit launch files retain their `race.tick_hz` (including its default when
+omitted). Editing the preference in a configured session saves it for future
+launches without a config; it does not replace that session's configured rate.
+Without a launch file, new solo races and P2P rooms use the saved preference.
+P2P joiners use the host's agreed room rate. Dedicated rooms use the server's
+configured rate. Existing rooms/races and host migration retain their agreed
+rate, independent of any participant's preference changes.
 
 Music and effects default to 100% (unity linear gain), without the earlier
 arbitrary category reductions. Java plays effects at their authored sample

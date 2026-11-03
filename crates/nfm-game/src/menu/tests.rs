@@ -20,15 +20,22 @@ fn app_with_browser(
     initially_open: bool,
     browser: browse::Browser,
 ) -> App {
-    let preferences = nfm_config::Settings::default();
+    let preferences = nfm_config::Settings {
+        tick_hz: config.race.tick_hz,
+        ..Default::default()
+    };
     app_with_preferences(config, initially_open, browser, preferences)
 }
 fn app_with_preferences(
-    config: nfm_config::Config,
+    mut config: nfm_config::Config,
     initially_open: bool,
     browser: browse::Browser,
     preferences: nfm_config::Settings,
 ) -> App {
+    let launch_rate = settings::LaunchRate((!initially_open).then_some(config.race.tick_hz));
+    if initially_open {
+        config.race.tick_hz = preferences.tick_hz;
+    }
     let nfm_config::GameConfig {
         launch,
         player,
@@ -37,7 +44,9 @@ fn app_with_preferences(
     let preferences = settings::Values::new(preferences);
     let sources = ContentSourcesPlugin::for_launch(&launch, assets.clone()).unwrap();
     let mut app = App::new();
-    app.insert_resource(browser).insert_resource(preferences);
+    app.insert_resource(browser)
+        .insert_resource(preferences)
+        .insert_resource(launch_rate);
     app.add_plugins(sources)
         .add_plugins((
             MinimalPlugins,
@@ -2464,7 +2473,7 @@ fn return_group_and_race_again(host: &mut App, guest: &mut App) {
         assert!(lobby.view().unwrap().members.iter().all(|m| !m.ready));
         assert!(!app.world().resource::<Time<Virtual>>().is_paused());
     }
-    edit_lobby_rate(host, guest);
+    assert_lobby_rate_is_fixed(host, guest);
     action(host, Action::Laps);
     loop {
         host.update();
@@ -2726,22 +2735,21 @@ fn lobby_view(app: &App) -> Option<nfm_net::lobby::View> {
         .cloned()
 }
 
-fn edit_lobby_rate(host: &mut App, guest: &mut App) {
-    let rate = lobby_view(host).unwrap().settings.tick_hz;
-    let mut rules = lobby_view(host).unwrap().settings;
+fn assert_lobby_rate_is_fixed(host: &mut App, guest: &mut App) {
+    let view = lobby_view(host).unwrap();
+    let rate = view.settings.tick_hz;
+    for app in [&mut *host, &mut *guest] {
+        assert!(
+            !app.world_mut()
+                .query::<&navigation::Control>()
+                .iter(app.world())
+                .any(|control| control.intent == navigation::Intent::Menu(Action::EditTickRate))
+        );
+        assert_eq!(lobby_view(app).unwrap().settings.tick_hz, rate);
+    }
+    let mut rules = view.settings;
     rules.tick_hz += 1;
-    if lobby_view(host).unwrap().kind == nfm_net::lobby::Kind::Authoritative {
-        let has_rate_button = host
-            .world_mut()
-            .query::<&navigation::Control>()
-            .iter(host.world())
-            .any(|control| {
-                matches!(
-                    control.intent,
-                    navigation::Intent::Menu(Action::TickRate(_))
-                )
-            });
-        assert!(!has_rate_button);
+    if view.kind == nfm_net::lobby::Kind::Authoritative {
         assert!(
             host.world_mut()
                 .resource_mut::<network::NetworkMenu>()
@@ -2751,29 +2759,19 @@ fn edit_lobby_rate(host: &mut App, guest: &mut App) {
                 .settings(rules)
                 .is_err()
         );
-        assert_eq!(lobby_view(host).unwrap().settings.tick_hz, rate);
-        return;
+    } else {
+        assert!(
+            guest
+                .world_mut()
+                .resource_mut::<network::NetworkMenu>()
+                .lobby
+                .as_mut()
+                .unwrap()
+                .settings(rules)
+                .is_err()
+        );
+        assert_eq!(host.world().resource::<Defaults>().race.tick_hz, rate);
     }
-    let control = button(host, navigation::Intent::Menu(Action::TickRate(true)));
-    assert!(caption(host, control).contains(&format!("{rate} Hz")));
-    activate(host, navigation::Intent::Menu(Action::TickRate(true)));
-    let deadline = Instant::now() + Duration::from_secs(5);
-    while lobby_view(guest).unwrap().settings.tick_hz != rate + 1 {
-        host.update();
-        guest.update();
-        assert!(Instant::now() < deadline);
-        std::thread::sleep(Duration::from_millis(1));
-    }
-    assert!(
-        guest
-            .world_mut()
-            .resource_mut::<network::NetworkMenu>()
-            .lobby
-            .as_mut()
-            .unwrap()
-            .settings(rules)
-            .is_err()
-    );
 }
 
 #[track_caller]
@@ -3804,56 +3802,7 @@ fn a_two_driver_race_can_handoff_with_the_leaving_hosts_vote() {
 mod address_tests;
 mod campaign_tests;
 mod region_tests;
-
-#[test]
-fn p2p_room_rate_controls_are_owned_shared_and_clear_readiness() {
-    let (mut host, mut guest, _) = casual_lobby();
-    let preference = host.world().resource::<Defaults>().race.tick_hz;
-    for app in [&mut host, &mut guest] {
-        let mut menu = app.world_mut().resource_mut::<network::NetworkMenu>();
-        let lobby = menu.lobby.as_mut().unwrap();
-        let selection = lobby
-            .view()
-            .unwrap()
-            .members
-            .iter()
-            .find(|member| member.id == lobby.local_id())
-            .unwrap()
-            .selection
-            .clone();
-        lobby.select(selection, true).unwrap();
-    }
-    pump_apps(&mut [&mut host, &mut guest], |apps| {
-        apps.iter()
-            .all(|app| room_view(app).is_some_and(nfm_net::lobby::View::can_start))
-    });
-    let rate = room_view(&host).unwrap().settings.tick_hz;
-    let guest_has_controls = guest
-        .world_mut()
-        .query::<&navigation::Control>()
-        .iter(guest.world())
-        .any(|control| {
-            matches!(
-                control.intent,
-                navigation::Intent::Menu(Action::TickRate(_))
-            )
-        });
-    assert!(!guest_has_controls);
-    activate(&mut host, navigation::Intent::Menu(Action::TickRate(true)));
-    pump_apps(&mut [&mut host, &mut guest], |apps| {
-        apps.iter().all(|app| {
-            room_view(app).is_some_and(|view| {
-                view.settings.tick_hz == rate + 1 && view.members.iter().all(|member| !member.ready)
-            })
-        })
-    });
-    assert_eq!(host.world().resource::<Defaults>().race.tick_hz, preference);
-    activate(&mut host, navigation::Intent::Menu(Action::TickRate(false)));
-    pump_apps(&mut [&mut host, &mut guest], |apps| {
-        apps.iter()
-            .all(|app| room_view(app).is_some_and(|view| view.settings.tick_hz == rate))
-    });
-}
+mod settings_tests;
 
 #[test]
 fn independent_hex_paint_controls_preview_and_restore_originals() {
@@ -4124,7 +4073,7 @@ fn lobby_preview_shares_painted_grid_and_keeps_the_guest_position_at_launch() {
 }
 
 #[test]
-fn race_rate_is_session_local_and_settings_save_only_preferences() {
+fn main_settings_rate_is_persisted_for_new_races() {
     use navigation::Intent;
     let directory = tempfile::tempdir().unwrap();
     let path = directory.path().join("menu.toml");
@@ -4138,17 +4087,20 @@ fn race_rate_is_session_local_and_settings_save_only_preferences() {
     activate(&mut app, Intent::Setting(settings::Row::Hdr, true));
     activate(&mut app, Intent::Setting(settings::Row::Music, false));
     assert!(!app.world().resource::<settings::Values>().display.hdr);
+
+    activate(&mut app, Intent::Menu(Action::EditTickRate));
+    app.world_mut().resource_mut::<settings::Panel>().tick_rate = "22".into();
+    activate(&mut app, Intent::Menu(Action::Confirm));
     activate(&mut app, Intent::CloseSettings);
-    open_mode(&mut app);
-    activate(&mut app, Intent::Menu(Action::TickRate(true)));
     assert_eq!(app.world().resource::<Defaults>().race.tick_hz, 22);
+    open_mode(&mut app);
     start_race(&mut app);
     wait(&mut app, World::contains_resource::<Race>);
     assert_eq!(app.world().resource::<Race>().definition.tick_hz(), 22);
     let text = std::fs::read_to_string(&path).unwrap();
     let saved: toml::Table = toml::from_str(&text).unwrap();
     assert_eq!(saved["display"]["hdr"].as_bool(), Some(false));
-    assert!(!saved.contains_key("tick_hz"));
+    assert_eq!(saved["tick_hz"].as_integer(), Some(22));
     drop(app);
 
     let fresh = crate::default_game_config();
@@ -4156,7 +4108,7 @@ fn race_rate_is_session_local_and_settings_save_only_preferences() {
     let mut app = app_with_preferences(fresh, true, browse::Browser::default(), preferences);
     app.insert_resource(store);
     assert!(!app.world().resource::<settings::Values>().display.hdr);
-    assert_eq!(app.world().resource::<Defaults>().race.tick_hz, 120);
+    assert_eq!(app.world().resource::<Defaults>().race.tick_hz, 22);
     assert_eq!(
         app.world().resource::<settings::Values>().music_volume(),
         0.95
@@ -4165,7 +4117,7 @@ fn race_rate_is_session_local_and_settings_save_only_preferences() {
     wait(&mut app, ready);
     start_race(&mut app);
     wait(&mut app, World::contains_resource::<Race>);
-    assert_eq!(app.world().resource::<Race>().definition.tick_hz(), 120);
+    assert_eq!(app.world().resource::<Race>().definition.tick_hz(), 22);
 }
 
 #[test]
@@ -4195,11 +4147,19 @@ fn configured_races_use_shared_preferences_and_settings_edits_persist() {
     activate(&mut app, Intent::Settings);
     activate(&mut app, Intent::Setting(settings::Row::Hdr, true));
     activate(&mut app, Intent::Setting(settings::Row::Effects, false));
+    activate(&mut app, Intent::Menu(Action::EditTickRate));
+    app.world_mut().resource_mut::<settings::Panel>().tick_rate = "144".into();
+    activate(&mut app, Intent::Menu(Action::Confirm));
+    assert_eq!(app.world().resource::<Defaults>().race.tick_hz, 21);
     let (_, saved) = settings::Store::open(path);
     assert!(saved.display.hdr);
     assert_eq!(saved.music.main_menu, nfm_config::MenuTrack::Nfm1Cars);
     assert_eq!(saved.music.volume, 0.25);
     assert_eq!(saved.effects.volume, 0.95);
+    assert_eq!(
+        saved.tick_hz, 144,
+        "save the preference without overriding this configured session"
+    );
     activate(&mut app, Intent::CloseSettings);
     open_mode(&mut app);
     wait(&mut app, ready);

@@ -12,6 +12,7 @@ pub(super) fn limit(page: Page) -> usize {
     match page {
         Page::Paint => 7,
         Page::Nickname => 24,
+        Page::TickRate => 10,
         Page::Address => 320,
         _ => 128,
     }
@@ -20,11 +21,13 @@ fn value<'a>(
     page: Page,
     network: &'a mut NetworkMenu,
     paint: &'a mut super::paint::Editor,
+    settings: &'a mut super::settings::Panel,
 ) -> &'a mut String {
     match page {
         Page::Address => &mut network.address,
         Page::RoomKey => &mut network.room_key,
         Page::Paint => &mut paint.hex,
+        Page::TickRate => &mut settings.tick_rate,
         _ => &mut network.nickname,
     }
 }
@@ -97,6 +100,7 @@ fn update(
     page: Option<Res<Page>>,
     mut network: Option<ResMut<NetworkMenu>>,
     mut paint: ResMut<super::paint::Editor>,
+    mut settings: ResMut<super::settings::Panel>,
     mut fields: Query<(&mut EditableText, &mut Field)>,
     mut editing: Editing,
 ) {
@@ -108,7 +112,7 @@ fn update(
     };
     let page = **page.as_ref().unwrap();
     for (mut text, mut field) in &mut fields {
-        let source = value(page, network, &mut paint);
+        let source = value(page, network, &mut paint, &mut settings);
         if field.0 != *source {
             text.editor_mut().set_text(source);
             text.pending_edits.clear();
@@ -117,11 +121,11 @@ fn update(
         }
         let error = editing.apply(&mut text).err();
         let entered = text.value().to_string();
-        if entered != *value(page, network, &mut paint) {
+        if entered != *value(page, network, &mut paint, &mut settings) {
             if page == Page::Address {
                 network.cancel_connection();
             }
-            value(page, network, &mut paint).clone_from(&entered);
+            value(page, network, &mut paint, &mut settings).clone_from(&entered);
             field.0 = entered;
             network.error = None;
         }

@@ -175,8 +175,11 @@ No guest configures the other peers manually. Endpoint sharing does not discover
 NAT mappings; casual participants still need mutually reachable UDP endpoints.
 
 The host owns the track, lap policy, bot count, simulation rate and maximum human
-capacity. Each participant owns their nickname, car and paint. The menu defaults
-to seven human slots and no bots; capacity is not a required roster size. Changing
+capacity. Each participant owns their nickname, car and paint.
+New rooms take the host's launch-file simulation rate, or its saved main Settings
+default when launched without a config. Rate is not editable in the lobby;
+joiners and replacement hosts retain the agreed value.
+The menu defaults to seven human slots and no bots; capacity is not a required roster size. Changing
 settings or membership increments a generation and clears readiness. Ready updates
 for an older generation cannot approve new settings. Changing a player's own
 selection clears their readiness. Guests can leave and the host can remove peers

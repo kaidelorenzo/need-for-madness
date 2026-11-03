@@ -8,6 +8,14 @@ physics settings. See the README for launch, content and campaign configuration.
 
 ## Current remaining work
 
+- [x] Investigate whether the remaining Garden pillar cases are actual traps,
+  slow passage, or unavoidable last-second contacts; use small controller
+  ablations before changing navigation again.
+- [x] Move the tick-rate UI to main Settings, reuse native text editing, persist
+  the validated preference, and remove rate steppers from track/lobby screens.
+- [x] Review spreading AI planning work across ticks/background tasks without
+  making task-completion timing part of deterministic race decisions.
+
 - [x] Reproduce Lead Oxide trapping on the Garden of the King's pillar/rail
   sections (NFM 2 stage 7, content track 17), including displaced approaches.
 - [x] Verify damaged attackers disengage while a higher-priority survival repair
@@ -1163,3 +1171,48 @@ Strict all-target/all-feature simulation/content Clippy and formatting pass.
 The navigation suite took 370 seconds while other checks ran; it is a behavior
 and rollback qualification, not a frame-time guarantee. Planning bursts and the
 three remaining near-pillar stress cases remain further work.
+
+## Pillar departures and main Settings tick-rate editor (AI v32)
+
+The stationary Garden case previously counted as failing the eight-second window
+actually escaped after roughly nine seconds. Narrow controller ablations and
+per-tick traces exposed repeated steering-plan invalidation at an unchanged
+corner, plus preferred-space requirements imposed on an already-overlapping
+start. Plan identity now follows the corner; static occupancy derives when only
+physical clearance is currently available. Preferred spacing resumes outside the
+same planning envelope, including capture allowance. No timer, car/stage rule,
+physics adjustment or fitted coefficient was introduced.
+
+All 60 near-pillar report cases now clear within the unchanged eight-second
+window. The active real-track test adds the previously slow stationary pose:
+seven 120 Hz approaches require zero damage and exact rollback; that added pose
+clears in roughly two seconds without reversing. Geometry and identity component
+tests cover height, directed-ray versus static-overlap semantics and real corner
+transitions. The capture-tolerance fixture now actually requires a turn through
+an obstructed diagonal; it retains its selected clearance/capture contract.
+
+Main Settings owns the default tick rate through native text entry (20..240 Hz),
+including selection/cursor editing, validation, save and cancel. The default is
+saved in menu.toml. Track and room rate steppers and their actions are removed.
+Explicit launch files keep their configured rate; editing the default does not
+replace that session's rate. Without a launch file, it applies to new local races
+and hosted P2P rooms. Guests use the host's agreement. Existing rooms and dedicated
+servers retain their own rate. Native menu tests exercise these boundaries.
+
+Background AI is a design review, not a runtime migration. Prefer fixed-work
+incremental searches across simulation ticks while cheap control runs every tick.
+Async snapshot jobs require deterministic commit/rollback semantics or agreed AI
+inputs; local job readiness must not decide behavior independently on peers. The
+stable-corner fix preserves the current planning cadence and removes unnecessary
+restarts first. See AI prediction documentation for the proposed boundary.
+
+Qualification: 441 simulation unit tests and 35 integration tests pass (83 optional
+reports ignored); content is seven navigation/replay, four resource/traffic and
+21 loading/real-race contracts passing, with 21 optional reports ignored. Config
+is 25 tests passing. Game validation covers 285 retained tests, eight ignored,
+using the full serial run plus the updated interactive-lobby recheck. The obsolete
+room-stepper test is replaced by native-editor, host-default/guest-agreement and
+read-only room checks. P2P crash recovery also passes separately; an initial
+parallel run timed out under contention. Strict all-target/all-feature Clippy for
+simulation/content/config/game and formatting pass. Planning bursts and expert
+AI skill remain further work; timing reports are not frame-time guarantees.

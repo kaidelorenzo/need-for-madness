@@ -64,6 +64,7 @@ mod tests {
         let path = directory.path().join("menu.toml");
         let (mut store, settings) = Store::open(path.clone());
         let mut edited = Values::new(settings);
+        edited.tick_hz = 60;
         edited.display.hdr = false;
         edited.display.fullscreen = false;
         edited.display.msaa = nfm_config::MsaaSamples::Four;
@@ -75,7 +76,7 @@ mod tests {
         assert!(store.error.is_none());
         let text = std::fs::read_to_string(&path).unwrap();
         let fields: toml::Table = toml::from_str(&text).unwrap();
-        for forbidden in ["race", "player", "client", "paint", "tick_hz", "progress"] {
+        for forbidden in ["race", "player", "client", "paint", "progress"] {
             assert!(!fields.contains_key(forbidden));
         }
         assert_eq!(fields["display"]["msaa"].as_str(), Some("4x"));

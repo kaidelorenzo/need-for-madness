@@ -300,7 +300,7 @@ fn composable_profiles_reject_unknown_and_invalid_settings() {
         "goals = [{ kind = 'combat', min_power = 99 }]",
         "goals = [{ kind = 'combat', max_damage = 101 }]",
         "goals = [{ kind = 'combat', attack_angle = 181 }]",
-        "goals = [{ kind = 'race', corridor_width = 500 }]",
+        "goals = [{ kind = 'race', corridor_width = 0 }]",
         "goals = [{ kind = 'combat', pursuit_ms = 0 }]",
         "goals = [{ kind = 'race', typo = 1 }]",
         "controllers = [{ kind = 'drive', cruise_speed = 0 }]",
@@ -317,6 +317,10 @@ fn composable_profiles_reject_unknown_and_invalid_settings() {
         let source = format!("[race]\nbots = 1\n[[race.ai]]\n{profile}");
         assert!(Config::parse(&source).is_err(), "{source}");
     }
+    assert!(
+        Config::parse("[race]\nbots=1\n[[race.ai]]\ngoals=[{kind='race',corridor_width=500}]")
+            .is_ok()
+    );
     assert!(Config::parse("[race]\nbots = 3\n[[race.ai]]\n[[race.ai]]").is_err());
     assert!(Config::parse("[race]\nbots = 0\n[[race.ai]]").is_err());
     let config = Config::parse("[race]\nbots = 1\n[[race.ai]]\ngoals = [{kind='combat', target='leader'}, {kind='race'}]\ncontrollers = [{kind='drive'}]").unwrap();
@@ -674,10 +678,10 @@ fn launch_files_reject_preferences_and_settings_files_reject_race_data() {
 }
 
 #[test]
-fn nickname_is_a_local_preference_and_tick_rate_is_only_a_race_rule() {
+fn nickname_and_default_tick_rate_are_local_preferences() {
     let settings = Settings::parse("nickname='Road Runner'").unwrap();
     assert_eq!(settings.nickname.as_deref(), Some("Road Runner"));
-    assert!(Settings::parse("tick_hz=120").is_err());
+    assert_eq!(Settings::parse("tick_hz=120").unwrap().tick_hz, 120);
     for name in ["", " leading", "abcdefghijklmnopqrstuvwxyz"] {
         assert!(Settings::parse(&format!("nickname='{name}'")).is_err());
     }
@@ -689,4 +693,26 @@ fn nickname_is_a_local_preference_and_tick_rate_is_only_a_race_rule() {
             .tick_hz,
         144
     );
+}
+#[test]
+fn saved_tick_rate_defaults_and_bounds_are_validated() {
+    assert_eq!(nfm_config::Settings::parse("").unwrap().tick_hz, 120);
+    for hz in [20, 21, 120, 144, 240] {
+        assert_eq!(
+            nfm_config::Settings::parse(&format!("tick_hz={hz}"))
+                .unwrap()
+                .tick_hz,
+            hz
+        );
+    }
+    for source in [
+        "tick_hz=0",
+        "tick_hz=19",
+        "tick_hz=241",
+        "tick_hz=-1",
+        "tick_hz=21.5",
+        "tick_hz='120'",
+    ] {
+        assert!(nfm_config::Settings::parse(source).is_err(), "{source}");
+    }
 }

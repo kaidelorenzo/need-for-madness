@@ -174,6 +174,7 @@ pub(crate) enum Page {
     Tracks,
     Address,
     Nickname,
+    TickRate,
     Paint,
     Controls,
     OpponentPool,
@@ -191,7 +192,7 @@ impl Page {
     pub(crate) fn accepts_text(self) -> bool {
         matches!(
             self,
-            Self::Address | Self::Nickname | Self::RoomKey | Self::Paint
+            Self::Address | Self::Nickname | Self::TickRate | Self::RoomKey | Self::Paint
         )
     }
 }
@@ -225,7 +226,7 @@ enum Action {
     AllOpponents(bool),
     Laps,
     Capacity,
-    TickRate(bool),
+    EditTickRate,
     Nickname,
     Controls,
     Paint(paint::Channel),
@@ -268,9 +269,7 @@ impl Action {
             Self::HostRoom | Self::EnterRoomKey | Self::SelectRoom(_) => page == Page::Rooms,
             Self::JoinRoom(_) | Self::SpectateRoom(_) => page == Page::RoomDetails,
             Self::CreateRoom => page == Page::HostRoom,
-            Self::CopyRoomKey | Self::Bots | Self::Laps | Self::Capacity | Self::TickRate(_) => {
-                page == Page::Lobby
-            }
+            Self::CopyRoomKey | Self::Bots | Self::Laps | Self::Capacity => page == Page::Lobby,
             Self::Visibility => matches!(page, Page::HostRoom | Page::Lobby),
             Self::FindRoomKey => page == Page::RoomKey,
             _ => false,
@@ -301,7 +300,10 @@ fn music(
     mut theme: ResMut<crate::audio::MenuTheme>,
 ) {
     use crate::audio::MenuTheme;
-    let page = if matches!(*page, Page::Nickname | Page::Controls | Page::OpponentPool) {
+    let page = if matches!(
+        *page,
+        Page::Nickname | Page::TickRate | Page::Controls | Page::OpponentPool
+    ) {
         network.modal_parent
     } else {
         *page
@@ -318,7 +320,12 @@ fn music(
         | Page::RoomDetails
         | Page::RoomKey
         | Page::Address => MenuTheme::Home,
-        Page::Starting | Page::Nickname | Page::Paint | Page::Controls | Page::OpponentPool => {
+        Page::Starting
+        | Page::Nickname
+        | Page::TickRate
+        | Page::Paint
+        | Page::Controls
+        | Page::OpponentPool => {
             return;
         }
     };

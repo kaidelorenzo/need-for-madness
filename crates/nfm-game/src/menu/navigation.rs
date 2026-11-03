@@ -144,7 +144,6 @@ fn activated(event: On<Activate>, mut presses: MessageWriter<Press>) {
 
 #[derive(bevy::ecs::system::SystemParam)]
 struct Context<'w> {
-    race_defaults: Res<'w, super::Defaults>,
     page: Option<Res<'w, Page>>,
     network: Option<Res<'w, NetworkMenu>>,
     campaigns: Res<'w, Campaigns>,
@@ -241,6 +240,13 @@ impl Context<'_> {
         }
         if *page == Page::Paint {
             return self.paint_specs();
+        }
+        if *page == Page::TickRate {
+            return vec![
+                Spec::new(&self.panel.tick_rate, Intent::Entry),
+                Spec::new("Save", Intent::Menu(Action::Confirm)),
+                back,
+            ];
         }
         if page.accepts_text() {
             return text_specs(*page, network);
@@ -342,9 +348,6 @@ impl Context<'_> {
                     .is_some_and(|scene| scene.selection.car == selection.car),
             ));
         }
-        if page == Page::Tracks && network.choice.single_player() {
-            specs.extend(rate_specs(self.race_defaults.race.tick_hz));
-        }
         if page == Page::Tracks && network.choice == Choice::Freeplay {
             specs.push(self.preset_spec());
         }
@@ -360,9 +363,6 @@ impl Context<'_> {
         {
             if view.room_key.is_some() {
                 specs.push(visibility_spec(view.listed));
-            }
-            if view.kind == nfm_net::lobby::Kind::Casual {
-                specs.extend(rate_specs(view.settings.tick_hz));
             }
             for (label, action) in [
                 (format!("Bots: {}", view.settings.bots), Action::Bots),
@@ -495,6 +495,10 @@ impl Context<'_> {
     fn settings(&self) -> Vec<Spec> {
         use settings::Row;
         let mut specs = vec![Spec::new("Edit nickname", Intent::Menu(Action::Nickname))];
+        specs.push(Spec::new(
+            format!("Default tick rate: {} Hz", self.values.tick_hz),
+            Intent::Menu(Action::EditTickRate),
+        ));
         for row in Row::ALL {
             let label = match row {
                 Row::Fullscreen => format!(
@@ -650,20 +654,6 @@ fn room_specs(network: &NetworkMenu) -> Vec<Spec> {
     }
     specs.push(Spec::back("Back", Intent::Menu(Action::Back)));
     specs
-}
-
-fn rate_specs(rate: u32) -> Vec<Spec> {
-    [("-", false), ("+", true)]
-        .into_iter()
-        .map(|(suffix, next)| {
-            let mut spec = Spec::new(
-                format!("Simulation: {rate} Hz {suffix}"),
-                Intent::Menu(Action::TickRate(next)),
-            );
-            spec.enabled = if next { rate < 240 } else { rate > 20 };
-            spec
-        })
-        .collect()
 }
 
 fn selected_room_specs(network: &NetworkMenu) -> Vec<Spec> {
@@ -951,7 +941,7 @@ fn spawn_control(
             unreachable!("text fields belong to menu screens");
         };
         let mut text = bevy::text::EditableText::new(&spec.label);
-        if page == Page::Paint {
+        if matches!(page, Page::Paint | Page::TickRate) {
             text.queue_edit(bevy::text::TextEdit::SelectAll);
         }
         button.insert((
@@ -997,6 +987,7 @@ fn spawn_control(
 fn entry_label(commands: &mut Commands, root: Entity, context: &Context) {
     let label = match context.page.as_deref() {
         Some(Page::Nickname) => "Nickname",
+        Some(Page::TickRate) => "Simulation tick rate (20-240 Hz)",
         Some(Page::Paint) => "RGB color (#RRGGBB)",
         Some(Page::RoomKey) => "Room key",
         _ if context

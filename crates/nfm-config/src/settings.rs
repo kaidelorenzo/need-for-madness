@@ -2,9 +2,11 @@
 use crate::Error;
 use serde::{Deserialize, Serialize};
 
-#[derive(Clone, Debug, Default, PartialEq, Serialize, Deserialize)]
+#[derive(Clone, Debug, PartialEq, Serialize, Deserialize)]
 #[serde(default, deny_unknown_fields)]
 pub struct Settings {
+    /// Preferred rate for new local races and casually hosted rooms.
+    pub tick_hz: u32,
     /// Local player identity, shared across races.
     pub nickname: Option<String>,
     pub display: Display,
@@ -12,11 +14,26 @@ pub struct Settings {
     pub effects: Effects,
     pub navigation: Navigation,
 }
+impl Default for Settings {
+    fn default() -> Self {
+        Self {
+            tick_hz: 120,
+            nickname: None,
+            display: Display::default(),
+            music: Music::default(),
+            effects: Effects::default(),
+            navigation: Navigation::default(),
+        }
+    }
+}
 impl Settings {
     /// # Errors
     /// Rejects malformed TOML, unknown fields and invalid preference values.
     pub fn parse(source: &str) -> Result<Self, Error> {
         let settings: Self = toml::from_str(source)?;
+        if !(20..=240).contains(&settings.tick_hz) {
+            return Err(Error::Invalid("tick_hz must be 20..240"));
+        }
         if settings
             .nickname
             .as_deref()

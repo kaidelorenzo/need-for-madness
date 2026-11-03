@@ -79,8 +79,8 @@ D-pad or left stick move focus; Enter,
 Space or the bottom face button activates; mouse clicks also work. Escape or
 the right face button activates the current Back, Cancel or Leave button;
 Escape quits from the main menu. Lobby buttons change bots, laps, capacity,
-readiness, car and paint. Nickname editing lives in Settings. P2P owners can adjust the room simulation
-rate with the Simulation +/- buttons (20–240 Hz); every change clears readiness.
+readiness, car and paint. Nickname and default tick-rate editing live in Settings.
+New P2P rooms use the host's launch-file rate or main Settings preference.
 The shared rate is displayed to all room members. Capacity defaults to seven.
 The host starts once at least two humans are ready. Track, rules and membership changes clear
 readiness.
@@ -106,24 +106,25 @@ connection. Disconnected clients can rejoin the lobby as described below; migrat
 the host or resuming a disconnected driver in an active race is not supported.
 
 Choose **Settings** on the main menu. Buttons adjust
-fullscreen, HDR rendering, music volume, effects volume, or simulation rate
-(20–240 Hz). Display/audio changes apply immediately and stay local. The simulation
-rate applies to future solo races and peer-to-peer lobbies you host.
+fullscreen, HDR rendering, music volume and effects volume. **Default tick rate**
+opens a native text field accepting 20–240 Hz, with cursor editing and clipboard
+support. Display/audio changes apply immediately and stay local. The default
+rate applies to new solo races and P2P rooms you host without a launch file.
 Dedicated rooms receive their initial rate from the server. Existing rooms retain
 their agreed rules. Physics remains independent of VSync.
 HDR here controls the rendering pipeline, rather than the monitor's HDR mode.
 
 Local preferences live in the per-user `menu.toml` settings file, beside
 `progress.toml`. Every launch loads it, including config-file launches. Settings
-page edits save nickname and display/audio preferences atomically.
+page edits save nickname, default tick rate and display/audio preferences atomically.
 Advanced preferences such as window size,
 initial camera/navigation modes and menu songs can be edited in that same file.
 See [Settings](docs/settings.md) for the format and locations.
 
 Launch configs describe races, players, content and connections; they cannot
 contain display, audio or navigation preferences. An explicit `race.tick_hz` is a
-rule for that configured race. Singleplayer track selection and P2P lobby setup
-offer session-only tick-rate controls.
+rule for that configured session and overrides the saved default. Track selection
+and lobbies display/use their race rules without tick-rate editing controls.
 Supplied launch files are never rewritten. Campaign progress remains separate;
 menu selections, paint and reconnect tickets remain session-only. Old
 `settings.toml` and `rejoin.bin` files are ignored. Downloaded custom content

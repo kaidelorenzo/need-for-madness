@@ -26,7 +26,7 @@ fn key(app: &mut App, code: KeyCode, logical: Key, text: Option<&str>, state: Bu
     });
     app.update();
 }
-fn tap(app: &mut App, code: KeyCode, logical: Key, text: Option<&str>) {
+pub(super) fn tap(app: &mut App, code: KeyCode, logical: Key, text: Option<&str>) {
     key(app, code, logical.clone(), text, ButtonState::Pressed);
     key(app, code, logical, None, ButtonState::Released);
 }
