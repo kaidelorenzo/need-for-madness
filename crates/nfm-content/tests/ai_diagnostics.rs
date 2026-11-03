@@ -14,6 +14,8 @@ use nfm_sim::{
     race::{CarSnapshot, Simulation},
     roster::PlayerCount,
 };
+#[path = "ai_diagnostics/power.rs"]
+mod power;
 const SECONDS: u32 = 90;
 #[test]
 #[ignore = "power maintenance on real racing lines; fractions are measurements, not tuning targets"]

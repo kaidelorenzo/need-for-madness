@@ -36,7 +36,16 @@ impl Profile {
                     max_maneuver_ms: 2200,
                     landing_margin_ms: 350,
                     max_maneuvers: 2,
-                    maneuvers: vec![Maneuver::RollLeft, Maneuver::RollRight, Maneuver::BackFlip],
+                    // Compare complete scoring styles through the same coupled
+                    // landing forecast. A single full roll can earn too little
+                    // power even when a tabletop or pitch maneuver safely fits.
+                    maneuvers: vec![
+                        Maneuver::RollLeft,
+                        Maneuver::RollRight,
+                        Maneuver::BackFlip,
+                        Maneuver::FrontTabletop,
+                        Maneuver::BackTabletop,
+                    ],
                     selection: ManeuverSelection::Reward,
                     predict_maneuvers: true,
                     max_landing_damage_percent: 2,
@@ -114,6 +123,8 @@ impl Profile {
                     Maneuver::RollLeft,
                     Maneuver::RollRight,
                     Maneuver::BackFlip,
+                    Maneuver::FrontTabletop,
+                    Maneuver::BackTabletop,
                 ];
             }
         }

@@ -806,3 +806,79 @@ the repeated-profile run matches its own complete GGRS replay every tick. Profil
 configuration itself differs, so whole snapshots between the two profiles are
 not asserted equal. Existing checkpoint/landing-safety and real-track cases
 remain required. No physics or AI agreement revision accompanies duplicate removal.
+
+
+## AI v34: scoring the available jump, not demanding power without one
+
+The Stage 17 Tornado Shark trace exposed an under-rewarded second-lap jump:
+78.17 power became 93.11 after one roll. A captured physical takeoff is checked in
+as `tornado-stage17-takeoff.toml` (v33 commit 0d687e1, frame 4845, 120 Hz).
+The test supplies fresh AI/integration/RNG and lap 1/gate 0; it is an isolated
+capability scenario, not a complete saved-race replay. The old default repertoire
+reproduces the partial award. Front/back tabletop choices restore 98 and protection
+with the existing coupled landing and checkpoint checks.
+
+Advanced racers/attackers now include pitch tabletops; focused racers include
+them after their existing ordered choices. No clock, damage allowance, landing
+margin, physics reward or actuator strength changes. Navigation priority is
+unchanged: removing its early preference did not improve the captured case.
+Lateral tabletops are still custom-profile options. Their shorter estimated time
+advances ground ramp admission in a Stage 7 Nimi case, producing a poorly aligned
+launch and a missed first checkpoint. The original first-pass regression is
+retained unchanged; it passes with the pitch-tabletop expansion.
+
+`tornado_replenishes_a_recorded_partial_reward_jump_and_keeps_the_checkpoint`
+uses that physical takeoff at 21/120 Hz. It requires an upright full-power award
+with protection, the next checkpoint, the unchanged 2% damage limit, and exact
+per-tick GGRS replay. `low_power_without_a_jump_keeps_racing_without_free_power`
+checks that a 40-power car keeps making progress on a ramp-free track at both
+rates, without inventing an award or stalling on a resource objective.
+
+`report_tornado_jump_rewards` emits takeoff/settled-award boundaries, height,
+rotation and stunt-controller time. Its nearby on-leg launch count is geometric
+only: it does not certify maneuver feasibility or a safe run-up. Tiny hops and
+jump-free stretches are not under-tricking failures. Judge actual landing rewards
+against the safe options for that jump, rather than imposing an average-power
+threshold across the whole track. `report_recorded_tornado_stunt_options` compares
+ordinary repertoires at the fixed captured state.
+
+Two older tests needed their assumptions made explicit. Full-power maintenance
+now checks the actual protection renewal, not an arbitrary >135-degree rotation:
+a smaller pitch movement can earn a valid source award. The separate lift-assisted
+full-turn test retains its original three full-turn choices, since adding tabletop
+choices changes the neutral-airtime budget it was designed to isolate. Existing
+landing, rollback and reward bounds remain in place. Duplicate-repertoire testing
+uses four choices repeated twice to stay within the public eight-entry limit.
+
+
+The unchanged 45-second solo measurement at 120 Hz remains mixed in aggregate:
+
+| Stage / car | Mean power v33 → v34 | Time below 90% v33 → v34 | Checkpoints v33 → v34 | Damage v33 → v34 |
+|---|---|---|---|---|
+| 1 / Tornado Shark | 91.61 → 92.71 | 29.6% → 21.7% | 4 → 5 | 0 → 0 |
+| 1 / Lead Oxide | 94.82 → 94.82 | 15.5% → 15.5% | 5 → 5 | 0 → 0 |
+| 17 / Tornado Shark | 89.32 → 88.98 | 43.1% → 38.7% | 5 → 4 | 114 → 0 |
+| 17 / Lead Oxide | 90.83 → 94.88 | 35.7% → 17.5% | 6 → 6 | 1391 → 77 |
+
+The fixed-jump capability is demonstrated, not optimal whole-race strategy.
+Award timing, jump availability and changed trajectories affect whole-track means;
+track-average power is not a pass target. Broader lap/pack tests retain their
+existing budgets. Extra maneuver trials increase the bounded search repertoire;
+these concurrently run diagnostics are not a controlled performance comparison.
+
+
+The 60-second flight trace still includes partial awards: approximately 70 → 85
+at 21 Hz and 68 → 83 at 120 Hz. Forking those takeoff states with pitch-tabletop-only
+choices yielded less power and more damage, not a demonstrated safe full-power
+alternative. These are remaining sequencing/admission investigation cases, not
+justification for relaxing safety or demanding 98 after every hop. The recorded
+78 → 93 case is different: its safe pitch-tabletop alternative is reproduced by
+the active fixture contract.
+
+Qualification: 412 simulation unit and 31 integration tests, 25 configuration
+tests, five content resource/traffic/captured-jump contracts, seven navigation/replay
+cases and 21 loading/real-race contracts pass. Optional diagnostics/rendering
+reports remain opt-in. The unchanged race suite includes the 108-opponent Stage 1
+pace evaluation. Strict all-target/all-feature simulation/content/config Clippy,
+formatting and whitespace checks pass. These checks do not establish optimal
+race tactics or a graphical frame-time guarantee.

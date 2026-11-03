@@ -185,7 +185,13 @@ fn advanced_racer_uses_an_on_route_jump_before_power_drops_below_eighty_five() {
 #[test]
 fn repeated_stunt_choices_keep_actual_motion_awards_and_rollback_identical() {
     for hz in [21, 120] {
-        let profile = config::Profile::advanced_racer();
+        let mut profile = config::Profile::advanced_racer();
+        // Keep both sides inside the public eight-entry repertoire limit.
+        for controller in &mut profile.controllers {
+            if let config::Controller::Stunts(stunts) = controller {
+                stunts.maneuvers.truncate(4);
+            }
+        }
         let mut repeated = profile.clone();
         for controller in &mut repeated.controllers {
             if let config::Controller::Stunts(stunts) = controller {
@@ -729,6 +735,54 @@ fn entering_a_run_up_lane_aims_forward_even_before_heading_alignment_finishes() 
         assert!(
             sim.snapshot().cars[1].body.z > 5000.0,
             "continue toward the ramp through ordinary controls"
+        );
+    }
+}
+
+#[test]
+fn low_power_without_a_jump_keeps_racing_without_free_power() {
+    for hz in [21, 120] {
+        let definition = RaceDefinition::new(
+            Track {
+                trackers: Vec::new(),
+                ..Track::default()
+            },
+            vec![crate::car::CarDefinition::tornado(); 2],
+            0,
+        )
+        .unwrap()
+        .with_bots(1)
+        .unwrap()
+        .with_ai_profiles(&[config::Profile::advanced_racer()])
+        .unwrap()
+        .with_tick_hz(hz)
+        .unwrap();
+        let setup = || {
+            let mut sim = Simulation::from_definition(&definition);
+            let mut state = sim.snapshot();
+            state.cars[0].body.x = 100_000.0;
+            state.cars[1].physics.power = 40.0;
+            sim.restore(&state);
+            sim
+        };
+        let mut sim = setup();
+        let mut replay = crate::rollback::SyncTest::new(setup()).unwrap();
+        let start = sim.snapshot().cars[1].body.z;
+        for _ in 0..hz * 2 {
+            sim.step([Input::NEUTRAL]);
+            replay.step([Input::NEUTRAL]).unwrap();
+            let state = sim.snapshot();
+            assert_eq!(state, replay.snapshot());
+            let c = &state.cars[1];
+            assert_eq!(c.ai.as_ref().unwrap().goal(), Some(GoalKind::Race));
+            assert!(
+                c.physics.power <= 40.0,
+                "ground-only racing cannot award stunt power"
+            );
+        }
+        assert!(
+            sim.snapshot().cars[1].body.z > start + 1000.0,
+            "{hz} Hz: don't stall searching for a nonexistent ramp"
         );
     }
 }

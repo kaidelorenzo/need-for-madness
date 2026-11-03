@@ -50,7 +50,6 @@ fn advanced_racer_manages_full_power_on_jumps_and_replays_exactly() {
             let mut replay_simulation = Simulation::from_definition(&definition);
             replay_simulation.restore(&launch);
             let mut replay = SyncTest::new(replay_simulation).unwrap();
-            let mut rotated = false;
             let mut landed = false;
             let mut renewed = false;
             let mut maximum_rotation = 0.0_f32;
@@ -64,21 +63,14 @@ fn advanced_racer_manages_full_power_on_jumps_and_replays_exactly() {
                 maximum_rotation = maximum_rotation
                     .max(car.physics.travxy.abs())
                     .max(car.physics.travzy.abs());
-                rotated |= maximum_rotation > 135.0;
                 landed |= car.physics.mtouch && !car.physics.capsized;
-                renewed |= rotated && landed && car.physics.xtpower > reserve;
+                renewed |= landed && car.physics.xtpower > reserve;
             }
             assert_eq!(
-                rotated, should_trick,
+                renewed, should_trick,
                 "{hz} Hz, reserve={reserve}, upward={upward_speed}, rotation={maximum_rotation} landed={landed} renewed={renewed}"
             );
             assert!(landed, "{hz} Hz: bot must land upright");
-            if should_trick {
-                assert!(
-                    renewed,
-                    "{hz} Hz: trick must replenish full-power protection"
-                );
-            }
             assert!(replay.state.rollbacks > 0);
         }
     }
@@ -457,6 +449,13 @@ fn full_motion_admission_earns_a_low_power_trick_the_neutral_flight_budget_rejec
             for controller in &mut profile.controllers {
                 if let crate::ai::config::Controller::Stunts(stunts) = controller {
                     stunts.predict_maneuvers = predictive;
+                    // This case isolates a full turn whose neutral airtime is
+                    // insufficient. Tabletop awards have a different budget.
+                    stunts.maneuvers = vec![
+                        crate::ai::config::Maneuver::RollLeft,
+                        crate::ai::config::Maneuver::RollRight,
+                        crate::ai::config::Maneuver::BackFlip,
+                    ];
                 }
             }
             let definition = navigation_definition(profile, hz);

@@ -12,8 +12,11 @@ physics settings. See the README for launch, content and campaign configuration.
   preserving deliberate-detour thresholds and safe stunt/landing admission.
 - [x] Prioritize useful power opportunities before advanced attacks, and verify
   real power awards, no unnecessary off-route top-ups and exact rollback.
-- [ ] Improve consistent full-power maintenance across cars and complete packs;
-  v33's short solo samples improve Lead Oxide but remain mixed for Tornado Shark.
+- [ ] Continue opportunity-aware power/pace qualification across complete packs;
+  v34 fixes a reproduced under-rewarded Tornado jump with pitch tabletop choices.
+  Track-wide average power alone does not distinguish absent jumps from weak tricks.
+- [ ] Qualify lateral-tabletop ground run-ups before adding them to defaults;
+  earlier ramp admission exposes a misaligned Stage 7 Nimi launch.
 
 - [x] Investigate whether the remaining Garden pillar cases are actual traps,
   slow passage, or unavoidable last-second contacts; use small controller
@@ -1292,3 +1295,27 @@ stunt/RNG/rules/replay contracts. All 285 active game tests pass in serial, with
 eight optional rendering tests ignored. Seven content navigation/replay and four
 resource/traffic tests pass. Strict all-target/all-feature simulation/game Clippy,
 formatting and diff whitespace checks pass. No graphical/FPS claim is made.
+
+
+## Pitch-tabletop power replenishment (AI v34)
+
+Traced Stage 17 Tornado flights and captured a takeoff that landed at 93 power
+from 78 despite a safe full-power tabletop option. Advanced repertoires now offer
+front/back tabletops through the existing controller and coupled forecast; focused
+racers keep their ordered full-turn preferences with these additional fallbacks.
+No physics, stunt rewards, safety limits or timer tuning changes.
+
+The captured scenario restores full power, stays within the existing 2% damage
+allowance, collects the next gate and matches GGRS replay at 21/120 Hz. A no-ramp
+contract preserves progress without expecting free power. Lateral tabletops remain
+custom-only after the original Nimi first-checkpoint test exposed a run-up issue;
+that test is unchanged. See ai-testing.md for fixture scope, traces and test-policy
+clarifications. Whole-track measurements remain observations, not tuning targets.
+
+
+Validation: 412 simulation unit + 31 integration, 25 config, five content resource/
+traffic/captured-jump, seven navigation/replay and 21 loading/real-race contracts
+pass, including unchanged full-car-pool and pack pace budgets. Strict simulation/
+content/config Clippy, formatting and whitespace checks pass. The broader 45-second
+measurements and remaining partial awards are documented in ai-testing.md; no
+claim is made that all low-power time or incomplete rewards are solved.

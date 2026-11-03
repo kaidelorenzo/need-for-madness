@@ -521,9 +521,14 @@ landing closer to the checkpoint-bounded route, or toward a combat/repair
 target. This works at full power: navigation is a separate reason to maneuver.
 It uses the original trick inputs' lateral chassis movement, with the same
 height, orientation, maneuver-count and landing-time budgets as power tricks.
-The advanced presets permit both roll directions and backflips; tabletops remain
-available to custom profiles. Short flights
-still prioritize landing; this is local correction, not global airborne pathfinding.
+The advanced presets permit both roll directions, backflips and front/back
+tabletops. Focused racers retain their forward-flip preference and include pitch
+tabletops as fallbacks. The reward-based racer compares these scoring styles
+through the same coupled forecast; a full roll's reward may not close a large
+power deficit, while a pitch tabletop can. Lateral tabletops remain available to
+custom profiles; their shorter admission estimate still needs ground run-up
+qualification before enabling them by default. Short flights prioritize landing;
+this is local correction, not global airborne pathfinding.
 
 During stable flight, the controller compares **Up**, **Down**, and **Up+Down**
 in trick mode. Up supplies forward chassis translation; Down supplies lift.
