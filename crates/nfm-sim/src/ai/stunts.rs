@@ -126,7 +126,7 @@ impl StuntMemory {
         if let Admission::Checked(Some(control)) = admission {
             return Some(control);
         }
-        let searched_power = matches!(admission, Admission::Checked(_));
+        let checked_admission = matches!(admission, Admission::Checked(_));
         if !ctx.grounded()
             && airborne_control
             && let FlightState::Preparing {
@@ -152,7 +152,7 @@ impl StuntMemory {
             && !ctx.grounded()
             && config.predict_maneuvers
             && self.maneuver.is_none()
-            && !searched_power
+            && !checked_admission
             && self.route_search_in == 0
             && let (Some(controllers), Some(baseline)) = (controllers, control)
         {
@@ -195,7 +195,7 @@ impl StuntMemory {
                     && super::schedule::due(
                         ctx,
                         controllers.map_or(ticks(lift::PREPARE_MS, ctx.hz), |c| c.period(ctx.hz)),
-                        super::schedule::Check::Power,
+                        super::schedule::Check::Maneuver,
                     )))
             && ctx.prediction.is_some()
             && (needs_power(ctx, config)
@@ -218,7 +218,7 @@ impl StuntMemory {
             self.flight = FlightState::Searching {
                 remaining: ticks(config.landing_margin_ms, ctx.hz),
             };
-            super::schedule::started(ctx, super::schedule::Check::Power);
+            super::schedule::started(ctx, super::schedule::Check::Maneuver);
             if let Some(plan) =
                 lift::plan(ctx, config, goal, corridor, self, checkpoint, controllers)
             {

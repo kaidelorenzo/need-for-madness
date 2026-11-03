@@ -1521,3 +1521,48 @@ it at Stage 17 frame 2980: 63 maneuver trials, 12 preparation prefixes and two
 continuations, 23,982 solver steps total, accepting only a partial reward. Keep
 this as the next single-search investigation; scheduling alone does not qualify
 worst-case frame time. There is no claim that 120 FPS hitches are resolved.
+
+
+## Expensive stunt-purpose investigation
+
+Capture the v40 Stage 17 / 120 Hz frame-2980 physical scene independently from
+exact whole-snapshot replay. Determine why its 63 maneuver trials and twelve
+preparations are needed before adding ranking models or splitting any work.
+The car is already at 98 power with 84 authored updates of protection (~4 s):
+the admission is for airborne navigation. Restrict navigation-only admission to
+its suggested maneuver and stop after its first safely validated route. Retain
+resource search for explicit power tasks and actual power/protection deficits.
+Qualify real inputs, landing, damage, checkpoints and rollback, and report the
+remaining worst search separately from the fixed captured scene.
+
+
+Confirmed a purpose mismatch rather than inherently necessary scoring work: a
+protected navigation request explored unrelated reward styles and compared all
+preparations even after a safe steering correction was found. The fix restricts
+navigation-only requests to the suggested maneuver and returns its first safe
+checked route. Explicit power tasks and real resource deficits retain scoring
+search behavior. Trace kinds now say `maneuver`, with a separate `purpose` field,
+so navigation admission is not mistaken for a power request.
+
+The saved physical scene uses the existing vehicle-fixture format with fresh AI,
+clocks and RNG; it is not presented as an exact restoration of the entire source
+race. The controlled comparison falls from 63 maneuvers + twelve preparations
+(23,982 forecast steps) to one maneuver + continuation (648 steps), about 359 ms
+to 11 ms in one same-host sample. The new active test requires one maneuver
+proof, checked command execution, exact GGRS replay, upright landing, full power,
+remaining protection and unchanged damage. Physics, safety limits and search
+scheduling are unchanged. AI agreement v41; protocol 136.
+
+
+Validation: 420 simulation unit + 31 integration, thirteen active AI diagnostic,
+seven navigation/replay and 21 loading/real-race tests pass. Original pace and
+power/checkpoint contracts remain unchanged. Strict all-target/all-feature
+Clippy for simulation/content/config/game, rustfmt and whitespace checks pass.
+
+The new whole-race peak is still unacceptable: a genuinely resource-seeking
+search at 120 Hz frame 5726 evaluates 84 maneuvers and twelve preparations plus
+sixteen continuations. Its 20,438 solver steps accept only a partial reward.
+The execution sample's maximum is ~390 ms; mean is 0.440 ms. Also investigate
+frame 4846's navigation-pulse search (146 route trials, 8,401 steps). No claim that
+all hitches are fixed. Detailed recipes and changed power/protection observations
+are in ai-testing.md; do not discard the purpose fix to chase a whole-race metric.

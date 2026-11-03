@@ -87,20 +87,20 @@ fn whole_search_checks_do_not_stack_and_route_validation_does_not_nest_physics()
     let dispatch = tracing::Dispatch::new(subscriber);
     let mut reader = File::open(log.path()).unwrap();
     let mut checked_routes = 0;
-    let mut power_checks = 0;
+    let mut maneuver_checks = 0;
     for _ in 0..120 * 60 {
         let before = sim.snapshot();
         tracing::dispatcher::with_default(&dispatch, || sim.step([Input::NEUTRAL]));
         let mut events = String::new();
         reader.read_to_string(&mut events).unwrap();
-        let power = events.contains("kind=\"power\"");
+        let maneuver = events.contains("kind=\"maneuver\"");
         let navigation = events.contains("kind=\"navigation\"");
         assert!(
-            !(power && navigation),
-            "power and navigation searches stacked at frame {}: {events}",
+            !(maneuver && navigation),
+            "maneuver admission and navigation searches stacked at frame {}: {events}",
             before.frame
         );
-        power_checks += usize::from(power);
+        maneuver_checks += usize::from(maneuver);
         // Discover actual admissions instead of pinning frames whose cadence
         // legitimately changes when planning is rescheduled.
         if navigation && checked_routes < 3 {
@@ -123,7 +123,7 @@ fn whole_search_checks_do_not_stack_and_route_validation_does_not_nest_physics()
             checked_routes += 1;
         }
     }
-    assert!(power_checks > 0, "must exercise power checks");
+    assert!(maneuver_checks > 0, "must exercise maneuver admission");
 }
 
 #[test]
@@ -212,4 +212,100 @@ fn an_unfinished_airborne_route_retains_full_validation_without_nested_physics()
             .lines()
             .any(|line| line.contains("flight_search") && line.contains(":clearance"))
     );
+}
+
+fn expensive_scene() -> (RaceDefinition, Snapshot) {
+    let def = solo(17, 120, Profile::advanced_racer());
+    let mut state = Simulation::from_definition(&def).snapshot();
+    let sample: vehicle_sample::VehicleSample = toml::from_str(include_str!(
+        "../../fixtures/tornado-stage17-expensive-120.toml"
+    ))
+    .unwrap();
+    sample.apply(&mut state, 1);
+    state.cars[1].progress.next_checkpoint = 2;
+    // Isolate forecast execution from the inactive human's ground RNG draws.
+    state.cars[0].body.y = -1_000_000.0;
+    state.cars[0].physics.mtouch = false;
+    state.cars[0].physics.wtouch = false;
+    state.cars[0].physics.gtouch = false;
+    (def, state)
+}
+
+#[test]
+#[ignore = "same physical takeoff with fresh AI/RNG; trace work, not a timing threshold"]
+fn report_expensive_stunt_scene() {
+    let (def, before) = expensive_scene();
+    let mut sim = RollbackState::new(Simulation::from_definition(&def));
+    load(&mut sim, before.clone());
+    let now = Instant::now();
+    step(&mut sim);
+    let milliseconds = now.elapsed().as_secs_f64() * 1000.0;
+    let path = std::env::temp_dir().join(format!("nfm-stunt-scene-{}.log", std::process::id()));
+    trace_replay(&def, before, &sim.snapshot(), &path);
+    println!(
+        "STUNT_SCENE step_ms={milliseconds:.3} checked={} trace={}",
+        sim.snapshot().cars[1]
+            .ai
+            .as_ref()
+            .unwrap()
+            .planned_flight()
+            .is_some(),
+        path.display()
+    );
+    for tick in 1..=120 * 8 {
+        step(&mut sim);
+        let state = sim.snapshot();
+        let car = &state.cars[1];
+        if car.physics.mtouch && car.physics.trcnt == 10 {
+            println!(
+                "STUNT_SCENE_LANDING tick={tick} power={} reserve={} damage={} gate={}",
+                car.physics.power,
+                car.physics.xtpower,
+                car.physics.hitmag,
+                car.progress.next_checkpoint
+            );
+            break;
+        }
+    }
+}
+
+#[test]
+fn protected_navigation_stops_after_its_first_safe_maneuver_and_replays() {
+    let (def, before) = expensive_scene();
+    let damage = before.cars[1].physics.hitmag;
+    let mut sim = RollbackState::new(Simulation::from_definition(&def));
+    load(&mut sim, before.clone());
+    step(&mut sim);
+    let file = tempfile::NamedTempFile::new().unwrap();
+    trace_replay(&def, before.clone(), &sim.snapshot(), file.path());
+    let trace = std::fs::read_to_string(file.path()).unwrap();
+    assert!(trace.contains("purpose=\"navigation\""));
+    assert_eq!(
+        trace.matches(":maneuver{steps=").count(),
+        1,
+        "one safe steering maneuver must not trigger unrelated scoring trials"
+    );
+    let commands = sim.snapshot().cars[1]
+        .ai
+        .as_ref()
+        .unwrap()
+        .planned_flight()
+        .expect("the selected maneuver must have checked commands")
+        .inputs()
+        .len();
+    let mut replay = SyncTest::new(Simulation::from_definition(&def)).unwrap();
+    load(&mut replay.state, before);
+    replay.step([Input::NEUTRAL]).unwrap();
+    assert_eq!(sim.snapshot(), replay.snapshot());
+    for _ in 0..commands {
+        step(&mut sim);
+        replay.step([Input::NEUTRAL]).unwrap();
+        assert_eq!(sim.snapshot(), replay.snapshot());
+    }
+    let state = sim.snapshot();
+    let car = &state.cars[1];
+    assert!(car.physics.mtouch && car.physics.trcnt == 10 && !car.physics.capsized);
+    assert_eq!(car.physics.power, 98.0);
+    assert!(car.physics.xtpower > 0);
+    assert_eq!(car.physics.hitmag, damage);
 }

@@ -1231,3 +1231,52 @@ goal. At 21 Hz, frame 1162 (675852d620166df6) instead rejects a 5,980-step searc
 These are concrete next cases for improving candidate selection and avoiding
 unnecessary exhaustive comparison, not evidence that searches must be split
 across ticks. Routine scheduling is improved; the worst-case hitch remains open.
+
+
+### Separate navigation admission from power optimization
+
+The v40 expensive frame-2980 scene was a navigation request: the car already had
+98 power and 84 authored updates of protection (about four seconds), above its
+two-second replenishment threshold. The admission function was misleadingly
+traced as `power` regardless of its actual purpose. It tried the suggested roll,
+then explored unrelated scoring styles and all preparation holds to improve the
+future resource score, even after a safe steering correction existed.
+
+Navigation-only admission now considers only its suggested maneuver, trying
+preparations in their existing order until the first safe route is found.
+Resource deficits and explicit `Power` tasks keep their scoring search. All real
+landing, damage, corridor, gate and continuation checks remain unchanged. This is
+a purpose correction, not a trial budget, a new prediction model or a physics
+change. Traces now use kind `maneuver` and a separate `purpose` (`power` or
+`navigation`); the scheduling check is named `maneuver` as well. The phase and
+cooldown arithmetic is unchanged. AI agreement advances to v41; protocol 136.
+
+`tornado-stage17-expensive-120.toml` records the physical car state from commit
+441632d, frame 2980. Like other vehicle samples, it supplies fresh AI, integration
+clocks and RNG rather than serializing an entire historical race. The inactive
+human is isolated from ground RNG draws. `report_expensive_stunt_scene` compares
+this controlled scene; `protected_navigation_stops_after_its_first_safe_maneuver_and_replays`
+checks that one safe steering maneuver needs one maneuver proof, then executes
+its checked inputs through the actual simulation and exact GGRS replay, landing
+upright with 98 power, remaining protection and no additional damage.
+
+In the controlled comparison, work falls from 63 maneuver trials (22,756 steps),
+twelve preparation prefixes (1,059) and two continuations (167), to one maneuver
+(542) and one continuation (106): 23,982 to 648 steps. One same-host timing sample
+falls from about 359 to 11 ms. This fixes the captured unnecessary work; it does
+not establish a per-frame budget for every search.
+
+A fresh 60-second execution report records 0.746/120.588 ms mean/worst at 21 Hz
+and 0.440/389.745 ms at 120 Hz. The 21 Hz sequence remains 3d674b055f31ca4e; the
+changed 120 Hz sequence is 06e55320366ae077. The 120 Hz run has six substantial
+awards, one partial, and 5.81 seconds without protection after that award. These
+whole-race observations use different resulting inputs, not a fixed-outcome
+optimization target; original navigation and pace contracts still pass.
+
+The next worst case is genuinely for power: Stage 17 / 120 Hz frame 5726, before
+digest aab5a1d96fd97cde, 84 maneuver trials, twelve preparation prefixes and sixteen
+continuations (15,768 + 1,270 + 3,400 solver steps). It accepts a partial reward
+without meeting the resource target. A separate navigation-pulse search at frame
+4846 tests 146 routes (8,401 steps). Both remain open; removing the purpose bug
+has not solved the general worst-case hitch problem. The optional worst-search
+report captures them for further candidate-selection investigation.

@@ -91,10 +91,13 @@ pub(super) fn plan(
     checkpoint: Option<&crate::race::Checkpoint>,
     controllers: Option<super::route::Controllers<'_>>,
 ) -> Option<FlightPlan> {
+    let scoring = super::needs_power(ctx, config)
+        || goal.is_some_and(|goal| matches!(goal.kind, crate::ai::GoalKind::Power(_)));
     let search = tracing::trace_span!(
         target: crate::ai::diagnostics::TARGET,
         "flight_search",
-        kind="power",
+        kind="maneuver",
+        purpose=if scoring { "power" } else { "navigation" },
         player=ctx.me.id.0,
         tick=ctx.progress.elapsed_ticks,
         hz=ctx.hz,
@@ -133,6 +136,7 @@ pub(super) fn plan(
     for maneuver in super::super::distinct(
         navigation.into_iter().chain(
             (0..config.maneuvers.len())
+                .filter(|_| scoring)
                 .map(|offset| config.maneuvers[(start + offset) % config.maneuvers.len()]),
         ),
     ) {
@@ -177,6 +181,14 @@ pub(super) fn plan(
                     preparation,
                     route,
                 });
+                // This request is for a particular steering correction. Once
+                // that maneuver has a safe checked route, unrelated power
+                // optimization cannot improve the navigation decision.
+                if !scoring {
+                    search.record("accepted", true);
+                    search.record("goal_met", candidate.meets_target(config));
+                    return chosen;
+                }
             }
         }
         // Ordered/cycling profiles retain their preference. Reward profiles compare

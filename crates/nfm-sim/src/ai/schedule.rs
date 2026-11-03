@@ -4,14 +4,14 @@ use super::Context;
 #[derive(Clone, Copy)]
 pub(super) enum Check {
     Driving,
-    Power,
+    Maneuver,
     Navigation,
 }
 impl Check {
     const fn index(self) -> u32 {
         match self {
             Self::Driving => 0,
-            Self::Power => 1,
+            Self::Maneuver => 1,
             Self::Navigation => 2,
         }
     }
@@ -34,7 +34,7 @@ fn slot(ctx: &Context<'_>, period: u32, check: Check) -> u32 {
 pub(super) fn started(ctx: &Context<'_>, check: Check) {
     let kind = match check {
         Check::Driving => "driving",
-        Check::Power => "power",
+        Check::Maneuver => "maneuver",
         Check::Navigation => "navigation",
     };
     tracing::trace!(target: "nfm_sim::ai::checks", tick = ctx.progress.elapsed_ticks,
@@ -58,7 +58,7 @@ mod tests {
         let mut load = [0_u32; 18];
         for rank in 0..6 {
             assert_eq!(phase(18, rank, 6, Check::Driving), rank * 3);
-            for check in [Check::Driving, Check::Power, Check::Navigation] {
+            for check in [Check::Driving, Check::Maneuver, Check::Navigation] {
                 load[phase(18, rank, 6, check) as usize] += 1;
             }
         }
@@ -71,7 +71,7 @@ mod tests {
             for count in 1..=32 {
                 let mut load = vec![0_u32; period as usize];
                 for rank in 0..count {
-                    for check in [Check::Driving, Check::Power, Check::Navigation] {
+                    for check in [Check::Driving, Check::Maneuver, Check::Navigation] {
                         load[phase(period, rank, count, check) as usize] += 1;
                     }
                 }
@@ -115,7 +115,7 @@ mod tests {
                         hz: 120,
                     };
                     assert_eq!(slot(&ctx, 18, Check::Driving), (2 + rank as u32 * 3) % 18);
-                    for check in [Check::Driving, Check::Power, Check::Navigation] {
+                    for check in [Check::Driving, Check::Maneuver, Check::Navigation] {
                         let next = next_in(&ctx, 18, check);
                         assert!((1..=18).contains(&next));
                         assert_eq!((elapsed + next) % 18, slot(&ctx, 18, check));

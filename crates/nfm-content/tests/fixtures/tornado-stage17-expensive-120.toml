@@ -1,0 +1,90 @@
+# Physical takeoff from the expensive v40 search; tests use fresh AI, RNG and clocks.
+source_commit = "441632d"
+hz = 120
+frame = 2980
+pose = [
+    -25968.135,
+    -100.55562,
+    2536.8967,
+    168.02795,
+    0.99947,
+    14.65263,
+    0.0,
+]
+
+[physics]
+speed = 196.10907
+power = 98.0
+scx = [
+    -57.47854,
+    -55.646324,
+    -55.646324,
+    -55.646324,
+]
+scy = [
+    -35.286102,
+    -35.286102,
+    -35.286102,
+    -35.286102,
+]
+scz = [
+    -176.76967,
+    -174.93745,
+    -174.93745,
+    -174.93745,
+]
+pxy = 0.99947
+pzy = 14.65263
+mtouch = false
+wtouch = false
+gtouch = false
+capsized = false
+cntouch = 0
+fxz = 0.0
+txz = 168.51993
+mxz = 162.0
+cxz = 158.65712
+skid = 2
+dcnt = 75
+skid_events = 688
+tire_impact_events = 14
+skid_surface = 2
+pushed = false
+loop_state = 2
+ucomp = 10.518869
+dcomp = 9.567609
+lcomp = 0.0
+rcomp = 0.0
+pl = false
+pr = false
+pu = false
+pd = false
+tilt = 0.0
+travxy = 0.0
+travzy = 2.2680092
+travxz = -3.608078
+lxz = 168.02795
+trcnt = 1
+capcnt = 0
+rtab = false
+ftab = false
+btab = false
+xtpower = 84
+srfcnt = 4
+surfer = false
+hitmag = 0
+squash = 0
+nbsq = 0
+dest = false
+cntdest = 0
+forca = 0.044257775
+pmlt = 1
+nmlt = 1
+dominate = [
+    false,
+    false,
+]
+caught = [
+    false,
+    false,
+]
