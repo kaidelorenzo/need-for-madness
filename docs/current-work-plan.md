@@ -1485,3 +1485,39 @@ all-feature Clippy for simulation/content/config/game, rustfmt and whitespace
 checks pass. The final uncontended execution report preserves both sequence
 hashes; 120 Hz mean/worst tick samples are 2.270/130.984 ms versus the earlier
 2.517/246.872 ms. Remaining scoring searches still cause large individual spikes.
+
+
+## Whole-search cadence and redundant admission
+
+Routine driving, power-retry and navigation checks now use stable phases spread
+across both bot rank and check type. Keep first takeoff admission immediate, and
+preserve resource run-up, detour and true route-segment transitions. An advisory
+lookahead point moving along the same anchored segment no longer discards or
+rebuilds the valid checked steering sequence before its regular refresh.
+
+An explicit tick-local admission result prevents a navigation search after a
+power search on that same tick. Failed scoring retries retain their cooldown and
+wait for their routine phase. Navigation checks align subsequent retries to their
+phase. Dead bots retain their phase slots, and human players do not consume them.
+No new rollback state, split searches, worker jobs or wall-clock budgets.
+
+Component tests qualify evenly distributed phases, short periods/large rosters,
+humans, eliminations, retained advisory steering and immediate physical approach
+changes. Real search-event tests verify that power and navigation do not stack.
+A controlled straight airborne case qualifies full 648-tick navigation validation
+and exact replay without tying the test to an obsolete naturally occurring frame.
+AI agreement advances to v40; wire protocol remains 136. Physics is unchanged.
+
+
+Validation: 420 simulation unit + 31 integration, 12 AI diagnostic, seven
+navigation/replay and 21 loading/real-race tests pass. Original mixed-pack and
+108-opponent pace thresholds remain unchanged. Strict all-target/all-feature
+Clippy for simulation/content/config/game, rustfmt and whitespace checks pass.
+The new input sequence replays exactly; cadence intentionally changes trajectories.
+
+The uncontended 120 Hz sample improves mean tick cost from 2.270 to 0.509 ms,
+but its new trajectory exposes a 365 ms scoring-search spike. The trace reproduces
+it at Stage 17 frame 2980: 63 maneuver trials, 12 preparation prefixes and two
+continuations, 23,982 solver steps total, accepting only a partial reward. Keep
+this as the next single-search investigation; scheduling alone does not qualify
+worst-case frame time. There is no claim that 120 FPS hitches are resolved.

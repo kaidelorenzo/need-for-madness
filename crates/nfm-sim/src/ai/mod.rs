@@ -40,6 +40,7 @@ mod repair;
 mod resource_tests;
 #[cfg(all(test, feature = "legacy-oracle"))]
 mod scenario_tests;
+mod schedule;
 mod state;
 #[cfg(test)]
 mod stunt_tests;

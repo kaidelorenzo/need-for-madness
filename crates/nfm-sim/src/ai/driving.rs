@@ -22,14 +22,21 @@ enum PathKey {
 }
 impl PathKey {
     fn new(goal: DriveGoal, plan: &planning::Plan) -> Option<Self> {
-        if let Some(origin) = goal.approach {
-            Some(Self::Approach {
+        if plan.arrival == [goal.target[0], goal.target[2]] {
+            goal.approach.map(|origin| Self::Approach {
                 origin: [origin[0], origin[2]],
                 corner: plan.arrival,
             })
         } else {
-            (plan.arrival != [goal.target[0], goal.target[2]]).then_some(Self::Detour(plan.arrival))
+            Some(Self::Detour(plan.arrival))
         }
+    }
+    fn urgent_change(previous: Option<Self>, next: Option<Self>) -> bool {
+        // A moving pursuit point on one anchored segment is advisory. Switching
+        // segments, entering/leaving a detour, or losing a path is not.
+        previous != next
+            && !matches!((previous, next),
+            (Some(Self::Approach { origin: before, .. }), Some(Self::Approach { origin: after, .. })) if before == after)
     }
     fn digest(self, d: &mut crate::digest::Digest) {
         let corner = match self {
@@ -175,12 +182,29 @@ pub(super) fn control(
         // Otherwise a short braking phase can restart every tick, never reaching
         // its checked acceleration phase. Literal approaches keep their anchor.
         let path = PathKey::new(goal, &plan);
-        let changed = memory.predicted.is_some_and(|previous| {
-            previous.path != path || previous.next_tick != ctx.progress.elapsed_ticks
-        });
-        // Path transitions invalidate the old steering sequence immediately.
-        // Regular searches are slot-staggered; actuator pulses keep tick resolution.
-        if changed || ctx.progress.elapsed_ticks % period == u32::from(ctx.me.id.0) % period {
+        let urgent_path = memory
+            .predicted
+            .is_some_and(|previous| PathKey::urgent_change(previous.path, path));
+        let changed = memory
+            .predicted
+            .is_some_and(|previous| previous.path != path);
+        let interrupted = memory
+            .predicted
+            .is_some_and(|previous| previous.next_tick != ctx.progress.elapsed_ticks);
+        // A moving pursuit point does not invalidate the already checked turn
+        // along this same segment. Keep executing it until regular replanning.
+        // Real path transitions and literal resource run-ups remain immediate.
+        let urgent = urgent_path
+            || changed
+                && matches!(
+                    goal.kind,
+                    super::GoalKind::Repair(_) | super::GoalKind::Power(_)
+                );
+        if interrupted || urgent {
+            memory.predicted = None;
+        }
+        if urgent || super::schedule::due(ctx, period, super::schedule::Check::Driving) {
+            super::schedule::started(ctx, super::schedule::Check::Driving);
             memory.predicted = super::lookahead::control(
                 ctx, prediction, &plan, goal.kind, baseline,
             )
@@ -289,6 +313,17 @@ mod tests {
         let mut path = planning::Plan::new(&ctx, &Driving::default(), goal);
         path.arrival = [500, -1000];
         let key = PathKey::new(goal, &path);
+        assert_eq!(
+            PathKey::new(
+                DriveGoal {
+                    approach: Some([100, 0, 100]),
+                    ..goal
+                },
+                &path
+            ),
+            key,
+            "an advisory race approach must not hide an obstacle detour"
+        );
         path.origin = [200.0, -250.0];
         path.next = Some([0, -7000]);
         assert_eq!(

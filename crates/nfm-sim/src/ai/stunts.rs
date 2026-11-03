@@ -46,6 +46,11 @@ pub(super) struct StuntMemory {
     route: Option<super::execution::Execution>,
     route_search_in: u32,
 }
+/// Tick-local admission outcome, not a partially completed search.
+enum Admission {
+    NotChecked,
+    Checked(Option<Input>),
+}
 impl StuntMemory {
     pub fn planned_flight(&self) -> Option<super::PlannedFlight<'_>> {
         self.route.as_ref().map(super::execution::Execution::view)
@@ -113,11 +118,15 @@ impl StuntMemory {
             ctx.me.aerial_control,
             crate::air_control::AerialControl::Ready | crate::air_control::AerialControl::Trick
         );
-        if airborne_control
-            && let Some(control) = self.admit(ctx, config, goal, corridor, checkpoint, controllers)
-        {
+        let admission = if airborne_control {
+            self.admit(ctx, config, goal, corridor, checkpoint, controllers)
+        } else {
+            Admission::NotChecked
+        };
+        if let Admission::Checked(Some(control)) = admission {
             return Some(control);
         }
+        let searched_power = matches!(admission, Admission::Checked(_));
         if !ctx.grounded()
             && airborne_control
             && let FlightState::Preparing {
@@ -143,17 +152,16 @@ impl StuntMemory {
             && !ctx.grounded()
             && config.predict_maneuvers
             && self.maneuver.is_none()
+            && !searched_power
             && self.route_search_in == 0
             && let (Some(controllers), Some(baseline)) = (controllers, control)
         {
-            self.route_search_in = ticks(
-                controllers
-                    .driving
-                    .prediction
-                    .as_ref()
-                    .map_or(lift::PREPARE_MS, |p| p.replan_ms),
-                ctx.hz,
+            self.route_search_in = super::schedule::next_in(
+                ctx,
+                controllers.period(ctx.hz),
+                super::schedule::Check::Navigation,
             );
+            super::schedule::started(ctx, super::schedule::Check::Navigation);
             if let Some(mut route) = route::plan(ctx, config, controllers, self, baseline)
                 && let Some(control) = route.take(ctx)
             {
@@ -179,13 +187,16 @@ impl StuntMemory {
         corridor: Option<u16>,
         checkpoint: Option<&crate::race::Checkpoint>,
         controllers: Option<route::Controllers<'_>>,
-    ) -> Option<Input> {
+    ) -> Admission {
         if !ctx.grounded()
             && config.predict_maneuvers
-            && matches!(
-                self.flight,
-                FlightState::Unchecked | FlightState::Searching { remaining: 0 }
-            )
+            && (matches!(self.flight, FlightState::Unchecked)
+                || (matches!(self.flight, FlightState::Searching { remaining: 0 })
+                    && super::schedule::due(
+                        ctx,
+                        controllers.map_or(ticks(lift::PREPARE_MS, ctx.hz), |c| c.period(ctx.hz)),
+                        super::schedule::Check::Power,
+                    )))
             && ctx.prediction.is_some()
             && (needs_power(ctx, config)
                 || ctx
@@ -207,6 +218,7 @@ impl StuntMemory {
             self.flight = FlightState::Searching {
                 remaining: ticks(config.landing_margin_ms, ctx.hz),
             };
+            super::schedule::started(ctx, super::schedule::Check::Power);
             if let Some(plan) =
                 lift::plan(ctx, config, goal, corridor, self, checkpoint, controllers)
             {
@@ -214,7 +226,7 @@ impl StuntMemory {
                     && let Some(control) = route.take(ctx)
                 {
                     self.route = Some(route);
-                    return Some(control);
+                    return Admission::Checked(Some(control));
                 }
                 if let Some(preparation) = plan.preparation {
                     self.flight = FlightState::Preparing {
@@ -230,8 +242,9 @@ impl StuntMemory {
                     };
                 }
             }
+            return Admission::Checked(None);
         }
-        None
+        Admission::NotChecked
     }
     #[allow(
         clippy::too_many_lines,

@@ -15,6 +15,17 @@ pub(in crate::ai) struct Controllers<'a> {
     pub racing: &'a Racing,
     pub driving: &'a Driving,
 }
+impl Controllers<'_> {
+    pub(in crate::ai) fn period(self, hz: u32) -> u32 {
+        ticks(
+            self.driving
+                .prediction
+                .as_ref()
+                .map_or(super::lift::PREPARE_MS, |p| p.replan_ms),
+            hz,
+        )
+    }
+}
 #[derive(Debug)]
 pub(super) enum Failure {
     Bypass,
@@ -106,13 +117,9 @@ pub(super) fn plan(
     if !matches!(baseline_result, Err(Failure::Bypass)) {
         return None;
     }
-    let period = controllers
-        .driving
-        .prediction
-        .as_ref()
-        .map_or(super::lift::PREPARE_MS, |p| p.replan_ms);
+    let period = controllers.period(ctx.hz);
     let max_hold = ticks(config.max_maneuver_ms, ctx.hz).min(horizon);
-    let mut holds = vec![1, ticks(period, ctx.hz).max(1)];
+    let mut holds = vec![1, period.max(1)];
     while let Some(next) = holds.last().and_then(|n| n.checked_mul(2)) {
         if next >= max_hold {
             break;

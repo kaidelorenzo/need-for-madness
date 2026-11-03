@@ -162,3 +162,115 @@ fn definition(hz: u32) -> RaceDefinition {
     .with_tick_hz(hz)
     .unwrap()
 }
+
+#[test]
+#[allow(
+    clippy::too_many_lines,
+    reason = "Compare immediate and deferred path changes at both simulation rates"
+)]
+fn advisory_points_keep_checked_steering_but_real_path_changes_replan() {
+    use crate::ai::GoalKind;
+    for hz in [21, 120] {
+        let def = RaceDefinition::new(
+            Track {
+                trackers: vec![],
+                ..Default::default()
+            },
+            vec![CarDefinition::tornado()],
+            0,
+        )
+        .unwrap()
+        .with_tick_hz(hz)
+        .unwrap();
+        let mut sim = Simulation::from_definition(&def);
+        sim.step([Input::NEUTRAL]);
+        let mut state = sim.snapshot();
+        state.cars[0].physics.mtouch = true;
+        state.cars[0].physics.wtouch = true;
+        sim.restore(&state);
+        let forecast = sim.forecast(crate::race::PlayerId(0)).unwrap();
+        let mut me = sim.ai_observations()[0].with_motion(&forecast);
+        me.human = false;
+        let index = TrackIndex::new(def.track());
+        let mut progress = state.cars[0].progress.clone();
+        progress.elapsed_ticks = 0;
+        let ctx = Context {
+            prediction: Some(forecast.source()),
+            me: &me,
+            cars: std::slice::from_ref(&me),
+            progress: &progress,
+            track: def.track(),
+            index: &index,
+            race: &state.race,
+            hz,
+        };
+        let config = Driving {
+            prediction: Some(Lookahead::default()),
+            policies: vec![],
+            ..Default::default()
+        };
+        for (kind, segment_changed) in [
+            (GoalKind::Race, false),
+            (GoalKind::Race, true),
+            (GoalKind::Power(0), true),
+            (GoalKind::Repair(0), true),
+        ] {
+            let mut goal = DriveGoal {
+                kind,
+                approach: Some([0, 0, 0]),
+                target: [0, 0, -10000],
+                next: None,
+                speed_limit: None,
+            };
+            let mut memory = DrivingMemory::new(&config);
+            control(&ctx, &config, &mut memory, goal);
+            assert!(
+                memory.predicted.is_some(),
+                "the initial phase must actually search"
+            );
+            let later = crate::race::Progress {
+                elapsed_ticks: 1,
+                ..progress.clone()
+            };
+            let next = Context {
+                progress: &later,
+                ..ctx
+            };
+            assert!(!crate::ai::schedule::due(
+                &next,
+                super::super::ticks(150, hz),
+                crate::ai::schedule::Check::Driving
+            ));
+            if segment_changed {
+                goal.approach = Some([100, 0, 0]);
+            }
+            goal.target = [5000, 0, -10000];
+            let actual = control(&next, &config, &mut memory, goal);
+            if kind == GoalKind::Race && !segment_changed {
+                let continuing = memory
+                    .predicted
+                    .expect("keep the valid checked turn until its scheduled refresh");
+                assert_eq!(
+                    continuing.path,
+                    Some(PathKey::Approach {
+                        origin: [0, 0],
+                        corner: [0, -10000]
+                    })
+                );
+                assert_eq!(continuing.next_tick, 2);
+                assert!(actual.pressed(Input::UP));
+            } else {
+                let predicted = memory
+                    .predicted
+                    .expect("literal run-up changes require prompt prediction");
+                assert_eq!(
+                    predicted.path,
+                    Some(PathKey::Approach {
+                        origin: [100, 0],
+                        corner: [5000, -10000]
+                    })
+                );
+            }
+        }
+    }
+}

@@ -1141,9 +1141,11 @@ the root `kind`, `accepted` and `reason` fields. Each capture replays the comple
 pre-tick snapshot with tracing, comparing its complete state to the untraced
 result. Logs stay in temporary files whose paths are printed.
 
-The active `navigation_validation_does_not_nest_clearance_physics` test replays
-120 Hz frames 2716, 2752 and 6115 from that recipe. It checks that navigation
-still validates all 648 route ticks, does not nest clearance physics, and replays
+The original capture used 120 Hz frames 2716, 2752 and 6115 from that recipe.
+The active `an_unfinished_airborne_route_retains_full_validation_without_nested_physics`
+test now uses a controlled straight airborne approach: subsequent cadence changes
+legitimately move or remove natural search admissions. It checks that navigation
+still validates all 648 route ticks, does not nest clearance physics and replays
 exactly. Before the refactor, frames 2716/2752 added 14,882 nested clearance steps;
 frame 6115 added 7,359. The respective totals drop from 15,530/8,007 solver steps
 to 648, about 96%/92% fewer for these particular route validations. This is a
@@ -1171,3 +1173,61 @@ and clearance spans report actual forecast-step work. Timings are inclusive;
 do not add nested times to their parents. Clock measurements never enter a
 simulation decision or rollback state. Remaining expensive scoring searches are
 not removed by this change. No physics, time cutoff or async worker is added.
+
+
+### Whole-search cadence
+
+Routine checks use a deterministic phase derived from the immutable bot roster,
+check type and configured interval. Humans are excluded; eliminated bots keep
+their reserved slots so a wasted car cannot reschedule all surviving drivers.
+The first bot retains its previous driving phase. For six bots, three check types
+and an 18-tick interval, the phase arithmetic fills all 18 ticks rather than
+clustering the six driving checks at the start. Different configured intervals,
+readiness and urgent events mean this is not a hard cap on work per tick.
+
+Scoring admission on a new takeoff remains immediate. Unsuccessful scoring retries
+retain the landing-margin cooldown and additionally wait for their power phase;
+subsequent airborne navigation checks align to their navigation phase. A completed
+power search prevents an independent navigation search on the same driver/tick,
+including when no scoring plan was accepted. Cheap attitude/landing feedback
+still runs. Searches remain complete synchronous operations on one snapshot.
+
+A moving pursuit point on the same anchored segment is not an invalidation: keep
+executing the already checked steering sequence until routine replanning. Actual
+segment changes, obstacle detour transitions and literal resource run-up changes
+still replan immediately. Detour identity takes precedence over an advisory race
+approach; the advisory anchor must not hide a physical obstacle waypoint. An
+interrupted command sequence is discarded instead of continuing stale steering.
+
+Pure scheduling tests cover balanced phases across short/long intervals and large
+rosters, humans and eliminations. The steering component compares advisory,
+segment and resource changes at 21/120 Hz. Existing pillar and Stage 7 first-pass
+contracts caught overly broad deferral; their original expectations are retained.
+The real-race `whole_search_checks_do_not_stack_and_route_validation_does_not_nest_physics`
+test observes actual admissions instead of requiring obsolete fixed search frames.
+Use trace target `nfm_sim::ai::checks` to inspect check kind, player and simulation
+tick. It is disabled by default and has no influence on decisions. No new runtime
+settings or rollback job state are introduced. AI agreement is v40; protocol 136.
+Individual search cost still needs separate qualification: staggering routine work
+does not make a slow single search fit within a frame.
+
+
+Cadence qualification uses the same Stage 17 scenario, but deliberately changes
+input timing and trajectories. Compare rollback within the new version; the old
+state-sequence hash is not an equality requirement across AI revisions. The
+execution report now records 3d674b055f31ca4e (21 Hz) and acb28b06b7e510c2 (120 Hz).
+The 21 Hz sample has six substantial awards (one partial) and 0.38 seconds without
+protection after the partial award; 120 Hz has seven substantial awards, none
+partial. Navigation, repair, power, collision and whole-pack pace contracts retain
+their original limits.
+
+One uncontended mean/worst sample is 0.725/115.507 ms at 21 Hz and 0.509/365.268 ms
+at 120 Hz, versus the prior 0.681/80.265 and 2.270/130.984 ms. The better 120 Hz
+average does not imply an acceptable maximum. A second capture reproduces the
+large 120 Hz tick at frame 2980, before digest d5031e77960bb152: 63 maneuver trials
+advance 22,756 steps, 12 preparations advance 1,059, and two continuations add
+167. The roughly 350 ms search accepts a partial reward without meeting the power
+goal. At 21 Hz, frame 1162 (675852d620166df6) instead rejects a 5,980-step search.
+These are concrete next cases for improving candidate selection and avoiding
+unnecessary exhaustive comparison, not evidence that searches must be split
+across ticks. Routine scheduling is improved; the worst-case hitch remains open.
