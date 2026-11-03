@@ -51,6 +51,8 @@ impl PowerMemory {
         route: super::navigation::RoutePlan,
         stunts: Option<&config::Stunts>,
     ) -> Option<DriveGoal> {
+        let _span =
+            tracing::trace_span!(target: super::diagnostics::TARGET, "power_goal").entered();
         let stunts = stunts?;
         if self.flight.is_some() {
             return Some(route.goal);
@@ -128,6 +130,7 @@ impl PowerMemory {
                         .total_cmp(&b.approach_distance)
                         .then_with(|| (a.ramp, a.tracker).cmp(&(b.ramp, b.tracker)))
                 });
+            tracing::trace!(target: super::diagnostics::TARGET, selected=?launch.as_ref().map(|l| l.tracker), attempted=self.attempted.len(), "power launch result");
             let Some(launch) = launch else {
                 self.search_in = ticks(100, ctx.hz);
                 return None;

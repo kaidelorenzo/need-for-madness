@@ -20,9 +20,14 @@ physics settings. See the README for launch, content and campaign configuration.
 - [x] Run simulation, AI, navigation and loading suites (494 active tests), strict
   Clippy and game/server checks. Captured tick medians are 0.055–0.057 ms versus
   8.4/369 ms in explicit full-physics reference mode on this workspace.
-- [ ] Isolate remaining goal-selection query costs. A 60-second Stage 17 sweep
-  still has approximately 8–10 ms peaks; new phase spans and repeated-state
-  timings separate these from the removed full-flight stunt searches.
+- [x] Isolate remaining goal-selection costs: 30 ground routes per power scan,
+  including scans finding no eligible ramp. Share exact directed visibility
+  within that query and let petgraph A* evaluate visibility/distance lazily.
+  Both 60-second reference trajectories remain unchanged; fixed goal-query
+  medians improve from about 10.5 to 4.8 ms (21 Hz) and 8.0 to 4.5 ms (120 Hz).
+  Validation: 496 active tests, strict Clippy and game/server checks pass.
+- [ ] Investigate remaining ground steering cost separately: one 120 Hz case
+  still takes about 7 ms. Goal queries no longer dominate that case.
 - [ ] Continue qualifying partial-reward jumps. The new low-power capture lands
   upright without damage but earns only about 30 power; the reference mode also
   falls short of full power there. Removing search does not solve every stunt.

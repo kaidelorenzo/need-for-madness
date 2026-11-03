@@ -79,13 +79,28 @@ repairs, before attacks. Protected full-power drivers remain free to attack.
 Airborne control still selects and validates real stunt inputs and landing rewards;
 there is no resource bonus or instruction to stunt on an unsafe hop.
 
+Visibility is evaluated lazily through `petgraph::visit::EdgeFiltered`: A* asks
+for the edges of the nodes it expands, rather than testing every possible edge
+before the search. Distances are also evaluated on demand. Directed neighbor
+order is unchanged. When no path is found, blocker discovery still scans edges
+in its original order before expanding the graph, preserving route/tie choices.
+
+One launch query shares exact visibility results across its ramp alternatives.
+The private `GroundRoutes` object borrows one immutable track/navigation map at
+one fixed clearance; keys include both directed 3D endpoints, including height.
+It is dropped when that query ends. Different conservative broad-phase wall
+subsets can reuse a result because each includes every wall intersecting that
+edge. Hash-map iteration never makes decisions. No old car state, cross-tick
+route, or partially finished search is reused.
+
 `TrackView::ground_route_in` accepts a convex horizontal goal region, including
 a segment or point. It searches for a reachable join point instead of requiring
 one exact alignment marker. Launch queries first try the requested alignment
 segment, preserving repair-ring aim, then consider the footprint-wide run-up
 region. They rebuild the chosen ramp lane and check its remaining support path.
-Power and repair launch selection use the found approach length rather than
-straight-line proximity. This is a geometric cost, not a travel-time guarantee.
+Power launch selection uses the found approach length. Repair selection retains
+its interception-distance and entry-proximity ordering. Geometric reachability
+is not a vehicle travel-time guarantee.
 
 An active approach can advance toward the crest once the car is inside its usable
 lane, even while heading alignment finishes. A grounded car beyond the crest

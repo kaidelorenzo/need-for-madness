@@ -1359,3 +1359,59 @@ not the removed exhaustive airborne scoring search. The sweep now reports
 `replay_median_ms` and `replay_max_ms` alongside its original worst tick. Further
 profiling should isolate goal/query work before changing its scheduling or
 replacing ground control.
+
+
+## Exact goal-query work reuse
+
+Detailed phase tracing found that the 21 Hz frame-1010 spike is a power scan
+building 30 ground routes and ultimately finding no eligible ramp. Ranking
+nearby candidates alone cannot prune that failed scan. Most work was eager
+visibility evaluation between graph nodes, repeated for different ramp goals.
+
+`GroundRoutes` now memoizes exact directed visibility results within one launch
+query at one fixed track and clearance. `EdgeFiltered` lets petgraph A* request
+visibility on demand; edge distances are computed only when traversed. Failed
+searches retain the original exhaustive blocker-discovery ordering. Source
+physics, AI policy, ramp eligibility, route limits and scheduling are unchanged.
+
+Component tests compare lazy A* with the previous eager graph, including its
+path/tie result and a reduction in visibility requests. Grouped region queries
+match fresh queries at different heights, directions, goal widths and footprint
+margins, including escape rays from inside a wall. Repeating the group adds no
+new exact visibility evaluations. The 60-second Stage 17 trajectory digests stay
+`9ff465aff421daaf` at 21 Hz and `9ab768ae3788aee9` at 120 Hz, matching `0e5047b`.
+These observations qualify this optimization; they are not permanent hashes
+that future intentional AI improvements must preserve.
+
+Reproduce fixed states rather than comparing whichever tick happened to be
+slowest in different runs:
+
+```sh
+cargo test -p nfm-content --test ai_diagnostics report_known_goal_queries -- --ignored --nocapture --test-threads=1
+```
+
+The report advances the ordinary Stage 17 driver to the original v42 states,
+replays each complete snapshot five times, checks exact state equality and
+writes phase traces. Run without concurrent tests for timing observations.
+
+| Fixed state | Earlier whole-tick median | Optimized whole-tick median |
+| --- | ---: | ---: |
+| 21 Hz, frame 1010 | about 10.5 ms | 4.76 ms |
+| 21 Hz, frame 1212 | about 6.7 ms with visibility memoization alone | 3.83 ms |
+| 120 Hz, frame 1758 | about 8.0 ms | 4.54 ms |
+| 120 Hz, frame 7183 | about 7.6 ms | 7.23 ms |
+
+The frame-1010 trace contains 24,990 visibility requests but only 6,159 distinct
+exact evaluations; cached answers satisfy the rest. The frame-1758 launch scan
+uses 3,800 distinct evaluations for 13,855 requests. Its traced goal phase is
+about 2.9 ms, with roughly 1.5 ms more in controller clearance. Frame 7183 is
+predominantly ground steering and remains a separate optimization target.
+Timings are machine observations, never decision budgets or test thresholds.
+
+
+Validation after this change: 423 simulation unit tests, 31 simulation integration
+tests, 14 AI diagnostics, seven AI navigation tests and 21 content/loading tests
+pass (496 active tests). The expanded mixed-height cache test also passes. Strict
+Clippy and game/server compilation checks pass. The final sweep reproduces both
+unchanged full trajectories, with approximately 4.7 ms median for frame 1010 and
+7.4 ms for the remaining ground-steering frame 7183.

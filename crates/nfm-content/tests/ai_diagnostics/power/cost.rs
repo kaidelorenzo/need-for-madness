@@ -53,6 +53,34 @@ fn report_worst_flight_search() {
     }
 }
 
+#[test]
+#[ignore = "fixed v42 goal-query states; wall-clock measurements, not performance assertions"]
+fn report_known_goal_queries() {
+    for (hz, frames) in [(21, [1010, 1212]), (120, [1758, 7183])] {
+        let def = solo(17, hz, Profile::advanced_racer());
+        let mut sim = Simulation::from_definition(&def);
+        for frame in frames {
+            while sim.frame() < frame {
+                sim.step([Input::NEUTRAL]);
+            }
+            let before = sim.snapshot();
+            sim.step([Input::NEUTRAL]);
+            let expected = sim.snapshot();
+            let (median, maximum) = measure_replay(&def, &before, &expected);
+            let path = std::env::temp_dir().join(format!(
+                "nfm-goal-query-{}-{hz}-{frame}.log",
+                std::process::id()
+            ));
+            let digest = before.digest();
+            trace_replay(&def, before, &expected, &path);
+            println!(
+                "GOAL_QUERY hz={hz} frame={frame} before={digest:016x} median_ms={median:.4} max_ms={maximum:.4} trace={}",
+                path.display()
+            );
+        }
+    }
+}
+
 fn measure_replay(def: &RaceDefinition, before: &Snapshot, expected: &Snapshot) -> (f64, f64) {
     let mut replay = RollbackState::new(Simulation::from_definition(def));
     let mut times = Vec::new();

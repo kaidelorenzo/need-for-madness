@@ -21,6 +21,8 @@ impl RepairMemory {
         power: &mut PowerMemory,
         stunts: Option<&config::Stunts>,
     ) -> Option<DriveGoal> {
+        let _span =
+            tracing::trace_span!(target: crate::ai::diagnostics::TARGET, "repair_goal").entered();
         let racing_goal = route.goal;
         if ctx.grounded()
             && let Some(station) = self

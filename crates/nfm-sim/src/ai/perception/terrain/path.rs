@@ -2,7 +2,12 @@
 //! Discover adjoining blockers from failed visibility edges, without route timers.
 //! Edges are directed: the source walls have different front/back behavior.
 use super::{NavigationMap, Track, wall_clearance_in};
-use petgraph::{algo::astar, graph::DiGraph};
+use petgraph::{
+    algo::astar,
+    graph::DiGraph,
+    visit::{EdgeFiltered, EdgeRef},
+};
+use std::{cell::RefCell, collections::HashMap};
 mod target;
 use target::Target;
 
@@ -44,6 +49,60 @@ impl GroundRoute {
 
 const MAX_BLOCKERS: usize = 8;
 
+/// Exact directed visibility results, shared only while resolving one group of
+/// alternatives on this immutable track at this clearance. Never rollback state.
+pub(super) struct GroundRoutes<'a> {
+    navigation: &'a NavigationMap,
+    track: &'a Track,
+    margin: f32,
+    edges: HashMap<([u32; 3], [u32; 3]), Option<super::WallHit>>,
+    requests: u32,
+}
+impl<'a> GroundRoutes<'a> {
+    pub fn new(navigation: &'a NavigationMap, track: &'a Track, margin: f32) -> Self {
+        Self {
+            navigation,
+            track,
+            margin,
+            edges: HashMap::new(),
+            requests: 0,
+        }
+    }
+    pub fn region(
+        &mut self,
+        origin: [f32; 3],
+        region: &[[f32; 3]],
+    ) -> Result<GroundRoute, RouteError> {
+        let mut region = region.to_vec();
+        region.dedup();
+        if region.len() > 1 && region.first() == region.last() {
+            region.pop();
+        }
+        find(self, origin, Target::Region(&region))
+    }
+    // Broad-phase subsets may differ between routes, but must contain every
+    // wall intersecting this edge. Therefore the exact result depends only on
+    // its directed endpoints and this query's fixed track/clearance.
+    fn clearance<'b>(
+        &mut self,
+        walls: impl Iterator<Item = (usize, &'b crate::legacy_physics::Tracker)>,
+        start: [f32; 3],
+        end: [f32; 3],
+    ) -> Option<super::WallHit> {
+        self.requests += 1;
+        *self
+            .edges
+            .entry((start.map(f32::to_bits), end.map(f32::to_bits)))
+            .or_insert_with(|| wall_clearance_in(walls, start, end, self.margin))
+    }
+}
+impl Drop for GroundRoutes<'_> {
+    fn drop(&mut self) {
+        tracing::trace!(target: crate::ai::diagnostics::TARGET,
+            requests=self.requests, unique_edges=self.edges.len(), "ground route work");
+    }
+}
+
 pub(in crate::ai::perception) fn ground_route(
     navigation: &NavigationMap,
     track: &Track,
@@ -51,7 +110,11 @@ pub(in crate::ai::perception) fn ground_route(
     end: [f32; 3],
     margin: f32,
 ) -> Result<GroundRoute, RouteError> {
-    find(navigation, track, origin, Target::Point(end), margin)
+    find(
+        &mut GroundRoutes::new(navigation, track, margin),
+        origin,
+        Target::Point(end),
+    )
 }
 pub(in crate::ai::perception) fn ground_route_in(
     navigation: &NavigationMap,
@@ -60,23 +123,19 @@ pub(in crate::ai::perception) fn ground_route_in(
     region: &[[f32; 3]],
     margin: f32,
 ) -> Result<GroundRoute, RouteError> {
-    let mut region = region.to_vec();
-    region.dedup();
-    if region.len() > 1 && region.first() == region.last() {
-        region.pop();
-    }
-    find(navigation, track, origin, Target::Region(&region), margin)
+    GroundRoutes::new(navigation, track, margin).region(origin, region)
 }
 fn find(
-    navigation: &NavigationMap,
-    track: &Track,
+    query: &mut GroundRoutes<'_>,
     origin: [f32; 3],
     target: Target<'_>,
-    margin: f32,
 ) -> Result<GroundRoute, RouteError> {
+    let (navigation, track, margin) = (query.navigation, query.track, query.margin);
+    let _span =
+        tracing::trace_span!(target: crate::ai::diagnostics::TARGET, "ground_route").entered();
     target.check(origin, margin)?;
     let end = target.closest(origin);
-    let Some(first) = navigation.clearance(track, origin, end, margin) else {
+    let Some(first) = query.clearance(navigation.walls(track), origin, end) else {
         return Ok(GroundRoute {
             points: vec![end],
             length: distance(origin, end),
@@ -108,40 +167,22 @@ fn find(
         // Every visibility edge lies inside the nodes' bounding rectangle.
         // Recompute after discovering blockers: new corners can extend it.
         let local: Vec<_> = local_walls(walls.iter().copied(), &points, margin).collect();
-        let mut graph = DiGraph::<(), f32>::new();
-        let nodes: Vec<_> = points.iter().map(|_| graph.add_node(())).collect();
+        if let Some(route) = visible_path(query, &points, target, extra_start, &local) {
+            return Ok(route);
+        }
+        // A failed search still discovers blockers in the original exhaustive
+        // order. Most successful searches never need this graph-wide scan.
         let mut discovered = Vec::new();
         for a in 0..points.len() {
             for b in 0..points.len() {
-                if a == b {
-                    continue;
-                }
-                if let Some(hit) =
-                    wall_clearance_in(local.iter().copied(), points[a], points[b], margin)
+                if a != b
+                    && let Some(hit) = query.clearance(local.iter().copied(), points[a], points[b])
+                    && !blockers.contains(&hit.tracker)
+                    && !discovered.contains(&hit.tracker)
                 {
-                    if !blockers.contains(&hit.tracker) && !discovered.contains(&hit.tracker) {
-                        discovered.push(hit.tracker);
-                    }
-                } else {
-                    graph.add_edge(nodes[a], nodes[b], distance(points[a], points[b]));
+                    discovered.push(hit.tracker);
                 }
             }
-        }
-        if let Some((length, path)) = astar(
-            &graph,
-            nodes[0],
-            |n| n == nodes[1] || n.index() >= extra_start,
-            |e| *e.weight(),
-            |n| distance(points[n.index()], target.closest(points[n.index()])),
-        ) {
-            return Ok(GroundRoute {
-                points: path
-                    .into_iter()
-                    .skip(1)
-                    .map(|n| points[n.index()])
-                    .collect(),
-                length,
-            });
         }
         // Adjoining walls can cover the first collider's corners. Include
         // their corners too, still testing every edge against all solids.
@@ -154,6 +195,55 @@ fn find(
         }
         blockers.extend(discovered.into_iter().take(remaining));
     }
+}
+
+fn visible_path(
+    query: &mut GroundRoutes<'_>,
+    points: &[[f32; 3]],
+    target: Target<'_>,
+    extra_start: usize,
+    walls: &[(usize, &crate::legacy_physics::Tracker)],
+) -> Option<GroundRoute> {
+    let mut graph =
+        DiGraph::<(), ()>::with_capacity(points.len(), points.len() * (points.len() - 1));
+    let nodes: Vec<_> = points.iter().map(|_| graph.add_node(())).collect();
+    for a in 0..points.len() {
+        for b in 0..points.len() {
+            if a != b {
+                graph.add_edge(nodes[a], nodes[b], ());
+            }
+        }
+    }
+    // Let petgraph request visibility only for nodes A* actually expands.
+    // Edge order matches the eager graph, preserving its path/tie choices.
+    let result = {
+        let visibility = RefCell::new(&mut *query);
+        let visible = EdgeFiltered::from_fn(&graph, |edge| {
+            visibility
+                .borrow_mut()
+                .clearance(
+                    walls.iter().copied(),
+                    points[edge.source().index()],
+                    points[edge.target().index()],
+                )
+                .is_none()
+        });
+        astar(
+            &visible,
+            nodes[0],
+            |n| n == nodes[1] || n.index() >= extra_start,
+            |e| distance(points[e.source().index()], points[e.target().index()]),
+            |n| distance(points[n.index()], target.closest(points[n.index()])),
+        )
+    };
+    result.map(|(length, path)| GroundRoute {
+        points: path
+            .into_iter()
+            .skip(1)
+            .map(|n| points[n.index()])
+            .collect(),
+        length,
+    })
 }
 
 fn local_walls<'a>(
@@ -203,6 +293,142 @@ mod tests {
     use super::super::wall_clearance;
     use super::*;
     use std::sync::Arc;
+
+    fn visibility_track() -> Track {
+        Track {
+            trackers: vec![crate::legacy_physics::Tracker {
+                x: 0,
+                y: 0,
+                z: 2000,
+                radx: 500,
+                rady: 1000,
+                radz: 100,
+                xy: 0,
+                zy: 90,
+                skid: 0,
+                damage: 1,
+                notwall: false,
+            }],
+            ..Track::default()
+        }
+    }
+
+    #[test]
+    fn lazy_visibility_keeps_eager_a_star_ties_without_checking_the_entire_graph() {
+        let track = visibility_track();
+        let navigation = NavigationMap::new(&track);
+        let points = [
+            [0., 200., 0.],
+            [0., 200., -4000.],
+            [-601., 200., -2201.],
+            [-601., 200., -1799.],
+            [601., 200., -2201.],
+            [601., 200., -1799.],
+            [-20000., 200., 0.],
+            [20000., 200., 0.],
+        ];
+        let mut eager = DiGraph::<(), f32>::new();
+        let nodes: Vec<_> = points.iter().map(|_| eager.add_node(())).collect();
+        for a in 0..points.len() {
+            for b in 0..points.len() {
+                if a != b
+                    && navigation
+                        .clearance(&track, points[a], points[b], 100.)
+                        .is_none()
+                {
+                    eager.add_edge(nodes[a], nodes[b], distance(points[a], points[b]));
+                }
+            }
+        }
+        let (length, path) = astar(
+            &eager,
+            nodes[0],
+            |n| n == nodes[1],
+            |e| *e.weight(),
+            |n| distance(points[n.index()], points[1]),
+        )
+        .unwrap();
+        let expected = GroundRoute {
+            points: path
+                .into_iter()
+                .skip(1)
+                .map(|n| points[n.index()])
+                .collect(),
+            length,
+        };
+        let mut query = GroundRoutes::new(&navigation, &track, 100.);
+        let walls: Vec<_> = navigation.walls(&track).collect();
+        let actual = visible_path(
+            &mut query,
+            &points,
+            Target::Point(points[1]),
+            points.len(),
+            &walls,
+        )
+        .unwrap();
+        assert_eq!(actual, expected);
+        assert!(query.requests < u32::try_from(points.len() * (points.len() - 1)).unwrap());
+    }
+
+    #[test]
+    fn shared_routes_preserve_direction_height_and_clearance_without_stale_edges() {
+        let mut track = visibility_track();
+        track.trackers.push(crate::legacy_physics::Tracker {
+            x: 600,
+            y: -2250,
+            z: 2000,
+            radx: 200,
+            rady: 300,
+            radz: 100,
+            xy: 0,
+            zy: 90,
+            skid: 0,
+            damage: 1,
+            notwall: false,
+        });
+        let navigation = NavigationMap::new(&track);
+        for margin in [50., 300.] {
+            let mut query = GroundRoutes::new(&navigation, &track, margin);
+            let mut first_edges = 0;
+            for repeat in 0..2 {
+                for height in [200., 3000.] {
+                    for reverse in [false, true] {
+                        let (from, to) = if reverse { (-4000., 0.) } else { (0., -4000.) };
+                        let origin = [0., height, from];
+                        for width in [0., 800.] {
+                            for target_height in [height, 3500.] {
+                                let region =
+                                    [[-width, target_height, to], [width, target_height, to]];
+                                assert_eq!(
+                                    query.region(origin, &region),
+                                    ground_route_in(&navigation, &track, origin, &region, margin)
+                                );
+                            }
+                        }
+                        let inside = [0., height, -2000.];
+                        for (a, b) in [(inside, origin), (origin, inside)] {
+                            let key = |hit: Option<super::super::WallHit>| {
+                                hit.map(|h| (h.tracker, h.distance.to_bits()))
+                            };
+                            assert_eq!(
+                                key(query.clearance(navigation.walls(&track), a, b)),
+                                key(navigation.clearance(&track, a, b, margin))
+                            );
+                        }
+                    }
+                }
+                if repeat == 0 {
+                    first_edges = query.edges.len();
+                } else {
+                    assert_eq!(
+                        query.edges.len(),
+                        first_edges,
+                        "repeating identical queries needs no new visibility tests"
+                    );
+                }
+            }
+        }
+    }
 
     #[test]
     fn compound_rails_have_clear_detours_without_crossing_their_posts() {
