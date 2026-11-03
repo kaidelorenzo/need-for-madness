@@ -56,7 +56,7 @@ impl PowerMemory {
             return Some(route.goal);
         }
         let detour = needed(ctx, config, stunts);
-        if !detour && ctx.me.power >= f32::from(stunts.power_below) {
+        if !detour && !super::stunts::needs_power(ctx, stunts) {
             self.approach = None;
             return None;
         }

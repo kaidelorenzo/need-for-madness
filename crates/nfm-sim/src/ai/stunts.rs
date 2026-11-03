@@ -559,7 +559,7 @@ fn remaining_time(
     )
 }
 
-fn needs_power(ctx: &Context<'_>, config: &Stunts) -> bool {
+pub(super) fn needs_power(ctx: &Context<'_>, config: &Stunts) -> bool {
     ctx.me.power < f32::from(config.power_below)
         || (config.reserve_below_ms > 0
             && ctx.me.power_reserve_seconds * 1000.0 < f32::from(config.reserve_below_ms))

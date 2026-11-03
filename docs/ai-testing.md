@@ -882,3 +882,15 @@ reports remain opt-in. The unchanged race suite includes the 108-opponent Stage 
 pace evaluation. Strict all-target/all-feature simulation/content/config Clippy,
 formatting and whitespace checks pass. These checks do not establish optimal
 race tactics or a graphical frame-time guarantee.
+
+
+## AI v35: full power means the protection countdown
+
+The successful landing contracts require both 98 power and positive protection
+(`xtpower`). Java starts/renews that clock only when the award exceeds the cap;
+merely reaching 98 does not guarantee it. Ground on-route jump selection now
+shares the airborne `needs_power` predicate, including missing/expiring protection.
+Its deliberate-detour policy remains separate: zero reserve alone need not justify
+leaving the route. The advanced attacker decision contract explicitly covers a full
+bar with zero, expiring and healthy protection at 21/120 Hz. A healthy countdown
+still permits attacking. No physics, clock duration or prediction score changes.

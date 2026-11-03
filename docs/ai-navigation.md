@@ -70,6 +70,10 @@ lane must contain the authored route at its entry and exit, within the actual
 footprint-inset ramp boundaries. Checkpoint, landing-time, corridor and strategic
 investment constraints still apply. This avoids waiting for a large deficit
 before using a natural jump, without chasing off-line ramps for a tiny reward.
+Ground and airborne power decisions share the same deficit/protection predicate.
+A full bar without protection, or with an expiring countdown, still warrants a
+useful on-route stunt. Zero protection alone does not justify leaving the racing
+line; configured detour thresholds retain that separate decision.
 Advanced combat/ambush presets prioritize feasible power opportunities after
 repairs, before attacks. Protected full-power drivers remain free to attack.
 Airborne control still selects and validates real stunt inputs and landing rewards;
@@ -126,7 +130,7 @@ particular, a geometric route edge does not by itself verify continuous support
 under the car. Extending those queries should reuse this map and motion
 admission rather than add a second per-behavior terrain classifier.
 
-AI agreement is v34. Content agreement adds a physical-navigation-surfaces v1
+AI agreement is v35. Content agreement adds a physical-navigation-surfaces v1
 tag for the removed derived triangle payload; wire schema remains 135 and the
 movement-model tag remains v86. No physics behavior changed.
 See [AI testing](ai-testing.md) for current qualification and limitations.

@@ -1319,3 +1319,17 @@ pass, including unchanged full-car-pool and pack pace budgets. Strict simulation
 content/config Clippy, formatting and whitespace checks pass. The broader 45-second
 measurements and remaining partial awards are documented in ai-testing.md; no
 claim is made that all low-power time or incomplete rewards are solved.
+
+
+## Power-to-the-Max countdown consistency (AI v35)
+
+Ground on-route jump selection and airborne admission share one power/protection
+predicate. A full bar with no countdown remains a resource need, while full power
+with healthy protection is sufficient. Deliberate-detour thresholds are unchanged.
+The 21/120 Hz attacker resource contract now includes missing and expiring protection
+at 98 power. Landing success continues to require a real source award and active
+protection, not just a high bar. No physics or timer change.
+
+Validation: the simulation suite (412 unit + 31 integration tests), five content
+resource/traffic/captured-jump contracts and strict all-target/all-feature
+simulation/content Clippy pass. Formatting and whitespace checks pass.

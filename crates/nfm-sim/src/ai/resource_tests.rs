@@ -261,7 +261,12 @@ fn advanced_wasters_replenish_before_fighting_and_fight_when_protected() {
             config::Profile::advanced_hunter(),
             config::Profile::advanced_ambusher(),
         ] {
-            for (power, reserve, seek) in [(90.0, 0, true), (98.0, 200, false)] {
+            for (power, reserve, seek) in [
+                (90.0, 0, true),
+                (98.0, 0, true),
+                (98.0, 10, true),
+                (98.0, 200, false),
+            ] {
                 let mut sim = scenario_on_route(hz, false, profile.clone(), 0);
                 let mut state = sim.snapshot();
                 state.cars[0].body.x = 3000.0;
