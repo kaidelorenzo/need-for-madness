@@ -322,3 +322,6 @@ fn report_racing_threat_pack() {
         }
     }
 }
+
+#[path = "traffic/canyenaro.rs"]
+mod canyenaro;

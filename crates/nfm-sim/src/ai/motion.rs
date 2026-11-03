@@ -96,7 +96,9 @@ pub(super) fn maneuver(
 /// Normal arcade steering. The planner owns the path; do not replace the
 /// solver's slip/grip dynamics with an ideal bicycle turning-circle model.
 pub(super) fn steer(car: &Observation, target: [i32; 2], deadzone: u16) -> u8 {
-    let error = heading_error(car.pose, target);
+    // The source solver reverses yaw response when driving speed is negative.
+    // This also occurs after a backwards landing, before throttle stops it.
+    let error = heading_error(car.pose, target) * if car.speed < 0.0 { -1 } else { 1 };
     if error > i32::from(deadzone) {
         Input::LEFT
     } else if error < -i32::from(deadzone) {
@@ -194,6 +196,81 @@ mod tests {
                     "airs={airs} hz={hz} predicted={} actual={actual}",
                     estimate.seconds
                 );
+            }
+        }
+    }
+}
+
+#[cfg(test)]
+mod reverse_tests {
+    use super::*;
+    use crate::{
+        ai::heading_error,
+        car::CarDefinition,
+        definition::RaceDefinition,
+        race::{PlayerId, Simulation, Track},
+    };
+
+    #[test]
+    fn feedback_steers_toward_the_target_while_braking_a_reverse_landing() {
+        for hz in [21, 120] {
+            for half_turn in [false, true] {
+                for side in [-1.0, 1.0] {
+                    let def = RaceDefinition::new(
+                        Track {
+                            trackers: vec![],
+                            ..Default::default()
+                        },
+                        vec![CarDefinition::tornado()],
+                        0,
+                    )
+                    .unwrap()
+                    .with_tick_hz(hz)
+                    .unwrap();
+                    let mut sim = Simulation::from_definition(&def);
+                    sim.step([Input::NEUTRAL]);
+                    let mut state = sim.snapshot();
+                    let car = &mut state.cars[0];
+                    car.body.x = 0.0;
+                    car.body.z = 0.0;
+                    car.body.xz = 0.0;
+                    car.physics.speed = -180.0;
+                    car.physics.scx.fill(0.0);
+                    car.physics.scz.fill(if half_turn { 180.0 } else { -180.0 });
+                    car.physics.mtouch = true;
+                    car.physics.wtouch = true;
+                    car.physics.gtouch = true;
+                    if half_turn {
+                        car.body.xy = 180.0;
+                        car.body.zy = 180.0;
+                        car.physics.pxy = 180.0;
+                        car.physics.pzy = 180.0;
+                    }
+                    sim.restore(&state);
+                    let observe = |sim: &Simulation| {
+                        sim.ai_observations()[0].with_motion(&sim.forecast(PlayerId(0)).unwrap())
+                    };
+                    let target = [
+                        (side * 3000.0) as i32,
+                        if half_turn { 10000 } else { -10000 },
+                    ];
+                    let initial = heading_error(observe(&sim).pose, target).unsigned_abs();
+                    for _ in 0..crate::ai::ticks(250, hz) {
+                        let current = observe(&sim);
+                        let control = drive(&current, target, 300.0, 3, false);
+                        sim.step([control]);
+                    }
+                    let current = observe(&sim);
+                    assert!(
+                        current.speed < 0.0,
+                        "isolate steering while still reversing"
+                    );
+                    let after = heading_error(current.pose, target).unsigned_abs();
+                    assert!(
+                        after < initial,
+                        "{hz} Hz half_turn={half_turn} side={side}: heading error {initial}->{after}"
+                    );
+                }
             }
         }
     }

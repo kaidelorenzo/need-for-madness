@@ -130,7 +130,7 @@ particular, a geometric route edge does not by itself verify continuous support
 under the car. Extending those queries should reuse this map and motion
 admission rather than add a second per-behavior terrain classifier.
 
-AI agreement is v37. Content agreement adds a physical-navigation-surfaces v1
+AI agreement is v38. Content agreement adds a physical-navigation-surfaces v1
 tag for the removed derived triangle payload; wire schema is 136 and the
 movement-model tag remains v86. No physics behavior changed.
 See [AI testing](ai-testing.md) for current qualification and limitations.
@@ -281,3 +281,15 @@ target lacks an established approach corridor and retains the explicit run-up.
 Off-route opportunities also retain entry alignment and the committed ramp lane.
 This avoids installing competing waypoints just because a shorter tabletop makes
 a ramp eligible earlier. Repair's own interception approach remains unchanged.
+
+
+## Steering after backwards landings
+
+The shared ground-feedback controller reverses its steering correction when the
+observed driving speed is negative. The source movement solver reverses yaw
+response in that case (`movement.rs`, signed `n12`). This applies both to ordinary
+reverse motion and to a legitimate backwards touchdown after a flip. Throttle
+continues braking the reverse motion while steering brings the chassis toward
+the requested heading. Ground and forecast driving use the same correction.
+The equivalent upright 180° roll/pitch pose still uses the existing sensed
+heading; no pose reset, special car/track branch or physics change is involved.
