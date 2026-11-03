@@ -396,3 +396,15 @@ fn heading_error(pose: WorldPose, target: [i32; 2]) -> i32 {
 fn input(bits: u8) -> Input {
     Input::from_bits(bits).expect("known controls")
 }
+
+/// Candidate searches are ordered: keep the first occurrence so removing an
+/// identical rollout cannot change ties or configured maneuver preference.
+fn distinct<T: PartialEq>(candidates: impl IntoIterator<Item = T>) -> Vec<T> {
+    let mut unique = Vec::new();
+    for candidate in candidates {
+        if !unique.contains(&candidate) {
+            unique.push(candidate);
+        }
+    }
+    unique
+}

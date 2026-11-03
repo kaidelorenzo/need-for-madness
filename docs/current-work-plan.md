@@ -1268,3 +1268,27 @@ flows, native focus/buttons/text editing, scene initialization and mesh checks.
 Strict all-target/all-feature game Clippy, formatting and diff whitespace checks
 pass. The moved polygon-conversion implementation is unchanged after visibility
 and formatting normalization. No rendered-frame/FPS improvement is claimed.
+
+
+## Follow-up cleanup: audio, lobby lifetime and AI work
+
+- [x] Separate pure cue selection/history from audio sink/entity lifetime;
+  retain predicted-loop and confirmed-one-shot snapshot ownership in the adapter.
+- [x] Replace entire previous-car audio snapshots with only required event counters.
+- [x] Give address entry a mutually exclusive Idle/Pending/Ready connection state.
+- [x] Isolate the retained reliable-session owner and race/menu handoff; preserve
+  graceful departure, rejoin, spectator flow and migration behavior.
+- [x] Remove only provably identical forecast proposals with stable ordering;
+  preserve existing candidate-local proof cache validity and deterministic scheduling.
+- [x] Add solver selection/work-count and real-input stunt/replay contracts.
+
+See code-health.md and ai-testing.md for boundaries and the narrowly measured
+rollout reductions. This pass changes no physics, race policy, public configuration
+or network agreement version. It adds no new framework, dependency or async layer.
+
+Follow-up validation: 411 simulation unit and 31 integration tests pass (82
+optional reports ignored), including the new exact solver-selection and real
+stunt/RNG/rules/replay contracts. All 285 active game tests pass in serial, with
+eight optional rendering tests ignored. Seven content navigation/replay and four
+resource/traffic tests pass. Strict all-target/all-feature simulation/game Clippy,
+formatting and diff whitespace checks pass. No graphical/FPS claim is made.

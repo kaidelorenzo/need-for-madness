@@ -1,9 +1,13 @@
 //! Menu intent and lobby coordination; race simulation starts only after commit.
 mod cache;
+mod connection;
+mod session;
 use super::{Action, Page, PreviewStatus, Selection, preview::Scene};
 use bevy::prelude::*;
 use nfm_net::lobby::{Kind, Launch, Lobby, Settings};
 use nfm_sim::{player::PlayerSelection, roster::PlayerCount};
+pub(crate) use session::Session;
+pub(super) use session::{poll_session, resume_session};
 use std::net::{IpAddr, SocketAddr};
 #[derive(Clone, Copy, Debug, Default, PartialEq, Eq, Hash)]
 pub(super) enum Choice {
@@ -93,8 +97,7 @@ impl Choice {
 pub(super) struct NetworkMenu {
     pub choice: Choice,
     pub address: String,
-    connecting: Option<PendingConnection>,
-    connected: Option<(String, Choice, nfm_runtime::TcpStream)>,
+    connection: connection::Connection,
     pub listed: bool,
     pub room_key: String,
     pub selected_room: Option<u64>,
@@ -110,58 +113,6 @@ pub(super) struct NetworkMenu {
     host_options: Option<nfm_content::RaceOptions>,
     cached_generation: Option<(u64, u64)>,
     cache: Option<cache::Pending>,
-}
-struct PendingConnection {
-    input: String,
-    choice: Choice,
-    attempt: nfm_net::address::Connecting,
-}
-/// The reliable lobby channel outlives individual gameplay sessions.
-#[derive(Resource)]
-pub(crate) struct Session {
-    lobby: Option<Lobby>,
-    server: Option<SocketAddr>,
-    choice: Choice,
-    content_root: Option<std::path::PathBuf>,
-    host_options: Option<nfm_content::RaceOptions>,
-    library: super::library::Library,
-    selection: Selection,
-    request: bool,
-    error: Option<String>,
-    last_spectator_update: Option<std::time::Instant>,
-}
-impl Drop for Session {
-    fn drop(&mut self) {
-        if let Some(lobby) = &mut self.lobby {
-            let _ = lobby.leave();
-        }
-    }
-}
-impl Session {
-    #[cfg(test)]
-    pub(super) fn crash_control(&mut self) {
-        // Simulate process loss, bypassing graceful departure in Drop.
-        drop(self.lobby.take());
-    }
-    pub(super) fn rejoin_context(&self) -> Option<(&Lobby, Choice, Option<SocketAddr>)> {
-        self.lobby
-            .as_ref()
-            .map(|lobby| (lobby, self.choice, self.server))
-    }
-    pub(crate) fn recovering(&self) -> bool {
-        self.lobby.as_ref().is_some_and(Lobby::recovering)
-    }
-    pub fn error(&self) -> Option<&str> {
-        self.error.as_deref()
-    }
-    pub fn is_host(&self) -> bool {
-        self.lobby.as_ref().is_some_and(Lobby::is_host)
-    }
-    pub fn request_return(&mut self) {
-        if self.is_host() {
-            self.request = true;
-        }
-    }
 }
 impl NetworkMenu {
     pub(super) fn rejoining(
@@ -183,80 +134,6 @@ impl NetworkMenu {
     }
 }
 impl NetworkMenu {
-    fn endpoint(&self) -> nfm_net::Result<nfm_net::address::Address> {
-        let port = if self.choice == Choice::Server {
-            nfm_config::Server::default().bind.port()
-        } else {
-            nfm_net::lobby::DEFAULT_PORT
-        };
-        nfm_net::address::Address::parse(&self.address, port)
-    }
-    pub fn can_join(&self) -> bool {
-        matches!(
-            self.choice,
-            Choice::Server | Choice::JoinCasual | Choice::SpectateCasual
-        ) && self.connecting.is_none()
-            && self.endpoint().is_ok()
-    }
-    pub fn connecting(&self) -> bool {
-        self.connecting.is_some()
-    }
-    pub fn cancel_connection(&mut self) {
-        self.connecting = None;
-        self.connected = None;
-    }
-    pub fn join_address(&self) -> nfm_net::Result<SocketAddr> {
-        if let nfm_net::address::Address::Socket(address) = self.endpoint()? {
-            return Ok(address);
-        }
-        self.connected_address()
-            .ok_or(nfm_net::Error::Setup("hostname has not been connected"))
-    }
-    pub fn connected_address(&self) -> Option<SocketAddr> {
-        self.connected
-            .as_ref()
-            .filter(|(input, choice, _)| input == &self.address && *choice == self.choice)
-            .and_then(|(_, _, stream)| stream.peer_addr().ok())
-    }
-    /// Return true once the entered endpoint is ready for connection.
-    pub fn prepare_connection(&mut self) -> nfm_net::Result<bool> {
-        if self.join_address().is_ok() {
-            return Ok(true);
-        }
-        if self.connecting.is_none() {
-            self.connecting = Some(PendingConnection {
-                input: self.address.clone(),
-                choice: self.choice,
-                attempt: self.endpoint()?.connect()?,
-            });
-        }
-        Ok(false)
-    }
-    fn poll_connection(&mut self, page: Page, actions: &mut MessageWriter<Action>) {
-        let Some(pending) = self.connecting.as_mut() else {
-            return;
-        };
-        if page != Page::Address || pending.input != self.address || pending.choice != self.choice {
-            self.cancel_connection();
-            return;
-        }
-        let Some(result) = pending.attempt.poll() else {
-            return;
-        };
-        let pending = self.connecting.take().unwrap();
-        match result {
-            Ok(stream) => {
-                self.connected = Some((pending.input, pending.choice, stream));
-                actions.write(Action::Connected);
-            }
-            Err(error) => self.error = Some(format!("Cannot connect: {error}")),
-        }
-    }
-
-    fn take_connection(&mut self) -> Option<nfm_runtime::TcpStream> {
-        self.connected_address()?;
-        self.connected.take().map(|(_, _, stream)| stream)
-    }
     pub fn browse_server(&mut self) -> Result<(), Box<dyn std::error::Error>> {
         self.directory = Some(if let Some(stream) = self.take_connection() {
             nfm_net::rooms::Client::from_stream(stream)?
@@ -321,30 +198,6 @@ impl NetworkMenu {
         self.lobby = Some(lobby);
         self.error = None;
         Ok(())
-    }
-    pub fn retain_session(
-        &mut self,
-        commands: &mut Commands,
-        library: &super::library::Library,
-        selection: Selection,
-    ) {
-        if let Some(lobby) = self.lobby.take() {
-            let server = (self.choice == Choice::Server)
-                .then(|| lobby.directory().or_else(|| self.join_address().ok()))
-                .flatten();
-            commands.insert_resource(Session {
-                lobby: Some(lobby),
-                server,
-                choice: self.choice,
-                content_root: self.content_root.clone(),
-                host_options: self.host_options.clone(),
-                library: library.clone(),
-                selection,
-                request: false,
-                error: None,
-                last_spectator_update: None,
-            });
-        }
     }
     pub fn cycle(&mut self, page: Page, next: bool) {
         let options = Choice::options(page, self.choice);
@@ -897,117 +750,4 @@ pub(super) fn launch(
 /// Drop any unconsumed peer launch socket before another menu session.
 pub(super) fn cleanup(mut commands: Commands) {
     commands.remove_resource::<PreparedLobby>();
-}
-
-/// Poll control traffic even when GGRS owns the gameplay UDP socket.
-pub(super) fn poll_session(
-    mut session: Option<ResMut<Session>>,
-    mut phase: ResMut<NextState<crate::race::RacePhase>>,
-    mut race: Option<ResMut<crate::race::Race>>,
-) {
-    let Some(session) = session.as_deref_mut() else {
-        return;
-    };
-    if session.error.is_some() {
-        return;
-    }
-    let result = (|| -> Result<(), Box<dyn std::error::Error>> {
-        let lobby = session.lobby.as_mut().ok_or("missing session lobby")?;
-        if session.request && !lobby.recovering() {
-            lobby.return_to_lobby()?;
-            session.request = false;
-        }
-        lobby.poll()?;
-        if let Some(address) = lobby.directory() {
-            session.server = Some(address);
-        }
-        if !lobby.recovering()
-            && let Some(view) = lobby.view().filter(|v| v.kind == Kind::Casual)
-            && let Some(race) = race.as_deref_mut()
-            && let crate::race::Mode::Network(connection) = &mut race.mode
-        {
-            for id in &view.departed {
-                if let Some(slot) = view.members.iter().position(|m| m.id == *id) {
-                    connection.disconnect_player(u8::try_from(slot).expect("bounded roster"))?;
-                }
-            }
-        }
-        let now = std::time::Instant::now();
-        if lobby.view().is_some_and(|v| {
-            v.kind == Kind::Casual && lobby.spectator_source() == Some(lobby.local_id())
-        }) && session
-            .last_spectator_update
-            .is_none_or(|last| now.duration_since(last) >= std::time::Duration::from_millis(50))
-            && lobby.view().is_some_and(|v| !v.spectators.is_empty())
-            && let Some(snapshot) = race.as_ref().and_then(|r| r.official_snapshot())
-        {
-            lobby.publish_spectator_state(
-                snapshot.frame,
-                nfm_net::spectator::State::capture(snapshot).encode()?,
-            );
-            session.last_spectator_update = Some(now);
-        }
-        if let Some(race) = race.as_deref_mut().filter(|r| r.is_spectator())
-            && let Some(bytes) = lobby.take_spectator_state()
-        {
-            race.receive_spectator(&bytes)?;
-        }
-        if lobby.returning() {
-            phase.set_if_different(crate::race::RacePhase::Menu);
-        }
-        Ok(())
-    })();
-    if let Err(error) = result {
-        warn!(%error, "lobby control channel stopped");
-        if let Some(race) = race.as_deref_mut().filter(|r| r.is_spectator()) {
-            race.error = Some(error.to_string());
-        }
-        session.error = Some(error.to_string());
-    }
-}
-/// Race and authority cleanup release UDP ports before the lobby reacquires them.
-pub(super) fn resume_session(
-    mut commands: Commands,
-    mut session: Option<ResMut<Session>>,
-    mut network: ResMut<NetworkMenu>,
-    mut page: ResMut<Page>,
-    mut library: ResMut<super::library::Library>,
-    mut selection: ResMut<Selection>,
-    mut browser: ResMut<super::browse::Browser>,
-) {
-    let Some(session) = session.as_deref_mut() else {
-        return;
-    };
-    commands.remove_resource::<Session>();
-    let Some(mut lobby) = session.lobby.take() else {
-        return;
-    };
-    if !lobby.returning() {
-        if let Err(error) = lobby.leave() {
-            warn!(%error, "could not deliver room departure");
-        }
-        return;
-    }
-    match lobby.resume() {
-        Ok(()) => {
-            *library = session.library.clone();
-            *selection = session.selection;
-            browser.align(*selection);
-            *network = NetworkMenu {
-                choice: session.choice,
-                directory: session
-                    .server
-                    .and_then(|address| nfm_net::rooms::Client::connect(address).ok()),
-                address: session.server.map_or_else(String::new, |s| s.to_string()),
-                content_root: session.content_root.clone(),
-                host_options: session.host_options.clone(),
-                lobby: Some(lobby),
-                ..Default::default()
-            };
-        }
-        Err(error) => {
-            network.error = Some(error.to_string());
-        }
-    }
-    *page = Page::Lobby;
 }

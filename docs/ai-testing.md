@@ -786,3 +786,23 @@ launch choices also alter subsequent navigation. This qualifies the decision
 contract and exposes remaining skill gaps; it does not establish optimal stunt
 frequency, pack behavior or full-race performance. The change adds no physics
 rules, free resources or asynchronous AI scheduling.
+
+
+## Exact duplicate forecast elimination
+
+`duplicate_short_pulses_do_not_change_the_solver_selected_control` compares the
+actual production solver scores/winner from all generated ground plans against
+the stable distinct list at 21/120 Hz, left/neutral/right steering and short/normal
+search periods. It counts rollout invocations: coincident one-tick pulses reduce
+16 evaluations to 12, and two-tick phases reduce 16 to 14. No timing threshold or
+approximate state match is used. Candidate ordering and first-occurrence ties are
+preserved; plans with different fields are not merged.
+
+`repeated_stunt_choices_keep_actual_motion_awards_and_rollback_identical` runs a
+full approach, flight and full-power award from 90 power at 21/120 Hz. Repeated
+repertoire entries preserve exact body, dynamics, integration, progress, RNG and
+race rules, and
+the repeated-profile run matches its own complete GGRS replay every tick. Profile
+configuration itself differs, so whole snapshots between the two profiles are
+not asserted equal. Existing checkpoint/landing-safety and real-track cases
+remain required. No physics or AI agreement revision accompanies duplicate removal.

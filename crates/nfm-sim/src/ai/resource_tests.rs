@@ -183,6 +183,51 @@ fn advanced_racer_uses_an_on_route_jump_before_power_drops_below_eighty_five() {
 }
 
 #[test]
+fn repeated_stunt_choices_keep_actual_motion_awards_and_rollback_identical() {
+    for hz in [21, 120] {
+        let profile = config::Profile::advanced_racer();
+        let mut repeated = profile.clone();
+        for controller in &mut repeated.controllers {
+            if let config::Controller::Stunts(stunts) = controller {
+                stunts.maneuvers = stunts.maneuvers.iter().flat_map(|&m| [m, m]).collect();
+            }
+        }
+        let setup = |profile| {
+            let mut sim = scenario_on_route(hz, false, profile, 0);
+            let mut initial = sim.snapshot();
+            initial.cars[1].physics.power = 90.0;
+            sim.restore(&initial);
+            sim
+        };
+        let mut reference = setup(profile);
+        let mut optimized = setup(repeated.clone());
+        let mut replay = crate::rollback::SyncTest::new(setup(repeated)).unwrap();
+        let mut rewarded = false;
+        for _ in 0..hz * 12 {
+            reference.step([Input::NEUTRAL]);
+            optimized.step([Input::NEUTRAL]);
+            replay.step([Input::NEUTRAL]).unwrap();
+            let expected = reference.snapshot();
+            let state = optimized.snapshot();
+            assert_eq!(state, replay.snapshot());
+            assert_eq!(expected.random, state.random);
+            assert_eq!(expected.race, state.race);
+            for (a, b) in expected.cars.iter().zip(&state.cars) {
+                assert_eq!(a.body, b.body);
+                assert_eq!(a.physics, b.physics);
+                assert_eq!(a.integration, b.integration);
+                assert_eq!(a.progress, b.progress);
+            }
+            rewarded |= state.cars[1].physics.power >= 98.0 && state.cars[1].physics.xtpower > 0;
+        }
+        assert!(
+            rewarded,
+            "{hz} Hz: compare a real completed stunt, not two idle cars"
+        );
+    }
+}
+
+#[test]
 fn a_small_power_deficit_does_not_justify_a_jump_detour() {
     for hz in [21, 120] {
         for (power, seek) in [(90.0, false), (40.0, true)] {

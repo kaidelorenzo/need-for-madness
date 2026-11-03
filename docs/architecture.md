@@ -164,7 +164,7 @@ During a race, Escape opens a local menu with resume, restart, controls and
 return-home choices. `RaceUi` owns the page and selection; controls run in
 `PreUpdate` before local input sampling. Open menus suppress driving, camera and
 navigation actions. Offline menus pause virtual time and gate the fixed race
-step immediately; effects pause independently while music continues. Online
+step immediately; effects and soundtrack pause and resume with it. Online
 menus leave simulation and network polling running under neutral local driving.
 F3 (or controller left face button) toggles the extra race/network telemetry.
 Controller Start opens/resumes the menu and the right face button goes back.
@@ -311,6 +311,12 @@ the countdown. A single music owner requests the desired track and starts its
 voice when decoding completes, retaining volume/mute; there are no competing
 menu and race audio controllers. See README.md for playback settings
 and differences from Java's mixer.
+
+Sound cue selection lives in `audio::effects::cues`: plain recording/position
+values and confirmed-event counter history, without sinks, entities or I/O. The
+adapter selects predicted/confirmed snapshots and owns budgets, crossfades and
+voice lifetime. Its baseline keeps only the scalar fields needed for deltas,
+not an entire car snapshot and its retained AI/geometry state.
 
 Sound effects use a separate embedded WAV source and Bevy's standard decoder.
 Continuous engine/air/skid layers read the local predicted car once per display
@@ -627,6 +633,10 @@ GGRS peers; bots do not require network peers. Profiles and their settings are
 included in content agreement and preserved when a repeated car selection expands.
 Config presets resolve into explicit goal and controller lists before agreement.
 
+AI ground and stunt searches discard exact duplicate proposals while preserving
+first-occurrence order and tie behavior. Distinct controls and candidate-local
+forecast/proof states remain independent. This changes search work, not policy.
+
 AI has three ordered ECS stages: shared perception, goal selection, and control
 execution. Navigation, repair, combat, recovery, stunts, and steering live in
 separate modules. Typed, ordered profile lists compose those behaviors; each
@@ -861,6 +871,11 @@ public rooms show an unavailable message.
 Menu selections, paint and reconnect tickets stay in memory. Campaign progress
 and verified content caches are separate; caches do not become local catalog
 entries. Settings edits never modify supplied launch files or campaign saves.
+
+`menu::network::connection` owns the address-entry Idle/Pending/Ready lifecycle,
+correlated with the entered address and connection mode. Taking a ready stream
+transfers its ownership once. `menu::network::session` owns the retained control
+channel; its `Session` remains re-exported by `menu::network`.
 
 `menu::network::Session` owns the reliable lobby while gameplay owns the UDP socket.
 The race menu requests a group return on the host; lobby polling coordinates that

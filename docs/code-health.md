@@ -55,13 +55,13 @@ that is a heuristic, not an unused-dependency proof. Adding a codec, behavior-tr
 framework, navigation mesh or UI framework needs a concrete reduction in policy
 or maintenance work. Small, bounded adapters are not automatically bloat.
 
-## Next boundaries worth reviewing
+## Review targets and follow-up status
 
-1. **Audio effects.** `audio/effects.rs` combines sample policy, continuous voice
+1. **Audio effects — first boundary completed below.** `audio/effects.rs` combines sample policy, continuous voice
    control, confirmed event observation and spatial playback. Separate pure cue
    selection from sink/entity lifetime; preserve the confirmed/speculative sound
    boundary. Measure duplication before adding a mixer abstraction.
-2. **Lobby/application transitions.** `menu/network.rs` coordinates browsing,
+2. **Lobby/application transitions — first boundary completed below.** `menu/network.rs` coordinates browsing,
    selection, content preparation and race/session handoff. Review ownership of
    pending connections versus committed lobbies and make invalid combinations
    harder to construct. Keep reliable room protocol policy in nfm-net and visual
@@ -71,7 +71,7 @@ or maintenance work. Small, bounded adapters are not automatically bloat.
    reusable polygon conversion with stage-wide overlay ordering. Split those only
    when their dependencies or changes diverge. Keep surface-material policy
    separate from scene lifetime; avoid a generic scene-builder framework.
-4. **AI search/execution.** Preserve the existing goal/controller/forecast split
+4. **AI search/execution — exact duplicates removed below.** Preserve the existing goal/controller/forecast split
    and deterministic planning clocks. Review duplicate forecast work with work
    counters and saved scenarios before replacing policy with another framework.
    Sharing code is useful only when the computations have the same contract.
@@ -91,3 +91,49 @@ flows, native focus/buttons/text editing, scene initialization and mesh checks.
 Strict all-target/all-feature game Clippy, formatting and diff whitespace checks
 pass. The moved polygon-conversion implementation is unchanged after visibility
 and formatting normalization. No rendered-frame/FPS improvement is claimed.
+
+
+## Follow-up: cue policy, connection ownership and duplicate forecasts
+
+`audio::effects::cues` selects engine/surface recordings, computes positional cue
+values and observes confirmed event counters. It has no sink/entity/I/O operations.
+The effects adapter owns snapshot selection (predicted loops versus confirmed
+one-shots), budgets, fades, spawning and pause/mute behavior. Cue values no longer
+carry a playback `retained` flag; the adapter consumes matching cues as it retains
+voices. Event history stores only player ID, progress, repair/trick/tire counters,
+destruction and damage. It no longer clones geometry, integration and AI state
+inside an entire previous CarSnapshot. Category gain, attenuation and source cue
+rules are unchanged.
+
+`menu::network::connection` owns a single Idle/Pending/Ready state. This replaces
+independent pending-task and connected-stream options. The original input and
+connection mode identify the attempt; edits/navigation cancel it, and a successful
+stream can be handed off only once. Literal endpoints retain their existing
+immediate setup path. `network::session` owns the reliable lobby retained during
+racing and its transfer back to the menu. It keeps graceful departure in Drop;
+taking its lobby for transfer prevents Drop from leaving the transferred room.
+Room protocol policy remains in nfm-net; no new protocol or async job layer exists.
+
+AI candidate generation preserves first-occurrence order while removing only
+exact duplicate ground ControlPlans and repeated maneuver proposals within one
+stunt search. A navigation suggestion already in the repertoire cannot trigger
+four identical failed preparation trials again. Short pulse durations can coincide
+with each other or an ordinary steering candidate. Their repeats need no rollout.
+Different controls, horizons, motion/random states and clearance proof contracts
+remain separate. Existing candidate-local direct/detour caches retain their keys,
+validity checks and lifetime; no broader cache or scheduling change was justified.
+
+A solver-based comparison counts ground rollout calls and checks the winning
+control and complete score against the unfiltered list at 21/120 Hz. One-tick
+search phases use 12 evaluations instead of 16; two-tick phases use 14 instead of
+16. This is a bounded work reduction, not an FPS claim. A second real-input test
+compares motion, physics, integration, progress, actual full-power rewards and
+per-tick rollback when a stunt repertoire repeats choices. Physics, ranking,
+profile formats and agreement versions remain unchanged.
+
+Follow-up validation: 411 simulation unit and 31 integration tests pass (82
+optional reports ignored), including the new exact solver-selection and real
+stunt/RNG/rules/replay contracts. All 285 active game tests pass in serial, with
+eight optional rendering tests ignored. Seven content navigation/replay and four
+resource/traffic tests pass. Strict all-target/all-feature simulation/game Clippy,
+formatting and diff whitespace checks pass. No graphical/FPS claim is made.

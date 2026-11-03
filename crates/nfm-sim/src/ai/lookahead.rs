@@ -197,6 +197,10 @@ pub(super) fn control(
     }
 }
 fn candidates(baseline: Input, first: u32, horizon: u32, kind: GoalKind) -> Vec<ControlPlan> {
+    super::distinct(candidate_plans(baseline, first, horizon, kind))
+}
+
+fn candidate_plans(baseline: Input, first: u32, horizon: u32, kind: GoalKind) -> Vec<ControlPlan> {
     let throttle = baseline.bits() & !(Input::LEFT | Input::RIGHT);
     let baseline_steer = baseline.bits() & (Input::LEFT | Input::RIGHT);
     let steering = [baseline_steer, 0, Input::LEFT, Input::RIGHT];
@@ -366,6 +370,67 @@ mod tests {
         forecast::MotionSource,
         race::{Simulation, Track},
     };
+
+    #[test]
+    fn duplicate_short_pulses_do_not_change_the_solver_selected_control() {
+        for hz in [21, 120] {
+            let definition = RaceDefinition::practice(crate::roster::PlayerCount::new(1).unwrap())
+                .with_tick_hz(hz)
+                .unwrap();
+            let simulation = Simulation::from_definition(&definition);
+            let initial = simulation.forecast(crate::race::PlayerId(0)).unwrap();
+            let path = Corridor {
+                origin: [0.0, 0.0],
+                corner: [0.0, -5000.0],
+                end: [2000.0, -5000.0],
+            };
+            let horizon = ticks(600, hz);
+            for first in [1, 2, ticks(150, hz)] {
+                for steer in [0, Input::LEFT, Input::RIGHT] {
+                    let baseline = input(Input::UP | steer);
+                    let raw = candidate_plans(baseline, first, horizon, GoalKind::Race);
+                    let unique = candidates(baseline, first, horizon, GoalKind::Race);
+                    let choose = |plans: &[ControlPlan]| {
+                        let mut best: Option<(ControlPlan, Score)> = None;
+                        let mut evaluations = 0;
+                        for &plan in plans {
+                            evaluations += 1;
+                            if let Some(score) =
+                                evaluate(&initial, plan, horizon, path, 500.0, None, None)
+                                && best.is_none_or(|(_, old)| score.better(old))
+                            {
+                                best = Some((plan, score));
+                            }
+                        }
+                        (
+                            best.map(|(plan, score)| {
+                                (
+                                    plan,
+                                    score.safety(),
+                                    score.bypassed_gate,
+                                    score.missed_gate,
+                                    score.distance.to_bits(),
+                                )
+                            }),
+                            evaluations,
+                        )
+                    };
+                    let (reference, before) = choose(&raw);
+                    let (optimized, after) = choose(&unique);
+                    assert_eq!(reference, optimized, "{hz} Hz first={first} steer={steer}");
+                    assert!(after <= before);
+                    if first <= 2 {
+                        assert_eq!(
+                            before - after,
+                            if first == 1 { 4 } else { 2 },
+                            "duplicate short pulses need no forecast"
+                        );
+                    }
+                    println!("GROUND_SEARCH,{hz},{first},{steer},before={before},after={after}");
+                }
+            }
+        }
+    }
 
     #[test]
     fn avoiding_a_gate_bypass_precedes_short_term_route_distance() {

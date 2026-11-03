@@ -56,9 +56,13 @@ pub(super) fn plan(
         .and_then(|landing| super::navigation::maneuver(ctx, config, goal, landing));
     let mut best_plan = None;
     let mut best_outcome: Option<Outcome> = None;
-    for maneuver in navigation.into_iter().chain(
-        (0..config.maneuvers.len())
-            .map(|offset| config.maneuvers[(start + offset) % config.maneuvers.len()]),
+    // A navigation suggestion may already occur in the configured repertoire.
+    // Failed trials also simulate motion; do not run them twice.
+    for maneuver in super::super::distinct(
+        navigation.into_iter().chain(
+            (0..config.maneuvers.len())
+                .map(|offset| config.maneuvers[(start + offset) % config.maneuvers.len()]),
+        ),
     ) {
         let mut best = None;
         let mut chosen = None;
