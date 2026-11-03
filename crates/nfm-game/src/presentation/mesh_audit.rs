@@ -1,4 +1,5 @@
 //! Mesh checks use authored coordinates, independently of GPU output.
+use super::model_mesh::polygon_mesh;
 use super::*;
 
 fn projected_points(polygon: &nfm_sim::model::Polygon, axes: [usize; 2]) -> Vec<[f64; 2]> {

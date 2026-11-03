@@ -1,11 +1,14 @@
 //! CPU-only stage geometry preparation, separate from main-world asset registration.
+use super::model_mesh::{
+    ModelSurface, checkpoint_art_mesh, finish_surface_mesh, has_renderable_polygon,
+    is_checkpoint_art, is_finish_overlay, is_stage_ground_polygon, is_track_surface_polygon,
+    placed_checkpoint_index, stage_ground_art_layers, stage_polygon_mesh_selected,
+    track_surface_mesh,
+};
 use super::road_material::{StageMaterial, layer_depth_bias};
 use super::{
-    FinishOverlay, ModelSurface, OverviewScenery, checkpoint_art_material, checkpoint_art_mesh,
-    finish_surface_mesh, glass_material, ground_material, has_renderable_polygon,
-    is_checkpoint_art, is_finish_overlay, is_stage_ground_polygon, is_track_surface_polygon,
-    placed_checkpoint_index, scenery_ground, stage_ground_art_layers, stage_ground_shadow_color,
-    stage_polygon_mesh_selected, track_material, track_surface_mesh, world_position,
+    FinishOverlay, OverviewScenery, checkpoint_art_material, glass_material, ground_material,
+    scenery_ground, stage_ground_shadow_color, track_material, world_position,
 };
 use bevy::prelude::*;
 use nfm_sim::race::Track;
@@ -290,7 +293,7 @@ fn prepare_surfaces(
     add: &mut impl FnMut(Mesh) -> usize,
 ) -> Vec<SurfaceGeometry> {
     let polygons = model.polygons();
-    let local_layers = super::coplanar_layers(polygons);
+    let local_layers = super::model_mesh::coplanar_layers(polygons);
     let mut surfaces = prepare_layers(
         polygons,
         &local_layers,
@@ -573,7 +576,7 @@ mod tests {
             include_str!("../../../../assets/models/riseroad.rad"),
         ] {
             let model = nfm_sim::model::Model::parse_object(source).unwrap();
-            let layers = super::super::coplanar_layers(model.polygons());
+            let layers = super::super::model_mesh::coplanar_layers(model.polygons());
             let mut meshes = Vec::new();
             let mut add = |mesh| {
                 let id = meshes.len();
@@ -624,7 +627,7 @@ mod tests {
             }
         }
     }
-    use crate::presentation::stage_ground_layers;
+    use crate::presentation::model_mesh::stage_ground_layers;
     use bevy::{color::ColorToComponents, mesh::VertexAttributeValues};
     use nfm_sim::model::LightChannel;
 
@@ -823,7 +826,7 @@ mod tests {
                     .map(|(index, polygon)| {
                         (
                             index,
-                            super::super::stage_polygon_footprint(
+                            super::super::model_mesh::stage_polygon_footprint(
                                 polygon,
                                 super::super::world_position(object.position),
                                 Quat::from_rotation_y((object.yaw as f32).to_radians()),
@@ -850,7 +853,7 @@ mod tests {
                     }
                     for (marking, paint) in bottom_polygons {
                         if track.objects[bottom].model.polygons()[*marking].color == [180, 180, 180]
-                            && super::super::ground_footprints_overlap(road, paint)
+                            && super::super::model_mesh::ground_footprints_overlap(road, paint)
                         {
                             assert!(
                                 layers[top][*surface] > layers[bottom][*marking],

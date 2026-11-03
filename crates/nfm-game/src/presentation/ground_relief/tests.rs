@@ -230,7 +230,7 @@ fn source_relief_height_color_and_normals_survive_preparation() {
         include_str!("../../../../../assets/models/bsideoff.rad"),
     ] {
         let model = nfm_sim::model::Model::parse_object(source).unwrap();
-        let original = crate::presentation::stage_polygon_mesh_selected(
+        let original = crate::presentation::model_mesh::stage_polygon_mesh_selected(
             model.polygons(),
             None,
             [255; 3],

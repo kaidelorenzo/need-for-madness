@@ -18,7 +18,9 @@
 | `nfm-sim` | Isolated Bevy ECS world, legacy physics, deterministic AI, race rules, snapshots, GGRS request adapter |
 | `nfm-content` | Embedded catalog, asset-directory/custom-file I/O, shared selection options |
 | `nfm-config` | TOML validation, typed launch plans, local preferences and file-relative paths |
-| `nfm-server` | Coordinator executable |
+| `nfm-server` | Coordinator executable and per-room orchestration |
+| `nfm-io` | Runtime-neutral connection policy and I/O readiness trait |
+| `nfm-runtime` | Tokio socket/timer/task adapters and Axum health endpoint |
 | `nfm-net` | Authoritative input finalization, GGRS predictive receivers, casual peer sessions, discovery, direct/relay hints |
 | `nfm-game` | Asynchronous Bevy asset loading, race lifecycle, input, rendering, audio playback, camera, HUD |
 | `nfm-clipboard` | Window-bound native clipboard and display-handle lifetime boundary; Wayland, Windows and macOS |
@@ -98,8 +100,11 @@ straight to `Loading`; `Connecting` is reserved for actual network setup.
 Menu-launched offline races keep their final grid preview visible during local
 preparation/loading, without a full-screen startup panel. Errors still show an
 actionable overlay; direct launches retain loading feedback when no preview exists.
-Keyboard and controller shortcuts feed menu action messages; the overlay is passive and has no
-pointer picking or tab focus. Preview assets load asynchronously
+Native Bevy buttons, directional navigation, text editors and controller/keyboard
+prompts feed shared menu actions. `menu::navigation::screens` owns screen contents
+and active-layer selection; `menu::navigation` owns widget construction, focus,
+styling and dispatch. Both rendering and event validation use the same active-layer
+resolver. Preview assets load asynchronously
 through the ordinary content loaders. Track changes replace a disposable scene
 hierarchy; car changes replace only its car hierarchy. `spawn_world`, `spawn_car`
 and the camera factory are shared with the race renderer. Generated boundary
@@ -706,17 +711,13 @@ view.
 
 ## UDP protocol
 
-`NFMR`, protocol version 57, precedes a Serde/Postcard payload. Discovery establishes
+`NFMR` and the current `nfm_net::protocol::VERSION` precede a Serde/Postcard payload. Discovery establishes
 content agreement, stable player slots, peer nonces, and endpoints. `Ggrs` packets
 carry addressed opaque message fragments. Authoritative `Inputs` proposals,
 `Receipt` decisions and `Clock` reports surround the canonical server stream.
 Casual peers first use bounded TCP host/join setup, then `CasualHello` mesh
 agreement and ordinary GGRS local/remote streams. Their public launch API cannot
 construct independently configured rosters.
-
-Version 20 also marks corrected ramp support and chassis drift integration. All peers and the
-authority must run this physics revision; earlier versions are rejected during
-setup to prevent input-only sessions from mixing different solver behavior.
 
 Authoritative clients first fetch server settings via `ManifestRequest` and
 `ManifestPart` (up to 32 MiB in 1,024-byte parts, with bounded retries). The transport
@@ -740,8 +741,10 @@ they are not cryptographic authentication.
 Rosters contain 1–256 fixed slots. GGRS simulation replay supports that format
 capacity; live gameplay tests cover up to eight peers and bootstrap tests cover 40.
 Large-roster collision and network
-performance remain unqualified. Disconnect recovery, joining in progress,
-authentication, and state resynchronization are not implemented.
+performance remain unqualified. Casual host loss uses majority-certified recovery;
+spectators can join running races. Live driver resumption and dedicated-server
+process crash failover remain unsupported. See [Networking](networking.md) for
+recovery, trust and reconnection boundaries.
 
 ## Headless simulation tests
 
@@ -785,6 +788,20 @@ rejection of mismatched content before startup.
 Automated CI workflows are currently disabled. Mixed-platform determinism remains
 a qualification target until the same tests pass on every target.
 
+## Presentation geometry boundary
+
+`presentation::model_mesh` converts authored polygons into native Bevy meshes:
+surface classification, paint/wear, triangulation, outward offsets and coplanar
+ordering. It owns no ECS queries, asset registration or per-frame systems.
+`track_geometry` prepares stage geometry on the CPU and registers prepared assets;
+`car_assets` caches reusable car parts. The presentation root owns plugin setup,
+scene/entity creation and synchronization. Earcut supplies triangulation and
+plane-split supplies intersecting scenery ordering; Bevy supplies mesh/material
+assets, depth rendering and batching. Conversion policy remains project code.
+
+The [code health review](code-health.md) records cleanup scope and the next
+responsibility boundaries to review.
+
 ## Manual presentation validation
 
 Perform an interactive rendered-frame review across representative cars,
@@ -813,10 +830,11 @@ is included in player roster synchronization.
 `nfm-config::Settings` is the single serialized preference model. Every graphical
 launch loads it from `menu.toml`, and explicit Settings edits save it atomically.
 Launch files cannot contain presentation preferences or a player nickname.
-Simulation tick rate belongs to race setup: singleplayer track selection, P2P
-host lobby settings, or dedicated server configuration. The menu rate starts at
-120 Hz and lasts for the session; it is not a local saved preference. Rates cannot
-change during a race, and guests cannot override a host/server rate.
+Main Settings owns the saved tick-rate default through native text entry. It
+applies to new menu-launched offline races and P2P host rooms. Explicit launch
+files retain their configured rate; existing rooms and dedicated servers retain
+their agreed/configured rate. Guests use the host's agreement. Rates cannot
+change during a race, and track/lobby screens have no rate controls.
 
 All menu text fields use Bevy's `TextInput`/`EditableText`, including native cursor,
 selection, mouse and IME handling. Its entity survives validation changes so

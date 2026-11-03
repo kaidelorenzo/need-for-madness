@@ -40,7 +40,7 @@ fn tall_ramp_paint_renders_above_but_not_below_the_surface() {
         "../../../../../assets/models/uprise.rad"
     ))
     .unwrap();
-    let layers = super::super::coplanar_layers(model.polygons());
+    let layers = super::super::model_mesh::coplanar_layers(model.polygons());
     let mut meshes = Vec::new();
     let mut add = |mesh| {
         let i = meshes.len();

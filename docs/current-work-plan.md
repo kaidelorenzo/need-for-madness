@@ -1246,3 +1246,25 @@ cases, four resource/traffic cases and 21 loading/real-race cases. Optional
 content reports remain opt-in. This includes the unchanged 108-opponent Stage 1
 evaluation and mixed-pack pace budgets. Strict all-target/all-feature Clippy for
 simulation/content, formatting and diff whitespace checks pass.
+
+
+## Code health and responsibility boundaries
+
+Reviewed manifests, major module responsibilities and existing library use.
+Removed the unused explicit Bevy gizmo-rendering feature. Separated menu screen
+specifications from widget/focus/dispatch systems and consolidated active-layer
+selection. Moved CPU polygon conversion/ordering into presentation::model_mesh
+and presentation tests into their own file. Updated stale UI/rate/recovery/protocol
+architecture notes. No gameplay, physics or protocol changes are intended.
+
+See code-health.md for evidence, retained boundaries and prioritized follow-up
+reviews (audio cues/voices, lobby lifecycle ownership, geometry sub-boundaries,
+AI forecast duplication, test/document navigation). File size alone is not a
+reason to add crates, replace working libraries or delete regression coverage.
+
+Validation: all 285 active game tests pass in a serial headless run; eight
+optional rendering tests remain ignored. This includes real local TCP/UDP lobby
+flows, native focus/buttons/text editing, scene initialization and mesh checks.
+Strict all-target/all-feature game Clippy, formatting and diff whitespace checks
+pass. The moved polygon-conversion implementation is unchanged after visibility
+and formatting normalization. No rendered-frame/FPS improvement is claimed.
