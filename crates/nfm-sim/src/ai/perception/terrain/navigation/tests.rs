@@ -276,3 +276,33 @@ fn a_blocked_alignment_point_uses_another_part_of_the_run_up_lane() {
     );
     assert!(alternatives[0].approach_distance > 0.0);
 }
+#[test]
+fn static_wall_occupancy_distinguishes_preferred_space_from_the_footprint() {
+    let track = Track {
+        trackers: [-300, 300]
+            .map(|x| crate::legacy_physics::Tracker {
+                x,
+                y: 0,
+                z: 0,
+                radx: 100,
+                rady: 1000,
+                radz: 100,
+                xy: 90,
+                zy: 0,
+                skid: 0,
+                damage: 3,
+                notwall: false,
+            })
+            .to_vec(),
+        ..Track::default()
+    };
+    let map = NavigationMap::new(&track);
+    let point = [0.0, 44.0, 0.0];
+    assert!(map.overlaps(&track, point, 310.0));
+    assert!(!map.overlaps(&track, point, 65.0));
+    assert!(!map.overlaps(&track, [0.0, 3044.0, 0.0], 310.0));
+    assert!(
+        map.clearance(&track, point, point, 310.0).is_none(),
+        "zero-length directed rays do not test occupancy"
+    );
+}

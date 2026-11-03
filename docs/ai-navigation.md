@@ -114,7 +114,7 @@ particular, a geometric route edge does not by itself verify continuous support
 under the car. Extending those queries should reuse this map and motion
 admission rather than add a second per-behavior terrain classifier.
 
-AI agreement is v31. Content agreement adds a physical-navigation-surfaces v1
+AI agreement is v32. Content agreement adds a physical-navigation-surfaces v1
 tag for the removed derived triangle payload; wire schema remains 135 and the
 movement-model tag remains v86. No physics behavior changed.
 See [AI testing](ai-testing.md) for current qualification and limitations.
@@ -209,6 +209,20 @@ allowance alone. Each retained segment records the selected extra clearance, so
 following and previewing it use the same geometry that admitted it. This avoids
 making a physically usable gap between pillars impassable through overlapping
 comfort envelopes. No car, object ID or stage is special-cased.
+
+When the current car already overlaps a preferred planning envelope, queries use
+physical clearance until it leaves that envelope. The envelope includes the same
+waypoint-capture allowance as path creation. A separate static occupancy query is
+needed: a zero-length directed ray cannot report an already-overlapping start.
+This is derived from the current geometry, without a remembered mode or timeout.
+Retained segments use the tighter of their recorded preference and the currently
+available space. Physical clearance and production-motion checks remain active.
+
+Predictive-control identity uses the detour's first corner, rather than the
+moving start position of a rebuilt path. Recreating a route to the same corner
+must not restart a checked braking phase every tick. A changed corner invalidates
+the plan immediately; ordinary outgoing-line updates use the existing staggered
+replanning cadence. Literal resource approaches retain their anchored identity.
 
 Momentum braking checks the footprint rather than the preferred envelope. Being
 inside a comfort envelope is not zero physical stopping distance. Shared motion

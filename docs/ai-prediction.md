@@ -31,12 +31,36 @@ position must clear each reported obstruction toward the intended target;
 a safe prefix ending before the wall does not discard a detour. Otherwise the
 existing visibility graph, braking and emergency-stop policy remain available.
 
-This additional rollout runs only for ray-blocked approaches. It has the same
-tick size as the race, no asynchronous work, new timers or wall-clock decision
-cutoff, and no persistent cache. It forecasts static terrain; other cars and
+This additional rollout runs only for ray-blocked approaches or detours whose
+braking decision can be qualified. It has the same tick size as the race and no
+wall-clock decision cutoff. Candidate-local direct/detour traces reuse exact
+motion proofs; live queries have no persistent cache. It forecasts static terrain; other cars and
 future controller changes can still alter execution. Cost therefore depends on
 tick rate, nearby geometry and the number of blocked cars. Use the existing
 planning-cost report before claiming a frame-time improvement.
+
+## Scheduling and possible background planning
+
+Cheap observation and control run every simulation tick. Expensive steering
+searches already use a configured cadence staggered by driver slot; independent
+candidates run on a dedicated bounded Bevy task pool, with deterministic result
+ordering. The simulation waits for that search result. A moving start position
+must not invalidate a route to the same corner and defeat the cadence.
+
+The next scheduling step should be deterministic incremental planning across
+simulation ticks, preserving a usable current plan while a bounded search makes
+progress. Continuations, source identity and commit timing would need explicit
+rollback semantics. This is a design direction, not an implemented guarantee.
+
+Fully asynchronous workers can later process immutable snapshots, but “use the
+newest result that happens to be ready” is incompatible with the current model
+where peers independently simulate identical AI. A result needs snapshot/progress
+validation and a deterministic commit rule. Missing a fixed commit tick must
+either stall that computation or be resolved through agreed authoritative AI
+inputs; local wall-clock readiness cannot decide fallback behavior independently
+on each peer. Prefer amortization and removal of duplicate searches before adding
+that coordination machinery. Rendering and cheap control should remain responsive
+while a reusable plan is available.
 
 ## Flight admission
 

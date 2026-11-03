@@ -259,6 +259,12 @@ impl<'a> TrackView<'a> {
             .navigation
             .clearance(self.track, origin, end, radius)
     }
+    pub(in crate::ai) fn wall_overlap(self, position: [f32; 3], radius: f32) -> bool {
+        self.index
+            .terrain
+            .navigation
+            .overlaps(self.track, position, radius)
+    }
     /// Complete geometric route through nearby obstacles, including direct paths.
     /// A budget failure is distinct from unreachable geometry. Motion feasibility,
     /// supporting height along an edge and other vehicles require separate checks.

@@ -45,6 +45,7 @@ fn lead_oxide_leaves_displaced_pillar_approaches_without_damage() {
     .load(PlayerCount::new(1).unwrap())
     .unwrap();
     for (offset, yaw) in [
+        (-400.0, 60.0),
         (-400.0, 90.0),
         (-400.0, 120.0),
         (-100.0, 60.0),

@@ -11,9 +11,44 @@ pub(super) struct DrivingMemory {
 }
 #[derive(Clone, Copy, Debug, PartialEq, Eq)]
 struct PredictedControl {
-    origin: Option<[u32; 2]>,
+    path: Option<PathKey>,
     next_tick: u32,
     plan: super::lookahead::ControlPlan,
+}
+#[derive(Clone, Copy, Debug, PartialEq, Eq)]
+enum PathKey {
+    Approach { origin: [i32; 2], corner: [i32; 2] },
+    Detour([i32; 2]),
+}
+impl PathKey {
+    fn new(goal: DriveGoal, plan: &planning::Plan) -> Option<Self> {
+        if let Some(origin) = goal.approach {
+            Some(Self::Approach {
+                origin: [origin[0], origin[2]],
+                corner: plan.arrival,
+            })
+        } else {
+            (plan.arrival != [goal.target[0], goal.target[2]]).then_some(Self::Detour(plan.arrival))
+        }
+    }
+    fn digest(self, d: &mut crate::digest::Digest) {
+        let corner = match self {
+            Self::Approach { origin, corner } => {
+                d.byte(0);
+                for v in origin {
+                    d.i32(v);
+                }
+                corner
+            }
+            Self::Detour(corner) => {
+                d.byte(1);
+                corner
+            }
+        };
+        for v in corner {
+            d.i32(v);
+        }
+    }
 }
 #[derive(Clone, Copy, Debug, PartialEq, Eq)]
 struct GoalEpoch {
@@ -80,10 +115,9 @@ impl DrivingMemory {
     pub fn digest(&self, d: &mut crate::digest::Digest) {
         d.flag(self.predicted.is_some());
         if let Some(plan) = self.predicted {
-            d.flag(plan.origin.is_some());
-            if let Some(origin) = plan.origin {
-                d.u32(origin[0]);
-                d.u32(origin[1]);
+            d.flag(plan.path.is_some());
+            if let Some(path) = plan.path {
+                path.digest(d);
             }
             d.u32(plan.next_tick);
             plan.plan.digest(d);
@@ -136,13 +170,12 @@ pub(super) fn control(
     }
     if let Some(prediction) = &config.prediction {
         let period = super::ticks(prediction.replan_ms, ctx.hz);
-        // A point goal has no incoming segment. Its implicit origin moves with
-        // the car and must not invalidate a cached sequence every tick. Actual
-        // approaches and obstacle detours retain their stable path identity.
-        let origin = (goal.approach.is_some() || plan.arrival != [goal.target[0], goal.target[2]])
-            .then(|| plan.origin.map(f32::to_bits));
+        // Rebuilding the same detour from a moved car is not a path transition.
+        // Otherwise a short braking phase can restart every tick, never reaching
+        // its checked acceleration phase. Literal approaches keep their anchor.
+        let path = PathKey::new(goal, &plan);
         let changed = memory.predicted.is_some_and(|previous| {
-            previous.origin != origin || previous.next_tick != ctx.progress.elapsed_ticks
+            previous.path != path || previous.next_tick != ctx.progress.elapsed_ticks
         });
         // Path transitions invalidate the old steering sequence immediately.
         // Regular searches are slot-staggered; actuator pulses keep tick resolution.
@@ -151,7 +184,7 @@ pub(super) fn control(
                 ctx, prediction, &plan, goal.kind, baseline,
             )
             .map(|plan| PredictedControl {
-                origin,
+                path,
                 next_tick: ctx.progress.elapsed_ticks,
                 plan,
             });
@@ -248,6 +281,43 @@ mod tests {
         race::{PlayerId, Simulation, Track},
         world::WorldPose,
     };
+
+    #[test]
+    fn detour_identity_tracks_the_corner_instead_of_the_moving_start() {
+        let mut sim = Simulation::default();
+        sim.step([Input::NEUTRAL; 2]);
+        let me = &sim.ai_observations()[0];
+        let track = Track::default();
+        let index = super::super::perception::TrackIndex::new(&track);
+        let state = sim.snapshot();
+        let ctx = Context {
+            prediction: None,
+            me,
+            cars: sim.ai_observations(),
+            track: &track,
+            index: &index,
+            hz: 120,
+            progress: &state.cars[0].progress,
+            race: &state.race,
+        };
+        let goal = race_goal();
+        let mut path = planning::Plan::new(&ctx, &Driving::default(), goal);
+        path.arrival = [500, -1000];
+        let key = PathKey::new(goal, &path);
+        path.origin = [200.0, -250.0];
+        path.next = Some([0, -7000]);
+        assert_eq!(
+            PathKey::new(goal, &path),
+            key,
+            "same corner must not restart an actuator phase"
+        );
+        path.arrival[0] += 100;
+        assert_ne!(
+            PathKey::new(goal, &path),
+            key,
+            "a real corner transition invalidates the plan"
+        );
+    }
 
     fn observation() -> Observation {
         Observation {
@@ -413,7 +483,7 @@ mod tests {
                     "point goals must not bypass the configured predictor"
                 );
                 assert!(
-                    memory.predicted.unwrap().origin.is_none(),
+                    memory.predicted.unwrap().path.is_none(),
                     "the car's moving origin is not a path change"
                 );
                 sim.step([input, Input::NEUTRAL]);
@@ -427,8 +497,9 @@ mod tests {
 
     #[test]
     fn detour_corners_reserve_the_waypoint_capture_tolerance() {
-        // A point fits through this 500 cm opening with the preferred 245 cm
-        // clearance on each side. The 65 cm capture disc does not.
+        // A preferred-clearance point fits through this 500 cm opening, but
+        // not its capture disc. Starting inside that preferred envelope now
+        // permits physical clearance; its capture allowance still must fit.
         let mut me = observation();
         me.position = [117.0, 44.0, -4708.0];
         me.pose.position = me.position;
@@ -472,7 +543,9 @@ mod tests {
             let config = crate::ai::config::Obstacles::default();
             let goal = DriveGoal {
                 approach: None,
-                target: [0, 44, -600],
+                // The diagonal crosses the right block, so this genuinely
+                // requires a corner; a straight clear gap has no capture turn.
+                target: [2000, 44, -600],
                 ..race_goal()
             };
             let mut plan = planning::Plan::new(&ctx, &Driving::default(), goal);
@@ -487,17 +560,27 @@ mod tests {
                 None,
                 &mut plan,
             );
-            assert!(
-                plan.target[0].abs() > 750,
-                "must route around the narrow opening: {:?}",
-                plan.target
-            );
+            let capture =
+                (speed * crate::race::LEGACY_UPDATES_PER_SECOND / hz as f32).max(me.radius);
+            let planning::PolicyMemory::Obstacles {
+                waypoint: Some(segment),
+                ..
+            } = memory
+            else {
+                panic!("the selected route must record its clearance");
+            };
+            if me.radius + f32::from(segment.clearance) + capture >= 250.0 {
+                assert!(
+                    plan.target[0].abs() > 750,
+                    "the selected clearance and capture do not fit the gap"
+                );
+            }
             assert!(
                 ctx.geometry()
                     .wall_clearance(
                         me.position,
                         [plan.target[0] as f32, 44.0, plan.target[1] as f32],
-                        245.0
+                        me.radius + f32::from(segment.clearance)
                     )
                     .is_none()
             );

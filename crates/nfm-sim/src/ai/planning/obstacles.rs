@@ -15,7 +15,8 @@ pub(super) fn apply(
     if config.contact_only && !*blocked {
         return;
     }
-    let margin = f64::from(config.clearance) + f64::from(ctx.me.radius);
+    let preferred = preferred_clearance(ctx, config.clearance);
+    let margin = f64::from(preferred) + f64::from(ctx.me.radius);
     let (forward, distance) = direction(ctx.me.position, plan.target);
     let probe = (f64::from(ctx.me.speed.abs())
         * f64::from(LEGACY_UPDATES_PER_SECOND)
@@ -70,7 +71,7 @@ pub(super) fn apply(
         *waypoint = None;
         return;
     }
-    let retained = follow_waypoint(ctx, end, waypoint, plan);
+    let retained = follow_waypoint(ctx, end, preferred, waypoint, plan);
     if retained.is_none() && forward_clearance >= probe {
         *blocked = false;
         if let Some(hit) = momentum {
@@ -78,9 +79,7 @@ pub(super) fn apply(
         }
         return;
     }
-    if let Some(margin) =
-        retained.or_else(|| plan_detour(ctx, end, config.clearance, waypoint, plan))
-    {
+    if let Some(margin) = retained.or_else(|| plan_detour(ctx, end, preferred, waypoint, plan)) {
         let (toward, _) = direction(ctx.me.position, plan.target);
         let along =
             toward[0] * f64::from(ctx.me.velocity[0]) + toward[1] * f64::from(ctx.me.velocity[2]);
@@ -114,6 +113,16 @@ pub(super) fn apply(
         probe,
         clearance,
     );
+}
+
+/// Requiring already-violated comfort space can pin a physically clear car.
+fn preferred_clearance(ctx: &Context<'_>, clearance: u16) -> u16 {
+    let envelope = ctx.me.radius + f32::from(clearance) + waypoint_capture(ctx) as f32;
+    if ctx.geometry().wall_overlap(ctx.me.position, envelope) {
+        0
+    } else {
+        clearance
+    }
 }
 
 /// A kinematic collision risk uses physical clearance, not preferred path space.
@@ -186,12 +195,13 @@ fn clears_obstructions(
 fn follow_waypoint(
     ctx: &Context<'_>,
     end: [f32; 3],
+    preferred: u16,
     waypoint: &mut Option<super::RouteSegment>,
     plan: &mut Plan,
 ) -> Option<f32> {
     let view = ctx.geometry();
     if let Some(saved) = *waypoint {
-        let margin = ctx.me.radius + f32::from(saved.clearance);
+        let margin = ctx.me.radius + f32::from(saved.clearance.min(preferred));
         let [point, next] = saved.corners;
         let (_, remaining) = direction(ctx.me.position, point);
         // Preview steering may already have carried the car onto the outgoing

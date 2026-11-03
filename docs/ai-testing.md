@@ -719,3 +719,33 @@ cached/fresh endpoints and deterministic work counts for alternating requests.
 Each one-second 120 Hz trace simulates its 120 steps once across three repeated
 queries, retaining its full horizon. Detour qualification is skipped when no
 braking limit is proposed, since its outcome cannot change the control then.
+
+## AI v32: departure from already-violated preferred space
+
+Extended the stationary remaining Garden case beyond the eight-second report
+window: it eventually escaped in roughly nine seconds, rather than remaining
+permanently trapped. Controller ablations separated this slow navigation from
+collision damage. The trace exposed two structural problems: rebuilding a route
+to the same corner repeatedly invalidated its short predictive-control phase,
+and overlapping preferred-space envelopes kept restricting a physically usable
+departure.
+
+Control identity now follows the first detour corner. Static wall occupancy
+selects physical clearance when the car already lacks the preferred planning
+space; preferred spacing resumes outside that same envelope. Both changes use
+existing geometry/timing rather than car-specific coefficients, a new timer or
+track exceptions. Physics is unchanged.
+
+The original 60-state near-pillar report now clears all cases within its unchanged
+eight-second window (v31: three failed). This does not assert damage-free passage
+from every fast displaced pose. The active real-track regression adds the slow
+stationary case to its six existing poses: seven 120 Hz escapes require zero
+damage and exact per-tick rollback. The formerly slow case clears in roughly two
+seconds without reverse recovery.
+
+Component contracts distinguish static occupancy from a directed ray, check
+height and physical/preferred margins, and keep a moving origin from changing
+detour identity while detecting an actual corner transition. The waypoint-capture
+test now aims diagonally through a blocker, requiring a real corner. It still
+reserves the selected physical/preferred clearance plus capture tolerance; a
+straight physically clear gap does not require an artificial detour.

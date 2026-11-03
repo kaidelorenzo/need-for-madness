@@ -139,6 +139,23 @@ impl NavigationMap {
     ) -> Option<WallHit> {
         wall_clearance_in(self.walls(track), start, end, margin)
     }
+    /// Static occupancy is separate from a directed ray: a zero-length ray
+    /// cannot detect that the car starts inside an inflated safety envelope.
+    pub(in crate::ai::perception) fn overlaps(
+        &self,
+        track: &Track,
+        position: [f32; 3],
+        margin: f32,
+    ) -> bool {
+        self.walls(track).any(|(_, wall)| {
+            let center = crate::world::position([wall.x, wall.y, wall.z]);
+            let extent = [wall.radx, wall.rady, wall.radz];
+            (0..3).all(|axis| {
+                (f64::from(position[axis]) - f64::from(center[axis])).abs()
+                    < f64::from(extent[axis]) + f64::from(margin)
+            })
+        })
+    }
 }
 fn ramps(supports: &[SupportPatch], links: &[SurfaceConnection]) -> Vec<RampFeature> {
     let mut groups = petgraph::unionfind::UnionFind::new(supports.len());
