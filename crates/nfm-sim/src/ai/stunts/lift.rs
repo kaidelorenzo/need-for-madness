@@ -4,8 +4,14 @@ use super::{Context, DriveGoal, FlightState, Input, Maneuver, StuntMemory, Stunt
 pub(super) const PREPARE_MS: u16 = 250;
 pub(super) struct FlightPlan {
     pub maneuver: Maneuver,
-    pub preparation: Option<Input>,
+    pub preparation: Option<Preparation>,
     pub route: Option<super::super::execution::Execution>,
+}
+/// A checked control hold; its duration is part of the plan, not a live timer policy.
+#[derive(Clone, Copy)]
+pub(super) struct Preparation {
+    pub control: Input,
+    pub ticks: u32,
 }
 #[derive(Clone, Copy)]
 struct Outcome {
@@ -16,6 +22,10 @@ struct Outcome {
     ticks: u32,
 }
 impl Outcome {
+    fn meets_target(self, config: &Stunts) -> bool {
+        self.power >= f32::from(config.power_below)
+            && self.reserve * 1000.0 >= f32::from(config.reserve_below_ms)
+    }
     fn better(self, other: Self) -> bool {
         self.power
             .total_cmp(&other.power)
@@ -25,6 +35,23 @@ impl Outcome {
             .then_with(|| other.ticks.cmp(&self.ticks))
             .is_gt()
     }
+}
+/// Search holds on the existing 250 ms planning scale, up to the configured
+/// commitment budget. Quantize each duration separately; doubling rounded tick
+/// counts would make the available actions depend unnecessarily on tick rate.
+fn preparations(max_ms: u16, hz: u32) -> impl Iterator<Item = Option<Preparation>> {
+    std::iter::once(None).chain(
+        std::iter::successors(Some(PREPARE_MS), |hold| hold.checked_mul(2))
+            .take_while(move |hold| *hold <= max_ms)
+            .flat_map(move |hold| {
+                [Input::UP | Input::DOWN, Input::DOWN, Input::UP].map(|buttons| {
+                    Some(Preparation {
+                        control: input(Input::HANDBRAKE | buttons),
+                        ticks: ticks(hold, hz),
+                    })
+                })
+            }),
+    )
 }
 pub(super) fn plan(
     ctx: &Context<'_>,
@@ -66,12 +93,14 @@ pub(super) fn plan(
     ) {
         let mut best = None;
         let mut chosen = None;
-        for preparation in [
-            None,
-            Some(input(Input::HANDBRAKE | Input::UP | Input::DOWN)),
-            Some(input(Input::HANDBRAKE | Input::DOWN)),
-            Some(input(Input::HANDBRAKE | Input::UP)),
-        ] {
+        for preparation in preparations(config.max_maneuver_ms, ctx.hz) {
+            // Preserve the original short trials. Escalate lift duration only
+            // while this maneuver has not met the configured resource target.
+            if preparation.is_some_and(|p| p.ticks > duration)
+                && best.is_some_and(|outcome: Outcome| outcome.meets_target(config))
+            {
+                break;
+            }
             if let Some((candidate, route)) = rollout(
                 ctx,
                 config,
@@ -80,8 +109,8 @@ pub(super) fn plan(
                 memory,
                 initial.clone(),
                 maneuver,
-                preparation,
-                duration,
+                preparation.map(|p| p.control),
+                preparation.map_or(0, |p| p.ticks),
                 horizon,
                 checkpoint,
                 controllers,
@@ -98,10 +127,17 @@ pub(super) fn plan(
                 });
             }
         }
-        // Keep the profile's ordered/cycling preference and lane correction priority.
+        // Ordered/cycling profiles retain their preference. Reward profiles compare
+        // navigation proposals with all other checkpoint-safe landing awards.
         if let Some(outcome) = best {
-            if navigation == Some(maneuver)
-                || config.selection != super::super::config::ManeuverSelection::Reward
+            if config.selection != super::super::config::ManeuverSelection::Reward
+                || (navigation == Some(maneuver)
+                    && goal.is_some_and(|goal| {
+                        !matches!(
+                            goal.kind,
+                            super::super::GoalKind::Race | super::super::GoalKind::Power(_)
+                        )
+                    }))
             {
                 return chosen;
             }
@@ -113,7 +149,7 @@ pub(super) fn plan(
     }
     best_plan
 }
-#[allow(clippy::too_many_arguments)] // Finite policy rollout, with no recursive planning.
+#[allow(clippy::too_many_arguments, clippy::too_many_lines)] // One finite policy rollout, with no recursive planning.
 fn rollout(
     ctx: &Context<'_>,
     config: &Stunts,
@@ -147,6 +183,9 @@ fn rollout(
         };
         if tick > 0 {
             controller.observe(&predicted);
+        }
+        if preparation.is_some() && tick < duration && observation.contact.supported() {
+            return None;
         }
         let control = if progress.finished_at.is_some() {
             Input::NEUTRAL
@@ -277,4 +316,36 @@ fn landing_outcome(
         progress: route_distance,
         ticks: elapsed,
     })
+}
+
+#[cfg(test)]
+mod tests {
+    use super::*;
+
+    #[test]
+    fn preparation_holds_use_wall_time_and_the_existing_commitment_budget() {
+        for hz in [21, 120] {
+            let holds: Vec<_> = preparations(2200, hz).collect();
+            assert!(holds[0].is_none());
+            assert_eq!(holds.len(), 13);
+            for (group, milliseconds) in holds[1..]
+                .as_chunks::<3>()
+                .0
+                .iter()
+                .zip([250, 500, 1000, 2000])
+            {
+                for (hold, buttons) in
+                    group
+                        .iter()
+                        .zip([Input::UP | Input::DOWN, Input::DOWN, Input::UP])
+                {
+                    let hold = hold.unwrap();
+                    assert_eq!(hold.ticks, ticks(milliseconds, hz));
+                    assert_eq!(hold.control, input(Input::HANDBRAKE | buttons));
+                }
+            }
+            assert_eq!(preparations(249, hz).count(), 1);
+            assert_eq!(preparations(250, hz).count(), 4);
+        }
+    }
 }

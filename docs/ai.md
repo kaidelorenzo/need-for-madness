@@ -472,7 +472,10 @@ progress. It holds no additional traversal history in rollback state.
 
 Advanced presets enable `predict_maneuvers`: scoring-flight admission runs the
 actual coupled vehicle solver, including lift and landing power awards. It can
-compare direct execution with short Up, Down or balanced Up+Down preparations.
+compare direct execution with Up, Down or balanced Up+Down preparations. Holds
+start at 250 ms and double within the existing `max_maneuver_ms` budget. Longer
+holds are tried only while that maneuver has not met the configured power and
+protection target; a hold that touches down before it finishes is rejected.
 A rejected forecast waits for a bounded retry; it cannot fall through to an
 unforecasted scoring maneuver. Basic/custom `Stunts::default()` profiles retain
 the simpler angular/ballistic admission described below. See
@@ -521,13 +524,12 @@ landing closer to the checkpoint-bounded route, or toward a combat/repair
 target. This works at full power: navigation is a separate reason to maneuver.
 It uses the original trick inputs' lateral chassis movement, with the same
 height, orientation, maneuver-count and landing-time budgets as power tricks.
-The advanced presets permit both roll directions, backflips and front/back
-tabletops. Focused racers retain their forward-flip preference and include pitch
-tabletops as fallbacks. The reward-based racer compares these scoring styles
-through the same coupled forecast; a full roll's reward may not close a large
-power deficit, while a pitch tabletop can. Lateral tabletops remain available to
-custom profiles; their shorter admission estimate still needs ground run-up
-qualification before enabling them by default. Short flights prioritize landing;
+The advanced presets permit both roll directions, backflips and front/back/left/right
+tabletops. Focused racers retain their forward-flip preference. Reward profiles
+compare racing/power navigation proposals with the remaining safe scoring styles;
+checkpoint, corridor, damage and upright-landing checks remain mandatory. Explicit
+combat/repair navigation retains its priority. A single full roll may not close a
+large power deficit even when a tabletop can. Short flights prioritize landing;
 this is local correction, not global airborne pathfinding.
 
 During stable flight, the controller compares **Up**, **Down**, and **Up+Down**

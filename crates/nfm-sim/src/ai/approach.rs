@@ -47,6 +47,66 @@ impl Approach {
     pub fn checkpoint(&self) -> [i32; 3] {
         if self.running { self.exit } else { self.entry }
     }
+    /// Preserve a racing path that already traverses the usable launch lane.
+    /// A resource opportunity need not install competing alignment waypoints.
+    pub fn follows(&self, position: [f32; 3], goal: super::DriveGoal) -> bool {
+        // A bare checkpoint target has no established approach corridor. Keep
+        // the explicit run-up rather than inferring one from a steering chord.
+        if goal.approach.is_none() {
+            return false;
+        }
+        let direction = [self.exit[0] - self.entry[0], self.exit[2] - self.entry[2]];
+        let length = libm::sqrtf((direction[0] as f32).powi(2) + (direction[1] as f32).powi(2));
+        if length <= f32::EPSILON {
+            return false;
+        }
+        let coordinates = |point: [f32; 3]| {
+            let offset = [
+                point[0] - self.entry[0] as f32,
+                point[2] - self.entry[2] as f32,
+            ];
+            [
+                (offset[0] * direction[0] as f32 + offset[1] * direction[1] as f32) / length,
+                (offset[1] * direction[0] as f32 - offset[0] * direction[1] as f32) / length,
+            ]
+        };
+        let within = |lateral: f32| {
+            lateral >= self.lateral_clearance[0] as f32
+                && lateral <= self.lateral_clearance[1] as f32
+        };
+        let current = coordinates(position);
+        if current[0] >= length || (current[0] >= 0.0 && !within(current[1])) {
+            return false;
+        }
+        let points = [
+            current,
+            coordinates(goal.target.map(|v| v as f32)),
+            coordinates(goal.next.unwrap_or(goal.target).map(|v| v as f32)),
+        ];
+        // Reversing before the entry is not an existing forward run-up.
+        if points
+            .windows(2)
+            .any(|segment| segment[0][0] < length && segment[1][0] < segment[0][0])
+        {
+            return false;
+        }
+        [0.0, length]
+            .into_iter()
+            .filter(|plane| *plane > current[0])
+            .all(|plane| {
+                points
+                    .windows(2)
+                    .find_map(|segment| {
+                        let (a, b) = (segment[0], segment[1]);
+                        if b[0] <= a[0] || plane < a[0] || plane > b[0] {
+                            return None;
+                        }
+                        let fraction = (plane - a[0]) / (b[0] - a[0]);
+                        Some(within(a[1] + fraction * (b[1] - a[1])))
+                    })
+                    .unwrap_or(false)
+            })
+    }
     /// Launch points are opportunities, not mandatory gates. Passing the exit
     /// ends this approach even when displacement prevented a takeoff.
     pub fn passed(&self, position: [f32; 3]) -> bool {
@@ -124,6 +184,51 @@ mod tests {
             assert_eq!(run.next, Some([0, 2000, -9000]));
             assert_eq!(run.kind, kind);
             approach.running = false;
+        }
+    }
+    #[test]
+    fn a_racing_path_must_cross_the_actual_usable_entry_and_crest() {
+        for rotate in [false, true] {
+            let orient = |[x, y, z]: [i32; 3]| if rotate { [z, y, -x] } else { [x, y, z] };
+            let approach = Approach {
+                ramp: 0,
+                origin: orient([0, 0, 0]),
+                entry: orient([0, 0, 1000]),
+                exit: orient([0, 0, 2000]),
+                lateral_clearance: [-200, 200],
+                running: false,
+            };
+            for (position, target, next, expected) in [
+                ([0, 0, 0], [0, 0, 800], Some([0, 0, 3000]), true),
+                ([0, 0, 0], [0, 0, 800], None, false),
+                ([0, 0, 0], [0, 0, -800], Some([0, 0, 3000]), false),
+                ([0, 0, 0], [600, 0, 1500], Some([0, 0, 3000]), false),
+                ([0, 0, 0], [0, 0, 1500], Some([900, 0, 3000]), false),
+                ([50, 0, 1500], [0, 0, 3000], None, true),
+                ([300, 0, 1500], [0, 0, 3000], None, false),
+                ([0, 0, 2100], [0, 0, 3000], None, false),
+                ([200, 0, 0], [200, 0, 3000], None, true),
+            ] {
+                let goal = super::super::DriveGoal {
+                    kind: GoalKind::Race,
+                    approach: Some(orient([0, 0, 0])),
+                    target: orient(target),
+                    next: next.map(orient),
+                    speed_limit: None,
+                };
+                assert!(!approach.follows(
+                    orient(position).map(|v| v as f32),
+                    DriveGoal {
+                        approach: None,
+                        ..goal
+                    }
+                ));
+                assert_eq!(
+                    approach.follows(orient(position).map(|v| v as f32), goal),
+                    expected,
+                    "rotate={rotate} position={position:?} target={target:?} next={next:?}"
+                );
+            }
         }
     }
 }

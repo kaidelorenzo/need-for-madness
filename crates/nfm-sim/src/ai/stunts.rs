@@ -213,10 +213,10 @@ impl StuntMemory {
                     self.route = Some(route);
                     return Some(control);
                 }
-                if let Some(control) = plan.preparation {
+                if let Some(preparation) = plan.preparation {
                     self.flight = FlightState::Preparing {
-                        remaining: ticks(lift::PREPARE_MS, ctx.hz),
-                        control,
+                        remaining: preparation.ticks,
+                        control: preparation.control,
                         maneuver: plan.maneuver,
                         damage: ctx.prediction.map_or(0, |source| source.dynamics.hitmag),
                     };

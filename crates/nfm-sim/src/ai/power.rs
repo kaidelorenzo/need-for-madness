@@ -137,6 +137,9 @@ impl PowerMemory {
             self.remaining = ticks(config.timeout_ms, ctx.hz);
         }
         let approach = self.approach.as_mut()?;
+        if approach.follows(ctx.me.position, route.goal) {
+            return Some(route.goal);
+        }
         approach.advance(ctx);
         Some(approach.goal(GoalKind::Power(approach.ramp), None))
     }

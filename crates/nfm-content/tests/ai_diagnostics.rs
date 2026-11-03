@@ -554,7 +554,9 @@ fn urgently_damaged_stage_seven_driver_begins_a_repair_attempt() {
             }])
             .unwrap();
             if matches!(
-                sim.snapshot().cars[1].ai.as_ref().unwrap().goal(),
+                // A preparatory power flight is owned by Repair even when its
+                // movement follows the racing path. Test the survival intent.
+                sim.snapshot().cars[1].ai.as_ref().unwrap().objective(),
                 Some(GoalKind::Repair(_))
             ) {
                 attempted = true;

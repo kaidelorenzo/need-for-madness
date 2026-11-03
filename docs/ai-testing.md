@@ -894,3 +894,60 @@ Its deliberate-detour policy remains separate: zero reserve alone need not justi
 leaving the route. The advanced attacker decision contract explicitly covers a full
 bar with zero, expiring and healthy protection at 21/120 Hz. A healthy countdown
 still permits attacking. No physics, clock duration or prediction score changes.
+
+
+## AI v36: remaining partial-reward takeoffs
+
+Two further Stage 17 Tornado takeoffs are recorded in
+`tornado-stage17-partial-{21,120}.toml`. Provenance is v35 (`718781d`), physical
+frames 463 and 5017. These fixtures preserve body/dynamics, not a complete race:
+tests supply fresh AI, integration clocks and RNG, plus the recorded checkpoint
+leg (21 Hz: lap 0/gate 2; 120 Hz: lap 1/gate 0). Each compares policies from the
+same physical state. These are capability contracts, not exact replays of the
+race that discovered them.
+
+The prior repertoire/250 ms policy settles at roughly 85 power at 21 Hz and 81
+at 120 Hz. Increasing the maneuver count or commitment ceiling alone does not
+fix them. The new planner searches longer preparation holds within its existing
+commitment budget and allows lateral tabletops. Reward-based racing/power search
+no longer automatically accepts a navigation roll before comparing other safe
+awards. Ordered/cycling preferences and explicit repair/combat navigation remain.
+No source physics, rewards, safety allowance or new configuration is involved.
+
+Controlled ablations retain the other changes: restoring the short-only holds
+leaves the 21 Hz fixture at 88.06 without protection; restoring navigation's old
+early priority leaves the 120 Hz fixture at 94.93 without protection. Combined,
+both reach 98 with protection 100 and keep their next checkpoint. The isolated
+21 Hz case takes 103 additional damage; the 120 Hz case takes zero. Both remain
+inside the unchanged 2% damage ceiling. Success requires the actual first settled
+award, an upright landing and checkpoint progress, with exact per-tick GGRS replay.
+The earlier captured takeoff remains an independent active contract.
+
+Enabling lateral tabletops also exposed the earlier Nimi run-up problem. A
+separate Stage 7 first-gate regression covers the full eight-maneuver repertoire
+at 21/120 Hz: it must collect the gate without crossing its plane outside the
+opening. Preserving an already suitable authored racing path fixes this even
+with the previous airborne planner. A bare checkpoint target still uses explicit
+alignment; the existing isolated power/repair run-up contracts are preserved.
+Geometry tests cover lane edges, incomplete paths, reverse approaches, rotated
+ramps and passing the crest.
+
+`report_partial_jump_limits` remains an optional same-state repertoire diagnostic.
+The finite search grows from four preparation options per maneuver to at most
+thirteen for the advanced 2200 ms budget. Longer trials stop when that maneuver
+meets its resource target; safety checks reject failed trials early. This work
+does not demonstrate a frame-time improvement, optimal race strategy, or that
+every jump can restore full power. Jump-free road still has no power target.
+
+Two older assertions now follow their actual contracts rather than a particular
+movement style: emergency repair admission checks the Repair objective (which can
+own a power-building racing flight), and the low-power forecast comparison checks
+its real landing power advantage and upright landing rather than demanding 270°
+of rotation. A longer preparation can itself earn a 40-point tabletop reward.
+The closed-loop repair completion and checkpoint/damage budgets are unchanged.
+
+Validation: 414 simulation unit + 31 integration tests, 25 configuration tests,
+seven active AI diagnostic contracts, seven navigation/replay cases and 21
+loading/real-race contracts pass. This includes the unchanged mixed-pack and
+108-opponent pace budgets. Strict all-target/all-feature simulation/content/config
+Clippy, rustfmt and diff whitespace checks pass. Optional reports remain opt-in.

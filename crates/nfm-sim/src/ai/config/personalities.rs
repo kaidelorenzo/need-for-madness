@@ -45,6 +45,8 @@ impl Profile {
                         Maneuver::BackFlip,
                         Maneuver::FrontTabletop,
                         Maneuver::BackTabletop,
+                        Maneuver::TabletopLeft,
+                        Maneuver::TabletopRight,
                     ],
                     selection: ManeuverSelection::Reward,
                     predict_maneuvers: true,
@@ -125,6 +127,8 @@ impl Profile {
                     Maneuver::BackFlip,
                     Maneuver::FrontTabletop,
                     Maneuver::BackTabletop,
+                    Maneuver::TabletopLeft,
+                    Maneuver::TabletopRight,
                 ];
             }
         }

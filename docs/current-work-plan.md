@@ -1333,3 +1333,27 @@ protection, not just a high bar. No physics or timer change.
 Validation: the simulation suite (412 unit + 31 integration tests), five content
 resource/traffic/captured-jump contracts and strict all-target/all-feature
 simulation/content Clippy pass. Formatting and whitespace checks pass.
+
+
+## Partial-reward jump follow-up (AI v36)
+
+Added two fixed physical Stage 17 takeoff scenarios and causal comparisons. Longer
+Up/Down/balanced preparation holds, bounded by the existing maneuver budget, solve
+the 21 Hz shortfall. Comparing safe navigation proposals rather than accepting
+one early, together with lateral tabletops, solves the 120 Hz shortfall. Both now
+require an actual Power-to-the-Max countdown, upright landing, unchanged damage
+allowance, next checkpoint and exact rollback replay. Physics is unchanged.
+
+Power maintenance reuses an authored racing path when it already traverses the
+usable entry/crest lane. Bare checkpoint targets and off-route ramps retain their
+explicit run-up. This independently fixes the full-repertoire Nimi first-gate
+regression, qualifying lateral tabletops in the default advanced/focused presets.
+No new flag, setting, dependency, reward adjustment or per-track runtime rule.
+See ai-testing.md for evidence, fixture limitations and the increased finite
+search budget. Further whole-race power management still needs observation.
+
+Validation: 414 simulation unit + 31 integration tests, 25 configuration tests,
+seven active AI diagnostic contracts, seven navigation/replay cases and 21
+loading/real-race contracts pass. This includes the unchanged mixed-pack and
+108-opponent pace budgets. Strict all-target/all-feature simulation/content/config
+Clippy, rustfmt and diff whitespace checks pass. Optional reports remain opt-in.

@@ -130,7 +130,7 @@ particular, a geometric route edge does not by itself verify continuous support
 under the car. Extending those queries should reuse this map and motion
 admission rather than add a second per-behavior terrain classifier.
 
-AI agreement is v35. Content agreement adds a physical-navigation-surfaces v1
+AI agreement is v36. Content agreement adds a physical-navigation-surfaces v1
 tag for the removed derived triangle payload; wire schema remains 135 and the
 movement-model tag remains v86. No physics behavior changed.
 See [AI testing](ai-testing.md) for current qualification and limitations.
@@ -267,3 +267,17 @@ unchanged, and opportunistic `race_position` repair does not become a universal
 combat veto. The default aggressor/hunter/ambusher presets put survival repair
 first. Deliberately taking damage does not bypass the source physics or guarantee
 that another impact will be survivable.
+
+
+## Reusing an on-route power launch
+
+When an authored racing path already crosses a selected ramp's usable entry and
+crest, power maintenance keeps that movement request. The Power objective remains
+active; driving and its checkpoint-aware lookahead follow the existing line.
+The test uses the finite current/target/next polyline and footprint-inset launch
+lane, rejecting a reverse approach, a missed edge, or a car already beyond the
+crest. It does not extend a steering ray past its endpoint. A bare checkpoint
+target lacks an established approach corridor and retains the explicit run-up.
+Off-route opportunities also retain entry alignment and the committed ramp lane.
+This avoids installing competing waypoints just because a shorter tabletop makes
+a ramp eligible earlier. Repair's own interception approach remains unchanged.

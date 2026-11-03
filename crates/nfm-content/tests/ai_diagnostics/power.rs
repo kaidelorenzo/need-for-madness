@@ -1,5 +1,7 @@
 //! Opportunity and landing-award traces; sparse geometry is not a failed stunt.
 use super::*;
+#[path = "power/partial.rs"]
+mod partial;
 
 fn solo(stage: u8, hz: u32, profile: Profile) -> RaceDefinition {
     let base = RaceOptions {

@@ -65,8 +65,12 @@ while a reusable plan is available.
 ## Flight admission
 
 Advanced profiles enable `Stunts.predict_maneuvers`. The planner compares configured
-maneuvers with route correction taking priority. It tests immediate execution and
-250 ms Up, Down or balanced Up+Down preparation through the real solver.
+maneuvers through the real solver. It tests immediate execution and Up, Down or
+balanced Up+Down preparation, starting at 250 ms and doubling within the existing
+maneuver commitment budget. Longer holds stop once that maneuver reaches the
+configured power/protection target. Preparation must finish before ground contact.
+Reward-based racing/power choices compare navigation proposals with other safe
+awards; explicit repair/combat navigation retains priority.
 `selection = "reward"` compares successful power/protection outcomes; ordered and
 cycling policies remain configurable. Advanced racers use reward selection;
 focused racers prefer front flips and allow up to three maneuvers per flight.
