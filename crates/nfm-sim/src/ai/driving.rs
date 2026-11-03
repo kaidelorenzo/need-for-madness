@@ -162,7 +162,8 @@ pub(super) fn control(
     memory: &mut DrivingMemory,
     goal: DriveGoal,
 ) -> Input {
-    let Some((plan, baseline)) = refine(ctx, config, memory, goal, None) else {
+    let Some((plan, baseline)) = refine(ctx, config, memory, goal, planning::Evaluation::Live)
+    else {
         return Input::NEUTRAL;
     };
     if goal.speed_limit == Some(0) && ctx.me.speed.abs() <= 3.0 {
@@ -200,31 +201,25 @@ pub(super) fn control(
     baseline
 }
 
-/// Candidate-local feedback and memoized, exact clearance queries. Never rollback state.
-pub(super) struct Feedback {
+/// Cheap candidate-local input proposal. The enclosing route validates physics.
+pub(super) struct Proposal {
     memory: DrivingMemory,
-    clearance: Vec<planning::ObstacleClearance>,
+    evaluation: planning::Evaluation,
 }
-impl Feedback {
-    pub fn new(config: &Driving) -> Self {
+impl Proposal {
+    pub fn new(config: &Driving, detour: bool) -> Self {
         Self {
             memory: DrivingMemory::new(config),
-            clearance: config
-                .policies
-                .iter()
-                .map(|_| planning::ObstacleClearance::default())
-                .collect(),
+            evaluation: if detour {
+                planning::Evaluation::Detour
+            } else {
+                planning::Evaluation::Direct
+            },
         }
     }
     pub fn control(&mut self, ctx: &Context<'_>, config: &Driving, goal: DriveGoal) -> Input {
-        refine(
-            ctx,
-            config,
-            &mut self.memory,
-            goal,
-            Some(&mut self.clearance),
-        )
-        .map_or(Input::NEUTRAL, |(_, control)| control)
+        refine(ctx, config, &mut self.memory, goal, self.evaluation)
+            .map_or(Input::NEUTRAL, |(_, control)| control)
     }
 }
 
@@ -233,25 +228,15 @@ fn refine(
     config: &Driving,
     memory: &mut DrivingMemory,
     goal: DriveGoal,
-    mut clearance: Option<&mut [planning::ObstacleClearance]>,
+    evaluation: planning::Evaluation,
 ) -> Option<(planning::Plan, Input)> {
     memory.observe(ctx, config, Some(goal));
     if !ctx.grounded() {
         return None;
     }
     let mut plan = planning::Plan::new(ctx, config, goal);
-    for (index, (policy, state)) in config.policies.iter().zip(&mut memory.policies).enumerate() {
-        planning::apply(
-            ctx,
-            config,
-            goal,
-            policy,
-            state,
-            clearance
-                .as_deref_mut()
-                .and_then(|cache| cache.get_mut(index)),
-            &mut plan,
-        );
+    for (policy, state) in config.policies.iter().zip(&mut memory.policies) {
+        planning::apply(ctx, config, goal, policy, state, evaluation, &mut plan);
     }
     memory.last_target = Some(plan.arrival);
 
@@ -557,7 +542,7 @@ mod tests {
                 goal,
                 &policy,
                 &mut memory,
-                None,
+                planning::Evaluation::Live,
                 &mut plan,
             );
             let capture =
@@ -852,4 +837,4 @@ mod tests {
 }
 
 #[cfg(test)]
-mod feedback_tests;
+mod proposal_tests;

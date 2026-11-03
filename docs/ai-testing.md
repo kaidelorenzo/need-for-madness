@@ -1108,45 +1108,66 @@ simulation/content/config/game, rustfmt and diff whitespace checks pass. The
 cache comparison also checks complete state-sequence hashes at both rates.
 
 
-### Finding expensive flight-search work
+### Single-pass route proposals and validation
 
-Run `cargo test -p nfm-content --test ai_diagnostics report_worst_flight_search -- --ignored --nocapture`.
-The report runs the same 60-second Stage 17 isolated advanced Tornado Shark race
-at 21/120 Hz, seed zero, fifteen laps, inactive human grid x=100000. It selects
-the slowest tick overall and the slowest tick ending without an active checked
-flight plan. The latter is a selection criterion, **not** proof that a search
-failed: a navigation baseline may need no correction, or a tick may contain no
-flight search at all. Inspect the root `kind`, `accepted` and `reason` fields.
+Route prediction uses cheap control proposals, followed by one actual physics
+step for each proposed input. It does not run an obstacle-clearance physics
+forecast inside every predicted route tick. Proposals reuse the existing car
+steering, corner, slip and traffic feedback rather than inventing an approximate
+second vehicle model. They observe the predicted pose as it evolves: this is a
+closed-loop control policy, not a claim that a whole input sequence can be known
+without predicting the car's response.
 
-Each selected tick is replayed from its complete pre-tick snapshot under a
-thread-local tracing subscriber, asserting equality with the untraced result.
-Temporary log paths, source frame and snapshot digest are printed. Preparation,
+The first proposal follows the navigation goal directly. If it encounters unsafe
+motion or bypasses the required gate, a second proposal uses the geometric
+obstacle detour planner. That planner uses geometry, stopping-distance and
+momentum estimates without nested physics. Each proposal advances the real
+solver at most once per horizon tick. A failed detour cannot turn a failed
+validation into an accepted command sequence. Horizon exhaustion remains
+inconclusive, and retains the previous behavior. The checkpoint passage, real
+wall-contact, destruction, damage, upright landing and award checks are unchanged.
+Live driving still physically qualifies conservative obstacle probes; only the
+already-simulated route has this different responsibility. The obsolete
+candidate-local rolling clearance cache and its implementation-only tests are
+removed. Airborne pulse and scoring-maneuver searches remain bounded by their
+existing configured repertoire and tick horizon.
+
+Run `cargo test -p nfm-content --test ai_diagnostics report_worst_flight_search -- --ignored --nocapture`
+for the optional 60-second Stage 17 isolated advanced Tornado Shark profile at
+21/120 Hz, seed zero, fifteen laps, inactive human grid x=100000. The report
+selects the slowest tick overall and the slowest tick ending without an active
+checked flight plan. The latter does not itself mean a search failed: inspect
+the root `kind`, `accepted` and `reason` fields. Each capture replays the complete
+pre-tick snapshot with tracing, comparing its complete state to the untraced
+result. Logs stay in temporary files whose paths are printed.
+
+The active `navigation_validation_does_not_nest_clearance_physics` test replays
+120 Hz frames 2716, 2752 and 6115 from that recipe. It checks that navigation
+still validates all 648 route ticks, does not nest clearance physics, and replays
+exactly. Before the refactor, frames 2716/2752 added 14,882 nested clearance steps;
+frame 6115 added 7,359. The respective totals drop from 15,530/8,007 solver steps
+to 648, about 96%/92% fewer for these particular route validations. This is a
+work-count comparison, not a rendering frame-rate or universal CPU speedup claim.
+
+One subsequent uncontended execution-report sample measures mean/worst tick cost
+at 0.681/80.265 ms (21 Hz) and 2.270/130.984 ms (120 Hz). The earlier implementation
+sample was 0.700/78.247 ms and 2.517/246.872 ms respectively. These are separate
+same-host observations, not a stable timing guarantee: the worst 120 Hz tick is
+now a scoring search, and those still cause substantial spikes.
+
+The complete 60-second state-sequence hashes remain ae72a3a30f9be62a (21 Hz) and
+0b84f2e908a70e49 (120 Hz) on the comparison toolchain. Other candidate decisions
+can change: the AI agreement advances to v39, while wire protocol remains 136.
+The synthetic route test accepts and exactly replays an open airborne approach
+through its required checkpoint and settled touchdown, and rejects an impassable
+wall at both rates. Side-ray tests distinguish a safe direct proposal from a
+conservative detour and retain live driving's physical qualification. Existing
+pillar, checkpoint-post, Stretch-wall, displaced-landing, power-award and rollback
+contracts retain their original expectations.
+
+Trace target `nfm_sim::ai::search` is disabled at ordinary log levels. Preparation,
 maneuver, landing validation, continuation, navigation baseline, ground feedback
-and clearance spans report timings and actual forecast steps. Reuse events
-report matching/retained controls and whether a future control changed. Timings
-are inclusive: do not add nested clearance time to ground-control or route time.
-The `nfm_sim::ai::search` trace target is disabled at ordinary log levels. No
-wall-clock measurement enters a simulation decision or rollback state.
-
-Captured examples on this toolchain (replay by advancing the recipe to the
-pre-tick frame; scheduling noise changes which frame is slowest):
-
-| Rate / frame | Before-state digest | Search | Forecast work |
-| --- | --- | --- | --- |
-| 21 Hz / 395 | d32526ad29721475 | Accepted power goal | 240 preparation + 3,724 maneuver + 34 continuation steps |
-| 120 Hz / 2752 | 2db1626c75161448 | Navigation baseline horizon | 648 route + 14,882 nested clearance steps |
-| 120 Hz / 6115 | b5f9336e874a213f | Navigation baseline horizon | 648 route + 7,359 nested clearance steps |
-
-Frame 2752 spends about 200 of 218 traced milliseconds in clearance; frame 6115
-about 115 of 131 ms. These are diagnostic CPU timings, not gameplay/frame-rate
-budgets. The latter has 54 future-control invalidations discarding 2,388 already
-matching steps out of 6,407 retained steps examined in those invalidations.
-The cache currently validates every retained control and rebuilds completely on
-the first difference. Reusing that exact matching prefix is a concrete next
-optimization; it must preserve full motion/integration/RNG state and invalidate
-a failed safety proof if controls change before its failing step. This change
-has not been implemented by the profiling work.
-
-Both complete state-sequence hashes remain ae72a3a30f9be62a (21 Hz) and
-0b84f2e908a70e49 (120 Hz). No physics, search ordering, safety guards, AI agreement
-or wire protocol changes are needed for this instrumentation.
+and clearance spans report actual forecast-step work. Timings are inclusive;
+do not add nested times to their parents. Clock measurements never enter a
+simulation decision or rollback state. Remaining expensive scoring searches are
+not removed by this change. No physics, time cutoff or async worker is added.

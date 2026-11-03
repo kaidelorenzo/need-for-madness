@@ -22,6 +22,7 @@ pub(super) enum Failure {
     Horizon,
 }
 /// Motion and controls already simulated by a candidate maneuver.
+#[derive(Clone)]
 pub(super) struct Prefix<'a> {
     pub forecast: crate::forecast::MotionForecast<'a>,
     pub progress: crate::race::Progress,
@@ -188,6 +189,49 @@ fn follow(
     pulse: Option<(Input, u32)>,
     horizon: u32,
 ) -> Result<Candidate, Failure> {
+    // A route already advances the exact solver. Propose controls without
+    // forecasting inside that forecast; try a geometric detour only if needed.
+    let direct = validate(
+        ctx,
+        config,
+        controllers,
+        memory,
+        prefix.clone(),
+        pulse,
+        horizon,
+        false,
+    );
+    if matches!(direct, Err(Failure::Unsafe | Failure::Bypass))
+        && let Ok(detour) = validate(
+            ctx,
+            config,
+            controllers,
+            memory,
+            prefix,
+            pulse,
+            horizon,
+            true,
+        )
+    {
+        return Ok(detour);
+    }
+    direct
+}
+
+#[allow(
+    clippy::too_many_arguments,
+    reason = "One bounded validator owns candidate controls, progress and physics"
+)]
+fn validate(
+    ctx: &Context<'_>,
+    config: &Stunts,
+    controllers: Controllers<'_>,
+    memory: &StuntMemory,
+    prefix: Prefix<'_>,
+    pulse: Option<(Input, u32)>,
+    horizon: u32,
+    detour: bool,
+) -> Result<Candidate, Failure> {
     let mut work = crate::ai::diagnostics::WorkSpan::new(
         tracing::trace_span!(target: crate::ai::diagnostics::TARGET,"route_follow",steps=tracing::field::Empty),
     );
@@ -203,7 +247,7 @@ fn follow(
     landing.flight = FlightState::Done;
     landing.attempted = true;
     landing.landing = true;
-    let mut drive = driving::Feedback::new(controllers.driving);
+    let mut drive = driving::Proposal::new(controllers.driving, detour);
     let mut gate_tick = ((progress.completed_laps, progress.next_checkpoint) != owner).then_some(0);
 
     let mut passage = super::super::checkpoint::Passage::on_track(
@@ -284,3 +328,6 @@ fn follow(
     }
     Err(Failure::Horizon)
 }
+
+#[cfg(test)]
+mod tests;

@@ -1,7 +1,7 @@
 //! Ordered, bounded refinements of driving intent. No planner writes vehicle state.
 mod clearance;
 mod corners;
-pub(super) use clearance::{ClearanceCache, endpoint as clearance_endpoint};
+pub(super) use clearance::endpoint as clearance_endpoint;
 pub(super) mod investment;
 mod obstacles;
 mod stability;
@@ -12,12 +12,13 @@ use super::{
     distance, heading_error,
 };
 
-/// Independent proofs for a direct request and its replacement detour.
-/// Alternating those targets must not invalidate each other's rolling trace.
-#[derive(Default)]
-pub(in crate::ai) struct ObstacleClearance {
-    direct: ClearanceCache,
-    detour: ClearanceCache,
+/// Live driving qualifies obstacle probes; proposals defer physics validation
+/// to their enclosing route.
+#[derive(Clone, Copy, PartialEq, Eq)]
+pub(in crate::ai) enum Evaluation {
+    Live,
+    Direct,
+    Detour,
 }
 
 #[derive(Clone, Copy, Debug, PartialEq, Eq)]
@@ -95,18 +96,19 @@ pub(super) fn apply(
     goal: DriveGoal,
     policy: &DrivingPolicy,
     memory: &mut PolicyMemory,
-    clearance: Option<&mut ObstacleClearance>,
+    evaluation: Evaluation,
     plan: &mut Plan,
 ) {
     match policy {
         DrivingPolicy::Corners(config) => corners::apply(ctx, driving, goal, config, plan),
         DrivingPolicy::Traffic(config) => traffic::apply(ctx, goal, config, plan),
-        DrivingPolicy::Obstacles(config) => {
+        DrivingPolicy::Obstacles(config) if evaluation != Evaluation::Direct => {
             let PolicyMemory::Obstacles { blocked, waypoint } = memory else {
                 unreachable!("validated policy layout");
             };
-            obstacles::apply(ctx, driving, config, blocked, waypoint, clearance, plan);
+            obstacles::apply(ctx, driving, config, blocked, waypoint, evaluation, plan);
         }
+        DrivingPolicy::Obstacles(_) => {}
         DrivingPolicy::Stability(config) => stability::apply(ctx, config, plan),
     }
 }

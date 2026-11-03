@@ -12,7 +12,11 @@ use crate::{
 };
 
 #[test]
-fn hypothetical_feedback_keeps_motion_qualification_without_recursive_search() {
+#[allow(
+    clippy::too_many_lines,
+    reason = "One physical side-ray case compares live qualification and cheap proposals"
+)]
+fn cheap_proposals_leave_motion_qualification_to_the_caller() {
     for hz in [21, 120] {
         let definition = definition(hz);
         let mut sim = Simulation::from_definition(&definition);
@@ -65,19 +69,40 @@ fn hypothetical_feedback_keeps_motion_qualification_without_recursive_search() {
             speed_limit: None,
             kind: super::super::GoalKind::Race,
         };
-        let mut memory = Feedback::new(&config);
+        let mut memory = Proposal::new(&config, false);
         let qualified = memory.control(&ctx, &config, goal);
         assert!(
             memory.memory.predicted.is_none(),
             "feedback must not recursively run predictive steering"
         );
-        let conservative = Feedback::new(&config).control(
-            &Context {
-                prediction: None,
-                ..ctx
-            },
+        for detour in [false, true] {
+            let with_motion = Proposal::new(&config, detour).control(&ctx, &config, goal);
+            let without_motion = Proposal::new(&config, detour).control(
+                &Context {
+                    prediction: None,
+                    ..ctx
+                },
+                &config,
+                goal,
+            );
+            assert_eq!(
+                with_motion, without_motion,
+                "proposals must use observations and geometry without requesting a physics forecast"
+            );
+        }
+        let conservative = Proposal::new(&config, true).control(&ctx, &config, goal);
+        let live = refine(
+            &ctx,
             &config,
+            &mut DrivingMemory::new(&config),
             goal,
+            planning::Evaluation::Live,
+        )
+        .unwrap()
+        .1;
+        assert_eq!(
+            qualified, live,
+            "the validated direct proposal keeps the physically clear side approach"
         );
         assert!(
             qualified.pressed(Input::UP),

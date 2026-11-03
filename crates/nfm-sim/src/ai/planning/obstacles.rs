@@ -8,7 +8,7 @@ pub(super) fn apply(
     config: &Obstacles,
     blocked: &mut bool,
     waypoint: &mut Option<super::RouteSegment>,
-    mut cache: Option<&mut super::ObstacleClearance>,
+    evaluation: super::Evaluation,
     plan: &mut Plan,
 ) {
     *blocked |= ctx.me.contact.wall;
@@ -56,16 +56,9 @@ pub(super) fn apply(
     // Flat, inflated rays are a conservative route proposal, not proof that
     // driving is impossible. Validate the requested approach through actual
     // support/contact geometry before replacing it with a detour.
-    if (hit.is_some() || momentum.is_some())
-        && clears_obstructions(
-            ctx,
-            driving,
-            config,
-            plan,
-            [hit, momentum],
-            margin as f32,
-            cache.as_deref_mut().map(|cache| &mut cache.direct),
-        )
+    if evaluation == super::Evaluation::Live
+        && (hit.is_some() || momentum.is_some())
+        && clears_obstructions(ctx, driving, config, plan, [hit, momentum], margin as f32)
     {
         *blocked = false;
         *waypoint = None;
@@ -90,15 +83,8 @@ pub(super) fn apply(
         };
         // Qualify only when the result can actually change a braking decision.
         if let Some(available) = braking
-            && !clears_obstructions(
-                ctx,
-                driving,
-                config,
-                plan,
-                [hit, momentum],
-                margin,
-                cache.map(|cache| &mut cache.detour),
-            )
+            && (evaluation != super::Evaluation::Live
+                || !clears_obstructions(ctx, driving, config, plan, [hit, momentum], margin))
         {
             limit_for_clearance(ctx, plan, available);
         }
@@ -180,16 +166,13 @@ fn clears_obstructions(
     plan: &Plan,
     hits: [Option<crate::ai::perception::WallHit>; 2],
     margin: f32,
-    cache: Option<&mut super::ClearanceCache>,
 ) -> bool {
-    super::clearance_endpoint(ctx, driving, config.horizon_ms, plan, cache).is_some_and(
-        |position| {
-            let end = [plan.target[0] as f32, position[1], plan.target[1] as f32];
-            hits.into_iter()
-                .flatten()
-                .all(|hit| !hit.blocks_from(ctx.track, position, end, margin))
-        },
-    )
+    super::clearance_endpoint(ctx, driving, config.horizon_ms, plan).is_some_and(|position| {
+        let end = [plan.target[0] as f32, position[1], plan.target[1] as f32];
+        hits.into_iter()
+            .flatten()
+            .all(|hit| !hit.blocks_from(ctx.track, position, end, margin))
+    })
 }
 
 fn follow_waypoint(

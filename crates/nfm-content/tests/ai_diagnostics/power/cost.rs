@@ -1,6 +1,6 @@
 //! Capture a complete pre-search snapshot, then trace its exact replay.
 use super::*;
-use std::{fs::File, sync::Mutex, time::Instant};
+use std::{fs::File, path::Path, sync::Mutex, time::Instant};
 use tracing_subscriber::{filter::Targets, fmt::format::FmtSpan, prelude::*};
 
 #[test]
@@ -38,26 +38,9 @@ fn report_worst_flight_search() {
                 "nfm-flight-search-{}-{hz}-{kind}.log",
                 std::process::id()
             ));
-            let subscriber = tracing_subscriber::registry().with(
-                tracing_subscriber::fmt::layer()
-                    .with_ansi(false)
-                    .with_timer(tracing_subscriber::fmt::time::uptime())
-                    .with_span_events(FmtSpan::CLOSE)
-                    .with_writer(Mutex::new(File::create(&path).unwrap()))
-                    .with_filter(
-                        Targets::new().with_target("nfm_sim::ai::search", tracing::Level::TRACE),
-                    ),
-            );
             let frame = before.frame;
             let digest = before.digest();
-            let mut replay = RollbackState::new(Simulation::from_definition(&def));
-            load(&mut replay, before);
-            tracing::subscriber::with_default(subscriber, || step(&mut replay));
-            assert_eq!(
-                replay.snapshot(),
-                expected,
-                "tracing must preserve the complete replay state"
-            );
+            trace_replay(&def, before, &expected, &path);
             println!(
                 "SEARCH_COST kind={kind} hz={hz} stage=17 seed={} frame={frame} before={digest:016x} trajectory={:016x} step_ms={:.3} trace={}",
                 def.seed(),
@@ -66,5 +49,55 @@ fn report_worst_flight_search() {
                 path.display()
             );
         }
+    }
+}
+
+fn trace_replay(def: &RaceDefinition, before: Snapshot, expected: &Snapshot, path: &Path) {
+    let subscriber = tracing_subscriber::registry().with(
+        tracing_subscriber::fmt::layer()
+            .with_ansi(false)
+            .with_timer(tracing_subscriber::fmt::time::uptime())
+            .with_span_events(FmtSpan::CLOSE)
+            .with_writer(Mutex::new(File::create(path).unwrap()))
+            .with_filter(Targets::new().with_target("nfm_sim::ai::search", tracing::Level::TRACE)),
+    );
+    let mut replay = RollbackState::new(Simulation::from_definition(def));
+    load(&mut replay, before);
+    tracing::subscriber::with_default(subscriber, || step(&mut replay));
+    assert_eq!(
+        &replay.snapshot(),
+        expected,
+        "tracing must preserve the complete replay state"
+    );
+}
+
+#[test]
+fn navigation_validation_does_not_nest_clearance_physics() {
+    let def = solo(17, 120, Profile::advanced_racer());
+    let mut sim = Simulation::from_definition(&def);
+    // Reproduce the slow navigation roots, independently of timing noise.
+    for frame in [2716, 2752, 6115] {
+        while sim.frame() < frame {
+            sim.step([Input::NEUTRAL]);
+        }
+        let before = sim.snapshot();
+        sim.step([Input::NEUTRAL]);
+        let file = tempfile::NamedTempFile::new().unwrap();
+        trace_replay(&def, before, &sim.snapshot(), file.path());
+        let trace = std::fs::read_to_string(file.path()).unwrap();
+        assert!(
+            trace.contains("kind=\"navigation\""),
+            "frame {frame}: must exercise navigation validation"
+        );
+        assert!(
+            trace.contains("route_follow{steps=648}"),
+            "frame {frame}: keep the full route horizon"
+        );
+        assert!(
+            !trace
+                .lines()
+                .any(|line| line.contains("flight_search") && line.contains(":clearance")),
+            "frame {frame}: nested physics forecasts must not return"
+        );
     }
 }

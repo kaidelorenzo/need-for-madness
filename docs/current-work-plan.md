@@ -1448,8 +1448,8 @@ The 120 Hz slow cases are navigation baseline forecasts reaching their horizon.
 Nested clearance proofs dominate cost (about 88–92% in captured samples). Moving
 steering targets invalidate complete proofs despite a matching prefix: frame
 6115 discards 2,388 matching steps across 54 changed-control invalidations.
-The next optimization is exact common-prefix clearance reuse, qualified against
-independent forecasts including negative proofs and RNG. No forecast checks,
+This suggested common-prefix reuse; the subsequent implementation below removes
+the nested prediction instead. No forecast checks,
 search decisions, physics or scheduling changed in this investigation. Details
 and replay recipes are in ai-testing.md.
 
@@ -1457,3 +1457,31 @@ Validation: 419 simulation unit and ten active AI diagnostic tests pass. The
 optional profiling replay passes at both rates with unchanged sequence hashes.
 Strict simulation/content all-target/all-feature Clippy, rustfmt and whitespace
 checks pass. No frame-time improvement is claimed by this instrumentation.
+
+
+## Single-pass navigation proposal and validation
+
+Implemented direct/geometry-detour proposals with one real solver step per route
+tick. Direct failures may try a detour; safety/progress/award guards are unchanged.
+Removed the obsolete rolling proof cache. The three captured 120 Hz navigation
+cases keep their 648-tick horizon and eliminate 7,359–14,882 nested solver steps.
+The 60-second state-sequence hashes remain unchanged at both rates. No physics
+changes or new approximate vehicle model. AI agreement v39; wire protocol 136.
+
+Follow-up investigation: the existing route validator requires the brief
+`trcnt == 10` award phase for settled success. An ordinary grounded car can
+already have `trcnt == 0`, so some post-landing gate continuations still run to
+the horizon. Keep this separate from eliminating nested prediction and qualify
+any change against actual landing/award/gate states, rather than shortening the
+horizon by guess. Full scoring searches also remain potentially expensive.
+
+
+Validation: 416 simulation unit and 31 integration tests pass (four obsolete
+cache tests removed, one route acceptance/rejection/replay test added). All ten
+existing AI diagnostics, the new fixed-capture no-nesting regression, seven
+navigation/replay tests and 21 loading/real-race tests pass. The latter includes
+the unchanged mixed-pack and 108-opponent pace budgets. Strict all-target and
+all-feature Clippy for simulation/content/config/game, rustfmt and whitespace
+checks pass. The final uncontended execution report preserves both sequence
+hashes; 120 Hz mean/worst tick samples are 2.270/130.984 ms versus the earlier
+2.517/246.872 ms. Remaining scoring searches still cause large individual spikes.

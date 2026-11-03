@@ -203,7 +203,7 @@ fn a_rising_drive_can_clear_a_low_wall_but_not_a_real_barrier() {
                 .wall_clearance(me.position, [0.0, me.position[1], -6000.0], me.radius)
                 .expect("the flat probe sees a barrier in every scenario");
             assert_eq!(
-                super::super::clearance_endpoint(&ctx, &driving, obstacle.horizon_ms, &plan, None)
+                super::super::clearance_endpoint(&ctx, &driving, obstacle.horizon_ms, &plan)
                     .is_some(),
                 clear,
                 "ramp={ramp} tall={tall} hz={hz}"
@@ -216,20 +216,6 @@ fn a_rising_drive_can_clear_a_low_wall_but_not_a_real_barrier() {
                     &plan,
                     [Some(hit), None],
                     me.radius + f32::from(obstacle.clearance),
-                    None,
-                ),
-                clear
-            );
-            let mut cache = super::super::ClearanceCache::default();
-            assert_eq!(
-                clears_obstructions(
-                    &ctx,
-                    &driving,
-                    &obstacle,
-                    &plan,
-                    [Some(hit), None],
-                    me.radius + f32::from(obstacle.clearance),
-                    Some(&mut cache)
                 ),
                 clear
             );
@@ -241,7 +227,7 @@ fn a_rising_drive_can_clear_a_low_wall_but_not_a_real_barrier() {
                 &obstacle,
                 &mut blocked,
                 &mut waypoint,
-                None,
+                super::super::Evaluation::Live,
                 &mut plan,
             );
             if clear {
