@@ -114,7 +114,7 @@ particular, a geometric route edge does not by itself verify continuous support
 under the car. Extending those queries should reuse this map and motion
 admission rather than add a second per-behavior terrain classifier.
 
-AI agreement is v28. Content agreement adds a physical-navigation-surfaces v1
+AI agreement is v29. Content agreement adds a physical-navigation-surfaces v1
 tag for the removed derived triangle payload; wire schema remains 135 and the
 movement-model tag remains v86. No physics behavior changed.
 See [AI testing](ai-testing.md) for current qualification and limitations.
@@ -158,7 +158,35 @@ routing complete each pulse candidate; the search never accepts gate capture
 alone while leaving the car capsized. Configured roll availability is respected.
 
 These rollouts use the production motion solver and the extracted, unchanged
-checkpoint/lap progression function. They do not recursively invoke prediction,
+checkpoint/lap progression function. They do not recursively invoke predictive
+steering or scoring searches,
 start another scoring maneuver during continuation, predict opponents' inputs,
 or grant progress to the live race. Unreachable gates and horizons ending before
 the gate are still legitimate planning limits, not a global navigation guarantee.
+
+## Feasible feedback and limited search horizons
+
+Predictive steering refines a shared policy-feedback controller. When no candidate
+improves the present racing-path cost, and ordinary steering is predicted to be
+safe and avoid a gate bypass, the optimizer yields to that feedback when actual
+wheel contact and an uncapsized chassis permit ground steering. This avoids
+repeatedly favoring a small retreat over starting a necessary turn. Gate capture
+and physical safety still take priority; literal repair/power approach alignment
+keeps its existing constraints. Search horizons, car handling and physics are
+unchanged.
+
+Ground segments inside checked maneuver forecasts call the same feedback entry
+point with a real private motion source. Turning off recursive steering search
+must not also turn off the motion qualification that distinguishes actual solids
+from inflated clearance rays. There is no second obstacle classifier or new
+configuration switch. Bounded motion-only clearance checks remain available;
+the feedback entry point never starts another predictive steering search.
+
+Candidate feedback owns a rolling clearance-query cache, separate from rollback
+AI memory. Reuse requires the current motion signature, complete RNG state,
+timing flags and clearance radius to match; all remaining controls are checked
+against the current target/limits. The consumed prefix is removed and its new
+tail is simulated, preserving the entire configured horizon and the same safety
+checks. Failed prefixes are reusable only while the same collision remains ahead.
+A mismatch rebuilds the query. Live policy calls use the ordinary uncached path;
+there is no shared mutable or cross-car cache.

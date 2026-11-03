@@ -101,24 +101,15 @@ fn a_rising_drive_can_clear_a_low_wall_but_not_a_real_barrier() {
                 hz,
             };
             let driving = Driving::default();
-            let mut plan = Plan::new(
-                &ctx,
-                &driving,
-                DriveGoal {
-                    approach: None,
-                    target: [0, 0, -6000],
-                    next: None,
-                    speed_limit: None,
-                    kind: GoalKind::Race,
-                },
-            );
+            let mut plan = straight_approach(&ctx, &driving);
             let obstacle = Obstacles::default();
             let hit = ctx
                 .geometry()
                 .wall_clearance(me.position, [0.0, me.position[1], -6000.0], me.radius)
                 .expect("the flat probe sees a barrier in every scenario");
             assert_eq!(
-                approach_end(&ctx, &driving, &obstacle, &plan).is_some(),
+                super::super::clearance_endpoint(&ctx, &driving, obstacle.horizon_ms, &plan, None)
+                    .is_some(),
                 clear,
                 "ramp={ramp} tall={tall} hz={hz}"
             );
@@ -129,7 +120,21 @@ fn a_rising_drive_can_clear_a_low_wall_but_not_a_real_barrier() {
                     &obstacle,
                     &plan,
                     [Some(hit), None],
-                    me.radius + f32::from(obstacle.clearance)
+                    me.radius + f32::from(obstacle.clearance),
+                    None,
+                ),
+                clear
+            );
+            let mut cache = super::super::ClearanceCache::default();
+            assert_eq!(
+                clears_obstructions(
+                    &ctx,
+                    &driving,
+                    &obstacle,
+                    &plan,
+                    [Some(hit), None],
+                    me.radius + f32::from(obstacle.clearance),
+                    Some(&mut cache)
                 ),
                 clear
             );
@@ -141,6 +146,7 @@ fn a_rising_drive_can_clear_a_low_wall_but_not_a_real_barrier() {
                 &obstacle,
                 &mut blocked,
                 &mut waypoint,
+                None,
                 &mut plan,
             );
             if clear {
@@ -204,4 +210,18 @@ fn corner_preview_spends_distance_reaching_the_incoming_corner() {
         corner_target([0.0, 0.0, -100.0], [0, 0], [0, 1000], 2000.0),
         [0, 1000]
     );
+}
+
+fn straight_approach(ctx: &Context<'_>, driving: &Driving) -> Plan {
+    Plan::new(
+        ctx,
+        driving,
+        DriveGoal {
+            approach: None,
+            target: [0, 0, -6000],
+            next: None,
+            speed_limit: None,
+            kind: GoalKind::Race,
+        },
+    )
 }

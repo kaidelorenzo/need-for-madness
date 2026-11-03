@@ -98,7 +98,7 @@ fn report_stage_seven_first_gate() {
                 let car = &state.cars[1];
                 if tick % (hz / 5).max(1) == 0 && tick >= hz * 3 {
                     println!(
-                        "GATE_APPROACH,{hz},{model},{tick},{:.3},{:.1},{:.1},{:.1},{:.1},{:.1},{:.1},{},{:?},{:?}",
+                        "GATE_APPROACH,{hz},{model},{tick},{:.3},{:.1},{:.1},{:.1},{:.1},{:.1},{:.1},{},{:?},{:?},attitude=({:.1},{:.1}),contact=({},{},{})",
                         f64::from(tick) / f64::from(hz),
                         car.body.x,
                         car.body.y,
@@ -108,12 +108,61 @@ fn report_stage_seven_first_gate() {
                         car.physics.power,
                         car.progress.next_checkpoint,
                         sim.ai_plans()[0].1,
-                        car.ai
+                        car.ai,
+                        car.physics.pxy,
+                        car.physics.pzy,
+                        car.physics.capsized,
+                        car.physics.wtouch,
+                        car.physics.mtouch
                     );
                 }
                 if car.progress.next_checkpoint != 0 {
                     break;
                 }
+            }
+        }
+    }
+}
+
+#[test]
+#[ignore = "same post-landing motion with predictive steering enabled/disabled"]
+fn report_recorded_nimi_ground_branches() {
+    let recorded: super::vehicle_sample::VehicleSample =
+        toml::from_str(include_str!("../fixtures/nimi-stage7-landing.toml")).unwrap();
+    let hz = recorded.hz;
+    let original = solo_definition(7, hz, "nimi");
+    let mut start = Simulation::from_definition(&original).snapshot();
+    recorded.apply(&mut start, 1);
+    println!("RECORDED_SOURCE,{}", recorded.provenance());
+    for horizon in [Some(450), Some(1000), None] {
+        let mut profile = Profile::advanced_racer();
+        for c in &mut profile.controllers {
+            if let Controller::Drive(drive) = c {
+                drive.prediction = horizon.map(|horizon_ms| nfm_sim::ai::config::Lookahead {
+                    horizon_ms,
+                    ..Default::default()
+                });
+            }
+        }
+        let definition = original.clone().with_ai_profiles(&[profile]).unwrap();
+        let mut branch = super::traffic::restored(&definition, start.clone());
+        for tick in 1..=hz * 8 {
+            super::traffic::advance(&mut branch);
+            let state = branch.snapshot();
+            let car = &state.cars[1];
+            if tick % hz == 0 || car.progress.next_checkpoint != 0 {
+                println!(
+                    "GROUND_BRANCH,{horizon:?},{tick},{:.1},{:.1},{:.1},{:.1},{},{:?}",
+                    car.body.x,
+                    car.body.z,
+                    car.body.xz,
+                    car.physics.speed,
+                    car.progress.next_checkpoint,
+                    car.ai.as_ref().unwrap().controller()
+                );
+            }
+            if car.progress.next_checkpoint != 0 {
+                break;
             }
         }
     }

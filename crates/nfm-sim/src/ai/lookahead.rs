@@ -106,6 +106,7 @@ pub(super) fn control(
         .filter(|_| kind == GoalKind::Race)
         .map(|gate| (gate, ctx));
     let mut best: Option<(ControlPlan, Score)> = None;
+    let mut baseline_safe = false;
     for candidate in candidates(baseline, first, horizon, kind) {
         let bound = best.as_ref().map(|(_, score)| score.safety());
         let Some(score) = evaluate(
@@ -113,11 +114,30 @@ pub(super) fn control(
         ) else {
             continue;
         };
+        if candidate.first == baseline && candidate.later == baseline && !candidate.brake_first {
+            baseline_safe = score.safety() == (false, 0) && !score.bypassed_gate;
+        }
         if best.is_none_or(|(_, previous)| score.better(previous)) {
             best = Some((candidate, score));
         }
     }
     let (moving, score) = best?;
+    let initial_cost = corridor.distance(ctx.me.position, false).0;
+    // A short horizon can prefer less backward movement over beginning a
+    // necessary turn. For advisory racing lines, retain feasible feedback if
+    // no candidate improves the current cost. Literal resource approaches
+    // keep their own alignment constraints. Ground steering additionally needs
+    // actual wheel contact and an uncapsized chassis in the source solver.
+    if baseline_safe
+        && ctx.me.contact.wheel_support
+        && !ctx.me.contact.capsized
+        && checkpoint.is_some()
+        && !score.bypassed_gate
+        && score.missed_gate
+        && score.distance >= initial_cost
+    {
+        return None;
+    }
     if score.safety() == (false, 0) && !score.bypassed_gate {
         return Some(moving);
     }
@@ -807,7 +827,9 @@ mod turnaround_tests {
                 if tick % period == 0 {
                     cached = control(&ctx, &settings, &path, GoalKind::Race, baseline);
                 }
-                let chosen = cached.as_mut().unwrap().take(me.speed, path.speed);
+                let chosen = cached
+                    .as_mut()
+                    .map_or(baseline, |plan| plan.take(me.speed, path.speed));
                 assert!(
                     !chosen.pressed(Input::HANDBRAKE),
                     "an empty turnaround must not park"

@@ -8,6 +8,7 @@ pub(super) fn apply(
     config: &Obstacles,
     blocked: &mut bool,
     waypoint: &mut Option<super::RouteSegment>,
+    cache: Option<&mut super::ClearanceCache>,
     plan: &mut Plan,
 ) {
     *blocked |= ctx.me.contact.wall;
@@ -63,7 +64,15 @@ pub(super) fn apply(
     // driving is impossible. Validate the requested approach through actual
     // support/contact geometry before replacing it with a detour.
     if (hit.is_some() || momentum.is_some())
-        && clears_obstructions(ctx, driving, config, plan, [hit, momentum], margin as f32)
+        && clears_obstructions(
+            ctx,
+            driving,
+            config,
+            plan,
+            [hit, momentum],
+            margin as f32,
+            cache,
+        )
     {
         *blocked = false;
         *waypoint = None;
@@ -82,11 +91,45 @@ pub(super) fn apply(
         }
         return;
     }
+    if plan_detour(
+        ctx,
+        end,
+        margin,
+        forward_clearance,
+        momentum,
+        waypoint,
+        plan,
+    ) {
+        return;
+    }
+    sample_directions(
+        ctx,
+        config,
+        plan,
+        forward,
+        forward_clearance,
+        probe,
+        clearance,
+    );
+}
+
+fn plan_detour(
+    ctx: &Context<'_>,
+    end: [f32; 3],
+    margin: f64,
+    forward_clearance: f64,
+    momentum: Option<crate::ai::perception::WallHit>,
+    waypoint: &mut Option<super::RouteSegment>,
+    plan: &mut Plan,
+) -> bool {
     // The controller captures a waypoint within one body radius or movement
     // step. Reserve that tolerance in the path search so capturing a corner
     // early still leaves the requested clearance for its outgoing segment.
     let capture = waypoint_capture(ctx);
-    if let Ok(detour) = view.ground_route(ctx.me.position, end, (margin + capture) as f32) {
+    if let Ok(detour) = ctx
+        .geometry()
+        .ground_route(ctx.me.position, end, (margin + capture) as f32)
+    {
         plan.target = [detour.waypoint()[0] as i32, detour.waypoint()[2] as i32];
         plan.arrival = plan.target;
         plan.origin = [ctx.me.position[0], ctx.me.position[2]];
@@ -105,17 +148,9 @@ pub(super) fn apply(
         } else if let Some(hit) = momentum {
             limit_for_clearance(ctx, plan, f64::from(hit.distance));
         }
-        return;
+        return true;
     }
-    sample_directions(
-        ctx,
-        config,
-        plan,
-        forward,
-        forward_clearance,
-        probe,
-        clearance,
-    );
+    false
 }
 
 fn clears_obstructions(
@@ -125,46 +160,16 @@ fn clears_obstructions(
     plan: &Plan,
     hits: [Option<crate::ai::perception::WallHit>; 2],
     margin: f32,
+    cache: Option<&mut super::ClearanceCache>,
 ) -> bool {
-    approach_end(ctx, driving, config, plan).is_some_and(|position| {
-        let end = [plan.target[0] as f32, position[1], plan.target[1] as f32];
-        hits.into_iter()
-            .flatten()
-            .all(|hit| !hit.blocks_from(ctx.track, position, end, margin))
-    })
-}
-
-fn approach_end(
-    ctx: &Context<'_>,
-    driving: &crate::ai::config::Driving,
-    config: &Obstacles,
-    plan: &Plan,
-) -> Option<[f32; 3]> {
-    let mut forecast = ctx.forecast()?;
-    let damage = forecast.dynamics().hitmag;
-    for _ in 0..super::super::ticks(config.horizon_ms, ctx.hz) {
-        let previous = forecast.position();
-        let car = ctx.me.with_motion(&forecast);
-        forecast.step(super::super::motion::drive(
-            &car,
-            plan.target,
-            plan.speed,
-            driving.steering_deadzone,
-            plan.handbrake,
-        ));
-        if forecast.wall_contact()
-            || ctx
-                .geometry()
-                .wall_clearance(previous, forecast.position(), ctx.me.radius)
-                .is_some()
-            || forecast.dynamics().hitmag > damage
-            || forecast.dynamics().capsized
-            || forecast.dynamics().is_destroyed()
-        {
-            return None;
-        }
-    }
-    Some(forecast.position())
+    super::clearance_endpoint(ctx, driving, config.horizon_ms, plan, cache).is_some_and(
+        |position| {
+            let end = [plan.target[0] as f32, position[1], plan.target[1] as f32];
+            hits.into_iter()
+                .flatten()
+                .all(|hit| !hit.blocks_from(ctx.track, position, end, margin))
+        },
+    )
 }
 
 fn follow_waypoint(

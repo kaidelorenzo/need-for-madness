@@ -1,5 +1,7 @@
 //! Focused real-simulation contracts and optional measurements without pace targets.
 //! `cargo test -p nfm-content --test ai_diagnostics -- --ignored --nocapture`
+#[path = "support/vehicle_sample.rs"]
+mod vehicle_sample;
 use nfm_content::RaceOptions;
 use nfm_sim::{
     ai::{

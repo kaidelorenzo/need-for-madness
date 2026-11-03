@@ -604,3 +604,51 @@ car/gate combination or establish optimal pace. Nimi's slower 120 Hz approach
 and mixed-traffic displacement/replanning remain useful targets for further
 navigation work and playtesting. Collision-free forecasts cannot certify a
 future opponent's actions.
+
+## AI v29: captured landing state and feedback qualification
+
+A physical-state sample in `tests/fixtures/nimi-stage7-landing.toml` records
+Nimi at frame 840 of the v28 Stage 7 opening (120 Hz). It includes all drivetrain
+channels and chassis pose. `VehicleSample` applies only those facts: the scenario
+provides content, AI/integration memory, RNG and clocks. This deliberately isolates
+the landing from upstream decision history rather than preserving a complete
+race snapshot or depending on today's seven-second trajectory.
+
+`recorded_nimi_landing_rejoins_without_waiting_for_stall_recovery` reproduces the
+old optimizer's parking trap with fresh memory: original v28 steering invokes
+stall recovery at tick 180. With feasible-feedback arbitration it collects the
+gate in 3.408 seconds, without damage or recovery takeover, with exact GGRS
+replay at every tick. Its six-second observation window is not an expert pace
+threshold. The paired optional report
+`report_recorded_nimi_ground_branches` compares the same physical state using
+450/1000 ms predictive horizons and ordinary feedback.
+
+A separate flat-ground matrix covers six sideways headings, both equivalent
+upright poses and 21/120 Hz, with no recovery takeover and a required gate/replay
+check. This is broader qualification, not evidence that every such pose failed
+before the fix. The existing turnaround test now uses the real controller's
+feedback fallback when predictive search yields no plan, preserving its original
+three-second physical-progress requirement.
+
+`hypothetical_feedback_keeps_motion_qualification_without_recursive_search`
+reproduces an inflated side-clearance ray which conservatively asks for braking.
+With a private motion source, shared feedback qualifies full throttle; an actual
+one-second production simulation confirms the clearance, unchanged damage and
+matching position at 21/120 Hz. It checks that no nested predictive steering plan
+is created. Other cars can advance the shared RNG and change presentation rocking;
+this component test compares physical trajectory and clearance, not rendered lean.
+
+The captured stall is resolved, but whole-race optimization remains open. In the
+full Stage 7 opening Nimi's first-gate time is still 9.190 seconds at 21 Hz and
+now 13.583 seconds at 120 Hz (v28: 12.233). Earlier decisions change that trajectory;
+a fixed local-state improvement is not proof of a faster complete race. All eight
+retained first-pass cases still require real collection and upright settling.
+
+The clearance cache has separate exactness/work tests: successive forecasts are
+compared with fresh production forecasts while their targets move, and changed
+controls, displacement and RNG rebuild the proof. At 120 Hz, 60 successive
+one-second queries use 179 physics steps instead of 7,200, preserving the full
+horizon. A failed-prefix test retains the same future collision without repeating
+its simulation. The ramp/solid-wall qualification matrix runs cached and uncached
+queries, retaining its original physical expectations. These are deterministic
+work/behavior contracts, not wall-time assertions or a frame-rate guarantee.

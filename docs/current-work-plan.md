@@ -990,3 +990,47 @@ content loading and real-race pace contracts are 21 pass/one report ignored.
 Strict all-target/all-feature simulation/content Clippy passes. The original
 Stage 1 mixed-pack and full-car-pool budgets, repair contracts and Stretch
 variants remain unchanged and pass.
+
+
+## Nimi post-landing navigation (AI v29)
+
+Investigated the reproducible slow Stage 7 approach without new play data. Nimi
+lands in the equivalent upright half-turn pose with a poor heading, then a short
+predictive search can repeatedly suppress its necessary turn. Paired branches
+showed ordinary steering could resume sooner; simply extending the horizon
+introduced another stall. Preserving an entire short ground command sequence did
+not resolve the captured case, so that prototype is not retained.
+
+Recorded the old physical landing state and reproduced the trap independently of
+upstream AI. The optimizer now yields to ordinary policy feedback when it cannot
+improve the racing-path cost and that feedback is itself qualified as physically
+safe and not bypassing a checkpoint. Resource alignment retains its separate
+constraints. Original steering fails the captured test at its recovery takeover;
+the new arbitration collects the gate in 3.408 seconds without damage or recovery.
+
+Separated shared driving-policy feedback from optional predictive steering.
+Checked maneuver continuations keep private motion qualification available without
+recursively searching for another steering plan. A dedicated inflated-clearance
+fixture verifies both the previously lost capability and actual live motion.
+Added a reusable physical-state test sample and 24 flat-ground pose/rate cases.
+No physics behavior, handling, tuning setting, search horizon, stage exception,
+wire schema or movement-model tag changed. AI agreement advances to v29.
+
+Remaining: full Nimi opening pace is not solved; the 120 Hz first gate is now
+13.583 seconds versus v28's 12.233. Keep the captured-state result separate from
+whole-race pace. Future work should inspect the changed maneuver/landing choices
+and arrival cost through the gate instead of tuning a duration to one lap time.
+
+Kept the restored qualification affordable with a candidate-local rolling cache.
+It validates motion/RNG/timing and every remaining control before reuse, extends
+the full horizon rather than shortening it, and also retains unchanged failed
+prefixes. It never becomes live AI/rollback state. Live calls retain their
+uncached path. Exactness/invalidation tests and deterministic physics-step counts
+qualify the optimization; planning bursts remain a separate performance target.
+
+Qualification: 433 simulation unit tests and 35 integration tests pass (83 optional
+simulation reports ignored). Content is six navigation/replay contracts, four
+resource/traffic contracts and 21 loading/real-race contracts passing; 19 optional
+content reports remain ignored. The clean content run returned exit code zero.
+Strict all-target/all-feature simulation/content Clippy passes. Original Stage 1
+mixed-pack/full-pool, Stage 3, Stage 26, repair and Stretch budgets still pass.

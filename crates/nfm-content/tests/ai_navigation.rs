@@ -1,4 +1,6 @@
 //! Short real-physics recovery cases, separate from whole-race pace budgets.
+#[path = "support/vehicle_sample.rs"]
+mod vehicle_sample;
 use nfm_content::RaceOptions;
 use nfm_sim::{
     ai::config::{Goal, Profile},
@@ -8,6 +10,7 @@ use nfm_sim::{
     rollback::{RollbackState, SyncTest},
     roster::PlayerCount,
 };
+use vehicle_sample::VehicleSample;
 
 fn initial_pair(definition: &RaceDefinition, snapshot: Snapshot) -> (RollbackState, SyncTest) {
     let cell = ggrs::GameStateCell::default();
@@ -324,4 +327,171 @@ fn power_plans_keep_stage_sevens_first_checkpoint_on_the_first_approach() {
             );
         }
     }
+}
+
+#[test]
+fn sideways_upright_landings_turn_back_to_the_gate_without_parking() {
+    use nfm_sim::ai::ControllerKind;
+    for hz in [21, 120] {
+        let definition = straight_nimi_definition(hz);
+        for heading in [-105.0_f32, -90.0, -75.0, 75.0, 90.0, 105.0] {
+            for half_turn in [false, true] {
+                let mut start = Simulation::from_definition(&definition).snapshot();
+                start.cars[0].body.x = 100_000.0;
+                let car = &mut start.cars[1];
+                let tilt = if half_turn { 180.0 } else { 0.0 };
+                car.body.x = 0.0;
+                car.body.z = 0.0;
+                car.body.y = 250.0 - f32::from(i16::try_from(car.body.geometry.grat).unwrap());
+                car.body.xz = heading - tilt;
+                car.body.xy = tilt;
+                car.body.zy = tilt;
+                car.physics.pxy = tilt;
+                car.physics.pzy = tilt;
+                car.physics.speed = 20.0;
+                car.physics
+                    .scx
+                    .fill(if heading > 0.0 { -20.0 } else { 20.0 });
+                car.physics.scz.fill(0.0);
+                car.physics.scy.fill(0.0);
+                car.physics.power = 98.0;
+                car.physics.xtpower = 210;
+                car.physics.wtouch = true;
+                car.physics.mtouch = true;
+                car.physics.trcnt = 10;
+                let (mut sim, mut replay) = initial_pair(&definition, start);
+                let mut collected = false;
+                for tick in 1..=hz * 6 {
+                    sim.apply(vec![ggrs::GgrsRequest::AdvanceFrame {
+                        inputs: vec![(Input::NEUTRAL, ggrs::InputStatus::Confirmed)],
+                    }])
+                    .unwrap();
+                    replay.step([Input::NEUTRAL]).unwrap();
+                    let state = sim.snapshot();
+                    assert!(
+                        state == replay.snapshot(),
+                        "{hz} Hz heading={heading} half_turn={half_turn}: rollback differs"
+                    );
+                    let car = &state.cars[1];
+                    assert_ne!(
+                        car.ai.as_ref().unwrap().controller(),
+                        Some(ControllerKind::Recovery),
+                        "{hz} Hz heading={heading} half_turn={half_turn} tick={tick}: empty-road turn stalled"
+                    );
+                    if car.progress.next_checkpoint != 0 {
+                        collected = true;
+                        break;
+                    }
+                }
+                assert!(
+                    collected,
+                    "{hz} Hz heading={heading} half_turn={half_turn}: failed to turn through the gate"
+                );
+            }
+        }
+    }
+}
+
+#[test]
+fn recorded_nimi_landing_rejoins_without_waiting_for_stall_recovery() {
+    let recorded: VehicleSample =
+        toml::from_str(include_str!("fixtures/nimi-stage7-landing.toml")).unwrap();
+    let provenance = recorded.provenance();
+    let definition = RaceOptions {
+        stage: "7".into(),
+        cars: vec!["2000tornados".into(), "nimi".into()],
+        bots: 1,
+        tick_hz: recorded.hz,
+        ai: vec![Profile::advanced_racer()],
+        ..Default::default()
+    }
+    .load(PlayerCount::new(1).unwrap())
+    .unwrap();
+    let mut start = Simulation::from_definition(&definition).snapshot();
+    start.cars[0].body.x = 1_000_000.0;
+    recorded.apply(&mut start, 1);
+    // Fresh AI and integration memory isolate the physical landing from the
+    // old decision history. The fixture preserves all source drivetrain channels.
+    let (mut sim, mut replay) = initial_pair(&definition, start);
+    let mut collected = false;
+    for tick in 1..=recorded.hz * 6 {
+        sim.apply(vec![ggrs::GgrsRequest::AdvanceFrame {
+            inputs: vec![(Input::NEUTRAL, ggrs::InputStatus::Confirmed)],
+        }])
+        .unwrap();
+        replay.step([Input::NEUTRAL]).unwrap();
+        let state = sim.snapshot();
+        assert!(
+            state == replay.snapshot(),
+            "{provenance} tick {tick}: recorded landing rollback differs"
+        );
+        let car = &state.cars[1];
+        assert_ne!(
+            car.ai.as_ref().unwrap().controller(),
+            Some(nfm_sim::ai::ControllerKind::Recovery),
+            "tick {tick}: safe landing degenerated into a parking trap"
+        );
+        assert_eq!(
+            car.physics.hitmag, 0,
+            "{provenance} tick {tick}: rejoining caused damage"
+        );
+        if car.progress.next_checkpoint != 0 {
+            println!(
+                "RECORDED_REJOIN,{:.3},{}",
+                f64::from(tick) / f64::from(recorded.hz),
+                provenance
+            );
+            collected = true;
+            break;
+        }
+    }
+    assert!(
+        collected,
+        "recorded landing must resume racing through its checkpoint"
+    );
+}
+
+fn straight_nimi_definition(hz: u32) -> RaceDefinition {
+    use nfm_sim::race::{Axis, Checkpoint, Track};
+    let base = RaceOptions {
+        stage: "7".into(),
+        cars: vec!["2000tornados".into(), "nimi".into()],
+        bots: 1,
+        tick_hz: hz,
+        ..Default::default()
+    }
+    .load(PlayerCount::new(1).unwrap())
+    .unwrap();
+    let mut profile = Profile::advanced_racer();
+    profile.goals.retain(|goal| matches!(goal, Goal::Race(_)));
+    RaceDefinition::new(
+        Track {
+            trackers: vec![],
+            route: vec![],
+            checkpoints: vec![
+                Checkpoint {
+                    x: 0,
+                    y: 250,
+                    z: 8000,
+                    axis: Axis::Z,
+                },
+                Checkpoint {
+                    x: 0,
+                    y: 250,
+                    z: -8000,
+                    axis: Axis::Z,
+                },
+            ],
+            ..Default::default()
+        },
+        base.cars().to_vec(),
+        0,
+    )
+    .unwrap()
+    .with_bots(1)
+    .unwrap()
+    .with_ai_profiles(&[profile])
+    .unwrap()
+    .with_tick_hz(hz)
+    .unwrap()
 }

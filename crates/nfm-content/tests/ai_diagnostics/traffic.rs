@@ -28,7 +28,7 @@ fn stage_one(hz: u32) -> RaceDefinition {
         .unwrap()
 }
 
-fn restored(definition: &RaceDefinition, snapshot: Snapshot) -> RollbackState {
+pub(super) fn restored(definition: &RaceDefinition, snapshot: Snapshot) -> RollbackState {
     let mut sim = RollbackState::new(Simulation::from_definition(definition));
     load(&mut sim, snapshot);
     sim
@@ -169,7 +169,7 @@ fn displaced_pack_survivor_reacquires_checkpoint_after_traffic_clears() {
     // Exact pack trajectories evolve as navigation improves.
     check_displaced_survivor(21);
 }
-fn advance(sim: &mut RollbackState) {
+pub(super) fn advance(sim: &mut RollbackState) {
     sim.apply(vec![ggrs::GgrsRequest::AdvanceFrame {
         inputs: vec![(Input::NEUTRAL, ggrs::InputStatus::Confirmed)],
     }])

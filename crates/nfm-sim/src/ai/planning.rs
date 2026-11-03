@@ -1,5 +1,7 @@
 //! Ordered, bounded refinements of driving intent. No planner writes vehicle state.
+mod clearance;
 mod corners;
+pub(super) use clearance::{ClearanceCache, endpoint as clearance_endpoint};
 pub(super) mod investment;
 mod obstacles;
 mod stability;
@@ -83,6 +85,7 @@ pub(super) fn apply(
     goal: DriveGoal,
     policy: &DrivingPolicy,
     memory: &mut PolicyMemory,
+    clearance: Option<&mut ClearanceCache>,
     plan: &mut Plan,
 ) {
     match policy {
@@ -92,7 +95,7 @@ pub(super) fn apply(
             let PolicyMemory::Obstacles { blocked, waypoint } = memory else {
                 unreachable!("validated policy layout");
             };
-            obstacles::apply(ctx, driving, config, blocked, waypoint, plan);
+            obstacles::apply(ctx, driving, config, blocked, waypoint, clearance, plan);
         }
         DrivingPolicy::Stability(config) => stability::apply(ctx, config, plan),
     }

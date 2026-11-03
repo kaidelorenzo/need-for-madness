@@ -127,26 +127,12 @@ pub(super) fn control(
     memory: &mut DrivingMemory,
     goal: DriveGoal,
 ) -> Input {
-    memory.observe(ctx, config, Some(goal));
-    if !ctx.grounded() {
+    let Some((plan, baseline)) = refine(ctx, config, memory, goal, None) else {
         return Input::NEUTRAL;
-    }
-    let mut plan = planning::Plan::new(ctx, config, goal);
-    for (policy, state) in config.policies.iter().zip(&mut memory.policies) {
-        planning::apply(ctx, config, goal, policy, state, &mut plan);
-    }
-    memory.last_target = Some(plan.arrival);
-    // Explicit stop goals hold position once braking completes.
+    };
     if goal.speed_limit == Some(0) && ctx.me.speed.abs() <= 3.0 {
-        return input(Input::HANDBRAKE);
+        return baseline;
     }
-    let baseline = super::motion::drive(
-        ctx.me,
-        plan.target,
-        plan.speed,
-        config.steering_deadzone,
-        plan.handbrake,
-    );
     if let Some(prediction) = &config.prediction {
         let period = super::ticks(prediction.replan_ms, ctx.hz);
         // A point goal has no incoming segment. Its implicit origin moves with
@@ -178,6 +164,75 @@ pub(super) fn control(
     }
 
     baseline
+}
+
+/// Candidate-local feedback and memoized, exact clearance queries. Never rollback state.
+pub(super) struct Feedback {
+    memory: DrivingMemory,
+    clearance: Vec<planning::ClearanceCache>,
+}
+impl Feedback {
+    pub fn new(config: &Driving) -> Self {
+        Self {
+            memory: DrivingMemory::new(config),
+            clearance: config
+                .policies
+                .iter()
+                .map(|_| planning::ClearanceCache::default())
+                .collect(),
+        }
+    }
+    pub fn control(&mut self, ctx: &Context<'_>, config: &Driving, goal: DriveGoal) -> Input {
+        refine(
+            ctx,
+            config,
+            &mut self.memory,
+            goal,
+            Some(&mut self.clearance),
+        )
+        .map_or(Input::NEUTRAL, |(_, control)| control)
+    }
+}
+
+fn refine(
+    ctx: &Context<'_>,
+    config: &Driving,
+    memory: &mut DrivingMemory,
+    goal: DriveGoal,
+    mut clearance: Option<&mut [planning::ClearanceCache]>,
+) -> Option<(planning::Plan, Input)> {
+    memory.observe(ctx, config, Some(goal));
+    if !ctx.grounded() {
+        return None;
+    }
+    let mut plan = planning::Plan::new(ctx, config, goal);
+    for (index, (policy, state)) in config.policies.iter().zip(&mut memory.policies).enumerate() {
+        planning::apply(
+            ctx,
+            config,
+            goal,
+            policy,
+            state,
+            clearance
+                .as_deref_mut()
+                .and_then(|cache| cache.get_mut(index)),
+            &mut plan,
+        );
+    }
+    memory.last_target = Some(plan.arrival);
+
+    let control = if goal.speed_limit == Some(0) && ctx.me.speed.abs() <= 3.0 {
+        input(Input::HANDBRAKE)
+    } else {
+        super::motion::drive(
+            ctx.me,
+            plan.target,
+            plan.speed,
+            config.steering_deadzone,
+            plan.handbrake,
+        )
+    };
+    Some((plan, control))
 }
 
 #[cfg(test)]
@@ -428,6 +483,7 @@ mod tests {
                 goal,
                 &policy,
                 &mut memory,
+                None,
                 &mut plan,
             );
             assert!(
@@ -710,3 +766,6 @@ mod tests {
         assert_eq!(memory.target_for(&next_leg, Some(repair)), None);
     }
 }
+
+#[cfg(test)]
+mod feedback_tests;

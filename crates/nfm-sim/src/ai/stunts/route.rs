@@ -3,7 +3,7 @@ use super::{Context, FlightState, StuntMemory, Stunts, input, ticks};
 use crate::{
     ai::{
         config::{Driving, Racing},
-        driving::{self, DrivingMemory},
+        driving,
         execution::{Command, Execution},
         navigation,
     },
@@ -167,7 +167,7 @@ fn follow(
     landing.flight = FlightState::Done;
     landing.attempted = true;
     landing.landing = true;
-    let mut drive = DrivingMemory::new(controllers.driving);
+    let mut drive = driving::Feedback::new(controllers.driving);
     let mut gate_tick = ((progress.completed_laps, progress.next_checkpoint) != owner).then_some(0);
 
     let mut passage = super::super::checkpoint::Passage::on_track(
@@ -183,7 +183,7 @@ fn follow(
             .geometry()
             .project(car.position, car.pose.yaw, &progress);
         let predicted = Context {
-            prediction: None,
+            prediction: Some(forecast.source()),
             me: &car,
             progress: &progress,
             ..*ctx
@@ -200,7 +200,7 @@ fn follow(
         {
             pulse
         } else if car.contact.supported() {
-            driving::control(&predicted, controllers.driving, &mut drive, goal)
+            drive.control(&predicted, controllers.driving, goal)
         } else {
             landing
                 .control_inner(&predicted, config, Some(goal))
