@@ -11,7 +11,7 @@ pub(crate) use backdrop::BackdropMaterial;
 mod ground;
 mod lights;
 pub(super) use car_assets::CarRenderAssets;
-use ground::scenery_ground_mesh;
+use ground::scenery_ground;
 mod wheels;
 use wheels::{WheelVisual, wheel_rotation};
 mod ground_art;
@@ -93,17 +93,25 @@ pub(super) struct PresentationPlugin;
 #[derive(Resource)]
 pub(super) struct RenderingSettings {
     pub(crate) hdr: bool,
+    pub(crate) msaa: nfm_config::MsaaSamples,
 }
 
 impl RenderingSettings {
-    pub(super) const fn new(hdr: bool) -> Self {
-        Self { hdr }
+    pub(super) const fn new(hdr: bool, msaa: nfm_config::MsaaSamples) -> Self {
+        Self { hdr, msaa }
     }
 }
 
 impl Default for RenderingSettings {
     fn default() -> Self {
-        Self::new(true)
+        Self::new(true, nfm_config::MsaaSamples::Two)
+    }
+}
+
+pub(crate) const fn multisampling(samples: nfm_config::MsaaSamples) -> Msaa {
+    match samples {
+        nfm_config::MsaaSamples::Two => Msaa::Sample2,
+        nfm_config::MsaaSamples::Four => Msaa::Sample4,
     }
 }
 
@@ -116,6 +124,7 @@ impl Plugin for PresentationPlugin {
         car_outline::install(app);
         ground_relief::install(app);
         backdrop::install(app);
+        app.init_resource::<Assets<Image>>();
         app.init_resource::<Assets<StageMaterial>>();
         app.init_resource::<camera::LookInput>();
         app.init_resource::<effects::EffectObserver>();
@@ -257,6 +266,7 @@ struct AtmosphereAnchor;
 pub(super) fn setup(
     mut commands: Commands,
     mut meshes: ResMut<Assets<Mesh>>,
+    mut images: ResMut<Assets<Image>>,
     mut materials: ResMut<Assets<StandardMaterial>>,
     track: Res<Track>,
     mut stage_materials: ResMut<Assets<StageMaterial>>,
@@ -267,6 +277,7 @@ pub(super) fn setup(
     spawn_world(
         &mut commands,
         &mut meshes,
+        &mut images,
         &mut materials,
         &mut stage_materials,
         &mut backdrop_materials,
@@ -321,6 +332,7 @@ pub(super) struct OverviewScenery;
 pub(super) fn spawn_world(
     commands: &mut Commands,
     meshes: &mut Assets<Mesh>,
+    images: &mut Assets<Image>,
     materials: &mut Assets<StandardMaterial>,
     stage_materials: &mut Assets<StageMaterial>,
     backdrop_materials: &mut Assets<BackdropMaterial>,
@@ -329,6 +341,7 @@ pub(super) fn spawn_world(
     spawn_world_with_geometry(
         commands,
         meshes,
+        images,
         materials,
         stage_materials,
         backdrop_materials,
@@ -337,9 +350,11 @@ pub(super) fn spawn_world(
     )
 }
 
+#[expect(clippy::too_many_arguments, reason = "shared render asset collections")]
 pub(super) fn spawn_world_with_geometry(
     commands: &mut Commands,
     meshes: &mut Assets<Mesh>,
+    images: &mut Assets<Image>,
     materials: &mut Assets<StandardMaterial>,
     stage_materials: &mut Assets<StageMaterial>,
     backdrop_materials: &mut Assets<BackdropMaterial>,
@@ -362,6 +377,7 @@ pub(super) fn spawn_world_with_geometry(
             spawn_track(
                 children,
                 meshes,
+                images,
                 materials,
                 stage_materials,
                 track,
@@ -375,12 +391,12 @@ pub(super) fn spawn_world_with_geometry(
                     shadow_maps_enabled: true,
                     ..default()
                 },
-                // Only nearby cars cast dynamic shadows. Two cascades retain
-                // crisp road contact without rendering four mostly empty maps.
+                // Static scenery never casts into this map; one nearby cascade
+                // is enough for the seven cars and avoids rendering the same
+                // dynamic geometry into several long-distance cascades.
                 bevy::light::CascadeShadowConfigBuilder {
-                    num_cascades: 2,
-                    maximum_distance: 80.0,
-                    first_cascade_far_bound: 16.0,
+                    num_cascades: 1,
+                    maximum_distance: 60.0,
                     ..default()
                 }
                 .build(),
@@ -392,7 +408,12 @@ pub(super) fn spawn_world_with_geometry(
 
 fn initialize_camera(mut commands: Commands, rendering: Res<RenderingSettings>) {
     // Camera lifetime belongs to the application, not to any preview or race scene.
-    spawn_camera(&mut commands, &Track::default(), rendering.hdr);
+    spawn_camera(
+        &mut commands,
+        &Track::default(),
+        rendering.hdr,
+        rendering.msaa,
+    );
 }
 pub(super) fn configure_camera(commands: &mut Commands, camera: Entity, track: &Track) {
     commands.entity(camera).insert((
@@ -413,12 +434,20 @@ fn stage_ambient_light(track: &Track) -> AmbientLight {
         ..default()
     }
 }
-fn spawn_camera(commands: &mut Commands, track: &Track, hdr: bool) -> Entity {
+fn spawn_camera(
+    commands: &mut Commands,
+    track: &Track,
+    hdr: bool,
+    msaa: nfm_config::MsaaSamples,
+) -> Entity {
     let mut camera = commands.spawn((
         Camera3d::default(),
         IsDefaultUiCamera,
         bevy::camera::visibility::RenderLayers::default(),
-        Msaa::Sample4,
+        // Native 2880x1920 already provides dense edge sampling. Four samples
+        // multiplied the full HDR scene/resolve cost enough to miss 120 Hz;
+        // two retain multisample smoothing with measured frame-time headroom.
+        multisampling(msaa),
         // LDR applies the same display transform inside material shaders;
         // HDR applies it after rendering to its floating-point target.
         Exposure::OVERCAST,
@@ -474,6 +503,7 @@ pub(super) fn stage_fog(track: &Track) -> bevy::pbr::DistanceFog {
 fn spawn_track(
     commands: &mut ChildSpawnerCommands,
     meshes: &mut Assets<Mesh>,
+    images: &mut Assets<Image>,
     materials: &mut Assets<StandardMaterial>,
     stage_materials: &mut Assets<StageMaterial>,
     track: &Track,
@@ -482,7 +512,7 @@ fn spawn_track(
     if !track.objects.is_empty() {
         geometry
             .unwrap_or_else(|| TrackGeometry::prepare(track))
-            .spawn(commands, meshes, materials, stage_materials, track);
+            .spawn(commands, meshes, images, materials, stage_materials, track);
         return;
     }
     let ground = materials.add(Color::srgb(0.37, 0.43, 0.32));
@@ -1461,19 +1491,6 @@ fn animate_finish_overlays(
     }
 }
 
-fn track_bounds(track: &Track) -> (Vec2, Vec2) {
-    let mut positions = track.objects.iter().map(|object| {
-        let position = world_position(object.position);
-        Vec2::new(position.x, position.z)
-    });
-    let Some(first) = positions.next() else {
-        return (Vec2::splat(-100.0), Vec2::splat(100.0));
-    };
-    positions.fold((first, first), |(min, max), position| {
-        (min.min(position), max.max(position))
-    })
-}
-
 fn stage_ground_palette(track: &Track) -> nfm_sim::scenery::GroundPalette {
     nfm_sim::scenery::ground_palette(
         track.ground,
@@ -1525,7 +1542,7 @@ mod tests {
         coplanar_layers, coplanar_offsets, coplanar_overlaps, damage_fraction, glass_material,
         ground_footprints_overlap, ground_material, has_surface, is_checkpoint_model,
         is_finish_overlay, is_stage_ground_polygon, light_material, model_center, painted_color,
-        placed_checkpoint_index, polygon_center, pose_rotation, rim_material, scenery_ground_mesh,
+        placed_checkpoint_index, polygon_center, pose_rotation, rim_material, scenery_ground,
         stage_ground_layers, stage_ground_shadow_color, stage_polygon_footprint, track_mesh,
         weathered_color, wheel_rotation, world_position,
     };
@@ -1540,14 +1557,17 @@ mod tests {
             bevy::prelude::Has<bevy::prelude::IsDefaultUiCamera>,
         ), bevy::prelude::With<bevy::prelude::Camera3d>>();
         let (msaa, default_ui) = cameras.single(app.world()).unwrap();
-        assert_eq!(*msaa, bevy::prelude::Msaa::Sample4);
+        assert_eq!(*msaa, bevy::prelude::Msaa::Sample2);
         assert!(default_ui);
     }
 
     #[test]
     fn ldr_camera_keeps_pbr_exposure_without_hdr_postprocessing() {
         let mut app = bevy::prelude::App::new();
-        app.insert_resource(super::RenderingSettings::new(false));
+        app.insert_resource(super::RenderingSettings::new(
+            false,
+            nfm_config::MsaaSamples::Two,
+        ));
         app.add_plugins((bevy::prelude::MinimalPlugins, super::PresentationPlugin));
         app.update();
         let mut cameras = app.world_mut().query_filtered::<(
@@ -2230,9 +2250,9 @@ mod tests {
     }
 
     #[test]
-    fn stage_texture_builds_deterministic_ground_vertex_colors() {
+    fn stage_texture_builds_deterministic_ground_bake() {
         use bevy::mesh::VertexAttributeValues;
-        use bevy::prelude::{Mesh, Vec2};
+        use bevy::prelude::Mesh;
         let track = nfm_sim::race::Track {
             ground: [185, 210, 205],
             scenery: nfm_sim::race::StageScenery {
@@ -2244,31 +2264,32 @@ mod tests {
             },
             ..nfm_sim::race::Track::default()
         };
-        let first = scenery_ground_mesh(Vec2::ZERO, Vec2::splat(200.0), &track);
-        let second = scenery_ground_mesh(Vec2::ZERO, Vec2::splat(200.0), &track);
-        let colors = |mesh: &Mesh| match mesh.attribute(Mesh::ATTRIBUTE_COLOR) {
-            Some(VertexAttributeValues::Float32x4(values)) => values.clone(),
-            other => panic!("unexpected ground color attribute: {other:?}"),
-        };
-        for (a, b) in first.iter().zip(&second) {
-            assert_eq!(colors(a), colors(b));
-            let Some(VertexAttributeValues::Float32x3(positions)) =
-                a.attribute(Mesh::ATTRIBUTE_POSITION)
-            else {
-                panic!("ground needs positions");
-            };
-            for triangle in positions.as_chunks::<3>().0 {
-                let [a, b, c] = triangle.map(bevy::prelude::Vec3::from_array);
-                assert!((a.y + 0.05).abs() < 1e-6);
-                assert!((b - a).cross(c - a).y > 0.0, "ground triangles face upward");
-            }
-        }
+        let first = scenery_ground(&track);
+        let second = scenery_ground(&track);
+        assert_eq!(first.image.data, second.image.data);
+        let data = first.image.data.as_ref().expect("ground texture bytes");
         assert!(
-            colors(&first[0])[0]
+            data.as_chunks::<4>()
+                .0
                 .iter()
-                .zip(colors(&first[2])[0])
-                .any(|(a, b)| (a - b).abs() > 1e-6)
+                .any(|pixel| pixel[..3] == [176, 200, 246])
         );
+        assert!(
+            data.as_chunks::<4>()
+                .0
+                .iter()
+                .any(|pixel| pixel[..3] != [176, 200, 246])
+        );
+        let Some(VertexAttributeValues::Float32x3(positions)) =
+            first.mesh.attribute(Mesh::ATTRIBUTE_POSITION)
+        else {
+            panic!("ground needs positions");
+        };
+        for triangle in positions.as_chunks::<3>().0 {
+            let [a, b, c] = triangle.map(bevy::prelude::Vec3::from_array);
+            assert!((a.y + 0.05).abs() < 1e-6);
+            assert!((b - a).cross(c - a).y > 0.0, "ground triangles face upward");
+        }
     }
 
     #[test]

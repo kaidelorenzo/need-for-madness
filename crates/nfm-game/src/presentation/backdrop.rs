@@ -213,7 +213,7 @@ impl Geometry {
         commands.spawn((
             Name::new(name),
             OverviewScenery,
-            super::ground_relief::StageOrder::Ground,
+            super::ground_relief::StageOrder::Ground(0),
             Mesh3d(meshes.add(mesh)),
             MeshMaterial3d(materials.add(BackdropMaterial {
                 base: StandardMaterial {

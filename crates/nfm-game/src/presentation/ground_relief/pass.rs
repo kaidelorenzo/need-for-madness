@@ -43,6 +43,12 @@ impl bevy::prelude::Plugin for Plugin {
         if let Some(render) = app.get_sub_app_mut(RenderApp) {
             render
                 .init_resource::<GroundPhases>()
+                .add_systems(
+                    Render,
+                    front_to_back_ground
+                        .after(RenderSystems::PhaseSort)
+                        .before(RenderSystems::PrepareResourcesBatchPhases),
+                )
                 .add_systems(Render, cleanup.in_set(RenderSystems::Cleanup));
         }
     }
@@ -74,6 +80,31 @@ impl bevy::prelude::Plugin for Plugin {
             });
     }
 }
+
+/// These materials borrow the transparent queue only for routing; their
+/// specialized pipelines disable blending and write depth. Draw the visually
+/// upper layers first so depth testing rejects the covered ground fragments.
+fn front_to_back_ground(
+    tags: Query<(&MainEntity, &StageOrder)>,
+    mut categories: Local<MainEntityHashMap<StageOrder>>,
+    mut transparent: ResMut<ViewSortedRenderPhases<Transparent3d>>,
+) {
+    categories.clear();
+    categories.extend(tags.iter().map(|(entity, kind)| (*entity, *kind)));
+    for phase in transparent.values_mut() {
+        let mut ground = phase
+            .items
+            .extract_if(.., |_, item| {
+                matches!(categories.get(&item.entity.1), Some(StageOrder::Ground(_)))
+            })
+            .collect::<Vec<_>>();
+        ground.sort_by_key(|(_, item)| match categories.get(&item.entity.1) {
+            Some(StageOrder::Ground(order)) => *order,
+            _ => unreachable!("only ground items were extracted"),
+        });
+        phase.items.extend(ground);
+    }
+}
 fn partition(
     view: ViewQuery<&ExtractedView>,
     tags: Query<(&MainEntity, &StageOrder)>,
@@ -101,7 +132,7 @@ fn partition(
         .extract_if(.., |_, item| categories.contains_key(&item.entity.1))
     {
         match categories.get(&item.entity.1).expect("selected by marker") {
-            StageOrder::Ground => parts.ground.add_retained(item),
+            StageOrder::Ground(_) => parts.ground.add_retained(item),
             StageOrder::Relief => parts.relief.add_retained(item),
         }
     }
@@ -172,7 +203,6 @@ fn opaque(
         multiview_mask: None,
     });
     let diagnostics = diagnostics.as_deref();
-    let span = diagnostics.pass_span(&mut pass, "main_opaque_pass_3d");
     if let Some(viewport) =
         Viewport::from_viewport_and_override(camera.viewport.as_ref(), resolution)
     {
@@ -180,6 +210,7 @@ fn opaque(
     }
     // Background must precede relief too: a skybox normally draws last because
     // opaque surfaces write depth, while this non-solid artwork intentionally does not.
+    let skybox_span = diagnostics.pass_span(&mut pass, "nfm_skybox");
     if let (Some(skybox), Some(SkyboxBindGroup(group))) = (skybox, skybox_group)
         && let Some(pipeline) = pipelines.get_render_pipeline(skybox.0)
     {
@@ -187,19 +218,27 @@ fn opaque(
         pass.set_bind_group(0, &group.0, &[offset.offset, group.1]);
         pass.draw(0..3, 0..1);
     }
+    skybox_span.end(&mut pass);
     if let Some(parts) = ground.0.get(&view.retained_view_entity) {
+        let ground_span = diagnostics.pass_span(&mut pass, "nfm_ground");
         if let Err(error) = parts.ground.render(&mut pass, world, entity) {
             error!(?error, "ground draw failed");
         }
+        ground_span.end(&mut pass);
+        let relief_span = diagnostics.pass_span(&mut pass, "nfm_relief");
         if let Err(error) = parts.relief.render(&mut pass, world, entity) {
             error!(?error, "relief draw failed");
         }
+        relief_span.end(&mut pass);
     }
+    let solids_span = diagnostics.pass_span(&mut pass, "nfm_solids");
     if let Err(error) = opaque.render(&mut pass, world, entity) {
         error!(?error, "opaque draw failed");
     }
+    solids_span.end(&mut pass);
+    let masked_span = diagnostics.pass_span(&mut pass, "nfm_masked");
     if let Err(error) = masked.render(&mut pass, world, entity) {
         error!(?error, "masked draw failed");
     }
-    span.end(&mut pass);
+    masked_span.end(&mut pass);
 }

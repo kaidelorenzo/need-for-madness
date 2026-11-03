@@ -4,9 +4,8 @@ use super::{
     FinishOverlay, ModelSurface, OverviewScenery, checkpoint_art_material, checkpoint_art_mesh,
     finish_surface_mesh, glass_material, ground_material, has_renderable_polygon,
     is_checkpoint_art, is_finish_overlay, is_stage_ground_polygon, is_track_surface_polygon,
-    placed_checkpoint_index, scenery_ground_mesh, stage_ground_art_layers,
-    stage_ground_shadow_color, stage_polygon_mesh_selected, track_bounds, track_material,
-    track_surface_mesh, world_position,
+    placed_checkpoint_index, scenery_ground, stage_ground_art_layers, stage_ground_shadow_color,
+    stage_polygon_mesh_selected, track_material, track_surface_mesh, world_position,
 };
 use bevy::prelude::*;
 use nfm_sim::race::Track;
@@ -14,7 +13,7 @@ use nfm_sim::race::Track;
 pub(crate) struct TrackGeometry {
     meshes: Vec<Mesh>,
     objects: Vec<ObjectGeometry>,
-    ground: [Mesh; 3],
+    ground: super::ground::Ground,
     relief: Option<super::ground_relief::Prepared>,
 }
 
@@ -197,11 +196,18 @@ struct BatchKey {
     material: usize,
     overview_scenery: bool,
     early: bool,
+    ground_order: i32,
 }
 
 impl BatchKey {
     #[allow(clippy::cast_possible_truncation)] // Authored stages are far inside i32 world cells.
-    fn new(position: Vec3, material: usize, overview_scenery: bool, early: bool) -> Self {
+    fn new(
+        position: Vec3,
+        material: usize,
+        overview_scenery: bool,
+        early: bool,
+        layer: u16,
+    ) -> Self {
         Self {
             cell: [
                 (position.x / CHUNK_SIZE).floor() as i32,
@@ -210,6 +216,7 @@ impl BatchKey {
             material,
             overview_scenery,
             early,
+            ground_order: -(i32::from(layer) * 4),
         }
     }
 }
@@ -244,7 +251,7 @@ fn spawn_batches(
             bevy::light::NotShadowCaster,
         ));
         if key.early {
-            entity.insert(super::ground_relief::StageOrder::Ground);
+            entity.insert(super::ground_relief::StageOrder::Ground(key.ground_order));
         }
         if key.overview_scenery {
             entity.insert(ChildOf(overview_root));
@@ -255,24 +262,24 @@ fn spawn_batches(
 fn spawn_ground(
     commands: &mut ChildSpawnerCommands,
     meshes: &mut Assets<Mesh>,
+    images: &mut Assets<Image>,
     materials: &mut Assets<StageMaterial>,
-    ground: [Mesh; 3],
+    ground: super::ground::Ground,
 ) {
-    for (layer, mesh) in ground.into_iter().enumerate() {
-        let mut base = ground_material([255; 3]);
-        // All decorative layers stay behind the road's first (zero) layer.
-        base.depth_bias = [-12.0, -8.0, -4.0][layer];
-        base.alpha_mode = AlphaMode::Blend;
-        commands.spawn((
-            Mesh3d(meshes.add(mesh)),
-            MeshMaterial3d(materials.add(StageMaterial {
-                base,
-                extension: super::road_material::RoadDepth { early: true },
-            })),
-            super::ground_relief::StageOrder::Ground,
-            bevy::light::NotShadowCaster,
-        ));
-    }
+    let mut base = ground_material([255; 3]);
+    base.base_color_texture = Some(images.add(ground.image));
+    // The precomposed Java painter surface stays behind authored road layer zero.
+    base.depth_bias = -12.0;
+    base.alpha_mode = AlphaMode::Blend;
+    commands.spawn((
+        Mesh3d(meshes.add(ground.mesh)),
+        MeshMaterial3d(materials.add(StageMaterial {
+            base,
+            extension: super::road_material::RoadDepth { early: true },
+        })),
+        super::ground_relief::StageOrder::Ground(12),
+        bevy::light::NotShadowCaster,
+    ));
 }
 
 fn prepare_surfaces(
@@ -421,13 +428,10 @@ impl TrackGeometry {
                 checkpoint_index,
             });
         }
-        let (min, max) = track_bounds(track);
-        let center = (min + max) / 2.0;
-        let size = max - min + Vec2::splat(200.0);
         Self {
             meshes: mesh_data,
             objects,
-            ground: scenery_ground_mesh(center, size, track),
+            ground: scenery_ground(track),
             relief: relief.finish(),
         }
     }
@@ -439,6 +443,7 @@ impl TrackGeometry {
         self,
         commands: &mut ChildSpawnerCommands,
         meshes: &mut Assets<Mesh>,
+        images: &mut Assets<Image>,
         materials: &mut Assets<StandardMaterial>,
         stage_materials: &mut Assets<StageMaterial>,
         track: &Track,
@@ -493,7 +498,13 @@ impl TrackGeometry {
                     );
                     add_to_batch(
                         &mut batches,
-                        BatchKey::new(position, material, overview_scenery, surface.early),
+                        BatchKey::new(
+                            position,
+                            material,
+                            overview_scenery,
+                            surface.early,
+                            surface.layer,
+                        ),
                         &prepared_meshes[surface.mesh],
                         transform,
                     );
@@ -545,7 +556,7 @@ impl TrackGeometry {
             batches,
             overview_root,
         );
-        spawn_ground(commands, meshes, stage_materials, ground);
+        spawn_ground(commands, meshes, images, stage_materials, ground);
     }
 }
 
@@ -869,18 +880,21 @@ mod tests {
         let mut geometry = Some(geometry);
         let mut world = World::new();
         world.init_resource::<Assets<Mesh>>();
+        world.init_resource::<Assets<Image>>();
         world.init_resource::<Assets<StandardMaterial>>();
         world.init_resource::<Assets<StageMaterial>>();
         world
             .run_system_once(
                 move |mut commands: Commands,
                       mut meshes: ResMut<Assets<Mesh>>,
+                      mut images: ResMut<Assets<Image>>,
                       mut materials: ResMut<Assets<StandardMaterial>>,
                       mut stage_materials: ResMut<Assets<StageMaterial>>| {
                     commands.spawn_empty().with_children(|parent| {
                         geometry.take().unwrap().spawn(
                             parent,
                             &mut meshes,
+                            &mut images,
                             &mut materials,
                             &mut stage_materials,
                             &track,
@@ -979,6 +993,19 @@ fn built_in_relief_preparation_report() {
         let start = std::time::Instant::now();
         let geometry = TrackGeometry::prepare(&track);
         let preparation = start.elapsed();
+        let prepared_triangles = geometry
+            .meshes
+            .iter()
+            .map(|mesh| mesh.count_vertices() / 3)
+            .sum::<usize>();
+        let ground_triangles = geometry.ground.mesh.count_vertices() / 3;
+        let ground_texture = geometry.ground.image.texture_descriptor.size;
+        let ground_mebibytes = geometry
+            .ground
+            .image
+            .data
+            .as_ref()
+            .map_or(0.0, |data| data.len() as f64 / 1_048_576.0);
         let Some(relief) = geometry.relief else {
             continue;
         };
@@ -999,8 +1026,10 @@ fn built_in_relief_preparation_report() {
             order.clear();
         }
         eprintln!(
-            "stage={stage} prepare_ms={:.2} source_triangles={source_triangles} relief_triangles={} traversal_us={:.2}",
+            "stage={stage} prepare_ms={:.2} source_triangles={source_triangles} prepared_triangles={prepared_triangles} ground_triangles={ground_triangles} ground_texture={}x{} ground_mib={ground_mebibytes:.2} relief_triangles={} traversal_us={:.2}",
             preparation.as_secs_f64() * 1000.0,
+            ground_texture.width,
+            ground_texture.height,
             relief.mesh.count_vertices() / 3,
             traversal.as_secs_f64() * 1_000_000.0 / 200.0
         );

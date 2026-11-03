@@ -83,19 +83,20 @@ pub(super) fn install(app: &mut App) {
     );
 }
 /// These private phases use Bevy's material queue, then render within the main pass.
-#[derive(Component, Clone, Copy, bevy::render::extract_component::ExtractComponent)]
+#[derive(
+    Component, Clone, Copy, PartialEq, Eq, bevy::render::extract_component::ExtractComponent,
+)]
 #[extract_app(bevy::render::RenderApp)]
 pub(in crate::presentation) enum StageOrder {
-    Ground,
+    /// Opaque artwork routed through the sorted phase. Smaller keys draw first;
+    /// negating the polygon depth bias therefore puts the visible layer first.
+    Ground(i32),
     Relief,
 }
 
 pub(in crate::presentation) fn opaque_pipeline(descriptor: &mut RenderPipelineDescriptor) {
-    descriptor
-        .depth_stencil
-        .as_mut()
-        .expect("3D stage depth")
-        .depth_write_enabled = Some(true);
+    let depth = descriptor.depth_stencil.as_mut().expect("3D stage depth");
+    depth.depth_write_enabled = Some(true);
     for target in descriptor
         .fragment
         .as_mut()

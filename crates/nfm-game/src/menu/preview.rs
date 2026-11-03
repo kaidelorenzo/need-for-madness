@@ -194,6 +194,7 @@ pub(super) fn request(
 #[derive(SystemParam)]
 pub(super) struct PreviewRender<'w, 's> {
     meshes: ResMut<'w, Assets<Mesh>>,
+    images: ResMut<'w, Assets<Image>>,
     materials: ResMut<'w, Assets<StandardMaterial>>,
     car_materials: ResMut<'w, Assets<presentation::CarMaterial>>,
     stage_materials: ResMut<'w, Assets<presentation::StageMaterial>>,
@@ -303,6 +304,7 @@ fn install(
 ) {
     let PreviewRender {
         meshes,
+        images,
         materials,
         stage_materials,
         backdrop_materials,
@@ -334,6 +336,7 @@ fn install(
             presentation::spawn_world_with_geometry(
                 commands,
                 meshes,
+                images,
                 materials,
                 stage_materials,
                 backdrop_materials,

@@ -211,7 +211,7 @@ fn report_bumper_rail_pack() {
 #[test]
 #[ignore = "wall-time observations of bounded predictive steering; no cross-machine budget"]
 fn report_predictive_steering_cost() {
-    for stage in [1, 7] {
+    for stage in [1, 7, 26] {
         for predictive in [false, true] {
             let mut profile = Profile::advanced_racer();
             for controller in &mut profile.controllers {

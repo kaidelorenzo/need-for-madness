@@ -298,12 +298,14 @@ fn stage_one_restores_daylight_after_a_night_preview() {
     let ambient = app.world().get::<AmbientLight>(camera).unwrap();
     assert_eq!(ambient.color, expected);
     assert_eq!(ambient.brightness, 5000.0);
-    let sun = app
+    let (sun, shadows) = app
         .world_mut()
-        .query::<&DirectionalLight>()
+        .query::<(&DirectionalLight, &bevy::light::CascadeShadowConfig)>()
         .single(app.world())
         .unwrap();
     assert_eq!(sun.illuminance, 10000.0);
+    assert!(sun.shadow_maps_enabled);
+    assert_eq!(shadows.bounds, [60.0]);
 }
 
 #[test]
@@ -2677,12 +2679,17 @@ fn settings_modal_preserves_preview_and_changes_only_local_preferences_and_futur
         &mut app,
         navigation::Intent::Setting(settings::Row::Hdr, true),
     );
+    activate(
+        &mut app,
+        navigation::Intent::Setting(settings::Row::Msaa, true),
+    );
     let camera = app
         .world_mut()
         .query_filtered::<Entity, With<crate::presentation::RaceCamera>>()
         .single(app.world())
         .unwrap();
     assert!(!app.world().entity(camera).contains::<Hdr>());
+    assert_eq!(*app.world().get::<Msaa>(camera).unwrap(), Msaa::Sample4);
     assert_eq!(app.world().resource::<Defaults>().race.tick_hz, 21);
     assert_eq!(
         app.world()

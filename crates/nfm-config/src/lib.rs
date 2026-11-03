@@ -1,6 +1,8 @@
 //! Shared application configuration; no simulation or transport side effects.
 mod settings;
-pub use settings::{CameraView, Display, Effects, MenuTrack, Music, Navigation, Settings};
+pub use settings::{
+    CameraView, Display, Effects, MenuTrack, MsaaSamples, Music, Navigation, Settings,
+};
 
 use nfm_content::RaceOptions;
 use nfm_net::config::Routing;

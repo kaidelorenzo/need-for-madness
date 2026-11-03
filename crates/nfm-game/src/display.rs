@@ -30,6 +30,7 @@ pub(super) struct DisplayPlugin;
 impl Plugin for DisplayPlugin {
     fn build(&self, app: &mut App) {
         install_fullscreen(app);
+        performance::configure_profiling(app);
         app.init_resource::<performance::FramePacing>()
             .add_systems(Last, performance::pacing)
             .add_plugins(bevy::diagnostic::FrameTimeDiagnosticsPlugin::default())

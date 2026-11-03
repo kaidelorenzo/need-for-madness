@@ -1,130 +1,275 @@
-//! Decorative ground patches, following Java's scattered octagon construction.
-//! [Medium.newpolys/groundpolys](https://github.com/catb0t/need-for-madness-source/blob/f0874f99c6630085da1d57a51874f68a712a8908/Medium.java#L745).
-//! Separate base, shoulder and center batches preserve painter ordering without
-//! lifting geometry or leaving a grid of base-colored cell boundaries.
-use super::stage_ground_palette;
-use bevy::{asset::RenderAssetUsages, mesh::PrimitiveTopology, prelude::*};
-use nfm_sim::race::Track;
+//! Java-compatible decorative ground, precomposed in `Medium.groundpolys`
+//! painter order so the GPU shades one ground layer instead of three.
+use bevy::{
+    asset::RenderAssetUsages,
+    image::ImageSampler,
+    mesh::PrimitiveTopology,
+    prelude::*,
+    render::render_resource::{Extent3d, TextureDimension, TextureFormat},
+};
+use nfm_sim::{race::Track, scenery};
 
-const SPACING: f32 = 12.0;
+const CENTIMETRES_PER_METRE: f64 = 100.0;
+// Half-metre texels remain finer than the source painter's ordinary projected
+// detail while bounding a stage texture to 16 MiB.
+const TARGET_TEXELS_PER_METRE: f64 = 2.0;
+const MAX_TEXTURE_EDGE: f64 = 2_048.0;
+// The largest possible newpolys radius is below 32 m.
+const PATCH_MARGIN_CM: i32 = 4_000;
 
-#[allow(clippy::cast_possible_truncation, clippy::cast_sign_loss)]
-pub(super) fn scenery_ground_mesh(center: Vec2, size: Vec2, track: &Track) -> [Mesh; 3] {
-    let palette = stage_ground_palette(track);
-    let min = center - size / 2.0;
-    let columns = (size.x / SPACING).ceil().max(1.0) as u32;
-    let rows = (size.y / SPACING).ceil().max(1.0) as u32;
-    let mut random = fastrand::Rng::with_seed(u64::from(track.scenery.mountain_seed));
-    // Scatter centers first, as in Java. Patches may overlap their neighbors:
-    // the grid chooses their density, never their visible outlines.
-    let centers = (0..rows)
-        .flat_map(|z| (0..columns).map(move |x| (x, z)))
-        .map(|(x, z)| {
-            min + Vec2::new(
-                x as f32 * SPACING + random.f32() * 10.0 - 5.0,
-                z as f32 * SPACING + random.f32() * 10.0 - 5.0,
-            )
-        })
-        .collect::<Vec<_>>();
-    let mut outer = Vec::new();
-    let mut inner = Vec::new();
-    for center in centers {
-        let scale = 0.3 + 1.6 * random.f32();
-        let diagonal = std::f32::consts::FRAC_1_SQRT_2;
-        let directions = [
-            Vec2::Y,
-            Vec2::splat(diagonal),
-            Vec2::X,
-            Vec2::new(diagonal, -diagonal),
-            -Vec2::Y,
-            Vec2::splat(-diagonal),
-            -Vec2::X,
-            Vec2::new(-diagonal, diagonal),
-        ];
-        let mut outline =
-            directions.map(|direction| direction * (1.0 + random.f32() * 7.6) * scale);
-        let mut expanded = outline;
-        // Java smooths the outline in place, then expands each outer vertex
-        // independently. There is no square boundary or gradient back to a cell.
-        for k in 0..8 {
-            outline[k] = (outline[(k + 7) % 8] + outline[(k + 1) % 8]) * 0.25 + outline[k] * 0.5;
-            expanded[k] = outline[k] * (1.1 + random.f32() * 0.8);
-        }
-        append_patch(&mut outer, expanded.map(|p| p + center));
-        append_patch(&mut inner, outline.map(|p| p + center));
-    }
-    let lo = min - Vec2::splat(20_000.0);
-    let hi = min + Vec2::new(columns as f32, rows as f32) * SPACING + Vec2::splat(20_000.0);
-    let base = vec![
-        [lo.x, -0.05, lo.y],
-        [lo.x, -0.05, hi.y],
-        [hi.x, -0.05, hi.y],
-        [lo.x, -0.05, lo.y],
-        [hi.x, -0.05, hi.y],
-        [hi.x, -0.05, lo.y],
-    ];
-    let shoulder = std::array::from_fn(|c| u8::midpoint(palette.base[c], palette.patch[c]));
-    // Same-layer patches share a color, so overlapping coplanar triangles
-    // cannot shimmer between slightly different random shades. Java's optional
-    // 0–3% per-patch brightness noise is deliberately omitted.
-    [
-        (base, palette.base),
-        (outer, shoulder),
-        (inner, palette.patch),
-    ]
-    .map(|(positions, rgb)| {
-        let color = Color::srgb_u8(rgb[0], rgb[1], rgb[2])
-            .to_linear()
-            .to_f32_array();
-        let colors = vec![color; positions.len()];
-        Mesh::new(
-            PrimitiveTopology::TriangleList,
-            RenderAssetUsages::MAIN_WORLD | RenderAssetUsages::RENDER_WORLD,
-        )
-        .with_inserted_attribute(Mesh::ATTRIBUTE_POSITION, positions)
-        .with_inserted_attribute(Mesh::ATTRIBUTE_COLOR, colors)
-        .with_computed_normals()
-    })
+pub(super) struct Ground {
+    pub mesh: Mesh,
+    pub image: Image,
 }
 
-fn append_patch(positions: &mut Vec<[f32; 3]>, outline: [Vec2; 8]) {
-    let coordinates = outline
-        .iter()
-        .flat_map(|p| [f64::from(p.x), f64::from(p.y)])
-        .collect::<Vec<_>>();
-    let indices = earcutr::earcut(&coordinates, &[], 2).expect("finite ground octagon");
-    for triangle in indices.as_chunks::<3>().0 {
-        let [a, mut b, mut c] = triangle.map(|index| outline[index]);
-        if (b - a).perp_dot(c - a) > 0.0 {
-            std::mem::swap(&mut b, &mut c);
-        }
-        positions.extend([a, b, c].map(|p| [p.x, -0.05, p.y]));
+#[allow(clippy::cast_possible_truncation, clippy::cast_sign_loss)]
+pub(super) fn scenery_ground(track: &Track) -> Ground {
+    let field = scenery::ground_polygons(track);
+    let min = [
+        field.origin[0] - PATCH_MARGIN_CM,
+        field.origin[1] - PATCH_MARGIN_CM,
+    ];
+    let max = [
+        field.origin[0]
+            + i32::try_from(field.columns).expect("ground columns fit i32") * 1_200
+            + PATCH_MARGIN_CM,
+        field.origin[1]
+            + i32::try_from(field.rows).expect("ground rows fit i32") * 1_200
+            + PATCH_MARGIN_CM,
+    ];
+    let extent_metres = [
+        f64::from(max[0] - min[0]) / CENTIMETRES_PER_METRE,
+        f64::from(max[1] - min[1]) / CENTIMETRES_PER_METRE,
+    ];
+    let texels_per_metre = TARGET_TEXELS_PER_METRE
+        .min(MAX_TEXTURE_EDGE / extent_metres[0].max(extent_metres[1]).max(1.0));
+    let width = (extent_metres[0] * texels_per_metre).ceil().max(1.0) as u32;
+    let height = (extent_metres[1] * texels_per_metre).ceil().max(1.0) as u32;
+    let mut pixels = vec![0; width as usize * height as usize * 4];
+    for pixel in pixels.as_chunks_mut::<4>().0 {
+        pixel.copy_from_slice(&[
+            field.palette.base[0],
+            field.palette.base[1],
+            field.palette.base[2],
+            255,
+        ]);
     }
+
+    // Java completes the entire expanded shoulder pass before its inner pass.
+    for inner in [false, true] {
+        for x in 0..field.columns {
+            for z in 0..field.rows {
+                let patch = &field.patches[x + z * field.columns];
+                let color = if inner {
+                    std::array::from_fn(|channel| {
+                        (f32::from(field.palette.patch[channel]) * patch.brightness) as u8
+                    })
+                } else {
+                    std::array::from_fn(|channel| {
+                        f32::midpoint(
+                            f32::from(field.palette.patch[channel]) * patch.brightness,
+                            f32::from(field.palette.base[channel]),
+                        ) as u8
+                    })
+                };
+                rasterize(
+                    &mut pixels,
+                    [width, height],
+                    min,
+                    texels_per_metre,
+                    patch.center,
+                    if inner { patch.inner } else { patch.outer },
+                    color,
+                );
+            }
+        }
+    }
+
+    let mut image = Image::new(
+        Extent3d {
+            width,
+            height,
+            depth_or_array_layers: 1,
+        },
+        TextureDimension::D2,
+        pixels,
+        TextureFormat::Rgba8UnormSrgb,
+        RenderAssetUsages::MAIN_WORLD | RenderAssetUsages::RENDER_WORLD,
+    );
+    // Java drew these polygons without antialiasing. Nearest sampling retains
+    // the crisp shape and avoids inventing blended colors at patch boundaries.
+    image.sampler = ImageSampler::nearest();
+    Ground {
+        mesh: ground_mesh(min, max),
+        image,
+    }
+}
+
+#[allow(
+    clippy::cast_possible_truncation,
+    clippy::cast_sign_loss,
+    clippy::too_many_arguments
+)]
+fn rasterize(
+    pixels: &mut [u8],
+    size: [u32; 2],
+    texture_min: [i32; 2],
+    texels_per_metre: f64,
+    center: [i32; 2],
+    outline: [[i32; 2]; 8],
+    color: [u8; 3],
+) {
+    let points = outline.map(|point| {
+        [
+            f64::from(center[0] + point[0] - texture_min[0]) / CENTIMETRES_PER_METRE
+                * texels_per_metre,
+            f64::from(center[1] + point[1] - texture_min[1]) / CENTIMETRES_PER_METRE
+                * texels_per_metre,
+        ]
+    });
+    let bounds = points.iter().fold(
+        [
+            f64::INFINITY,
+            f64::NEG_INFINITY,
+            f64::INFINITY,
+            f64::NEG_INFINITY,
+        ],
+        |[min_x, max_x, min_y, max_y], point| {
+            [
+                min_x.min(point[0]),
+                max_x.max(point[0]),
+                min_y.min(point[1]),
+                max_y.max(point[1]),
+            ]
+        },
+    );
+    let min_x = bounds[0].floor().max(0.0) as u32;
+    let max_x = bounds[1].ceil().min(f64::from(size[0])) as u32;
+    let min_y = bounds[2].floor().max(0.0) as u32;
+    let max_y = bounds[3].ceil().min(f64::from(size[1])) as u32;
+    for y in min_y..max_y {
+        for x in min_x..max_x {
+            if contains(&points, [f64::from(x) + 0.5, f64::from(y) + 0.5]) {
+                let offset = (y as usize * size[0] as usize + x as usize) * 4;
+                pixels[offset..offset + 4].copy_from_slice(&[color[0], color[1], color[2], 255]);
+            }
+        }
+    }
+}
+
+fn contains(polygon: &[[f64; 2]; 8], point: [f64; 2]) -> bool {
+    let mut inside = false;
+    let mut previous = polygon.len() - 1;
+    for current in 0..polygon.len() {
+        let a = polygon[current];
+        let b = polygon[previous];
+        if (a[1] > point[1]) != (b[1] > point[1])
+            && point[0] < (b[0] - a[0]) * (point[1] - a[1]) / (b[1] - a[1]) + a[0]
+        {
+            inside = !inside;
+        }
+        previous = current;
+    }
+    inside
+}
+
+#[allow(clippy::cast_possible_truncation, clippy::cast_precision_loss)]
+fn ground_mesh(min: [i32; 2], max: [i32; 2]) -> Mesh {
+    let min = Vec2::new(min[0] as f32, min[1] as f32) / CENTIMETRES_PER_METRE as f32;
+    let max = Vec2::new(max[0] as f32, max[1] as f32) / CENTIMETRES_PER_METRE as f32;
+    let far_min = min - Vec2::splat(20_000.0);
+    let far_max = max + Vec2::splat(20_000.0);
+    let mut positions = Vec::new();
+    let mut uvs = Vec::new();
+    // The textured field plus four base-color skirts form one mesh/draw call.
+    quad(&mut positions, &mut uvs, min, max, [[0.0, 0.0], [1.0, 1.0]]);
+    quad(
+        &mut positions,
+        &mut uvs,
+        far_min,
+        Vec2::new(min.x, far_max.y),
+        [[0.0; 2]; 2],
+    );
+    quad(
+        &mut positions,
+        &mut uvs,
+        Vec2::new(max.x, far_min.y),
+        far_max,
+        [[0.0; 2]; 2],
+    );
+    quad(
+        &mut positions,
+        &mut uvs,
+        Vec2::new(min.x, far_min.y),
+        Vec2::new(max.x, min.y),
+        [[0.0; 2]; 2],
+    );
+    quad(
+        &mut positions,
+        &mut uvs,
+        Vec2::new(min.x, max.y),
+        Vec2::new(max.x, far_max.y),
+        [[0.0; 2]; 2],
+    );
+    Mesh::new(
+        PrimitiveTopology::TriangleList,
+        RenderAssetUsages::MAIN_WORLD | RenderAssetUsages::RENDER_WORLD,
+    )
+    .with_inserted_attribute(Mesh::ATTRIBUTE_POSITION, positions)
+    .with_inserted_attribute(Mesh::ATTRIBUTE_UV_0, uvs)
+    .with_computed_normals()
+}
+
+fn quad(
+    positions: &mut Vec<[f32; 3]>,
+    uvs: &mut Vec<[f32; 2]>,
+    min: Vec2,
+    max: Vec2,
+    uv: [[f32; 2]; 2],
+) {
+    positions.extend([
+        [min.x, -0.05, min.y],
+        [min.x, -0.05, max.y],
+        [max.x, -0.05, max.y],
+        [min.x, -0.05, min.y],
+        [max.x, -0.05, max.y],
+        [max.x, -0.05, min.y],
+    ]);
+    uvs.extend([
+        uv[0],
+        [uv[0][0], uv[1][1]],
+        uv[1],
+        uv[0],
+        uv[1],
+        [uv[1][0], uv[0][1]],
+    ]);
 }
 
 #[cfg(test)]
 mod tests {
     use super::*;
-    use bevy::mesh::VertexAttributeValues;
 
     #[test]
-    fn scattered_patches_cross_density_cells_instead_of_preserving_grid_seams() {
-        let [_, _, centers] =
-            scenery_ground_mesh(Vec2::splat(100.0), Vec2::splat(200.0), &Track::default());
-        let Some(VertexAttributeValues::Float32x3(positions)) =
-            centers.attribute(Mesh::ATTRIBUTE_POSITION)
-        else {
-            panic!("patch positions");
-        };
-        let crosses_cell = positions.as_chunks::<3>().0.iter().any(|triangle| {
-            let min = triangle.iter().map(|p| p[0]).fold(f32::INFINITY, f32::min);
-            let max = triangle
-                .iter()
-                .map(|p| p[0])
-                .fold(f32::NEG_INFINITY, f32::max);
-            let boundary = ((min / SPACING).floor() + 1.0) * SPACING;
-            min < boundary - 0.01 && max > boundary + 0.01
-        });
-        assert!(crosses_cell, "patches must not be clipped to density cells");
+    fn java_ground_bake_is_deterministic_and_single_layer() {
+        let first = scenery_ground(&Track::default());
+        let second = scenery_ground(&Track::default());
+        assert_eq!(first.mesh.count_vertices(), 30);
+        assert_eq!(first.image.data, second.image.data);
+    }
+
+    #[test]
+    fn polygon_fill_includes_center_and_excludes_outside() {
+        let square = [
+            [0.0, 0.0],
+            [0.0, 0.0],
+            [2.0, 0.0],
+            [2.0, 0.0],
+            [2.0, 2.0],
+            [2.0, 2.0],
+            [0.0, 2.0],
+            [0.0, 2.0],
+        ];
+        assert!(contains(&square, [1.0, 1.0]));
+        assert!(!contains(&square, [3.0, 1.0]));
     }
 }

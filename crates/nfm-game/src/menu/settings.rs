@@ -31,6 +31,12 @@ impl Values {
         match row {
             Row::Fullscreen => self.display.fullscreen = !self.display.fullscreen,
             Row::Hdr => self.display.hdr = !self.display.hdr,
+            Row::Msaa => {
+                self.display.msaa = match self.display.msaa {
+                    nfm_config::MsaaSamples::Two => nfm_config::MsaaSamples::Four,
+                    nfm_config::MsaaSamples::Four => nfm_config::MsaaSamples::Two,
+                };
+            }
             Row::Music => {
                 self.music.volume =
                     ((self.music_volume() * 20.0).round() + step).clamp(0.0, 20.0) / 20.0;
@@ -49,11 +55,18 @@ pub(super) enum Row {
     #[default]
     Fullscreen,
     Hdr,
+    Msaa,
     Music,
     Effects,
 }
 impl Row {
-    pub(super) const ALL: [Self; 4] = [Self::Fullscreen, Self::Hdr, Self::Music, Self::Effects];
+    pub(super) const ALL: [Self; 5] = [
+        Self::Fullscreen,
+        Self::Hdr,
+        Self::Msaa,
+        Self::Music,
+        Self::Effects,
+    ];
 }
 #[derive(Resource, Default)]
 pub(crate) struct Panel {

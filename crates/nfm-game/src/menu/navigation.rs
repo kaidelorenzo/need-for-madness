@@ -509,6 +509,13 @@ impl Context<'_> {
                     "HDR: {}",
                     if self.values.display.hdr { "On" } else { "Off" }
                 ),
+                Row::Msaa => format!(
+                    "MSAA: {}",
+                    match self.values.display.msaa {
+                        nfm_config::MsaaSamples::Two => "2x",
+                        nfm_config::MsaaSamples::Four => "4x",
+                    }
+                ),
                 Row::Music => format!("Music volume: {:.0}%", self.values.music_volume() * 100.0),
                 Row::Effects => {
                     format!(
@@ -517,7 +524,7 @@ impl Context<'_> {
                     )
                 }
             };
-            if matches!(row, Row::Fullscreen | Row::Hdr) {
+            if matches!(row, Row::Fullscreen | Row::Hdr | Row::Msaa) {
                 specs.push(Spec::new(label, Intent::Setting(row, true)));
             } else {
                 for (suffix, next) in [("-", false), ("+", true)] {

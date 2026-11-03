@@ -133,7 +133,7 @@ fn fixture(view: View, reference: bool, actors: bool) -> Image {
         Mesh3d(ground),
         MeshMaterial3d(gray),
         Transform::default(),
-        StageOrder::Ground,
+        StageOrder::Ground(0),
     ));
     // Early background geometry must remain behind raised silhouettes, including
     // pixels above the ground horizon (where a support-plane depth is undefined).
@@ -157,7 +157,7 @@ fn fixture(view: View, reference: bool, actors: bool) -> Image {
         Mesh3d(backdrop),
         MeshMaterial3d(backdrop_material),
         Transform::from_xyz(0.0, 5.0, -6.0),
-        StageOrder::Ground,
+        StageOrder::Ground(0),
     ));
     if actors {
         // An original car mesh lies behind both high decorative surfaces.

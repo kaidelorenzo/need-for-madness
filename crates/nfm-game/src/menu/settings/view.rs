@@ -80,22 +80,23 @@ pub(super) fn apply(
     values: Res<Values>,
     mut rendering: Option<ResMut<crate::presentation::RenderingSettings>>,
     mut commands: Commands,
-    cameras: Query<(Entity, Has<Hdr>), With<crate::presentation::RaceCamera>>,
+    mut cameras: Query<(Entity, Has<Hdr>, &mut Msaa), With<crate::presentation::RaceCamera>>,
 ) {
     if !values.is_changed() {
         return;
     }
     if let Some(rendering) = rendering.as_deref_mut() {
         rendering.hdr = values.display.hdr;
+        rendering.msaa = values.display.msaa;
     }
-    for (entity, hdr) in &cameras {
-        if hdr == values.display.hdr {
-            continue;
-        }
-        if values.display.hdr {
-            commands.entity(entity).insert(Hdr);
-        } else {
-            commands.entity(entity).remove::<Hdr>();
+    for (entity, hdr, mut msaa) in &mut cameras {
+        msaa.set_if_neq(crate::presentation::multisampling(values.display.msaa));
+        if hdr != values.display.hdr {
+            if values.display.hdr {
+                commands.entity(entity).insert(Hdr);
+            } else {
+                commands.entity(entity).remove::<Hdr>();
+            }
         }
     }
 }

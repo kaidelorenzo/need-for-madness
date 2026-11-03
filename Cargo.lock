@@ -3960,6 +3960,7 @@ name = "nfm-sim"
 version = "0.1.0"
 dependencies = [
  "bevy_ecs",
+ "bevy_tasks",
  "blake3",
  "ggrs",
  "libm",

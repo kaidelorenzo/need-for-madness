@@ -14,6 +14,8 @@
 )]
 mod clouds;
 pub use clouds::{Cloud, clouds};
+mod ground;
+pub use ground::{GroundField, GroundPatch, ground_polygons};
 
 #[derive(Clone, Copy, Debug, PartialEq, Eq)]
 pub struct GroundPalette {
@@ -33,7 +35,11 @@ pub struct MountainStrip {
 struct JavaRandom(u64);
 impl JavaRandom {
     fn new(seed: u32) -> Self {
-        Self((u64::from(seed) ^ 0x0005_DEEC_E66D) & ((1 << 48) - 1))
+        Self::from_i64(i64::from(seed))
+    }
+
+    fn from_i64(seed: i64) -> Self {
+        Self(((seed as u64) ^ 0x0005_DEEC_E66D) & ((1 << 48) - 1))
     }
 
     fn bits(&mut self, count: u32) -> u64 {

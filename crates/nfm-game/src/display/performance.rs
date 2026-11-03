@@ -1,12 +1,16 @@
 //! Render-frame diagnostics, independent of the fixed simulation rate.
+mod cpu;
 use bevy::{
     diagnostic::{DiagnosticsStore, FrameTimeDiagnosticsPlugin},
+    log::tracing,
     prelude::*,
 };
 
 #[derive(Resource, Default)]
 pub(super) struct FramePacing {
     previous_tick: Option<u32>,
+    frames: u32,
+    total_ms: f64,
     late: u32,
     worst_ms: f64,
     largest_frame_advance: u32,
@@ -39,21 +43,40 @@ pub(super) fn pacing(
         .unwrap_or(60_000);
     let budget_ms = 1_000_000.0 / f64::from(refresh.max(1));
     let frame_ms = time.delta_secs_f64() * 1000.0;
+    pacing.frames += 1;
+    pacing.total_ms += frame_ms;
     if frame_ms > budget_ms * 1.75 {
         pacing.late += 1;
         pacing.worst_ms = pacing.worst_ms.max(frame_ms);
         pacing.largest_frame_advance = pacing.largest_frame_advance.max(batch);
     }
     if now - pacing.reported_at >= 5.0 {
+        let mean_frame_ms = pacing.total_ms / f64::from(pacing.frames.max(1));
+        let mean_fps = 1_000.0 / mean_frame_ms;
         if pacing.late > 0 {
             warn!(
+                mean_fps,
+                mean_frame_ms,
+                physical_width = window.physical_width(),
+                physical_height = window.physical_height(),
                 slow_frames = pacing.late,
                 worst_frame_ms = pacing.worst_ms,
                 largest_simulation_frame_advance = pacing.largest_frame_advance,
                 budget_ms,
                 "render frame pacing degraded"
             );
+        } else {
+            debug!(
+                mean_fps,
+                mean_frame_ms,
+                physical_width = window.physical_width(),
+                physical_height = window.physical_height(),
+                budget_ms,
+                "render frame pacing healthy"
+            );
         }
+        pacing.frames = 0;
+        pacing.total_ms = 0.0;
         pacing.late = 0;
         pacing.worst_ms = 0.0;
         pacing.largest_frame_advance = 0;
@@ -85,6 +108,65 @@ pub(super) fn setup(mut commands: Commands) {
 
 #[derive(Component)]
 pub(super) struct FrameRate;
+
+/// Opt into CPU or GPU profiling only when its dedicated debug target is enabled.
+pub(super) fn configure_profiling(app: &mut App) {
+    if tracing::enabled!(target: "nfm_game::display::performance::cpu", tracing::Level::DEBUG) {
+        cpu::install(app);
+    }
+    if tracing::enabled!(target: "nfm_game::display::performance::gpu", tracing::Level::DEBUG) {
+        app.add_plugins(bevy::render::diagnostic::RenderDiagnosticsPlugin)
+            .add_systems(
+                Update,
+                log_render_timings.run_if(bevy::time::common_conditions::on_real_timer(
+                    std::time::Duration::from_secs(2),
+                )),
+            );
+    }
+}
+
+fn log_render_timings(diagnostics: Res<DiagnosticsStore>) {
+    let mut passes = std::collections::BTreeMap::new();
+    for diagnostic in diagnostics.iter() {
+        let path = diagnostic.path().as_str();
+        if !path.starts_with("render/")
+            || diagnostic
+                .measurement()
+                .is_none_or(|sample| sample.time.elapsed().as_secs_f32() > 4.0)
+        {
+            continue;
+        }
+        let (pass, gpu) = if let Some(pass) = path.strip_suffix("/elapsed_gpu") {
+            (pass, true)
+        } else if let Some(pass) = path.strip_suffix("/elapsed_cpu") {
+            (pass, false)
+        } else {
+            continue;
+        };
+        let entry = passes.entry(pass).or_insert((None, None));
+        if gpu {
+            entry.1 = diagnostic.smoothed();
+        } else {
+            entry.0 = diagnostic.smoothed();
+        }
+    }
+    let mut passes = passes.into_iter().collect::<Vec<_>>();
+    passes.sort_by(|(_, (a_cpu, a_gpu)), (_, (b_cpu, b_gpu))| {
+        b_gpu
+            .or(*b_cpu)
+            .unwrap_or_default()
+            .total_cmp(&a_gpu.or(*a_cpu).unwrap_or_default())
+    });
+    for (pass, (cpu_ms, gpu_ms)) in passes.into_iter().take(8) {
+        debug!(
+            target: "nfm_game::display::performance::gpu",
+            pass,
+            cpu_encode_ms = cpu_ms,
+            gpu_ms,
+            "render pass timing"
+        );
+    }
+}
 
 pub(super) fn update(
     diagnostics: Res<DiagnosticsStore>,

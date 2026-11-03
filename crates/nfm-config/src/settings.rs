@@ -63,6 +63,17 @@ pub enum CameraView {
     Trackside,
 }
 
+/// Local geometry edge coverage. Kept independent from the graphics engine's
+/// component type so preferences remain a portable configuration boundary.
+#[derive(Clone, Copy, Debug, Default, Serialize, Deserialize, PartialEq, Eq)]
+pub enum MsaaSamples {
+    #[default]
+    #[serde(rename = "2x")]
+    Two,
+    #[serde(rename = "4x")]
+    Four,
+}
+
 /// Initial window size in logical pixels; scaling follows the operating system.
 #[derive(Clone, Debug, PartialEq, Serialize, Deserialize)]
 #[serde(default, deny_unknown_fields)]
@@ -72,6 +83,7 @@ pub struct Display {
     pub fullscreen: bool,
     /// Use a floating-point scene target with a display tonemapping pass.
     pub hdr: bool,
+    pub msaa: MsaaSamples,
     pub camera_view: CameraView,
 }
 impl Default for Display {
@@ -81,6 +93,7 @@ impl Default for Display {
             height: 720,
             fullscreen: true,
             hdr: true,
+            msaa: MsaaSamples::default(),
             camera_view: CameraView::default(),
         }
     }

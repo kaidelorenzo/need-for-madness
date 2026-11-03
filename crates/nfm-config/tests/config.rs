@@ -389,6 +389,14 @@ fn display_settings_accept_arbitrary_positive_window_sizes() {
 }
 
 #[test]
+fn display_msaa_defaults_to_two_samples_and_accepts_four() {
+    let legacy = Settings::parse("[display]\nhdr = false").unwrap();
+    let four = Settings::parse("[display]\nmsaa = '4x'").unwrap();
+    assert_eq!(legacy.display.msaa, nfm_config::MsaaSamples::Two);
+    assert_eq!(four.display.msaa, nfm_config::MsaaSamples::Four);
+}
+
+#[test]
 fn connected_clients_keep_content_paths_but_ignore_local_race_choices() {
     let source = r#"
 [race]

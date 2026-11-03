@@ -156,14 +156,65 @@ simulation frame advance (not replayed tick count), with no healthy-frame spam. 
 provide evidence for the laptop; they do not establish the cause of every
 reported frame drop.
 
+Later CPU/GPU phase profiling at 2880x1920 showed roughly 6 ms of GPU work but
+long fixed-simulation tails from predictive bot replans. A dedicated four-thread
+forecast pool preserves candidate scores and comparison order while reducing
+six-bot 120 Hz predictive means by about 50-62% in the measured implementation;
+stage-26 p99 fell from 16.14 to about 5.3 ms. Enable wall-clock phase logs
+with `RUST_LOG=warn,nfm_game::display::performance::cpu=debug` or GPU pass timestamp
+queries separately with `RUST_LOG=warn,nfm_game::display::performance::gpu=debug`.
+The idle menu isolates the remaining native-display cost from simulation: at
+2880x1920, HDR and 4x MSAA settle near 96-97 FPS (about 10.3 ms), while the same
+native mode with HDR disabled and a 2560x1440 window with HDR disabled both hold
+about 120 FPS. The HDR profile adds a floating-point scene target and a roughly
+0.6 ms tonemapping pass; the ground pass also rises from about 2.4 to 3.4 ms.
+This is not a fundamental Bevy/HDR or Radeon 780M ceiling: a temporary stock
+Bevy control containing only a camera, light and cube held roughly 119.7-120 FPS
+at 2880x1920 with 4x MSAA in both HDR and LDR after shader warmup. The remaining
+cost therefore belongs to the NFM scene or custom render path. Mailbox
+presentation and a third queued frame did not improve it, and making the broad
+ground material unlit regressed it, so none of those experiments remain in the
+product configuration.
+
+Systematic scene subtraction then isolated the generated decorative ground:
+the base alone approached 120 FPS, while the two overlapping patch layers
+accounted for most of the remaining ground-pass cost. The previous adaptation
+also diverged materially from `Medium.newpolys`: it used the mountain seed and
+floating-point outlines, omitted tracker avoidance and patch brightness, and
+covered approximate object bounds. The compatibility layer now reproduces the
+Java RNG seed (object count plus final ground color), integer truncation,
+in-place smoothing, tracker avoidance, brightness and painter traversal against
+a direct Java fixture. Presentation precomposes the two Java polygon passes
+once at stage load and draws one textured ground surface. At native HDR this
+reduced the steady stage-1 ground pass from roughly 2.9-3.0 ms to 1.45-1.55 ms
+and raised the menu from roughly 100 to about 117 FPS. Half-metre nearest-neighbor
+texels retain the source's un-antialiased style; all built-in bakes take about
+47-276 ms in the optimized development profile and range from 1.1 to 16 MiB.
+
+A direct seven-car Four Dimensional Vertigo profile then separated raw scene
+complexity from modern rendering overhead. At 2880x1920 HDR, the named GPU
+passes total only about 4 ms, but 4x MSAA limits uncapped throughput to roughly
+100-103 FPS. Disabling MSAA reaches about 157 FPS. The production compromise is
+2x MSAA plus one 60-metre directional-shadow cascade used only by cars and
+wheels. Static scenery retains its authored `gshadow` polygons and never casts
+into the dynamic map. This configuration reaches about 137 FPS uncapped with
+HDR after warm-up, leaving practical headroom for a 120 Hz FIFO presentation.
+The persistent display menu defaults to 2x MSAA and can switch the active race
+camera live between 2x and 4x for users who prefer the extra edge coverage.
+A later FIFO verification attached to
+the compositor's 60 Hz primary output and correctly capped at 60, so it does not
+constitute a 120 Hz pacing measurement. Stage 26 also costs more fixed-loop CPU
+than stage 1 with six bots, but the renderer remains the limiting pipeline stage
+in the profiled configuration; the solo control did not account for the 4x-MSAA
+gap.
+
 ### Verification
 
 - Java oracle: all pinned fixture families verified unchanged.
 - Simulation: all active tests, including source fixtures and rollback, pass
-  after deliberate timing-state checksum updates. 357 unit checks pass;
-  75 optional reports/goals remain ignored.
-- Game/UI baseline (v85): 270 tests passed, 5 optional hardware/rendering checks
-  ignored. The v86 race-schedule checks are listed below.
+  after deliberate timing-state checksum updates. 359 unit checks pass;
+  80 optional reports/goals remain ignored.
+- Game/UI: 284 tests passed, with 8 optional hardware/report checks ignored.
 - Content: library, loading (20 checks), landing matrix/sweep, manifest and
   continuity suites pass. The stage-26 finishing target remains active.
 - Strict workspace Clippy, formatting and whitespace/diff checks pass.

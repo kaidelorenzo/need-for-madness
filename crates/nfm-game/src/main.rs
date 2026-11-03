@@ -65,7 +65,10 @@ fn main() -> Result<AppExit, Box<dyn std::error::Error>> {
     .insert_resource(race::LocalPlayer(player))
     .insert_resource(presentation::NavigationSettings::new(navigation))
     .insert_resource(presentation::CameraSettings::new(display.camera_view))
-    .insert_resource(presentation::RenderingSettings::new(display.hdr))
+    .insert_resource(presentation::RenderingSettings::new(
+        display.hdr,
+        display.msaa,
+    ))
     .add_plugins((
         content::ContentPlugin,
         race::RacePlugin { launch, assets },

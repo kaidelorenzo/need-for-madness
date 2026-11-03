@@ -55,7 +55,7 @@ pub(crate) fn spawn(
                 let size = 0.7 + (index % 5) as f32 * 0.2;
                 sky.spawn((
                     Star { phase: angle, size },
-                    super::super::ground_relief::StageOrder::Ground,
+                    super::super::ground_relief::StageOrder::Ground(0),
                     Mesh3d(mesh.clone()),
                     MeshMaterial3d(material.clone()),
                     NotShadowCaster,

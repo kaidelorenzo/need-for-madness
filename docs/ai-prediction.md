@@ -128,16 +128,18 @@ actual driving or later interference can change that outcome. It is a bounded
 policy comparison, not a promise of a perfectly known future.
 
 A five-second, six-bot release-build report at 120 Hz measured mean step cost
-of 0.93/1.67 ms on stages 1/7 with prediction, versus 0.06/0.29 ms with the direct
-follower. Predictive p99 costs were 5.80/7.40 ms, with maxima around 8.6/8.4 ms.
-These are environment-specific observations, not portable timing budgets.
+of 0.24/0.55/1.21 ms on stages 1/7/26 with prediction, versus 0.05/0.20/0.46 ms
+with the direct follower. Predictive p99 costs were 1.4/2.3/5.3 ms. In the same
+stage-26 diagnostic, forcing the optimized single-core path measured 3.01 ms mean
+and 16.14 ms p99. These are environment-specific observations, not portable
+timing budgets.
 
-Once an isolated rollout's sticky contact/damage cost is already worse than an
-existing candidate, it cannot win and is discarded. This preserves selection:
-unit tests compare bounded/unbounded scores through actual contacts, and all six
-race checksums match before/after pruning. A safety stop is also unnecessary when
-a moving candidate already has the minimum safety cost. No timestep is skipped
-inside a retained forecast, and private branch RNG never affects the live race.
+Independent candidate rollouts run on a dedicated pool bounded to four threads,
+so the nested simulation schedule does not block Bevy's ECS workers. Every
+candidate still runs through every solver step, and private branch RNG never
+affects the live race. Results are restored to candidate order before the
+deterministic comparison. A safety-stop rollout retains the monotonic
+contact/damage bound because it only needs to beat the best moving candidate.
 
 ```sh
 cargo test --release -p nfm-content --test ai_diagnostics report_predictive_steering_cost -- --ignored --nocapture
