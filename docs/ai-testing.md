@@ -1039,3 +1039,70 @@ keeps its mixed-pack and 108-opponent pace budgets unchanged. Strict all-target/
 all-feature Clippy for simulation/content/config/game/network, rustfmt and diff
 whitespace checks pass. Optional execution/pack reports are observational; no
 universal pace, tactical-optimality or frame-time guarantee is asserted.
+
+
+## AI v38: reverse landing steering and search-work reuse
+
+The Stage 1 Canyenaro sample is a legitimate backwards touchdown: both raw roll
+and pitch are 180° (wheels down), and the projected driving speed is negative.
+The AI observed that heading correctly but its ordinary steering correction still
+assumed forward motion. The source solver reverses yaw response when speed is
+negative, so feedback could steer away from the requested heading while throttle
+was braking. The short real-solver reproduction increases error from 16° to 39°
+before the fix. Afterward it reduces heading error for both turn directions,
+both equivalent upright poses and 21/120 Hz. This is an AI input defect; physics
+and its bug-fix/scaling options are unchanged.
+
+`canyenaro-stage1-reverse-landing.toml` records physical pose/dynamics from
+06443c4 frame 2966 (120 Hz), with lap 0/gate 1 supplied by the scenario. It uses
+fresh AI, integration and RNG, and moves other cars away. It is a short capability
+scenario, not a complete replay of the original pack. Its actual gate-collection
+times are:
+
+| Controller | 21 Hz | 120 Hz |
+| --- | ---: | ---: |
+| Previous forward-only correction | 5.952 s | 5.842 s |
+| Reverse-aware correction | 4.762 s | 4.917 s |
+
+The active contract requires collection within its eight-second budget and exact
+per-tick GGRS replay. The optional `report_final_gate_approach` reproduces the
+original mixed-role seed and a preserved-state isolated continuation. The new
+whole-pack run completes Canyenaro's first lap at 28.975 s; the previous trace
+still had it awaiting the final gate after 31 s. Changes elsewhere in the pack can
+also change traffic, so the short component/fixture tests isolate the mechanism.
+
+Preparation-cache tests compare independent and reused rollouts across all seven
+advanced maneuvers, 21/120 Hz, and nearby/far checkpoint planes. They compare full
+prepared body/dynamics/integration/RNG, progress, commands, controller state and
+subsequent gate decisions. They exercise successful and rejected preparations and
+check that score rejection does not poison a valid shared prefix. The matrix
+avoids 5,040 repeated preparation steps, in addition to failed-prefix reuse.
+
+A before/after 60-second Stage 17 source comparison retains identical full-state
+sequence hashes at both rates (21: ae72a3a30f9be62a; 120: 0b84f2e908a70e49),
+not just matching final awards. The optional execution report hashes every
+snapshot digest using `DefaultHasher`; this is a same-toolchain diagnostic,
+not a network hash or a cross-version/platform golden fixture.
+
+One same-host timing sample, excluding diagnostic forward replay/hash work:
+
+| Search implementation | 21 Hz mean tick | 120 Hz mean tick |
+| --- | ---: | ---: |
+| Independent preparations / late score rejection | 0.867 ms | 2.635 ms |
+| Shared preparations | 0.730 ms | 2.606 ms |
+| Shared preparations / early score rejection | 0.700 ms | 2.517 ms |
+
+That is roughly 19% and 4% respectively in this workload. Costly individual
+searches remain (about 247 ms for the worst 120 Hz tick in that sample), and
+concurrent builds/tests change wall-clock results substantially. These changes
+remove repeated or already-uncompetitive work; they do not establish a stable
+120 FPS budget or justify weakening forecast checks. No time cutoff, new setting
+or background-worker scheduling policy is introduced. AI agreement advances to
+v38 for the steering behavior; wire protocol remains 136.
+
+Validation: 419 simulation unit + 31 integration, 25 configuration, 17 content
+unit, ten active AI diagnostic, seven navigation/replay and 21 loading/real-race
+tests pass. Mixed-pack and 108-opponent pace budgets remain unchanged. The local
+UDP mesh/relay replay smoke test passes. Strict all-target/all-feature Clippy for
+simulation/content/config/game, rustfmt and diff whitespace checks pass. The
+cache comparison also checks complete state-sequence hashes at both rates.

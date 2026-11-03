@@ -6,6 +6,7 @@ use crate::{
     race::{Axis, Checkpoint},
 };
 
+#[derive(Clone)]
 pub(super) struct Passage<'a> {
     gate: &'a Checkpoint,
     previous: f64,

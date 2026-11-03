@@ -1405,3 +1405,34 @@ keeps its mixed-pack and 108-opponent pace budgets unchanged. Strict all-target/
 all-feature Clippy for simulation/content/config/game/network, rustfmt and diff
 whitespace checks pass. Optional execution/pack reports are observational; no
 universal pace, tactical-optimality or frame-time guarantee is asserted.
+
+## Canyenaro checkpoint recovery and unsuccessful-search cost (AI v38)
+
+Reproduce the Stage 1 mixed-role seed before changing navigation. Capture a short
+pre-failure state, compare pack and isolated continuations, and distinguish gate
+approach from reacquisition. For jump-search cost, share identical preparation
+prefixes across maneuver candidates, including failed-prefix proofs. Preserve
+candidate order, solver/RNG/progress/controller state and all safety checks; verify
+cached and uncached outcomes with focused tests before broader qualification.
+
+
+Found and fixed the shared feedback controller's missing reverse-steering
+correction, including backwards landings after a flip. Added a failing-before
+real-solver component test and a captured Canyenaro touchdown/replay scenario.
+The short capture clears its gate about a second earlier at both rates; the
+original pack's Canyenaro now completes its first lap at 28.975 s.
+
+Shared successful/failed preparation prefixes within one admission, preserving
+complete motion/RNG/progress/controller/gate state. Moved the existing resource
+and local-ranking rejection before ground-continuation work. Full-state sequence
+hashes match the unoptimized search at 21/120 Hz. The sampled speedup is modest,
+especially at 120 Hz; expensive legitimate searches remain. Detailed timings,
+fixture scope and proof contracts are in ai-testing.md. No physics or config
+changes, new flags, dependencies or asynchronous planning were added.
+
+Validation: 419 simulation unit + 31 integration, 25 configuration, 17 content
+unit, ten active AI diagnostic, seven navigation/replay and 21 loading/real-race
+tests pass. Mixed-pack and 108-opponent pace budgets remain unchanged. The local
+UDP mesh/relay replay smoke test passes. Strict all-target/all-feature Clippy for
+simulation/content/config/game, rustfmt and diff whitespace checks pass. The
+cache comparison also checks complete state-sequence hashes at both rates.

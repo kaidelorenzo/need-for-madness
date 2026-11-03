@@ -177,9 +177,14 @@ fn report_checked_flight_execution() {
     }
 }
 
+#[allow(
+    clippy::too_many_lines,
+    reason = "One sequential optional trace keeps prediction invalidation and landing accounting aligned"
+)]
 fn report_one_run(hz: u32) {
     let def = solo(17, hz, Profile::advanced_racer());
     let mut sim = Simulation::from_definition(&def);
+    let mut trajectory = std::collections::hash_map::DefaultHasher::new();
     let mut expectation = None;
     let mut flight: Option<(f32, f32, bool)> = None;
     let (mut checked, mut deviations, mut damaged_deviations, mut awards, mut partial) =
@@ -216,6 +221,7 @@ fn report_one_run(hz: u32) {
         total_ms += elapsed;
         worst_ms = worst_ms.max(elapsed);
         let state = sim.snapshot();
+        std::hash::Hasher::write_u64(&mut trajectory, state.digest());
         let car = &state.cars[1];
         if let Some((id, steps, damage)) = &mut expectation {
             if let Some((position, power, reserve, hitmag)) = steps.next() {
@@ -268,6 +274,10 @@ fn report_one_run(hz: u32) {
         }
         unprotected += after_partial;
     }
+    println!(
+        "EXECUTION_STATE_HASH hz={hz} hash={:016x}",
+        std::hash::Hasher::finish(&trajectory)
+    );
     println!(
         "EXECUTION_COST hz={hz} mean_step_ms={:.3} worst_step_ms={worst_ms:.3}",
         total_ms / f64::from(hz * 60)

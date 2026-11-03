@@ -13,7 +13,7 @@ pub(super) struct Preparation {
     pub control: Input,
     pub ticks: u32,
 }
-#[derive(Clone, Copy)]
+#[derive(Clone, Copy, Debug, PartialEq)]
 struct Outcome {
     power: f32,
     reserve: f32,
@@ -56,6 +56,28 @@ fn preparations(max_ms: u16, hz: u32) -> impl Iterator<Item = Option<Preparation
             }),
     )
 }
+/// The controls before a maneuver begins are identical for every candidate.
+/// Keep their complete state locally, including observation clocks and RNG.
+#[derive(Clone)]
+struct Prelude<'motion, 'gate> {
+    forecast: crate::forecast::MotionForecast<'motion>,
+    progress: crate::race::Progress,
+    commands: Vec<super::super::execution::Command>,
+    controller: StuntMemory,
+    gate: Option<super::super::checkpoint::Passage<'gate>>,
+}
+enum PreparationCache<'motion, 'gate> {
+    Fresh,
+    Rejected,
+    Ready(Box<Prelude<'motion, 'gate>>),
+}
+impl PreparationCache<'_, '_> {
+    fn reject_unprepared(&mut self) {
+        if matches!(self, Self::Fresh) {
+            *self = Self::Rejected;
+        }
+    }
+}
 pub(super) fn plan(
     ctx: &Context<'_>,
     config: &Stunts,
@@ -86,6 +108,11 @@ pub(super) fn plan(
         .and_then(|landing| super::navigation::maneuver(ctx, config, goal, landing));
     let mut best_plan = None;
     let mut best_outcome: Option<Outcome> = None;
+    let preparations: Vec<_> = preparations(config.max_maneuver_ms, ctx.hz).collect();
+    let mut prefixes: Vec<_> = preparations
+        .iter()
+        .map(|_| PreparationCache::Fresh)
+        .collect();
     // A navigation suggestion may already occur in the configured repertoire.
     // Failed trials also simulate motion; do not run them twice.
     for maneuver in super::super::distinct(
@@ -96,7 +123,7 @@ pub(super) fn plan(
     ) {
         let mut best = None;
         let mut chosen = None;
-        for preparation in preparations(config.max_maneuver_ms, ctx.hz) {
+        for (preparation, prefix) in preparations.iter().copied().zip(&mut prefixes) {
             // A checked, damage-free goal needs no further search. Otherwise
             // compare short holds, escalating only while the target is unmet.
             if best.is_some_and(|outcome: Outcome| outcome.sufficient(config))
@@ -104,6 +131,9 @@ pub(super) fn plan(
                     && best.is_some_and(|outcome: Outcome| outcome.meets_target(config)))
             {
                 break;
+            }
+            if matches!(prefix, PreparationCache::Rejected) {
+                continue;
             }
             if let Some((candidate, route)) = rollout(
                 ctx,
@@ -118,11 +148,14 @@ pub(super) fn plan(
                 horizon,
                 checkpoint,
                 controllers,
-            ) && (candidate.power > ctx.me.power
-                || candidate.reserve > ctx.me.power_reserve_seconds
-                || navigation == Some(maneuver))
-                && best.is_none_or(|current| candidate.better(current))
-            {
+                prefix,
+                |candidate| {
+                    (candidate.power > ctx.me.power
+                        || candidate.reserve > ctx.me.power_reserve_seconds
+                        || navigation == Some(maneuver))
+                        && best.is_none_or(|current| candidate.better(current))
+                },
+            ) {
                 best = Some(candidate);
                 chosen = Some(FlightPlan {
                     maneuver,
@@ -155,27 +188,59 @@ pub(super) fn plan(
     best_plan
 }
 #[allow(clippy::too_many_arguments, clippy::too_many_lines)] // One finite policy rollout, with no recursive planning.
-fn rollout(
+fn rollout<'motion, 'gate>(
     ctx: &Context<'_>,
     config: &Stunts,
     goal: Option<DriveGoal>,
     corridor: Option<u16>,
     memory: &StuntMemory,
-    mut forecast: crate::forecast::MotionForecast<'_>,
+    forecast: crate::forecast::MotionForecast<'motion>,
     maneuver: Maneuver,
     preparation: Option<Input>,
     duration: u32,
     horizon: u32,
-    checkpoint: Option<&crate::race::Checkpoint>,
+    checkpoint: Option<&'gate crate::race::Checkpoint>,
     controllers: Option<super::route::Controllers<'_>>,
+    prefix: &mut PreparationCache<'motion, 'gate>,
+    accept: impl Fn(Outcome) -> bool,
 ) -> Option<(Outcome, Option<super::super::execution::Execution>)> {
-    let mut progress = ctx.progress.clone();
-    let mut commands = Vec::new();
-    let mut controller = memory.clone();
-    let mut gate = checkpoint
-        .map(|gate| super::super::checkpoint::Passage::on_track(ctx, gate, forecast.body()));
+    let (start, prepared) = match prefix {
+        PreparationCache::Rejected => return None,
+        PreparationCache::Ready(prepared) => (duration, prepared.as_ref().clone()),
+        PreparationCache::Fresh => {
+            let gate = checkpoint.map(|gate| {
+                super::super::checkpoint::Passage::on_track(ctx, gate, forecast.body())
+            });
+            (
+                0,
+                Prelude {
+                    forecast,
+                    progress: ctx.progress.clone(),
+                    commands: Vec::new(),
+                    controller: memory.clone(),
+                    gate,
+                },
+            )
+        }
+    };
+    let Prelude {
+        mut forecast,
+        mut progress,
+        mut commands,
+        mut controller,
+        mut gate,
+    } = prepared;
     let mut started = false;
-    for tick in 0..horizon {
+    for tick in start..horizon {
+        if tick == duration && matches!(prefix, PreparationCache::Fresh) {
+            *prefix = PreparationCache::Ready(Box::new(Prelude {
+                forecast: forecast.clone(),
+                progress: progress.clone(),
+                commands: commands.clone(),
+                controller: controller.clone(),
+                gate: gate.clone(),
+            }));
+        }
         let mut observation = ctx.me.with_motion(&forecast);
         observation.route =
             ctx.geometry()
@@ -190,6 +255,7 @@ fn rollout(
             controller.observe(&predicted);
         }
         if preparation.is_some() && tick < duration && observation.contact.supported() {
+            prefix.reject_unprepared();
             return None;
         }
         let control = if progress.finished_at.is_some() {
@@ -225,6 +291,7 @@ fn rollout(
             .as_mut()
             .is_some_and(|gate| gate.misses(ctx, &forecast))
         {
+            prefix.reject_unprepared();
             return None;
         }
         if forecast.wall_contact()
@@ -233,6 +300,7 @@ fn rollout(
                 > i64::from(ctx.me.handling.maxmag) * i64::from(config.max_landing_damage_percent)
             || forecast.dynamics().is_destroyed()
         {
+            prefix.reject_unprepared();
             return None;
         }
         if forecast.dynamics().mtouch && forecast.dynamics().trcnt == 10 {
@@ -244,6 +312,12 @@ fn rollout(
                 tick + 1,
                 observation.pose.yaw,
             )?;
+            // Resource/ranking rejection cannot be rescued by a ground
+            // continuation. Apply resource and ranking bounds
+            // before paying to verify that continuation.
+            if !accept(outcome) {
+                return None;
+            }
             // The scoring flight itself is already checked through its upright
             // landing/award. Keep that prefix if the next checkpoint is farther
             // away than the continuation horizon instead of discarding the
@@ -278,6 +352,7 @@ fn rollout(
             return Some((outcome, route));
         }
     }
+    prefix.reject_unprepared();
     None
 }
 
@@ -398,3 +473,7 @@ mod tests {
         }
     }
 }
+
+#[cfg(test)]
+#[path = "lift/preparation_tests.rs"]
+mod preparation_tests;

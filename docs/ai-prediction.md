@@ -209,3 +209,25 @@ passes existing motion checks and causes zero damage. Otherwise it retains the
 existing bounded comparison of partial/damaging candidates. This is deterministic
 goal satisfaction, not a CPU-time deadline. It avoids continuing to rank already
 adequate, damage-free outcomes by tiny protection-clock or route differences.
+
+
+## Reusing preparation work
+
+One flight search keeps a local cache indexed by preparation input/duration.
+Before a maneuver begins, those fixed controls are identical for every candidate.
+A successful prefix retains the complete forecast (including private RNG and
+integration), checkpoint progress, checked commands, controller clocks and gate
+passage detector. Subsequent maneuvers fork that state at the same tick, before
+that tick's observation/control. A failed prefix is also reusable when support,
+wall/damage or gate checks reject the preparation before the maneuver begins.
+A rejected maneuver or score must not mark its shared preparation invalid.
+
+The cache lives only within one admission call with the same context and limits.
+It is not new rollback state and is never reused after the world advances.
+Candidate order, preparation budgets and safety checks are unchanged.
+
+Landing outcomes are also screened for resource relevance and ability to replace
+the current maneuver's best verified outcome before forecasting ground
+continuation. These are the existing selection conditions, moved earlier; an
+irrelevant or worse landing cannot become preferable through that continuation.
+Every candidate which can still win retains the original continuation checks.
