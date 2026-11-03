@@ -78,6 +78,10 @@ impl PreparationCache<'_, '_> {
         }
     }
 }
+#[allow(
+    clippy::too_many_lines,
+    reason = "Keep ordered candidate admission and its trace in one scope"
+)]
 pub(super) fn plan(
     ctx: &Context<'_>,
     config: &Stunts,
@@ -87,6 +91,17 @@ pub(super) fn plan(
     checkpoint: Option<&crate::race::Checkpoint>,
     controllers: Option<super::route::Controllers<'_>>,
 ) -> Option<FlightPlan> {
+    let search = tracing::trace_span!(
+        target: crate::ai::diagnostics::TARGET,
+        "flight_search",
+        kind="power",
+        player=ctx.me.id.0,
+        tick=ctx.progress.elapsed_ticks,
+        hz=ctx.hz,
+        accepted=false,
+        goal_met=false,
+    );
+    let _search = search.enter();
     let initial = ctx.forecast()?;
     let duration = ticks(PREPARE_MS, ctx.hz);
     let horizon = ticks(
@@ -177,6 +192,8 @@ pub(super) fn plan(
                         )
                     }))
             {
+                search.record("accepted", chosen.is_some());
+                search.record("goal_met", outcome.meets_target(config));
                 return chosen;
             }
             if best_outcome.is_none_or(|previous| outcome.better(previous)) {
@@ -185,6 +202,11 @@ pub(super) fn plan(
             }
         }
     }
+    search.record("accepted", best_plan.is_some());
+    search.record(
+        "goal_met",
+        best_outcome.is_some_and(|outcome| outcome.meets_target(config)),
+    );
     best_plan
 }
 #[allow(clippy::too_many_arguments, clippy::too_many_lines)] // One finite policy rollout, with no recursive planning.
@@ -230,8 +252,25 @@ fn rollout<'motion, 'gate>(
         mut controller,
         mut gate,
     } = prepared;
+    let mut stage = if start < duration {
+        crate::ai::diagnostics::WorkSpan::new(
+            tracing::trace_span!(target: crate::ai::diagnostics::TARGET,"preparation",steps=tracing::field::Empty),
+        )
+    } else {
+        crate::ai::diagnostics::WorkSpan::new(
+            tracing::trace_span!(target: crate::ai::diagnostics::TARGET,"maneuver",steps=tracing::field::Empty),
+        )
+    };
     let mut started = false;
     for tick in start..horizon {
+        if tick == duration && start < duration {
+            drop(stage);
+            stage = crate::ai::diagnostics::WorkSpan::new(tracing::trace_span!(
+                target: crate::ai::diagnostics::TARGET,
+                "maneuver",
+                steps=tracing::field::Empty,
+            ));
+        }
         if tick == duration && matches!(prefix, PreparationCache::Fresh) {
             *prefix = PreparationCache::Ready(Box::new(Prelude {
                 forecast: forecast.clone(),
@@ -282,6 +321,7 @@ fn rollout<'motion, 'gate>(
             checkpoint: progress.next_checkpoint,
             lap: progress.completed_laps,
         });
+        stage.step();
         forecast.step_race(
             control,
             &mut progress,
@@ -304,14 +344,19 @@ fn rollout<'motion, 'gate>(
             return None;
         }
         if forecast.dynamics().mtouch && forecast.dynamics().trcnt == 10 {
-            let outcome = landing_outcome(
-                ctx,
-                &forecast,
-                goal,
-                corridor,
-                tick + 1,
-                observation.pose.yaw,
-            )?;
+            drop(stage);
+            let outcome =
+                tracing::trace_span!(target: crate::ai::diagnostics::TARGET,"landing_check")
+                    .in_scope(|| {
+                        landing_outcome(
+                            ctx,
+                            &forecast,
+                            goal,
+                            corridor,
+                            tick + 1,
+                            observation.pose.yaw,
+                        )
+                    })?;
             // Resource/ranking rejection cannot be rescued by a ground
             // continuation. Apply resource and ranking bounds
             // before paying to verify that continuation.

@@ -1436,3 +1436,24 @@ tests pass. Mixed-pack and 108-opponent pace budgets remain unchanged. The local
 UDP mesh/relay replay smoke test passes. Strict all-target/all-feature Clippy for
 simulation/content/config/game, rustfmt and diff whitespace checks pass. The
 cache comparison also checks complete state-sequence hashes at both rates.
+
+## Worst flight-search profile
+
+Added opt-in standard tracing spans and an ignored real-race capture/replay
+report. The report selects the slowest tick overall and without an active flight
+plan, writes bounded per-capture traces, and compares complete replay snapshots.
+Stage 17 state-sequence hashes remain unchanged at 21/120 Hz.
+
+The 120 Hz slow cases are navigation baseline forecasts reaching their horizon.
+Nested clearance proofs dominate cost (about 88–92% in captured samples). Moving
+steering targets invalidate complete proofs despite a matching prefix: frame
+6115 discards 2,388 matching steps across 54 changed-control invalidations.
+The next optimization is exact common-prefix clearance reuse, qualified against
+independent forecasts including negative proofs and RNG. No forecast checks,
+search decisions, physics or scheduling changed in this investigation. Details
+and replay recipes are in ai-testing.md.
+
+Validation: 419 simulation unit and ten active AI diagnostic tests pass. The
+optional profiling replay passes at both rates with unchanged sequence hashes.
+Strict simulation/content all-target/all-feature Clippy, rustfmt and whitespace
+checks pass. No frame-time improvement is claimed by this instrumentation.

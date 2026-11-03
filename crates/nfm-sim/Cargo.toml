@@ -8,6 +8,7 @@ license.workspace = true
 [dependencies]
 ggrs.workspace = true
 serde.workspace = true
+tracing.workspace = true
 postcard.workspace = true
 thiserror.workspace = true
 bevy_ecs.workspace = true

@@ -287,3 +287,6 @@ fn report_one_run(hz: u32) {
         f64::from(u32::try_from(unprotected).unwrap()) / f64::from(hz)
     );
 }
+
+#[path = "cost.rs"]
+mod cost;

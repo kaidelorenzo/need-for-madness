@@ -48,6 +48,10 @@ impl Candidate {
     }
 }
 
+#[allow(
+    clippy::too_many_lines,
+    reason = "Keep bounded navigation search and its trace in one scope"
+)]
 pub(super) fn plan(
     ctx: &Context<'_>,
     config: &Stunts,
@@ -55,6 +59,17 @@ pub(super) fn plan(
     memory: &StuntMemory,
     baseline: Input,
 ) -> Option<Execution> {
+    let search = tracing::trace_span!(
+        target: crate::ai::diagnostics::TARGET,
+        "flight_search",
+        kind="navigation",
+        player=ctx.me.id.0,
+        tick=ctx.progress.elapsed_ticks,
+        hz=ctx.hz,
+        accepted=false,
+        reason=tracing::field::Empty,
+    );
+    let _search = search.enter();
     let initial = ctx.forecast()?;
     let horizon = ticks(
         config
@@ -64,14 +79,28 @@ pub(super) fn plan(
             .min(8000),
         ctx.hz,
     );
-    let baseline_result = follow(
-        ctx,
-        config,
-        controllers,
-        memory,
-        Prefix::new(ctx, initial.clone()),
-        Some((baseline, 1)),
-        horizon,
+    let baseline_result =
+        tracing::trace_span!(target: crate::ai::diagnostics::TARGET,"baseline_route").in_scope(
+            || {
+                follow(
+                    ctx,
+                    config,
+                    controllers,
+                    memory,
+                    Prefix::new(ctx, initial.clone()),
+                    Some((baseline, 1)),
+                    horizon,
+                )
+            },
+        );
+    search.record(
+        "reason",
+        match &baseline_result {
+            Ok(_) => "baseline_safe",
+            Err(Failure::Horizon) => "baseline_horizon",
+            Err(Failure::Unsafe) => "baseline_unsafe",
+            Err(Failure::Bypass) => "bypass",
+        },
     );
     if !matches!(baseline_result, Err(Failure::Bypass)) {
         return None;
@@ -131,7 +160,9 @@ pub(super) fn plan(
         }
     }
     let best = best?;
-    Execution::new(best.commands)
+    let result = Execution::new(best.commands);
+    search.record("accepted", result.is_some());
+    result
 }
 
 pub(super) fn continue_after_landing(
@@ -142,6 +173,8 @@ pub(super) fn continue_after_landing(
     prefix: Prefix<'_>,
     horizon: u32,
 ) -> Result<Execution, Failure> {
+    let _continuation =
+        tracing::trace_span!(target: crate::ai::diagnostics::TARGET,"continuation").entered();
     let candidate = follow(ctx, config, controllers, memory, prefix, None, horizon)?;
     Execution::new(candidate.commands).ok_or(Failure::Horizon)
 }
@@ -155,6 +188,9 @@ fn follow(
     pulse: Option<(Input, u32)>,
     horizon: u32,
 ) -> Result<Candidate, Failure> {
+    let mut work = crate::ai::diagnostics::WorkSpan::new(
+        tracing::trace_span!(target: crate::ai::diagnostics::TARGET,"route_follow",steps=tracing::field::Empty),
+    );
     let Prefix {
         mut forecast,
         mut progress,
@@ -200,7 +236,8 @@ fn follow(
         {
             pulse
         } else if car.contact.supported() {
-            drive.control(&predicted, controllers.driving, goal)
+            tracing::trace_span!(target: crate::ai::diagnostics::TARGET,"ground_control")
+                .in_scope(|| drive.control(&predicted, controllers.driving, goal))
         } else {
             landing
                 .control_inner(&predicted, config, Some(goal))
@@ -215,6 +252,7 @@ fn follow(
         // The same progress step/order as the live schedule; these are private
         // hypothetical credits, never writes to the real race.
         let frame = progress.elapsed_ticks;
+        work.step();
         forecast.step_race(control, &mut progress, frame);
         let damage = forecast
             .dynamics()

@@ -114,13 +114,15 @@ impl Trace {
         };
         self.samples.drain(..skip);
         let mut car = ctx.me.clone();
-        self.samples.iter().all(|sample| {
+        let changed = self.samples.iter().position(|sample| {
             // Pose/speed are the observed inputs of the shared drive primitive.
             car.pose = sample.pose;
             car.position = sample.pose.position;
             car.speed = sample.speed;
-            control(&car, driving, plan) == sample.input
-        })
+            control(&car, driving, plan) != sample.input
+        });
+        tracing::trace!(target: crate::ai::diagnostics::TARGET, matched_steps = changed.unwrap_or(self.samples.len()), retained_steps = self.samples.len(), changed_controls = changed.is_some(), "clearance reuse");
+        changed.is_none()
     }
     fn extend(&mut self, ctx: &Context<'_>, driving: &Driving, plan: &Plan) -> Option<()> {
         if self.failed {
@@ -187,12 +189,16 @@ fn advance(
     steps: usize,
     mut visit: impl FnMut(&MotionForecast<'_>, Input, &super::super::Observation),
 ) -> Option<()> {
+    let mut work = crate::ai::diagnostics::WorkSpan::new(
+        tracing::trace_span!(target: crate::ai::diagnostics::TARGET, "clearance", steps=tracing::field::Empty),
+    );
     let damage = ctx.prediction?.dynamics.hitmag;
     for _ in 0..steps {
         let previous = forecast.position();
         let car = ctx.me.with_motion(forecast);
         let input = control(&car, driving, plan);
         visit(forecast, input, &car);
+        work.step();
         forecast.step(input);
         if !safe_step(ctx, forecast, previous, damage) {
             return None;

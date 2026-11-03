@@ -16,6 +16,7 @@ mod approach;
 mod checkpoint;
 mod combat;
 pub mod config;
+mod diagnostics;
 mod driving;
 mod execution;
 pub use execution::PlannedFlight;

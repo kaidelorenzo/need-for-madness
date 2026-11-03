@@ -1106,3 +1106,47 @@ tests pass. Mixed-pack and 108-opponent pace budgets remain unchanged. The local
 UDP mesh/relay replay smoke test passes. Strict all-target/all-feature Clippy for
 simulation/content/config/game, rustfmt and diff whitespace checks pass. The
 cache comparison also checks complete state-sequence hashes at both rates.
+
+
+### Finding expensive flight-search work
+
+Run `cargo test -p nfm-content --test ai_diagnostics report_worst_flight_search -- --ignored --nocapture`.
+The report runs the same 60-second Stage 17 isolated advanced Tornado Shark race
+at 21/120 Hz, seed zero, fifteen laps, inactive human grid x=100000. It selects
+the slowest tick overall and the slowest tick ending without an active checked
+flight plan. The latter is a selection criterion, **not** proof that a search
+failed: a navigation baseline may need no correction, or a tick may contain no
+flight search at all. Inspect the root `kind`, `accepted` and `reason` fields.
+
+Each selected tick is replayed from its complete pre-tick snapshot under a
+thread-local tracing subscriber, asserting equality with the untraced result.
+Temporary log paths, source frame and snapshot digest are printed. Preparation,
+maneuver, landing validation, continuation, navigation baseline, ground feedback
+and clearance spans report timings and actual forecast steps. Reuse events
+report matching/retained controls and whether a future control changed. Timings
+are inclusive: do not add nested clearance time to ground-control or route time.
+The `nfm_sim::ai::search` trace target is disabled at ordinary log levels. No
+wall-clock measurement enters a simulation decision or rollback state.
+
+Captured examples on this toolchain (replay by advancing the recipe to the
+pre-tick frame; scheduling noise changes which frame is slowest):
+
+| Rate / frame | Before-state digest | Search | Forecast work |
+| --- | --- | --- | --- |
+| 21 Hz / 395 | d32526ad29721475 | Accepted power goal | 240 preparation + 3,724 maneuver + 34 continuation steps |
+| 120 Hz / 2752 | 2db1626c75161448 | Navigation baseline horizon | 648 route + 14,882 nested clearance steps |
+| 120 Hz / 6115 | b5f9336e874a213f | Navigation baseline horizon | 648 route + 7,359 nested clearance steps |
+
+Frame 2752 spends about 200 of 218 traced milliseconds in clearance; frame 6115
+about 115 of 131 ms. These are diagnostic CPU timings, not gameplay/frame-rate
+budgets. The latter has 54 future-control invalidations discarding 2,388 already
+matching steps out of 6,407 retained steps examined in those invalidations.
+The cache currently validates every retained control and rebuilds completely on
+the first difference. Reusing that exact matching prefix is a concrete next
+optimization; it must preserve full motion/integration/RNG state and invalidate
+a failed safety proof if controls change before its failing step. This change
+has not been implemented by the profiling work.
+
+Both complete state-sequence hashes remain ae72a3a30f9be62a (21 Hz) and
+0b84f2e908a70e49 (120 Hz). No physics, search ordering, safety guards, AI agreement
+or wire protocol changes are needed for this instrumentation.
