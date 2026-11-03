@@ -99,6 +99,94 @@ fn opportunity_targeting_rejects_unreachable_chases_and_breaks_ties_stably() {
     }
 }
 #[test]
+fn an_engaged_attacker_preserves_itself_during_repair_search_and_cooldown() {
+    for hz in [21, 120] {
+        for can_start_repair in [false, true] {
+            for mut profile in [
+                Profile::advanced_aggressor(),
+                Profile::advanced_hunter(),
+                Profile::advanced_ambusher(),
+            ] {
+                for goal in &mut profile.goals {
+                    if let Goal::Repair(config) = goal {
+                        config.timeout_ms = 100;
+                    }
+                }
+                let base = definition(profile.clone(), 1, hz);
+                let mut track = base.track().clone();
+                track.repairs = vec![crate::stage::RepairStation {
+                    position: if can_start_repair {
+                        [2000, 250, 2200]
+                    } else {
+                        [50000, 250, 0]
+                    },
+                    rotated: false,
+                    special: false,
+                }];
+                let def = RaceDefinition::new(track, base.cars().to_vec(), 0)
+                    .unwrap()
+                    .with_bots(1)
+                    .unwrap()
+                    .with_ai_profiles(&[profile])
+                    .unwrap()
+                    .with_tick_hz(hz)
+                    .unwrap();
+                let mut sim = Simulation::from_definition(&def);
+                let mut start = sim.snapshot();
+                place(&mut start, 0, 0.0, 3000.0, 0.0);
+                place(&mut start, 1, 0.0, 0.0, 0.0);
+                sim.restore(&start);
+                sim.step([Input::NEUTRAL]);
+                assert!(
+                    matches!(goal(&sim), Some(GoalKind::Combat(_) | GoalKind::Ambush(_))),
+                    "fixture must engage while healthy"
+                );
+                let mut wounded = sim.snapshot();
+                // Preserve the actual engaged AI memory; reset only the test clock
+                // so GGRS starts from the same damaged state at frame zero.
+                wounded.frame = 0;
+                wounded.cars[1].physics.hitmag = def.cars()[1].spec().maxmag * 70 / 100;
+                sim.restore(&wounded);
+                let mut replay = replay(&sim, &def);
+                let mut attempted = false;
+                let mut navigating = false;
+                for _ in 0..hz / 2 {
+                    sim.step([Input::NEUTRAL]);
+                    replay.step([Input::NEUTRAL]).unwrap();
+                    assert_eq!(sim.snapshot(), replay.snapshot());
+                    let state = sim.snapshot();
+                    let ai = state.cars[1].ai.as_ref().unwrap();
+                    assert!(ai.repair_requested_at().is_some());
+                    assert!(
+                        !matches!(ai.goal(), Some(GoalKind::Combat(_) | GoalKind::Ambush(_))),
+                        "{hz} Hz: failed repair search must not authorize another attack"
+                    );
+                    attempted |= matches!(ai.goal(), Some(GoalKind::Repair(_)));
+                    navigating |= ai.goal() == Some(GoalKind::Race);
+                }
+                assert_eq!(
+                    attempted, can_start_repair,
+                    "must exercise either no route or an expired attempt"
+                );
+                assert!(navigating, "keep navigating during the repair retry");
+                let mut healed = sim.snapshot();
+                healed.cars[1].physics.hitmag = 0;
+                sim.restore(&healed);
+                let mut resumed = false;
+                for _ in 0..hz {
+                    sim.step([Input::NEUTRAL]);
+                    resumed |=
+                        matches!(goal(&sim), Some(GoalKind::Combat(_) | GoalKind::Ambush(_)));
+                }
+                assert!(
+                    resumed,
+                    "healthy attackers can resume when repairs are no longer needed"
+                );
+            }
+        }
+    }
+}
+#[test]
 fn route_gap_and_resource_admission_switch_between_racing_and_hunting() {
     for (bot_z, power, damage, expected) in [
         (0., 98., 0, GoalKind::Combat(PlayerId(0))),
@@ -126,6 +214,33 @@ fn route_gap_and_resource_admission_switch_between_racing_and_hunting() {
         sim.restore(&state);
         sim.step([Input::NEUTRAL]);
         assert_eq!(goal(&sim), Some(expected));
+    }
+}
+#[test]
+fn survival_supervision_respects_explicit_goal_order_and_opportunistic_repairs() {
+    for (strategy, combat_first, attack) in [
+        (ResourceStrategy::Survival, false, false),
+        (ResourceStrategy::RacePosition, false, true),
+        (ResourceStrategy::Survival, true, true),
+    ] {
+        let mut profile = Profile::advanced_aggressor();
+        for goal in &mut profile.goals {
+            if let Goal::Repair(config) = goal {
+                config.strategy = strategy;
+            }
+        }
+        if combat_first {
+            profile.goals.swap(0, 1);
+        }
+        let def = definition(profile, 1, 120);
+        let mut sim = Simulation::from_definition(&def);
+        let mut start = sim.snapshot();
+        place(&mut start, 0, 0.0, 3000.0, 0.0);
+        place(&mut start, 1, 0.0, 0.0, 0.0);
+        start.cars[1].physics.hitmag = def.cars()[1].spec().maxmag * 70 / 100;
+        sim.restore(&start);
+        sim.step([Input::NEUTRAL]);
+        assert_eq!(matches!(goal(&sim), Some(GoalKind::Combat(_))), attack);
     }
 }
 #[test]

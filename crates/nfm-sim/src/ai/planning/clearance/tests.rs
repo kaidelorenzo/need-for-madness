@@ -201,6 +201,24 @@ fn rolling_clearance_is_exact_and_extends_only_the_new_tail() {
     }
 }
 #[test]
+fn alternating_direct_and_detour_queries_keep_independent_proofs() {
+    let fixture = Fixture::new(120);
+    let motion = fixture.forecast();
+    let car = fixture.template.with_motion(&motion);
+    let ctx = fixture.context(&motion, &car);
+    let config = Driving::default();
+    let direct = plan(&ctx, &config);
+    let mut detour = plan(&ctx, &config);
+    detour.target = [3000, -6000];
+    let mut cache = super::super::ObstacleClearance::default();
+    for _ in 0..3 {
+        compare(&mut cache.direct, &ctx, &config, &direct);
+        compare(&mut cache.detour, &ctx, &config, &detour);
+        assert_eq!(cache.direct.trace.as_ref().unwrap().simulated, 120);
+        assert_eq!(cache.detour.trace.as_ref().unwrap().simulated, 120);
+    }
+}
+#[test]
 fn changed_controls_displacement_and_randomness_rebuild_the_proof() {
     let fixture = Fixture::new(120);
     let mut motion = fixture.forecast();

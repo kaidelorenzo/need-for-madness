@@ -8,6 +8,13 @@ physics settings. See the README for launch, content and campaign configuration.
 
 ## Current remaining work
 
+- [x] Reproduce Lead Oxide trapping on the Garden of the King's pillar/rail
+  sections (NFM 2 stage 7, content track 17), including displaced approaches.
+- [x] Verify damaged attackers disengage while a higher-priority survival repair
+  lacks a route or is cooling down; preserve explicit custom goal priorities.
+- [x] Qualify the fixes against real tracks, resource decisions and rollback,
+  retaining the pulled rendering/prediction performance improvements.
+
 - [x] Qualify predictive ground steering: isolate the Stretch/Nimi obstacle
   regression, then check stage-1 pace, mixed traffic and bounded computation
   cost. Enable advanced presets after the existing full-track tests pass.
@@ -1110,3 +1117,49 @@ remain ignored. Stage 1 mixed-pack/full-pool, Stage 3, repair and Stretch retain
 their existing budgets. Strict simulation/content all-target/all-feature Clippy
 and formatting checks pass. The added first-input/cache assertion also passes
 separately. Planning bursts and overall expert driving remain further work.
+
+## Pillar clearance and damaged attackers (AI v31)
+
+Pulled the native-rendering/prediction performance changes in `8994afb` before
+investigation. NFM 2's seventh campaign stage is content track 17, not track 7.
+Solo Lead Oxide racing did not reproduce a permanent trap; displaced pillar
+approaches exposed overlapping preferred-clearance envelopes and zero-distance
+momentum braking against that extra space.
+
+Geometric detours now prefer configured extra space, then try the physical
+footprint plus the existing waypoint-capture allowance if no preferred route
+exists. A retained segment records its selected clearance. Momentum braking uses
+the footprint; shared production-motion qualification also checks selected
+detours. Actual collision/damage checks remain. There are no car/track exceptions,
+new tuning settings, physics changes or alterations to the pulled performance
+implementation. AI agreement advances to v31; movement and wire tags do not change.
+
+Added a small two-pillar geometry/drive contract at 21/120 Hz and six real Garden
+approaches at 120 Hz with zero damage and exact rollback. The optional 60-case
+near-pillar matrix improves from eight failures to three within its eight-second
+observation window. Six states improve and one previously passing fast angled
+approach regresses. Remaining: one stationary angled approach and two fast
+displaced approaches still miss that window. Escaping is not expert navigation;
+some passing cases still use reverse recovery.
+
+Reproduced committed attackers resuming combat at 70% damage when survival repair
+could not supply a movement plan. Ordered survival requests now veto later
+combat/ambush goals while allowing racing and power tasks to continue. Existing
+repair thresholds, timers and pursuit memory remain; no extra rollback state.
+Real-simulation tests cover aggressor/hunter/ambusher repair searches, retry
+cooldowns, healing and exact replay at 21/120 Hz. Explicitly higher-priority combat
+and opportunistic repair retain their configured semantics.
+
+Kept independent candidate-local direct/detour clearance traces and skipped
+detour qualification when no braking limit could be changed. Alternation tests
+prove exact endpoints and no repeated physics work for unchanged queries.
+
+Qualification: 439 simulation unit tests and 35 integration tests pass (83
+optional reports ignored). All seven content navigation/replay contracts, four
+resource/traffic contracts and 21 loading/real-race contracts pass; 21 optional
+content reports remain ignored. The original Stage 1 mixed-pack/full-pool, repair,
+Stage 3, Stage 7 first-pass and Stretch budgets/assertions remain unchanged.
+Strict all-target/all-feature simulation/content Clippy and formatting pass.
+The navigation suite took 370 seconds while other checks ran; it is a behavior
+and rollback qualification, not a frame-time guarantee. Planning bursts and the
+three remaining near-pillar stress cases remain further work.

@@ -146,17 +146,29 @@ impl AiState {
                 None
             }
         });
+        let mut preserving_car = false;
         for (config, state) in profile.goals.iter().zip(&mut self.goals) {
             let goal = match (config, &mut *state) {
                 (Goal::Race(_), GoalState::Race) => Some(route.goal),
                 (Goal::Repair(config), GoalState::Repair(state)) => {
+                    // No route or a retry cooldown is not permission to fight.
+                    // Preserve this higher-priority survival request while
+                    // allowing lower-priority racing/power tasks to move us.
+                    preserving_car |= config.strategy == config::ResourceStrategy::Survival
+                        && state.requested_at().is_some();
                     state.plan(ctx, config, route, &mut self.power, stunts)
                 }
                 (Goal::Power(config), GoalState::Power) => {
                     self.power.goal(ctx, config, route, stunts)
                 }
-                (Goal::Combat(config), GoalState::Combat(state)) => state.goal(ctx, config),
-                (Goal::Ambush(config), GoalState::Ambush(state)) => state.goal(ctx, config),
+                (Goal::Combat(config), GoalState::Combat(state)) if !preserving_car => {
+                    state.goal(ctx, config)
+                }
+                (Goal::Ambush(config), GoalState::Ambush(state)) if !preserving_car => {
+                    state.goal(ctx, config)
+                }
+                (Goal::Combat(_), GoalState::Combat(_))
+                | (Goal::Ambush(_), GoalState::Ambush(_)) => None,
                 _ => unreachable!("validated behavior layout"),
             };
             if let Some(goal) = goal {

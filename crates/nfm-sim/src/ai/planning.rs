@@ -12,10 +12,20 @@ use super::{
     distance, heading_error,
 };
 
+/// Independent proofs for a direct request and its replacement detour.
+/// Alternating those targets must not invalidate each other's rolling trace.
+#[derive(Default)]
+pub(in crate::ai) struct ObstacleClearance {
+    direct: ClearanceCache,
+    detour: ClearanceCache,
+}
+
 #[derive(Clone, Copy, Debug, PartialEq, Eq)]
 pub(super) struct RouteSegment {
     pub origin: [i32; 2],
     pub corners: [[i32; 2]; 2],
+    /// Extra preferred space used by this route, beyond the actual car footprint.
+    pub clearance: u16,
 }
 #[derive(Clone, Debug, PartialEq, Eq)]
 pub(super) enum PolicyMemory {
@@ -85,7 +95,7 @@ pub(super) fn apply(
     goal: DriveGoal,
     policy: &DrivingPolicy,
     memory: &mut PolicyMemory,
-    clearance: Option<&mut ClearanceCache>,
+    clearance: Option<&mut ObstacleClearance>,
     plan: &mut Plan,
 ) {
     match policy {

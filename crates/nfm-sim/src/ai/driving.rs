@@ -115,6 +115,7 @@ impl DrivingMemory {
                             d.i32(corner[0]);
                             d.i32(corner[1]);
                         }
+                        d.u32(u32::from(point.clearance));
                     }
                 }
             }
@@ -169,7 +170,7 @@ pub(super) fn control(
 /// Candidate-local feedback and memoized, exact clearance queries. Never rollback state.
 pub(super) struct Feedback {
     memory: DrivingMemory,
-    clearance: Vec<planning::ClearanceCache>,
+    clearance: Vec<planning::ObstacleClearance>,
 }
 impl Feedback {
     pub fn new(config: &Driving) -> Self {
@@ -178,7 +179,7 @@ impl Feedback {
             clearance: config
                 .policies
                 .iter()
-                .map(|_| planning::ClearanceCache::default())
+                .map(|_| planning::ObstacleClearance::default())
                 .collect(),
         }
     }
@@ -199,7 +200,7 @@ fn refine(
     config: &Driving,
     memory: &mut DrivingMemory,
     goal: DriveGoal,
-    mut clearance: Option<&mut [planning::ClearanceCache]>,
+    mut clearance: Option<&mut [planning::ObstacleClearance]>,
 ) -> Option<(planning::Plan, Input)> {
     memory.observe(ctx, config, Some(goal));
     if !ctx.grounded() {

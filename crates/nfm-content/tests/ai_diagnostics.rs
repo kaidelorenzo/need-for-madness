@@ -15,6 +15,144 @@ use nfm_sim::{
     roster::PlayerCount,
 };
 const SECONDS: u32 = 90;
+#[test]
+#[ignore = "solo Lead Oxide navigation trace through the Garden's pillar sections"]
+fn report_lead_oxide_pillars() {
+    for hz in [21, 120] {
+        let base = RaceOptions {
+            stage: "17".into(),
+            bots: 1,
+            tick_hz: hz,
+            cars: vec!["2000tornados".into(), "leadoxide".into()],
+            ai: vec![Profile::advanced_racer()],
+            ..Default::default()
+        }
+        .load(PlayerCount::new(1).unwrap())
+        .unwrap();
+        let mut track = base.track().clone();
+        track.grid[0].x = 100_000;
+        let def = RaceDefinition::new(track, base.cars().to_vec(), base.seed())
+            .unwrap()
+            .with_bots(1)
+            .unwrap()
+            .with_ai_profiles(&[Profile::advanced_racer()])
+            .unwrap()
+            .with_tick_hz(hz)
+            .unwrap();
+        let mut sim = Simulation::from_definition(&def);
+        for tick in 1..=hz * 90 {
+            sim.step([Input::NEUTRAL]);
+            if tick % hz != 0 {
+                continue;
+            }
+            let state = sim.snapshot();
+            let c = &state.cars[1];
+            println!(
+                "PILLAR,{hz},{},{},{},{:.0},{:.0},{:.0},{:.0},{:.1},{:.0},{},{},{:?},{:?}",
+                tick / hz,
+                c.progress.completed_laps,
+                c.progress.next_checkpoint,
+                c.body.x,
+                c.body.y,
+                c.body.z,
+                c.body.xz,
+                c.physics.speed,
+                c.physics.power,
+                c.physics.hitmag,
+                c.touching_wall(),
+                c.ai.as_ref().unwrap().goal(),
+                c.ai.as_ref().unwrap().controller()
+            );
+        }
+    }
+}
+#[test]
+#[ignore = "displaced pillar approaches on both Garden obstacle straights"]
+fn report_lead_oxide_pillar_approaches() {
+    for hz in [120] {
+        let mut profile = Profile::advanced_racer();
+        profile
+            .goals
+            .retain(|g| matches!(g, nfm_sim::ai::config::Goal::Race(_)));
+        let def = RaceOptions {
+            stage: "17".into(),
+            bots: 1,
+            tick_hz: hz,
+            cars: vec!["2000tornados".into(), "leadoxide".into()],
+            ai: vec![profile],
+            ..Default::default()
+        }
+        .load(PlayerCount::new(1).unwrap())
+        .unwrap();
+        for section in [0, 1] {
+            for offset in [-400.0, -100.0, 0.0, 100.0, 400.0] {
+                for speed in [0.0, 180.0] {
+                    for turn in [-30.0, 0.0, 30.0] {
+                        let mut sim = nfm_sim::rollback::RollbackState::new(
+                            Simulation::from_definition(&def),
+                        );
+                        let mut start = sim.snapshot();
+                        start.cars[0].body.x = 100_000.0;
+                        let c = &mut start.cars[1];
+                        c.progress.next_checkpoint = if section == 0 { 1 } else { 2 };
+                        c.body.x = if section == 0 {
+                            -9700.0
+                        } else {
+                            -25900.0 + offset
+                        };
+                        c.body.z = if section == 0 {
+                            37239.0 + offset
+                        } else {
+                            16300.0
+                        };
+                        c.body.y = 250.0 - f32::from(i16::try_from(c.body.geometry.grat).unwrap());
+                        c.body.xz = (if section == 0 { 90.0 } else { 180.0 }) + turn;
+                        c.physics.speed = speed;
+                        c.physics.scx.fill(if section == 0 { -speed } else { 0.0 });
+                        c.physics.scz.fill(if section == 0 { 0.0 } else { -speed });
+                        c.physics.power = 98.0;
+                        c.physics.xtpower = 210;
+                        c.physics.wtouch = true;
+                        c.physics.mtouch = true;
+                        c.physics.trcnt = 10;
+                        let cell = ggrs::GameStateCell::default();
+                        cell.save(0, Some(start), None);
+                        sim.apply(vec![ggrs::GgrsRequest::LoadGameState { cell, frame: 0 }])
+                            .unwrap();
+                        let mut cleared = false;
+                        let mut recovery = 0;
+                        let mut contact = 0;
+                        for _ in 0..hz * 8 {
+                            sim.apply(vec![ggrs::GgrsRequest::AdvanceFrame {
+                                inputs: vec![(Input::NEUTRAL, ggrs::InputStatus::Confirmed)],
+                            }])
+                            .unwrap();
+                            let state = sim.snapshot();
+                            let c = &state.cars[1];
+                            recovery += u32::from(
+                                c.ai.as_ref().unwrap().controller()
+                                    == Some(ControllerKind::Recovery),
+                            );
+                            contact += u32::from(c.touching_wall());
+                            if (section == 0 && c.body.x < -12000.0)
+                                || (section == 1 && c.body.z < 14500.0)
+                            {
+                                cleared = true;
+                                break;
+                            }
+                        }
+                        let state = sim.snapshot();
+                        let c = &state.cars[1];
+                        println!(
+                            "APPROACH,{hz},{section},{offset},{speed},{turn},{cleared},{recovery},{contact},{:.0},{:.0},{:.0},{:.1},{}",
+                            c.body.x, c.body.z, c.body.xz, c.physics.speed, c.physics.hitmag
+                        );
+                    }
+                }
+            }
+        }
+    }
+}
 #[derive(Default)]
 struct Sample {
     first_lap: Option<f64>,

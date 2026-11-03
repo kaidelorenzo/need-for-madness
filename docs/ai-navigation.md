@@ -114,7 +114,7 @@ particular, a geometric route edge does not by itself verify continuous support
 under the car. Extending those queries should reuse this map and motion
 admission rather than add a second per-behavior terrain classifier.
 
-AI agreement is v30. Content agreement adds a physical-navigation-surfaces v1
+AI agreement is v31. Content agreement adds a physical-navigation-surfaces v1
 tag for the removed derived triangle payload; wire schema remains 135 and the
 movement-model tag remains v86. No physics behavior changed.
 See [AI testing](ai-testing.md) for current qualification and limitations.
@@ -199,3 +199,41 @@ their point feedback. Cached and fresh queries use the same path controller;
 reuse validates its future inputs, including changes to the outgoing leg. The
 full horizon and all collision/damage checks remain in place. Checkpoint capture
 is still verified separately by the race-aware maneuver and steering planners.
+
+## Preferred space and physical clearance
+
+Obstacle `clearance` is extra preferred space around the actual car footprint.
+Detours first search with that space and the existing waypoint-capture allowance.
+When it leaves no geometric route, they retry with the footprint and capture
+allowance alone. Each retained segment records the selected extra clearance, so
+following and previewing it use the same geometry that admitted it. This avoids
+making a physically usable gap between pillars impassable through overlapping
+comfort envelopes. No car, object ID or stage is special-cased.
+
+Momentum braking checks the footprint rather than the preferred envelope. Being
+inside a comfort envelope is not zero physical stopping distance. Shared motion
+qualification also checks a newly selected or retained detour before applying
+that conservative momentum limit. Actual wall contact, added damage and unsafe
+attitudes still invalidate clearance forecasts; predictive steering retains its
+own production-physics checks. Geometry proposes routes, not proof that every
+displaced pose can negotiate them quickly.
+
+Candidate-local feedback keeps direct and detour clearance proofs separate, so
+alternating queries do not replace each other's rolling trace. A selected-detour
+forecast runs only when it can override an actual braking decision; without a
+proposed speed limit, its result cannot affect control. Neither cache is live
+rollback state or shared across cars.
+
+## Survival requests during repair retries
+
+An ordered survival repair goal remains a safety request when no usable repair
+route is found or an attempt is cooling down. Later combat/ambush goals yield to
+that request, while power-building and racing goals can continue moving the car.
+Healing clears the request. Pursuit/ambush clocks continue advancing normally;
+there is no new persisted state, damage threshold or task timer.
+
+This follows configured priority: combat explicitly ordered before repair is
+unchanged, and opportunistic `race_position` repair does not become a universal
+combat veto. The default aggressor/hunter/ambusher presets put survival repair
+first. Deliberately taking damage does not bypass the source physics or guarantee
+that another impact will be survivable.

@@ -30,6 +30,73 @@ fn initial_pair(definition: &RaceDefinition, snapshot: Snapshot) -> (RollbackSta
 }
 
 #[test]
+fn lead_oxide_leaves_displaced_pillar_approaches_without_damage() {
+    let hz = 120;
+    let mut profile = Profile::advanced_racer();
+    profile.goals.retain(|g| matches!(g, Goal::Race(_)));
+    let definition = RaceOptions {
+        stage: "17".into(),
+        bots: 1,
+        tick_hz: hz,
+        cars: vec!["2000tornados".into(), "leadoxide".into()],
+        ai: vec![profile],
+        ..Default::default()
+    }
+    .load(PlayerCount::new(1).unwrap())
+    .unwrap();
+    for (offset, yaw) in [
+        (-400.0, 90.0),
+        (-400.0, 120.0),
+        (-100.0, 60.0),
+        (-100.0, 90.0),
+        (-100.0, 120.0),
+        (400.0, 90.0),
+    ] {
+        let mut start = Simulation::from_definition(&definition).snapshot();
+        start.cars[0].body.x = 100_000.0;
+        let c = &mut start.cars[1];
+        c.progress.next_checkpoint = 1;
+        c.body.x = -9700.0;
+        c.body.z = 37239.0 + offset;
+        c.body.y = 250.0 - f32::from(i16::try_from(c.body.geometry.grat).unwrap());
+        c.body.xz = yaw;
+        c.physics.power = 98.0;
+        c.physics.xtpower = 210;
+        c.physics.wtouch = true;
+        c.physics.mtouch = true;
+        c.physics.trcnt = 10;
+        let (mut sim, mut replay) = initial_pair(&definition, start);
+        let mut cleared = false;
+        for tick in 0..hz * 8 {
+            sim.apply(vec![ggrs::GgrsRequest::AdvanceFrame {
+                inputs: vec![(Input::NEUTRAL, ggrs::InputStatus::Confirmed)],
+            }])
+            .unwrap();
+            replay.step([Input::NEUTRAL]).unwrap();
+            let state = sim.snapshot();
+            assert_eq!(state, replay.snapshot());
+            let c = &state.cars[1];
+            assert_eq!(
+                c.physics.hitmag, 0,
+                "offset={offset} yaw={yaw}: must use physical clearance"
+            );
+            if c.body.x < -12000.0 {
+                cleared = true;
+                println!(
+                    "PILLAR_ESCAPE,{offset},{yaw},{:.3}",
+                    f64::from(tick + 1) / f64::from(hz)
+                );
+                break;
+            }
+        }
+        assert!(
+            cleared,
+            "offset={offset} yaw={yaw}: trapped before the pillar row"
+        );
+    }
+}
+
+#[test]
 fn racers_reapproach_a_missed_gate_without_orbiting_the_old_line() {
     for hz in [21, 120] {
         for model in ["drifter", "formula7", "2000tornados", "leadoxide"] {

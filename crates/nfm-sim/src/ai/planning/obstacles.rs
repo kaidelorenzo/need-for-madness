@@ -8,7 +8,7 @@ pub(super) fn apply(
     config: &Obstacles,
     blocked: &mut bool,
     waypoint: &mut Option<super::RouteSegment>,
-    cache: Option<&mut super::ClearanceCache>,
+    mut cache: Option<&mut super::ObstacleClearance>,
     plan: &mut Plan,
 ) {
     *blocked |= ctx.me.contact.wall;
@@ -51,15 +51,7 @@ pub(super) fn apply(
         *blocked = false;
         return;
     }
-    // Check actual momentum as well as the requested line: a sideways skid can
-    // hit a wall even when the steering target itself has a clear corridor.
-    let seconds = f32::from(config.horizon_ms) / 1000.0;
-    let moving = [
-        ctx.me.position[0] + ctx.me.velocity[0] * LEGACY_UPDATES_PER_SECOND * seconds,
-        ctx.me.position[1],
-        ctx.me.position[2] + ctx.me.velocity[2] * LEGACY_UPDATES_PER_SECOND * seconds,
-    ];
-    let momentum = view.wall_clearance(ctx.me.position, moving, margin as f32);
+    let momentum = momentum_hit(ctx, config.horizon_ms);
     // Flat, inflated rays are a conservative route proposal, not proof that
     // driving is impossible. Validate the requested approach through actual
     // support/contact geometry before replacing it with a detour.
@@ -71,35 +63,46 @@ pub(super) fn apply(
             plan,
             [hit, momentum],
             margin as f32,
-            cache,
+            cache.as_deref_mut().map(|cache| &mut cache.direct),
         )
     {
         *blocked = false;
         *waypoint = None;
         return;
     }
-    if follow_waypoint(ctx, end, margin as f32, waypoint, plan) {
-        if let Some(hit) = momentum {
-            limit_for_clearance(ctx, plan, f64::from(hit.distance));
-        }
-        return;
-    }
-    if forward_clearance >= probe {
+    let retained = follow_waypoint(ctx, end, waypoint, plan);
+    if retained.is_none() && forward_clearance >= probe {
         *blocked = false;
         if let Some(hit) = momentum {
             limit_for_clearance(ctx, plan, f64::from(hit.distance));
         }
         return;
     }
-    if plan_detour(
-        ctx,
-        end,
-        margin,
-        forward_clearance,
-        momentum,
-        waypoint,
-        plan,
-    ) {
+    if let Some(margin) =
+        retained.or_else(|| plan_detour(ctx, end, config.clearance, waypoint, plan))
+    {
+        let (toward, _) = direction(ctx.me.position, plan.target);
+        let along =
+            toward[0] * f64::from(ctx.me.velocity[0]) + toward[1] * f64::from(ctx.me.velocity[2]);
+        let braking = if retained.is_none() && along < 0.0 {
+            Some(forward_clearance)
+        } else {
+            momentum.map(|hit| f64::from(hit.distance))
+        };
+        // Qualify only when the result can actually change a braking decision.
+        if let Some(available) = braking
+            && !clears_obstructions(
+                ctx,
+                driving,
+                config,
+                plan,
+                [hit, momentum],
+                margin,
+                cache.map(|cache| &mut cache.detour),
+            )
+        {
+            limit_for_clearance(ctx, plan, available);
+        }
         return;
     }
     sample_directions(
@@ -113,23 +116,38 @@ pub(super) fn apply(
     );
 }
 
+/// A kinematic collision risk uses physical clearance, not preferred path space.
+fn momentum_hit(ctx: &Context<'_>, horizon_ms: u16) -> Option<crate::ai::perception::WallHit> {
+    // A skid can hit a wall even when the requested steering corridor is clear.
+    // Braking at zero distance to a comfort envelope can trap a car inside it.
+    let seconds = f32::from(horizon_ms) / 1000.0;
+    let moving = [
+        ctx.me.position[0] + ctx.me.velocity[0] * LEGACY_UPDATES_PER_SECOND * seconds,
+        ctx.me.position[1],
+        ctx.me.position[2] + ctx.me.velocity[2] * LEGACY_UPDATES_PER_SECOND * seconds,
+    ];
+    ctx.geometry()
+        .wall_clearance(ctx.me.position, moving, ctx.me.radius)
+}
+
 fn plan_detour(
     ctx: &Context<'_>,
     end: [f32; 3],
-    margin: f64,
-    forward_clearance: f64,
-    momentum: Option<crate::ai::perception::WallHit>,
+    preferred: u16,
     waypoint: &mut Option<super::RouteSegment>,
     plan: &mut Plan,
-) -> bool {
-    // The controller captures a waypoint within one body radius or movement
-    // step. Reserve that tolerance in the path search so capturing a corner
-    // early still leaves the requested clearance for its outgoing segment.
+) -> Option<f32> {
+    // Reserve waypoint capture tolerance in addition to the physical footprint.
+    // Preferred comfort space must not turn a car-sized gap into a dead end.
     let capture = waypoint_capture(ctx);
-    if let Ok(detour) = ctx
-        .geometry()
-        .ground_route(ctx.me.position, end, (margin + capture) as f32)
-    {
+    for clearance in [preferred, 0] {
+        let margin = ctx.me.radius + f32::from(clearance);
+        let Ok(detour) = ctx
+            .geometry()
+            .ground_route(ctx.me.position, end, margin + capture as f32)
+        else {
+            continue;
+        };
         plan.target = [detour.waypoint()[0] as i32, detour.waypoint()[2] as i32];
         plan.arrival = plan.target;
         plan.origin = [ctx.me.position[0], ctx.me.position[2]];
@@ -137,20 +155,13 @@ fn plan_detour(
         *waypoint = Some(super::RouteSegment {
             origin: [ctx.me.position[0] as i32, ctx.me.position[2] as i32],
             corners: [plan.target, next],
+            clearance,
         });
         plan.next = Some(next);
-        preview_corner(ctx, plan, next, margin as f32);
-        let (toward, _) = direction(ctx.me.position, plan.target);
-        let along =
-            toward[0] * f64::from(ctx.me.velocity[0]) + toward[1] * f64::from(ctx.me.velocity[2]);
-        if along < 0.0 {
-            limit_for_clearance(ctx, plan, forward_clearance);
-        } else if let Some(hit) = momentum {
-            limit_for_clearance(ctx, plan, f64::from(hit.distance));
-        }
-        return true;
+        preview_corner(ctx, plan, next, margin);
+        return Some(margin);
     }
-    false
+    None
 }
 
 fn clears_obstructions(
@@ -175,12 +186,12 @@ fn clears_obstructions(
 fn follow_waypoint(
     ctx: &Context<'_>,
     end: [f32; 3],
-    margin: f32,
     waypoint: &mut Option<super::RouteSegment>,
     plan: &mut Plan,
-) -> bool {
+) -> Option<f32> {
     let view = ctx.geometry();
     if let Some(saved) = *waypoint {
+        let margin = ctx.me.radius + f32::from(saved.clearance);
         let [point, next] = saved.corners;
         let (_, remaining) = direction(ctx.me.position, point);
         // Preview steering may already have carried the car onto the outgoing
@@ -198,7 +209,7 @@ fn follow_waypoint(
                 .is_none()
         {
             *waypoint = None;
-            return false;
+            return None;
         }
         // A coarse tick can cross a waypoint between observations.
         if remaining > waypoint_capture(ctx)
@@ -216,11 +227,11 @@ fn follow_waypoint(
             plan.origin = saved.origin.map(|v| v as f32);
             plan.next = Some(next);
             preview_corner(ctx, plan, next, margin);
-            return true;
+            return Some(margin);
         }
         *waypoint = None;
     }
-    false
+    None
 }
 
 fn waypoint_capture(ctx: &Context<'_>) -> f64 {

@@ -70,6 +70,101 @@ fn approaching(
 }
 
 #[test]
+fn a_pinched_start_can_use_physical_clearance_when_preferred_space_has_no_exit() {
+    for hz in [21, 120] {
+        let trackers = [-300, 300]
+            .into_iter()
+            .flat_map(|x| {
+                [(90, 0), (-90, 0), (0, 90), (0, -90)].map(move |(xy, zy)| Tracker {
+                    x,
+                    y: 0,
+                    z: 0,
+                    radx: 100,
+                    rady: 1000,
+                    radz: 100,
+                    xy,
+                    zy,
+                    skid: 0,
+                    damage: 3,
+                    notwall: false,
+                })
+            })
+            .collect();
+        let definition = RaceDefinition::new(
+            Track {
+                trackers,
+                ..Track::default()
+            },
+            vec![CarDefinition::tornado()],
+            0,
+        )
+        .unwrap()
+        .with_tick_hz(hz)
+        .unwrap();
+        let mut sim = Simulation::from_definition(&definition);
+        sim.step([Input::NEUTRAL]);
+        let template = sim.ai_observations()[0].clone();
+        let mut state = sim.snapshot();
+        let car = &mut state.cars[0];
+        car.body.x = 0.0;
+        car.body.z = 0.0;
+        car.body.y = 250.0 - car.body.geometry.grat as f32;
+        car.body.xz = 0.0;
+        car.physics.speed = 100.0;
+        car.physics.scz.fill(100.0);
+        car.physics.wtouch = true;
+        car.physics.mtouch = true;
+        let source = MotionSource {
+            body: &car.body,
+            dynamics: &car.physics,
+            integration: &car.integration,
+            random: &state.random,
+            timing: sim.motion_timing(),
+        };
+        let mut motion = source.capture(definition.track(), definition.cars()[0].spec());
+        let me = template.with_motion(&motion);
+        let index = TrackIndex::new(definition.track());
+        let ctx = Context {
+            prediction: Some(source),
+            me: &me,
+            cars: std::slice::from_ref(&me),
+            track: definition.track(),
+            progress: &car.progress,
+            index: &index,
+            hz,
+            race: &state.race,
+        };
+        let driving = Driving::default();
+        let end = [0.0, me.position[1], -5000.0];
+        let preferred = Obstacles::default().clearance;
+        assert!(
+            ctx.geometry()
+                .ground_route(
+                    me.position,
+                    end,
+                    me.radius + f32::from(preferred) + waypoint_capture(&ctx) as f32
+                )
+                .is_err()
+        );
+        let mut plan = straight_approach(&ctx, &driving);
+        plan.target = [0, -5000];
+        plan.arrival = plan.target;
+        let mut waypoint = None;
+        assert_eq!(
+            plan_detour(&ctx, end, preferred, &mut waypoint, &mut plan),
+            Some(me.radius)
+        );
+        assert_eq!(waypoint.unwrap().clearance, 0);
+        for _ in 0..hz {
+            motion.step(Input::from_bits(Input::UP).unwrap());
+            assert!(!motion.wall_contact());
+            assert_eq!(motion.dynamics().hitmag, car.physics.hitmag);
+        }
+        assert!(motion.position()[2] < -1000.0);
+    }
+}
+
+#[test]
 fn a_rising_drive_can_clear_a_low_wall_but_not_a_real_barrier() {
     for hz in [21, 120] {
         for (ramp, tall, clear) in [

@@ -677,3 +677,45 @@ v28 landing state rejoins in 2.742 seconds (v29: 3.408). These are observations,
 not new timing thresholds or proof of optimal whole-race pace. Other trajectories
 also change; broader real-race and resource contracts retain their original
 budgets. No car/stage exception, new tuning value or vehicle physics changed.
+
+## AI v31: pinched pillar approaches and survival arbitration
+
+NFM 2 campaign stage 7 is content track 17, The Garden of the King. Ordinary solo
+Lead Oxide laps did not reproduce a permanent trap, so the investigation used
+displaced/stationary approaches near both obstacle straights. One reproduced
+approach starts at source `(-9700, 37139)`, heading 60 degrees toward gate 1.
+Preferred inflated post volumes overlap even though the actual footprint fits.
+Zero-distance momentum braking against that extra space prevents steering out.
+
+`a_pinched_start_can_use_physical_clearance_when_preferred_space_has_no_exit`
+isolates the geometry on a small two-pillar custom track at 21/120 Hz. Preferred
+space has no exit; the footprint route exists and a second of real driving clears
+it without wall contact or damage. `lead_oxide_leaves_displaced_pillar_approaches_without_damage`
+checks six real-track 120 Hz starting poses, clearing the nearby section within
+eight seconds with zero damage and exact per-tick rollback. Several formerly
+stalled poses still need a reverse recovery; this is escape qualification, not
+expert line-following.
+
+The optional `report_lead_oxide_pillars` traces solo laps at 21/120 Hz.
+`report_lead_oxide_pillar_approaches` covers 60 near-obstacle states at 120 Hz:
+two sections, five offsets, two incoming speeds and three headings. Eight failed
+to clear the local section within eight seconds before the changes; three fail
+afterward. Six formerly failing states improve, and one previously passing
+high-speed angled approach regresses. The remaining cases include a stationary
+angled approach and two fast displaced approaches. These bounded reports expose
+remaining weaknesses without relaxing the six retained regression cases.
+
+`an_engaged_attacker_preserves_itself_during_repair_search_and_cooldown`
+first engages a healthy aggressor, hunter or ambusher. It retains that AI memory,
+injects 70% damage and exercises either an unreachable ring or an expired repair
+attempt's retry cooldown at 21/120 Hz. Both previously allowed another attack.
+The test requires a pending repair request, continued navigation, no combat or
+ambush movement, exact rollback, and resumed attacking after healing. A separate
+goal-order test preserves explicitly higher-priority combat and opportunistic
+repair semantics. The fix uses existing repair thresholds and goals.
+
+`alternating_direct_and_detour_queries_keep_independent_proofs` checks exact
+cached/fresh endpoints and deterministic work counts for alternating requests.
+Each one-second 120 Hz trace simulates its 120 steps once across three repeated
+queries, retaining its full horizon. Detour qualification is skipped when no
+braking limit is proposed, since its outcome cannot change the control then.

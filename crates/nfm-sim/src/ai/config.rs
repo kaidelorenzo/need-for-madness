@@ -364,6 +364,7 @@ pub struct Obstacles {
     /// Begin detouring only after a solid-wall contact.
     pub contact_only: bool,
     pub horizon_ms: u16,
+    /// Preferred extra space; narrow detours may use the real footprint instead.
     pub clearance: u16,
     pub avoidance_angle: u16,
 }
