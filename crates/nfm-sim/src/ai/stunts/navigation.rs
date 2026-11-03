@@ -14,20 +14,7 @@ pub(super) fn maneuver(
     landing: Landing,
 ) -> Option<Maneuver> {
     let goal = goal?;
-    if matches!(goal.kind, GoalKind::Repair(_)) {
-        // A ring is a point interception, not a reason to begin a full roll.
-        return None;
-    }
-    let target = if goal.kind == GoalKind::Race {
-        ctx.geometry()
-            .project(landing.surface.position, ctx.me.pose.yaw, ctx.progress)?
-            .center
-    } else {
-        goal.target.map(|v| v as f32)
-    };
-    let yaw = ctx.me.pose.yaw.to_radians();
-    let error = (landing.surface.position[0] - target[0]) * libm::cosf(yaw)
-        - (landing.surface.position[2] - target[2]) * libm::sinf(yaw);
+    let error = landing_error(ctx, goal, landing)?;
     // The chassis radius provides a useful dead band, independent of tick rate.
     if error.abs() < 2.0 * ctx.me.radius {
         return None;
@@ -59,6 +46,62 @@ pub(super) fn maneuver(
         .map(|(maneuver, _)| maneuver)
 }
 
+fn landing_error(ctx: &Context<'_>, goal: DriveGoal, landing: Landing) -> Option<f32> {
+    if matches!(goal.kind, GoalKind::Repair(_)) {
+        return None;
+    }
+    let target = if goal.kind == GoalKind::Race {
+        ctx.geometry()
+            .project(landing.surface.position, ctx.me.pose.yaw, ctx.progress)?
+            .center
+    } else {
+        goal.target.map(|v| v as f32)
+    };
+    let yaw = ctx.me.pose.yaw.to_radians();
+    Some(
+        (landing.surface.position[0] - target[0]) * libm::cosf(yaw)
+            - (landing.surface.position[2] - target[2]) * libm::sinf(yaw),
+    )
+}
+
+/// Small translation corrections do not require a whole scoring roll.
+pub(super) fn landing_control(
+    ctx: &Context<'_>,
+    config: &Stunts,
+    goal: Option<DriveGoal>,
+    landing: Option<Landing>,
+    baseline: Input,
+) -> Input {
+    let Some((goal, landing)) = goal.zip(landing) else {
+        return baseline;
+    };
+    if config.predict_maneuvers || landing.seconds * 1000.0 <= f32::from(config.landing_margin_ms) {
+        return baseline;
+    }
+    let Some(error) = landing_error(ctx, goal, landing) else {
+        return baseline;
+    };
+    if error.abs() <= 2.0 * ctx.me.radius {
+        return baseline;
+    }
+    let direction = error.signum();
+    let deviation = -super::attitude::upright_errors(ctx.me.attitude)[0];
+    let stopping =
+        crate::ai::motion::stopping_rotation(ctx.me.angular_rate()[0], ctx.me.handling.airs * 2.0);
+    if direction * (deviation + stopping) >= 45.0 {
+        return baseline;
+    }
+    super::input(
+        (baseline.bits() & !(Input::LEFT | Input::RIGHT))
+            | Input::HANDBRAKE
+            | if direction > 0.0 {
+                Input::LEFT
+            } else {
+                Input::RIGHT
+            },
+    )
+}
+
 /// Compare brief pitch holds with the existing control. Up+Down can
 /// provide lift and (without lateral input) forward translation while their
 /// pitch rates balance. Never replace a requested pitch/landing correction.
@@ -70,6 +113,9 @@ pub(super) fn assist(
     control: Input,
 ) -> Input {
     let Some(goal) = goal else { return control };
+    if matches!(goal.kind, GoalKind::Repair(_)) {
+        return control;
+    }
     let Some(landing) = landing else {
         return control;
     };
@@ -84,9 +130,6 @@ pub(super) fn assist(
     let hold = (landing.seconds - f32::from(config.landing_margin_ms) / 1000.0).min(0.25);
     if hold <= 0.0 {
         return control;
-    }
-    if matches!(goal.kind, GoalKind::Repair(_)) {
-        return intercept(ctx, goal, control, hold.min(0.1), landing.seconds);
     }
     let view = ctx.geometry();
     let Some(mut best_landing) = view.landing_with_air_input(ctx.me, control, hold) else {
@@ -118,48 +161,14 @@ pub(super) fn assist(
     best
 }
 
-/// Short coupled-physics corrections for point interception. Unlike balanced
-/// fixed-attitude estimates this can act while takeoff pitch is still settling.
-pub(super) fn intercept_motion(ctx: &Context<'_>, goal: DriveGoal, baseline: Input) -> Input {
-    let Some(initial) = ctx.forecast() else {
-        return baseline;
-    };
-    let target = goal.target.map(|v| v as f32);
+/// Reassessed every tick using the actual pose and ballistic point interception.
+pub(super) fn intercept_control(ctx: &Context<'_>, goal: DriveGoal, baseline: Input) -> Input {
     let horizon = ctx
         .geometry()
         .landing(ctx.me)
         .map_or(1.0, |l| l.seconds)
         .max(0.1);
-    let hold = super::super::ticks(100, ctx.hz);
-    let mut best = None;
-    for control in [
-        baseline,
-        super::super::input(Input::HANDBRAKE),
-        super::super::input(Input::HANDBRAKE | Input::UP),
-        super::super::input(Input::HANDBRAKE | Input::DOWN),
-        super::super::input(Input::HANDBRAKE | Input::UP | Input::DOWN),
-        super::super::input(Input::HANDBRAKE | Input::UP | Input::DOWN | Input::LEFT),
-        super::super::input(Input::HANDBRAKE | Input::UP | Input::DOWN | Input::RIGHT),
-    ] {
-        let mut future = initial.clone();
-        let blocked = (0..hold).any(|_| {
-            future.step(control);
-            future.wall_contact()
-                || future.dynamics().hitmag > initial.dynamics().hitmag
-                || future.dynamics().is_destroyed()
-        });
-        if blocked {
-            continue;
-        }
-        let car = ctx.me.with_motion(&future);
-        let Some(approach) = car.flight_approach(target, Input::NEUTRAL, 0.0, horizon) else {
-            continue;
-        };
-        if best.is_none_or(|(_, distance)| approach.distance + 1.0 < distance) {
-            best = Some((control, approach.distance));
-        }
-    }
-    best.map_or(baseline, |p| p.0)
+    intercept(ctx, goal, baseline, 0.1, horizon)
 }
 
 fn intercept(ctx: &Context<'_>, goal: DriveGoal, control: Input, hold: f32, horizon: f32) -> Input {
@@ -169,13 +178,21 @@ fn intercept(ctx: &Context<'_>, goal: DriveGoal, control: Input, hold: f32, hori
     };
     let mut best = (control, baseline.distance);
     for buttons in [
+        0,
         Input::UP | Input::DOWN,
         Input::DOWN,
         Input::UP,
         Input::UP | Input::DOWN | Input::LEFT,
         Input::UP | Input::DOWN | Input::RIGHT,
     ] {
-        let candidate = super::input(control.bits() | buttons);
+        let clear = Input::UP
+            | Input::DOWN
+            | if buttons & (Input::LEFT | Input::RIGHT) != 0 {
+                Input::LEFT | Input::RIGHT
+            } else {
+                0
+            };
+        let candidate = super::input((control.bits() & !clear) | buttons);
         if let Some(approach) = ctx.me.flight_approach(target, candidate, hold, horizon)
             && approach.distance + 1.0 < best.1
         {

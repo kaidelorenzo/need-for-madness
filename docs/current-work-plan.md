@@ -6,6 +6,27 @@ retains the Java structure for comparison. Simulation ticks are independent of
 display refresh. Server-hosted and casual P2P races share agreed content and
 physics settings. See the README for launch, content and campaign configuration.
 
+## Latest AI cost work
+
+- [x] Capture both the protected-navigation (~11 ms after the earlier fix) and
+  genuine resource-search (~390 ms) physical states, including replay regressions.
+- [x] Replace default exhaustive stunt admission with one-axis estimates,
+  ballistic lift windows, shared source reward arithmetic and live feedback.
+- [x] Remove seven full-physics repair-interception probes per tick; compare
+  short ballistic holds against the actual current state instead.
+- [x] Preserve explicit full-physics reference mode and its checked-command tests.
+- [x] Verify captured full-power jumps, repair prerequisites, actual awards and
+  GGRS replay; retain complete-track navigation checks.
+- [x] Run simulation, AI, navigation and loading suites (494 active tests), strict
+  Clippy and game/server checks. Captured tick medians are 0.055–0.057 ms versus
+  8.4/369 ms in explicit full-physics reference mode on this workspace.
+- [ ] Isolate remaining goal-selection query costs. A 60-second Stage 17 sweep
+  still has approximately 8–10 ms peaks; new phase spans and repeated-state
+  timings separate these from the removed full-flight stunt searches.
+- [ ] Continue qualifying partial-reward jumps. The new low-power capture lands
+  upright without damage but earns only about 30 power; the reference mode also
+  falls short of full power there. Removing search does not solve every stunt.
+
 ## Current remaining work
 
 - [x] Use feasible on-route jumps to maintain full power before a large deficit,

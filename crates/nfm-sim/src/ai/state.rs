@@ -108,6 +108,9 @@ impl AiState {
         ctx: &Context<'_>,
         profile: &config::Profile,
     ) -> Option<super::TaskPlan> {
+        let _span = tracing::trace_span!(target: super::diagnostics::TARGET,
+            "goal_selection", tick=ctx.progress.elapsed_ticks, player=ctx.me.id.0)
+        .entered();
         self.goal = None;
         self.objective = None;
         let default_racing = config::Racing::default();
@@ -130,12 +133,9 @@ impl AiState {
         let power_settings = profile
             .goals
             .iter()
-            .find_map(|g| {
-                if let Goal::Power(settings) = g {
-                    Some(settings)
-                } else {
-                    None
-                }
+            .find_map(|g| match g {
+                Goal::Power(settings) => Some(settings),
+                _ => None,
             })
             .unwrap_or(&default_power);
         self.power.observe(ctx, power_settings);
@@ -217,6 +217,9 @@ impl AiState {
         profile: &config::Profile,
         plan: Option<super::TaskPlan>,
     ) -> Input {
+        let _span = tracing::trace_span!(target: super::diagnostics::TARGET,
+            "controller_selection", tick=ctx.progress.elapsed_ticks, player=ctx.me.id.0)
+        .entered();
         let goal = plan.map(|p| p.movement);
         self.controller = None;
         let path_target = self.controllers.iter().find_map(|state| match state {

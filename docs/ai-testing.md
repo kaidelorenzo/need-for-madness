@@ -1280,3 +1280,82 @@ without meeting the resource target. A separate navigation-pulse search at frame
 4846 tests 146 routes (8,401 steps). Both remain open; removing the purpose bug
 has not solved the general worst-case hitch problem. The optional worst-search
 report captures them for further candidate-selection investigation.
+
+
+## AI v42: default feedback instead of full-flight searches
+
+The protected-navigation capture (`tornado-stage17-expensive-120.toml`) and the
+new genuine low-power capture (`tornado-stage17-resource-120.toml`, source
+`ba77fca`, frame 5726) keep physical state and provenance. Both scenarios start
+with fresh AI, clocks and RNG; their results are controlled comparisons, not an
+exact resumption of the original whole-race history.
+
+Default advanced drivers now use the one-axis actuator estimate, ballistic lift
+window and actual pending stunt award. They prefer complete maneuvers. A partial
+rotation is a fallback only when no complete maneuver fits and its estimated
+reward meets the configured resource target. Pending reward can stop further
+tricks but cannot satisfy a power prerequisite before landing. Opposite loops
+must not cancel an already earned award. Lift remains balanced during a roll;
+pitch correction resumes during landing. Small banking corrections handle an
+advisory landing-line error without requiring an entire opposite roll.
+
+`default_flight_decisions_replay_without_full_vehicle_searches` checks both
+captures: no full-flight/route search at the decision, exact GGRS replay through
+landing, an actual award, upright landing and unchanged damage. The protected
+case retains full power and protection. The low-power case still gives a partial
+award; removing expensive computation does not establish optimal stunt choice.
+Existing full-power, short-jump, repair, checkpoint and pack-pace requirements
+remain active with the default profile. Explicit checked-command/search tests
+use `oracle_profile()`, enabling `predict_maneuvers` deliberately.
+
+To compare the same captured decisions, run:
+
+```sh
+cargo test -p nfm-content --test ai_diagnostics report_heuristic_decision_cost -- --ignored --nocapture --test-threads=1
+```
+
+The report times five fresh-state decisions per mode and then reports the first
+actual settled landing (tick, power, protection, added damage, capsized, next
+gate). Timing excludes restoring the capture and loading content. It includes
+the actual simulation tick and rollback adapter. Timings are observations on the
+current machine, never assertions or AI decision budgets. Avoid concurrent tests
+when recording them. The full-physics reference remains opt-in; default ground
+steering and blocked-route feasibility still use production forecasts.
+
+The first lightweight implementation let a partial scoring threshold outbid a
+complete return. That regressed the existing Stage 1 pack test at 21 Hz, seed 1
+(three instead of four lap finishers within 35 seconds). Preferring complete
+maneuvers and requiring a worthwhile resource outcome before risking a partial
+fallback restores the existing threshold, without changing the test's bound.
+
+
+An isolated optimized-test-profile run in the cloud workspace measured:
+
+| Captured 120 Hz decision | Default median | Reference median | Default first-landing power / added damage |
+| --- | ---: | ---: | ---: |
+| Protected navigation | 0.0574 ms | 8.4353 ms | 98 / 0 |
+| Low-power scoring | 0.0551 ms | 369.4063 ms | 83.67 / 0 |
+
+The first cold default samples were 2.16 and 1.94 ms; the medians include five
+samples. The low-power capture starts at 53.67; reference mode lands at 94.31.
+Both modes land upright, but neither reaches full power in that capture. This
+is a documented selection opportunity, not a claim of equivalent trick quality.
+
+Validation: 421 simulation unit tests, 31 simulation integration tests, 14 AI
+diagnostics, seven AI navigation tests and 21 content/loading tests pass. Strict
+Clippy passes for the affected crates, and game/server applications compile.
+Physics movement is unchanged; source award arithmetic was extracted intact
+into the read-only `StuntProgress` calculation used by both AI and physics.
+
+
+The 60-second Stage 17 sweep still finds separate expensive ticks: roughly
+10 ms at 21 Hz and 8 ms at 120 Hz in a subsequent isolated run. Repeating the
+same saved states five times confirms that this is not just a single wall-clock
+outlier. Added `goal_selection`, `controller_selection` and `ground_steering`
+trace spans identify the remaining work. In the saved replays, goal selection
+accounts for approximately 6–12 ms; another frame's ground steering costs about
+5 ms. Those are separate route/resource queries and ground-control forecasts,
+not the removed exhaustive airborne scoring search. The sweep now reports
+`replay_median_ms` and `replay_max_ms` alongside its original worst tick. Further
+profiling should isolate goal/query work before changing its scheduling or
+replacing ground control.

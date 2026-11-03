@@ -18,6 +18,7 @@ pub(super) fn air_acceleration(car: &Observation, maneuver: Maneuver) -> f32 {
 pub(super) struct ManeuverEstimate {
     pub seconds: f64,
     pub input_seconds: f64,
+    pub degrees: f32,
 }
 
 pub(super) fn maneuver(
@@ -26,6 +27,34 @@ pub(super) fn maneuver(
     maneuver: Maneuver,
     degrees: f32,
     budget_ms: u16,
+) -> Option<ManeuverEstimate> {
+    estimate_maneuver(car, hz, maneuver, degrees, budget_ms, false)
+}
+
+/// Time to earn a useful rotation, without assuming there is time for a full loop.
+/// The live landing controller owns the return, including contact recovery.
+pub(super) fn stunt_opportunity(
+    car: &Observation,
+    hz: u32,
+    maneuver: Maneuver,
+    budget_ms: u16,
+) -> Option<ManeuverEstimate> {
+    estimate_maneuver(
+        car,
+        hz,
+        maneuver,
+        if maneuver.tabletop() { 135.0 } else { 90.0 },
+        budget_ms,
+        true,
+    )
+}
+fn estimate_maneuver(
+    car: &Observation,
+    hz: u32,
+    maneuver: Maneuver,
+    degrees: f32,
+    budget_ms: u16,
+    opportunity: bool,
 ) -> Option<ManeuverEstimate> {
     let pitch = !maneuver.roll();
     let sign = maneuver.direction() as f32;
@@ -54,10 +83,13 @@ pub(super) fn maneuver(
             returning = true;
             target = 0.0;
         }
-        if returning && (target - angle).abs() < 15.0 && rate.abs() < 3.0 {
+        if (opportunity && angle * sign > degrees)
+            || (!opportunity && returning && (target - angle).abs() < 15.0 && rate.abs() < 3.0)
+        {
             return Some(ManeuverEstimate {
                 seconds: f64::from(tick) / f64::from(hz),
                 input_seconds: f64::from(net * sign) / f64::from(hz),
+                degrees: angle,
             });
         }
         let error = if returning {

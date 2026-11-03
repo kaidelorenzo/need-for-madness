@@ -11,7 +11,62 @@
 )]
 use super::movement::{Body, CarSpec, Mad};
 
+/// Read-only stunt bookkeeping, with the same award calculation used at landing.
+#[derive(Clone, Copy, Debug, Default)]
+pub struct StuntProgress {
+    /// Source travel counters: roll, pitch, yaw.
+    pub rotation: [f32; 3],
+    /// Roll, front and back tabletop flags.
+    pub tabletops: [bool; 3],
+    pub surfer: bool,
+    /// An active stunt whose award has not been banked yet.
+    pub pending: bool,
+}
+impl StuntProgress {
+    /// Potential award if this stunt is landed; never grants power by itself.
+    #[must_use]
+    pub fn power(self) -> f32 {
+        let mut powerup = 0.0;
+        if self.rotation[0].abs() > 90.0 {
+            powerup += self.rotation[0].abs() / 24.0;
+        } else if self.tabletops[0] {
+            powerup += 30.0;
+        }
+        if self.rotation[1].abs() > 90.0 {
+            powerup += self.rotation[1].abs() / 18.0;
+        } else {
+            if self.tabletops[1] {
+                powerup += 40.0;
+            }
+            if self.tabletops[2] {
+                powerup += 40.0;
+            }
+        }
+        if self.rotation[2].abs() > 90.0 {
+            powerup += self.rotation[2].abs() / 18.0;
+        }
+        if self.surfer {
+            powerup += 30.0;
+        }
+        powerup
+    }
+    #[must_use]
+    pub fn pending_power(self) -> f32 {
+        if self.pending { self.power() } else { 0.0 }
+    }
+}
+
 impl Mad {
+    #[must_use]
+    pub fn stunt_progress(&self) -> StuntProgress {
+        StuntProgress {
+            rotation: [self.travxy, self.travzy, self.travxz],
+            tabletops: [self.rtab, self.ftab, self.btab],
+            surfer: self.surfer,
+            pending: (1..10).contains(&self.trcnt),
+        }
+    }
+
     // Java Mad.drive stunt bookkeeping: https://github.com/catb0t/need-for-madness-source/blob/f0874f99c6630085da1d57a51874f68a712a8908/Mad.java#L1703
     pub(crate) fn stunts(
         &mut self,
@@ -74,28 +129,7 @@ impl Mad {
                     integration.stunt_landing_time += dt;
                     self.trcnt = (1 + integration.stunt_landing_time as i32).min(10);
                     if integration.stunt_landing_time >= 9.0 && previous_landing_phase < 10 {
-                        let mut powerup = 0.0;
-                        if self.travxy.abs() > 90.0 {
-                            powerup += self.travxy.abs() / 24.0;
-                        } else if self.rtab {
-                            powerup += 30.0;
-                        }
-                        if self.travzy.abs() > 90.0 {
-                            powerup += self.travzy.abs() / 18.0;
-                        } else {
-                            if self.ftab {
-                                powerup += 40.0;
-                            }
-                            if self.btab {
-                                powerup += 40.0;
-                            }
-                        }
-                        if self.travxz.abs() > 90.0 {
-                            powerup += self.travxz.abs() / 18.0;
-                        }
-                        if self.surfer {
-                            powerup += 30.0;
-                        }
+                        let powerup = self.stunt_progress().power();
                         self.power += powerup;
                         if self.power > 98.0 {
                             self.power = 98.0;

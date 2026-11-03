@@ -92,6 +92,10 @@ pub(super) fn control(
     kind: GoalKind,
     baseline: Input,
 ) -> Option<ControlPlan> {
+    let span = tracing::trace_span!(target: crate::ai::diagnostics::TARGET,
+        "ground_steering", tick=ctx.progress.elapsed_ticks, player=ctx.me.id.0,
+        candidates=tracing::field::Empty, horizon=tracing::field::Empty);
+    let _entered = span.enter();
     let initial = ctx.forecast()?;
     let first = ticks(config.replan_ms, ctx.hz);
     let horizon = ticks(config.horizon_ms, ctx.hz);
@@ -118,6 +122,8 @@ pub(super) fn control(
         .filter(|_| kind == GoalKind::Race)
         .map(|gate| (gate, ctx));
     let candidates = candidates(baseline, first, horizon, kind);
+    span.record("candidates", candidates.len());
+    span.record("horizon", horizon);
     // Each rollout owns an independent cloned forecast. A dedicated pool
     // avoids nesting work in Bevy's ECS pool, while collecting by candidate
     // index keeps the final comparison and selected control deterministic.

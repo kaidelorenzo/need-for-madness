@@ -40,9 +40,10 @@ fn report_worst_flight_search() {
             ));
             let frame = before.frame;
             let digest = before.digest();
+            let (median, maximum) = measure_replay(&def, &before, &expected);
             trace_replay(&def, before, &expected, &path);
             println!(
-                "SEARCH_COST kind={kind} hz={hz} stage=17 seed={} frame={frame} before={digest:016x} trajectory={:016x} step_ms={:.3} trace={}",
+                "SEARCH_COST kind={kind} hz={hz} stage=17 seed={} frame={frame} before={digest:016x} trajectory={:016x} step_ms={:.3} replay_median_ms={median:.3} replay_max_ms={maximum:.3} trace={}",
                 def.seed(),
                 std::hash::Hasher::finish(&trajectory),
                 elapsed.as_secs_f64() * 1000.0,
@@ -50,6 +51,20 @@ fn report_worst_flight_search() {
             );
         }
     }
+}
+
+fn measure_replay(def: &RaceDefinition, before: &Snapshot, expected: &Snapshot) -> (f64, f64) {
+    let mut replay = RollbackState::new(Simulation::from_definition(def));
+    let mut times = Vec::new();
+    for _ in 0..5 {
+        load(&mut replay, before.clone());
+        let now = Instant::now();
+        step(&mut replay);
+        times.push(now.elapsed().as_secs_f64() * 1000.0);
+        assert_eq!(&replay.snapshot(), expected);
+    }
+    times.sort_by(f64::total_cmp);
+    (times[2], times[4])
 }
 
 fn trace_replay(def: &RaceDefinition, before: Snapshot, expected: &Snapshot, path: &Path) {
@@ -74,7 +89,7 @@ fn trace_replay(def: &RaceDefinition, before: Snapshot, expected: &Snapshot, pat
 #[test]
 fn whole_search_checks_do_not_stack_and_route_validation_does_not_nest_physics() {
     use std::io::Read;
-    let def = solo(17, 120, Profile::advanced_racer());
+    let def = solo(17, 120, oracle_profile());
     let mut sim = Simulation::from_definition(&def);
     let log = tempfile::NamedTempFile::new().unwrap();
     let subscriber = tracing_subscriber::registry().with(
@@ -134,7 +149,7 @@ fn an_unfinished_airborne_route_retains_full_validation_without_nested_physics()
         car::CarDefinition,
         race::{Axis, Checkpoint, Track},
     };
-    let mut profile = Profile::advanced_racer();
+    let mut profile = oracle_profile();
     profile.goals.retain(|goal| matches!(goal, Goal::Race(_)));
     let def = RaceDefinition::new(
         Track {
@@ -215,20 +230,120 @@ fn an_unfinished_airborne_route_retains_full_validation_without_nested_physics()
 }
 
 fn expensive_scene() -> (RaceDefinition, Snapshot) {
-    let def = solo(17, 120, Profile::advanced_racer());
+    captured_scene(oracle_profile(), false)
+}
+
+fn captured_scene(profile: Profile, resource: bool) -> (RaceDefinition, Snapshot) {
+    let def = solo(17, 120, profile);
     let mut state = Simulation::from_definition(&def).snapshot();
-    let sample: vehicle_sample::VehicleSample = toml::from_str(include_str!(
-        "../../fixtures/tornado-stage17-expensive-120.toml"
-    ))
-    .unwrap();
+    let source = if resource {
+        include_str!("../../fixtures/tornado-stage17-resource-120.toml")
+    } else {
+        include_str!("../../fixtures/tornado-stage17-expensive-120.toml")
+    };
+    let sample: vehicle_sample::VehicleSample = toml::from_str(source).unwrap();
     sample.apply(&mut state, 1);
-    state.cars[1].progress.next_checkpoint = 2;
-    // Isolate forecast execution from the inactive human's ground RNG draws.
+    state.cars[1].progress.next_checkpoint = if resource { 0 } else { 2 };
+    state.cars[1].progress.completed_laps = u8::from(resource);
+    // Keep the inactive human out of contacts and shared ground RNG draws.
     state.cars[0].body.y = -1_000_000.0;
     state.cars[0].physics.mtouch = false;
     state.cars[0].physics.wtouch = false;
     state.cars[0].physics.gtouch = false;
     (def, state)
+}
+
+#[test]
+fn default_flight_decisions_replay_without_full_vehicle_searches() {
+    for resource in [false, true] {
+        let (def, before) = captured_scene(Profile::advanced_racer(), resource);
+        let mut sim = RollbackState::new(Simulation::from_definition(&def));
+        load(&mut sim, before.clone());
+        step(&mut sim);
+        let file = tempfile::NamedTempFile::new().unwrap();
+        trace_replay(&def, before.clone(), &sim.snapshot(), file.path());
+        let trace = std::fs::read_to_string(file.path()).unwrap();
+        assert!(!trace.contains("flight_search") && !trace.contains("route_follow"));
+        assert!(
+            sim.snapshot().cars[1]
+                .ai
+                .as_ref()
+                .unwrap()
+                .planned_flight()
+                .is_none()
+        );
+        let initial_power = before.cars[1].physics.power;
+        let initial_damage = before.cars[1].physics.hitmag;
+        let mut replay = SyncTest::new(Simulation::from_definition(&def)).unwrap();
+        load(&mut replay.state, before);
+        replay.step([Input::NEUTRAL]).unwrap();
+        assert_eq!(sim.snapshot(), replay.snapshot());
+        let mut awarded = false;
+        for _ in 0..120 * 8 {
+            step(&mut sim);
+            replay.step([Input::NEUTRAL]).unwrap();
+            let state = sim.snapshot();
+            assert_eq!(state, replay.snapshot());
+            let car = &state.cars[1];
+            if car.physics.mtouch && car.physics.trcnt == 10 {
+                assert!(!car.physics.capsized);
+                assert_eq!(car.physics.hitmag, initial_damage);
+                if resource {
+                    assert!(car.physics.power > initial_power);
+                } else {
+                    assert!(car.physics.power >= 98.0 && car.physics.xtpower > 0);
+                }
+                awarded = true;
+                break;
+            }
+        }
+        assert!(awarded, "must actually land and bank the stunt");
+    }
+}
+
+#[test]
+#[ignore = "same physical states, fresh AI; wall-clock observations are not assertions"]
+fn report_heuristic_decision_cost() {
+    for resource in [false, true] {
+        for oracle in [false, true] {
+            let profile = if oracle {
+                oracle_profile()
+            } else {
+                Profile::advanced_racer()
+            };
+            let (def, before) = captured_scene(profile, resource);
+            let mut sim = RollbackState::new(Simulation::from_definition(&def));
+            let mut times = Vec::new();
+            for _ in 0..5 {
+                load(&mut sim, before.clone());
+                let now = Instant::now();
+                step(&mut sim);
+                times.push(now.elapsed().as_secs_f64() * 1000.0);
+            }
+            times.sort_by(f64::total_cmp);
+            let mut award = None;
+            for tick in 1..=120 * 8 {
+                step(&mut sim);
+                let state = sim.snapshot();
+                let car = &state.cars[1];
+                if car.physics.mtouch && car.physics.trcnt == 10 {
+                    award = Some((
+                        tick,
+                        car.physics.power,
+                        car.physics.xtpower,
+                        car.physics.hitmag - before.cars[1].physics.hitmag,
+                        car.physics.capsized,
+                        car.progress.next_checkpoint,
+                    ));
+                    break;
+                }
+            }
+            println!(
+                "DECISION_COST resource={resource} oracle={oracle} median_ms={:.4} max_ms={:.4} landing={award:?}",
+                times[2], times[4]
+            );
+        }
+    }
 }
 
 #[test]

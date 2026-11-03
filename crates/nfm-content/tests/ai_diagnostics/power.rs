@@ -5,6 +5,17 @@ mod execution;
 #[path = "power/partial.rs"]
 mod partial;
 
+/// Explicit full-physics oracle; default expert drivers use live heuristics.
+fn oracle_profile() -> Profile {
+    let mut profile = Profile::advanced_racer();
+    for controller in &mut profile.controllers {
+        if let Controller::Stunts(stunts) = controller {
+            stunts.predict_maneuvers = true;
+        }
+    }
+    profile
+}
+
 fn partial_sample(hz: u32) -> (vehicle_sample::VehicleSample, usize, u8) {
     let (source, gate, lap) = match hz {
         21 => (

@@ -19,7 +19,7 @@ fn step(sim: &mut RollbackState) {
     .unwrap();
 }
 fn prepared(hz: u32) -> (RaceDefinition, RollbackState, Vec<Input>) {
-    let def = solo(17, hz, Profile::advanced_racer());
+    let def = solo(17, hz, oracle_profile());
     let mut state = Simulation::from_definition(&def).snapshot();
     // Keep the inactive human away from contacts and their shared RNG draws.
     state.cars[0].body.y = -1_000_000.0;

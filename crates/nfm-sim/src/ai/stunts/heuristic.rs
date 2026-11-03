@@ -1,0 +1,285 @@
+//! Goal-sized stunt decisions from motion estimates, followed by live feedback.
+//! No vehicle forecasts, contact solver, hypothetical race ticks or candidate grids.
+use super::{
+    Context, FlightState, Input, LEGACY_UPDATES_PER_SECOND, Maneuver, StuntMemory, Stunts, axis,
+    input, pitch_control, pitch_projection, upright_errors,
+};
+use crate::ai::config::ManeuverSelection;
+
+#[derive(Clone, Copy)]
+pub(super) enum Choice {
+    Maneuver {
+        maneuver: Maneuver,
+        milliseconds: u16,
+        lift: bool,
+    },
+    Lift,
+}
+struct Candidate {
+    maneuver: Maneuver,
+    milliseconds: u16,
+    preparation: f64,
+    reward: f32,
+    target: bool,
+    navigation: bool,
+    lift: bool,
+    estimated_seconds: f64,
+}
+impl Candidate {
+    fn better(&self, other: &Self) -> bool {
+        self.target
+            .cmp(&other.target)
+            .then_with(|| self.navigation.cmp(&other.navigation))
+            .then_with(|| {
+                if self.target && other.target {
+                    other.total_time().total_cmp(&self.total_time())
+                } else {
+                    self.reward.total_cmp(&other.reward)
+                }
+            })
+            .then_with(|| other.total_time().total_cmp(&self.total_time()))
+            .is_gt()
+    }
+    fn total_time(&self) -> f64 {
+        self.preparation + self.estimated_seconds
+    }
+}
+
+pub(super) fn needs_reward(ctx: &Context<'_>, config: &Stunts) -> bool {
+    !resource_goal(ctx, config, ctx.me.stunt.pending_power())
+}
+fn resource_goal(ctx: &Context<'_>, config: &Stunts, reward: f32) -> bool {
+    let power = ctx.me.power + reward;
+    let reserve = if power > 98.0 {
+        (if reward > 150.0 { 200.0 } else { 100.0 }) / LEGACY_UPDATES_PER_SECOND
+    } else {
+        ctx.me.power_reserve_seconds
+    };
+    power.min(98.0) >= f32::from(config.power_below)
+        && reserve * 1000.0 >= f32::from(config.reserve_below_ms)
+}
+
+pub(super) fn choose(
+    memory: &StuntMemory,
+    ctx: &Context<'_>,
+    config: &Stunts,
+    navigation: Option<Maneuver>,
+    airtime_ms: f64,
+) -> Option<Choice> {
+    // A partial scoring threshold is not a complete landing budget. Use it
+    // only when no complete maneuver fits, rather than outbidding a safe return.
+    [true, false]
+        .into_iter()
+        .find_map(|finished| best_candidate(memory, ctx, config, navigation, airtime_ms, finished))
+        .map(|best| {
+            if best.preparation > 0.0 {
+                Choice::Lift
+            } else {
+                Choice::Maneuver {
+                    maneuver: best.maneuver,
+                    milliseconds: best.milliseconds,
+                    lift: best.lift,
+                }
+            }
+        })
+}
+
+fn best_candidate(
+    memory: &StuntMemory,
+    ctx: &Context<'_>,
+    config: &Stunts,
+    navigation: Option<Maneuver>,
+    airtime_ms: f64,
+    finished: bool,
+) -> Option<Candidate> {
+    let start = if config.selection == ManeuverSelection::Cycle {
+        memory.next
+    } else {
+        0
+    };
+    let mut best: Option<Candidate> = None;
+    for maneuver in crate::ai::distinct(
+        navigation.into_iter().chain(
+            (0..config.maneuvers.len())
+                .map(|offset| config.maneuvers[(start + offset) % config.maneuvers.len()]),
+        ),
+    ) {
+        if maneuver.earned(ctx.me.stunt.tabletops)
+            || (!maneuver.tabletop()
+                && memory.tabletop_axes & if maneuver.roll() { 1 } else { 2 } != 0
+                && navigation != Some(maneuver))
+        {
+            continue;
+        }
+        let correction = upright_errors(ctx.me.attitude)[usize::from(!maneuver.roll())];
+        let (_, _, sign) = axis(ctx, maneuver);
+        let estimate = if finished {
+            crate::ai::motion::maneuver(
+                ctx.me,
+                ctx.hz,
+                maneuver,
+                (sign as f32 * 360.0 + correction).abs(),
+                config.max_maneuver_ms,
+            )
+        } else {
+            crate::ai::motion::stunt_opportunity(ctx.me, ctx.hz, maneuver, config.max_maneuver_ms)
+        };
+        let Some(estimate) = estimate else {
+            continue;
+        };
+        let Some((preparation, roll_lift)) =
+            flight_window(memory, ctx, config, maneuver, &estimate, airtime_ms)
+        else {
+            continue;
+        };
+        let reward = expected_reward(ctx, maneuver, finished, estimate.degrees);
+        // An incomplete maneuver carries extra recovery risk. Do not take that
+        // risk for a small award that still leaves the resource objective unmet.
+        if !finished && !resource_goal(ctx, config, reward) {
+            continue;
+        }
+        // Opposite loops can erase an earned rotation. Never trade that reward
+        // away merely to correct an advisory landing line.
+        if reward <= ctx.me.stunt.pending_power() {
+            continue;
+        }
+        let candidate = Candidate {
+            maneuver,
+            milliseconds: if finished {
+                u16::try_from((estimate.seconds * 1000.0).ceil() as i32).ok()?
+            } else {
+                config.max_maneuver_ms
+            },
+            preparation,
+            reward,
+            target: resource_goal(ctx, config, reward),
+            navigation: navigation == Some(maneuver),
+            lift: roll_lift,
+            estimated_seconds: estimate.seconds,
+        };
+        if config.selection != ManeuverSelection::Reward {
+            return Some(candidate);
+        }
+        if best.as_ref().is_none_or(|old| candidate.better(old)) {
+            best = Some(candidate);
+        }
+    }
+    best
+}
+
+/// Remaining ballistic window, with optional source Down translation. This
+/// checks opportunity, not coupled contact/attitude safety as the oracle does.
+fn flight_window(
+    memory: &StuntMemory,
+    ctx: &Context<'_>,
+    config: &Stunts,
+    maneuver: Maneuver,
+    estimate: &crate::ai::motion::ManeuverEstimate,
+    airtime_ms: f64,
+) -> Option<(f64, bool)> {
+    let (_, _, sign) = axis(ctx, maneuver);
+    let seconds = estimate.seconds;
+    let margin = f64::from(config.landing_margin_ms) / 1000.0;
+    // Down's direct vertical translation is independent of pitch. Credit it
+    // for a Down-led maneuver, not a late braking pulse.
+    let down = if !maneuver.roll() && sign as f32 * pitch_projection(ctx.me.attitude[0]) > 0.0 {
+        seconds
+            .midpoint(estimate.input_seconds * f64::from(sign))
+            .clamp(0.0, seconds)
+    } else {
+        0.0
+    };
+    let vertical = f64::from(ctx.me.velocity[1]);
+    let updates = f64::from(LEGACY_UPDATES_PER_SECOND);
+    // Recover local support clearance from the existing landing estimate.
+    let base = airtime_ms / 1000.0 * updates;
+    let height = (3.5 * base * base - vertical * base).max(0.0);
+    let needed = (seconds + margin) * updates;
+    let lift = f64::from(ctx.me.handling.airc);
+    let clearance = height + vertical * needed - 3.5 * needed * needed + lift * down * updates;
+    let roll_lift = !config.predict_maneuvers && maneuver.roll() && clearance < 0.0;
+    let clearance = if roll_lift {
+        clearance + lift * needed
+    } else {
+        clearance
+    };
+    if clearance >= 0.0 {
+        return Some((0.0, roll_lift));
+    }
+    if config.predict_maneuvers {
+        return None;
+    }
+    let budget = match memory.flight {
+        FlightState::Lifting { remaining } => f64::from(remaining) / f64::from(ctx.hz),
+        _ => f64::from(config.max_maneuver_ms) / 1000.0,
+    };
+    let hold = lift_time(clearance, vertical - 7.0 * needed + lift)? / updates;
+    (hold <= budget).then_some((hold, roll_lift))
+}
+
+fn expected_reward(ctx: &Context<'_>, maneuver: Maneuver, finished: bool, degrees: f32) -> f32 {
+    let (_, _, sign) = axis(ctx, maneuver);
+    let axis = usize::from(!maneuver.roll());
+    let correction = upright_errors(ctx.me.attitude)[axis];
+    let mut progress = ctx.me.stunt;
+    if finished && maneuver.tabletop() {
+        progress.rotation[axis] -= correction;
+        progress.tabletops[if maneuver.roll() {
+            0
+        } else if sign < 0 {
+            1
+        } else {
+            2
+        }] = true;
+    } else {
+        progress.rotation[axis] -= if finished {
+            correction + sign as f32 * 360.0
+        } else {
+            degrees
+        };
+    }
+    progress.power()
+}
+
+/// Compose translation with roll/landing feedback without cancelling pitch correction.
+pub(super) fn lift_control(ctx: &Context<'_>, control: Input) -> Input {
+    if control.bits() & (Input::UP | Input::DOWN) != 0 {
+        return control;
+    }
+    let error = upright_errors(ctx.me.attitude)[1]
+        - crate::ai::motion::stopping_rotation(
+            ctx.me.angular_rate()[1],
+            ctx.me.handling.airs * 0.5,
+        );
+    let pitch = pitch_control(error, ctx.me.attitude[0], 5.0);
+    input(
+        control.bits()
+            | if pitch == 0 {
+                Input::UP | Input::DOWN
+            } else {
+                pitch
+            },
+    )
+}
+
+/// Earliest hold that opens the required window: c + b*t - 3.5*t² >= 0.
+/// Returning None means holding lift cannot make this window feasible.
+fn lift_time(clearance: f64, slope: f64) -> Option<f64> {
+    let discriminant = slope * slope + 14.0 * clearance;
+    if slope <= 0.0 || discriminant < 0.0 {
+        return None;
+    }
+    Some((-2.0 * clearance) / (slope + libm::sqrt(discriminant)))
+}
+
+#[cfg(test)]
+mod tests {
+    use super::lift_time;
+    #[test]
+    fn lift_hold_opens_a_real_window_and_does_not_wait_when_gravity_wins() {
+        let hold = lift_time(-100.0, 70.0).unwrap();
+        assert!((-100.0 + 70.0 * hold - 3.5 * hold * hold).abs() < 1e-9);
+        assert!(lift_time(-100.0, -1.0).is_none());
+        assert!(lift_time(-1000.0, 1.0).is_none());
+    }
+}

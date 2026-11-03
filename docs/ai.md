@@ -480,34 +480,41 @@ progress. It holds no additional traversal history in rollback state.
 
 ### Air control and stunts
 
-Advanced presets enable `predict_maneuvers`: scoring-flight admission runs the
-actual coupled vehicle solver, including lift and landing power awards. It can
-compare direct execution with Up, Down or balanced Up+Down preparations. Holds
-start at 250 ms and double within the existing `max_maneuver_ms` budget. Longer
-holds are tried only while that maneuver has not met the configured power and
-protection target; a hold that touches down before it finishes is rejected.
-A rejected forecast waits for a bounded retry; it cannot fall through to an
-unforecasted scoring maneuver. Basic/custom `Stunts::default()` profiles retain
-the simpler angular/ballistic admission described below. See
-[motion prediction](ai-prediction.md) for its scope and limitations.
+Advanced presets use lightweight angular and ballistic estimates, followed by
+live feedback. They compare the distinct configured maneuvers against the power
+and protection target. The award estimate calls the same pure scoring calculation
+as physics; pending reward affects stunt choice, never grants power or completes
+a repair prerequisite. Once enough reward is pending, the driver prepares to land
+instead of performing opposite loops that erase it.
+
+The bounded angular estimate tracks the two opposing actuator channels, onset,
+growth, caps and release for one axis. It does not run vehicle movement, contacts,
+RNG or hypothetical race ticks. A complete stunt is preferred when feasible;
+when none fits, a short flight can admit a partial rotation only if its expected
+reward meets the resource target, then yield to landing feedback. The
+ballistic window accounts for Down's direct lift. Rolls can combine Up+Down with
+lateral input to gain airtime without repeatedly unbalancing pitch channels;
+preparatory lift is reassessed against the current pose and a bounded hold.
+Small banking corrections adjust the landing line without another full roll.
+These are local estimates, not a proof of collision-free landing.
+
+`Stunts.predict_maneuvers = true` explicitly enables the more expensive reference
+mode: it compares full coupled-solver flights and checks checkpoint, corridor,
+damage and upright landing. It is retained for diagnostics and custom profiles,
+not enabled by default. See [motion prediction](ai-prediction.md).
 
 `stunts` levels the car in flight even at full power. Below `power_below` (70),
-it can cycle through `maneuvers`: `roll_left`, `roll_right`, `front_flip`,
-`back_flip`, or partial-turn `tabletop_left`, `tabletop_right`, `front_tabletop`,
-`back_tabletop`. It requires `min_height` (1000) and a feasible car-specific
-feedback rollout within `max_maneuver_ms` (2200). The rollout includes both
-opposing actuator channels, their onset, growth, caps and release. It must finish
-upright with low angular motion before predicted contact, with at least
-`landing_margin_ms` (500) remaining from maneuver admission. The time budget is
-an upper bound, not a preset command duration. Angular feedback guides the
-maneuver, then returns to landing stabilization. A new trick also requires being
-within 45 degrees of an upright pose with low angular motion; a tumbling car
-first recovers instead of immediately starting another maneuver.
+it can choose `roll_left`, `roll_right`, `front_flip`, `back_flip`, or partial-turn
+`tabletop_left`, `tabletop_right`, `front_tabletop`, `back_tabletop`. It requires
+`min_height` (1000), respects `max_maneuver_ms` (2200), and begins landing feedback
+when only `landing_margin_ms` (500) remains. A new trick also requires being within
+45 degrees of upright with low angular motion; a tumbling car recovers first.
 
 Maneuvers end at the next upright orientation rather than one revolution from
 the launch tilt. Pitch control accounts for bank angle: it reverses when rolled
 over and yields to bank correction when it would mostly change yaw. The landing
-controller chooses and remembers the nearer equivalent upright pose, including
+controller remembers the launch upright pose for a scoring maneuver, or chooses
+the nearer equivalent upright pose when no stunt was started, including
 pitch/roll of 180 degrees. Its damping horizon and angular tolerance tighten as
 estimated contact approaches, and it keeps correcting a disturbed car near the
 ground. Stable shallow hops still yield to ordinary driving. These controls live
@@ -524,8 +531,8 @@ units (100 units per rendered metre). A short jump still yields to landing
 stabilization; the reserve threshold never overrides the flight-time budget.
 
 `max_maneuvers` (default 1, range 1–4) allows chaining. A new maneuver requires
-returning upright with low angular motion and having another complete time
-budget; the landing margin is never spent to squeeze in another stunt. These
+returning upright with low angular motion and having another feasible flight
+window; the landing margin is never spent to squeeze in another stunt. These
 use the terrain forecast described below. Landing stabilization aligns to the
 estimated support normal rather than assuming every landing is level.
 
@@ -536,9 +543,10 @@ It uses the original trick inputs' lateral chassis movement, with the same
 height, orientation, maneuver-count and landing-time budgets as power tricks.
 The advanced presets permit both roll directions, backflips and front/back/left/right
 tabletops. Focused racers retain their forward-flip preference. Reward profiles
-compare racing/power navigation proposals with the remaining safe scoring styles;
-checkpoint, corridor, damage and upright-landing checks remain mandatory. Explicit
-combat/repair navigation retains its priority. A single full roll may not close a
+compare racing/power navigation proposals with reward-sized scoring styles. Full
+solver safety checks apply in reference mode; normal feedback does not promise
+the same proof. Explicit repair navigation uses ballistic point interception
+without replaying seven short full-physics candidates per tick. A single full roll may not close a
 large power deficit even when a tabletop can. Short flights prioritize landing;
 this is local correction, not global airborne pathfinding.
 

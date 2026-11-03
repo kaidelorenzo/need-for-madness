@@ -17,6 +17,7 @@ pub(crate) use adaptation::{MotionStep, PhysicsOptions, Step};
 pub(crate) use collision::collide;
 pub use movement::{Body, CarSpec, Geometry, Mad as VehicleDynamics, TORNADO, Tracker};
 pub use random::PhysicsRandom;
+pub use stunts::StuntProgress;
 pub(crate) use trig::{cos, sin};
 
 /// Invoke the port at the movement boundary, retaining adaptation state separately.

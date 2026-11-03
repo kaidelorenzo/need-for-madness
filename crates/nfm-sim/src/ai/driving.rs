@@ -369,7 +369,7 @@ mod tests {
             attitude: [0.; 2],
             air_control: [0.; 4],
             aerial_control: crate::air_control::AerialControl::Ready,
-            stunt_awards: [false; 3],
+            stunt: crate::legacy_physics::StuntProgress::default(),
             active: true,
             damage: 0,
             progress: 0,

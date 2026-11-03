@@ -57,8 +57,8 @@ pub struct Observation {
     /// Independent actuator channels; equal rates can hide opposing stored input.
     pub air_control: [f32; 4],
     pub aerial_control: crate::air_control::AerialControl,
-    /// Tabletop awards already earned during the current flight: roll, front, back.
-    pub stunt_awards: [bool; 3],
+    /// Current flight bookkeeping and the unbanked award if landed.
+    pub stunt: crate::legacy_physics::StuntProgress,
     pub active: bool,
     pub damage: u8,
     /// Required checkpoints cleared, including completed laps; not a route estimate.
@@ -101,7 +101,7 @@ impl Observation {
                 physics,
                 forecast.body().y,
             ),
-            stunt_awards: [physics.rtab, physics.ftab, physics.btab],
+            stunt: physics.stunt_progress(),
             active: self.active && !physics.is_destroyed(),
             damage: u8::try_from(
                 (i64::from(physics.hitmag) * 100 / i64::from(self.handling.maxmag)).clamp(0, 100),

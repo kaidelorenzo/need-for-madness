@@ -36,9 +36,8 @@ impl Profile {
                     max_maneuver_ms: 2200,
                     landing_margin_ms: 350,
                     max_maneuvers: 2,
-                    // Compare complete scoring styles through the same coupled
-                    // landing forecast. A single full roll can earn too little
-                    // power even when a tabletop or pitch maneuver safely fits.
+                    // Choose reward-sized stunts from live motion estimates;
+                    // full simulation admission remains an explicit reference mode.
                     maneuvers: vec![
                         Maneuver::RollLeft,
                         Maneuver::RollRight,
@@ -49,7 +48,7 @@ impl Profile {
                         Maneuver::TabletopRight,
                     ],
                     selection: ManeuverSelection::Reward,
-                    predict_maneuvers: true,
+                    predict_maneuvers: false,
                     max_landing_damage_percent: 2,
                 }),
                 Controller::Drive(Driving {

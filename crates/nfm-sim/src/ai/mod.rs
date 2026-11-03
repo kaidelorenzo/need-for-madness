@@ -277,7 +277,7 @@ pub(crate) fn sense(
             attitude: [-physics.pxy, physics.pzy],
             air_control: [physics.lcomp, physics.rcomp, physics.ucomp, physics.dcomp],
             aerial_control: crate::air_control::AerialControl::for_vehicle(physics, body.y),
-            stunt_awards: [physics.rtab, physics.ftab, physics.btab],
+            stunt: physics.stunt_progress(),
             route: index.project(progress, pose.position, pose.yaw),
             active: progress.finished_at.is_none()
                 && progress.eliminated_at.is_none()

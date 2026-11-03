@@ -483,7 +483,21 @@ fn mixed_stage_one_racers_keep_a_front_pack_despite_contact() {
                 .count();
             assert!(
                 finished_lap >= 4,
-                "{hz} Hz seed {seed}: only {finished_lap}/6 cars completed a lap within 35 seconds"
+                "{hz} Hz seed {seed}: only {finished_lap}/6 cars completed a lap within 35 seconds; (id, lap, gate, power, damage, position)={:?}",
+                simulation
+                    .snapshot()
+                    .cars
+                    .iter()
+                    .skip(1)
+                    .map(|c| (
+                        c.id.0,
+                        c.progress.completed_laps,
+                        c.progress.next_checkpoint,
+                        c.physics.power,
+                        c.physics.hitmag,
+                        [c.body.x, c.body.y, c.body.z]
+                    ))
+                    .collect::<Vec<_>>()
             );
         }
     }

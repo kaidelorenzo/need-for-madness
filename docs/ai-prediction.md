@@ -7,9 +7,9 @@ share immutable terrain and copy-on-write polygon geometry; they cannot mutate
 the live simulation. Forecasts do not run AI recursively.
 
 The same capability is available to controllers through `Context::forecast()`.
-No alternative bicycle model or hand-written approximation of trick rotation
-is required for these rollouts. Existing lightweight terrain/trajectory queries
-remain useful where a full rollout is unnecessary.
+These full rollouts are an opt-in tool for stunt decisions. Default stunt control
+uses the small actuator estimate and ballistic queries described in [AI](ai.md);
+ground steering and blocked-path feasibility still use production forecasts.
 
 The static supporting surfaces and connected ramp features used by geometry
 queries are described in [AI navigation](ai-navigation.md). Candidate execution
@@ -47,10 +47,9 @@ candidates run on a dedicated bounded Bevy task pool, with deterministic result
 ordering. The simulation waits for that search result. A moving start position
 must not invalidate a route to the same corner and defeat the cadence.
 
-The next scheduling step should be deterministic incremental planning across
-simulation ticks, preserving a usable current plan while a bounded search makes
-progress. Continuations, source identity and commit timing would need explicit
-rollback semantics. This is a design direction, not an implemented guarantee.
+Prefer removing repeated or unnecessary forecasts and staggering independent
+checks against complete current snapshots. No incremental multi-tick search or
+wall-clock AI budget is used for the default stunt decisions.
 
 Fully asynchronous workers can later process immutable snapshots, but “use the
 newest result that happens to be ready” is incompatible with the current model
@@ -64,7 +63,8 @@ while a reusable plan is available.
 
 ## Flight admission
 
-Advanced profiles enable `Stunts.predict_maneuvers`. The planner compares configured
+`Stunts.predict_maneuvers = true` enables the full-physics reference mode (disabled
+in default profiles). The planner compares configured
 maneuvers through the real solver. It tests immediate execution and Up, Down or
 balanced Up+Down preparation, starting at 250 ms and doubling within the existing
 maneuver commitment budget. Longer holds stop once that maneuver reaches the

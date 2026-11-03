@@ -253,6 +253,7 @@ pub struct Stunts {
     pub landing_margin_ms: u16,
     pub maneuvers: Vec<Maneuver>,
     pub selection: ManeuverSelection,
+    /// Expensive full-physics admission, retained for explicit reference comparisons.
     pub predict_maneuvers: bool,
     /// Maximum extra health percentage a forecast may spend on a scoring landing.
     pub max_landing_damage_percent: u8,
