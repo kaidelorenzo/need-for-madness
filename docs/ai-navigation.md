@@ -114,7 +114,7 @@ particular, a geometric route edge does not by itself verify continuous support
 under the car. Extending those queries should reuse this map and motion
 admission rather than add a second per-behavior terrain classifier.
 
-AI agreement is v29. Content agreement adds a physical-navigation-surfaces v1
+AI agreement is v30. Content agreement adds a physical-navigation-surfaces v1
 tag for the removed derived triangle payload; wire schema remains 135 and the
 movement-model tag remains v86. No physics behavior changed.
 See [AI testing](ai-testing.md) for current qualification and limitations.
@@ -190,3 +190,12 @@ tail is simulated, preserving the entire configured horizon and the same safety
 checks. Failed prefixes are reusable only while the same collision remains ahead.
 A mismatch rebuilds the query. Live policy calls use the ordinary uncached path;
 there is no shared mutable or cross-car cache.
+
+Clearance forecasts follow the outgoing path leg once they cross the incoming
+corner plane. Holding a nearby advisory point for an entire forecast instead
+would command a U-turn after passing it, invent a collision with the opposite
+rail and brake a valid approach. Point destinations without an outgoing leg keep
+their point feedback. Cached and fresh queries use the same path controller;
+reuse validates its future inputs, including changes to the outgoing leg. The
+full horizon and all collision/damage checks remain in place. Checkpoint capture
+is still verified separately by the race-aware maneuver and steering planners.

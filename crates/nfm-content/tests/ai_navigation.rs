@@ -295,6 +295,13 @@ fn power_plans_keep_stage_sevens_first_checkpoint_on_the_first_approach() {
                 );
                 let car = &state.cars[1];
                 assert!(car.progress.last_collision.is_none());
+                if !collected {
+                    assert_ne!(
+                        car.ai.as_ref().and_then(nfm_sim::ai::AiState::controller),
+                        Some(nfm_sim::ai::ControllerKind::Recovery),
+                        "{hz} Hz {model}: a clear first approach must not stall into recovery"
+                    );
+                }
                 if !collected && car.progress.next_checkpoint != 0 {
                     collected = true;
                     println!(

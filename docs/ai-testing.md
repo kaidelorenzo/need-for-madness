@@ -652,3 +652,28 @@ horizon. A failed-prefix test retains the same future collision without repeatin
 its simulation. The ramp/solid-wall qualification matrix runs cached and uncached
 queries, retaining its original physical expectations. These are deterministic
 work/behavior contracts, not wall-time assertions or a frame-rate guarantee.
+
+## AI v30: clearance forecasts traverse the path
+
+The remaining Stage 7 opening stall was a forecast error, not insufficient power
+or a need for a longer search. At a recorded slow point, a one-second query
+steered through its nearby target, turned back toward it and predicted damage
+against the opposite rail. That made obstacle feedback repeatedly brake a clear
+approach. A local path point must advance onto its supplied outgoing leg instead
+of becoming a permanent point destination.
+
+`forecast_continues_past_a_path_corner_instead_of_inventing_a_u_turn` reproduces
+the issue between two ordinary collision rails at 21/120 Hz. Fixed-point
+feedback predicts a collision; path feedback advances down the corridor without
+contact or damage. Successive cached queries match fresh queries exactly before
+and after crossing the corner. Removing the outgoing leg also checks cache
+invalidation when the initial input agrees but later steering changes.
+
+The existing eight Stage 7 first-pass cases now additionally require no stall
+recovery before collecting the gate. Their collection, upright settling and
+per-tick rollback checks remain intact. Nimi's first gate improves from v29's
+9.190/13.583 seconds at 21/120 Hz to 7.048/8.408 seconds. The separately captured
+v28 landing state rejoins in 2.742 seconds (v29: 3.408). These are observations,
+not new timing thresholds or proof of optimal whole-race pace. Other trajectories
+also change; broader real-race and resource contracts retain their original
+budgets. No car/stage exception, new tuning value or vehicle physics changed.

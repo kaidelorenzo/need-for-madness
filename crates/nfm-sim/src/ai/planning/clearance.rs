@@ -119,13 +119,7 @@ impl Trace {
             car.pose = sample.pose;
             car.position = sample.pose.position;
             car.speed = sample.speed;
-            super::super::motion::drive(
-                &car,
-                plan.target,
-                plan.speed,
-                driving.steering_deadzone,
-                plan.handbrake,
-            ) == sample.input
+            control(&car, driving, plan) == sample.input
         })
     }
     fn extend(&mut self, ctx: &Context<'_>, driving: &Driving, plan: &Plan) -> Option<()> {
@@ -197,13 +191,7 @@ fn advance(
     for _ in 0..steps {
         let previous = forecast.position();
         let car = ctx.me.with_motion(forecast);
-        let input = super::super::motion::drive(
-            &car,
-            plan.target,
-            plan.speed,
-            driving.steering_deadzone,
-            plan.handbrake,
-        );
+        let input = control(&car, driving, plan);
         visit(forecast, input, &car);
         forecast.step(input);
         if !safe_step(ctx, forecast, previous, damage) {
@@ -211,6 +199,29 @@ fn advance(
         }
     }
     Some(())
+}
+fn control(car: &crate::ai::Observation, driving: &Driving, plan: &Plan) -> Input {
+    // A local steering target is a point on a path, not a place to turn around.
+    // Continue along the outgoing leg once the incoming corner plane is crossed.
+    // Literal destinations with no outgoing leg retain their point feedback.
+    let incoming = std::array::from_fn::<_, 2, _>(|axis| {
+        f64::from(plan.arrival[axis]) - f64::from(plan.origin[axis])
+    });
+    let position = [car.position[0], car.position[2]];
+    let along = (0..2)
+        .map(|axis| (f64::from(position[axis]) - f64::from(plan.arrival[axis])) * incoming[axis])
+        .sum::<f64>();
+    let target = plan
+        .next
+        .filter(|_| incoming.iter().any(|v| v.abs() > 0.0) && along >= 0.0)
+        .unwrap_or(plan.target);
+    super::super::motion::drive(
+        car,
+        target,
+        plan.speed,
+        driving.steering_deadzone,
+        plan.handbrake,
+    )
 }
 fn safe_step(
     ctx: &Context<'_>,

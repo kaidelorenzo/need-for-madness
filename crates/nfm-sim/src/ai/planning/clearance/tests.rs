@@ -98,6 +98,76 @@ fn compare(cache: &mut ClearanceCache, ctx: &Context<'_>, config: &Driving, plan
     );
 }
 #[test]
+fn forecast_continues_past_a_path_corner_instead_of_inventing_a_u_turn() {
+    for hz in [21, 120] {
+        let mut fixture = Fixture::new(hz);
+        let mut track = fixture.definition.track().clone();
+        track.trackers = [-600, 600]
+            .into_iter()
+            .flat_map(|x| {
+                [-90, 90].map(move |xy| crate::legacy_physics::Tracker {
+                    x,
+                    y: 0,
+                    z: 0,
+                    radx: 50,
+                    rady: 1000,
+                    radz: 20000,
+                    xy,
+                    zy: 0,
+                    skid: 0,
+                    damage: 3,
+                    notwall: false,
+                })
+            })
+            .collect();
+        fixture.index = TrackIndex::new(&track);
+        fixture.definition = RaceDefinition::new(track, fixture.definition.cars().to_vec(), 0)
+            .unwrap()
+            .with_tick_hz(hz)
+            .unwrap();
+        let mut motion = fixture.forecast();
+        let config = Driving::default();
+        let mut cache = ClearanceCache::default();
+        let mut crossed = false;
+        for _ in 0..hz / 2 {
+            let car = fixture.template.with_motion(&motion);
+            let ctx = fixture.context(&motion, &car);
+            let mut p = plan(&ctx, &config);
+            p.origin = [0.0, 0.0];
+            p.target = [0, -500];
+            p.arrival = p.target;
+            p.next = Some([0, -10000]);
+            compare(&mut cache, &ctx, &config, &p);
+            let end = endpoint(&ctx, &config, 1000, &p, Some(&mut cache)).unwrap();
+            assert!(
+                end[2] < -1500.0,
+                "{hz} Hz: continue down the corridor {end:?}"
+            );
+            // Removing the outgoing leg must invalidate even a cached prefix
+            // whose first command still matches: its later steering differs.
+            if !crossed {
+                let mut point = plan(&ctx, &config);
+                point.target = p.target;
+                point.arrival = p.arrival;
+                assert_eq!(control(&car, &config, &point), control(&car, &config, &p));
+                compare(&mut cache, &ctx, &config, &point);
+                assert!(
+                    endpoint(&ctx, &config, 1000, &point, None).is_none(),
+                    "literal target must reproduce the spurious return collision"
+                );
+            }
+            motion.step(control(&car, &config, &p));
+            crossed |= motion.position()[2] < -500.0;
+            assert!(!motion.wall_contact());
+            assert_eq!(
+                motion.dynamics().hitmag,
+                fixture.start.cars[0].physics.hitmag
+            );
+        }
+        assert!(crossed, "fixture must actually traverse the corner");
+    }
+}
+#[test]
 fn rolling_clearance_is_exact_and_extends_only_the_new_tail() {
     for hz in [21, 120] {
         let fixture = Fixture::new(hz);

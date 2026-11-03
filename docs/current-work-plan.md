@@ -1034,3 +1034,28 @@ resource/traffic contracts and 21 loading/real-race contracts passing; 19 option
 content reports remain ignored. The clean content run returned exit code zero.
 Strict all-target/all-feature simulation/content Clippy passes. Original Stage 1
 mixed-pack/full-pool, Stage 3, Stage 26, repair and Stretch budgets still pass.
+
+## Following path corners during clearance qualification (AI v30)
+
+Found the next cause of the slow Stage 7 opening: clearance feedback continued
+steering at a passed guidance point, predicting a U-turn and damage against the
+opposite rail. The resulting braking trapped a valid approach. Forecasts now
+advance onto the existing outgoing leg after crossing the incoming corner plane.
+Literal point goals retain point feedback; the horizon and safety checks remain.
+The rolling cache validates the same path controls as fresh forecasts.
+
+Added a small real-physics two-rail reproduction, including cached/fresh parity
+and outgoing-leg invalidation. All eight existing Stage 7 first-pass cases now
+also prohibit stall recovery before gate capture. Nimi's opening improves from
+9.190 to 7.048 seconds at 21 Hz and 13.583 to 8.408 at 120 Hz. The old isolated
+landing state improves from 3.408 to 2.742 seconds. No physics, handling, stage
+exceptions, numerical tuning, movement-model tag or wire format changed.
+AI agreement advances to v30.
+
+Qualification: 434 simulation unit tests and 35 integration tests pass (83 optional
+reports ignored). All six navigation/replay contracts, four resource/traffic
+contracts and 21 loading/real-race contracts pass; 19 optional content reports
+remain ignored. Stage 1 mixed-pack/full-pool, Stage 3, repair and Stretch retain
+their existing budgets. Strict simulation/content all-target/all-feature Clippy
+and formatting checks pass. The added first-input/cache assertion also passes
+separately. Planning bursts and overall expert driving remain further work.
