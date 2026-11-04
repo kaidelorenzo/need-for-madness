@@ -256,6 +256,10 @@ fn apply_stage_effects(track: &mut Track, stage: &str) {
 /// Selection before joining. One car name repeats across the roster; a list specifies every slot.
 #[derive(Clone, Debug, PartialEq, Eq, serde::Deserialize, serde::Serialize)]
 #[serde(default, deny_unknown_fields)]
+#[expect(
+    clippy::struct_excessive_bools,
+    reason = "Independent physics experiments and source repairs are intentionally combinable"
+)]
 pub struct RaceOptions {
     /// Optional roster-ordered starting positions; empty uses the stage grid.
     #[serde(skip_serializing_if = "Vec::is_empty")]
@@ -280,6 +284,8 @@ pub struct RaceOptions {
     pub tick_hz: u32,
     /// Shared timestep adaptations; enabled by default, independently of Java bug fixes.
     pub experimental_scaling: bool,
+    /// Opt-in retained-body terrain contact prediction; not a source bug repair.
+    pub experimental_contacts: bool,
     /// Whole roughness bursts at the authored cadence; enabled by default.
     pub scheduled_roughness: bool,
     /// Source behavior repairs, including candidates; see docs/physics-options.md.
@@ -307,6 +313,7 @@ impl Default for RaceOptions {
             ambush_spots: None,
             tick_hz: nfm_sim::race::TICK_HZ,
             experimental_scaling: true,
+            experimental_contacts: false,
             scheduled_roughness: true,
             java_bug_fixes: true,
             laps: None,
@@ -451,6 +458,7 @@ impl RaceOptions {
             definition
                 .with_tick_hz(self.tick_hz)?
                 .with_experimental_scaling(self.experimental_scaling)
+                .with_experimental_contacts(self.experimental_contacts)
                 .with_scheduled_roughness(self.scheduled_roughness)
                 .with_java_bug_fixes(self.java_bug_fixes)
                 .with_bots(usize::from(self.bots))?

@@ -38,6 +38,16 @@ const CASES: [(&str, f32, f32, f32, f32, &str); 4] = [
 ];
 
 pub(super) fn simulation(hz: u32, fixes: bool, experimental: bool, case: Case) -> Simulation {
+    simulation_with_contacts(hz, fixes, experimental, false, case)
+}
+
+pub(super) fn simulation_with_contacts(
+    hz: u32,
+    fixes: bool,
+    experimental: bool,
+    contacts: bool,
+    case: Case,
+) -> Simulation {
     let definition = RaceDefinition::new(
         Track {
             trackers: vec![],
@@ -50,7 +60,8 @@ pub(super) fn simulation(hz: u32, fixes: bool, experimental: bool, case: Case) -
     .with_tick_hz(hz)
     .unwrap()
     .with_java_bug_fixes(fixes)
-    .with_experimental_scaling(experimental);
+    .with_experimental_scaling(experimental)
+    .with_experimental_contacts(contacts);
     let mut sim = Simulation::from_definition(&definition);
     sim.restore(&seed(&sim.snapshot(), case));
     sim

@@ -24,8 +24,11 @@ See the [contact-skin study](contact-skin-clock.md) and
 - `scheduled_roughness` selects the existing authored disturbance clock. It
   does not replace source roughness targets or collision rules.
 
-No third category for extension-specific behavior is introduced. A closer
-trajectory is not sufficient justification for a new decision rule.
+An explicit, off-by-default `experimental_contacts` model experiment now tests
+contact prediction against the retained body while preserving virtual compression
+for source turning. It is separate from both timestep conversion and demonstrated
+Java defects; see [the design and findings](retained-contact-prediction.md). A closer
+trajectory is not sufficient justification for promoting a new decision rule.
 
 ## Audit
 

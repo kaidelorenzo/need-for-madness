@@ -6,6 +6,22 @@ retains the Java structure for comparison. Simulation ticks are independent of
 display refresh. Server-hosted and casual P2P races share agreed content and
 physics settings. See the README for launch, content and campaign configuration.
 
+## Retained-body contact experiment
+
+- [x] Preserve the original virtual compression/angular rule; predict a separate
+  temporary rigid geometry for terrain contact. No persistent contact state.
+- [x] Keep the mode explicitly opt-in (`experimental_contacts = false` by
+  default), separate from scaling and proven source defects; distribute and
+  fingerprint it with room physics settings (content v88 / protocol 138).
+- [x] Establish exact no-contact identity, including air commands, inverted poses
+  and both origin policies; reproduce the saved airborne late-wheel impulse.
+- [x] Compare entire multi-angle falls at 21/120/240 Hz; retain observed changes
+  rather than fitting restitution. See [design/findings](retained-contact-prediction.md).
+- [ ] Resolve the remaining late response: rigid contact prediction alone does
+  not remove it. Qualify the relationship between source channels and retained
+  contact motion before considering this as a default or complete solver.
+- [ ] Qualify ramps, walls, traffic, rough ground and live handling for this mode.
+
 ## Latest AI cost work
 
 - [x] Capture both the protected-navigation (~11 ms after the earlier fix) and

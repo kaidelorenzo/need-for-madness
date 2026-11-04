@@ -11,6 +11,16 @@ use nfm_sim::{
 use std::fmt::Write;
 
 fn replay(hz: u32, roll: f32, pitch: f32, gap: f32, spread: f32) -> RollbackState {
+    replay_with_contacts(hz, roll, pitch, gap, spread, false)
+}
+fn replay_with_contacts(
+    hz: u32,
+    roll: f32,
+    pitch: f32,
+    gap: f32,
+    spread: f32,
+    contacts: bool,
+) -> RollbackState {
     let definition = RaceDefinition::new(
         Track {
             trackers: vec![],
@@ -21,7 +31,8 @@ fn replay(hz: u32, roll: f32, pitch: f32, gap: f32, spread: f32) -> RollbackStat
     )
     .unwrap()
     .with_tick_hz(hz)
-    .unwrap();
+    .unwrap()
+    .with_experimental_contacts(contacts);
     let sim = Simulation::from_definition(&definition);
     let mut initial = sim.snapshot();
     let c = &mut initial.cars[0];
@@ -148,8 +159,15 @@ fn report_landing_display_layers() {
         ("combined", 20.0, 65.0, 75.0, 30.0),
         ("high-combined", 20.0, 65.0, 2000.0, 30.0),
     ] {
-        for hz in [21, 120, 240] {
-            let mut state = replay(hz, roll, pitch, gap, spread);
+        for (hz, contacts) in [
+            (21, false),
+            (120, false),
+            (240, false),
+            (21, true),
+            (120, true),
+            (240, true),
+        ] {
+            let mut state = replay_with_contacts(hz, roll, pitch, gap, spread, contacts);
             let tires = tires(&state.snapshot().cars[0]);
             let mut csv = String::from(
                 "tick,time_ms,alpha,digest,origin_cm,physical_anchor_cm,physical_body_cm,physical_tire_cm,followed_body_cm,display_body_cm,display_tire_cm,display_tire_mesh_zero_spin_cm,body_only_tire_cm,contact_lift_cm,floor_lift_cm,physical_roll,physical_pitch,followed_roll,followed_pitch,mean_vy,contact,full,vy0,vy1,vy2,vy3\n",
@@ -208,7 +226,10 @@ fn report_landing_display_layers() {
                 assert_eq!(state.snapshot(), after, "measurement cannot alter physics");
             }
             std::fs::write(
-                std::env::temp_dir().join(format!("nfm-display-layers-{name}-{hz}.csv")),
+                std::env::temp_dir().join(format!(
+                    "nfm-display-layers-{name}-{hz}{}.csv",
+                    if contacts { "-retained" } else { "" }
+                )),
                 csv,
             )
             .unwrap();

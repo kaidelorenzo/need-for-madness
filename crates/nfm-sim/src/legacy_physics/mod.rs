@@ -8,6 +8,7 @@ mod impacts;
 mod movement;
 mod random;
 mod rates;
+mod retained_contacts;
 mod slopes;
 mod stunts;
 mod trig;

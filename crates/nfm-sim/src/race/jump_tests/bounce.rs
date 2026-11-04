@@ -887,6 +887,7 @@ fn partial_impact_free_rotation_follows_observed_compression_and_replays() {
         let step = Step {
             authored_dt: 1.0 / f32::from(divisions),
             experimental_scaling: true,
+            experimental_contacts: false,
             scheduled_roughness: false,
             java_bug_fixes: false,
         };
@@ -947,6 +948,7 @@ fn report_post_impact_free_rotation_subdivision() {
         let step = Step {
             authored_dt: 1.0 / f32::from(divisions),
             experimental_scaling: true,
+            experimental_contacts: false,
             scheduled_roughness: false,
             java_bug_fixes: false,
         };

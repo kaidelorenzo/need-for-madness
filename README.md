@@ -961,6 +961,11 @@ defects; it remains separate from these adaptations. Unsupported fitting,
 grip-budget and weak-turn replacements stay removed. See the
 [physics option audit](docs/physics-options.md) for ownership and evidence. Set both flags to false for ordinary configured-rate
 comparisons. Physics choices are shared with multiplayer peers.
+`[race] experimental_contacts` defaults to false. This separate
+[contact-model experiment](docs/retained-contact-prediction.md) predicts terrain
+contact from the retained rigid body while preserving source compression for
+turning. It removes a demonstrated airborne impulse but does not yet resolve
+delayed rebound; it is not a Java bug fix.
 The [floor-rebuild repair](docs/floor-rebuild-repair.md) corrects physical position
 without adding a bounce impulse; ramp takeoff differences remain under investigation.
 

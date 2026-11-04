@@ -13,10 +13,17 @@
 /// Immutable runtime choices, separate from per-vehicle integration state.
 /// Experimental adaptations include discrete operators whose finite-step
 /// behavior breaks under subdivision. Native source-defect repairs remain
-/// separate under `java_bug_fixes`.
+/// separate under `java_bug_fixes`. The opt-in retained-contact model is
+/// independent of both; it is not a source-defect claim.
 #[derive(Clone, Copy, bevy_ecs::prelude::Resource)]
+#[expect(
+    clippy::struct_excessive_bools,
+    reason = "Independent physics experiments and source repairs are intentionally combinable"
+)]
 pub(crate) struct PhysicsOptions {
     pub experimental_scaling: bool,
+    /// Opt-in retained-body terrain contact prediction; not a source bug repair.
+    pub experimental_contacts: bool,
     pub scheduled_roughness: bool,
     pub java_bug_fixes: bool,
 }
@@ -24,6 +31,7 @@ impl Default for PhysicsOptions {
     fn default() -> Self {
         Self {
             experimental_scaling: true,
+            experimental_contacts: false,
             scheduled_roughness: true,
             java_bug_fixes: true,
         }
@@ -31,10 +39,16 @@ impl Default for PhysicsOptions {
 }
 
 #[derive(Clone, Copy)]
+#[expect(
+    clippy::struct_excessive_bools,
+    reason = "Independent physics experiments and source repairs are intentionally combinable"
+)]
 pub(crate) struct Step {
     /// Elapsed authored updates, not an impulse-strength multiplier.
     pub authored_dt: f32,
     pub experimental_scaling: bool,
+    /// Opt-in retained-body terrain contact prediction; not a source bug repair.
+    pub experimental_contacts: bool,
     pub scheduled_roughness: bool,
     pub java_bug_fixes: bool,
 }
@@ -43,6 +57,7 @@ impl Step {
     pub const SOURCE: Self = Self {
         authored_dt: 1.0,
         experimental_scaling: false,
+        experimental_contacts: false,
         scheduled_roughness: false,
         java_bug_fixes: false,
     };
@@ -58,6 +73,10 @@ impl Step {
             authored_dt: crate::race::LEGACY_UPDATES_PER_SECOND / hz as f32,
             ..Self::SOURCE
         }
+    }
+    pub fn with_experimental_contacts(mut self, enabled: bool) -> Self {
+        self.experimental_contacts = enabled;
+        self
     }
     pub fn with_scheduled_roughness(mut self, enabled: bool) -> Self {
         self.scheduled_roughness = enabled;
@@ -107,6 +126,9 @@ impl<'a> MotionStep<'a> {
     pub fn java_bug_fixes(&self) -> bool {
         self.timing.java_bug_fixes
     }
+    pub fn experimental_contacts(&self) -> bool {
+        self.timing.experimental_contacts
+    }
     pub fn experimental(&self) -> bool {
         self.timing.experimental_scaling
     }
@@ -134,7 +156,9 @@ impl<'a> MotionStep<'a> {
     /// the already predicted geometry. See docs/contact-skin-clock.md.
     pub fn horizontal_contact(&self, height: f32, previous: f32, surface: f32) -> bool {
         super::chassis::horizontal_contact(height, surface)
-            && (!self.experimental() || height >= surface || height >= previous)
+            && (!(self.experimental() || self.experimental_contacts())
+                || height >= surface
+                || height >= previous)
     }
 
     /// Predict vertical travel from the velocity after the gravity kick.

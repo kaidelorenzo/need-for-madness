@@ -188,3 +188,24 @@ fn experimental_scaling_replays_every_tick_and_is_distinct_from_baseline() {
         );
     }
 }
+
+#[test]
+fn retained_contact_model_replays_every_tick_without_persistent_probe_state() {
+    use nfm_sim::{definition::RaceDefinition, roster::PlayerCount};
+    for hz in [21, 120, 240] {
+        let base = RaceDefinition::practice(PlayerCount::new(2).unwrap())
+            .with_tick_hz(hz)
+            .unwrap();
+        assert!(!base.experimental_contacts());
+        let definition = base.clone().with_experimental_contacts(true);
+        assert_ne!(base.fingerprint(), definition.fingerprint());
+        let mut reference = Simulation::from_definition(&definition);
+        let mut replay = SyncTest::new(Simulation::from_definition(&definition)).unwrap();
+        for frame in 0..hz * 4 {
+            reference.step(controls(frame));
+            replay.step(controls(frame)).unwrap();
+            assert_eq!(reference.snapshot(), replay.snapshot());
+        }
+        assert!(replay.state.rollbacks > 0);
+    }
+}

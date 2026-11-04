@@ -28,6 +28,10 @@ pub enum Kind {
     Casual,
 }
 #[derive(Clone, Debug, PartialEq, Eq, Serialize, Deserialize)]
+#[expect(
+    clippy::struct_excessive_bools,
+    reason = "Independent physics experiments and source repairs are intentionally combinable"
+)]
 pub struct Settings {
     pub stage: u8,
     pub custom_stage: Option<String>,
@@ -35,6 +39,8 @@ pub struct Settings {
     pub laps: Option<u8>,
     pub tick_hz: u32,
     pub experimental_scaling: bool,
+    /// Opt-in retained-body terrain contact prediction; not a source bug repair.
+    pub experimental_contacts: bool,
     pub scheduled_roughness: bool,
     pub java_bug_fixes: bool,
     pub capacity: PlayerCount,
@@ -48,6 +54,7 @@ impl Default for Settings {
             laps: None,
             tick_hz: nfm_sim::race::TICK_HZ,
             experimental_scaling: true,
+            experimental_contacts: false,
             scheduled_roughness: true,
             java_bug_fixes: true,
             capacity: PlayerCount::new(7).expect("valid default"),
@@ -62,6 +69,7 @@ impl Settings {
         }
         if view.kind == Kind::Authoritative
             && (self.experimental_scaling != view.settings.experimental_scaling
+                || self.experimental_contacts != view.settings.experimental_contacts
                 || self.scheduled_roughness != view.settings.scheduled_roughness
                 || self.java_bug_fixes != view.settings.java_bug_fixes)
         {
