@@ -55,8 +55,7 @@ impl Motion {
             } * h;
             self.steering -= self.steering.clamp(-release, release);
         }
-        let denominator = ((3600.0 / self.dynamics.speed.powi(2)) as i32 as f32).max(5.0)
-            * if self.dynamics.speed < 0.0 { -1.0 } else { 1.0 };
+        let denominator = crate::ai::motion::steering_denominator(self.dynamics.speed);
         let yaw_rate = self.steering / denominator;
         self.yaw += yaw_rate * h;
         let mut grip = cd.grip - yaw_rate.abs() * self.dynamics.speed / 250.0;

@@ -84,3 +84,29 @@ fn local_wall_queries_bound_narrow_phase_work_and_long_queries_fall_back() {
     );
     assert_eq!(index.wall_candidates([-1e9; 3], [1e9; 3], 0.), index.walls);
 }
+
+#[test]
+fn indexed_point_overlap_preserves_the_exhaustive_volume_test() {
+    let track = track();
+    let index = NavigationMap::new(&track);
+    for x in [-2_500_000., -2000., -0.5, 0., 2000., 2_495_000.] {
+        for height in [-100., 44., 1000., 2000.] {
+            for margin in [-2000., 0., 50., 300., 2000.] {
+                let position = [x, height, 0.0];
+                let expected = index.walls(&track).any(|(_, wall)| {
+                    let center = crate::world::position([wall.x, wall.y, wall.z]);
+                    let extent = [wall.radx, wall.rady, wall.radz];
+                    (0..3).all(|axis| {
+                        (f64::from(position[axis]) - f64::from(center[axis])).abs()
+                            < f64::from(extent[axis]) + f64::from(margin)
+                    })
+                });
+                assert_eq!(
+                    index.overlaps(&track, position, margin),
+                    expected,
+                    "position={position:?}, margin={margin}"
+                );
+            }
+        }
+    }
+}

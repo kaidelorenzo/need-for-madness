@@ -80,6 +80,22 @@ impl<'a> GroundRoutes<'a> {
         }
         find(self, origin, Target::Region(&region))
     }
+    /// Choose an unobstructed destination in a run-up region. This is an
+    /// opportunity, not a certified route: the driving layer owns getting there.
+    pub fn approach_candidate(
+        &self,
+        origin: [f32; 3],
+        region: &[[f32; 3]],
+    ) -> Option<([f32; 3], f32)> {
+        let target = Target::Region(region);
+        target.check(origin, self.margin).ok()?;
+        target
+            .candidates(&[], origin)
+            .into_iter()
+            .filter(|&point| !self.navigation.overlaps(self.track, point, self.margin))
+            .map(|point| (point, distance(origin, point)))
+            .min_by(|a, b| a.1.total_cmp(&b.1))
+    }
     /// Find a visible join without constructing a detour graph. Used for
     /// opportunistic jumps; ordinary navigation still owns reaching the goal.
     pub fn direct_region(
@@ -89,18 +105,28 @@ impl<'a> GroundRoutes<'a> {
     ) -> Result<GroundRoute, RouteError> {
         let target = Target::Region(region);
         target.check(origin, self.margin)?;
-        let nav = self.navigation;
-        let track = self.track;
         target
             .candidates(&[], origin)
             .into_iter()
-            .filter(|&end| self.clearance(nav.walls(track), origin, end).is_none())
+            .filter(|&end| self.indexed_clearance(origin, end).is_none())
             .map(|end| GroundRoute {
                 points: vec![end],
                 length: distance(origin, end),
             })
             .min_by(|a, b| a.length.total_cmp(&b.length))
             .ok_or(RouteError::Unreachable)
+    }
+    /// Direct visibility has no graph-local wall subset yet. Reuse the track's
+    /// static index rather than scanning every wall for each candidate join.
+    fn indexed_clearance(&mut self, start: [f32; 3], end: [f32; 3]) -> Option<super::WallHit> {
+        self.requests += 1;
+        *self
+            .edges
+            .entry((start.map(f32::to_bits), end.map(f32::to_bits)))
+            .or_insert_with(|| {
+                self.navigation
+                    .clearance(self.track, start, end, self.margin)
+            })
     }
     // Broad-phase subsets may differ between routes, but must contain every
     // wall intersecting this edge. Therefore the exact result depends only on
@@ -157,7 +183,7 @@ fn find(
         tracing::trace_span!(target: crate::ai::diagnostics::TARGET, "ground_route").entered();
     target.check(origin, margin)?;
     let end = target.closest(origin);
-    let Some(first) = query.clearance(navigation.walls(track), origin, end) else {
+    let Some(first) = query.indexed_clearance(origin, end) else {
         return Ok(GroundRoute {
             points: vec![end],
             length: distance(origin, end),
@@ -333,6 +359,67 @@ mod tests {
             }],
             ..Track::default()
         }
+    }
+
+    #[test]
+    fn indexed_direct_edges_match_the_full_scan_and_share_cached_visibility() {
+        let mut track = visibility_track();
+        for i in 1..100 {
+            let mut wall = track.trackers[0].clone();
+            wall.x += i * 5000;
+            track.trackers.push(wall);
+        }
+        let nav = NavigationMap::new(&track);
+        let key =
+            |hit: Option<super::super::WallHit>| hit.map(|h| (h.tracker, h.distance.to_bits()));
+        for margin in [0.0, 100.0, 600.0] {
+            let mut query = GroundRoutes::new(&nav, &track, margin);
+            for (start, end) in [
+                ([0., 200., 0.], [0., 200., -4000.]),
+                ([0., 200., -4000.], [0., 200., 0.]),
+                ([2000., 200., 0.], [2000., 200., -4000.]),
+                ([0., 2000., 0.], [0., 2000., -4000.]),
+            ] {
+                let expected = wall_clearance_in(nav.walls(&track), start, end, margin);
+                assert_eq!(key(query.indexed_clearance(start, end)), key(expected));
+                let count = query.edges.len();
+                assert_eq!(
+                    key(query.clearance(nav.walls(&track), start, end)),
+                    key(expected)
+                );
+                assert_eq!(
+                    query.edges.len(),
+                    count,
+                    "graph and direct queries share an exact directed edge"
+                );
+            }
+        }
+    }
+
+    #[test]
+    fn run_up_candidates_leave_route_planning_to_the_selected_goal() {
+        let track = visibility_track();
+        let nav = NavigationMap::new(&track);
+        let mut query = GroundRoutes::new(&nav, &track, 100.0);
+        let origin = [0., 200., 0.];
+        let region = [[-2000., 200., -4000.], [2000., 200., -4000.]];
+        let (target, _) = query.approach_candidate(origin, &region).unwrap();
+        assert_eq!(target, [0., 200., -4000.]);
+        assert_eq!(
+            query.requests, 0,
+            "selection must not search a detour for every ramp"
+        );
+        assert!(
+            nav.clearance(&track, origin, target, 100.0).is_some(),
+            "a valid run-up target need not have a direct approach"
+        );
+        let route = query.region(origin, &region).unwrap();
+        assert!(query.requests > 0);
+        assert_ne!(
+            route.points(),
+            &[target],
+            "actual navigation still resolves the intervening wall"
+        );
     }
 
     #[test]

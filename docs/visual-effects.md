@@ -50,3 +50,26 @@ target GPUs.
 Car polygon borders render in previews and races. See the [source rules and
 material implementation](car-outlines.md) for authored edge masks, DPI sizing,
 night/glass treatment and remaining visual qualification work.
+
+
+## Local damage appearance
+
+Paint wear follows the deformed polygon rather than the car's total health.
+The [source palette](https://github.com/catb0t/need-for-madness-source/blob/f0874f99c6630085da1d57a51874f68a712a8908/Mad.java#L2090)
+caps saturation and brightness, then shifts badly damaged paint toward orange
+and brown. Original gray faces, glass and light polygons are exempt from this
+paint treatment. Glass retains its authored translucent color and its deformed
+shape. No additional shader or render pass is needed.
+
+Java accumulates a separate `bfase` impact value on each face. Our presentation
+uses the largest displacement from that face's pristine geometry as a local
+phase proxy in authored units. This is deliberately approximate, not an exact
+port of that counter. It derives entirely from snapshots, so repairs and rollback
+restore the corresponding appearance without extra visual history. Mesh uploads
+follow actual polygon changes rather than unrelated health increments.
+
+Impact sparks and fragments originate at the displacement-weighted center of
+newly changed vertices, with the existing chassis-center fallback for damage
+without deformation. Smoke, fire and destruction remain the inexpensive baseline
+effects above. Unit tests check source color thresholds, untouched/gray faces,
+repair restoration, impact location and the existing effect lifecycle.

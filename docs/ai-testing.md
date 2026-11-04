@@ -1509,3 +1509,66 @@ This is a modest timing improvement: wall queries are cheaper but actual contact
 simulation still performs the same work. The 1 ms target remains open, and these
 measurements do not establish performance on the player's laptop. No AI or physics
 behavior, prediction horizon, safety rule or agreement version changed.
+
+
+## Garden playtest follow-up: driver v44
+
+The focused cases in `ai_diagnostics/lines.rs` cover mixed and identical six-bot
+starts at 21/120 Hz, the three-model final bend at 120 Hz, choosing the near
+qualified repair run-up, and actually healing after the central ramp with Crab
+and Tornado. The start requires every bot to survive with more than half its
+health; preserving only the center car hid failures in the identical-car grid.
+The real pack test exposed a disagreement between traffic path refinement and
+predictive steering. The forecast now sees the same lane/detour as the controller;
+a stable traffic identity prevents a moving aim from becoming a fresh static
+detour every tick. Close parallel leaders also constrain ordinary following speed.
+
+Small simulation tests separately check pending steering release, the static
+wall on a launch's descent, clear-path interception, unrelated hops during a
+committed approach, near-surface trick admission, and oncoming avoidance taking
+priority over parallel lane keeping. Existing gate-first, pillar-clearance,
+checked-execution, mixed-pack pace and rollback contracts remain active.
+
+Two reports retain the unsolved broader cases without converting a successful
+selection into a claimed outcome:
+
+```sh
+cargo test -p nfm-content --test ai_diagnostics report_garden_navigation_quality -- --ignored --nocapture
+cargo test -p nfm-content --test ai_diagnostics report_garden_repair_efficiency -- --ignored --nocapture
+cargo test -p nfm-game report_garden_landing_lift -- --ignored --nocapture
+```
+
+The broader damaged from-grid approaches remain unreliable despite the
+successful aligned-ramp repairs. That is a navigation/execution limitation,
+not permission to count the planner's chosen ring as a successful repair.
+The landing report distinguishes physical contacts/velocity from display offsets
+with neutral, sustained balanced trick and three released-roll input scripts.
+These do not reproduce the latest reported unexplained delayed upward kick.
+No restitution change or extra landing cooldown was introduced for that report.
+
+
+Final driver-v44 release measurement on this cloud host, the same seed-0,
+60-second/120-Hz workloads above (7,200 primary samples each):
+
+| Stage | Mixed-grid whole-tick p99 / max | Six Tornados whole-tick p99 / max |
+| --- | --- | --- |
+| 1 | 0.73 / 1.49 ms | 0.49 / 2.13 ms |
+| 7 | 1.21 / 2.58 ms | 1.55 / 3.03 ms |
+| 17 | 2.78 / 5.68 ms | 2.32 / 4.70 ms |
+| 26 | 3.22 / 7.27 ms | 3.75 / 10.18 ms |
+
+All six stock Tornados remain active for the complete minute on every stage.
+The mixed grid still loses cars during the longer races; these are whole-window
+figures, not six-active-only comparisons. Timing and separately instrumented
+replay end in identical full snapshots. These are observations on this host,
+not hardware-independent deadlines or proof that the 1 ms p99 target is met.
+Repair selection now gathers flight opportunities/run-up destinations without
+searching a detour for every candidate; actual navigation owns the chosen route.
+Tests require zero visibility-edge searches during candidate selection and check
+indexed visibility/point overlap against exhaustive geometry. Search radius
+remains explicit and bounded; attempt timeout does not enlarge it.
+
+The final damaged-from-grid Garden report still misses the repair in its four
+adversarial starts. Its successful aligned-ramp tests establish flight execution
+and real healing, not reliable navigation into the run-up from arbitrary states.
+This remains a useful next isolated navigation investigation.

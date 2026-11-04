@@ -576,3 +576,39 @@ fn recovery_does_not_reverse_moving_cars_for_navigation_errors() {
         );
     }
 }
+
+#[test]
+fn a_near_surface_ready_gap_keeps_driving_without_changing_recovery_permissions() {
+    use crate::air_control::AerialControl;
+    let definition = definition(config::Profile::advanced_racer(), 120);
+    let snapshot = Simulation::from_definition(&definition).snapshot();
+    let car = &snapshot.cars[1];
+    let index = TrackIndex::new(definition.track());
+    let race = crate::rules::RaceState::default();
+    for (height, access, expected) in [
+        (1.5, AerialControl::Ready, true),
+        (3.0, AerialControl::Ready, false),
+        (1.5, AerialControl::Trick, false),
+        (1.5, AerialControl::Recovery { allowed: 15 }, false),
+    ] {
+        let mut observation = recovery_observation(car);
+        observation.contact = Contact::default();
+        observation.position = [0.0, height * observation.wheel_offset, 0.0];
+        observation.aerial_control = access;
+        let ctx = Context {
+            prediction: None,
+            progress: &car.progress,
+            track: definition.track(),
+            hz: 120,
+            index: &index,
+            race: &race,
+            cars: std::slice::from_ref(&observation),
+            me: &observation,
+        };
+        assert_eq!(
+            ctx.can_drive(),
+            expected,
+            "height={height}, access={access:?}"
+        );
+    }
+}

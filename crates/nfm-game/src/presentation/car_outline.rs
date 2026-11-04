@@ -150,7 +150,7 @@ mod tests {
                 .collect();
             assert_eq!(edges, expected);
             polygon.surface.outline = false;
-            let mesh = car_mesh(&[polygon], None, ModelSurface::Opaque, 0.0);
+            let mesh = car_mesh(&[polygon], None, ModelSurface::Opaque, &[]);
             let Some(VertexAttributeValues::Float32x2(masks)) =
                 mesh.attribute(Mesh::ATTRIBUTE_UV_1)
             else {

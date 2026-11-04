@@ -871,3 +871,6 @@ mod performance;
 
 #[path = "ai_diagnostics/clearance.rs"]
 mod clearance;
+
+#[path = "ai_diagnostics/lines.rs"]
+mod lines;

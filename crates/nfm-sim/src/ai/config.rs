@@ -87,7 +87,8 @@ pub enum Goal {
 #[serde(default, deny_unknown_fields)]
 pub struct Racing {
     pub corridor_width: u16,
-    /// Follow the route this far ahead in time, bounded by the required checkpoint.
+    /// Minimum route preview. Steering response and bend angle may extend it;
+    /// the next required checkpoint always bounds it.
     /// Zero keeps direct waypoint aiming for simpler/custom drivers.
     pub lookahead_ms: u16,
 }

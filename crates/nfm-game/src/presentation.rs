@@ -23,7 +23,7 @@ mod model_mesh;
 #[cfg(test)]
 mod render_test_support;
 mod road_material;
-use model_mesh::{ModelSurface, car_mesh, damage_fraction, has_surface};
+use model_mesh::{ModelSurface, car_mesh, has_surface};
 mod track_geometry;
 pub(super) use road_material::StageMaterial;
 mod triangulation;
@@ -214,7 +214,6 @@ pub(super) struct CarSurface;
 pub(super) struct VisualModel {
     polygons: std::sync::Arc<[nfm_sim::model::Polygon]>,
     meshes: [Option<Handle<Mesh>>; ModelSurface::COUNT],
-    damage: i32,
 }
 
 #[derive(Component)]
@@ -602,16 +601,18 @@ pub(super) fn spawn_car(
 ) -> Entity {
     let rims = definition.model().rim_style();
     let semantics = definition.model().semantics();
-    let maximum_damage = definition.maximum_damage();
     let car_assets::CarMaterials {
         surfaces: surface_materials,
         tire,
         rim,
     } = assets.materials(materials, rims);
     let polygons = snapshot.body.polygons.clone();
-    let damage = snapshot.physics.damage_magnitude();
-    let wear = damage_fraction(damage, maximum_damage);
-    let surface_meshes = car_surface_meshes(meshes, &polygons, Some(paint), wear);
+    let surface_meshes = car_surface_meshes(
+        meshes,
+        &polygons,
+        Some(paint),
+        definition.model().polygons(),
+    );
     commands
         .spawn((
             CarVisual(snapshot.id),
@@ -619,7 +620,6 @@ pub(super) fn spawn_car(
             VisualModel {
                 polygons,
                 meshes: surface_meshes.clone(),
-                damage,
             },
             Transform::from_translation(position(snapshot)).with_rotation(rotation(snapshot)),
             Visibility::default(),
@@ -695,10 +695,11 @@ fn car_surface_meshes(
     meshes: &mut Assets<Mesh>,
     polygons: &[nfm_sim::model::Polygon],
     paint: Option<CarPaint>,
-    wear: f32,
+    original: &[nfm_sim::model::Polygon],
 ) -> [Option<Handle<Mesh>>; ModelSurface::COUNT] {
     ModelSurface::ALL.map(|surface| {
-        has_surface(polygons, surface).then(|| meshes.add(car_mesh(polygons, paint, surface, wear)))
+        has_surface(polygons, surface)
+            .then(|| meshes.add(car_mesh(polygons, paint, surface, original)))
     })
 }
 
@@ -820,11 +821,8 @@ pub(super) fn present(
         let alpha = race.interpolation(fixed.overstep_fraction());
         transform.translation = interpolated_position(old, new, alpha);
         transform.rotation = rotation(old).slerp(rotation(new), alpha);
-        let maximum_damage = race.definition.cars()[id].maximum_damage();
-        let damage = new.physics.damage_magnitude();
         let new_geometry = !std::sync::Arc::ptr_eq(&model.polygons, &new.body.polygons);
-        if (new_geometry && model.polygons != new.body.polygons) || model.damage != damage {
-            let wear = damage_fraction(damage, maximum_damage);
+        if new_geometry && model.polygons != new.body.polygons {
             for surface in ModelSurface::ALL {
                 if let Some(handle) = &model.meshes[surface as usize]
                     && let Some(mut asset) = meshes.get_mut(handle)
@@ -833,7 +831,7 @@ pub(super) fn present(
                         &new.body.polygons,
                         Some(race.definition.paint(visual.0)),
                         surface,
-                        wear,
+                        race.definition.cars()[id].model().polygons(),
                     );
                     let visible = replacement.count_vertices() > 0;
                     for (mesh, mut visibility) in &mut surfaces {
@@ -853,7 +851,6 @@ pub(super) fn present(
                     }
                 }
             }
-            model.damage = damage;
         }
         if new_geometry {
             model.polygons.clone_from(&new.body.polygons);

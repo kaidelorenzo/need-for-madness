@@ -48,11 +48,25 @@ struct PredictedControl {
 }
 #[derive(Clone, Copy, Debug, PartialEq, Eq)]
 enum PathKey {
-    Approach { origin: [i32; 2], corner: [i32; 2] },
+    Approach {
+        origin: [i32; 2],
+        corner: [i32; 2],
+    },
     Detour([i32; 2]),
+    Traffic {
+        origin: [i32; 2],
+        guidance: planning::TrafficGuidance,
+    },
 }
 impl PathKey {
     fn new(goal: DriveGoal, plan: &planning::Plan) -> Option<Self> {
+        if let Some(guidance) = plan.traffic {
+            let origin = goal.approach.unwrap_or(goal.target);
+            return Some(Self::Traffic {
+                origin: [origin[0], origin[2]],
+                guidance,
+            });
+        }
         if plan.arrival == [goal.target[0], goal.target[2]] {
             goal.approach.map(|origin| Self::Approach {
                 origin: [origin[0], origin[2]],
@@ -81,6 +95,23 @@ impl PathKey {
             Self::Detour(corner) => {
                 d.byte(1);
                 corner
+            }
+            Self::Traffic { origin, guidance } => {
+                d.byte(2);
+                match guidance.maneuver {
+                    planning::TrafficManeuver::Parallel => d.byte(0),
+                    planning::TrafficManeuver::Avoid(player) => {
+                        d.byte(1);
+                        d.byte(player.0);
+                    }
+                }
+                d.flag(guidance.obstacle_corner.is_some());
+                if let Some(corner) = guidance.obstacle_corner {
+                    for value in corner {
+                        d.i32(value);
+                    }
+                }
+                origin
             }
         };
         for v in corner {
@@ -359,7 +390,7 @@ fn refine(
     evaluation: planning::Evaluation,
 ) -> Option<(planning::Plan, Input)> {
     memory.observe(ctx, config, Some(goal));
-    if !ctx.grounded() {
+    if !ctx.can_drive() {
         return None;
     }
     let mut plan = planning::Plan::new(ctx, config, goal);
@@ -887,19 +918,100 @@ mod tests {
         assert!(!input.pressed(Input::LEFT | Input::RIGHT | Input::DOWN | Input::HANDBRAKE));
     }
     #[test]
-    fn traffic_dodges_only_oncoming_conflicts_without_lifting() {
+    fn traffic_path_identity_tracks_the_decision_not_a_moving_aim_point() {
+        let me = observation();
+        let track = Track::default();
+        let sim = Simulation::new(track.clone());
+        let snapshot = sim.snapshot();
+        let index = super::super::perception::TrackIndex::new(&track);
+        let ctx = Context {
+            prediction: None,
+            me: &me,
+            cars: std::slice::from_ref(&me),
+            track: &track,
+            index: &index,
+            race: &snapshot.race,
+            progress: &snapshot.cars[0].progress,
+            hz: 120,
+        };
+        let goal = DriveGoal {
+            approach: Some([0, 0, 1000]),
+            ..race_goal()
+        };
+        let mut path = planning::Plan::new(&ctx, &Driving::default(), goal);
+        path.traffic = Some(planning::TrafficGuidance {
+            maneuver: planning::TrafficManeuver::Parallel,
+            obstacle_corner: None,
+        });
+        let initial = PathKey::new(goal, &path);
+        path.arrival = [350, -15000];
+        assert_eq!(
+            initial,
+            PathKey::new(goal, &path),
+            "following a moving lane is not a new static detour every tick"
+        );
+        path.traffic = Some(planning::TrafficGuidance {
+            maneuver: planning::TrafficManeuver::Avoid(PlayerId(2)),
+            obstacle_corner: None,
+        });
+        assert!(
+            PathKey::urgent_change(initial, PathKey::new(goal, &path)),
+            "an oncoming conflict still interrupts lane keeping"
+        );
+        path.traffic = Some(planning::TrafficGuidance {
+            maneuver: planning::TrafficManeuver::Parallel,
+            obstacle_corner: Some([500, -3000]),
+        });
+        assert!(
+            PathKey::urgent_change(initial, PathKey::new(goal, &path)),
+            "traffic must preserve changes to the underlying obstacle route"
+        );
+        path.traffic = None;
+        assert!(
+            PathKey::urgent_change(initial, PathKey::new(goal, &path)),
+            "leaving traffic restores the underlying route"
+        );
+    }
+
+    #[test]
+    fn parallel_lane_holding_still_yields_to_oncoming_traffic() {
+        let mut me = observation();
+        me.position[0] = 400.0;
+        me.pose.position = me.position;
+        let mut parallel = observation();
+        parallel.id = PlayerId(2);
+        let track = Track {
+            trackers: vec![],
+            ..Track::default()
+        };
+        let goal = DriveGoal {
+            approach: Some([0, 0, 1000]),
+            ..race_goal()
+        };
+        let held = run_with_cars(&me, &[me.clone(), parallel.clone()], &track, goal);
+        assert!(held.pressed(Input::UP));
+        assert!(!held.pressed(Input::LEFT | Input::RIGHT));
+        let mut incoming = observation();
+        incoming.id = PlayerId(3);
+        incoming.position = [400.0, 0.0, -1000.0];
+        incoming.pose.yaw = 180.0;
+        incoming.velocity = [0.0, 0.0, 250.0];
+        let dodge = run_with_cars(&me, &[me.clone(), parallel, incoming], &track, goal);
+        assert!(
+            dodge.pressed(Input::RIGHT),
+            "lane keeping must not hide an oncoming conflict"
+        );
+    }
+
+    #[test]
+    fn traffic_follows_slower_cars_and_dodges_oncoming_conflicts() {
         let me = observation();
         let track = Track {
             trackers: vec![],
             ..Track::default()
         };
         let baseline = run(&me, &track, race_goal());
-        for velocity in [
-            [0., 0., 0.],
-            [0., 0., -100.],
-            [0., 0., -300.],
-            [250., 0., 0.],
-        ] {
+        for velocity in [[0., 0., -300.], [250., 0., 0.]] {
             let mut other = observation();
             other.id = PlayerId(2);
             other.position = [0., 0., -1000.];
@@ -908,6 +1020,18 @@ mod tests {
                 run_with_cars(&me, &[me.clone(), other.clone()], &track, race_goal()),
                 baseline
             );
+        }
+        for velocity in [[0., 0., 0.], [0., 0., -100.]] {
+            let mut leader = observation();
+            leader.id = PlayerId(2);
+            leader.position = [0., 0., -1000.];
+            leader.velocity = velocity;
+            let following = run_with_cars(&me, &[me.clone(), leader], &track, race_goal());
+            assert!(
+                following.pressed(Input::DOWN),
+                "match a nearby leader instead of ramming it"
+            );
+            assert!(!following.pressed(Input::LEFT | Input::RIGHT));
         }
         let mut other = observation();
         other.id = PlayerId(2);

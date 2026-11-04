@@ -265,7 +265,9 @@ impl StuntMemory {
         config: &Stunts,
         goal: Option<DriveGoal>,
     ) -> Option<Input> {
-        if ctx.grounded() {
+        // A fully checked maneuver above can deliberately traverse support.
+        // This guard applies only to the unqualified heuristic controller.
+        if ctx.can_drive() {
             return None;
         }
         let forecast = ctx.geometry().landing(ctx.me);

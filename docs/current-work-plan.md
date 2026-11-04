@@ -1657,3 +1657,64 @@ navigation and loading tests pass (507 affected active tests). Strict all-target
 all-feature simulation/content Clippy, game/server compilation, rustfmt and
 whitespace checks pass. Indexed and full-scan wall tests include invalid negative
 margins through full-scan fallback. No network protocol change was needed.
+
+## Current playtest follow-up
+
+Investigate NFM 2 stage 7 (global stage 17, Garden) at 120 Hz: La Vita Crab and
+other cars miss turns/checkpoints/jumps, commit to flights into obstacles, pile
+up immediately at the start, and drive damaged until wasted. Separate navigation
+execution, launch admission, intentional aggression and failed repair access.
+Use short reproduced scenarios and real landing/repair outcomes; retain the
+recent work-count/performance contracts and avoid new full-physics search grids.
+Also investigate the reported delayed upward float/kick after landing, bouncing
+and touching down again. Treat that as a separate physics issue; record contacts
+and vertical velocity rather than assuming every later rebound is a bug.
+Damage presentation is also in scope: compare localized crumpling, paint damage,
+glass, smoke and sparks against Java while retaining Bevy meshes/materials.
+
+
+Implemented follow-up (AI driver v44):
+
+- Turn preview derives from bend angle and steering response; wheel release
+  accounts for pending yaw. The three-car Garden final-bend fixture collects
+  its gate without an extra circle.
+- Parallel cars keep a lane during side-by-side overlap. The Garden mixed-grid
+  mixed and six-Tornado starts preserve every bot at both 21 and 120 Hz.
+  Traffic paths reach the steering forecast, and short-gap following avoids
+  rear-end pileups; intentional combat targets remain exempt. Existing displaced
+  navigation, pillar clearance and gate-first power planning remain required.
+- Opportunistic launches reject walls along their complete ballistic descent.
+  Airborne point steering prefers an unobstructed path over a closer blocked one.
+- Repair approaches survive unrelated hops, near-ramp contact gaps do not enter
+  trick mode prematurely, and elevated repairs use flight reach rather than a
+  ground-radius cutoff. The advanced profile uses an explicit 200-metre ramp
+  search radius; attempt timeout does not silently enlarge that query. Qualified
+  ramps rank by distance to the run-up rather than proximity to the ring.
+  Selection gathers flight opportunities and valid targets; the shared driving
+  layer plans the chosen ground route. It no longer constructs and discards
+  a detour graph for every candidate.
+  The real central-ramp test requires both ring entry and health reset for Crab and
+  Tornado; it does not count selecting a repair as success. Long from-grid
+  approaches remain unreliable; the aligned-ramp result does not establish
+  reliable healing from arbitrary race positions.
+- Damage paint follows local crumpling using the source HSV palette; impact
+  particles originate at changed geometry. Glass/gray faces and lights retain
+  their separate materials. Rendering uses existing Bevy meshes/materials.
+
+The latest ghost-bounce report remains unconfirmed. The Garden diagnostic runs
+neutral, sustained balanced trick, and three released-roll landings. It records
+contact transitions, physical wheel velocities, source/followed rotation and
+presentation lift. Measured display lift is 0–3.1 cm, insufficient to explain a
+large delayed kick. No speculative bounce damping, cap or cooldown was added.
+The diagnostic separates real recontacts from a new impulse after separation;
+further playtest capture is needed if this symptom remains.
+
+
+Validation: 588 simulation/content checks and 122 presentation checks pass.
+Strict all-target/all-feature Clippy for simulation/content/game (including
+server dependencies), rustfmt and whitespace checks pass. Release profiling
+retains identical state through instrumented replay. Six stock Tornados survive
+all four full-minute cases; p99 whole-tick times are 0.49/1.55/2.32/3.75 ms on this
+host. The performance target remains open. See AI testing for the mixed-roster
+results and unresolved from-grid repair scenarios. No source physics behavior
+was changed for the latest ghost-bounce report.

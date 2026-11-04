@@ -13,6 +13,8 @@ impl Profile {
             goals: vec![
                 Goal::Repair(Repair {
                     damage_percent: 55,
+                    urgent_damage_percent: 75,
+                    max_distance: 20_000,
                     strategy: super::ResourceStrategy::RacePosition,
                     ..Repair::default()
                 }),

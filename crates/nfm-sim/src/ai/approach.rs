@@ -115,6 +115,29 @@ impl Approach {
         direction[0] * direction[0] + direction[1] * direction[1] > 0.0
             && direction[0] * offset[0] + direction[1] * offset[1] >= 0.0
     }
+    /// Loss of contact is a launch only at this ramp's crest. An unrelated
+    /// road bump during the approach must not hand control to the destination.
+    pub fn departed(&self, car: &super::Observation) -> bool {
+        if !self.running {
+            return false;
+        }
+        let direction = [0, 2].map(|axis| (self.exit[axis] - self.entry[axis]) as f32);
+        let length = direction[0].hypot(direction[1]);
+        if length <= f32::EPSILON {
+            return false;
+        }
+        let offset = [
+            car.position[0] - self.exit[0] as f32,
+            car.position[2] - self.exit[2] as f32,
+        ];
+        let along = (offset[0] * direction[0] + offset[1] * direction[1]) / length;
+        let lateral = (offset[1] * direction[0] - offset[0] * direction[1]) / length;
+        // Launch.exit is authored as the crest plus two footprint radii.
+        along >= -2.0 * car.radius
+            && lateral >= self.lateral_clearance[0] as f32
+            && lateral <= self.lateral_clearance[1] as f32
+            && car.position[1] + car.wheel_offset >= self.exit[1] as f32
+    }
     pub fn advance(&mut self, ctx: &Context<'_>) -> bool {
         if self.running || self.passed(ctx.me.position) {
             return false;
@@ -161,6 +184,33 @@ impl Approach {
 #[cfg(test)]
 mod tests {
     use super::*;
+    #[test]
+    fn an_unrelated_hop_does_not_complete_a_selected_launch() {
+        let mut sim = crate::race::Simulation::default();
+        sim.step([crate::input::Input::NEUTRAL; 2]);
+        let mut car = sim.ai_observations()[0].clone();
+        car.radius = 100.0;
+        let mut approach = Approach {
+            ramp: 0,
+            origin: [0; 3],
+            entry: [0, 0, 1000],
+            exit: [0, 600, 2000],
+            lateral_clearance: [-200, 200],
+            running: true,
+        };
+        for (position, expected) in [
+            ([0., 80., 1500.], false),
+            ([0., 44., 2100.], false),
+            ([500., 650., 2100.], false),
+            ([0., 650., 2100.], true),
+        ] {
+            car.position = position;
+            assert_eq!(approach.departed(&car), expected, "{position:?}");
+        }
+        approach.running = false;
+        assert!(!approach.departed(&car));
+    }
+
     #[test]
     fn alignment_then_run_up_expose_fixed_corners_to_the_driver() {
         let mut approach = Approach {

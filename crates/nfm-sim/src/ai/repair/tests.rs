@@ -123,6 +123,18 @@ fn sustained_balanced_lift_can_admit_and_reach_a_repair() {
             "the previous brief-hold query rejects this flight"
         );
         assert!(interception(&ctx, ctx.me, target, &Repair::default()));
+        assert!(
+            RepairMemory::default()
+                .goal(
+                    &ctx,
+                    &Repair {
+                        max_distance: 1000,
+                        ..Repair::default()
+                    }
+                )
+                .is_some(),
+            "an achievable airborne repair is not bounded by the ground approach search radius"
+        );
         for _ in 0..hz * 2 {
             sim.step([super::super::input(
                 Input::HANDBRAKE | Input::UP | Input::DOWN,

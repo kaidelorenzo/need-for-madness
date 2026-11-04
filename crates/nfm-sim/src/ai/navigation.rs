@@ -30,8 +30,10 @@ pub(super) fn goal(ctx: &Context<'_>, config: &super::config::Racing) -> DriveGo
             ctx.track,
             route_index,
             ctx.me.position,
-            ctx.me.speed,
-            config.lookahead_ms,
+            // A low-speed centerline merge must still leave room to accelerate
+            // and turn; a near-zero preview makes adjacent grid lanes converge.
+            ctx.me.powered_speed().max(ctx.me.speed.abs()),
+            preview_ms(ctx, config, segment_end),
             config.corridor_width,
         )
     } else {
@@ -68,6 +70,46 @@ pub(super) fn goal(ctx: &Context<'_>, config: &super::config::Racing) -> DriveGo
         speed_limit: None,
         kind: GoalKind::Race,
     }
+}
+
+/// Include the wheel's source steering response and the upcoming heading change.
+/// A fixed preview shorter than the actuator's turn cannot anticipate that bend.
+#[allow(
+    clippy::cast_sign_loss,
+    reason = "Nonnegative geometric angle and positive steering rates produce a duration"
+)]
+fn preview_ms(ctx: &Context<'_>, config: &super::config::Racing, corner: Option<usize>) -> u16 {
+    let Some(corner) = corner.filter(|_| config.lookahead_ms > 0) else {
+        return config.lookahead_ms;
+    };
+    let route = ctx.track.racing_route();
+    let Some(next) = pursuit::continuation(ctx.track, corner) else {
+        return config.lookahead_ms;
+    };
+    let previous = (1..route.len())
+        .map(|d| (corner + route.len() - d) % route.len())
+        .find(|&i| route[i].kind != -3)
+        .unwrap_or(corner);
+    let at = crate::world::position(route[corner].position);
+    let before = crate::world::position(route[previous].position);
+    let incoming = [f64::from(at[0] - before[0]), f64::from(at[2] - before[2])];
+    let outgoing = [f64::from(next[0] - at[0]), f64::from(next[2] - at[2])];
+    let angle = libm::atan2(
+        (incoming[0] * outgoing[1] - incoming[1] * outgoing[0]).abs(),
+        incoming[0] * outgoing[0] + incoming[1] * outgoing[1],
+    )
+    .to_degrees();
+    if angle <= f64::EPSILON || ctx.me.handling.turn <= 0 {
+        return config.lookahead_ms;
+    }
+    let clock = f64::from(crate::race::LEGACY_UPDATES_PER_SECOND);
+    let onset = 36.0 / (f64::from(ctx.me.handling.turn) * clock);
+    let denominator =
+        super::motion::steering_denominator(ctx.me.powered_speed().max(ctx.me.speed.abs())).abs();
+    let turning = angle * f64::from(denominator) / (36.0 * clock);
+    // Wheel angle ramps linearly, so its mean yaw-rate deficit is half the onset.
+    let milliseconds = ((turning + onset * 0.5) * 1000.0).ceil() as u16;
+    milliseconds.max(config.lookahead_ms)
 }
 
 #[cfg(test)]

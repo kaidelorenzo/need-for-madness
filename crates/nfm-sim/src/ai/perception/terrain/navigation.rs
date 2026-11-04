@@ -191,14 +191,17 @@ impl NavigationMap {
         position: [f32; 3],
         margin: f32,
     ) -> bool {
-        self.walls(track).any(|(_, wall)| {
-            let center = crate::world::position([wall.x, wall.y, wall.z]);
-            let extent = [wall.radx, wall.rady, wall.radz];
-            (0..3).all(|axis| {
-                (f64::from(position[axis]) - f64::from(center[axis])).abs()
-                    < f64::from(extent[axis]) + f64::from(margin)
+        self.wall_candidates(position, position, margin)
+            .into_iter()
+            .any(|i| {
+                let wall = &track.trackers[i];
+                let center = crate::world::position([wall.x, wall.y, wall.z]);
+                let extent = [wall.radx, wall.rady, wall.radz];
+                (0..3).all(|axis| {
+                    (f64::from(position[axis]) - f64::from(center[axis])).abs()
+                        < f64::from(extent[axis]) + f64::from(margin)
+                })
             })
-        })
     }
 }
 // Query bounds use f64 so margin expansion cannot round inward before cell selection.

@@ -291,6 +291,18 @@ impl<'a> TrackView<'a> {
             .terrain
             .launches(self.track, car, range, alignment)
     }
+    /// Geometric flight opportunities with valid run-up targets. No ground
+    /// path is searched until a goal chooses one and driving resolves its route.
+    pub(in crate::ai) fn launch_candidates(
+        self,
+        car: &Observation,
+        range: f32,
+        alignment: [f32; 3],
+    ) -> Vec<Launch> {
+        self.index
+            .terrain
+            .launch_candidates(self.track, car, range, alignment)
+    }
     /// Nearby power opportunities with a visible approach; avoids planning
     /// separate detours before the driving layer has selected its goal.
     pub(in crate::ai) fn visible_launches(

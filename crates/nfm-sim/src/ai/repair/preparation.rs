@@ -143,12 +143,9 @@ impl RepairMemory {
             })
             .filter_map(|(i, ring)| {
                 let target = crate::world::position(ring.position);
-                let cost = distance(ctx.me.position, [target[0] as f32, target[2] as f32]);
-                (cost <= f64::from(config.max_distance)
-                    && repair_launch_with(ctx, &capable, target, config).is_some_and(|launch| {
-                        opportunity(ctx, launch.entry.map(|v| v as i32), config)
-                    }))
-                .then_some((i, cost))
+                let launch = repair_launch_with(ctx, &capable, target, config)?;
+                opportunity(ctx, launch.entry.map(|v| v as i32), config)
+                    .then_some((i, f64::from(launch.approach_distance)))
             })
             .min_by(|a, b| a.1.total_cmp(&b.1).then(a.0.cmp(&b.0)))
             .map(|p| p.0);

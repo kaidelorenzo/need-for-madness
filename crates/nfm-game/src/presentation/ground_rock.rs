@@ -170,4 +170,84 @@ mod tests {
             );
         }
     }
+    #[test]
+    #[ignore = "separate Garden touchdown rendering lift from physical rebound"]
+    fn report_garden_landing_lift() {
+        let def = nfm_content::RaceOptions {
+            stage: "17".into(),
+            tick_hz: 120,
+            ..Default::default()
+        }
+        .load(nfm_sim::roster::PlayerCount::new(1).unwrap())
+        .unwrap();
+        for (trick, roll_ticks) in [(false, 0), (true, 0), (false, 18), (false, 36), (false, 72)] {
+            let mut sim = Simulation::from_definition(&def);
+            let mut airborne = false;
+            let mut flight_ticks = 0;
+            let mut lifted = 0.0_f32;
+            let mut previous_ground = true;
+            let mut previous_y = 0.0;
+            let mut previous_velocity = 0.0;
+            let mut previous_supported = true;
+            let mut unforced_impulses = 0;
+            for tick in 0..120 * 15 {
+                let control = if !airborne {
+                    Input::from_bits(Input::UP).unwrap()
+                } else if flight_ticks < roll_ticks {
+                    Input::from_bits(Input::HANDBRAKE | Input::LEFT).unwrap()
+                } else if trick {
+                    Input::from_bits(Input::HANDBRAKE | Input::UP | Input::DOWN).unwrap()
+                } else {
+                    Input::NEUTRAL
+                };
+                if airborne {
+                    flight_ticks += 1;
+                }
+                sim.step([control]);
+                let state = sim.snapshot();
+                let car = &state.cars[0];
+                let contact = car.physics.wtouch;
+                if tick > 120 && previous_ground && !contact {
+                    airborne = true;
+                }
+                let lift = offset(car);
+                let velocity = car.physics.motion_velocity()[1];
+                let gravity = 7.0 * nfm_sim::race::LEGACY_UPDATES_PER_SECOND / 120.0;
+                let residual = velocity - previous_velocity - gravity;
+                if airborne
+                    && !previous_supported
+                    && !contact
+                    && !car.physics.mtouch
+                    && !control.pressed(Input::HANDBRAKE)
+                    && residual.abs() > 0.1
+                {
+                    unforced_impulses += 1;
+                    println!(
+                        "AIR_IMPULSE roll_ticks={roll_ticks} tick={tick} residual={residual} dy={} pose={:?}",
+                        car.continuous_world_position()[1] - previous_y,
+                        [car.physics.pxy, car.physics.pzy]
+                    );
+                }
+                previous_velocity = velocity;
+                previous_supported = contact || car.physics.mtouch;
+                if airborne && (contact != previous_ground || lift > lifted + 0.02) {
+                    println!(
+                        "LANDING_LIFT trick={trick} roll_ticks={roll_ticks} tick={tick} lift={lift} physical_dy={} vy={:?} touch={} settled={} physical={:?} visual={:?}",
+                        car.continuous_world_position()[1] - previous_y,
+                        car.physics.scy,
+                        contact,
+                        car.physics.mtouch,
+                        [car.physics.pxy, car.physics.pzy],
+                        [car.body.xy, car.body.zy]
+                    );
+                }
+                lifted = lifted.max(lift);
+                previous_ground = contact;
+                previous_y = car.continuous_world_position()[1];
+            }
+            println!(
+                "LANDING_LIFT_SUMMARY trick={trick} roll_ticks={roll_ticks} airborne={airborne} maximum={lifted} unforced_impulses={unforced_impulses}"
+            );
+        }
+    }
 }

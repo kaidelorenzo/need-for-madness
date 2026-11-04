@@ -198,6 +198,20 @@ impl Context<'_> {
     fn grounded(&self) -> bool {
         self.me.contact.supported()
     }
+    /// Keep driving across a brief contact gap at a ramp seam. Beginning a
+    /// trick while the chassis is still within one wheel offset of support
+    /// would cancel it into Recovery on the next contact. This affects AI
+    /// decisions only; solver contacts and input permissions remain unchanged.
+    fn can_drive(&self) -> bool {
+        self.grounded()
+            || (self.me.aerial_control == crate::air_control::AerialControl::Ready
+                && self
+                    .geometry()
+                    .surface_below(self.me.position)
+                    .is_some_and(|surface| {
+                        self.me.position[1] - surface.position[1] <= 2.0 * self.me.wheel_offset
+                    }))
+    }
 }
 /// Public ordering points for the AI stages within the deterministic tick.
 #[derive(SystemSet, Clone, Copy, Debug, PartialEq, Eq, Hash)]

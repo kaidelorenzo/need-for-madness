@@ -539,6 +539,7 @@ mod tests {
                 speed: 500.0,
                 handbrake: false,
                 checked: None,
+                traffic: None,
             };
             let settings = Lookahead::default();
             let mut plan = control(
@@ -634,6 +635,7 @@ mod tests {
                 speed: 500.0,
                 handbrake: false,
                 checked: None,
+                traffic: None,
             };
             let settings = Lookahead::default();
             let mut plan =
@@ -798,6 +800,7 @@ mod tests {
                         speed: 500.0,
                         handbrake: false,
                         checked: None,
+                        traffic: None,
                     };
                     let baseline =
                         input(Input::UP | super::super::motion::steer(&me, path.target, 3));
@@ -910,6 +913,7 @@ mod turnaround_tests {
                 speed: 500.0,
                 handbrake: false,
                 checked: None,
+                traffic: None,
             };
             let mut cached = None;
             let mut initially_farther = false;

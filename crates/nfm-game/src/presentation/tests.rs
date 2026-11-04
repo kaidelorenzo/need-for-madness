@@ -1,6 +1,6 @@
 use super::model_mesh::{
     CAR_LIGHT_SURFACE_OFFSET, COPLANAR_LAYER_HEIGHT, ModelSurface, car_mesh, car_surface_offsets,
-    checkpoint_art_mesh, coplanar_layers, coplanar_offsets, coplanar_overlaps, damage_fraction,
+    checkpoint_art_mesh, coplanar_layers, coplanar_offsets, coplanar_overlaps,
     ground_footprints_overlap, has_surface, is_checkpoint_model, is_finish_overlay,
     is_stage_ground_polygon, model_center, painted_color, placed_checkpoint_index, polygon_center,
     stage_ground_layers, stage_polygon_footprint, track_mesh, weathered_color,
@@ -133,10 +133,10 @@ fn damaged_polygon_vertices_are_written_to_the_render_mesh() {
         std::slice::from_ref(&polygon),
         None,
         ModelSurface::Opaque,
-        0.0,
+        &[],
     );
     polygon.vertices[0][0] = -40;
-    let after = car_mesh(&[polygon], None, ModelSurface::Opaque, 0.0);
+    let after = car_mesh(&[polygon], None, ModelSurface::Opaque, &[]);
     let positions = |mesh: &Mesh| match mesh.attribute(Mesh::ATTRIBUTE_POSITION) {
         Some(VertexAttributeValues::Float32x3(values)) => values.clone(),
         other => panic!("unexpected position attribute: {other:?}"),
@@ -246,17 +246,13 @@ fn authored_car_colors_are_not_multiplied_by_player_tints() {
 }
 
 #[test]
-fn damage_wear_is_normalized_and_darkens_without_recoloring_pristine_paint() {
-    let color = [220, 80, 40];
+fn damage_palette_uses_java_thresholds_without_recoloring_pristine_paint() {
+    let color = [255, 0, 0];
     assert_eq!(weathered_color(color, 0.0), color);
-    let half = weathered_color(color, damage_fraction(50, 100));
-    let destroyed = weathered_color(color, damage_fraction(100, 100));
-    assert!(
-        half.into_iter().map(u16::from).sum::<u16>()
-            > destroyed.into_iter().map(u16::from).sum::<u16>()
-    );
-    assert!(destroyed[0] > destroyed[1]);
-    assert_eq!(weathered_color(color, 2.0), destroyed);
+    assert_eq!(weathered_color(color, 20.0), color);
+    assert_eq!(weathered_color(color, 26.0), [179, 134, 134]);
+    assert_eq!(weathered_color(color, 31.0), [179, 152, 152]);
+    assert_eq!(weathered_color(color, 61.0), [128, 114, 108]);
 }
 
 #[test]
@@ -781,4 +777,49 @@ fn system_scaling_preserves_default_framing_and_scales_projected_size() {
         let fov = super::camera::vertical_fov(scale);
         assert!(((base / 2.0).tan() / (fov / 2.0).tan() - scale.sqrt()).abs() < 1e-6);
     }
+}
+
+#[test]
+fn damage_colors_are_local_and_repairs_restore_the_authored_palette() {
+    use bevy::{
+        mesh::VertexAttributeValues,
+        prelude::{Mesh, default},
+    };
+    use nfm_sim::model::{Polygon, PolygonMaterial};
+    let face = |x, color| Polygon {
+        vertices: vec![[x, 0, 0], [x + 20, 0, 0], [x, 20, 0]],
+        color,
+        material: PolygonMaterial::Opaque,
+        paint: default(),
+        light: default(),
+        surface: default(),
+    };
+    let original = vec![
+        face(0, [255, 0, 0]),
+        face(30, [0, 0, 255]),
+        face(60, [100; 3]),
+    ];
+    let mut deformed = original.clone();
+    deformed[0].vertices[0][2] += 100;
+    deformed[2].vertices[0][2] += 100;
+    let colors = |mesh: Mesh| match mesh.attribute(Mesh::ATTRIBUTE_COLOR).unwrap() {
+        VertexAttributeValues::Float32x4(values) => values.clone(),
+        _ => panic!("expected vertex colors"),
+    };
+    let pristine = colors(car_mesh(&original, None, ModelSurface::Opaque, &original));
+    let damaged = colors(car_mesh(&deformed, None, ModelSurface::Opaque, &original));
+    assert_ne!(
+        damaged[..3],
+        pristine[..3],
+        "only the hit colored face should weather"
+    );
+    assert_eq!(
+        damaged[3..],
+        pristine[3..],
+        "unhit paint and uncolored metal keep their palette"
+    );
+    assert_eq!(
+        colors(car_mesh(&original, None, ModelSurface::Opaque, &original)),
+        pristine
+    );
 }

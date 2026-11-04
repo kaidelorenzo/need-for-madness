@@ -21,7 +21,7 @@ ordinary inputs.
 `Driving.prediction.model = "planar"` is the default for predictive profiles.
 `"physics"` retains the more expensive coupled-solver reference search. Direct
 profiles with no prediction remain available. The selected model participates in
-race agreement (AI driver v43, wire version 137).
+race agreement (AI driver v44, wire version 137).
 
 The planar estimate reuses the source acceleration function and models wheel
 steering, speed-dependent yaw, surface grip and planar momentum. It moves with
@@ -293,3 +293,48 @@ the current maneuver's best verified outcome before forecasting ground
 continuation. These are the existing selection conditions, moved earlier; an
 irrelevant or worse landing cannot become preferable through that continuation.
 Every candidate which can still win retains the original continuation checks.
+
+
+## Turns, parallel traffic and launch handoff
+
+Route preview includes the upcoming bend angle and the source steering actuator's
+turn time; the configured preview remains its minimum, and required gates still
+bound it. Preview distance uses powered cruising speed to avoid a near-zero
+steering target at low speed. The controller releases the wheel when its stored
+steering angle already supplies the remaining turn. These are input decisions,
+not changes to traction, turning strength or car statistics.
+
+The traffic policy preserves a straight lane beside a parallel car while their
+longitudinal footprints overlap. It does not install an overtaking route or
+brake for every nearby racer. The candidate lane is checked for static walls;
+oncoming avoidance and intentional attacks retain their separate policies.
+A car closing on a slower parallel leader limits speed to preserve the available
+gap over the configured traffic horizon. Intentional combat targets remain exempt.
+Traffic updates the forecast's path, not just its initial steering input; otherwise
+optimization would undo the avoidance decision. A moving traffic aim has a stable
+identity, while entering/leaving avoidance still interrupts stale controls.
+
+A brief near-surface support gap does not start a trick: the driving layer keeps
+control while a Ready car's chassis is within two wheel offsets of support.
+Otherwise a seam could start a trick and the next ramp contact would cancel it
+into Recovery before takeoff. Solver contacts and aerial permissions stay raw.
+Committed ramp approaches finish only at their selected crest, not at unrelated
+road hops. Launch and point-interception admission check the ballistic arc for
+static walls, including descent, rather than accepting a nearby target alone.
+
+Advanced repair profiles search within 200 metres of a usable ramp; custom
+profiles retain their explicit radius. Attempt timeout bounds execution rather
+than silently expanding the spatial search. Airborne interception has its own
+flight deadline instead of a ground-distance cutoff. Qualified ramps rank by
+the distance to their run-up, rather than the last metres to the ring. Planner and
+controller still use bounded geometric/ballistic estimates; no new grid of full
+physics simulations, async AI task or simulation timing rule was introduced.
+
+
+Repair selection queries flight candidates and collision-free run-up destinations,
+not complete ground routes for every ramp. The selected goal then uses the shared
+driving/obstacle planner. A candidate is an opportunity, not a reachability proof.
+The full geometric route query remains available to callers which need it.
+Direct visibility and point-overlap queries share the track's spatial wall index;
+directed cache entries are reused by subsequent graph queries without changing
+wall response or tie-breaking.

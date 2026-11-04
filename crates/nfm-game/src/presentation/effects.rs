@@ -71,9 +71,10 @@ pub(super) fn emit(
                 .saturating_sub(previous.physics.hitmag);
             if damage > 0 {
                 let count = usize::try_from((damage / 35).clamp(4, 18)).expect("positive count");
-                emitter.burst(center, seed, count, Kind::Spark);
+                let impact = impact_origin(previous, current).unwrap_or(center);
+                emitter.burst(impact, seed, count, Kind::Spark);
                 if damage >= 80 {
-                    emitter.burst(center, seed.rotate_left(7), 3, Kind::Fragment(id));
+                    emitter.burst(impact, seed.rotate_left(7), 3, Kind::Fragment(id));
                 }
             }
             if current.progress.repair.repairs > previous.progress.repair.repairs {
@@ -126,6 +127,34 @@ pub(super) fn emit(
         }
     }
 }
+/// Damage fragments and sparks originate at the crumpled geometry, as Java's
+/// per-face impacts do. Snapshot differences also handle custom car geometry;
+/// a non-deforming damage event retains the ordinary chassis-center fallback.
+fn impact_origin(
+    previous: &nfm_sim::race::CarSnapshot,
+    current: &nfm_sim::race::CarSnapshot,
+) -> Option<Vec3> {
+    let mut sum = Vec3::ZERO;
+    let mut weight = 0.0;
+    for (before, after) in previous
+        .body
+        .polygons
+        .iter()
+        .zip(current.body.polygons.iter())
+    {
+        for (before, after) in before.vertices.iter().zip(&after.vertices) {
+            let amount = (IVec3::from_array(*after).as_vec3()
+                - IVec3::from_array(*before).as_vec3())
+            .length();
+            if amount > 0.0 {
+                sum += super::model_position(*after) * amount;
+                weight += amount;
+            }
+        }
+    }
+    (weight > 0.0).then(|| super::position(current) + super::rotation(current) * (sum / weight))
+}
+
 fn due(previous: Option<u64>, current: u64, interval: u64) -> bool {
     previous.is_none_or(|previous| current / interval > previous / interval)
 }

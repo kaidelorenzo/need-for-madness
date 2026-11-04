@@ -49,18 +49,32 @@ impl PolicyMemory {
     }
 }
 
+/// Identity of moving traffic guidance, separate from static obstacle corners.
+#[derive(Clone, Copy, Debug, PartialEq, Eq)]
+pub(super) enum TrafficManeuver {
+    Parallel,
+    Avoid(crate::race::PlayerId),
+}
+#[derive(Clone, Copy, Debug, PartialEq, Eq)]
+pub(super) struct TrafficGuidance {
+    pub maneuver: TrafficManeuver,
+    /// Preserve the underlying static route while traffic changes its aim.
+    pub obstacle_corner: Option<[i32; 2]>,
+}
 #[derive(Debug)]
 pub(super) struct Plan {
     pub target: [i32; 2],
     pub origin: [f32; 2],
     pub next: Option<[i32; 2]>,
-    /// Local path corner, separate from temporary slip/traffic steering offsets.
+    /// Local path corner. Traffic detours change this as well as the steering
+    /// target so predictive control follows the same path; slip correction does not.
     /// Only race checkpoints require collection; guidance corners can be replanned.
     pub arrival: [i32; 2],
     pub speed: f32,
     pub handbrake: bool,
     /// Optional fully checked prefix for a contact-dependent approach.
     pub checked: Option<super::execution::Execution>,
+    pub traffic: Option<TrafficGuidance>,
 }
 impl Plan {
     pub fn new(ctx: &Context<'_>, config: &Driving, goal: DriveGoal) -> Self {
@@ -89,6 +103,7 @@ impl Plan {
             .min(goal.speed_limit.map_or(f32::INFINITY, f32::from)),
             handbrake: false,
             checked: None,
+            traffic: None,
         }
     }
     pub fn limit(&mut self, speed: f32) {

@@ -166,7 +166,7 @@ fn fixture(view: View, reference: bool, actors: bool) -> Image {
             model.model().polygons(),
             None,
             crate::presentation::ModelSurface::Opaque,
-            0.0,
+            &[],
         );
         let handle = app.world_mut().resource_mut::<Assets<Mesh>>().add(mesh);
         let red = app

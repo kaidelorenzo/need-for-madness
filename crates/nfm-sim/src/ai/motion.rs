@@ -131,6 +131,21 @@ pub(super) fn steer(car: &Observation, target: [i32; 2], deadzone: u16) -> u8 {
     // The source solver reverses yaw response when driving speed is negative.
     // This also occurs after a backwards landing, before throttle stops it.
     let error = heading_error(car.pose, target) * if car.speed < 0.0 { -1 } else { 1 };
+    // Releasing the wheel does not instantly remove yaw: Mad.drive recenters
+    // wxz over subsequent updates. Integrate that remaining wheel angle using
+    // the source release rate and speed-dependent yaw denominator.
+    let release = if car.speed.abs() < 10.0 {
+        1.0
+    } else {
+        (car.handling.turn * 2) as f32
+    };
+    if release > 0.0 {
+        let coast =
+            stopping_rotation(car.steering, release) / steering_denominator(car.speed).abs();
+        if error as f32 * coast > 0.0 && coast.abs() >= error.unsigned_abs() as f32 {
+            return 0;
+        }
+    }
     if error > i32::from(deadzone) {
         Input::LEFT
     } else if error < -i32::from(deadzone) {
@@ -138,6 +153,11 @@ pub(super) fn steer(car: &Observation, target: [i32; 2], deadzone: u16) -> u8 {
     } else {
         0
     }
+}
+
+/// Mad.drive's wheel-angle to yaw-rate conversion, in authored update units.
+pub(super) fn steering_denominator(speed: f32) -> f32 {
+    ((3600.0 / speed.powi(2)) as i32 as f32).max(5.0) * if speed < 0.0 { -1.0 } else { 1.0 }
 }
 
 /// Shared feedback controller for actual driving and proposed approaches.
@@ -170,6 +190,32 @@ pub(super) fn preview_distance(car: &Observation) -> f64 {
 mod tests {
     use super::*;
     use crate::race::{Simulation, Track};
+    #[test]
+    fn pending_wheel_angle_releases_instead_of_requesting_more_turn() {
+        let mut sim = Simulation::default();
+        sim.step([Input::NEUTRAL; 2]);
+        let mut car = sim.ai_observations()[0].clone();
+        car.speed = 200.0;
+        car.pose.yaw = 0.0;
+        car.pose.position = [0.0; 3];
+        car.steering = 36.0;
+        car.handling.turn = 4;
+        let target = [-1740, -9848]; // Ten degrees to the left.
+        assert_eq!(
+            steer(&car, target, 3),
+            0,
+            "stored steering already carries the turn past this heading"
+        );
+        car.steering = 0.0;
+        assert_eq!(steer(&car, target, 3), Input::LEFT);
+        car.steering = -36.0;
+        assert_eq!(
+            steer(&car, target, 3),
+            Input::LEFT,
+            "opposing wheel angle must not suppress the new turn"
+        );
+    }
+
     #[test]
     fn roll_budget_matches_real_feedback_across_handling_and_rates() {
         use crate::{car::CarDefinition, definition::RaceDefinition};

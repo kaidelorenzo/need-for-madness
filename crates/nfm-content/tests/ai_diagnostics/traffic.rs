@@ -165,7 +165,7 @@ fn report_displaced_racer_branches() {
 
 #[test]
 fn displaced_pack_survivor_reacquires_checkpoint_after_traffic_clears() {
-    // Retain real post-contact pack history, then apply a reproducible knock.
+    // Retain live pack history, then apply a reproducible knock.
     // Exact pack trajectories evolve as navigation improves.
     check_displaced_survivor(21);
 }
@@ -178,8 +178,8 @@ pub(super) fn advance(sim: &mut RollbackState) {
 fn check_displaced_survivor(hz: u32) {
     let definition = stage_one(hz);
     let mut sim = RollbackState::new(Simulation::from_definition(&definition));
-    // Reach an actual post-contact state, retaining the AI's route memory,
-    // chassis motion, damage, RNG, attribution and all absolute tick clocks.
+    // Retain the live route memory, chassis motion, RNG and absolute clocks.
+    // Safer pack driving need not cause a collision before our explicit knock.
     for _ in 0..hz * 6 {
         advance(&mut sim);
     }
@@ -200,6 +200,11 @@ fn check_displaced_survivor(hz: u32) {
     car.physics.scy.fill(0.0);
     car.physics.mtouch = true;
     car.physics.wtouch = true;
+    car.physics.hitmag = car.physics.hitmag.max(100);
+    car.progress.last_collision = Some(nfm_sim::race::CollisionCredit {
+        player: nfm_sim::race::PlayerId(3),
+        frame: displaced.frame,
+    });
     let progress = car.progress.clone();
     assert!(progress.eliminated_at.is_none());
     assert_eq!(progress.next_checkpoint, 0);

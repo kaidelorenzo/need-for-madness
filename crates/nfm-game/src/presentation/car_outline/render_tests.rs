@@ -75,7 +75,7 @@ fn panel(app: &mut App, scale: f32, surface: ModelSurface) {
         },
         surface: default(),
     };
-    let mesh = super::super::car_mesh(&[polygon], None, surface, 0.0);
+    let mesh = super::super::car_mesh(&[polygon], None, surface, &[]);
     let mesh = app.world_mut().resource_mut::<Assets<Mesh>>().add(mesh);
     let mut base = if surface == ModelSurface::Glass {
         super::super::glass_material()

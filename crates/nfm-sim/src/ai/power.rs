@@ -26,6 +26,7 @@ impl PowerMemory {
         }
         if !ctx.grounded()
             && let Some(approach) = &self.approach
+            && approach.departed(ctx.me)
         {
             self.flight = Some(approach.ramp);
         }
@@ -39,7 +40,7 @@ impl PowerMemory {
         self.remaining = self.remaining.saturating_sub(1);
         self.cooldown = self.cooldown.saturating_sub(1);
         self.search_in = self.search_in.saturating_sub(1);
-        if self.approach.is_some() && (!ctx.grounded() || self.remaining == 0) {
+        if self.approach.is_some() && (self.flight.is_some() || self.remaining == 0) {
             self.approach = None;
             self.cooldown = ticks(config.cooldown_ms, ctx.hz);
         }
@@ -140,10 +141,10 @@ impl PowerMemory {
             self.remaining = ticks(config.timeout_ms, ctx.hz);
         }
         let approach = self.approach.as_mut()?;
+        approach.advance(ctx);
         if approach.follows(ctx.me.position, route.goal) {
             return Some(route.goal);
         }
-        approach.advance(ctx);
         Some(approach.goal(GoalKind::Power(approach.ramp), None))
     }
     pub fn digest(&self, d: &mut Digest) {

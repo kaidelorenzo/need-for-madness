@@ -163,11 +163,9 @@ pub(super) fn assist(
 
 /// Reassessed every tick using the actual pose and ballistic point interception.
 pub(super) fn intercept_control(ctx: &Context<'_>, goal: DriveGoal, baseline: Input) -> Input {
-    let horizon = ctx
-        .geometry()
-        .landing(ctx.me)
-        .map_or(1.0, |l| l.seconds)
-        .max(0.1);
+    let view = ctx.geometry();
+    let landing = view.landing(ctx.me);
+    let horizon = landing.map_or(1.0, |l| l.seconds).max(0.1);
     intercept(ctx, goal, baseline, 0.1, horizon)
 }
 
@@ -176,7 +174,16 @@ fn intercept(ctx: &Context<'_>, goal: DriveGoal, control: Input, hold: f32, hori
     let Some(baseline) = ctx.me.flight_approach(target, control, hold, horizon) else {
         return control;
     };
-    let mut best = (control, baseline.distance);
+    let is_clear = |input| {
+        ctx.geometry().flight_is_clear(
+            ctx.me,
+            input,
+            hold,
+            horizon,
+            ctx.me.radius.max(ctx.me.wheel_offset),
+        )
+    };
+    let mut best = (control, baseline.distance, is_clear(control));
     for buttons in [
         0,
         Input::UP | Input::DOWN,
@@ -193,10 +200,11 @@ fn intercept(ctx: &Context<'_>, goal: DriveGoal, control: Input, hold: f32, hori
                 0
             };
         let candidate = super::input((control.bits() & !clear) | buttons);
-        if let Some(approach) = ctx.me.flight_approach(target, candidate, hold, horizon)
-            && approach.distance + 1.0 < best.1
-        {
-            best = (candidate, approach.distance);
+        if let Some(approach) = ctx.me.flight_approach(target, candidate, hold, horizon) {
+            let safe = is_clear(candidate);
+            if (safe && !best.2) || (safe == best.2 && approach.distance + 1.0 < best.1) {
+                best = (candidate, approach.distance, safe);
+            }
         }
     }
     best.0
@@ -282,5 +290,82 @@ mod tests {
             let chosen = intercept(&ctx, goal, super::super::input(Input::HANDBRAKE), 0.1, 0.2);
             assert_eq!(chosen.bits(), Input::HANDBRAKE | buttons);
         }
+    }
+}
+
+#[cfg(test)]
+mod clearance_tests {
+    use super::*;
+    use crate::{
+        ai::perception::TrackIndex,
+        legacy_physics::Tracker,
+        race::{Simulation, Track},
+    };
+    #[test]
+    fn interception_prefers_a_clear_path_over_a_closer_point_inside_an_obstacle() {
+        let mut sim = Simulation::default();
+        sim.step([Input::NEUTRAL; 2]);
+        let state = sim.snapshot();
+        let mut me = sim.ai_observations()[0].clone();
+        me.position = [0.0, 500.0, 0.0];
+        me.pose.position = me.position;
+        me.pose.yaw = 0.0;
+        me.attitude = [0.0; 2];
+        me.velocity = [0.0, 0.0, -100.0];
+        me.radius = 50.0;
+        let strength = me.handling.airc as f32;
+        let crossing = 800.0 / (100.0 + strength);
+        let height = 500.0 + strength * crossing - 3.5 * crossing * crossing;
+        let track = Track {
+            trackers: vec![Tracker {
+                x: 0,
+                y: 250 - height as i32,
+                z: 800,
+                radx: 1000,
+                rady: 10,
+                radz: 10,
+                xy: 0,
+                zy: 90,
+                skid: 0,
+                damage: 1,
+                notwall: false,
+            }],
+            ..Default::default()
+        };
+        let index = TrackIndex::new(&track);
+        let ctx = Context {
+            prediction: None,
+            progress: &state.cars[0].progress,
+            track: &track,
+            index: &index,
+            hz: 120,
+            me: &me,
+            cars: &[],
+            race: &state.race,
+        };
+        let boost = super::super::input(Input::HANDBRAKE | Input::UP | Input::DOWN);
+        let shift = [0.0, me.handling.airc as f32, -(me.handling.airc as f32)];
+        let time = 0.5 * crate::race::LEGACY_UPDATES_PER_SECOND;
+        let target = std::array::from_fn(|a| {
+            (me.position[a] + (me.velocity[a] + shift[a]) * time
+                - if a == 1 { 3.5 * time * time } else { 0.0 }) as i32
+        });
+        let goal = DriveGoal {
+            approach: None,
+            target,
+            next: None,
+            speed_limit: None,
+            kind: GoalKind::Repair(0),
+        };
+        assert!(
+            !ctx.geometry()
+                .flight_is_clear(&me, boost, 0.5, 0.6, me.radius)
+        );
+        let chosen = intercept(&ctx, goal, super::super::input(Input::HANDBRAKE), 0.5, 0.6);
+        assert!(
+            ctx.geometry()
+                .flight_is_clear(&me, chosen, 0.5, 0.6, me.radius),
+            "closer does not justify a collision"
+        );
     }
 }

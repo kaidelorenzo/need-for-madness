@@ -225,3 +225,26 @@ fn particles_are_bounded_and_restart_discards_old_effects() {
         0
     );
 }
+
+#[test]
+fn impact_particles_follow_changed_vertices_instead_of_the_car_center() {
+    let definition = RaceDefinition::practice(PlayerCount::new(1).unwrap());
+    let previous = Simulation::from_definition(&definition)
+        .snapshot()
+        .cars
+        .remove(0);
+    assert!(impact_origin(&previous, &previous).is_none());
+    let mut current = previous.clone();
+    let polygons = Arc::make_mut(&mut current.body.polygons);
+    let point = &mut polygons[0].vertices[0];
+    point[0] += 50;
+    let point = *point;
+    let expected = super::super::position(&current)
+        + super::super::rotation(&current) * super::super::model_position(point);
+    let actual = impact_origin(&previous, &current).unwrap();
+    assert!(actual.distance(expected) < 0.00001);
+    assert!(
+        impact_origin(&current, &previous).is_some(),
+        "repair geometry changes remain observable, while emission is gated by positive damage"
+    );
+}

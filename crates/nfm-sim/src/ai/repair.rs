@@ -55,14 +55,10 @@ impl RepairMemory {
         self.cooldown = self.cooldown.saturating_sub(1);
         self.search_in = self.search_in.saturating_sub(1);
         if let Some(index) = self.target.filter(|_| !self.waiting) {
-            let target = if ctx.grounded() {
-                self.approach.as_ref().map_or_else(
-                    || crate::world::position(ctx.track.repairs[index].position),
-                    Approach::checkpoint,
-                )
-            } else {
-                crate::world::position(ctx.track.repairs[index].position)
-            };
+            let target = self.approach.as_ref().map_or_else(
+                || crate::world::position(ctx.track.repairs[index].position),
+                Approach::checkpoint,
+            );
             let distance = separation(ctx, target) as i32;
             if distance < self.closest - (ctx.me.radius * 0.5) as i32 {
                 self.closest = distance;
@@ -127,10 +123,12 @@ impl RepairMemory {
                     let position = crate::world::position(ctx.track.repairs[index].position);
                     let distance =
                         distance(ctx.me.position, [position[0] as f32, position[2] as f32]);
-                    if distance > f64::from(config.max_distance) {
-                        return None;
-                    }
                     if reachable(ctx, position, config) {
+                        // This is an approach-search radius, not an airborne
+                        // reach limit. Flight admission has its own deadline.
+                        if ctx.grounded() && distance > f64::from(config.max_distance) {
+                            return None;
+                        }
                         return opportunity(ctx, position, config)
                             .then_some((index, None, distance));
                     }
@@ -164,7 +162,8 @@ impl RepairMemory {
             );
             self.closest = separation(ctx, point) as i32;
         }
-        if !ctx.grounded() && self.approach.take().is_some() {
+        if !ctx.grounded() && self.approach.as_ref().is_some_and(|a| a.departed(ctx.me)) {
+            self.approach = None;
             self.stalled = 0;
             self.closest = i32::MAX;
         }
@@ -291,6 +290,15 @@ fn interception(
     [0, crate::input::Input::UP | crate::input::Input::DOWN]
         .into_iter()
         .any(|buttons| {
+            if buttons != 0
+                && !matches!(
+                    car.aerial_control,
+                    crate::air_control::AerialControl::Ready
+                        | crate::air_control::AerialControl::Trick
+                )
+            {
+                return false;
+            }
             let input = super::input(crate::input::Input::HANDBRAKE | buttons);
             let hold = if buttons == 0 { 0.0 } else { budget };
             let Some(landing) = ctx.geometry().landing_with_air_input(car, input, hold) else {
@@ -302,7 +310,17 @@ fn interception(
                 hold,
                 landing.seconds.min(budget),
             )
-            .is_some_and(|hit| hit.distance < 550.0 + car.radius)
+            .is_some_and(|hit| {
+                hit.distance < 550.0 + car.radius
+                    && (hit.seconds <= f32::EPSILON
+                        || ctx.geometry().flight_is_clear(
+                            car,
+                            input,
+                            hold.min(hit.seconds),
+                            hit.seconds,
+                            car.radius.max(car.wheel_offset),
+                        ))
+            })
         })
 }
 
@@ -325,7 +343,7 @@ fn repair_launch_with(
     config: &Repair,
 ) -> Option<super::perception::Launch> {
     ctx.geometry()
-        .launches(
+        .launch_candidates(
             car,
             f32::from(config.max_distance),
             target.map(|v| v as f32),
@@ -333,6 +351,7 @@ fn repair_launch_with(
         .into_iter()
         .filter(|launch| {
             let mut airborne = car.clone();
+            airborne.aerial_control = crate::air_control::AerialControl::Ready;
             airborne.position = launch.origin;
             airborne.velocity = launch.velocity;
             airborne.pose.position = launch.origin;
@@ -348,11 +367,13 @@ fn repair_launch_with(
             interception(ctx, &airborne, target, config)
         })
         .min_by(|a, b| {
-            distance(a.origin, [target[0] as f32, target[2] as f32])
-                .total_cmp(&distance(b.origin, [target[0] as f32, target[2] as f32]))
+            // Both flights have qualified. Prefer the nearest usable run-up;
+            // driving owns obstacle detours to the chosen target.
+            a.approach_distance
+                .total_cmp(&b.approach_distance)
                 .then_with(|| {
-                    distance(ctx.me.position, [a.entry[0], a.entry[2]])
-                        .total_cmp(&distance(ctx.me.position, [b.entry[0], b.entry[2]]))
+                    distance(a.origin, [target[0] as f32, target[2] as f32])
+                        .total_cmp(&distance(b.origin, [target[0] as f32, target[2] as f32]))
                 })
                 .then(a.tracker.cmp(&b.tracker))
         })

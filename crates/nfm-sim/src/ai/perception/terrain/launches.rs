@@ -8,7 +8,8 @@ pub struct Launch {
     pub ramp: usize,
     pub tracker: usize,
     pub entry: [f32; 3],
-    /// Length of a found geometric route to this join point, not a travel-time promise.
+    /// Ground approach cost estimate. Candidate queries use straight-line
+    /// distance; reachability queries return a routed distance. Neither certifies motion.
     pub approach_distance: f32,
     /// Valid footprint-center offsets across the chosen launch line.
     pub lateral_clearance: [f32; 2],
@@ -20,6 +21,7 @@ pub struct Launch {
 
 #[derive(Clone, Copy)]
 enum ApproachSearch {
+    Candidate,
     Visible,
     Reachable,
 }
@@ -38,6 +40,15 @@ impl TerrainIndex {
     ) -> Vec<Launch> {
         self.launches_using(track, car, range, alignment, ApproachSearch::Reachable)
     }
+    pub fn launch_candidates(
+        &self,
+        track: &Track,
+        car: &Observation,
+        range: f32,
+        alignment: [f32; 3],
+    ) -> Vec<Launch> {
+        self.launches_using(track, car, range, alignment, ApproachSearch::Candidate)
+    }
     pub fn visible_launches(
         &self,
         track: &Track,
@@ -46,6 +57,21 @@ impl TerrainIndex {
         alignment: [f32; 3],
     ) -> Vec<Launch> {
         self.launches_using(track, car, range, alignment, ApproachSearch::Visible)
+            .into_iter()
+            .filter(|launch| {
+                crate::ai::perception::flight::Trajectory::new(
+                    launch.origin,
+                    launch.velocity,
+                    [0.; 3],
+                    0.0,
+                )
+                .is_clear(
+                    track,
+                    launch.landing.seconds,
+                    car.radius.max(car.wheel_offset),
+                )
+            })
+            .collect()
     }
     #[allow(
         clippy::too_many_lines,
@@ -142,11 +168,18 @@ impl TerrainIndex {
                 // valid; the nominal entry is never a compulsory waypoint.
                 let preferred = [entry, [base[0], entry[1], base[2]]];
                 let mut route_to = |region: &[[f32; 3]]| match search {
-                    ApproachSearch::Visible => routes.direct_region(car.position, region),
-                    ApproachSearch::Reachable => routes.region(car.position, region),
+                    ApproachSearch::Candidate => routes.approach_candidate(car.position, region),
+                    ApproachSearch::Visible => routes
+                        .direct_region(car.position, region)
+                        .ok()
+                        .map(|r| (r.destination(), r.length)),
+                    ApproachSearch::Reachable => routes
+                        .region(car.position, region)
+                        .ok()
+                        .map(|r| (r.destination(), r.length)),
                 };
-                let route = route_to(&preferred).or_else(|_| route_to(&region)).ok()?;
-                let join = route.destination();
+                let (join, approach_distance) =
+                    route_to(&preferred).or_else(|| route_to(&region))?;
                 let shift = (join[0] - entry[0]) * across[0] + (join[2] - entry[2]) * across[1];
                 let line = [
                     line[0] + across[0] * shift,
@@ -184,7 +217,7 @@ impl TerrainIndex {
                     ramp: feature,
                     tracker: index,
                     entry: join,
-                    approach_distance: route.length,
+                    approach_distance,
                     lateral_clearance: run.lateral_clearance,
                     exit,
                     origin: position,
@@ -246,6 +279,73 @@ mod tests {
             index
                 .launches(&track, &car, 12000.0, [0.0, 2000.0, -9000.0])
                 .is_empty()
+        );
+    }
+}
+
+#[cfg(test)]
+mod landing_safety_tests {
+    use super::*;
+    use crate::{input::Input, legacy_physics::Tracker, race::Simulation};
+
+    #[test]
+    fn opportunistic_jump_rejects_a_wall_on_its_landing_arc() {
+        let mut sim = Simulation::default();
+        sim.step([Input::NEUTRAL; 2]);
+        let mut car = sim.ai_observations()[0].clone();
+        car.position = [0.0, car.wheel_offset, 0.0];
+        car.speed = 200.0;
+        car.radius = 100.0;
+        let mut track = Track {
+            trackers: vec![Tracker {
+                x: 0,
+                y: -327,
+                z: 5000,
+                radx: 500,
+                rady: 1000,
+                radz: 1000,
+                xy: 0,
+                zy: -30,
+                skid: 0,
+                damage: 1,
+                notwall: false,
+            }],
+            ..Default::default()
+        };
+        let launch =
+            TerrainIndex::new(&track).visible_launches(&track, &car, 12000.0, car.position)[0];
+        let hit = crate::ai::perception::flight::Trajectory::new(
+            launch.origin,
+            launch.velocity,
+            [0.; 3],
+            0.0,
+        )
+        .at(launch.landing.seconds * 0.8);
+        track.trackers.push(Tracker {
+            x: hit[0] as i32,
+            y: 250 - hit[1] as i32,
+            z: -hit[2] as i32,
+            radx: 500,
+            rady: 300,
+            radz: 20,
+            xy: 0,
+            zy: 90,
+            skid: 0,
+            damage: 3,
+            notwall: false,
+        });
+        let blocked = TerrainIndex::new(&track);
+        assert!(
+            !blocked
+                .launches(&track, &car, 12000.0, car.position)
+                .is_empty(),
+            "specialized flight planners may still find another path from this ramp"
+        );
+        assert!(
+            blocked
+                .visible_launches(&track, &car, 12000.0, car.position)
+                .is_empty(),
+            "an ordinary power jump must not commit to a wall on the descent"
         );
     }
 }
