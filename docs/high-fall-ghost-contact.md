@@ -85,6 +85,57 @@ and `landing_slope_steps.csv`; all run
 unmodified, pinned `Mad.drive` through the existing observation-only Java harness.
 No production physics behavior was changed in this investigation.
 
+## Immediate versus delayed landing contrast
+
+The paired cases keep Tornado's downward wheel speed (125), forward speed (240)
+and lowest-wheel gap (6 cm) fixed, changing only pitch from 5 to 55 degrees.
+Both neutral source paths match independent native-Java phase fixtures:
+`landing_near_flat_contrast_steps.csv` and `landing_steep_contrast_steps.csv`.
+
+| Neutral case | Mode | First contact sample | Mean wheel motion upward | Body first rises |
+| --- | --- | ---: | ---: | ---: |
+| 5° | Java | 48.18 ms | 48.18 ms | 96.36 ms |
+| 5° | 120 Hz | 8.33 ms | 8.33 ms | 16.67 ms |
+| 55° | Java | 48.18 ms | 96.36 ms | 96.36 ms |
+| 55° | 120 Hz | 8.33 ms | 91.67 ms | 100.00 ms |
+
+The near-flat first impact reflects all four wheel channels; the steeper one
+reflects only the lower pair. The other pair retains downward velocity, so the
+body keeps settling until a later contact reverses its mean motion. At 120 Hz the
+steep body descends about 84 cm after the first reported contact before rising;
+with Down/trick held that case descends about 94 cm and first rises at 108 ms.
+Java's coarser first sample already includes much of that contact/rotation/body
+reconstruction, so its sampled post-contact descent looks very different.
+
+This reproduces immediate and delayed-looking rebounds rather than assuming
+all falls share one symptom. It does not prove the reported playtest event is
+this case, or establish that the difference is acceptable. The whole-contact
+sequence, support geometry and followed body angles are retained for subsequent
+component investigation. No bounce-strength change, synthetic impulse delay or
+settling clamp was added.
+
+A bounded sweep also varies gap, fall speed, pitch, held controls and timing mode.
+Even at the same 5° pose and downward speed 220, a 6 cm versus 40 cm initial gap
+changes the first 120 Hz impact from all four wheels to one pair. In that example
+the extra delay is one fine update; it is distinct from the longer steep settle.
+
+Rust 21 Hz and 120 Hz use the same current flags in these comparisons. The raw
+Java source control has its fixes disabled, so Java-versus-Rust differences must
+not automatically be attributed to timestep alone. For example, the near-flat
+peak body heights are about 70/109/104 cm for Java/Rust21/Rust120, while the steep
+case reaches about 194/210/158 cm. These are body-origin heights, not invariant
+rebound-energy or wheel-clearance measurements. The remaining angular/body
+reconstruction and contact-policy differences need separate analysis.
+
+```sh
+cargo test -p nfm-sim near_flat_and_steep_landings_match
+cargo test -p nfm-sim report_paired_landing_phases -- --ignored --nocapture
+cargo test -p nfm-sim report_immediate_and_delayed_landings -- --ignored --nocapture
+```
+
+Reports write a summary sweep and per-phase paired CSVs in the temporary directory.
+The paired files include followed visual angles as well as physical geometry.
+
 ## Historical rigid-patch investigation
 
 

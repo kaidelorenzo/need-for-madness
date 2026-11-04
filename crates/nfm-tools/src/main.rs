@@ -272,6 +272,14 @@ fn verify_landing_phases(temp: &Path, root: &Path, write: bool, model_path: &str
             vec!["125", "240", "12", "0", "55", "22"],
         ),
         (
+            "landing_near_flat_contrast_steps",
+            vec!["125", "240", "12", "0", "5", "6"],
+        ),
+        (
+            "landing_steep_contrast_steps",
+            vec!["125", "240", "12", "0", "55", "6"],
+        ),
+        (
             "landing_held_down_large_fall_steps",
             vec!["125", "240", "12", "0", "55", "22", "0", "18"],
         ),

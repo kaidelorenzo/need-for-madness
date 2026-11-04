@@ -4,6 +4,8 @@ use super::*;
 use crate::legacy_physics::contact_trace;
 use std::{fmt::Write, fs};
 
+mod contrast;
+
 fn isolated_fall(hz: u32) -> Simulation {
     let definition = RaceDefinition::new(Track::default(), vec![CarDefinition::tornado()], 0)
         .unwrap()
@@ -32,7 +34,10 @@ fn isolated_fall(hz: u32) -> Simulation {
 }
 
 fn source_fall_trace(input: Input) -> Vec<contact_trace::Sample> {
-    let mut sim = isolated_fall(21);
+    trace_source_fall(isolated_fall(21), input)
+}
+
+fn trace_source_fall(mut sim: Simulation, input: Input) -> Vec<contact_trace::Sample> {
     contact_trace::capture(|| {
         for _ in 0..12 {
             sim.world
