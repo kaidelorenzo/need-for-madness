@@ -58,6 +58,10 @@ fn resume(sim: &mut Simulation, start: &Snapshot, source: bool) -> Replay {
         *start,
         "retiming must not change the saved dynamic state"
     );
+    let inverse = sim
+        .world
+        .resource::<crate::legacy_physics::PhysicsOptions>()
+        .java_bug_fixes;
     let pending = start.cars[0].physics.scy.map(|v| v > 0.0);
     let mut seen = pending.map(|p| !p);
     let (mut wheel_zero, mut all_pending) = (None, None);
@@ -81,7 +85,7 @@ fn resume(sim: &mut Simulation, start: &Snapshot, source: bool) -> Replay {
             projected.velocity, rebuilt.velocity,
             "rebuilding cannot deliver a later impulse"
         );
-        if !source && !projected.support[1] {
+        if !source && inverse && !projected.support[1] {
             assert_eq!(phase("collision").points, projected.points);
             let coordinate = projected.points[1]
                 .into_iter()
@@ -135,19 +139,23 @@ fn report_saved_landing_handoffs() {
         "handoff,mode,initial_roll,initial_pitch,initial_v0,initial_mean_v,first_v0_reflection_ms,all_initial_pending_reflected_ms,rigid_gap_before_reflection,free_gap,rebuilt_gap,incoming_v0,outgoing_v0,mean_before,mean_after\n",
     );
     for (name, start) in handoffs() {
-        for (mode, hz, source) in [
-            ("native-source", 21, true),
-            ("modern21", 21, false),
-            ("modern60", 60, false),
-            ("modern120", 120, false),
-            ("modern240", 240, false),
+        for (mode, hz, source, fixes, experimental) in [
+            ("native-source", 21, true, false, false),
+            ("modern21", 21, false, true, true),
+            ("modern60", 60, false, true, true),
+            ("modern120", 120, false, true, true),
+            ("modern240", 240, false, true, true),
+            ("unfixed21", 21, false, false, true),
+            ("unfixed120", 120, false, false, true),
+            ("base120-fixed", 120, false, true, false),
+            ("base120-unfixed", 120, false, false, false),
         ] {
             // Fractional modern handoffs are not original Java states; do not
             // label a SOURCE replay of them as native evidence.
             if source && name != "native-after-two-updates" {
                 continue;
             }
-            let mut sim = rotation::simulation(hz, !source, !source, FALL);
+            let mut sim = rotation::simulation(hz, fixes, experimental, FALL);
             let replay = resume(&mut sim, &start, source);
             let rate = if source { 1100.0 / 53.0 } else { f64::from(hz) };
             write_summary(&mut summary, name, mode, &start, &replay, rate);
@@ -272,4 +280,74 @@ fn native_partial_landing_handoff_and_its_next_contact_match_java() {
         "native next authored update reflects the remaining channel"
     );
     rotation::assert_native_row(&replay.final_state, fixture.lines().nth(3).unwrap());
+}
+
+#[test]
+fn native_corner_can_miss_contact_and_reflect_on_return_without_any_extension() {
+    let (_, native) = handoffs().remove(0);
+    for (lift, fixture, first_reflection) in [
+        (
+            0.0,
+            include_str!("../../../../../tests/fixtures/landing_handoff_control_visual.csv"),
+            1,
+        ),
+        (
+            70.0,
+            include_str!("../../../../../tests/fixtures/landing_handoff_raised_visual.csv"),
+            8,
+        ),
+    ] {
+        let mut start = native.clone();
+        start.cars[0].body.y -= lift;
+        let mut sim = rotation::simulation(21, false, false, FALL);
+        sim.restore(&start);
+        let mut rows = fixture.lines().skip(1);
+        rotation::assert_native_row(&sim.snapshot(), rows.next().unwrap());
+        let mut reflected = None;
+        for (i, row) in rows.enumerate() {
+            sim.world
+                .get_mut::<VehiclePhysics>(sim.entities[0])
+                .unwrap()
+                .power = 98.0;
+            sim.step_legacy_reference([Input::NEUTRAL]);
+            let state = sim.snapshot();
+            rotation::assert_native_row(&state, row);
+            if reflected.is_none() && state.cars[0].physics.scy[0] < 0.0 {
+                reflected = Some(i + 1);
+            }
+        }
+        // Qualify this controlled source sequence, not a desired cross-rate time.
+        assert_eq!(reflected, Some(first_reflection));
+    }
+}
+
+#[test]
+fn partial_landing_free_probes_deform_in_a_way_no_rigid_pose_can_retain() {
+    let (_, start) = handoffs().remove(0);
+    let skew = |v: [f32; 4]| v[0] + v[3] - v[1] - v[2];
+    // The stock anchors form a parallelogram, so opposite corners have the same
+    // sum after ANY rigid rotation/translation. One-corner reflection breaks
+    // that identity for their independently stored vertical velocities.
+    let geometry = CarDefinition::tornado().geometry();
+    for a in [geometry.keyx, geometry.keyz] {
+        assert_eq!(a[0] + a[3], a[1] + a[2]);
+    }
+    let velocity_skew = skew(start.cars[0].physics.scy);
+    assert!(velocity_skew > 160.0);
+    for hz in [60, 120, 240] {
+        let mut sim = rotation::simulation(hz, true, true, FALL);
+        let replay = resume(&mut sim, &start, false);
+        let first = &replay.frames[0];
+        assert!(!first.projected.support[1]);
+        assert_eq!(first.free.points, first.projected.points);
+        let h = crate::race::LEGACY_UPDATES_PER_SECOND / hz as f32;
+        let expected = h * velocity_skew;
+        assert!(skew(first.start.points[1]).abs() < 0.001);
+        assert!((skew(first.free.points[1]) - expected).abs() < 0.001);
+        assert!(skew(first.rebuilt.points[1]).abs() < 0.001);
+        assert!((mean(first.free.points[1]) - mean(first.rebuilt.points[1])).abs() < 0.001);
+        // Nothing in reconstruction reconciles those retained channel rates
+        // with the new rigid geometry, in either Java or the modern path.
+        assert_eq!(first.projected.velocity, first.rebuilt.velocity);
+    }
 }

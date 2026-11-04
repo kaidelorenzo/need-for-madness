@@ -88,3 +88,89 @@ Active tests verify the native handoff and next update, exact snapshot restorati
 event completion, deterministic replay at 21/60/120/240 Hz, unchanged velocities
 through reconstruction and centroid preservation on contact-free updates. They
 do not enshrine a particular late-contact duration as desirable gameplay.
+
+## Cause qualification: source mismatch, exposed by subdivision
+
+A follow-up separates experimental scaling from inherited source behavior.
+From the identical native post-second-update state:
+
+| 120 Hz continuation | Remaining-channel reflection |
+| --- | ---: |
+| Experimental scaling and Java fixes enabled | 441.67 ms |
+| Experimental scaling enabled, Java fixes disabled | 916.67 ms |
+| Experimental scaling disabled, Java fixes enabled | 283.33 ms |
+| Both disabled | Not within the two-second observation window |
+
+Disabling experimental scaling leaves the original compression turns per fine
+update, so that is an ablation, **not a valid proposed 120 Hz configuration**.
+These runs establish that neither experimental angular scaling nor Java fixes
+alone introduce the delayed contact. They do affect the resulting trajectory;
+the table does not independently validate every adaptation.
+
+### Why a rigid rebuild cannot retain all four free movements
+
+The stock four anchors form a parallelogram. For either coordinate, opposite
+corners satisfy this identity before and after **any** rigid transform:
+
+```
+point0 + point3 - point1 - point2 = 0
+```
+
+In the saved partial landing, the same combination of vertical velocity channels
+is about 165.60 source units per authored update, rather than zero. Independent
+free travel therefore makes the temporary points nonplanar. At the first 120 Hz
+update their vertical opposite-corner discrepancy is about 28.64 cm. Rebuilding
+returns that discrepancy to zero, while leaving the velocity channels unchanged.
+No choice of rigid roll, pitch or translation can retain all four temporary
+positions. This is stronger evidence than observing one endpoint mismatch.
+
+In that first update, the remaining corner loses about 15.17 cm between its free
+prediction and its rebuilt position; the body centroid remains unchanged by
+rebuilding. Subsequent gravity acts on all channels, while their difference
+survives. A coarse update can reach the floor before reconstruction discards
+this displacement. Fine updates can repeatedly rebuild before it gets there.
+This changes which channels reflect together and when the final contact occurs.
+
+An active component test checks the parallelogram identity, its exact violation
+from `velocity_discrepancy * elapsed`, centroid preservation and unchanged
+channels at 60/120/240 Hz. It does not require a chosen late-contact duration.
+
+### Independent native delayed-contact control
+
+The native runner now also advances the original case for two source updates,
+then optionally raises only the body origin by 70 cm. Velocity channels,
+orientation and all other dynamics remain unchanged. Both the unraised control
+and raised continuation run unmodified `Mad.drive` and `sourceStunts` for 21 more
+updates. Their complete observation timelines match the Rust source-step path.
+
+| Original Java continuation | Remaining channel first reflects |
+| --- | ---: |
+| Unraised control | Update 1: 48.18 ms |
+| Origin raised 70 cm | Update 8: 385.45 ms |
+
+In the raised control the origin first rises, then falls, and the still-downward
+channel finally reflects. This is a deliberately constructed starting state to
+isolate the source mechanism, **not a recorded ordinary Java jump**, and not
+proof that the native gameplay commonly produces this state. The two fixtures
+are `landing_handoff_control_visual.csv` and
+`landing_handoff_raised_visual.csv`; tick zero records the actual handoff.
+
+### Classification and next boundary
+
+The temporary-probe/retained-velocity mismatch is inherited from Java, not a new
+persistent geometry change or delayed impulse introduced by the port. Our
+extension still exposes it differently at fine timesteps; calling the source
+code correctly ported does not make that gameplay difference resolved. This is
+not classified as a Java bug merely because its controlled continuation looks
+odd, and no new Java-fix branch is added.
+
+The next boundary to qualify is how the source pair controller transfers these
+independent corner motions into the retained rigid pose. A proposed adaptation
+must explain that coupling, rather than increase restitution, delay all contacts,
+undo the coordinate inverse, or assume every corner displacement can be retained
+by rotating a rigid rectangle. No new runtime response is introduced here.
+
+Validation for this follow-up: 486 simulation/content unit tests pass, including
+both new focused checks. All pinned Java fixtures verify, including both new
+handoff timelines. Strict all-target/all-feature Clippy for simulation, content
+and tools, formatting and whitespace checks pass. No production physics changes.

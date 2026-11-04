@@ -322,6 +322,23 @@ fn verify_visual_landings(temp: &Path, root: &Path, write: bool, model_path: &st
             ),
         )?;
     }
+    for (name, lift) in [
+        ("landing_handoff_control_visual", "0"),
+        ("landing_handoff_raised_visual", "70"),
+    ] {
+        verify_case(
+            temp,
+            root,
+            write,
+            (
+                "LandingVisualRunner",
+                vec![
+                    model_path, "125", "240", "21", "20", "65", "75", "0", "0", "30", lift,
+                ],
+                name,
+            ),
+        )?;
+    }
     for (name, spread) in [
         ("split_contact_equal_rotation", "0"),
         ("split_contact_weak_rotation", "0.01141357421875"),

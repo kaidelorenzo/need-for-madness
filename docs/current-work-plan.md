@@ -1823,3 +1823,14 @@ The body makes a first rise and fall in this interval; a stationary ground pause
 followed by a kick is not yet reproduced. No new runtime physics or source-logic
 replacement is introduced. See [state handoffs](landing-state-handoffs.md) for
 the evidence, limitations and focused tests.
+
+The late-corner cause is now qualified further: four independently integrated
+vertical channels can leave a nonplanar temporary probe shape that no rigid pose
+can retain. An active geometry test isolates the discarded component. Disabling
+experimental scaling still leaves a delayed reflection; disabling Java fixes
+also does not remove it. Independent native controls show the source mechanism:
+raising the same partial-landing state by 70 cm changes the last reflection
+from source update 1 to update 8 (385 ms), with complete timeline parity. These
+are constructed source states, not proof of the exact reported gameplay fall.
+The outstanding adaptation boundary is the pair-controller/rebuilt-pose coupling.
+No runtime physics response, default or fingerprint changes in this follow-up.
