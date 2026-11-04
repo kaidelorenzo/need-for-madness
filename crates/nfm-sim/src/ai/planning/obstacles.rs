@@ -153,7 +153,7 @@ fn plan_detour(
             clearance,
         });
         plan.next = Some(next);
-        preview_corner(ctx, plan, next, margin);
+        super::corners::preview(ctx, plan, next, margin);
         return Some(margin);
     }
     None
@@ -231,7 +231,7 @@ fn follow_waypoint(
             plan.arrival = point;
             plan.origin = saved.origin.map(|v| v as f32);
             plan.next = Some(next);
-            preview_corner(ctx, plan, next, margin);
+            super::corners::preview(ctx, plan, next, margin);
             return Some(margin);
         }
         *waypoint = None;
@@ -297,42 +297,6 @@ fn limit_for_clearance(ctx: &Context<'_>, plan: &mut Plan, available: f64) {
         f64::from(ctx.me.speed.abs()) * f64::from(LEGACY_UPDATES_PER_SECOND) / f64::from(ctx.hz);
     let remaining = (available - reaction).max(0.0);
     plan.limit(libm::sqrt(2.0 * f64::from(ctx.me.braking()) * remaining) as f32);
-}
-
-fn preview_corner(ctx: &Context<'_>, plan: &mut Plan, next: [i32; 2], margin: f32) {
-    let point = corner_target(
-        ctx.me.position,
-        plan.target,
-        next,
-        super::super::motion::preview_distance(ctx.me),
-    );
-    if point == plan.target {
-        return;
-    }
-    if ctx
-        .geometry()
-        .wall_clearance(
-            ctx.me.position,
-            [point[0] as f32, ctx.me.position[1], point[1] as f32],
-            margin,
-        )
-        .is_none()
-    {
-        plan.target = point;
-    }
-}
-
-fn corner_target(position: [f32; 3], corner: [i32; 2], next: [i32; 2], preview: f64) -> [i32; 2] {
-    // Spend preview distance reaching the incoming corner first. Projection onto
-    // the outgoing segment alone can skip a corner from far to its side.
-    let (_, remaining) = direction(position, corner);
-    let advance = preview - remaining;
-    if advance <= 0.0 {
-        return corner;
-    }
-    let corner = [corner[0] as f32, position[1], corner[1] as f32];
-    let (outgoing, length) = direction(corner, next);
-    aim(corner, outgoing, advance.min(length))
 }
 
 #[cfg(test)]

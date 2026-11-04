@@ -21,7 +21,7 @@ ordinary inputs.
 `Driving.prediction.model = "planar"` is the default for predictive profiles.
 `"physics"` retains the more expensive coupled-solver reference search. Direct
 profiles with no prediction remain available. The selected model participates in
-race agreement (AI driver v44, wire version 137).
+race agreement (AI driver v45, wire version 137).
 
 The planar estimate reuses the source acceleration function and models wheel
 steering, speed-dependent yaw, surface grip and planar momentum. It moves with
@@ -338,3 +338,11 @@ The full geometric route query remains available to callers which need it.
 Direct visibility and point-overlap queries share the track's spatial wall index;
 directed cache entries are reused by subsequent graph queries without changing
 wall response or tie-breaking.
+
+
+Run-up alignment uses the same wall-checked outgoing-leg preview as obstacle
+corners. Preview changes the steering aim while preserving the actual path corner
+for forecasting and arrival bookkeeping. Required race checkpoints retain their
+existing gate-bounded guidance; a literal destination without an outgoing leg
+keeps point aiming. Corner preview lives in the shared corner-planning module,
+so repair/power approaches and obstacle detours do not carry separate followers.

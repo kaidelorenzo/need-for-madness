@@ -110,6 +110,17 @@ impl Plan {
         self.speed = self.speed.min(speed.max(0.0));
     }
 }
+/// Resource alignment points are advisory corners, not collection gates.
+/// Use the same outgoing-leg preview as obstacle detours before steering at a
+/// run-up entry; waiting until the point is behind us leaves no room to align.
+pub(super) fn preview_run_up(ctx: &Context<'_>, goal: DriveGoal, plan: &mut Plan) {
+    if matches!(goal.kind, GoalKind::Power(_) | GoalKind::Repair(_))
+        && let Some(next) = plan.next
+    {
+        corners::preview(ctx, plan, next, ctx.me.radius);
+    }
+}
+
 pub(super) fn apply(
     ctx: &Context<'_>,
     driving: &Driving,

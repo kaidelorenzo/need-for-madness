@@ -1572,3 +1572,26 @@ The final damaged-from-grid Garden report still misses the repair in its four
 adversarial starts. Its successful aligned-ramp tests establish flight execution
 and real healing, not reliable navigation into the run-up from arbitrary states.
 This remains a useful next isolated navigation investigation.
+
+
+## Shared run-up preview: driver v45
+
+Resource run-ups formerly omitted the corner preview already used for obstacle
+detours. A focused controller test now requires an approaching car to start
+aligning with the outgoing run-up before crossing its entry point. The same
+geometry retains direct aiming for a required race gate or a point destination.
+
+The recorded Garden Crab start (120 Hz, 85% damage, power 40, neutral human moved
+off the grid) now enters the real repair and restores health after about 26
+seconds. Removing only the shared-preview call makes its new one-minute
+end-to-end test fail; restoring it passes, including full-state GGRS rollback
+comparison. The other three adversarial starts remain unresolved in the report;
+this qualifies one missing controller step rather than general repair reliability.
+
+
+The same mixed-grid release workload has whole-tick p99 of
+0.74/1.22/2.83/3.02 ms on stages 1/7/17/26 on this host, compared with the v44
+0.73/1.21/2.78/3.22 ms observations above. This does not establish a statistically
+significant speed change or meet the open 1 ms target. Instrumented replay
+preserves the complete final state. The change reuses geometric preview and
+adds no physics-search candidates or simulation-rate adjustments.

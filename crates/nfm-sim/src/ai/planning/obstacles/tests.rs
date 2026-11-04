@@ -273,26 +273,6 @@ fn a_safe_forecast_endpoint_must_still_clear_the_reported_obstacle() {
     );
 }
 
-#[test]
-fn corner_preview_spends_distance_reaching_the_incoming_corner() {
-    assert_eq!(
-        corner_target([-1000.0, 0.0, 0.0], [0, 0], [0, 1000], 400.0),
-        [0, 0]
-    );
-    assert_eq!(
-        corner_target([1000.0, 0.0, 500.0], [0, 0], [0, 1000], 400.0),
-        [0, 0]
-    );
-    assert_eq!(
-        corner_target([0.0, 0.0, -100.0], [0, 0], [0, 1000], 400.0),
-        [0, 300]
-    );
-    assert_eq!(
-        corner_target([0.0, 0.0, -100.0], [0, 0], [0, 1000], 2000.0),
-        [0, 1000]
-    );
-}
-
 fn straight_approach(ctx: &Context<'_>, driving: &Driving) -> Plan {
     Plan::new(
         ctx,

@@ -394,6 +394,7 @@ fn refine(
         return None;
     }
     let mut plan = planning::Plan::new(ctx, config, goal);
+    planning::preview_run_up(ctx, goal, &mut plan);
     for (policy, state) in config.policies.iter().zip(&mut memory.policies) {
         planning::apply(ctx, config, goal, policy, state, evaluation, &mut plan);
     }
@@ -917,6 +918,52 @@ mod tests {
         assert!(input.pressed(Input::UP));
         assert!(!input.pressed(Input::LEFT | Input::RIGHT | Input::DOWN | Input::HANDBRAKE));
     }
+    #[test]
+    fn resource_run_ups_anticipate_the_outgoing_leg_without_skipping_race_gates() {
+        let mut me = observation();
+        me.position = [-1000.0, 0.0, 0.0];
+        me.pose.position = me.position;
+        me.pose.yaw = -45.0;
+        me.velocity = [175.0, 0.0, -175.0];
+        let track = Track {
+            trackers: vec![],
+            ..Track::default()
+        };
+        let path = DriveGoal {
+            approach: Some([-3000, 0, 2000]),
+            target: [0, 0, -1000],
+            next: Some([0, 0, -5000]),
+            speed_limit: None,
+            kind: GoalKind::Race,
+        };
+        let straight = run(&me, &track, path);
+        assert!(
+            !straight.pressed(Input::LEFT | Input::RIGHT),
+            "a required race gate keeps direct aiming"
+        );
+        for kind in [GoalKind::Repair(0), GoalKind::Power(0)] {
+            let turn = run(&me, &track, DriveGoal { kind, ..path });
+            assert!(
+                turn.pressed(Input::LEFT),
+                "start straightening for the run-up before its entry point: {kind:?}"
+            );
+            assert!(turn.pressed(Input::UP));
+            let point = run(
+                &me,
+                &track,
+                DriveGoal {
+                    kind,
+                    next: None,
+                    ..path
+                },
+            );
+            assert!(
+                !point.pressed(Input::LEFT | Input::RIGHT),
+                "a literal destination has no outgoing leg to preview"
+            );
+        }
+    }
+
     #[test]
     fn traffic_path_identity_tracks_the_decision_not_a_moving_aim_point() {
         let me = observation();

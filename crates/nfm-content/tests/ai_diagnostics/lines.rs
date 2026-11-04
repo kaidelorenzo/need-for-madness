@@ -346,3 +346,60 @@ fn garden_repair_chooses_the_near_run_up_instead_of_circling_the_ring() {
     }
     assert!(selected, "urgent damage must select a feasible repair");
 }
+
+#[test]
+fn damaged_low_power_crab_navigates_to_the_garden_repair_and_replays() {
+    let base = RaceOptions {
+        stage: "17".into(),
+        tick_hz: 120,
+        bots: 1,
+        cars: vec!["2000tornados".into(), "lescrab".into()],
+        ai: vec![Profile::advanced_racer()],
+        ..Default::default()
+    }
+    .load(PlayerCount::new(1).unwrap())
+    .unwrap();
+    let mut track = base.track().clone();
+    track.grid[0].x = 100_000;
+    let def = RaceDefinition::new(track, base.cars().to_vec(), 0)
+        .unwrap()
+        .with_bots(1)
+        .unwrap()
+        .with_ai_profiles(&[Profile::advanced_racer()])
+        .unwrap()
+        .with_tick_hz(120)
+        .unwrap();
+    let mut start = Simulation::from_definition(&def).snapshot();
+    start.cars[1].physics.hitmag = def.cars()[1].maximum_damage() * 85 / 100;
+    start.cars[1].physics.power = 40.0;
+    let mut sim = super::traffic::restored(&def, start.clone());
+    let mut replay = nfm_sim::rollback::SyncTest::new(Simulation::from_definition(&def)).unwrap();
+    let cell = ggrs::GameStateCell::default();
+    cell.save(0, Some(start), None);
+    replay
+        .state
+        .apply(vec![ggrs::GgrsRequest::LoadGameState { cell, frame: 0 }])
+        .unwrap();
+    let mut repaired = false;
+    // Same minute-long window as the recorded failing report; require the real
+    // rule to restore health, not a selected goal or predicted intersection.
+    for _ in 0..120 * 60 {
+        super::traffic::advance(&mut sim);
+        replay.step([Input::NEUTRAL]).unwrap();
+        let state = sim.snapshot();
+        assert!(
+            state == replay.snapshot(),
+            "run-up execution must survive rollback"
+        );
+        let car = &state.cars[1];
+        if car.progress.repair.repairs > 0 && car.physics.hitmag == 0 {
+            repaired = true;
+            break;
+        }
+    }
+    assert!(
+        repaired,
+        "the recorded damaged Crab must navigate into a real repair"
+    );
+    assert!(replay.state.rollbacks > 0);
+}

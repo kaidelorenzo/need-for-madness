@@ -1718,3 +1718,25 @@ all four full-minute cases; p99 whole-tick times are 0.49/1.55/2.32/3.75 ms on t
 host. The performance target remains open. See AI testing for the mixed-roster
 results and unresolved from-grid repair scenarios. No source physics behavior
 was changed for the latest ghost-bounce report.
+
+
+## Repair run-up alignment
+
+Driver v45 shares outgoing-leg corner preview between obstacle detours and
+explicit repair/power run-ups. Resource alignment points are advisory; the
+steering controller can begin its turn before reaching them. Mandatory race
+checkpoint aiming and literal point destinations retain their existing behavior.
+The helper and its geometry test now live in the shared corner-planning module.
+
+A new real-simulation/GGRS case starts the Garden Crab from the grid with 85%
+damage and power 40, and requires actual health restoration. The previous driver
+fails throughout the same minute-long window; shared preview heals at about 26
+seconds and survives rollback. Three other recorded starts still fail and remain
+navigation targets. Physics and player controls are unchanged.
+
+
+Validation for this follow-up: 590 simulation/content tests and strict all-target,
+all-feature simulation/content/game Clippy pass. The existing mixed-grid release
+benchmark retains exact state through instrumented replay, with p99
+0.74/1.22/2.83/3.02 ms across stages 1/7/17/26 on this host. Performance and the
+other three recorded repair starts remain open investigations.
