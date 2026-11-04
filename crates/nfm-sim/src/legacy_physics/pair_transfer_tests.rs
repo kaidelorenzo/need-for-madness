@@ -136,3 +136,70 @@ fn report_frozen_pair_transfer() {
     )
     .unwrap();
 }
+
+#[test]
+fn restoring_a_fixed_shape_preserves_the_mean_rather_than_an_individual_probe() {
+    let geometry = crate::car::CarDefinition::tornado().geometry();
+    let pose = Orientation {
+        heading: 0.0,
+        roll: 0.0,
+        pitch: 0.0,
+    };
+    let mut points = chassis::wheel_points(geometry, geometry.grat, pose, [0.0; 3]);
+    // Y is down: one temporary point at the floor, the other three 100 cm above.
+    points[1] = [250.0, 150.0, 150.0, 150.0];
+    for origin in [
+        chassis::reconstruct_origin(geometry, geometry.grat, pose, points),
+        chassis::reconstruct(
+            geometry,
+            geometry.grat,
+            pose,
+            false,
+            &points[0],
+            &points[1],
+            &points[2],
+        ),
+    ] {
+        let rebuilt = chassis::wheel_points(geometry, geometry.grat, pose, origin);
+        assert_eq!(rebuilt[1], [175.0; 4]);
+        // Keeping the first point on the floor with this SAME chosen orientation
+        // requires shifting every point, changing the mean and whole body pose.
+        let anchored = rebuilt[1].map(|p| p + (250.0 - rebuilt[1][0]));
+        assert_eq!(anchored, [250.0; 4]);
+        assert_eq!(chassis::mean(anchored) - chassis::mean(points[1]), 75.0);
+    }
+}
+
+#[test]
+fn saved_landing_pair_predictions_cross_compression_before_the_authored_endpoint() {
+    let geometry = crate::car::CarDefinition::tornado().geometry();
+    let pose = Orientation {
+        heading: 0.0,
+        roll: 10.0,
+        pitch: 7.0,
+    };
+    let start = chassis::wheel_points(geometry, geometry.grat, pose, [0.0; 3]);
+    let velocities: [f32; 4] = [109.0, -56.595_78, -90.200_01, -90.200_01];
+    for j in [1, 2] {
+        let edge = start.map(|p| f64::from(p[j]) - f64::from(p[0]));
+        let u = f64::from(velocities[j]) - f64::from(velocities[0]);
+        let shortest = -edge[1] / u;
+        let returns = 2.0 * shortest;
+        let length_sq = |h: f64| edge[0].powi(2) + (edge[1] + u * h).powi(2) + edge[2].powi(2);
+        let initial = length_sq(0.0);
+        assert!((length_sq(returns) - initial).abs() < 1e-8);
+        assert!(length_sq(shortest) < initial);
+        // Both source pairs compress and pass their minimum during the first
+        // 120 Hz free prediction, but stretch again before one authored update.
+        let fine = f64::from(crate::race::LEGACY_UPDATES_PER_SECOND) / 120.0;
+        assert!(shortest < fine && fine < returns && returns < 1.0);
+        assert!(length_sq(fine) < initial);
+        assert!(length_sq(1.0) > initial);
+        // Independent identity: the compression signal is geometric chord
+        // shortening, not the change in the pair's inclination or momentum.
+        for h in [shortest * 0.5, shortest, fine, returns, 1.0] {
+            let expanded = initial + 2.0 * edge[1] * u * h + u * u * h * h;
+            assert!((length_sq(h) - expanded).abs() < 1e-8);
+        }
+    }
+}

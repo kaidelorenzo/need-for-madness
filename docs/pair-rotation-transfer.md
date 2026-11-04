@@ -115,3 +115,66 @@ Validation: all 471 simulation unit tests pass, including the two focused checks
 Strict all-target/all-feature simulation Clippy, formatting and whitespace checks
 pass. The existing pinned native fixtures are reused; Java and runtime physics
 source are unchanged in this follow-up.
+
+## Why one probe moves upward during rebuilding
+
+The reconstruction origin is derived from the average temporary position and
+an orientation already chosen by the pair controller. It is not an instruction
+to keep a particular corner fixed. Even in the source, a reconstructed anchor
+can move upward relative to that corner's temporary prediction.
+
+For a flat chosen orientation, consider temporary heights above the floor of
+`[0, 100, 100, 100]` cm. Their average is 75 cm. Restoring a flat rigid shape at
+that average puts all four anchors at 75 cm: the first rises 75 cm while the
+other three descend 25 cm. Keeping the first at the floor with the same flat
+orientation would instead put all four at zero, lowering the whole car by 75 cm
+and changing the average motion. Changing orientation to retain a chosen corner
+would instead replace the source pair controller's turn decision. Neither is
+just a more accurate execution of the existing reconstruction rule.
+
+An isolated test gets the same result from the original Java-shaped origin
+formula and its corrected inverse. It does not invoke contact projection,
+rendering, floor repair or an integration clock.
+
+"Moved back upward" also needs a reference point. At the first saved-handoff
+120 Hz update, the pending probe predicts about 19 cm of downward travel, but
+the rebuilt anchor moves down only about 4 cm from its previous position. It is
+higher than the temporary prediction; it did not jump upward from its previous
+position in that update. Later updates can move it upward with the rising body.
+
+## The actual compression window and causal order
+
+For the frozen native handoff (roll 10 degrees, pitch 7 degrees), the relative
+vertical channels of pairs 0–1 and 0–2 are about -165.60 and -199.20. With a
+starting vertical edge component `d` and relative channel `u`, the free squared
+length is `L² + 2*d*u*h + u²*h²`. Its minimum is at `h=-d/u`, and it returns to its
+starting length at `h=-2*d/u`:
+
+| Frozen pair prediction | Shortest span | Returns to starting span |
+| --- | ---: | ---: |
+| Lateral pair 0–1 | 6.52 ms | 13.04 ms |
+| Longitudinal pair 0–2 | 5.95 ms | 11.91 ms |
+
+A 120 Hz prediction ends at 8.33 ms, inside both compression windows. A source
+prediction ends at 48.18 ms, after both pairs would stretch again. These are
+frozen free-prediction curves, not persistent physical wheel paths: the next
+actual update starts from the rebuilt pose. The window test independently
+checks the roots against three-dimensional pair lengths.
+
+Crucially, actual contacts run **before** angular response. In the identical
+saved state, the source's first free prediction already crosses the floor;
+the first fine prediction is still about 48 cm above it. The respective turn
+calculations have not run when those decisions differ. An active phase test
+checks the predicted points, reflection, absence of fine contact and unchanged
+orientation through projection. Subsequent rotation can affect the next contact,
+but cannot retroactively explain that first shorter prediction missing the floor.
+
+Thus the compression-window difference is real and can change subsequent
+settling. It does not establish an omitted angular multiplier as the cause of
+the delayed rebound. The current evidence supports preserving reconstruction
+and separating its expected loss of temporary deformation from any future
+angular-clock adaptation. No runtime adjustment is made by this follow-up.
+
+Validation for this follow-up: all 474 simulation unit tests pass, including the
+three new focused checks. Strict all-target/all-feature simulation Clippy,
+formatting and whitespace checks pass. Java and runtime physics remain unchanged.

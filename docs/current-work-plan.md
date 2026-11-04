@@ -1846,3 +1846,13 @@ angular candidate did not remove the late rebound (120 Hz same-state timing
 442→458 ms). It is not installed as a runtime change. The frozen-rate report
 exposes the current nonlinear clock interpretation separately from reconstruction.
 See [wheel-pair transfer](pair-rotation-transfer.md).
+
+The compression-window follow-up isolates the saved lateral/longitudinal pairs:
+their free predictions return from compression to their starting spans at about
+13/12 ms, between a fine tick and an authored update. Phase checks establish
+that the first source/fine contact decision already differs before rotation.
+A separate reconstruction test explains why preserving the mean and chosen
+fixed orientation can raise one anchor: anchoring that corner instead would
+change the body's translation or replace the chosen rotation. No runtime
+physics behavior changes. See the pair-response audit for the toy example and
+sampling boundaries.

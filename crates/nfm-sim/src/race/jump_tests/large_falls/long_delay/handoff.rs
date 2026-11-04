@@ -351,3 +351,28 @@ fn partial_landing_free_probes_deform_in_a_way_no_rigid_pose_can_retain() {
         assert_eq!(first.projected.velocity, first.rebuilt.velocity);
     }
 }
+
+#[test]
+fn the_first_contact_difference_is_present_before_pair_rotation_runs() {
+    let (_, start) = handoffs().remove(0);
+    let mut native = rotation::simulation(21, false, false, FALL);
+    let native = resume(&mut native, &start, true);
+    let native = &native.frames[0];
+    let mut fine = rotation::simulation(120, true, true, FALL);
+    let fine = resume(&mut fine, &start, false);
+    let fine = &fine.frames[0];
+    // Source probes reach the floor in one long prediction. Fine probes do not
+    // reach even the five-cm skin, before either angular response is evaluated.
+    assert!(native.free.points[1][0] > 250.0);
+    assert!(fine.free.points[1][0] < 245.0);
+    assert_eq!(native.projected.points[1][0], 250.0);
+    assert!(native.projected.velocity[0] < 0.0);
+    assert_eq!(fine.free.points, fine.projected.points);
+    assert!(fine.projected.velocity[0] > 0.0);
+    for first in [native, fine] {
+        assert_eq!(first.free.pose, first.projected.pose);
+    }
+    // The subsequent turn can affect the next prediction, not retroactively
+    // change whether this prediction reached the floor.
+    assert_ne!(fine.projected.pose, fine.rebuilt.pose);
+}
