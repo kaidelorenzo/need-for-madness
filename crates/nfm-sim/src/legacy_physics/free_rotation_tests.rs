@@ -346,3 +346,6 @@ fn post_contact_minimum_turn_has_the_same_authored_rate_under_subdivision() {
         }
     }
 }
+
+#[path = "pair_transfer_tests.rs"]
+mod pair_transfer_tests;

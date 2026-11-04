@@ -1834,3 +1834,15 @@ from source update 1 to update 8 (385 ms), with complete timeline parity. These
 are constructed source states, not proof of the exact reported gameplay fall.
 The outstanding adaptation boundary is the pair-controller/rebuilt-pose coupling.
 No runtime physics response, default or fingerprint changes in this follow-up.
+
+## Pair-response audit before changing rebuilding
+
+The angular/reconstruction audit now includes all 60 native free-rotation cases
+at authored duration and a focused pair case demonstrating that Java discards
+relative travel even without four-corner warp. Restoring fixed geometry after
+measuring the arcade turn is a source function to preserve, not automatically
+a defect to repair through velocity reconciliation. A temporary rate-only free
+angular candidate did not remove the late rebound (120 Hz same-state timing
+442→458 ms). It is not installed as a runtime change. The frozen-rate report
+exposes the current nonlinear clock interpretation separately from reconstruction.
+See [wheel-pair transfer](pair-rotation-transfer.md).
