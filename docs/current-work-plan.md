@@ -38,10 +38,19 @@ physics settings. See the README for launch, content and campaign configuration.
   combined angles, unequal wheel velocities, held inputs and full car geometry.
 - [x] Preserve a longer multi-contact case and an independent native Java phase
   fixture: last wheel reflects at ~145 ms in Java versus ~433 ms at 120 Hz.
-- [ ] Isolate why a descending wheel channel survives after the chassis becomes
-  nearly flat; distinguish the small initial rebound from the later larger rise.
-  The exact quiet-landing-then-rise playtest symptom remains unqualified. See
+- [x] Isolate why a descending wheel channel survives after the chassis becomes
+  nearly flat: temporary probe reconstruction discards relative position travel
+  while retaining the channel velocity. An equal-duration component test
+  reproduces contact with one coarse step but none with 6/12/24 subdivisions.
+- [ ] Determine a justified contact-model adaptation for this remaining delay;
+  no missing elapsed-time factor was found in the isolated probe travel. The
+  exact quiet-landing-then-rise playtest symptom remains unqualified. See
   [the longer-delay evidence](high-fall-ghost-contact.md#longer-delay-search-2026-11-04).
+- [ ] Investigate intermittent empty tracing capture in the existing
+  `checked_ground_commands_do_not_repeat_contact_forecasts` AI diagnostic.
+  It failed once in a parallel suite, passed in isolation, and passed in the
+  serial simulation/content suite (610 tests). No runtime AI or physics behavior
+  was changed by the landing investigation.
 
 - [x] Use feasible on-route jumps to maintain full power before a large deficit,
   preserving deliberate-detour thresholds and safe stunt/landing admission.

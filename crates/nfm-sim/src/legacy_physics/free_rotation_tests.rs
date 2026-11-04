@@ -235,3 +235,66 @@ fn free_rotation_subdivision_preserves_ballistic_centroid_and_wheel_rate_differe
         }
     }
 }
+
+#[test]
+fn rigid_probe_rebuilding_can_postpone_a_remaining_corner_contact_under_subdivision() {
+    // Isolate the near-flat state *after* an uneven impact: three channels have
+    // rebounded, one is still descending. No trick inputs, horizontal motion,
+    // terrain trackers, visual interpolation or existing floor overlap.
+    // Equal elapsed time does not imply equal virtual-probe collision reach.
+    let compare = |subdivisions: u32| {
+        let (mut body, mut physics) = state(0, 0.0, 0.0);
+        body.y = 150.0;
+        physics.scy = [140.0, -40.0, -40.0, -40.0];
+        let h = 1.0 / subdivisions as f32;
+        let step = Step {
+            authored_dt: h,
+            ..Step::SOURCE
+        }
+        .with_experimental_scaling(true)
+        .with_java_bug_fixes(true);
+        let mut integration = Integration::default();
+        let mut random = PhysicsRandom::default();
+        let mut contacts = 0;
+        let mut erased = 0.0;
+        for _ in 0..subdivisions {
+            let trace = contact_trace::capture(|| {
+                advance_motion(
+                    &mut physics,
+                    &mut body,
+                    Input::NEUTRAL,
+                    TORNADO,
+                    &[],
+                    &mut random,
+                    &mut MotionStep::new(step, &mut integration),
+                );
+            });
+            let phase = |stage| trace.iter().find(|s| s.stage == stage).unwrap();
+            if physics.wtouch {
+                contacts += 1;
+            }
+            // Measure a position residual, not an additional force: restoring
+            // rigid geometry discards this corner's relative downward travel.
+            erased += phase("projected").points[1][0] - phase("reconstructed").points[1][0];
+        }
+        (body, physics, contacts, erased)
+    };
+    let (_, coarse, coarse_contacts, _) = compare(1);
+    assert_eq!(coarse_contacts, 1);
+    assert!(coarse.scy[0] < 0.0);
+    for subdivisions in [6, 12, 24] {
+        let (_, fine, contacts, erased) = compare(subdivisions);
+        assert_eq!(contacts, 0);
+        for (actual, initial) in fine.scy.into_iter().zip([140.0, -40.0, -40.0, -40.0]) {
+            assert!((actual - initial - 7.0).abs() < 0.001);
+        }
+        // The corner's excess downward rate is 140 - mean([140,-40,-40,-40])
+        // = 135. Over the shared interval, only the rigid angular change survives.
+        // Gravity is common to all channels, so it cancels from this residual.
+        let roll = f64::from(fine.pxy).to_radians();
+        let pitch = f64::from(fine.pzy).to_radians();
+        let rigid_relative_y = -65.0 * roll.sin() * pitch.cos() - 101.0 * pitch.sin();
+        assert!((f64::from(erased) - (135.0 - rigid_relative_y)).abs() < 0.003);
+        assert!(fine.pxy.abs() < 2.0 && fine.pzy.abs() < 2.0);
+    }
+}

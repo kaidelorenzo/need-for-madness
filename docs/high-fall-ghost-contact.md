@@ -144,6 +144,66 @@ first body rise, first 20 cm rise, each channel's initial reflection completion,
 and a rise after quiet motion. None of those diagnostic thresholds changes
 runtime physics or establishes a required cross-rate matching tolerance.
 
+## Why a nearly flat car can have a late rebound
+
+The long case does not establish that the car is motionless on the floor. Its
+body starts rising at 217 ms, falls again, then starts a larger rise after the
+last channel reflects at 433 ms. "Flat" describes orientation, not full support
+or zero velocity. The report must keep these separate.
+
+A phase trace identifies the mechanism between impacts. At tick 36 (300 ms), the
+remaining front wheel channel is still descending at 138.6 source units while
+three channels point upward. Its rebuilt anchor starts at y=190.3 cm. Free travel
+moves its temporary probe to y=214.2, short of the source contact band starting at
+245 cm, so no floor reflection occurs. Reconstruction puts the rigid anchor back
+at y=190.6. The corner's separate ~24 cm displacement is not persistent geometry;
+its downward velocity is still saved. Gravity continues increasing that velocity
+on later updates. At tick 52 its probe finally reaches the contact band and
+reflects. The body responds on the following movement update.
+
+This does not lose the centroid's movement. All four probe positions contribute
+to reconstruction; the rising channels offset the remaining falling channel.
+Rigid rebuilding discards only their relative deformation. The source weak
+compression response can retain a nearly flat orientation despite large velocity
+differences; it does not require velocity channels to agree with the rigid pose.
+See [the free-rotation operator tests](../crates/nfm-sim/src/legacy_physics/free_rotation_tests.rs).
+
+A new small equal-duration test removes the original fall entirely. Start flat,
+with anchors about 56 cm above the floor, one channel at +140 and the other three
+at -40. Over one authored interval, a single coarse step reaches the floor and
+reflects the falling channel. Dividing the same interval into 6, 12 or 24 steps
+produces no contact: the individually falling probe is reconstructed before its
+fall can accumulate. The body stays nearly flat, the centroid follows its mean
+motion, and every velocity channel receives exactly the expected gravity. This
+isolates the contact/rebuild dependence without trick controls, slopes, prior
+overlap, visual interpolation or numerical timing tolerances. It characterizes
+the current mechanism; it is not an assertion that this mismatch is desirable.
+
+This is why increasing a force multiplier or removing an otherwise correct time
+conversion is not yet a justified fix. Probe travel already includes elapsed time
+exactly once. Preserving separate probe positions, coupling the velocity channels
+to the rigid pose, or changing collision lookahead would change the contact model;
+none should be slipped into an acceleration/movement scaling correction.
+
+The effect is conditional. In the sweep, with the same forward speed, mean descent
+125, 75 cm starting gap and neutral controls:
+
+| Roll / pitch | Front/rear velocity spread | First body rise | Last initial reflection |
+| --- | ---: | ---: | ---: |
+| 0° / 0° | 0 | 41.7 ms | 33.3 ms |
+| 40° / 25° | 30 | 91.7 ms | 100.0 ms |
+| 25° / 55° | 30 | 100.0 ms | 216.7 ms |
+| 20° / 65° | 0 | 133.3 ms | 175.0 ms |
+| 20° / 65° | 30 | 216.7 ms | 433.3 ms |
+
+The sweep now retains every case, including prompt rebounds, rather than just
+long-delay candidates. These constructed cases explain intermittent behavior;
+they do not estimate its frequency in ordinary play.
+
+```sh
+cargo test -p nfm-sim rigid_probe_rebuilding_can_postpone_a_remaining_corner_contact_under_subdivision
+```
+
 ## Immediate versus delayed landing contrast
 
 The paired cases keep Tornado's downward wheel speed (125), forward speed (240)

@@ -223,8 +223,10 @@ fn report_long_delayed_rebounds() {
                             };
                             let result = run(&mut sim, &seed(&base, case), case.buttons, false);
                             let delay = result.reflected.map_or(0, |t| t - result.contact);
+                            // Retain the prompt-rebound controls too; keeping only
+                            // delayed cases would hide what changes the outcome.
+                            writeln!(summary,"{mesh},{roll},{pitch},{descent},{spread},{buttons},{gap},{},{:?},{:?},{:?},{:?},{}",result.contact,result.first_rise,result.reflected,result.substantial_rise,result.paused_rise,result.longest_quiet).unwrap();
                             if delay >= 24 || result.paused_rise.is_some() {
-                                writeln!(summary,"{mesh},{roll},{pitch},{descent},{spread},{buttons},{gap},{},{:?},{:?},{:?},{:?},{}",result.contact,result.first_rise,result.reflected,result.substantial_rise,result.paused_rise,result.longest_quiet).unwrap();
                                 best.push((result.paused_rise.is_some(), delay, case, result));
                                 best.sort_by_key(|r| std::cmp::Reverse((r.0, r.1)));
                                 best.truncate(6);
