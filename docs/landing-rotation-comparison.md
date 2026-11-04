@@ -119,8 +119,11 @@ model follower.
 ## Remaining focused work
 
 - Keep the authored-time model follower; do not add a global physical slowdown.
-- Investigate the remaining falling corner in combined-angle contacts, comparing
-  the actual probe reach/rebuild and velocity guard with the native event sequence.
+- The [identical-state continuation](landing-state-handoffs.md) now isolates the
+  remaining corner: rigid probe rebuilding discards its separate travel between
+  fine updates. No omitted duration multiplier has been identified. The gameplay
+  decision remains open; the constructed case does not reproduce a stationary
+  pause before the later rebound.
 - The near-flat split-contact minimum-turn drift is now isolated in native Java:
   the post-impact rates reproduce 5°→13° over eight authored updates, versus no
   rotation for an exactly equal control. The same elapsed-time drift holds under

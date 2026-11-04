@@ -1810,3 +1810,16 @@ assertion intact. Release profiling retains exact instrumented replay and record
 whole-tick p99 of 0.82/1.56/3.02/3.34 ms across stages 1/7/17/26 on this host.
 The 1 ms target remains open. AI fingerprint is v47; protocol and physics response
 semantics are unchanged.
+
+
+## Identical-state late-corner continuation
+
+The combined-angle investigation now resumes four saved partial landings at
+21/60/120/240 Hz. One saved state and its next source update match native Java.
+From that identical native handoff, the remaining channel reflects after 48 ms
+at the source rate versus 442 ms at 120 Hz. Temporary probe rebuilding discards
+relative corner travel between fine updates while preserving its stored rate.
+The body makes a first rise and fall in this interval; a stationary ground pause
+followed by a kick is not yet reproduced. No new runtime physics or source-logic
+replacement is introduced. See [state handoffs](landing-state-handoffs.md) for
+the evidence, limitations and focused tests.

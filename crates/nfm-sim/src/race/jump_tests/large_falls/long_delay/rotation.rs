@@ -37,7 +37,7 @@ const CASES: [(&str, f32, f32, f32, f32, &str); 4] = [
     ),
 ];
 
-fn simulation(hz: u32, fixes: bool, experimental: bool, case: Case) -> Simulation {
+pub(super) fn simulation(hz: u32, fixes: bool, experimental: bool, case: Case) -> Simulation {
     let definition = RaceDefinition::new(
         Track {
             trackers: vec![],
@@ -263,26 +263,30 @@ fn assert_native_timeline(mut sim: Simulation, fixture: &str) -> Snapshot {
             .power = 98.0;
         sim.step_legacy_reference([Input::NEUTRAL]);
         let state = sim.snapshot();
-        let c = &state.cars[0];
-        let expected = row
-            .split(',')
-            .skip(1)
-            .map(|v| v.parse::<f32>().unwrap())
-            .collect::<Vec<_>>();
-        let actual = [c.physics.pxy, c.physics.pzy, c.body.xy, c.body.zy, c.body.y]
-            .into_iter()
-            .chain(c.physics.scy)
-            .chain([
-                f32::from(u8::from(c.physics.wtouch)),
-                f32::from(u8::from(c.physics.mtouch)),
-            ])
-            .collect::<Vec<_>>();
-        assert_eq!(expected.len(), actual.len());
-        for (a, b) in actual.into_iter().zip(expected) {
-            assert!((a - b).abs() < 0.002, "{row}: expected={b} actual={a}");
-        }
+        assert_native_row(&state, row);
     }
     sim.snapshot()
+}
+
+pub(super) fn assert_native_row(state: &Snapshot, row: &str) {
+    let c = &state.cars[0];
+    let expected = row
+        .split(',')
+        .skip(1)
+        .map(|v| v.parse::<f32>().unwrap())
+        .collect::<Vec<_>>();
+    let actual = [c.physics.pxy, c.physics.pzy, c.body.xy, c.body.zy, c.body.y]
+        .into_iter()
+        .chain(c.physics.scy)
+        .chain([
+            f32::from(u8::from(c.physics.wtouch)),
+            f32::from(u8::from(c.physics.mtouch)),
+        ])
+        .collect::<Vec<_>>();
+    assert_eq!(expected.len(), actual.len());
+    for (a, b) in actual.into_iter().zip(expected) {
+        assert!((a - b).abs() < 0.002, "{row}: expected={b} actual={a}");
+    }
 }
 
 #[test]

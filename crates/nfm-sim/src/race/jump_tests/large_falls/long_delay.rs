@@ -1,6 +1,7 @@
 //! Search beyond the first upward sample: a small early rebound must not hide
 //! a later kick. Flat terrain excludes accidentally reaching the practice ramp.
 use super::*;
+mod handoff;
 mod rotation;
 
 #[derive(Clone, Copy, Debug)]
