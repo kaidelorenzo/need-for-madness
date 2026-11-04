@@ -41,9 +41,14 @@ physics settings. See the README for launch, content and campaign configuration.
   about 1.46 cm for one update at 120 Hz and 6.82 cm for two at 240 Hz in the
   ±60° side-landing case. The strict graphics qualification is explicitly ignored
   and still fails; active physical-phase and replay checks remain in place.
-- [ ] Continue the separate physical-rotation/contact-rebuild investigation.
-  Correcting model follow speed leaves the isolated 120 Hz physical phases and
-  the 433 ms last-channel reflection unchanged.
+- [x] Compare physical/model tilt and each wheel's rebound across four native
+  Java timelines and runtime 21/60/120/240 Hz. Straight tilted landings align
+  closely; pitch-only timing did not establish a uniform physical speed-up.
+  See [the joint comparison](landing-rotation-comparison.md).
+- [ ] Continue the combined-angle contact/rebuild investigation: the remaining
+  falling corner and source velocity guard differ by event grouping. Also
+  qualify near-flat split contacts and the minimum-turn branch at 240 Hz.
+  No new physical slowdown, wheel synchronization or runtime rule is added.
 
 - [x] Expand the ghost-bounce search beyond the first small rebound, including
   combined angles, unequal wheel velocities, held inputs and full car geometry.

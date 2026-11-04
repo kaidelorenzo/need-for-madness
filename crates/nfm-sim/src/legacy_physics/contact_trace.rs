@@ -114,6 +114,9 @@ pub(crate) struct AlignmentSample {
     pub geometric: f64,
     pub motion: f64,
     pub applied: f64,
+    /// Scalars passed to the experimental compression curve, before domain clamping.
+    pub free_shortening: f64,
+    pub combined_shortening: f64,
 }
 
 pub(crate) fn record_alignment(sample: AlignmentSample) {

@@ -1,6 +1,7 @@
 //! Search beyond the first upward sample: a small early rebound must not hide
 //! a later kick. Flat terrain excludes accidentally reaching the practice ramp.
 use super::*;
+mod rotation;
 
 #[derive(Clone, Copy, Debug)]
 struct Case {
@@ -288,65 +289,7 @@ fn write_report(i: usize, delay: u32, case: Case, result: LandingHistory) {
 #[test]
 #[ignore = "compare multi-contact rebound histories and every solver phase; CSVs under /tmp"]
 fn report_long_rebound_phases() {
-    for (name, spread) in [("uniform", 0.0), ("uneven", 30.0)] {
-        for (mode, hz, source, fixes) in [
-            ("source", 21, true, false),
-            ("experimental21", 21, false, true),
-            ("experimental120", 120, false, true),
-            ("experimental120-unfixed", 120, false, false),
-        ] {
-            let definition = RaceDefinition::new(
-                Track {
-                    trackers: vec![],
-                    ..Track::default()
-                },
-                vec![CarDefinition::tornado()],
-                0,
-            )
-            .unwrap()
-            .with_tick_hz(hz)
-            .unwrap()
-            .with_java_bug_fixes(fixes);
-            let mut sim = Simulation::from_definition(&definition);
-            let initial = seed(
-                &sim.snapshot(),
-                Case {
-                    mesh: false,
-                    roll: 20.0,
-                    pitch: 65.0,
-                    descent: 125.0,
-                    spread,
-                    buttons: 0,
-                    gap: 75.0,
-                },
-            );
-            sim.restore(&initial);
-            let mut csv = format!("{},visual_roll,visual_pitch\n", contact_trace::HEADER);
-            for tick in 1..=hz {
-                for sample in contact_trace::capture(|| {
-                    if source {
-                        sim.step_legacy_reference([Input::NEUTRAL]);
-                    } else {
-                        sim.step([Input::NEUTRAL]);
-                    }
-                }) {
-                    writeln!(
-                        csv,
-                        "{},{},{}",
-                        sample.row(usize::try_from(tick).unwrap()),
-                        sample.visual[0],
-                        sample.visual[1]
-                    )
-                    .unwrap();
-                }
-            }
-            fs::write(
-                std::env::temp_dir().join(format!("nfm-long-rebound-{name}-{mode}.csv")),
-                csv,
-            )
-            .unwrap();
-        }
-    }
+    rotation::report();
 }
 
 #[test]
@@ -396,22 +339,6 @@ fn uneven_wheel_large_fall_matches_native_java_before_comparing_rates() {
         .iter()
         .filter(|s| s.stage == "final")
         .collect::<Vec<_>>();
-    let visual_fixture = include_str!("../../../../tests/fixtures/landing_long_rebound_visual.csv");
-    assert_eq!(visual_fixture.lines().count() - 1, finals.len());
-    for (sample, row) in finals.iter().zip(visual_fixture.lines().skip(1)) {
-        let expected = row
-            .split(',')
-            .skip(1)
-            .map(|v| v.parse::<f32>().unwrap())
-            .collect::<Vec<_>>();
-        assert_eq!(expected.len(), 4);
-        for (actual, expected) in sample.pose.into_iter().chain(sample.visual).zip(expected) {
-            assert!(
-                (actual - expected).abs() < 0.002,
-                "source body follower differs: {row}"
-            );
-        }
-    }
     assert!(finals[1].velocity[0] > 0.0);
     assert!(finals[1].velocity[1..].iter().all(|v| *v < 0.0));
     assert!(finals[2].velocity.iter().all(|v| *v < 0.0));

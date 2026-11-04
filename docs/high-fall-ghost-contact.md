@@ -2,6 +2,11 @@
 
 ## Current evidence (2026-11-04)
 
+The [joint rotation/contact comparison](landing-rotation-comparison.md) now
+separates whole-car tilt from pitch alone and confirms that native Java can
+flatten physically before the final wheel channel reflects. It does not support
+a global physical slowdown; the combined-angle contact sequence remains open.
+
 The previously described rigid-patch replacement below is historical. It was
 removed when the experimental solver returned to Java's temporary compliant
 probes. Its old measurements do not qualify the current solver or establish that

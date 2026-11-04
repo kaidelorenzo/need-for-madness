@@ -333,6 +333,8 @@ pub(super) fn experimental_alignment(
                 .to_degrees()
                 * f64::from(sign * frame.signs[axis]),
             applied: f64::from(magnitude * sign * frame.signs[axis]),
+            free_shortening,
+            combined_shortening: contact.as_ref().map_or(free_shortening, |c| c.shortening),
         });
         magnitude * sign
     };
