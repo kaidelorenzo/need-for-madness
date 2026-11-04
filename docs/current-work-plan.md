@@ -34,6 +34,17 @@ physics settings. See the README for launch, content and campaign configuration.
 
 ## Current remaining work
 
+- [x] Correct the body follower's per-tick speed-up using the fractional iterate
+  of Java's authored smoothing recurrence. Add native landing visual angles and
+  duration/subdivision/flag tests; retain source-step narrowing and physical snaps.
+- [ ] Qualify airborne display-depth overlap exposed by the authored-time follower:
+  about 1.46 cm for one update at 120 Hz and 6.82 cm for two at 240 Hz in the
+  ±60° side-landing case. The strict graphics qualification is explicitly ignored
+  and still fails; active physical-phase and replay checks remain in place.
+- [ ] Continue the separate physical-rotation/contact-rebuild investigation.
+  Correcting model follow speed leaves the isolated 120 Hz physical phases and
+  the 433 ms last-channel reflection unchanged.
+
 - [x] Expand the ghost-bounce search beyond the first small rebound, including
   combined angles, unequal wheel velocities, held inputs and full car geometry.
 - [x] Preserve a longer multi-contact case and an independent native Java phase

@@ -95,9 +95,15 @@ This remains a kinematic source input, not momentum added to wheel channels.
 ### Followed-body response
 
 Java's physical near-flat classification resets its followed body angles too.
-That reset is retained. The source half-error-plus-two-degrees follower runs per
-simulation update. `java_bug_fixes` repairs the independently observed at-rest
-follow guard and full-turn alias handling; it does not bypass the physical reset.
+That reset is retained. The source half-error-plus-two-degrees follower advances
+in authored time: its remaining error is `max((abs(error)+4)*2^(-h)-4,0)` after
+`h` authored updates. This is the fractional iterate of Java's affine recurrence,
+not an additional smoothing setting. Applying the entire recurrence at every
+fine tick made the visible body converge faster as the tick rate increased.
+The elapsed-time conversion applies independently of physics flags; source-step
+fixtures retain original integer narrowing. `java_bug_fixes` separately repairs
+the independently observed at-rest follow guard and full-turn alias handling;
+it does not bypass the physical reset.
 Body angles also feed collision and damage geometry, so changes here require
 source evidence even when their motivation is visual. Render interpolation is
 separate. The [native evidence review](physics-test-contracts.md#native-candidate-review)

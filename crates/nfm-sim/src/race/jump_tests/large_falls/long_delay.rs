@@ -396,6 +396,22 @@ fn uneven_wheel_large_fall_matches_native_java_before_comparing_rates() {
         .iter()
         .filter(|s| s.stage == "final")
         .collect::<Vec<_>>();
+    let visual_fixture = include_str!("../../../../tests/fixtures/landing_long_rebound_visual.csv");
+    assert_eq!(visual_fixture.lines().count() - 1, finals.len());
+    for (sample, row) in finals.iter().zip(visual_fixture.lines().skip(1)) {
+        let expected = row
+            .split(',')
+            .skip(1)
+            .map(|v| v.parse::<f32>().unwrap())
+            .collect::<Vec<_>>();
+        assert_eq!(expected.len(), 4);
+        for (actual, expected) in sample.pose.into_iter().chain(sample.visual).zip(expected) {
+            assert!(
+                (actual - expected).abs() < 0.002,
+                "source body follower differs: {row}"
+            );
+        }
+    }
     assert!(finals[1].velocity[0] > 0.0);
     assert!(finals[1].velocity[1..].iter().all(|v| *v < 0.0));
     assert!(finals[2].velocity.iter().all(|v| *v < 0.0));

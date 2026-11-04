@@ -299,6 +299,18 @@ fn verify_landing_phases(temp: &Path, root: &Path, write: bool, model_path: &str
         let arguments = std::iter::once(model_path).chain(parameters).collect();
         verify_case(temp, root, write, ("LandingStepRunner", arguments, name))?;
     }
+    verify_case(
+        temp,
+        root,
+        write,
+        (
+            "LandingVisualRunner",
+            vec![
+                model_path, "125", "240", "21", "20", "65", "75", "0", "0", "30",
+            ],
+            "landing_long_rebound_visual",
+        ),
+    )?;
     Ok(())
 }
 
@@ -390,6 +402,10 @@ fn race_predicates(mad: &str) -> Result<String> {
     }
     Ok(predicates)
 }
+#[allow(
+    clippy::too_many_lines,
+    reason = "Flat table of independent embedded Java oracle runners"
+)]
 fn write_runners(temp: &Path) -> Result<()> {
     let templates = [
         ("RulesRunner", include_str!("../oracle/RulesRunner.java")),
@@ -476,6 +492,10 @@ fn write_runners(temp: &Path) -> Result<()> {
         (
             "LandingStepRunner",
             include_str!("../oracle/LandingStepRunner.java"),
+        ),
+        (
+            "LandingVisualRunner",
+            include_str!("../oracle/LandingVisualRunner.java"),
         ),
         (
             "RampStepRunner",

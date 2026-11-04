@@ -152,17 +152,23 @@ pub(super) fn supporting_wheels(
     })
 }
 
-/// Apply one source-shaped body smoothing correction per simulation update.
-/// This is pose smoothing, not angular inertia with a wall-clock time constant;
-/// Bevy interpolates the resulting poses separately. Finer simulation updates
-/// must not preserve an extra authored-frame delay behind their physical target.
-/// Keep fractional angles and choose the closest full turn. This shared body
-/// pose also supplies damage/collision geometry, so the policy is deterministic.
+/// Follow the physical angle using Java's authored-time response. The source
+/// recurrence is `e_next = max(e/2 - 2, 0)`, so `e+4` retains one half per authored
+/// update until it reaches zero. Extending that affine recurrence gives
+/// `e(h) = max((e+4)*2^(-h)-4, 0)`, with no fitted smoothing constant.
+/// Nearest-turn correction is the existing independent Java coordinate repair.
+/// This saved body pose also supplies damage/collision geometry.
 /// [Source follower](https://github.com/catb0t/need-for-madness-source/blob/f0874f99c6630085da1d57a51874f68a712a8908/Mad.java#L1438).
-pub(super) fn follow_orientation(current: f32, target: f32) -> f32 {
+pub(super) fn follow_orientation(current: f32, target: f32, elapsed: f32) -> f32 {
     let error = (target - current + 180.0).rem_euclid(360.0) - 180.0;
-    let remaining = (error.abs() * 0.5 - 2.0).max(0.0);
-    target - error.signum() * remaining
+    target - follow_error(error, elapsed)
+}
+
+/// Signed remaining angle. Callers retaining Java's unwrapped-angle policy use
+/// this directly; the elapsed-time conversion does not require a bug-fix flag.
+pub(super) fn follow_error(error: f32, elapsed: f32) -> f32 {
+    let remaining = ((error.abs() + 4.0) * super::rates::retention(0.5, elapsed) - 4.0).max(0.0);
+    error.signum() * remaining
 }
 
 /// Java's geometric five-unit horizontal contact skin. Preserve its settling
@@ -665,42 +671,55 @@ mod tests {
             let mut current = start;
             let mut previous = f32::INFINITY;
             for _ in 0..12 {
-                current = follow_orientation(current, target);
+                current = follow_orientation(current, target, 1.0);
                 let error = ((target - current + 180.0).rem_euclid(360.0) - 180.0).abs();
                 assert!(error <= previous);
                 previous = error;
             }
             assert_eq!(current, target);
         }
-        assert_eq!(follow_orientation(30.0, 0.0), 13.0);
-        assert_eq!(follow_orientation(2.0, 0.0), 0.0);
-        assert_eq!(follow_orientation(359.0, 5.0), 4.0);
+        assert_eq!(follow_orientation(30.0, 0.0, 1.0), 13.0);
+        assert_eq!(follow_orientation(2.0, 0.0, 1.0), 0.0);
+        assert_eq!(follow_orientation(359.0, 5.0, 1.0), 4.0);
     }
 
     #[test]
-    fn moving_body_target_lag_shrinks_with_simulation_resolution() {
-        for rate in [20.0_f32, 60.0, 90.0] {
-            for divisions in [1_u16, 2, 6, 12, 24] {
-                let increment = rate / f32::from(divisions);
-                let mut target = 0.0;
-                let mut visual = 0.0;
-                // e_next=max((e_previous+increment)/2-2,0), so a target
-                // ramp starting at rest cannot exceed max(increment-4,0).
-                // Unlike a time-constant servo, this pose discrepancy tends
-                // to zero as the physical update gets finer.
-                let bound = (increment - 4.0).max(0.0);
-                for _ in 0..10 * divisions {
-                    target += increment;
-                    visual = follow_orientation(visual, target);
-                    let error = ((target - visual + 180.0).rem_euclid(360.0) - 180.0).abs();
-                    let roundoff = 8.0 * f32::EPSILON * (target.abs() + 360.0);
-                    assert!(
-                        error <= bound + roundoff,
-                        "rate={rate} divisions={divisions}: body lag {error} exceeds the per-update bound {bound}"
-                    );
+    fn body_following_preserves_the_authored_response_when_time_is_subdivided() {
+        for (start, target) in [(30.0, 0.0), (-90.0, 45.0), (359.0, 5.0), (2.0, 0.0)] {
+            for duration in [0.25_f32, 0.75, 1.0, 2.0] {
+                let expected = follow_orientation(start, target, duration);
+                for divisions in [2_u16, 6, 12, 24] {
+                    let mut actual = start;
+                    for _ in 0..divisions {
+                        actual =
+                            follow_orientation(actual, target, duration / f32::from(divisions));
+                    }
+                    assert!((actual - expected).abs() < 0.0002);
                 }
             }
         }
+        // The old per-simulation-update path reached zero after three fine
+        // ticks. Six substeps spanning one source update must still leave 13°.
+        let mut current = 30.0;
+        for _ in 0..6 {
+            current = follow_orientation(current, 0.0, 1.0 / 6.0);
+        }
+        assert!((current - 13.0).abs() < 0.0001);
+    }
+
+    #[test]
+    fn body_follower_zero_duration_and_small_errors_do_not_gain_a_tick_snap() {
+        for error in [-90.0_f32, -3.0, -0.5, 0.0, 0.5, 3.0, 90.0] {
+            assert_eq!(follow_error(error, 0.0), error);
+            assert_eq!(
+                follow_error(error, 1.0),
+                error.signum() * (error.abs() * 0.5 - 2.0).max(0.0)
+            );
+            let fine = follow_error(error, 1.0 / 6.0);
+            assert!(fine.abs() <= error.abs());
+            assert!(fine == 0.0 || fine.signum() == error.signum());
+        }
+        assert!(follow_error(3.0, 1.0 / 6.0) > 0.0);
     }
 
     #[test]

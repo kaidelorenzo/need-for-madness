@@ -1332,14 +1332,15 @@ impl Mad {
         }
         #[cfg(test)]
         super::contact_trace::record("reconstructed", self, body, grat, None);
-        // Smooth the body once per simulation update, including settled contact.
-        // This is not an angular-inertia clock: retaining an authored-frame delay
-        // at fine rates makes visible panels lag into the floor. Bevy separately
-        // interpolates these poses. Flat-angle classification supplies the target.
+        // The body follower has an authored-time settling response. Applying
+        // its half-error correction on every fine tick accelerates the visible
+        // rotation even when the physical target has the correct rate.
         if step.java_bug_fixes() || self.speed.abs() > 10.0 || !self.mtouch {
             for (physical, visual) in [(self.pxy, &mut body.xy), (self.pzy, &mut body.zy)] {
                 if step.java_bug_fixes() {
-                    *visual = chassis::follow_orientation(*visual, physical);
+                    *visual = chassis::follow_orientation(*visual, physical, dt);
+                } else if !step.uses_source_arithmetic() {
+                    *visual = physical - chassis::follow_error(physical - *visual, dt);
                 } else if (physical - *visual).abs() >= 4.0 {
                     let correction =
                         (2.0 + (physical - *visual).abs() / 2.0) * (physical - *visual).signum();

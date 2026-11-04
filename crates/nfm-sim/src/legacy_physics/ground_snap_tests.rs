@@ -71,7 +71,7 @@ fn source_ground_snap_including_its_visual_reset_matches_java() {
 }
 
 #[test]
-fn body_following_keeps_the_java_per_update_correction_at_every_rate() {
+fn body_following_keeps_the_java_authored_interval_response_under_subdivision() {
     for line in include_str!("../../tests/fixtures/body_follow.csv")
         .lines()
         .skip(1)
@@ -91,24 +91,50 @@ fn body_following_keeps_the_java_per_update_correction_at_every_rate() {
             &mut Integration::default(),
         );
         assert_eq!([body.xy, body.zy][axis], java);
-        for hz in [20, 21, 60, 120, 240] {
+        for divisions in [1_u16, 2, 6, 12, 24] {
             let (mut body, mut physics) = seed(axis, target, visual);
             body.y = -10_000.0;
             physics.scy.fill(0.0);
-            step(
-                &mut body,
-                &mut physics,
-                Step::at(hz)
-                    .with_experimental_scaling(true)
-                    .with_java_bug_fixes(true),
-                &mut Integration::default(),
-            );
+            let timing = Step {
+                authored_dt: 1.0 / f32::from(divisions),
+                ..Step::SOURCE
+            }
+            .with_experimental_scaling(true)
+            .with_java_bug_fixes(true);
+            let mut integration = Integration::default();
+            for _ in 0..divisions {
+                step(&mut body, &mut physics, timing, &mut integration);
+            }
             // Fractional angles retain the source correction before its
             // integer rounding. The odd-error cases differ by half a degree.
+            let roundoff = 16.0 * f32::EPSILON * (java.abs() + 360.0);
             assert!(
-                ([body.xy, body.zy][axis] - java).abs() <= 0.5,
-                "{hz} Hz axis={axis} target={target} visual={visual}: source smoothing was turned into an elapsed-time delay"
+                ([body.xy, body.zy][axis] - java).abs() <= 0.5 + roundoff,
+                "divisions={divisions} axis={axis} target={target} visual={visual}: authored-time smoothing differs from Java beyond integer narrowing"
             );
+        }
+    }
+}
+
+#[test]
+fn body_follow_duration_is_independent_of_the_physics_option_flags() {
+    for experimental in [false, true] {
+        for fixes in [false, true] {
+            let (mut body, mut physics) = seed(0, 0.0, 30.0);
+            body.y = -10_000.0;
+            physics.scy.fill(0.0);
+            let timing = Step {
+                authored_dt: 1.0 / 6.0,
+                ..Step::SOURCE
+            }
+            .with_experimental_scaling(experimental)
+            .with_java_bug_fixes(fixes);
+            let mut integration = Integration::default();
+            for _ in 0..6 {
+                step(&mut body, &mut physics, timing, &mut integration);
+            }
+            assert!((body.xy - 13.0).abs() < 0.0001);
+            assert_eq!(physics.pxy, 0.0);
         }
     }
 }

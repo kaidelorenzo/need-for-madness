@@ -144,6 +144,64 @@ first body rise, first 20 cm rise, each channel's initial reflection completion,
 and a rise after quiet motion. None of those diagnostic thresholds changes
 runtime physics or establishes a required cross-rate matching tolerance.
 
+## Visible rotation speed follow-up (2026-11-04)
+
+The previous per-simulation-update follower policy was an incorrect time
+interpretation. At fine rates the saved body pose approached the physical target
+many more times per second than in Java, so the visible car flattened too early.
+For a fixed target, Java's unrounded signed-error recurrence is
+`e_next = sign(e)*max(abs(e)/2-2,0)`. Shifting its magnitude by four gives a
+half-retention recurrence. Its fractional iterate is therefore
+`e(h) = sign(e)*max((abs(e)+4)*2^(-h)-4,0)`. No response constant is fitted.
+The source comparison path keeps its original integer narrowing. Runtime uses
+the elapsed-time expression with and without experimental scaling or Java fixes;
+the existing nearest-turn/rest-guard fixes remain separate.
+
+In the uneven neutral landing, pitch first enters the ±5° band at:
+
+| Mode | Physical pitch | Followed model pitch |
+| --- | ---: | ---: |
+| Native Java | 144.54 ms | 192.72 ms |
+| Runtime 21 Hz, before | 190.48 ms | 238.10 ms |
+| Runtime 21 Hz, after | 190.48 ms | 238.10 ms |
+| Runtime 120 Hz, before | 75.00 ms | 83.33 ms |
+| Runtime 120 Hz, after | 75.00 ms | 208.33 ms |
+
+These are pitch crossings in one constructed landing, not whole-car flatness
+or a universal landing tolerance. The new native `landing_long_rebound_visual`
+fixture directly observes physical and body angles from unmodified Java. The
+original complete solver-phase fixture remains independently checked.
+
+Every recorded non-visual field in the 21/120 Hz isolated phase traces is
+unchanged by this correction, including probe positions, origin, wheel velocities,
+and physical rotation. The last channel still reflects at 433 ms in the 120 Hz
+case. Correcting visible follow speed does not solve that separate physical
+contact sequence. Body angles feed collision and damage geometry in populated
+races, so this is deterministic simulation state, not a render-only toggle;
+the content fingerprint advances to v87.
+
+Tests check the authored recurrence against native Java, equal elapsed duration
+under subdivision, small-error settling, zero duration, shortest-turn handling,
+and independence from experimental/Java-fix flags. The old tests intentionally
+requiring one full smoothing correction per fine tick were replaced with these
+authored-time contracts. Bevy interpolation and physical compression rotation
+are unchanged.
+
+There is a known display-depth qualification: a neutral ±60° side landing from
+high above the floor produces about 1.46 cm of displayed hull overlap for one
+120 Hz update, and 6.82 cm for two 240 Hz updates, while the physical hull is
+clear. These frames are airborne, so the existing contact-only decorative
+clearance offset does not apply. The strict visual-clearance test remains as an
+explicit ignored failing qualification; a separate active test keeps the
+physical-origin/velocity/rotation and rollback invariants. The mathematical
+follow-duration correction is not reverted to satisfy that graphics test, and
+no new display lift or collision response is added to hide it.
+
+Validation: 612 active simulation/content tests pass serially, three existing
+Bevy ground-presentation tests pass, the native Java oracle verifies all fixtures,
+and strict Clippy passes for simulation/content/tools/game with all targets and
+features. The explicit visual-clearance qualification above remains failing.
+
 ## Why a nearly flat car can have a late rebound
 
 The long case does not establish that the car is motionless on the floor. Its
