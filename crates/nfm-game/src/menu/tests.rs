@@ -2699,6 +2699,13 @@ fn settings_modal_preserves_preview_and_changes_only_local_preferences_and_futur
         .unwrap();
     assert!(!app.world().entity(camera).contains::<Hdr>());
     assert_eq!(*app.world().get::<Msaa>(camera).unwrap(), Msaa::Sample4);
+    for expected in [Msaa::Off, Msaa::Sample2, Msaa::Sample4, Msaa::Off] {
+        activate(
+            &mut app,
+            navigation::Intent::Setting(settings::Row::Msaa, true),
+        );
+        assert_eq!(*app.world().get::<Msaa>(camera).unwrap(), expected);
+    }
     assert_eq!(app.world().resource::<Defaults>().race.tick_hz, 21);
     assert_eq!(
         app.world()
@@ -2720,6 +2727,7 @@ fn settings_modal_preserves_preview_and_changes_only_local_preferences_and_futur
     start_race(&mut app);
     wait(&mut app, World::contains_resource::<Race>);
     assert_eq!(app.world().resource::<Race>().definition.tick_hz(), 21);
+    assert_eq!(*app.world().get::<Msaa>(camera).unwrap(), Msaa::Off);
     return_to_menu(&mut app);
     assert_eq!(*app.world().resource::<Page>(), Page::Home);
     activate(&mut app, navigation::Intent::Settings);

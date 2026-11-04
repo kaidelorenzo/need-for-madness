@@ -84,6 +84,8 @@ pub enum CameraView {
 /// component type so preferences remain a portable configuration boundary.
 #[derive(Clone, Copy, Debug, Default, Serialize, Deserialize, PartialEq, Eq)]
 pub enum MsaaSamples {
+    #[serde(rename = "off")]
+    Off,
     #[default]
     #[serde(rename = "2x")]
     Two,

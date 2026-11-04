@@ -35,9 +35,11 @@ impl Values {
             Row::Fullscreen => self.display.fullscreen = !self.display.fullscreen,
             Row::Hdr => self.display.hdr = !self.display.hdr,
             Row::Msaa => {
+                use nfm_config::MsaaSamples::{Four, Off, Two};
                 self.display.msaa = match self.display.msaa {
-                    nfm_config::MsaaSamples::Two => nfm_config::MsaaSamples::Four,
-                    nfm_config::MsaaSamples::Four => nfm_config::MsaaSamples::Two,
+                    Off => Two,
+                    Two => Four,
+                    Four => Off,
                 };
             }
             Row::Music => {

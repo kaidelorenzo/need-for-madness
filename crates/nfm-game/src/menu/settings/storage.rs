@@ -67,7 +67,7 @@ mod tests {
         edited.tick_hz = 60;
         edited.display.hdr = false;
         edited.display.fullscreen = false;
-        edited.display.msaa = nfm_config::MsaaSamples::Four;
+        edited.display.msaa = nfm_config::MsaaSamples::Off;
         edited.music.volume = 0.2;
         edited.music.main_menu = nfm_config::MenuTrack::Nfm1Cars;
         edited.navigation = nfm_config::Navigation::Opponent;
@@ -79,7 +79,7 @@ mod tests {
         for forbidden in ["race", "player", "client", "paint", "progress"] {
             assert!(!fields.contains_key(forbidden));
         }
-        assert_eq!(fields["display"]["msaa"].as_str(), Some("4x"));
+        assert_eq!(fields["display"]["msaa"].as_str(), Some("off"));
         let (_, restored) = Store::open(path);
         assert_eq!(restored, edited.0);
     }

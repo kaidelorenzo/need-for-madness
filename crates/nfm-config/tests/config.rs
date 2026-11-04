@@ -393,11 +393,17 @@ fn display_settings_accept_arbitrary_positive_window_sizes() {
 }
 
 #[test]
-fn display_msaa_defaults_to_two_samples_and_accepts_four() {
+fn display_msaa_defaults_to_two_samples_and_accepts_four_or_off() {
     let legacy = Settings::parse("[display]\nhdr = false").unwrap();
     let four = Settings::parse("[display]\nmsaa = '4x'").unwrap();
     assert_eq!(legacy.display.msaa, nfm_config::MsaaSamples::Two);
     assert_eq!(four.display.msaa, nfm_config::MsaaSamples::Four);
+    let off = Settings::parse("[display]\nmsaa = 'off'").unwrap();
+    assert_eq!(off.display.msaa, nfm_config::MsaaSamples::Off);
+    assert_eq!(
+        Settings::parse(&toml::to_string(&off).unwrap()).unwrap(),
+        off
+    );
 }
 
 #[test]

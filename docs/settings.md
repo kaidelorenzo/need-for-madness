@@ -29,6 +29,7 @@ width = 1280
 height = 720
 fullscreen = true
 hdr = true
+msaa = "2x" # "off", "2x" (default), or "4x".
 camera_view = "chase" # "chase", "orbit", or "trackside".
 
 [music]
@@ -44,7 +45,7 @@ enabled = true
 volume = 1.0
 ```
 
-The main-menu Settings page edits nickname, fullscreen, HDR and music/effects volume. Changes apply immediately and save atomically,
+The main-menu Settings page edits nickname, fullscreen, HDR, MSAA and music/effects volume. Changes apply immediately and save atomically,
 including when the program was launched with a race config. Fullscreen is
 controlled through Settings. Initial window size, camera/navigation defaults and menu
 music choices can be edited in the file while the game is closed; the file is

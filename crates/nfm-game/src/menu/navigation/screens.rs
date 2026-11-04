@@ -433,6 +433,7 @@ impl Context<'_> {
                 Row::Msaa => format!(
                     "MSAA: {}",
                     match self.values.display.msaa {
+                        nfm_config::MsaaSamples::Off => "Off",
                         nfm_config::MsaaSamples::Two => "2x",
                         nfm_config::MsaaSamples::Four => "4x",
                     }

@@ -503,7 +503,9 @@ lock or letterboxing. The perspective camera adapts to the current window size.
 A single persistent 3D camera renders the menu, race, and UI, sharing the final
 output pass. It survives track changes and race startup. In undersized windows,
 its render layers hide world geometry while its UI pass shows the size warning.
-The scene retains 4x MSAA and native window resolution. Floating-point HDR
+The scene defaults to 2x MSAA at native window resolution. Settings supports Off,
+2x and 4x MSAA; Off can reduce rendering bandwidth on high-resolution displays.
+Floating-point HDR
 lighting with Tony McMapface tonemapping is enabled by default; set
 `display.hdr = false` in `menu.toml` to use the faster LDR target while retaining PBR,
 shadows, fog, MSAA, and the same tone mapping (applied in material shaders instead of a separate

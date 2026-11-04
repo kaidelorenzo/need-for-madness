@@ -105,6 +105,7 @@ impl Default for RenderingSettings {
 
 pub(crate) const fn multisampling(samples: nfm_config::MsaaSamples) -> Msaa {
     match samples {
+        nfm_config::MsaaSamples::Off => Msaa::Off,
         nfm_config::MsaaSamples::Two => Msaa::Sample2,
         nfm_config::MsaaSamples::Four => Msaa::Sample4,
     }
