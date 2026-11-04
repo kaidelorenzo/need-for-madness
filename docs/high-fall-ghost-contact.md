@@ -85,6 +85,65 @@ and `landing_slope_steps.csv`; all run
 unmodified, pinned `Mad.drive` through the existing observation-only Java harness.
 No production physics behavior was changed in this investigation.
 
+## Longer-delay search (2026-11-04)
+
+The player clarified that the perceived delay exceeds 100 ms. The earlier
+roll-zero comparison does not qualify that report. The new search runs 1,584
+flat-floor falls for three seconds each: combined roll/pitch, four descent
+speeds, unequal front/rear wheel velocities, neutral/held Down/held Up+Down,
+and both the original Tornado mesh and empty presentation geometry. The floor
+has no trackers, excluding the practice ramp present in `Track::default()`.
+Unlike the earlier observer, it continues after the first small upward movement.
+
+A useful reproducible case starts with roll 20°, pitch 65°, forward velocity 240,
+front/rear downward velocities 95/155 and 75 cm lowest-probe clearance. Velocities
+use source units per authored update, not cm/s. The same source parameters run
+through unmodified, pinned Java with observation-only solver instrumentation;
+Rust's source-step test matches the resulting fixture at every solver phase.
+
+| Mode | First contact | Last initially descending wheel reflects | First body rise |
+| --- | ---: | ---: | ---: |
+| Native Java | 48.18 ms | 144.54 ms | 144.54 ms |
+| Experimental 21 Hz, bug fixes on | 47.62 ms | 142.86 ms | 190.48 ms |
+| Experimental 120 Hz, bug fixes on | 25.00 ms | 433.33 ms | 216.67 ms |
+
+At 120 Hz, two channels reflect by 33 ms. The chassis is nearly flat in pitch at
+100 ms, but its front channels still carry downward fall velocity. Another wheel
+reflects at 208 ms, producing a small body rise. The last channel continues
+accelerating downward until it meets the floor at 433 ms; the next update starts
+a larger rise. This is a later real wheel collision, not a timer firing or held
+trick input: controls are neutral throughout. The floor-repair translation is
+zero at those four impact updates, so this case is not a delayed floor-position
+correction either.
+
+This is a **longer multi-contact reproduction**, not yet proof of the exact
+playtest symptom. It has a small early rebound, and the search did not find a
+20 cm rise following 100 ms of quiet, near-flat, near-ground motion under its
+explicit detector. Very fast falls produce last-channel reflections over a
+second later, but a channel's first reflection alone must not be mistaken for
+an unexplained late kick after the body has already completed a normal flight.
+
+Disabling all Java bug fixes changes this case again (last channel reflects at
+about 92 ms at 120 Hz). That is an ablation of several changes, not evidence that
+the coordinate correction is wrong or should be reverted. Native Java and runtime
+21 Hz must both remain in the comparison. The next component investigation is
+how temporary-probe reconstruction and per-wheel velocity differences preserve a
+fast descending channel after the visible car has become nearly flat. Do not
+replace that investigation with bounce gain, delayed impulses or velocity caps.
+
+```sh
+cargo test -p nfm-sim report_long_delayed_rebounds -- --ignored --nocapture
+cargo test -p nfm-sim report_long_rebound_phases -- --ignored --nocapture
+cargo test -p nfm-sim uneven_wheel_large_fall_matches_native_java_before_comparing_rates
+```
+
+The sweep writes `nfm-long-rebound-search.csv` and six bounded histories; the
+focused comparison writes `nfm-long-rebound-{uniform,uneven}-{mode}.csv` with every
+solver phase. Files go to the system temporary directory. The sweep distinguishes
+first body rise, first 20 cm rise, each channel's initial reflection completion,
+and a rise after quiet motion. None of those diagnostic thresholds changes
+runtime physics or establishes a required cross-rate matching tolerance.
+
 ## Immediate versus delayed landing contrast
 
 The paired cases keep Tornado's downward wheel speed (125), forward speed (240)

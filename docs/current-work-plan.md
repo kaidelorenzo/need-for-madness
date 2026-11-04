@@ -34,6 +34,15 @@ physics settings. See the README for launch, content and campaign configuration.
 
 ## Current remaining work
 
+- [x] Expand the ghost-bounce search beyond the first small rebound, including
+  combined angles, unequal wheel velocities, held inputs and full car geometry.
+- [x] Preserve a longer multi-contact case and an independent native Java phase
+  fixture: last wheel reflects at ~145 ms in Java versus ~433 ms at 120 Hz.
+- [ ] Isolate why a descending wheel channel survives after the chassis becomes
+  nearly flat; distinguish the small initial rebound from the later larger rise.
+  The exact quiet-landing-then-rise playtest symptom remains unqualified. See
+  [the longer-delay evidence](high-fall-ghost-contact.md#longer-delay-search-2026-11-04).
+
 - [x] Use feasible on-route jumps to maintain full power before a large deficit,
   preserving deliberate-detour thresholds and safe stunt/landing admission.
 - [x] Prioritize useful power opportunities before advanced attacks, and verify

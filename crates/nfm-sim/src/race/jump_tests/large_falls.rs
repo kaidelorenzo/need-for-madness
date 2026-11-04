@@ -5,6 +5,7 @@ use crate::legacy_physics::contact_trace;
 use std::{fmt::Write, fs};
 
 mod contrast;
+mod long_delay;
 
 fn isolated_fall(hz: u32) -> Simulation {
     let definition = RaceDefinition::new(Track::default(), vec![CarDefinition::tornado()], 0)

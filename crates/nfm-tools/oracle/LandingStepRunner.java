@@ -17,13 +17,15 @@ class LandingStepRunner {
   mad.rot(x,y,body.x,body.y,mad.pxy,4);mad.rot(y,z,body.y,body.z,mad.pzy,4);mad.rot(x,z,body.x,body.z,body.xz,4);
   return new float[][]{x,y,z};
  }
- // Optional diagnostic arguments: model descent forward ticks roll pitch gap surface inputBits.
+ // Optional diagnostic arguments: model descent forward ticks roll pitch gap surface inputBits velocitySpread.
  // With only the model argument, the checked-in source fixture is unchanged.
  static ContO initialize(Mad mad,ModelRunner model,String[] args) {
   ContO body=new ContO();body.m=mad.m;body.x=body.y=body.z=0;body.keyx=model.keyx.clone();body.keyz=model.keyz.clone();body.grat=model.ground;body.maxR=model.maxR;
   body.xy=mad.pxy=args.length>4?Integer.parseInt(args[4]):40;
   body.zy=mad.pzy=args.length>5?Integer.parseInt(args[5]):25;mad.power=98;
   java.util.Arrays.fill(mad.scy,args.length>1?Float.parseFloat(args[1]):80);
+  float spread=args.length>9?Float.parseFloat(args[9]):0;
+  for(int k=0;k<4;k++)mad.scy[k]+=k<2?-spread:spread;
   mad.speed=args.length>2?Float.parseFloat(args[2]):0;
   java.util.Arrays.fill(mad.scz,mad.speed);
   float distance=0;for(int k=0;k<4;k++)distance+=(float)Math.sqrt(body.keyz[k]*body.keyz[k]+body.keyx[k]*body.keyx[k]);

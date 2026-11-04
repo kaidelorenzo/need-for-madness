@@ -280,6 +280,10 @@ fn verify_landing_phases(temp: &Path, root: &Path, write: bool, model_path: &str
             vec!["125", "240", "12", "0", "55", "6"],
         ),
         (
+            "landing_long_rebound_steps",
+            vec!["125", "240", "21", "20", "65", "75", "0", "0", "30"],
+        ),
+        (
             "landing_held_down_large_fall_steps",
             vec!["125", "240", "12", "0", "55", "22", "0", "18"],
         ),
