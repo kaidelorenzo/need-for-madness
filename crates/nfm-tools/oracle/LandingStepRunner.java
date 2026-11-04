@@ -17,7 +17,7 @@ class LandingStepRunner {
   mad.rot(x,y,body.x,body.y,mad.pxy,4);mad.rot(y,z,body.y,body.z,mad.pzy,4);mad.rot(x,z,body.x,body.z,body.xz,4);
   return new float[][]{x,y,z};
  }
- // Optional diagnostic arguments: model descent forward ticks roll pitch gap.
+ // Optional diagnostic arguments: model descent forward ticks roll pitch gap surface.
  // With only the model argument, the checked-in source fixture is unchanged.
  static ContO initialize(Mad mad,ModelRunner model,String[] args) {
   ContO body=new ContO();body.m=mad.m;body.x=body.y=body.z=0;body.keyx=model.keyx.clone();body.keyz=model.keyz.clone();body.grat=model.ground;body.maxR=model.maxR;
@@ -29,14 +29,15 @@ class LandingStepRunner {
   float distance=0;for(int k=0;k<4;k++)distance+=(float)Math.sqrt(body.keyz[k]*body.keyz[k]+body.keyx[k]*body.keyx[k]);
   mad.forca=distance/10000.0f*(float)(mad.cd.bounce[0]-0.3);
   LandingMatrixRunner.Sample zero=new LandingMatrixRunner.Sample(mad,body);double clearance=Double.POSITIVE_INFINITY;
-  for(double[] point:zero.points)clearance=Math.min(clearance,250-point[1]);
-  body.y=(int)Math.floor(clearance-(args.length>6?Double.parseDouble(args[6]):75));return body;
+  LandingMatrixRunner.Plane plane=new LandingMatrixRunner.Plane(args.length>7?Integer.parseInt(args[7]):0);
+  for(double[] point:zero.points)clearance=Math.min(clearance,plane.clearance(point));
+  body.y=(int)Math.floor((clearance-(args.length>6?Double.parseDouble(args[6]):75))/Math.cos(Math.toRadians(plane.angle)));return body;
  }
  public static void main(String[] args)throws Exception {
   ModelRunner model=new ModelRunner();try(java.io.PrintStream sink=new java.io.PrintStream(java.io.OutputStream.nullOutputStream())){model.output=sink;model.run(args[0]);}
   CarDefine cd=new CarDefine();Mad traced=new TracedMad(cd,new Medium());Mad plain=new Mad(cd,new Medium(),new Record(),new xtGraphics(),0);
   ContO body=initialize(traced,model,args),controlBody=initialize(plain,model,args);
-  Trackers trackers=LandingMatrixRunner.trackers(0);CheckPoints checkpoints=new CheckPoints();
+  Trackers trackers=LandingMatrixRunner.trackers(args.length>7?Integer.parseInt(args[7]):0);CheckPoints checkpoints=new CheckPoints();
   System.out.println("tick,stage,roll,pitch,x,y,z,vy0,vy1,vy2,vy3,x0,x1,x2,x3,y0,y1,y2,y3,z0,z1,z2,z3,full,contact");
   for(tick=1;tick<=(args.length>3?Integer.parseInt(args[3]):12);tick++) {
    Control control=new Control();Control plainControl=new Control();traced.power=plain.power=98;sample("entry",traced,body,null);

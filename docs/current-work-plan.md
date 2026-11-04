@@ -1701,14 +1701,13 @@ Implemented follow-up (AI driver v44):
   particles originate at changed geometry. Glass/gray faces and lights retain
   their separate materials. Rendering uses existing Bevy meshes/materials.
 
-The latest ghost-bounce report remains unconfirmed. The Garden diagnostic runs
-neutral, sustained balanced trick, and three released-roll landings. It records
-contact transitions, physical wheel velocities, source/followed rotation and
-presentation lift. Measured display lift is 0–3.1 cm, insufficient to explain a
-large delayed kick. No speculative bounce damping, cap or cooldown was added.
-The diagnostic separates real recontacts from a new impulse after separation;
-further playtest capture is needed if this symptom remains.
-
+The latest ghost-bounce investigation now includes Down-only assisted falls,
+controls held through touchdown, and native Java floor/ramp landing fixtures.
+The prior balanced Up+Down diagnostic was insufficient to cover this report.
+See [current landing evidence](high-fall-ghost-contact.md). Source Java can
+rebound in successive wheel pairs; the current high-rate case takes longer
+between them. A late rise alone is not sufficient evidence of a new airborne
+impulse. Production physics remains unchanged pending a causal fix.
 
 Validation: 588 simulation/content checks and 122 presentation checks pass.
 Strict all-target/all-feature Clippy for simulation/content/game (including
@@ -1740,3 +1739,29 @@ all-feature simulation/content/game Clippy pass. The existing mixed-grid release
 benchmark retains exact state through instrumented replay, with p99
 0.74/1.22/2.83/3.02 ms across stages 1/7/17/26 on this host. Performance and the
 other three recorded repair starts remain open investigations.
+
+
+## Down-assisted large falls and remaining repair approaches
+
+- Added a real Garden first-jump input reproduction with seven Down/trick hold
+  durations, plus isolated neutral/held-control comparisons at 21 and 120 Hz.
+  Diagnostics retain solver phases and actual support geometry.
+- Added independently generated Java fixtures and normal regression tests for
+  staggered large-fall pair impacts and slanted ramp landings. The source path
+  matches both phase by phase. Ramp sticking in this particular fixture occurs
+  in Java too; no speculative restitution change was made.
+- Open: explain and extend the high-rate pair-impact interval. The isolated
+  second-pair response is 83–100 ms after first contact at 120 Hz versus about
+  48 ms in Java. Confirm whether this accounts for the playtest symptom before
+  classifying anything as a Java bug or suppressing a legitimate rebound.
+- Re-ran all four damaged Garden grid starts. A candidate reusing the race
+  steering-response horizon for shared run-up corners healed high-power Crab
+  but lost the existing low-power Crab healing regression. Runtime behavior
+  remains at driver v45. Crab98 and Tornado40/98 remain repair-navigation work;
+  the next candidate needs better corridor alignment, not a longer timeout or
+  weakened success condition.
+
+Validation: 592 simulation/content tests pass, both new phase fixtures verify
+against native pinned Java, and strict all-target/all-feature Clippy passes for
+simulation, content and tools. The input-driven diagnostics were also executed;
+reported timing differences remain observations rather than cross-rate targets.

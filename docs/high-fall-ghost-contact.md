@@ -1,4 +1,66 @@
-# High-fall second bounce: a contact the rigid car cannot reach
+# Large-fall landing investigation
+
+## Current evidence (2026-11-04)
+
+The previously described rigid-patch replacement below is historical. It was
+removed when the experimental solver returned to Java's temporary compliant
+probes. Its old measurements do not qualify the current solver or establish that
+the latest playtest report is fixed.
+
+The current reproduction drives Tornado through the Garden's first ramp using
+normal inputs, then holds Down and trick for several durations, including through
+touchdown. It records physical wheel velocities, temporary probes, reconstructed
+geometry and source/followed rotation at each solver phase. Several longer flights
+land on the next raised deck or downhill ramp; these must be separated from flat
+floor landings. A rise after sliding off a ramp is not by itself an unexplained
+airborne impulse.
+
+An isolated flat-floor case uses pitch 55 degrees, downward wheel velocity 125,
+forward velocity 240 and a 22 cm initial gap. The independent native Java fixture
+shows the rear pair reflecting first and the front pair on the following authored
+update. Rust's source-step trace matches every recorded solver phase. This is a
+source mechanic, **not evidence of a Java bug**.
+
+From that same initial state, current experimental physics at 120 Hz reflects the
+second pair ten ticks after first contact with neutral input, or twelve with Down
+and trick held: approximately 83–100 ms. Native Java takes one authored update,
+about 48 ms. The real neutral first-jump trace takes thirteen ticks between pair
+impacts (about 108 ms). These are measured timing differences, not acceptance
+limits. They may explain a perceived late rebound, but do not yet prove that every
+reported ghost bounce has this cause.
+
+During this interval, the first pair already has upward wheel velocity while the
+other pair is still descending. Body motion is reconstructed from the temporary
+patch. The body can keep moving downward until the second pair reflects; this is
+not a scheduled delayed force. The next investigation should isolate how contact
+projection and the experimental compression-to-rotation response determine that
+interval. It should compare pair separation, angular progress and body travel,
+rather than adding a bounce gain, cooldown or blanket impulse suppression.
+
+Ramp landings now have a separate native Java phase fixture. The tested slanted
+landing remains in contact throughout twelve source updates. Slope response uses
+position projection and vertical velocity feedback, unlike the flat floor's
+elastic wheel reflection. Rust's source-step trace matches the native fixture.
+This supports treating some ramp sticking as source behavior; it does not qualify
+all ramp angles or the high-rate adaptation.
+
+Reproduce the current observations:
+
+```sh
+cargo test -p nfm-sim report_down_assisted_large_falls -- --ignored --nocapture
+cargo test -p nfm-sim report_isolated_large_fall_rebound -- --ignored --nocapture
+cargo test -p nfm-sim large_fall_can_rebound_in_two_wheel_pairs_in_native_java
+cargo test -p nfm-sim slanted_ramp_landing_phases_match_native_java
+cargo run -p nfm-tools -- oracle reference/multiplayer-java
+```
+
+Reports write bounded CSVs under the system temporary directory. The fixtures are
+`landing_staggered_large_fall_steps.csv` and `landing_slope_steps.csv`; both run
+unmodified, pinned `Mad.drive` through the existing observation-only Java harness.
+No production physics behavior was changed in this investigation.
+
+## Historical rigid-patch investigation
+
 
 The larger-fall reproduction establishes a real physics defect. It is not a
 shadow animation: the simulation applies another upward impulse while its

@@ -26,6 +26,34 @@ fn simulation(case: &matrix_metrics::Case, hz: u32, experimental: bool) -> Simul
     sim
 }
 
+#[test]
+fn slanted_ramp_landing_phases_match_native_java() {
+    let cases = matrix_metrics::Case::all();
+    let case = selected_case(&cases, 7, 3);
+    let mut sim = simulation(case, 21, false);
+    let trace = contact_trace::capture(|| {
+        for _ in 0..12 {
+            sim.world
+                .get_mut::<VehiclePhysics>(sim.entities[0])
+                .unwrap()
+                .power = 98.0;
+            sim.step_legacy_reference([Input::NEUTRAL]);
+            let snapshot = sim.snapshot();
+            let car = &snapshot.cars[0];
+            let offset = if car.physics.capsized {
+                crate::car::BUILTIN_SPECS[0].flipy + car.physics.squash
+            } else {
+                car.body.geometry.grat
+            };
+            contact_trace::record("final", &car.physics, &car.body, offset, None);
+        }
+    });
+    assert_java_phases(
+        include_str!("../../../../tests/fixtures/landing_slope_steps.csv"),
+        &trace,
+    );
+}
+
 fn penetration(case: &matrix_metrics::Case, sample: &contact_trace::Sample) -> f64 {
     (0..4)
         .map(|k| {

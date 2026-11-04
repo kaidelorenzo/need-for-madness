@@ -249,35 +249,41 @@ fn verify_cases(temp: &Path, root: &Path, write: bool) -> Result<()> {
         ("Runner", Some("drop:90:0"), "drop_side"),
         ("Runner", Some("drop:150:20"), "drop_inverted_combined"),
     ];
-    let cases = cases
-        .into_iter()
-        .map(|(class, arg, name)| (class, arg.into_iter().collect::<Vec<_>>(), name))
-        .chain([
-            (
-                "LandingStepRunner",
-                vec![model_path, "220", "282", "63"],
-                "landing_high_fall_steps",
-            ),
-            (
-                "LandingStepRunner",
-                vec![model_path, "100", "0", "6", "-30", "0", "20"],
-                "landing_floor_projection_steps",
-            ),
-            (
-                "LandingStepRunner",
-                vec![model_path, "10", "0", "8", "-30", "0", "20"],
-                "landing_staggered_floor_steps",
-            ),
-            (
-                "LandingStepRunner",
-                vec![model_path, "0", "0", "6", "0", "-60", "20000"],
-                "free_fall_origin_steps",
-            ),
-        ]);
-    for case in cases {
-        verify_case(temp, root, write, case)?;
+    for (class, arg, name) in cases {
+        verify_case(temp, root, write, (class, arg.into_iter().collect(), name))?;
     }
+    verify_landing_phases(temp, root, write, model_path)?;
     verify_candidate_cases(temp, root, write)
+}
+
+fn verify_landing_phases(temp: &Path, root: &Path, write: bool, model_path: &str) -> Result<()> {
+    for (name, parameters) in [
+        ("landing_high_fall_steps", vec!["220", "282", "63"]),
+        (
+            "landing_floor_projection_steps",
+            vec!["100", "0", "6", "-30", "0", "20"],
+        ),
+        (
+            "landing_staggered_floor_steps",
+            vec!["10", "0", "8", "-30", "0", "20"],
+        ),
+        (
+            "landing_staggered_large_fall_steps",
+            vec!["125", "240", "12", "0", "55", "22"],
+        ),
+        (
+            "landing_slope_steps",
+            vec!["80", "120", "12", "40", "25", "75", "3"],
+        ),
+        (
+            "free_fall_origin_steps",
+            vec!["0", "0", "6", "0", "-60", "20000"],
+        ),
+    ] {
+        let arguments = std::iter::once(model_path).chain(parameters).collect();
+        verify_case(temp, root, write, ("LandingStepRunner", arguments, name))?;
+    }
+    Ok(())
 }
 
 fn verify_candidate_cases(temp: &Path, root: &Path, write: bool) -> Result<()> {

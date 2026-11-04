@@ -2,10 +2,16 @@
 use super::*;
 use crate::{definition::RaceDefinition, legacy_physics::TORNADO};
 
+mod large_falls;
+
 pub(super) fn stage_26() -> Track {
+    original_stage(include_str!("../../../../assets/stages/26.txt"))
+}
+
+fn original_stage(source: &str) -> Track {
     let root = std::path::Path::new(env!("CARGO_MANIFEST_DIR")).join("../../assets/models");
     let mut models = std::collections::BTreeMap::new();
-    Track::parse_stage(include_str!("../../../../assets/stages/26.txt"), |id| {
+    Track::parse_stage(source, |id| {
         let model = models.entry(id).or_insert_with(|| {
             let name = crate::catalog::OBJECT_NAMES[id - 10];
             let source = std::fs::read_to_string(root.join(format!("{name}.rad"))).unwrap();
