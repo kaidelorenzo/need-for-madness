@@ -192,20 +192,14 @@ requiring one full smoothing correction per fine tick were replaced with these
 authored-time contracts. Bevy interpolation and physical compression rotation
 are unchanged.
 
-There is a known display-depth qualification: a neutral ±60° side landing from
-high above the floor produces about 1.46 cm of displayed hull overlap for one
-120 Hz update, and 6.82 cm for two 240 Hz updates, while the physical hull is
-clear. These frames are airborne, so the existing contact-only decorative
-clearance offset does not apply. The strict visual-clearance test remains as an
-explicit ignored failing qualification; a separate active test keeps the
-physical-origin/velocity/rotation and rollback invariants. The mathematical
-follow-duration correction is not reverted to satisfy that graphics test, and
-no new display lift or collision response is added to hide it.
-
-Validation: 612 active simulation/content tests pass serially, three existing
-Bevy ground-presentation tests pass, the native Java oracle verifies all fixtures,
-and strict Clippy passes for simulation/content/tools/game with all targets and
-features. The explicit visual-clearance qualification above remains failing.
+The follower correction exposed a display-depth issue: a neutral ±60° side
+landing produced about 1.46 cm of model overlap for one 120 Hz update, and
+6.82 cm for two 240 Hz updates, while the physical hull was clear. Those frames
+were airborne, outside the old contact-only rocking correction. This is now
+addressed by the [render-pose clearance repair](model-clearance.md), after frame
+interpolation. The former ignored graphics qualification is replaced by an active
+Bevy-side regression using those actual simulated falls. Physical pose, movement
+and rollback invariants remain checked separately in the simulation crate.
 
 ## Why a nearly flat car can have a late rebound
 

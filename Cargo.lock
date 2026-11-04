@@ -3883,6 +3883,7 @@ dependencies = [
  "earcutr",
  "euclid",
  "fastrand",
+ "ggrs",
  "nfm-clipboard",
  "nfm-config",
  "nfm-content",

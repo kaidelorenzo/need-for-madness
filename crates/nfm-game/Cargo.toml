@@ -26,6 +26,7 @@ plane-split = "=0.18.0"
 euclid = "=0.22.14"
 
 [dev-dependencies]
+ggrs.workspace = true
 read-fonts = "=0.41.0"
 nfm-server = { path = "../nfm-server" }
 tempfile = "=3.23.0"

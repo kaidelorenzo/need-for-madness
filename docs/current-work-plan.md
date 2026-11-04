@@ -37,18 +37,22 @@ physics settings. See the README for launch, content and campaign configuration.
 - [x] Correct the body follower's per-tick speed-up using the fractional iterate
   of Java's authored smoothing recurrence. Add native landing visual angles and
   duration/subdivision/flag tests; retain source-step narrowing and physical snaps.
-- [ ] Qualify airborne display-depth overlap exposed by the authored-time follower:
-  about 1.46 cm for one update at 120 Hz and 6.82 cm for two at 240 Hz in the
-  ±60° side-landing case. The strict graphics qualification is explicitly ignored
-  and still fails; active physical-phase and replay checks remain in place.
+- [x] Repair display-introduced floor overlap after interpolation using the
+  current model and physical reference pose. Actual physical burial remains
+  allowed; a continuous bound avoids a pose jump at the floor. Move the old
+  ignored qualification to active Bevy tests driving the same real side falls.
+  See [render-pose clearance](model-clearance.md).
 - [x] Compare physical/model tilt and each wheel's rebound across four native
   Java timelines and runtime 21/60/120/240 Hz. Straight tilted landings align
   closely; pitch-only timing did not establish a uniform physical speed-up.
   See [the joint comparison](landing-rotation-comparison.md).
 - [ ] Continue the combined-angle contact/rebuild investigation: the remaining
-  falling corner and source velocity guard differ by event grouping. Also
-  qualify near-flat split contacts and the minimum-turn branch at 240 Hz.
-  No new physical slowdown, wheel synchronization or runtime rule is added.
+  falling corner and source velocity guard differ by event grouping.
+  No new physical slowdown or wheel synchronization is added.
+- [x] Isolate the near-flat split-contact drift with native equal/unequal controls:
+  the captured ~0.023 rate difference produces +8° over eight Java updates.
+  The same authored-time response holds with 1/2/6/12/24 subdivisions, so this
+  is inherited minimum-turn behavior, not a missing time-scaling term.
 
 - [x] Expand the ghost-bounce search beyond the first small rebound, including
   combined angles, unequal wheel velocities, held inputs and full car geometry.

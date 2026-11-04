@@ -147,11 +147,12 @@ mask identifies channels crossing from downward to upward in the actual contact
 pass; it is not inferred from body height. Source decomposition fields are empty
 when the experimental operator did not run.
 
-Validation: 616 active simulation/content tests pass serially, all pinned native
-Java fixtures verify, and strict Clippy passes for simulation/content/tools with
-all targets and features. The combined-angle contact discrepancy and the
-previously recorded graphics qualification remain open. This physics
-investigation changes no runtime behavior or content fingerprint.
+Validation: 616 active simulation/content tests and 124 presentation tests pass.
+Pinned native Java fixtures verify, and strict Clippy passes for
+simulation/content/tools/game with all targets and features. The combined-angle
+contact discrepancy remains open. The graphics qualification is now covered by
+active [display-pose clearance](model-clearance.md) tests. The physics response
+and content fingerprint remain unchanged.
 
 ## Native qualification of the small-rate drift
 

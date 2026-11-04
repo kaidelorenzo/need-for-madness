@@ -14,9 +14,9 @@ pub(super) use car_assets::CarRenderAssets;
 use ground::scenery_ground;
 mod wheels;
 use wheels::{WheelVisual, wheel_rotation};
+mod body_clearance;
 mod ground_art;
 mod ground_relief;
-mod ground_rock;
 #[cfg(test)]
 mod mesh_audit;
 mod model_mesh;
@@ -621,7 +621,7 @@ pub(super) fn spawn_car(
                 polygons,
                 meshes: surface_meshes.clone(),
             },
-            Transform::from_translation(position(snapshot)).with_rotation(rotation(snapshot)),
+            interpolated_transform(snapshot, snapshot, 1.0),
             Visibility::default(),
         ))
         .with_children(|car| {
@@ -788,16 +788,41 @@ fn light_material(channel: nfm_sim::model::LightChannel, night: bool) -> Standar
     }
 }
 
-fn position(car: &nfm_sim::race::CarSnapshot) -> Vec3 {
+fn physical_position(car: &nfm_sim::race::CarSnapshot) -> Vec3 {
     Vec3::from_array(car.continuous_world_position()) * LEGACY_SCALE
-        + Vec3::Y * ground_rock::offset(car)
 }
+fn position(car: &nfm_sim::race::CarSnapshot) -> Vec3 {
+    physical_position(car) + Vec3::Y * body_clearance::contact_offset(car)
+}
+// Camera tracking retains its existing interpolated chassis/rocking position.
+// The extra floor clearance below belongs to the rendered model pose.
 fn interpolated_position(
     previous: &nfm_sim::race::CarSnapshot,
     current: &nfm_sim::race::CarSnapshot,
     alpha: f32,
 ) -> Vec3 {
     position(previous).lerp(position(current), alpha)
+}
+fn interpolated_transform(
+    previous: &nfm_sim::race::CarSnapshot,
+    current: &nfm_sim::race::CarSnapshot,
+    alpha: f32,
+) -> Transform {
+    let mut visual = Transform::from_translation(interpolated_position(previous, current, alpha))
+        .with_rotation(rotation(previous).slerp(rotation(current), alpha));
+    let physical = Transform::from_translation(
+        physical_position(previous).lerp(physical_position(current), alpha),
+    )
+    .with_rotation(physical_rotation(previous).slerp(physical_rotation(current), alpha));
+    visual.translation.y +=
+        body_clearance::floor_offset(&current.body.polygons, &physical, &visual);
+    visual
+}
+
+fn physical_rotation(car: &nfm_sim::race::CarSnapshot) -> Quat {
+    Quat::from_rotation_y(car.body.xz.to_radians())
+        * Quat::from_rotation_x(car.physics.pzy.to_radians())
+        * Quat::from_rotation_z((-car.physics.pxy).to_radians())
 }
 fn rotation(car: &nfm_sim::race::CarSnapshot) -> Quat {
     let [yaw, pitch, roll] = car.continuous_world_angles();
@@ -819,8 +844,9 @@ pub(super) fn present(
         };
         let old = race.previous.cars.get(id).unwrap_or(new);
         let alpha = race.interpolation(fixed.overstep_fraction());
-        transform.translation = interpolated_position(old, new, alpha);
-        transform.rotation = rotation(old).slerp(rotation(new), alpha);
+        let pose = interpolated_transform(old, new, alpha);
+        transform.translation = pose.translation;
+        transform.rotation = pose.rotation;
         let new_geometry = !std::sync::Arc::ptr_eq(&model.polygons, &new.body.polygons);
         if new_geometry && model.polygons != new.body.polygons {
             for surface in ModelSurface::ALL {

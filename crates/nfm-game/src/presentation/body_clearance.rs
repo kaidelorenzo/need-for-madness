@@ -1,21 +1,17 @@
-//! Keep decorative body rocking above its physical wheel anchors.
-//!
-//! Mad.drive adds steering lean/rough-road rocking after reconstructing its
-//! physical pose. Java's painter can draw the tires over the road; native depth
-//! rendering exposes their intersection. Translate only the display pose by the
-//! minimum lift that preserves the lowest physical anchor's vertical clearance.
-//! Physical penetration, collision impulses and airborne poses are untouched.
-use super::{model_position, rotation};
+//! Display-only clearance for source rocking and the followed model pose.
+//! Java's painter does not clip whole-car drawing at the ground depth. Native
+//! depth rendering can expose a lagging model below a clear physical hull.
+//! Preserve contact-anchor clearance, then repair only floor overlap introduced
+//! by the final interpolated display pose. Actual physical burial remains visible.
+use super::{model_position, physical_rotation, rotation};
 use bevy::prelude::*;
 use nfm_sim::race::CarSnapshot;
 
-pub(super) fn offset(car: &CarSnapshot) -> f32 {
+pub(super) fn contact_offset(car: &CarSnapshot) -> f32 {
     if !car.physics.wtouch || car.physics.capsized {
         return 0.0;
     }
-    let physical = Quat::from_rotation_y(car.body.xz.to_radians())
-        * Quat::from_rotation_x(car.physics.pzy.to_radians())
-        * Quat::from_rotation_z((-car.physics.pxy).to_radians());
+    let physical = physical_rotation(car);
     let visual = rotation(car);
     let geometry = car.body.geometry;
     let mut physical_min = f32::INFINITY;
@@ -26,6 +22,27 @@ pub(super) fn offset(car: &CarSnapshot) -> f32 {
         visual_min = visual_min.min((visual * anchor).y);
     }
     (physical_min - visual_min).max(0.0)
+}
+
+/// The legacy world floor is y=0. Remove only display-introduced penetration:
+/// the model may remain as deeply buried as the physical hull. This continuous
+/// bound avoids a pose jump when the physical hull crosses the floor. Use current
+/// (including damaged) polygons and final interpolated transforms.
+pub(super) fn floor_offset(
+    polygons: &[nfm_sim::model::Polygon],
+    physical: &Transform,
+    visual: &Transform,
+) -> f32 {
+    if physical == visual {
+        return 0.0;
+    }
+    let (mut physical_min, mut visual_min) = (f32::INFINITY, f32::INFINITY);
+    for vertex in polygons.iter().flat_map(|p| p.vertices.iter().copied()) {
+        let vertex = model_position(vertex);
+        physical_min = physical_min.min(physical.transform_point(vertex).y);
+        visual_min = visual_min.min(visual.transform_point(vertex).y);
+    }
+    (physical_min.min(0.0) - visual_min).max(0.0)
 }
 
 #[cfg(test)]
@@ -53,11 +70,11 @@ mod tests {
             car.physics.pxy = roll;
             car.body.zy = pitch;
             car.body.xy = roll;
-            assert!(offset(&car).abs() < 0.000_001);
+            assert!(contact_offset(&car).abs() < 0.000_001);
             car.body.zy += 3.0;
             car.body.xy -= 4.0;
             let before = car.clone();
-            let lift = offset(&car);
+            let lift = contact_offset(&car);
             assert!(lift > 0.0);
             let physical = Quat::from_rotation_y(car.body.xz.to_radians())
                 * Quat::from_rotation_x(pitch.to_radians())
@@ -83,10 +100,10 @@ mod tests {
             assert!(visual_min + lift + 0.000_001 >= physical_min);
             assert_eq!(car, before);
             car.physics.wtouch = false;
-            assert!(offset(&car).abs() < f32::EPSILON);
+            assert!(contact_offset(&car).abs() < f32::EPSILON);
             car.physics.wtouch = true;
             car.physics.capsized = true;
-            assert!(offset(&car).abs() < f32::EPSILON);
+            assert!(contact_offset(&car).abs() < f32::EPSILON);
             car.physics.capsized = false;
         }
     }
@@ -103,13 +120,13 @@ mod tests {
         car.physics.pxy = 45.0;
         car.body.xy = 0.0;
         assert!(
-            offset(&car).abs() < 0.000_001,
+            contact_offset(&car).abs() < 0.000_001,
             "the less-tilted body already clears the physical low point"
         );
         car.physics.pxy = 0.0;
         car.body.xy = 4.0;
         car.body.y = 350.0;
-        let displayed = super::super::position(&car);
+        let displayed = super::super::interpolated_transform(&car, &car, 1.0).translation;
         assert!(
             displayed.y < 0.0,
             "actual below-ground physics stays below ground"
@@ -157,7 +174,7 @@ mod tests {
                     let bottom =
                         center_y - wheel.height as f32 * 0.013 * (1.0 - axle.y * axle.y).sqrt();
                     old_overlap = old_overlap.max(-bottom);
-                    new_overlap = new_overlap.max(-bottom - offset(car));
+                    new_overlap = new_overlap.max(-bottom - contact_offset(car));
                 }
             }
             assert!(
@@ -170,6 +187,131 @@ mod tests {
             );
         }
     }
+    #[test]
+    fn actual_side_landings_keep_the_interpolated_model_above_a_clear_physical_hull() {
+        use super::super::{interpolated_position, interpolated_transform};
+        use ggrs::{GameStateCell, GgrsRequest, InputStatus};
+        use nfm_sim::rollback::RollbackState;
+        let mut reproduced = false;
+        for hz in [60, 120, 240] {
+            for bank in [-60.0, -30.0, 30.0, 60.0] {
+                let definition = RaceDefinition::new(
+                    Track {
+                        trackers: vec![],
+                        ..Track::default()
+                    },
+                    vec![CarDefinition::tornado()],
+                    0,
+                )
+                .unwrap()
+                .with_tick_hz(hz)
+                .unwrap();
+                let sim = Simulation::from_definition(&definition);
+                let mut initial = sim.snapshot();
+                initial.cars[0].body.y = -1800.0;
+                initial.cars[0].body.xy = bank;
+                initial.cars[0].physics.pxy = bank;
+                initial.cars[0].physics.scy.fill(220.0);
+                let mut state = RollbackState::new(sim);
+                let cell = GameStateCell::default();
+                cell.save(0, Some(initial), None);
+                state
+                    .apply(vec![GgrsRequest::LoadGameState { cell, frame: 0 }])
+                    .unwrap();
+                let mut landed = false;
+                for _ in 0..hz * 3 {
+                    let before = state.snapshot();
+                    state
+                        .apply(vec![GgrsRequest::AdvanceFrame {
+                            inputs: vec![(Input::NEUTRAL, InputStatus::Confirmed)],
+                        }])
+                        .unwrap();
+                    let after = state.snapshot();
+                    let old = &before.cars[0];
+                    let new = &after.cars[0];
+                    landed |= new.physics.wtouch;
+                    if !landed {
+                        continue;
+                    }
+                    for alpha in [0.0, 0.25, 0.5, 0.75, 1.0] {
+                        let physical = Transform::from_translation(
+                            super::super::physical_position(old)
+                                .lerp(super::super::physical_position(new), alpha),
+                        )
+                        .with_rotation(physical_rotation(old).slerp(physical_rotation(new), alpha));
+                        let uncorrected =
+                            Transform::from_translation(interpolated_position(old, new, alpha))
+                                .with_rotation(rotation(old).slerp(rotation(new), alpha));
+                        let rendered = interpolated_transform(old, new, alpha);
+                        let bottom = |pose: Transform| {
+                            new.body
+                                .polygons
+                                .iter()
+                                .flat_map(|p| p.vertices.iter().copied())
+                                .map(|v| pose.transform_point(model_position(v)).y)
+                                .fold(f32::INFINITY, f32::min)
+                        };
+                        let roundoff = 16.0 * f32::EPSILON * (physical.translation.y.abs() + 5.0);
+                        if bottom(physical) >= 0.0 {
+                            reproduced |= bottom(uncorrected) < -roundoff;
+                            assert!(
+                                bottom(rendered) >= -roundoff,
+                                "{hz} Hz bank={bank} alpha={alpha}: {}",
+                                bottom(rendered)
+                            );
+                        }
+                    }
+                    assert_eq!(
+                        state.snapshot(),
+                        after,
+                        "display correction cannot change simulation state"
+                    );
+                }
+                assert!(landed);
+            }
+        }
+        assert!(
+            reproduced,
+            "exercise the previous lag/interpolation floor clipping"
+        );
+    }
+
+    #[test]
+    fn floor_clearance_preserves_actual_burial_and_is_continuous_at_the_floor() {
+        let definition =
+            RaceDefinition::new(Track::default(), vec![CarDefinition::tornado()], 0).unwrap();
+        let state = Simulation::from_definition(&definition).snapshot();
+        let polygons = &state.cars[0].body.polygons;
+        let bottom = |pose: Transform| {
+            polygons
+                .iter()
+                .flat_map(|p| p.vertices.iter().copied())
+                .map(|v| pose.transform_point(model_position(v)).y)
+                .fold(f32::INFINITY, f32::min)
+        };
+        let mut physical = Transform::from_xyz(0.0, -10.0, 0.0);
+        let mut visual = physical.with_rotation(Quat::from_rotation_z(0.6));
+        visual.translation.y += floor_offset(polygons, &physical, &visual);
+        assert!(bottom(visual) < 0.0, "physical burial must remain visible");
+        assert!(bottom(visual) + 0.00001 >= bottom(physical));
+        physical.translation.y = 10.0;
+        visual.translation.y = 10.0;
+        assert_eq!(floor_offset(polygons, &physical, &visual), 0.0);
+        assert_eq!(floor_offset(polygons, &physical, &physical), 0.0);
+        let origin = -bottom(Transform::IDENTITY);
+        let mut previous: Option<f32> = None;
+        for dy in [-0.001, 0.0, 0.001] {
+            let physical = Transform::from_xyz(0.0, origin + dy, 0.0);
+            let visual = physical.with_rotation(Quat::from_rotation_z(1.0));
+            let lift = floor_offset(polygons, &physical, &visual);
+            assert!(lift > 0.0, "reproduce a lagged model entering the floor");
+            if let Some(last) = previous {
+                assert!((lift - last).abs() < 0.0011);
+            }
+            previous = Some(lift);
+        }
+    }
+
     #[test]
     #[ignore = "separate Garden touchdown rendering lift from physical rebound"]
     fn report_garden_landing_lift() {
@@ -210,7 +352,10 @@ mod tests {
                 if tick > 120 && previous_ground && !contact {
                     airborne = true;
                 }
-                let lift = offset(car);
+                let lift = super::super::interpolated_transform(car, car, 1.0)
+                    .translation
+                    .y
+                    - super::super::physical_position(car).y;
                 let velocity = car.physics.motion_velocity()[1];
                 let gravity = 7.0 * nfm_sim::race::LEGACY_UPDATES_PER_SECOND / 120.0;
                 let residual = velocity - previous_velocity - gravity;
