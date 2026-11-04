@@ -1856,3 +1856,21 @@ fixed orientation can raise one anchor: anchoring that corner instead would
 change the body's translation or replace the chosen rotation. No runtime
 physics behavior changes. See the pair-response audit for the toy example and
 sampling boundaries.
+
+## Landing visibility and separate tire bounds
+
+Paired solver/game reports now measure full-model steep, combined and high
+combined falls at 21/120/240 Hz, with actual interpolated display transforms.
+All 3,429 completed-state digests match. In the large 120 Hz fall, the physical
+tires are 41 cm clear while lagging display tires still clip by 6 cm. The old
+floor bound omitted separate tire meshes. A shared tire shape and analytic
+cylinder bound fix this display-only omission, with real-fall interpolation
+regressions and mesh-bound validation. Source physics is unchanged.
+
+The late impulse remains real: at 1125 ms the virtual pending probe reaches the
+contact band while physical/display tires remain about 39 cm above the floor.
+The car rises and falls before that kick; a half-second stationary ground pause
+is not established. Followed-body lag and the late virtual contact remain
+separate from the corrected tire clipping. See [landing display layers](landing-display-layers.md).
+Validation: 126 presentation and 474 simulation checks pass; paired diagnostics
+and strict all-target/all-feature game/simulation Clippy pass.

@@ -814,8 +814,11 @@ fn interpolated_transform(
         physical_position(previous).lerp(physical_position(current), alpha),
     )
     .with_rotation(physical_rotation(previous).slerp(physical_rotation(current), alpha));
-    visual.translation.y +=
-        body_clearance::floor_offset(&current.body.polygons, &physical, &visual);
+    let steering = previous.body.wxz + (current.body.wxz - previous.body.wxz) * alpha;
+    let body_lift = body_clearance::floor_offset(&current.body.polygons, &physical, &visual);
+    let tire_lift =
+        body_clearance::tire_floor_offset(&current.wheels, steering, &physical, &visual);
+    visual.translation.y += body_lift.max(tire_lift);
     visual
 }
 

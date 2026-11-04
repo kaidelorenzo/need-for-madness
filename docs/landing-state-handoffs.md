@@ -174,3 +174,9 @@ Validation for this follow-up: 486 simulation/content unit tests pass, including
 both new focused checks. All pinned Java fixtures verify, including both new
 handoff timelines. Strict all-target/all-feature Clippy for simulation, content
 and tools, formatting and whitespace checks pass. No production physics changes.
+
+
+The subsequent [display-layer measurement](landing-display-layers.md) includes
+actual body deformation, separate tire meshes and the final display transform.
+It isolates and fixes a tire-clearance omission while confirming a late virtual
+contact can deliver another impulse with the visible car already above ground.

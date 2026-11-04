@@ -126,10 +126,18 @@ struct WheelShape {
     rim_radius: f32,
     cap_radius: f32,
 }
+/// Shared tire dimensions for mesh construction and display-only bounds.
+pub(super) fn tire_shape(wheel: &Wheel) -> Cylinder {
+    Cylinder::new(
+        (wheel.height as f32 * 1.3 / 100.0).max(0.01),
+        (wheel.width.abs() as f32 * 0.8 / 100.0).max(0.01),
+    )
+}
 impl WheelShape {
     fn new(wheel: &Wheel, rims: RimStyle) -> Self {
-        let radius = (wheel.height as f32 * 1.3 / 100.0).max(0.01);
-        let width = (wheel.width.abs() as f32 * 0.8 / 100.0).max(0.01);
+        let tire = tire_shape(wheel);
+        let radius = tire.radius;
+        let width = tire.half_height * 2.0;
         let rim_radius = (rims.radius as f32 * LEGACY_SCALE).clamp(radius * 0.35, radius * 0.86);
         let dish = (rims.depth as f32 / 160.0).clamp(-1.0, 1.0);
         Self {

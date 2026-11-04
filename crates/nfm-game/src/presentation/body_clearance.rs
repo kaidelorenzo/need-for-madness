@@ -45,6 +45,35 @@ pub(super) fn floor_offset(
     (physical_min.min(0.0) - visual_min).max(0.0)
 }
 
+/// Tires are separate child meshes and are not included in body polygons.
+/// Match their actual cylinder geometry, steering and parent pose. The analytic
+/// cylinder bound covers every disposable wheel-spin phase.
+pub(super) fn tire_floor_offset(
+    wheels: &[nfm_sim::model::Wheel],
+    steering: f32,
+    physical: &Transform,
+    visual: &Transform,
+) -> f32 {
+    if physical == visual {
+        return 0.0;
+    }
+    let bottom = |pose: &Transform| {
+        wheels
+            .iter()
+            .map(|wheel| {
+                let rotation =
+                    pose.rotation * super::wheels::wheel_rotation(steering, 0.0, wheel.steering);
+                let center = pose.transform_point(model_position(wheel.center));
+                let tire = super::car_assets::tire_shape(wheel);
+                let axis = rotation * Vec3::Y;
+                let radial = tire.radius * (1.0 - axis.y * axis.y).max(0.0).sqrt();
+                center.y - tire.half_height * axis.y.abs() - radial
+            })
+            .fold(f32::INFINITY, f32::min)
+    };
+    (bottom(physical).min(0.0) - bottom(visual)).max(0.0)
+}
+
 #[cfg(test)]
 mod tests {
     use super::*;
@@ -396,3 +425,6 @@ mod tests {
         }
     }
 }
+
+#[cfg(test)]
+mod landing_layers;
