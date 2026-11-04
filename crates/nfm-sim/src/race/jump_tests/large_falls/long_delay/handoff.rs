@@ -376,3 +376,38 @@ fn the_first_contact_difference_is_present_before_pair_rotation_runs() {
     // change whether this prediction reached the floor.
     assert_ne!(fine.projected.pose, fine.rebuilt.pose);
 }
+
+#[test]
+fn independently_continuing_a_pending_probe_reaches_the_floor_but_leaves_the_rigid_anchor() {
+    let (_, start) = handoffs().remove(0);
+    let mut sim = rotation::simulation(120, true, true, FALL);
+    let replay = resume(&mut sim, &start, false);
+    let y0 = f64::from(replay.frames[0].start.points[1][0]);
+    let v0 = f64::from(start.cars[0].physics.scy[0]);
+    let h = f64::from(crate::race::LEGACY_UPDATES_PER_SECOND) / 120.0;
+    let (mut shadow_y, mut shadow_v) = (y0, v0);
+    let mut reached = None;
+    for f in &replay.frames {
+        // Passive counterfactual only: carry the initial corner's free travel
+        // instead of rebuilding it. Do not feed this point into contact,
+        // angular response, snapshots or an imagined persistent solver.
+        shadow_y += shadow_v * h + 3.5 * h * h;
+        shadow_v += 7.0 * h;
+        let elapsed = f64::from(f.tick) * h;
+        let exact = y0 + v0 * elapsed + 3.5 * elapsed * elapsed;
+        assert!((shadow_y - exact).abs() < 1e-9);
+        if shadow_y > 245.0 {
+            reached = Some(f);
+            break;
+        }
+    }
+    let first = reached.expect("the uninterrupted free trajectory reaches the floor band");
+    assert_eq!(first.tick, 4);
+    assert!(first.tick < replay.wheel_zero.unwrap());
+    assert!(first.projected.velocity[0] > 0.0);
+    assert!(250.0 - first.rebuilt.points[1][0] > 60.0);
+    // This demonstrates both the benefit (no lost travel) and the separation
+    // problem. It does not qualify carrying unrelated points as a game solver.
+    let exact_entry = ((v0 * v0 + 14.0 * (245.0 - y0)).sqrt() - v0) / 7.0;
+    assert!(exact_entry > 3.0 * h && exact_entry < 4.0 * h);
+}

@@ -1874,3 +1874,20 @@ is not established. Followed-body lag and the late virtual contact remain
 separate from the corrected tire clipping. See [landing display layers](landing-display-layers.md).
 Validation: 126 presentation and 474 simulation checks pass; paired diagnostics
 and strict all-target/all-feature game/simulation Clippy pass.
+
+## First response timing and the point-retention proposal
+
+The same paired traces now separate first contact, first upward mean channels,
+short display pulses and longer displayed-origin rises. In the large 120 Hz
+case the longer origin rise starts about 133 ms after contact, not half a second;
+the lower combined fall takes about 192 ms. The later last-channel kick remains
+separate. Run-length sensitivity is documented rather than made a gameplay test.
+
+A passive native-handoff calculation confirms that an independently continuing
+pending point would enter the floor band after about 27 ms, versus its current
+442 ms reflection. At the next sampled crossing the current rigid anchor is
+still over 60 cm clear. The existing free angular formula assumes freshly
+rebuilt geometry, so retaining arbitrary points without adapting that formula
+would not be a coherent solver experiment. The earlier persistent-impact branch
+remains historical; no state, release policy or runtime flag is reintroduced.
+See the touchdown and point-retention sections of the display-layer report.
