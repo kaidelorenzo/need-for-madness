@@ -121,12 +121,11 @@ model follower.
 - Keep the authored-time model follower; do not add a global physical slowdown.
 - Investigate the remaining falling corner in combined-angle contacts, comparing
   the actual probe reach/rebuild and velocity guard with the native event sequence.
-- Qualify near-flat split contacts separately. At 240 Hz, the rear pair and front
-  pair reflect on successive updates, so there is no four-contact snap in either
-  update. Tiny unequal rebound channels can activate the source minimum-turn
-  branch and produce about 13° of tilt before the next landing, whereas the
-  coarse case has snapped flat. This is a real remaining difference, not yet
-  classified as a Java bug or a missing time factor.
+- The near-flat split-contact minimum-turn drift is now isolated in native Java:
+  the post-impact rates reproduce 5°→13° over eight authored updates, versus no
+  rotation for an exactly equal control. The same elapsed-time drift holds under
+  subdivision. This is an inherited source response, not a new missing duration
+  factor. The full combined-angle late-corner contact remains a separate target.
 - Do not change contact grouping, synchronize wheel impulses or remove source
   guards merely to force endpoint agreement. Such changes need their own model
   rationale and source evidence.
@@ -148,8 +147,39 @@ mask identifies channels crossing from downward to upward in the actual contact
 pass; it is not inferred from body height. Source decomposition fields are empty
 when the experimental operator did not run.
 
-Validation: 614 active simulation/content tests pass serially, all pinned native
+Validation: 616 active simulation/content tests pass serially, all pinned native
 Java fixtures verify, and strict Clippy passes for simulation/content/tools with
-all targets and features. The previously documented graphics qualification and
-combined-angle contact discrepancy remain open. No runtime physics behavior or
-content fingerprint changes in this investigation.
+all targets and features. The combined-angle contact discrepancy and the
+previously recorded graphics qualification remain open. This physics
+investigation changes no runtime behavior or content fingerprint.
+
+## Native qualification of the small-rate drift
+
+After the 240 Hz near-flat split contact, the front rates are -28.187637 and
+rear rates -28.16481: a difference of only about 0.022827. The independent Java
+runner copies those channels, uses integer pitch 5°, and moves the car well away
+from the floor to exclude further impacts. An equal-rate control has the same
+mean velocity and pose. Both receive only neutral controls.
+
+| Native case | Initial pitch | Pitch after 8 authored updates | Contact |
+| --- | ---: | ---: | --- |
+| Equal channels | 5° | 5° | None |
+| Captured unequal channels | 5° | 13° | None |
+
+The difference activates Java's explicit minimum-turn branch even though the
+virtual edge is stretching rather than compressing. A component test advances
+exactly eight authored updates with 1/2/6/12/24 subdivisions per update, with
+Java fixes both enabled and disabled. All produce the same +8° drift for unequal
+channels, and zero for equal channels, within accumulated floating roundoff.
+The one-degree minimum is already correctly time-scaled. Removing it or adding
+a velocity dead zone would be a gameplay change, not a correction to an omitted
+clock multiplier. No such replacement is added.
+
+The fixtures are `split_contact_equal_rotation.csv` and
+`split_contact_weak_rotation.csv`, generated through unmodified pinned
+`Mad.drive` and `sourceStunts`. They also verify body pose, position, all channels
+and contact latches, rather than just the final angle.
+
+```sh
+cargo test -p nfm-sim minimum_turn -- --nocapture
+```

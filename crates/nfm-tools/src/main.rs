@@ -299,6 +299,10 @@ fn verify_landing_phases(temp: &Path, root: &Path, write: bool, model_path: &str
         let arguments = std::iter::once(model_path).chain(parameters).collect();
         verify_case(temp, root, write, ("LandingStepRunner", arguments, name))?;
     }
+    verify_visual_landings(temp, root, write, model_path)
+}
+
+fn verify_visual_landings(temp: &Path, root: &Path, write: bool, model_path: &str) -> Result<()> {
     for (name, roll, pitch, gap, spread) in [
         ("landing_near_flat_contrast_visual", "0", "5", "6", "0"),
         ("landing_steep_contrast_visual", "0", "55", "6", "0"),
@@ -313,6 +317,32 @@ fn verify_landing_phases(temp: &Path, root: &Path, write: bool, model_path: &str
                 "LandingVisualRunner",
                 vec![
                     model_path, "125", "240", "21", roll, pitch, gap, "0", "0", spread,
+                ],
+                name,
+            ),
+        )?;
+    }
+    for (name, spread) in [
+        ("split_contact_equal_rotation", "0"),
+        ("split_contact_weak_rotation", "0.01141357421875"),
+    ] {
+        verify_case(
+            temp,
+            root,
+            write,
+            (
+                "LandingVisualRunner",
+                vec![
+                    model_path,
+                    "-28.1762237548828125",
+                    "240",
+                    "8",
+                    "0",
+                    "5",
+                    "20000",
+                    "0",
+                    "0",
+                    spread,
                 ],
                 name,
             ),

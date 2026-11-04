@@ -298,3 +298,51 @@ fn rigid_probe_rebuilding_can_postpone_a_remaining_corner_contact_under_subdivis
         assert!(fine.pxy.abs() < 2.0 && fine.pzy.abs() < 2.0);
     }
 }
+
+#[test]
+fn post_contact_minimum_turn_has_the_same_authored_rate_under_subdivision() {
+    // The captured split landing leaves only ~0.023 difference between the
+    // front/rear channels. Native fixtures establish the source's 1° minimum,
+    // including its discontinuity from an exactly equal pair. Isolate that
+    // branch high above terrain, over exactly eight authored updates.
+    for spread in [0.0, 0.011_413_574] {
+        for divisions in [1_u32, 2, 6, 12, 24] {
+            for fixes in [false, true] {
+                let (mut body, mut physics) = state(0, 5.0, 0.0);
+                physics.scy = [
+                    -28.176_224 - spread,
+                    -28.176_224 - spread,
+                    -28.176_224 + spread,
+                    -28.176_224 + spread,
+                ];
+                let timing = Step {
+                    authored_dt: 1.0 / divisions as f32,
+                    ..Step::SOURCE
+                }
+                .with_experimental_scaling(true)
+                .with_java_bug_fixes(fixes);
+                let mut integration = Integration::default();
+                let mut random = PhysicsRandom::default();
+                for _ in 0..8 * divisions {
+                    advance_motion(
+                        &mut physics,
+                        &mut body,
+                        Input::NEUTRAL,
+                        TORNADO,
+                        &[],
+                        &mut random,
+                        &mut MotionStep::new(timing, &mut integration),
+                    );
+                    assert!(!physics.wtouch);
+                }
+                let expected = if spread == 0.0 { 5.0 } else { 13.0 };
+                let roundoff = 8.0 * f32::EPSILON * 13.0 * (8 * divisions) as f32;
+                assert!(
+                    (physics.pzy - expected).abs() <= roundoff,
+                    "n={divisions} fixes={fixes} spread={spread}: {}",
+                    physics.pzy
+                );
+            }
+        }
+    }
+}

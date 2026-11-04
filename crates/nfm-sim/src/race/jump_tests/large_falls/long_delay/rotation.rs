@@ -249,35 +249,40 @@ fn prompt_and_staggered_body_contact_timelines_match_native_java() {
             buttons: 0,
             gap,
         };
-        let mut sim = simulation(21, false, false, case);
+        let sim = simulation(21, false, false, case);
         assert_eq!(fixture.lines().count(), 22);
-        for row in fixture.lines().skip(1) {
-            sim.world
-                .get_mut::<VehiclePhysics>(sim.entities[0])
-                .unwrap()
-                .power = 98.0;
-            sim.step_legacy_reference([Input::NEUTRAL]);
-            let state = sim.snapshot();
-            let c = &state.cars[0];
-            let expected = row
-                .split(',')
-                .skip(1)
-                .map(|v| v.parse::<f32>().unwrap())
-                .collect::<Vec<_>>();
-            let actual = [c.physics.pxy, c.physics.pzy, c.body.xy, c.body.zy, c.body.y]
-                .into_iter()
-                .chain(c.physics.scy)
-                .chain([
-                    f32::from(u8::from(c.physics.wtouch)),
-                    f32::from(u8::from(c.physics.mtouch)),
-                ])
-                .collect::<Vec<_>>();
-            assert_eq!(expected.len(), actual.len());
-            for (a, b) in actual.into_iter().zip(expected) {
-                assert!((a - b).abs() < 0.002, "{row}: expected={b} actual={a}");
-            }
+        assert_native_timeline(sim, fixture);
+    }
+}
+
+fn assert_native_timeline(mut sim: Simulation, fixture: &str) -> Snapshot {
+    for row in fixture.lines().skip(1) {
+        sim.world
+            .get_mut::<VehiclePhysics>(sim.entities[0])
+            .unwrap()
+            .power = 98.0;
+        sim.step_legacy_reference([Input::NEUTRAL]);
+        let state = sim.snapshot();
+        let c = &state.cars[0];
+        let expected = row
+            .split(',')
+            .skip(1)
+            .map(|v| v.parse::<f32>().unwrap())
+            .collect::<Vec<_>>();
+        let actual = [c.physics.pxy, c.physics.pzy, c.body.xy, c.body.zy, c.body.y]
+            .into_iter()
+            .chain(c.physics.scy)
+            .chain([
+                f32::from(u8::from(c.physics.wtouch)),
+                f32::from(u8::from(c.physics.mtouch)),
+            ])
+            .collect::<Vec<_>>();
+        assert_eq!(expected.len(), actual.len());
+        for (a, b) in actual.into_iter().zip(expected) {
+            assert!((a - b).abs() < 0.002, "{row}: expected={b} actual={a}");
         }
     }
+    sim.snapshot()
 }
 
 #[test]
@@ -329,5 +334,35 @@ fn near_flat_four_wheel_snap_is_distinct_from_compression_rotation() {
             [0.0, 0.0],
             "the source snap resets the model too; it is not follower convergence"
         );
+    }
+}
+
+#[test]
+fn tiny_post_contact_rate_difference_reproduces_native_minimum_turn_drift() {
+    for (spread, expected_pitch, fixture) in [
+        (
+            0.0,
+            5.0,
+            include_str!("../../../../../tests/fixtures/split_contact_equal_rotation.csv"),
+        ),
+        (
+            0.011_413_574,
+            13.0,
+            include_str!("../../../../../tests/fixtures/split_contact_weak_rotation.csv"),
+        ),
+    ] {
+        let case = Case {
+            mesh: false,
+            roll: 0.0,
+            pitch: 5.0,
+            descent: -28.176_224,
+            spread,
+            buttons: 0,
+            gap: 20_000.0,
+        };
+        assert_eq!(fixture.lines().count(), 9);
+        let final_state = assert_native_timeline(simulation(21, false, false, case), fixture);
+        assert_eq!(final_state.cars[0].physics.pzy, expected_pitch);
+        assert!(!final_state.cars[0].physics.wtouch);
     }
 }
