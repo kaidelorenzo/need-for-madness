@@ -197,6 +197,11 @@ fn verify_cases(temp: &Path, root: &Path, write: bool) -> Result<()> {
         ("Runner", Some("kick:12"), "rough_small_kick12"),
         ("LandingSweepRunner", None, "landing_contact_sweep"),
         ("LandingStepRunner", Some(model_path), "landing_steps"),
+        (
+            "LandingTimingSweepRunner",
+            Some(model_path),
+            "landing_timing_sweep",
+        ),
         ("RampStepRunner", Some(model_path), "ramp_steps"),
         ("DirtRampStepRunner", Some(model_path), "dirt_ramp_steps"),
         ("LandingPhaseRunner", None, "landing_contact_phase"),
@@ -302,6 +307,45 @@ fn verify_landing_phases(temp: &Path, root: &Path, write: bool, model_path: &str
     verify_visual_landings(temp, root, write, model_path)
 }
 
+fn verify_native_phase_landings(
+    temp: &Path,
+    root: &Path,
+    write: bool,
+    model_path: &str,
+) -> Result<()> {
+    for gap in ["96", "101", "102"] {
+        let visual_name = format!("landing_native_phase_gap{gap}_visual");
+        verify_case(
+            temp,
+            root,
+            write,
+            (
+                "LandingVisualRunner",
+                vec![
+                    model_path, "60", "240", "21", "40", "25", gap, "0", "0", "30",
+                ],
+                &visual_name,
+            ),
+        )?;
+        if gap != "96" {
+            let phase_name = format!("landing_native_phase_gap{gap}_steps");
+            verify_case(
+                temp,
+                root,
+                write,
+                (
+                    "LandingStepRunner",
+                    vec![
+                        model_path, "60", "240", "12", "40", "25", gap, "0", "0", "30",
+                    ],
+                    &phase_name,
+                ),
+            )?;
+        }
+    }
+    Ok(())
+}
+
 fn verify_visual_landings(temp: &Path, root: &Path, write: bool, model_path: &str) -> Result<()> {
     for (name, roll, pitch, gap, spread) in [
         ("landing_near_flat_contrast_visual", "0", "5", "6", "0"),
@@ -322,6 +366,7 @@ fn verify_visual_landings(temp: &Path, root: &Path, write: bool, model_path: &st
             ),
         )?;
     }
+    verify_native_phase_landings(temp, root, write, model_path)?;
     for (name, lift) in [
         ("landing_handoff_control_visual", "0"),
         ("landing_handoff_raised_visual", "70"),
@@ -550,6 +595,10 @@ fn write_runners(temp: &Path) -> Result<()> {
         (
             "LandingVisualRunner",
             include_str!("../oracle/LandingVisualRunner.java"),
+        ),
+        (
+            "LandingTimingSweepRunner",
+            include_str!("../oracle/LandingTimingSweepRunner.java"),
         ),
         (
             "RampStepRunner",

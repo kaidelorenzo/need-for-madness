@@ -56,6 +56,23 @@ and contact-load properties, plus source boundary checks. It does not need a
 renderer or a race to establish those properties. Whole-race tests and motion
 alarms then exercise complete interactions, including rollback.
 
+## Separate source defects from timestep effects
+
+Use distinct controls when an investigation enables Java repairs:
+
+- Unmodified native Java and the exact Rust source step establish port parity.
+- An authored-duration (`h=1`) run with the chosen repairs and adaptations
+  establishes a same-options model control. It is not native Java evidence.
+- Compare configured rates against that control, retaining identical inputs,
+  initial state and held-power policy. Runtime 21 Hz is near the authored rate,
+  but it is not exactly one source update.
+
+Keep both raw-source and corrected controls. The [native impact-phase study](native-impact-phase.md)
+shows why: a proven Java origin defect can accidentally group contacts, and
+correcting it changes rebound timing even before any high-rate extension.
+A difference from raw Java is not automatically a timestep error. Conversely,
+a same-options control does not make remaining motion glitches acceptable.
+
 ## What each check establishes
 
 When a larger scenario fails, reduce the first failing interaction before

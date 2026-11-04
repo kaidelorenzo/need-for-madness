@@ -1891,3 +1891,20 @@ rebuilt geometry, so retaining arbitrary points without adapting that formula
 would not be a coherent solver experiment. The earlier persistent-impact branch
 remains historical; no state, release policy or runtime flag is reintroduced.
 See the touchdown and point-retention sections of the display-layer report.
+
+
+## Native phase sweep and corrected authored controls
+
+Independent Java runs now cover 5,760 naturally descending clearance variations.
+Adjacent 101/102 cm starts can change the last-channel delay by four authored
+updates without changing the first upward-response update. Full native phase
+fixtures and Rust parity tests isolate the five-cm contact branch and later
+impulses. A separate origin-only transplant proves the existing source inverse
+defect can group rear contacts and hide split response. Its correction stays.
+
+Same-option authored controls distinguish deliberate source repairs from clock
+effects. The high combined fall's first upward mean is close at authored/120 Hz,
+while its last corner still differs by about 450 ms; the lower combined fall
+also retains a first-response difference. No runtime change or new flag is added.
+See [native impact phase](native-impact-phase.md); the testing workflow now
+explicitly separates native, corrected-authored and configured-rate controls.
