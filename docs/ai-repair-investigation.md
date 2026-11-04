@@ -1,6 +1,6 @@
 # Repair phase investigation
 
-Driver v46 breaks the Garden failures into approach commitment, ground alignment,
+Drivers v46–v47 break the Garden failures into approach commitment, ground alignment,
 launch handoff and ring interception. Tests use real stage 17 geometry, normal
 inputs, 85% starting damage and starting power 40 or 98. The human car is moved
 off the grid. No physics, health or power bonuses are supplied.
@@ -20,8 +20,8 @@ off the grid. No physics, health or power bonuses are supplied.
 - **Crest crossing mistaken for a missed launch.** The missed-runway test ran
   before launch completion, and completion required an unsupported tick. Final
   wheel/settling support can remain latched at the crest, discarding a valid
-  repair just before takeoff. Spatial completion (selected crest, usable lateral
-  lane and sufficient height) now runs before missed-runway classification.
+  repair just before takeoff. Spatial completion (selected crest, actual surface
+  span and sufficient height) now runs before missed-runway classification.
   Unrelated hops and passes below/outside the crest still do not qualify.
 
 The aligned low-power Tornado case still failed after the clock change alone;
@@ -38,36 +38,70 @@ distance and wall visibility check. The actual arrival corner remains unchanged
 for planning identity and prediction. Required race gates retain their separate
 navigation. There is no larger prediction search or new per-car/track rule.
 
-Earlier experiments extending preview time by the steering estimate, or adding
-a grip-based settling allowance to the run-up length, did not consistently solve
-the problem. They are not shipped. Longer run-up geometry alone does not make a
-point-seeking controller track that line.
+Driver v47 makes three further changes:
 
-## Current qualification
+- Resource steering evaluates the same refined pursuit point as the follower.
+  The old predictor penalized leaving the original incoming segment even when
+  rounding that advisory corner was the requested maneuver. Real race gates
+  keep their separate arrival/crossing rules.
+- Before a bend, preview reserves the existing source wheel/yaw response time
+  plus component-wise tyre-velocity alignment time. After the bend it returns
+  to local segment pursuit. Chassis heading alone does not establish alignment.
+  The tyre estimate is checked against real flat-asphalt settling. There is no
+  longer simulation horizon, extra candidate grid or per-model rule.
+- Material observations now match the solver: bare ground is class 1 (75%
+  grip), not asphalt. Material is chosen by horizontal tracker coverage and
+  authored order, independently of supporting height. Predictions update it
+  along their motion rather than freezing the starting material. A static
+  material index and a bounded query window reuse the existing cell utility;
+  per-step queries do not rescan the whole track. Boundary and overlapping
+  local/giant-patch tests compare it against the source lookup. The source
+  lookup was extracted without changing its logic.
 
-| Start | From original grid | Correct only alignment at first run-up handoff |
+A valid crest handoff also distinguishes the radius-eroded planning lane from
+its underlying ramp span. Removing the same geometric erosion for the handoff
+allows a real launch near an edge; it does not authorize launching from outside
+the actual surface. Unit cases retain those boundaries.
+
+An attempted residual-drift terminal cost did not consistently fix alignment
+and is not shipped. Extending run-up length alone was also insufficient.
+
+## Current qualification (driver v47)
+
+| Start | Original grid, actual repair | First attempt |
 | --- | --- | --- |
-| Crab, power 40 | Heals at about 49 seconds | Heals |
-| Crab, power 98 | No repair within 60 seconds | Heals |
-| Tornado, power 40 | Heals at about 52 seconds | Heals |
-| Tornado, power 98 | No repair within 60 seconds | Heals |
+| Crab, power 40 | About 6.3 seconds | Completes |
+| Crab, power 98 | About 5.1 seconds | Completes |
+| Tornado, power 40 | About 21.8 seconds | Still misses the narrow ramp sideways |
+| Tornado, power 98 | About 5.6 seconds | Completes |
+
+Driver v46 recorded about 49/52 seconds for the two low-power cases and no repair
+within a minute for either high-power case. Correcting material prediction
+exposed a low-power Tornado miss that an earlier, less accurate four-case run
+had hidden; that earlier first-attempt result is not the current qualification.
 
 The counterfactual preserves recorded power, speed, damage and AI memory. It
 centers the car at the selected entry and aligns heading, steering and horizontal
 velocity with that runway. It is a test fixture, not game behavior. All four then
-heal about 1–1.3 seconds after handoff. This narrows the high-power failures to
-approach control rather than proving it is solved. The low-power grid times are
-still slow; the earlier Crab scenario healed in about 26 seconds.
-
-Both low-power full-grid scenarios require actual health restoration within the
+heal about 1–1.3 seconds after handoff. This isolates navigation from flight capability.
+All four full-grid scenarios now require actual health restoration within the
 original minute and compare complete state against GGRS replay on every tick.
-Normal short tests cover commitment, reaching the selected run-up and completing
-all four aligned flights. None count merely choosing a repair as success.
+Three also require completing the first committed approach without abandoning
+it. The fourth first-attempt test is explicitly ignored as a known regression
+target, not weakened to accept a retry.
+
+Low-power Tornado departs through the ramp's side before its top. The planner
+currently sees ground beside the ramp as safe but does not receive a required
+launch passage/width constraint. That is the next navigation gap; forcing a
+crest handoff after missing the surface would hide it. Some nearby launches also
+need better late-flight correction. No tested success establishes general repair
+reliability on arbitrary tracks, seeds or damage/traffic conditions.
 
 ```sh
+cargo test -p nfm-sim garden_racers_complete_selected_repair
 cargo test -p nfm-sim urgent_feasible_repair
 cargo test -p nfm-sim aligned_repair_handoffs
-cargo test -p nfm-content damaged_low_power
+cargo test -p nfm-content navigates_to_the_garden_repair
 cargo test -p nfm-sim report_garden_repair_entry -- --ignored --nocapture
 cargo test -p nfm-sim report_aligned_garden_repair_handoff -- --ignored --nocapture
 cargo test -p nfm-content report_garden_repair_efficiency -- --ignored --nocapture
@@ -77,3 +111,10 @@ The short CSV records the planner's pre-physics state and actual issued controls
 per tick. The separate bounded log records task/memory every 100 ms. Comparing a
 post-physics position to the previous planning observation would shift the cause
 by a tick. Reports live under the system temporary directory.
+
+
+Release mixed-pack profiling (same host, seed 0, six bots, 120 Hz, 60 seconds per
+stage) records whole-tick p99 of 0.82/1.56/3.02/3.34 ms on stages 1/7/17/26.
+Instrumented replay preserves exact state. Minimum active bots are 6/5/3/5;
+these are not all-survivor timing comparisons. The 1 ms performance goal remains
+open. Clearance qualification dominates the slowest cases, not material lookup.

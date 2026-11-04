@@ -4,6 +4,10 @@ use crate::{ai::config::Profile, definition::RaceDefinition};
 use std::{fmt::Write, fs};
 
 fn garden(model: usize, power: f32) -> Simulation {
+    garden_with_profile(model, power, Profile::advanced_racer())
+}
+
+fn garden_with_profile(model: usize, power: f32, profile: Profile) -> Simulation {
     let name = crate::catalog::CAR_NAMES[model];
     let path = std::path::Path::new(env!("CARGO_MANIFEST_DIR"))
         .join(format!("../../assets/models/{name}.rad"));
@@ -22,7 +26,7 @@ fn garden(model: usize, power: f32) -> Simulation {
         .unwrap()
         .with_bots(1)
         .unwrap()
-        .with_ai_profiles(&[Profile::advanced_racer()])
+        .with_ai_profiles(&[profile])
         .unwrap();
     let mut sim = Simulation::from_definition(&definition);
     let mut initial = sim.snapshot();
@@ -30,6 +34,124 @@ fn garden(model: usize, power: f32) -> Simulation {
     initial.cars[1].physics.hitmag = definition.cars()[1].maximum_damage() * 85 / 100;
     sim.restore(&initial);
     sim
+}
+
+#[test]
+fn garden_racers_complete_selected_repair_approaches_and_replay() {
+    for (model, power) in [(3, 40.0), (3, 98.0), (0, 98.0)] {
+        assert_first_repair_and_replay(model, power);
+    }
+}
+
+#[test]
+#[ignore = "known first-attempt miss: low-power Tornado exits the narrow ramp sideways; retain as a planner regression target"]
+fn low_power_tornado_completes_its_first_selected_repair_approach() {
+    assert_first_repair_and_replay(0, 40.0);
+}
+
+fn assert_first_repair_and_replay(model: usize, power: f32) {
+    let mut sim = garden(model, power);
+    let mut replay = crate::rollback::SyncTest::new(garden(model, power)).unwrap();
+    let mut committed = false;
+    let mut repaired = false;
+    for _ in 0..120 * 12 {
+        sim.step([Input::NEUTRAL]);
+        replay.step([Input::NEUTRAL]).unwrap();
+        let snapshot = sim.snapshot();
+        assert_eq!(snapshot, replay.snapshot());
+        let c = &snapshot.cars[1];
+        if c.progress.repair.repairs > 0 && c.physics.hitmag == 0 {
+            repaired = true;
+            break;
+        }
+        let task = sim.ai_plans()[0].1.unwrap();
+        let repair = matches!(task.movement.kind, crate::ai::GoalKind::Repair(_));
+        committed |= repair;
+        assert!(
+            !committed || repair,
+            "model={model} power={power}: first admitted repair was abandoned: {task:?}"
+        );
+    }
+    assert!(
+        repaired,
+        "model={model} power={power}: the first approach must actually restore health"
+    );
+    assert!(replay.state.rollbacks > 0);
+}
+
+#[test]
+#[ignore = "compare first repair execution under direct versus predictive steering"]
+fn report_repair_ground_controller_comparison() {
+    for predictive in [false, true] {
+        for model in [3, 0] {
+            for power in [40.0, 98.0] {
+                let mut profile = Profile::advanced_racer();
+                if !predictive {
+                    for c in &mut profile.controllers {
+                        if let crate::ai::config::Controller::Drive(driving) = c {
+                            driving.prediction = None;
+                        }
+                    }
+                }
+                let mut sim = garden_with_profile(model, power, profile);
+                let mut repaired = None;
+                let mut peak = 0.0_f32;
+                for tick in 0..120 * 12 {
+                    sim.step([Input::NEUTRAL]);
+                    let snapshot = sim.snapshot();
+                    let c = &snapshot.cars[1];
+                    peak = peak.max(250.0 - c.body.y);
+                    if c.progress.repair.repairs > 0 && c.physics.hitmag == 0 {
+                        repaired = Some(tick);
+                        break;
+                    }
+                }
+                println!(
+                    "CONTROLLER predictive={predictive} model={model} power={power} repaired={repaired:?} peak={peak}"
+                );
+            }
+        }
+    }
+}
+
+#[test]
+#[ignore = "inspect steering candidate costs at the reported high-power run-up turn"]
+fn report_high_power_repair_steering_candidates() {
+    let mut sim = garden(0, 98.0);
+    for _ in 0..480 {
+        sim.step([Input::NEUTRAL]);
+    }
+    let mut csv = String::from(
+        "tick,first,later,issued,x,z,vx,vz,remaining,lateral,corner_x,corner_z,terminal,deviation,blocked\n",
+    );
+    for _ in 0..180 {
+        let samples = crate::ai::steering_trace::capture(|| sim.step([Input::NEUTRAL]));
+        let issued = sim.world.resource::<Controls>().0[1].bits();
+        for s in samples {
+            writeln!(
+                csv,
+                "{},{},{},{issued},{},{},{},{},{},{},{},{},{},{},{}",
+                s.tick,
+                s.first,
+                s.later,
+                s.endpoint[0],
+                s.endpoint[2],
+                s.velocity[0],
+                s.velocity[1],
+                s.remaining,
+                s.lateral,
+                s.corner[0],
+                s.corner[1],
+                s.terminal,
+                s.deviation,
+                s.blocked
+            )
+            .unwrap();
+        }
+    }
+    let path = std::env::temp_dir().join("nfm-repair-steering-candidates.csv");
+    fs::write(&path, csv).unwrap();
+    println!("{}", path.display());
 }
 
 #[test]
@@ -200,10 +322,10 @@ fn report_garden_repair_entry() {
         for power in [40.0, 98.0] {
             let mut sim = garden(model, power);
             let mut csv = String::from(
-                "tick,x,z,y,yaw,speed,vx,vz,input,contact,wall,power,target_x,target_z,next_x,next_z\n",
+                "tick,x,z,y,yaw,speed,vx,vz,input,contact,wall,power,target_x,target_z,next_x,next_z,loop,pitch,roll\n",
             );
             let mut decisions = String::new();
-            for tick in 0..120 * 8 {
+            for tick in 0..120 * 12 {
                 // The plan/controls produced by this update see this pre-step
                 // state, not the post-physics position in the next snapshot.
                 let before = sim.snapshot();
@@ -214,7 +336,7 @@ fn report_garden_repair_entry() {
                 let next = plan.and_then(|p| p.movement.next).unwrap_or(target);
                 writeln!(
                     csv,
-                    "{tick},{},{},{},{},{},{},{},{},{},{},{},{},{},{},{}",
+                    "{tick},{},{},{},{},{},{},{},{},{},{},{},{},{},{},{},{},{},{}",
                     c.body.x,
                     c.body.z,
                     c.body.y,
@@ -229,7 +351,10 @@ fn report_garden_repair_entry() {
                     target[0],
                     target[2],
                     next[0],
-                    next[2]
+                    next[2],
+                    c.physics.loop_state,
+                    c.physics.pzy,
+                    c.physics.pxy
                 )
                 .unwrap();
                 if tick % 12 == 0 {

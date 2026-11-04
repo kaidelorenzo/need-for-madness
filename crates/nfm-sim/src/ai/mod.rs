@@ -21,6 +21,8 @@ mod driving;
 mod execution;
 pub use execution::PlannedFlight;
 mod lookahead;
+#[cfg(test)]
+pub(crate) use lookahead::trace as steering_trace;
 mod motion;
 mod navigation;
 #[cfg(test)]

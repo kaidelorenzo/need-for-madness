@@ -349,15 +349,25 @@ fn garden_repair_chooses_the_near_run_up_instead_of_circling_the_ring() {
 
 #[test]
 fn damaged_low_power_crab_navigates_to_the_garden_repair_and_replays() {
-    assert_low_power_repair_and_replay("lescrab");
+    assert_repair_and_replay("lescrab", 40.0);
 }
 
 #[test]
 fn damaged_low_power_tornado_navigates_to_the_garden_repair_and_replays() {
-    assert_low_power_repair_and_replay("2000tornados");
+    assert_repair_and_replay("2000tornados", 40.0);
 }
 
-fn assert_low_power_repair_and_replay(model: &str) {
+#[test]
+fn damaged_high_power_crab_navigates_to_the_garden_repair_and_replays() {
+    assert_repair_and_replay("lescrab", 98.0);
+}
+
+#[test]
+fn damaged_high_power_tornado_navigates_to_the_garden_repair_and_replays() {
+    assert_repair_and_replay("2000tornados", 98.0);
+}
+
+fn assert_repair_and_replay(model: &str, power: f32) {
     let base = RaceOptions {
         stage: "17".into(),
         tick_hz: 120,
@@ -380,7 +390,7 @@ fn assert_low_power_repair_and_replay(model: &str) {
         .unwrap();
     let mut start = Simulation::from_definition(&def).snapshot();
     start.cars[1].physics.hitmag = def.cars()[1].maximum_damage() * 85 / 100;
-    start.cars[1].physics.power = 40.0;
+    start.cars[1].physics.power = power;
     let mut sim = super::traffic::restored(&def, start.clone());
     let mut replay = nfm_sim::rollback::SyncTest::new(Simulation::from_definition(&def)).unwrap();
     let cell = ggrs::GameStateCell::default();

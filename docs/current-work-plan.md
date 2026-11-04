@@ -1741,30 +1741,34 @@ benchmark retains exact state through instrumented replay, with p99
 other three recorded repair starts remain open investigations.
 
 
-## Granular repair and landing follow-up (driver v46)
+## Ground alignment and landing contrasts (driver v47)
 
-Repair work now separates approach selection, ground alignment, launch handoff
-and actual ring capture. Fixed urgent repair/power-preparation oscillation,
-added local segment pursuit for run-ups, scoped the attempt clock to committed
-execution, and completed launch handoff before treating a passed runway as a
-miss. Final wheel contact may still be latched at a valid crest crossing.
+Resource steering now evaluates the follower's refined path and anticipates both
+wheel/chassis turning and tyre-velocity alignment. Material observations match
+the source's horizontal ordered lookup, with 75% grip for bare ground. Prediction
+samples material along its path through the existing spatial-cell utility.
+Source physics only extracts the unchanged material lookup; its behavior is not
+modified. Crest handoff distinguishes eroded planning clearance from actual span.
 
-The two low-power grid cases actually heal and replay exactly. Both high-power
-grid starts still fail within the recorded minute; all four aligned handoff
-counterfactuals heal, narrowing their remaining issue to ground alignment.
-See [repair investigation](ai-repair-investigation.md) for reproductions, failed
-hypotheses and current limitations. No timeout constants or physics were tuned.
+All four Garden damaged-grid cases now actually heal with exact rollback replay.
+Three finish their first approach in 5–7 seconds; low-power Tornado still exits
+the narrow ramp sideways and heals on a later attempt at about 22 seconds. Its
+first-attempt regression remains an explicit ignored target. The planner needs
+a required launch-passage constraint rather than another centerline cost tweak.
+See [repair investigation](ai-repair-investigation.md).
 
-Landing diagnostics now compare time from the common pre-impact state. The
-previous first-contact-relative timing exaggerated the difference because Java
-reports contact at the end of a much coarser update. Neutral all-pair rebound is
-96.36 ms in Java versus 91.67 ms at 120 Hz. Added native held-Down qualification
-and an operator test separating commanded air travel from wheel momentum.
-The latest playtest ghost-bounce symptom is not declared resolved. Ramp behavior
-remains unchanged. See [current landing evidence](high-fall-ghost-contact.md).
+Immediate and staged landing cases now have native-Java fixtures, paired 21/120
+Hz phase traces and a bounded parameter sweep. They separately record contact,
+wheel-velocity reversal and body rise, and retain physical/visual angles. A
+near-flat landing reflects all channels immediately; a steeper one continues
+settling while only one pair has rebounded. No physics response was tuned or
+claimed to resolve every reported ghost bounce. Ramp behavior remains unchanged.
+See [landing contrasts](high-fall-ghost-contact.md#immediate-versus-delayed-landing-contrast).
 
-Validation: 599 simulation/content tests pass, including every-tick GGRS replay
-for both low-power grid repairs. All native fixtures, including held-Down
-large-fall phases, verify against the pinned source. Strict all-target/all-feature
-Clippy passes for simulation, content, game and tools; formatting and whitespace
-checks pass. AI driver fingerprint is v46; physics and protocol format are unchanged.
+Validation: 608 simulation/content tests pass; native fixtures verify and strict
+all-target/all-feature Clippy passes for simulation/content/game/tools. The known
+low-power Tornado first-attempt miss remains explicitly ignored, with its original
+assertion intact. Release profiling retains exact instrumented replay and records
+whole-tick p99 of 0.82/1.56/3.02/3.34 ms across stages 1/7/17/26 on this host.
+The 1 ms target remains open. AI fingerprint is v47; protocol and physics response
+semantics are unchanged.

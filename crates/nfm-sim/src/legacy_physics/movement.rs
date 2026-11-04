@@ -227,6 +227,27 @@ pub struct Tracker {
     pub notwall: bool,
 }
 
+/// Mad.drive's ordered material lookup. Height is deliberately absent: a
+/// containing nonvertical tracker overrides the default soil class even when
+/// it is not the supporting plane. Shared with read-only AI observations.
+/// [Mad.drive](https://github.com/catb0t/need-for-madness-source/blob/f0874f99c6630085da1d57a51874f68a712a8908/Mad.java#L690).
+pub(crate) fn surface_skid(trackers: &[Tracker], position: [f32; 2]) -> u8 {
+    let mut skid = 1;
+    for t in trackers {
+        if material_covers(t, position) {
+            skid = t.skid;
+        }
+    }
+    skid
+}
+
+pub(crate) fn material_covers(t: &Tracker, position: [f32; 2]) -> bool {
+    t.zy.abs() != 90
+        && t.xy.abs() != 90
+        && (position[0] - t.x as f32).abs() < t.radx as f32
+        && (position[1] - t.z as f32).abs() < t.radz as f32
+}
+
 impl Mad {
     #[must_use]
     pub fn for_geometry(geometry: Geometry, cd: CarSpec) -> Self {
@@ -673,16 +694,7 @@ impl Mad {
         }
         #[cfg(test)]
         super::contact_trace::record("free", self, body, grat, Some(free_alignment_points));
-        let mut n22 = 1;
-        for t in trackers {
-            if t.zy.abs() != 90
-                && t.xy.abs() != 90
-                && (body.x - t.x as f32).abs() < t.radx as f32
-                && (body.z - t.z as f32).abs() < t.radz as f32
-            {
-                n22 = t.skid;
-            }
-        }
+        let mut n22 = surface_skid(trackers, [body.x, body.z]);
         let mut b3 = false;
         // The source flag describes the preceding contact update. It must not
         // keep applying tyre grip after the free trajectory has left support.

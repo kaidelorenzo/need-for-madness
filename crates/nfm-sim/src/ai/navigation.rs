@@ -99,16 +99,7 @@ fn preview_ms(ctx: &Context<'_>, config: &super::config::Racing, corner: Option<
         incoming[0] * outgoing[0] + incoming[1] * outgoing[1],
     )
     .to_degrees();
-    if angle <= f64::EPSILON || ctx.me.handling.turn <= 0 {
-        return config.lookahead_ms;
-    }
-    let clock = f64::from(crate::race::LEGACY_UPDATES_PER_SECOND);
-    let onset = 36.0 / (f64::from(ctx.me.handling.turn) * clock);
-    let denominator =
-        super::motion::steering_denominator(ctx.me.powered_speed().max(ctx.me.speed.abs())).abs();
-    let turning = angle * f64::from(denominator) / (36.0 * clock);
-    // Wheel angle ramps linearly, so its mean yaw-rate deficit is half the onset.
-    let milliseconds = ((turning + onset * 0.5) * 1000.0).ceil() as u16;
+    let milliseconds = (super::motion::turn_seconds(ctx.me, angle) * 1000.0).ceil() as u16;
     milliseconds.max(config.lookahead_ms)
 }
 

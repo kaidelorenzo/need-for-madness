@@ -8,6 +8,126 @@ use crate::{
 };
 
 #[test]
+fn observed_surface_grip_matches_real_lateral_correction() {
+    for skid in [None, Some(0), Some(1), Some(2)] {
+        let track = Track {
+            trackers: skid
+                .map(|skid| crate::legacy_physics::Tracker {
+                    x: 0,
+                    y: 250,
+                    z: 0,
+                    radx: 100_000,
+                    rady: 0,
+                    radz: 100_000,
+                    xy: 0,
+                    zy: 0,
+                    skid,
+                    damage: 1,
+                    notwall: true,
+                })
+                .into_iter()
+                .collect(),
+            ..Track::default()
+        };
+        // Isolate immediate material response before rough kicks change support.
+        compare_lateral_material_motion(track, 0.0, 1);
+    }
+}
+
+#[test]
+fn local_prediction_updates_grip_when_crossing_a_material_boundary() {
+    let track = Track {
+        trackers: vec![crate::legacy_physics::Tracker {
+            x: 0,
+            y: 250,
+            z: 0,
+            radx: 100,
+            rady: 0,
+            radz: 100_000,
+            xy: 0,
+            zy: 0,
+            skid: 0,
+            damage: 1,
+            notwall: true,
+        }],
+        ..Track::default()
+    };
+    assert!(
+        compare_lateral_material_motion(track, -125.0, 60) > 0,
+        "the motion crosses from soil onto the asphalt patch during prediction"
+    );
+}
+
+fn compare_lateral_material_motion(track: Track, x: f32, steps: u32) -> usize {
+    let def = RaceDefinition::new(track, vec![CarDefinition::tornado()], 0)
+        .unwrap()
+        .with_tick_hz(120)
+        .unwrap();
+    let mut sim = Simulation::from_definition(&def);
+    sim.step([Input::NEUTRAL]);
+    let mut start = sim.snapshot();
+    let c = &mut start.cars[0];
+    c.body.x = x;
+    c.body.y = 206.0;
+    c.body.xz = 0.0;
+    c.body.wxz = 0.0;
+    c.physics.speed = 200.0;
+    c.physics.power = 98.0;
+    c.physics.scx.fill(100.0);
+    c.physics.scy.fill(0.0);
+    c.physics.scz.fill(200.0);
+    c.physics.txz = 0.0;
+    c.physics.mtouch = true;
+    c.physics.wtouch = true;
+    sim.restore(&start);
+    let source = MotionSource {
+        body: &start.cars[0].body,
+        dynamics: &start.cars[0].physics,
+        integration: &start.cars[0].integration,
+        random: &start.random,
+        timing: sim.motion_timing(),
+    };
+    let me =
+        sim.ai_observations()[0].with_motion(&source.capture(def.track(), def.cars()[0].spec()));
+    let index = TrackIndex::new(def.track());
+    let ctx = Context {
+        prediction: Some(source),
+        me: &me,
+        cars: std::slice::from_ref(&me),
+        track: def.track(),
+        progress: &start.cars[0].progress,
+        race: &start.race,
+        index: &index,
+        hz: 120,
+    };
+    let environment = Environment::new(&ctx, 450).unwrap();
+    let mut motion = Motion::new(&ctx).unwrap();
+    let mut previous = None;
+    let mut transitions = 0;
+    for _ in 0..steps {
+        let surface = environment.grip_at(motion.position);
+        if previous.is_some_and(|old| old != surface.to_bits()) {
+            transitions += 1;
+        }
+        previous = Some(surface.to_bits());
+        motion.step(
+            &ctx,
+            input(Input::UP),
+            crate::race::LEGACY_UPDATES_PER_SECOND / 120.0,
+            surface,
+        );
+        sim.step([input(Input::UP)]);
+        let actual = sim.snapshot().cars[0].physics.scx.iter().sum::<f32>() / 4.0;
+        assert!(
+            (motion.velocity[0] - actual).abs() < 0.001,
+            "predicted {}, actual {actual}",
+            motion.velocity[0]
+        );
+    }
+    transitions
+}
+
+#[test]
 fn wheel_actuator_estimate_matches_real_steering_and_release_at_each_rate() {
     for hz in [21, 120, 240] {
         let def = RaceDefinition::new(Track::default(), vec![CarDefinition::tornado()], 0)

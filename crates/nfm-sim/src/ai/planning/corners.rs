@@ -41,13 +41,32 @@ pub(super) fn preview(ctx: &Context<'_>, plan: &mut Plan, next: [i32; 2], margin
 /// Follow the anchored segment, rather than aiming only at a distant endpoint.
 /// This keeps lateral correction useful throughout a narrow ramp run-up.
 pub(super) fn follow(ctx: &Context<'_>, plan: &mut Plan, next: [i32; 2], margin: f32) {
-    let point = segment_target(
-        ctx.me.position,
-        plan.origin,
-        plan.arrival,
-        next,
-        super::super::motion::preview_distance(ctx.me),
-    );
+    let motion = &ctx.me;
+    let start = [plan.origin[0], motion.position[1], plan.origin[1]];
+    let (incoming, incoming_length) = direction(start, plan.arrival);
+    let corner = [
+        plan.arrival[0] as f32,
+        motion.position[1],
+        plan.arrival[1] as f32,
+    ];
+    let (outgoing, outgoing_length) = direction(corner, next);
+    let angle = libm::atan2(
+        (incoming[0] * outgoing[1] - incoming[1] * outgoing[0]).abs(),
+        incoming[0] * outgoing[0] + incoming[1] * outgoing[1],
+    )
+    .to_degrees();
+    let mut preview = super::super::motion::preview_distance(motion);
+    if incoming_length > 0.0 && outgoing_length > 0.0 && angle > f64::EPSILON {
+        // Reserve time for the wheel/chassis turn and subsequent tyre-velocity
+        // alignment. A chassis pointing at the runway can still slide across it.
+        let surface = ctx.geometry().grip_scale(motion.position);
+        let seconds = super::super::motion::turn_seconds(motion, angle)
+            + super::super::motion::tyre_alignment_seconds(motion, outgoing, surface);
+        let travel = f64::from(motion.velocity[0].hypot(motion.velocity[2]))
+            * f64::from(crate::race::LEGACY_UPDATES_PER_SECOND);
+        preview = preview.max(travel * seconds);
+    }
+    let point = segment_target(ctx.me.position, plan.origin, plan.arrival, next, preview);
     guide(ctx, plan, point, margin);
 }
 

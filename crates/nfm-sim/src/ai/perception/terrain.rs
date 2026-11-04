@@ -24,6 +24,14 @@ pub struct Surface {
     /// Authored skid class, not a coefficient of friction.
     pub skid: Option<u8>,
 }
+/// Mad.drive's material multiplier before its minimum-grip floor.
+pub(in crate::ai) const fn grip_scale(skid: u8) -> f32 {
+    match skid {
+        1 => 0.75,
+        2 => 0.55,
+        _ => 1.0,
+    }
+}
 #[derive(Clone, Copy, Debug)]
 pub struct Landing {
     pub seconds: f32,
@@ -38,6 +46,7 @@ pub struct Landing {
 pub(crate) struct TerrainIndex {
     pub(super) navigation: NavigationMap,
     cells: spatial::Cells<SurfaceKind>,
+    materials: spatial::Cells<usize>,
 }
 fn cell(v: f32) -> i32 {
     libm::floorf(v / CELL) as i32
@@ -71,6 +80,22 @@ impl TerrainIndex {
                 [bounds[0][1], bounds[1][1]],
             );
         }
+        for (id, t) in track.trackers.iter().enumerate() {
+            if t.xy.abs() == 90 || t.zy.abs() == 90 {
+                continue;
+            }
+            index.materials.insert(
+                id,
+                [
+                    cell(t.x as f32 - t.radx as f32),
+                    cell(-t.z as f32 - t.radz as f32),
+                ],
+                [
+                    cell(t.x as f32 + t.radx as f32),
+                    cell(-t.z as f32 + t.radz as f32),
+                ],
+            );
+        }
         index.navigation = navigation;
         index
     }
@@ -82,12 +107,38 @@ impl TerrainIndex {
         );
     }
 
+    pub fn grip_at(&self, track: &Track, position: [f32; 3]) -> f32 {
+        let source = [position[0], -position[2]];
+        let last = self
+            .materials
+            .at([cell(position[0]), cell(position[2])])
+            .filter(|&id| crate::legacy_physics::material_covers(&track.trackers[id], source))
+            .max();
+        grip_scale(last.map_or(1, |id| track.trackers[id].skid))
+    }
+    pub fn material_window(
+        &self,
+        track: &Track,
+        position: [f32; 3],
+        range: f32,
+    ) -> Vec<crate::legacy_physics::Tracker> {
+        let min = [cell(position[0] - range), cell(position[2] - range)];
+        let max = [cell(position[0] + range), cell(position[2] + range)];
+        self.materials
+            .within(min, max)
+            .unwrap_or_else(|| (0..track.trackers.len()).collect())
+            .into_iter()
+            .map(|id| track.trackers[id].clone())
+            .collect()
+    }
+
     pub fn below(&self, track: &Track, position: [f32; 3]) -> Option<Surface> {
         let mut result = (position[1] >= 0.0).then_some(Surface {
             position: [position[0], 0.0, position[2]],
             normal: [0., 1., 0.],
             kind: SurfaceKind::Ground,
-            skid: Some(0),
+            // Mad.drive starts n22 at 1 before checking authored trackers.
+            skid: Some(1),
         });
         for kind in self.cells.at([cell(position[0]), cell(position[2])]) {
             let Some(surface) = sample(track, kind, position) else {
@@ -164,7 +215,7 @@ impl TerrainIndex {
 }
 fn sample(track: &Track, kind: SurfaceKind, position: [f32; 3]) -> Option<Surface> {
     let (height, normal, skid) = match kind {
-        SurfaceKind::Ground => (0.0, [0., 1., 0.], Some(0)),
+        SurfaceKind::Ground => (0.0, [0., 1., 0.], Some(1)),
         SurfaceKind::Tracker(index) => {
             let tracker = track.trackers.get(index)?;
             let (x, z) = (position[0], -position[2]);

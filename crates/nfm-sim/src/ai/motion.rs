@@ -186,10 +186,108 @@ pub(super) fn preview_distance(car: &Observation) -> f64 {
         .max(f64::from(car.radius) * 2.0)
 }
 
+/// Source wheel-angle onset plus the time to change chassis heading.
+pub(super) fn turn_seconds(car: &Observation, degrees: f64) -> f64 {
+    if degrees <= f64::EPSILON || car.handling.turn <= 0 {
+        return 0.0;
+    }
+    let clock = f64::from(crate::race::LEGACY_UPDATES_PER_SECOND);
+    let onset = 36.0 / (f64::from(car.handling.turn) * clock);
+    let denominator = steering_denominator(car.powered_speed().max(car.speed.abs())).abs();
+    degrees * f64::from(denominator) / (36.0 * clock) + onset * 0.5
+}
+
+/// Full-grip lower bound on matching the outgoing horizontal velocity.
+/// Mad.drive clips each component separately, so use the largest component
+/// correction rather than an invented isotropic cornering acceleration.
+pub(super) fn tyre_alignment_seconds(car: &Observation, outgoing: [f64; 2], surface: f32) -> f64 {
+    let grip = (car.handling.grip * surface).max(car.handling.minimum_grip);
+    if grip <= 0.0 {
+        return 0.0;
+    }
+    let speed = f64::from(car.speed.abs());
+    let correction = [car.velocity[0], car.velocity[2]]
+        .into_iter()
+        .zip(outgoing)
+        .map(|(v, d)| (d * speed - f64::from(v)).abs())
+        .fold(0.0_f64, f64::max);
+    correction / (f64::from(grip) * f64::from(crate::race::LEGACY_UPDATES_PER_SECOND))
+}
+
 #[cfg(test)]
 mod tests {
     use super::*;
     use crate::race::{Simulation, Track};
+    #[test]
+    fn grip_alignment_estimate_matches_real_lateral_settling() {
+        for hz in [21, 120] {
+            let def = crate::definition::RaceDefinition::new(
+                Track {
+                    trackers: vec![crate::legacy_physics::Tracker {
+                        x: 0,
+                        y: 250,
+                        z: 0,
+                        radx: 100_000,
+                        rady: 0,
+                        radz: 100_000,
+                        xy: 0,
+                        zy: 0,
+                        skid: 0,
+                        damage: 1,
+                        notwall: true,
+                    }],
+                    ..Track::default()
+                },
+                vec![crate::car::CarDefinition::tornado()],
+                0,
+            )
+            .unwrap()
+            .with_tick_hz(hz)
+            .unwrap();
+            let mut sim = Simulation::from_definition(&def);
+            sim.step([Input::NEUTRAL]);
+            let mut observed = sim.ai_observations()[0].clone();
+            observed.speed = 200.0;
+            observed.velocity = [100.0, 0.0, -200.0];
+            let expected = tyre_alignment_seconds(&observed, [0.0, -1.0], 1.0);
+            let mut seed = sim.snapshot();
+            let c = &mut seed.cars[0];
+            c.body.y = 250.0 - c.body.geometry.grat as f32;
+            c.body.xy = 0.0;
+            c.body.zy = 0.0;
+            c.physics.pxy = 0.0;
+            c.physics.pzy = 0.0;
+            c.physics.scy.fill(0.0);
+            c.body.xz = 0.0;
+            c.body.wxz = 0.0;
+            c.physics.speed = 200.0;
+            c.physics.scx.fill(100.0);
+            c.physics.scz.fill(200.0);
+            c.physics.txz = 0.0;
+            c.physics.power = 98.0;
+            c.physics.mtouch = true;
+            c.physics.wtouch = true;
+            sim.restore(&seed);
+            let mut settled = None;
+            for tick in 1..=hz {
+                sim.step([super::super::input(Input::UP)]);
+                if sim.snapshot().cars[0]
+                    .physics
+                    .scx
+                    .iter()
+                    .all(|v| v.abs() < 0.001)
+                {
+                    settled = Some(f64::from(tick) / f64::from(hz));
+                    break;
+                }
+            }
+            let actual = settled.expect("sideways grip correction");
+            assert!(
+                actual >= expected - 0.001 && actual - expected <= 1.0 / f64::from(hz) + 0.001,
+                "{hz} Hz: expected {expected}, actual {actual}"
+            );
+        }
+    }
     #[test]
     fn pending_wheel_angle_releases_instead_of_requesting_more_turn() {
         let mut sim = Simulation::default();

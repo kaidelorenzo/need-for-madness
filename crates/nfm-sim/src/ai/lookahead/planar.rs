@@ -86,9 +86,15 @@ impl Motion {
 
 struct Environment<'a> {
     sweep: crate::ai::perception::GroundSweep<'a>,
-    surface: f32,
+    materials: Vec<crate::legacy_physics::Tracker>,
 }
 impl<'a> Environment<'a> {
+    fn grip_at(&self, position: [f32; 3]) -> f32 {
+        crate::ai::perception::grip_scale(crate::legacy_physics::surface_skid(
+            &self.materials,
+            [position[0], -position[2]],
+        ))
+    }
     fn new(ctx: &'a Context<'_>, horizon_ms: u16) -> Option<Self> {
         let speed = ctx
             .me
@@ -113,17 +119,10 @@ impl<'a> Environment<'a> {
             range + footprint,
             ctx.me.radius + ctx.me.wheel_offset,
         );
-        let surface = ctx
+        let materials = ctx
             .geometry()
-            .surface_below(ctx.me.position)
-            .and_then(|s| s.skid)
-            .map_or(1.0, |s| match s {
-                1 => 0.75,
-                2 => 0.55,
-                _ => 1.0,
-            });
-
-        Some(Self { sweep, surface })
+            .material_window(ctx.me.position, range + footprint);
+        Some(Self { sweep, materials })
     }
 }
 
@@ -134,7 +133,8 @@ pub(in crate::ai) fn feedback_endpoint(
     horizon_ms: u16,
     plan: &Plan,
 ) -> Option<[f32; 3]> {
-    let Environment { sweep, surface } = Environment::new(ctx, horizon_ms)?;
+    let environment = Environment::new(ctx, horizon_ms)?;
+    let sweep = &environment.sweep;
     let mut motion = Motion::new(ctx)?;
     let mut car = ctx.me.clone();
     let h = crate::race::LEGACY_UPDATES_PER_SECOND / ctx.hz as f32;
@@ -146,7 +146,7 @@ pub(in crate::ai) fn feedback_endpoint(
         car.speed = motion.dynamics.speed;
         let control = crate::ai::planning::clearance::control(&car, driving, plan);
         let previous_center = motion.position;
-        motion.step(ctx, control, h, surface);
+        motion.step(ctx, control, h, environment.grip_at(motion.position));
         // Preserve the live planner's original body-center safety margin,
         // separately from the source solver's individual wheel contacts.
         if sweep
@@ -179,7 +179,7 @@ pub(super) fn control(
     let horizon = ticks(config.horizon_ms, ctx.hz);
     let corridor = Corridor::new(ctx, path, kind);
     let environment = Environment::new(ctx, config.horizon_ms)?;
-    let Environment { sweep, surface } = environment;
+
     let mut best: Option<(ControlPlan, Score)> = None;
     let mut baseline_safe = false;
     for candidate in candidates(baseline, first, horizon, kind)
@@ -187,7 +187,13 @@ pub(super) fn control(
         .filter(|p| !p.brake_first)
     {
         let Some(score) = evaluate(
-            ctx, candidate, horizon, corridor, path.speed, kind, surface, &sweep,
+            ctx,
+            candidate,
+            horizon,
+            corridor,
+            path.speed,
+            kind,
+            &environment,
         ) else {
             continue;
         };
@@ -241,7 +247,13 @@ pub(super) fn control(
         .filter(|p| p.brake_first)
     {
         if let Some(stopped) = evaluate(
-            ctx, candidate, horizon, corridor, path.speed, kind, surface, &sweep,
+            ctx,
+            candidate,
+            horizon,
+            corridor,
+            path.speed,
+            kind,
+            &environment,
         ) && stopped.better(score)
         {
             moving = candidate;
@@ -252,7 +264,13 @@ pub(super) fn control(
     let mut braking = ControlPlan::new(brake, brake, horizon);
     braking.brake_first = true;
     let stopped = evaluate(
-        ctx, braking, horizon, corridor, path.speed, kind, surface, &sweep,
+        ctx,
+        braking,
+        horizon,
+        corridor,
+        path.speed,
+        kind,
+        &environment,
     )?;
     Some(if stopped.better(score) {
         braking
@@ -261,10 +279,6 @@ pub(super) fn control(
     })
 }
 
-#[allow(
-    clippy::too_many_arguments,
-    reason = "Immutable local estimate inputs, shared across the candidates"
-)]
 fn evaluate(
     ctx: &Context<'_>,
     mut plan: ControlPlan,
@@ -272,9 +286,9 @@ fn evaluate(
     path: Corridor,
     speed_limit: f32,
     kind: GoalKind,
-    surface: f32,
-    sweep: &crate::ai::perception::GroundSweep<'_>,
+    environment: &Environment<'_>,
 ) -> Option<Score> {
+    let sweep = &environment.sweep;
     let mut motion = Motion::new(ctx)?;
     let gate = ctx
         .track
@@ -293,7 +307,7 @@ fn evaluate(
     for tick in 0..horizon {
         let old = wheel_points(ctx, &motion);
         let control = plan.take(motion.dynamics.speed, speed_limit);
-        motion.step(ctx, control, h, surface);
+        motion.step(ctx, control, h, environment.grip_at(motion.position));
         if plan.brake_first
             && plan.switch_after < horizon
             && tick < plan.switch_after
@@ -321,6 +335,20 @@ fn evaluate(
         );
     }
     let (remaining, lateral) = path.distance(motion.position, !gate_at_corner || collected);
+    #[cfg(test)]
+    super::trace::record(super::trace::Sample {
+        tick: ctx.progress.elapsed_ticks,
+        first: plan.first.bits(),
+        later: plan.later.bits(),
+        endpoint: motion.position,
+        velocity: motion.velocity,
+        remaining,
+        lateral,
+        corner: path.corner,
+        terminal: remaining + lateral,
+        deviation,
+        blocked,
+    });
     Some(Score {
         unsafe_contact: blocked,
         damage: 0,

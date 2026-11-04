@@ -1,4 +1,63 @@
 use super::*;
+
+#[test]
+fn indexed_material_queries_preserve_source_order_height_independence_and_boundaries() {
+    let make = |radius, y, skid| crate::legacy_physics::Tracker {
+        x: 0,
+        y,
+        z: 0,
+        radx: radius,
+        rady: 200,
+        radz: radius,
+        xy: 0,
+        zy: 0,
+        skid,
+        damage: 1,
+        notwall: true,
+    };
+    let mut wall = make(500, 250, 4);
+    wall.zy = 90;
+    let track = Track {
+        // The large cell fallback is interleaved in authored order with local
+        // entries. A raised patch still sets source material below its deck.
+        trackers: vec![
+            make(1000, 250, 1),
+            make(100_000, 250, 2),
+            make(500, -1000, 0),
+            wall,
+        ],
+        ..Track::default()
+    };
+    let index = TrackIndex::new(&track);
+    let view = TrackView {
+        track: &track,
+        index: &index,
+    };
+    let materials = view.material_window([0.0, 44.0, 0.0], 2500.0);
+    for x in [
+        -2500.0, -1000.0, -500.0, -499.0, 0.0, 499.0, 500.0, 1000.0, 2500.0,
+    ] {
+        for z in [-2500.0, -500.0, 0.0, 500.0, 2500.0] {
+            for y in [44.0, 2000.0] {
+                let expected = terrain::grip_scale(crate::legacy_physics::surface_skid(
+                    &track.trackers,
+                    [x, -z],
+                ));
+                assert_eq!(view.grip_scale([x, y, z]), expected);
+                assert_eq!(
+                    terrain::grip_scale(crate::legacy_physics::surface_skid(&materials, [x, -z])),
+                    expected
+                );
+            }
+        }
+    }
+    assert_eq!(view.surface_below([0.0, 44.0, 0.0]).unwrap().skid, Some(1));
+    assert_eq!(
+        view.grip_scale([0.0, 44.0, 0.0]),
+        1.0,
+        "support material and the source arcade tyre classification are distinct queries"
+    );
+}
 use crate::{
     race::{Axis, Checkpoint},
     stage::RoutePoint,

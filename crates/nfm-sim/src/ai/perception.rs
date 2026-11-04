@@ -16,6 +16,8 @@ pub use terrain::{
     Surface, SurfaceConnection, SurfaceKind, WallHit,
 };
 
+pub(in crate::ai) use terrain::grip_scale;
+
 // These independent solver facts can coexist; an exclusive enum would lose information.
 #[allow(clippy::struct_excessive_bools)]
 #[derive(Clone, Copy, Debug, Default)]
@@ -269,6 +271,23 @@ impl<'a> TrackView<'a> {
     pub fn ahead(self, route: RoutePosition, distance: f32) -> Option<RoadAhead> {
         self.index.route.ahead(route, distance)
     }
+    /// Actual arcade tyre material at the body position. This ordered source
+    /// query differs from finding the highest supporting surface below a car.
+    #[must_use]
+    pub fn grip_scale(self, position: [f32; 3]) -> f32 {
+        self.index.terrain.grip_at(self.track, position)
+    }
+
+    pub(in crate::ai) fn material_window(
+        self,
+        position: [f32; 3],
+        range: f32,
+    ) -> Vec<crate::legacy_physics::Tracker> {
+        self.index
+            .terrain
+            .material_window(self.track, position, range)
+    }
+
     #[must_use]
     pub fn surface_below(self, position: [f32; 3]) -> Option<Surface> {
         self.index.terrain.below(self.track, position)

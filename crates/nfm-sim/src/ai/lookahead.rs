@@ -1,5 +1,7 @@
 //! Receding-horizon input selection with planar estimates or the full-physics reference.
 pub(super) mod planar;
+#[cfg(test)]
+pub(crate) mod trace;
 use super::{Context, GoalKind, config::Lookahead, input, planning::Plan, ticks};
 use crate::{forecast::MotionForecast, input::Input};
 use bevy_tasks::{TaskPool, TaskPoolBuilder};
@@ -318,13 +320,17 @@ struct Corridor {
 }
 impl Corridor {
     fn new(ctx: &Context<'_>, path: &Plan, kind: GoalKind) -> Self {
+        let resource = matches!(kind, GoalKind::Power(_) | GoalKind::Repair(_));
         Self {
-            origin: if kind == GoalKind::Race {
+            origin: if kind == GoalKind::Race || resource {
                 [ctx.me.position[0], ctx.me.position[2]]
             } else {
                 path.origin
             },
-            corner: path.arrival.map(|v| v as f32),
+            // Resource entries are advisory. The path follower has already
+            // rounded their corner; evaluating the old sharp polyline fights
+            // that steering target. Required race gates retain actual arrival.
+            corner: if resource { path.target } else { path.arrival }.map(|v| v as f32),
             end: path.next.unwrap_or(path.arrival).map(|v| v as f32),
         }
     }
@@ -745,6 +751,45 @@ mod tests {
             .unwrap()
             .with_tick_hz(hz)
             .unwrap()
+    }
+
+    #[test]
+    fn resource_steering_scores_the_refined_guide_and_racing_keeps_the_real_gate() {
+        let def = definition(120);
+        let mut sim = Simulation::from_definition(&def);
+        sim.step([Input::NEUTRAL]);
+        let snapshot = sim.snapshot();
+        let me = sim.ai_observations()[0].clone();
+        let index = TrackIndex::new(def.track());
+        let ctx = Context {
+            prediction: None,
+            me: &me,
+            cars: std::slice::from_ref(&me),
+            track: def.track(),
+            progress: &snapshot.cars[0].progress,
+            race: &snapshot.race,
+            index: &index,
+            hz: 120,
+        };
+        let path = Plan {
+            origin: [-9000.0, 0.0],
+            target: [0, 3000],
+            arrival: [0, 5000],
+            next: Some([5000, 5000]),
+            speed: 200.0,
+            handbrake: false,
+            checked: None,
+            traffic: None,
+        };
+        for kind in [GoalKind::Repair(0), GoalKind::Power(0)] {
+            let corridor = Corridor::new(&ctx, &path, kind);
+            assert_eq!(corridor.corner, [0.0, 3000.0]);
+            assert_eq!(corridor.origin, [me.position[0], me.position[2]]);
+        }
+        assert_eq!(
+            Corridor::new(&ctx, &path, GoalKind::Race).corner,
+            [0.0, 5000.0]
+        );
     }
 
     #[test]

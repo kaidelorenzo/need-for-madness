@@ -16,6 +16,7 @@ pub use adaptation::Integration;
 pub(crate) use adaptation::{MotionStep, PhysicsOptions, Step};
 pub(crate) use collision::collide;
 pub use movement::{Body, CarSpec, Geometry, Mad as VehicleDynamics, TORNADO, Tracker};
+pub(crate) use movement::{material_covers, surface_skid};
 pub use random::PhysicsRandom;
 pub use stunts::StuntProgress;
 pub(crate) use trig::{cos, sin};
