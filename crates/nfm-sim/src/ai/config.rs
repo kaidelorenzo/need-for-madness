@@ -149,6 +149,7 @@ pub struct Repair {
     /// Nonurgent racers wait until an approach is this close and unobstructed.
     pub opportunity_radius: u16,
     pub max_distance: u16,
+    /// Run-up/flight execution window; alignment travel uses `no_progress_ms`.
     pub timeout_ms: u16,
     pub cooldown_ms: u16,
     /// Yield to other goals when an attempt stops making spatial progress.

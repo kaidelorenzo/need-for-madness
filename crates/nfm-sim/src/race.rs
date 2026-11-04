@@ -880,6 +880,8 @@ fn grid_position(track: &Track, id: usize) -> crate::stage::GridPosition {
 }
 
 #[cfg(test)]
+mod ai_repair_tests;
+#[cfg(test)]
 mod continuous_tests;
 #[cfg(test)]
 mod jump_tests;
@@ -891,6 +893,8 @@ mod rough_diagnostics;
 mod rough_recovery_tests;
 #[cfg(test)]
 mod scheduled_roughness_tests;
+#[cfg(test)]
+mod test_content;
 #[cfg(test)]
 mod tests;
 #[cfg(test)]

@@ -301,6 +301,9 @@ pitch is settling; geometry admission remains approximate.
 `repair` seeks a nearby usable ring at `damage_percent` (65). It retains the
 station until repaired, unreachable, timed out, or stalled. Settings:
 `max_distance` 12000, `timeout_ms` 6000, `cooldown_ms` 2000, `no_progress_ms` 2000.
+The attempt clock covers the committed run-up and flight; alignment travel uses
+the separate no-progress guard. Crest handoff is spatial, so a final latched wheel
+contact does not classify a valid launch as a missed runway.
 A failed attempt yields to the remaining goals and cannot retry that station
 until power improves by five points or the required checkpoint/lap changes.
 This lets ordinary racing and stunt controllers rebuild resources instead of
@@ -920,3 +923,7 @@ The NFM 2 El King tracks (17/18 in the combined catalog) explicitly retain one
 hunter slot alongside racers and opportunistic attackers. Existing M A S H E E N
 and other authored specialist encounters keep their metadata. These are encounter
 roles available to any compatible car, not runtime model/stage branches.
+
+
+[Granular repair investigation](ai-repair-investigation.md) describes the
+current real-track phase regressions and remaining ground-alignment failures.

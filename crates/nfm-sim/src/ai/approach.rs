@@ -47,6 +47,9 @@ impl Approach {
     pub fn checkpoint(&self) -> [i32; 3] {
         if self.running { self.exit } else { self.entry }
     }
+    pub fn is_running(&self) -> bool {
+        self.running
+    }
     /// Preserve a racing path that already traverses the usable launch lane.
     /// A resource opportunity need not install competing alignment waypoints.
     pub fn follows(&self, position: [f32; 3], goal: super::DriveGoal) -> bool {
@@ -115,8 +118,8 @@ impl Approach {
         direction[0] * direction[0] + direction[1] * direction[1] > 0.0
             && direction[0] * offset[0] + direction[1] * offset[1] >= 0.0
     }
-    /// Loss of contact is a launch only at this ramp's crest. An unrelated
-    /// road bump during the approach must not hand control to the destination.
+    /// Reaching this ramp's crest hands control to the destination. An unrelated
+    /// road bump must not do so; final wheel support can remain latched at exit.
     pub fn departed(&self, car: &super::Observation) -> bool {
         if !self.running {
             return false;

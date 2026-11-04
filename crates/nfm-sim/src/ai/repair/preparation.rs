@@ -164,6 +164,12 @@ impl RepairMemory {
         power: &mut PowerMemory,
         stunts: Option<&config::Stunts>,
     ) -> Option<DriveGoal> {
+        // `goal` has already admitted this repair at the car's available power.
+        // Match the urgent-preparation override in `plan`: postponing it here
+        // would immediately undo that override on the next grounded tick.
+        if ctx.me.damage >= config.urgent_damage_percent {
+            return None;
+        }
         let stunts = stunts?;
         let approach = self.approach.as_ref()?;
         let settings = config::Power {

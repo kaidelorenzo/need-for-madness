@@ -49,7 +49,10 @@ impl RepairMemory {
         } else {
             self.requested_at = None;
         }
-        if !self.waiting {
+        // The bounded attempt is the committed run-up/flight. Alignment travel
+        // has its own monotonically improving distance/no-progress guard; it
+        // must not spend the flight window before the car reaches the runway.
+        if !self.waiting && self.approach.as_ref().is_none_or(Approach::is_running) {
             self.remaining = self.remaining.saturating_sub(1);
         }
         self.cooldown = self.cooldown.saturating_sub(1);
@@ -94,6 +97,15 @@ impl RepairMemory {
         if ctx.progress.repair.remaining == Some(0) || ctx.me.damage == 0 {
             self.target = None;
             return None;
+        }
+        // Finish the spatial launch phase before classifying a passed runway
+        // as a miss. The final wheel/settling contact can still be latched at
+        // the crest; requiring an unsupported tick drops the repair one update
+        // before a perfectly usable takeoff.
+        if self.approach.as_ref().is_some_and(|a| a.departed(ctx.me)) {
+            self.approach = None;
+            self.stalled = 0;
+            self.closest = i32::MAX;
         }
         if self.attempt_expired(ctx, config) {
             self.approach = None;
@@ -161,11 +173,6 @@ impl RepairMemory {
                 Approach::checkpoint,
             );
             self.closest = separation(ctx, point) as i32;
-        }
-        if !ctx.grounded() && self.approach.as_ref().is_some_and(|a| a.departed(ctx.me)) {
-            self.approach = None;
-            self.stalled = 0;
-            self.closest = i32::MAX;
         }
         if let Some(approach) = &mut self.approach
             && approach.advance(ctx)

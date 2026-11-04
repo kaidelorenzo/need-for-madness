@@ -349,11 +349,20 @@ fn garden_repair_chooses_the_near_run_up_instead_of_circling_the_ring() {
 
 #[test]
 fn damaged_low_power_crab_navigates_to_the_garden_repair_and_replays() {
+    assert_low_power_repair_and_replay("lescrab");
+}
+
+#[test]
+fn damaged_low_power_tornado_navigates_to_the_garden_repair_and_replays() {
+    assert_low_power_repair_and_replay("2000tornados");
+}
+
+fn assert_low_power_repair_and_replay(model: &str) {
     let base = RaceOptions {
         stage: "17".into(),
         tick_hz: 120,
         bots: 1,
-        cars: vec!["2000tornados".into(), "lescrab".into()],
+        cars: vec!["2000tornados".into(), model.into()],
         ai: vec![Profile::advanced_racer()],
         ..Default::default()
     }
@@ -399,7 +408,7 @@ fn damaged_low_power_crab_navigates_to_the_garden_repair_and_replays() {
     }
     assert!(
         repaired,
-        "the recorded damaged Crab must navigate into a real repair"
+        "the recorded damaged {model} must navigate into a real repair"
     );
     assert!(replay.state.rollbacks > 0);
 }

@@ -21,13 +21,38 @@ shows the rear pair reflecting first and the front pair on the following authore
 update. Rust's source-step trace matches every recorded solver phase. This is a
 source mechanic, **not evidence of a Java bug**.
 
-From that same initial state, current experimental physics at 120 Hz reflects the
-second pair ten ticks after first contact with neutral input, or twelve with Down
-and trick held: approximately 83–100 ms. Native Java takes one authored update,
-about 48 ms. The real neutral first-jump trace takes thirteen ticks between pair
-impacts (about 108 ms). These are measured timing differences, not acceptance
-limits. They may explain a perceived late rebound, but do not yet prove that every
-reported ghost bounce has this cause.
+The first comparison overstated the timing difference by measuring from the
+first **observed** contact. That is the end of a 48 ms update in Java but an
+8.3 ms update at 120 Hz. Use the common pre-impact state as time zero instead:
+
+| Mode / input | First observed contact | All four wheel rates upward | Mean wheel rate then | Body height then |
+| --- | ---: | ---: | ---: | ---: |
+| Native Java, neutral | 48.18 ms | 96.36 ms | -43.64 | 80.00 cm |
+| Experimental 21 Hz, neutral | 47.62 ms | 95.24 ms | -43.87 | 86.97 cm |
+| Experimental 120 Hz, neutral | 8.33 ms | 91.67 ms | -38.95 | 59.11 cm |
+| Native Java, Down + trick held | 48.18 ms | 96.36 ms | -46.76 | 116.00 cm |
+| Experimental 120 Hz, Down + trick held | 8.33 ms | 108.33 ms | -38.23 | 58.06 cm |
+
+The neutral completion times are close; the old 48-versus-83 ms interval is not
+evidence of a doubled delay. Body motion, orientation and retained rebound
+velocity still differ. These are observations, not acceptance limits or proof
+that every playtest report is this ordinary staged rebound.
+
+The report now records time from the common starting state and separates passive
+compression rotation from contact response. At 120 Hz the first contact produces
+only a small rotation; the resulting unequal wheel velocities then rotate the
+car over subsequent updates. At about 58–83 ms it is nearly flat, with one pair
+still descending. The second pair reflects at 91.67 ms. The native coarse update
+has already combined substantial projection/rotation into its first sample.
+
+A separate operator test isolates commanded air translation using balanced
+Up+Down. It changes body travel, not wheel momentum: Tornado's last eligible
+source update adds 70 cm of lift, while one 120 Hz update adds about 12.11 cm.
+The latched contact changes trick mode to Recovery on the following update,
+disabling further held lift. This is an eligibility boundary sampled at the tick
+rate, not stored lift released later. It explains why held-control trajectories
+need their own comparison; it does not justify padding high-rate lift to one
+source frame.
 
 During this interval, the first pair already has upward wheel velocity while the
 other pair is still descending. Body motion is reconstructed from the temporary
@@ -55,7 +80,8 @@ cargo run -p nfm-tools -- oracle reference/multiplayer-java
 ```
 
 Reports write bounded CSVs under the system temporary directory. The fixtures are
-`landing_staggered_large_fall_steps.csv` and `landing_slope_steps.csv`; both run
+`landing_staggered_large_fall_steps.csv`, `landing_held_down_large_fall_steps.csv`
+and `landing_slope_steps.csv`; all run
 unmodified, pinned `Mad.drive` through the existing observation-only Java harness.
 No production physics behavior was changed in this investigation.
 

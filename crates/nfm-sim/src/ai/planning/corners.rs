@@ -35,6 +35,23 @@ pub(super) fn preview(ctx: &Context<'_>, plan: &mut Plan, next: [i32; 2], margin
         next,
         super::super::motion::preview_distance(ctx.me),
     );
+    guide(ctx, plan, point, margin);
+}
+
+/// Follow the anchored segment, rather than aiming only at a distant endpoint.
+/// This keeps lateral correction useful throughout a narrow ramp run-up.
+pub(super) fn follow(ctx: &Context<'_>, plan: &mut Plan, next: [i32; 2], margin: f32) {
+    let point = segment_target(
+        ctx.me.position,
+        plan.origin,
+        plan.arrival,
+        next,
+        super::super::motion::preview_distance(ctx.me),
+    );
+    guide(ctx, plan, point, margin);
+}
+
+fn guide(ctx: &Context<'_>, plan: &mut Plan, point: [i32; 2], margin: f32) {
     if point == plan.target {
         return;
     }
@@ -48,6 +65,28 @@ pub(super) fn preview(ctx: &Context<'_>, plan: &mut Plan, next: [i32; 2], margin
         .is_none()
     {
         plan.target = point;
+    }
+}
+
+fn segment_target(
+    position: [f32; 3],
+    origin: [f32; 2],
+    corner: [i32; 2],
+    next: [i32; 2],
+    preview: f64,
+) -> [i32; 2] {
+    let start = [origin[0], position[1], origin[1]];
+    let (incoming, length) = direction(start, corner);
+    let along = ((f64::from(position[0]) - f64::from(origin[0])) * incoming[0]
+        + (f64::from(position[2]) - f64::from(origin[1])) * incoming[1])
+        .clamp(0.0, length);
+    let target = along + preview;
+    if target <= length {
+        aim(start, incoming, target)
+    } else {
+        let corner = [corner[0] as f32, position[1], corner[1] as f32];
+        let (outgoing, remaining) = direction(corner, next);
+        aim(corner, outgoing, (target - length).min(remaining))
     }
 }
 
@@ -67,6 +106,29 @@ fn corner_target(position: [f32; 3], corner: [i32; 2], next: [i32; 2], preview: 
 #[cfg(test)]
 mod tests {
     use super::*;
+    #[test]
+    fn run_up_pursuit_corrects_to_the_segment_before_its_far_endpoint() {
+        assert_eq!(
+            segment_target(
+                [500.0, 0.0, 2000.0],
+                [0.0, 0.0],
+                [0, 6000],
+                [0, 8000],
+                1000.0
+            ),
+            [0, 3000]
+        );
+        assert_eq!(
+            segment_target(
+                [100.0, 0.0, 5800.0],
+                [0.0, 0.0],
+                [0, 6000],
+                [2000, 6000],
+                1000.0
+            ),
+            [800, 6000]
+        );
+    }
     #[test]
     fn corner_preview_spends_distance_reaching_the_incoming_corner() {
         assert_eq!(

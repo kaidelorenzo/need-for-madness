@@ -1741,27 +1741,30 @@ benchmark retains exact state through instrumented replay, with p99
 other three recorded repair starts remain open investigations.
 
 
-## Down-assisted large falls and remaining repair approaches
+## Granular repair and landing follow-up (driver v46)
 
-- Added a real Garden first-jump input reproduction with seven Down/trick hold
-  durations, plus isolated neutral/held-control comparisons at 21 and 120 Hz.
-  Diagnostics retain solver phases and actual support geometry.
-- Added independently generated Java fixtures and normal regression tests for
-  staggered large-fall pair impacts and slanted ramp landings. The source path
-  matches both phase by phase. Ramp sticking in this particular fixture occurs
-  in Java too; no speculative restitution change was made.
-- Open: explain and extend the high-rate pair-impact interval. The isolated
-  second-pair response is 83–100 ms after first contact at 120 Hz versus about
-  48 ms in Java. Confirm whether this accounts for the playtest symptom before
-  classifying anything as a Java bug or suppressing a legitimate rebound.
-- Re-ran all four damaged Garden grid starts. A candidate reusing the race
-  steering-response horizon for shared run-up corners healed high-power Crab
-  but lost the existing low-power Crab healing regression. Runtime behavior
-  remains at driver v45. Crab98 and Tornado40/98 remain repair-navigation work;
-  the next candidate needs better corridor alignment, not a longer timeout or
-  weakened success condition.
+Repair work now separates approach selection, ground alignment, launch handoff
+and actual ring capture. Fixed urgent repair/power-preparation oscillation,
+added local segment pursuit for run-ups, scoped the attempt clock to committed
+execution, and completed launch handoff before treating a passed runway as a
+miss. Final wheel contact may still be latched at a valid crest crossing.
 
-Validation: 592 simulation/content tests pass, both new phase fixtures verify
-against native pinned Java, and strict all-target/all-feature Clippy passes for
-simulation, content and tools. The input-driven diagnostics were also executed;
-reported timing differences remain observations rather than cross-rate targets.
+The two low-power grid cases actually heal and replay exactly. Both high-power
+grid starts still fail within the recorded minute; all four aligned handoff
+counterfactuals heal, narrowing their remaining issue to ground alignment.
+See [repair investigation](ai-repair-investigation.md) for reproductions, failed
+hypotheses and current limitations. No timeout constants or physics were tuned.
+
+Landing diagnostics now compare time from the common pre-impact state. The
+previous first-contact-relative timing exaggerated the difference because Java
+reports contact at the end of a much coarser update. Neutral all-pair rebound is
+96.36 ms in Java versus 91.67 ms at 120 Hz. Added native held-Down qualification
+and an operator test separating commanded air travel from wheel momentum.
+The latest playtest ghost-bounce symptom is not declared resolved. Ramp behavior
+remains unchanged. See [current landing evidence](high-fall-ghost-contact.md).
+
+Validation: 599 simulation/content tests pass, including every-tick GGRS replay
+for both low-power grid repairs. All native fixtures, including held-Down
+large-fall phases, verify against the pinned source. Strict all-target/all-feature
+Clippy passes for simulation, content, game and tools; formatting and whitespace
+checks pass. AI driver fingerprint is v46; physics and protocol format are unchanged.

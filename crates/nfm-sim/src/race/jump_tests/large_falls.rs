@@ -31,16 +31,15 @@ fn isolated_fall(hz: u32) -> Simulation {
     sim
 }
 
-#[test]
-fn large_fall_can_rebound_in_two_wheel_pairs_in_native_java() {
+fn source_fall_trace(input: Input) -> Vec<contact_trace::Sample> {
     let mut sim = isolated_fall(21);
-    let trace = contact_trace::capture(|| {
+    contact_trace::capture(|| {
         for _ in 0..12 {
             sim.world
                 .get_mut::<VehiclePhysics>(sim.entities[0])
                 .unwrap()
                 .power = 98.0;
-            sim.step_legacy_reference([Input::NEUTRAL]);
+            sim.step_legacy_reference([input]);
             let snapshot = sim.snapshot();
             let car = &snapshot.cars[0];
             contact_trace::record(
@@ -51,7 +50,20 @@ fn large_fall_can_rebound_in_two_wheel_pairs_in_native_java() {
                 None,
             );
         }
-    });
+    })
+}
+
+#[test]
+fn large_fall_with_down_held_matches_native_java() {
+    contact_trace::assert_java_phases(
+        include_str!("../../../tests/fixtures/landing_held_down_large_fall_steps.csv"),
+        &source_fall_trace(Input::from_bits(Input::HANDBRAKE | Input::DOWN).unwrap()),
+    );
+}
+
+#[test]
+fn large_fall_can_rebound_in_two_wheel_pairs_in_native_java() {
+    let trace = source_fall_trace(Input::NEUTRAL);
     contact_trace::assert_java_phases(
         include_str!("../../../tests/fixtures/landing_staggered_large_fall_steps.csv"),
         &trace,
@@ -69,9 +81,61 @@ fn large_fall_can_rebound_in_two_wheel_pairs_in_native_java() {
 }
 
 #[test]
+fn touchdown_air_translation_is_travel_for_the_eligible_update_not_a_stored_impulse() {
+    let balanced = Input::from_bits(Input::HANDBRAKE | Input::UP | Input::DOWN).unwrap();
+    for (source, hz) in [(true, 21), (false, 120)] {
+        let mut neutral = isolated_fall(hz);
+        let mut lifting = isolated_fall(hz);
+        let advance = |sim: &mut Simulation, input| {
+            if source {
+                sim.step_legacy_reference([input]);
+            } else {
+                sim.step([input]);
+            }
+        };
+        advance(&mut neutral, Input::NEUTRAL);
+        advance(&mut lifting, balanced);
+        let neutral = neutral.snapshot();
+        let lifted = lifting.snapshot();
+        let n = &neutral.cars[0];
+        let c = &lifted.cars[0];
+        // Balanced pitch isolates commanded translation from attitude changes.
+        assert!((n.physics.pzy - c.physics.pzy).abs() < 0.001);
+        assert_eq!(
+            n.physics.scy, c.physics.scy,
+            "lift does not add wheel momentum"
+        );
+        let h = if source {
+            1.0
+        } else {
+            LEGACY_UPDATES_PER_SECOND / hz as f32
+        };
+        assert!((n.body.y - c.body.y - TORNADO.airc as f32 * h).abs() < 0.001);
+        assert!(c.physics.wtouch);
+        assert_eq!(
+            c.physics.loop_state, 2,
+            "eligibility came from the pre-contact state"
+        );
+        advance(&mut lifting, balanced);
+        assert_eq!(
+            lifting.snapshot().cars[0].physics.loop_state,
+            -1,
+            "latched touchdown enters recovery on the next update; held lift is no longer eligible"
+        );
+    }
+}
+
+#[test]
 #[ignore = "compare isolated staged rebound clocks; writes solver phases under /tmp"]
 fn report_isolated_large_fall_rebound() {
-    for hz in [21, 120] {
+    let mut summary = String::from(
+        "mode,held,tick,end_ms,y,pitch,mean_vy,reflected_mask,free_degrees,contact_degrees,applied_degrees\n",
+    );
+    for (mode, hz) in [
+        ("source", 21),
+        ("experimental21", 21),
+        ("experimental120", 120),
+    ] {
         for held in [false, true] {
             let mut sim = isolated_fall(hz);
             let mut report = format!("{}\n", contact_trace::HEADER);
@@ -80,17 +144,58 @@ fn report_isolated_large_fall_rebound() {
             } else {
                 0
             };
-            for tick in 0..hz {
-                for phase in contact_trace::capture(|| sim.step([Input::from_bits(bits).unwrap()]))
-                {
+            let clock = if mode == "source" {
+                f64::from(LEGACY_UPDATES_PER_SECOND)
+            } else {
+                f64::from(hz)
+            };
+            for tick in 1..=hz {
+                let mut phases = Vec::new();
+                let alignment = contact_trace::capture_alignment(|| {
+                    phases = contact_trace::capture(|| {
+                        let input = Input::from_bits(bits).unwrap();
+                        if mode == "source" {
+                            sim.step_legacy_reference([input]);
+                        } else {
+                            sim.step([input]);
+                        }
+                    });
+                });
+                let c = sim.snapshot().cars.remove(0);
+                let mask = c
+                    .physics
+                    .scy
+                    .iter()
+                    .enumerate()
+                    .fold(0_u8, |mask, (k, v)| mask | (u8::from(*v < 0.0) << k));
+                let pitch = alignment
+                    .iter()
+                    .filter(|a| a.axis == 0)
+                    .max_by(|a, b| a.applied.abs().total_cmp(&b.applied.abs()));
+                writeln!(
+                    summary,
+                    "{mode},{held},{tick},{},{},{},{},{mask},{},{},{}",
+                    f64::from(tick) * 1000.0 / clock,
+                    c.body.y,
+                    c.physics.pzy,
+                    c.physics.scy.iter().sum::<f32>() / 4.0,
+                    pitch.map_or(0.0, |p| p.free),
+                    pitch.map_or(0.0, |p| p.contact),
+                    pitch.map_or(0.0, |p| p.applied)
+                )
+                .unwrap();
+                for phase in phases {
                     writeln!(report, "{}", phase.row(usize::try_from(tick).unwrap())).unwrap();
                 }
             }
-            let path = std::env::temp_dir().join(format!("nfm-isolated-fall-{hz}-{held}.csv"));
+            let path = std::env::temp_dir().join(format!("nfm-isolated-fall-{mode}-{held}.csv"));
             fs::write(&path, report).unwrap();
             println!("{}", path.display());
         }
     }
+    let path = std::env::temp_dir().join("nfm-isolated-fall-timing.csv");
+    fs::write(&path, summary).unwrap();
+    println!("{}", path.display());
 }
 
 #[test]
