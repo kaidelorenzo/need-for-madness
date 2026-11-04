@@ -43,6 +43,24 @@ impl PlannedFlight<'_> {
     }
 }
 
+#[derive(Clone, Copy, Debug, PartialEq, Eq)]
+pub(super) enum Rejection {
+    Exhausted,
+    MissingPrediction,
+    Motion,
+    Progress,
+}
+impl Rejection {
+    pub fn reason(self) -> &'static str {
+        match self {
+            Self::Exhausted => "exhausted",
+            Self::MissingPrediction => "missing_prediction",
+            Self::Motion => "motion_changed",
+            Self::Progress => "progress_changed",
+        }
+    }
+}
+
 impl Execution {
     pub fn new(commands: Vec<Command>) -> Option<Self> {
         if commands.is_empty() {
@@ -66,15 +84,21 @@ impl Execution {
         PlannedFlight { execution: self }
     }
     pub fn take(&mut self, ctx: &Context<'_>) -> Option<Input> {
-        let command = self.commands.get(self.cursor)?;
-        if command.motion != ctx.prediction?.key()
-            || command.checkpoint != ctx.progress.next_checkpoint
+        self.next(ctx).ok()
+    }
+    pub fn next(&mut self, ctx: &Context<'_>) -> Result<Input, Rejection> {
+        let command = self.commands.get(self.cursor).ok_or(Rejection::Exhausted)?;
+        let source = ctx.prediction.ok_or(Rejection::MissingPrediction)?;
+        if command.motion != source.key() {
+            return Err(Rejection::Motion);
+        }
+        if command.checkpoint != ctx.progress.next_checkpoint
             || command.lap != ctx.progress.completed_laps
         {
-            return None;
+            return Err(Rejection::Progress);
         }
         self.cursor += 1;
-        Some(command.input)
+        Ok(command.input)
     }
     pub fn digest(&self, digest: &mut Digest) {
         digest.u64(self.fingerprint);

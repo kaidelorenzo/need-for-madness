@@ -75,6 +75,31 @@ future controller changes can still alter execution. Cost therefore depends on
 tick rate, nearby geometry and the number of blocked cars. Use the existing
 planning-cost report before claiming a frame-time improvement.
 
+## Static wall queries and work attribution
+
+Supporting surfaces and walls share the same sparse-cell implementation, built
+once with the immutable track index. A swept ray selects cells covering its X/Z
+rectangle expanded by clearance, then runs the unchanged directed, three-dimensional
+wall test on deduplicated candidates. Cell selection uses inclusive bounds and
+f64 margin expansion. Giant colliders remain in every candidate set; giant rays
+fall back to the complete wall set. Neither case discards geometry. Hit distance
+and tracker-index tie-breaking remain unchanged.
+
+Opt-in `nfm_sim::ai::search` trace events distinguish unavailable commands,
+scheduled replans, changed objectives/motion/inputs and successful reuse. Contact
+spans record the intended path, player, tick, actual solver steps and rejection
+reason. A safe forecast that still ends behind an obstruction is reported
+separately from an unsafe forecast. Wall-query events count selected versus
+full-scan candidates. None of these observations enter rollback state or affect
+control decisions.
+
+Two contact forecasts in one tick can be legitimate: the original approach and
+a newly proposed detour have different paths. A safe but insufficient forecast
+cannot authorize that path, and a changed live motion state cannot reuse its
+previous proof. No cross-tick cache of failed clearance verdicts is introduced.
+Use the work report to identify these cases before changing the cadence or
+removing safety checks.
+
 ## Scheduling and possible background planning
 
 Cheap observation and control run every simulation tick. Expensive steering

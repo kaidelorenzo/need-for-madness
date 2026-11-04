@@ -1,8 +1,8 @@
 //! Read-only support geometry for AI estimates; never resolves or modifies collisions.
 use crate::race::{LEGACY_UPDATES_PER_SECOND, Track};
-use std::collections::BTreeMap;
 mod jumps;
 mod launches;
+mod spatial;
 pub use launches::Launch;
 pub use path::{GroundRoute, RouteError};
 mod navigation;
@@ -37,8 +37,7 @@ pub struct Landing {
 #[derive(Default)]
 pub(crate) struct TerrainIndex {
     pub(super) navigation: NavigationMap,
-    cells: BTreeMap<(i32, i32), Vec<SurfaceKind>>,
-    large: Vec<SurfaceKind>,
+    cells: spatial::Cells<SurfaceKind>,
 }
 fn cell(v: f32) -> i32 {
     libm::floorf(v / CELL) as i32
@@ -76,17 +75,13 @@ impl TerrainIndex {
         index
     }
     fn insert(&mut self, kind: SurfaceKind, min: [f32; 2], max: [f32; 2]) {
-        let (x0, x1, z0, z1) = (cell(min[0]), cell(max[0]), cell(min[1]), cell(max[1]));
-        if (i64::from(x1) - i64::from(x0) + 1) * (i64::from(z1) - i64::from(z0) + 1) > 4096 {
-            self.large.push(kind);
-            return;
-        }
-        for x in x0..=x1 {
-            for z in z0..=z1 {
-                self.cells.entry((x, z)).or_default().push(kind);
-            }
-        }
+        self.cells.insert(
+            kind,
+            [cell(min[0]), cell(min[1])],
+            [cell(max[0]), cell(max[1])],
+        );
     }
+
     pub fn below(&self, track: &Track, position: [f32; 3]) -> Option<Surface> {
         let mut result = (position[1] >= 0.0).then_some(Surface {
             position: [position[0], 0.0, position[2]],
@@ -94,8 +89,7 @@ impl TerrainIndex {
             kind: SurfaceKind::Ground,
             skid: Some(0),
         });
-        let local = self.cells.get(&(cell(position[0]), cell(position[2])));
-        for &kind in local.into_iter().flatten().chain(&self.large) {
+        for kind in self.cells.at([cell(position[0]), cell(position[2])]) {
             let Some(surface) = sample(track, kind, position) else {
                 continue;
             };

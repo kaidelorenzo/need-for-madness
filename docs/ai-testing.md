@@ -1470,3 +1470,42 @@ from unusually expensive simulation work. Averages cannot establish rollback
 headroom. Contact qualification dominates the instrumented p99 tail; repeated
 ramp-clearance checks are the next investigation. Physics and gameplay acceptance
 bounds are unchanged.
+
+## Contact-validation work contracts
+
+```sh
+cargo test -p nfm-content --test ai_diagnostics clearance::
+cargo test --release -p nfm-content --test ai_diagnostics report_clearance_work -- --ignored --nocapture --test-threads=1
+```
+
+The active contracts require no new contact rollout when a checked command is
+reused, zero contact forecasts for an ordinary unobstructed drive, and at most
+the original approach plus one detour per blocked-path decision. Each proof may
+use its configured one-second horizon. They count actual solver steps rather than
+elapsed time. A traced scenario must exactly match its untraced replay. Separate
+spatial tests compare directed sweep results bit for bit against the full scan,
+including margins, heights, escapes, ties, multi-cell/giant colliders and long
+query fallback. A local query among 1,003 synthetic walls must test at most six
+candidates.
+
+The ignored report attributes forecast calls/steps to their trigger, separates
+safe/unsafe outcomes and reports both plans for the expensive decisions. It
+compares six stock Tornado Sharks on stages 7/17/26 for 60 seconds at 120 Hz.
+[Saved work counts](measurements/ai-clearance-work-2026-11-04.json) preserve the
+identical final state hashes and full-solver work counts after
+wall indexing. Candidate wall tests fall from 28.04M to 1.29M on stage 7,
+33.55M to 1.12M on stage 17, and 44.90M to 0.27M on stage 26 (95–99% fewer).
+
+Most two-forecast ticks test different approach/detour geometry, so they cannot
+be merged simply because they start at the same car state. At stage 26, changed
+live motion triggers 184 forecasts / 22,026 steps; missing reusable commands
+triggers 189 / 16,737. Scheduled replanning accounts for only 49 / 5,874. This is
+not evidence that staggering scheduled checks alone would remove the tail.
+
+The [release timing comparison](measurements/ai-grid-wall-index-2026-11-04.csv)
+uses the same cloud host and workloads described above. All-active p99 moves
+from 0.51/1.70/2.52/3.14 ms to 0.43/1.57/2.29/2.89 ms on stages 1/7/17/26.
+This is a modest timing improvement: wall queries are cheaper but actual contact
+simulation still performs the same work. The 1 ms target remains open, and these
+measurements do not establish performance on the player's laptop. No AI or physics
+behavior, prediction horizon, safety rule or agreement version changed.

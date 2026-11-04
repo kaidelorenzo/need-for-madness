@@ -32,7 +32,11 @@ impl<S: tracing::Subscriber + for<'a> LookupSpan<'a>> Layer<S> for PhaseTimes {
     }
 }
 
-fn definition(stage: u8, model: nfm_sim::ai::config::GroundModel, cars: &[&str]) -> RaceDefinition {
+pub(super) fn definition(
+    stage: u8,
+    model: nfm_sim::ai::config::GroundModel,
+    cars: &[&str],
+) -> RaceDefinition {
     let mut profile = Profile::advanced_racer();
     for controller in &mut profile.controllers {
         if let Controller::Drive(drive) = controller

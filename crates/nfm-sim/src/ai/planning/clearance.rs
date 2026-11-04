@@ -75,7 +75,7 @@ fn advance(
     steps: usize,
 ) -> Option<Vec<crate::ai::execution::Command>> {
     let mut work = crate::ai::diagnostics::WorkSpan::new(
-        tracing::trace_span!(target: crate::ai::diagnostics::TARGET, "clearance", steps=tracing::field::Empty),
+        tracing::trace_span!(target: crate::ai::diagnostics::TARGET, "clearance", plan=?plan, tick=ctx.progress.elapsed_ticks, player=ctx.me.id.0, steps=tracing::field::Empty, outcome=tracing::field::Empty),
     );
     let damage = ctx.prediction?.dynamics.hitmag;
     let retain = driving
@@ -104,10 +104,12 @@ fn advance(
         }
         work.step();
         forecast.step(input);
-        if !safe_step(ctx, forecast, previous, damage) {
+        if let Err(reason) = safe_step(ctx, forecast, previous, damage) {
+            tracing::Span::current().record("outcome", reason);
             return None;
         }
     }
+    tracing::Span::current().record("outcome", "safe");
     Some(commands)
 }
 pub(in crate::ai) fn control(
@@ -142,15 +144,27 @@ fn safe_step(
     forecast: &MotionForecast<'_>,
     previous: [f32; 3],
     damage: i32,
-) -> bool {
-    !forecast.wall_contact()
-        && ctx
-            .geometry()
-            .wall_clearance(previous, forecast.position(), ctx.me.radius)
-            .is_none()
-        && forecast.dynamics().hitmag <= damage
-        && !forecast.dynamics().capsized
-        && !forecast.dynamics().is_destroyed()
+) -> Result<(), &'static str> {
+    if forecast.wall_contact() {
+        return Err("wall_contact");
+    }
+    if ctx
+        .geometry()
+        .wall_clearance(previous, forecast.position(), ctx.me.radius)
+        .is_some()
+    {
+        return Err("swept_wall");
+    }
+    if forecast.dynamics().hitmag > damage {
+        return Err("damage");
+    }
+    if forecast.dynamics().capsized {
+        return Err("capsized");
+    }
+    if forecast.dynamics().is_destroyed() {
+        return Err("destroyed");
+    }
+    Ok(())
 }
 
 #[cfg(test)]

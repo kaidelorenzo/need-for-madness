@@ -39,6 +39,7 @@ pub struct RampFeature {
 #[derive(Default)]
 pub struct NavigationMap {
     walls: Vec<usize>,
+    wall_cells: super::spatial::Cells<usize>,
     supports: Vec<SupportPatch>,
     connections: Vec<SurfaceConnection>,
     ramps: Vec<RampFeature>,
@@ -47,7 +48,7 @@ pub struct NavigationMap {
 }
 impl NavigationMap {
     pub(super) fn new(track: &Track) -> Self {
-        let walls = track
+        let walls: Vec<_> = track
             .trackers
             .iter()
             .enumerate()
@@ -56,6 +57,15 @@ impl NavigationMap {
                     .then_some(i)
             })
             .collect();
+        let mut wall_cells = super::spatial::Cells::default();
+        for &i in &walls {
+            let wall = &track.trackers[i];
+            let center = crate::world::position([wall.x, wall.y, wall.z]);
+            let extent = [wall.radx, wall.rady, wall.radz];
+            let min = [0, 2].map(|a| wall_cell(f64::from(center[a]) - f64::from(extent[a])));
+            let max = [0, 2].map(|a| wall_cell(f64::from(center[a]) + f64::from(extent[a])));
+            wall_cells.insert(i, min, max);
+        }
         let supports: Vec<_> = track
             .trackers
             .iter()
@@ -86,6 +96,7 @@ impl NavigationMap {
         }
         Self {
             walls,
+            wall_cells,
             supports,
             connections,
             ramps,
@@ -151,7 +162,26 @@ impl NavigationMap {
         end: [f32; 3],
         margin: f32,
     ) -> Option<WallHit> {
-        wall_clearance_in(self.walls(track), start, end, margin)
+        let candidates = self.wall_candidates(start, end, margin);
+        tracing::trace!(target: crate::ai::diagnostics::TARGET, check="wall_query",
+            candidates=candidates.len() as u64, total=self.walls.len() as u64, "static wall query");
+        wall_clearance_in(
+            candidates.into_iter().map(|i| (i, &track.trackers[i])),
+            start,
+            end,
+            margin,
+        )
+    }
+    fn wall_candidates(&self, start: [f32; 3], end: [f32; 3], margin: f32) -> Vec<usize> {
+        if !start.iter().chain(&end).all(|v| v.is_finite()) || !margin.is_finite() || margin < 0.0 {
+            return self.walls.clone();
+        }
+        let margin = f64::from(margin);
+        let min = [0, 2].map(|a| wall_cell(f64::from(start[a].min(end[a])) - margin));
+        let max = [0, 2].map(|a| wall_cell(f64::from(start[a].max(end[a])) + margin));
+        self.wall_cells
+            .within(min, max)
+            .unwrap_or_else(|| self.walls.clone())
     }
     /// Static occupancy is separate from a directed ray: a zero-length ray
     /// cannot detect that the car starts inside an inflated safety envelope.
@@ -171,6 +201,11 @@ impl NavigationMap {
         })
     }
 }
+// Query bounds use f64 so margin expansion cannot round inward before cell selection.
+fn wall_cell(value: f64) -> i32 {
+    libm::floor(value / f64::from(super::CELL)) as i32
+}
+
 fn ramps(supports: &[SupportPatch], links: &[SurfaceConnection]) -> Vec<RampFeature> {
     let mut groups = petgraph::unionfind::UnionFind::new(supports.len());
     let slopes: BTreeMap<_, _> = supports
@@ -212,3 +247,7 @@ fn ramps(supports: &[SupportPatch], links: &[SurfaceConnection]) -> Vec<RampFeat
 
 #[cfg(test)]
 mod tests;
+
+#[cfg(test)]
+#[path = "navigation/wall_tests.rs"]
+mod wall_tests;

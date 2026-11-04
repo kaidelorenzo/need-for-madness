@@ -1,0 +1,326 @@
+{
+  "hz": 120,
+  "bots": 6,
+  "car": "2000tornados",
+  "seed": 0,
+  "seconds": 60,
+  "unchanged_state_hash_and_forecast_counts": true,
+  "stages": [
+    {
+      "wall_candidates": 1294734,
+      "candidates_if_full_scan": 28036762,
+      "state_hash": "11794177275826285056",
+      "forecasts": {
+        "safe": {
+          "calls": 401,
+          "steps": 48120
+        },
+        "swept_wall": {
+          "calls": 944,
+          "steps": 23097
+        },
+        "wall_contact": {
+          "calls": 1237,
+          "steps": 47875
+        }
+      },
+      "decisions": [
+        {
+          "check": "clearance_endpoint",
+          "reason": "cleared",
+          "calls": 5658
+        },
+        {
+          "check": "clearance_endpoint",
+          "reason": "still_blocked",
+          "calls": 1149
+        },
+        {
+          "check": "ground_control",
+          "reason": "goal_changed",
+          "calls": 22
+        },
+        {
+          "check": "ground_control",
+          "reason": "input_changed",
+          "calls": 2
+        },
+        {
+          "check": "ground_control",
+          "reason": "motion_changed",
+          "calls": 124
+        },
+        {
+          "check": "ground_control",
+          "reason": "reused",
+          "calls": 1408
+        },
+        {
+          "check": "ground_control",
+          "reason": "scheduled_replan",
+          "calls": 106
+        },
+        {
+          "check": "ground_control",
+          "reason": "unavailable",
+          "calls": 36897
+        },
+        {
+          "check": "ground_prefix",
+          "reason": "initial_input_changed",
+          "calls": 22
+        },
+        {
+          "check": "ground_prefix",
+          "reason": "objective_changed",
+          "calls": 7
+        },
+        {
+          "check": "ground_prefix",
+          "reason": "retained",
+          "calls": 274
+        },
+        {
+          "check": "ground_prefix",
+          "reason": "unsupported",
+          "calls": 13
+        }
+      ],
+      "triggers": {
+        "goal_changed": {
+          "calls": 16,
+          "steps": 1920
+        },
+        "input_changed": {
+          "calls": 1,
+          "steps": 120
+        },
+        "motion_changed": {
+          "calls": 120,
+          "steps": 14300
+        },
+        "scheduled_replan": {
+          "calls": 84,
+          "steps": 10017
+        },
+        "unavailable": {
+          "calls": 2361,
+          "steps": 92735
+        }
+      },
+      "stage": 7
+    },
+    {
+      "wall_candidates": 1116846,
+      "candidates_if_full_scan": 33553224,
+      "state_hash": "10057020734659289581",
+      "forecasts": {
+        "safe": {
+          "calls": 469,
+          "steps": 56280
+        },
+        "swept_wall": {
+          "calls": 428,
+          "steps": 15472
+        },
+        "wall_contact": {
+          "calls": 603,
+          "steps": 23513
+        }
+      },
+      "decisions": [
+        {
+          "check": "clearance_endpoint",
+          "reason": "cleared",
+          "calls": 3749
+        },
+        {
+          "check": "clearance_endpoint",
+          "reason": "still_blocked",
+          "calls": 311
+        },
+        {
+          "check": "ground_control",
+          "reason": "goal_changed",
+          "calls": 17
+        },
+        {
+          "check": "ground_control",
+          "reason": "input_changed",
+          "calls": 12
+        },
+        {
+          "check": "ground_control",
+          "reason": "motion_changed",
+          "calls": 161
+        },
+        {
+          "check": "ground_control",
+          "reason": "reused",
+          "calls": 1234
+        },
+        {
+          "check": "ground_control",
+          "reason": "scheduled_replan",
+          "calls": 94
+        },
+        {
+          "check": "ground_control",
+          "reason": "unavailable",
+          "calls": 30743
+        },
+        {
+          "check": "ground_prefix",
+          "reason": "initial_input_changed",
+          "calls": 54
+        },
+        {
+          "check": "ground_prefix",
+          "reason": "objective_changed",
+          "calls": 2
+        },
+        {
+          "check": "ground_prefix",
+          "reason": "retained",
+          "calls": 294
+        },
+        {
+          "check": "ground_prefix",
+          "reason": "unsupported",
+          "calls": 7
+        }
+      ],
+      "triggers": {
+        "goal_changed": {
+          "calls": 10,
+          "steps": 1130
+        },
+        "input_changed": {
+          "calls": 18,
+          "steps": 2063
+        },
+        "motion_changed": {
+          "calls": 158,
+          "steps": 18799
+        },
+        "scheduled_replan": {
+          "calls": 83,
+          "steps": 9755
+        },
+        "unavailable": {
+          "calls": 1231,
+          "steps": 63518
+        }
+      },
+      "stage": 17
+    },
+    {
+      "wall_candidates": 271218,
+      "candidates_if_full_scan": 44896410,
+      "state_hash": "18332269235338277362",
+      "forecasts": {
+        "damage": {
+          "calls": 33,
+          "steps": 3663
+        },
+        "safe": {
+          "calls": 349,
+          "steps": 41880
+        },
+        "swept_wall": {
+          "calls": 57,
+          "steps": 1332
+        },
+        "wall_contact": {
+          "calls": 8,
+          "steps": 728
+        }
+      },
+      "decisions": [
+        {
+          "check": "clearance_endpoint",
+          "reason": "cleared",
+          "calls": 799
+        },
+        {
+          "check": "clearance_endpoint",
+          "reason": "still_blocked",
+          "calls": 134
+        },
+        {
+          "check": "ground_control",
+          "reason": "goal_changed",
+          "calls": 26
+        },
+        {
+          "check": "ground_control",
+          "reason": "input_changed",
+          "calls": 7
+        },
+        {
+          "check": "ground_control",
+          "reason": "motion_changed",
+          "calls": 191
+        },
+        {
+          "check": "ground_control",
+          "reason": "reused",
+          "calls": 683
+        },
+        {
+          "check": "ground_control",
+          "reason": "scheduled_replan",
+          "calls": 59
+        },
+        {
+          "check": "ground_control",
+          "reason": "unavailable",
+          "calls": 31687
+        },
+        {
+          "check": "ground_prefix",
+          "reason": "initial_input_changed",
+          "calls": 3
+        },
+        {
+          "check": "ground_prefix",
+          "reason": "objective_changed",
+          "calls": 4
+        },
+        {
+          "check": "ground_prefix",
+          "reason": "retained",
+          "calls": 292
+        },
+        {
+          "check": "ground_prefix",
+          "reason": "unsupported",
+          "calls": 5
+        }
+      ],
+      "triggers": {
+        "goal_changed": {
+          "calls": 19,
+          "steps": 2246
+        },
+        "input_changed": {
+          "calls": 6,
+          "steps": 720
+        },
+        "motion_changed": {
+          "calls": 184,
+          "steps": 22026
+        },
+        "scheduled_replan": {
+          "calls": 49,
+          "steps": 5874
+        },
+        "unavailable": {
+          "calls": 189,
+          "steps": 16737
+        }
+      },
+      "stage": 26
+    }
+  ]
+}

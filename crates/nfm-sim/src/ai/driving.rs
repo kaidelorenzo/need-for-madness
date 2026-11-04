@@ -110,6 +110,9 @@ impl DrivingMemory {
     }
     pub fn observe(&mut self, ctx: &Context<'_>, config: &Driving, goal: Option<DriveGoal>) {
         if !ctx.grounded() {
+            if self.checked.is_some() {
+                super::diagnostics::decision(ctx, "ground_prefix", "unsupported");
+            }
             self.owner = None;
             self.last_target = None;
             self.predicted = None;
@@ -122,6 +125,9 @@ impl DrivingMemory {
             lap: ctx.progress.completed_laps,
         });
         if owner != self.owner {
+            if self.checked.is_some() {
+                super::diagnostics::decision(ctx, "ground_prefix", "objective_changed");
+            }
             self.owner = owner;
             self.last_target = None;
             self.predicted = None;
@@ -219,13 +225,17 @@ pub(super) fn control(
     if goal.speed_limit == Some(0) && ctx.me.speed.abs() <= 3.0 {
         return baseline;
     }
-    if let Some(mut commands) = plan.checked.take()
-        && let Some(control) = commands.take(ctx)
-        && control == baseline
-    {
-        memory.predicted = None;
-        memory.checked = Some(CheckedControl { goal, commands });
-        return control;
+    if let Some(mut commands) = plan.checked.take() {
+        match commands.next(ctx) {
+            Ok(control) if control == baseline => {
+                super::diagnostics::decision(ctx, "ground_prefix", "retained");
+                memory.predicted = None;
+                memory.checked = Some(CheckedControl { goal, commands });
+                return control;
+            }
+            Ok(_) => super::diagnostics::decision(ctx, "ground_prefix", "initial_input_changed"),
+            Err(reason) => super::diagnostics::decision(ctx, "ground_prefix", reason.reason()),
+        }
     }
     if let Some(prediction) = &config.prediction {
         let period = super::ticks(prediction.replan_ms, ctx.hz);
@@ -283,24 +293,40 @@ fn checked_control(
     memory: &mut DrivingMemory,
     goal: DriveGoal,
 ) -> Option<Input> {
-    let period = config
-        .prediction
-        .as_ref()
-        .map(|p| super::ticks(p.replan_ms, ctx.hz))?;
-    if super::schedule::due(ctx, period, super::schedule::Check::Driving)
-        || !memory.checked.as_ref()?.compatible(goal)
-    {
-        return None;
-    }
-    // Direct evaluation omits the expensive obstacle proof, not current traffic,
-    // cornering or stability decisions. A changed desired input invalidates reuse.
-    let (_, desired) = refine(ctx, config, memory, goal, planning::Evaluation::Direct)?;
-    memory
-        .checked
-        .as_mut()?
-        .commands
-        .take(ctx)
-        .filter(|&input| input == desired)
+    let outcome = || -> Result<Input, &'static str> {
+        let period = config
+            .prediction
+            .as_ref()
+            .map(|p| super::ticks(p.replan_ms, ctx.hz))
+            .ok_or("disabled")?;
+        let checked = memory.checked.as_ref().ok_or("unavailable")?;
+        if super::schedule::due(ctx, period, super::schedule::Check::Driving) {
+            return Err("scheduled_replan");
+        }
+        if !checked.compatible(goal) {
+            return Err("goal_changed");
+        }
+        // Reuse terrain proof, not stale traffic, cornering or stability decisions.
+        let (_, desired) =
+            refine(ctx, config, memory, goal, planning::Evaluation::Direct).ok_or("unsupported")?;
+        let input = memory
+            .checked
+            .as_mut()
+            .ok_or("unsupported")?
+            .commands
+            .next(ctx)
+            .map_err(super::execution::Rejection::reason)?;
+        if input != desired {
+            return Err("input_changed");
+        }
+        Ok(input)
+    }();
+    super::diagnostics::decision(
+        ctx,
+        "ground_control",
+        outcome.as_ref().map_or_else(|r| *r, |_| "reused"),
+    );
+    outcome.ok()
 }
 
 /// Cheap candidate-local input proposal. The enclosing route validates physics.

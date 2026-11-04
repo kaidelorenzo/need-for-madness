@@ -21,3 +21,9 @@ impl Drop for WorkSpan {
         self.span.record("steps", self.steps);
     }
 }
+
+/// Diagnostic events never participate in deterministic state or control decisions.
+pub(super) fn decision(ctx: &super::Context<'_>, check: &str, reason: &str) {
+    tracing::trace!(target: TARGET, tick = ctx.progress.elapsed_ticks,
+        player = ctx.me.id.0, check, reason, "planning decision");
+}

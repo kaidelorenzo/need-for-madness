@@ -49,6 +49,7 @@ impl PolicyMemory {
     }
 }
 
+#[derive(Debug)]
 pub(super) struct Plan {
     pub target: [i32; 2],
     pub origin: [f32; 2],

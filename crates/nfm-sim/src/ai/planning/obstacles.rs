@@ -179,6 +179,11 @@ fn clears_obstructions(
     if cleared {
         plan.checked = qualified.checked;
     }
+    crate::ai::diagnostics::decision(
+        ctx,
+        "clearance_endpoint",
+        if cleared { "cleared" } else { "still_blocked" },
+    );
     cleared
 }
 

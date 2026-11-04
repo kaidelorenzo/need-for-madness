@@ -1625,3 +1625,35 @@ snapshots. A second stock six-Tornado grid keeps all bots alive throughout stage
 its all-active opening is reported separately. The 1 ms full-grid target remains
 open; contact-dependent qualification is still the dominant tail. See the saved
 measurements and methodology in AI testing before comparing future changes.
+
+
+## Clearance work attribution and static broad phase
+
+Completed hardware-independent attribution of contact forecasts: trace lifecycle
+reasons, proof outcomes, actual steps, original/detour paths and candidate-wall
+counts. Most paired forecasts have different plans; failed or insufficient proofs
+must not be cached as successful clearance. Stage 26's work is mostly triggered by
+changed motion or no reusable proof, rather than scheduled replanning.
+
+Reused the existing terrain cell grid for static wall rays, preserving the source
+directed 3D narrow phase and deterministic tie-breaking. Giant geometry/queries
+retain full coverage. The stage 7/17/26 workloads need 95–99% fewer wall candidates
+with identical final state hashes and solver counts. Added work-count contracts
+for zero rollouts during checked reuse, flat-ground steering without contact
+forecasts, and the two intended original/detour alternatives. Spatial tests use
+the full scan as the reference and bound local candidate work independently of
+hardware. Source physics, AI behavior, horizons and wire format are unchanged.
+
+All-active stock Tornado-grid p99 is now 0.43/1.57/2.29/2.89 ms across stages
+1/7/17/26 on this cloud host. This reduces query overhead, not the amount of full
+contact simulation. Do not claim the 1 ms target or frame drops are solved. Saved
+work counts, timing distributions and recipes are in AI testing. Next useful
+investigation: narrowly explain the changed-motion invalidations and safe-but-
+insufficient forecasts before proposing another scheduling or caching change.
+
+
+Validation: 432 simulation unit + 31 integration and 44 content diagnostic,
+navigation and loading tests pass (507 affected active tests). Strict all-target,
+all-feature simulation/content Clippy, game/server compilation, rustfmt and
+whitespace checks pass. Indexed and full-scan wall tests include invalid negative
+margins through full-scan fallback. No network protocol change was needed.

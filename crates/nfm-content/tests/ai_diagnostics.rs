@@ -868,3 +868,6 @@ mod checkpoints;
 
 #[path = "ai_diagnostics/performance.rs"]
 mod performance;
+
+#[path = "ai_diagnostics/clearance.rs"]
+mod clearance;
