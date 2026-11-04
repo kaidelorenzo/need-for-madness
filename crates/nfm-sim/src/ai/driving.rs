@@ -8,6 +8,37 @@ pub(super) struct DrivingMemory {
     owner: Option<GoalEpoch>,
     last_target: Option<[i32; 2]>,
     predicted: Option<PredictedControl>,
+    checked: Option<CheckedControl>,
+}
+#[derive(Clone, Debug, PartialEq, Eq)]
+struct CheckedControl {
+    goal: DriveGoal,
+    commands: super::execution::Execution,
+}
+impl CheckedControl {
+    fn compatible(&self, goal: DriveGoal) -> bool {
+        if self.goal.kind == super::GoalKind::Race && goal.kind == self.goal.kind {
+            self.goal.approach == goal.approach
+                && self.goal.next == goal.next
+                && self.goal.speed_limit == goal.speed_limit
+        } else {
+            self.goal == goal
+        }
+    }
+    fn digest(&self, d: &mut crate::digest::Digest) {
+        self.goal.kind.digest(d);
+        for point in [self.goal.approach, Some(self.goal.target), self.goal.next] {
+            d.flag(point.is_some());
+            if let Some(point) = point {
+                for value in point {
+                    d.i32(value);
+                }
+            }
+        }
+        d.flag(self.goal.speed_limit.is_some());
+        d.u32(u32::from(self.goal.speed_limit.unwrap_or(0)));
+        self.commands.digest(d);
+    }
 }
 #[derive(Clone, Copy, Debug, PartialEq, Eq)]
 struct PredictedControl {
@@ -68,6 +99,7 @@ impl DrivingMemory {
         Self {
             owner: None,
             predicted: None,
+            checked: None,
             last_target: None,
             policies: config
                 .policies
@@ -81,6 +113,7 @@ impl DrivingMemory {
             self.owner = None;
             self.last_target = None;
             self.predicted = None;
+            self.checked = None;
             return;
         }
         let owner = goal.map(|g| GoalEpoch {
@@ -92,6 +125,7 @@ impl DrivingMemory {
             self.owner = owner;
             self.last_target = None;
             self.predicted = None;
+            self.checked = None;
             for (state, policy) in self.policies.iter_mut().zip(&config.policies) {
                 *state = planning::PolicyMemory::new(policy);
             }
@@ -120,6 +154,10 @@ impl DrivingMemory {
                 })
     }
     pub fn digest(&self, d: &mut crate::digest::Digest) {
+        d.flag(self.checked.is_some());
+        if let Some(checked) = &self.checked {
+            checked.digest(d);
+        }
         d.flag(self.predicted.is_some());
         if let Some(plan) = self.predicted {
             d.flag(plan.path.is_some());
@@ -169,12 +207,25 @@ pub(super) fn control(
     memory: &mut DrivingMemory,
     goal: DriveGoal,
 ) -> Input {
-    let Some((plan, baseline)) = refine(ctx, config, memory, goal, planning::Evaluation::Live)
+    memory.observe(ctx, config, Some(goal));
+    if let Some(control) = checked_control(ctx, config, memory, goal) {
+        return control;
+    }
+    memory.checked = None;
+    let Some((mut plan, baseline)) = refine(ctx, config, memory, goal, planning::Evaluation::Live)
     else {
         return Input::NEUTRAL;
     };
     if goal.speed_limit == Some(0) && ctx.me.speed.abs() <= 3.0 {
         return baseline;
+    }
+    if let Some(mut commands) = plan.checked.take()
+        && let Some(control) = commands.take(ctx)
+        && control == baseline
+    {
+        memory.predicted = None;
+        memory.checked = Some(CheckedControl { goal, commands });
+        return control;
     }
     if let Some(prediction) = &config.prediction {
         let period = super::ticks(prediction.replan_ms, ctx.hz);
@@ -223,6 +274,33 @@ pub(super) fn control(
     }
 
     baseline
+}
+
+/// Reuse terrain proof, while evaluating cheap live traffic/stability policies.
+fn checked_control(
+    ctx: &Context<'_>,
+    config: &Driving,
+    memory: &mut DrivingMemory,
+    goal: DriveGoal,
+) -> Option<Input> {
+    let period = config
+        .prediction
+        .as_ref()
+        .map(|p| super::ticks(p.replan_ms, ctx.hz))?;
+    if super::schedule::due(ctx, period, super::schedule::Check::Driving)
+        || !memory.checked.as_ref()?.compatible(goal)
+    {
+        return None;
+    }
+    // Direct evaluation omits the expensive obstacle proof, not current traffic,
+    // cornering or stability decisions. A changed desired input invalidates reuse.
+    let (_, desired) = refine(ctx, config, memory, goal, planning::Evaluation::Direct)?;
+    memory
+        .checked
+        .as_mut()?
+        .commands
+        .take(ctx)
+        .filter(|&input| input == desired)
 }
 
 /// Cheap candidate-local input proposal. The enclosing route validates physics.
@@ -290,6 +368,130 @@ mod tests {
         race::{PlayerId, Simulation, Track},
         world::WorldPose,
     };
+
+    #[test]
+    fn checked_ground_prefix_requires_the_same_goal_motion_and_replan_interval() {
+        use crate::ai::{
+            config::Lookahead,
+            execution::{Command, Execution},
+        };
+        use crate::forecast::MotionSource;
+        let mut sim = Simulation::default();
+        sim.step([Input::NEUTRAL; 2]);
+        let state = sim.snapshot();
+        let track = Track::default();
+        let index = super::super::perception::TrackIndex::new(&track);
+        let me = observation();
+        let cars = [me.clone()];
+        let car = &state.cars[0];
+        let source = MotionSource {
+            body: &car.body,
+            dynamics: &car.physics,
+            integration: &car.integration,
+            random: &state.random,
+            timing: sim.motion_timing(),
+        };
+        let mut progress = car.progress.clone();
+        progress.elapsed_ticks = 0; // Bot 1's regular replan is tick 1.
+        let ctx = Context {
+            prediction: Some(source),
+            me: &me,
+            cars: &cars,
+            track: &track,
+            index: &index,
+            hz: 120,
+            progress: &progress,
+            race: &state.race,
+        };
+        let config = Driving {
+            prediction: Some(Lookahead::default()),
+            ..Driving::default()
+        };
+        let goal = race_goal();
+        let (_, desired) = refine(
+            &ctx,
+            &config,
+            &mut DrivingMemory::new(&config),
+            goal,
+            planning::Evaluation::Direct,
+        )
+        .unwrap();
+        let commands = Execution::new(vec![Command {
+            input: desired,
+            motion: source.key(),
+            checkpoint: progress.next_checkpoint,
+            lap: progress.completed_laps,
+        }])
+        .unwrap();
+        let mut memory = DrivingMemory::new(&config);
+        memory.observe(&ctx, &config, Some(goal));
+        memory.checked = Some(CheckedControl { goal, commands });
+        let mut reused = memory.clone();
+        assert_eq!(control(&ctx, &config, &mut reused, goal), desired);
+        assert!(
+            reused.checked.is_some(),
+            "matching commands should be retained"
+        );
+        let mut incoming = me.clone();
+        incoming.id = PlayerId(2);
+        incoming.position = [0.0, 0.0, -1000.0];
+        incoming.velocity = [0.0, 0.0, 250.0];
+        let traffic = [me.clone(), incoming];
+        let conflict = Context {
+            cars: &traffic,
+            ..ctx
+        };
+        assert!(
+            checked_control(&conflict, &config, &mut memory.clone(), goal).is_none(),
+            "new oncoming traffic must interrupt unchanged-motion commands"
+        );
+        let mut body = car.body.clone();
+        body.x += 1.0;
+        let displaced = Context {
+            prediction: Some(MotionSource {
+                body: &body,
+                ..source
+            }),
+            ..ctx
+        };
+        let mut interrupted = memory.clone();
+        control(&displaced, &config, &mut interrupted, goal);
+        assert!(
+            interrupted.checked.is_none(),
+            "motion changes must discard the prefix"
+        );
+        let mut next_progress = progress.clone();
+        next_progress.elapsed_ticks = 1;
+        let due = Context {
+            progress: &next_progress,
+            ..ctx
+        };
+        control(&due, &config, &mut memory, goal);
+        assert!(
+            memory.checked.is_none(),
+            "the regular replan must discard the prefix"
+        );
+    }
+
+    #[test]
+    fn checked_ground_goal_cannot_ignore_a_changed_speed_cap() {
+        use crate::ai::execution::{Command, Execution};
+        let goal = race_goal();
+        let checked = CheckedControl {
+            goal,
+            commands: Execution::new(vec![Command {
+                input: Input::NEUTRAL,
+                motion: 0,
+                checkpoint: 0,
+                lap: 0,
+            }])
+            .unwrap(),
+        };
+        assert!(!checked.compatible(DriveGoal {
+            speed_limit: Some(100),
+            ..goal
+        }));
+    }
 
     #[test]
     fn detour_identity_tracks_the_corner_instead_of_the_moving_start() {
@@ -369,6 +571,7 @@ mod tests {
             attitude: [0.; 2],
             air_control: [0.; 4],
             aerial_control: crate::air_control::AerialControl::Ready,
+            steering: 0.0,
             stunt: crate::legacy_physics::StuntProgress::default(),
             active: true,
             damage: 0,

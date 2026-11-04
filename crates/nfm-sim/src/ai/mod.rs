@@ -217,6 +217,7 @@ pub(crate) struct SensedCar {
     progress: &'static Progress,
     bot: Has<Brain>,
 }
+#[tracing::instrument(target = "nfm_sim::tick", name = "ai_sense", skip_all, level = "trace")]
 pub(crate) fn sense(
     track: Res<Track>,
     roster: Res<CarRoster>,
@@ -261,6 +262,7 @@ pub(crate) fn sense(
                 skidding: physics.skid > 0,
             },
             speed: physics.speed,
+            steering: body.wxz,
             handling: spec,
             wheel_offset: body.geometry.grat as f32,
             radius: body
@@ -296,6 +298,7 @@ pub(crate) fn sense(
     }
     view.0.sort_unstable_by_key(|car| car.id);
 }
+#[tracing::instrument(target = "nfm_sim::tick", name = "ai_think", skip_all, level = "trace")]
 pub(crate) fn think(
     track: Res<Track>,
     (frequency, index, race): (Res<TickRate>, Res<TrackIndex>, Res<crate::rules::RaceState>),
@@ -329,6 +332,12 @@ pub(crate) struct ActingCar {
     dynamics: &'static VehiclePhysics,
     integration: &'static IntegrationState,
 }
+#[tracing::instrument(
+    target = "nfm_sim::tick",
+    name = "ai_control",
+    skip_all,
+    level = "trace"
+)]
 pub(crate) fn control(
     track: Res<Track>,
     (frequency, index, race): (Res<TickRate>, Res<TrackIndex>, Res<crate::rules::RaceState>),
@@ -372,6 +381,7 @@ pub(crate) fn control(
 }
 
 /// The only AI system that writes player inputs; planners/controllers write intents.
+#[tracing::instrument(target = "nfm_sim::tick", name = "ai_act", skip_all, level = "trace")]
 pub(crate) fn act(cars: Query<(&PlayerId, &ControlIntent)>, mut controls: ResMut<Controls>) {
     for (id, intent) in &cars {
         controls.0[usize::from(id.0)] = intent.0;

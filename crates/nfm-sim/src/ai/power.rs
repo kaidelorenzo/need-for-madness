@@ -90,7 +90,7 @@ impl PowerMemory {
                 .max(f64::from(stunts.landing_margin_ms) / 1000.0);
             let launch = ctx
                 .geometry()
-                .launches(ctx.me, f32::from(config.max_distance), ctx.me.position)
+                .visible_launches(ctx.me, f32::from(config.max_distance), ctx.me.position)
                 .into_iter()
                 .filter(|launch| !self.attempted.contains(&launch.ramp))
                 .filter(|launch| {

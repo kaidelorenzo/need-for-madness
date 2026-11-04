@@ -329,6 +329,7 @@ fn recovery_observation(car: &crate::race::CarSnapshot) -> Observation {
         attitude: [-physics.pxy, physics.pzy],
         air_control: [physics.lcomp, physics.rcomp, physics.ucomp, physics.dcomp],
         aerial_control: crate::air_control::AerialControl::for_vehicle(&physics, car.body.y),
+        steering: car.body.wxz,
         stunt: physics.stunt_progress(),
         active: true,
         damage: 0,

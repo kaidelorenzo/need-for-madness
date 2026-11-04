@@ -80,6 +80,28 @@ impl<'a> GroundRoutes<'a> {
         }
         find(self, origin, Target::Region(&region))
     }
+    /// Find a visible join without constructing a detour graph. Used for
+    /// opportunistic jumps; ordinary navigation still owns reaching the goal.
+    pub fn direct_region(
+        &mut self,
+        origin: [f32; 3],
+        region: &[[f32; 3]],
+    ) -> Result<GroundRoute, RouteError> {
+        let target = Target::Region(region);
+        target.check(origin, self.margin)?;
+        let nav = self.navigation;
+        let track = self.track;
+        target
+            .candidates(&[], origin)
+            .into_iter()
+            .filter(|&end| self.clearance(nav.walls(track), origin, end).is_none())
+            .map(|end| GroundRoute {
+                points: vec![end],
+                length: distance(origin, end),
+            })
+            .min_by(|a, b| a.length.total_cmp(&b.length))
+            .ok_or(RouteError::Unreachable)
+    }
     // Broad-phase subsets may differ between routes, but must contain every
     // wall intersecting this edge. Therefore the exact result depends only on
     // its directed endpoints and this query's fixed track/clearance.
@@ -311,6 +333,29 @@ mod tests {
             }],
             ..Track::default()
         }
+    }
+
+    #[test]
+    fn opportunistic_joins_use_visible_lane_points_without_a_detour_search() {
+        let track = visibility_track();
+        let nav = NavigationMap::new(&track);
+        let origin = [0., 200., 0.];
+        let mut query = GroundRoutes::new(&nav, &track, 100.);
+        let region = [[-2000., 200., -4000.], [2000., 200., -4000.]];
+        let route = query.direct_region(origin, &region).unwrap();
+        assert_eq!(route.points().len(), 1);
+        assert!(
+            nav.clearance(&track, origin, route.destination(), 100.)
+                .is_none()
+        );
+        assert_eq!(
+            query.requests, 3,
+            "only the nearest join and lane endpoints are tested"
+        );
+        assert_eq!(
+            query.direct_region(origin, &[[0., 200., -4000.]]),
+            Err(RouteError::Unreachable)
+        );
     }
 
     #[test]

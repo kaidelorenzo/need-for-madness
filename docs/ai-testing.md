@@ -1415,3 +1415,58 @@ pass (496 active tests). The expanded mixed-height cache test also passes. Stric
 Clippy and game/server compilation checks pass. The final sweep reproduces both
 unchanged full trajectories, with approximately 4.7 ms median for frame 1010 and
 7.4 ms for the remaining ground-steering frame 7183.
+
+## Full-grid tick distributions
+
+Measure the entire `Simulation::step`, not an individual bot, in release:
+
+```sh
+cargo test --release -p nfm-content --test ai_diagnostics report_full_grid_tick_distribution -- --ignored --nocapture --test-threads=1
+cargo test --release -p nfm-content --test ai_diagnostics report_reference_grid_tick_distribution -- --ignored --nocapture --test-threads=1
+cargo test --release -p nfm-content --test ai_diagnostics report_tornado_grid_tick_distribution -- --ignored --nocapture --test-threads=1
+```
+
+Each report runs 60 seconds at 120 Hz on stages 1, 7, 17 and 26 with six advanced
+bots, physical collisions and a parked human. Report p50/p95/p99/max and fraction
+above 1 ms. Snapshotting and content loading are outside timed steps. A separate
+instrumented replay checks exact final state and splits goals, controls, physics,
+steering, contact qualification and launch queries; instrumentation is excluded
+from primary tick measurements. Run on an idle machine without concurrent builds.
+These are observations, never hardware-dependent pass/fail thresholds.
+
+Report minimum surviving bots, bot-seconds and the distribution while every bot
+is active as well: wasted bots must not silently make the workload look cheaper.
+Comparisons between controllers can follow different trajectories and encounter
+different contacts; they are not same-state microbenchmarks. Existing pace,
+checkpoint, repair, power and rollback contracts remain separate requirements.
+
+The engineering target is approximately 1 ms p99 for the **whole full-grid tick**
+on the intended machine. Physics is already a small fraction in these scenarios;
+remaining contact-dependent AI validation is the next cost to address.
+
+### 2026-11-04 release measurements
+
+This cloud host reports five Xeon Platinum 8573C virtual CPUs. These measurements
+are not a guarantee for the player's laptop. Each controller follows its own
+trajectory, so these are workload comparisons rather than fixed-state speedups.
+[Raw distributions](measurements/ai-grid-timing-2026-11-04.csv) include the
+separate instrumented phases.
+
+| Stage | Previous mixed-grid p99 | Planar mixed-grid p99 | Six Tornado Sharks, all-active p99 |
+| --- | ---: | ---: | ---: |
+| 1 | 2.29 ms | 0.57 ms | 0.51 ms |
+| 7 | 5.01 ms | 2.02 ms | 1.70 ms |
+| 17 | 6.96 ms | 2.58 ms | 2.52 ms |
+| 26 | 9.31 ms | 3.21 ms | 3.14 ms |
+
+The mixed roster loses Crab after about 1.1 seconds on all four tracks. Its
+all-active samples cover only the opening. The additional stock Tornado grid
+keeps all six bots active for the entire 60 seconds on stages 1/7/26; stage 17
+loses one after about 36.6 seconds. Its table column includes only all-active
+ticks. These qualified workloads still exceed the 1 ms target. Maxima matter too:
+the mixed run records a 50.43 ms outlier, and the Tornado run reaches 10.63 ms.
+These are observed wall times; this test alone cannot distinguish host scheduling
+from unusually expensive simulation work. Averages cannot establish rollback
+headroom. Contact qualification dominates the instrumented p99 tail; repeated
+ramp-clearance checks are the next investigation. Physics and gameplay acceptance
+bounds are unchanged.

@@ -122,6 +122,20 @@ impl NavigationMap {
                 .map(|&connection| &self.connections[connection])
         })
     }
+    /// Conservative broad phase for the local planar controller, not a route proof.
+    pub(in crate::ai) fn nearby_walls<'a>(
+        &'a self,
+        track: &'a Track,
+        position: [f32; 3],
+        range: f32,
+        margin: f32,
+    ) -> impl Iterator<Item = (usize, &'a crate::legacy_physics::Tracker)> {
+        self.walls(track).filter(move |(_, w)| {
+            (position[0] - w.x as f32).abs() <= range + w.radx as f32 + margin
+                && (position[2] + w.z as f32).abs() <= range + w.radz as f32 + margin
+                && (position[1] - (250.0 - w.y as f32)).abs() <= w.rady as f32 + margin
+        })
+    }
     pub(super) fn walls<'a>(
         &'a self,
         track: &'a Track,

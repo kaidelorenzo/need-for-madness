@@ -1,6 +1,7 @@
 //! Ordered, bounded refinements of driving intent. No planner writes vehicle state.
-mod clearance;
+pub(super) mod clearance;
 mod corners;
+#[cfg(test)]
 pub(super) use clearance::endpoint as clearance_endpoint;
 pub(super) mod investment;
 mod obstacles;
@@ -57,6 +58,8 @@ pub(super) struct Plan {
     pub arrival: [i32; 2],
     pub speed: f32,
     pub handbrake: bool,
+    /// Optional fully checked prefix for a contact-dependent approach.
+    pub checked: Option<super::execution::Execution>,
 }
 impl Plan {
     pub fn new(ctx: &Context<'_>, config: &Driving, goal: DriveGoal) -> Self {
@@ -84,6 +87,7 @@ impl Plan {
             .min(ctx.me.max_speed())
             .min(goal.speed_limit.map_or(f32::INFINITY, f32::from)),
             handbrake: false,
+            checked: None,
         }
     }
     pub fn limit(&mut self, speed: f32) {

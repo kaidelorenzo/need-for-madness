@@ -213,7 +213,7 @@ fn a_rising_drive_can_clear_a_low_wall_but_not_a_real_barrier() {
                     &ctx,
                     &driving,
                     &obstacle,
-                    &plan,
+                    &mut plan,
                     [Some(hit), None],
                     me.radius + f32::from(obstacle.clearance),
                 ),

@@ -721,6 +721,7 @@ fn a_nearby_passing_target_remains_valid_without_a_point_interception_solution()
         attitude: [0.0; 2],
         air_control: [0.0; 4],
         aerial_control: crate::air_control::AerialControl::Ready,
+        steering: 0.0,
         stunt: crate::legacy_physics::StuntProgress::default(),
         active: true,
         damage: 0,

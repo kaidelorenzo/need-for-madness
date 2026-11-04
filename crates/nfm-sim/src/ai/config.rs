@@ -277,16 +277,26 @@ impl Default for Stunts {
         }
     }
 }
-/// Deterministic search budget; all forecasts retain the real physics tick size.
+/// Ground-control estimate. Full physics is an explicit reference mode.
+#[derive(Clone, Copy, Debug, Default, PartialEq, Eq, Deserialize, Serialize)]
+#[serde(rename_all = "snake_case")]
+pub enum GroundModel {
+    #[default]
+    Planar,
+    Physics,
+}
+/// Deterministic prediction horizon; work never depends on a wall-clock budget.
 #[derive(Clone, Debug, PartialEq, Eq, Deserialize, Serialize)]
 #[serde(default, deny_unknown_fields)]
 pub struct Lookahead {
+    pub model: GroundModel,
     pub horizon_ms: u16,
     pub replan_ms: u16,
 }
 impl Default for Lookahead {
     fn default() -> Self {
         Self {
+            model: GroundModel::Planar,
             horizon_ms: 450,
             replan_ms: 150,
         }
@@ -523,6 +533,20 @@ impl Profile {
 #[cfg(test)]
 mod tests {
     use super::*;
+    #[test]
+    fn ground_prediction_model_is_part_of_the_agreed_profile() {
+        let planar = Profile::advanced_racer();
+        let mut physics = planar.clone();
+        for controller in &mut physics.controllers {
+            if let Controller::Drive(drive) = controller
+                && let Some(prediction) = &mut drive.prediction
+            {
+                prediction.model = GroundModel::Physics;
+            }
+        }
+        assert_ne!(planar.fingerprint(), physics.fingerprint());
+    }
+
     #[test]
     fn shared_planners_have_one_policy_but_tactical_behaviors_can_repeat() {
         for duplicate in [Goal::Race(Racing::default()), Goal::Power(Power::default())] {

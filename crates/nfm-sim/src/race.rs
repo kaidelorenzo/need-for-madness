@@ -750,6 +750,12 @@ fn neutralize_controls_after_finish(state: Res<RaceState>, mut controls: ResMut<
     }
 }
 
+#[tracing::instrument(
+    target = "nfm_sim::tick",
+    name = "physics_drive",
+    skip_all,
+    level = "trace"
+)]
 fn drive(
     controls: Res<Controls>,
     roster: Res<CarRoster>,
@@ -796,6 +802,12 @@ fn advance_frame(mut frame: ResMut<Frame>) {
     frame.0 += 1;
 }
 
+#[tracing::instrument(
+    target = "nfm_sim::tick",
+    name = "physics_collide",
+    skip_all,
+    level = "trace"
+)]
 fn collide(
     frame: Res<Frame>,
     roster: Res<CarRoster>,

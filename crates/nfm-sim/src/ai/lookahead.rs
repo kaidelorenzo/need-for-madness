@@ -1,4 +1,5 @@
-//! Receding-horizon driving through the actual car solver, not a bicycle model.
+//! Receding-horizon input selection with planar estimates or the full-physics reference.
+pub(super) mod planar;
 use super::{Context, GoalKind, config::Lookahead, input, planning::Plan, ticks};
 use crate::{forecast::MotionForecast, input::Input};
 use bevy_tasks::{TaskPool, TaskPoolBuilder};
@@ -67,6 +68,8 @@ impl ControlPlan {
 struct Score {
     unsafe_contact: bool,
     damage: i32,
+    /// First-contact speed for planar estimates; source forecasts use actual damage.
+    impact_speed: f32,
     bypassed_gate: bool,
     missed_gate: bool,
     distance: f64,
@@ -78,6 +81,7 @@ impl Score {
     fn better(self, other: Self) -> bool {
         self.safety()
             .cmp(&other.safety())
+            .then_with(|| self.impact_speed.total_cmp(&other.impact_speed))
             .then_with(|| self.bypassed_gate.cmp(&other.bypassed_gate))
             .then_with(|| self.missed_gate.cmp(&other.missed_gate))
             .then_with(|| self.distance.total_cmp(&other.distance))
@@ -96,26 +100,13 @@ pub(super) fn control(
         "ground_steering", tick=ctx.progress.elapsed_ticks, player=ctx.me.id.0,
         candidates=tracing::field::Empty, horizon=tracing::field::Empty);
     let _entered = span.enter();
+    if config.model == super::config::GroundModel::Planar {
+        return planar::control(ctx, config, path, kind, baseline);
+    }
     let initial = ctx.forecast()?;
     let first = ticks(config.replan_ms, ctx.hz);
     let horizon = ticks(config.horizon_ms, ctx.hz);
-    let corridor = Corridor {
-        // Re-root the usable corridor at the current car position. Authored
-        // approach markers guide the route, but returning to their old line is
-        // not a prerequisite for collecting the next checkpoint.
-        origin: if kind == GoalKind::Race {
-            [ctx.me.position[0], ctx.me.position[2]]
-        } else {
-            // A resource run-up is a physical launch alignment, rather than
-            // an advisory racing line.
-            path.origin
-        },
-        // Slip/traffic targets are temporary steering refinements. Keep the
-        // local path corner/outgoing leg for the rollout; the mandatory gate
-        // is evaluated independently below.
-        corner: path.arrival.map(|v| v as f32),
-        end: path.next.unwrap_or(path.arrival).map(|v| v as f32),
-    };
+    let corridor = Corridor::new(ctx, path, kind);
     let checkpoint = ctx
         .track
         .next_checkpoint(ctx.progress)
@@ -307,6 +298,7 @@ fn evaluate(
     }
     let (remaining, lateral) = path.distance(forecast.position(), !gate_at_corner || reached_gate);
     Some(Score {
+        impact_speed: 0.0,
         bypassed_gate,
         missed_gate: !reached_gate,
         unsafe_contact: blocked || forecast.dynamics().capsized,
@@ -325,6 +317,18 @@ struct Corridor {
     end: [f32; 2],
 }
 impl Corridor {
+    fn new(ctx: &Context<'_>, path: &Plan, kind: GoalKind) -> Self {
+        Self {
+            origin: if kind == GoalKind::Race {
+                [ctx.me.position[0], ctx.me.position[2]]
+            } else {
+                path.origin
+            },
+            corner: path.arrival.map(|v| v as f32),
+            end: path.next.unwrap_or(path.arrival).map(|v| v as f32),
+        }
+    }
+
     /// Remaining polyline distance and cross-track error. A pending gate keeps
     /// the incoming leg active until the production crossing predicate succeeds.
     fn distance(self, position: [f32; 3], may_use_outgoing: bool) -> (f64, f64) {
@@ -441,6 +445,7 @@ mod tests {
     #[test]
     fn avoiding_a_gate_bypass_precedes_short_term_route_distance() {
         let approach = Score {
+            impact_speed: 0.0,
             unsafe_contact: false,
             damage: 0,
             bypassed_gate: false,
@@ -533,6 +538,7 @@ mod tests {
                 next: Some([4000, -13_200]),
                 speed: 500.0,
                 handbrake: false,
+                checked: None,
             };
             let settings = Lookahead::default();
             let mut plan = control(
@@ -627,6 +633,7 @@ mod tests {
                 next: None,
                 speed: 500.0,
                 handbrake: false,
+                checked: None,
             };
             let settings = Lookahead::default();
             let mut plan =
@@ -790,6 +797,7 @@ mod tests {
                         arrival: if passed { [5000, -5000] } else { [0, -5000] },
                         speed: 500.0,
                         handbrake: false,
+                        checked: None,
                     };
                     let baseline =
                         input(Input::UP | super::super::motion::steer(&me, path.target, 3));
@@ -901,6 +909,7 @@ mod turnaround_tests {
                 next: None,
                 speed: 500.0,
                 handbrake: false,
+                checked: None,
             };
             let mut cached = None;
             let mut initially_farther = false;

@@ -18,6 +18,12 @@ pub struct Launch {
     pub landing: Landing,
 }
 
+#[derive(Clone, Copy)]
+enum ApproachSearch {
+    Visible,
+    Reachable,
+}
+
 impl TerrainIndex {
     #[allow(
         clippy::too_many_lines,
@@ -29,6 +35,29 @@ impl TerrainIndex {
         car: &Observation,
         range: f32,
         alignment: [f32; 3],
+    ) -> Vec<Launch> {
+        self.launches_using(track, car, range, alignment, ApproachSearch::Reachable)
+    }
+    pub fn visible_launches(
+        &self,
+        track: &Track,
+        car: &Observation,
+        range: f32,
+        alignment: [f32; 3],
+    ) -> Vec<Launch> {
+        self.launches_using(track, car, range, alignment, ApproachSearch::Visible)
+    }
+    #[allow(
+        clippy::too_many_lines,
+        reason = "One geometry query preserves the shared ramp/landing admission order"
+    )]
+    fn launches_using(
+        &self,
+        track: &Track,
+        car: &Observation,
+        range: f32,
+        alignment: [f32; 3],
+        search: ApproachSearch,
     ) -> Vec<Launch> {
         let _span =
             tracing::trace_span!(target: crate::ai::diagnostics::TARGET, "launch_query").entered();
@@ -112,10 +141,11 @@ impl TerrainIndex {
                 // reachable. Otherwise a different part of the usable lane is
                 // valid; the nominal entry is never a compulsory waypoint.
                 let preferred = [entry, [base[0], entry[1], base[2]]];
-                let route = routes
-                    .region(car.position, &preferred)
-                    .or_else(|_| routes.region(car.position, &region))
-                    .ok()?;
+                let mut route_to = |region: &[[f32; 3]]| match search {
+                    ApproachSearch::Visible => routes.direct_region(car.position, region),
+                    ApproachSearch::Reachable => routes.region(car.position, region),
+                };
+                let route = route_to(&preferred).or_else(|_| route_to(&region)).ok()?;
                 let join = route.destination();
                 let shift = (join[0] - entry[0]) * across[0] + (join[2] - entry[2]) * across[1];
                 let line = [

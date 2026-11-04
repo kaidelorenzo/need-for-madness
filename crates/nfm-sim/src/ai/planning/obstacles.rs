@@ -163,16 +163,23 @@ fn clears_obstructions(
     ctx: &Context<'_>,
     driving: &crate::ai::config::Driving,
     config: &Obstacles,
-    plan: &Plan,
+    plan: &mut Plan,
     hits: [Option<crate::ai::perception::WallHit>; 2],
     margin: f32,
 ) -> bool {
-    super::clearance_endpoint(ctx, driving, config.horizon_ms, plan).is_some_and(|position| {
-        let end = [plan.target[0] as f32, position[1], plan.target[1] as f32];
-        hits.into_iter()
-            .flatten()
-            .all(|hit| !hit.blocks_from(ctx.track, position, end, margin))
-    })
+    let Some(qualified) = super::clearance::qualify(ctx, driving, config.horizon_ms, plan) else {
+        return false;
+    };
+    let position = qualified.endpoint;
+    let end = [plan.target[0] as f32, position[1], plan.target[1] as f32];
+    let cleared = hits
+        .into_iter()
+        .flatten()
+        .all(|hit| !hit.blocks_from(ctx.track, position, end, margin));
+    if cleared {
+        plan.checked = qualified.checked;
+    }
+    cleared
 }
 
 fn follow_waypoint(

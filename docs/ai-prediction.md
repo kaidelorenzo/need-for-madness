@@ -9,11 +9,42 @@ the live simulation. Forecasts do not run AI recursively.
 The same capability is available to controllers through `Context::forecast()`.
 These full rollouts are an opt-in tool for stunt decisions. Default stunt control
 uses the small actuator estimate and ballistic queries described in [AI](ai.md);
-ground steering and blocked-path feasibility still use production forecasts.
+ground steering uses the planar estimate below by default. Contact-dependent
+blocked-path feasibility retains production forecasts.
 
 The static supporting surfaces and connected ramp features used by geometry
-queries are described in [AI navigation](ai-navigation.md). Candidate execution
-continues to use the production solver.
+queries are described in [AI navigation](ai-navigation.md). Actual vehicle movement always uses the production solver; estimates only choose
+ordinary inputs.
+
+## Ground steering estimate
+
+`Driving.prediction.model = "planar"` is the default for predictive profiles.
+`"physics"` retains the more expensive coupled-solver reference search. Direct
+profiles with no prediction remain available. The selected model participates in
+race agreement (AI driver v43, wire version 137).
+
+The planar estimate reuses the source acceleration function and models wheel
+steering, speed-dependent yaw, surface grip and planar momentum. It moves with
+the previous velocity before applying grip, matching the source solver's phase.
+A tick-local wall broad phase is shared across candidates; wheel paths are swept
+continuously. It does not predict changing support, vertical impacts, damage,
+random bumps or stunts. Moving alternatives are preferred unless they predict a
+wall impact or missed gate; braking is not a substitute for making a wide turn.
+When every estimate is blocked, one ordinary-input continuation can be qualified
+through the actual solver, which can represent harmless glancing contacts.
+
+Flat-road obstacle checks use the same estimate with feedback steering and both
+wheel and body clearance. A current slope, lost support or an incline along the
+approach keeps the full contact solver. Successful contact qualification retains
+only commands before the next steering replan, with exact motion validation as
+described below. This is bounded reuse of completed work, not a background search
+or a stale clearance verdict.
+
+Opportunistic power searches consider visible ramp approaches. They do not build
+a separate obstacle detour to every possible jump before choosing a goal. This
+may skip a jump requiring its own obstructed approach until it becomes visible.
+Explicit repair routes still use reachable approaches. Normal ground navigation
+continues to handle the selected goal's obstacles.
 
 ## Obstacle feasibility
 
@@ -34,7 +65,12 @@ existing visibility graph, braking and emergency-stop policy remain available.
 This additional rollout runs only for ray-blocked approaches or detours whose
 braking decision can be qualified. It has the same tick size as the race and no
 wall-clock decision cutoff. Candidate-local direct/detour traces reuse exact
-motion proofs; live queries have no persistent cache. It forecasts static terrain; other cars and
+motion proofs. Successful live contact proofs may retain a short checked input
+prefix until the next normal steering replan. Every consumed command requires
+the exact forecast motion key and unchanged checkpoint/lap. Cheap live traffic,
+cornering and stability policies still run; changed desired inputs interrupt it. Changed motion,
+objective, speed cap or steering-replan phase discards it. Racing pursuit points
+may move along the same anchored segment without invalidating that segment. It forecasts static terrain; other cars and
 future controller changes can still alter execution. Cost therefore depends on
 tick rate, nearby geometry and the number of blocked cars. Use the existing
 planning-cost report before claiming a frame-time improvement.
@@ -42,9 +78,10 @@ planning-cost report before claiming a frame-time improvement.
 ## Scheduling and possible background planning
 
 Cheap observation and control run every simulation tick. Expensive steering
-searches already use a configured cadence staggered by driver slot; independent
-candidates run on a dedicated bounded Bevy task pool, with deterministic result
-ordering. The simulation waits for that search result. A moving start position
+searches use a configured cadence staggered by driver slot. The default planar
+candidates run synchronously without task dispatch. The full-physics reference
+uses a dedicated bounded Bevy task pool with deterministic result ordering; the
+simulation waits for that search result. A moving start position
 must not invalidate a route to the same corner and defeat the cadence.
 
 Prefer removing repeated or unnecessary forecasts and staggering independent

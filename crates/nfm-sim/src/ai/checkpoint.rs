@@ -46,8 +46,24 @@ impl<'a> Passage<'a> {
     /// A plane crossing is relevant only on the final approach to this gate.
     /// Other parts of a circuit can cross its infinite plane legitimately.
     pub fn misses(&mut self, ctx: &Context<'_>, forecast: &MotionForecast<'_>) -> bool {
-        self.uncollected_crossing(forecast.body(), forecast.dynamics())
-            && final_approach(ctx, forecast.position(), self.gate)
+        self.misses_at(
+            ctx,
+            forecast.body(),
+            forecast.dynamics(),
+            forecast.position(),
+        )
+    }
+    pub fn misses_at(
+        &mut self,
+        ctx: &Context<'_>,
+        body: &Body,
+        dynamics: &VehicleDynamics,
+        position: [f32; 3],
+    ) -> bool {
+        self.uncollected_crossing(body, dynamics) && final_approach(ctx, position, self.gate)
+    }
+    pub fn collected(&self) -> bool {
+        self.collected
     }
     pub fn uncollected_crossing(&mut self, body: &Body, dynamics: &VehicleDynamics) -> bool {
         self.collected |= crate::rules::crossed_checkpoint(body, dynamics, self.gate);

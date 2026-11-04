@@ -1592,3 +1592,36 @@ The execution sample's maximum is ~390 ms; mean is 0.440 ms. Also investigate
 frame 4846's navigation-pulse search (146 route trials, 8,401 steps). No claim that
 all hitches are fixed. Detailed recipes and changed power/protection observations
 are in ai-testing.md; do not discard the purpose fix to chase a whole-race metric.
+
+
+## Whole-grid release tick target
+
+Target approximately 1 ms p99 for the complete full-grid tick, with rollback
+headroom. Replaced routine coupled-physics steering searches with a selectable
+planar steering/grip estimate. Retained source-physics qualification for ramps,
+lost support and all-estimates-blocked contacts. Flat-road clearance uses the
+same cheap model; successful contact proofs reuse checked commands only until
+the next ordinary steering replan and invalidate on actual motion/progress/goal
+changes. Opportunistic power jumps use visible approaches; explicit repair
+queries retain obstacle reachability. AI v43 / wire 137; source physics unchanged.
+
+Release profiling covers six advanced bots on stages 1/7/17/26 for 60 seconds at
+120 Hz, with independent exact-state instrumentation replay. Previous p99 was
+2.29/5.01/6.96/9.31 ms. The first checked-prefix measurements are
+0.58/1.99/2.33/2.96 ms. This is a major reduction, **not completion of the 1 ms
+target**. Contact validation still dominates the tail. Gameplay contracts were
+not relaxed to obtain these numbers. Final measurements and commands are in
+[AI testing](ai-testing.md); real laptop measurements remain necessary.
+
+
+Final qualification: 429 simulation unit + 31 integration, 42 content AI/loading
+and 86 networking tests pass (588 active). Strict simulation/content/network
+all-target/all-feature Clippy, game/server compilation, formatting and whitespace
+checks pass. Successful checked-control reuse is tested for exact motion and
+replan invalidation. Separate timing instrumentation produces identical final
+snapshots. A second stock six-Tornado grid keeps all bots alive throughout stages
+1/7/26 and for 36.6 seconds on stage 17. Its all-active p99 is
+0.51/1.70/2.52/3.14 ms. The final mixed-grid p99 is 0.57/2.02/2.58/3.21 ms. The mixed grid loses a fragile car early;
+its all-active opening is reported separately. The 1 ms full-grid target remains
+open; contact-dependent qualification is still the dominant tail. See the saved
+measurements and methodology in AI testing before comparing future changes.

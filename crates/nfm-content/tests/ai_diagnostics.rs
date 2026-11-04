@@ -865,3 +865,6 @@ mod traffic;
 
 #[path = "ai_diagnostics/checkpoints.rs"]
 mod checkpoints;
+
+#[path = "ai_diagnostics/performance.rs"]
+mod performance;

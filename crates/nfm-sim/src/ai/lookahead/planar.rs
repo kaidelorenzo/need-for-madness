@@ -1,0 +1,349 @@
+//! Local steering estimate: authored wheel actuator, yaw and bounded tyre grip.
+//! It predicts neither support/contact changes nor collisions, damage or stunts.
+use super::{ControlPlan, Corridor, Score, candidates, input, ticks};
+use crate::{
+    ai::{Context, GoalKind, config::Lookahead, planning::Plan},
+    input::Input,
+};
+
+struct Motion {
+    body: crate::legacy_physics::Body,
+    dynamics: crate::legacy_physics::VehicleDynamics,
+    position: [f32; 3],
+    velocity: [f32; 2],
+    steering: f32,
+    yaw: f32,
+}
+impl Motion {
+    fn new(ctx: &Context<'_>) -> Option<Self> {
+        Some(Self {
+            body: ctx.prediction?.body.clone(),
+            dynamics: crate::legacy_physics::VehicleDynamics {
+                speed: ctx.me.speed,
+                power: ctx.me.power,
+                ..Default::default()
+            },
+            position: ctx.me.position,
+            velocity: [ctx.me.velocity[0], ctx.me.velocity[2]],
+            steering: ctx.me.steering,
+            yaw: ctx.me.pose.yaw,
+        })
+    }
+    fn step(&mut self, ctx: &Context<'_>, control: Input, h: f32, surface: f32) {
+        // Mad.drive predicts travel before updating tyre velocities with grip.
+        // Keep that phase: the new velocity belongs to the following tick.
+        for axis in 0..2 {
+            self.position[axis * 2] += self.velocity[axis] * h;
+        }
+        let cd = ctx.me.handling;
+        let speed = self.dynamics.speed;
+        self.dynamics.accelerate(control, cd);
+        self.dynamics.speed = speed + (self.dynamics.speed - speed) * h;
+        let left = control.pressed(Input::LEFT);
+        let right = control.pressed(Input::RIGHT);
+        if right {
+            self.steering = (self.steering - cd.turn as f32 * h).max(-36.0);
+        }
+        if left {
+            self.steering = (self.steering + cd.turn as f32 * h).min(36.0);
+        }
+        if !left && !right {
+            let release = if self.dynamics.speed.abs() < 10.0 {
+                1.0
+            } else {
+                (cd.turn * 2) as f32
+            } * h;
+            self.steering -= self.steering.clamp(-release, release);
+        }
+        let denominator = ((3600.0 / self.dynamics.speed.powi(2)) as i32 as f32).max(5.0)
+            * if self.dynamics.speed < 0.0 { -1.0 } else { 1.0 };
+        let yaw_rate = self.steering / denominator;
+        self.yaw += yaw_rate * h;
+        let mut grip = cd.grip - yaw_rate.abs() * self.dynamics.speed / 250.0;
+        if control.pressed(Input::HANDBRAKE) {
+            grip -= yaw_rate.abs() * 4.0;
+        }
+        if grip < cd.grip {
+            self.dynamics.speed *= libm::powf(0.99, h);
+        }
+        grip = (grip * surface).max(cd.minimum_grip) * h;
+        let radians = self.yaw.to_radians();
+        // Canonical heading already includes the source inverted-pitch half-turn.
+        let pitch = libm::cosf(ctx.me.attitude[1].to_radians()).abs();
+        let target = [
+            -self.dynamics.speed * libm::sinf(radians) * pitch,
+            -self.dynamics.speed * libm::cosf(radians) * pitch,
+        ];
+        self.dynamics.speed -= self.dynamics.speed.clamp(-0.5 * h, 0.5 * h);
+        for (axis, desired) in target.into_iter().enumerate() {
+            self.velocity[axis] += (desired - self.velocity[axis]).clamp(-grip, grip);
+        }
+        self.body.x = self.position[0];
+        self.body.z = -self.position[2];
+        self.dynamics.scx.fill(self.velocity[0]);
+        self.dynamics.scz.fill(-self.velocity[1]);
+    }
+}
+
+struct Environment<'a> {
+    sweep: crate::ai::perception::GroundSweep<'a>,
+    surface: f32,
+}
+impl<'a> Environment<'a> {
+    fn new(ctx: &'a Context<'_>, horizon_ms: u16) -> Option<Self> {
+        let speed = ctx
+            .me
+            .max_speed()
+            .max(ctx.me.speed.abs())
+            .max(ctx.me.velocity[0].hypot(ctx.me.velocity[2]));
+        let range = speed * crate::race::LEGACY_UPDATES_PER_SECOND * f32::from(horizon_ms) / 1000.0;
+        let geometry = ctx.prediction?.body.geometry;
+        let footprint = geometry
+            .keyx
+            .into_iter()
+            .zip(geometry.keyz)
+            .map(|(x, z)| (x as f32).hypot(z as f32))
+            .fold(ctx.me.radius, f32::max);
+        let foot = [
+            ctx.me.position[0],
+            ctx.me.position[1] - ctx.me.wheel_offset,
+            ctx.me.position[2],
+        ];
+        let sweep = ctx.geometry().ground_sweep(
+            foot,
+            range + footprint,
+            ctx.me.radius + ctx.me.wheel_offset,
+        );
+        let surface = ctx
+            .geometry()
+            .surface_below(ctx.me.position)
+            .and_then(|s| s.skid)
+            .map_or(1.0, |s| match s {
+                1 => 0.75,
+                2 => 0.55,
+                _ => 1.0,
+            });
+
+        Some(Self { sweep, surface })
+    }
+}
+
+/// Ordinary feedback through a flat local ground estimate. No full vehicle forecasts.
+pub(in crate::ai) fn feedback_endpoint(
+    ctx: &Context<'_>,
+    driving: &crate::ai::config::Driving,
+    horizon_ms: u16,
+    plan: &Plan,
+) -> Option<[f32; 3]> {
+    let Environment { sweep, surface } = Environment::new(ctx, horizon_ms)?;
+    let mut motion = Motion::new(ctx)?;
+    let mut car = ctx.me.clone();
+    let h = crate::race::LEGACY_UPDATES_PER_SECOND / ctx.hz as f32;
+    let mut previous = wheel_points(ctx, &motion);
+    for _ in 0..ticks(horizon_ms, ctx.hz) {
+        car.position = motion.position;
+        car.pose.position = motion.position;
+        car.pose.yaw = motion.yaw;
+        car.speed = motion.dynamics.speed;
+        let control = crate::ai::planning::clearance::control(&car, driving, plan);
+        let previous_center = motion.position;
+        motion.step(ctx, control, h, surface);
+        // Preserve the live planner's original body-center safety margin,
+        // separately from the source solver's individual wheel contacts.
+        if sweep
+            .hit(previous_center, motion.position, ctx.me.radius)
+            .is_some()
+        {
+            return None;
+        }
+        let next = wheel_points(ctx, &motion);
+        if previous
+            .into_iter()
+            .zip(next)
+            .any(|(a, b)| sweep.hit(a, b, 0.0).is_some())
+        {
+            return None;
+        }
+        previous = next;
+    }
+    Some(motion.position)
+}
+
+pub(super) fn control(
+    ctx: &Context<'_>,
+    config: &Lookahead,
+    path: &Plan,
+    kind: GoalKind,
+    baseline: Input,
+) -> Option<ControlPlan> {
+    let first = ticks(config.replan_ms, ctx.hz);
+    let horizon = ticks(config.horizon_ms, ctx.hz);
+    let corridor = Corridor::new(ctx, path, kind);
+    let environment = Environment::new(ctx, config.horizon_ms)?;
+    let Environment { sweep, surface } = environment;
+    let mut best: Option<(ControlPlan, Score)> = None;
+    let mut baseline_safe = false;
+    for candidate in candidates(baseline, first, horizon, kind)
+        .into_iter()
+        .filter(|p| !p.brake_first)
+    {
+        let Some(score) = evaluate(
+            ctx, candidate, horizon, corridor, path.speed, kind, surface, &sweep,
+        ) else {
+            continue;
+        };
+        if candidate.first == baseline && candidate.later == baseline && !candidate.brake_first {
+            baseline_safe = !score.unsafe_contact && !score.bypassed_gate;
+        }
+        if best.is_none_or(|(_, old)| score.better(old)) {
+            best = Some((candidate, score));
+        }
+    }
+    let (mut moving, mut score) = best?;
+    if baseline_safe
+        && ctx.me.contact.wheel_support
+        && !ctx.me.contact.capsized
+        && kind == GoalKind::Race
+        && !score.bypassed_gate
+        && score.missed_gate
+        && score.distance >= corridor.distance(ctx.me.position, false).0
+    {
+        return None;
+    }
+    if !score.unsafe_contact && !score.bypassed_gate {
+        return Some(moving);
+    }
+    if score.unsafe_contact {
+        // A planar path has no glancing-wall/ramp response. Before treating all
+        // directions as blocked, qualify the existing feedback once through
+        // the coupled solver; do not search another grid of physics branches.
+        let candidate = ControlPlan::new(baseline, baseline, first);
+        let initial = ctx.forecast()?;
+        let checkpoint = ctx
+            .track
+            .next_checkpoint(ctx.progress)
+            .filter(|_| kind == GoalKind::Race)
+            .map(|gate| (gate, ctx));
+        let actual = tracing::trace_span!(target: crate::ai::diagnostics::TARGET,
+            "ground_qualification", steps=horizon)
+        .in_scope(|| {
+            super::evaluate(
+                &initial, candidate, horizon, corridor, path.speed, checkpoint, None,
+            )
+        });
+        if actual.is_some_and(|actual| actual.safety() == (false, 0) && !actual.bypassed_gate) {
+            return Some(candidate);
+        }
+    }
+    // Slow down for a predicted physical hazard or a gate bypass, not merely
+    // because a short horizon rewards parking instead of beginning a turn.
+    for candidate in candidates(baseline, first, horizon, kind)
+        .into_iter()
+        .filter(|p| p.brake_first)
+    {
+        if let Some(stopped) = evaluate(
+            ctx, candidate, horizon, corridor, path.speed, kind, surface, &sweep,
+        ) && stopped.better(score)
+        {
+            moving = candidate;
+            score = stopped;
+        }
+    }
+    let brake = input(Input::DOWN | baseline.bits() & (Input::LEFT | Input::RIGHT));
+    let mut braking = ControlPlan::new(brake, brake, horizon);
+    braking.brake_first = true;
+    let stopped = evaluate(
+        ctx, braking, horizon, corridor, path.speed, kind, surface, &sweep,
+    )?;
+    Some(if stopped.better(score) {
+        braking
+    } else {
+        moving
+    })
+}
+
+#[allow(
+    clippy::too_many_arguments,
+    reason = "Immutable local estimate inputs, shared across the candidates"
+)]
+fn evaluate(
+    ctx: &Context<'_>,
+    mut plan: ControlPlan,
+    horizon: u32,
+    path: Corridor,
+    speed_limit: f32,
+    kind: GoalKind,
+    surface: f32,
+    sweep: &crate::ai::perception::GroundSweep<'_>,
+) -> Option<Score> {
+    let mut motion = Motion::new(ctx)?;
+    let gate = ctx
+        .track
+        .next_checkpoint(ctx.progress)
+        .filter(|_| kind == GoalKind::Race);
+    let mut passage = gate.map(|g| crate::ai::checkpoint::Passage::on_track(ctx, g, &motion.body));
+    #[allow(
+        clippy::float_cmp,
+        reason = "Both coordinates come from the same authored integer corner"
+    )]
+    let gate_at_corner = gate.is_some_and(|g| path.corner == [g.x as f32, -g.z as f32]);
+    let (mut blocked, mut bypassed, mut deviation) = (false, false, 0.0_f64);
+    let mut impact_speed = 0.0;
+    let mut collected = gate.is_none();
+    let h = crate::race::LEGACY_UPDATES_PER_SECOND / ctx.hz as f32;
+    for tick in 0..horizon {
+        let old = wheel_points(ctx, &motion);
+        let control = plan.take(motion.dynamics.speed, speed_limit);
+        motion.step(ctx, control, h, surface);
+        if plan.brake_first
+            && plan.switch_after < horizon
+            && tick < plan.switch_after
+            && motion.dynamics.speed <= 3.0
+        {
+            return None;
+        }
+        let contact = old
+            .into_iter()
+            .zip(wheel_points(ctx, &motion))
+            .find_map(|(a, b)| sweep.hit(a, b, 0.0).map(|hit| (a, b, hit)));
+        blocked |= contact.is_some();
+        if blocked {
+            impact_speed = motion.velocity[0].hypot(motion.velocity[1]);
+            // The model has no collision response: do not rank fictitious travel through the wall.
+            break;
+        }
+        if let Some(p) = &mut passage {
+            bypassed |= p.misses_at(ctx, &motion.body, &motion.dynamics, motion.position);
+            collected |= p.collected();
+        }
+        deviation = deviation.max(
+            path.distance(motion.position, !gate_at_corner || collected)
+                .1,
+        );
+    }
+    let (remaining, lateral) = path.distance(motion.position, !gate_at_corner || collected);
+    Some(Score {
+        unsafe_contact: blocked,
+        damage: 0,
+        impact_speed,
+        bypassed_gate: bypassed,
+        missed_gate: !collected,
+        distance: remaining + lateral + deviation,
+    })
+}
+
+fn wheel_points(ctx: &Context<'_>, motion: &Motion) -> [[f32; 3]; 4] {
+    let geometry = motion.body.geometry;
+    let yaw = motion.yaw.to_radians();
+    let (sin, cos) = (libm::sinf(yaw), libm::cosf(yaw));
+    std::array::from_fn(|k| {
+        [
+            motion.position[0] + geometry.keyx[k] as f32 * cos - geometry.keyz[k] as f32 * sin,
+            motion.position[1] - ctx.me.wheel_offset,
+            motion.position[2] - geometry.keyx[k] as f32 * sin - geometry.keyz[k] as f32 * cos,
+        ]
+    })
+}
+
+#[cfg(test)]
+mod tests;

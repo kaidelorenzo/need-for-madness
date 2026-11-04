@@ -47,6 +47,8 @@ pub struct Observation {
     pub pose: WorldPose,
     pub contact: Contact,
     pub speed: f32,
+    /// Current wheel-steering actuator angle in authored degrees.
+    pub steering: f32,
     /// Immutable car-specific coefficients, rather than duplicated derived limits.
     pub handling: CarSpec,
     pub radius: f32,
@@ -90,6 +92,7 @@ impl Observation {
                 skidding: physics.skid > 0,
             },
             speed: physics.speed,
+            steering: forecast.body().wxz,
             power: physics.power,
             power_reserve_seconds: (physics.xtpower as f32
                 - forecast.integration().power_boost_remainder)
@@ -191,6 +194,15 @@ impl TrackIndex {
         self.route.project(position, yaw, progress)
     }
 }
+/// Tick-local wall broad phase shared by the planar steering alternatives.
+pub(in crate::ai) struct GroundSweep<'a> {
+    walls: Vec<(usize, &'a crate::legacy_physics::Tracker)>,
+}
+impl GroundSweep<'_> {
+    pub fn hit(&self, from: [f32; 3], to: [f32; 3], margin: f32) -> Option<WallHit> {
+        terrain::wall_clearance_in(self.walls.iter().copied(), from, to, margin)
+    }
+}
 /// Borrowed geometry and route queries, shared by goals/controllers without mutable solver access.
 #[derive(Clone, Copy)]
 pub struct TrackView<'a> {
@@ -198,6 +210,35 @@ pub struct TrackView<'a> {
     pub(crate) index: &'a TrackIndex,
 }
 impl<'a> TrackView<'a> {
+    /// Broad-phase applicability check: a flat model cannot qualify a path crossing an incline.
+    pub(in crate::ai) fn incline_between(self, from: [f32; 3], to: [f32; 3], margin: f32) -> bool {
+        self.navigation()
+            .ramps()
+            .iter()
+            .flat_map(|r| &r.trackers)
+            .any(|&i| {
+                let t = &self.track.trackers[i];
+                let x = t.x as f32;
+                let z = -t.z as f32;
+                x + t.radx as f32 + margin >= from[0].min(to[0])
+                    && x - t.radx as f32 - margin <= from[0].max(to[0])
+                    && z + t.radz as f32 + margin >= from[2].min(to[2])
+                    && z - t.radz as f32 - margin <= from[2].max(to[2])
+            })
+    }
+    pub(in crate::ai) fn ground_sweep(
+        self,
+        position: [f32; 3],
+        range: f32,
+        margin: f32,
+    ) -> GroundSweep<'a> {
+        GroundSweep {
+            walls: self
+                .navigation()
+                .nearby_walls(self.track, position, range, margin)
+                .collect(),
+        }
+    }
     /// Incoming horizontal direction at the required gate from the authored
     /// route; unknown for checkpoint-only fallback guidance.
     #[must_use]
@@ -249,6 +290,18 @@ impl<'a> TrackView<'a> {
         self.index
             .terrain
             .launches(self.track, car, range, alignment)
+    }
+    /// Nearby power opportunities with a visible approach; avoids planning
+    /// separate detours before the driving layer has selected its goal.
+    pub(in crate::ai) fn visible_launches(
+        self,
+        car: &Observation,
+        range: f32,
+        alignment: [f32; 3],
+    ) -> Vec<Launch> {
+        self.index
+            .terrain
+            .visible_launches(self.track, car, range, alignment)
     }
     /// Swept segment clearance against finite walls, including changing height;
     /// distance is horizontal. Ramps remain support surfaces.
