@@ -178,3 +178,125 @@ angular-clock adaptation. No runtime adjustment is made by this follow-up.
 Validation for this follow-up: all 474 simulation unit tests pass, including the
 three new focused checks. Strict all-target/all-feature simulation Clippy,
 formatting and whitespace checks pass. Java and runtime physics remain unchanged.
+
+## Modal motion audit: no missing roll–pitch term found
+
+The next component investigation freezes the verified partial landing's physical
+pose (roll 10°, pitch 7°) and vertical channels
+`[109, -56.59578, -90.20001, -90.20001]`. The car is moved clear of all surfaces
+to isolate free motion. The channel pattern is decomposed into common motion,
+front/rear (pitch), left/right (roll) and diagonal deformation. Controls retain
+the same common motion and pose while enabling pitch only, roll only, both
+without diagonal deformation, or the full original pattern. "Pitch only" means
+the roll channel pairs are equal, suppressing its response; it does not mean
+changing the incoming bank angle to zero.
+
+The diagnostic advances exactly one authored interval with 1, 6, 12 or 24
+subdivisions, with both current physics options enabled. These are subdivisions,
+not literal configured refresh rates. There are no contacts or inputs, and the
+stored channels receive only common gravity.
+
+Every step separates relative corner motion into:
+
+```
+relative_y(roll,pitch) =
+    (keyx0 - mean(keyx))*sin(roll)*cos(pitch)
+  - (keyz0 - mean(keyz))*sin(pitch)
+
+pitch-only change: hold old roll, apply new pitch
+roll-only change:  hold old pitch, apply new roll
+cross term:       combined change minus those two changes
+```
+
+An active test independently computes that scalar expression and checks it
+against the actual reconstructed point arrays. It also checks centroid
+preservation, unchanged channels through reconstruction and the independent
+relative free-travel equation. The scalar expression uses the same deterministic
+lookup trigonometry so lookup interpolation is not mislabeled as a missing
+Euler contribution.
+
+All pitch/roll/cross contributions are present. The largest cross term in this
+batch is about **0.021 cm**, much smaller than the discarded relative movement.
+The large loss also occurs with a single active axis and no diagonal deformation.
+
+### Measured transfer over one authored interval
+
+All distances below are corner 0's movement **relative to the anchor centroid**,
+not body translation or bounce heights. Common motion is preserved separately.
+
+| Channel control | Free relative travel | Rebuilt relative travel, one step | Rebuilt relative travel, six subdivisions |
+| --- | ---: | ---: | ---: |
+| Common motion only | 0 cm | 0 cm | 0 cm |
+| Pitch only | 58.20 cm | 1.73 cm | 8.91 cm |
+| Roll only | 41.40 cm | 1.11 cm | 8.88 cm |
+| Pitch + roll, no diagonal component | 99.60 cm | 2.84 cm | 17.87 cm |
+| Original pattern | 141.00 cm | 12.49 cm | 16.76 cm |
+
+For the single-axis one-step controls, the pair is stretched and Java's original
+angular function returns exactly -1°. The current authored response does too.
+The other axis is suppressed by its equal-channel guard. This is source behavior,
+not a combined-axis omission introduced by the extension.
+
+With six subdivisions, the pitch-only control enters the minimum-valued turn on
+step three. In that step its relative prediction is 9.70 cm, while reconstruction
+retains 0.29 cm. The roll-only control enters it on step four (6.90 cm predicted,
+0.19 cm retained). These steps explicitly apply `1° * h`, not an unscaled degree.
+The branch is a source angular heuristic; it is not a requirement to reproduce
+the full channel gradient as a rigid rotation. Increasing its strength to retain
+that motion would be a different response law.
+
+### Actual pre-impact approach, without mixing in the impulse
+
+The full-model high combined fall at 120 Hz now records endpoint channels,
+free-probe travel, rigid-anchor travel, centroid travel and angular increments.
+The **preceding contact-free step**, ending at 1116.67 ms, gives:
+
+| Quantity, downward positive | Speed |
+| --- | ---: |
+| Incoming channel 0, interpreted in m/s | 53.388 m/s |
+| Free probe's average step travel | 53.262 m/s |
+| Mean incoming channels | 6.231 m/s |
+| Anchor centroid's average step travel | 6.105 m/s |
+| Rigid corner's average step travel | 6.702 m/s |
+
+Both physical angular increments are -0.172956°, the minimum authored turn
+scaled to this tick. The rigid corner's angular contribution is about 0.596 m/s
+on top of centroid travel. The approximately 0.126 m/s endpoint/step-average
+difference is the expected constant-gravity half-step term. The approximately
+47.16 m/s difference between channel 0 and the mean channels persists across
+this contact-free interval because common gravity does not change channel
+differences. It is not missing translation or a second collision impulse.
+
+These numbers compare a source response channel with finite-difference rigid
+anchor movement; they are not a claim that the engine defines an instantaneous
+physical-wheel incident velocity. They confirm the large mismatch **before**
+the later contact and avoid measuring motion across the rebound itself.
+
+### Scope of the result
+
+No missing geometric cross term, sign or weak-turn duration multiplier was
+identified in these controls. This does not establish the uniqueness of the
+experimental nonlinear clock or qualify all angles, cars and contact types.
+The source minimum-turn behavior and retained differential channels already
+permit large discarded movement. The remaining boundary is how those channels
+are subsequently used for contact prediction and impulses after the rigid
+motion has retained much less of their travel. A replacement there would need
+an explicit model rationale; this investigation adds no reconciliation, damping,
+velocity cap, new Java-bug claim or runtime behavior change.
+
+```sh
+cargo test -p nfm-sim --lib rotation_transfer_tests -- --include-ignored
+cargo test -p nfm-sim --lib report_landing_solver_layers -- --ignored
+```
+
+The modal report writes `nfm-post-impact-modal-transfer.csv` under the temporary
+directory, recording every selected pair, shortening, minimum-valued turn and
+motion component. The solver-layer report adds the pre-impact speed components
+to its existing rows. Structural tests do not assert a desired retained-motion
+fraction, rebound height or trajectory agreement across rates.
+
+
+Validation for this modal follow-up: all 479 simulation unit tests and strict
+all-target/all-feature simulation Clippy pass. The modal and expanded full-fall
+reports run successfully. Only test/diagnostic code and documentation change;
+runtime physics, option ownership and content fingerprints remain unchanged.

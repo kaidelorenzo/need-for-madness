@@ -1908,3 +1908,20 @@ while its last corner still differs by about 450 ms; the lower combined fall
 also retains a first-response difference. No runtime change or new flag is added.
 See [native impact phase](native-impact-phase.md); the testing workflow now
 explicitly separates native, corrected-authored and configured-rate controls.
+
+## Weak-turn and cross-axis motion transfer
+
+Frozen modal controls now separate common motion, pitch, roll and diagonal
+channel deformation. Independent finite geometry checks account for all roll,
+pitch and cross terms; the largest cross term in the tested partial state is
+0.021 cm. Large discarded travel also occurs in single-axis controls at authored
+duration, where both source and adapted angular functions select the same weak
+turn. Its elapsed-time multiplier is present.
+
+The full-fall trace now separates source channels, free travel, centroid motion
+and rigid-corner motion. Before the late impact, a contact-free step has channel
+0 at 53.39 m/s, mean channels at 6.23 m/s and average rigid-corner approach at
+6.70 m/s. The common gravity and angular contributions account for that movement;
+no missing motion term was found. The open boundary is contact use of the retained
+differential channels after weak angular response. No runtime physics change or
+new source-bug claim is introduced. See the modal audit in the pair-transfer notes.
