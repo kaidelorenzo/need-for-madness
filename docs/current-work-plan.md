@@ -6,6 +6,22 @@ retains the Java structure for comparison. Simulation ticks are independent of
 display refresh. Server-hosted and casual P2P races share agreed content and
 physics settings. See the README for launch, content and campaign configuration.
 
+## Matched Java / 21 Hz / 120 Hz manifestation comparison
+
+- [x] Generate fresh original-Java phase-grid summaries and selected trajectories;
+  verify every native summary and selected frame against the source Rust path.
+- [x] Compare frequency, contact-relative delays, response strength and physical/
+  followed targets across seven clock/source-repair modes (5,047 runs).
+- [x] Record per-contact angle and restitution: the source impulse law is unchanged,
+  but front channels hit at flatter poses in the strong high-rate example.
+- [x] Plot actual Java and Rust trajectories; retain bounded-study caveats.
+- [ ] Improve the steep/faster high-rate family while preserving legitimate
+  staggered responses. The current tests show materially weaker separated arcs;
+  they do not justify eliminating the source mechanic universally.
+
+See [matched manifestation findings](landing-manifestation-comparison.md).
+No runtime physics, flag defaults or protocol changes.
+
 ## Third-contact and pending-channel trace
 
 - [x] Account for centroid, projection, relative angular motion and reconstruction

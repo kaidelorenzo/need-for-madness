@@ -152,23 +152,25 @@ pub(crate) fn record(
                 velocity: mad.scy,
                 forward_velocity: mad.scz,
                 speed: mad.speed,
-                points: points.unwrap_or_else(|| {
-                    chassis::wheel_points(
-                        body.geometry,
-                        grat,
-                        Orientation {
-                            heading: body.xz,
-                            roll: mad.pxy,
-                            pitch: mad.pzy,
-                        },
-                        [body.x, body.y, body.z],
-                    )
-                }),
+                points: points.unwrap_or_else(|| rigid_points(mad, body, grat)),
                 support: [mad.mtouch, mad.wtouch],
             });
         }
     });
 }
+pub(crate) fn rigid_points(mad: &VehicleDynamics, body: &Body, grat: i32) -> [[f32; 4]; 3] {
+    chassis::wheel_points(
+        body.geometry,
+        grat,
+        Orientation {
+            heading: body.xz,
+            roll: mad.pxy,
+            pitch: mad.pzy,
+        },
+        [body.x, body.y, body.z],
+    )
+}
+
 pub(crate) fn capture(run: impl FnOnce()) -> Vec<Sample> {
     TRACE.with_borrow_mut(|trace| {
         assert!(trace.is_none());

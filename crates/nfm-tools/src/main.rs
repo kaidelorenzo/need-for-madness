@@ -202,6 +202,11 @@ fn verify_cases(temp: &Path, root: &Path, write: bool) -> Result<()> {
             Some(model_path),
             "landing_timing_sweep",
         ),
+        (
+            "LandingManifestationRunner",
+            Some(model_path),
+            "landing_manifestation",
+        ),
         ("RampStepRunner", Some(model_path), "ramp_steps"),
         ("DirtRampStepRunner", Some(model_path), "dirt_ramp_steps"),
         ("LandingPhaseRunner", None, "landing_contact_phase"),
@@ -257,6 +262,16 @@ fn verify_cases(temp: &Path, root: &Path, write: bool) -> Result<()> {
     for (class, arg, name) in cases {
         verify_case(temp, root, write, (class, arg.into_iter().collect(), name))?;
     }
+    verify_case(
+        temp,
+        root,
+        write,
+        (
+            "LandingManifestationRunner",
+            vec![model_path, "timeline"],
+            "landing_manifestation_timelines",
+        ),
+    )?;
     verify_landing_phases(temp, root, write, model_path)?;
     verify_candidate_cases(temp, root, write)
 }
@@ -599,6 +614,10 @@ fn write_runners(temp: &Path) -> Result<()> {
         (
             "LandingTimingSweepRunner",
             include_str!("../oracle/LandingTimingSweepRunner.java"),
+        ),
+        (
+            "LandingManifestationRunner",
+            include_str!("../oracle/LandingManifestationRunner.java"),
         ),
         (
             "RampStepRunner",

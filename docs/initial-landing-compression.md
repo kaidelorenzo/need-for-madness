@@ -218,3 +218,9 @@ The next question is the intended lifetime/role of a still-downward channel
 after a staggered contact has already reversed mean motion. Any proposed change
 must justify that source behavior explicitly; skipping impulses by mean direction,
 forcing flat landings or increasing restitution is not established by this trace.
+
+
+The [matched Java/21/120 comparison](landing-manifestation-comparison.md) now
+measures the manifestations directly. Repeated reversals can become either more
+or less frequent with refinement, depending on the landing family. The steep/
+faster high-rate family consistently produces much weaker separated rises.

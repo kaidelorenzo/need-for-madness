@@ -4,6 +4,7 @@ use super::*;
 mod display_layers;
 mod handoff;
 mod initial_compression;
+mod manifestation;
 mod native_phase;
 mod rotation;
 
