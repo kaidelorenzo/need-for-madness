@@ -1214,6 +1214,10 @@ impl Mad {
             geometric: geometric_projection,
             java_bug_fixes: step.java_bug_fixes(),
         };
+        #[cfg(test)]
+        if step.experimental() {
+            super::contact_trace::record("geometric", self, body, grat, Some(geometric_projection));
+        }
         let (pitch, roll) = if step.experimental() {
             chassis::experimental_alignment(
                 body.geometry,

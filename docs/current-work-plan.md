@@ -6,6 +6,22 @@ retains the Java structure for comparison. Simulation ticks are independent of
 display refresh. Server-hosted and casual P2P races share agreed content and
 physics settings. See the README for launch, content and campaign configuration.
 
+## Initial landing compression investigation
+
+- [x] Trace measured/normalized shortening, all candidates, arbitration and
+  reconstruction through the initial contacts and later weak-turn phase.
+- [x] Reproduce strong compression on the update after the first capture; retain
+  an active component test proving that this turn reaches the physical pose.
+- [x] Isolate identical post-impact state over one authored interval without
+  further contacts: more subdivisions turn farther, with essentially unchanged
+  centroid travel. Initial insufficient compression is not the explanation here.
+- [x] Reproduce negative shortening in the later stretched-pair phase, before
+  angle conversion and arbitration; preserve source/native fixture controls.
+- [ ] Qualify the nonlinear free-compression clock's finite-interval response,
+  including saturation and the weak-turn transition. No runtime change yet.
+
+See [initial compression findings](initial-landing-compression.md).
+
 ## Retained-body contact experiment: removed
 
 - [x] Remove the alternative runtime solver, option, room/config plumbing and

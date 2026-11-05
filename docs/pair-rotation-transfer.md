@@ -300,3 +300,10 @@ Validation for this modal follow-up: all 479 simulation unit tests and strict
 all-target/all-feature simulation Clippy pass. The modal and expanded full-fall
 reports run successfully. Only test/diagnostic code and documentation change;
 runtime physics, option ownership and content fingerprints remain unchanged.
+
+
+The [initial-contact compression follow-up](initial-landing-compression.md)
+now isolates the strong-turn phase from identical post-impact state. It finds
+more early pitch under subdivision, followed by a stretched-pair weak-turn phase;
+it does not support a general lack-of-compression diagnosis or restore the
+removed contact-model experiment.
