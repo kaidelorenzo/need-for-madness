@@ -42,7 +42,7 @@ pub(super) fn simulation(hz: u32, fixes: bool, experimental: bool, case: Case) -
         hz,
         fixes,
         experimental,
-        crate::legacy_physics::LandingRotation::Compression,
+        crate::legacy_physics::WheelRotation::Compression,
         case,
     )
 }
@@ -50,7 +50,7 @@ pub(super) fn simulation_with_rotation(
     hz: u32,
     fixes: bool,
     experimental: bool,
-    landing_rotation: crate::legacy_physics::LandingRotation,
+    wheel_rotation: crate::legacy_physics::WheelRotation,
     case: Case,
 ) -> Simulation {
     let definition = RaceDefinition::new(
@@ -66,7 +66,7 @@ pub(super) fn simulation_with_rotation(
     .unwrap()
     .with_java_bug_fixes(fixes)
     .with_experimental_scaling(experimental)
-    .with_landing_rotation(landing_rotation);
+    .with_wheel_rotation(wheel_rotation);
     let mut sim = Simulation::from_definition(&definition);
     sim.restore(&seed(&sim.snapshot(), case));
     sim

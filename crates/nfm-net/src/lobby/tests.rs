@@ -1401,8 +1401,8 @@ fn dedicated_rooms_keep_the_server_rate_through_edits_and_transfers() {
 }
 
 #[test]
-fn landing_rotation_is_owned_by_the_server_or_casual_room_host() {
-    use nfm_sim::legacy_physics::LandingRotation;
+fn wheel_rotation_is_owned_by_the_server_or_casual_room_host() {
+    use nfm_sim::legacy_physics::WheelRotation;
     for kind in [Kind::Casual, Kind::Authoritative] {
         let lobby = Lobby::host(
             "127.0.0.1:0".parse().unwrap(),
@@ -1413,7 +1413,7 @@ fn landing_rotation_is_owned_by_the_server_or_casual_room_host() {
         .unwrap();
         let view = lobby.view().unwrap();
         let proposal = Settings {
-            landing_rotation: LandingRotation::CompressionWithMotion,
+            wheel_rotation: WheelRotation::Motion,
             ..view.settings.clone()
         };
         assert_eq!(proposal.validate_change(view).is_ok(), kind == Kind::Casual);

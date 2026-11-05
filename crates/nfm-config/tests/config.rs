@@ -151,7 +151,7 @@ fn defaults_and_repository_examples_load() {
         "examples/races/client.toml",
         "examples/races/solo.toml",
         "examples/races/offline.toml",
-        "examples/races/landing-motion.toml",
+        "examples/races/pair-motion.toml",
         "examples/races/challenge.toml",
         "examples/races/hunters.toml",
         "examples/races/casual-host.toml",

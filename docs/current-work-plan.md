@@ -2006,17 +2006,20 @@ differential channels after weak angular response. No runtime physics change or
 new source-bug claim is introduced. See the modal audit in the pair-transfer notes.
 
 
-## Optional landing motion refinement
+## Direct wheel-pair rotation experiment
 
-Implemented an intentional `landing_rotation = "compression_with_motion"` option,
-keeping `"compression"` as the default. Source compression remains primary; an
-opposed-channel edge may contribute its geometric transverse turn while an
-actual contact response is unresolved. Four pending bits bound its lifetime and
-participate in rollback/digests. No contact synchronization or bounce multiplier
-is added. Shared content and lobby agreement distribute the choice (v90/wire140).
+Replaced the preceding landing-only fallback with `wheel_rotation = "motion"`.
+One transverse pair calculation now produces angular increments during both
+flight and contact, retaining the original four pairs and strongest-pair choice.
+There is no compression maximum, sign gate, pending-channel lifetime or extra
+rollback state. The default `"compression"` remains available and unchanged.
+Agreement is v91/wire141; superseded option compatibility is not retained.
 
-The two recorded fast falls lose their second kick. Phase sweeps retain some
-split responses at 21 Hz, symmetric flat descents remain bit-identical, and
-side/inverted cases show no shared motion alarms. Component, active-state replay
-and free-flight scope tests guard the mechanism. Slopes, ledges and player-driven
-contacts remain playtesting work. See the [refinement study](landing-motion-refinement.md).
+Both recorded fast falls lose their late second kick. Same-pre-contact snapshot
+controls isolate the contact improvement from changed airborne attitude. The
+banked phase group has more split rebounds, while steep/fast cases improve;
+these outcomes remain visible, without special-case suppression. Fixed vertical channel differences also drive the body toward vertical; an
+analytic component check explains that intentional handling difference. Component
+geometry/subdivision tests, symmetric controls and pre/post-contact replay tests
+qualify the mechanism. Slopes, ledges and player-driven contacts remain
+playtesting work. See the [wheel-pair study](landing-motion-refinement.md).

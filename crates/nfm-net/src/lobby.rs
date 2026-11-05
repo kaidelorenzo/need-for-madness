@@ -35,7 +35,7 @@ pub struct Settings {
     pub laps: Option<u8>,
     pub tick_hz: u32,
     pub experimental_scaling: bool,
-    pub landing_rotation: nfm_sim::legacy_physics::LandingRotation,
+    pub wheel_rotation: nfm_sim::legacy_physics::WheelRotation,
     pub scheduled_roughness: bool,
     pub java_bug_fixes: bool,
     pub capacity: PlayerCount,
@@ -49,7 +49,7 @@ impl Default for Settings {
             laps: None,
             tick_hz: nfm_sim::race::TICK_HZ,
             experimental_scaling: true,
-            landing_rotation: nfm_sim::legacy_physics::LandingRotation::Compression,
+            wheel_rotation: nfm_sim::legacy_physics::WheelRotation::Compression,
             scheduled_roughness: true,
             java_bug_fixes: true,
             capacity: PlayerCount::new(7).expect("valid default"),
@@ -63,7 +63,7 @@ impl Settings {
             return Err(Error::Setup("tick rate is fixed by the dedicated server"));
         }
         if view.kind == Kind::Authoritative
-            && (self.landing_rotation != view.settings.landing_rotation
+            && (self.wheel_rotation != view.settings.wheel_rotation
                 || self.experimental_scaling != view.settings.experimental_scaling
                 || self.scheduled_roughness != view.settings.scheduled_roughness
                 || self.java_bug_fixes != view.settings.java_bug_fixes)

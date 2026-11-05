@@ -156,8 +156,8 @@ fn recorded_original_inputs_replay_with_external_assets() {
     let mut original = Simulation::from_definition(&embedded);
     let mut replay = Simulation::from_definition(&external);
     // Reviewed Rust regression baseline, not an original-Java parity fixture.
-    // v90 adds a pending-channel byte (zero in this source comparison).
-    // Omitting that byte recovered all 549 prior hashes before refreshing.
+    // v91 removes the pending-channel byte from the previous landing experiment.
+    // All 549 hashes again match the pre-experiment state encoding.
     let expected = include_str!("fixtures/stage1-state.csv")
         .lines()
         .map(|line| {

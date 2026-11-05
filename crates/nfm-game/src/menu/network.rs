@@ -244,7 +244,7 @@ impl NetworkMenu {
                         .then(|| library.stages[selection.stage].key.clone()),
                     tick_hz: defaults.tick_hz,
                     experimental_scaling: defaults.experimental_scaling,
-                    landing_rotation: defaults.landing_rotation,
+                    wheel_rotation: defaults.wheel_rotation,
                     scheduled_roughness: defaults.scheduled_roughness,
                     java_bug_fixes: defaults.java_bug_fixes,
                     laps: defaults.laps,
@@ -328,7 +328,7 @@ impl NetworkMenu {
         options.laps = view.settings.laps;
         options.tick_hz = view.settings.tick_hz;
         options.experimental_scaling = view.settings.experimental_scaling;
-        options.landing_rotation = view.settings.landing_rotation;
+        options.wheel_rotation = view.settings.wheel_rotation;
         options.scheduled_roughness = view.settings.scheduled_roughness;
         options.java_bug_fixes = view.settings.java_bug_fixes;
         super::opponents::finalize(&mut options)?;

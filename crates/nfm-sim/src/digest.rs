@@ -196,5 +196,4 @@ pub(crate) fn digest_integration(d: &mut Digest, integration: &crate::legacy_phy
     d.float(integration.power_boost_remainder);
     d.float(integration.destruction_time);
     d.flag(integration.wall_contact);
-    d.byte(integration.landing_pending);
 }

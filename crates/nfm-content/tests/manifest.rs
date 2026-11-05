@@ -27,7 +27,7 @@ fn portable_settings_preserve_all_race_choices_and_content_hash() {
         ambush_spots: Some(vec![[100, 0, 200]]),
         tick_hz: 120,
         experimental_scaling: true,
-        landing_rotation: nfm_sim::legacy_physics::LandingRotation::CompressionWithMotion,
+        wheel_rotation: nfm_sim::legacy_physics::WheelRotation::Motion,
         scheduled_roughness: true,
         java_bug_fixes: true,
         seed: u64::MAX,
@@ -461,23 +461,20 @@ fn remote_car_sidecars_are_validated_after_their_hash_is_verified() {
 }
 
 #[test]
-fn landing_rotation_is_explicit_portable_and_content_addressed() {
-    use nfm_sim::legacy_physics::LandingRotation;
+fn wheel_rotation_is_explicit_portable_and_content_addressed() {
+    use nfm_sim::legacy_physics::WheelRotation;
     let default: RaceOptions = toml::from_str("").unwrap();
-    assert_eq!(default.landing_rotation, LandingRotation::Compression);
+    assert_eq!(default.wheel_rotation, WheelRotation::Compression);
     let mut hashes = std::collections::HashSet::new();
-    for choice in [
-        LandingRotation::Compression,
-        LandingRotation::CompressionWithMotion,
-    ] {
+    for choice in [WheelRotation::Compression, WheelRotation::Motion] {
         let options = RaceOptions {
-            landing_rotation: choice,
+            wheel_rotation: choice,
             ..RaceOptions::default()
         };
         let restored: RaceOptions = toml::from_str(&toml::to_string(&options).unwrap()).unwrap();
         assert_eq!(restored, options);
         let definition = restored.load(PlayerCount::new(1).unwrap()).unwrap();
-        assert_eq!(definition.landing_rotation(), choice);
+        assert_eq!(definition.wheel_rotation(), choice);
         assert!(hashes.insert(definition.fingerprint()));
     }
 }

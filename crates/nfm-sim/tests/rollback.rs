@@ -81,17 +81,17 @@ fn complete_a_race_without_a_renderer() {
 }
 #[test]
 fn canonical_replay_fingerprint() {
-    // Pin all policy combinations. v90 adds pending landing channels; v85
+    // Pin all policy combinations. v91 removes pending landing channels; v85
     // includes deterministic lap timing; v84
     // removed the unsupported saved grip budget. Java phase fixtures retain
     // independent source-motion parity; these pin current snapshot encoding.
     let mut actual = Vec::new();
     let mut expected_digests = Vec::new();
     for (experimental_scaling, java_bug_fixes, expected) in [
-        (false, false, 6_937_020_292_382_419_833),
-        (false, true, 15_292_085_101_270_508_264),
-        (true, false, 18_253_320_163_663_248_855),
-        (true, true, 14_580_334_420_939_559_193),
+        (false, false, 8_389_985_232_661_898_089),
+        (false, true, 16_280_824_741_884_314_762),
+        (true, false, 9_919_987_561_352_841_183),
+        (true, true, 14_468_181_408_138_853_255),
     ] {
         let definition =
             nfm_sim::definition::RaceDefinition::practice(nfm_sim::roster::PlayerCount::default())
@@ -194,18 +194,14 @@ fn experimental_scaling_replays_every_tick_and_is_distinct_from_baseline() {
 }
 
 #[test]
-fn transverse_landing_response_replays_every_tick_at_each_rate() {
-    use nfm_sim::{
-        definition::RaceDefinition, legacy_physics::LandingRotation, roster::PlayerCount,
-    };
+fn wheel_pair_motion_replays_every_tick_at_each_rate() {
+    use nfm_sim::{definition::RaceDefinition, legacy_physics::WheelRotation, roster::PlayerCount};
     for hz in [21, 120, 240] {
         let base = RaceDefinition::practice(PlayerCount::new(2).unwrap())
             .with_tick_hz(hz)
             .unwrap();
-        assert_eq!(base.landing_rotation(), LandingRotation::Compression);
-        let definition = base
-            .clone()
-            .with_landing_rotation(LandingRotation::CompressionWithMotion);
+        assert_eq!(base.wheel_rotation(), WheelRotation::Compression);
+        let definition = base.clone().with_wheel_rotation(WheelRotation::Motion);
         assert_ne!(base.fingerprint(), definition.fingerprint());
         let mut reference = Simulation::from_definition(&definition);
         let mut replay = SyncTest::new(Simulation::from_definition(&definition)).unwrap();

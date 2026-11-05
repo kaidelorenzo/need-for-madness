@@ -1,4 +1,4 @@
-//! Qualify the optional mixed-pair geometric turn against unchanged compression.
+//! Qualify direct wheel-pair rotation against unchanged compression.
 use super::*;
 
 #[test]
@@ -12,9 +12,9 @@ fn report_mixed_pair_turn_candidate() {
             for enabled in [false, true] {
                 let mode = Mode {
                     rotation: if enabled {
-                        LandingRotation::CompressionWithMotion
+                        WheelRotation::Motion
                     } else {
-                        LandingRotation::Compression
+                        WheelRotation::Compression
                     },
                     ..mode
                 };
@@ -70,9 +70,9 @@ fn report_mixed_pair_candidate_grid() {
             for enabled in [false, true] {
                 let mode = Mode {
                     rotation: if enabled {
-                        LandingRotation::CompressionWithMotion
+                        WheelRotation::Motion
                     } else {
-                        LandingRotation::Compression
+                        WheelRotation::Compression
                     },
                     ..mode
                 };
@@ -118,7 +118,7 @@ fn report_mixed_pair_candidate_grid() {
 
 fn with_motion(mode: Mode) -> Mode {
     Mode {
-        rotation: LandingRotation::CompressionWithMotion,
+        rotation: WheelRotation::Motion,
         ..mode
     }
 }
@@ -275,10 +275,7 @@ fn report_motion_landing_trajectories() {
     );
     for (name, case) in selected() {
         for mode in [MODES[3], MODES[4]] {
-            for choice in [
-                LandingRotation::Compression,
-                LandingRotation::CompressionWithMotion,
-            ] {
+            for choice in [WheelRotation::Compression, WheelRotation::Motion] {
                 let mode = Mode {
                     rotation: choice,
                     ..mode
@@ -308,7 +305,7 @@ fn report_motion_landing_trajectories() {
 }
 
 #[test]
-fn restoring_an_unfinished_response_replays_every_state_bit() {
+fn restoring_motion_rotation_replays_each_state_before_and_after_contact() {
     for hz in [21, 120, 240] {
         let case = selected()
             .into_iter()
@@ -318,68 +315,78 @@ fn restoring_an_unfinished_response_replays_every_state_bit() {
         let mode = with_motion(Mode { hz, ..MODES[4] });
         let mut simulation =
             rotation::simulation_with_rotation(hz, mode.fixes, mode.scaling, mode.rotation, case);
-        let mut checkpoint = None;
-        let mut following = Vec::new();
+        let mut states = vec![simulation.snapshot()];
         for _ in 0..mode.frames() {
             advance(&mut simulation, mode);
-            let state = simulation.snapshot();
-            if checkpoint.is_some() {
-                following.push(state);
-            } else if state.cars[0].integration.landing_pending != 0 {
-                checkpoint = Some(state);
-            }
+            states.push(simulation.snapshot());
         }
-        let checkpoint = checkpoint.expect("must restore during a genuinely unfinished landing");
-        simulation.restore(&checkpoint);
-        for expected in following {
-            advance(&mut simulation, mode);
-            assert_eq!(simulation.snapshot(), expected);
+        let first_contact = states
+            .iter()
+            .position(|s| s.cars[0].physics.wtouch)
+            .expect("must actually land");
+        for index in [first_contact - 1, first_contact, first_contact + 1] {
+            simulation.restore(&states[index]);
+            for expected in &states[index + 1..] {
+                advance(&mut simulation, mode);
+                assert_eq!(&simulation.snapshot(), expected);
+            }
         }
     }
 }
 
 #[test]
-fn completed_response_leaves_later_free_flight_on_the_source_rotation_path() {
-    let case = selected()
-        .into_iter()
-        .find(|(name, _)| *name == "high2000")
-        .unwrap()
-        .1;
-    let mode = with_motion(MODES[4]);
-    let mut sim =
-        rotation::simulation_with_rotation(mode.hz, mode.fixes, mode.scaling, mode.rotation, case);
-    let mut began = false;
-    let checkpoint = loop {
-        advance(&mut sim, mode);
-        let snapshot = sim.snapshot();
-        began |= snapshot.cars[0].integration.landing_pending != 0;
-        if began
-            && snapshot.cars[0].integration.landing_pending == 0
-            && !snapshot.cars[0].physics.wtouch
-        {
-            break snapshot;
-        }
-        assert!(
-            snapshot.frame < 150,
-            "landing response must actually complete"
-        );
-    };
-    let source_mode = Mode {
-        rotation: LandingRotation::Compression,
-        ..mode
-    };
-    let mut source = rotation::simulation_with_rotation(
-        mode.hz,
-        mode.fixes,
-        mode.scaling,
-        source_mode.rotation,
-        case,
+#[ignore = "same pre-contact state separates landing response from changed free flight"]
+fn report_matched_touchdown_rotation() {
+    let mut csv = String::from(
+        "case,mode,rotation,contact,first_up,last_up,last_first_negative,reversals,first_mean,last_mean,peak_rise,end_roll,end_pitch,view_roll,view_pitch,motion_alarm\n",
     );
-    source.restore(&checkpoint);
-    for _ in 0..30 {
-        advance(&mut sim, mode);
-        advance(&mut source, source_mode);
-        assert!(!sim.snapshot().cars[0].physics.wtouch);
-        assert_eq!(sim.snapshot(), source.snapshot());
+    for (name, case) in selected() {
+        for mode in [MODES[3], MODES[4]] {
+            let mut source = rotation::simulation_with_rotation(
+                mode.hz,
+                mode.fixes,
+                mode.scaling,
+                WheelRotation::Compression,
+                case,
+            );
+            let mut before = source.snapshot();
+            loop {
+                advance(&mut source, mode);
+                let state = source.snapshot();
+                if state.cars[0].physics.wtouch {
+                    break;
+                }
+                assert!(state.frame < mode.frames(), "must reach the first contact");
+                before = state;
+            }
+            for rotation in [WheelRotation::Compression, WheelRotation::Motion] {
+                let choice = Mode { rotation, ..mode };
+                let mut sim = rotation::simulation_with_rotation(
+                    mode.hz,
+                    mode.fixes,
+                    mode.scaling,
+                    rotation,
+                    case,
+                );
+                sim.restore(&before);
+                let mut trace = motion::MotionTrace::new(mode.hz);
+                let mut alarm = false;
+                let stats = observe_simulation(sim, choice, |snapshot, _| {
+                    alarm |= trace
+                        .observe(snapshot, &snapshot.cars[0], Input::NEUTRAL)
+                        .is_err();
+                });
+                write!(csv, "{name},{},{rotation:?}", mode.name).unwrap();
+                for v in stats.values() {
+                    write!(csv, ",{v}").unwrap();
+                }
+                writeln!(csv, ",{alarm}").unwrap();
+            }
+        }
     }
+    fs::write(
+        std::env::temp_dir().join("nfm-matched-touchdown-rotation.csv"),
+        csv,
+    )
+    .unwrap();
 }

@@ -103,7 +103,7 @@ impl Service {
     ) -> Result<Lobby> {
         settings.tick_hz = self.defaults.tick_hz;
         settings.experimental_scaling = self.defaults.experimental_scaling;
-        settings.landing_rotation = self.defaults.landing_rotation;
+        settings.wheel_rotation = self.defaults.wheel_rotation;
         settings.scheduled_roughness = self.defaults.scheduled_roughness;
         settings.java_bug_fixes = self.defaults.java_bug_fixes;
         let bind = SocketAddr::new(self.config.bind.ip(), 0);
@@ -198,7 +198,7 @@ mod tests {
             RaceOptions {
                 tick_hz: 21,
                 experimental_scaling: true,
-                landing_rotation: nfm_sim::legacy_physics::LandingRotation::CompressionWithMotion,
+                wheel_rotation: nfm_sim::legacy_physics::WheelRotation::Motion,
                 scheduled_roughness: true,
                 ..Default::default()
             },
@@ -222,8 +222,8 @@ mod tests {
             assert_eq!(settings.tick_hz, 21);
             assert!(settings.experimental_scaling);
             assert_eq!(
-                settings.landing_rotation,
-                nfm_sim::legacy_physics::LandingRotation::CompressionWithMotion
+                settings.wheel_rotation,
+                nfm_sim::legacy_physics::WheelRotation::Motion
             );
             assert!(settings.scheduled_roughness);
             assert!(settings.java_bug_fixes);

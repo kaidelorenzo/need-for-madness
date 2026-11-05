@@ -1,7 +1,7 @@
 //! Matched Java/native and configured-rate observations. No parity targets for
 //! different rates, and no classification of sampled reversals as gameplay bugs.
 use super::*;
-use crate::legacy_physics::LandingRotation;
+use crate::legacy_physics::WheelRotation;
 mod candidate;
 
 const JAVA: &str = include_str!("../../../../../tests/fixtures/landing_manifestation.csv");
@@ -13,7 +13,7 @@ struct Mode {
     authored: bool,
     fixes: bool,
     scaling: bool,
-    rotation: LandingRotation,
+    rotation: WheelRotation,
 }
 const MODES: [Mode; 7] = [
     Mode {
@@ -22,7 +22,7 @@ const MODES: [Mode; 7] = [
         authored: true,
         fixes: false,
         scaling: false,
-        rotation: LandingRotation::Compression,
+        rotation: WheelRotation::Compression,
     },
     Mode {
         name: "authored-fixed",
@@ -30,7 +30,7 @@ const MODES: [Mode; 7] = [
         authored: true,
         fixes: true,
         scaling: false,
-        rotation: LandingRotation::Compression,
+        rotation: WheelRotation::Compression,
     },
     Mode {
         name: "authored-adapted",
@@ -38,7 +38,7 @@ const MODES: [Mode; 7] = [
         authored: true,
         fixes: true,
         scaling: true,
-        rotation: LandingRotation::Compression,
+        rotation: WheelRotation::Compression,
     },
     Mode {
         name: "21",
@@ -46,7 +46,7 @@ const MODES: [Mode; 7] = [
         authored: false,
         fixes: true,
         scaling: true,
-        rotation: LandingRotation::Compression,
+        rotation: WheelRotation::Compression,
     },
     Mode {
         name: "120",
@@ -54,7 +54,7 @@ const MODES: [Mode; 7] = [
         authored: false,
         fixes: true,
         scaling: true,
-        rotation: LandingRotation::Compression,
+        rotation: WheelRotation::Compression,
     },
     Mode {
         name: "21-unfixed",
@@ -62,7 +62,7 @@ const MODES: [Mode; 7] = [
         authored: false,
         fixes: false,
         scaling: true,
-        rotation: LandingRotation::Compression,
+        rotation: WheelRotation::Compression,
     },
     Mode {
         name: "120-unfixed",
@@ -70,7 +70,7 @@ const MODES: [Mode; 7] = [
         authored: false,
         fixes: false,
         scaling: true,
-        rotation: LandingRotation::Compression,
+        rotation: WheelRotation::Compression,
     },
 ];
 impl Mode {
@@ -144,7 +144,7 @@ fn advance(sim: &mut Simulation, mode: Mode) {
             crate::legacy_physics::Step::SOURCE
                 .with_java_bug_fixes(mode.fixes)
                 .with_experimental_scaling(mode.scaling)
-                .with_landing_rotation(mode.rotation),
+                .with_wheel_rotation(mode.rotation),
         );
     } else {
         sim.step([Input::NEUTRAL]);
@@ -162,9 +162,16 @@ fn run_observed(
         observer(snapshot.frame, &snapshot.cars[0], center);
     })
 }
-fn run_snapshots(case: Case, mode: Mode, mut observer: impl FnMut(&Snapshot, f32)) -> Metrics {
-    let mut sim =
+fn run_snapshots(case: Case, mode: Mode, observer: impl FnMut(&Snapshot, f32)) -> Metrics {
+    let sim =
         rotation::simulation_with_rotation(mode.hz, mode.fixes, mode.scaling, mode.rotation, case);
+    observe_simulation(sim, mode, observer)
+}
+fn observe_simulation(
+    mut sim: Simulation,
+    mode: Mode,
+    mut observer: impl FnMut(&Snapshot, f32),
+) -> Metrics {
     let mut previous = mean(sim.snapshot().cars[0].physics.scy);
     let initial = sim.snapshot();
     observer(&initial, centroid(&initial.cars[0]));
