@@ -196,6 +196,7 @@ impl Mad {
                 body.xy += 180.0;
                 self.capcnt = 0;
                 integration.capsized_time = 0.0;
+                integration.landing_pending = 0;
             }
         }
     }

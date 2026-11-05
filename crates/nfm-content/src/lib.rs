@@ -280,6 +280,8 @@ pub struct RaceOptions {
     pub tick_hz: u32,
     /// Shared timestep adaptations; enabled by default, independently of Java bug fixes.
     pub experimental_scaling: bool,
+    /// Optional intentional landing refinement; independent of Java repairs.
+    pub landing_rotation: nfm_sim::legacy_physics::LandingRotation,
     /// Whole roughness bursts at the authored cadence; enabled by default.
     pub scheduled_roughness: bool,
     /// Source behavior repairs, including candidates; see docs/physics-options.md.
@@ -307,6 +309,7 @@ impl Default for RaceOptions {
             ambush_spots: None,
             tick_hz: nfm_sim::race::TICK_HZ,
             experimental_scaling: true,
+            landing_rotation: nfm_sim::legacy_physics::LandingRotation::Compression,
             scheduled_roughness: true,
             java_bug_fixes: true,
             laps: None,
@@ -451,6 +454,7 @@ impl RaceOptions {
             definition
                 .with_tick_hz(self.tick_hz)?
                 .with_experimental_scaling(self.experimental_scaling)
+                .with_landing_rotation(self.landing_rotation)
                 .with_scheduled_roughness(self.scheduled_roughness)
                 .with_java_bug_fixes(self.java_bug_fixes)
                 .with_bots(usize::from(self.bots))?

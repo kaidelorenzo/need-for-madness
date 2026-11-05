@@ -5,6 +5,8 @@ mod chassis;
 mod collision;
 mod damage;
 mod impacts;
+mod landing_rotation;
+pub use landing_rotation::LandingRotation;
 mod movement;
 mod random;
 mod rates;

@@ -253,7 +253,7 @@ pub(super) fn free_alignment(
     )
 }
 
-fn physical_axes(orientation: Orientation) -> [[f64; 3]; 2] {
+pub(super) fn physical_axes(orientation: Orientation) -> [[f64; 3]; 2] {
     let (sh, ch) = (
         f64::from(sin(orientation.heading)),
         f64::from(cos(orientation.heading)),

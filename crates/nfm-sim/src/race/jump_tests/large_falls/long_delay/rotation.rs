@@ -38,6 +38,21 @@ const CASES: [(&str, f32, f32, f32, f32, &str); 4] = [
 ];
 
 pub(super) fn simulation(hz: u32, fixes: bool, experimental: bool, case: Case) -> Simulation {
+    simulation_with_rotation(
+        hz,
+        fixes,
+        experimental,
+        crate::legacy_physics::LandingRotation::Compression,
+        case,
+    )
+}
+pub(super) fn simulation_with_rotation(
+    hz: u32,
+    fixes: bool,
+    experimental: bool,
+    landing_rotation: crate::legacy_physics::LandingRotation,
+    case: Case,
+) -> Simulation {
     let definition = RaceDefinition::new(
         Track {
             trackers: vec![],
@@ -50,7 +65,8 @@ pub(super) fn simulation(hz: u32, fixes: bool, experimental: bool, case: Case) -
     .with_tick_hz(hz)
     .unwrap()
     .with_java_bug_fixes(fixes)
-    .with_experimental_scaling(experimental);
+    .with_experimental_scaling(experimental)
+    .with_landing_rotation(landing_rotation);
     let mut sim = Simulation::from_definition(&definition);
     sim.restore(&seed(&sim.snapshot(), case));
     sim

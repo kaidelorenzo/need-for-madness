@@ -3,7 +3,7 @@
 //! The source solver expresses rates per update. This module turns those into
 //! elapsed-time rates; the vehicle itself owns the resulting continuous pose.
 //! Contact probes are temporary geometry; persistent state holds elapsed clocks
-//! and sample validity, never an extra collision shape.
+//! and channel/sample validity, never an extra collision shape.
 #![allow(
     clippy::cast_possible_truncation,
     clippy::cast_precision_loss,
@@ -17,6 +17,7 @@
 #[derive(Clone, Copy, bevy_ecs::prelude::Resource)]
 pub(crate) struct PhysicsOptions {
     pub experimental_scaling: bool,
+    pub landing_rotation: super::LandingRotation,
     pub scheduled_roughness: bool,
     pub java_bug_fixes: bool,
 }
@@ -24,6 +25,7 @@ impl Default for PhysicsOptions {
     fn default() -> Self {
         Self {
             experimental_scaling: true,
+            landing_rotation: super::LandingRotation::Compression,
             scheduled_roughness: true,
             java_bug_fixes: true,
         }
@@ -35,6 +37,7 @@ pub(crate) struct Step {
     /// Elapsed authored updates, not an impulse-strength multiplier.
     pub authored_dt: f32,
     pub experimental_scaling: bool,
+    pub landing_rotation: super::LandingRotation,
     pub scheduled_roughness: bool,
     pub java_bug_fixes: bool,
 }
@@ -43,6 +46,7 @@ impl Step {
     pub const SOURCE: Self = Self {
         authored_dt: 1.0,
         experimental_scaling: false,
+        landing_rotation: super::LandingRotation::Compression,
         scheduled_roughness: false,
         java_bug_fixes: false,
     };
@@ -59,6 +63,10 @@ impl Step {
             ..Self::SOURCE
         }
     }
+    pub fn with_landing_rotation(mut self, rotation: super::LandingRotation) -> Self {
+        self.landing_rotation = rotation;
+        self
+    }
     pub fn with_scheduled_roughness(mut self, enabled: bool) -> Self {
         self.scheduled_roughness = enabled;
         self
@@ -73,11 +81,13 @@ impl Step {
     }
 }
 
-/// Saved clocks and sample validity, separate from source dynamics.
+/// Saved clocks and channel/sample validity, separate from source dynamics.
 #[derive(Clone, Debug, Default, PartialEq)]
 pub struct Integration {
     /// Last movement pass's contact, retained for the next AI sensing phase.
     pub(crate) wall_contact: bool,
+    /// Four incoming channels still unresolved in the optional landing response.
+    pub(crate) landing_pending: u8,
     pub(crate) ground_contact_time: f32,
     /// Valid preceding experimental grip sample for one-tick normalization.
     /// Unsupported passes invalidate it; source comparisons leave it unused.
@@ -106,6 +116,31 @@ impl<'a> MotionStep<'a> {
 
     pub fn java_bug_fixes(&self) -> bool {
         self.timing.java_bug_fixes
+    }
+    pub fn landing_rotation(&self) -> super::LandingRotation {
+        self.timing.landing_rotation
+    }
+    pub fn clear_landing_pending(&mut self) {
+        self.state.landing_pending = 0;
+    }
+    pub fn update_landing_pending(
+        &mut self,
+        incoming: [f32; 4],
+        outgoing: [f32; 4],
+        touched: bool,
+    ) -> u8 {
+        self.state.landing_pending = match self.landing_rotation() {
+            super::LandingRotation::Compression => 0,
+            super::LandingRotation::CompressionWithMotion => {
+                super::landing_rotation::pending_channels(
+                    self.state.landing_pending,
+                    incoming,
+                    outgoing,
+                    touched,
+                )
+            }
+        };
+        self.state.landing_pending
     }
     pub fn experimental(&self) -> bool {
         self.timing.experimental_scaling

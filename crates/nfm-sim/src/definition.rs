@@ -26,6 +26,7 @@ pub struct RaceDefinition {
     seed: u64,
     tick_hz: u32,
     experimental_scaling: bool,
+    landing_rotation: crate::legacy_physics::LandingRotation,
     scheduled_roughness: bool,
     java_bug_fixes: bool,
     fingerprint: [u8; 32],
@@ -56,6 +57,7 @@ impl RaceDefinition {
             seed,
             tick_hz: crate::race::TICK_HZ,
             experimental_scaling: true,
+            landing_rotation: crate::legacy_physics::LandingRotation::Compression,
             scheduled_roughness: true,
             java_bug_fixes: true,
             fingerprint: [0; 32],
@@ -223,6 +225,20 @@ impl RaceDefinition {
     pub fn experimental_scaling(&self) -> bool {
         self.experimental_scaling
     }
+    /// Optional intentional landing response; compression remains the default.
+    #[must_use]
+    pub fn with_landing_rotation(
+        mut self,
+        rotation: crate::legacy_physics::LandingRotation,
+    ) -> Self {
+        self.landing_rotation = rotation;
+        self.fingerprint = self.hash();
+        self
+    }
+    #[must_use]
+    pub fn landing_rotation(&self) -> crate::legacy_physics::LandingRotation {
+        self.landing_rotation
+    }
     /// Authored-cadence roughness bursts; enabled by default, independent of timestep scaling.
     #[must_use]
     pub fn with_scheduled_roughness(mut self, enabled: bool) -> Self {
@@ -297,13 +313,17 @@ impl RaceDefinition {
     }
     fn hash(&self) -> [u8; 32] {
         let mut hash = ContentHash(blake3::Hasher::new());
-        hash.bytes(b"NFM race content v89");
+        hash.bytes(b"NFM race content v90");
         hash.bytes(b"collision credit v1");
         hash.bytes(b"physical navigation surfaces v1");
         self.hash_drivers(&mut hash);
         hash.bytes(&self.seed.to_le_bytes());
         hash.bytes(&self.tick_hz.to_le_bytes());
         hash.int(i64::from(self.experimental_scaling));
+        hash.int(match self.landing_rotation {
+            crate::legacy_physics::LandingRotation::Compression => 0,
+            crate::legacy_physics::LandingRotation::CompressionWithMotion => 1,
+        });
         hash.int(i64::from(self.scheduled_roughness));
         hash.int(i64::from(self.java_bug_fixes));
         let track = &self.track;

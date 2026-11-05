@@ -2,9 +2,11 @@
 
 The existing horizontal-contact capture adaptation remains under
 `experimental_scaling`. Both `experimental_scaling` and `java_bug_fixes` default
-to true. Race agreement is v89 and the wire protocol is 139 after removing the
-retained-contact option; that removal leaves the existing movement model
-unchanged. Race agreement also includes collision-credit rule v1.
+to true. Race agreement is v90 and the wire protocol is 140. Agreement includes
+collision-credit rule v1 and the optional `landing_rotation` choice.
+The default `"compression"` keeps existing handling. `"compression_with_motion"`
+is an [intentional landing refinement](landing-motion-refinement.md), separate
+from source repairs and timestep conversion.
 See the [contact-skin study](contact-skin-clock.md) and
 [current work plan](current-work-plan.md) for evidence and open observations.
 

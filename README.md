@@ -961,6 +961,11 @@ defects; it remains separate from these adaptations. Unsupported fitting,
 grip-budget and weak-turn replacements stay removed. See the
 [physics option audit](docs/physics-options.md) for ownership and evidence. Set both flags to false for ordinary configured-rate
 comparisons. Physics choices are shared with multiplayer peers.
+An opt-in `[race] landing_rotation = "compression_with_motion"` adds a geometric
+rotation candidate during unfinished contacts. It leaves the source bounce
+impulses immediate; see the [landing refinement study](docs/landing-motion-refinement.md)
+for results, limitations and the playtest launch file. The default remains
+`"compression"`.
 The [floor-rebuild repair](docs/floor-rebuild-repair.md) corrects physical position
 without adding a bounce impulse; ramp takeoff differences remain under investigation.
 

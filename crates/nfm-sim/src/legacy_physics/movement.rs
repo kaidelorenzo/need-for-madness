@@ -491,6 +491,7 @@ impl Mad {
         if self.loop_state == 1 {
             let n7 = (self.scy[0] + self.scy[1] + self.scy[2] + self.scy[3]) / 4.0;
             self.scy.fill(n7);
+            step.clear_landing_pending();
             self.loop_state = 2;
         }
         if !self.dest {
@@ -899,6 +900,7 @@ impl Mad {
         }
         #[cfg(test)]
         super::contact_trace::record("collision", self, body, grat, Some([x, y, z]));
+        let landing_incoming = self.scy;
         let mut ground_count = 0;
         // Snap-to-flat needs the final support patch, not a count from before
         // later ramp projections. Entries are discarded when a slope moves a
@@ -1237,6 +1239,20 @@ impl Mad {
             )
         } else {
             chassis::source_alignment(body.geometry, self.scy, [x, y, z])
+        };
+        let pending = step.update_landing_pending(landing_incoming, self.scy, self.wtouch);
+        // Intentional optional refinement, separate from Java parity/scaling.
+        let (pitch, roll) = match step.landing_rotation() {
+            super::LandingRotation::Compression => (pitch, roll),
+            super::LandingRotation::CompressionWithMotion => {
+                super::landing_rotation::include_transverse_motion(
+                    (pitch, roll),
+                    pending,
+                    self.scy,
+                    [x, y, z],
+                    alignment_frame,
+                )
+            }
         };
         if zyinv {
             self.pzy -= pitch;
