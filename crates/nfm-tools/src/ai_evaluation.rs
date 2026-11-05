@@ -3,6 +3,7 @@ use crate::Result;
 use nfm_sim::{
     ai::{ControllerKind, GoalKind},
     input::Input,
+    legacy_physics::WheelRotation,
     race::{CarSnapshot, Simulation},
     roster::PlayerCount,
 };
@@ -15,6 +16,8 @@ struct Suite {
     seconds: u16,
     seeds: Vec<u64>,
     tick_rates: Vec<u32>,
+    #[serde(default)]
+    wheel_rotations: Option<Vec<WheelRotation>>,
     #[serde(default)]
     verify_replay: bool,
     cases: Vec<Case>,
@@ -35,6 +38,7 @@ struct Run {
     case: String,
     seed: u64,
     tick_hz: u32,
+    wheel_rotation: WheelRotation,
     content_fingerprint: [u8; 32],
     duration_seconds: u16,
     evaluation_wall_seconds: f64,
@@ -200,10 +204,16 @@ impl Accumulator {
     clippy::cast_possible_truncation,
     reason = "The validated spawn grid has integral coordinates/headings"
 )]
-fn launch_options(case: &Case, seed: u64, hz: u32) -> Result<nfm_content::RaceOptions> {
+fn launch_options(
+    case: &Case,
+    seed: u64,
+    hz: u32,
+    rotation: WheelRotation,
+) -> Result<nfm_content::RaceOptions> {
     let mut options = case.race.clone();
     options.seed = seed;
     options.tick_hz = hz;
+    options.wheel_rotation = rotation;
     let definition = options.load(PlayerCount::new(1)?)?;
     if definition.bot_count() == 0 {
         return Err(format!("{}: evaluation needs at least one AI", case.name).into());
@@ -223,8 +233,14 @@ fn launch_options(case: &Case, seed: u64, hz: u32) -> Result<nfm_content::RaceOp
     options.grid[0].x = 100_000;
     Ok(options)
 }
-fn evaluate(case: &Case, seed: u64, hz: u32, suite: &Suite) -> Result<Run> {
-    let options = launch_options(case, seed, hz)?;
+fn evaluate(
+    case: &Case,
+    seed: u64,
+    hz: u32,
+    rotation: WheelRotation,
+    suite: &Suite,
+) -> Result<Run> {
+    let options = launch_options(case, seed, hz, rotation)?;
     let definition = options.load(PlayerCount::new(1)?)?;
     let mut sim = Simulation::from_definition(&definition);
     let initial = sim.snapshot();
@@ -290,6 +306,7 @@ fn evaluate(case: &Case, seed: u64, hz: u32, suite: &Suite) -> Result<Run> {
         case: case.name.clone(),
         seed,
         tick_hz: hz,
+        wheel_rotation: rotation,
         content_fingerprint: definition.fingerprint(),
         duration_seconds: suite.seconds,
         evaluation_wall_seconds,
@@ -301,11 +318,12 @@ fn validate(suite: &Suite) -> Result<()> {
     if !(1..=600).contains(&suite.seconds)
         || suite.seeds.is_empty()
         || suite.tick_rates.is_empty()
+        || suite.wheel_rotations.as_ref().is_some_and(Vec::is_empty)
         || suite.cases.is_empty()
         || suite.tick_rates.iter().any(|hz| !(20..=240).contains(hz))
     {
         return Err(
-            "AI evaluation needs cases, seeds, valid tick rates and 1–600 seconds per run".into(),
+            "AI evaluation needs cases, seeds, valid tick rates, nonempty rotation selections and 1–600 seconds per run".into(),
         );
     }
     Ok(())
@@ -320,18 +338,24 @@ pub(super) fn run(path: &Path) -> Result<()> {
     for case in &suite.cases {
         for &seed in &suite.seeds {
             for &hz in &suite.tick_rates {
-                let run = evaluate(case, seed, hz, &suite)?;
-                eprintln!(
-                    "{} seed={seed} hz={hz}: {}/{} completed a lap, {} wasted",
-                    case.name,
-                    run.cars
-                        .iter()
-                        .filter(|c| c.first_lap_seconds.is_some())
-                        .count(),
-                    run.cars.len(),
-                    run.cars.iter().filter(|c| c.wasted).count()
-                );
-                report.runs.push(run);
+                for &rotation in suite
+                    .wheel_rotations
+                    .as_deref()
+                    .unwrap_or(std::slice::from_ref(&case.race.wheel_rotation))
+                {
+                    let run = evaluate(case, seed, hz, rotation, &suite)?;
+                    eprintln!(
+                        "{} seed={seed} hz={hz} rotation={rotation:?}: {}/{} completed a lap, {} wasted",
+                        case.name,
+                        run.cars
+                            .iter()
+                            .filter(|c| c.first_lap_seconds.is_some())
+                            .count(),
+                        run.cars.len(),
+                        run.cars.iter().filter(|c| c.wasted).count()
+                    );
+                    report.runs.push(run);
+                }
             }
         }
     }
@@ -406,13 +430,19 @@ ai=[{preset="racer"}]
         )
         .unwrap();
         validate(&suite).unwrap();
-        let first = evaluate(&suite.cases[0], 4, 120, &suite).unwrap();
-        let second = evaluate(&suite.cases[0], 4, 120, &suite).unwrap();
-        assert_eq!(first.final_checksum, second.final_checksum);
-        assert_eq!(first.content_fingerprint, second.content_fingerprint);
-        assert_eq!(first.cars.len(), 1);
-        assert!((first.cars[0].active_seconds - 1.0).abs() < f64::EPSILON);
-        assert_eq!(first.cars, second.cars);
-        assert!(toml::to_string(&first).is_ok());
+        let mut fingerprints = Vec::new();
+        for rotation in [WheelRotation::Compression, WheelRotation::Motion] {
+            let first = evaluate(&suite.cases[0], 4, 120, rotation, &suite).unwrap();
+            let second = evaluate(&suite.cases[0], 4, 120, rotation, &suite).unwrap();
+            assert_eq!(first.wheel_rotation, rotation);
+            assert_eq!(first.final_checksum, second.final_checksum);
+            assert_eq!(first.content_fingerprint, second.content_fingerprint);
+            assert_eq!(first.cars.len(), 1);
+            assert!((first.cars[0].active_seconds - 1.0).abs() < f64::EPSILON);
+            assert_eq!(first.cars, second.cars);
+            assert!(toml::to_string(&first).is_ok());
+            fingerprints.push(first.content_fingerprint);
+        }
+        assert_ne!(fingerprints[0], fingerprints[1]);
     }
 }

@@ -965,7 +965,8 @@ An opt-in `[race] wheel_rotation = "motion"` replaces compression-based angular
 response with direct wheel-pair motion during both flight and contact. See the
 [wheel-pair experiment](docs/landing-motion-refinement.md) for the calculation,
 results, tradeoffs and playtest launch file. The default remains `"compression"`;
-keep that selection for source comparisons.
+keep that selection for source comparisons. The [broader qualification](docs/wheel-rotation-qualification.md)
+records recovery and AI regressions in the alternative model.
 The [floor-rebuild repair](docs/floor-rebuild-repair.md) corrects physical position
 without adding a bounce impulse; ramp takeoff differences remain under investigation.
 

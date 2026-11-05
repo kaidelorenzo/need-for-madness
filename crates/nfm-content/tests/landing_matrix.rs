@@ -12,6 +12,7 @@ use nfm_sim::{
     car::CarDefinition,
     definition::RaceDefinition,
     input::Input,
+    legacy_physics::WheelRotation,
     race::{Simulation, Snapshot, Track},
     rollback::RollbackState,
 };
@@ -78,13 +79,11 @@ fn metadata(case: &Scenario<'_>, mode: &str, hz: f64) -> Vec<String> {
         hz.to_string(),
     ]
 }
-fn mode(experimental: bool) -> &'static str {
-    if experimental {
-        "experimental"
-    } else {
-        "ordinary"
-    }
-}
+const RESPONSES: [(&str, bool, WheelRotation); 3] = [
+    ("ordinary", false, WheelRotation::Compression),
+    ("experimental", true, WheelRotation::Compression),
+    ("motion", true, WheelRotation::Motion),
+];
 fn outcome(metrics: &Metrics) -> &'static str {
     if metrics.first.is_none() {
         "no_contact"
@@ -113,13 +112,15 @@ fn controlled(
     car: &Arc<CarDefinition>,
     hz: u32,
     experimental: bool,
+    rotation: WheelRotation,
     trace_alarm: bool,
 ) -> (Metrics, String) {
     let definition = RaceDefinition::new(case.track(), vec![car.clone()], 0)
         .unwrap()
         .with_tick_hz(hz)
         .unwrap()
-        .with_experimental_scaling(experimental);
+        .with_experimental_scaling(experimental)
+        .with_wheel_rotation(rotation);
     let simulation = Simulation::from_definition(&definition);
     let mut start = simulation.snapshot();
     case.install(&mut start.cars[0], true);
@@ -187,15 +188,16 @@ fn ramp(
     track: &Track,
     hz: u32,
     experimental: bool,
-    speed: f32,
-    phase: f32,
-    x: f32,
+    rotation: WheelRotation,
+    entry: [f32; 3],
 ) -> (Metrics, String, &'static str) {
+    let [speed, phase, x] = entry;
     let definition = RaceDefinition::new(track.clone(), vec![car.clone()], 0)
         .unwrap()
         .with_tick_hz(hz)
         .unwrap()
-        .with_experimental_scaling(experimental);
+        .with_experimental_scaling(experimental)
+        .with_wheel_rotation(rotation);
     let simulation = Simulation::from_definition(&definition);
     let mut start = simulation.snapshot();
     let vehicle = &mut start.cars[0];
@@ -316,11 +318,12 @@ fn write_controlled(writer: &mut impl Write, cars: &BTreeMap<usize, Arc<CarDefin
         writeln!(writer, "{}", row.join("\t")).unwrap();
         rows += 1;
         for hz in [21, 60, 120, 240] {
-            for experimental in [false, true] {
-                let (metrics, alarm) = controlled(&case, &cars[&case.car], hz, experimental, false);
+            for (name, experimental, rotation) in RESPONSES {
+                let (metrics, alarm) =
+                    controlled(&case, &cars[&case.car], hz, experimental, rotation, false);
                 output(
                     writer,
-                    metadata(&scenario, mode(experimental), f64::from(hz)),
+                    metadata(&scenario, name, f64::from(hz)),
                     &metrics,
                     &alarm,
                     outcome(&metrics),
@@ -337,13 +340,19 @@ fn write_ramps(writer: &mut impl Write, cars: &BTreeMap<usize, Arc<CarDefinition
         let track = ramp_track(id);
         for (&car_id, car) in cars {
             for hz in [21, 60, 120, 240] {
-                for experimental in [false, true] {
+                for (name, experimental, rotation) in RESPONSES {
                     let full_speed = f32::from(u16::try_from(car.spec().swits[2]).unwrap());
                     for speed in [120.0, full_speed] {
                         for (line, x) in [("center", 0.0), ("edge", 450.0)] {
                             for phase in [0_u16, 30, 60] {
-                                let (metrics, alarm, status) =
-                                    ramp(car, &track, hz, experimental, speed, f32::from(phase), x);
+                                let (metrics, alarm, status) = ramp(
+                                    car,
+                                    &track,
+                                    hz,
+                                    experimental,
+                                    rotation,
+                                    [speed, f32::from(phase), x],
+                                );
                                 let scenario = Scenario {
                                     family: "authored-ramp",
                                     model: nfm_sim::catalog::CAR_NAMES[car_id],
@@ -355,7 +364,7 @@ fn write_ramps(writer: &mut impl Write, cars: &BTreeMap<usize, Arc<CarDefinition
                                 };
                                 output(
                                     writer,
-                                    metadata(&scenario, mode(experimental), f64::from(hz)),
+                                    metadata(&scenario, name, f64::from(hz)),
                                     &metrics,
                                     &alarm,
                                     status,
@@ -411,7 +420,7 @@ fn a_combined_pitch_and_roll_landing_does_not_invert_abruptly() {
     let car = Catalog::embedded().car("2000tornados").unwrap();
     let case = slanted_case();
     for hz in [21, 60, 120, 240] {
-        let (_, alarm) = controlled(&case, &car, hz, true, false);
+        let (_, alarm) = controlled(&case, &car, hz, true, WheelRotation::Compression, false);
         assert!(
             alarm.is_empty(),
             "Tornado pitch=25 roll=40 descent=80 gap=75, {hz} Hz: {alarm}"
@@ -427,7 +436,7 @@ fn a_neutral_slanted_landing_does_not_generate_multiple_turns() {
     let car = Catalog::embedded().car("2000tornados").unwrap();
     let case = slanted_case();
     for hz in [21, 60, 120, 240] {
-        let (metrics, _) = controlled(&case, &car, hz, true, false);
+        let (metrics, _) = controlled(&case, &car, hz, true, WheelRotation::Compression, false);
         assert!(metrics.first.is_some(), "{hz} Hz: fixture did not land");
         assert!(metrics.finite, "{hz} Hz: nonfinite landing state");
         assert!(
@@ -443,7 +452,7 @@ fn trace_combined_landing_alarm() {
     let car = Catalog::embedded().car("2000tornados").unwrap();
     let case = slanted_case();
     for hz in [120, 240] {
-        let _ = controlled(&case, &car, hz, true, true);
+        let _ = controlled(&case, &car, hz, true, WheelRotation::Compression, true);
     }
 }
 
@@ -462,7 +471,7 @@ fn a_sloped_landing_does_not_generate_a_quarter_turn_in_one_update() {
         .unwrap();
     let car = Catalog::embedded().car("2000tornados").unwrap();
     for hz in [21, 60, 120, 240] {
-        let (_, alarm) = controlled(&case, &car, hz, true, false);
+        let (_, alarm) = controlled(&case, &car, hz, true, WheelRotation::Compression, false);
         assert!(alarm.is_empty(), "Tornado bank15 slope15, {hz} Hz: {alarm}");
     }
 }
@@ -481,6 +490,6 @@ fn a_coarse_nose_landing_on_a_slope_does_not_flip_instantly() {
         })
         .unwrap();
     let car = Catalog::embedded().car("lescrab").unwrap();
-    let (_, alarm) = controlled(&case, &car, 21, true, true);
+    let (_, alarm) = controlled(&case, &car, 21, true, WheelRotation::Compression, true);
     assert!(alarm.is_empty(), "La Vita Crab nose45 slope15: {alarm}");
 }

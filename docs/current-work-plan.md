@@ -2023,3 +2023,22 @@ analytic component check explains that intentional handling difference. Componen
 geometry/subdivision tests, symmetric controls and pre/post-contact replay tests
 qualify the mechanism. Slopes, ledges and player-driven contacts remain
 playtesting work. See the [wheel-pair study](landing-motion-refinement.md).
+
+
+## Broader motion-model qualification
+
+Ran the existing sim/content suite with motion temporarily selected by default:
+635 pass, 24 fail, including 12 changed behavior/invariant checks and 12
+source/default-specific assertions. Restored the production defaults afterward.
+No physics rule was altered to satisfy these observations.
+
+Extended the reusable landing matrix with explicit motion rows (9,024 per Rust
+model), added an exact/near-vertical six-second recovery report, and added a
+rotation-model axis to the real-race evaluator. Completed 192 matched pack/solo
+runs, plus eight thirty-second full-snapshot GGRS controls. The matched runs show
+mixed power/survival changes and generally slower laps. Exact 90-degree side/nose
+poses do not recover, while the nearby sampled angles do. Navigation, repair,
+all-wheel touchdown response and compression's role in escaping this geometric
+degeneracy need investigation before recommending the model. See the
+[qualification report](wheel-rotation-qualification.md) for measurements and
+reproduction. Keep compression as the default.

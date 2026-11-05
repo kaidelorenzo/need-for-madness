@@ -15,6 +15,11 @@ candidate during unfinished contacts and saved pending-channel bits. Those
 branches, bits and configuration option have been removed. There is no compatibility
 alias for the superseded option. Race agreement is v91 and wire protocol is 141.
 
+The [broader qualification](wheel-rotation-qualification.md) subsequently found
+an exact-vertical recovery failure and several AI regressions. It includes 192
+paired races, the wider landing/ramp matrix and complete failure classification.
+The model remains an experiment, not a replacement recommendation.
+
 ## One pair calculation
 
 The [matched landing study](landing-manifestation-comparison.md) established that
