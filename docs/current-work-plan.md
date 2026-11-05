@@ -6,6 +6,23 @@ retains the Java structure for comparison. Simulation ticks are independent of
 display refresh. Server-hosted and casual P2P races share agreed content and
 physics settings. See the README for launch, content and campaign configuration.
 
+## Third-contact and pending-channel trace
+
+- [x] Account for centroid, projection, relative angular motion and reconstruction
+  through the third reflection and final pending-wheel response.
+- [x] Verify a real upward/downward mean trajectory while the final channel
+  remains downward, without intervening contact or rebuild impulses.
+- [x] Test centroid-preserving pose controls: earlier authored pitch does not
+  remove the contact split; a level-roll control groups the front reflections.
+- [x] Classify the same qualitative sequence in the independent native Java
+  phase fixture, without declaring a source defect or equating unlike timings.
+- [ ] Justify any change to the source's retained relative-channel behavior before
+  adding another contact model, alignment rule or impulse policy.
+
+See [third-contact findings](initial-landing-compression.md#third-contact-through-the-remaining-channels-rebound).
+The long pending response is traced; runtime physics and default options remain
+unchanged, and the player's exact incident still lacks an input recording.
+
 ## Free-compression clock factorization
 
 - [x] Derive A−B*h from the saved post-impact state and reproduce the curve's
@@ -15,8 +32,8 @@ physics settings. See the README for launch, content and campaign configuration.
   counts, with an identity tolerance for f32 arithmetic rather than bounce tuning.
 - [x] Test authored-duration and instantaneous-limit measurement controls in
   diagnostics only; neither is an established source-preserving fix.
-- [ ] Trace the resulting third-wheel contact and remaining unreflected channel
-  before attributing the entire delayed bounce to the initial turn difference.
+- [x] Trace the resulting third-wheel contact and remaining unreflected channel;
+  pose controls do not support blaming the earlier pitch difference alone.
 
 See [clock-factor findings](compression-clock-factors.md). The strong early
 response is explained; no missing multiplier or new Java bug is established.

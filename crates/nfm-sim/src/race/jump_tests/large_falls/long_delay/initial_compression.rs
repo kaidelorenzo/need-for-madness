@@ -2,6 +2,7 @@
 use super::*;
 use contact_trace::{AlignmentSample, Sample};
 mod clock;
+mod third_contact;
 
 fn squared(points: [[f32; 4]; 3], pair: [usize; 2]) -> f64 {
     points

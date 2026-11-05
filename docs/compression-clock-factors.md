@@ -98,9 +98,11 @@ model against the production replay. The optional report writes
 existing real-contact and isolated-subdivision reports reuse the same saved-state
 helper, so these comparisons cannot silently use different impacts.
 
-The next causal question is how the resulting pose at the **third wheel's
-contact** changes the remaining unreflected wheel's compression and subsequent
-reconstruction. The initial turn difference is explained; it has not yet been
-shown to account for the entire delayed bounce. Any further intervention should
-isolate that connection before selecting a new clock, changing restitution or
-replacing the contact representation.
+The [third-contact follow-up](initial-landing-compression.md#third-contact-through-the-remaining-channels-rebound)
+now traces that connection. Restoring the earlier authored pitch does not remove
+the split front contacts in the tested high fall. The third reflection reverses
+mean motion upward while the remaining front channel stays downward; its later
+reflection produces another upward reversal. Pose controls implicate contact
+staggering more strongly than the earlier pitch difference. The qualitative
+sequence also exists in an independent Java fixture; no source-bug claim or new
+runtime behavior is introduced.

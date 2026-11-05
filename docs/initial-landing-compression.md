@@ -111,3 +111,110 @@ The [clock-factor follow-up](compression-clock-factors.md) now accounts for the
 isolated production turn with an independent scalar model, separates explicit
 timestep dependence from pose feedback, and shows why simply holding the
 quadratic measurement duration fixed is not an established replacement.
+
+
+## Third contact through the remaining channel's rebound
+
+The follow-up traces all channel reflections and decomposes corner-0 travel into
+free centroid motion, contact projection, rebuilt-centroid correction and relative
+motion from rotation. No runtime physics, collision representation, flag, timer,
+restitution or alignment policy changes.
+
+For the same full-model high fall at 120 Hz, downward is positive:
+
+| Event | Time | Newly reflected wheels | Mean outgoing channel |
+| --- | ---: | --- | ---: |
+| First rear wheel | 575 ms | 3 | +113.123 |
+| Other rear wheel | 583 ms | 2 | +18.434 |
+| First front wheel: third contact | 683 ms | 1 | −32.935 |
+| Remaining front wheel | 1125 ms | 0 | −49.013 |
+
+At the third contact the mean switches from +32.962 to −32.935, while wheel 0
+remains downward at about +194.28 cm/authored update. The current positions have
+already advanced; the changed channels affect travel on the next update.
+That next update has genuine **upward centroid motion**, without further contact
+or a rebuild/floor correction. It also turns roll by about −10.49° and pitch by
+−2.07°, initially moving corner 0 downward relative to that rising centroid.
+
+The later interval is not a motionless car waiting on a release timer. The mean
+rises, ordinary common gravity brings its vertical rate back through zero around
+910 ms, and it falls again. Wheel 0 still retains the downward channel throughout.
+Its eventual reflection reverses the mean upward a second time.
+
+### Exact reconstruction budget
+
+After the third contact, the difference between channel 0 and the mean is about
+227.21 cm/authored update. Common gravity does not remove that difference.
+It produces approximately 39.30 cm of relative virtual-probe descent each
+120 Hz update. Most later pairs stretch, invoking the source minimum turns;
+rigid rotation retains only about 0.50 cm of that relative movement per update.
+
+At 833 ms the measured budget is:
+
+| Component | Corner-0 Y displacement |
+| --- | ---: |
+| Free centroid motion | −2.032 cm |
+| Relative virtual-probe movement | +39.298 cm |
+| Actual virtual-probe movement | +37.266 cm |
+| Relative movement retained by rigid rotation | +0.501 cm |
+| Actual rebuilt corner movement | −1.531 cm |
+
+There is no intervening projection, velocity reset, floor-rebuild lift or extra
+impulse during this interval. Tests independently check constant-gravity mean
+travel, persistence of the relative channel, unchanged post-projection channels
+and centroid preservation. The mismatch is the source's temporary-probe/rigid
+reconstruction architecture; it is not itself proof of a defect.
+
+### Pose-only causal controls
+
+These interventions preserve anchor centroid, all wheel channels and integration
+state, and then resume the unchanged 120 Hz solver. They test geometry's role;
+they are not proposed gameplay changes or valid alternate coarse trajectories.
+The authored pitch targets come from the existing authored-step control.
+
+| Intervention | Next front reflections |
+| --- | --- |
+| Baseline after rear pair | wheel 1 at 683 ms; wheel 0 at 1125 ms |
+| Restore authored post-rear pitch at that same state | wheel 1 at 683 ms; wheel 0 at 1125 ms |
+| Baseline just before third contact | wheel 1 at 683 ms; wheel 0 at 1125 ms |
+| Substitute authored post-response pitch just before third contact | wheel 1 at 700 ms; wheel 0 at 1108 ms |
+| Level roll just before third contact | both front channels at 717 ms |
+| Substitute authored post-response pitch after third contact | wheel 0 at 1125 ms |
+
+The earlier pitch change does not remove the long split in this case. The altered
+pitch rapidly converges under the current response. A banked front pair, however,
+can reflect separately; the first reflection sends the mean upward while the
+other channel remains downward. Leveling the roll groups the front reflections
+and removes that lingering initial downward front channel. Forcing cars flat
+would change important gameplay and is **not** a proposed fix.
+
+The raw-source, corrected authored and adapted authored controls all group the
+front reflections into one update in this high-fall case. Both 120 and 240 Hz
+split them. That identifies an event-resolution/retained-channel mechanism;
+it does not establish that a particular grouping replacement is justified.
+
+### Independent Java evidence
+
+The existing independently generated `landing_native_phase_gap101_visual.csv`
+already contains the same qualitative sequence in another scenario: at source
+update 3, channel 0 is downward while the mean is upward; by update 6 the mean
+is downward again; at update 8 channel 0 reflects and the mean becomes upward
+again. The existing native-phase test checks every row against the source-shaped
+Rust path. A focused new test classifies this sequence from that Java fixture.
+
+This is evidence that the mechanism exists in Java, **not a Java-bug finding**.
+The fixture uses a different pose and descent speed, so its timings cannot be
+used as a quantitative cross-rate comparison to this high fall. The ghost-bounce
+reproduction is now more narrowly explained, but has not been matched to an
+input recording of the player's exact incident.
+
+```sh
+cargo test -p nfm-sim --lib third_contact -- --include-ignored
+```
+
+Optional reports write `nfm-third-contact-budget.csv` and
+`nfm-third-contact-interventions.csv` under the system temporary directory.
+The next question is the intended lifetime/role of a still-downward channel
+after a staggered contact has already reversed mean motion. Any proposed change
+must justify that source behavior explicitly; skipping impulses by mean direction,
+forcing flat landings or increasing restitution is not established by this trace.
