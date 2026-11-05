@@ -36,7 +36,7 @@ fn ready_all(host: &mut Lobby, guests: &mut [&mut Lobby]) {
 }
 
 #[test]
-fn physics_models_are_editable_in_casual_rooms_and_fixed_by_dedicated_servers() {
+fn java_bug_fixes_are_editable_in_casual_rooms_and_fixed_by_dedicated_servers() {
     for kind in [Kind::Casual, Kind::Authoritative] {
         let host = Lobby::host(
             "127.0.0.1:0".parse().unwrap(),
@@ -46,14 +46,11 @@ fn physics_models_are_editable_in_casual_rooms_and_fixed_by_dedicated_servers() 
         )
         .unwrap();
         let view = host.view().unwrap();
-        for (java_bug_fixes, experimental_contacts) in [(false, false), (true, true)] {
-            let proposal = Settings {
-                experimental_contacts,
-                java_bug_fixes,
-                ..view.settings.clone()
-            };
-            assert_eq!(proposal.validate_change(view).is_ok(), kind == Kind::Casual);
-        }
+        let proposal = Settings {
+            java_bug_fixes: false,
+            ..view.settings.clone()
+        };
+        assert_eq!(proposal.validate_change(view).is_ok(), kind == Kind::Casual);
     }
 }
 #[test]
@@ -64,7 +61,6 @@ fn shares_all_peers_invalidates_readiness_and_commits_the_same_roster() {
             kind,
             Settings {
                 experimental_scaling: true,
-                experimental_contacts: true,
                 scheduled_roughness: false,
                 java_bug_fixes: false,
                 ..Settings::default()

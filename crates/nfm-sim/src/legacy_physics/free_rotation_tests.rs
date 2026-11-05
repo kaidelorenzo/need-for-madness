@@ -7,7 +7,7 @@
 use super::{contact_trace, *};
 use crate::input::Input;
 
-pub(super) fn state(axis: usize, angle: f32, difference: f32) -> (Body, VehicleDynamics) {
+fn state(axis: usize, angle: f32, difference: f32) -> (Body, VehicleDynamics) {
     let geometry = crate::car::CarDefinition::tornado().geometry();
     let mut body = Body {
         x: 0.0,

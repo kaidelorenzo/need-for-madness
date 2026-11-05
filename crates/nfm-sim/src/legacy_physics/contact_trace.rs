@@ -119,17 +119,6 @@ pub(crate) struct AlignmentSample {
     pub combined_shortening: f64,
 }
 
-pub(crate) fn without_alignment<T>(run: impl FnOnce() -> T) -> T {
-    struct Restore(Option<Vec<AlignmentSample>>);
-    impl Drop for Restore {
-        fn drop(&mut self) {
-            ALIGNMENT.with_borrow_mut(|trace| *trace = self.0.take());
-        }
-    }
-    let _restore = Restore(ALIGNMENT.with_borrow_mut(Option::take));
-    run()
-}
-
 pub(crate) fn record_alignment(sample: AlignmentSample) {
     ALIGNMENT.with_borrow_mut(|trace| {
         if let Some(trace) = trace {

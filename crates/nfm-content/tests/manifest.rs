@@ -27,7 +27,6 @@ fn portable_settings_preserve_all_race_choices_and_content_hash() {
         ambush_spots: Some(vec![[100, 0, 200]]),
         tick_hz: 120,
         experimental_scaling: true,
-        experimental_contacts: true,
         scheduled_roughness: true,
         java_bug_fixes: true,
         seed: u64::MAX,
@@ -387,27 +386,22 @@ fn scheduled_roughness_defaults_on_and_is_part_of_content_agreement() {
 fn java_bug_fixes_are_independent_shared_and_roundtrip_through_configuration() {
     let defaults: RaceOptions = toml::from_str("").unwrap();
     assert!(defaults.java_bug_fixes);
-    assert!(!defaults.experimental_contacts);
     let humans = PlayerCount::new(1).unwrap();
     let mut fingerprints = std::collections::HashSet::new();
     for experimental_scaling in [false, true] {
         for java_bug_fixes in [false, true] {
-            for experimental_contacts in [false, true] {
-                let options = RaceOptions {
-                    experimental_contacts,
-                    experimental_scaling,
-                    java_bug_fixes,
-                    ..RaceOptions::default()
-                };
-                let encoded = toml::to_string(&options).unwrap();
-                let restored: RaceOptions = toml::from_str(&encoded).unwrap();
-                assert_eq!(options, restored);
-                let definition = restored.load(humans).unwrap();
-                assert_eq!(definition.experimental_scaling(), experimental_scaling);
-                assert_eq!(definition.java_bug_fixes(), java_bug_fixes);
-                assert_eq!(definition.experimental_contacts(), experimental_contacts);
-                assert!(fingerprints.insert(definition.fingerprint()));
-            }
+            let options = RaceOptions {
+                experimental_scaling,
+                java_bug_fixes,
+                ..RaceOptions::default()
+            };
+            let encoded = toml::to_string(&options).unwrap();
+            let restored: RaceOptions = toml::from_str(&encoded).unwrap();
+            assert_eq!(options, restored);
+            let definition = restored.load(humans).unwrap();
+            assert_eq!(definition.experimental_scaling(), experimental_scaling);
+            assert_eq!(definition.java_bug_fixes(), java_bug_fixes);
+            assert!(fingerprints.insert(definition.fingerprint()));
         }
     }
 }

@@ -6,21 +6,20 @@ retains the Java structure for comparison. Simulation ticks are independent of
 display refresh. Server-hosted and casual P2P races share agreed content and
 physics settings. See the README for launch, content and campaign configuration.
 
-## Retained-body contact experiment
+## Retained-body contact experiment: removed
 
-- [x] Preserve the original virtual compression/angular rule; predict a separate
-  temporary rigid geometry for terrain contact. No persistent contact state.
-- [x] Keep the mode explicitly opt-in (`experimental_contacts = false` by
-  default), separate from scaling and proven source defects; distribute and
-  fingerprint it with room physics settings (content v88 / protocol 138).
-- [x] Establish exact no-contact identity, including air commands, inverted poses
-  and both origin policies; reproduce the saved airborne late-wheel impulse.
-- [x] Compare entire multi-angle falls at 21/120/240 Hz; retain observed changes
-  rather than fitting restitution. See [design/findings](retained-contact-prediction.md).
-- [ ] Resolve the remaining late response: rigid contact prediction alone does
-  not remove it. Qualify the relationship between source channels and retained
-  contact motion before considering this as a default or complete solver.
-- [ ] Qualify ramps, walls, traffic, rough ground and live handling for this mode.
+- [x] Remove the alternative runtime solver, option, room/config plumbing and
+  model-specific tests. Existing source-shaped physics is unchanged.
+- [x] Keep a diagnostic reproduction separating temporary-probe contact from
+  retained-corner clearance, and retain the solver/display reports.
+- [x] Archive the measurements and explicitly withdraw the claim that this
+  disagreement alone proves a faulty airborne impulse. No play-tested issue was
+  demonstrated fixed; delayed rebound remains unresolved.
+- [ ] Continue investigating the original late response against Java and the
+  authored-rate control before proposing another contact-model replacement.
+
+See [archived contact experiment](retained-contact-prediction.md). Content
+identity is v89 and the wire protocol is 139 after removing the option.
 
 ## Latest AI cost work
 

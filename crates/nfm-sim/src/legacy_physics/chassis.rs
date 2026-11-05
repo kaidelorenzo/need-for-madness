@@ -472,25 +472,6 @@ fn projection_direction(edge: [f64; 3], corrected: [f64; 3], axis: [f64; 3]) -> 
     change.into_iter().zip(tangent).map(|(d, t)| d * t).sum()
 }
 
-/// One source angular rule, shared by free prediction and final contact response.
-pub(super) fn alignment(
-    geometry: Geometry,
-    velocity: [f32; 4],
-    free: [[f32; 4]; 3],
-    corrected: [[f32; 4]; 3],
-    elapsed: f32,
-    frame: AlignmentFrame,
-    experimental: bool,
-) -> (f32, f32) {
-    if experimental {
-        experimental_alignment(geometry, velocity, free, corrected, elapsed, frame)
-    } else if frame.java_bug_fixes {
-        corrected_source_alignment(geometry, velocity, free, corrected, frame)
-    } else {
-        source_alignment(geometry, velocity, corrected)
-    }
-}
-
 /// Evaluate Java's four compression candidates and strongest-pair selection.
 /// Keep the complete source candidate and its integer narrowing unchanged.
 /// [Java calculation](https://github.com/catb0t/need-for-madness-source/blob/f0874f99c6630085da1d57a51874f68a712a8908/Mad.java#L1270).

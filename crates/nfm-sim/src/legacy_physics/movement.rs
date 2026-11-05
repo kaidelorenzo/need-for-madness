@@ -249,16 +249,6 @@ pub(crate) fn material_covers(t: &Tracker, position: [f32; 2]) -> bool {
 }
 
 impl Mad {
-    pub(super) fn yaw_rate(&self) -> f32 {
-        self.forca
-            * (self.scz[0] * self.nmlt as f32 - self.scz[1] * self.pmlt as f32
-                + self.scz[2] * self.pmlt as f32
-                - self.scz[3] * self.nmlt as f32
-                + self.scx[0] * self.pmlt as f32
-                + self.scx[1] * self.nmlt as f32
-                - self.scx[2] * self.nmlt as f32
-                - self.scx[3] * self.pmlt as f32)
-    }
     #[must_use]
     pub fn for_geometry(geometry: Geometry, cd: CarSpec) -> Self {
         let d = std::array::from_fn::<_, 4, _>(|k| {
@@ -678,7 +668,7 @@ impl Mad {
             }
         }
         for k in 0..4 {
-            // Predict virtual travel using the same source endpoint channel that
+            // Predict travel using the same physical endpoint velocity that
             // grip, contact and observations use; no velocity-frame offset.
             y[k] += step.vertical_displacement(self.scy[k], 7.0);
             x[k] += mean(self.scx) * dt;
@@ -686,10 +676,11 @@ impl Mad {
         }
         let free_alignment_velocity = self.scy;
         // Mad's temporary probes carry deformation, not a predicted rigid pose.
-        // Preserve this rate-driven compression signal for the authored turn.
-        // The opt-in contact model predicts a separate retained shape below;
-        // it does not replace these points or invent another set of channels.
-        // See docs/compression-operator.md.
+        // Preserve their rate-driven travel; the authored angular response is
+        // integrated later, after contact. Rigidifying here both removes the
+        // compression signal and turns geometric prediction into new wheel rates.
+        // Only the obvious elapsed-time displacement/gravity conversion belongs
+        // at this boundary. See docs/compression-operator.md.
         let free_alignment_points = [x, y, z];
         #[cfg(test)]
         if step.experimental() {
@@ -703,40 +694,13 @@ impl Mad {
         }
         #[cfg(test)]
         super::contact_trace::record("free", self, body, grat, Some(free_alignment_points));
-        let retained_response =
-            step.experimental_contacts()
-                .then(|| super::retained_contacts::FreeResponse {
-                    frame: chassis::AlignmentFrame {
-                        orientation: Orientation {
-                            heading: body.xz,
-                            roll: self.pxy,
-                            pitch: self.pzy,
-                        },
-                        signs: [
-                            if zyinv { -1.0 } else { 1.0 },
-                            if n3 == 0 { 1.0 } else { -1.0 },
-                        ],
-                        free_velocity: free_alignment_velocity,
-                        start: free_start_points,
-                        geometric: free_start_points,
-                        java_bug_fixes: step.java_bug_fixes(),
-                    },
-                    points: free_alignment_points,
-                    command: [n4 * dt, n6 * dt, n5 * dt],
-                });
-        let support_prediction = retained_response
-            .as_ref()
-            .map(|r| r.predict(body, grat, zyinv, free_alignment_points, self, step));
-        let support_points = support_prediction
-            .as_ref()
-            .map_or(free_alignment_points, |p| p.points);
         let mut n22 = surface_skid(trackers, [body.x, body.z]);
         let mut b3 = false;
         // The source flag describes the preceding contact update. It must not
         // keep applying tyre grip after the free trajectory has left support.
         // Source ordering: https://github.com/catb0t/need-for-madness-source/blob/f0874f99c6630085da1d57a51874f68a712a8908/Mad.java#L702
         let wheel_support = if step.java_bug_fixes() {
-            chassis::supporting_wheels(support_points, Some(free_start_points), trackers)
+            chassis::supporting_wheels(free_alignment_points, Some(free_start_points), trackers)
         } else {
             [true; 4]
         };
@@ -933,14 +897,6 @@ impl Mad {
             // https://github.com/catb0t/need-for-madness-source/blob/f0874f99c6630085da1d57a51874f68a712a8908/Mad.java#L873
             self.skid = 2;
         }
-        let contact_prediction = retained_response
-            .as_ref()
-            .map(|r| r.predict(body, grat, zyinv, [x, y, z], self, step));
-        if let Some(prediction) = &contact_prediction {
-            [x, y, z] = prediction.points;
-            #[cfg(test)]
-            super::contact_trace::record("contact_prediction", self, body, grat, Some([x, y, z]));
-        }
         #[cfg(test)]
         super::contact_trace::record("collision", self, body, grat, Some([x, y, z]));
         let mut ground_count = 0;
@@ -967,7 +923,6 @@ impl Mad {
                         self.capsized && self.mtouch,
                     );
                 }
-                let arriving = !step.experimental_contacts() || y[k] > free_start_y[k];
                 y[k] = ground;
                 if step.experimental()
                     && chassis::horizontal_contact(geometric_projection[1][k], ground)
@@ -977,10 +932,8 @@ impl Mad {
                 horizontal_planes[k] = Some(250);
                 let n45 = ((sin(self.pxy).abs() + sin(self.pzy).abs()) / 3.0).min(0.4);
                 let n46 = (n45 + cd.bounce).max(1.1);
-                if arriving {
-                    self.regy(k, (self.scy[k] * n46).abs(), body, cd, rng);
-                    self.scy[k] = super::impacts::horizontal_rebound(self.scy[k], n46);
-                }
+                self.regy(k, (self.scy[k] * n46).abs(), body, cd, rng);
+                self.scy[k] = super::impacts::horizontal_rebound(self.scy[k], n46);
             }
         }
         // Original slope transforms. Tracker order is part of the simulation contract.
@@ -1025,7 +978,6 @@ impl Mad {
                                 self.capsized && self.mtouch,
                             );
                         }
-                        let arriving = !step.experimental_contacts() || y[k] > free_start_y[k];
                         y[k] = t.y as f32;
                         if step.experimental()
                             && chassis::within_tracker(&geometric_projection, k, t)
@@ -1036,10 +988,8 @@ impl Mad {
                         horizontal_planes[k] = Some(t.y);
                         let n59 = ((sin(self.pxy).abs() + sin(self.pzy).abs()) / 3.0).min(0.4);
                         let n60 = (n59 + cd.bounce).max(1.1);
-                        if arriving {
-                            self.regy(k, (self.scy[k] * n60).abs(), body, cd, rng);
-                            self.scy[k] = super::impacts::horizontal_rebound(self.scy[k], n60);
-                        }
+                        self.regy(k, (self.scy[k] * n60).abs(), body, cd, rng);
+                        self.scy[k] = super::impacts::horizontal_rebound(self.scy[k], n60);
                     }
                     if self.wall_collision(
                         t,
@@ -1222,7 +1172,16 @@ impl Mad {
             }
             self.nmlt = if a.abs() > 90.0 { 1 } else { -1 };
         }
-        body.xz += step.source_integer(step.integrate_angular_rate(self.yaw_rate()));
+        body.xz += step.source_integer(step.integrate_angular_rate(
+            self.forca
+                * (self.scz[0] * self.nmlt as f32 - self.scz[1] * self.pmlt as f32
+                    + self.scz[2] * self.pmlt as f32
+                    - self.scz[3] * self.nmlt as f32
+                    + self.scx[0] * self.pmlt as f32
+                    + self.scx[1] * self.nmlt as f32
+                    - self.scx[2] * self.nmlt as f32
+                    - self.scx[3] * self.pmlt as f32),
+        ));
         // Mad.drive L1274-L1368 uses the same compression candidates for
         // ramps, walls, flat ground, and flight. Preserve its narrowing and
         // strongest-pair selection at the source boundary.
@@ -1255,18 +1214,26 @@ impl Mad {
             geometric: geometric_projection,
             java_bug_fixes: step.java_bug_fixes(),
         };
-        let response_points = contact_prediction
-            .as_ref()
-            .map_or([x, y, z], |p| p.response_points([x, y, z]));
-        let (pitch, roll) = chassis::alignment(
-            body.geometry,
-            self.scy,
-            free_alignment_points,
-            response_points,
-            dt,
-            alignment_frame,
-            step.experimental(),
-        );
+        let (pitch, roll) = if step.experimental() {
+            chassis::experimental_alignment(
+                body.geometry,
+                self.scy,
+                free_alignment_points,
+                [x, y, z],
+                dt,
+                alignment_frame,
+            )
+        } else if step.java_bug_fixes() {
+            chassis::corrected_source_alignment(
+                body.geometry,
+                self.scy,
+                free_alignment_points,
+                [x, y, z],
+                alignment_frame,
+            )
+        } else {
+            chassis::source_alignment(body.geometry, self.scy, [x, y, z])
+        };
         if zyinv {
             self.pzy -= pitch;
         } else {
@@ -1342,21 +1309,14 @@ impl Mad {
         // Java's approximate inverse can translate an unchanged tilted car
         // once per evaluation. Repair that source coordinate bug independently
         // of the experimental motion clock; probes remain temporary.
-        let position = if let Some(prediction) = &contact_prediction {
-            prediction.reconstruct(body.geometry, grat, final_orientation, [x, y, z])
-        } else if step.java_bug_fixes() {
+        let position = if step.java_bug_fixes() {
             chassis::reconstruct_origin(body.geometry, grat, final_orientation, [x, y, z])
         } else {
             chassis::reconstruct(body.geometry, grat, final_orientation, zyinv, &x, &y, &z)
         };
-        let command_dt = if step.experimental_contacts() {
-            0.0
-        } else {
-            dt
-        };
-        body.x = step.source_integer(position[0] + n4 * command_dt);
-        body.y = step.source_integer(position[1] + n6 * command_dt);
-        body.z = step.source_integer(position[2] + n5 * command_dt);
+        body.x = step.source_integer(position[0] + n4 * dt);
+        body.y = step.source_integer(position[1] + n6 * dt);
+        body.z = step.source_integer(position[2] + n5 * dt);
         if let Some(wall) = &wall_step {
             let support_offset = if self.capsized {
                 cd.flipy + self.squash

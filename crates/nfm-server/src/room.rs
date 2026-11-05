@@ -378,7 +378,6 @@ impl HostedRoom {
             let options = Manifest::decode(&bytes, humans)?.local_options()?;
             if options.tick_hz != view.settings.tick_hz
                 || options.experimental_scaling != view.settings.experimental_scaling
-                || options.experimental_contacts != view.settings.experimental_contacts
                 || options.scheduled_roughness != view.settings.scheduled_roughness
                 || options.java_bug_fixes != view.settings.java_bug_fixes
                 || options.bots != view.settings.bots

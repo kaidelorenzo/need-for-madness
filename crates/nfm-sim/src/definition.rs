@@ -20,17 +20,12 @@ pub struct CarPaint {
     pub secondary: Option<[u8; 3]>,
 }
 #[derive(Clone, Debug)]
-#[expect(
-    clippy::struct_excessive_bools,
-    reason = "Independent physics experiments and source repairs are intentionally combinable"
-)]
 pub struct RaceDefinition {
     track: Track,
     cars: Vec<Arc<CarDefinition>>,
     seed: u64,
     tick_hz: u32,
     experimental_scaling: bool,
-    experimental_contacts: bool,
     scheduled_roughness: bool,
     java_bug_fixes: bool,
     fingerprint: [u8; 32],
@@ -61,7 +56,6 @@ impl RaceDefinition {
             seed,
             tick_hz: crate::race::TICK_HZ,
             experimental_scaling: true,
-            experimental_contacts: false,
             scheduled_roughness: true,
             java_bug_fixes: true,
             fingerprint: [0; 32],
@@ -229,17 +223,6 @@ impl RaceDefinition {
     pub fn experimental_scaling(&self) -> bool {
         self.experimental_scaling
     }
-    /// Terrain contact geometry follows the predicted retained body; off by default.
-    #[must_use]
-    pub fn with_experimental_contacts(mut self, enabled: bool) -> Self {
-        self.experimental_contacts = enabled;
-        self.fingerprint = self.hash();
-        self
-    }
-    #[must_use]
-    pub fn experimental_contacts(&self) -> bool {
-        self.experimental_contacts
-    }
     /// Authored-cadence roughness bursts; enabled by default, independent of timestep scaling.
     #[must_use]
     pub fn with_scheduled_roughness(mut self, enabled: bool) -> Self {
@@ -314,14 +297,13 @@ impl RaceDefinition {
     }
     fn hash(&self) -> [u8; 32] {
         let mut hash = ContentHash(blake3::Hasher::new());
-        hash.bytes(b"NFM race content v88");
+        hash.bytes(b"NFM race content v89");
         hash.bytes(b"collision credit v1");
         hash.bytes(b"physical navigation surfaces v1");
         self.hash_drivers(&mut hash);
         hash.bytes(&self.seed.to_le_bytes());
         hash.bytes(&self.tick_hz.to_le_bytes());
         hash.int(i64::from(self.experimental_scaling));
-        hash.int(i64::from(self.experimental_contacts));
         hash.int(i64::from(self.scheduled_roughness));
         hash.int(i64::from(self.java_bug_fixes));
         let track = &self.track;

@@ -1,10 +1,10 @@
 # Physics option ownership
 
-Model v86 adds an experimental adaptation of horizontal contact capture. Both
-`experimental_scaling` and `java_bug_fixes` default to true. The physics
-movement model remains v86. Race agreement also includes collision-credit rule
-v1. The AI driver is v20 and the wire protocol is 133; the wire change carries
-wasting attribution in snapshots, without changing collision response.
+The existing horizontal-contact capture adaptation remains under
+`experimental_scaling`. Both `experimental_scaling` and `java_bug_fixes` default
+to true. Race agreement is v89 and the wire protocol is 139 after removing the
+retained-contact option; that removal leaves the existing movement model
+unchanged. Race agreement also includes collision-credit rule v1.
 See the [contact-skin study](contact-skin-clock.md) and
 [current work plan](current-work-plan.md) for evidence and open observations.
 
@@ -24,11 +24,11 @@ See the [contact-skin study](contact-skin-clock.md) and
 - `scheduled_roughness` selects the existing authored disturbance clock. It
   does not replace source roughness targets or collision rules.
 
-An explicit, off-by-default `experimental_contacts` model experiment now tests
-contact prediction against the retained body while preserving virtual compression
-for source turning. It is separate from both timestep conversion and demonstrated
-Java defects; see [the design and findings](retained-contact-prediction.md). A closer
-trajectory is not sufficient justification for promoting a new decision rule.
+The retained-body contact-model experiment was removed: it did not resolve the
+reported delayed bounce, and disagreement between temporary probes and rebuilt
+geometry does not itself establish a bug. Its [archived findings](retained-contact-prediction.md)
+remain available. A closer trajectory is not sufficient justification for a new
+decision rule.
 
 ## Audit
 
