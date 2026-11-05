@@ -201,7 +201,9 @@ fn wheel_pair_motion_replays_every_tick_at_each_rate() {
             .with_tick_hz(hz)
             .unwrap();
         assert_eq!(base.wheel_rotation(), WheelRotation::Compression);
-        let definition = base.clone().with_wheel_rotation(WheelRotation::Motion);
+        let definition = base
+            .clone()
+            .with_wheel_rotation(WheelRotation::CompressionWithStretch);
         assert_ne!(base.fingerprint(), definition.fingerprint());
         let mut reference = Simulation::from_definition(&definition);
         let mut replay = SyncTest::new(Simulation::from_definition(&definition)).unwrap();

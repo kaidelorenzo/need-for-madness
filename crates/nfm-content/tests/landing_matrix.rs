@@ -82,7 +82,11 @@ fn metadata(case: &Scenario<'_>, mode: &str, hz: f64) -> Vec<String> {
 const RESPONSES: [(&str, bool, WheelRotation); 3] = [
     ("ordinary", false, WheelRotation::Compression),
     ("experimental", true, WheelRotation::Compression),
-    ("motion", true, WheelRotation::Motion),
+    (
+        "compression_with_stretch",
+        true,
+        WheelRotation::CompressionWithStretch,
+    ),
 ];
 fn outcome(metrics: &Metrics) -> &'static str {
     if metrics.first.is_none() {
@@ -492,4 +496,31 @@ fn a_coarse_nose_landing_on_a_slope_does_not_flip_instantly() {
     let car = Catalog::embedded().car("lescrab").unwrap();
     let (_, alarm) = controlled(&case, &car, 21, true, WheelRotation::Compression, true);
     assert!(alarm.is_empty(), "La Vita Crab nose45 slope15: {alarm}");
+}
+
+#[test]
+#[ignore = "trace the newly observed 21 Hz combined-axis slope alarm; not an endpoint tuning target"]
+fn trace_compression_with_stretch_low_rate_slope() {
+    let case = Case::all()
+        .into_iter()
+        .find(|c| {
+            c.car == 0
+                && c.pose == 1
+                && c.surface == 3
+                && c.gap == 75
+                && (c.descent - 220.0).abs() < f32::EPSILON
+                && (c.forward - 120.0).abs() < f32::EPSILON
+        })
+        .unwrap();
+    let car = Catalog::embedded().car("2000tornados").unwrap();
+    for rotation in [
+        WheelRotation::Compression,
+        WheelRotation::CompressionWithStretch,
+    ] {
+        let (metrics, alarm) = controlled(&case, &car, 21, true, rotation, true);
+        eprintln!(
+            "{rotation:?}: alarm={alarm:?} max_axis_step={:?} total_travel={:?}",
+            metrics.max_step, metrics.travel
+        );
+    }
 }

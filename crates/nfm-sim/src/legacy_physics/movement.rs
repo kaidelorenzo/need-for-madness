@@ -1213,14 +1213,13 @@ impl Mad {
             start: free_start_points,
             geometric: geometric_projection,
             java_bug_fixes: step.java_bug_fixes(),
+            wheel_rotation: step.wheel_rotation(),
         };
         #[cfg(test)]
         if step.experimental() {
             super::contact_trace::record("geometric", self, body, grat, Some(geometric_projection));
         }
-        let (pitch, roll) = if step.wheel_rotation() == super::WheelRotation::Motion {
-            super::wheel_rotation::alignment([x, y, z], alignment_frame)
-        } else if step.experimental() {
+        let (pitch, roll) = if step.experimental() {
             chassis::experimental_alignment(
                 body.geometry,
                 self.scy,
@@ -1229,7 +1228,9 @@ impl Mad {
                 dt,
                 alignment_frame,
             )
-        } else if step.java_bug_fixes() {
+        } else if step.java_bug_fixes()
+            || step.wheel_rotation() == super::WheelRotation::CompressionWithStretch
+        {
             chassis::corrected_source_alignment(
                 body.geometry,
                 self.scy,

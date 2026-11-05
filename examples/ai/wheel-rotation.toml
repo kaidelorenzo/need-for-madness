@@ -3,7 +3,7 @@
 seconds = 60
 seeds = [0, 1]
 tick_rates = [21, 120, 240]
-wheel_rotations = ["compression", "motion"]
+wheel_rotations = ["compression", "compression_with_stretch"]
 verify_replay = false # Dedicated rollback tests qualify save/load separately.
 
 [[cases]]

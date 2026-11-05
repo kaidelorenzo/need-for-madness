@@ -431,7 +431,10 @@ ai=[{preset="racer"}]
         .unwrap();
         validate(&suite).unwrap();
         let mut fingerprints = Vec::new();
-        for rotation in [WheelRotation::Compression, WheelRotation::Motion] {
+        for rotation in [
+            WheelRotation::Compression,
+            WheelRotation::CompressionWithStretch,
+        ] {
             let first = evaluate(&suite.cases[0], 4, 120, rotation, &suite).unwrap();
             let second = evaluate(&suite.cases[0], 4, 120, rotation, &suite).unwrap();
             assert_eq!(first.wheel_rotation, rotation);

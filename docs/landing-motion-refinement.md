@@ -1,5 +1,10 @@
 # Direct wheel-pair rotation experiment
 
+**Historical experiment.** This describes the transverse-only prototype from
+`cf25cd6` and its qualification at `cf62d8d`; its mode and example commands apply
+to those revisions. The current option retains compression and
+[handles its negative domain](stretch-response.md).
+
 `[race] wheel_rotation = "motion"` replaces the compression-derived angular
 calculation with one geometric pair calculation on every update. The default
 remains `"compression"`. This is an intentional alternative model, independent

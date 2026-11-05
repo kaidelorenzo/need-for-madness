@@ -1413,7 +1413,7 @@ fn wheel_rotation_is_owned_by_the_server_or_casual_room_host() {
         .unwrap();
         let view = lobby.view().unwrap();
         let proposal = Settings {
-            wheel_rotation: WheelRotation::Motion,
+            wheel_rotation: WheelRotation::CompressionWithStretch,
             ..view.settings.clone()
         };
         assert_eq!(proposal.validate_change(view).is_ok(), kind == Kind::Casual);

@@ -27,7 +27,7 @@ fn portable_settings_preserve_all_race_choices_and_content_hash() {
         ambush_spots: Some(vec![[100, 0, 200]]),
         tick_hz: 120,
         experimental_scaling: true,
-        wheel_rotation: nfm_sim::legacy_physics::WheelRotation::Motion,
+        wheel_rotation: nfm_sim::legacy_physics::WheelRotation::CompressionWithStretch,
         scheduled_roughness: true,
         java_bug_fixes: true,
         seed: u64::MAX,
@@ -466,7 +466,10 @@ fn wheel_rotation_is_explicit_portable_and_content_addressed() {
     let default: RaceOptions = toml::from_str("").unwrap();
     assert_eq!(default.wheel_rotation, WheelRotation::Compression);
     let mut hashes = std::collections::HashSet::new();
-    for choice in [WheelRotation::Compression, WheelRotation::Motion] {
+    for choice in [
+        WheelRotation::Compression,
+        WheelRotation::CompressionWithStretch,
+    ] {
         let options = RaceOptions {
             wheel_rotation: choice,
             ..RaceOptions::default()

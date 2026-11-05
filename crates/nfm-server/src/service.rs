@@ -198,7 +198,7 @@ mod tests {
             RaceOptions {
                 tick_hz: 21,
                 experimental_scaling: true,
-                wheel_rotation: nfm_sim::legacy_physics::WheelRotation::Motion,
+                wheel_rotation: nfm_sim::legacy_physics::WheelRotation::CompressionWithStretch,
                 scheduled_roughness: true,
                 ..Default::default()
             },
@@ -223,7 +223,7 @@ mod tests {
             assert!(settings.experimental_scaling);
             assert_eq!(
                 settings.wheel_rotation,
-                nfm_sim::legacy_physics::WheelRotation::Motion
+                nfm_sim::legacy_physics::WheelRotation::CompressionWithStretch
             );
             assert!(settings.scheduled_roughness);
             assert!(settings.java_bug_fixes);

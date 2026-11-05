@@ -222,7 +222,10 @@ fn report_wheel_rotation_edge_recovery() {
     let mut csv = String::from(
         "rotation,hz,roll,pitch,heading,settled_seconds,final_roll,final_pitch,capsized,contact,accepted_recovery_buttons\n",
     );
-    for rotation in [WheelRotation::Compression, WheelRotation::Motion] {
+    for rotation in [
+        WheelRotation::Compression,
+        WheelRotation::CompressionWithStretch,
+    ] {
         for hz in [21, 120, 240] {
             for angle in [85.0, 89.0, 90.0, 91.0, 95.0] {
                 for (roll, pitch) in [(angle, 0.0), (0.0, angle)] {
@@ -282,8 +285,7 @@ fn report_wheel_rotation_edge_recovery() {
 }
 
 #[test]
-#[ignore = "known motion-model failure: exact side contact has no transverse turn; see wheel-rotation-qualification.md"]
-fn motion_model_exact_side_landing_should_recover() {
+fn compression_with_stretch_exact_side_landing_recovers() {
     for hz in [21, 120, 240] {
         check_edge_landing_with_rotation(
             hz,
@@ -291,14 +293,13 @@ fn motion_model_exact_side_landing_should_recover() {
             0.0,
             0.0,
             [0.0; 2],
-            crate::legacy_physics::WheelRotation::Motion,
+            crate::legacy_physics::WheelRotation::CompressionWithStretch,
         );
     }
 }
 
 #[test]
-#[ignore = "known motion-model failure: exact nose contact has no transverse turn; see wheel-rotation-qualification.md"]
-fn motion_model_exact_vertical_landing_should_recover() {
+fn compression_with_stretch_exact_vertical_landing_recovers() {
     for hz in [21, 120, 240] {
         check_edge_landing_with_rotation(
             hz,
@@ -306,7 +307,7 @@ fn motion_model_exact_vertical_landing_should_recover() {
             90.0,
             0.0,
             [0.0; 2],
-            crate::legacy_physics::WheelRotation::Motion,
+            crate::legacy_physics::WheelRotation::CompressionWithStretch,
         );
     }
 }

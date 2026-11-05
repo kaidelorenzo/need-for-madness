@@ -12,7 +12,7 @@ fn report_mixed_pair_turn_candidate() {
             for enabled in [false, true] {
                 let mode = Mode {
                     rotation: if enabled {
-                        WheelRotation::Motion
+                        WheelRotation::CompressionWithStretch
                     } else {
                         WheelRotation::Compression
                     },
@@ -70,7 +70,7 @@ fn report_mixed_pair_candidate_grid() {
             for enabled in [false, true] {
                 let mode = Mode {
                     rotation: if enabled {
-                        WheelRotation::Motion
+                        WheelRotation::CompressionWithStretch
                     } else {
                         WheelRotation::Compression
                     },
@@ -118,7 +118,7 @@ fn report_mixed_pair_candidate_grid() {
 
 fn with_motion(mode: Mode) -> Mode {
     Mode {
-        rotation: WheelRotation::Motion,
+        rotation: WheelRotation::CompressionWithStretch,
         ..mode
     }
 }
@@ -275,7 +275,10 @@ fn report_motion_landing_trajectories() {
     );
     for (name, case) in selected() {
         for mode in [MODES[3], MODES[4]] {
-            for choice in [WheelRotation::Compression, WheelRotation::Motion] {
+            for choice in [
+                WheelRotation::Compression,
+                WheelRotation::CompressionWithStretch,
+            ] {
                 let mode = Mode {
                     rotation: choice,
                     ..mode
@@ -359,7 +362,10 @@ fn report_matched_touchdown_rotation() {
                 assert!(state.frame < mode.frames(), "must reach the first contact");
                 before = state;
             }
-            for rotation in [WheelRotation::Compression, WheelRotation::Motion] {
+            for rotation in [
+                WheelRotation::Compression,
+                WheelRotation::CompressionWithStretch,
+            ] {
                 let choice = Mode { rotation, ..mode };
                 let mut sim = rotation::simulation_with_rotation(
                     mode.hz,

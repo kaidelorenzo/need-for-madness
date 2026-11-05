@@ -310,7 +310,7 @@ impl RaceDefinition {
     }
     fn hash(&self) -> [u8; 32] {
         let mut hash = ContentHash(blake3::Hasher::new());
-        hash.bytes(b"NFM race content v91");
+        hash.bytes(b"NFM race content v92");
         hash.bytes(b"collision credit v1");
         hash.bytes(b"physical navigation surfaces v1");
         self.hash_drivers(&mut hash);
@@ -319,7 +319,7 @@ impl RaceDefinition {
         hash.int(i64::from(self.experimental_scaling));
         hash.int(match self.wheel_rotation {
             crate::legacy_physics::WheelRotation::Compression => 0,
-            crate::legacy_physics::WheelRotation::Motion => 1,
+            crate::legacy_physics::WheelRotation::CompressionWithStretch => 1,
         });
         hash.int(i64::from(self.scheduled_roughness));
         hash.int(i64::from(self.java_bug_fixes));

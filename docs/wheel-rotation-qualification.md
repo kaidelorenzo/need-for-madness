@@ -1,5 +1,10 @@
 # Broader qualification of direct wheel-pair rotation
 
+**Historical experiment.** This describes the transverse-only prototype from
+`cf25cd6` and its qualification at `cf62d8d`; its mode and example commands apply
+to those revisions. The current option retains compression and
+[handles its negative domain](stretch-response.md).
+
 The direct-motion model improves the recorded delayed rebounds, but broader
 checks find real recovery and AI regressions. It should remain opt-in. The
 current compression default is unchanged. These observations use physics from

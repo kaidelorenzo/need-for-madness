@@ -1,4 +1,4 @@
-# Solo playtest of direct wheel-pair rotation, using the ordinary 120 Hz clock.
+# Solo playtest of compression with a stretching response, using the ordinary 120 Hz clock.
 # Compare against the source response by changing this to "compression".
 [race]
 stage = "26"
@@ -6,4 +6,4 @@ cars = ["2000tornados"]
 bots = 0
 laps = 1
 tick_hz = 120
-wheel_rotation = "motion"
+wheel_rotation = "compression_with_stretch"

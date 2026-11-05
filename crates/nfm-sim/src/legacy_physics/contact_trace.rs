@@ -113,6 +113,8 @@ pub(crate) struct AlignmentSample {
     /// the clock under investigation; full-patch fitting is tagged separately.
     pub geometric: f64,
     pub motion: f64,
+    /// Additional response on the negative-compression branch only.
+    pub stretch: f64,
     pub applied: f64,
     /// Scalars passed to the experimental compression curve, before domain clamping.
     pub free_shortening: f64,

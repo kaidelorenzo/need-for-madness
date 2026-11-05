@@ -961,12 +961,11 @@ defects; it remains separate from these adaptations. Unsupported fitting,
 grip-budget and weak-turn replacements stay removed. See the
 [physics option audit](docs/physics-options.md) for ownership and evidence. Set both flags to false for ordinary configured-rate
 comparisons. Physics choices are shared with multiplayer peers.
-An opt-in `[race] wheel_rotation = "motion"` replaces compression-based angular
-response with direct wheel-pair motion during both flight and contact. See the
-[wheel-pair experiment](docs/landing-motion-refinement.md) for the calculation,
-results, tradeoffs and playtest launch file. The default remains `"compression"`;
-keep that selection for source comparisons. The [broader qualification](docs/wheel-rotation-qualification.md)
-records recovery and AI regressions in the alternative model.
+An opt-in `[race] wheel_rotation = "compression_with_stretch"` extends only the
+negative-compression domain, retaining the existing compressive response. See the
+[stretch-response study](docs/stretch-response.md) for the calculation, tests and
+remaining gameplay regressions. The default stays `"compression"`; keep it for
+source comparisons.
 The [floor-rebuild repair](docs/floor-rebuild-repair.md) corrects physical position
 without adding a bounce impulse; ramp takeoff differences remain under investigation.
 

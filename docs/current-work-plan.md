@@ -2042,3 +2042,25 @@ all-wheel touchdown response and compression's role in escaping this geometric
 degeneracy need investigation before recommending the model. See the
 [qualification report](wheel-rotation-qualification.md) for measurements and
 reproduction. Keep compression as the default.
+
+
+## Preserve compression, extend its negative domain
+
+Replaced the transverse-only option with `compression_with_stretch`. The extension
+runs inside existing pair selection, only for a negative raw compression scalar;
+positive/zero compression, equal-channel suppression and the weak minimum remain.
+Component traces prove bit-identical positive responses and a single elapsed-time
+conversion. No new dynamic state, contacts or impulse-strength tuning was added.
+Race agreement is v92/wire142. Compression remains the default.
+
+The exact-side/nose regressions are now active passing tests, and all ninety
+near/exact-vertical recovery probes settle. Both recorded fast-fall second kicks
+merge into one rebound. A geometric crossing calculation restricts the extension
+to the actual stretched portion of a predictor rather than counting earlier
+compressed movement again. Broader qualification remains mixed: 658/11 under a
+forced-default audit, including five behavior checks needing review; twenty-one
+21 Hz slope/edge/ramp motion alarms; and more wasted bots in the sampled 120 Hz
+packs despite improvement in some 240 Hz resource/survival metrics. The paired
+192-race suite is retained and no coefficients were changed to fit its results.
+Investigate the low-rate trace, repair approaches, rough support, and pack damage
+before recommending the option. See the [stretch-response report](stretch-response.md).

@@ -2,12 +2,12 @@
 
 The existing horizontal-contact capture adaptation remains under
 `experimental_scaling`. Both `experimental_scaling` and `java_bug_fixes` default
-to true. Race agreement is v91 and the wire protocol is 141. Agreement includes
+to true. Race agreement is v92 and the wire protocol is 142. Agreement includes
 collision-credit rule v1 and the optional `wheel_rotation` choice.
-The default `"compression"` keeps existing handling. `"motion"` is an
-[intentional wheel-pair model](landing-motion-refinement.md), separate from
-source repairs and timestep conversion. It replaces the preceding landing-only
-fallback; its pending state and old option have been removed.
+The default `"compression"` keeps existing handling. `"compression_with_stretch"`
+[extends negative compression](stretch-response.md) without replacing the
+nonnegative response. The earlier transverse-only `"motion"` option is removed.
+This remains an intentional alternative, separate from source fixes and scaling.
 See the [contact-skin study](contact-skin-clock.md) and
 [current work plan](current-work-plan.md) for evidence and open observations.
 
