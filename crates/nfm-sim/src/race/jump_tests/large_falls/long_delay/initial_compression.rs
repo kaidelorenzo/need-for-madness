@@ -1,6 +1,7 @@
 //! Observe the entire compression chain; no alternative contact or turn policy.
 use super::*;
 use contact_trace::{AlignmentSample, Sample};
+mod clock;
 
 fn squared(points: [[f32; 4]; 3], pair: [usize; 2]) -> f64 {
     points
@@ -279,9 +280,7 @@ fn late_relative_motion_stretches_pairs_instead_of_being_lost_in_angle_conversio
     );
 }
 
-#[test]
-#[ignore = "same post-impact state over one authored interval, without further terrain contact"]
-fn report_isolated_post_impact_compression_subdivision() {
+fn isolated_post_impact_seed() -> Snapshot {
     let mut source = rotation::simulation(
         21,
         true,
@@ -308,69 +307,27 @@ fn report_isolated_post_impact_compression_subdivision() {
     }
     let mut saved = source.snapshot();
     saved.cars[0].body.y -= 10_000.0;
+    saved
+}
+
+#[test]
+#[ignore = "same post-impact state over one authored interval, without further terrain contact"]
+fn report_isolated_post_impact_compression_subdivision() {
+    let saved = isolated_post_impact_seed();
     let mut summary = String::from(
         "subdivisions,pitch_turn,roll_turn,corner0_down,centroid_down,strong_pitch_steps,clamped_pitch_steps\n",
     );
     for n in [1_u32, 2, 6, 12, 24, 120] {
-        let mut sim = rotation::simulation(
-            120,
-            true,
-            true,
-            Case {
-                mesh: true,
-                roll: 20.0,
-                pitch: 65.0,
-                gap: 2000.0,
-                spread: 30.0,
-                descent: 125.0,
-                buttons: 0,
-            },
-        );
-        sim.restore(&saved);
-        assert_eq!(sim.snapshot(), saved);
-        let h = 1.0 / n as f32;
-        let (mut strong, mut clamped) = (0, 0);
-        let mut first = None;
-        let mut last = None;
-        for _ in 0..n {
-            let mut phases = Vec::new();
-            let angles = contact_trace::capture_alignment(|| {
-                phases = contact_trace::capture(|| {
-                    sim.step_with_timing(
-                        &[Input::NEUTRAL],
-                        crate::legacy_physics::Step {
-                            authored_dt: h,
-                            ..crate::legacy_physics::Step::SOURCE
-                        }
-                        .with_java_bug_fixes(true)
-                        .with_experimental_scaling(true),
-                    );
-                });
-            });
-            first.get_or_insert_with(|| phase(&phases, "probe_start").clone());
-            assert_eq!(
-                phase(&phases, "free").points,
-                phase(&phases, "projected").points
-            );
-            let chosen = angles
-                .iter()
-                .filter(|a| a.axis == 0)
-                .max_by(|a, b| a.applied.abs().total_cmp(&b.applied.abs()))
-                .unwrap();
-            strong += u32::from(chosen.applied.abs() > f64::from(h) + 1e-5);
-            clamped += u32::from(chosen.combined_shortening >= 1.0);
-            last = Some(phase(&phases, "reconstructed").clone());
-        }
-        let first = first.unwrap();
-        let last = last.unwrap();
-        let mean = |a: [f32; 4]| a.into_iter().sum::<f32>() / 4.0;
+        let result = replay_isolated_turn(&saved, n);
         writeln!(
             summary,
-            "{n},{},{},{},{},{strong},{clamped}",
-            last.pose[1] - first.pose[1],
-            last.pose[0] - first.pose[0],
-            last.points[1][0] - first.points[1][0],
-            mean(last.points[1]) - mean(first.points[1])
+            "{n},{},{},{},{},{},{}",
+            result.pitch,
+            result.roll,
+            result.corner,
+            result.centroid,
+            result.strong,
+            result.clamped
         )
         .unwrap();
     }
@@ -379,4 +336,76 @@ fn report_isolated_post_impact_compression_subdivision() {
         summary,
     )
     .unwrap();
+}
+
+struct IsolatedTurn {
+    pitch: f32,
+    roll: f32,
+    corner: f32,
+    centroid: f32,
+    strong: u32,
+    clamped: u32,
+}
+fn replay_isolated_turn(saved: &Snapshot, n: u32) -> IsolatedTurn {
+    let mut sim = rotation::simulation(
+        120,
+        true,
+        true,
+        Case {
+            mesh: true,
+            roll: 20.0,
+            pitch: 65.0,
+            gap: 2000.0,
+            spread: 30.0,
+            descent: 125.0,
+            buttons: 0,
+        },
+    );
+    sim.restore(saved);
+    assert_eq!(&sim.snapshot(), saved);
+    let h = 1.0 / n as f32;
+    let (mut strong, mut clamped) = (0, 0);
+    let mut first = None;
+    let mut last = None;
+    for _ in 0..n {
+        let mut phases = Vec::new();
+        let angles = contact_trace::capture_alignment(|| {
+            phases = contact_trace::capture(|| {
+                sim.step_with_timing(
+                    &[Input::NEUTRAL],
+                    crate::legacy_physics::Step {
+                        authored_dt: h,
+                        ..crate::legacy_physics::Step::SOURCE
+                    }
+                    .with_java_bug_fixes(true)
+                    .with_experimental_scaling(true),
+                );
+            });
+        });
+        first.get_or_insert_with(|| phase(&phases, "probe_start").clone());
+        assert_eq!(
+            phase(&phases, "free").points,
+            phase(&phases, "projected").points
+        );
+        let chosen = angles
+            .iter()
+            .filter(|a| a.axis == 0)
+            .max_by(|a, b| a.applied.abs().total_cmp(&b.applied.abs()))
+            .unwrap();
+        strong += u32::from(chosen.applied.abs() > f64::from(h) + 1e-5);
+        clamped += u32::from(chosen.combined_shortening >= 1.0);
+        last = Some(phase(&phases, "reconstructed").clone());
+    }
+    let first = first.unwrap();
+    let last = last.unwrap();
+    let mean = |a: [f32; 4]| a.into_iter().sum::<f32>() / 4.0;
+
+    IsolatedTurn {
+        pitch: last.pose[1] - first.pose[1],
+        roll: last.pose[0] - first.pose[0],
+        corner: last.points[1][0] - first.points[1][0],
+        centroid: mean(last.points[1]) - mean(first.points[1]),
+        strong,
+        clamped,
+    }
 }

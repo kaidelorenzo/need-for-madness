@@ -105,3 +105,9 @@ weak-turn region. It is now isolated without ground projection, contact timing,
 mean-motion changes or a new collision model. This is a clock-interpretation
 investigation, not evidence yet that any particular replacement is correct or
 that this alone causes the reported delayed bounce.
+
+
+The [clock-factor follow-up](compression-clock-factors.md) now accounts for the
+isolated production turn with an independent scalar model, separates explicit
+timestep dependence from pose feedback, and shows why simply holding the
+quadratic measurement duration fixed is not an established replacement.

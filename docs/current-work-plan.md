@@ -6,6 +6,21 @@ retains the Java structure for comparison. Simulation ticks are independent of
 display refresh. Server-hosted and casual P2P races share agreed content and
 physics settings. See the README for launch, content and campaign configuration.
 
+## Free-compression clock factorization
+
+- [x] Derive A−B*h from the saved post-impact state and reproduce the curve's
+  exact saturation crossing, without changing runtime physics.
+- [x] Separate frozen-pose timestep dependence from repeated pose feedback.
+- [x] Match the independent scalar model to production turns across subdivision
+  counts, with an identity tolerance for f32 arithmetic rather than bounce tuning.
+- [x] Test authored-duration and instantaneous-limit measurement controls in
+  diagnostics only; neither is an established source-preserving fix.
+- [ ] Trace the resulting third-wheel contact and remaining unreflected channel
+  before attributing the entire delayed bounce to the initial turn difference.
+
+See [clock-factor findings](compression-clock-factors.md). The strong early
+response is explained; no missing multiplier or new Java bug is established.
+
 ## Initial landing compression investigation
 
 - [x] Trace measured/normalized shortening, all candidates, arbitration and
