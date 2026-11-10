@@ -1,5 +1,9 @@
 # Network sessions with GGRS rollback
 
+The [client concurrency proposal](client-concurrency.md) describes how to isolate
+simulation/rollback work from rendering, including input deadline handling under
+CPU load. It distinguishes existing behavior from the proposed worker boundaries.
+
 ## Runtime and concurrency boundaries
 
 All game TCP and UDP traffic uses direct nonblocking Tokio sockets. The wire

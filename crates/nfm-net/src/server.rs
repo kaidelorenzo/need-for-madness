@@ -1,5 +1,7 @@
 //! Match lifecycle and UDP boundary around the authoritative input publisher.
 mod performance;
+#[cfg(test)]
+mod tests;
 use crate::config::prediction_window;
 use crate::{
     Error, Result,
@@ -368,8 +370,9 @@ impl Server {
         let State::Running(running) = &self.state else {
             return Ok(());
         };
-        let finished = running.authority.is_finished();
-        for &sample in &samples {
+        let relay = !running.authority.is_finished() && self.config.routing == Routing::Relay;
+        let mut accepted = Vec::new();
+        for sample in samples {
             let State::Running(running) = &mut self.state else {
                 unreachable!()
             };
@@ -379,6 +382,9 @@ impl Server {
                 running.clock.closed_before(now),
             );
             running.has_input |= receipt == InputReceipt::Accepted;
+            if relay && receipt == InputReceipt::Accepted {
+                accepted.push(sample);
+            }
             self.send(
                 &Packet::Receipt {
                     session,
@@ -389,12 +395,12 @@ impl Server {
                 address,
             )?;
         }
-        if !finished && self.config.routing == Routing::Relay {
+        if !accepted.is_empty() {
             let hints = Packet::Inputs {
                 session,
                 player,
                 nonce,
-                samples,
+                samples: accepted,
             };
             for peer in &self.peers {
                 if peer.endpoint.address != address {
