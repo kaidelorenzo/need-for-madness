@@ -25,6 +25,7 @@ pub struct RaceDefinition {
     cars: Vec<Arc<CarDefinition>>,
     seed: u64,
     tick_hz: u32,
+    ai_planning_interval_ticks: Option<u16>,
     experimental_scaling: bool,
     wheel_rotation: crate::legacy_physics::WheelRotation,
     scheduled_roughness: bool,
@@ -56,6 +57,7 @@ impl RaceDefinition {
             cars,
             seed,
             tick_hz: crate::race::TICK_HZ,
+            ai_planning_interval_ticks: None,
             experimental_scaling: true,
             wheel_rotation: crate::legacy_physics::WheelRotation::Compression,
             scheduled_roughness: true,
@@ -214,6 +216,31 @@ impl RaceDefinition {
     pub fn humans(&self) -> PlayerCount {
         PlayerCount::new(self.cars.len() - self.bot_count()).expect("validated human roster")
     }
+    /// Shared planning period in physics ticks; automatic targets approximately 20 Hz.
+    /// A period of one plans synchronously; longer periods pipeline concurrent jobs.
+    /// # Panics
+    /// Only if the validated physics-rate bound is violated.
+    #[must_use]
+    pub fn ai_planning_interval_ticks(&self) -> u16 {
+        self.ai_planning_interval_ticks.unwrap_or_else(|| {
+            u16::try_from((self.tick_hz + 10) / 20)
+                .expect("bounded simulation rate")
+                .max(1)
+        })
+    }
+    /// # Errors
+    /// Rejects zero or a period longer than 240 physics ticks.
+    pub fn with_ai_planning_interval(mut self, interval: Option<u16>) -> Result<Self, ModelError> {
+        if interval.is_some_and(|value| !(1..=240).contains(&value)) {
+            return Err(ModelError::new(
+                0,
+                "AI planning interval must be 1..240 ticks",
+            ));
+        }
+        self.ai_planning_interval_ticks = interval;
+        self.fingerprint = self.hash();
+        Ok(self)
+    }
     /// Select timestep adaptations (enabled by default), independently of Java bug fixes.
     #[must_use]
     pub fn with_experimental_scaling(mut self, experimental_scaling: bool) -> Self {
@@ -297,7 +324,7 @@ impl RaceDefinition {
     }
     fn hash_drivers(&self, hash: &mut ContentHash) {
         if self.bot_count() != 0 {
-            hash.bytes(b"AI driver v47");
+            hash.bytes(b"AI driver v48");
             hash.count(self.humans().get());
             hash.count(self.bot_count());
             for profile in &self.ai_profiles {
@@ -310,12 +337,13 @@ impl RaceDefinition {
     }
     fn hash(&self) -> [u8; 32] {
         let mut hash = ContentHash(blake3::Hasher::new());
-        hash.bytes(b"NFM race content v92");
+        hash.bytes(b"NFM race content v93");
         hash.bytes(b"collision credit v1");
         hash.bytes(b"physical navigation surfaces v1");
         self.hash_drivers(&mut hash);
         hash.bytes(&self.seed.to_le_bytes());
         hash.bytes(&self.tick_hz.to_le_bytes());
+        hash.bytes(&self.ai_planning_interval_ticks().to_le_bytes());
         hash.int(i64::from(self.experimental_scaling));
         hash.int(match self.wheel_rotation {
             crate::legacy_physics::WheelRotation::Compression => 0,

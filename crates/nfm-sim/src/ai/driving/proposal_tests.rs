@@ -48,6 +48,7 @@ fn cheap_proposals_leave_motion_qualification_to_the_caller() {
         let me = template.with_motion(&forecast);
         let index = TrackIndex::new(definition.track());
         let ctx = Context {
+            planning_lead: 0,
             prediction: Some(source),
             me: &me,
             cars: std::slice::from_ref(&me),
@@ -195,6 +196,7 @@ fn advisory_points_keep_checked_steering_but_real_path_changes_replan() {
         let mut progress = state.cars[0].progress.clone();
         progress.elapsed_ticks = 0;
         let ctx = Context {
+            planning_lead: 0,
             prediction: Some(forecast.source()),
             me: &me,
             cars: std::slice::from_ref(&me),
@@ -236,16 +238,11 @@ fn advisory_points_keep_checked_steering_but_real_path_changes_replan() {
                 progress: &later,
                 ..ctx
             };
-            assert!(!crate::ai::schedule::due(
-                &next,
-                super::super::ticks(150, hz),
-                crate::ai::schedule::Check::Driving
-            ));
             if segment_changed {
                 goal.approach = Some([100, 0, 0]);
             }
             goal.target = [5000, 0, -10000];
-            let actual = control(&next, &config, &mut memory, goal);
+            let actual = fast_control(&next, &config, &mut memory, goal);
             if kind == GoalKind::Race && !segment_changed {
                 let continuing = memory
                     .predicted
@@ -257,12 +254,16 @@ fn advisory_points_keep_checked_steering_but_real_path_changes_replan() {
                         corner: [0, -10000]
                     })
                 );
-                assert_eq!(continuing.next_tick, 2);
                 assert!(actual.pressed(Input::UP));
             } else {
+                assert!(
+                    memory.predicted.is_none(),
+                    "fast control must discard an obsolete turn"
+                );
+                control(&next, &config, &mut memory, goal);
                 let predicted = memory
                     .predicted
-                    .expect("literal run-up changes require prompt prediction");
+                    .expect("the next slow plan checks the new path");
                 assert_eq!(
                     predicted.path,
                     Some(PathKey::Approach {

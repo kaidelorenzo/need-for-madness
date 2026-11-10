@@ -209,6 +209,7 @@ mod tests {
             let mut me = sim.ai_observations()[0].clone();
             me.position = position;
             let ctx = Context {
+                planning_lead: 0,
                 prediction: None,
                 me: &me,
                 cars: std::slice::from_ref(&me),

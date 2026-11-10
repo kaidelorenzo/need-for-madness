@@ -117,7 +117,9 @@ fn trace_replay(def: &RaceDefinition, before: Snapshot, expected: &Snapshot, pat
 #[test]
 fn whole_search_checks_do_not_stack_and_route_validation_does_not_nest_physics() {
     use std::io::Read;
-    let def = solo(17, 120, oracle_profile());
+    let def = solo(17, 120, oracle_profile())
+        .with_ai_planning_interval(Some(1))
+        .unwrap();
     let mut sim = Simulation::from_definition(&def);
     let log = tempfile::NamedTempFile::new().unwrap();
     let subscriber = tracing_subscriber::registry().with(

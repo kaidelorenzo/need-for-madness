@@ -246,6 +246,7 @@ impl NetworkMenu {
                     experimental_scaling: defaults.experimental_scaling,
                     wheel_rotation: defaults.wheel_rotation,
                     scheduled_roughness: defaults.scheduled_roughness,
+                    ai_planning_interval_ticks: defaults.ai_planning_interval_ticks,
                     java_bug_fixes: defaults.java_bug_fixes,
                     laps: defaults.laps,
                     ..Default::default()
@@ -330,6 +331,7 @@ impl NetworkMenu {
         options.experimental_scaling = view.settings.experimental_scaling;
         options.wheel_rotation = view.settings.wheel_rotation;
         options.scheduled_roughness = view.settings.scheduled_roughness;
+        options.ai_planning_interval_ticks = view.settings.ai_planning_interval_ticks;
         options.java_bug_fixes = view.settings.java_bug_fixes;
         super::opponents::finalize(&mut options)?;
         let mut opponents: Vec<_> = nfm_sim::catalog::CAR_NAMES

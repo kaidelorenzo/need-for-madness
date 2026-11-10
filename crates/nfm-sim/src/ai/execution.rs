@@ -100,6 +100,16 @@ impl Execution {
         self.cursor += 1;
         Ok(command.input)
     }
+    /// Planning consumes its first input on a private copy. Put that input back
+    /// before installation, and require the actual application pose to match.
+    pub fn for_application(mut self, ctx: &Context<'_>) -> Option<Self> {
+        self.cursor = self.cursor.checked_sub(1)?;
+        let command = self.commands.get(self.cursor)?;
+        (command.motion == ctx.prediction?.key()
+            && command.checkpoint == ctx.progress.next_checkpoint
+            && command.lap == ctx.progress.completed_laps)
+            .then_some(self)
+    }
     pub fn digest(&self, digest: &mut Digest) {
         digest.u64(self.fingerprint);
         digest.u64(self.cursor as u64);
@@ -139,6 +149,7 @@ mod tests {
                 timing: sim.motion_timing(),
             };
             let ctx = Context {
+                planning_lead: 0,
                 prediction: Some(source),
                 progress: &car.progress,
                 track: definition.track(),

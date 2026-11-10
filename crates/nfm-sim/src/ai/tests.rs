@@ -356,6 +356,7 @@ fn recovery_uses_seconds_and_yields_to_air_control() {
     for hz in [30, 60, 120, 240] {
         let mut memory = recovery::RecoveryMemory::default();
         let ctx = Context {
+            planning_lead: 0,
             prediction: None,
             progress: &car.progress,
             track: definition.track(),
@@ -515,6 +516,7 @@ fn recovery_does_not_reverse_moving_cars_for_navigation_errors() {
     };
     for hz in [30, 60, 120, 240] {
         let ctx = Context {
+            planning_lead: 0,
             prediction: None,
             progress: &car.progress,
             track: definition.track(),
@@ -596,6 +598,7 @@ fn a_near_surface_ready_gap_keeps_driving_without_changing_recovery_permissions(
         observation.position = [0.0, height * observation.wheel_offset, 0.0];
         observation.aerial_control = access;
         let ctx = Context {
+            planning_lead: 0,
             prediction: None,
             progress: &car.progress,
             track: definition.track(),

@@ -91,6 +91,7 @@ fn compare_lateral_material_motion(track: Track, x: f32, steps: u32) -> usize {
         sim.ai_observations()[0].with_motion(&source.capture(def.track(), def.cars()[0].spec()));
     let index = TrackIndex::new(def.track());
     let ctx = Context {
+        planning_lead: 0,
         prediction: Some(source),
         me: &me,
         cars: std::slice::from_ref(&me),
@@ -155,6 +156,7 @@ fn wheel_actuator_estimate_matches_real_steering_and_release_at_each_rate() {
         let me = sim.ai_observations()[0].with_motion(&forecast);
         let index = TrackIndex::new(def.track());
         let ctx = Context {
+            planning_lead: 0,
             prediction: Some(source),
             me: &me,
             cars: std::slice::from_ref(&me),
@@ -209,6 +211,7 @@ fn equivalent_half_turn_pose_estimates_motion_in_the_observed_heading_frame() {
         let me = sim.ai_observations()[0].with_motion(&forecast);
         let index = TrackIndex::new(def.track());
         let ctx = Context {
+            planning_lead: 0,
             prediction: Some(source),
             me: &me,
             cars: std::slice::from_ref(&me),

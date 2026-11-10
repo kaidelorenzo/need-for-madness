@@ -72,7 +72,11 @@ pub(super) fn apply(
         }
         return;
     }
-    if let Some(margin) = retained.or_else(|| plan_detour(ctx, end, preferred, waypoint, plan)) {
+    if let Some(margin) = retained.or_else(|| {
+        (evaluation != super::Evaluation::Follow)
+            .then(|| plan_detour(ctx, end, preferred, waypoint, plan))
+            .flatten()
+    }) {
         let (toward, _) = direction(ctx.me.position, plan.target);
         let along =
             toward[0] * f64::from(ctx.me.velocity[0]) + toward[1] * f64::from(ctx.me.velocity[2]);

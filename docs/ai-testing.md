@@ -1595,3 +1595,36 @@ The same mixed-grid release workload has whole-tick p99 of
 significant speed change or meet the open 1 ms target. Instrumented replay
 preserves the complete final state. The change reuses geometric preview and
 adds no physics-search candidates or simulation-rate adjustments.
+
+## Planning-clock tests
+
+AI planning sources and application ticks are canonical snapshot state. Normal
+rollback preserves them. A diagnostic fixture that teleports cars or rebases
+`Snapshot::frame` should call `snapshot.planning.reset()` before loading it;
+otherwise its pending source still describes the unedited scenario.
+
+`ai::clock::tests` checks shared cadence, physics/control progress while a planner
+is held, early/late completion equivalence, and rollback onto both identical and
+divergent input histories. Search-cost tests that inspect a single invocation use
+`with_ai_planning_interval(Some(1))` so asynchronous diagnostics from a neighboring
+batch cannot be attributed to that tick. Integrated race tests retain the default
+planning cadence.
+
+The two-loop implementation is not yet behavior-qualified for every narrow
+resource approach. At the default 120/20 Hz clocks, these existing regressions
+remain visible (their assertions are unchanged):
+
+- `ai_navigation::power_plans_keep_stage_sevens_first_checkpoint_on_the_first_approach`:
+  Tornado can stall during its first approach.
+- `ai_diagnostics::lines::damaged_low_power_tornado_navigates_to_the_garden_repair_and_replays`:
+  the damaged Tornado does not complete the recorded repair within the scenario.
+- `race::ai_repair_tests::{garden_racers_complete_selected_repair_approaches_and_replay,
+  urgent_repair_finishes_alignment_without_restarting_its_approach,
+  aligned_repair_handoffs_complete_their_admitted_flights}`:
+  the changed steering cadence can miss a narrow repair run-up.
+
+An isolated run-up trace matches forecast and live position/controller state at
+application boundaries; this does not establish equivalent navigation quality.
+These are policy/control qualification targets, separate from clock and rollback
+correctness. Do not solve them by accepting results based on wall-clock readiness,
+replacing live controller state with an old snapshot, or hiding failed assertions.

@@ -31,6 +31,7 @@ fn no_plan_does_not_cool_down_a_newly_available_repair() {
         let mut car = sim.ai_observations()[0].clone();
         car.damage = 70;
         let mut ctx = Context {
+            planning_lead: 0,
             prediction: None,
             me: &car,
             cars: &[],
@@ -98,6 +99,7 @@ fn sustained_balanced_lift_can_admit_and_reach_a_repair() {
         let snapshot = sim.snapshot();
         let cars = sim.ai_observations();
         let ctx = Context {
+            planning_lead: 0,
             prediction: None,
             me: &cars[0],
             cars,
@@ -184,6 +186,7 @@ fn report_repair_admission() {
                 let state = sim.snapshot();
                 let cars = sim.ai_observations();
                 let ctx = Context {
+                    planning_lead: 0,
                     prediction: None,
                     me: &cars[1],
                     cars,

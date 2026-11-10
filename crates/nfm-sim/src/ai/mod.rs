@@ -23,13 +23,14 @@ pub use execution::PlannedFlight;
 mod lookahead;
 #[cfg(test)]
 pub(crate) use lookahead::trace as steering_trace;
+pub(crate) mod clock;
 mod motion;
 mod navigation;
 #[cfg(test)]
 mod obstacle_tests;
 mod parallel;
+pub use clock::PlanningClock;
 pub mod perception;
-use tracing::{Instrument, instrument::WithSubscriber};
 mod planning;
 mod power;
 mod prediction;
@@ -44,7 +45,6 @@ mod repair;
 mod resource_tests;
 #[cfg(all(test, feature = "legacy-oracle"))]
 mod scenario_tests;
-mod schedule;
 mod state;
 #[cfg(test)]
 mod stunt_tests;
@@ -111,6 +111,23 @@ pub enum ControllerKind {
 }
 #[derive(Component)]
 pub(crate) struct Brain(pub Arc<config::Profile>);
+impl DriveGoal {
+    fn digest(self, d: &mut crate::digest::Digest) {
+        self.kind.digest(d);
+        for point in [self.approach, Some(self.target), self.next] {
+            d.flag(point.is_some());
+            if let Some(point) = point {
+                for value in point {
+                    d.i32(value);
+                }
+            }
+        }
+        d.flag(self.speed_limit.is_some());
+        if let Some(speed) = self.speed_limit {
+            d.u32(u32::from(speed));
+        }
+    }
+}
 /// An objective survives while a prerequisite temporarily owns movement.
 #[derive(Clone, Copy, Debug, PartialEq, Eq)]
 pub struct TaskPlan {
@@ -118,6 +135,16 @@ pub struct TaskPlan {
     pub movement: DriveGoal,
     /// Resource requested by this task, independent of the driver's opportunistic threshold.
     pub power_target: Option<u8>,
+}
+impl TaskPlan {
+    fn digest(self, d: &mut crate::digest::Digest) {
+        self.objective.digest(d);
+        self.movement.digest(d);
+        d.flag(self.power_target.is_some());
+        if let Some(power) = self.power_target {
+            d.byte(power);
+        }
+    }
 }
 #[derive(Component, Default)]
 pub(crate) struct Decision(pub Option<TaskPlan>);
@@ -134,6 +161,8 @@ impl Perception {
 }
 #[derive(Clone, Copy)]
 pub struct Context<'a> {
+    /// Physics ticks between frozen planning input and application; zero in live control.
+    planning_lead: u32,
     prediction: Option<crate::forecast::MotionSource<'a>>,
     progress: &'a Progress,
     track: &'a Track,
@@ -241,10 +270,15 @@ pub(crate) fn sense(
     roster: Res<CarRoster>,
     mut view: ResMut<Perception>,
     mut index: ResMut<TrackIndex>,
+    mut runtime: ResMut<clock::Runtime>,
     cars: Query<SensedCar>,
 ) {
     if track.is_changed() {
         *index = TrackIndex::new(&track);
+        runtime.environment = Some(Arc::new(clock::Environment {
+            track: Arc::new(track.clone()),
+            index: index.clone(),
+        }));
     }
     view.0.clear();
     for SensedCarItem {
@@ -320,33 +354,40 @@ pub(crate) fn sense(
 pub(crate) fn think(
     track: Res<Track>,
     (frequency, index, race): (Res<TickRate>, Res<TrackIndex>, Res<crate::rules::RaceState>),
+    (step, random): (
+        Res<crate::components::FixedStep>,
+        Res<crate::components::SimulationRandom>,
+    ),
     view: Res<Perception>,
-    mut cars: Query<(&PlayerId, &Progress, &Brain, &mut AiState, &mut Decision)>,
+    mut runtime: ResMut<clock::Runtime>,
+    mut cars: Query<ActingCar>,
 ) {
-    if cars.is_empty() {
-        return;
-    }
-    parallel::POOL.scope(|scope| {
-        for (id, progress, brain, mut state, mut decision) in &mut cars {
-            let ctx = Context {
-                prediction: None,
-                progress,
-                track: &track,
-                hz: frequency.0,
-                index: &index,
-                race: &race,
-                cars: &view.0,
-                me: &view.0[usize::from(id.0)],
-            };
-            scope.spawn(
-                async move {
-                    decision.0 = state.select_plan(&ctx, &brain.0);
-                }
-                .in_current_span()
-                .with_current_subscriber(),
-            );
+    for mut car in &mut cars {
+        let ctx = Context {
+            planning_lead: 0,
+            prediction: Some(crate::forecast::MotionSource {
+                body: car.body,
+                dynamics: car.dynamics,
+                integration: car.integration,
+                random: &random,
+                timing: step.0,
+            }),
+            progress: car.progress,
+            track: &track,
+            hz: frequency.0,
+            index: &index,
+            race: &race,
+            cars: &view.0,
+            me: &view.0[usize::from(car.id.0)],
+        };
+        if let Some(update) = runtime.ready.remove(car.id) {
+            if let Some(input) = update.immediate {
+                runtime.controls.insert(*car.id, input);
+            }
+            car.state.install_plan(&ctx, &car.brain.0, update);
         }
-    });
+        car.decision.0 = car.state.fast_plan(&ctx, &car.brain.0);
+    }
 }
 #[derive(bevy_ecs::query::QueryData)]
 #[query_data(mutable)]
@@ -355,7 +396,7 @@ pub(crate) struct ActingCar {
     progress: &'static Progress,
     brain: &'static Brain,
     state: &'static mut AiState,
-    decision: &'static Decision,
+    decision: &'static mut Decision,
     intent: &'static mut ControlIntent,
     body: &'static VehicleBody,
     dynamics: &'static VehiclePhysics,
@@ -376,48 +417,45 @@ pub(crate) fn control(
     ),
     view: Res<Perception>,
     mut cars: Query<ActingCar>,
+    mut runtime: ResMut<clock::Runtime>,
 ) {
     if cars.is_empty() {
         return;
     }
-    parallel::POOL.scope(|scope| {
-        for ActingCarItem {
-            id,
+    for ActingCarItem {
+        id,
+        progress,
+        brain,
+        mut state,
+        decision,
+        mut intent,
+        body,
+        dynamics,
+        integration,
+    } in &mut cars
+    {
+        let ctx = Context {
+            planning_lead: 0,
+            prediction: Some(crate::forecast::MotionSource {
+                body,
+                dynamics,
+                integration,
+                random: &random,
+                timing: step.0,
+            }),
             progress,
-            brain,
-            mut state,
-            decision,
-            mut intent,
-            body,
-            dynamics,
-            integration,
-        } in &mut cars
-        {
-            let ctx = Context {
-                prediction: Some(crate::forecast::MotionSource {
-                    body,
-                    dynamics,
-                    integration,
-                    random: &random,
-                    timing: step.0,
-                }),
-                progress,
-                track: &track,
-                hz: frequency.0,
-                index: &index,
-                race: &race,
-                cars: &view.0,
-                me: &view.0[usize::from(id.0)],
-            };
-            scope.spawn(
-                async move {
-                    intent.0 = state.control(&ctx, &brain.0, decision.0);
-                }
-                .in_current_span()
-                .with_current_subscriber(),
-            );
-        }
-    });
+            track: &track,
+            hz: frequency.0,
+            index: &index,
+            race: &race,
+            cars: &view.0,
+            me: &view.0[usize::from(id.0)],
+        };
+        intent.0 = runtime
+            .controls
+            .remove(id)
+            .unwrap_or_else(|| state.control_fast(&ctx, &brain.0, decision.0));
+    }
 }
 
 /// The only AI system that writes player inputs; planners/controllers write intents.

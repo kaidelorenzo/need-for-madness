@@ -3964,6 +3964,7 @@ dependencies = [
 name = "nfm-sim"
 version = "0.1.0"
 dependencies = [
+ "async-channel",
  "bevy_ecs",
  "bevy_tasks",
  "blake3",

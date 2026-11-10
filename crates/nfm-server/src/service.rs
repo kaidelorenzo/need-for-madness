@@ -105,6 +105,7 @@ impl Service {
         settings.experimental_scaling = self.defaults.experimental_scaling;
         settings.wheel_rotation = self.defaults.wheel_rotation;
         settings.scheduled_roughness = self.defaults.scheduled_roughness;
+        settings.ai_planning_interval_ticks = self.defaults.ai_planning_interval_ticks;
         settings.java_bug_fixes = self.defaults.java_bug_fixes;
         let bind = SocketAddr::new(self.config.bind.ip(), 0);
         if self.config.bind.port() == 0 {
@@ -197,6 +198,7 @@ mod tests {
             },
             RaceOptions {
                 tick_hz: 21,
+                ai_planning_interval_ticks: Some(3),
                 experimental_scaling: true,
                 wheel_rotation: nfm_sim::legacy_physics::WheelRotation::CompressionWithStretch,
                 scheduled_roughness: true,
@@ -209,6 +211,7 @@ mod tests {
                 .bind_room(
                     Settings {
                         tick_hz: requested,
+                        ai_planning_interval_ticks: Some(6),
                         scheduled_roughness: false,
                         java_bug_fixes: false,
                         ..Settings::default()
@@ -220,6 +223,7 @@ mod tests {
                 .unwrap();
             let settings = &room.view().unwrap().settings;
             assert_eq!(settings.tick_hz, 21);
+            assert_eq!(settings.ai_planning_interval_ticks, Some(3));
             assert!(settings.experimental_scaling);
             assert_eq!(
                 settings.wheel_rotation,

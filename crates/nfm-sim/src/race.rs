@@ -361,6 +361,7 @@ pub struct Snapshot {
     pub cars: Vec<CarSnapshot>,
     pub random: PhysicsRandom,
     pub race: RaceState,
+    pub planning: crate::ai::PlanningClock,
 }
 
 /// An isolated ECS world makes the very same tick schedule usable by tests,
@@ -399,6 +400,10 @@ impl Simulation {
         *simulation.world.resource_mut::<SimulationRandom>() =
             SimulationRandom(PhysicsRandom::new(definition.seed()));
         simulation.world.resource_mut::<TickRate>().0 = definition.tick_hz();
+        simulation
+            .world
+            .resource_mut::<crate::ai::PlanningClock>()
+            .set_interval(definition.ai_planning_interval_ticks());
         simulation.world.resource_mut::<HumanCount>().0 = definition.humans().get();
         for (id, driver) in definition.drivers().iter().enumerate() {
             if *driver == crate::definition::Driver::Ai {
@@ -483,6 +488,8 @@ impl Simulation {
         world.insert_resource(FixedStep(crate::legacy_physics::Step::SOURCE));
         world.insert_resource(HumanCount(players.get()));
         world.init_resource::<crate::ai::Perception>();
+        world.init_resource::<crate::ai::PlanningClock>();
+        world.init_resource::<crate::ai::clock::Runtime>();
         world.insert_resource(Controls(vec![Input::NEUTRAL; players.get()]));
         let entities = (0..players.get())
             .map(|id| {
@@ -522,9 +529,11 @@ impl Simulation {
         schedule.add_systems(
             (
                 crate::ai::sense.in_set(crate::ai::AiSystems::Sense),
+                crate::ai::clock::complete,
                 crate::ai::think.in_set(crate::ai::AiSystems::Think),
                 crate::ai::control.in_set(crate::ai::AiSystems::Control),
                 crate::ai::act.in_set(crate::ai::AiSystems::Act),
+                crate::ai::clock::launch,
                 neutralize_controls_after_finish,
                 collide,
                 drive,
@@ -544,6 +553,14 @@ impl Simulation {
         };
         simulation.initial = Some(Box::new(simulation.snapshot()));
         Ok(simulation)
+    }
+    #[cfg(test)]
+    pub(crate) fn hold_ai_planning(&mut self, gate: async_channel::Receiver<()>) {
+        self.world.resource_mut::<crate::ai::clock::Runtime>().hold = Some(gate);
+    }
+    #[cfg(test)]
+    pub(crate) fn finish_ai_planning(&mut self) {
+        crate::ai::clock::finish_for_test(&mut self.world);
     }
     /// Read-only observations sampled before movement in the most recent AI tick.
     /// Empty before the first tick. These views are reconstructed during rollback.
@@ -667,46 +684,47 @@ impl Simulation {
     /// Panics if the internal fixed-roster component invariant is violated.
     #[must_use]
     pub fn snapshot(&self) -> Snapshot {
+        Self::capture(&self.world, &self.entities)
+    }
+    pub(crate) fn capture(world: &World, entities: &[Entity]) -> Snapshot {
         Snapshot {
-            frame: self.frame(),
-            race: self.world.resource::<RaceState>().clone(),
-            random: self.world.resource::<SimulationRandom>().0.clone(),
-            cars: self
-                .entities
+            frame: world.resource::<Frame>().0,
+            planning: world.resource::<crate::ai::PlanningClock>().clone(),
+            race: world.resource::<RaceState>().clone(),
+            random: world.resource::<SimulationRandom>().0.clone(),
+            cars: entities
                 .iter()
                 .map(|&e| CarSnapshot {
-                    id: *self.world.get::<PlayerId>(e).expect("fixed roster"),
-                    ai: self.world.get::<crate::ai::AiState>(e).cloned(),
-                    wheels: self.world.resource::<CarRoster>().0
-                        [usize::from(self.world.get::<PlayerId>(e).expect("fixed roster").0)]
+                    id: *world.get::<PlayerId>(e).expect("fixed roster"),
+                    ai: world.get::<crate::ai::AiState>(e).cloned(),
+                    wheels: world.resource::<CarRoster>().0
+                        [usize::from(world.get::<PlayerId>(e).expect("fixed roster").0)]
                     .model()
                     .wheels()
                     .clone(),
-                    integration: self
-                        .world
+                    integration: world
                         .get::<IntegrationState>(e)
                         .expect("fixed roster")
                         .0
                         .clone(),
-                    body: self
-                        .world
-                        .get::<VehicleBody>(e)
-                        .expect("fixed roster")
-                        .0
-                        .clone(),
-                    physics: self
-                        .world
+                    body: world.get::<VehicleBody>(e).expect("fixed roster").0.clone(),
+                    physics: world
                         .get::<VehiclePhysics>(e)
                         .expect("fixed roster")
                         .0
                         .clone(),
-                    progress: self.world.get::<Progress>(e).expect("fixed roster").clone(),
+                    progress: world.get::<Progress>(e).expect("fixed roster").clone(),
                 })
                 .collect(),
         }
     }
     pub(crate) fn compatible_snapshot(&self, state: &Snapshot) -> bool {
         state.cars.len() == self.entities.len()
+            && (state.cars.iter().all(|car| car.ai.is_none())
+                || self
+                    .world
+                    .resource::<crate::ai::PlanningClock>()
+                    .compatible(&state.planning))
             && state.cars.iter().enumerate().all(|(id, car)| {
                 usize::from(car.id.0) == id
                     && match (
@@ -722,8 +740,12 @@ impl Simulation {
     pub(crate) fn restore(&mut self, state: &Snapshot) {
         assert!(
             self.compatible_snapshot(state),
-            "snapshot controller layout mismatch"
+            "snapshot roster, controller layout or AI clock mismatch"
         );
+        *self.world.resource_mut::<crate::ai::PlanningClock>() = state.planning.clone();
+        self.world
+            .resource_mut::<crate::ai::clock::Runtime>()
+            .invalidate();
         for car in &state.cars {
             if let Some(ai) = &car.ai {
                 *self

@@ -24,6 +24,9 @@ impl ControlPlan {
             brake_first: false,
         }
     }
+    pub fn rewind(&mut self) {
+        self.elapsed = self.elapsed.saturating_sub(1);
+    }
     pub fn take(&mut self, speed: f32, limit: f32) -> Input {
         let control = if self.elapsed < self.switch_after {
             self.first
@@ -519,6 +522,7 @@ mod tests {
                 .with_motion(&source.capture(definition.track(), definition.cars()[0].spec()));
             let index = TrackIndex::new(definition.track());
             let ctx = Context {
+                planning_lead: 0,
                 prediction: Some(source),
                 me: &me,
                 cars: std::slice::from_ref(&me),
@@ -617,6 +621,7 @@ mod tests {
                 .with_motion(&source.capture(definition.track(), definition.cars()[0].spec()));
             let index = TrackIndex::new(definition.track());
             let ctx = Context {
+                planning_lead: 0,
                 prediction: Some(source),
                 me: &me,
                 cars: std::slice::from_ref(&me),
@@ -755,6 +760,7 @@ mod tests {
         let me = sim.ai_observations()[0].clone();
         let index = TrackIndex::new(def.track());
         let ctx = Context {
+            planning_lead: 0,
             prediction: None,
             me: &me,
             cars: std::slice::from_ref(&me),
@@ -820,6 +826,7 @@ mod tests {
                     let forecast = source.capture(definition.track(), definition.cars()[0].spec());
                     let me = template.with_motion(&forecast);
                     let ctx = Context {
+                        planning_lead: 0,
                         prediction: Some(source),
                         me: &me,
                         cars: std::slice::from_ref(&me),
@@ -968,6 +975,7 @@ mod turnaround_tests {
                 let me = template
                     .with_motion(&source.capture(definition.track(), definition.cars()[0].spec()));
                 let ctx = Context {
+                    planning_lead: 0,
                     prediction: Some(source),
                     me: &me,
                     cars: std::slice::from_ref(&me),

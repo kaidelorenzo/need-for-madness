@@ -252,6 +252,7 @@ mod tests {
         let observation = &sim.ai_observations()[0];
         let index = crate::ai::perception::TrackIndex::new(definition.track());
         let ctx = Context {
+            planning_lead: 0,
             prediction: None,
             progress: &state.cars[0].progress,
             track: definition.track(),
@@ -334,6 +335,7 @@ mod clearance_tests {
         };
         let index = TrackIndex::new(&track);
         let ctx = Context {
+            planning_lead: 0,
             prediction: None,
             progress: &state.cars[0].progress,
             track: &track,

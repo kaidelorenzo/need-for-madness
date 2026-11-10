@@ -1,5 +1,5 @@
-//! AI work never shares the frame-critical ECS pool. Scoped jobs retain their
-//! borrowed snapshot until all decisions finish, including nested forecasts.
+//! AI work never shares the frame-critical ECS pool. Owned batches retain their
+//! immutable source until all plans finish, including nested forecasts.
 use bevy_tasks::{TaskPool, TaskPoolBuilder};
 use std::sync::LazyLock;
 

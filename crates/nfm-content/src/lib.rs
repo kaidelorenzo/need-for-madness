@@ -278,6 +278,8 @@ pub struct RaceOptions {
     pub ambush_spots: Option<Vec<[i32; 3]>>,
     /// Simulation frequency in Hz (20–240).
     pub tick_hz: u32,
+    /// Shared slow-loop period; omitted targets approximately 20 Hz.
+    pub ai_planning_interval_ticks: Option<u16>,
     /// Shared timestep adaptations; enabled by default, independently of Java bug fixes.
     pub experimental_scaling: bool,
     /// Optional wheel-pair rotation model; independent of Java repairs.
@@ -308,6 +310,7 @@ impl Default for RaceOptions {
             ai: Vec::new(),
             ambush_spots: None,
             tick_hz: nfm_sim::race::TICK_HZ,
+            ai_planning_interval_ticks: None,
             experimental_scaling: true,
             wheel_rotation: nfm_sim::legacy_physics::WheelRotation::Compression,
             scheduled_roughness: true,
@@ -453,6 +456,7 @@ impl RaceOptions {
         Ok(Arc::new(
             definition
                 .with_tick_hz(self.tick_hz)?
+                .with_ai_planning_interval(self.ai_planning_interval_ticks)?
                 .with_experimental_scaling(self.experimental_scaling)
                 .with_wheel_rotation(self.wheel_rotation)
                 .with_scheduled_roughness(self.scheduled_roughness)

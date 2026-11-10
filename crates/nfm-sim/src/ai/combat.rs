@@ -19,9 +19,13 @@ pub(super) struct CombatMemory {
     stalled: u32,
 }
 impl CombatMemory {
-    pub fn observe(&mut self) {
-        self.remaining = self.remaining.saturating_sub(1);
-        self.cooldown = self.cooldown.saturating_sub(1);
+    pub fn observe_elapsed(&mut self, elapsed: u32) {
+        self.remaining = self.remaining.saturating_sub(elapsed);
+        self.cooldown = self.cooldown.saturating_sub(elapsed);
+        if self.target.is_some() {
+            // goal() accounts for the current observation and resets this on progress.
+            self.stalled = self.stalled.saturating_add(elapsed.saturating_sub(1));
+        }
     }
     pub fn goal(&mut self, ctx: &Context<'_>, config: &Combat) -> Option<DriveGoal> {
         if !targeting::available(ctx, config) {

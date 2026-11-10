@@ -178,6 +178,15 @@ impl Config {
         if !(20..=240).contains(&self.race.tick_hz) {
             return Err(Error::Invalid("race.tick_hz must be 20..240"));
         }
+        if self
+            .race
+            .ai_planning_interval_ticks
+            .is_some_and(|n| !(1..=240).contains(&n))
+        {
+            return Err(Error::Invalid(
+                "race.ai_planning_interval_ticks must be 1..240",
+            ));
+        }
         if self.race.laps.is_some_and(|laps| !(1..=15).contains(&laps)) {
             return Err(Error::Invalid("race.laps must be 1..15"));
         }

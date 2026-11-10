@@ -169,6 +169,7 @@ mod tests {
         me.speed = 200.0;
         me.route = view.project(position, me.pose.yaw, &progress);
         let ctx = Context {
+            planning_lead: 0,
             prediction: None,
             track,
             index: &index,

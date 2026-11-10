@@ -145,6 +145,7 @@ fn an_engaged_attacker_preserves_itself_during_repair_search_and_cooldown() {
                 // Preserve the actual engaged AI memory; reset only the test clock
                 // so GGRS starts from the same damaged state at frame zero.
                 wounded.frame = 0;
+                wounded.planning.reset();
                 wounded.cars[1].physics.hitmag = def.cars()[1].spec().maxmag * 70 / 100;
                 sim.restore(&wounded);
                 let mut replay = replay(&sim, &def);
@@ -390,6 +391,7 @@ fn an_ambush_times_out_when_its_target_stops_approaching() {
         place(&mut state, 0, 0., -5000., 0.);
         // Start a fresh replay session from this mid-ambush scenario.
         state.frame = 0;
+        state.planning.reset();
         sim.restore(&state);
         let mut replay = replay(&sim, &definition);
         for _ in 0..hz {
@@ -738,6 +740,7 @@ fn a_nearby_passing_target_remains_valid_without_a_point_interception_solution()
     let index = TrackIndex::new(definition.track());
     let race = crate::rules::RaceState::default();
     let context = Context {
+        planning_lead: 0,
         prediction: None,
         me: &cars[1],
         cars: &cars,
@@ -812,6 +815,7 @@ fn racing_attacks_follow_the_race_situation_and_replay() {
             if !alone && ahead && lateral > 0.0 {
                 let mut last_rival = sim.snapshot();
                 last_rival.frame = 0;
+                last_rival.planning.reset();
                 last_rival.cars[1].progress.eliminated_at = Some(0);
                 sim.restore(&last_rival);
                 let mut replay = self::replay(&sim, &def);
@@ -825,6 +829,7 @@ fn racing_attacks_follow_the_race_situation_and_replay() {
                 // is now preferable to turning back to continue the attack.
                 let mut overtook = sim.snapshot();
                 overtook.frame = 0;
+                overtook.planning.reset();
                 place(&mut overtook, 0, lateral, -3000.0, 0.0);
                 sim.restore(&overtook);
                 let mut replay = self::replay(&sim, &def);

@@ -35,9 +35,9 @@ pub(super) struct AmbushMemory {
     attack: CombatMemory,
 }
 impl AmbushMemory {
-    pub fn observe(&mut self) {
-        self.remaining = self.remaining.saturating_sub(1);
-        self.attack.observe();
+    pub fn observe_elapsed(&mut self, elapsed: u32) {
+        self.remaining = self.remaining.saturating_sub(elapsed);
+        self.attack.observe_elapsed(elapsed);
     }
     fn cancel(&mut self, ctx: &Context<'_>, config: &Ambush) {
         self.phase = Phase::Idle;

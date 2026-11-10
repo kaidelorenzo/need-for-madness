@@ -111,6 +111,7 @@ mod tests {
             let track = crate::race::Track::default();
             let index = crate::ai::perception::TrackIndex::new(&track);
             let ctx = Context {
+                planning_lead: 0,
                 prediction: None,
                 progress: &snapshot.cars[0].progress,
                 track: &track,

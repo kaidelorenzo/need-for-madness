@@ -20,7 +20,7 @@ impl PowerMemory {
             .or_else(|| self.approach.as_ref().map(|a| a.ramp))
             .map(GoalKind::Power)
     }
-    pub fn observe(&mut self, ctx: &Context<'_>, config: &config::Power) {
+    pub fn observe_elapsed(&mut self, ctx: &Context<'_>, config: &config::Power, elapsed: u32) {
         if ctx.grounded() {
             self.flight = None;
         }
@@ -37,9 +37,9 @@ impl PowerMemory {
             self.approach = None;
             self.cooldown = 0;
         }
-        self.remaining = self.remaining.saturating_sub(1);
-        self.cooldown = self.cooldown.saturating_sub(1);
-        self.search_in = self.search_in.saturating_sub(1);
+        self.remaining = self.remaining.saturating_sub(elapsed);
+        self.cooldown = self.cooldown.saturating_sub(elapsed);
+        self.search_in = self.search_in.saturating_sub(elapsed);
         if self.approach.is_some() && (self.flight.is_some() || self.remaining == 0) {
             self.approach = None;
             self.cooldown = ticks(config.cooldown_ms, ctx.hz);
@@ -147,6 +147,25 @@ impl PowerMemory {
         }
         Some(approach.goal(GoalKind::Power(approach.ramp), None))
     }
+    /// Follow an already selected launch without searching for new opportunities.
+    pub fn follow(&mut self, ctx: &Context<'_>, route: DriveGoal) -> Option<DriveGoal> {
+        if self.flight.is_some() {
+            return Some(route);
+        }
+        let approach = self.approach.as_mut()?;
+        if approach.departed(ctx.me) {
+            return Some(route);
+        }
+        if approach.passed(ctx.me.position) {
+            return None;
+        }
+        approach.advance(ctx);
+        Some(if approach.follows(ctx.me.position, route) {
+            route
+        } else {
+            approach.goal(GoalKind::Power(approach.ramp), None)
+        })
+    }
     pub fn digest(&self, d: &mut Digest) {
         d.u64(self.flight.map_or(u64::MAX, |id| id as u64));
         d.flag(self.approach.is_some());
@@ -216,6 +235,7 @@ mod tests {
             observation.power = power;
             observation.power_reserve_seconds = reserve;
             let ctx = Context {
+                planning_lead: 0,
                 prediction: None,
                 progress: &snapshot.cars[0].progress,
                 track: &track,

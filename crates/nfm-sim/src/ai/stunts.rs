@@ -83,13 +83,14 @@ impl StuntMemory {
             self.landing_pose = None;
         }
     }
-    pub fn control(
+    pub(super) fn control_with_planning(
         &mut self,
         ctx: &Context<'_>,
         config: &Stunts,
         task: Option<super::TaskPlan>,
         corridor: Option<u16>,
         controllers: Option<route::Controllers<'_>>,
+        planning: bool,
     ) -> Option<Input> {
         let goal = task.map(|task| task.movement);
         let checkpoint = task
@@ -128,7 +129,7 @@ impl StuntMemory {
             ctx.me.aerial_control,
             crate::air_control::AerialControl::Ready | crate::air_control::AerialControl::Trick
         );
-        let admission = if airborne_control {
+        let admission = if planning && airborne_control {
             self.admit(ctx, config, goal, corridor, checkpoint, controllers)
         } else {
             Admission::NotChecked
@@ -157,7 +158,8 @@ impl StuntMemory {
             };
         }
         let control = self.control_inner(ctx, config, goal);
-        if checkpoint.is_some()
+        if planning
+            && checkpoint.is_some()
             && airborne_control
             && !ctx.grounded()
             && config.predict_maneuvers
@@ -166,12 +168,8 @@ impl StuntMemory {
             && self.route_search_in == 0
             && let (Some(controllers), Some(baseline)) = (controllers, control)
         {
-            self.route_search_in = super::schedule::next_in(
-                ctx,
-                controllers.period(ctx.hz),
-                super::schedule::Check::Navigation,
-            );
-            super::schedule::started(ctx, super::schedule::Check::Navigation);
+            self.route_search_in = controllers.period(ctx.hz);
+            super::diagnostics::started(ctx, super::diagnostics::Check::Navigation);
             if let Some(mut route) = route::plan(ctx, config, controllers, self, baseline)
                 && let Some(control) = route.take(ctx)
             {
@@ -199,13 +197,7 @@ impl StuntMemory {
     ) -> Admission {
         if !ctx.grounded()
             && config.predict_maneuvers
-            && (matches!(self.flight, FlightState::Unchecked)
-                || (matches!(self.flight, FlightState::Searching { remaining: 0 })
-                    && super::schedule::due(
-                        ctx,
-                        controllers.map_or(ticks(lift::PREPARE_MS, ctx.hz), |c| c.period(ctx.hz)),
-                        super::schedule::Check::Maneuver,
-                    )))
+            && matches!(self.flight, FlightState::Unchecked | FlightState::Searching { remaining: 0 })
             && ctx.prediction.is_some()
             && (needs_power(ctx, config)
                 || ctx
@@ -227,7 +219,7 @@ impl StuntMemory {
             self.flight = FlightState::Searching {
                 remaining: ticks(config.landing_margin_ms, ctx.hz),
             };
-            super::schedule::started(ctx, super::schedule::Check::Maneuver);
+            super::diagnostics::started(ctx, super::diagnostics::Check::Maneuver);
             if let Some(plan) =
                 lift::plan(ctx, config, goal, corridor, self, checkpoint, controllers)
             {
@@ -457,6 +449,63 @@ impl StuntMemory {
                 control
             },
         ))
+    }
+
+    pub(super) fn install_plan(
+        &mut self,
+        ctx: &Context<'_>,
+        config: &Stunts,
+        source: &Self,
+        planned: &Self,
+    ) {
+        if ctx.grounded()
+            || self.started != source.started
+            || self.maneuver != source.maneuver
+            || !matches!(
+                ctx.me.aerial_control,
+                crate::air_control::AerialControl::Ready | crate::air_control::AerialControl::Trick
+            )
+        {
+            return;
+        }
+        if let Some(route) = planned
+            .route
+            .clone()
+            .and_then(|route| route.for_application(ctx))
+        {
+            self.route = Some(route);
+            self.route_search_in = planned.route_search_in;
+            return;
+        }
+        if self.maneuver.is_none() {
+            match planned.flight {
+                FlightState::Preparing {
+                    remaining,
+                    control,
+                    maneuver,
+                    damage,
+                } => {
+                    self.flight = FlightState::Preparing {
+                        remaining,
+                        control,
+                        maneuver,
+                        damage,
+                    };
+                }
+                FlightState::Searching { remaining } => {
+                    self.flight = FlightState::Searching { remaining }
+                }
+                _ => {
+                    if let Some(maneuver) = planned.maneuver {
+                        self.begin(ctx, config, maneuver, config.max_maneuver_ms);
+                        self.flight = FlightState::Committed {
+                            damage: ctx.prediction.map_or(0, |source| source.dynamics.hitmag),
+                        };
+                    }
+                }
+            }
+        }
+        self.route_search_in = planned.route_search_in;
     }
 
     fn begin(&mut self, ctx: &Context<'_>, config: &Stunts, maneuver: Maneuver, duration_ms: u16) {

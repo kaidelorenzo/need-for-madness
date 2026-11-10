@@ -723,3 +723,14 @@ fn saved_tick_rate_defaults_and_bounds_are_validated() {
         assert!(nfm_config::Settings::parse(source).is_err(), "{source}");
     }
 }
+
+#[test]
+fn planning_interval_is_a_shared_race_option_with_integer_tick_bounds() {
+    let automatic = Config::parse("[race]\ntick_hz=120").unwrap();
+    assert_eq!(automatic.race.ai_planning_interval_ticks, None);
+    let configured = Config::parse("[race]\ntick_hz=120\nai_planning_interval_ticks=6").unwrap();
+    assert_eq!(configured.race.ai_planning_interval_ticks, Some(6));
+    for invalid in ["0", "241", "-1", "6.5", "'6'"] {
+        assert!(Config::parse(&format!("[race]\nai_planning_interval_ticks={invalid}")).is_err());
+    }
+}

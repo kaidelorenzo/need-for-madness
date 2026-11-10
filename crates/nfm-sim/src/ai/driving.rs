@@ -43,7 +43,6 @@ impl CheckedControl {
 #[derive(Clone, Copy, Debug, PartialEq, Eq)]
 struct PredictedControl {
     path: Option<PathKey>,
-    next_tick: u32,
     plan: super::lookahead::ControlPlan,
 }
 #[derive(Clone, Copy, Debug, PartialEq, Eq)]
@@ -201,7 +200,6 @@ impl DrivingMemory {
             if let Some(path) = plan.path {
                 path.digest(d);
             }
-            d.u32(plan.next_tick);
             plan.plan.digest(d);
         }
 
@@ -269,45 +267,13 @@ pub(super) fn control(
         }
     }
     if let Some(prediction) = &config.prediction {
-        let period = super::ticks(prediction.replan_ms, ctx.hz);
-        // Rebuilding the same detour from a moved car is not a path transition.
-        // Otherwise a short braking phase can restart every tick, never reaching
-        // its checked acceleration phase. Literal approaches keep their anchor.
         let path = PathKey::new(goal, &plan);
-        let urgent_path = memory
-            .predicted
-            .is_some_and(|previous| PathKey::urgent_change(previous.path, path));
-        let changed = memory
-            .predicted
-            .is_some_and(|previous| previous.path != path);
-        let interrupted = memory
-            .predicted
-            .is_some_and(|previous| previous.next_tick != ctx.progress.elapsed_ticks);
-        // A moving pursuit point does not invalidate the already checked turn
-        // along this same segment. Keep executing it until regular replanning.
-        // Real path transitions and literal resource run-ups remain immediate.
-        let urgent = urgent_path
-            || changed
-                && matches!(
-                    goal.kind,
-                    super::GoalKind::Repair(_) | super::GoalKind::Power(_)
-                );
-        if interrupted || urgent {
-            memory.predicted = None;
-        }
-        if urgent || super::schedule::due(ctx, period, super::schedule::Check::Driving) {
-            super::schedule::started(ctx, super::schedule::Check::Driving);
-            memory.predicted = super::lookahead::control(
-                ctx, prediction, &plan, goal.kind, baseline,
-            )
-            .map(|plan| PredictedControl {
-                path,
-                next_tick: ctx.progress.elapsed_ticks,
-                plan,
-            });
-        }
+        // The shared slow clock now owns planning cadence. Replan this turn
+        // from the application pose; fast ticks only follow the resulting plan.
+        super::diagnostics::started(ctx, super::diagnostics::Check::Driving);
+        memory.predicted = super::lookahead::control(ctx, prediction, &plan, goal.kind, baseline)
+            .map(|plan| PredictedControl { path, plan });
         if let Some(predicted) = &mut memory.predicted {
-            predicted.next_tick = ctx.progress.elapsed_ticks.saturating_add(1);
             return predicted.plan.take(ctx.me.speed, plan.speed);
         }
     } else {
@@ -315,6 +281,59 @@ pub(super) fn control(
     }
 
     baseline
+}
+
+/// Per-tick feedback follows retained geometry and makes only cheap live checks.
+pub(super) fn fast_control(
+    ctx: &Context<'_>,
+    config: &Driving,
+    memory: &mut DrivingMemory,
+    goal: DriveGoal,
+) -> Input {
+    memory.observe(ctx, config, Some(goal));
+    if let Some(control) = checked_control(ctx, config, memory, goal) {
+        return control;
+    }
+    memory.checked = None;
+    let Some((plan, baseline)) = refine(ctx, config, memory, goal, planning::Evaluation::Follow)
+    else {
+        return Input::NEUTRAL;
+    };
+    if let Some(predicted) = &mut memory.predicted {
+        let path = PathKey::new(goal, &plan);
+        let changed_run_up = predicted.path != path
+            && matches!(
+                goal.kind,
+                super::GoalKind::Repair(_) | super::GoalKind::Power(_)
+            );
+        if !changed_run_up && !PathKey::urgent_change(predicted.path, path) {
+            return predicted.plan.take(ctx.me.speed, plan.speed);
+        }
+        memory.predicted = None;
+    }
+    baseline
+}
+
+impl DrivingMemory {
+    pub(super) fn install_plan(&mut self, ctx: &Context<'_>, planned: &Self) {
+        self.policies.clone_from(&planned.policies);
+        self.owner = planned.owner;
+        self.last_target = planned.last_target;
+        self.predicted = planned.predicted.map(|mut prediction| {
+            prediction.plan.rewind();
+            prediction
+        });
+        self.checked = planned.checked.as_ref().and_then(|checked| {
+            checked
+                .commands
+                .clone()
+                .for_application(ctx)
+                .map(|commands| CheckedControl {
+                    goal: checked.goal,
+                    commands,
+                })
+        });
+    }
 }
 
 /// Reuse terrain proof, while evaluating cheap live traffic/stability policies.
@@ -325,21 +344,14 @@ fn checked_control(
     goal: DriveGoal,
 ) -> Option<Input> {
     let outcome = || -> Result<Input, &'static str> {
-        let period = config
-            .prediction
-            .as_ref()
-            .map(|p| super::ticks(p.replan_ms, ctx.hz))
-            .ok_or("disabled")?;
+        config.prediction.as_ref().ok_or("disabled")?;
         let checked = memory.checked.as_ref().ok_or("unavailable")?;
-        if super::schedule::due(ctx, period, super::schedule::Check::Driving) {
-            return Err("scheduled_replan");
-        }
         if !checked.compatible(goal) {
             return Err("goal_changed");
         }
         // Reuse terrain proof, not stale traffic, cornering or stability decisions.
         let (_, desired) =
-            refine(ctx, config, memory, goal, planning::Evaluation::Direct).ok_or("unsupported")?;
+            refine(ctx, config, memory, goal, planning::Evaluation::Follow).ok_or("unsupported")?;
         let input = memory
             .checked
             .as_mut()
@@ -428,7 +440,8 @@ mod tests {
     };
 
     #[test]
-    fn checked_ground_prefix_requires_the_same_goal_motion_and_replan_interval() {
+    #[allow(clippy::too_many_lines)]
+    fn checked_ground_prefix_requires_the_same_goal_and_motion() {
         use crate::ai::{
             config::Lookahead,
             execution::{Command, Execution},
@@ -452,6 +465,7 @@ mod tests {
         let mut progress = car.progress.clone();
         progress.elapsed_ticks = 0; // Bot 1's regular replan is tick 1.
         let ctx = Context {
+            planning_lead: 0,
             prediction: Some(source),
             me: &me,
             cars: &cars,
@@ -526,8 +540,8 @@ mod tests {
         };
         control(&due, &config, &mut memory, goal);
         assert!(
-            memory.checked.is_none(),
-            "the regular replan must discard the prefix"
+            memory.checked.is_some(),
+            "a valid prefix remains usable until its scheduled replacement"
         );
     }
 
@@ -560,6 +574,7 @@ mod tests {
         let index = super::super::perception::TrackIndex::new(&track);
         let state = sim.snapshot();
         let ctx = Context {
+            planning_lead: 0,
             prediction: None,
             me,
             cars: sim.ai_observations(),
@@ -663,6 +678,7 @@ mod tests {
         let index = super::super::perception::TrackIndex::new(track);
         control(
             &Context {
+                planning_lead: 0,
                 prediction: None,
                 progress: &state.cars[0].progress,
                 track,
@@ -749,6 +765,7 @@ mod tests {
                 let me = template
                     .with_motion(&source.capture(definition.track(), definition.cars()[0].spec()));
                 let ctx = Context {
+                    planning_lead: 0,
                     prediction: Some(source),
                     me: &me,
                     cars: std::slice::from_ref(&me),
@@ -812,6 +829,7 @@ mod tests {
             let state = simulation.snapshot();
             let index = super::super::perception::TrackIndex::new(&track);
             let ctx = Context {
+                planning_lead: 0,
                 prediction: None,
                 progress: &state.cars[0].progress,
                 track: &track,
@@ -972,6 +990,7 @@ mod tests {
         let snapshot = sim.snapshot();
         let index = super::super::perception::TrackIndex::new(&track);
         let ctx = Context {
+            planning_lead: 0,
             prediction: None,
             me: &me,
             cars: std::slice::from_ref(&me),
@@ -1215,6 +1234,7 @@ mod tests {
         let index = TrackIndex::new(definition.track());
         let race = crate::rules::RaceState::default();
         let ctx = Context {
+            planning_lead: 0,
             prediction: None,
             me: &observation,
             cars: std::slice::from_ref(&observation),

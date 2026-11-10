@@ -83,11 +83,7 @@ fn advance(
         .as_ref()
         .filter(|p| p.model == crate::ai::config::GroundModel::Planar)
         .map_or(0, |p| {
-            crate::ai::schedule::next_in(
-                ctx,
-                crate::ai::ticks(p.replan_ms, ctx.hz),
-                crate::ai::schedule::Check::Driving,
-            )
+            crate::ai::ticks(p.replan_ms, ctx.hz).max(ctx.planning_lead)
         });
     let mut commands = Vec::new();
     for tick in 0..steps {

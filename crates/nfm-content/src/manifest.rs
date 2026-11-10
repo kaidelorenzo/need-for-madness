@@ -407,6 +407,9 @@ impl Manifest {
         if total > 256
             || (!options.grid.is_empty() && options.grid.len() != total)
             || options.directory.is_some()
+            || options
+                .ai_planning_interval_ticks
+                .is_some_and(|n| !(1..=240).contains(&n))
             || !(20..=240).contains(&options.tick_hz)
             || options.laps.is_some_and(|laps| !(1..=15).contains(&laps))
         {

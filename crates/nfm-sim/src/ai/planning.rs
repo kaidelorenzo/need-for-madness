@@ -19,6 +19,7 @@ use super::{
 pub(in crate::ai) enum Evaluation {
     Live,
     Direct,
+    Follow,
     Detour,
 }
 

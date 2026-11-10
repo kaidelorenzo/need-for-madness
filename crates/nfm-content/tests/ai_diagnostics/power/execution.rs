@@ -87,6 +87,7 @@ fn checked_partial_jumps_execute_the_forecast_until_the_actual_award() {
         };
         let mut start = sim.snapshot();
         start.frame = 0;
+        start.planning.reset();
         load(&mut sim, start.clone());
         let mut replay = SyncTest::new(Simulation::from_definition(&def)).unwrap();
         load(&mut replay.state, start);
@@ -143,6 +144,7 @@ fn displacement_invalidates_a_checked_jump_without_breaking_rollback() {
         };
         let mut displaced = sim.snapshot();
         displaced.frame = 0;
+        displaced.planning.reset();
         displaced.cars[1].body.x += 1500.0;
         load(&mut sim, displaced.clone());
         let mut replay = SyncTest::new(Simulation::from_definition(&def)).unwrap();

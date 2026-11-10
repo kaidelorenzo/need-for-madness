@@ -1344,6 +1344,7 @@ fn relocation_follows_an_intermediate_host_without_losing_rejoin_identity() {
 fn dedicated_rooms_keep_the_server_rate_through_edits_and_transfers() {
     let settings = Settings {
         tick_hz: 21,
+        ai_planning_interval_ticks: Some(3),
         ..Settings::default()
     };
     let mut host = Lobby::dedicated(
@@ -1362,6 +1363,9 @@ fn dedicated_rooms_keep_the_server_rate_through_edits_and_transfers() {
     )
     .unwrap();
     pump(&mut host, &mut [&mut owner], |h, g| g[0].view() == h.view());
+    let mut planning = settings.clone();
+    planning.ai_planning_interval_ticks = Some(6);
+    assert!(owner.settings(planning).is_err());
     let mut changed = settings.clone();
     changed.tick_hz = 120;
     assert!(owner.settings(changed.clone()).is_err());

@@ -125,6 +125,7 @@ fn a_pinched_start_can_use_physical_clearance_when_preferred_space_has_no_exit()
         let me = template.with_motion(&motion);
         let index = TrackIndex::new(definition.track());
         let ctx = Context {
+            planning_lead: 0,
             prediction: Some(source),
             me: &me,
             cars: std::slice::from_ref(&me),
@@ -186,6 +187,7 @@ fn a_rising_drive_can_clear_a_low_wall_but_not_a_real_barrier() {
                 .with_motion(&source.capture(definition.track(), definition.cars()[0].spec()));
             let index = TrackIndex::new(definition.track());
             let ctx = Context {
+                planning_lead: 0,
                 prediction: Some(source),
                 me: &me,
                 cars: std::slice::from_ref(&me),

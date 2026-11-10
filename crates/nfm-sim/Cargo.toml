@@ -17,6 +17,9 @@ libm.workspace = true
 petgraph = { version = "=0.8.3", default-features = false, features = ["std"] }
 blake3 = "=1.8.7"
 
+[dev-dependencies]
+async-channel.workspace = true
+
 [features]
 # Retains the pre-migration frame-exact Java fixtures for source-port review.
 # The runtime solver intentionally uses continuous pose values instead.

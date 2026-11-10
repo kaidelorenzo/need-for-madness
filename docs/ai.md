@@ -639,8 +639,9 @@ Four ordered ECS stages run once per deterministic simulation tick:
 
 1. `AiSystems::Sense` builds a compact, slot-sorted immutable view. Every bot
    sees the same pre-motion world; ECS query order cannot affect target ties.
-2. `AiSystems::Think` updates shared navigation/resource memories and selects a
-   `TaskPlan`: objective, movement goal and optional power prerequisite.
+2. `AiSystems::Think` installs plans only at agreed application ticks, then refreshes
+   live route guidance. Shared slower-clock jobs select `TaskPlan` objectives,
+   resource routes and expensive controller advice.
 3. `AiSystems::Control` updates controller memories, chooses an exclusive
    controller and produces `ControlIntent` through shared movement capabilities.
 4. `AiSystems::Act` is the sole AI writer of ordinary player inputs.
@@ -654,7 +655,8 @@ car rather than copied into each objective. `AiState::goal()` and
 `AiState::objective()` distinguishes why the car is acting from its movement
 `goal()`. Route projection stays current even while a detour owns movement. All
 persistent commitments and timers participate in canonical rollback state;
-per-tick plans and control intent are derived. Perception converts legacy physics
+the active plan and pending frozen planning source are also saved. Control intent
+is derived. See [planning clocks](ai-prediction.md#planning-and-control-clocks). Perception converts legacy physics
 into canonical right-handed coordinates.
 
 ### Shared observations and queries

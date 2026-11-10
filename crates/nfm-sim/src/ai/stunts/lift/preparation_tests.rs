@@ -182,6 +182,7 @@ fn with_case(hz: u32, gate_z: i32, compare: impl FnOnce(Context<'_>, Stunts, Stu
         &state.cars[0].progress,
     );
     let ctx = Context {
+        planning_lead: 0,
         prediction: Some(forecast.source()),
         me: &observation,
         cars: std::slice::from_ref(&observation),

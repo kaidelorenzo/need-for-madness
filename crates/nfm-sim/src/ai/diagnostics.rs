@@ -27,3 +27,19 @@ pub(super) fn decision(ctx: &super::Context<'_>, check: &str, reason: &str) {
     tracing::trace!(target: TARGET, tick = ctx.progress.elapsed_ticks,
         player = ctx.me.id.0, check, reason, "planning decision");
 }
+
+#[derive(Clone, Copy)]
+pub(super) enum Check {
+    Driving,
+    Maneuver,
+    Navigation,
+}
+pub(super) fn started(ctx: &super::Context<'_>, check: Check) {
+    let kind = match check {
+        Check::Driving => "driving",
+        Check::Maneuver => "maneuver",
+        Check::Navigation => "navigation",
+    };
+    tracing::trace!(target: "nfm_sim::ai::checks", tick = ctx.progress.elapsed_ticks,
+        player = ctx.me.id.0, kind, "planning check");
+}

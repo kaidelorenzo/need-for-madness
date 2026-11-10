@@ -69,6 +69,7 @@ impl Fixture {
         car: &'a Observation,
     ) -> Context<'a> {
         Context {
+            planning_lead: 0,
             prediction: Some(forecast.source()),
             me: car,
             cars: std::slice::from_ref(car),

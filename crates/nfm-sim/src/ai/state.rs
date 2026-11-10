@@ -34,6 +34,8 @@ pub struct AiState {
     goal: Option<GoalKind>,
     objective: Option<GoalKind>,
     controller: Option<ControllerKind>,
+    active_plan: Option<super::TaskPlan>,
+    plan_leg: Option<(u8, usize)>,
 }
 impl AiState {
     pub(crate) fn new(profile: &config::Profile) -> Self {
@@ -62,6 +64,8 @@ impl AiState {
             goal: None,
             objective: None,
             controller: None,
+            active_plan: None,
+            plan_leg: None,
         }
     }
     /// Remaining checked flight commands for read-only simulation diagnostics.
@@ -103,10 +107,11 @@ impl AiState {
             })
             .min()
     }
-    pub(super) fn select_plan(
+    pub(super) fn select_plan_after(
         &mut self,
         ctx: &Context<'_>,
         profile: &config::Profile,
+        observations: u32,
     ) -> Option<super::TaskPlan> {
         let _span = tracing::trace_span!(target: super::diagnostics::TARGET,
             "goal_selection", tick=ctx.progress.elapsed_ticks, player=ctx.me.id.0)
@@ -129,25 +134,7 @@ impl AiState {
             goal: super::navigation::goal(ctx, racing),
             corridor: racing.corridor_width,
         };
-        let default_power = config::Power::default();
-        let power_settings = profile
-            .goals
-            .iter()
-            .find_map(|g| match g {
-                Goal::Power(settings) => Some(settings),
-                _ => None,
-            })
-            .unwrap_or(&default_power);
-        self.power.observe(ctx, power_settings);
-        for (config, state) in profile.goals.iter().zip(&mut self.goals) {
-            match (config, state) {
-                (Goal::Repair(config), GoalState::Repair(state)) => state.observe(ctx, config),
-
-                (Goal::Combat(_), GoalState::Combat(state)) => state.observe(),
-                (Goal::Ambush(_), GoalState::Ambush(state)) => state.observe(),
-                _ => {}
-            }
-        }
+        self.observe_goals(ctx, profile, observations);
         if !ctx.active() {
             return None;
         }
@@ -211,11 +198,51 @@ impl AiState {
         }
         None
     }
+    fn observe_goals(&mut self, ctx: &Context<'_>, profile: &config::Profile, observations: u32) {
+        let default_power = config::Power::default();
+        let power_settings = profile
+            .goals
+            .iter()
+            .find_map(|g| match g {
+                Goal::Power(settings) => Some(settings),
+                _ => None,
+            })
+            .unwrap_or(&default_power);
+        self.power
+            .observe_elapsed(ctx, power_settings, observations);
+        for (config, state) in profile.goals.iter().zip(&mut self.goals) {
+            match (config, state) {
+                (Goal::Repair(config), GoalState::Repair(state)) => {
+                    state.observe_elapsed(ctx, config, observations);
+                }
+                (Goal::Combat(_), GoalState::Combat(state)) => state.observe_elapsed(observations),
+                (Goal::Ambush(_), GoalState::Ambush(state)) => state.observe_elapsed(observations),
+                _ => {}
+            }
+        }
+    }
     pub(super) fn control(
         &mut self,
         ctx: &Context<'_>,
         profile: &config::Profile,
         plan: Option<super::TaskPlan>,
+    ) -> Input {
+        self.control_impl(ctx, profile, plan, true)
+    }
+    pub(super) fn control_fast(
+        &mut self,
+        ctx: &Context<'_>,
+        profile: &config::Profile,
+        plan: Option<super::TaskPlan>,
+    ) -> Input {
+        self.control_impl(ctx, profile, plan, false)
+    }
+    fn control_impl(
+        &mut self,
+        ctx: &Context<'_>,
+        profile: &config::Profile,
+        plan: Option<super::TaskPlan>,
+        planning: bool,
     ) -> Input {
         let _span = tracing::trace_span!(target: super::diagnostics::TARGET,
             "controller_selection", tick=ctx.progress.elapsed_ticks, player=ctx.me.id.0)
@@ -263,7 +290,7 @@ impl AiState {
                         });
                     (
                         ControllerKind::Stunts,
-                        state.control(
+                        state.control_with_planning(
                             ctx,
                             task_config.as_ref().unwrap_or(config),
                             plan,
@@ -286,12 +313,19 @@ impl AiState {
                                     racing,
                                     driving,
                                 }),
+                            planning,
                         ),
                     )
                 }
                 (Controller::Drive(config), ControlState::Drive(state)) => (
                     ControllerKind::Driving,
-                    goal.map(|goal| super::driving::control(ctx, config, state, goal)),
+                    goal.map(|goal| {
+                        if planning {
+                            super::driving::control(ctx, config, state, goal)
+                        } else {
+                            super::driving::fast_control(ctx, config, state, goal)
+                        }
+                    }),
                 ),
                 _ => unreachable!("validated behavior layout"),
             };
@@ -302,6 +336,124 @@ impl AiState {
         }
         Input::NEUTRAL
     }
+    pub(super) fn install_plan(
+        &mut self,
+        ctx: &Context<'_>,
+        profile: &config::Profile,
+        update: super::clock::Update,
+    ) {
+        if update.immediate.is_some() {
+            *self = update.state;
+            self.active_plan = update.task;
+            self.plan_leg = Some(update.leg);
+            return;
+        }
+        let source_state = &update.base;
+        let planned = update.state;
+        self.power = planned.power;
+        self.goals = planned.goals;
+        self.goal = planned.goal;
+        self.objective = planned.objective;
+        self.active_plan = update.task;
+        let leg = update.leg;
+        self.plan_leg = Some(leg);
+        if leg != source_leg(ctx)
+            || ctx
+                .prediction
+                .is_some_and(|current| current.dynamics.hitmag != update.damage)
+        {
+            return;
+        }
+        let flight_valid = ctx
+            .prediction
+            .is_some_and(|motion| motion.key() == update.motion);
+        for (((current, result), base), config) in self
+            .controllers
+            .iter_mut()
+            .zip(&planned.controllers)
+            .zip(&source_state.controllers)
+            .zip(&profile.controllers)
+        {
+            match (current, result, base, config) {
+                (
+                    ControlState::Drive(current),
+                    ControlState::Drive(planned),
+                    _,
+                    Controller::Drive(_),
+                ) => current.install_plan(ctx, planned),
+                (
+                    ControlState::Stunts(current),
+                    ControlState::Stunts(planned),
+                    ControlState::Stunts(base),
+                    Controller::Stunts(config),
+                ) if flight_valid => current.install_plan(ctx, config, base, planned),
+                _ => {}
+            }
+        }
+    }
+    pub(super) fn fast_plan(
+        &mut self,
+        ctx: &Context<'_>,
+        profile: &config::Profile,
+    ) -> Option<super::TaskPlan> {
+        if !ctx.active() {
+            return None;
+        }
+        let default_racing = config::Racing::default();
+        let racing = profile
+            .goals
+            .iter()
+            .find_map(|goal| match goal {
+                Goal::Race(config) => Some(config),
+                _ => None,
+            })
+            .unwrap_or(&default_racing);
+        if self.plan_leg == Some(source_leg(ctx))
+            && let Some(mut plan) = self.active_plan
+        {
+            let valid = match plan.movement.kind {
+                GoalKind::Repair(_) => ctx.me.damage > 0,
+                GoalKind::Combat(id) | GoalKind::Ambush(id) => {
+                    ctx.cars.iter().any(|car| car.id == id && car.active)
+                }
+                _ => true,
+            };
+            if valid {
+                let route = super::navigation::goal(ctx, racing);
+                let movement = match plan.movement.kind {
+                    GoalKind::Race => Some(route),
+                    GoalKind::Power(_) => self.power.follow(ctx, route),
+                    GoalKind::Repair(_) => self.goals.iter_mut().find_map(|state| match state {
+                        GoalState::Repair(memory) => memory.follow(ctx),
+                        _ => None,
+                    }),
+                    _ => Some(plan.movement),
+                };
+                plan.movement = movement.unwrap_or(route);
+                self.goal = Some(plan.movement.kind);
+                self.objective = Some(plan.objective);
+                return Some(plan);
+            }
+        }
+        if !profile
+            .goals
+            .iter()
+            .any(|goal| matches!(goal, Goal::Race(_)))
+        {
+            self.goal = None;
+            self.objective = None;
+            return None;
+        }
+        let goal = super::navigation::goal(ctx, racing);
+        self.goal = Some(GoalKind::Race);
+        self.objective = Some(GoalKind::Race);
+        Some(super::TaskPlan {
+            objective: GoalKind::Race,
+            movement: goal,
+            power_target: None,
+        })
+    }
+
     pub(crate) fn compatible(&self, profile: &config::Profile) -> bool {
         self.goals.len() == profile.goals.len()
             && self.controllers.len() == profile.controllers.len()
@@ -333,6 +485,15 @@ impl AiState {
                 })
     }
     pub(crate) fn digest(&self, d: &mut Digest) {
+        d.flag(self.active_plan.is_some());
+        if let Some(plan) = self.active_plan {
+            plan.digest(d);
+        }
+        d.flag(self.plan_leg.is_some());
+        if let Some((lap, checkpoint)) = self.plan_leg {
+            d.byte(lap);
+            d.u64(checkpoint as u64);
+        }
         self.power.digest(d);
         d.u64(self.goals.len() as u64);
         for state in &self.goals {
@@ -385,4 +546,8 @@ impl AiState {
             Some(ControllerKind::Driving) => 3,
         });
     }
+}
+
+fn source_leg(ctx: &Context<'_>) -> (u8, usize) {
+    (ctx.progress.completed_laps, ctx.progress.next_checkpoint)
 }

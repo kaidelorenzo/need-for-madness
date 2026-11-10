@@ -124,6 +124,7 @@ fn options() -> RaceOptions {
         }],
         seed: 123,
         tick_hz: 120,
+        ai_planning_interval_ticks: Some(6),
         laps: Some(3),
         repair_limit: nfm_content::RepairLimit::Limited(2),
         directory: None,

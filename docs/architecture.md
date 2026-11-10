@@ -651,9 +651,12 @@ optional speed cap and reason intents. Driving planners compose braking, traffic
 obstacle and slip refinements before one final input arbitration. Recovery and
 stunts remain exclusive controllers; none writes physics state directly.
 
-Per-car goal selection and control execute in parallel against the shared immutable
-perception view. Each job updates only its car's rollback state and intent; the
-ordered input-application stage runs before physics. Tracing dispatch/span context
+Expensive per-car planning executes concurrently against a frozen source at a
+shared slower cadence. Cheap live control runs each physics tick; the ordered
+input-application stage runs before physics. Planning results apply only at agreed
+ticks, never based on local completion timing. Pending sources are rollback state;
+task handles are not. See [client frame isolation](client-concurrency.md) for
+lead-time forecasts, ownership and deadline behavior. Tracing dispatch/span context
 is propagated to worker threads, so diagnostic work counts remain complete.
 
 Navigation uses a pure geometry helper to preview both straight sections and

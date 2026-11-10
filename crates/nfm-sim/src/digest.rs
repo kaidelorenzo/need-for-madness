@@ -43,6 +43,10 @@ impl Snapshot {
     pub fn digest(&self) -> u64 {
         let mut d = Digest(0xcbf2_9ce4_8422_2325);
         d.u32(self.frame);
+        if self.cars.iter().any(|car| car.ai.is_some()) {
+            d.byte(0xa2);
+            self.planning.digest(&mut d);
+        }
         self.random.digest(&mut d);
         for car in &self.cars {
             d.byte(car.id.0);

@@ -8,6 +8,7 @@ use nfm_sim::{
 fn portable_settings_preserve_all_race_choices_and_content_hash() {
     let humans = PlayerCount::new(2).unwrap();
     let options = RaceOptions {
+        ai_planning_interval_ticks: Some(6),
         grid: [(0, -760), (-350, -380), (0, 760)]
             .into_iter()
             .map(|(x, z)| nfm_sim::stage::GridPosition { x, z, yaw: 0 })

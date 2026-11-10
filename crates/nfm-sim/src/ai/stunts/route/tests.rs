@@ -82,6 +82,7 @@ fn proposals_are_validated_and_checked_commands_reproduce_the_gate_crossing() {
             let index = TrackIndex::new(def.track());
             let me = sim.ai_observations()[0].with_motion(&forecast);
             let ctx = Context {
+                planning_lead: 0,
                 prediction: Some(forecast.source()),
                 me: &me,
                 cars: std::slice::from_ref(&me),

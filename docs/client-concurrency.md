@@ -13,20 +13,40 @@ Calculations run to completion; they are not divided into a per-frame work budge
 | Race worker | Ordered simulation, navigation indexes, GGRS prediction/rollback, gameplay protocol processing and immutable view publication |
 | Bevy compute pool | Parallel presentation particle updates |
 | Background asset/geometry jobs | File parsing, previews, track/ground/backdrop preparation and damaged car mesh rebuilding |
-| Shared background AI pool | Independent per-car planning/control and full-physics candidate forecasts, reduced in stable candidate order |
+| Shared background AI pool | Slower per-car planning and full-physics candidate forecasts, reduced in stable candidate order |
 | Tokio runtime adapters | Socket readiness, I/O and timer wakeups; no physics or AI rules |
 
-AI perception reads one stable world snapshot. Planning/control mutate disjoint
-per-car state, then ordered input application precedes physics. Shared physics
-randomness and collision order remain unchanged. The synchronous simulation API
-is retained for servers, tests and forecasts. The same scoped AI jobs run
-in headless builds and the graphical client.
+AI uses two deterministic loops. Perception, live route guidance, steering,
+recovery and airborne feedback run every physics tick. Goal selection, route
+searches and candidate forecasts run as one concurrent planning batch on a shared
+slower clock. Cars are not staggered across ticks.
+
+`race.ai_planning_interval_ticks` is an integer number of physics ticks (1–240).
+When omitted, it targets approximately 20 Hz: 120 Hz physics plans every six
+ticks. Interval 1 runs planning synchronously each tick. For longer intervals,
+the initial plan is prepared before the first driving tick; thereafter a source
+at T is planned for application at T + interval. Physics follows its
+existing plan during that interval. Short single-car forecasts follow the cheap
+controller to predict the application pose; these use the production movement
+and checkpoint rules. Collision/progress checks reject obsolete command tapes.
+Delayed results do not replace a whole live AI state. They update goal memories
+and explicit steering advice; recovery and in-progress maneuver state stay live.
+New aerial admissions require the forecast application motion to match.
+
+All peers use the same source and application ticks, independent of task readiness.
+An early result waits; a late result stalls that local simulation at its application
+tick. Rendering stays independent. This provides lead time and parallelism, not a
+guarantee that slow hardware can sustain the selected rate. Pending frozen inputs
+and the clock are canonical rollback state; task handles are disposable. Restoring
+reuses an identical task or rebuilds it from the saved source. Stable player and
+candidate ordering preserve deterministic reduction. Shared physics randomness
+and collision order are unchanged. Servers and tests use the same implementation.
 
 The worker uses ordinary `futures` and bounded `async-channel` channels. It awaits
 commands, native socket readiness or maintenance timers. A synchronous tick runs
 on its background executor thread; it never runs directly in a Tokio task. It
 yields between complete iterations so other background jobs can run. The existing
-scoped forecast pool now also runs per-car planning/control. Heavy AI jobs never
+forecast pool also runs the owned planning batches. Heavy AI jobs never
 queue in the frame-critical ECS pool. Nested forecast scopes use the same
 background pool; candidate reductions retain their stable ordering.
 
@@ -94,3 +114,20 @@ Measure render-frame time separately from simulation publication age, queue
 depth, tick work and replay work. Background execution isolates frame scheduling;
 it does not guarantee a faster simulation or fix GPU/memory-bandwidth limits. Frame-drop logs include queued commands, recent
 worker work time and snapshot age.
+
+For an explicit planning cadence in a race launch file:
+
+```toml
+[race]
+tick_hz = 120
+ai_planning_interval_ticks = 6
+```
+
+The host distributes this setting with the race definition; dedicated-server
+rooms use the server's value. All peers must use the current protocol. The
+integer interval always divides the physics timeline into whole steps, even when
+the resulting planning frequency is not an integer number of Hz.
+
+Clock/rollback qualification and remaining navigation regressions are recorded
+in [AI testing](ai-testing.md#planning-clock-tests). The new cadence is not a claim
+of improved race pace or guaranteed CPU deadlines on every machine.

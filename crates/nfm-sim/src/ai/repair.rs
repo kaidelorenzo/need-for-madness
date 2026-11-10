@@ -40,7 +40,11 @@ impl RepairMemory {
             .or_else(|| self.preparation.as_ref().map(|p| p.station))
             .map(GoalKind::Repair)
     }
+    #[cfg(test)]
     pub fn observe(&mut self, ctx: &Context<'_>, config: &Repair) {
+        self.observe_elapsed(ctx, config, 1);
+    }
+    pub fn observe_elapsed(&mut self, ctx: &Context<'_>, config: &Repair, elapsed: u32) {
         if ctx.active()
             && ctx.me.damage >= config.damage_percent
             && ctx.progress.repair.remaining != Some(0)
@@ -53,10 +57,10 @@ impl RepairMemory {
         // has its own monotonically improving distance/no-progress guard; it
         // must not spend the flight window before the car reaches the runway.
         if !self.waiting && self.approach.as_ref().is_none_or(Approach::is_running) {
-            self.remaining = self.remaining.saturating_sub(1);
+            self.remaining = self.remaining.saturating_sub(elapsed);
         }
-        self.cooldown = self.cooldown.saturating_sub(1);
-        self.search_in = self.search_in.saturating_sub(1);
+        self.cooldown = self.cooldown.saturating_sub(elapsed);
+        self.search_in = self.search_in.saturating_sub(elapsed);
         if let Some(index) = self.target.filter(|_| !self.waiting) {
             let target = self.approach.as_ref().map_or_else(
                 || crate::world::position(ctx.track.repairs[index].position),
@@ -67,7 +71,7 @@ impl RepairMemory {
                 self.closest = distance;
                 self.stalled = 0;
             } else {
-                self.stalled = self.stalled.saturating_add(1);
+                self.stalled = self.stalled.saturating_add(elapsed);
             }
         }
         if self.failed.as_ref().is_some_and(|failed| {
@@ -195,6 +199,38 @@ impl RepairMemory {
                     Some(crate::world::position(ctx.track.repairs[index].position)),
                 )
             },
+        ))
+    }
+    /// Fast spatial handoff within an admitted repair; no candidate search.
+    pub fn follow(&mut self, ctx: &Context<'_>) -> Option<DriveGoal> {
+        let index = self.target?;
+        if ctx.me.damage == 0 {
+            return None;
+        }
+        if self.approach.as_ref().is_some_and(|a| a.departed(ctx.me)) {
+            self.approach = None;
+            self.stalled = 0;
+            self.closest = i32::MAX;
+        }
+        if let Some(approach) = &mut self.approach {
+            if approach.passed(ctx.me.position) {
+                return None;
+            }
+            if approach.advance(ctx) {
+                self.stalled = 0;
+                self.closest = i32::MAX;
+            }
+        }
+        let destination = crate::world::position(ctx.track.repairs.get(index)?.position);
+        Some(self.approach.as_ref().map_or(
+            DriveGoal {
+                approach: None,
+                target: destination,
+                next: None,
+                speed_limit: None,
+                kind: GoalKind::Repair(index),
+            },
+            |a| a.goal(GoalKind::Repair(index), Some(destination)),
         ))
     }
     fn attempt_expired(&self, ctx: &Context<'_>, config: &Repair) -> bool {

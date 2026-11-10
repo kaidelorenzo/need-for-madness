@@ -665,6 +665,7 @@ fn missed_launch(hz: u32, repair: bool) {
     assert!(sim.snapshot().cars[1].physics.wtouch);
     let mut knocked = sim.snapshot();
     knocked.frame = 0; // The checkpointed scenario starts a fresh GGRS test session.
+    knocked.planning.reset();
     let car = &mut knocked.cars[1];
     // A collision displaced the car beside, and then beyond, its ramp.
     // The resource task survives the displacement; there was no takeoff.
@@ -711,6 +712,7 @@ fn entering_a_run_up_lane_aims_forward_even_before_heading_alignment_finishes() 
         );
         let mut entered = sim.snapshot();
         entered.frame = 0;
+        entered.planning.reset();
         let car = &mut entered.cars[1];
         car.body.x = 600.0;
         car.body.z = 3000.0;

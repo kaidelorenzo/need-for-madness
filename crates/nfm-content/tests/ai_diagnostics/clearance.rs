@@ -50,7 +50,7 @@ impl Visit for Fields {
         }
     }
 }
-#[derive(Default)]
+#[derive(Default, Clone)]
 struct Counts {
     decisions: BTreeMap<(String, String), u64>,
     forecasts: BTreeMap<String, (u64, u64)>,
@@ -162,7 +162,7 @@ fn report_clearance_work() {
                 sim.step([Input::NEUTRAL]);
             }
         });
-        let counts = work.0.lock().unwrap();
+        let counts = work.0.lock().unwrap().clone();
         println!(
             "WALL_WORK stage={stage} candidates={} full_scan={}",
             counts.wall_candidates, counts.wall_full_scan
@@ -194,7 +194,9 @@ fn checked_ground_commands_do_not_repeat_contact_forecasts() {
         7,
         nfm_sim::ai::config::GroundModel::Planar,
         &[CAR_NAMES[0]; 7],
-    );
+    )
+    .with_ai_planning_interval(Some(1))
+    .unwrap();
     let mut sim = Simulation::from_definition(&def);
     let work = Work::default();
     let subscriber = tracing_subscriber::registry().with(
@@ -206,7 +208,7 @@ fn checked_ground_commands_do_not_repeat_contact_forecasts() {
             sim.step([Input::NEUTRAL]);
         }
     });
-    let counts = work.0.lock().unwrap();
+    let counts = work.0.lock().unwrap().clone();
     assert!(
         !counts.ticks.is_empty(),
         "exercise actual contact qualification"
@@ -231,7 +233,6 @@ fn checked_ground_commands_do_not_repeat_contact_forecasts() {
             "each proof uses the configured one-second horizon"
         );
     }
-    drop(counts);
     let mut replay = Simulation::from_definition(&def);
     for _ in 0..120 * 8 {
         replay.step([Input::NEUTRAL]);

@@ -34,6 +34,8 @@ pub struct Settings {
     pub bots: u16,
     pub laps: Option<u8>,
     pub tick_hz: u32,
+    /// Shared slow-loop period; omitted targets approximately 20 Hz.
+    pub ai_planning_interval_ticks: Option<u16>,
     pub experimental_scaling: bool,
     pub wheel_rotation: nfm_sim::legacy_physics::WheelRotation,
     pub scheduled_roughness: bool,
@@ -48,6 +50,7 @@ impl Default for Settings {
             bots: 0,
             laps: None,
             tick_hz: nfm_sim::race::TICK_HZ,
+            ai_planning_interval_ticks: None,
             experimental_scaling: true,
             wheel_rotation: nfm_sim::legacy_physics::WheelRotation::Compression,
             scheduled_roughness: true,
@@ -59,8 +62,13 @@ impl Default for Settings {
 impl Settings {
     fn validate_change(&self, view: &View) -> Result<()> {
         self.validate(view.members.len())?;
-        if view.kind == Kind::Authoritative && self.tick_hz != view.settings.tick_hz {
-            return Err(Error::Setup("tick rate is fixed by the dedicated server"));
+        if view.kind == Kind::Authoritative
+            && (self.tick_hz != view.settings.tick_hz
+                || self.ai_planning_interval_ticks != view.settings.ai_planning_interval_ticks)
+        {
+            return Err(Error::Setup(
+                "simulation rates are fixed by the dedicated server",
+            ));
         }
         if view.kind == Kind::Authoritative
             && (self.wheel_rotation != view.settings.wheel_rotation
@@ -90,6 +98,9 @@ impl Settings {
             }
         }
         if !(1..=32).contains(&self.stage)
+            || self
+                .ai_planning_interval_ticks
+                .is_some_and(|n| !(1..=240).contains(&n))
             || !(20..=240).contains(&self.tick_hz)
             || self.laps.is_some_and(|laps| !(1..=15).contains(&laps))
             || self.capacity.get() < 2

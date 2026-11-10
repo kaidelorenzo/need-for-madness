@@ -21,7 +21,7 @@ ordinary inputs.
 `Driving.prediction.model = "planar"` is the default for predictive profiles.
 `"physics"` retains the more expensive coupled-solver reference search. Direct
 profiles with no prediction remain available. The selected model participates in
-race agreement (AI driver v45, wire version 137).
+race agreement (AI driver v48, wire version 143).
 
 The planar estimate reuses the source acceleration function and models wheel
 steering, speed-dependent yaw, surface grip and planar momentum. It moves with
@@ -100,28 +100,22 @@ previous proof. No cross-tick cache of failed clearance verdicts is introduced.
 Use the work report to identify these cases before changing the cadence or
 removing safety checks.
 
-## Scheduling and possible background planning
+## Planning and control clocks
 
-Cheap observation and control run every simulation tick. Expensive steering
-searches use a configured cadence staggered by driver slot. The default planar
-candidates run synchronously without task dispatch. The full-physics reference
-uses a dedicated bounded Bevy task pool with deterministic result ordering; the
-simulation waits for that search result. A moving start position
-must not invalidate a route to the same corner and defeat the cadence.
+Cheap observations, steering, recovery and airborne feedback run every physics
+tick. Expensive goal selection, route searches and candidate forecasts run in
+concurrent per-car jobs on a shared slower clock. `race.ai_planning_interval_ticks`
+sets the integer interval; automatic resolves to six ticks at 120 Hz. Interval 1
+plans synchronously each tick. No car-slot
+staggering, incremental search budget or wall-clock fallback is used.
 
-Prefer removing repeated or unnecessary forecasts and staggering independent
-checks against complete current snapshots. No incremental multi-tick search or
-wall-clock AI budget is used for the default stunt decisions.
-
-Fully asynchronous workers can later process immutable snapshots, but “use the
-newest result that happens to be ready” is incompatible with the current model
-where peers independently simulate identical AI. A result needs snapshot/progress
-validation and a deterministic commit rule. Missing a fixed commit tick must
-either stall that computation or be resolved through agreed authoritative AI
-inputs; local wall-clock readiness cannot decide fallback behavior independently
-on each peer. Prefer amortization and removal of duplicate searches before adding
-that coordination machinery. Rendering and cheap control should remain responsive
-while a reusable plan is available.
+Each batch owns frozen inputs. A short forecast follows existing fast control
+through the lead interval before planning for the application pose. Results apply
+only on the agreed tick. Exact command tapes require matching live motion and
+progress; semantic advice preserves live controller memory. A late job stalls
+simulation locally at application, while rendering remains isolated. Rollback
+saves the pending source and recreates work as needed. See
+[client frame isolation](client-concurrency.md) for the full ownership contract.
 
 ## Flight admission
 

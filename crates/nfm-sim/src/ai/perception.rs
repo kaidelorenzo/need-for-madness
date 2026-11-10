@@ -169,17 +169,17 @@ impl Observation {
         dynamics.speed - self.speed
     }
 }
-#[derive(Resource, Default)]
+#[derive(Resource, Default, Clone)]
 pub struct TrackIndex {
-    route: route::RouteMap,
-    terrain: terrain::TerrainIndex,
+    route: std::sync::Arc<route::RouteMap>,
+    terrain: std::sync::Arc<terrain::TerrainIndex>,
 }
 impl TrackIndex {
     #[must_use]
     pub fn new(track: &Track) -> Self {
         Self {
-            route: route::RouteMap::new(track),
-            terrain: terrain::TerrainIndex::new(track),
+            route: std::sync::Arc::new(route::RouteMap::new(track)),
+            terrain: std::sync::Arc::new(terrain::TerrainIndex::new(track)),
         }
     }
     /// Borrow queries for the track used to build this index. Rebuild after changing tracks.
