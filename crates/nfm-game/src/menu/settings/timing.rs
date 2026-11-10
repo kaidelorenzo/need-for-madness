@@ -33,7 +33,7 @@ impl Timing {
                 "Enter a whole number from 20 to 240 Hz. Launch files and connected rooms keep their configured rate."
             }
             Self::Planning => {
-                "Enter 1-240 physics ticks, or auto for about 20 Hz planning. At 120 Hz, 6 ticks gives 20 Hz planning. Launch files and connected rooms keep their configured interval."
+                "Enter 1-240 physics ticks, or Auto. Auto targets about 20 AI planning updates per second using whole physics ticks. It adjusts with the physics rate, independently of CPU performance. Launch files and connected rooms keep their configured interval."
             }
         }
     }

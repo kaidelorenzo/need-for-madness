@@ -70,7 +70,8 @@ The adjacent **AI planning interval** editor accepts 1–240 physics ticks, or
 `auto`/an empty field to restore automatic planning at approximately 20 Hz. Its
 row shows the effective frequency for an explicit interval: at 120 Hz physics,
 6 ticks means 20 Hz planning. Changing physics frequency keeps an explicit
-interval unchanged; Auto chooses the nearest whole-tick interval. Interval 1
+interval unchanged; Auto chooses the nearest whole-tick interval as physics rate
+changes, independently of CPU performance. Interval 1
 plans synchronously every tick. The saved field is `ai_planning_interval_ticks`;
 automatic mode omits it rather than saving the string `auto`.
 
