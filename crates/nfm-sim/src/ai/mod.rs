@@ -175,6 +175,7 @@ pub struct Context<'a> {
 impl Context<'_> {
     /// Fork this tick's current vehicle state without changing the race.
     #[must_use]
+    #[tracing::instrument(target = "nfm_sim::ai::search", name = "motion_forecast", skip_all)]
     pub fn forecast(&self) -> Option<crate::forecast::MotionForecast<'_>> {
         self.prediction
             .map(|source| source.capture(self.track, self.me.handling))

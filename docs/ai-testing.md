@@ -1610,21 +1610,99 @@ divergent input histories. Search-cost tests that inspect a single invocation us
 batch cannot be attributed to that tick. Integrated race tests retain the default
 planning cadence.
 
-The two-loop implementation is not yet behavior-qualified for every narrow
-resource approach. At the default 120/20 Hz clocks, these existing regressions
-remain visible (their assertions are unchanged):
+Live path and control demand are checked every physics tick. The controller
+reuses its bounded steering program until its demand/path changes, contact or
+skipped ticks invalidate it, or its configured horizon expires. A slow planning
+proposal may replace it only at the matching application pose. Component tests
+check immediate corrections, refusal of mismatched programs, and consumption of
+the first command of an accepted program. Full physics qualification and route
+search stay slow; exact terrain-command proofs remain motion-validated.
 
-- `ai_navigation::power_plans_keep_stage_sevens_first_checkpoint_on_the_first_approach`:
-  Tornado can stall during its first approach.
-- `ai_diagnostics::lines::damaged_low_power_tornado_navigates_to_the_garden_repair_and_replays`:
-  the damaged Tornado does not complete the recorded repair within the scenario.
-- `race::ai_repair_tests::{garden_racers_complete_selected_repair_approaches_and_replay,
-  urgent_repair_finishes_alignment_without_restarting_its_approach,
-  aligned_repair_handoffs_complete_their_admitted_flights}`:
-  the changed steering cadence can miss a narrow repair run-up.
+Behavior qualification remains incomplete. The current diagnostic suite passes,
+but the following assertions remain failing and have not been weakened:
 
-An isolated run-up trace matches forecast and live position/controller state at
-application boundaries; this does not establish equivalent navigation quality.
-These are policy/control qualification targets, separate from clock and rollback
-correctness. Do not solve them by accepting results based on wall-clock readiness,
-replacing live controller state with an old snapshot, or hiding failed assertions.
+- `race::ai_repair_tests::garden_racers_complete_selected_repair_approaches_and_replay`:
+  the Crab can abandon its first narrow repair approach.
+- `race::ai_repair_tests::aligned_repair_handoffs_complete_their_admitted_flights`:
+  the recorded alignment handoff is not reached for one start.
+
+The Stage 7 first-checkpoint, recorded low-power Garden repair, urgent alignment,
+missed-gate recovery, pillar clearance and recorded Nimi landing tests pass. Clock and rollback
+correctness do not establish navigation quality. Input acceptance, application
+ticks and scenario assertions remain unchanged. Job readiness does not select
+canonical behavior, and delayed updates preserve live controller state.
+
+## Planning and steering performance
+
+```sh
+cargo test --release -p nfm-content --test ai_diagnostics report_planning_and_control_distribution -- --ignored --nocapture --test-threads=1
+cargo test --release -p nfm-content --test ai_diagnostics report_realtime_planning_headroom -- --ignored --nocapture --test-threads=1
+```
+
+The first report runs four 60-second races with six AI cars at 120 Hz. It times
+individual fast-control calls, background per-car jobs, snapshot capture,
+application waits and physics phases. Background completion is not charged to
+whichever tick happens to drain a shared counter. A regular work-contract test
+requires zero route searches and zero full-physics forks inside fast control,
+while exercising actual steering and background jobs on stages 7 and 17.
+
+The second report runs stages 7, 17 and 26 for eight seconds each, paced at
+120 Hz. Sleeping between ticks lets planners use their actual 50 ms lead.
+Application waits from an unpaced throughput test are not representative of that
+headroom. Timings include tracing/worker contention and never control pass/fail
+or deterministic decisions. Do not run other builds or benchmarks concurrently.
+These are headless CPU measurements, not rendering or laptop FPS measurements.
+For uninstrumented tick times and active-bot counts, retain
+`report_full_grid_tick_distribution` alongside these per-phase reports.
+
+### 2026-11-10 release measurements: driver v49
+
+[Measurements](measurements/ai-steering-clocks-2026-11-10.csv) and
+[environment/check metadata](measurements/ai-steering-clocks-2026-11-10.json)
+record this run on a Xeon Platinum 8573C cloud worker with five visible logical
+CPUs and a four-CPU quota. Six advanced racers use the first seven stock models,
+seed 0, 120 Hz physics and six ticks between planning updates. The human car is
+parked away from traffic. Builds and other test suites were stopped for timing.
+
+Short paced runs (eight simulated seconds per stage, with tracing):
+
+| Stage | Whole tick p99, ms | Fast control p99, ms | Planning application p99, ms |
+| --- | ---: | ---: | ---: |
+| 7 | 1.439 | 1.251 | 0.062 |
+| 17 | 1.213 | 0.893 | 0.068 |
+| 26 | 1.244 | 0.964 | 0.407 |
+
+The largest measured whole tick in that short sample was 6.406 ms. Invocation
+statistics include warm-up callbacks; whole-tick distributions exclude one
+warm-up tick. These runs do not establish a hard deadline or performance after
+the opening eight seconds. Every measured fast-control phase had zero full
+physics forks and zero route searches.
+
+Longer unpaced runs (60 simulated seconds per stage, uninstrumented tick times):
+
+| Stage | Before, v48 p99, ms | Current p99, ms | Current maximum, ms |
+| --- | ---: | ---: | ---: |
+| 1 | 1.287 | 1.271 | 5.879 |
+| 7 | 2.312 | 3.536 | 70.363 |
+| 17 | 3.058 | 2.943 | 67.430 |
+| 26 | 4.811 | 2.955 | 7.586 |
+
+These are complete workload observations; changed steering changes trajectories
+and damage. The current stage 7/17 grids eventually lose two/one opponents;
+stages 1/26 retain all six. The CSV also reports the all-six-active samples.
+This is not a matched-state microbenchmark or evidence of universally faster AI.
+
+The separate unpaced phase report observed long planning joins (up to 72.747 ms)
+and isolated wall-time spikes in both control and physics. That run also recorded
+three cgroup throttling events, totaling 142,060 microseconds of throttled time;
+no throttling was recorded in the short paced or uninstrumented grid runs.
+Background planning, host scheduling and quota effects must be distinguished
+before interpreting these maxima as intrinsic algorithm costs. Tail latency is
+not qualified by the short paced result. Rendering and the player's laptop were
+not measured.
+
+Validation: 518 simulation unit tests pass, with the two Garden repair failures
+listed above; all seven navigation and all 25 diagnostic tests pass. The final serial workspace run passes 1105 tests, with only those two
+repair failures. Strict workspace Clippy passes. The menu restart test that
+timed out during the earlier parallel attempt passes in the serial suite. The steering component tests
+cover changed guidance and acceptance/rejection of delayed programs.

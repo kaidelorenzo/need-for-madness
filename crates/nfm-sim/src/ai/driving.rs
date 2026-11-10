@@ -43,6 +43,9 @@ impl CheckedControl {
 #[derive(Clone, Copy, Debug, PartialEq, Eq)]
 struct PredictedControl {
     path: Option<PathKey>,
+    baseline: Input,
+    refresh_at: u32,
+    next_tick: u32,
     plan: super::lookahead::ControlPlan,
 }
 #[derive(Clone, Copy, Debug, PartialEq, Eq)]
@@ -200,6 +203,9 @@ impl DrivingMemory {
             if let Some(path) = plan.path {
                 path.digest(d);
             }
+            d.byte(plan.baseline.bits());
+            d.u32(plan.refresh_at);
+            d.u32(plan.next_tick);
             plan.plan.digest(d);
         }
 
@@ -266,21 +272,60 @@ pub(super) fn control(
             Err(reason) => super::diagnostics::decision(ctx, "ground_prefix", reason.reason()),
         }
     }
-    if let Some(prediction) = &config.prediction {
-        let path = PathKey::new(goal, &plan);
-        // The shared slow clock now owns planning cadence. Replan this turn
-        // from the application pose; fast ticks only follow the resulting plan.
-        super::diagnostics::started(ctx, super::diagnostics::Check::Driving);
-        memory.predicted = super::lookahead::control(ctx, prediction, &plan, goal.kind, baseline)
-            .map(|plan| PredictedControl { path, plan });
-        if let Some(predicted) = &mut memory.predicted {
-            return predicted.plan.take(ctx.me.speed, plan.speed);
-        }
-    } else {
+    steer(ctx, config, memory, goal, &plan, baseline, true)
+}
+
+fn steer(
+    ctx: &Context<'_>,
+    config: &Driving,
+    memory: &mut DrivingMemory,
+    goal: DriveGoal,
+    plan: &planning::Plan,
+    baseline: Input,
+    qualify: bool,
+) -> Input {
+    let Some(prediction) = &config.prediction else {
+        memory.predicted = None;
+        return baseline;
+    };
+    let path = PathKey::new(goal, plan);
+    let changed = qualify
+        || memory.predicted.is_none_or(|previous| {
+            previous.next_tick != ctx.progress.elapsed_ticks
+                || PathKey::urgent_change(previous.path, path)
+                || previous.path != path
+                    && matches!(
+                        goal.kind,
+                        super::GoalKind::Power(_) | super::GoalKind::Repair(_)
+                    )
+                || previous.baseline != baseline
+                || ctx.me.contact.wall
+                || ctx.progress.elapsed_ticks >= previous.refresh_at
+        });
+    if changed && (qualify || prediction.model == super::config::GroundModel::Planar) {
+        let selected = if qualify {
+            super::diagnostics::started(ctx, super::diagnostics::Check::Driving);
+            super::lookahead::control(ctx, prediction, plan, goal.kind, baseline)
+        } else {
+            super::lookahead::feedback(ctx, prediction, plan, goal.kind, baseline)
+        };
+        memory.predicted = selected.map(|plan| PredictedControl {
+            path,
+            baseline,
+            refresh_at: ctx
+                .progress
+                .elapsed_ticks
+                .saturating_add(super::ticks(prediction.replan_ms, ctx.hz)),
+            next_tick: ctx.progress.elapsed_ticks,
+            plan,
+        });
+    } else if changed {
         memory.predicted = None;
     }
-
-    baseline
+    memory.predicted.as_mut().map_or(baseline, |p| {
+        p.next_tick = ctx.progress.elapsed_ticks.saturating_add(1);
+        p.plan.take(ctx.me.speed, plan.speed)
+    })
 }
 
 /// Per-tick feedback follows retained geometry and makes only cheap live checks.
@@ -299,30 +344,27 @@ pub(super) fn fast_control(
     else {
         return Input::NEUTRAL;
     };
-    if let Some(predicted) = &mut memory.predicted {
-        let path = PathKey::new(goal, &plan);
-        let changed_run_up = predicted.path != path
-            && matches!(
-                goal.kind,
-                super::GoalKind::Repair(_) | super::GoalKind::Power(_)
-            );
-        if !changed_run_up && !PathKey::urgent_change(predicted.path, path) {
-            return predicted.plan.take(ctx.me.speed, plan.speed);
-        }
-        memory.predicted = None;
+    if goal.speed_limit == Some(0) && ctx.me.speed.abs() <= 3.0 {
+        return baseline;
     }
-    baseline
+    steer(ctx, config, memory, goal, &plan, baseline, false)
 }
 
 impl DrivingMemory {
-    pub(super) fn install_plan(&mut self, ctx: &Context<'_>, planned: &Self) {
+    pub(super) fn install_plan(&mut self, ctx: &Context<'_>, planned: &Self, motion_matches: bool) {
+        let same_owner = self.owner == planned.owner;
         self.policies.clone_from(&planned.policies);
         self.owner = planned.owner;
         self.last_target = planned.last_target;
-        self.predicted = planned.predicted.map(|mut prediction| {
-            prediction.plan.rewind();
-            prediction
-        });
+        if motion_matches {
+            self.predicted = planned.predicted.map(|mut prediction| {
+                prediction.plan.rewind();
+                prediction.next_tick = ctx.progress.elapsed_ticks;
+                prediction
+            });
+        } else if !same_owner {
+            self.predicted = None;
+        }
         self.checked = planned.checked.as_ref().and_then(|checked| {
             checked
                 .commands
@@ -349,9 +391,6 @@ fn checked_control(
         if !checked.compatible(goal) {
             return Err("goal_changed");
         }
-        // Reuse terrain proof, not stale traffic, cornering or stability decisions.
-        let (_, desired) =
-            refine(ctx, config, memory, goal, planning::Evaluation::Follow).ok_or("unsupported")?;
         let input = memory
             .checked
             .as_mut()
@@ -359,6 +398,14 @@ fn checked_control(
             .commands
             .next(ctx)
             .map_err(super::execution::Rejection::reason)?;
+        let (_, desired) = refine(
+            ctx,
+            config,
+            memory,
+            goal,
+            planning::Evaluation::FollowQualified,
+        )
+        .ok_or("unsupported")?;
         if input != desired {
             return Err("input_changed");
         }

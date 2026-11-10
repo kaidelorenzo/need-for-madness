@@ -1,4 +1,6 @@
 //! Whole-grid tick distributions. Timing never controls AI or pass/fail decisions.
+#[path = "performance/scheduling.rs"]
+mod scheduling;
 use super::*;
 use std::sync::{Arc, Mutex};
 use std::time::{Duration, Instant};

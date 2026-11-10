@@ -364,7 +364,7 @@ impl AiState {
         {
             return;
         }
-        let flight_valid = ctx
+        let motion_matches = ctx
             .prediction
             .is_some_and(|motion| motion.key() == update.motion);
         for (((current, result), base), config) in self
@@ -380,13 +380,13 @@ impl AiState {
                     ControlState::Drive(planned),
                     _,
                     Controller::Drive(_),
-                ) => current.install_plan(ctx, planned),
+                ) => current.install_plan(ctx, planned, motion_matches),
                 (
                     ControlState::Stunts(current),
                     ControlState::Stunts(planned),
                     ControlState::Stunts(base),
                     Controller::Stunts(config),
-                ) if flight_valid => current.install_plan(ctx, config, base, planned),
+                ) if motion_matches => current.install_plan(ctx, config, base, planned),
                 _ => {}
             }
         }

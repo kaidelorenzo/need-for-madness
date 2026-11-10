@@ -8,6 +8,14 @@ fn garden(model: usize, power: f32) -> Simulation {
 }
 
 fn garden_with_profile(model: usize, power: f32, profile: Profile) -> Simulation {
+    garden_with_interval(model, power, profile, None)
+}
+fn garden_with_interval(
+    model: usize,
+    power: f32,
+    profile: Profile,
+    interval: Option<u16>,
+) -> Simulation {
     let name = crate::catalog::CAR_NAMES[model];
     let path = std::path::Path::new(env!("CARGO_MANIFEST_DIR"))
         .join(format!("../../assets/models/{name}.rad"));
@@ -23,6 +31,8 @@ fn garden_with_profile(model: usize, power: f32, profile: Profile) -> Simulation
     let definition = RaceDefinition::new(track, vec![CarDefinition::tornado(), car], 0)
         .unwrap()
         .with_tick_hz(120)
+        .unwrap()
+        .with_ai_planning_interval(interval)
         .unwrap()
         .with_bots(1)
         .unwrap()
@@ -108,6 +118,34 @@ fn report_repair_ground_controller_comparison() {
                 }
                 println!(
                     "CONTROLLER predictive={predictive} model={model} power={power} repaired={repaired:?} peak={peak}"
+                );
+            }
+        }
+    }
+}
+
+#[test]
+#[ignore = "compare the repair trajectory under different planning clocks"]
+fn report_repair_clock_comparison() {
+    for interval in [1, 6] {
+        for model in [3, 0] {
+            for power in [40.0, 98.0] {
+                let mut sim =
+                    garden_with_interval(model, power, Profile::advanced_racer(), Some(interval));
+                let mut repaired = None;
+                let mut peak = 0.0_f32;
+                for tick in 0..120 * 12 {
+                    sim.step([Input::NEUTRAL]);
+                    let state = sim.snapshot();
+                    let car = &state.cars[1];
+                    peak = peak.max(250.0 - car.body.y);
+                    if car.progress.repair.repairs > 0 && car.physics.hitmag == 0 {
+                        repaired = Some(tick);
+                        break;
+                    }
+                }
+                println!(
+                    "REPAIR_CLOCK interval={interval} model={model} power={power} repaired={repaired:?} peak={peak}"
                 );
             }
         }

@@ -189,6 +189,10 @@ fn newly_hosted_p2p_rooms_use_the_main_preference_without_a_room_rate_editor() {
 }
 
 #[test]
+#[allow(
+    clippy::too_many_lines,
+    reason = "One editor lifecycle verifies validation, cancellation, persistence and race launch together"
+)]
 fn planning_interval_editor_validates_persists_cancels_and_restores_auto() {
     let directory = tempfile::tempdir().unwrap();
     let path = directory.path().join("menu.toml");

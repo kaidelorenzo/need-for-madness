@@ -83,6 +83,19 @@ impl Score {
     }
 }
 
+/// Fast steering cannot start full-physics qualification or search for routes.
+pub(super) fn feedback(
+    ctx: &Context<'_>,
+    config: &Lookahead,
+    path: &Plan,
+    kind: GoalKind,
+    baseline: Input,
+) -> Option<ControlPlan> {
+    let _span =
+        tracing::trace_span!(target: crate::ai::diagnostics::TARGET, "steering_feedback").entered();
+    planar::feedback(ctx, config, path, kind, baseline)
+}
+
 pub(super) fn control(
     ctx: &Context<'_>,
     config: &Lookahead,

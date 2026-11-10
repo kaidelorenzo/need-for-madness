@@ -20,6 +20,8 @@ pub(in crate::ai) enum Evaluation {
     Live,
     Direct,
     Follow,
+    /// The exact current motion already has a terrain proof.
+    FollowQualified,
     Detour,
 }
 

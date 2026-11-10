@@ -228,6 +228,8 @@ fn launch_at(world: &mut World, initial: bool) {
         .map(|(entity, id)| (*id, entity))
         .collect();
     entities.sort_by_key(|(id, _)| *id);
+    let capture_span =
+        tracing::trace_span!(target: super::diagnostics::TARGET, "planning_source").entered();
     let entities: Vec<_> = entities.into_iter().map(|(_, entity)| entity).collect();
     let state = Simulation::capture(world, &entities);
     let clock = world.resource::<PlanningClock>();
@@ -267,6 +269,7 @@ fn launch_at(world: &mut World, initial: bool) {
         timing,
         hz,
     });
+    drop(capture_span); // Do not parent background work to the capture timing span.
     start(world, source.clone());
     let mut clock = world.resource_mut::<PlanningClock>();
     clock.pending = Some(source);
@@ -281,6 +284,9 @@ fn plan(
     id: PlayerId,
     profile: &super::config::Profile,
 ) -> Update {
+    let _span = tracing::trace_span!(target: super::diagnostics::TARGET,
+        "ai_plan", source_tick=source.state.frame, apply_tick=source.apply_at, player=id.0)
+    .entered();
     let car = &source.state.cars[usize::from(id.0)];
     let template = &source.observations[usize::from(id.0)];
     let mut state = car.ai.clone().expect("frozen AI roster");

@@ -11,6 +11,10 @@ pub(super) fn apply(
     evaluation: super::Evaluation,
     plan: &mut Plan,
 ) {
+    if evaluation == super::Evaluation::FollowQualified {
+        follow_qualified(ctx, config, waypoint, plan);
+        return;
+    }
     *blocked |= ctx.me.contact.wall;
     if config.contact_only && !*blocked {
         return;
@@ -73,9 +77,12 @@ pub(super) fn apply(
         return;
     }
     if let Some(margin) = retained.or_else(|| {
-        (evaluation != super::Evaluation::Follow)
-            .then(|| plan_detour(ctx, end, preferred, waypoint, plan))
-            .flatten()
+        (!matches!(
+            evaluation,
+            super::Evaluation::Follow | super::Evaluation::FollowQualified
+        ))
+        .then(|| plan_detour(ctx, end, preferred, waypoint, plan))
+        .flatten()
     }) {
         let (toward, _) = direction(ctx.me.position, plan.target);
         let along =
@@ -102,6 +109,26 @@ pub(super) fn apply(
         forward_clearance,
         probe,
         clearance,
+    );
+}
+
+fn follow_qualified(
+    ctx: &Context<'_>,
+    config: &Obstacles,
+    waypoint: &mut Option<super::RouteSegment>,
+    plan: &mut Plan,
+) {
+    let end = [
+        plan.target[0] as f32,
+        ctx.me.position[1],
+        plan.target[1] as f32,
+    ];
+    follow_waypoint(
+        ctx,
+        end,
+        preferred_clearance(ctx, config.clearance),
+        waypoint,
+        plan,
     );
 }
 

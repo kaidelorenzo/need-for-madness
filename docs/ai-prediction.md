@@ -21,7 +21,7 @@ ordinary inputs.
 `Driving.prediction.model = "planar"` is the default for predictive profiles.
 `"physics"` retains the more expensive coupled-solver reference search. Direct
 profiles with no prediction remain available. The selected model participates in
-race agreement (AI driver v48, wire version 143).
+race agreement (AI driver v49, wire version 143).
 
 The planar estimate reuses the source acceleration function and models wheel
 steering, speed-dependent yaw, surface grip and planar momentum. It moves with
@@ -32,6 +32,21 @@ random bumps or stunts. Moving alternatives are preferred unless they predict a
 wall impact or missed gate; braking is not a substitute for making a wide turn.
 When every estimate is blocked, one ordinary-input continuation can be qualified
 through the actual solver, which can represent harmless glancing contacts.
+
+The live controller checks current path and input demand every physics tick.
+It reuses a bounded steering program while that demand remains valid. Changed
+steering/throttle demand, a different path, wall contact, skipped controller ticks
+or expiry of the configured `replan_ms` horizon triggers a fresh local estimate.
+This is reuse of a completed search, not work staggered across cars or budgeted
+across ticks. Throttle continues to follow the current speed cap each tick.
+
+A slow planner can propose a fresh program for its application pose. Installation
+requires the actual motion key to match that pose; otherwise the current program
+keeps its phase. New live demand still takes priority. This applies to both
+planar and opt-in coupled-solver programs. Exact terrain-command proofs retain
+their existing per-command validation. Route search and full physics qualification
+remain outside fast control. With absent or sloped current wheel support, the
+horizontal model yields to ordinary path feedback.
 
 Flat-road obstacle checks use the same estimate with feedback steering and both
 wheel and body clearance. A current slope, lost support or an incline along the
@@ -67,7 +82,8 @@ braking decision can be qualified. It has the same tick size as the race and no
 wall-clock decision cutoff. Candidate-local direct/detour traces reuse exact
 motion proofs. Successful live contact proofs may retain a short checked input
 prefix until the next normal steering replan. Every consumed command requires
-the exact forecast motion key and unchanged checkpoint/lap. Cheap live traffic,
+the exact forecast motion key and unchanged checkpoint/lap. After exact motion validation, a terrain proof can bypass conservative static
+rays while following its retained route. Cheap live traffic,
 cornering and stability policies still run; changed desired inputs interrupt it. Changed motion,
 objective, speed cap or steering-replan phase discards it. Racing pursuit points
 may move along the same anchored segment without invalidating that segment. It forecasts static terrain; other cars and

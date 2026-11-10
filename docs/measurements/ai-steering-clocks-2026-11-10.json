@@ -1,0 +1,94 @@
+{
+  "date": "2026-11-10",
+  "base_commit": "ec40d7c",
+  "ai_driver": 49,
+  "cpu": "Intel Xeon Platinum 8573C",
+  "visible_logical_cpus": 5,
+  "cpu_quota_cores": 4,
+  "profile": "release: thin LTO, one codegen unit",
+  "bots": 6,
+  "physics_hz": 120,
+  "planning_interval_ticks": 6,
+  "seed": 0,
+  "warmup_ticks": 1,
+  "paced_seconds_per_stage": 8,
+  "grid_seconds_per_stage": 60,
+  "cgroup_counter_deltas": [
+    {
+      "run": "guard_and_short_paced",
+      "usage_usec": 7033643,
+      "nr_periods": 255,
+      "nr_throttled": 0,
+      "throttled_usec": 0
+    },
+    {
+      "run": "grid",
+      "usage_usec": 62512612,
+      "nr_periods": 403,
+      "nr_throttled": 0,
+      "throttled_usec": 0
+    },
+    {
+      "run": "unpaced_phases",
+      "usage_usec": 36183501,
+      "nr_periods": 471,
+      "nr_throttled": 3,
+      "throttled_usec": 142060
+    }
+  ],
+  "notes": [
+    "No builds or other test suites ran during timed reports.",
+    "Phase reports include warm-up callbacks; tick distributions exclude the warm-up tick.",
+    "Paced runs measure only the first eight seconds of each race.",
+    "Rare unpaced wall-time maxima are not isolated CPU costs; the phase report recorded cgroup throttling.",
+    "Headless CPU measurements do not qualify renderer performance or other hardware.",
+    "Race trajectories differ between baseline and final; comparisons are workload observations, not matched-state microbenchmarks."
+  ],
+  "checks": {
+    "simulation_unit": {
+      "passed": 518,
+      "failed": 2,
+      "ignored": 114
+    },
+    "ai_navigation": {
+      "passed": 7,
+      "failed": 0
+    },
+    "ai_diagnostics": {
+      "passed": 25,
+      "failed": 0,
+      "ignored": 39
+    },
+    "reactive_steering_component": {
+      "passed": 1,
+      "failed": 0
+    },
+    "release_work_guard": {
+      "passed": 1,
+      "failed": 0
+    },
+    "menu_restart_isolated": {
+      "passed": 1,
+      "failed": 0
+    },
+    "workspace_clippy": "passed with -D warnings",
+    "workspace_serial": {
+      "passed": 1105,
+      "failed": 2,
+      "ignored": 170,
+      "command": "cargo test --workspace --lib --tests --no-fail-fast -- --test-threads=1"
+    }
+  },
+  "steering_horizon_ms": 450,
+  "steering_replan_ms": 150,
+  "humans": 1,
+  "cars": [
+    "2000tornados",
+    "formula7",
+    "canyenaro",
+    "lescrab",
+    "nimi",
+    "maxrevenge",
+    "leadoxide"
+  ]
+}

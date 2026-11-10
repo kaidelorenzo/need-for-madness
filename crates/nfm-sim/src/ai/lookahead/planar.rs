@@ -175,6 +175,34 @@ pub(super) fn control(
     kind: GoalKind,
     baseline: Input,
 ) -> Option<ControlPlan> {
+    predict(ctx, config, path, kind, baseline, true)
+}
+
+pub(super) fn feedback(
+    ctx: &Context<'_>,
+    config: &Lookahead,
+    path: &Plan,
+    kind: GoalKind,
+    baseline: Input,
+) -> Option<ControlPlan> {
+    let slope = ctx
+        .geometry()
+        .surface_below(ctx.me.position)
+        .is_some_and(|s| s.normal[0] != 0.0 || s.normal[2] != 0.0);
+    if !ctx.me.contact.wheel_support || slope {
+        return None;
+    }
+    predict(ctx, config, path, kind, baseline, false)
+}
+
+fn predict(
+    ctx: &Context<'_>,
+    config: &Lookahead,
+    path: &Plan,
+    kind: GoalKind,
+    baseline: Input,
+    qualify: bool,
+) -> Option<ControlPlan> {
     let first = ticks(config.replan_ms, ctx.hz);
     let horizon = ticks(config.horizon_ms, ctx.hz);
     let corridor = Corridor::new(ctx, path, kind);
@@ -218,27 +246,17 @@ pub(super) fn control(
     if !score.unsafe_contact && !score.bypassed_gate {
         return Some(moving);
     }
-    if score.unsafe_contact {
-        // A planar path has no glancing-wall/ramp response. Before treating all
-        // directions as blocked, qualify the existing feedback once through
-        // the coupled solver; do not search another grid of physics branches.
-        let candidate = ControlPlan::new(baseline, baseline, first);
-        let initial = ctx.forecast()?;
-        let checkpoint = ctx
-            .track
-            .next_checkpoint(ctx.progress)
-            .filter(|_| kind == GoalKind::Race)
-            .map(|gate| (gate, ctx));
-        let actual = tracing::trace_span!(target: crate::ai::diagnostics::TARGET,
-            "ground_qualification", steps=horizon)
-        .in_scope(|| {
-            super::evaluate(
-                &initial, candidate, horizon, corridor, path.speed, checkpoint, None,
-            )
-        });
-        if actual.is_some_and(|actual| actual.safety() == (false, 0) && !actual.bypassed_gate) {
-            return Some(candidate);
-        }
+    if score.unsafe_contact && !qualify {
+        // The horizontal estimate cannot disprove a contact-dependent path.
+        // Live obstacle feedback remains active; route qualification stays slow.
+        return None;
+    }
+    if score.unsafe_contact
+        && qualify
+        && let Some(plan) =
+            qualify_feedback(ctx, baseline, first, horizon, corridor, kind, path.speed)
+    {
+        return Some(plan);
     }
     // Slow down for a predicted physical hazard or a gate bypass, not merely
     // because a short horizon rewards parking instead of beginning a turn.
@@ -277,6 +295,28 @@ pub(super) fn control(
     } else {
         moving
     })
+}
+
+/// Coupled terrain qualification is only available in the planning loop.
+fn qualify_feedback(
+    ctx: &Context<'_>,
+    baseline: Input,
+    first: u32,
+    horizon: u32,
+    corridor: Corridor,
+    kind: GoalKind,
+    speed: f32,
+) -> Option<ControlPlan> {
+    let candidate = ControlPlan::new(baseline, baseline, first);
+    let initial = ctx.forecast()?;
+    let checkpoint = ctx
+        .track
+        .next_checkpoint(ctx.progress)
+        .filter(|_| kind == GoalKind::Race)
+        .map(|gate| (gate, ctx));
+    let actual = tracing::trace_span!(target: crate::ai::diagnostics::TARGET, "ground_qualification", steps=horizon)
+        .in_scope(|| super::evaluate(&initial, candidate, horizon, corridor, speed, checkpoint, None))?;
+    (actual.safety() == (false, 0) && !actual.bypassed_gate).then_some(candidate)
 }
 
 fn evaluate(

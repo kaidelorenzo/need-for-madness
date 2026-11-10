@@ -29,9 +29,12 @@ at T is planned for application at T + interval. Physics follows its
 existing plan during that interval. Short single-car forecasts follow the cheap
 controller to predict the application pose; these use the production movement
 and checkpoint rules. Collision/progress checks reject obsolete command tapes.
-Delayed results do not replace a whole live AI state. They update goal memories
-and explicit steering advice; recovery and in-progress maneuver state stay live.
-New aerial admissions require the forecast application motion to match.
+Delayed results do not replace a whole live AI state. They update goal memories,
+terrain proofs and steering proposals. A steering proposal requires matching
+application motion; a mismatched proposal preserves the live steering phase.
+Fast feedback checks its current demand and program validity each physics tick.
+Recovery and in-progress maneuver state stay live. New aerial admissions also
+require matching application motion.
 
 All peers use the same source and application ticks, independent of task readiness.
 An early result waits; a late result stalls that local simulation at its application
@@ -128,6 +131,6 @@ rooms use the server's value. All peers must use the current protocol. The
 integer interval always divides the physics timeline into whole steps, even when
 the resulting planning frequency is not an integer number of Hz.
 
-Clock/rollback qualification and remaining navigation regressions are recorded
+Clock/rollback qualification and navigation regressions are recorded
 in [AI testing](ai-testing.md#planning-clock-tests). The new cadence is not a claim
 of improved race pace or guaranteed CPU deadlines on every machine.
