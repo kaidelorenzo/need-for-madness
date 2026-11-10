@@ -3877,16 +3877,19 @@ dependencies = [
 name = "nfm-game"
 version = "0.1.0"
 dependencies = [
+ "async-channel",
  "bevy",
  "bevy_action_map",
  "clap",
  "earcutr",
  "euclid",
  "fastrand",
+ "futures",
  "ggrs",
  "nfm-clipboard",
  "nfm-config",
  "nfm-content",
+ "nfm-io",
  "nfm-net",
  "nfm-runtime",
  "nfm-server",

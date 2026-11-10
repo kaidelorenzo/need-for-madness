@@ -185,7 +185,7 @@ mod tests {
         let mut app = App::new();
         app.init_resource::<ButtonInput<KeyCode>>()
             .insert_resource(Race {
-                mode: Mode::Offline(Box::new(simulation)),
+                mode: Mode::offline(simulation),
                 previous: snapshot.clone(),
                 current: snapshot,
                 error: None,
@@ -381,7 +381,7 @@ mod tests {
         let simulation = nfm_sim::race::Simulation::from_definition(&definition);
         let snapshot = simulation.snapshot();
         app.insert_resource(crate::race::Race {
-            mode: crate::race::Mode::Offline(Box::new(simulation)),
+            mode: crate::race::Mode::offline(simulation),
             previous: snapshot.clone(),
             current: snapshot,
             definition,

@@ -253,7 +253,7 @@ mod tests {
         let mut world = World::new();
         world.insert_resource(definition.track().clone());
         world.insert_resource(Race {
-            mode: Mode::Offline(Box::new(simulation)),
+            mode: Mode::offline(simulation),
             previous: snapshot.clone(),
             current: snapshot,
             definition: definition.into(),

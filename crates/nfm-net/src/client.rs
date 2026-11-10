@@ -559,6 +559,12 @@ fn elapsed(time: Option<Instant>, now: Instant) -> bool {
     time.is_none_or(|last| now.saturating_duration_since(last) >= Duration::from_millis(250))
 }
 
+impl nfm_io::Ready for Client {
+    fn poll_ready(&mut self, cx: &mut std::task::Context<'_>) -> std::task::Poll<()> {
+        self.socket.poll_ready(cx)
+    }
+}
+
 #[cfg(test)]
 mod tests {
     use super::*;

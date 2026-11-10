@@ -387,7 +387,7 @@ mod tests {
         world.insert_resource(Campaigns::at_path(path.clone()));
         world.insert_resource(active(Edition::Nfm1, 1));
         world.insert_resource(Race {
-            mode: crate::race::Mode::Offline(Box::new(simulation)),
+            mode: crate::race::Mode::offline(simulation),
             previous: snapshot.clone(),
             current: snapshot,
             definition: definition.into(),

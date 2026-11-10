@@ -167,7 +167,7 @@ mod tests {
             .init_resource::<ManualTextureViews>()
             .insert_resource(Track::default())
             .insert_resource(Race {
-                mode: Mode::Offline(Box::new(simulation)),
+                mode: Mode::offline(simulation),
                 previous: snapshot.clone(),
                 current: snapshot,
                 error: None,

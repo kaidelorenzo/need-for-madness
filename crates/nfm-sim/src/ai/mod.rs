@@ -27,7 +27,9 @@ mod motion;
 mod navigation;
 #[cfg(test)]
 mod obstacle_tests;
+mod parallel;
 pub mod perception;
+use tracing::{Instrument, instrument::WithSubscriber};
 mod planning;
 mod power;
 mod prediction;
@@ -321,19 +323,30 @@ pub(crate) fn think(
     view: Res<Perception>,
     mut cars: Query<(&PlayerId, &Progress, &Brain, &mut AiState, &mut Decision)>,
 ) {
-    for (id, progress, brain, mut state, mut decision) in &mut cars {
-        let ctx = Context {
-            prediction: None,
-            progress,
-            track: &track,
-            hz: frequency.0,
-            index: &index,
-            race: &race,
-            cars: &view.0,
-            me: &view.0[usize::from(id.0)],
-        };
-        decision.0 = state.select_plan(&ctx, &brain.0);
+    if cars.is_empty() {
+        return;
     }
+    parallel::POOL.scope(|scope| {
+        for (id, progress, brain, mut state, mut decision) in &mut cars {
+            let ctx = Context {
+                prediction: None,
+                progress,
+                track: &track,
+                hz: frequency.0,
+                index: &index,
+                race: &race,
+                cars: &view.0,
+                me: &view.0[usize::from(id.0)],
+            };
+            scope.spawn(
+                async move {
+                    decision.0 = state.select_plan(&ctx, &brain.0);
+                }
+                .in_current_span()
+                .with_current_subscriber(),
+            );
+        }
+    });
 }
 #[derive(bevy_ecs::query::QueryData)]
 #[query_data(mutable)]
@@ -364,36 +377,47 @@ pub(crate) fn control(
     view: Res<Perception>,
     mut cars: Query<ActingCar>,
 ) {
-    for ActingCarItem {
-        id,
-        progress,
-        brain,
-        mut state,
-        decision,
-        mut intent,
-        body,
-        dynamics,
-        integration,
-    } in &mut cars
-    {
-        let ctx = Context {
-            prediction: Some(crate::forecast::MotionSource {
-                body,
-                dynamics,
-                integration,
-                random: &random,
-                timing: step.0,
-            }),
-            progress,
-            track: &track,
-            hz: frequency.0,
-            index: &index,
-            race: &race,
-            cars: &view.0,
-            me: &view.0[usize::from(id.0)],
-        };
-        intent.0 = state.control(&ctx, &brain.0, decision.0);
+    if cars.is_empty() {
+        return;
     }
+    parallel::POOL.scope(|scope| {
+        for ActingCarItem {
+            id,
+            progress,
+            brain,
+            mut state,
+            decision,
+            mut intent,
+            body,
+            dynamics,
+            integration,
+        } in &mut cars
+        {
+            let ctx = Context {
+                prediction: Some(crate::forecast::MotionSource {
+                    body,
+                    dynamics,
+                    integration,
+                    random: &random,
+                    timing: step.0,
+                }),
+                progress,
+                track: &track,
+                hz: frequency.0,
+                index: &index,
+                race: &race,
+                cars: &view.0,
+                me: &view.0[usize::from(id.0)],
+            };
+            scope.spawn(
+                async move {
+                    intent.0 = state.control(&ctx, &brain.0, decision.0);
+                }
+                .in_current_span()
+                .with_current_subscriber(),
+            );
+        }
+    });
 }
 
 /// The only AI system that writes player inputs; planners/controllers write intents.

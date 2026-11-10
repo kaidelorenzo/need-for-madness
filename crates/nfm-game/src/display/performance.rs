@@ -54,7 +54,14 @@ pub(super) fn pacing(
         let mean_frame_ms = pacing.total_ms / f64::from(pacing.frames.max(1));
         let mean_fps = 1_000.0 / mean_frame_ms;
         if pacing.late > 0 {
+            let background = race
+                .as_ref()
+                .and_then(|race| race.background_performance())
+                .unwrap_or_default();
             warn!(
+                queued_commands = background.queued_commands,
+                simulation_work_ms = background.last_work_ms,
+                snapshot_age_ms = background.snapshot_age_ms,
                 mean_fps,
                 mean_frame_ms,
                 physical_width = window.physical_width(),

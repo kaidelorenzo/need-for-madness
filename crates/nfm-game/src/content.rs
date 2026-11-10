@@ -813,6 +813,15 @@ mod tests {
             for _ in 0..60 {
                 expected.step([Input::from_bits(Input::UP).unwrap()]);
                 app.world_mut().run_schedule(FixedUpdate);
+                let deadline = Instant::now() + Duration::from_secs(5);
+                while app.world().resource::<Race>().current.frame < expected.snapshot().frame {
+                    app.world_mut().run_schedule(PreUpdate);
+                    assert!(
+                        Instant::now() < deadline,
+                        "simulation publication timed out"
+                    );
+                    std::thread::yield_now();
+                }
                 assert_eq!(app.world().resource::<Race>().current, expected.snapshot());
             }
         }
@@ -841,6 +850,15 @@ mod tests {
             for _ in 0..120 {
                 expected.step([Input::from_bits(Input::UP).unwrap()]);
                 app.world_mut().run_schedule(FixedUpdate);
+                let deadline = Instant::now() + Duration::from_secs(5);
+                while app.world().resource::<Race>().current.frame < expected.snapshot().frame {
+                    app.world_mut().run_schedule(PreUpdate);
+                    assert!(
+                        Instant::now() < deadline,
+                        "simulation publication timed out"
+                    );
+                    std::thread::yield_now();
+                }
                 assert_eq!(app.world().resource::<Race>().current, expected.snapshot());
             }
         }

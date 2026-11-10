@@ -16,12 +16,14 @@ pub(super) fn install(app: &mut App) {
     tint::install(app);
 }
 
-pub(super) fn spawn(
-    commands: &mut ChildSpawnerCommands,
-    meshes: &mut Assets<Mesh>,
-    materials: &mut Assets<BackdropMaterial>,
-    track: &Track,
-) {
+pub(super) struct Prepared {
+    clouds: Option<Mesh>,
+    mountains: Option<Mesh>,
+    cloud_tint: BackdropTint,
+    mountain_tint: BackdropTint,
+}
+
+pub(super) fn prepare(track: &Track) -> Prepared {
     let bounds = bounds(track);
     let mut clouds = Geometry::default();
     for cloud in scenery::clouds(
@@ -59,16 +61,14 @@ pub(super) fn spawn(
             }
         }
     }
-    clouds.spawn(
-        commands,
-        meshes,
-        materials,
-        "Cloud backdrop",
-        BackdropTint::clouds(track),
-    );
-
+    let mut prepared = Prepared {
+        clouds: clouds.mesh(),
+        mountains: None,
+        cloud_tint: BackdropTint::clouds(track),
+        mountain_tint: BackdropTint::mountains(track),
+    };
     if track.objects.is_empty() {
-        return;
+        return prepared;
     }
     let mut mountains = Geometry::default();
     // Match Medium.newmountains' integer division and rotation pivot exactly.
@@ -105,13 +105,42 @@ pub(super) fn spawn(
             );
         }
     }
-    mountains.spawn(
-        commands,
-        meshes,
-        materials,
-        "Mountain backdrop",
-        BackdropTint::mountains(track),
-    );
+    prepared.mountains = mountains.mesh();
+    prepared
+}
+
+impl Prepared {
+    pub fn spawn(
+        self,
+        commands: &mut ChildSpawnerCommands,
+        meshes: &mut Assets<Mesh>,
+        materials: &mut Assets<BackdropMaterial>,
+    ) {
+        for (mesh, name, tint) in [
+            (self.clouds, "Cloud backdrop", self.cloud_tint),
+            (self.mountains, "Mountain backdrop", self.mountain_tint),
+        ] {
+            if let Some(mesh) = mesh {
+                commands.spawn((
+                    Name::new(name),
+                    OverviewScenery,
+                    super::ground_relief::StageOrder::Ground(0),
+                    Mesh3d(meshes.add(mesh)),
+                    MeshMaterial3d(materials.add(BackdropMaterial {
+                        base: StandardMaterial {
+                            unlit: true,
+                            fog_enabled: false,
+                            cull_mode: None,
+                            ..default()
+                        },
+                        extension: tint,
+                    })),
+                    bevy::light::NotShadowCaster,
+                    bevy::light::NotShadowReceiver,
+                ));
+            }
+        }
+    }
 }
 
 fn bounds(track: &Track) -> [i32; 4] {
@@ -188,16 +217,9 @@ impl Geometry {
             }
         }
     }
-    fn spawn(
-        self,
-        commands: &mut ChildSpawnerCommands,
-        meshes: &mut Assets<Mesh>,
-        materials: &mut Assets<BackdropMaterial>,
-        name: &'static str,
-        tint: BackdropTint,
-    ) {
+    fn mesh(self) -> Option<Mesh> {
         if self.positions.is_empty() {
-            return;
+            return None;
         }
         let mesh = Mesh::new(
             PrimitiveTopology::TriangleList,
@@ -210,23 +232,7 @@ impl Geometry {
         .with_inserted_attribute(Mesh::ATTRIBUTE_UV_0, self.probes_xz)
         .with_inserted_attribute(Mesh::ATTRIBUTE_UV_1, self.probes_y)
         .with_computed_normals();
-        commands.spawn((
-            Name::new(name),
-            OverviewScenery,
-            super::ground_relief::StageOrder::Ground(0),
-            Mesh3d(meshes.add(mesh)),
-            MeshMaterial3d(materials.add(BackdropMaterial {
-                base: StandardMaterial {
-                    unlit: true,
-                    fog_enabled: false,
-                    cull_mode: None,
-                    ..default()
-                },
-                extension: tint,
-            })),
-            bevy::light::NotShadowCaster,
-            bevy::light::NotShadowReceiver,
-        ));
+        Some(mesh)
     }
 }
 
@@ -251,7 +257,7 @@ mod tests {
                     commands
                         .spawn((Transform::default(), Visibility::default()))
                         .with_children(|children| {
-                            spawn(children, &mut meshes, &mut materials, &track);
+                            prepare(&track).spawn(children, &mut meshes, &mut materials);
                         });
                 },
             );

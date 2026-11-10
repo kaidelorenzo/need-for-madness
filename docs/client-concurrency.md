@@ -1,123 +1,96 @@
 # Client frame isolation
 
-This is a proposed ownership change, not a description of an implemented
-background simulation. The current client advances simulation and rollback from
-Bevy's `FixedUpdate`. These calls must return before that frame can finish.
+The graphical client owns an asynchronous simulation/session worker on Bevy's
+`AsyncComputeTaskPool`. The main world submits controls and installs completed
+views without awaiting simulation, rollback, AI searches or damage-mesh jobs.
+Calculations run to completion; they are not divided into a per-frame work budget.
 
-## Existing parallelism and its limits
+## Ownership
 
-Asset loading and menu previews already use background jobs. AI lookahead also
-evaluates independent candidates on a scoped task pool, then sorts the results
-into a stable order. Scoped jobs still block their caller until completion.
-Putting another `async` wrapper around that call would not isolate rendering.
+| Owner | Work |
+| --- | --- |
+| Main Bevy world | Window events, hardware input, menus, camera, audio presentation, asset/entity commits and render extraction |
+| Race worker | Ordered simulation, navigation indexes, GGRS prediction/rollback, gameplay protocol processing and immutable view publication |
+| Bevy compute pool | Parallel presentation particle updates |
+| Background asset/geometry jobs | File parsing, previews, track/ground/backdrop preparation and damaged car mesh rebuilding |
+| Shared background AI pool | Independent per-car planning/control and full-physics candidate forecasts, reduced in stable candidate order |
+| Tokio runtime adapters | Socket readiness, I/O and timer wakeups; no physics or AI rules |
 
-The simulation deliberately uses an ordered ECS schedule. Physics, collisions,
-shared random draws and rollback must retain deterministic ordering. Bevy's
-multithreaded default plugins already enable pipelined rendering on our native
-targets. That overlaps main/render work but still synchronizes extraction with
-the main world; it does not make gameplay advance independently of the frame.
+AI perception reads one stable world snapshot. Planning/control mutate disjoint
+per-car state, then ordered input application precedes physics. Shared physics
+randomness and collision order remain unchanged. The synchronous simulation API
+is retained for servers, tests and forecasts. The same scoped AI jobs run
+in headless builds and the graphical client.
 
-The dedicated server already runs one asynchronous task per room on a shared
-Tokio pool. That is separate from the graphical client's frame problem; it does
-not need a new thread per room.
+The worker uses ordinary `futures` and bounded `async-channel` channels. It awaits
+commands, native socket readiness or maintenance timers. A synchronous tick runs
+on its background executor thread; it never runs directly in a Tokio task. It
+yields between complete iterations so other background jobs can run. The existing
+scoped forecast pool now also runs per-car planning/control. Heavy AI jobs never
+queue in the frame-critical ECS pool. Nested forecast scopes use the same
+background pool; candidate reductions retain their stable ordering.
 
-## Proposed boundaries
+## Views, events and lifetime
 
-| Owner | Work | Published data |
-| --- | --- | --- |
-| Main Bevy world | Window events, input capture, UI, camera, audio presentation, render extraction | Tick-addressed controls and lifecycle commands |
-| I/O/admission | Receive/send packets, timestamp receipt, accept/reject proposals, retransmit and finalize canonical input records | Ordered network records and diagnostics |
-| Simulation | Physics, AI, snapshot history, prediction and rollback | Immutable completed views and presentation events |
+There is one pending presentation view. `force_send` replaces an obsolete view
+without waiting for rendering. Each view contains the previous/current predicted
+states, their publication time, readiness, diagnostics, canonical result and
+bounded completed history. History uses shared immutable snapshots and retains
+256 boundaries, matching presentation's existing bounded event-consumption model.
+Audio and announcements consume those boundaries in order, including offline
+play, rather than assuming every tick gets its own rendered frame.
 
-Keep one owner of each mutable simulation/session. Do not share a `World` behind
-a mutex that rendering has to acquire. Move the backend, including GGRS rollback
-and its snapshot history, rather than spawning separate tasks that compete to
-mutate it. Protocol/session ownership will need to be split explicitly before
-I/O and simulation can run independently; they currently live together.
+The main world reads at most one view per receive pass. Snapshot interpolation
+uses publication time and the simulation frequency. Network-only polls do not
+restart interpolation. Coalescing presentation views never drops input commands
+or rewrites canonical history.
 
-Use the existing Bevy compute-task facilities for bounded CPU jobs and ordinary
-`futures` for orchestration. Keep Tokio-specific socket/timer/executor adapters
-in `nfm-runtime`. A CPU simulation call does not become cooperative merely by
-being inside a future. Start with one bounded step/replay batch per scheduled
-compute job, keeping backend ownership between jobs, and measure scheduling
-overhead before selecting its granularity. Avoid nested executors waiting on
-the same exhausted pool.
+Input/control commands have a bounded 256-entry queue. Queue exhaustion becomes
+a visible race error rather than unlimited memory growth or silent loss of human
+controls. This capacity is not an AI work budget. A persistently overloaded
+machine cannot sustain the selected simulation rate merely by rendering more
+frames; it must catch up or leave the session. Repeated departed-peer notices
+are submitted only once per player, keeping lifecycle traffic out of the tick queue.
 
-Independent bot calculations can share an immutable perception snapshot and
-write disjoint results. Commit those results by stable player ID before advancing
-physics. Completion order must never decide which controls get used, advance a
-shared random stream, or trigger a different fallback. Any random prediction
-state must be isolated just as it is in the existing lookahead candidates.
+Dropping a race cancels its owned task and channels. A completed old job has no
+route into a replacement race. Offline pause stops tick submission; a network
+pause menu keeps the session running. An already submitted tick can finish after
+opening the offline pause menu. Restart votes retain their round identity.
 
-## Rendering and input timing
+Only one damage-mesh job is outstanding per visual car. It owns immutable source
+polygons and returns ordinary Bevy meshes. Further visual damage coalesces to the
+newest geometry after completion. Main-world commits update mesh assets and
+visibility; repairs restore collapsed groups without uploading zero-vertex
+meshes. Removing the car drops its task.
 
-A published view needs the previous/current predicted snapshots, tick/round,
-publication time, canonical result, diagnostics and a generation/revision. All
-presentation systems in a frame must read the same view. Acquire it without
-waiting for unfinished work, before presentation consumers run. Interpolation
-must use the published simulation times; the main world's fixed-time overstep
-alone will no longer describe the simulation clock.
+Race loading assembles the definition, simulation state and track,
+ground and backdrop geometry in background jobs. Preview preparation uses the
+same geometry path. Main-world entity/material creation and GPU upload still
+happen through Bevy's normal asset/render pipeline. Bevy also already enables
+native pipelined rendering; this worker removes gameplay dependencies that
+pipelined rendering alone could not remove.
 
-Sample controls on the main thread and assign them to simulation ticks
-independently of worker completion. Preserve restart edges and their round.
-Transmit proposals promptly even during a replay. Do not wait for expensive AI
-work before sending human inputs. Background execution can add snapshot latency;
-measure input-to-publication-to-render latency rather than judging this change
-only by FPS.
+## Networking constraints
 
-Coalesce obsolete *presentation views*, not input ticks or authoritative history.
-Use bounded channels, retain unconsumed tick-addressed inputs, and report overload
-instead of silently losing controls. Audio, checkpoint, trick and waste events
-need stable identities and reconciliation rules so skipping a rendered snapshot
-does not lose an event or play it twice during rollback.
+Authoritative input deadlines remain fixed server-clock deadlines. Rejected
+proposals receive receipts, relay mode forwards only accepted samples, and
+canonical history overrides speculative hints. Casual P2P remains cooperative.
 
-Returning to the menu, reconnecting and restarting must invalidate the previous
-generation. An old job must never publish into a new race. Offline pause freezes
-the simulation clock; opening a multiplayer menu leaves the session running.
-Countdowns, confirmed results and spectating retain their existing semantics.
+Gameplay I/O wakes independently of the main frame, but a race worker still
+finishes its current synchronous simulation/replay batch before handling another
+packet or input command. Transport admission and simulation are not yet separate
+owners. A larger split would need arrival timestamps and ordered input/deadline
+records so CPU backlog cannot turn a timely buffered packet into a late one.
+Dedicated-server rooms retain their existing futures-based orchestration.
 
-## Input deadlines under load
+## Verification and profiling
 
-Authoritative sessions already close ticks on a fixed server clock and fill
-missing inputs synthetically. An old input cannot reopen a finalized tick or
-extend another player's window. The default acceptance allowance is 150 ms,
-rounded up to whole ticks; the deadline includes the tick being completed.
-Rejected proposals receive explicit receipts. Relay mode forwards only accepted
-samples. Direct prediction hints remain speculative and cannot change the
-canonical history. Casual P2P has no trusted authority and does not offer this
-anti-late-input guarantee.
+Background-worker tests compare every completed boundary with the synchronous
+simulation, including three AI cars and a restart. Additional checks cover idle
+polls, interpolation timestamps and task cancellation. Menu, networking, rollback
+and damage/repair tests exercise the same runtime paths.
 
-Today the server checks application poll time, not a separately recorded packet
-arrival time. CPU stalls can therefore cause an on-time datagram waiting in the
-socket to be rejected. Independent receive/admission work should timestamp at
-first receive and order proposal/deadline records together. A deadline must not
-overtake already received inputs. Kernel-arrival timestamps would be a further
-platform-specific refinement; first-receive timestamps alone cannot eliminate
-socket-buffer delay.
-
-The lightweight input ledger should accept/reject and relay promptly even if
-the finalized simulation is behind. Canonical records can queue for simulation;
-the server must never publish a state digest before computing that state. Do not
-widen deadlines to hide overload. This policy limits lag-switch advantages; it
-is not general protection against a client fabricating controls.
-
-## Implementation order and checks
-
-1. Separate an owned, immutable race view from access to the live session.
-   Preserve current synchronous execution while updating presentation consumers.
-2. Move the whole simulation/rollback backend behind that view. Compare identical
-   input streams and canonical histories between synchronous and background runs;
-   vary job completion order without changing state hashes. Test pause, restart,
-   result confirmation and cancellation, including menu/rejoin transitions.
-3. Separate transport/admission from replay execution. Exercise timely and late
-   packets while deliberately stalling simulation. Verify prompt relay, unchanged
-   deadlines, no lost tick records and bounded memory under overload.
-4. Parallelize additional per-bot work only where profiling justifies it. Check
-   identical decisions and replay hashes across worker counts.
-
-Record render-frame duration, simulation-view age, input queue depth, tick work,
-replayed ticks per batch, I/O-to-relay delay and input-to-render latency. Report
-degradation using existing performance logging conventions. Keeping rendering
-independent of a simulation spike is the goal; making all CPU cores busy is not
-a useful success criterion by itself. GPU or memory-bandwidth limits still need
-separate profiling.
+Measure render-frame time separately from simulation publication age, queue
+depth, tick work and replay work. Background execution isolates frame scheduling;
+it does not guarantee a faster simulation or fix GPU/memory-bandwidth limits. Frame-drop logs include queued commands, recent
+worker work time and snapshot age.

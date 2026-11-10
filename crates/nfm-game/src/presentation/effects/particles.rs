@@ -201,29 +201,34 @@ fn direction(seed: u32, index: u32) -> Vec3 {
     Vec3::new(angle.cos(), rise, angle.sin()).normalize()
 }
 pub(crate) fn animate(
-    mut commands: Commands,
+    commands: bevy::ecs::system::ParallelCommands,
     time: Res<Time>,
     mut particles: Query<(Entity, &mut RaceParticle, &mut Transform)>,
 ) {
+    bevy::tasks::ComputeTaskPool::get_or_init(bevy::tasks::TaskPool::new);
     let elapsed = time.delta_secs();
-    for (entity, mut particle, mut transform) in &mut particles {
-        particle.age += elapsed;
-        if particle.age >= particle.lifetime {
-            commands.entity(entity).despawn();
-            continue;
-        }
-        let dt = elapsed.min(0.1);
-        transform.translation +=
-            particle.velocity * dt - Vec3::Y * (0.5 * particle.gravity * dt * dt);
-        particle.velocity.y -= particle.gravity * dt;
-        if matches!(particle.kind, Kind::Fragment(_)) {
-            transform.rotate(Quat::from_scaled_axis(particle.spin * dt));
-        }
-        let fade = (1.0 - particle.age / particle.lifetime).sqrt();
-        transform.scale = Vec3::splat(
-            particle.initial_scale * (1.0 + particle.growth * particle.age).max(0.05) * fade,
-        );
-    }
+    particles
+        .par_iter_mut()
+        .for_each(|(entity, mut particle, mut transform)| {
+            particle.age += elapsed;
+            if particle.age >= particle.lifetime {
+                commands.command_scope(|mut commands| {
+                    commands.entity(entity).despawn();
+                });
+                return;
+            }
+            let dt = elapsed.min(0.1);
+            transform.translation +=
+                particle.velocity * dt - Vec3::Y * (0.5 * particle.gravity * dt * dt);
+            particle.velocity.y -= particle.gravity * dt;
+            if matches!(particle.kind, Kind::Fragment(_)) {
+                transform.rotate(Quat::from_scaled_axis(particle.spin * dt));
+            }
+            let fade = (1.0 - particle.age / particle.lifetime).sqrt();
+            transform.scale = Vec3::splat(
+                particle.initial_scale * (1.0 + particle.growth * particle.age).max(0.05) * fade,
+            );
+        });
 }
 #[cfg(test)]
 mod tests {

@@ -234,3 +234,13 @@ impl From<Peer> for Connection {
         }
     }
 }
+
+impl nfm_io::Ready for Connection {
+    fn poll_ready(&mut self, cx: &mut std::task::Context<'_>) -> std::task::Poll<()> {
+        match &mut self.state {
+            State::JoiningAuthority(client) | State::Authority(client) => client.poll_ready(cx),
+            State::JoiningCasual(setup) | State::PreparingCasual(setup) => setup.poll_ready(cx),
+            State::Casual(peer) => peer.poll_ready(cx),
+        }
+    }
+}

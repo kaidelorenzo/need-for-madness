@@ -195,6 +195,13 @@ fn observe(race: Res<Race>, settings: Res<RaceSettings>, mut notices: ResMut<Ann
         notices.observe(&race.previous, local, label);
     }
     if matches!(race.mode, Mode::Offline(_)) || race.is_spectator() {
+        if let Mode::Offline(worker) = &race.mode {
+            for snapshot in worker.history() {
+                if notices.frame.is_none_or(|frame| snapshot.frame > frame) {
+                    notices.observe(snapshot, local, label);
+                }
+            }
+        }
         notices.observe(&race.current, local, label);
     } else if let Some(session) = race.mode.session()
         && let Some(confirmed) = session.confirmed_through()

@@ -275,7 +275,7 @@ mod tests {
         let snapshot = simulation.snapshot();
         let mut world = World::new();
         world.insert_resource(Race {
-            mode: Mode::Offline(Box::new(simulation)),
+            mode: Mode::offline(simulation),
             previous: snapshot.clone(),
             current: snapshot,
             definition,

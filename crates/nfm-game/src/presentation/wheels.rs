@@ -42,10 +42,9 @@ impl WheelVisual {
 pub(super) fn animate(
     race: Res<Race>,
     time: Res<Time>,
-    fixed: Res<Time<Fixed>>,
     mut wheels: Query<(&mut WheelVisual, &mut Transform), Without<CarVisual>>,
 ) {
-    let alpha = race.interpolation(fixed.overstep_fraction());
+    let alpha = race.interpolation();
     for (mut wheel, mut transform) in &mut wheels {
         let id = usize::from(wheel.car.0);
         let Some(new) = race.current.cars.get(id) else {

@@ -40,12 +40,16 @@ fn regional_wait(
     done: impl Fn(&[&mut App]) -> bool,
 ) {
     let deadline = Instant::now() + Duration::from_secs(30);
+    let mut previous = Instant::now();
     loop {
         for service in services.iter_mut() {
             service.poll().unwrap();
         }
+        let now = Instant::now();
+        let elapsed = now.duration_since(previous);
+        previous = now;
         for app in apps.iter_mut() {
-            app.update();
+            update_network_fixture(app, elapsed);
         }
         if done(apps) {
             return;
@@ -68,6 +72,24 @@ fn regional_wait(
         std::thread::sleep(Duration::from_millis(1));
     }
 }
+fn await_drained(services: &mut [&mut nfm_server::Service], apps: &mut [&mut App]) {
+    let deadline = Instant::now() + Duration::from_secs(10);
+    let mut previous = Instant::now();
+    while !services[0].is_drained() {
+        for service in services.iter_mut() {
+            service.poll().unwrap();
+        }
+        let now = Instant::now();
+        let elapsed = now.duration_since(previous);
+        previous = now;
+        for app in apps.iter_mut() {
+            update_network_fixture(app, elapsed);
+        }
+        assert!(Instant::now() < deadline);
+        std::thread::sleep(Duration::from_millis(1));
+    }
+}
+
 fn browse(app: &mut App, address: std::net::SocketAddr) {
     app.world_mut()
         .resource_mut::<network::NetworkMenu>()
@@ -250,15 +272,8 @@ fn draining_race(chain: bool) {
         &mut [&mut a, &mut b, &mut c],
         &mut [&mut host, &mut guest, &mut browser],
     );
-    let deadline = Instant::now() + Duration::from_secs(10);
-    while !a.is_drained() {
-        a.poll().unwrap();
-        b.poll().unwrap();
-        c.poll().unwrap();
-        host.update();
-        guest.update();
-        browser.update();
-        assert!(Instant::now() < deadline);
-        std::thread::sleep(Duration::from_millis(1));
-    }
+    await_drained(
+        &mut [&mut a, &mut b, &mut c],
+        &mut [&mut host, &mut guest, &mut browser],
+    );
 }

@@ -2,7 +2,8 @@
 // Bevy system parameters are supplied by the scheduler.
 #![allow(clippy::needless_pass_by_value)]
 mod controls;
-mod startup;
+pub(crate) mod startup;
+mod worker;
 use crate::content::{CarAsset, SelectionPaths, StageAsset};
 use crate::input::{LocalInput, RestartRequest};
 use bevy::prelude::*;
@@ -24,23 +25,28 @@ pub(super) struct Race {
     pub(super) start: StartSequence,
 }
 pub(super) enum Mode {
-    Offline(Box<Simulation>),
-    Network(Connection),
+    Offline(worker::Worker),
+    Network(worker::Worker),
     Spectating {
         received: std::time::Instant,
         interval: f32,
     },
 }
 impl Race {
+    pub(super) fn background_performance(&self) -> Option<worker::Performance> {
+        self.mode.worker().map(worker::Worker::performance)
+    }
     pub(super) fn is_spectator(&self) -> bool {
         matches!(self.mode, Mode::Spectating { .. })
     }
-    pub(super) fn interpolation(&self, fixed: f32) -> f32 {
+    pub(super) fn interpolation(&self) -> f32 {
         match self.mode {
             Mode::Spectating { received, interval } => {
                 (received.elapsed().as_secs_f32() / interval).clamp(0.0, 1.0)
             }
-            _ => fixed,
+            Mode::Offline(ref worker) | Mode::Network(ref worker) => {
+                worker.interpolation(self.definition.tick_hz())
+            }
         }
     }
     pub(super) fn receive_spectator(&mut self, bytes: &[u8]) -> nfm_net::Result<()> {
@@ -101,20 +107,20 @@ impl Mode {
     pub(super) fn diagnostics(&self) -> Option<nfm_net::diagnostics::Diagnostics> {
         match self {
             Self::Offline(_) | Self::Spectating { .. } => None,
-            Self::Network(connection) => connection.diagnostics(),
+            Self::Network(worker) => worker.network_diagnostics(),
         }
     }
     pub(super) fn session(&self) -> Option<&dyn SessionView> {
         match self {
             Self::Offline(_) | Self::Spectating { .. } => None,
-            Self::Network(connection) => connection.session(),
+            Self::Network(worker) => Some(worker),
         }
     }
     pub(super) fn player(&self) -> Option<usize> {
         match self {
             Self::Offline(_) => Some(0),
             Self::Spectating { .. } => None,
-            Self::Network(connection) => connection.player().map(usize::from),
+            Self::Network(worker) => worker.player(),
         }
     }
     pub(super) fn ready(&self) -> bool {
@@ -123,28 +129,29 @@ impl Mode {
             Self::Network(connection) => connection.ready(),
         }
     }
-    fn poll(&mut self) -> nfm_net::Result<()> {
+    fn worker(&self) -> Option<&worker::Worker> {
         match self {
-            Self::Offline(_) | Self::Spectating { .. } => Ok(()),
-            Self::Network(connection) => connection.poll(),
+            Self::Offline(worker) | Self::Network(worker) => Some(worker),
+            Self::Spectating { .. } => None,
         }
     }
-    fn advance(&mut self, input: nfm_sim::input::Input) -> nfm_net::Result<bool> {
+    fn worker_mut(&mut self) -> Option<&mut worker::Worker> {
         match self {
-            Self::Offline(simulation) => {
-                simulation.step([input]);
-                Ok(true)
-            }
-            Self::Spectating { .. } => Ok(false),
-            Self::Network(connection) => connection.advance(input),
+            Self::Offline(worker) | Self::Network(worker) => Some(worker),
+            Self::Spectating { .. } => None,
         }
+    }
+    fn advance(&self, input: nfm_sim::input::Input) -> Result<(), String> {
+        self.worker().map_or(Ok(()), |worker| worker.step(input))
     }
     fn snapshot(&self) -> Option<Snapshot> {
-        match self {
-            Self::Offline(simulation) => Some(simulation.snapshot()),
-            Self::Spectating { .. } => None,
-            Self::Network(connection) => connection.session().map(SessionView::snapshot),
-        }
+        self.worker().map(worker::Worker::snapshot)
+    }
+    pub(super) fn offline(simulation: Simulation) -> Self {
+        Self::Offline(worker::Worker::offline(Box::new(simulation)))
+    }
+    pub(super) fn network(connection: Connection, initial: Snapshot) -> Self {
+        Self::Network(worker::Worker::network(connection, initial))
     }
 }
 
@@ -296,13 +303,34 @@ impl Plugin for RacePlugin {
     }
 }
 fn poll_network(mut race: ResMut<Race>) {
-    if race.error.is_none()
-        && let Err(error) = race.mode.poll()
-    {
-        error!(%error, "race stopped");
-        race.error = Some(error.to_string());
+    if race.error.is_some() {
+        return;
+    }
+    receive_updates(&mut race);
+}
+fn receive_updates(race: &mut Race) {
+    if race.error.is_some() {
+        return;
+    }
+    if let Some(update) = race.mode.worker_mut().and_then(worker::Worker::receive) {
+        match update {
+            Ok((previous, next)) => {
+                if next.race.restart.round == race.current.race.restart.round {
+                    race.previous = previous;
+                } else {
+                    race.start = StartSequence::Running;
+                    race.previous = next.clone();
+                }
+                race.current = next;
+            }
+            Err(error) => {
+                error!(%error, "race stopped");
+                race.error = Some(error);
+            }
+        }
     }
 }
+
 fn update_phase(
     race: Res<Race>,
     phase: Res<State<RacePhase>>,
@@ -329,6 +357,7 @@ fn tick(
     mut race: ResMut<Race>,
     session: Option<Res<crate::menu::LobbySession>>,
 ) {
+    receive_updates(&mut race);
     if session.as_ref().is_some_and(|s| s.recovering())
         || race.error.is_some()
         || ui.pauses(&race)
@@ -355,27 +384,25 @@ fn tick(
     if restart.0 == Some(race.current.race.restart.round) {
         input = input.with_restart(race.current.race.restart.round);
     }
-    race.previous = race.current.clone();
     let result = race.mode.advance(input);
     if let Err(error) = result {
-        error!(%error, "race stopped");
-        race.error = Some(error.to_string());
+        // A worker can publish its terminal error between PreUpdate and this
+        // submission. Preserve that cause instead of masking it as a closed queue.
+        receive_updates(&mut race);
+        if race.error.is_none() {
+            error!(%error, "race stopped");
+            race.error = Some(error);
+        }
         return;
     }
-    let next = race.mode.snapshot();
-    if let Some(next) = next {
-        if next.race.restart.round != race.current.race.restart.round {
-            race.start = StartSequence::Running;
-            race.previous = next.clone();
-        }
-        race.current = next;
-    }
+    receive_updates(&mut race);
 }
 fn cleanup(mut commands: Commands, mut time: ResMut<Time<Virtual>>) {
     time.unpause();
     commands.remove_resource::<Race>();
     commands.remove_resource::<RaceSettings>();
     commands.remove_resource::<startup::Startup>();
+    commands.remove_resource::<startup::PreparedTrack>();
     commands.remove_resource::<StartupStatus>();
     commands.remove_resource::<RaceAssets>();
     commands.remove_resource::<nfm_sim::race::Track>();
@@ -468,7 +495,7 @@ mod tests {
             .map(|(slot, peer)| {
                 let initial = Simulation::from_definition(&definition).snapshot();
                 let race = Race {
-                    mode: Mode::Network(peer.into()),
+                    mode: Mode::network(peer.into(), initial.clone()),
                     previous: initial.clone(),
                     current: initial,
                     error: None,
@@ -634,7 +661,7 @@ mod tests {
         snapshot.cars[0].physics.dest = true;
         snapshot.race.standings = vec![PlayerId(2), PlayerId(1), PlayerId(0)];
         let mut race = Race {
-            mode: Mode::Offline(Box::new(simulation)),
+            mode: Mode::offline(simulation),
             previous: snapshot.clone(),
             current: snapshot,
             definition,

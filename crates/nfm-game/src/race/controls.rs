@@ -166,7 +166,7 @@ mod tests {
         world.init_resource::<RestartRequest>();
         world.init_resource::<NextState<RacePhase>>();
         world.insert_resource(Race {
-            mode: Mode::Offline(Box::new(simulation)),
+            mode: Mode::offline(simulation),
             previous: snapshot.clone(),
             current: snapshot,
             definition: definition.into(),

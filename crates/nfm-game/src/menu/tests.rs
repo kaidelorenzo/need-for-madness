@@ -2783,11 +2783,27 @@ fn assert_lobby_rate_is_fixed(host: &mut App, guest: &mut App) {
 }
 
 #[track_caller]
+// Network deadlines use real time. Advancing sixteen simulated milliseconds on
+// every one-millisecond poll would manufacture an overloaded background client.
+fn update_network_fixture(app: &mut App, elapsed: Duration) {
+    let delta = if app.world().contains_resource::<Race>() {
+        elapsed
+    } else {
+        Duration::from_millis(16)
+    };
+    app.insert_resource(bevy::time::TimeUpdateStrategy::ManualDuration(delta));
+    app.update();
+}
+
 fn pump_apps(apps: &mut [&mut App], done: impl Fn(&[&mut App]) -> bool) {
     let deadline = Instant::now() + Duration::from_secs(30);
+    let mut previous = Instant::now();
     loop {
+        let now = Instant::now();
+        let elapsed = now.duration_since(previous);
+        previous = now;
         for app in apps.iter_mut() {
-            app.update();
+            update_network_fixture(app, elapsed);
         }
         if done(apps) {
             return;

@@ -160,7 +160,7 @@ mod tests {
         snapshot.cars[0].physics.hitmag = definition.cars()[0].maximum_damage() / 2;
         let mut world = World::new();
         world.insert_resource(Race {
-            mode: Mode::Offline(Box::new(simulation)),
+            mode: Mode::offline(simulation),
             previous: snapshot.clone(),
             current: snapshot,
             definition: definition.into(),

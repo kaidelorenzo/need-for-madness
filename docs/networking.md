@@ -1,8 +1,8 @@
 # Network sessions with GGRS rollback
 
-The [client concurrency proposal](client-concurrency.md) describes how to isolate
-simulation/rollback work from rendering, including input deadline handling under
-CPU load. It distinguishes existing behavior from the proposed worker boundaries.
+The [client concurrency architecture](client-concurrency.md) isolates simulation,
+rollback and AI work from rendering, and documents the remaining input-admission
+constraints under CPU load.
 
 ## Runtime and concurrency boundaries
 
@@ -41,8 +41,9 @@ uses native socket buffers; `WouldBlock` on send is packet loss handled by input
 redundancy and retransmission. Sends retain the 2048-byte limit, and gameplay
 rejects packets over its separate 1200-byte limit.
 
-Bevy calls the same nonblocking protocol methods during its normal updates; it
-never awaits a socket on the frame thread. Timers and network readiness do not
+The graphical client calls the same nonblocking protocol methods from its
+background race worker, waking on socket readiness and maintenance timers. The
+main world never awaits a socket or simulation result on the frame thread. Timers and network readiness do not
 enter deterministic snapshots. Rollback and offline play use the same synchronous
 simulation. Dropping a socket releases it directly; dropping a task requests
 cancellation and releases its owned sockets when the executor processes it.

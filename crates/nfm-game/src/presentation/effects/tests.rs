@@ -12,7 +12,7 @@ fn scene() -> App {
         .init_resource::<Assets<StandardMaterial>>()
         .init_resource::<EffectObserver>()
         .insert_resource(Race {
-            mode: Mode::Offline(Box::new(simulation)),
+            mode: Mode::offline(simulation),
             previous: snapshot.clone(),
             current: snapshot,
             error: None,
@@ -86,7 +86,7 @@ fn wall_scraping_emits_without_damage_and_particle_geometry_stays_small() {
         before.cars[0].physics.hitmag
     );
     app.insert_resource(Race {
-        mode: Mode::Offline(Box::new(simulation)),
+        mode: Mode::offline(simulation),
         previous: before,
         current,
         definition,

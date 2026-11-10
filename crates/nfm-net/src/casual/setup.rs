@@ -245,3 +245,11 @@ fn mesh(bind: SocketAddr, player: u8, match_id: u64, peers: &[Endpoint]) -> Mesh
         peers: peers.to_vec(),
     }
 }
+
+impl nfm_io::Ready for Setup {
+    fn poll_ready(&mut self, cx: &mut std::task::Context<'_>) -> std::task::Poll<()> {
+        self.socket
+            .as_mut()
+            .map_or(std::task::Poll::Pending, |socket| socket.poll_ready(cx))
+    }
+}

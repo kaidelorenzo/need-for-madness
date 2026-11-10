@@ -908,7 +908,7 @@ mod tests {
             humans: nfm_sim::roster::PlayerCount::default(),
         })
         .insert_resource(Race {
-            mode: crate::race::Mode::Offline(Box::new(simulation)),
+            mode: crate::race::Mode::offline(simulation),
             current: snapshot.clone(),
             previous: snapshot,
             definition,

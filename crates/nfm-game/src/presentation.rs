@@ -5,6 +5,7 @@
 mod camera;
 mod car_assets;
 mod car_outline;
+mod damage_geometry;
 pub(crate) use car_outline::CarMaterial;
 mod backdrop;
 pub(crate) use backdrop::BackdropMaterial;
@@ -214,6 +215,7 @@ pub(super) struct CarSurface;
 pub(super) struct VisualModel {
     polygons: std::sync::Arc<[nfm_sim::model::Polygon]>,
     meshes: [Option<Handle<Mesh>>; ModelSurface::COUNT],
+    pending: Option<bevy::tasks::Task<damage_geometry::Prepared>>,
 }
 
 #[derive(Component)]
@@ -238,8 +240,9 @@ pub(super) fn setup(
     mut backdrop_materials: ResMut<Assets<BackdropMaterial>>,
     race: Res<Race>,
     camera: Single<Entity, With<RaceCamera>>,
+    mut prepared: Option<ResMut<crate::race::startup::PreparedTrack>>,
 ) {
-    spawn_world(
+    spawn_world_with_geometry(
         &mut commands,
         &mut meshes,
         &mut images,
@@ -247,6 +250,7 @@ pub(super) fn setup(
         &mut stage_materials,
         &mut backdrop_materials,
         &track,
+        prepared.as_mut().and_then(|prepared| prepared.0.take()),
     );
     configure_camera(&mut commands, *camera, &track);
     commands
@@ -293,28 +297,6 @@ struct StageVisual;
 #[derive(Component)]
 pub(super) struct OverviewScenery;
 
-/// One disposable hierarchy shared by race presentation and menu previews.
-pub(super) fn spawn_world(
-    commands: &mut Commands,
-    meshes: &mut Assets<Mesh>,
-    images: &mut Assets<Image>,
-    materials: &mut Assets<StandardMaterial>,
-    stage_materials: &mut Assets<StageMaterial>,
-    backdrop_materials: &mut Assets<BackdropMaterial>,
-    track: &Track,
-) -> Entity {
-    spawn_world_with_geometry(
-        commands,
-        meshes,
-        images,
-        materials,
-        stage_materials,
-        backdrop_materials,
-        track,
-        None,
-    )
-}
-
 #[expect(clippy::too_many_arguments, reason = "shared render asset collections")]
 pub(super) fn spawn_world_with_geometry(
     commands: &mut Commands,
@@ -326,6 +308,8 @@ pub(super) fn spawn_world_with_geometry(
     track: &Track,
     geometry: Option<TrackGeometry>,
 ) -> Entity {
+    let mut geometry = geometry.unwrap_or_else(|| TrackGeometry::prepare(track));
+    let backdrop = geometry.backdrop.take().expect("prepared backdrop");
     let sky = nfm_sim::scenery::snapped_color(track.sky, track.scenery.color_snap);
     commands.insert_resource(ClearColor(Color::srgb_u8(sky[0], sky[1], sky[2])));
     commands
@@ -337,7 +321,7 @@ pub(super) fn spawn_world_with_geometry(
             Visibility::default(),
         ))
         .with_children(|children| {
-            backdrop::spawn(children, meshes, backdrop_materials, track);
+            backdrop.spawn(children, meshes, backdrop_materials);
             effects::sky::spawn(children, meshes, stage_materials, track);
             spawn_track(
                 children,
@@ -346,7 +330,7 @@ pub(super) fn spawn_world_with_geometry(
                 materials,
                 stage_materials,
                 track,
-                geometry,
+                Some(geometry),
             );
 
             repair::spawn(children, meshes, materials, track);
@@ -620,6 +604,7 @@ pub(super) fn spawn_car(
             VisualModel {
                 polygons,
                 meshes: surface_meshes.clone(),
+                pending: None,
             },
             interpolated_transform(snapshot, snapshot, 1.0),
             Visibility::default(),
@@ -835,7 +820,6 @@ fn rotation(car: &nfm_sim::race::CarSnapshot) -> Quat {
 }
 pub(super) fn present(
     race: Res<Race>,
-    fixed: Res<Time<Fixed>>,
     mut cars: Query<(&CarVisual, &mut Transform, &mut VisualModel), Without<WheelVisual>>,
     mut meshes: ResMut<Assets<Mesh>>,
     mut surfaces: Query<(&Mesh3d, &mut Visibility), With<CarSurface>>,
@@ -846,44 +830,17 @@ pub(super) fn present(
             continue;
         };
         let old = race.previous.cars.get(id).unwrap_or(new);
-        let alpha = race.interpolation(fixed.overstep_fraction());
+        let alpha = race.interpolation();
         let pose = interpolated_transform(old, new, alpha);
         transform.translation = pose.translation;
         transform.rotation = pose.rotation;
-        let new_geometry = !std::sync::Arc::ptr_eq(&model.polygons, &new.body.polygons);
-        if new_geometry && model.polygons != new.body.polygons {
-            for surface in ModelSurface::ALL {
-                if let Some(handle) = &model.meshes[surface as usize]
-                    && let Some(mut asset) = meshes.get_mut(handle)
-                {
-                    let replacement = car_mesh(
-                        &new.body.polygons,
-                        Some(race.definition.paint(visual.0)),
-                        surface,
-                        race.definition.cars()[id].model().polygons(),
-                    );
-                    let visible = replacement.count_vertices() > 0;
-                    for (mesh, mut visibility) in &mut surfaces {
-                        if mesh.0 == *handle {
-                            visibility.set_if_neq(if visible {
-                                Visibility::Inherited
-                            } else {
-                                Visibility::Hidden
-                            });
-                        }
-                    }
-                    // Damage can collapse every triangle in a material group.
-                    // Keep its allocation while hidden so repair can restore it;
-                    // never send a zero-vertex replacement to the GPU allocator.
-                    if visible {
-                        *asset = replacement;
-                    }
-                }
-            }
-        }
-        if new_geometry {
-            model.polygons.clone_from(&new.body.polygons);
-        }
+        damage_geometry::update(
+            &mut model,
+            new,
+            &race.definition,
+            &mut meshes,
+            &mut surfaces,
+        );
     }
 }
 

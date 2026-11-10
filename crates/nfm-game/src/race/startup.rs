@@ -1,7 +1,11 @@
 //! Explicit application phases with owned data for settings exchange and asset loading.
 use super::{LocalPlayer, Mode, Race, RaceAssets, RacePlugin, StartSequence};
 use crate::content::{CarAsset, SelectionPaths, StageAsset};
-use bevy::{asset::LoadState, prelude::*};
+use bevy::{
+    asset::LoadState,
+    prelude::*,
+    tasks::{AsyncComputeTaskPool, Task, futures::check_ready},
+};
 use nfm_config::LaunchMode;
 use nfm_content::RaceOptions;
 use nfm_net::connection::{Agreement, Connection};
@@ -37,6 +41,7 @@ pub(crate) struct RaceSettings {
 pub(super) enum Startup {
     Receiving(Connection),
     Loading(PendingSession),
+    Building(Task<Result<Built, String>>),
     Complete,
 }
 pub(super) enum PendingSession {
@@ -50,21 +55,25 @@ pub(super) enum PendingSession {
 }
 impl PendingSession {
     fn finish(self, definition: Arc<RaceDefinition>) -> Result<Mode, Box<dyn Error>> {
+        let simulation = Simulation::from_definition(&definition);
+        let initial = simulation.snapshot();
         Ok(match self {
-            Self::Offline => Mode::Offline(Box::new(Simulation::from_definition(&definition))),
+            Self::Offline => Mode::offline(simulation),
             Self::Host {
                 mut connection,
                 manifest,
             } => {
                 connection.publish_content(&definition, manifest)?;
-                Mode::Network(connection.accept_content(definition)?)
+                Mode::network(connection.accept_content(definition)?, initial)
             }
-            Self::Join(connection) => Mode::Network(connection.accept_content(definition)?),
+            Self::Join(connection) => {
+                Mode::network(connection.accept_content(definition)?, initial)
+            }
             Self::Lobby(launch) if launch.is_spectator() => Mode::Spectating {
                 received: std::time::Instant::now(),
                 interval: 0.05,
             },
-            Self::Lobby(launch) => Mode::Network(launch.into_casual(&definition)?),
+            Self::Lobby(launch) => Mode::network(launch.into_casual(&definition)?, initial),
         })
     }
 }
@@ -265,6 +274,30 @@ pub(super) fn finish_loading(
     mut startup: ResMut<Startup>,
     mut phase: ResMut<NextState<RacePhase>>,
 ) {
+    if let Startup::Building(task) = &mut *startup {
+        let Some(result) = check_ready(task) else {
+            return;
+        };
+        *startup = Startup::Complete;
+        match result {
+            Ok((race, geometry)) => {
+                info!(humans = race.definition.humans().get(), bots = race.definition.bot_count(), stage = %race.definition.track().name, "race content ready");
+                phase.set_if_different(if race.mode.ready() {
+                    RacePhase::Racing
+                } else {
+                    RacePhase::Synchronizing
+                });
+                commands.insert_resource(race.definition.track().clone());
+                commands
+                    .insert_resource(Time::<Fixed>::from_hz(f64::from(race.definition.tick_hz())));
+                commands.insert_resource(PreparedTrack(Some(geometry)));
+                commands.insert_resource(race);
+                commands.remove_resource::<Startup>();
+            }
+            Err(error) => fail(&mut commands, &mut phase, &error),
+        }
+        return;
+    }
     match loaded(&server, &loading, &assets.0, &assets.1) {
         Ok(Some((track, cars))) => {
             let song = loading
@@ -278,29 +311,28 @@ pub(super) fn finish_loading(
             commands.insert_resource(crate::audio::StageSong(
                 campaign.as_ref().and_then(|c| c.music()).unwrap_or(song),
             ));
-            let result = build(&settings, &mut startup, track, cars);
-            match result {
-                Ok(race) => {
-                    info!(humans = race.definition.humans().get(), bots = race.definition.bot_count(), stage = %race.definition.track().name, "race content ready");
-                    phase.set_if_different(if race.mode.ready() {
-                        RacePhase::Racing
-                    } else {
-                        RacePhase::Synchronizing
-                    });
-                    commands.insert_resource(race.definition.track().clone());
-                    commands.insert_resource(Time::<Fixed>::from_hz(f64::from(
-                        race.definition.tick_hz(),
-                    )));
-                    commands.insert_resource(race);
-                    commands.remove_resource::<Startup>();
-                }
-                Err(error) => fail(&mut commands, &mut phase, &*error),
-            }
+            let Startup::Loading(pending) = std::mem::replace(&mut *startup, Startup::Complete)
+            else {
+                fail(&mut commands, &mut phase, &"invalid loading state");
+                return;
+            };
+            let settings = RaceSettings {
+                options: settings.options.clone(),
+                humans: settings.humans,
+            };
+            *startup = Startup::Building(AsyncComputeTaskPool::get().spawn(async move {
+                build(&settings, pending, track, cars).map_err(|error| error.to_string())
+            }));
         }
         Ok(None) => {}
         Err(error) => fail(&mut commands, &mut phase, &*error),
     }
 }
+
+/// CPU mesh work is complete before the render world installs its asset handles.
+#[derive(Resource)]
+pub(crate) struct PreparedTrack(pub Option<crate::presentation::TrackGeometry>);
+
 type Loaded = (Track, Vec<Arc<nfm_sim::car::CarDefinition>>);
 fn loaded(
     server: &AssetServer,
@@ -341,29 +373,32 @@ fn loaded(
         .collect::<Option<Vec<_>>>();
     Ok(track.zip(cars))
 }
+type Built = (Race, crate::presentation::TrackGeometry);
+
 fn build(
     settings: &RaceSettings,
-    startup: &mut Startup,
+    session: PendingSession,
     track: Track,
     cars: Vec<Arc<nfm_sim::car::CarDefinition>>,
-) -> Result<Race, Box<dyn Error>> {
+) -> Result<Built, Box<dyn Error>> {
     let definition = settings.options.assemble(track, cars, settings.humans)?;
-    let Startup::Loading(session) = std::mem::replace(startup, Startup::Complete) else {
-        return Err("invalid loading state".into());
-    };
+    let geometry = crate::presentation::TrackGeometry::prepare(definition.track());
     let mode = session.finish(definition.clone())?;
     let initial = mode
         .snapshot()
         .unwrap_or_else(|| Simulation::from_definition(&definition).snapshot());
     let start = StartSequence::new(matches!(mode, Mode::Network(_)), definition.tick_hz());
-    Ok(Race {
-        mode,
-        previous: initial.clone(),
-        current: initial,
-        error: None,
-        definition,
-        start,
-    })
+    Ok((
+        Race {
+            mode,
+            previous: initial.clone(),
+            current: initial,
+            error: None,
+            definition,
+            start,
+        },
+        geometry,
+    ))
 }
 fn fail(commands: &mut Commands, phase: &mut NextState<RacePhase>, error: &dyn std::fmt::Display) {
     error!(%error, "race startup failed");

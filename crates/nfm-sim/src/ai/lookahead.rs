@@ -4,18 +4,7 @@ pub(super) mod planar;
 pub(crate) mod trace;
 use super::{Context, GoalKind, config::Lookahead, input, planning::Plan, ticks};
 use crate::{forecast::MotionForecast, input::Input};
-use bevy_tasks::{TaskPool, TaskPoolBuilder};
-use std::sync::LazyLock;
-
-static PREDICTION_POOL: LazyLock<TaskPool> = LazyLock::new(|| {
-    let threads = std::thread::available_parallelism()
-        .map_or(1, std::num::NonZeroUsize::get)
-        .min(4);
-    TaskPoolBuilder::new()
-        .num_threads(threads)
-        .thread_name("nfm prediction".to_owned())
-        .build()
-});
+use tracing::{Instrument, instrument::WithSubscriber};
 
 #[derive(Clone, Copy, Debug, PartialEq, Eq)]
 pub(super) struct ControlPlan {
@@ -120,22 +109,26 @@ pub(super) fn control(
     // Each rollout owns an independent cloned forecast. A dedicated pool
     // avoids nesting work in Bevy's ECS pool, while collecting by candidate
     // index keeps the final comparison and selected control deterministic.
-    let mut scored = PREDICTION_POOL.scope(|scope| {
+    let mut scored = super::parallel::POOL.scope(|scope| {
         for (index, candidate) in candidates.iter().copied().enumerate() {
             let initial = &initial;
             let speed_limit = path.speed;
-            scope.spawn(async move {
-                let score = evaluate(
-                    initial,
-                    candidate,
-                    horizon,
-                    corridor,
-                    speed_limit,
-                    checkpoint,
-                    None,
-                );
-                (index, candidate, score)
-            });
+            scope.spawn(
+                async move {
+                    let score = evaluate(
+                        initial,
+                        candidate,
+                        horizon,
+                        corridor,
+                        speed_limit,
+                        checkpoint,
+                        None,
+                    );
+                    (index, candidate, score)
+                }
+                .in_current_span()
+                .with_current_subscriber(),
+            );
         }
     });
     scored.sort_by_key(|(index, _, _)| *index);

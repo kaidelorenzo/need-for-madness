@@ -14,6 +14,7 @@ use bevy::prelude::*;
 use nfm_sim::race::Track;
 
 pub(crate) struct TrackGeometry {
+    pub(super) backdrop: Option<super::backdrop::Prepared>,
     meshes: Vec<Mesh>,
     objects: Vec<ObjectGeometry>,
     ground: super::ground::Ground,
@@ -432,6 +433,7 @@ impl TrackGeometry {
             });
         }
         Self {
+            backdrop: Some(super::backdrop::prepare(track)),
             meshes: mesh_data,
             objects,
             ground: scenery_ground(track),
@@ -452,6 +454,7 @@ impl TrackGeometry {
         track: &Track,
     ) {
         let TrackGeometry {
+            backdrop: _,
             meshes: prepared_meshes,
             objects,
             ground,

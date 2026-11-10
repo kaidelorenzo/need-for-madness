@@ -63,6 +63,12 @@ run without a window, GPU, wall clock, or sockets. Direct `Simulation::step`
 loops are unpaced and can advance an AI race as fast as the host permits while
 preserving the configured physics timestep. Presentation uses separate
 entities identified by stable `PlayerId`, never by simulation `Entity` handles.
+The graphical client's asynchronous race worker exclusively owns that world and
+the live network session. Main-world fixed updates submit controls; presentation
+reads completed immutable views without joining the worker. Track/ground/backdrop
+preparation and damage-mesh construction also run in background jobs. See
+[client frame isolation](client-concurrency.md) for ownership, queue bounds,
+event history and lifecycle rules.
 The server runs the finalized simulation and publishes immutable input streams
 through GGRS. Client adapters resolve speculative controls from tick-indexed
 history; GGRS schedules complete-state replay. Direct and relay modes differ
@@ -644,6 +650,12 @@ instance has independent rollback memory. Goals return target, corner preview,
 optional speed cap and reason intents. Driving planners compose braking, traffic,
 obstacle and slip refinements before one final input arbitration. Recovery and
 stunts remain exclusive controllers; none writes physics state directly.
+
+Per-car goal selection and control execute in parallel against the shared immutable
+perception view. Each job updates only its car's rollback state and intent; the
+ordered input-application stage runs before physics. Tracing dispatch/span context
+is propagated to worker threads, so diagnostic work counts remain complete.
+
 Navigation uses a pure geometry helper to preview both straight sections and
 bends over a configurable time horizon, bounded by required checkpoints. AI targeting and the player route
 arrow share the immutable `Track::racing_route()` view, which wraps before

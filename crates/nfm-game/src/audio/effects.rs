@@ -313,6 +313,14 @@ fn events(
         }
     };
     if matches!(race.mode, Mode::Offline(_)) || race.is_spectator() {
+        if let Mode::Offline(worker) = &race.mode {
+            for snapshot in worker
+                .history()
+                .filter(|snapshot| last_observed.is_none_or(|frame| snapshot.frame > frame))
+            {
+                emit(snapshot, &mut budget);
+            }
+        }
         emit(&race.current, &mut budget);
     } else {
         let Some(session) = race.mode.session() else {
@@ -588,7 +596,7 @@ mod tests {
         after.cars[0].physics.travzy = 360.0;
         let mut world = World::new();
         world.insert_resource(Race {
-            mode: Mode::Offline(Box::new(simulation)),
+            mode: Mode::offline(simulation),
             previous: before,
             current: after,
             definition: definition.into(),

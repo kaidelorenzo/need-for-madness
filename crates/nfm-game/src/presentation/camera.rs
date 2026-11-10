@@ -245,7 +245,6 @@ impl RaceCamera {
 pub(super) fn update(
     race: Res<Race>,
     time: Res<Time>,
-    fixed: Res<Time<Fixed>>,
     settings: Res<CameraSettings>,
     look: Res<LookInput>,
     mut cameras: Query<(&mut Transform, &mut RaceCamera, &mut ImpactShake)>,
@@ -255,7 +254,7 @@ pub(super) fn update(
         return;
     };
     let previous = race.previous.cars.get(id).unwrap_or(current);
-    let alpha = race.interpolation(fixed.overstep_fraction());
+    let alpha = race.interpolation();
     let dt = time.delta_secs().clamp(0.0, 0.1);
     for (mut camera, mut rig, mut shake) in &mut cameras {
         let subject = Subject {
@@ -483,7 +482,7 @@ mod tests {
             .init_resource::<crate::input::ControllerInput>()
             .init_resource::<crate::race::RaceUi>()
             .insert_resource(Race {
-                mode: Mode::Offline(Box::new(simulation)),
+                mode: Mode::offline(simulation),
                 previous: snapshot.clone(),
                 current: snapshot,
                 definition,

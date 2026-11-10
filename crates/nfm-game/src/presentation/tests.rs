@@ -161,6 +161,26 @@ fn damaged_polygon_vertices_are_written_to_the_render_mesh() {
     assert!((before[0] - after[0]).abs() > 0.5);
 }
 
+fn wait_damage_geometry(world: &mut bevy::prelude::World) {
+    use bevy::ecs::system::RunSystemOnce;
+    let deadline = std::time::Instant::now() + std::time::Duration::from_secs(3);
+    loop {
+        world.run_system_once(super::present).unwrap();
+        if world
+            .query::<&super::VisualModel>()
+            .iter(world)
+            .all(|model| model.pending.is_none())
+        {
+            break;
+        }
+        assert!(
+            std::time::Instant::now() < deadline,
+            "damage geometry timed out"
+        );
+        std::thread::yield_now();
+    }
+}
+
 #[test]
 fn collapsed_damage_surfaces_hide_without_uploading_empty_meshes_and_repair_restores_them() {
     use crate::race::{Mode, Race, StartSequence};
@@ -199,7 +219,7 @@ fn collapsed_damage_surfaces_hide_without_uploading_empty_meshes_and_repair_rest
         )
         .unwrap();
     world.insert_resource(Race {
-        mode: Mode::Offline(Box::new(simulation)),
+        mode: Mode::offline(simulation),
         previous: snapshot.clone(),
         current: snapshot,
         definition: definition.into(),
@@ -211,7 +231,7 @@ fn collapsed_damage_surfaces_hide_without_uploading_empty_meshes_and_repair_rest
     {
         polygon.vertices.fill([0; 3]);
     }
-    world.run_system_once(super::present).unwrap();
+    wait_damage_geometry(&mut world);
     let mut surfaces = world.query_filtered::<(&Mesh3d, &Visibility), With<super::CarSurface>>();
     assert!(surfaces.iter(&world).count() > 0);
     for (mesh, visibility) in surfaces.iter(&world) {
@@ -226,7 +246,7 @@ fn collapsed_damage_surfaces_hide_without_uploading_empty_meshes_and_repair_rest
         );
     }
     world.resource_mut::<Race>().current.cars[0].body.polygons = pristine;
-    world.run_system_once(super::present).unwrap();
+    wait_damage_geometry(&mut world);
     for (mesh, visibility) in surfaces.iter(&world) {
         assert_eq!(*visibility, Visibility::Inherited);
         assert!(
